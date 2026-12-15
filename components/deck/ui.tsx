@@ -1,0 +1,68 @@
+"use client";
+// Small pieces the deck's parts share.
+import type { ComponentProps, ReactNode } from "react";
+import { copy } from "@/lib/copy";
+import type { Exchange } from "@/lib/client/session-store";
+
+export const cx = (...parts: (string | false | null | undefined)[]) => parts.filter(Boolean).join(" ");
+
+const PATHS = {
+  tree: "M5 4v12M5 8h6M5 14h6M13 6.5h3v3h-3zM13 12.5h3v3h-3zM3.5 2.5h3v3h-3z",
+  chat: "M3 4.5h14v9H9l-3.5 3v-3H3z",
+  ask: "M7.2 7.4a2.8 2.8 0 1 1 4.2 2.4c-.9.5-1.4 1-1.4 2M10 14.6v.2M10 18a8 8 0 1 0 0-16 8 8 0 0 0 0 16z",
+  previous: "M12.5 4.5 7 10l5.5 5.5",
+  next: "M7.5 4.5 13 10l-5.5 5.5",
+  close: "m5 5 10 10M15 5 5 15",
+  courses: "M3 4h5v5H3zM12 4h5v5h-5zM3 12h5v5H3zM12 12h5v5h-5z",
+  fullscreen: "M3 7.5V3h4.5M12.5 3H17v4.5M17 12.5V17h-4.5M7.5 17H3v-4.5",
+  window: "M7.5 3v4.5H3M17 7.5h-4.5V3M12.5 17v-4.5H17M3 12.5h4.5V17",
+} as const;
+
+export function Icon({ name, size = 18 }: { name: keyof typeof PATHS; size?: number }) {
+  return (
+    <svg viewBox="0 0 20 20" width={size} height={size} fill="none" stroke="currentColor" strokeWidth={1.6}
+      strokeLinecap="round" strokeLinejoin="round" aria-hidden className="shrink-0">
+      <path d={PATHS[name]} />
+    </svg>
+  );
+}
+
+interface IconButtonProps { icon: keyof typeof PATHS; label: string; onClick: () => void; className?: string }
+export function IconButton({ icon, label, onClick, className }: IconButtonProps) {
+  return (
+    <button type="button" onClick={onClick} aria-label={label} title={label}
+      className={cx("grid size-8 shrink-0 cursor-pointer place-items-center rounded-md text-ink-dim hover:bg-paper-2 hover:text-ink", className)}>
+      <Icon name={icon} size={16} />
+    </button>
+  );
+}
+export const CloseButton = (props: Omit<IconButtonProps, "icon">) => <IconButton icon="close" {...props} />;
+
+const BUTTONS = {
+  solid: "bg-branch-ink text-paper hover:bg-ink disabled:bg-paper-line disabled:text-ink-dim",
+  quiet: "bg-paper-2 text-ink hover:bg-paper-line disabled:text-ink-dim",
+} as const;
+interface ButtonProps extends ComponentProps<"button"> { look?: keyof typeof BUTTONS; icon?: ReactNode }
+export function Button({ look = "quiet", icon, className, children, ...props }: ButtonProps) {
+  return (
+    <button type="button" {...props}
+      className={cx("h-9 shrink-0 cursor-pointer rounded-md px-3.5 text-sm font-medium disabled:cursor-default",
+        !!icon && "flex items-center gap-2.5 px-3", BUTTONS[look], className)}>
+      {icon}
+      {children}
+    </button>
+  );
+}
+
+/** What was asked: the chip, the typed question, or both. */
+export function Question({ ask, className }: { ask: Exchange["ask"]; className?: string }): ReactNode {
+  const chip = ask.preset && copy.presets[ask.preset];
+  const text = ask.question;
+  return (
+    <span className={cx("block min-w-0 text-[15px] leading-snug [overflow-wrap:anywhere]", className)}>
+      {chip && <span className="font-semibold">{chip}</span>}
+      {chip && text && <br />}
+      {text}
+    </span>
+  );
+}
