@@ -1,0 +1,28 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Tides</title><style>
+html,body{height:100%;margin:0;overflow:hidden;background:#101820;color:#f4f1e8;font-family:Verdana,sans-serif}
+.reveal{position:relative;width:100%;height:100%}
+.reveal .slides{position:absolute;left:50%;top:50%;width:960px;height:700px;transform-origin:50% 50%;text-align:center}
+.reveal .slides section{display:none;position:absolute;width:100%;left:0;transition:opacity .8s;padding:20px 0;top:120px}
+.reveal .slides>section.stack{padding:0;top:0}
+.reveal .slides section.present{display:block}
+.fragment{opacity:0;visibility:hidden;transition:all .2s}.fragment.visible{opacity:1;visibility:inherit}
+h2{font-size:56px;margin:0 0 30px}li{font-size:32px}
+.progress{position:absolute;bottom:0;left:0;width:100%;height:3px;background:#333}.progress span{display:block;height:100%;background:#ffb000;width:0}
+.controls{position:absolute;right:20px;bottom:20px}.slide-number{position:absolute;right:8px;bottom:60px}
+</style></head><body><div class="reveal"><div class="slides">
+<section><h2>Tides follow the moon</h2><p>Water is pulled towards it.</p></section>
+<section><section><h2>Two bulges</h2><ul><li class="fragment">One faces the moon</li><li class="fragment">One faces away</li></ul></section>
+<section><h2>Why two?</h2><p>The pull weakens with distance.</p></section></section>
+<section data-background="#402"><h2>High water twice a day</h2><button id="more">Show the tide table</button><p id="table" style="display:none">Low 03:10, high 09:25</p></section>
+</div><div class="controls"><button class="navigate-left">&lt;</button><button class="navigate-right">&gt;</button></div><div class="progress"><span></span></div><div class="slide-number"></div></div>
+<script>(function(){
+var root=document.querySelector('.slides'),list=[];[].forEach.call(root.children,function(s){var v=s.querySelectorAll(':scope > section');if(v.length){s.classList.add('stack');[].forEach.call(v,function(x){list.push([s,x])})}else list.push([null,s])});
+var i=0;function fit(){var k=Math.min(innerWidth/960,innerHeight/700)*.96;root.style.transform='translate(-50%,-50%) scale('+k+')'}
+function show(){list.forEach(function(p,n){p[1].classList.toggle('present',n===i);if(p[0])p[0].classList.remove('present')});if(list[i][0])list[i][0].classList.add('present');
+document.querySelector('.progress span').style.width=100*i/(list.length-1)+'%';document.querySelector('.slide-number').textContent=(i+1)+' / '+list.length;location.hash='/'+i;history.replaceState(null,'','#/'+i)}
+function next(){var f=list[i][1].querySelector('.fragment:not(.visible)');if(f){f.classList.add('visible');return}if(i<list.length-1){i++;show()}}
+function prev(){if(i>0){i--;show()}}
+document.addEventListener('keydown',function(e){if(/^(ArrowRight|ArrowDown|PageDown| )$/.test(e.key))next();if(/^(ArrowLeft|ArrowUp|PageUp)$/.test(e.key))prev()});
+document.querySelector('.navigate-right').onclick=next;document.querySelector('.navigate-left').onclick=prev;addEventListener('resize',fit);fit();show();
+document.getElementById('more').addEventListener('click',function(){document.getElementById('table').style.display='block'});
+})()</script></body></html>

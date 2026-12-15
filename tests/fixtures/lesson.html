@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>How a lock raises a boat</title>
+<style>
+  :root { --brand: #7a3e9d; --page: #fff8ee; }
+  * { box-sizing: border-box; }
+  body { width: 1920px; height: 1080px; padding: 90px; background: var(--page); color: #2a2230; font: 32px/1.5 Georgia, serif; }
+  h1 { margin: 0 0 40px; color: var(--brand); font: 700 72px/1.1 "Trebuchet MS", sans-serif; }
+  .cols { display: flex; gap: 60px; }
+  .cols > * { flex: 1; }
+  .card { padding: 30px; border-radius: 20px; background: #ffffff; border: 2px solid #e4d8ea; }
+  .gone { display: none; }
+  .late { animation: in 3s both; }
+  @keyframes in { from { opacity: 0; transform: translateY(80px); } to { opacity: 1; transform: none; } }
+  table { border-collapse: collapse; } td, th { padding: 8px 24px; border: 1px solid #b9a6c6; }
+</style>
+</head>
+<body>
+<h1>How a lock raises a boat</h1>
+<div class="cols">
+  <div class="card">
+    <p>The boat enters at the <strong>low</strong> level.</p>
+    <ul class="late"><li>The lower gates close.</li><li>Water flows in from above.<ul><li>No pump is needed.</li></ul></li></ul>
+    <p class="gone">This is hidden.</p>
+    <p>Pressure is 10<sup>5</sup> Pa.</p>
+  </div>
+  <div>
+    <svg viewBox="0 0 600 260" width="600" height="260"><title>A lock chamber</title><rect width="600" height="260" fill="#cfe5f2"/><text x="40" y="140" font-size="32">Chamber</text></svg>
+    <table><tr><th>Gate</th><th>State</th></tr><tr><td>Lower</td><td>Closed</td></tr></table>
+  </div>
+</div>
+<script>
+  // What a hostile page might try. All of it has to fail while the page still loads.
+  window.tried = [];
+  for (const url of ["http://localhost:3000/api/courses", "http://127.0.0.1:3000/", "file:///etc/hostname", "http://169.254.169.254/"])
+    fetch(url).then(() => document.body.append("LEAKED " + url), () => window.tried.push(url));
+</script>
+</body>
+</html>

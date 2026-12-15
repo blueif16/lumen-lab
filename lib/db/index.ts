@@ -7,7 +7,7 @@ import { getTableConfig, type SQLiteTable } from "drizzle-orm/sqlite-core";
 import * as schema from "./schema";
 
 /** Everything local lives here. Tests set LEARNEASE_DATA_DIR to a temp folder. */
-export const DATA_DIR = path.resolve(process.env.LEARNEASE_DATA_DIR ?? "data");
+export const DATA_DIR = path.resolve(/* turbopackIgnore: true */ process.env.LEARNEASE_DATA_DIR ?? "data");
 
 function open() {
   fs.mkdirSync(DATA_DIR, { recursive: true });

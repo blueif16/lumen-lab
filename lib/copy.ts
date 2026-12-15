@@ -25,6 +25,11 @@ export const copy = {
     },
     badFile: (name: string) => `${name} isn't a .pptx or .html file, so it was skipped.`,
     uploadFailed: "The upload didn't go through. Try again.",
+    uploading: "Uploading your files",
+    finishing: "All the slides are read. The course will be ready in a few seconds.",
+    noneReady: "None of these slides could be read. Check that the file opens on your computer, then add it again.",
+    startFailed: "The study session didn't start. Try again.",
+    createFailed: "The course wasn't created. Try again.",
   },
   presets: {
     simpler: "Explain simpler", example: "Give an example", visual: "Show me visually",

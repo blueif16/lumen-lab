@@ -1,0 +1,7 @@
+import { getCourse } from "../../../../lib/ingest/courses";
+import type { ApiError } from "../../../../lib/types";
+
+export async function GET(_request: Request, { params }: { params: Promise<{ id: string }> }) {
+  const detail = getCourse((await params).id);
+  return detail ? Response.json(detail) : Response.json({ error: "This course doesn't exist." } satisfies ApiError, { status: 404 }); // COPY:
+}
