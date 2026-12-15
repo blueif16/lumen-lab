@@ -7,17 +7,20 @@ import type { Command } from "./keys";
 import { OutputIcon } from "./OutputIcon";
 import { cx, Icon } from "./ui";
 
-const tool = "flex h-9 shrink-0 cursor-pointer whitespace-nowrap items-center gap-2 rounded-md px-2.5 text-sm text-chalk-dim hover:bg-board-line/60 hover:text-chalk disabled:cursor-default disabled:opacity-35 disabled:hover:bg-transparent";
+/** Asking is the one thing this page wants the student to do, so it's the one tool with a colour. */
+const ASK = "bg-you font-semibold text-ink hover:bg-you/75 disabled:hover:bg-you";
+const tool = "flex h-9 shrink-0 cursor-pointer whitespace-nowrap items-center gap-2 rounded-md px-2.5 text-sm disabled:cursor-default disabled:opacity-35";
+const plain = "text-ink-dim hover:bg-soft hover:text-ink disabled:hover:bg-transparent";
 
-interface ToolProps { icon: Parameters<typeof Icon>[0]["name"] | ReactElement; label: string; shortcut?: string; on?: boolean; bare?: boolean; disabled?: boolean; onClick: () => void }
-function Tool({ icon, label, shortcut, on, bare, disabled, onClick }: ToolProps) {
+interface ToolProps { icon: Parameters<typeof Icon>[0]["name"] | ReactElement; label: string; shortcut?: string; on?: boolean; bare?: boolean; disabled?: boolean; look?: string; onClick: () => void }
+function Tool({ icon, label, shortcut, on, bare, disabled, look, onClick }: ToolProps) {
   return (
     <button type="button" onClick={onClick} disabled={disabled} aria-pressed={on} aria-keyshortcuts={shortcut}
-      aria-label={label} title={bare ? label : undefined} className={cx(tool, on && "bg-board-line text-chalk")}>
+      aria-label={label} title={bare ? label : undefined} className={cx(tool, look ?? (on ? "bg-line text-ink" : plain))}>
       {typeof icon === "string" ? <Icon name={icon} /> : icon}
       {!bare && <span className="max-md:hidden">{label}</span>}
       {!bare && shortcut && (
-        <kbd aria-hidden className="grid h-5 min-w-5 place-items-center rounded border border-board-line px-1 font-mono text-[11px] text-chalk-dim max-xl:hidden">
+        <kbd aria-hidden className="grid h-5 min-w-5 place-items-center rounded border border-current/30 px-1 text-[11px] max-xl:hidden">
           {shortcut}
         </kbd>
       )}
@@ -44,9 +47,9 @@ interface Props {
 
 export function Toolbar({ run, path, middle, canPrevious, canNext, canAsk, answers, open, onAnswers, fullscreen, companion }: Props) {
   return (
-    <footer className="relative z-30 grid h-12 shrink-0 grid-cols-[minmax(0,1fr)_auto_minmax(min-content,1fr)] items-center gap-3 border-t border-board-line bg-board-2 px-2">
+    <footer className="relative z-30 grid h-[52px] shrink-0 grid-cols-[minmax(0,1fr)_auto_minmax(min-content,1fr)] items-center gap-3 bg-card px-2">
       <div className="flex min-w-0 items-center gap-1">
-        <Link href="/" aria-label={copy.deck.backToCourses} title={copy.deck.backToCourses} className={tool}><Icon name="courses" /></Link>
+        <Link href="/" aria-label={copy.deck.backToCourses} title={copy.deck.backToCourses} className={cx(tool, plain)}><Icon name="courses" /></Link>
         <div className="min-w-0 flex-1">{path}</div>
       </div>
       <div className="flex items-center gap-1">
@@ -56,7 +59,7 @@ export function Toolbar({ run, path, middle, canPrevious, canNext, canAsk, answe
       </div>
       <div className="flex items-center justify-end gap-1">
         {answers > 0 && <Tool icon={<OutputIcon kind="text" />} label={copy.tree.answers(answers)} on={open.answers} onClick={onAnswers} />}
-        <Tool icon="ask" label={copy.deck.question} shortcut="/" on={open.ask} disabled={!canAsk} onClick={() => run("ask")} />
+        <Tool icon="ask" label={copy.deck.question} shortcut="/" look={ASK} on={open.ask} disabled={!canAsk} onClick={() => run("ask")} />
         <Tool icon="chat" label={copy.deck.chat} shortcut="C" on={open.chat} onClick={() => run("chat")} />
         <Tool icon="tree" label={copy.deck.tree} shortcut="T" on={open.tree} onClick={() => run("tree")} />
         <Tool bare icon={fullscreen ? "window" : "fullscreen"} label={fullscreen ? copy.deck.leaveFullScreen : copy.deck.fullScreen} shortcut="F" onClick={() => run("fullscreen")} />

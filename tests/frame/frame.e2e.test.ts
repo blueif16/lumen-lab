@@ -311,14 +311,14 @@ describe("pointing at a slide", () => {
     await page.mouse.move(...at(row.x - 40, row.y + 6));
     await page.mouse.down();
     await page.mouse.move(...at(row.x + 200, row.y + 40), { steps: 4 });
-    expect(await page.locator("div.border-marker").count()).toBe(1);
+    expect(await page.locator("div.border-you").count()).toBe(1);
     await page.mouse.move(...at(cell.x + cell.w - 10, row.y + row.h - 6), { steps: 4 });
     await page.mouse.up();
     const [s, ...rest] = await selections();
     expect(rest).toEqual([]);
     expect(s).toMatchObject({ kind: "region", text: "In the rain\nYou stay dry" });
     near(s!.bbox, [row.x - 40, row.y + 6, cell.x + cell.w - 10, row.y + row.h - 6], 3);
-    expect(await page.locator("div.border-marker").count()).toBe(0);
+    expect(await page.locator("div.border-you").count()).toBe(0);
   });
   it("a box over half a sentence reads only those words", async () => {
     const { frame } = await show(SHORT.concept_bullets);
@@ -340,6 +340,23 @@ describe("pointing at a slide", () => {
     const [s] = await selections();
     expect(s!.bbox[2]).toBe(1);
     expect(s!.bbox[3]).toBe(1);
+  });
+  it("a selection that ends inside a word takes the whole word", async () => {
+    // Chinese has no spaces: there it's the word that counts too, not the whole sentence.
+    for (const [text, first, last, whole] of [["the model writes the next subtask in words", 11, 22, "writes the next"], ["机器人模型先写出下一个子任务的文字", 5, 9, null]] as const) {
+      const { frame } = await show(slide("concept_bullets", `<ul class="points"><li><p id="w">${text}</p></li></ul>`));
+      const [from, to, y] = await frame.locator("#w").evaluate((el, [i, j]) => {
+        const x = (at: number) => { const r = document.createRange(); r.setStart(el.firstChild!, at); r.setEnd(el.firstChild!, at + 1); return r.getBoundingClientRect(); };
+        return [x(i).left + 1, x(j).left + 1, (x(i).top + x(i).bottom) / 2];
+      }, [first, last]);
+      await drag([from, y], [to, y]);
+      await page.waitForTimeout(80);
+      const [s] = await selections();
+      expect(s!.kind).toBe("text");
+      if (whole) expect(s!.text).toBe(whole);
+      else expect(s!.text.length).toBeLessThan(text.length);
+      expect(s!.text).toContain(text.slice(first, last));
+    }
   });
   it("a drag across words is an ordinary text selection", async () => {
     const { frame } = await show(SHORT.concept_bullets);
@@ -401,10 +418,10 @@ describe("pointing at a slide", () => {
   });
   it("draws the highlight over the slide", async () => {
     await show(SHORT.concept_bullets, { highlight: [0.1, 0.2, 0.5, 0.4] });
-    const box = await page.locator("div.border-marker").boundingBox();
+    const box = await page.locator("div.border-you").boundingBox();
     expect(box!.x).toBeCloseTo(0.1 * 1280 - 8, 0);
     expect(box!.y + box!.height).toBeCloseTo(0.4 * 720 + 6, 0);
-    expect(await page.locator("div.border-marker").evaluate((el) => getComputedStyle(el).borderTopColor)).toBe("rgb(255, 216, 77)");
+    expect(await page.locator("div.border-you").evaluate((el) => getComputedStyle(el).borderTopColor)).toBe("rgb(255, 204, 62)");
   });
 });
 

@@ -19,7 +19,7 @@ export function AnswerText({ store, answer }: { store: SessionStore; answer: Ans
   return (
     <div aria-busy={streaming}>
       {/* On the first line, where a list would have its bullet. The words start there and flow on under it. */}
-      <OutputIcon kind="text" className={cx("float-left mr-2.5 mt-[6px] text-branch-ink", streaming && !text && "motion-safe:animate-pulse")} />
+      <OutputIcon kind="text" className={cx("float-left mr-2.5 mt-[6px] text-answer-ink", streaming && !text && "motion-safe:animate-pulse")} />
       <Markdown text={text} streaming={streaming} />
     </div>
   );
@@ -50,7 +50,7 @@ export function ExchangeFooter({ store, x, onOpen }: { store: SessionStore; x: E
   if (problem) {
     return (
       <div role="alert" className="flex items-center justify-between gap-3 text-sm">
-        <p className="text-alert">{problem}</p>
+        <p className="text-failed-ink">{problem}</p>
         <Button onClick={() => tryAgain(store, x)}>{copy.ask.retry}</Button>
       </div>
     );
@@ -60,7 +60,7 @@ export function ExchangeFooter({ store, x, onOpen }: { store: SessionStore; x: E
     if (slide?.status === "pending") {
       return (
         <p role="status" className="flex min-h-9 items-center gap-2.5 text-sm text-ink-dim">
-          <OutputIcon kind="slide" state="pending" className="text-branch-ink" />
+          <OutputIcon kind="slide" state="pending" className="text-slide-ink" />
           {copy.answer.makingSlide}
         </p>
       );
@@ -68,9 +68,9 @@ export function ExchangeFooter({ store, x, onOpen }: { store: SessionStore; x: E
     return (
       <div className="flex items-center gap-3">
         {slide?.nodeId && slide.label
-          ? <Button onClick={() => onOpen(slide.nodeId!)} icon={<OutputIcon kind="slide" state={slide.status} className="text-branch-ink" />}>{copy.marker.openSlide(slide.label)}</Button>
-          : <Button onClick={() => store.promote(answer.id)} icon={<OutputIcon kind="slide" className="text-branch-ink" />}>{copy.answer.makeSlide}</Button>}
-        {promoteFailed && <p role="alert" className="text-sm text-alert">{copy.deck.failed}</p>}
+          ? <Button look="slide" onClick={() => onOpen(slide.nodeId!)} icon={<OutputIcon kind="slide" state={slide.status} className="ml-1.5 text-slide-ink" />}>{copy.marker.openSlide(slide.label)}</Button>
+          : <Button look="slide" onClick={() => store.promote(answer.id)} icon={<OutputIcon kind="slide" className="ml-1.5 text-slide-ink" />}>{copy.answer.makeSlide}</Button>}
+        {promoteFailed && <p role="alert" className="text-sm text-failed-ink">{copy.deck.failed}</p>}
       </div>
     );
   }
@@ -113,7 +113,7 @@ export function AnswerCard({ store, stage, x, onOpen, onClose }: CardProps) {
         </div>
       )}
       <SlideCards x={x} onOpen={onOpen} className="px-4 pb-3" />
-      <div className="border-t border-paper-line px-4 py-2 empty:hidden">
+      <div className="border-t border-line px-4 py-2 empty:hidden">
         <ExchangeFooter store={store} x={x} onOpen={onOpen} />
       </div>
     </Beside>

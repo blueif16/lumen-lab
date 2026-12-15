@@ -98,11 +98,11 @@ export function TreeDrawer({ nodes, currentId, open, onClose, onJump }: TreeDraw
     <aside
       inert={!open}
       onKeyDown={onKeyDown}
-      className={`fixed inset-y-0 left-0 z-40 flex w-[min(400px,100vw)] flex-col bg-paper text-ink transition-[translate] duration-200 ease-out ${open ? "translate-x-0 shadow-card" : "-translate-x-full"}`}
+      className={`fixed inset-y-0 left-0 z-40 flex w-[min(400px,100vw)] flex-col bg-card text-ink transition-[translate] duration-200 ease-out ${open ? "translate-x-0 shadow-card" : "-translate-x-full"}`}
     >
       <header className="flex items-center justify-between pb-2 pl-5 pr-3 pt-4">
         <h2 id="course-map" className="text-lg font-semibold">{copy.tree.title}</h2>
-        <button type="button" onClick={onClose} aria-label={copy.tree.close} className="grid size-9 cursor-pointer place-items-center rounded-lg text-ink-dim hover:bg-paper-2 hover:text-ink focus-visible:outline-ink!">
+        <button type="button" onClick={onClose} aria-label={copy.tree.close} className="grid size-9 cursor-pointer place-items-center rounded-lg text-ink-dim hover:bg-soft hover:text-ink focus-visible:outline-ink!">
           <svg viewBox="0 0 16 16" className="size-4" aria-hidden><path d="M3 3l10 10M13 3L3 13" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" /></svg>
         </button>
       </header>
@@ -144,7 +144,7 @@ function Row({ row, current, tabbable, trunkStarts, trunkGoesOn, onFocus, onJump
       tabIndex={tabbable ? 0 : -1}
       onFocus={onFocus}
       onClick={onJump}
-      className="relative flex min-h-[38px] scroll-my-16 cursor-pointer items-start gap-3 rounded-lg py-[9px] pr-3 hover:bg-paper-2 focus-visible:outline-ink! focus-visible:-outline-offset-2!"
+      className="relative flex min-h-[38px] scroll-my-16 cursor-pointer items-start gap-3 rounded-lg py-[9px] pr-3 hover:bg-soft focus-visible:outline-ink! focus-visible:-outline-offset-2!"
       style={{ paddingLeft: lineX(depth) + (trunk ? 22 : 14) }}
     >
       <Lines depth={depth} open={open} grows={row.children > 0} trunkStarts={trunkStarts} trunkGoesOn={trunkGoesOn} />
@@ -152,13 +152,13 @@ function Row({ row, current, tabbable, trunkStarts, trunkGoesOn, onFocus, onJump
       <span className="min-w-0 flex-1 text-sm leading-5">
         {/* The current slide is marked the way you'd mark a line on paper. */}
         <span className={`line-clamp-2 ${trunk ? "font-medium" : ""} ${current ? "-ml-1" : ""}`}>
-          <span className={current ? "rounded-[3px] bg-marker box-decoration-clone px-1 py-0.5" : ""}>
-            {!trunk && <span className="mr-1.5 font-mono text-xs text-branch-ink">{node.label}</span>}
+          <span className={current ? "rounded-[3px] bg-you box-decoration-clone px-1 py-0.5" : ""}>
+            {!trunk && <span className="mr-1.5 text-xs text-slide-ink">{node.label}</span>}
             {node.title}
           </span>
         </span>
         {node.status === "pending" && <span className="block text-xs text-ink-dim">{copy.tree.pending}</span>}
-        {node.status === "failed" && <span className="block text-xs font-medium text-alert">{copy.tree.failed}</span>}
+        {node.status === "failed" && <span className="block text-xs font-medium text-failed-ink">{copy.tree.failed}</span>}
       </span>
       {answers > 0 && <span className="shrink-0 text-xs leading-5 text-ink-dim">{copy.tree.answers(answers)}</span>}
     </div>
@@ -168,23 +168,23 @@ function Row({ row, current, tabbable, trunkStarts, trunkGoesOn, onFocus, onJump
 /** A numbered stop for the teacher's slide, a bud for a slide that grew from one. */
 function Stop({ node, depth, asked }: { node: TreeNode; depth: number; asked: boolean }) {
   if (depth === 0) {
-    const look = asked ? "bg-branch-ink text-paper" : "bg-paper text-ink-dim ring-[1.5px] ring-inset ring-paper-line";
+    const look = asked ? "bg-slide text-ink" : "bg-card text-ink-dim ring-[1.5px] ring-inset ring-line";
     return (
-      <span className={`absolute grid h-[22px] min-w-[26px] -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full px-1.5 font-mono text-xs font-medium ${look}`} style={{ left: lineX(0), top: MIDDLE }}>
+      <span className={`absolute grid h-[22px] min-w-[26px] -translate-x-1/2 -translate-y-1/2 place-items-center rounded-[5px] px-1.5 text-xs font-medium ${look}`} style={{ left: lineX(0), top: MIDDLE }}>
         {node.label}
       </span>
     );
   }
-  const look = { ready: "bg-branch-ink", pending: "bg-paper ring-2 ring-inset ring-branch-ink animate-pulse", failed: "bg-alert" }[node.status];
-  return <span aria-hidden className={`absolute size-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full ${look}`} style={{ left: lineX(depth), top: MIDDLE }} />;
+  const look = { ready: "bg-slide", pending: "bg-card ring-2 ring-inset ring-slide animate-pulse", failed: "bg-failed" }[node.status];
+  return <span aria-hidden className={`absolute size-2.5 -translate-x-1/2 -translate-y-1/2 rounded-[3px] ${look}`} style={{ left: lineX(depth), top: MIDDLE }} />;
 }
 
 function Lines({ depth, open, grows, trunkStarts, trunkGoesOn }: { depth: number; open: boolean[]; grows: boolean; trunkStarts: boolean; trunkGoesOn: boolean }) {
-  const green = "absolute border-branch-ink";
+  const green = "absolute border-slide";
   return (
     <span aria-hidden>
       {(depth === 0 || trunkGoesOn) && (
-        <span className="absolute w-[3px] -translate-x-1/2 bg-paper-line" style={{ left: lineX(0), top: trunkStarts ? MIDDLE : 0, bottom: trunkGoesOn ? 0 : undefined, height: trunkGoesOn ? undefined : trunkStarts ? 0 : MIDDLE }} />
+        <span className="absolute w-[3px] -translate-x-1/2 bg-line" style={{ left: lineX(0), top: trunkStarts ? MIDDLE : 0, bottom: trunkGoesOn ? 0 : undefined, height: trunkGoesOn ? undefined : trunkStarts ? 0 : MIDDLE }} />
       )}
       {/* Levels above this one whose branch carries on further down. */}
       {open.map((goesOn, level) => goesOn && !(level === 0 && trunkGoesOn) && (
@@ -193,7 +193,7 @@ function Lines({ depth, open, grows, trunkStarts, trunkGoesOn }: { depth: number
       {/* From this slide down to the first one that grew from it. */}
       {grows && !(depth === 0 && trunkGoesOn) && <span className={`${green} bottom-0 border-l-2`} style={{ left: lineX(depth) - 1, top: MIDDLE }} />}
       {depth > 0 && (
-        <span className={`${green} rounded-bl-[10px] border-b-2 border-l-2`} style={{ left: lineX(depth - 1) - 1, width: STEP, top: 0, height: MIDDLE + 1 }} />
+        <span className={`${green} rounded-bl-[5px] border-b-2 border-l-2`} style={{ left: lineX(depth - 1) - 1, width: STEP, top: 0, height: MIDDLE + 1 }} />
       )}
     </span>
   );

@@ -178,7 +178,7 @@ function Mark({ bbox: [x0, y0, x1, y1], drawing }: { bbox: BBox; drawing: boolea
   return (
     <div
       aria-hidden
-      className={`pointer-events-none absolute rounded-md border-[3px] border-marker shadow-[0_0_0_1.5px_rgb(29_37_33/0.55),inset_0_0_0_1px_rgb(29_37_33/0.35)] ${drawing ? "bg-marker/15" : ""}`}
+      className={`pointer-events-none absolute rounded-md border-[3px] border-you shadow-[0_0_0_1.5px_rgb(29_35_80/0.5),inset_0_0_0_1px_rgb(29_35_80/0.3)] ${drawing ? "bg-you/15" : ""}`}
       style={{
         left: `max(2px, calc(${x0 * 100}% - 8px))`,
         top: `max(2px, calc(${y0 * 100}% - 6px))`,

@@ -559,6 +559,21 @@
     );
   }
 
+  const WORDS = new Intl.Segmenter(undefined, { granularity: "word" });
+
+  /** Nobody means half a word. An end that falls inside one moves out to its edge. */
+  function toWholeWords(range) {
+    const wordAt = (node, at) => {
+      if (node.nodeType !== Node.TEXT_NODE || at <= 0 || at >= node.length) return null;
+      const s = WORDS.segment(node.data).containing(at);
+      return s?.isWordLike && s.index < at ? { start: s.index, end: s.index + s.segment.length } : null;
+    };
+    const first = wordAt(range.startContainer, range.startOffset);
+    const last = wordAt(range.endContainer, range.endOffset);
+    if (first) range.setStart(range.startContainer, first.start);
+    if (last) range.setEnd(range.endContainer, last.end);
+  }
+
   /** What a drawn box covers, word by word. */
   function textInBox(box) {
     const holds = (r) => {
@@ -685,6 +700,7 @@
     setTimeout(() => {
       const selection = getSelection();
       const range = selection?.rangeCount && !selection.isCollapsed ? selection.getRangeAt(0) : null;
+      if (range) toWholeWords(range);
       const text = range ? textInRange(range) : "";
       const rects = range ? [...range.getClientRects()].filter((r) => r.width > 1 && r.height > 1) : [];
       if (text && rects.length) emit("text", union(rects), text);

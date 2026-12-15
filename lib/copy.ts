@@ -48,7 +48,6 @@ export const copy = {
   answer: {
     makeSlide: "Make this a slide",
     makingSlide: "Making the slide",
-    openSlide: "Open the slide",
     failed: "The answer stopped partway.",
     dismiss: "Close",
   },
@@ -68,8 +67,6 @@ export const copy = {
     backTo: (label: string) => `Back to slide ${label}`,
     continueTo: (label: string) => `Continue to slide ${label}`,
     building: "Building this slide",
-    ready: (label: string) => `Slide ${label} is ready`,
-    open: "Open it",
     failed: "This slide didn't come out right.",
     retry: "Try again",
     plainVersion: "This is a plain version, because the full slide didn't come out right.",
@@ -79,6 +76,8 @@ export const copy = {
     backToCourses: "All courses",
     loadFailed: "This study session couldn't be opened.",
   },
+  /** What an icon stands for. */
+  kind: { text: "Written answer", slide: "New slide" },
   marker: {
     working: "Working on it",
     answerReady: "Your answer is here",
@@ -86,7 +85,6 @@ export const copy = {
     slidesReady: (n: number) => (n === 1 ? "Your new slide is ready" : `${n} new slides are ready`),
     failed: "This one didn't work",
     openSlide: (label: string) => `Open slide ${label}`,
-    readAnswer: "Read the answer",
     askAgain: "Ask something else here",
   },
   companion: {
@@ -96,7 +94,9 @@ export const copy = {
     slideReady: (label: string, title: string) => `I made slide ${label} for you: ${title}`,
     slidesReady: (n: number) => `I made ${n} slides for you.`,
     answerReady: (label: string) => `I answered your question on slide ${label}.`,
+    answersReady: (n: number) => `I answered ${n} of your questions.`,
     failed: (label: string) => `Your question on slide ${label} didn't work out.`,
+    failedMany: (n: number) => `${n} of your questions didn't work out.`,
     open: "Open it",
     read: "Read it",
     stay: "Not now",
@@ -105,6 +105,8 @@ export const copy = {
     title: "Course map",
     path: "Where you are",
     slide: (label: string) => `Slide ${label}`,
+    slides: "Slides",
+    grown: (n: number) => (n === 1 ? "1 new slide" : `${n} new slides`),
     close: "Close the map",
     pending: "Building",
     failed: "Didn't work",

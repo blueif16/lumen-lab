@@ -31,7 +31,7 @@ interface IconButtonProps { icon: keyof typeof PATHS; label: string; onClick: ()
 export function IconButton({ icon, label, onClick, className }: IconButtonProps) {
   return (
     <button type="button" onClick={onClick} aria-label={label} title={label}
-      className={cx("grid size-8 shrink-0 cursor-pointer place-items-center rounded-md text-ink-dim hover:bg-paper-2 hover:text-ink", className)}>
+      className={cx("grid size-8 shrink-0 cursor-pointer place-items-center rounded-md text-ink-dim hover:bg-soft hover:text-ink", className)}>
       <Icon name={icon} size={16} />
     </button>
   );
@@ -39,15 +39,17 @@ export function IconButton({ icon, label, onClick, className }: IconButtonProps)
 export const CloseButton = (props: Omit<IconButtonProps, "icon">) => <IconButton icon="close" {...props} />;
 
 const BUTTONS = {
-  solid: "bg-branch-ink text-paper hover:bg-ink disabled:bg-paper-line disabled:text-ink-dim",
-  quiet: "bg-paper-2 text-ink hover:bg-paper-line disabled:text-ink-dim",
+  ask: "bg-you font-semibold text-ink hover:bg-you/75 disabled:bg-soft disabled:text-ink-dim",
+  quiet: "bg-soft text-ink hover:bg-line disabled:text-ink-dim",
+  text: "bg-answer/20 text-ink hover:bg-answer/45",
+  slide: "bg-slide/20 text-ink hover:bg-slide/45",
 } as const;
 interface ButtonProps extends ComponentProps<"button"> { look?: keyof typeof BUTTONS; icon?: ReactNode }
 export function Button({ look = "quiet", icon, className, children, ...props }: ButtonProps) {
   return (
     <button type="button" {...props}
       className={cx("h-9 shrink-0 cursor-pointer rounded-md px-3.5 text-sm font-medium disabled:cursor-default",
-        !!icon && "flex items-center gap-2.5 px-3", BUTTONS[look], className)}>
+        !!icon && "flex items-center gap-2.5 pl-1.5 pr-3", BUTTONS[look], className)}>
       {icon}
       {children}
     </button>

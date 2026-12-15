@@ -5,7 +5,7 @@ import { Fragment, useMemo } from "react";
 import { copy } from "@/lib/copy";
 import { outcome, outputKinds, slidesOf, type Exchange, type News, type OutputKind, type Outcome } from "@/lib/client/session-store";
 import { CANVAS, type BBox, type TreeNode } from "@/lib/types";
-import { OutputIcon } from "./OutputIcon";
+import { OutputIcon, TONE } from "./OutputIcon";
 import { fitCanvas, onStage, placeTabs, type Size } from "./place";
 import { cx, Icon } from "./ui";
 
@@ -73,20 +73,24 @@ export function Markers({ list, stage, margin, openKey, onPick }: Props) {
             <button type="button" data-marker={now.state} aria-expanded={openKey === x.key} aria-label={`${words}: ${question(x)}`} title={words}
               onClick={() => onPick(x.key)}
               style={{ left: place.x, top: place.y, width: place.w, height: place.h }}
-              className={cx("on-tab card-in pointer-events-auto absolute flex cursor-pointer items-center justify-center gap-[5px] rounded-[5px] shadow-[0_1px_4px_rgb(0_0_0/0.35)] ring-1",
-                ready ? "bg-branch-ink text-paper ring-paper/70 hover:bg-ink" : "bg-paper ring-board/30 hover:bg-paper-2",
-                !ready && (failed ? "text-alert" : "text-branch-ink"))}>
-              {!kinds.length && (failed ? <Icon name="close" size={14} /> : <span className="size-2 rounded-full bg-current motion-safe:animate-pulse" />)}
+              className={cx("on-tab card-in pointer-events-auto absolute flex cursor-pointer overflow-hidden rounded-[5px] text-ink shadow-[0_1px_4px_rgb(29_35_80/0.35)] ring-1 ring-card hover:brightness-95",
+                failed ? "bg-failed" : "bg-you")}>
+              {!kinds.length && <span className="grid h-full flex-1 place-items-center">{failed ? <Icon name="close" size={14} /> : <span className="size-2 rounded-full bg-current motion-safe:animate-pulse" />}</span>}
               {kinds.map((k) => {
                 const state = iconState(x, k, failed);
-                return <OutputIcon key={k} kind={k} state={state} size={ICON} className={k === "text" && state === "pending" ? "motion-safe:animate-pulse" : undefined} />;
+                // Yellow while it's the student's question, then the colour of what came back.
+                return (
+                  <span key={k} className={cx("flex h-full flex-1 items-center justify-center gap-1", state === "ready" && TONE[k].fill, state === "failed" && "bg-failed")}>
+                    <OutputIcon kind={k} state={state} size={ICON} className={k === "text" && state === "pending" ? "motion-safe:animate-pulse" : undefined} />
+                    {k === "slide" && count && <span className="text-[12px] font-semibold leading-none">{count}</span>}
+                  </span>
+                );
               })}
-              {count && <span className="-ml-px text-[12px] font-semibold leading-none">{count}</span>}
             </button>
             {/* In the space under the line of text, where only the tails of letters reach. */}
             <span aria-hidden data-spot onClick={() => onPick(x.key)} style={{ left: anchor.x, top: anchor.y + anchor.h - 2, width: anchor.w }}
               className="spot pointer-events-auto absolute h-[7px] cursor-pointer">
-              <span className={cx("block h-[2.5px] rounded-full", ready ? "bg-branch-ink" : failed ? "bg-alert" : "bg-marker ring-[0.5px] ring-board/50 motion-safe:animate-pulse")} />
+              <span className={cx("block h-[2.5px] rounded-full", ready ? TONE[now.state === "answerReady" ? "text" : "slide"].fill : failed ? "bg-failed" : "bg-you motion-safe:animate-pulse")} />
             </span>
             <span aria-hidden className="spot-box" style={{ left: anchor.x - 4, top: anchor.y - 3, width: anchor.w + 8, height: anchor.h + 6 }} />
           </Fragment>

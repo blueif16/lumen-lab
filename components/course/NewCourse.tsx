@@ -30,7 +30,7 @@ export function NewCourse() {
         <label className="min-w-60 flex-1">
           <span className="sr-only">{copy.home.courseName}</span>
           <input name="title" required maxLength={120} autoComplete="off" placeholder={copy.home.courseName}
-            className="h-11 w-full rounded-md border border-board-line bg-board-2 px-4 text-base text-chalk placeholder:text-chalk-dim" />
+            className="h-11 w-full rounded-md border border-line bg-card px-4 text-base text-ink placeholder:text-ink-dim" />
         </label>
         <BoardButton type="submit" disabled={state === "sending"}>{copy.home.create}</BoardButton>
       </div>

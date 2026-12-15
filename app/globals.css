@@ -1,31 +1,32 @@
 @import "tailwindcss";
 
-/* App chrome. The stage is a chalkboard; popovers, cards and drawers are paper laid on top of it.
-   The teacher's slide brings its own colours, so the chrome stays quiet. */
+/* Bold flat colours on a quiet, light ground. A colour always means the same thing, so it never decorates. */
 @theme {
-  --color-board: #16201c;
-  --color-board-2: #1e2b26;
-  --color-board-line: #33443d;
-  --color-chalk: #e9efe9;
-  --color-chalk-dim: #9fb0a7;
-  --color-paper: #fbfaf5;
-  --color-paper-2: #f1f0e6;
-  --color-paper-line: #dcdccf;
-  --color-ink: #1d2521;
-  --color-ink-dim: #5c6b63;
-  --color-marker: #ffd84d;      /* what the student selected */
-  --color-branch: #7cc6a4;      /* anything the student grew from the course, on dark */
-  --color-branch-ink: #1f6f54;  /* the same, on paper */
-  --color-alert: #d9532c;
+  --color-ground: #eaf2fb;      /* behind the slide */
+  --color-card: #ffffff;        /* bars, panels, cards */
+  --color-soft: #f0f4fa;        /* a quiet area on a card */
+  --color-line: #d3deec;
+  --color-ink: #1d2350;
+  --color-ink-dim: #565e8a;
+
+  --color-you: #ffcc3e;         /* the student: asking, what they pointed at, where they are */
+  --color-answer: #6cc0fa;      /* a written answer */
+  --color-answer-ink: #1667a8;  /* the same, as text on white */
+  --color-slide: #5fce73;       /* a new slide, and going on */
+  --color-slide-ink: #1f7a43;
+  --color-failed: #ff8270;
+  --color-failed-ink: #c23a25;
+  --color-companion: #a98ff5;
+
   --font-sans: var(--font-ui), system-ui, sans-serif;
-  --font-mono: var(--font-label), ui-monospace, monospace; /* node labels: 4.b.1 */
-  --radius-card: 12px;
-  --shadow-card: 0 12px 40px rgb(0 0 0 / 0.35), 0 1px 2px rgb(0 0 0 / 0.2);
+  --font-mono: var(--font-code), ui-monospace, monospace; /* code in an answer */
+  --radius-card: 10px;
+  --shadow-card: 0 8px 28px rgb(29 35 80 / 0.16), 0 0 0 1px rgb(29 35 80 / 0.09);
 }
 
 html, body { height: 100%; }
-body { background: var(--color-board); color: var(--color-chalk); font-family: var(--font-sans); }
-:focus-visible { outline: 2px solid var(--color-marker); outline-offset: 2px; }
+body { background: var(--color-ground); color: var(--color-ink); font-family: var(--font-sans); }
+:focus-visible { outline: 2px solid var(--color-ink); outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
 }

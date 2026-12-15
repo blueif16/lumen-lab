@@ -1,5 +1,5 @@
 "use client";
-// One course: its slides laid out on the board. A slide starts as a chalk outline and turns into paper when it's ready.
+// One course and its slides. A slide starts as a dashed outline and turns solid when it's ready.
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, type DragEvent } from "react";
@@ -83,11 +83,11 @@ export function CourseBoard({ initial }: { initial: CourseDetail }) {
   return (
     <div {...drop} className="min-h-full">
       <main className="mx-auto max-w-6xl px-6 pt-8 pb-20">
-        <Link href="/" className="text-[15px] text-chalk-dim hover:text-chalk">{copy.deck.backToCourses}</Link>
+        <Link href="/" className="text-[15px] text-ink-dim hover:text-ink">{copy.deck.backToCourses}</Link>
         <header className="mt-8 flex flex-wrap items-end justify-between gap-x-10 gap-y-6">
           <div className="min-w-0 flex-1 basis-80">
             <h1 className="text-4xl font-semibold tracking-tight text-balance [overflow-wrap:anywhere]">{course.title}</h1>
-            <p role="status" className="mt-3 text-lg text-chalk-dim">
+            <p role="status" className="mt-3 text-lg text-ink-dim">
               {slides.length === 0 ? "" : ready ? copy.home.slideCount(slides.length) : nothingWorked ? copy.home.noneReady : done === slides.length ? copy.home.finishing : copy.home.progress(done, slides.length)}
             </p>
           </div>
@@ -95,9 +95,9 @@ export function CourseBoard({ initial }: { initial: CourseDetail }) {
             <div>
               <div className="flex flex-wrap gap-3">
                 {lastSession && <BoardButton onClick={() => router.push(`/learn/${lastSession}`)}>{copy.home.resume}</BoardButton>}
-                <BoardButton look={lastSession ? "line" : "chalk"} disabled={!ready || start === "starting"} aria-describedby={ready ? undefined : "not-ready"} onClick={study}>{copy.home.start}</BoardButton>
+                <BoardButton look={lastSession ? "line" : "main"} disabled={!ready || start === "starting"} aria-describedby={ready ? undefined : "not-ready"} onClick={study}>{copy.home.start}</BoardButton>
               </div>
-              {!ready && <p id="not-ready" className="mt-3 text-[15px] text-chalk-dim">{copy.home.notReady}</p>}
+              {!ready && <p id="not-ready" className="mt-3 text-[15px] text-ink-dim">{copy.home.notReady}</p>}
               {start === "failed" && <p role="alert" className="mt-3 text-[15px]">{copy.home.startFailed}</p>}
             </div>
           )}
@@ -111,9 +111,9 @@ export function CourseBoard({ initial }: { initial: CourseDetail }) {
         <ol className={`mt-10 grid gap-4 ${slides.length ? "grid-cols-[repeat(auto-fill,minmax(min(100%,13.5rem),1fr))]" : "max-w-2xl"}`}>
           {slides.map((s) => <SlideTile key={s.id} slide={s} />)}
           <li>
-            <label className={`flex aspect-video cursor-pointer flex-col justify-center gap-1.5 rounded-md border-2 border-dashed p-5 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-marker ${dragging ? "border-marker bg-board-2" : "border-board-line hover:border-chalk-dim"} ${slides.length ? "" : "p-10"}`}>
+            <label className={`flex aspect-video cursor-pointer flex-col justify-center gap-1.5 rounded-md border-2 border-dashed p-5 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-ink ${dragging ? "border-ink bg-you/30" : "border-ink-dim/40 hover:border-ink-dim"} ${slides.length ? "" : "p-10"}`}>
               <span className={`font-semibold ${slides.length ? "text-[15px]" : "text-2xl"}`}>{upload.busy ? copy.home.uploading : copy.home.addSlides}</span>
-              <span className={`text-chalk-dim ${slides.length ? "text-[13px] leading-snug" : "max-w-md text-base"}`}>{copy.home.dropHint}</span>
+              <span className={`text-ink-dim ${slides.length ? "text-[13px] leading-snug" : "max-w-md text-base"}`}>{copy.home.dropHint}</span>
               <input type="file" multiple accept=".pptx,.html,.htm" disabled={upload.busy} className="sr-only"
                 onChange={(e) => { const files = [...(e.target.files ?? [])]; e.target.value = ""; void add(files); }} />
             </label>
@@ -124,20 +124,20 @@ export function CourseBoard({ initial }: { initial: CourseDetail }) {
   );
 }
 
-/** How far the chalk line under a slide has come. */
+/** How far the line under a slide has come. */
 const PROGRESS = { pending: "w-0", extracting: "w-1/3", digesting: "w-3/4", ready: "w-full", failed: "w-0" } as const;
 
 function SlideTile({ slide: { order, title, status } }: { slide: SlideItem }) {
-  const paper = status === "ready";
+  const solid = status === "ready";
   return (
     <li className={`relative flex aspect-video flex-col justify-between overflow-hidden rounded-md border p-4 transition-colors duration-500 ${
-      paper ? "border-paper bg-paper text-ink" : status === "failed" ? "border-alert text-chalk" : status === "pending" ? "border-dashed border-board-line text-chalk-dim" : "border-chalk-dim text-chalk"}`}>
+      solid ? "border-line bg-card" : status === "failed" ? "border-failed bg-failed/15" : status === "pending" ? "border-dashed border-ink-dim/40 text-ink-dim" : "border-line bg-card/60"}`}>
       <span className="line-clamp-3 text-[15px] leading-snug font-medium [overflow-wrap:anywhere]">{title}</span>
-      <span className="flex items-baseline justify-between gap-3 text-[13px]">
-        <span className={paper ? "text-ink-dim" : ""}>{paper ? <span className="sr-only">{copy.home.status.ready}</span> : copy.home.status[status]}</span>
-        <span className={`font-mono ${paper ? "text-ink-dim" : "text-chalk-dim"}`}>{order}</span>
+      <span className="flex items-baseline justify-between gap-3 text-[13px] text-ink-dim">
+        <span>{solid ? <span className="sr-only">{copy.home.status.ready}</span> : copy.home.status[status]}</span>
+        <span>{order}</span>
       </span>
-      {!paper && status !== "failed" && <span aria-hidden className={`absolute bottom-0 left-0 h-0.5 bg-chalk-dim transition-[width] duration-700 ${PROGRESS[status]}`} />}
+      {!solid && status !== "failed" && <span aria-hidden className={`absolute bottom-0 left-0 h-1 bg-slide transition-[width] duration-700 ${PROGRESS[status]}`} />}
     </li>
   );
 }

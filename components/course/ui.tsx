@@ -3,11 +3,11 @@ import type { ComponentProps } from "react";
 import type { ApiError } from "@/lib/types";
 
 const LOOKS = {
-  chalk: "bg-chalk text-board hover:bg-marker disabled:bg-board-line disabled:text-chalk-dim",
-  line: "border border-board-line text-chalk hover:border-chalk-dim hover:bg-board-2 disabled:text-chalk-dim",
+  main: "bg-slide text-ink hover:bg-slide/75 disabled:bg-line disabled:text-ink-dim",
+  line: "border border-line bg-card text-ink hover:border-ink-dim disabled:text-ink-dim",
 } as const;
 
-export function BoardButton({ look = "chalk", className = "", ...props }: ComponentProps<"button"> & { look?: keyof typeof LOOKS }) {
+export function BoardButton({ look = "main", className = "", ...props }: ComponentProps<"button"> & { look?: keyof typeof LOOKS }) {
   return <button type="button" {...props} className={`h-11 shrink-0 cursor-pointer rounded-md px-5 text-[15px] font-semibold disabled:cursor-default ${LOOKS[look]} ${className}`} />;
 }
 

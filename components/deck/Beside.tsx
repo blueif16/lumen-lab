@@ -49,7 +49,7 @@ export function Beside({ stage, bbox, width, reserve, className, children, ...pr
     <>
       {place?.clear && bbox && <Tether stage={stage} bbox={bbox} place={place} width={w} />}
       <div {...props} ref={ref}
-        className={cx("on-paper absolute z-20 flex flex-col overflow-hidden rounded-card bg-paper text-ink shadow-card", className)}
+        className={cx("absolute z-20 flex flex-col overflow-hidden rounded-card bg-card text-ink shadow-card", className)}
         // Not visibility: a hidden text box can't take the focus.
         style={{ width: w, left: place?.x ?? 0, top: place?.y ?? 0, maxHeight: place?.maxHeight, opacity: place ? undefined : 0 }}>
         {children}
@@ -72,7 +72,7 @@ function Tether({ stage, bbox, place, width }: { stage: Size; bbox: BBox; place:
   const meets = beside ? along <= a.y + a.h + MARK.y && along >= a.y - MARK.y : along <= a.x + a.w + MARK.x && along >= a.x - MARK.x;
   if (!meets) return null;
   return (
-    <div aria-hidden className="pointer-events-none absolute z-20 bg-marker"
+    <div aria-hidden className="pointer-events-none absolute z-20 bg-you"
       style={beside ? { left: from, top: along - 1.5, width: length, height: 3 } : { left: along - 1.5, top: from, width: 3, height: length }} />
   );
 }

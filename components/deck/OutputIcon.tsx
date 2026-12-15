@@ -2,12 +2,10 @@
 // What an action gives back, as a picture: lines of writing for an answer, a framed slide for a new slide.
 // One set for the chips, the plan and the results, so what was promised and what came look the same.
 import type { ReactNode } from "react";
+import { copy } from "@/lib/copy";
 import type { OutputKind } from "@/lib/client/session-store";
 import type { TreeNode } from "@/lib/types";
 import { cx } from "./ui";
-
-// COPY: what each icon means, for screen readers and on hover
-const MEANING: Record<OutputKind, string> = { text: "Written answer", slide: "New slide" };
 
 const Frame = ({ className }: { className?: string }) => <rect x="1" y="1" width="20" height="12" rx="2" pathLength={1} className={className} />;
 
@@ -24,6 +22,12 @@ const DRAWING: Record<OutputKind, (state: TreeNode["status"]) => ReactNode> = {
   ),
 };
 
+/** The colour of each kind, the same everywhere: behind an icon, and as text. */
+export const TONE: Record<OutputKind, { fill: string; text: string }> = {
+  text: { fill: "bg-answer", text: "text-answer-ink" },
+  slide: { fill: "bg-slide", text: "text-slide-ink" },
+};
+
 interface Props {
   kind: OutputKind;
   /** pending: it's on its way. failed: it didn't work out. */
@@ -37,7 +41,7 @@ export function OutputIcon({ kind, state = "ready", size = 20, className }: Prop
   return (
     <svg viewBox="0 0 22 14" width={size} height={(size * 14) / 22} role="img" fill="none" stroke="currentColor" strokeWidth={1.6}
       strokeLinecap="round" strokeLinejoin="round" className={cx("shrink-0 overflow-visible", className)}>
-      <title>{MEANING[kind]}</title>
+      <title>{copy.kind[kind]}</title>
       {DRAWING[kind](state)}
     </svg>
   );

@@ -18,9 +18,11 @@ import "./deck.css";
 import { commandFor, isTyping, type Command } from "./keys";
 import { Markers, MarkerVoice } from "./Markers";
 import { NodeState } from "./NodeState";
+import { Progress } from "./Progress";
 import type { Size } from "./place";
 import { SlideStack } from "./SlideStack";
 import { Toolbar } from "./Toolbar";
+import { cx } from "./ui";
 
 const WHOLE_SLIDE: Selection = { kind: "slide", bbox: null, text: "" };
 
@@ -36,10 +38,10 @@ export function Deck({ sessionId }: { sessionId: string }) {
         <>
           <p className="text-lg">{copy.deck.loadFailed}</p>
           <div className="flex gap-3">
-            <button type="button" onClick={() => void store.load()} className="h-10 cursor-pointer rounded-md bg-chalk px-4 font-medium text-board hover:bg-paper">
+            <button type="button" onClick={() => void store.load()} className="h-10 cursor-pointer rounded-md bg-you px-4 font-semibold text-ink hover:bg-you/75">
               {copy.ask.retry}
             </button>
-            <Link href="/" className="grid h-10 place-items-center rounded-md px-4 text-chalk-dim hover:bg-board-line/60 hover:text-chalk">
+            <Link href="/" className="grid h-10 place-items-center rounded-md px-4 text-ink-dim hover:bg-soft hover:text-ink">
               {copy.deck.backToCourses}
             </Link>
           </div>
@@ -181,14 +183,14 @@ function Study({ store }: { store: SessionStore }) {
 
         <main className="flex min-w-0 flex-1 flex-col">
           {current.fallback && ready && (
-            <div className="flex min-h-9 items-center justify-center gap-3 px-4 text-sm text-chalk-dim">
+            <div className="flex min-h-9 items-center justify-center gap-3 px-4 text-sm text-ink-dim">
               <p>{copy.deck.plainVersion}</p>
-              <button type="button" onClick={() => store.retry(current.id)} className="cursor-pointer rounded font-medium text-chalk underline underline-offset-2">
+              <button type="button" onClick={() => store.retry(current.id)} className="cursor-pointer rounded font-medium text-ink underline underline-offset-2">
                 {copy.deck.retry}
               </button>
             </div>
           )}
-          <div ref={stageRef} tabIndex={-1} className="quiet-focus relative min-h-0 flex-1">
+          <div ref={stageRef} tabIndex={-1} className={cx("quiet-focus relative min-h-0 flex-1", !fullscreen && "m-3")}>
             <SlideStack store={store} nodes={saved} checking={checking} currentId={current.id} show={ready} tokens={info.tokens}
               highlight={highlight} onKey={onKey} />
             {stage && (
@@ -223,10 +225,11 @@ function Study({ store }: { store: SessionStore }) {
         )}
       </div>
 
+      <Progress nodes={nodes} currentId={current.id} onJump={jump} />
       <Toolbar run={run} canPrevious={!!prevId(nodes, current.id)} canNext={!!nextId(nodes, current.id)} canAsk={ready}
         path={<Breadcrumbs nodes={nodes} currentId={current.id} onJump={jump} />}
         middle={exit ? <BranchEndBar nodes={nodes} currentId={current.id} onJump={jump} />
-          : atEnd && <p className="px-2 text-sm text-chalk-dim">{copy.deck.endOfCourse}</p>}
+          : atEnd && <p className="px-2 text-sm text-ink-dim">{copy.deck.endOfCourse}</p>}
         answers={answered.length} open={{ tree: treeOpen, chat: chatOpen, ask: !!popover, answers: answersOpen }}
         onAnswers={() => dispatch({ type: "panel", panel: "answers", open: !answersOpen })} fullscreen={fullscreen}
         companion={(

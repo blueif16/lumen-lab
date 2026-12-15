@@ -5,9 +5,9 @@ import type { OutputKind } from "@/lib/client/session-store";
 import { PRESET_OUTPUT } from "@/lib/interactions";
 import { PRESETS, type Preset, type Selection } from "@/lib/types";
 import { Beside } from "./Beside";
-import { OutputIcon } from "./OutputIcon";
+import { OutputIcon, TONE } from "./OutputIcon";
 import type { Size } from "./place";
-import { Button } from "./ui";
+import { Button, cx } from "./ui";
 
 /** The chips by what they give back, in the order the kinds first come up. */
 const GROUPS = PRESETS.reduce<{ kind: OutputKind; presets: Preset[] }[]>((groups, p) => {
@@ -61,19 +61,19 @@ export function AskPopover({ stage, selection, draft, onDraft, onAsk, home }: Pr
   };
 
   return (
-    <Beside stage={stage} bbox={selection.bbox} width={384} role="dialog" className="card-in"
+    <Beside stage={stage} bbox={selection.bbox} width={436} role="dialog" className="card-in"
       aria-label={selection.kind === "slide" ? copy.ask.placeholderSlide : copy.ask.placeholder}>
       <form ref={form} onSubmit={(e: FormEvent) => { e.preventDefault(); submit(null); }}>
         <div className="flex items-end gap-2 p-2.5 pl-4">
           <TextBox ref={input} value={draft} onChange={onDraft} onEnter={() => submit(null)}
             placeholder={selection.kind === "slide" ? copy.ask.placeholderSlide : copy.ask.placeholder} />
-          <Button type="submit" look="solid" disabled={!typed}>{copy.ask.submit}</Button>
+          <Button type="submit" look="ask" disabled={!typed}>{copy.ask.submit}</Button>
         </div>
-        <div onKeyDown={walk}>
+        <div onKeyDown={walk} className="@container">
           {GROUPS.map(({ kind, presets }) => (
-            <div key={kind} className="grid grid-cols-[1fr_auto] gap-1.5 border-t border-paper-line p-2.5">
+            <div key={kind} className="grid gap-1.5 @min-[430px]:grid-cols-[1fr_auto] border-t border-line p-2.5">
               {presets.map((p) => (
-                <Button key={p} onClick={() => submit(p)} icon={<OutputIcon kind={kind} className="text-branch-ink" />}>{copy.presets[p]}</Button>
+                <Button key={p} onClick={() => submit(p)} look={kind} className="whitespace-nowrap" icon={<span className={cx("grid h-6 w-8 place-items-center rounded", TONE[kind].fill)}><OutputIcon kind={kind} size={18} /></span>}>{copy.presets[p]}</Button>
               ))}
             </div>
           ))}
