@@ -1,0 +1,76 @@
+// Mounts the real components on a bare page. Only the tests load this: it isn't a route of the app.
+import { StrictMode, type ReactNode } from "react";
+import { createRoot } from "react-dom/client";
+import { BranchEndBar } from "@/components/tree/BranchEndBar";
+import { Breadcrumbs } from "@/components/tree/Breadcrumbs";
+import { TreeDrawer } from "@/components/tree/TreeDrawer";
+import { SlideFrame } from "@/components/frame/SlideFrame";
+import { DEFAULT_TOKENS, type FrameReport, type FrameSelection, type SlideFrameProps, type TreeNode } from "@/lib/types";
+import "@/app/globals.css";
+
+const reactRoot = createRoot(document.getElementById("app")!);
+// Strict, because Next runs the app that way in development: every effect runs twice.
+const root = { render: (ui: ReactNode) => reactRoot.render(<StrictMode>{ui}</StrictMode>) };
+let drawFrame: (changes: Partial<SlideFrameProps>) => void;
+
+const harness = {
+  selections: [] as (FrameSelection | null)[],
+  reports: [] as FrameReport[],
+  keys: [] as string[],
+  jumps: [] as string[],
+
+  frame(props: Partial<SlideFrameProps> & { html: string }, box = "width:100vw;height:100vh") {
+    harness.selections = [];
+    harness.reports = [];
+    harness.keys = [];
+    let now: SlideFrameProps = {
+      source: "generated",
+      tokens: DEFAULT_TOKENS,
+      title: "Test slide",
+      onSelect: (s) => harness.selections.push(s),
+      onReport: (r) => harness.reports.push(r),
+      onKey: (k) => harness.keys.push(k),
+      ...props,
+    };
+    const style = Object.fromEntries(box.split(";").filter(Boolean).map((r) => r.split(":").map((s) => s.trim())));
+    const key = Math.random();
+    drawFrame = (changes) => {
+      now = { ...now, ...changes };
+      root.render(<div key={key} style={style}><SlideFrame {...now} /></div>);
+    };
+    drawFrame({});
+  },
+  /** New props for the frame that is already there. */
+  update: (changes: Partial<SlideFrameProps>) => drawFrame(changes),
+  /** Two frames side by side, for messages that claim to come from the other one. */
+  pair(a: string, b: string) {
+    const reports: Record<string, FrameReport[]> = { a: [], b: [] };
+    const selections: Record<string, unknown[]> = { a: [], b: [] };
+    root.render(
+      <div style={{ display: "flex" }}>
+        {Object.entries({ a, b }).map(([id, html]) => (
+          <div key={id} style={{ width: 600, height: 400 }}>
+            <SlideFrame html={html} source="generated" tokens={DEFAULT_TOKENS} title={id} onReport={(r) => reports[id].push(r)} onSelect={(s) => selections[id].push(s)} />
+          </div>
+        ))}
+      </div>,
+    );
+    return Object.assign(harness, { pairReports: reports, pairSelections: selections });
+  },
+  tree(nodes: TreeNode[], currentId: string, open = true) {
+    const jump = (id: string) => {
+      harness.jumps.push(id);
+      harness.tree(nodes, id, open);
+    };
+    root.render(
+      <div className="flex h-screen flex-col">
+        <div className="p-4"><Breadcrumbs nodes={nodes} currentId={currentId} onJump={jump} /></div>
+        <div className="mt-auto flex justify-center p-6"><BranchEndBar nodes={nodes} currentId={currentId} onJump={jump} /></div>
+        <TreeDrawer nodes={nodes} currentId={currentId} open={open} onClose={() => harness.tree(nodes, currentId, false)} onJump={jump} />
+      </div>,
+    );
+  },
+  clear: () => root.render(null),
+};
+export type Harness = typeof harness;
+Object.assign(window, { harness });

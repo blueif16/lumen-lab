@@ -56,6 +56,15 @@ export interface Course {
   latestPackVersion: number;
 }
 
+/** A font that travels inside the teacher's file. Without it, new slides fall back to a system font. */
+export interface FontFace {
+  family: string;
+  weight: string;
+  style: string;
+  /** Always a data: URL, because generated slides can't load anything from outside. */
+  src: string;
+}
+
 /** Design tokens taken from the teacher's own slides. */
 export interface StyleTokens {
   colors: {
@@ -63,6 +72,8 @@ export interface StyleTokens {
     primary: string; accent: string; border: string;
   };
   fonts: { heading: string; body: string; mono: string };
+  /** For the frame only, never part of a prompt. */
+  fontFaces?: FontFace[];
   /** px on the 1920×1080 canvas */
   type: { title: number; heading: number; body: number; small: number };
   spacing: { margin: number; gap: number; radius: number };

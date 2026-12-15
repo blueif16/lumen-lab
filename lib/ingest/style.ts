@@ -1,7 +1,7 @@
 // The style guide: design tokens worked out from the teacher's first slides. Same samples in, same tokens out.
 // This only reports what the slides use. lib/slide-kit/tokens.ts makes sure the result is readable when it is drawn.
 import { contrast, parseColor } from "../slide-kit/tokens";
-import { DEFAULT_TOKENS, type StyleTokens } from "../types";
+import { DEFAULT_TOKENS, type FontFace, type StyleTokens } from "../types";
 
 /** How many slides set the style before it freezes. */
 export const STYLE_SLIDES = 3;
@@ -15,6 +15,8 @@ export interface StyleSample {
   radii: number[];
   /** Colours in the page's own CSS variables. */
   vars: Record<string, string>;
+  /** Fonts embedded in the page as data: URLs. */
+  faces?: FontFace[];
   /** PPTX only: the theme, used where the slides themselves don't say. */
   theme?: { accents: string[]; heading: string; body: string };
 }
@@ -93,14 +95,20 @@ export function deriveTokens(samples: StyleSample[], tone: string): StyleTokens 
   const lefts = [...blocks].map((b) => b.left).filter((x) => x > 0).sort((a, b) => a - b);
   const radii = like.flatMap((s) => s.radii).sort((a, b) => a - b);
 
+  const fonts = {
+    heading: shortStack(font(titles) ?? theme?.heading, d.fonts.heading),
+    body: shortStack(font(plain) ?? theme?.body, d.fonts.body),
+    mono: d.fonts.mono,
+  };
+  // Only the families the tokens name, each weight and style once.
+  const faces = new Map(like.flatMap((s) => s.faces ?? []).filter((f) => `${fonts.heading},${fonts.body}`.includes(`"${f.family}"`))
+    .map((f) => [`${f.family}|${f.weight}|${f.style}`, f]));
+
   const within = (n: number, lo: number, hi: number) => Math.round(Math.min(hi, Math.max(lo, n)));
   return {
     colors: { bg, surface, text, muted, primary, accent, border: mix(bg, text, 0.15) },
-    fonts: {
-      heading: shortStack(font(titles) ?? theme?.heading, d.fonts.heading),
-      body: shortStack(font(plain) ?? theme?.body, d.fonts.body),
-      mono: d.fonts.mono,
-    },
+    fonts,
+    ...(faces.size && { fontFaces: [...faces.values()] }),
     type: { title: within(title, 40, 96), heading: within(heading, 28, 60), body: within(body, 24, 44), small: within(small, 18, 30) },
     spacing: { margin: within(lefts[0] ?? d.spacing.margin, 48, 160), gap: d.spacing.gap, radius: within(radii[Math.floor(radii.length / 2)] ?? 8, 0, 32) },
     tone,

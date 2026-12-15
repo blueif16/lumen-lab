@@ -56,7 +56,7 @@ export async function measureSlide(
     let style: StyleSample | null = null;
     if (opts.style) {
       const png = (await stage.page.screenshot({ timeout: 10_000 })).toString("base64");
-      style = { background: await within(stage.page.evaluate(mainColour, png), 8_000, "Reading the colours"), blocks: typeSummary(blocks), ...look };
+      style = { background: await within(stage.page.evaluate(mainColour, png), 8_000, "Reading the colours"), blocks: typeSummary(blocks), faces: await within(stage.frame.evaluate(embeddedFonts), 3_000, "Reading the fonts").catch(() => []), ...look };
     }
     return { ...shapes, style };
   } finally {
@@ -124,6 +124,22 @@ function typeSummary(blocks: RawBlock[]): StyleSample["blocks"] {
 // These are sent to Chromium as source text, so they can't use anything from outside themselves.
 
 const fontsReady = async () => void (await document.fonts.ready);
+
+/** The @font-face rules whose file is embedded in the page. */
+function embeddedFonts() {
+  const faces: { family: string; weight: string; style: string; src: string }[] = [];
+  for (const sheet of document.styleSheets) {
+    let rules: CSSRule[] = [];
+    try { rules = [...sheet.cssRules]; } catch { continue; } // a stylesheet from another site
+    for (const rule of rules) {
+      if (!(rule instanceof CSSFontFaceRule)) continue;
+      const get = (name: string) => rule.style.getPropertyValue(name).trim();
+      const src = /url\(\s*["']?(data:[^"')]+)["']?\s*\)/.exec(get("src"))?.[1];
+      if (src) faces.push({ family: get("font-family").replace(/^["']|["']$/g, ""), weight: get("font-weight") || "400", style: get("font-style") || "normal", src });
+    }
+  }
+  return faces;
+}
 
 function readPage(canvas: { width: number; height: number; slide: number | null }) {
   type Box = [number, number, number, number];

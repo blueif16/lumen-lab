@@ -103,6 +103,8 @@ export const copy = {
   },
   tree: {
     title: "Course map",
+    path: "Where you are",
+    slide: (label: string) => `Slide ${label}`,
     close: "Close the map",
     pending: "Building",
     failed: "Didn't work",

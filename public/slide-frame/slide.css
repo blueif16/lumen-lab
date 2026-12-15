@@ -1,0 +1,273 @@
+/* The kit that every generated slide is drawn with. Canvas: 1920 x 1080.
+   Colours, fonts and sizes come only from the variables in lib/slide-kit/tokens.ts, so a branch slide takes on the deck it
+   grew from. lib/slide-kit/templates.ts tells the model how to use these classes: change the two together.
+
+   How text stays off other text: the slide is a grid of rows, every block sits in its own cell, nothing in the kit is
+   placed by coordinates, and the body row can shrink. runtime.js sets --fit, which scales the body's type and spacing
+   together: up when there is little to say, down when there is a lot, with a floor that still reads on a laptop. */
+
+*, *::before, *::after { box-sizing: border-box; }
+html, body { margin: 0; width: 1920px; height: 1080px; overflow: hidden; background: var(--bg); color: var(--text); }
+body { font: 400 var(--fs-body)/1.45 var(--font-body); -webkit-font-smoothing: antialiased; }
+
+section[data-slide] {
+  --f: var(--fit, 1);
+  --f-head: calc(0.45 + 0.55 * min(1, var(--f)));
+  --t-body: max(21px, calc(var(--fs-body) * var(--f)));
+  --t-small: max(19px, calc(var(--fs-small) * var(--f)));
+  --t-term: calc(var(--t-body) * 1.1);
+  --g: calc(var(--gap) * var(--f));
+
+  display: grid;
+  grid-template: "title" auto "lead" auto "body" minmax(0, 1fr) "source" auto / minmax(0, 1fr);
+  width: 1920px;
+  height: 1080px;
+  padding: calc(var(--margin) * 0.72) var(--margin) calc(var(--margin) * 0.5);
+  overflow: hidden;
+  background: var(--bg);
+  overflow-wrap: break-word;
+  hyphens: manual;
+}
+
+/* ---------- what every slide has ---------- */
+
+section[data-slide] :is(h1, h2, h3, p, ul, ol, figure, table, pre, blockquote) { margin: 0; padding: 0; }
+section[data-slide] :is(h1, h2, h3) { font-family: var(--font-heading); text-wrap: balance; }
+section[data-slide] :is(ul, ol) { list-style: none; }
+
+section[data-slide] > h1 {
+  grid-area: title;
+  font-size: calc(var(--fs-title) * var(--fit-title, 1) * var(--f-head));
+  font-weight: 700;
+  line-height: 1.12;
+  letter-spacing: -0.012em;
+}
+section[data-slide] > .lead {
+  grid-area: lead;
+  max-width: 1600px;
+  margin-top: calc(var(--gap) * 0.5);
+  color: var(--muted);
+  font-size: calc(var(--fs-heading) * 0.84 * max(var(--f-head), var(--f)));
+  line-height: 1.36;
+  text-wrap: pretty;
+}
+section[data-slide] > .body {
+  grid-area: body;
+  position: relative;
+  display: grid;
+  gap: var(--g) calc(var(--gap) * 2);
+  align-content: start;
+  min-height: 0;
+  margin-top: calc(var(--gap) * 1.4 * var(--f-head));
+  font-size: var(--t-body);
+}
+section[data-slide] > .source {
+  grid-area: source;
+  margin-top: calc(var(--gap) * 0.75);
+  color: var(--muted);
+  font-size: var(--fs-small);
+  line-height: 1.3;
+}
+
+.body > p { max-width: 1320px; font-size: calc(var(--t-body) * 1.08); line-height: 1.5; text-wrap: pretty; }
+.body h2, .body h3 { font-size: var(--t-term); font-weight: 700; line-height: 1.28; }
+.body strong, .body b { font-weight: 700; }
+.body small { color: var(--muted); font-size: var(--t-small); }
+.body code { padding: 0.08em 0.3em; border-radius: calc(var(--radius) * 0.4); background: var(--primary-soft); font: 0.92em/1.4 var(--font-mono); }
+.body pre { padding: calc(var(--g) * 0.8) var(--g); border-radius: var(--radius); background: var(--surface); box-shadow: inset 0 0 0 1px var(--border); white-space: pre-wrap; }
+.body pre code { padding: 0; background: none; }
+
+/* The one sentence to remember. It sits under the content of any template. */
+section[data-slide] .body > .takeaway {
+  max-width: none;
+  grid-column: 1 / -1;
+  padding: calc(var(--g) * 0.7) calc(var(--gap) * 1.1);
+  border-radius: var(--radius);
+  background: var(--primary);
+  color: var(--on-primary);
+  font-size: calc(var(--t-body) * 1.12);
+  line-height: 1.38;
+}
+.takeaway code { background: none; }
+
+/* ---------- points: concept_bullets, and beside a diagram ---------- */
+
+.points { display: grid; align-content: start; }
+.points > li { padding: calc(var(--g) * 0.8) 0; border-top: 2px solid var(--border); }
+.points > li:first-child { border-top: 0; padding-top: 0; }
+.points h3 { color: var(--primary-ink); }
+
+.concept_bullets > .body:has(> aside) { grid-template-columns: minmax(0, 1.9fr) minmax(0, 1fr); }
+.concept_bullets .points > li:has(> h3) {
+  display: grid;
+  grid-template-columns: minmax(0, 0.4fr) minmax(0, 1fr);
+  column-gap: calc(var(--gap) * 1.2);
+  align-items: baseline;
+}
+.concept_bullets .points > li > :not(h3) { grid-column: 2; }
+.concept_bullets .points > li > h3 { grid-column: 1; }
+
+.body aside {
+  align-self: start;
+  display: grid;
+  gap: calc(var(--g) * 0.5);
+  padding: calc(var(--g) * 1.1);
+  border-radius: var(--radius);
+  background: var(--primary-soft);
+}
+
+/* ---------- concept_diagram ---------- */
+
+.concept_diagram > .body { grid-template: minmax(0, 1fr) / minmax(0, 1fr); align-content: stretch; }
+.concept_diagram > .body:has(> .points) { grid-template-columns: minmax(0, 1.95fr) minmax(0, 1fr); }
+.concept_diagram > .body:has(> .takeaway) { grid-template-rows: minmax(0, 1fr) auto; }
+.concept_diagram .points { align-content: safe center; }
+.concept_diagram .points h3 { margin-bottom: 0.2em; }
+
+.body figure { display: flex; flex-direction: column; gap: calc(var(--g) * 0.6); min-width: 0; min-height: 0; }
+/* The floor keeps labels readable: when there is too much text around a drawing, the text gives way first. */
+.body figure > :is(svg, canvas) { flex: 1 1 0; width: 100%; min-height: 400px; }
+.body figcaption { color: var(--muted); font-size: var(--t-small); line-height: 1.35; }
+
+/* Drawing classes. Sizes are in viewBox units, and the templates ask for a viewBox of 1000 x 600, which is close to 1:1. */
+.body svg { display: block; overflow: visible; }
+.body svg text { fill: var(--text); font-family: var(--font-body); font-size: 26px; }
+.body svg text.small { fill: var(--muted); font-size: 21px; }
+.body svg text.big { font-size: 36px; font-weight: 700; }
+.body svg text.mid { text-anchor: middle; }
+.body svg text.end { text-anchor: end; }
+.body svg text.on-primary { fill: var(--on-primary); }
+.body svg text.on-accent { fill: var(--on-accent); }
+.body svg text.primary { fill: var(--primary-ink); }
+.body svg text.accent { fill: var(--accent-ink); }
+.fill-primary { fill: var(--primary); }
+.fill-accent { fill: var(--accent); }
+.fill-primary-soft { fill: var(--primary-soft); stroke: var(--primary); stroke-width: 2px; }
+.fill-accent-soft { fill: var(--accent-soft); stroke: var(--accent); stroke-width: 2px; }
+.fill-plain { fill: var(--surface); stroke: var(--muted); stroke-width: 2px; }
+.line, .line-primary, .line-accent { fill: none; stroke: var(--muted); stroke-width: 3px; stroke-linecap: round; stroke-linejoin: round; }
+.line-primary { stroke: var(--primary-line); stroke-width: 5px; }
+.line-accent { stroke: var(--accent-line); stroke-width: 5px; }
+.dash { stroke-dasharray: 4 12; }
+
+/* ---------- worked_example ---------- */
+
+.steps { counter-reset: step; display: grid; }
+.steps > li {
+  counter-increment: step;
+  display: grid;
+  grid-template-columns: 2.6em minmax(0, 1.15fr) minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+  column-gap: var(--gap);
+  padding: calc(var(--g) * 0.75) 0;
+  border-top: 2px solid var(--border);
+}
+.steps > li:first-child { border-top: 0; padding-top: 0; }
+.steps > li::before {
+  content: counter(step);
+  grid-area: 1 / 1 / 3 / 2;
+  color: var(--primary-ink);
+  font: 700 calc(var(--t-body) * 1.7)/1 var(--font-heading);
+  font-variant-numeric: lining-nums;
+}
+.steps > li > * { grid-column: 2; }
+.steps > li > h3 { align-self: start; }
+.steps > li:not(:has(> .work)) > * { grid-column: 2 / 4; }
+.steps > li > .work {
+  grid-area: 1 / 3 / 3 / 4;
+  align-self: start;
+  justify-self: stretch;
+  font-size: calc(var(--t-body) * 1.1);
+  line-height: 1.5;
+}
+/* Several lines of working go below each other, beside the text. */
+.steps > li:has(> .work ~ .work) { grid-auto-flow: dense; grid-template-rows: none; }
+.steps > li:has(> .work ~ .work) > .work { grid-area: auto / 3; }
+
+/* ---------- comparison ---------- */
+
+.body table { width: 100%; border-collapse: collapse; table-layout: fixed; text-align: left; }
+.body :is(th, td) { padding: calc(var(--g) * 0.75) var(--gap) calc(var(--g) * 0.75) 0; border-top: 2px solid var(--border); vertical-align: top; font-weight: 400; overflow-wrap: break-word; }
+.body thead th { padding-top: calc(var(--g) * 0.5); border-top: 0; color: var(--text); font: 700 calc(var(--t-body) * 1.25)/1.25 var(--font-heading); }
+.body tbody th { color: var(--muted); }
+.comparison table :is(th, td):first-child:not(:only-child) { width: 19%; }
+.comparison thead th:nth-child(2) { border-top: 8px solid var(--primary); }
+.comparison thead th:nth-child(3) { border-top: 8px solid var(--accent); }
+.comparison thead th:nth-child(4) { border-top: 8px solid var(--muted); }
+
+/* ---------- check_question ---------- */
+/* Question on the left, options on the right. The reason for an option opens under the question, in a cell that is always
+   kept free for it, so opening one never moves anything. */
+
+.check_question > .body {
+  grid-template: "question options" auto "reason options" minmax(0, 1fr) / minmax(0, 1fr) minmax(0, 1.08fr);
+  align-content: stretch;
+  column-gap: calc(var(--gap) * 2.6);
+}
+.check_question .question { grid-area: question; max-width: none; font-size: calc(var(--t-body) * 1.28); line-height: 1.4; }
+.options { grid-area: options; counter-reset: option; display: grid; align-content: start; gap: calc(var(--g) * 0.6); }
+.options > details { counter-increment: option; }
+/* Not a grid: an option can mix words and formulas, and each piece would get a cell of its own. The letter hangs in the padding. */
+.body summary {
+  position: relative;
+  display: block;
+  padding: calc(var(--g) * 0.75) calc(var(--gap) * 0.9 + 1.5em) calc(var(--g) * 0.75) calc(var(--gap) * 0.9 + 1.5em);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: inset 0 0 0 2px var(--border);
+  font-size: calc(var(--t-body) * 1.06);
+  line-height: 1.36;
+  cursor: pointer;
+  list-style: none;
+}
+.body summary::-webkit-details-marker { display: none; }
+.body summary::before { content: counter(option, upper-alpha); display: inline-block; width: 1.5em; margin-left: -1.5em; color: var(--primary-ink); font-family: var(--font-heading); font-weight: 700; }
+.body summary::after { content: ""; position: absolute; right: calc(var(--gap) * 0.9); font-weight: 700; }
+.body summary:hover { box-shadow: inset 0 0 0 3px var(--primary); }
+.body details[open] > summary { background: var(--accent-soft); box-shadow: inset 0 0 0 3px var(--accent); }
+.body details[open] > summary::after { content: "\2715"; color: var(--accent-ink); }
+.body details.right[open] > summary { background: var(--primary); box-shadow: none; color: var(--on-primary); }
+.body details.right[open] > summary::before { color: inherit; }
+.body details.right[open] > summary::after { content: "\2713"; color: inherit; }
+/* A single option is an open question with an answer to reveal, so it takes no letter and no verdict. */
+.body details:only-child > summary { padding-inline: calc(var(--gap) * 0.9); }
+.body details:only-child > summary::before, .body details:only-child > summary::after { content: none !important; }
+.check_question .options > details[open]::details-content {
+  position: absolute;
+  grid-area: reason;
+  inset: calc(var(--g) * 0.4) 0 auto 0;
+  padding: calc(var(--g) * 0.8) calc(var(--gap) * 0.9);
+  border-radius: var(--radius);
+  background: var(--accent-soft);
+}
+.check_question .options > details[open]:is(.right, :only-child)::details-content { background: var(--primary-soft); }
+.options > details p + p { margin-top: 0.5em; }
+
+/* ---------- controls ---------- */
+
+.controls { display: grid; gap: calc(var(--g) * 0.5); }
+.controls label { display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(4.5em, auto); align-items: center; gap: var(--gap); }
+.controls output { font-weight: 700; font-variant-numeric: tabular-nums; text-align: right; }
+.body input[type="range"] { appearance: none; width: 100%; height: 44px; margin: 0; background: none; cursor: pointer; }
+.body input[type="range"]::-webkit-slider-runnable-track { height: 10px; border-radius: 5px; background: var(--border); }
+.body input[type="range"]::-moz-range-track { height: 10px; border-radius: 5px; background: var(--border); }
+.body input[type="range"]::-webkit-slider-thumb { appearance: none; width: 38px; height: 38px; margin-top: -14px; border: 4px solid var(--bg); border-radius: 50%; background: var(--primary-ink); }
+.body input[type="range"]::-moz-range-thumb { width: 30px; height: 30px; border: 4px solid var(--bg); border-radius: 50%; background: var(--primary-ink); }
+.body :is(button, select, input:not([type="range"], [type="checkbox"], [type="radio"])) {
+  min-height: 60px;
+  padding: 0.35em 1em;
+  border: 2px solid var(--primary-ink);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+}
+.body button { justify-self: start; cursor: pointer; font-weight: 700; }
+.body button:hover { background: var(--primary); color: var(--on-primary); }
+.body :focus-visible { outline: 4px solid var(--accent-ink); outline-offset: 4px; }
+
+/* ---------- maths ---------- */
+
+.katex { font-size: 1.12em; }
+.body .katex-display { margin: 0.35em 0; text-align: left; }
+.body .katex-display > .katex { text-align: left; }
