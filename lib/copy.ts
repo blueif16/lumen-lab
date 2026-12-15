@@ -58,6 +58,7 @@ export const copy = {
   },
   deck: {
     tree: "Tree", chat: "Chat", question: "Ask",
+    fullScreen: "Full screen", leaveFullScreen: "Leave full screen",
     previous: "Previous slide", next: "Next slide",
     backTo: (label: string) => `Back to slide ${label}`,
     continueTo: (label: string) => `Continue to slide ${label}`,

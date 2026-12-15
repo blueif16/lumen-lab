@@ -212,6 +212,17 @@ export interface TreeNode {
   answers: Answer[];
 }
 
+/** A question the student asked, kept so the chat still makes sense after a reload. */
+export interface SavedAsk {
+  eventId: string;
+  nodeId: string;
+  source: AskEvent["source"];
+  preset: Preset | null;
+  question: string | null;
+  selection: Selection;
+  createdAt: number;
+}
+
 export interface SessionView {
   id: string;
   courseId: string;
@@ -221,6 +232,8 @@ export interface SessionView {
   updateAvailable: boolean;
   tokens: StyleTokens;
   nodes: TreeNode[];
+  /** Oldest first. */
+  asks: SavedAsk[];
 }
 
 /* ---------- SSE: POST /api/sessions/:id/ask ---------- */
