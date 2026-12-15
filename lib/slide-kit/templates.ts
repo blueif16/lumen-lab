@@ -37,36 +37,53 @@ Explains one idea in 3 to 5 points. Each \`<h3>\` is 1 to 4 words and each \`<p>
 ### concept_diagram
 A drawing with up to 3 points beside it, each \`<p>\` up to 15 words. Leave out \`.points\` and the drawing takes the full width.
 
+**Boxes and arrows**, for parts that act on each other: steps, causes, who passes what to whom. You name the boxes and say what leads to what. The page places and draws them.
+
 \`\`\`html
 <div class="body">
 <figure>
-<svg viewBox="0 0 1000 600" role="img"><title>Water moves from the tank to the tap</title>
-<!-- labels: Tank, 4 big, box 300. Tap, 3 big, circle 260. 3 m of height, 13, free from 430 to 990. the pipe carries 3 litres a minute, 34 small, free from 40 to 640. -->
-<rect class="fill-primary-soft" x="40" y="60" width="300" height="300" rx="12"/>
-<text class="big mid" x="190" y="220">Tank</text>
-<path class="line-primary" d="M190 360V500H640"/>
-<path class="line-accent arrow" d="M400 340V190"/>
-<text class="accent" x="430" y="265">3 m of height</text>
-<circle class="fill-primary" cx="790" cy="440" r="130"/>
-<text class="big mid on-primary" x="790" y="452">Tap</text>
-<text class="small mid" x="420" y="545">the pipe carries 3 litres a minute</text>
-</svg>
-<figcaption>One short caption, if it needs one.</figcaption>
+<div class="flow">
+<div class="box" id="rain"><b>Rain</b></div>
+<div class="group"><h3>In the cellar</h3>
+<div class="box key" id="tank"><b>Tank</b><small>holds 2000 litres</small></div>
+<div class="box" id="filter"><b>Filter</b></div>
+</div>
+<div class="box" id="tap"><b>Garden tap</b></div>
+<ul class="arrows">
+<li data-from="rain" data-to="tank">down the gutter</li>
+<li data-from="tank" data-to="filter"></li>
+<li data-from="filter" data-to="tap">pumped up</li>
+<li data-from="filter" data-to="tank" class="dash">too dirty</li>
+</ul>
+</div>
+<figcaption>A short caption, if needed.</figcaption>
 </figure>
 <ul class="points">
-<li><h3>Higher tank</h3><p>The water pushes harder, so more comes out each minute.</p></li>
+<li><h3>Dirty water goes round</h3><p>The filter sends it back until it runs clear.</p></li>
 </ul>
 </div>
 \`\`\`
 
-Drawing rules:
-- Always use \`viewBox="0 0 1000 600"\`, fill it nearly to the edges, and start with a \`<title>\` that says what the drawing shows.
-- Colour only with classes. Fills: \`fill-primary\`, \`fill-accent\`, \`fill-primary-soft\`, \`fill-accent-soft\`, \`fill-plain\`. Lines: \`line\` (grey), \`line-primary\`, \`line-accent\`; add \`dash\` for a dashed line and \`arrow\` for an arrowhead at the end.
-- Text is 26 units high, \`small\` is 21 and \`big\` is 36. \`mid\` centres it on x, \`end\` ends it at x. On a strong fill add \`on-primary\` or \`on-accent\`. To match a line, use \`primary\` or \`accent\`.
-- Text doesn't wrap. So before you draw, list every label in a comment, as in the example: its words, how many letters they are, and the width you give it. The style guide lists the width for each number of letters. If there isn't that much room, use fewer words or two lines. Then draw each box as wide as you wrote down.
-- What belongs to a shape is written inside it, name first and notes under it, so make the shape tall enough: 40 for each line and 20 more.
-- Outside the shapes there are only labels of arrows. On a level arrow the label goes 14 above it, and the gap between the two shapes has to be as wide as the label needs. On an upright arrow it starts 14 to the right of it. No line runs through a label.
-- Lines of text are 40 apart vertically. Everything, labels too, stays between 10 and 990 across and 10 and 590 down. Draw labels last.
+- 3 to 8 boxes, in the order a reader meets them. Each has its own \`id\`, a name of up to 4 words and, if needed, a note of up to 6.
+- Each \`<li>\` is one arrow, with a label of up to 4 words or none. \`dash\` makes it dashed. Arrows may also lead back.
+- \`key\` marks the one box the slide is about. \`accent\` marks boxes of a second kind.
+- \`group\` draws a named frame around boxes that belong together.
+
+**A picture**, when the thing has a shape, a place or a scale: a cell, a map, a curve, a chart. The \`<figure>\` then holds:
+
+\`\`\`html
+<svg viewBox="0 0 1000 600" role="img"><title>Water stands 3 m high in the tank</title>
+<rect class="fill-primary-soft" x="300" y="60" width="400" height="480" rx="12"/>
+<path class="line-accent arrow" d="M760 540V180"/>
+<text class="accent" x="785" y="365">3 m</text>
+<text class="big mid" x="500" y="320">Tank</text>
+</svg>
+\`\`\`
+
+- Always use this \`viewBox\`, fill it nearly to the edges, and start with a \`<title>\` that says what the drawing shows.
+- Colour only with classes. Fills: \`fill-primary\`, \`fill-accent\`, \`fill-primary-soft\`, \`fill-accent-soft\`, \`fill-plain\`. Lines: \`line\` (grey), \`line-primary\`, \`line-accent\`, with \`dash\` or \`arrow\`.
+- Text is 26 units high, \`small\` is 21 and \`big\` is 36. \`mid\` centres it on x, \`end\` ends it at x. On a strong fill add \`on-primary\` or \`on-accent\`.
+- Text doesn't wrap, and 10 letters are about 160 wide. A label goes inside a shape that is wider than it, or beside the thing where nothing else is drawn. Draw labels last.
 - Plot points from the real numbers. With more than about 12 marks, draw them in a script.
 
 ### worked_example
@@ -118,19 +135,19 @@ For an open question, use a single \`<details><summary>Show the answer</summary>
 Add one only when moving a value teaches something. Whatever it changes in the drawing gets an \`id\`. The slider goes at the end of \`<figure>\`, and the script goes last, just before \`</section>\`. The slide must already look right before anyone touches it.
 
 \`\`\`html
-<path id="jet" class="line-accent arrow" d="M400 340V190"/>
-<text id="high" class="accent" x="430" y="265">3 m of height</text>
+<path id="rise" class="line-accent arrow" d="M760 540V180"/>
+<text id="high" class="accent" x="785" y="365">3 m</text>
 \`\`\`
 \`\`\`html
-<div class="controls"><label>Tank height <input type="range" id="h" min="1" max="6" value="3"><output id="out"></output></label></div>
+<div class="controls"><label>Water height <input type="range" id="h" min="1" max="4" value="3"><output id="out"></output></label></div>
 \`\`\`
 \`\`\`html
 <script>
 const h = document.getElementById("h");
 function draw() {
   document.getElementById("out").textContent = h.value + " m";
-  document.getElementById("high").textContent = h.value + " m of height";
-  document.getElementById("jet").setAttribute("d", "M400 340V" + (340 - h.value * 50));
+  document.getElementById("high").textContent = h.value + " m";
+  document.getElementById("rise").setAttribute("d", "M760 540V" + (540 - h.value * 120));
 }
 h.oninput = draw;
 draw();

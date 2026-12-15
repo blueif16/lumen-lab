@@ -5,7 +5,7 @@ import { type Browser, type Frame, type Page } from "playwright";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { CANVAS, type FrameReport, type FrameSelection, type SlideFrameProps } from "../../lib/types";
 import type { Harness } from "./harness/main";
-import { DECKS, filled, SHORT, slide, SLIDER } from "./harness/samples";
+import { DECKS, filled, PICTURE, SHORT, slide, SLIDER } from "./harness/samples";
 import { launch, startHarness } from "./harness/server";
 
 type Win = Window & { harness: Harness };
@@ -78,7 +78,7 @@ const messages = (r: FrameReport) => r.issues.map((i) => i.message).join("\n");
 describe("slides that are fine pass the check", () => {
   for (const [deck, tokens] of Object.entries(DECKS)) {
     it(`every template, short and filled to its limits, in the ${deck} deck`, async () => {
-      for (const set of [SHORT, filled(1)]) {
+      for (const set of [{ ...SHORT, picture: PICTURE }, filled(1)]) {
         for (const [name, html] of Object.entries(set)) {
           const { report } = await show(html, { tokens });
           expect(report.issues, `${name} ${deck}`).toEqual([]);
@@ -95,7 +95,10 @@ describe("slides that are fine pass the check", () => {
     "labels on top of bars": slide("concept_diagram", svg(bars)),
     "labels that let clicks through to the bar": slide("concept_diagram", svg(bars.replaceAll("<text ", '<text pointer-events="none" '))),
     "a see-through shape over a label": slide("concept_diagram", svg('<text x="200" y="300">under the tint</text><rect x="100" y="200" width="500" height="200" fill="red" fill-opacity="0.2"/>')),
-    "a line through a label": slide("concept_diagram", svg('<text x="200" y="300">crossed by a line</text><path class="line-accent" d="M100 292H600"/>')),
+    "a line hidden behind the shape its label is on": slide("concept_diagram", svg('<path class="line" d="M100 292H700"/><rect class="fill-primary-soft" x="180" y="240" width="300" height="100"/><text class="mid" x="330" y="300">the pump</text>')),
+    "a box in front of a band, with its label": slide("concept_diagram", svg('<rect class="fill-plain" x="0" y="270" width="1000" height="60"/><rect class="fill-primary" x="400" y="200" width="200" height="200"/><text class="mid on-primary" x="500" y="275">Pump</text>')),
+    "labels in shapes that overlap": slide("concept_diagram", svg('<circle class="fill-primary-soft" cx="400" cy="300" r="200"/><circle class="fill-accent-soft" cx="600" cy="300" r="200" fill-opacity="0.4"/><text class="mid" x="300" y="300">A</text><text class="mid" x="500" y="300">both</text><text class="mid" x="700" y="300">B</text>')),
+    "a label just above its line": slide("concept_diagram", svg('<path class="line arrow" d="M100 300H600"/><text class="mid" x="350" y="286">goes there</text>')),
     "a shape a little wider than its drawing": slide("concept_diagram", svg('<text x="500" y="300">the box</text><rect class="fill-plain" x="-20" y="-20" width="1040" height="640"/><text x="500" y="340">inside it</text>'.replace(/(<text x="500" y="300">.*?<\/text>)(.*)/, "$2$1"))),
     "slanted axis labels": slide("concept_diagram", svg([0, 1, 2, 3, 4, 5].map((i) => `<text transform="translate(${100 + i * 60} 300) rotate(45)">Category ${i}</text>`).join(""))),
     "an axis title on its side": slide("concept_diagram", svg(`${bars}<text class="mid" transform="translate(30 300) rotate(-90)">kilograms</text>`)),
@@ -132,6 +135,10 @@ describe("slides that are broken are caught", () => {
     "colliding labels": [slide("concept_diagram", svg('<text x="100" y="300">the first label</text><text x="160" y="306">the second label</text>')), /Two texts overlap/],
     "a bar drawn over its label": [slide("concept_diagram", svg('<text x="200" y="300">hidden label</text><rect class="fill-accent" x="150" y="200" width="400" height="200"/>')), /hidden behind another element: <text>/],
     "an option whose reason doesn't fit": [slide("check_question", `<p class="question">Which?</p><div class="options"><details><summary>This one</summary><p>${"a very long reason ".repeat(120)}</p></details><details><summary>That one</summary><p>No.</p></details></div>`), /too much on the slide/],
+    "a label crossed by a line": [slide("concept_diagram", svg('<text x="200" y="300">crossed by a line</text><path class="line-accent" d="M100 292H600"/>')), /A line runs through the label "crossed by a line", which is \d+ wide and reaches from x 200/],
+    "a label wider than its shape": [slide("concept_diagram", svg('<rect class="fill-plain" x="400" y="250" width="100" height="80"/><text class="mid" x="450" y="300">far too many words</text>')), /"far too many words" is \d+ wide and sticks \d+ out of its <rect>, which has 100 there/],
+    "a label across the edge of its shape": [slide("concept_diagram", svg('<rect class="fill-plain" x="100" y="200" width="500" height="200"/><text x="520" y="300">half outside</text>')), /"half outside", which reaches from x 520 to \d+, crosses the edge of a <rect>, which reaches from 100 to 600/],
+    "a label on the edge of another shape": [slide("concept_diagram", svg('<rect class="fill-plain" x="400" y="200" width="300" height="200"/><text x="460" y="300" class="end">beside and on it</text>')), /"beside and on it", which reaches from x \d+ to 460, lies on the edge of a <rect> that reaches from 400 to 700/],
     "a formula with a mistake": [slide("concept_bullets", "<p>So $\\frac{1}{$ is wrong, and $\\notacommand{2}$ too.</p>"), /formula can't be read: \\notacommand/],
   };
   it.each(Object.entries(layout))("layout: %s", async (_, [html, message]) => {
@@ -249,8 +256,9 @@ describe("a hostile slide", () => {
   });
 });
 
+const near = (bbox: number[], px: number[], by = 8) => bbox.forEach((n, i) => expect(Math.abs(n * (i % 2 ? CANVAS.height : CANVAS.width) - px[i]), `edge ${i}: ${n}`).toBeLessThan(by));
+
 describe("pointing at a slide", () => {
-  const near = (bbox: number[], px: number[], by = 8) => bbox.forEach((n, i) => expect(Math.abs(n * (i % 2 ? CANVAS.height : CANVAS.width) - px[i]), `edge ${i}: ${n}`).toBeLessThan(by));
 
   it("a click picks the paragraph, with its box and text", async () => {
     const { frame } = await show(SHORT.concept_bullets);
@@ -261,27 +269,25 @@ describe("pointing at a slide", () => {
     near(s!.bbox, text);
   });
   it("a click on a drawing picks the whole drawing with its labels", async () => {
-    const { frame } = await show(SHORT.concept_diagram);
-    for (const part of ["circle", "rect"]) {
-      await clickOn(frame, part, 0.1); // beside the label in the middle
-      const [s] = await selections();
-      expect(s!.text).toMatch(/^Water moves from the tank to the tap\n/);
-      expect(s!.text).toContain("3 m of height");
-      const b = await boxOf(frame, "figure svg");
-      near(s!.bbox, [b.x, b.y, b.x + b.w, b.y + b.h]);
-    }
+    const { frame } = await show(PICTURE);
+    await clickOn(frame, "rect", 0.1); // beside the label in the middle
+    const [s] = await selections();
+    expect(s!.text).toMatch(/^Water stands 3 m high in the tank\n/);
+    expect(s!.text).toContain("3 m\nTank");
+    const b = await boxOf(frame, "figure svg");
+    near(s!.bbox, [b.x, b.y, b.x + b.w, b.y + b.h]);
   });
   it("a drawing as wide as the slide can still be picked", async () => {
-    const html = SHORT.concept_diagram.replace(/<p class="(lead|source)">.*?<\/p>|<ul class="points">[\s\S]*?<\/ul>|<figcaption>.*?<\/figcaption>/g, "");
+    const html = PICTURE.replace(/<p class="(lead|source)">.*?<\/p>|<ul class="points">[\s\S]*?<\/ul>|<figcaption>.*?<\/figcaption>/g, "");
     const { frame } = await show(html, { tokens: DECKS.loud });
-    await clickOn(frame, "circle", 0.1);
-    expect((await selections())[0]!.text).toContain("3 m of height");
+    await clickOn(frame, "rect", 0.1);
+    expect((await selections())[0]!.text).toContain("3 m\nTank");
   });
   it("a click on a label in a drawing picks the label", async () => {
-    const { frame } = await show(SHORT.concept_diagram);
+    const { frame } = await show(PICTURE);
     await clickOn(frame, "svg text.accent");
     const [s] = await selections();
-    expect(s!.text).toBe("3 m of height");
+    expect(s!.text).toBe("3 m");
     const b = await boxOf(frame, "svg text.accent");
     near(s!.bbox, [b.x, b.y, b.x + b.w, b.y + b.h]);
     // Diagram tools such as Mermaid put HTML labels into the drawing.
@@ -517,6 +523,15 @@ describe("what the kit puts right by itself", () => {
     await page.evaluate(() => { document.getElementById("app")!.style.display = ""; });
     await expect.poll(reports).toMatchObject([{ ok: true, issues: [] }]);
   });
+  it("makes a label a little smaller when it almost fits its shape, and never bigger", async () => {
+    const label = (x: number, cls: string, words: string) => `<text class="${cls}" x="${x}" y="300">${words}</text>`;
+    const { frame, report } = await show(slide("concept_diagram", `<figure><svg viewBox="0 0 1000 600"><title>Shapes</title><rect class="fill-plain" x="50" y="200" width="200" height="200"/>${label(150, "mid", "seventeen letters")}<rect class="fill-plain" x="300" y="200" width="300" height="200"/>${label(301, "", "at the edge")}<rect class="fill-plain" x="650" y="200" width="300" height="200"/>${label(800, "mid", "roomy")}</svg></figure>`), { tokens: DECKS.dark });
+    const sizes = await frame.evaluate(() => [...document.querySelectorAll("svg text")].map((t) => parseFloat(getComputedStyle(t).fontSize)));
+    expect(sizes[0]).toBeLessThan(26);
+    expect(sizes[0]).toBeGreaterThan(18);
+    expect(sizes.slice(1)).toEqual([26, 26]);
+    expect(report.issues).toEqual([]);
+  });
   it("several lines of working in one step go below each other", async () => {
     const { report, frame } = await show(slide("worked_example", `<ol class="steps"><li><h3>Add</h3><p>Both parts of the trip.</p><p class="work">$30 + 50 = 80$ km</p><p class="work">$\\dfrac{80}{2} = 40$ km/h</p><p class="work">so 40 km/h</p></li><li><h3>Check</h3><p>It's between the two speeds.</p></li></ol>`));
     expect(report.issues).toEqual([]);
@@ -530,6 +545,101 @@ describe("what the kit puts right by itself", () => {
     const right = await place(SHORT.concept_bullets);
     const source = '<p class="source">From slide 4</p>';
     expect(await place(SHORT.concept_bullets.replace(source, "").replace("</aside>", `</aside>${source}`))).toEqual(right);
+    expect(await place(SHORT.concept_bullets.replace(source, "").replace("</aside>", `${source}</aside>`))).toEqual(right);
+  });
+});
+
+describe("boxes and arrows", () => {
+  const box = (id: string, name: string, note = "", kind = "") => `<div class="box ${kind}" id="${id}"><b>${name}</b>${note && `<small>${note}</small>`}</div>`;
+  const arrow = (from: string, to: string, label = "", kind = "") => `<li data-from="${from}" data-to="${to}" class="${kind}">${label}</li>`;
+  const flow = (boxes: string, arrows: string, rest = "") => slide("concept_diagram", `<figure><div class="flow">${boxes}<ul class="arrows">${arrows}</ul></div></figure>${rest}`);
+  const POINTS = '<ul class="points"><li><h3>First point</h3><p>Something to know about this drawing, in one sentence.</p></li><li><h3>Second point</h3><p>Another thing that the arrows alone don\'t say.</p></li></ul>';
+  const SHAPES: Record<string, string> = {
+    "a chain": flow(box("a", "Dough", "soft and wet") + box("b", "Dry skin", "above 100 °C", "key") + box("c", "Brown crust"), arrow("a", "b", "water boils off") + arrow("b", "c", "sugars brown"), POINTS),
+    "a long chain": flow([..."abcdefgh"].map((c, i) => box(c, `Station ${i + 1}`, "a few minutes")).join(""), [..."abcdefg"].map((c, i) => arrow(c, "abcdefgh"[i + 1], i % 2 ? "" : "by train")).join(""), POINTS),
+    "a split and a merge": flow(box("a", "Course") + box("b", "Exam", "two hours, on paper") + box("c", "Project", "in pairs, at home") + box("d", "Grade", "", "key"), arrow("a", "b", "in week 9") + arrow("a", "c", "from week 3") + arrow("b", "d", "counts half") + arrow("c", "d", "counts half")),
+    "a loop back to an earlier box": flow(box("a", "Thermostat", "compares with 20 °C", "key") + box("b", "Heater") + box("c", "Room", "warms up slowly"), arrow("a", "b", "switches") + arrow("b", "c", "gives heat") + arrow("c", "a", "measured temperature", "dash"), POINTS),
+    "boxes in a named frame": flow(`${box("a", "Guest")}${box("b", "Waiter", "writes it down")}<div class="group"><h3>Kitchen</h3>${box("c", "Chef", "plans the order", "key")}${box("d", "Cold station")}${box("e", "Hot station", "", "accent")}</div>`, arrow("a", "b", "orders") + arrow("b", "c", "passes the note") + arrow("c", "d", "salad first") + arrow("c", "e", "fish last") + arrow("c", "b", "plate is ready") + arrow("b", "a", "brings the food")),
+    "a word that is longer than a box is wide": flow(box("a", "Donaudampfschifffahrtsgesellschaft") + box("b", "Photosynthesis", "in the chloroplasts") + box("c", "Sugar"), arrow("a", "b") + arrow("b", "c", "electroencephalography"), POINTS),
+  };
+  /** Everything that must stay clear of each other, as the page came out. */
+  const parts = (frame: Frame) => frame.evaluate(() => {
+    const r = (el: Element) => { const b = el.getBoundingClientRect(); return { l: b.left, t: b.top, r: b.right, b: b.bottom }; };
+    const words = (el: Element) => { const g = document.createRange(); g.selectNodeContents(el); const b = g.getBoundingClientRect(); return { l: b.left, t: b.top, r: b.right, b: b.bottom }; };
+    const name = (el: Element) => el.textContent!.trim();
+    return {
+      flow: r(document.querySelector(".flow")!),
+      boxes: [...document.querySelectorAll(".flow .box")].map((el) => ({ name: name(el), ...r(el), words: [...el.children].map(words) })),
+      labels: [...document.querySelectorAll(".flow .arrows > li")].filter((el) => name(el)).map((el) => ({ name: name(el), ...words(el) })),
+      wires: [...document.querySelectorAll<SVGPathElement>(".flow .wires path")].map((p) => {
+        const m = p.getScreenCTM()!;
+        return Array.from({ length: 200 }, (_, i) => p.getPointAtLength((p.getTotalLength() * i) / 199).matrixTransform(m)).map((q) => [q.x, q.y]);
+      }),
+    };
+  });
+  type Box = { l: number; t: number; r: number; b: number };
+  const meets = (a: Box, b: Box, by = 1) => a.l < b.r - by && b.l < a.r - by && a.t < b.b - by && b.t < a.b - by;
+
+  for (const [deck, tokens] of Object.entries(DECKS)) {
+    it(`keeps words in their box and lines off the words, in the ${deck} deck`, async () => {
+      for (const [name, html] of Object.entries(SHAPES)) {
+        const { report, frame } = await show(html, { tokens });
+        expect(report.issues, name).toEqual([]);
+        const p = await parts(frame);
+        const wrong: string[] = [];
+        const all = [...p.boxes, ...p.labels];
+        all.forEach((a, i) => all.slice(i + 1).forEach((b) => meets(a, b) && wrong.push(`${a.name} on ${b.name}`)));
+        for (const b of p.boxes) for (const w of b.words) if (w.l < b.l + 6 || w.r > b.r - 6 || w.t < b.t + 2 || w.b > b.b - 2) wrong.push(`words reach the edge of ${b.name}`);
+        for (const a of all) if (a.l < p.flow.l - 1 || a.r > p.flow.r + 1 || a.t < p.flow.t - 1 || a.b > p.flow.b + 1) wrong.push(`${a.name} is outside`);
+        for (const w of p.wires) for (const a of all) if (w.some(([x, y]) => x > a.l + 1 && x < a.r - 1 && y > a.t + 1 && y < a.b - 1)) wrong.push(`a line runs through ${a.name}`);
+        expect(wrong, `${name} ${deck}`).toEqual([]);
+        expect(p.wires.length, name).toBe(html.split("data-from").length - 1);
+      }
+    }, 60_000);
+  }
+
+  it("draws each arrow from its box to the other", async () => {
+    const { frame } = await show(SHAPES["a chain"]);
+    const { boxes, wires } = await parts(frame);
+    wires.forEach((w, i) => {
+      for (const [[x, y], b] of [[w[0], boxes[i]], [w.at(-1)!, boxes[i + 1]]] as const) {
+        expect(Math.max(b.l - x, x - b.r, b.t - y, y - b.b), boxes[i].name).toBeLessThan(12);
+      }
+    });
+  });
+  it("puts the points below when that makes the drawing bigger", async () => {
+    const { frame } = await show(SHAPES["a chain"]);
+    const [drawing, points] = [await boxOf(frame, ".flow"), await boxOf(frame, ".points")];
+    expect(points.y).toBeGreaterThanOrEqual(drawing.y + drawing.h);
+  });
+  it("a click on a box picks the box, and one beside the boxes picks the drawing", async () => {
+    const { frame } = await show(SHORT.concept_diagram);
+    await clickOn(frame, "#tank b");
+    const [s] = await selections();
+    expect(s!.text).toBe("Tank: holds 2000 litres");
+    const b = await boxOf(frame, "#tank");
+    near(s!.bbox, [b.x, b.y, b.x + b.w, b.y + b.h]);
+    await clickOn(frame, ".arrows li:nth-child(1)");
+    expect((await selections())[0]!.text).toBe("Rain → Tank: down the gutter");
+    await clickOn(frame, ".flow", 0.01, 0.01);
+    const whole = (await selections())[0]!.text;
+    expect(whole).toContain("In the cellar\nTank: holds 2000 litres\nFilter");
+    expect(whole).toContain("Tank → Filter\nFilter → Garden tap: pumped up");
+  });
+  it("makes room when a script changes the words", async () => {
+    const { frame } = await show(SHAPES["a chain"].replace("</section>", '<script>setTimeout(() => { document.querySelector("#a b").textContent = "Dough that has been kneaded for twelve minutes"; }, 400)</script></section>'));
+    await frame.waitForFunction(() => document.querySelector("#a b")!.textContent!.length > 20);
+    await page.waitForTimeout(100);
+    const { boxes } = await parts(frame);
+    for (const w of boxes[0].words) expect(w.l > boxes[0].l + 6 && w.r < boxes[0].r - 6 && w.b < boxes[0].b - 2).toBe(true);
+    expect(boxes.some((a, i) => boxes.slice(i + 1).some((b) => meets(a, b)))).toBe(false);
+  });
+  it.each([
+    ["an arrow to a box that isn't there", flow(box("a", "One") + box("b", "Two"), arrow("a", "b") + arrow("a", "z", "lost")), /An arrow leads from "a" to "z", but there is no box with that id/],
+    ["two boxes with the same id", flow(box("a", "One") + box("a", "Two") + box("b", "Three"), arrow("a", "b")), /More than one box has the id "a"/],
+    ["far too many boxes", flow(Array.from({ length: 40 }, (_, i) => box(`b${i}`, `A box with the number ${i}`, "and a note that is rather long")).join(""), Array.from({ length: 39 }, (_, i) => arrow(`b${i}`, `b${(i * 7) % 40}`, "some words here")).join(""), POINTS), /The boxes and arrows need \d+% more room/],
+  ])("reports %s", async (_, html, message) => {
+    expect(messages((await show(html)).report)).toMatch(message);
   });
 });
 
@@ -539,10 +649,10 @@ describe("the slide's own controls", () => {
     expect(report.ok).toBe(true);
     expect(await frame.locator("#out").textContent()).toBe("3 m");
     const r = await boxOf(frame, "#h");
-    await drag([r.x + r.w * 0.36, r.y + r.h / 2], [r.x + r.w * 0.99, r.y + r.h / 2]);
-    expect(await frame.locator("#out").textContent()).toBe("6 m");
-    expect(await frame.locator("#jet").getAttribute("d")).toBe("M400 340V40");
-    expect(await frame.locator("#high").textContent()).toBe("6 m of height");
+    await drag([r.x + r.w * 0.66, r.y + r.h / 2], [r.x + r.w * 0.99, r.y + r.h / 2]);
+    expect(await frame.locator("#out").textContent()).toBe("4 m");
+    expect(await frame.locator("#rise").getAttribute("d")).toBe("M760 540V60");
+    expect(await frame.locator("#high").textContent()).toBe("4 m");
     await clickOn(frame, ".controls label", 0.02);
     expect(await selections()).toEqual([]);
   });

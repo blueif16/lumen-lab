@@ -78,6 +78,8 @@
   /** The block a piece of text belongs to: its paragraph, cell or list item, or the <text> element in a drawing. */
   function blockOf(el) {
     if (inSvg(el)) return el.closest("text") ?? el;
+    const box = el.closest(".flow .box"); // its name and its note belong together
+    if (box) return box;
     let b = el;
     while (b.parentElement && b !== document.body && isInline(b)) b = b.parentElement;
     return b;
@@ -219,21 +221,210 @@
     }
     // About one slide in fifteen has its source line inside the body. The grid has a place for it outside.
     for (const lead of all(":scope > .lead", body)) body.before(lead);
-    for (const source of all(":scope > .source", body)) section.append(source);
+    for (const source of all(".source:not(svg *)", body)) section.append(source);
     const title = section.querySelector(":scope > h1");
     // One option open at a time, with no script and nothing for the model to remember.
     all(".options", body).forEach((o, i) => all(":scope > details:not([name])", o).forEach((d) => d.setAttribute("name", `kit-options-${i}`)));
-    for (const size of [1.25, 1.2, 1.15, 1.1, 1.05, 1, 0.95, 0.9, 0.85, 0.8, 0.75, 0.7, 0.66]) {
-      section.style.setProperty("--fit", size);
-      // One line if a slightly smaller title gets there, otherwise two.
-      for (const [scale, lines] of title ? [[1, 1], [0.93, 1], [0.86, 1], [1, 2], [0.88, 2], [0.76, 2]] : []) {
-        section.style.setProperty("--fit-title", scale);
-        if (title.clientHeight <= parseFloat(getComputedStyle(title).lineHeight) * (lines + 0.2)) break;
+    const fitText = () => {
+      let used = 1;
+      for (const size of [1.25, 1.2, 1.15, 1.1, 1.05, 1, 0.95, 0.9, 0.85, 0.8, 0.75, 0.7, 0.66]) {
+        section.style.setProperty("--fit", (used = size));
+        // One line if a slightly smaller title gets there, otherwise two.
+        for (const [scale, lines] of title ? [[1, 1], [0.93, 1], [0.86, 1], [1, 2], [0.88, 2], [0.76, 2]] : []) {
+          section.style.setProperty("--fit-title", scale);
+          if (title.clientHeight <= parseFloat(getComputedStyle(title).lineHeight) * (lines + 0.2)) break;
+        }
+        fitMaths(body);
+        tooTall = excess(body);
+        if (tooTall <= 4) break;
       }
-      fitMaths(body);
-      tooTall = excess(body);
-      if (tooTall <= 4) break;
+      return placeFlows() * Math.min(1, used);
+    };
+    body.classList.remove("points-below"); // this runs again once the fonts are there
+    const beside = fitText();
+    if (!beside || !section.matches(".concept_diagram") || !body.querySelector(":scope > .points")) return;
+    body.classList.add("points-below");
+    if (fitText() > beside * 1.08 && tooTall <= 4) return;
+    body.classList.remove("points-below");
+    fitText();
+  }
+
+  /* ---------- boxes and arrows ---------- */
+
+  const num = (n) => Math.round(n * 10) / 10;
+
+  /** A path through the corners, rounded, that stops just short of where an arrowhead touches. */
+  function wire(points, atStart) {
+    const pts = points.map((p) => [...p]);
+    const pull = (end, next) => {
+      const far = Math.hypot(next[0] - end[0], next[1] - end[1]) || 1;
+      const by = Math.min(9, far / 2);
+      end[0] += ((next[0] - end[0]) / far) * by;
+      end[1] += ((next[1] - end[1]) / far) * by;
+    };
+    pull(pts.at(-1), pts.at(-2));
+    if (atStart) pull(pts[0], pts[1]);
+    let d = `M${num(pts[0][0])} ${num(pts[0][1])}`;
+    for (let i = 1; i < pts.length; i++) {
+      const [a, b, c] = [pts[i - 1], pts[i], pts[i + 1]];
+      if (!c) {
+        d += `L${num(b[0])} ${num(b[1])}`;
+        continue;
+      }
+      const [before, after] = [Math.hypot(b[0] - a[0], b[1] - a[1]), Math.hypot(c[0] - b[0], c[1] - b[1])];
+      const r = Math.min(14, before / 2, after / 2);
+      const on = (p, length) => `${num(b[0] + ((p[0] - b[0]) / length) * r)} ${num(b[1] + ((p[1] - b[1]) / length) * r)}`;
+      d += `L${on(a, before)}Q${num(b[0])} ${num(b[1])} ${on(c, after)}`;
     }
+    return d;
+  }
+
+  const flowIssues = new Set();
+
+  function placeFlow(flow) {
+    const boxes = all(".box", flow);
+    const groups = all(".group", flow);
+    if (!boxes.length) return;
+    const parts = [...boxes, ...groups];
+    const called = (name) => {
+      const id = (name ?? "").trim();
+      const i = parts.findIndex((p) => p.id === id);
+      return i >= 0 || !id ? i : parts.findIndex((p) => p.querySelector("b, h3")?.textContent.trim().toLowerCase() === id.toLowerCase());
+    };
+    const items = all("[data-from]", flow);
+    const links = items.map((li) => ({ li, from: called(li.dataset.from), to: called(li.dataset.to) }));
+    for (const l of links) if (l.from < 0 || l.to < 0) flowIssues.add(`An arrow leads from "${l.li.dataset.from}" to "${l.li.dataset.to}", but there is no box with that id.`);
+    const ids = boxes.map((b) => b.id).filter(Boolean);
+    for (const id of new Set(ids.filter((id, i) => ids.indexOf(id) < i))) flowIssues.add(`More than one box has the id "${id}", so the arrows don't know which one is meant.`);
+    const known = links.filter((l) => l.from >= 0 && l.to >= 0);
+    for (const l of links) if (!known.includes(l)) l.li.hidden = true;
+
+    // "camera · prompt" breaks after the dot, not before it.
+    for (const part of all(".box small, .arrows > li", flow)) for (const t of part.childNodes) if (t.nodeType === 3 && /\S [·•|→–—+/] /.test(t.data)) t.data = t.data.replace(/(\S) ([·•|→–—+/]) /g, "$1\u00a0$2 ");
+
+    const room = { w: flow.clientWidth, h: flow.clientHeight };
+    for (const el of [...boxes, ...groups, ...items, ...all(".group > h3", flow)]) el.style.width = el.style.height = "";
+    const size = (el) => ({ w: Math.ceil(el.offsetWidth) + 1, h: Math.ceil(el.offsetHeight) });
+    const set = (k, wide) => {
+      flow.style.setProperty("--k", k);
+      flow.style.setProperty("--wide", `${wide}em`);
+    };
+    const measure = () => ({
+      boxes: boxes.map((b) => ({ ...size(b), group: b.closest(".group") ? groups.indexOf(b.closest(".group")) : null })),
+      groups: groups.map((g) => ({ title: g.querySelector("h3") ? size(g.querySelector("h3")) : { w: 0, h: 0 } })),
+      links: known.map(({ li, from, to }) => ({ from, to, label: li.textContent.trim() ? size(li) : null })),
+    });
+    // The biggest text that fits wins. At the same size, words on one line and arrows to the right read more easily.
+    // Every arrangement is tried once at size 1, which tells about how big it can get. Only the promising ones are tried for real.
+    const sizes = [1.5, 1.4, 1.3, 1.2, 1.1, 1, 0.92, 0.84, 0.76, 0.68];
+    const measured = new Map();
+    const tryOut = ({ wide, across, fold }, k) => {
+      const key = `${k} ${wide}`;
+      if (!measured.has(key)) {
+        set(k, wide);
+        measured.set(key, measure());
+      }
+      const placed = window.slideFlow.arrange({ ...measured.get(key), across, fold, unit: k });
+      return placed && { over: Math.max(placed.w / room.w, placed.h / room.h), tight: placed.tight };
+    };
+    const plans = [];
+    for (const [wide, worth] of [[15, 1], [11, 0.96], [8, 0.9]]) {
+      for (const [across, fold, liked] of [[true, false, 1], [false, false, 0.82], [true, true, 0.8]]) {
+        const plan = { wide, across, fold };
+        const first = tryOut(plan, 1);
+        if (first) plans.push({ ...plan, worth: worth * liked * (first.tight ? 0.7 : 1), reach: 1.06 / first.over });
+      }
+    }
+    const hope = (p) => p.worth * Math.min(sizes[0], p.reach);
+    plans.sort((a, b) => hope(b) - hope(a));
+    let best = null;
+    for (const plan of plans) {
+      for (const k of sizes) {
+        const smallest = k === sizes.at(-1);
+        if (k > plan.reach && !smallest) continue;
+        if (best && best.score >= k * plan.worth) break;
+        const { over } = tryOut(plan, k);
+        const score = over <= 1 ? k * plan.worth : -over;
+        if ((over <= 1 || smallest) && (!best || score > best.score)) best = { ...plan, k, score };
+        if (over <= 1) break;
+      }
+    }
+    set(best.k, best.wide);
+    flow.classList.toggle("down", !best.across);
+    const drawing = measure();
+    const at = (loose) => window.slideFlow.arrange({ ...drawing, across: best.across, fold: best.fold, unit: best.k, loose });
+    const placed = [1.9, 1.6, 1.35, 1.15].map(at).find((p) => p.w <= room.w && p.h <= room.h) ?? at(1);
+    const shrink = Math.min(1, room.w / placed.w, room.h / placed.h);
+    if (shrink < 0.97) flowIssues.add(`The boxes and arrows need ${Math.round((1 / shrink - 1) * 100)}% more room than there is, with the text already at its smallest. Use fewer boxes or shorter words.`);
+    // In the positions, not as a transform: moving the whole drawing would make its figure look too full.
+    const [x0, y0] = [(room.w / shrink - placed.w) / 2, (room.h / shrink - placed.h) / 2];
+    const shifted = (r) => ({ ...r, x: r.x + x0, y: r.y + y0 });
+
+    const put = (el, r, from = { x: 0, y: 0 }) => {
+      Object.assign(el.style, { left: `${num(r.x - from.x)}px`, top: `${num(r.y - from.y)}px`, width: `${num(r.w)}px` });
+      return el;
+    };
+    groups.forEach((g, i) => {
+      const f = placed.frames[i];
+      g.hidden = !f;
+      if (!f) return;
+      put(g, shifted(f)).style.height = `${num(f.h)}px`;
+      const title = g.querySelector("h3");
+      if (title) put(title, f.title, f);
+    });
+    boxes.forEach((b, i) => {
+      const r = placed.boxes[i];
+      const frame = b.closest(".group") && placed.frames[groups.indexOf(b.closest(".group"))];
+      (frame ? put(b, r, frame) : put(b, shifted(r))).style.height = `${num(r.h)}px`;
+    });
+    let wires = flow.querySelector(":scope > .wires");
+    if (!wires) {
+      wires = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+      wires.setAttribute("class", "wires");
+      wires.setAttribute("aria-hidden", "true");
+      flow.prepend(wires);
+    }
+    wires.setAttribute("width", num(room.w / shrink));
+    wires.setAttribute("height", num(room.h / shrink));
+    wires.replaceChildren();
+    known.forEach(({ li }, i) => {
+      const a = placed.arrows[i];
+      if (a?.label) put(li, shifted(a.label));
+      li.hidden = !a?.label;
+      if (!a) return;
+      const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+      path.setAttribute("class", `${li.matches(".accent") ? "line-accent" : "line"} arrow${li.matches(".dash") ? " dash" : ""}`);
+      path.setAttribute("d", wire(a.points.map(([x, y]) => [x + x0, y + y0]), a.both));
+      if (a.both) path.setAttribute("marker-start", "url(#kit-arrow)");
+      wires.append(path);
+    });
+    flow.style.transformOrigin = "0 0";
+    flow.style.transform = shrink < 1 ? `scale(${shrink})` : "";
+    return shrink < 1 ? best.k * shrink * 0.8 : best.score;
+  }
+
+  /** How well the worst drawing came out: the size of its text, less for wrapped words. 0 if there is none. */
+  function placeFlows() {
+    flowIssues.clear();
+    const flows = window.slideFlow ? all("section[data-slide] .flow") : [];
+    return flows.length ? Math.min(...flows.map((flow) => placeFlow(flow) ?? 0)) : 0;
+  }
+
+  /** A slide's own script may change the words in a box, and then the box needs another size. */
+  function watchFlows() {
+    const flows = all("section[data-slide] .flow");
+    if (!flows.length || !document.querySelector("section[data-slide] script")) return;
+    let due = false;
+    const watch = new MutationObserver((changes) => {
+      if (due || changes.every((c) => c.target instanceof Element && c.target.closest(".wires"))) return;
+      due = true;
+      requestAnimationFrame(() => {
+        due = false;
+        placeFlows();
+        watch.takeRecords();
+      });
+    });
+    for (const flow of flows) watch.observe(flow, { childList: true, characterData: true, subtree: true });
   }
 
   const brightness = (color) => {
@@ -386,6 +577,103 @@
     }
   }
 
+  /**
+   * Labels in a hand-drawn picture, where every position is a guess. In the units of the drawing, so that the numbers in the
+   * message are the ones in the HTML.
+   */
+  function* labelsOf(svg) {
+    const back = svg.getScreenCTM()?.inverse();
+    if (!back) return;
+    const size = svg.viewBox.baseVal?.width || svg.clientWidth;
+    const place = (el) => {
+      const b = el.getBBox();
+      const m = back.multiply(el.getScreenCTM());
+      const at = [[b.x, b.y], [b.x + b.width, b.y], [b.x, b.y + b.height], [b.x + b.width, b.y + b.height]].map(([x, y]) => new DOMPoint(x, y).matrixTransform(m));
+      const [xs, ys] = [at.map((p) => p.x), at.map((p) => p.y)];
+      return { left: Math.min(...xs), right: Math.max(...xs), top: Math.min(...ys), bottom: Math.max(...ys) };
+    };
+    const drawn = (el) => !el.closest("defs, marker, clipPath, mask, pattern, symbol") && visible(el);
+    const shapes = all("rect, circle, ellipse, polygon", svg).filter((el) => drawn(el) && (alphaOf(getComputedStyle(el).fill) || alphaOf(getComputedStyle(el).stroke)))
+      .map((el) => ({ el, ...place(el), round: /circle|ellipse/.test(el.tagName) })).filter((s) => s.right - s.left > 14 && s.bottom - s.top > 14);
+    for (const el of all("text", svg)) {
+      if (!el.textContent.trim() || !drawn(el) || isSlanted(el) || fadeOf(el) < 0.35) continue;
+      const p = place(el);
+      const ink = { left: p.left, right: p.right, top: p.top + (p.bottom - p.top) * 0.18, bottom: p.bottom - (p.bottom - p.top) * 0.2 };
+      const [x, y] = [(ink.left + ink.right) / 2, (ink.top + ink.bottom) / 2];
+      const around = (s) => (s.round ? Math.hypot((x - (s.left + s.right) / 2) / (s.right - s.left), (y - (s.top + s.bottom) / 2) / (s.bottom - s.top)) < 0.5 : x > s.left && x < s.right && y > s.top && y < s.bottom);
+      const home = shapes.filter((s) => around(s) && s.right - s.left < size * 0.97).sort((a, b) => (a.right - a.left) * (a.bottom - a.top) - (b.right - b.left) * (b.bottom - b.top))[0];
+      let room = home && { left: home.left, right: home.right };
+      if (home?.round) {
+        const [rx, ry, cx, cy] = [(home.right - home.left) / 2, (home.bottom - home.top) / 2, (home.left + home.right) / 2, (home.top + home.bottom) / 2];
+        const off = Math.min(1, Math.max(Math.abs(ink.top - cy), Math.abs(ink.bottom - cy)) / ry);
+        room = { left: cx - rx * Math.sqrt(1 - off * off), right: cx + rx * Math.sqrt(1 - off * off) };
+      }
+      yield { el, ink, home, room, shapes, around, out: home ? Math.max(room.left - ink.left, ink.right - room.right) : 0 };
+    }
+  }
+  const drawings = () => all("section[data-slide] .body svg:not(.katex svg, svg svg, .wires)");
+
+  /** A label a little too wide for its shape, or that just touches the sides, gets a little smaller. That needs no second try by the model. */
+  const shrunk = new Set();
+  function fitLabels() {
+    for (const el of shrunk) el.style.fontSize = ""; // this runs again once the fonts are there
+    shrunk.clear();
+    for (const svg of drawings()) for (const { el, ink, room, out } of labelsOf(svg)) {
+      if (!room || out <= -6) continue;
+      const size = parseFloat(getComputedStyle(el).fontSize);
+      const middle = (ink.left + ink.right) / 2;
+      const anchor = getComputedStyle(el).textAnchor;
+      const free = anchor === "middle" ? 2 * Math.min(middle - room.left, room.right - middle) : anchor === "end" ? ink.right - room.left : room.right - ink.left;
+      const to = (size * (free - 16)) / (ink.right - ink.left);
+      if (to >= size || to < Math.max(18, size * 0.78)) continue; // in the wrong place, or far too long: not a matter of size
+      el.style.fontSize = `${num(to)}px`;
+      shrunk.add(el);
+    }
+  }
+
+  function checkLabels(issues) {
+    for (const svg of drawings()) {
+      const back = svg.getScreenCTM()?.inverse();
+      const lines = all("path, line, polyline", svg).filter((el) => !el.closest("defs, marker, clipPath, mask, pattern, symbol") && visible(el) && alphaOf(getComputedStyle(el).stroke) > 0.3 && alphaOf(getComputedStyle(el).fill) < 0.5);
+      for (const { el, ink, home, room, shapes, around, out } of labelsOf(svg)) {
+        const name = quote(el.textContent);
+        const wide = Math.round(ink.right - ink.left);
+        if (out > 3 && wide + 12 > room.right - room.left) issues.add(`The label ${name} is ${wide} wide and sticks ${Math.round(out)} out of its <${home.el.tagName}>, which has ${Math.round(room.right - room.left)} there. Make the shape at least ${wide + 30} wide and move what is next to it, or use fewer words.`);
+        else if (out > 3) issues.add(`The label ${name}, which reaches from x ${Math.round(ink.left)} to ${Math.round(ink.right)}, crosses the edge of a <${home.el.tagName}>, which reaches from ${Math.round(room.left)} to ${Math.round(room.right)} there. Move the label all the way in, or to a place where nothing is drawn.`);
+        const inside = (s) => ink.left >= s.left && ink.right <= s.right && ink.top >= s.top && ink.bottom <= s.bottom;
+        const on = shapes.find((s) => {
+          if (s === home || around(s) || inside(s) || s.el.contains(el)) return false;
+          // The shape the label stands on covers that edge.
+          if (home && out <= 0 && inside(home) && hides(home.el) && s.el.compareDocumentPosition(home.el) & 4) return false;
+          if (home && s.left <= home.left && s.right >= home.right && s.top <= home.top && s.bottom >= home.bottom) return false;
+          if (Math.min(ink.right, s.right) - Math.max(ink.left, s.left) <= 3 || Math.min(ink.bottom, s.bottom) - Math.max(ink.top, s.top) <= 1) return false;
+          if (!s.round) return true;
+          const [cx, cy, rx, ry] = [(s.left + s.right) / 2, (s.top + s.bottom) / 2, (s.right - s.left) / 2, (s.bottom - s.top) / 2];
+          return Math.hypot(Math.max(cx - ink.right, ink.left - cx, 0) / rx, Math.max(cy - ink.bottom, ink.top - cy, 0) / ry) < 0.95;
+        });
+        if (on && out <= 3) issues.add(`The label ${name}, which reaches from x ${Math.round(ink.left)} to ${Math.round(ink.right)}, lies on the edge of a <${on.el.tagName}> that reaches from ${Math.round(on.left)} to ${Math.round(on.right)}. Move one of them.`);
+        for (const line of lines) {
+          const m = back.multiply(line.getScreenCTM());
+          const length = line.getTotalLength();
+          let inside = 0;
+          for (let i = 0; i <= length; i += 3) {
+            const p = line.getPointAtLength(i);
+            const a = p.matrixTransform(m);
+            if (a.x <= ink.left + 2 || a.x >= ink.right - 2 || a.y <= ink.top + 2 || a.y >= ink.bottom - 2) continue;
+            const s = p.matrixTransform(line.getScreenCTM());
+            // A shape drawn after the line hides it there.
+            const stack = document.elementsFromPoint(s.x, s.y);
+            const over = stack.slice(0, stack.includes(line) ? stack.indexOf(line) : stack.length).some((h) => inSvg(h) && hides(h) && line.compareDocumentPosition(h) & 4);
+            if (!over) inside++;
+          }
+          if (inside < 3) continue;
+          issues.add(`A line runs through the label ${name}, which is ${wide} wide and reaches from x ${Math.round(ink.left)} to ${Math.round(ink.right)} and from y ${Math.round(ink.top)} to ${Math.round(ink.bottom)}. Move the label next to the line.`);
+          break;
+        }
+      }
+    }
+  }
+
   /** A coordinate worked out wrongly sends a line across the title. Labels are text, so checkLayout() looks after those. */
   function checkDrawings(issues) {
     const others = [...pieces(document.body)].filter((p) => !inSvg(p.el));
@@ -417,7 +705,7 @@
   }
 
   function check() {
-    const issues = new Set(badMaths);
+    const issues = new Set([...badMaths, ...flowIssues]);
     // There is always a gap below the body, so a few pixels over touch nothing.
     if (tooTall > 12) issues.add(`There is too much on the slide: the body needs ${tooTall}px more than it has, with the text already at its smallest. Cut words or rows.`);
     // Labels with pointer-events: none would look as if the shape under them were on top.
@@ -431,6 +719,7 @@
 
     checkLayout(issues);
     checkDrawings(issues);
+    checkLabels(issues);
     for (const d of all("details:not([open])").slice(0, 10)) withOpen(d, () => checkLayout(issues));
 
     moving.forEach((a, i) => (a.currentTime = times[i]));
@@ -469,10 +758,13 @@
     guarded(renderMaths);
     if (generated) guarded(fit);
     show();
+    if (generated) guarded(fitLabels);
     if (generated) guarded(inkLabels); // after show(): hidden things can't be found by position. Nothing is painted in between
     void document.body.offsetHeight; // starts the font downloads, also in a frame the browser isn't painting
     await Promise.race([Promise.all([loaded, document.fonts.ready]), wait(Math.max(0, 900 - performance.now()))]);
     if (generated) guarded(fit);
+    if (generated) guarded(fitLabels);
+    if (generated) guarded(watchFlows);
     await wait(100); // errors from timers and promises that start with the slide
     const layout = generated ? (guarded(check) ?? []) : [];
     const issues = [
@@ -534,11 +826,19 @@
       if (node.nodeType !== Node.ELEMENT_NODE) return;
       if (node.tagName === "title" && inSvg(node)) return takes(node.ownerSVGElement) && out.push(`${node.textContent.trim()}\n`);
       if (node.matches(SILENT)) return;
+      if (node.matches(".flow .arrows > li")) {
+        // "Tank → Filter: overflow". The page draws the arrow, so its ends aren't in the text.
+        const name = (id) => node.closest(".flow").querySelector(`[id="${CSS.escape(id ?? "")}"] :is(b, h3)`)?.textContent.trim();
+        const label = node.textContent.trim();
+        const [from, to] = [name(node.dataset.from), name(node.dataset.to)];
+        return takes(node) && from && to && out.push(`\n${from} → ${to}${label && `: ${label}`}\n`);
+      }
       if (node.matches(".katex")) return takes(node) && out.push(`$${node.querySelector("annotation")?.textContent.trim() ?? ""}$`);
       if (!visible(node) && getComputedStyle(node).display !== "contents") return;
       const label = node.tagName === "IMG" ? node.alt : node.matches("canvas, [role=img]:not(svg)") ? node.getAttribute("aria-label") : null;
       if (label) return takes(node) && out.push(`\n${label}\n`);
-      const block = inSvg(node) ? node.tagName === "text" : !isInline(node);
+      const block = inSvg(node) ? node.tagName === "text" : !isInline(node) && !node.matches(".flow .box > :is(b, small)");
+      if (node.matches(".flow .box small")) out.push(": ");
       if (block) out.push("\n");
       node.childNodes.forEach(walk);
       if (node.matches("td, th")) out.push(" ");
@@ -630,12 +930,12 @@
 
   function pickFrom(el, x, y) {
     const block = blockOf(el);
-    let picture = el.closest("svg, img, picture, video, canvas, [role=img]");
+    let picture = el.closest("svg, img, picture, video, canvas, [role=img], .flow");
     while (picture?.ownerSVGElement) picture = picture.ownerSVGElement;
     if (picture) {
       // A label in a drawing is text like any other. Anywhere else in the drawing is the drawing.
-      const label = el.closest("svg text, foreignObject") && pickText(block, x, y);
-      if (label) return label;
+      const label = el.closest("svg text, foreignObject, .flow .box, .flow .arrows > li") && pickText(block, x, y);
+      if (label) return el.closest(".flow .box") ? { ...label, box: block.getBoundingClientRect() } : label;
       const r = picture.getBoundingClientRect();
       // A drawing that fills the slide is its background. The largest figure the kit can make covers 0.77.
       if (share(r) >= 0.9) return null;

@@ -52,9 +52,20 @@ const BLOCKS = new Set([
   "h4", "h5", "h6", "header", "label", "li", "main", "ol", "p", "pre", "section", "summary", "table", "td", "text", "th", "tr", "ul",
 ]);
 
-/** The words on a slide, one entry per block, in document order. `skip` leaves parts out, with everything in them. */
+export const hasClass = (el: Element, name: string) => (attr(el, "class") ?? "").split(/\s+/).includes(name);
+
+/**
+ * The words on a slide, one entry per block, in document order. `skip` leaves parts out, with everything in them.
+ * In boxes and arrows, a box reads "Tank: holds 2000 litres" and an arrow "Tank → Filter: overflow".
+ */
 export function textBlocks(html: string, skip: (el: Element) => boolean = () => false): string[] {
   const out: string[] = [];
+  const page = parseFragment(html);
+  const names = new Map<string, string>();
+  for (const el of walk(page)) {
+    const name = (hasClass(el, "box") || hasClass(el, "group")) && [...walk(el)].find((c) => c.tagName === "b" || c.tagName === "h3");
+    if (name) names.set(attr(el, "id") ?? "", rawText(name).trim());
+  }
   let line = "";
   const flush = () => {
     const t = line.replace(/\s+/g, " ").trim();
@@ -69,12 +80,15 @@ export function textBlocks(html: string, skip: (el: Element) => boolean = () => 
         if (c.tagName === "br") { line += " "; continue; }
         const block = BLOCKS.has(c.tagName);
         if (block) flush();
+        if (c.tagName === "small" && line.trim()) line += ": ";
+        const [from, to] = ["data-from", "data-to"].map((a) => names.get(attr(c, a) ?? ""));
+        if (from && to) line = `${from} → ${to}${rawText(c).trim() && ": "}`;
         visit(c, inSvg || c.tagName === "svg");
         if (block) flush();
       }
     }
   };
-  visit(parseFragment(html), false);
+  visit(page, false);
   flush();
   return out;
 }

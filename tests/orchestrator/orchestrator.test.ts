@@ -124,8 +124,10 @@ describe("one question", () => {
 
   it("builds independent slides side by side, with at most four calls at once", async () => {
     fake.script.router = () => planJson("x", answerAction(), slidesAction(slidePlan("a", "A"), slidePlan("b", "B"), slidePlan("c", "C")));
-    fake.script.slide_builder = async (o) => { await tick(30); return buildFromHandoff(o); };
-    fake.script.answer = async () => { await tick(30); return "Yes."; };
+    // Each call stays open until all four are, however busy the machine is.
+    const together = async () => { for (let i = 0; i < 200 && fake.peak < 4; i++) await tick(10); };
+    fake.script.slide_builder = async (o) => { await together(); return buildFromHandoff(o); };
+    fake.script.answer = async () => { await together(); return "Yes."; };
     const { eventId } = await run();
     expect(fake.peak).toBe(4);
     expect(db.select().from(events).where(eq(events.id, eventId)).get()!.timings).toMatchObject({ parallelism: 4 });

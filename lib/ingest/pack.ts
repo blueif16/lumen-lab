@@ -6,7 +6,6 @@ import { GENERATION_RULES_MD } from "../prompts/generation-rules";
 import { SLIDE_TEMPLATES_MD } from "../slide-kit/templates";
 import { DEFAULT_TOKENS, type CourseSummary, type Digest, type Pack, type PackJson, type StyleTokens } from "../types";
 import { shorten } from "./digest";
-import { letterWidth } from "../prompts/letter-width";
 import { deriveTokens, STYLE_SLIDES, type StyleSample } from "./style";
 
 /** Close enough for a budget: a Chinese, Japanese or Korean character costs far more than a Latin letter. */
@@ -54,21 +53,6 @@ const list = (items: string[]) => items.map((i) => `- ${line(i)}`).join("\n");
 /** Slide text sits in a fence, so a slide that happens to contain Markdown can't look like part of the pack. */
 const fenced = (text: string) => `~~~\n${text.replace(/~{3,}/g, "~~")}\n~~~`;
 
-/** The sizes of text in a drawing, from public/slide-frame/slide.css. */
-const LABEL = { normal: 26, small: 21, big: 36 };
-const LETTERS = [2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24, 26, 28, 30, 32];
-
-/**
- * How wide a box has to be for its label. Listed by the number of letters, because that's what the model has in hand: it
- * counts them well, but when it had to find the count in a list of widths it often took a row too narrow.
- */
-function labelWidths(s: StyleTokens): string {
-  const letter = letterWidth(s);
-  const box = (letters: number, size: number) => Math.ceil((letters * letter * size + 32) / 10) * 10;
-  const rows = LETTERS.map((n) => `${n} letters ${[LABEL.normal, LABEL.small, LABEL.big].map((size) => box(n, size)).join(" / ")}`);
-  return `- Width a label needs in a drawing, in this font, normal / \`small\` / \`big\`: ${rows.join("; ")}. For a number in between, take the next row. A Chinese, Japanese or Korean character counts as two letters.`;
-}
-
 export function renderStyle(s: StyleTokens): string {
   return `## Style guide
 
@@ -80,7 +64,6 @@ How the teacher's slides look and sound. The stylesheet already applies the colo
 - Fonts: headings ${s.fonts.heading}; body ${s.fonts.body}; code ${s.fonts.mono}
 - Sizes on the 1920×1080 canvas: title ${s.type.title}px, heading ${s.type.heading}px, body ${s.type.body}px, small ${s.type.small}px
 - Spacing: margin ${s.spacing.margin}px, gap ${s.spacing.gap}px, corner radius ${s.spacing.radius}px
-${labelWidths(s)}
 - Tone: ${line(s.tone)}
 `;
 }

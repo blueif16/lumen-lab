@@ -35,16 +35,22 @@ const example = (heading: string) => {
 /** The examples exactly as the model reads them. */
 export const SHORT: Record<string, string> = {
   concept_bullets: slide("concept_bullets", example("concept_bullets")),
-  concept_diagram: slide("concept_diagram", example("concept_diagram"), { title: "How water reaches the tap", lead: "The higher the tank, the harder the water pushes." }),
+  concept_diagram: slide("concept_diagram", example("concept_diagram"), { title: "How rain reaches the garden", lead: "The tank holds it, and the filter cleans it on the way out." }),
   worked_example: slide("worked_example", example("worked_example"), { title: "The average speed of a bike trip", lead: "Mia rides 30 km to the lake and 50 km home the long way. The whole trip takes 2 hours. How fast is she on average?" }),
   comparison: slide("comparison", example("comparison"), { title: "Bus or bicycle?", lead: "Both get you across town, and the weather usually decides." }),
   check_question: slide("check_question", example("check_question"), { title: "Does boiling water get hotter?", lead: "Think about where the extra heat goes." }),
 };
 
-/** The slider example put into the drawing example, the way the instructions describe it. */
+/** The other kind of drawing: the example picture in the place of the boxes and arrows. */
+export const PICTURE = (() => {
+  const svg = /<svg viewBox[\s\S]*?<\/svg>/.exec(SLIDE_TEMPLATES_MD)![0];
+  return SHORT.concept_diagram.replace(/<div class="flow">[\s\S]*?<\/ul>\n<\/div>/, svg);
+})();
+
+/** The slider example put into the example picture, the way the instructions describe it. */
 export const SLIDER = (() => {
   const [marks, controls, script] = [...SLIDE_TEMPLATES_MD.split("### A slider")[1].matchAll(/```html\n([\s\S]*?)\n```/g)].map((m) => m[1]);
-  let html = SHORT.concept_diagram.replace("</figure>", `${controls}\n</figure>`).replace("</section>", `${script}\n</section>`);
+  let html = PICTURE.replace("</figure>", `${controls}\n</figure>`).replace("</section>", `${script}\n</section>`);
   for (const mark of marks.split("\n")) {
     const plain = mark.replace(/ id="\w+"/, "");
     if (!html.includes(plain)) throw new Error(`The slider example changes something the drawing doesn't have: ${plain}`);
@@ -65,7 +71,7 @@ export const filled = (k: number): Record<string, string> => {
   const takeaway = `<p class="takeaway">${sentence(n(15))}</p>`;
   return {
     concept_bullets: slide("concept_bullets", `<ul class="points">${repeat(5, (i) => `<li><h3>${words(n(4), i * 3)}</h3><p>${sentence(n(18), i * 5)}</p></li>`)}</ul><aside><h3>${words(n(4))}</h3><p>${sentence(n(30))}</p></aside>${takeaway}`, head),
-    concept_diagram: slide("concept_diagram", `<figure>${/<svg[\s\S]*<\/svg>/.exec(SHORT.concept_diagram)![0]}<figcaption>${sentence(n(15))}</figcaption><div class="controls"><label>Tank height <input type="range" id="h" min="1" max="10" value="4"><output id="out">4 m</output></label></div></figure><ul class="points">${repeat(3, (i) => `<li><h3>${words(n(4), i * 3)}</h3><p>${sentence(n(15), i * 5)}</p></li>`)}</ul>${takeaway}`, head),
+    concept_diagram: slide("concept_diagram", `<figure>${/<svg[\s\S]*<\/svg>/.exec(PICTURE)![0]}<figcaption>${sentence(n(15))}</figcaption><div class="controls"><label>Tank height <input type="range" id="h" min="1" max="10" value="4"><output id="out">4 m</output></label></div></figure><ul class="points">${repeat(3, (i) => `<li><h3>${words(n(4), i * 3)}</h3><p>${sentence(n(15), i * 5)}</p></li>`)}</ul>${takeaway}`, head),
     worked_example: slide("worked_example", `<ol class="steps">${repeat(4, (i) => `<li><h3>${words(n(4), i * 3)}</h3><p>${sentence(n(15), i * 5)}</p><p class="work">$x = \\frac{-${i} \\pm \\sqrt{${i}^2 - 4ac}}{2a} \\approx 3.14159$</p></li>`)}</ol>${takeaway}`, head),
     comparison: slide("comparison", `<table><thead><tr><th></th><th>Sourdough starter</th><th>Instant dry yeast</th><th>Baking powder</th></tr></thead><tbody>${repeat(4, (i) => `<tr><th>${words(n(3), i * 3)}</th><td>${sentence(n(10), i)}</td><td>${sentence(n(8), i + 4)}</td><td>${sentence(n(10), i + 9)}</td></tr>`)}</tbody></table>${takeaway}`, head),
     check_question: slide("check_question", `<p class="question">${sentence(n(30))}</p><div class="options">${repeat(4, (i) => `<details${i === 1 ? ' class="right"' : ""}><summary>${sentence(n(12), i * 4)}</summary><p>${sentence(n(40), i)}</p></details>`)}</div>`, head),
