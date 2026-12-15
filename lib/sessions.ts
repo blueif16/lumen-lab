@@ -1,4 +1,5 @@
 // Study sessions: the branch tree in SQLite, and the session path (P2) that goes into prompts.
+import { copy } from "./copy";
 import { and, asc, desc, eq, sql } from "drizzle-orm";
 import { answers, courses, db, events, nodes, sessions, slides } from "./db";
 import { callModel } from "./fireworks";
@@ -23,7 +24,7 @@ export async function respond(run: () => unknown | Promise<unknown>): Promise<Re
   } catch (e) {
     if (e instanceof HttpError) return Response.json({ error: e.message } satisfies ApiError, { status: e.status });
     console.error(e);
-    return Response.json({ error: "Something went wrong. Try it again." } satisfies ApiError, { status: 500 }); // COPY:
+    return Response.json({ error: copy.error.unexpected } satisfies ApiError, { status: 500 });
   }
 }
 

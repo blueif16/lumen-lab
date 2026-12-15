@@ -101,6 +101,27 @@ export const copy = {
     read: "Read it",
     stay: "Not now",
   },
+  /** The line under a question while it's being worked on. The router writes its own for typed questions. */
+  status: {
+    working: "Working on your question",
+    presets: {
+      simpler: "Putting this in easier words", why: "Looking at why this matters", example: "Working out an example",
+      visual: "Drawing this", steps: "Breaking this into steps", quiz: "Writing a question for you",
+    },
+  },
+  /** What the server answers when a request can't go through. */
+  error: {
+    question: "Something went wrong with this question. Try it again.",
+    unexpected: "Something went wrong. Try it again.",
+    tooMany: "At most 10 questions a minute. Wait a few seconds and ask again.",
+    courseName: "Give the course a name of up to 120 characters.",
+    noCourse: "This course doesn't exist.",
+    noPack: "This course has no slides ready yet.",
+    uploadElsewhere: "Uploads only work from this app.",
+    uploadNoSize: "The upload didn't say how large it is.",
+    uploadTooBig: "That's too much for one upload. Try fewer files at a time.",
+    uploadEmpty: "There were no files in this upload.",
+  },
   tree: {
     title: "Course map",
     path: "Where you are",

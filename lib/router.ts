@@ -12,8 +12,6 @@ export const MAX_SLIDES = 3;
 const MIN_WORDS = 30;
 const MAX_WORDS = 160;
 const PLAN_JSON_SCHEMA = z.toJSONSchema(planSchema) as Record<string, unknown>;
-// COPY: shown only when the router never sent a status line of its own.
-const DEFAULT_STATUS = "Working on your question";
 
 export type AnswerAction = Extract<Plan["actions"][number], { type: "answer" }>;
 const answerSchema = z.object({ type: z.literal("answer"), brief: z.string().trim().min(1), maxWords: z.number() });
@@ -54,7 +52,7 @@ export class PlanBuilder {
     const parsed = answerSchema.safeParse(raw);
     if (!parsed.success) return void this.problems.push(`an action is not valid: ${z.prettifyError(parsed.error)}`);
     if (this.answer) return;
-    this.setStatus(DEFAULT_STATUS);
+    this.setStatus(copy.status.working);
     const maxWords = Math.round(Math.min(MAX_WORDS, Math.max(MIN_WORDS, parsed.data.maxWords)));
     this.answer = { ...parsed.data, maxWords };
     this.hooks.onAnswer(this.answer);
@@ -69,7 +67,7 @@ export class PlanBuilder {
     if (known.length >= MAX_SLIDES) return;
     if (known.some((s) => s.key === slide.key)) slide.key = `${slide.key}${known.length + 1}`;
     if (slide.dependsOn === slide.key || slide.dependsOn === "") slide.dependsOn = null;
-    this.setStatus(DEFAULT_STATUS);
+    this.setStatus(copy.status.working);
     if (slide.dependsOn && !this.started(slide.dependsOn)) this.held.push(slide);
     else this.start(slide);
   }
@@ -104,7 +102,7 @@ export class PlanBuilder {
   }
 
   plan = (): Plan => ({
-    statusLine: this.status ?? DEFAULT_STATUS,
+    statusLine: this.status ?? copy.status.working,
     actions: [
       ...(this.answer ? [this.answer] : []),
       ...(this.slides.length ? [{ type: "slides" as const, slides: this.slides }] : []),
@@ -113,12 +111,6 @@ export class PlanBuilder {
 }
 
 /* ---------- buttons: the plan is known without a model ---------- */
-
-// COPY: what the student sees while a button's result is being made.
-const PRESET_STATUS: Record<Preset, string> = {
-  simpler: "Putting this in easier words", why: "Looking at why this matters", example: "Working out an example",
-  visual: "Drawing this", steps: "Breaking this into steps", quiz: "Writing a question for you",
-};
 
 /** What the button means, for the agent. p0.md ("Button only") tells it how to settle the rest itself. */
 const PRESET_BRIEF: Record<Preset, string> = {
@@ -154,7 +146,7 @@ export interface Planned {
 
 export function planPreset(preset: Preset, slideTitle: string, hooks: RouterHooks): Planned {
   const builder = new PlanBuilder(hooks);
-  builder.setStatus(PRESET_STATUS[preset]);
+  builder.setStatus(copy.status.presets[preset]);
   addPreset(builder, preset, slideTitle);
   return { plan: builder.plan(), source: "direct" };
 }

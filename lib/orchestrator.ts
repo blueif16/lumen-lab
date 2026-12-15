@@ -1,5 +1,6 @@
 // Turns one question into a plan and runs it. Plain server code: it starts agents, saves what they make,
 // and reports progress. Nothing here depends on the client still listening.
+import { copy } from "./copy";
 import { and, eq } from "drizzle-orm";
 import { makeGate, type AgentContext } from "./agents/context";
 import { writeAnswer } from "./agents/answer";
@@ -86,7 +87,7 @@ export function startAsk(sessionId: string, ask: AskEvent, emit: (e: AskStreamEv
   const finished = runPlan(session, node, saved, selection.forPrompt, eventId, safeEmit)
     .catch((e) => {
       console.error(`event ${eventId} failed:`, e);
-      safeEmit({ type: "error", message: "Something went wrong with this question. Try it again." }); // COPY:
+      safeEmit({ type: "error", message: copy.error.question });
     })
     .then(() => safeEmit({ type: "done", eventId }));
   return { eventId, finished };

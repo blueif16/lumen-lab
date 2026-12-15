@@ -1,3 +1,4 @@
+import { copy } from "@/lib/copy";
 import { startAsk } from "@/lib/orchestrator";
 import { getSession, HttpError, respond, takeAskSlot } from "@/lib/sessions";
 import { askEventSchema, type AskStreamEvent } from "@/lib/types";
@@ -7,7 +8,7 @@ export const POST = (req: Request, { params }: { params: Promise<{ id: string }>
   const ask = askEventSchema.safeParse(await req.json().catch(() => null));
   if (!ask.success) throw new HttpError(400, ask.error.issues[0]?.message ?? "This question isn't complete.");
   getSession(id);
-  if (!takeAskSlot(id)) throw new HttpError(429, "At most 10 questions a minute. Wait a few seconds and ask again."); // COPY:
+  if (!takeAskSlot(id)) throw new HttpError(429, copy.error.tooMany);
 
   const encoder = new TextEncoder();
   let controller!: ReadableStreamDefaultController<Uint8Array>;
