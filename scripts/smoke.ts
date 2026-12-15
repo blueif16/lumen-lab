@@ -1,26 +1,10 @@
-import { llm, MODEL } from "../src/llm.ts";
+// pnpm smoke: one streamed call, plus a second one that should hit the prompt cache.
+import { callModel } from "../lib/fireworks";
 
-const start = performance.now();
-let firstToken: number | undefined;
-let text = "";
-let routedTo = "";
-
-const stream = await llm.chat.completions.create({
-  model: MODEL,
-  messages: [{ role: "user", content: "Say hello in one short sentence." }],
-  stream: true,
-});
-
-for await (const chunk of stream) {
-  routedTo ||= chunk.model;
-  const delta = chunk.choices[0]?.delta?.content;
-  if (!delta) continue;
-  firstToken ??= performance.now() - start;
-  text += delta;
-  process.stdout.write(delta);
+const system = "You are a terse assistant.\n" + "Background line for the prompt cache test. ".repeat(400);
+for (const user of ["Say hello in one short sentence.", "Say goodbye in one short sentence."]) {
+  const { text, record: r } = await callModel({ role: "answer", system, user, affinityKey: "smoke" });
+  if (!text) throw new Error("no text came back");
+  console.log(text.trim());
+  console.log(`  ${r.servedModel}  first text ${Math.round(r.clientTtftMs!)} ms  total ${Math.round(r.totalMs)} ms  cached ${r.cachedPromptTokens}/${r.promptTokens}`);
 }
-
-if (!text) throw new Error(`${MODEL} returned no text`);
-console.log(
-  `\n\nOK ${MODEL} -> ${routedTo}: first text ${Math.round(firstToken!)} ms, total ${Math.round(performance.now() - start)} ms`,
-);

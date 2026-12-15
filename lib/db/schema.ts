@@ -1,0 +1,118 @@
+import { integer, primaryKey, real, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import type {
+  AskEvent, CallRole, Digest, PackJson, Plan, Preset, Selection, Shape, SlideStatus, SourceKind, TemplateName,
+} from "../types";
+
+export const courses = sqliteTable("courses", {
+  id: text("id").primaryKey(),
+  title: text("title").notNull(),
+  latestPackVersion: integer("latest_pack_version").notNull().default(0),
+  createdAt: integer("created_at").notNull(),
+});
+
+export const slides = sqliteTable("slides", {
+  id: text("id").primaryKey(),
+  courseId: text("course_id").notNull(),
+  order: integer("ord").notNull(),
+  sourceKind: text("source_kind").$type<SourceKind>().notNull(),
+  srcPath: text("src_path").notNull(),
+  status: text("status").$type<SlideStatus>().notNull().default("pending"),
+  error: text("error"),
+  title: text("title").notNull().default(""),
+  html: text("html").notNull().default(""),
+  shapes: text("shapes", { mode: "json" }).$type<Shape[]>().notNull().default([]),
+  text: text("text").notNull().default(""),
+  notes: text("notes").notNull().default(""),
+  digest: text("digest", { mode: "json" }).$type<Digest | null>(),
+});
+
+export const packs = sqliteTable(
+  "packs",
+  {
+    courseId: text("course_id").notNull(),
+    version: integer("version").notNull(),
+    json: text("json", { mode: "json" }).$type<PackJson>().notNull(),
+    markdown: text("markdown").notNull(),
+    tokenEstimate: integer("token_estimate").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.courseId, t.version] })],
+);
+
+export const sessions = sqliteTable("sessions", {
+  id: text("id").primaryKey(),
+  courseId: text("course_id").notNull(),
+  packVersion: integer("pack_version").notNull(),
+  /** Append-only. Never edit what is already here: it is part of the cached prompt prefix. */
+  p2: text("p2").notNull().default(""),
+  createdAt: integer("created_at").notNull(),
+});
+
+export const nodes = sqliteTable("nodes", {
+  id: text("id").primaryKey(),
+  sessionId: text("session_id").notNull(),
+  parentId: text("parent_id"),
+  kind: text("kind").$type<"trunk" | "branch">().notNull(),
+  slideId: text("slide_id"),
+  label: text("label").notNull(),
+  order: integer("ord").notNull(),
+  title: text("title").notNull(),
+  status: text("status").$type<"pending" | "ready" | "failed">().notNull(),
+  /** Empty for trunk nodes: their html lives on the slide. */
+  html: text("html").notNull().default(""),
+  summary: text("summary").notNull().default(""),
+  eventId: text("event_id"),
+  template: text("template").$type<TemplateName | null>(),
+  brief: text("brief").notNull().default(""),
+  repairs: integer("repairs").notNull().default(0),
+  fallback: integer("fallback", { mode: "boolean" }).notNull().default(false),
+  error: text("error"),
+});
+
+export const answers = sqliteTable("answers", {
+  id: text("id").primaryKey(),
+  sessionId: text("session_id").notNull(),
+  nodeId: text("node_id").notNull(),
+  eventId: text("event_id").notNull(),
+  source: text("source").$type<AskEvent["source"]>().notNull(),
+  preset: text("preset").$type<Preset | null>(),
+  question: text("question"),
+  selection: text("selection", { mode: "json" }).$type<Selection>().notNull(),
+  text: text("text").notNull().default(""),
+  status: text("status").$type<"streaming" | "ready" | "failed">().notNull(),
+  createdAt: integer("created_at").notNull(),
+  promotedNodeId: text("promoted_node_id"),
+});
+
+export const events = sqliteTable("events", {
+  id: text("id").primaryKey(),
+  sessionId: text("session_id").notNull(),
+  nodeId: text("node_id").notNull(),
+  ask: text("ask", { mode: "json" }).$type<AskEvent>().notNull(),
+  plan: text("plan", { mode: "json" }).$type<Plan | null>(),
+  /** routerMs, firstVisibleMs, slideReadyMs[], endToEndMs, parallelism, repairs, fallbacks */
+  timings: text("timings", { mode: "json" }).$type<Record<string, unknown> | null>(),
+  createdAt: integer("created_at").notNull(),
+});
+
+export const calls = sqliteTable("calls", {
+  id: text("id").primaryKey(),
+  createdAt: integer("created_at").notNull(),
+  eventId: text("event_id"),
+  role: text("role").$type<CallRole>().notNull(),
+  nodeKey: text("node_key"),
+  servedModel: text("served_model").notNull(),
+  affinityKey: text("affinity_key").notNull(),
+  packVersion: integer("pack_version"),
+  promptTokens: integer("prompt_tokens"),
+  cachedPromptTokens: integer("cached_prompt_tokens"),
+  completionTokens: integer("completion_tokens"),
+  clientTtftMs: real("client_ttft_ms"),
+  serverTtftS: real("server_ttft_s"),
+  totalMs: real("total_ms").notNull(),
+  serverProcessingS: real("server_processing_s"),
+  outputTps: real("output_tps"),
+  reasoningEffort: text("reasoning_effort").notNull(),
+  retries: integer("retries").notNull(),
+  status: text("status").$type<"ok" | "error" | "timeout" | "truncated">().notNull(),
+  error: text("error"),
+});

@@ -1,0 +1,83 @@
+// Every word the student sees in the app's own interface. Components import from here and never hardcode text.
+// Style: say what the person does or what just happened, in whole plain sentences. Buttons are verbs.
+import type { Preset } from "./types";
+
+export const copy = {
+  app: {
+    name: "LearnEase",
+    description: "Open your course slides, point at the part you don't get, and see it explained on a new slide.",
+  },
+  home: {
+    heading: "Your courses",
+    empty: "You don't have a course yet. Add some slides to make one.",
+    newCourse: "New course",
+    courseName: "Course name",
+    create: "Create course",
+    addSlides: "Add slides",
+    dropHint: "Drop PowerPoint (.pptx) or HTML files here, or click to choose them. An HTML file becomes one slide.",
+    start: "Start studying",
+    resume: "Keep studying",
+    notReady: "You can start once all the slides are ready.",
+    slideCount: (n: number) => (n === 1 ? "1 slide" : `${n} slides`),
+    progress: (done: number, total: number) => `${done} of ${total} slides ready`,
+    status: {
+      pending: "Waiting", extracting: "Reading the slide", digesting: "Working out the key ideas", ready: "Ready", failed: "Didn't work",
+    },
+    badFile: (name: string) => `${name} isn't a .pptx or .html file, so it was skipped.`,
+    uploadFailed: "The upload didn't go through. Try again.",
+  },
+  presets: {
+    simpler: "Explain simpler", example: "Give an example", visual: "Show me visually",
+    steps: "Step by step", why: "Why does this matter?", quiz: "Quiz me",
+  } satisfies Record<Preset, string>,
+  ask: {
+    placeholder: "Ask about this",
+    placeholderSlide: "Ask about this slide",
+    submit: "Ask",
+    close: "Close",
+    thinking: "Reading your question",
+    failed: "That question didn't get through. Try it again.",
+    tooMany: "That's a lot of questions in one minute. Give it a few seconds and ask again.",
+    retry: "Try again",
+  },
+  answer: {
+    makeSlide: "Make this a slide",
+    makingSlide: "Making the slide",
+    openSlide: "Open the slide",
+    failed: "The answer stopped partway.",
+    dismiss: "Close",
+  },
+  chat: {
+    title: "Chat",
+    open: "Open chat",
+    close: "Close chat",
+    empty: "Ask anything about the slide you're on. New slides show up in the tree.",
+    onSlide: (label: string) => `On slide ${label}`,
+    send: "Send",
+    builtSlides: (n: number) => (n === 1 ? "Built 1 slide" : `Built ${n} slides`),
+  },
+  deck: {
+    tree: "Tree", chat: "Chat", question: "Ask",
+    previous: "Previous slide", next: "Next slide",
+    backTo: (label: string) => `Back to slide ${label}`,
+    continueTo: (label: string) => `Continue to slide ${label}`,
+    building: "Building this slide",
+    ready: (label: string) => `Slide ${label} is ready`,
+    open: "Open it",
+    failed: "This slide didn't come out right.",
+    retry: "Try again",
+    plainVersion: "This is a plain version, because the full slide didn't come out right.",
+    endOfCourse: "That's the last slide.",
+    newSlides: "Your course has new slides.",
+    refresh: "Refresh course",
+    backToCourses: "All courses",
+    loadFailed: "This study session couldn't be opened.",
+  },
+  tree: {
+    title: "Course map",
+    close: "Close the map",
+    pending: "Building",
+    failed: "Didn't work",
+    answers: (n: number) => (n === 1 ? "1 answer" : `${n} answers`),
+  },
+} as const;
