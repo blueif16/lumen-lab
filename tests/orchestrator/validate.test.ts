@@ -134,6 +134,17 @@ describe("text", () => {
     expect(textBlocks('<h1>A <b>b</b></h1><ul><li>one</li><li>two</li></ul><style>x{}</style><svg><title>t</title><text>label</text></svg><script>1</script>'))
       .toEqual(["A b", "one", "two", "label"]);
   });
+  const FLOW = `<div class="flow"><div class="box" id="rain"><b>Rain</b></div><div class="group" id="cellar"><h3>In the cellar</h3>
+    <div class="box key" id="tank"><b>Tank</b><small>holds 2000 litres</small></div></div>
+    <ul class="arrows"><li data-from="rain" data-to="tank">down the gutter</li><li data-from="tank" data-to="cellar"></li><li data-from="tank" data-to="gone">lost</li></ul></div>`;
+  it("says what the arrows between boxes connect, because the page draws them", () => {
+    expect(textBlocks(FLOW)).toEqual(["Rain", "In the cellar", "Tank: holds 2000 litres", "Rain → Tank: down the gutter", "Tank → In the cellar", "lost"]);
+  });
+  it("puts the arrows on the plain slide only when there is nothing else to read", () => {
+    const made = (rest: string) => textBlocks(fallbackSlide({ title: "Rain", text: null, parentLabel: "3", brokenHtml: `<section data-slide><h1>Rain</h1>${FLOW}${rest}</section>` })!.html);
+    expect(made("")).toEqual(["Rain", "Rain → Tank: down the gutter", "Tank → In the cellar", "lost", "From slide 3"]);
+    expect(made("<p>First point.</p><p>Second point.</p>")).toEqual(["Rain", "First point.", "Second point.", "From slide 3"]);
+  });
   it("escapes", () => expect(escapeHtml(`<a b="c">&'`)).toBe("&lt;a b=&quot;c&quot;&gt;&amp;&#39;"));
 });
 

@@ -121,6 +121,11 @@ section[data-slide] .body > .takeaway {
 .concept_diagram > .body { grid-template: minmax(0, 1fr) / minmax(0, 1fr); align-content: stretch; }
 .concept_diagram > .body:has(> .points) { grid-template-columns: minmax(0, 1.95fr) minmax(0, 1fr); }
 .concept_diagram > .body:has(> .takeaway) { grid-template-rows: minmax(0, 1fr) auto; }
+/* A wide drawing gets the whole width, with its points in columns below. runtime.js decides. */
+.concept_diagram > .body.points-below { grid-template: minmax(0, 1fr) auto / minmax(0, 1fr); }
+.concept_diagram > .body.points-below:has(> .takeaway) { grid-template-rows: minmax(0, 1fr) auto auto; }
+.points-below > .points { grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); column-gap: calc(var(--gap) * 1.6); }
+.points-below > .points > li, .points-below > .points > li:first-child { padding: calc(var(--g) * 0.6) 0 0; border-top: 2px solid var(--border); }
 .concept_diagram .points { align-content: safe center; }
 .concept_diagram .points h3 { margin-bottom: 0.2em; }
 
@@ -149,6 +154,54 @@ section[data-slide] .body > .takeaway {
 .line-primary { stroke: var(--primary-line); stroke-width: 5px; }
 .line-accent { stroke: var(--accent-line); stroke-width: 5px; }
 .dash { stroke-dasharray: 4 12; }
+
+/* ---------- boxes and arrows ---------- */
+/* runtime.js measures the boxes at the sizes set here and flow.js places them. --k scales the drawing, --wide is where the words in
+   a box wrap. Names and notes never get smaller than the rest of the kit's text. */
+
+/* contain: where the boxes stand now must not count when the room for them is worked out again. */
+.flow { --k: 1; --wide: 15em; position: relative; contain: layout; overflow-wrap: normal; }
+.body figure > .flow { flex: 1 1 0; width: 100%; min-height: 400px; }
+.body.points-below > figure > .flow { min-height: 300px; }
+.flow .box {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  width: max-content;
+  min-width: min-content; /* wins over max-width, so a long word is never broken */
+  max-width: var(--wide);
+  padding: calc(0.62em * var(--k)) calc(0.95em * var(--k));
+  border: 2px solid var(--primary);
+  border-radius: var(--radius);
+  background: var(--primary-soft);
+  font-size: max(21px, calc(var(--fs-body) * var(--k)));
+  line-height: 1.22;
+  text-align: center;
+  text-wrap: balance;
+}
+.flow .box b { min-width: 3.4em; }
+.flow .box small { margin-top: 0.28em; color: var(--muted); font-size: max(19px, calc(var(--fs-small) * var(--k))); line-height: 1.26; }
+.flow .box.plain { border-color: var(--muted); background: var(--surface); }
+.flow .box.accent { border-color: var(--accent); background: var(--accent-soft); }
+.flow .box.key { border-color: var(--primary); background: var(--primary); color: var(--on-primary); }
+.flow .box.key small { color: inherit; }
+.flow .group { position: absolute; border-radius: calc(var(--radius) * 1.4); box-shadow: inset 0 0 0 2px var(--border); }
+.flow .group > h3 { position: absolute; width: max-content; max-width: 16em; color: var(--muted); font: 700 max(19px, calc(var(--fs-small) * var(--k)))/1.25 var(--font-body); }
+.flow .arrows > li {
+  position: absolute;
+  width: max-content;
+  min-width: min-content;
+  max-width: calc(var(--wide) * 0.8);
+  font-size: max(19px, calc(var(--fs-small) * var(--k)));
+  line-height: 1.2;
+  text-align: center;
+  text-wrap: balance;
+}
+.flow.down .arrows > li { text-align: left; }
+.flow .arrows > li.accent { color: var(--accent-ink); }
+.flow .arrows > li:empty { display: none; }
+.flow > .wires { position: absolute; inset: 0; pointer-events: none; }
 
 /* ---------- worked_example ---------- */
 

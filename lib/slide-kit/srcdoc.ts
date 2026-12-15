@@ -46,6 +46,8 @@ export function framePolicy(source: SlideFrameProps["source"], origin: string): 
 
 /** KaTeX is 640 KB, so it only loads when there is something that could be maths. */
 const mayHaveMaths = (html: string) => /\$|\\\(|\\\[/.test(html);
+/** Boxes and arrows, which the page places itself. */
+const hasFlow = (html: string) => /class\s*=\s*["']?[^"'>]*\bflow\b/.test(html);
 
 export function buildSrcdoc(slide: { html: string; title: string; tokens: StyleTokens }, config: FrameConfig): string {
   const { source, origin } = config;
@@ -67,6 +69,7 @@ export function buildSrcdoc(slide: { html: string; title: string; tokens: StyleT
     mayHaveMaths(slide.html)
       ? `<link rel="stylesheet" href="${kit}/katex.css"><script defer src="${kit}/katex.js"></script>`
       : "",
+    generated && hasFlow(slide.html) ? `<script defer src="${kit}/flow.js"></script>` : "",
     (generated ? guardScripts(slide.html) : slide.html).replace(/^\uFEFF/, ""),
   ].join("\n");
 }
