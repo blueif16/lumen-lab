@@ -117,7 +117,7 @@ const PRESET_BRIEF: Record<Preset, string> = {
   simpler: "The student wants this again in easier words. Say the same thing in plain words, with one concrete detail, and add no new ideas.",
   why: "The student wants to know why this matters. Say what it is for, and what would go wrong or be missing without it.",
   example: "The student wants to see a case. Pick one concrete case that shows it, with simple starting numbers or names, and work through it.",
-  visual: "The student wants to see it. Draw how it is built or what happens in it, so that the drawing does the explaining.",
+  visual: "The student wants to see it. Draw how it is built, how much it is or what happens in it, so that the drawing does the explaining.",
   steps: "The student wants to be taken through it in order. Take it one step at a time, and say in each step why it follows from the one before.",
   quiz: "The student wants to test themselves. Ask one question that catches the mistake students most easily make here.",
 };

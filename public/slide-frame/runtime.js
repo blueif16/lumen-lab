@@ -572,53 +572,174 @@
           const high = Math.min(p.bottom, q.bottom) - Math.max(p.top, q.top);
           return wide > 6 && high > 0.3 * Math.min(p.bottom - p.top, q.bottom - q.top);
         }));
-        if (touching) issues.add(`Two texts overlap: ${nameOf(a.block)} ${quote(a.text)} and ${nameOf(b.block)} ${quote(b.text)}`);
+        if (!touching) continue;
+        let remedy = "";
+        for (const { block, text } of [b, a]) {
+          const drawing = block.matches(".body svg text") ? drawingOf(block.ownerSVGElement) : null;
+          const label = drawing && [...labelsOf(drawing)].find((l) => l.el === block);
+          if (!label) continue;
+          remedy = ` ${quote(text)}: ${whereTo(drawing, label)}`;
+          break;
+        }
+        issues.add(`Two texts overlap: ${nameOf(a.block)} ${quote(a.text)} and ${nameOf(b.block)} ${quote(b.text)}.${remedy}`);
       }
     }
   }
 
   /**
-   * Labels in a hand-drawn picture, where every position is a guess. In the units of the drawing, so that the numbers in the
-   * message are the ones in the HTML.
+   * A hand-drawn picture, where every position is a guess. All in the units of the drawing, so that the numbers in the
+   * messages are the ones in the HTML.
    */
-  function* labelsOf(svg) {
+  function drawingOf(svg) {
     const back = svg.getScreenCTM()?.inverse();
-    if (!back) return;
-    const size = svg.viewBox.baseVal?.width || svg.clientWidth;
-    const place = (el) => {
-      const b = el.getBBox();
-      const m = back.multiply(el.getScreenCTM());
-      const at = [[b.x, b.y], [b.x + b.width, b.y], [b.x, b.y + b.height], [b.x + b.width, b.y + b.height]].map(([x, y]) => new DOMPoint(x, y).matrixTransform(m));
+    if (!back) return null;
+    const boxOf = (corners, m) => {
+      const at = corners.map(([x, y]) => new DOMPoint(x, y).matrixTransform(m));
       const [xs, ys] = [at.map((p) => p.x), at.map((p) => p.y)];
       return { left: Math.min(...xs), right: Math.max(...xs), top: Math.min(...ys), bottom: Math.max(...ys) };
     };
+    const cornersOf = (l, t, r, b) => [[l, t], [r, t], [l, b], [r, b]];
+    const place = (el) => {
+      const b = el.getBBox();
+      return boxOf(cornersOf(b.x, b.y, b.x + b.width, b.y + b.height), back.multiply(el.getScreenCTM()));
+    };
     const drawn = (el) => !el.closest("defs, marker, clipPath, mask, pattern, symbol") && visible(el);
-    const shapes = all("rect, circle, ellipse, polygon", svg).filter((el) => drawn(el) && (alphaOf(getComputedStyle(el).fill) || alphaOf(getComputedStyle(el).stroke)))
-      .map((el) => ({ el, ...place(el), round: /circle|ellipse/.test(el.tagName) })).filter((s) => s.right - s.left > 14 && s.bottom - s.top > 14);
-    for (const el of all("text", svg)) {
+    const marks = all("rect, circle, ellipse, polygon", svg).filter((el) => drawn(el) && (alphaOf(getComputedStyle(el).fill) || alphaOf(getComputedStyle(el).stroke)))
+      .map((el) => ({ el, ...place(el), round: /circle|ellipse/.test(el.tagName) }));
+    const isShape = (s) => s.right - s.left > 14 && s.bottom - s.top > 14;
+    // Walking along a line is slow, so it's done once for all labels.
+    const strokes = all("path, line, polyline", svg).filter((el) => drawn(el) && alphaOf(getComputedStyle(el).stroke) > 0.3).map((el) => {
+      const { fill, markerStart, markerEnd } = getComputedStyle(el);
+      const m = back.multiply(el.getScreenCTM());
+      const length = el.getTotalLength();
+      const step = Math.max(2, length / 1500);
+      const points = [];
+      for (let i = 0; length && i <= length; i += step) { // a path can be empty until a script fills it
+        const { x, y } = el.getPointAtLength(i);
+        points.push({ x: m.a * x + m.c * y + m.e, y: m.b * x + m.d * y + m.f });
+      }
+      return { el, points, filled: alphaOf(fill) >= 0.5, heads: [markerStart !== "none" && points[0], markerEnd !== "none" && points.at(-1)].filter(Boolean) };
+    });
+    const view = svg.viewBox.baseVal;
+    return {
+      back, place, drawn, strokes,
+      labels: all("text", svg),
+      page: view?.width ? { left: view.x, top: view.y, right: view.x + view.width, bottom: view.y + view.height } : { left: 0, top: 0, right: svg.clientWidth, bottom: svg.clientHeight },
+      shapes: marks.filter(isShape),
+      specks: marks.filter((s) => !isShape(s)),
+      fromScreen: (r) => boxOf(cornersOf(r.left, r.top, r.right, r.bottom), back),
+    };
+  }
+  const drawings = () => all("section[data-slide] .body svg:not(.katex svg, svg svg, .wires)").map(drawingOf).filter(Boolean);
+  const isInside = (a, b) => a.left >= b.left && a.right <= b.right && a.top >= b.top && a.bottom <= b.bottom;
+  const overlap = (a, b) => ({ wide: Math.min(a.right, b.right) - Math.max(a.left, b.left), high: Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) });
+  const isAfter = (a, b) => Boolean(b.compareDocumentPosition(a) & 4);
+  /** How far the nearest point of `r` is from the middle of a round shape, where 1 is its edge. */
+  const fromMiddle = (r, s) => Math.hypot(
+    Math.max((s.left + s.right) / 2 - r.right, r.left - (s.left + s.right) / 2, 0) / ((s.right - s.left) / 2),
+    Math.max((s.top + s.bottom) / 2 - r.bottom, r.top - (s.top + s.bottom) / 2, 0) / ((s.bottom - s.top) / 2));
+
+  function* labelsOf(drawing) {
+    const { labels, page, place, drawn, shapes } = drawing;
+    for (const el of labels) {
       if (!el.textContent.trim() || !drawn(el) || isSlanted(el) || fadeOf(el) < 0.35) continue;
       const p = place(el);
       const ink = { left: p.left, right: p.right, top: p.top + (p.bottom - p.top) * 0.18, bottom: p.bottom - (p.bottom - p.top) * 0.2 };
       const [x, y] = [(ink.left + ink.right) / 2, (ink.top + ink.bottom) / 2];
       const around = (s) => (s.round ? Math.hypot((x - (s.left + s.right) / 2) / (s.right - s.left), (y - (s.top + s.bottom) / 2) / (s.bottom - s.top)) < 0.5 : x > s.left && x < s.right && y > s.top && y < s.bottom);
-      const home = shapes.filter((s) => around(s) && s.right - s.left < size * 0.97).sort((a, b) => (a.right - a.left) * (a.bottom - a.top) - (b.right - b.left) * (b.bottom - b.top))[0];
+      const home = shapes.filter((s) => around(s) && s.right - s.left < (page.right - page.left) * 0.97).sort((a, b) => (a.right - a.left) * (a.bottom - a.top) - (b.right - b.left) * (b.bottom - b.top))[0];
       let room = home && { left: home.left, right: home.right };
       if (home?.round) {
         const [rx, ry, cx, cy] = [(home.right - home.left) / 2, (home.bottom - home.top) / 2, (home.left + home.right) / 2, (home.top + home.bottom) / 2];
         const off = Math.min(1, Math.max(Math.abs(ink.top - cy), Math.abs(ink.bottom - cy)) / ry);
         room = { left: cx - rx * Math.sqrt(1 - off * off), right: cx + rx * Math.sqrt(1 - off * off) };
       }
-      yield { el, ink, home, room, shapes, around, out: home ? Math.max(room.left - ink.left, ink.right - room.right) : 0 };
+      yield { el, ink, home, room, around, out: home ? Math.max(room.left - ink.left, ink.right - room.right) : 0 };
     }
   }
-  const drawings = () => all("section[data-slide] .body svg:not(.katex svg, svg svg, .wires)");
+
+  /** What is wrong with where a label lies: it sticks out of its shape, lies on the edge of another one, or has a line through it. */
+  function faultsOf({ back, shapes, strokes }, { el, ink, home, around, out }) {
+    const sticksOut = out > 3;
+    const on = sticksOut ? null : shapes.find((s) => {
+      if (s === home || around(s) || isInside(ink, s) || s.el.contains(el)) return false;
+      // The shape the label stands on covers that edge.
+      if (home && out <= 0 && isInside(ink, home) && hides(home.el) && isAfter(home.el, s.el)) return false;
+      if (home && isInside(home, s)) return false;
+      const { wide, high } = overlap(ink, s);
+      return wide > 3 && high > 1 && (!s.round || (1 - fromMiddle(ink, s)) * Math.min(s.right - s.left, s.bottom - s.top) / 2 > 3);
+    });
+    const toScreen = back.inverse();
+    const line = strokes.find((stroke) => !stroke.filled && stroke.points.filter((p) => {
+      if (p.x <= ink.left + 2 || p.x >= ink.right - 2 || p.y <= ink.top + 2 || p.y >= ink.bottom - 2) return false;
+      const at = new DOMPoint(p.x, p.y).matrixTransform(toScreen);
+      // A shape drawn after the line hides it there.
+      const stack = document.elementsFromPoint(at.x, at.y);
+      return !stack.slice(0, stack.includes(stroke.el) ? stack.indexOf(stroke.el) : stack.length).some((h) => inSvg(h) && hides(h) && isAfter(h, stroke.el));
+    }).length >= 3);
+    // Near the top of a circle there is little room, but further down there may be enough.
+    return { sticksOut, tooWide: sticksOut && ink.right - ink.left + 12 > home.right - home.left, on, line };
+  }
+
+  /** All other text on the slide, in the units of the drawing. Measured once, and again after a label has moved. */
+  function textsBeside(drawing, el) {
+    drawing.texts ??= [...pieces(document.body)].flatMap((p) => rectsOf(p).map((r) => ({ el: p.el, ...drawing.fromScreen(inkOf(r)) })));
+    return drawing.texts.filter((t) => !el.contains(t.el));
+  }
+
+  /**
+   * The nearest place where a label is clear of every edge, line and other text, as a shift from where it is, or null. A shape
+   * its middle lies in, it stays in, and it goes into no other: a number in a set means that it belongs to it. Only a label whose
+   * middle is on the edge can go either way. Going up or down counts double, because above an arrow means: about this arrow.
+   */
+  function clearPlace(drawing, { el, ink }, reach) {
+    const GAP = 8;
+    const { page, shapes, specks, strokes } = drawing;
+    const near = { left: ink.left - reach - GAP, right: ink.right + reach + GAP, top: ink.top - reach / 2 - GAP, bottom: ink.bottom + reach / 2 + GAP };
+    const points = strokes.flatMap(({ points, heads }) => [...points, ...heads.flatMap(({ x, y }) => [{ x: x - 11, y }, { x: x + 11, y }, { x, y: y - 11 }, { x, y: y + 11 }])])
+      .filter((p) => p.x > near.left && p.x < near.right && p.y > near.top && p.y < near.bottom);
+    const taken = [...textsBeside(drawing, el), ...specks].filter((r) => overlap(r, near).wide > 0 && overlap(r, near).high > 0);
+    const holds = (s, r) => (s.round ? [r.left, r.right].every((x) => [r.top, r.bottom].every((y) => fromMiddle({ left: x, right: x, top: y, bottom: y }, s) < 1)) : isInside(r, s));
+    const misses = (s, r) => overlap(r, s).wide <= 0 || overlap(r, s).high <= 0 || (s.round && fromMiddle(r, s) > 1);
+    const [w, h] = [(ink.right - ink.left) / 4, (ink.bottom - ink.top) / 4];
+    const middle = { left: ink.left + w, right: ink.right - w, top: ink.top + h, bottom: ink.bottom - h };
+    const stays = new Map(shapes.map((s) => [s, holds(s, middle) ? "in" : misses(s, middle) ? "out" : "either"]));
+
+    const isClear = (r) => {
+      const wide = { left: r.left - GAP, right: r.right + GAP, top: r.top - GAP, bottom: r.bottom + GAP };
+      if (!isInside(r, page) || taken.some((t) => overlap(wide, t).wide > 0 && overlap(wide, t).high > 0)) return false;
+      if (points.some((p) => p.x > wide.left && p.x < wide.right && p.y > wide.top && p.y < wide.bottom)) return false;
+      const holding = shapes.filter((s) => holds(s, wide));
+      const isHidden = (s) => holding.some((cover) => hides(cover.el) && isAfter(cover.el, s.el));
+      return shapes.every((s) => (holding.includes(s) ? stays.get(s) !== "out" : stays.get(s) !== "in" && misses(s, wide)) || isHidden(s));
+    };
+    const shifts = [];
+    for (let x = -Math.floor(reach / 4) * 4; x <= reach; x += 4) for (let y = -Math.floor(reach / 8) * 4; y <= reach / 2; y += 4) {
+      const far = Math.hypot(x, 2 * y);
+      if (far <= reach) shifts.push({ x, y, far });
+    }
+    return shifts.sort((a, b) => a.far - b.far).find(({ x, y }) => isClear({ left: ink.left + x, right: ink.right + x, top: ink.top + y, bottom: ink.bottom + y })) ?? null;
+  }
+
+  /** For the message: where the label could go, as the numbers to write. */
+  function whereTo(drawing, label) {
+    const { el, ink } = label;
+    const to = clearPlace(drawing, label, Math.max(260, ink.right - ink.left));
+    if (!to) return "There is no free place for it nearby: use fewer words, or write it outside the shapes and draw a thin line from it to what it names.";
+    const m = drawing.back.multiply(el.parentNode.getScreenCTM());
+    const [x, y] = [el.x.baseVal, el.y.baseVal];
+    const plain = x.length === 1 && y.length === 1 && !el.hasAttribute("transform") && !el.querySelector("tspan[x], tspan[y]") && Math.abs(m.a - 1) + Math.abs(m.d - 1) + Math.abs(m.b) + Math.abs(m.c) < 0.02;
+    if (plain) return `The nearest free place for it is x="${Math.round(x[0].value + to.x)}" y="${Math.round(y[0].value + to.y)}".`;
+    const way = [to.x && `${Math.abs(to.x)} to the ${to.x > 0 ? "right" : "left"}`, to.y && `${Math.abs(to.y)} ${to.y > 0 ? "down" : "up"}`].filter(Boolean).join(" and ");
+    return `The nearest free place for it is ${way}.`;
+  }
 
   /** A label a little too wide for its shape, or that just touches the sides, gets a little smaller. That needs no second try by the model. */
   const shrunk = new Set();
   function fitLabels() {
     for (const el of shrunk) el.style.fontSize = ""; // this runs again once the fonts are there
     shrunk.clear();
-    for (const svg of drawings()) for (const { el, ink, room, out } of labelsOf(svg)) {
+    for (const drawing of drawings()) for (const { el, ink, room, out } of labelsOf(drawing)) {
       if (!room || out <= -6) continue;
       const size = parseFloat(getComputedStyle(el).fontSize);
       const middle = (ink.left + ink.right) / 2;
@@ -631,46 +752,42 @@
     }
   }
 
-  function checkLabels(issues) {
-    for (const svg of drawings()) {
-      const back = svg.getScreenCTM()?.inverse();
-      const lines = all("path, line, polyline", svg).filter((el) => !el.closest("defs, marker, clipPath, mask, pattern, symbol") && visible(el) && alphaOf(getComputedStyle(el).stroke) > 0.3 && alphaOf(getComputedStyle(el).fill) < 0.5);
-      for (const { el, ink, home, room, shapes, around, out } of labelsOf(svg)) {
-        const name = quote(el.textContent);
-        const wide = Math.round(ink.right - ink.left);
-        if (out > 3 && wide + 12 > room.right - room.left) issues.add(`The label ${name} is ${wide} wide and sticks ${Math.round(out)} out of its <${home.el.tagName}>, which has ${Math.round(room.right - room.left)} there. Make the shape at least ${wide + 30} wide and move what is next to it, or use fewer words.`);
-        else if (out > 3) issues.add(`The label ${name}, which reaches from x ${Math.round(ink.left)} to ${Math.round(ink.right)}, crosses the edge of a <${home.el.tagName}>, which reaches from ${Math.round(room.left)} to ${Math.round(room.right)} there. Move the label all the way in, or to a place where nothing is drawn.`);
-        const inside = (s) => ink.left >= s.left && ink.right <= s.right && ink.top >= s.top && ink.bottom <= s.bottom;
-        const on = shapes.find((s) => {
-          if (s === home || around(s) || inside(s) || s.el.contains(el)) return false;
-          // The shape the label stands on covers that edge.
-          if (home && out <= 0 && inside(home) && hides(home.el) && s.el.compareDocumentPosition(home.el) & 4) return false;
-          if (home && s.left <= home.left && s.right >= home.right && s.top <= home.top && s.bottom >= home.bottom) return false;
-          if (Math.min(ink.right, s.right) - Math.max(ink.left, s.left) <= 3 || Math.min(ink.bottom, s.bottom) - Math.max(ink.top, s.top) <= 1) return false;
-          if (!s.round) return true;
-          const [cx, cy, rx, ry] = [(s.left + s.right) / 2, (s.top + s.bottom) / 2, (s.right - s.left) / 2, (s.bottom - s.top) / 2];
-          return Math.hypot(Math.max(cx - ink.right, ink.left - cx, 0) / rx, Math.max(cy - ink.bottom, ink.top - cy, 0) / ry) < 0.95;
-        });
-        if (on && out <= 3) issues.add(`The label ${name}, which reaches from x ${Math.round(ink.left)} to ${Math.round(ink.right)}, lies on the edge of a <${on.el.tagName}> that reaches from ${Math.round(on.left)} to ${Math.round(on.right)}. Move one of them.`);
-        for (const line of lines) {
-          const m = back.multiply(line.getScreenCTM());
-          const length = line.getTotalLength();
-          let inside = 0;
-          for (let i = 0; i <= length; i += 3) {
-            const p = line.getPointAtLength(i);
-            const a = p.matrixTransform(m);
-            if (a.x <= ink.left + 2 || a.x >= ink.right - 2 || a.y <= ink.top + 2 || a.y >= ink.bottom - 2) continue;
-            const s = p.matrixTransform(line.getScreenCTM());
-            // A shape drawn after the line hides it there.
-            const stack = document.elementsFromPoint(s.x, s.y);
-            const over = stack.slice(0, stack.includes(line) ? stack.indexOf(line) : stack.length).some((h) => inSvg(h) && hides(h) && line.compareDocumentPosition(h) & 4);
-            if (!over) inside++;
-          }
-          if (inside < 3) continue;
-          issues.add(`A line runs through the label ${name}, which is ${wide} wide and reaches from x ${Math.round(ink.left)} to ${Math.round(ink.right)} and from y ${Math.round(ink.top)} to ${Math.round(ink.bottom)}. Move the label next to the line.`);
-          break;
-        }
+  /**
+   * A label on an edge, a line or other text, or half out of the drawing, moves to the nearest free place, if that is about as
+   * far as getting clear takes. Further away it might belong to something else, so that is left to the model.
+   */
+  const moved = new Set();
+  function moveLabels() {
+    for (const el of moved) el.style.translate = "";
+    moved.clear();
+    // Where a control moves things, the script places the labels again and again.
+    if (all("section[data-slide] .body :is(input, button, select)").length) return;
+    atRest(() => {
+      for (const drawing of drawings()) for (const label of labelsOf(drawing)) {
+        const { sticksOut, tooWide, on, line } = faultsOf(drawing, label);
+        const isOnText = () => textsBeside(drawing, label.el).some((t) => overlap(label.ink, t).wide > 1 && overlap(label.ink, t).high > 1);
+        if (tooWide || !(sticksOut || on || line || !isInside(label.ink, drawing.page) || isOnText())) continue;
+        const to = clearPlace(drawing, label, (label.ink.right - label.ink.left) / 2 + 24);
+        if (!to) continue;
+        const own = drawing.back.multiply(label.el.parentNode.getScreenCTM()).inverse();
+        label.el.style.translate = `${num(own.a * to.x + own.c * to.y)}px ${num(own.b * to.x + own.d * to.y)}px`;
+        moved.add(label.el);
+        drawing.texts = null;
       }
+    });
+  }
+
+  function checkLabels(issues) {
+    for (const drawing of drawings()) for (const label of labelsOf(drawing)) {
+      const { el, ink, home, room, out } = label;
+      const { sticksOut, tooWide, on, line } = faultsOf(drawing, label);
+      if (!sticksOut && !on && !line) continue;
+      const name = `${quote(el.textContent)}, which reaches from x ${Math.round(ink.left)} to ${Math.round(ink.right)} and from y ${Math.round(ink.top)} to ${Math.round(ink.bottom)},`;
+      const wide = Math.round(ink.right - ink.left);
+      if (tooWide) issues.add(`The label ${quote(el.textContent)} is ${wide} wide and sticks ${Math.round(out)} out of its <${home.el.tagName}>, which has ${Math.round(room.right - room.left)} there. Make the shape at least ${wide + 30} wide and move what is next to it, or use fewer words.`);
+      else if (sticksOut) issues.add(`The label ${name} crosses the edge of a <${home.el.tagName}>. ${whereTo(drawing, label)}`);
+      else if (on) issues.add(`The label ${name} lies on the edge of a <${on.el.tagName}>. ${whereTo(drawing, label)}`);
+      else issues.add(`The label ${name} has a line through it. ${whereTo(drawing, label)}`);
     }
   }
 
@@ -704,26 +821,33 @@
     }
   }
 
-  function check() {
-    const issues = new Set([...badMaths, ...flowIssues]);
-    // There is always a gap below the body, so a few pixels over touch nothing.
-    if (tooTall > 12) issues.add(`There is too much on the slide: the body needs ${tooTall}px more than it has, with the text already at its smallest. Cut words or rows.`);
+  /** Measures entrances where they end, not where they happen to be. */
+  function atRest(measure) {
     // Labels with pointer-events: none would look as if the shape under them were on top.
     const hittable = document.createElement("style");
     hittable.textContent = "*{pointer-events:auto!important}";
     document.head.append(hittable);
-    // Measure entrances where they end, not where they happen to be.
     const moving = document.getAnimations().filter((a) => Number.isFinite(a.effect?.getComputedTiming().endTime) && a.playState !== "finished");
     const times = moving.map((a) => a.currentTime);
     for (const a of moving) a.currentTime = a.effect.getComputedTiming().endTime;
+    try {
+      measure();
+    } finally {
+      moving.forEach((a, i) => (a.currentTime = times[i]));
+      hittable.remove();
+    }
+  }
 
-    checkLayout(issues);
-    checkDrawings(issues);
-    checkLabels(issues);
-    for (const d of all("details:not([open])").slice(0, 10)) withOpen(d, () => checkLayout(issues));
-
-    moving.forEach((a, i) => (a.currentTime = times[i]));
-    hittable.remove();
+  function check() {
+    const issues = new Set([...badMaths, ...flowIssues]);
+    // There is always a gap below the body, so a few pixels over touch nothing.
+    if (tooTall > 12) issues.add(`There is too much on the slide: the body needs ${tooTall}px more than it has, with the text already at its smallest. Cut words or rows.`);
+    atRest(() => {
+      checkLayout(issues);
+      checkDrawings(issues);
+      checkLabels(issues);
+      for (const d of all("details:not([open])").slice(0, 10)) withOpen(d, () => checkLayout(issues));
+    });
     return [...issues];
   }
 
@@ -759,11 +883,13 @@
     if (generated) guarded(fit);
     show();
     if (generated) guarded(fitLabels);
+    if (generated) guarded(moveLabels);
     if (generated) guarded(inkLabels); // after show(): hidden things can't be found by position. Nothing is painted in between
     void document.body.offsetHeight; // starts the font downloads, also in a frame the browser isn't painting
     await Promise.race([Promise.all([loaded, document.fonts.ready]), wait(Math.max(0, 900 - performance.now()))]);
     if (generated) guarded(fit);
     if (generated) guarded(fitLabels);
+    if (generated) guarded(moveLabels);
     if (generated) guarded(watchFlows);
     await wait(100); // errors from timers and promises that start with the slide
     const layout = generated ? (guarded(check) ?? []) : [];

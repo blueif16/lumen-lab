@@ -11,7 +11,7 @@ export const GENERATION_RULES_MD = `A branch slide is a new page in the teacher'
 
 **Room.** The slide doesn't scroll, and a student should be able to read it in under a minute. The template's counts are the most that fits. Three good points beat five, and one short sentence beats two. When it gets tight, drop the least useful line.
 
-**Drawings.** Draw the thing itself with its parts labelled, so that position, size, order or connection carries the meaning. Boxes with sentences in them are a list, not a drawing. Use as few shapes as the idea needs, usually 12 or fewer. A slider earns its place only when moving it shows the student something a still picture can't.
+**Drawings.** If one thing leads to another, as in a process or a chain of causes, the arrows carry the meaning, so use boxes and arrows. Draw a picture only of something with a real position, shape or quantity, and label its parts. Use as few shapes as the idea needs, usually 12 or fewer. A slider earns its place only when moving it shows the student something a still picture can't.
 
 **Maths.** Say in words what each symbol stands for the first time it appears on the slide.
 

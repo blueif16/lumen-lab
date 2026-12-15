@@ -153,6 +153,8 @@ section[data-slide] .body > .takeaway {
 .line, .line-primary, .line-accent { fill: none; stroke: var(--muted); stroke-width: 3px; stroke-linecap: round; stroke-linejoin: round; }
 .line-primary { stroke: var(--primary-line); stroke-width: 5px; }
 .line-accent { stroke: var(--accent-line); stroke-width: 5px; }
+/* A label with the class of a line would be drawn as a thick outline of its letters. */
+.body svg text:is(.line, .line-primary, .line-accent) { stroke: none; }
 .dash { stroke-dasharray: 4 12; }
 
 /* ---------- boxes and arrows ---------- */

@@ -75,6 +75,9 @@ const messages = (r: FrameReport) => r.issues.map((i) => i.message).join("\n");
 
 /* ---------- */
 
+const svg = (inner: string, after = "") => `<figure><svg viewBox="0 0 1000 600"><title>A chart</title>${inner}</svg>${after}</figure>`;
+const CONTROL = '<div class="controls"><label>Time <input type="range" min="0" max="9" value="3"></label></div>';
+
 describe("slides that are fine pass the check", () => {
   for (const [deck, tokens] of Object.entries(DECKS)) {
     it(`every template, short and filled to its limits, in the ${deck} deck`, async () => {
@@ -90,7 +93,6 @@ describe("slides that are fine pass the check", () => {
   }
 
   const bars = [40, 90, 160, 260, 400].map((h, i) => `<rect class="fill-primary" x="${80 + i * 180}" y="${520 - h}" width="140" height="${h}"/><text class="mid on-primary" x="${150 + i * 180}" y="${505}">${h}</text><text class="small mid" x="${150 + i * 180}" y="560">week ${i + 1}</text>`).join("");
-  const svg = (inner: string) => `<figure><svg viewBox="0 0 1000 600"><title>A chart</title>${inner}</svg></figure>`;
   const clean: Record<string, string> = {
     "labels on top of bars": slide("concept_diagram", svg(bars)),
     "labels that let clicks through to the bar": slide("concept_diagram", svg(bars.replaceAll("<text ", '<text pointer-events="none" '))),
@@ -121,7 +123,6 @@ describe("slides that are fine pass the check", () => {
 
 describe("slides that are broken are caught", () => {
   const abs = (style: string, text: string) => `<div style="position:absolute;${style}">${text}</div>`;
-  const svg = (inner: string) => `<figure><svg viewBox="0 0 1000 600"><title>A chart</title>${inner}</svg></figure>`;
   const layout: Record<string, [string, RegExp]> = {
     "far too much text": [filled(3).concept_bullets, /too much on the slide/],
     "a card over the footer": [slide("concept_bullets", "<p>Fine.</p>").replace("</section>", '<div style="position:absolute;left:60px;top:940px;width:700px;height:120px;background:#234"></div></section>'), /hidden behind another element: <p class="source">/],
@@ -132,13 +133,17 @@ describe("slides that are broken are caught", () => {
     "two paragraphs on the same spot": [slide("concept_bullets", abs("left:0;top:100px", "First paragraph here") + abs("left:40px;top:110px", "Second paragraph here")), /Two texts overlap: .*First.*Second/],
     "a line that runs out of its drawing and through the title": [slide("concept_diagram", svg('<text x="100" y="500">1928</text><path class="line-accent" d="M100 500L300 -700"/>')), /runs \d+px out of the drawing: <path class="line-accent">/],
     "a circle that hangs off the slide": [slide("concept_diagram", svg('<text x="500" y="300">the sun</text><circle class="fill-accent" cx="-100" cy="300" r="200"/>')), /runs \d+px out of the drawing: <circle/],
-    "colliding labels": [slide("concept_diagram", svg('<text x="100" y="300">the first label</text><text x="160" y="306">the second label</text>')), /Two texts overlap/],
     "a bar drawn over its label": [slide("concept_diagram", svg('<text x="200" y="300">hidden label</text><rect class="fill-accent" x="150" y="200" width="400" height="200"/>')), /hidden behind another element: <text>/],
     "an option whose reason doesn't fit": [slide("check_question", `<p class="question">Which?</p><div class="options"><details><summary>This one</summary><p>${"a very long reason ".repeat(120)}</p></details><details><summary>That one</summary><p>No.</p></details></div>`), /too much on the slide/],
-    "a label crossed by a line": [slide("concept_diagram", svg('<text x="200" y="300">crossed by a line</text><path class="line-accent" d="M100 292H600"/>')), /A line runs through the label "crossed by a line", which is \d+ wide and reaches from x 200/],
     "a label wider than its shape": [slide("concept_diagram", svg('<rect class="fill-plain" x="400" y="250" width="100" height="80"/><text class="mid" x="450" y="300">far too many words</text>')), /"far too many words" is \d+ wide and sticks \d+ out of its <rect>, which has 100 there/],
-    "a label across the edge of its shape": [slide("concept_diagram", svg('<rect class="fill-plain" x="100" y="200" width="500" height="200"/><text x="520" y="300">half outside</text>')), /"half outside", which reaches from x 520 to \d+, crosses the edge of a <rect>, which reaches from 100 to 600/],
-    "a label on the edge of another shape": [slide("concept_diagram", svg('<rect class="fill-plain" x="400" y="200" width="300" height="200"/><text x="460" y="300" class="end">beside and on it</text>')), /"beside and on it", which reaches from x \d+ to 460, lies on the edge of a <rect> that reaches from 400 to 700/],
+    // Labels in these can't simply be moved: a script places them, or there is nothing free nearby.
+    "a label crossed by a line": [slide("concept_diagram", svg('<text x="200" y="300">crossed by a line</text><path class="line-accent" d="M100 292H600"/>', CONTROL)), /"crossed by a line", which reaches from x 200 to \d+ and from y 2\d\d to 300, has a line through it\. The nearest free place for it is x="200" y="(2[5-8]|31|32)\d"/],
+    "a label across the edge of its shape": [slide("concept_diagram", svg('<rect class="fill-plain" x="100" y="200" width="500" height="200"/><text x="520" y="300">half outside</text>', CONTROL)), /"half outside", .* crosses the edge of a <rect>\. The nearest free place for it is x="4\d\d" y="300"/],
+    "a label on the edge of another shape": [slide("concept_diagram", svg('<rect class="fill-plain" x="400" y="200" width="300" height="200"/><text x="460" y="300" class="end">beside and on it</text>', CONTROL)), /"beside and on it", .* lies on the edge of a <rect>\. The nearest free place for it is x="3[89]\d" y="300"/],
+    "colliding labels": [slide("concept_diagram", svg('<text x="100" y="300">the first label</text><text x="160" y="306">the second label</text>', CONTROL)), /Two texts overlap: .*first.*second.*"the second label": The nearest free place for it is x="\d+" y="\d+"/],
+    "a label moved by a transform": [slide("concept_diagram", svg('<g transform="translate(100 0)"><text x="100" y="300">crossed by a line</text></g><path class="line-accent" d="M100 292H600"/>', CONTROL)), /The nearest free place for it is x="100" y="/],
+    "a label crossed by a line, next to a path that is still empty": [slide("concept_diagram", svg('<path class="line" d=""/><text x="200" y="300">crossed by a line</text><path class="line-accent" d="M100 292H600"/>', CONTROL)), /"crossed by a line", .* has a line through it/],
+    "a label with no free place near it": [slide("concept_diagram", svg(`<text class="mid" x="500" y="300">in a thicket</text>${Array.from({ length: 49 }, (_, i) => `<path class="line" d="M${20 + i * 20} 10V590"/>`).join("")}`)), /"in a thicket", .* has a line through it\. There is no free place for it nearby/],
     "a formula with a mistake": [slide("concept_bullets", "<p>So $\\frac{1}{$ is wrong, and $\\notacommand{2}$ too.</p>"), /formula can't be read: \\notacommand/],
   };
   it.each(Object.entries(layout))("layout: %s", async (_, [html, message]) => {
@@ -531,6 +536,42 @@ describe("what the kit puts right by itself", () => {
     expect(sizes[0]).toBeGreaterThan(18);
     expect(sizes.slice(1)).toEqual([26, 26]);
     expect(report.issues).toEqual([]);
+  });
+  describe("labels in the wrong place move to the nearest free one", () => {
+    const moves: Record<string, [string, (x: number, y: number) => void]> = {
+      "off the line through it": ['<path class="line arrow" d="M100 292H600"/><text x="200" y="300">the label</text>', (x, y) => { expect(x).toBe(0); expect(Math.abs(y)).toBeGreaterThan(10); expect(Math.abs(y)).toBeLessThan(40); }],
+      "beside the arrow it sits on": ['<rect class="fill-plain" x="200" y="100" width="300" height="100"/><path class="line arrow" d="M350 200V260"/><rect class="fill-plain" x="200" y="260" width="300" height="100"/><text class="small mid" x="350" y="238">the label</text>', (x, y) => { expect(Math.abs(x)).toBeGreaterThan(40); expect(Math.abs(y)).toBeLessThan(12); }],
+      "back into its shape": ['<rect class="fill-plain" x="100" y="200" width="500" height="200"/><text x="520" y="300">the label</text>', (x, y) => { expect(x).toBeLessThan(0); expect(y).toBe(0); }],
+      "off the edge of another shape": ['<rect class="fill-plain" x="400" y="200" width="300" height="200"/><text x="430" y="300" class="end">the label</text>', (x, y) => { expect(x).toBeLessThan(-30); expect(y).toBe(0); }],
+      "to one side of a border it lies across": ['<rect class="fill-primary-soft" x="40" y="60" width="460" height="480"/><rect class="fill-accent-soft" x="500" y="60" width="460" height="480"/><path class="line-accent arrow" d="M400 260H600"/><text class="mid" x="500" y="235">the label</text>', (x, y) => { expect(Math.abs(x)).toBeGreaterThan(50); expect(Math.abs(x)).toBeLessThan(90); expect(y).toBe(0); }],
+      "off the rim of a big circle": ['<circle class="fill-plain" cx="500" cy="350" r="220"/><text class="mid" x="500" y="134">the label</text>', (x, y) => { expect(Math.abs(y)).toBeGreaterThan(5); expect(Math.abs(y)).toBeLessThan(45); }],
+      "off another label": ['<text x="100" y="300">another one</text><text x="140" y="308">the label</text>', () => {}],
+      "inside a group with its own scale": ['<path class="line" d="M100 292H600"/><g transform="scale(2)"><text x="100" y="150" style="font-size:13px">the label</text></g>', (x, y) => { expect(x).toBe(0); expect(Math.abs(y)).toBeGreaterThan(5); expect(Math.abs(y)).toBeLessThan(20); }],
+    };
+    const shifts = (frame: Frame) => frame.evaluate(() => [...document.querySelectorAll<SVGTextElement>("svg text")].map((t) => (t.style.translate || "0px 0px").split(" ").concat("0px").slice(0, 2).map(parseFloat)));
+    it.each(Object.entries(moves))("%s", async (_, [inside, expected]) => {
+      const { frame, report } = await show(slide("concept_diagram", svg(inside)));
+      expect(report.issues).toEqual([]);
+      const all = await shifts(frame);
+      expect(all.filter(([x, y]) => x || y)).toHaveLength(1);
+      expected(...(all.at(-1) as [number, number]));
+    });
+    it("leaves labels alone that lie well, and those a script moves", async () => {
+      const bad = '<path class="line" d="M100 292H600"/><text x="200" y="300">the label</text>';
+      expect(await shifts((await show(slide("concept_diagram", svg(bad, CONTROL)))).frame)).toEqual([[0, 0]]);
+      expect(await shifts((await show(slide("concept_diagram", svg('<path class="line" d="M100 292H600"/><text x="200" y="275">the label</text><circle class="fill-primary" cx="300" cy="450" r="60"/><text class="mid on-primary" x="300" y="458">in it</text>')))).frame)).toEqual([[0, 0], [0, 0]]);
+    });
+    it("never puts a label into another set than the one it was in", async () => {
+      // The number lies in A, on the edge of B. Two units to the right it would belong to both.
+      const { frame, report } = await show(slide("concept_diagram", svg('<circle class="fill-primary-soft" cx="400" cy="300" r="200"/><circle class="line" cx="600" cy="300" r="200" fill="none"/><text class="mid" x="392" y="308">1234</text>')));
+      expect(report.issues).toEqual([]);
+      const [[x]] = await shifts(frame);
+      expect(x).toBeLessThan(-10);
+    });
+  });
+  it("a label with the class of a line is still a label", async () => {
+    const { frame } = await show(slide("concept_diagram", svg('<path class="line-primary" d="M100 400H600"/><text class="line-primary" x="200" y="300">side s</text>')));
+    expect(await frame.evaluate(() => ["text", "path"].map((s) => getComputedStyle(document.querySelector(`.body svg ${s}`)!).stroke !== "none"))).toEqual([false, true]);
   });
   it("several lines of working in one step go below each other", async () => {
     const { report, frame } = await show(slide("worked_example", `<ol class="steps"><li><h3>Add</h3><p>Both parts of the trip.</p><p class="work">$30 + 50 = 80$ km</p><p class="work">$\\dfrac{80}{2} = 40$ km/h</p><p class="work">so 40 km/h</p></li><li><h3>Check</h3><p>It's between the two speeds.</p></li></ol>`));
