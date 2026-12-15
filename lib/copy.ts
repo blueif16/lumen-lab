@@ -14,7 +14,7 @@ export const copy = {
     courseName: "Course name",
     create: "Create course",
     addSlides: "Add slides",
-    dropHint: "Drop PowerPoint (.pptx) or HTML files here, or click to choose them. An HTML file becomes one slide.",
+    dropHint: "Drop PowerPoint (.pptx) or HTML files here, or click to choose them. A whole deck in one file is fine.",
     start: "Start studying",
     resume: "Keep studying",
     notReady: "You can start once all the slides are ready.",
