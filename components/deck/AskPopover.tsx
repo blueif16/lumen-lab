@@ -32,12 +32,14 @@ export function AskPopover({ stage, selection, draft, onDraft, onAsk, home }: Pr
   const form = useRef<HTMLFormElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const typed = draft.trim();
+  const placeholder = { slide: copy.ask.placeholderSlide, drawing: copy.ask.placeholderDrawing, region: copy.ask.placeholder, text: copy.ask.placeholder }[selection.kind];
 
   useLayoutEffect(() => {
     const opener = document.activeElement;
     const box = form.current!;
     const fallback = home.current;
     input.current!.focus({ preventScroll: true });
+    input.current!.select(); // words left from a question that was never sent: typing replaces them
     return () => {
       if (!box.contains(document.activeElement)) return;
       // Back to the button that opened it. A selection was made inside a slide, so then it's the deck.
@@ -62,11 +64,11 @@ export function AskPopover({ stage, selection, draft, onDraft, onAsk, home }: Pr
 
   return (
     <Beside stage={stage} bbox={selection.bbox} width={436} role="dialog" className="card-in"
-      aria-label={selection.kind === "slide" ? copy.ask.placeholderSlide : copy.ask.placeholder}>
+      aria-label={placeholder}>
       <form ref={form} onSubmit={(e: FormEvent) => { e.preventDefault(); submit(null); }}>
         <div className="flex items-end gap-2 p-2.5 pl-4">
           <TextBox ref={input} value={draft} onChange={onDraft} onEnter={() => submit(null)}
-            placeholder={selection.kind === "slide" ? copy.ask.placeholderSlide : copy.ask.placeholder} />
+            placeholder={placeholder} />
           <Button type="submit" look="ask" disabled={!typed}>{copy.ask.submit}</Button>
         </div>
         <div onKeyDown={walk} className="@container">

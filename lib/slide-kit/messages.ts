@@ -1,15 +1,17 @@
 // What the slide frame may say to the page. Messages come from a document that also runs untrusted scripts, so every field
 // is checked and rebuilt here, and nothing else is passed on.
-import type { BBox, FrameIssue, FrameReport, FrameSelection } from "../types";
+import type { BBox, FrameIssue, FrameReport, FrameSelection, FrameSnapshot } from "../types";
 
 export type FrameMessage =
   | { type: "select"; selection: FrameSelection | null }
   /** The box while it is being dragged; null when the drag ends. */
   | { type: "band"; bbox: BBox | null }
   | { type: "key"; key: string }
-  | { type: "report"; report: FrameReport };
+  | { type: "report"; report: FrameReport }
+  | { type: "snapshot"; id: string; snapshot: FrameSnapshot };
 
 const MAX_TEXT = 8000; // the limit of selectionSchema
+const MAX_HTML = 12_000_000; // the limit of pictureRequestSchema
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null;
 
 export function parseBBox(v: unknown): BBox | null {
@@ -21,7 +23,7 @@ export function parseBBox(v: unknown): BBox | null {
 function parseSelection(v: unknown): FrameSelection | null {
   if (!isObject(v) || (v.kind !== "region" && v.kind !== "text") || typeof v.text !== "string") return null;
   const bbox = parseBBox(v.bbox);
-  return bbox && { kind: v.kind, bbox, text: v.text.slice(0, MAX_TEXT) };
+  return bbox && { kind: v.kind, bbox, text: v.text.slice(0, MAX_TEXT), ...(v.visual === true && { visual: true }) };
 }
 
 /** null for anything that isn't exactly one of our messages with this frame's token. */
@@ -49,6 +51,9 @@ export function parseFrameMessage(data: unknown, token: string): FrameMessage | 
       // ok follows from the issues, so the two can't disagree.
       return { type: "report", report: { ok: data.issues.length === 0, issues, ms: Math.round(data.ms) } };
     }
+    case "snapshot":
+      return typeof data.id === "string" && typeof data.html === "string" && data.html.length <= MAX_HTML && typeof data.text === "string"
+        ? { type: "snapshot", id: data.id.slice(0, 40), snapshot: { html: data.html, text: data.text.slice(0, MAX_TEXT) } } : null;
     default:
       return null;
   }

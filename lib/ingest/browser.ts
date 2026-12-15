@@ -13,13 +13,17 @@ import { findAsset } from "./files";
 /** Never resolves. Pages think they live here; nothing is ever sent to it. */
 export const FAKE_ORIGIN = "https://slide.invalid";
 
-export async function withBrowser<T>(run: (browser: Browser) => Promise<T>): Promise<T> {
-  // Its own process for each upload, so a file that kills Chromium can't hurt the next one.
+export async function launchBrowser(): Promise<Browser> {
   const args = ["--force-webrtc-ip-handling-policy=disable_non_proxied_udp", "--disable-background-networking"];
-  const browser = await chromium.launch({ chromiumSandbox: true, args }).catch((e) => {
-    console.warn("[ingest] Chromium's own sandbox isn't available here, starting without it:", String(e).split("\n")[0]);
+  return chromium.launch({ chromiumSandbox: true, args }).catch((e) => {
+    console.warn("[browser] Chromium's own sandbox isn't available here, starting without it:", String(e).split("\n")[0]);
     return chromium.launch({ args });
   });
+}
+
+export async function withBrowser<T>(run: (browser: Browser) => Promise<T>): Promise<T> {
+  // Its own process for each upload, so a file that kills Chromium can't hurt the next one.
+  const browser = await launchBrowser();
   try {
     return await run(browser);
   } finally {
@@ -36,11 +40,14 @@ export interface PageOptions {
   web?: boolean;
   /** Play animations as most students will see them. Off by default: then pages that can are asked to skip them. */
   motion?: boolean;
+  /** Off for a document that has already run and only has to be looked at. */
+  scripts?: boolean;
 }
 
 export async function openPage(browser: Browser, opts: PageOptions): Promise<{ page: Page; context: BrowserContext }> {
   const context = await browser.newContext({
     viewport: { width: 1920, height: 1080 }, reducedMotion: opts.motion ? "no-preference" : "reduce", serviceWorkers: "block", acceptDownloads: false,
+    javaScriptEnabled: opts.scripts ?? true,
   });
   context.setDefaultTimeout(20_000);
   await context.routeWebSocket(/.*/, (ws) => ws.close());

@@ -9,7 +9,7 @@ import { ACTION, textButton, wordsFor } from "./Companion";
 import { CompanionFace } from "./CompanionFace";
 import { followEnd } from "./follow";
 import { SlideCards } from "./PlanStatus";
-import { Button, CloseButton, cx, Question } from "./ui";
+import { aboutWhat, Button, CloseButton, cx, Question } from "./ui";
 
 interface Props {
   store: SessionStore;
@@ -60,7 +60,7 @@ export function ChatPanel({ store, list, news, nodes, current, onOpen, onNews, o
           {!list.length && <p className="px-5 py-6 text-[15px] leading-relaxed text-ink-dim">{copy.chat.empty}</p>}
           {list.map((x) => {
             const on = nodes.find((n) => n.id === x.nodeId);
-            const quote = x.ask.selection.kind !== "slide" ? x.ask.selection.text.trim() : "";
+            const quote = aboutWhat(x.ask.selection);
             return (
               <Fragment key={x.key}>
                 <article id={`exchange-${x.key}`} className="border-b border-line px-5 py-4">

@@ -3,6 +3,7 @@
 import type { ComponentProps, ReactNode } from "react";
 import { copy } from "@/lib/copy";
 import type { Exchange } from "@/lib/client/session-store";
+import type { Selection } from "@/lib/types";
 
 export const cx = (...parts: (string | false | null | undefined)[]) => parts.filter(Boolean).join(" ");
 
@@ -10,6 +11,8 @@ const PATHS = {
   tree: "M5 4v12M5 8h6M5 14h6M13 6.5h3v3h-3zM13 12.5h3v3h-3zM3.5 2.5h3v3h-3z",
   chat: "M3 4.5h14v9H9l-3.5 3v-3H3z",
   ask: "M7.2 7.4a2.8 2.8 0 1 1 4.2 2.4c-.9.5-1.4 1-1.4 2M10 14.6v.2M10 18a8 8 0 1 0 0-16 8 8 0 0 0 0 16z",
+  pen: "M3 17l1-4L13.5 3.5a1.4 1.4 0 0 1 2 0l1 1a1.4 1.4 0 0 1 0 2L7 16zM12 5l3 3",
+  undo: "M7.5 4 4 7.5 7.5 11M4 7.5h7.5a4.25 4.25 0 0 1 0 8.5H8",
   previous: "M12.5 4.5 7 10l5.5 5.5",
   next: "M7.5 4.5 13 10l-5.5 5.5",
   close: "m5 5 10 10M15 5 5 15",
@@ -55,6 +58,10 @@ export function Button({ look = "quiet", icon, className, children, ...props }: 
     </button>
   );
 }
+
+/** What a question was about, in a line of text. Nothing for the whole slide. */
+export const aboutWhat = ({ kind, text }: Selection) =>
+  kind === "slide" ? "" : kind === "drawing" ? copy.pen.drawing : text.trim();
 
 /** What was asked: the chip, the typed question, or both. */
 export function Question({ ask, className }: { ask: Exchange["ask"]; className?: string }): ReactNode {

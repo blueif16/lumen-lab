@@ -155,6 +155,7 @@ export function planPreset(preset: Preset, slideTitle: string, hooks: RouterHook
 
 export interface RouterCall {
   system: string;
+  picture?: string | null;
   input: RouterInput;
   affinityKey: string;
   eventId: string;
@@ -179,7 +180,7 @@ export async function runRouter(call: RouterCall, hooks: RouterHooks): Promise<P
     let received = false;
     try {
       const { record } = await call.gate(() => callModel({
-        role: "router", system: call.system, user, schema: PLAN_JSON_SCHEMA,
+        role: "router", system: call.system, user, picture: call.picture, schema: PLAN_JSON_SCHEMA,
         affinityKey: call.affinityKey, eventId: call.eventId, packVersion: call.packVersion,
         onDelta: (t) => { received = true; stream.push(t); },
       }));

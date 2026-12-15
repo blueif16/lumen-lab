@@ -122,10 +122,19 @@ export interface Pack {
 export const PRESETS = ["simpler", "example", "visual", "steps", "why", "quiz"] as const;
 export type Preset = (typeof PRESETS)[number];
 
+/** One stroke of the student's pen: points from 0 to 1 across and down the slide. */
+const strokeSchema = z.array(z.tuple([z.number().min(0).max(1), z.number().min(0).max(1)])).min(1).max(400);
+export type Stroke = z.infer<typeof strokeSchema>;
+export const MAX_STROKES = 60;
+
 export const selectionSchema = z.object({
-  kind: z.enum(["region", "text", "slide"]),
+  kind: z.enum(["region", "text", "slide", "drawing"]),
   bbox: z.tuple([z.number(), z.number(), z.number(), z.number()]).nullable(),
   text: z.string().max(8000),
+  /** Only for a drawing. */
+  strokes: z.array(strokeSchema).min(1).max(MAX_STROKES).optional(),
+  /** Id of the picture of the slide with this spot marked on it, for spots that words can't describe. See lib/picture.ts. */
+  picture: z.string().max(60).optional(),
 });
 export type Selection = z.infer<typeof selectionSchema>;
 
@@ -168,6 +177,16 @@ export const planSchema = z.object({
 });
 export type Plan = z.infer<typeof planSchema>;
 
+/** Body of POST /api/sessions/:id/pictures: the slide as it looks right now, and what the student marked on it. */
+export const pictureRequestSchema = z.object({
+  nodeId: z.string(),
+  /** The slide's document as it stands, from SlideFrame's snapshot(). */
+  html: z.string().min(1).max(12_000_000),
+  bbox: z.tuple([z.number(), z.number(), z.number(), z.number()]),
+  strokes: z.array(strokeSchema).max(MAX_STROKES).default([]),
+});
+export type PictureRequest = z.input<typeof pictureRequestSchema>;
+
 export interface Handoff {
   role: "answer" | "slide_builder";
   parent: string; // readable label, e.g. "Slide 4" or "Slide 4.b", never a random id
@@ -179,6 +198,8 @@ export interface Handoff {
   siblingTitles?: string[];
   dependsOnSummary?: string;
   maxWords: number;
+  /** Set when the call carries a picture of the slide, and says what is marked on it. */
+  pictured?: "drawing" | "region" | null;
 }
 
 /* ---------- tree ---------- */
@@ -270,6 +291,14 @@ export type AskStreamEvent =
 export interface FrameSelection extends Selection {
   kind: "region" | "text";
   bbox: BBox;
+  /** More is in this spot than its words say: a picture, a drawing, or how things are arranged. */
+  visual?: boolean;
+}
+/** A slide's document as it stands, with whatever its scripts and the student have done to it. */
+export interface FrameSnapshot {
+  html: string;
+  /** The words inside the box that was asked about. */
+  text: string;
 }
 export interface FrameIssue {
   /** error: script/runtime failure. layout: text runs off the canvas or over other text. */

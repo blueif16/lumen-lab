@@ -7,7 +7,8 @@ import { TreeDrawer } from "@/components/tree/TreeDrawer";
 import { combine, createSessionStore, exchanges, outcome, shownNodes, speaking, useStore, type News, type SessionStore } from "@/lib/client/session-store";
 import { branchExit, nextId, parentId, prevId } from "@/lib/client/tree";
 import { copy } from "@/lib/copy";
-import type { BBox, Selection } from "@/lib/types";
+import type { FrameHandle } from "@/components/frame/SlideFrame";
+import type { BBox, FrameSelection, Selection } from "@/lib/types";
 import { AnswerCard, tryAgain } from "./AnswerCard";
 import { Answers } from "./Answers";
 import { AskPopover } from "./AskPopover";
@@ -18,6 +19,7 @@ import "./deck.css";
 import { commandFor, isTyping, type Command } from "./keys";
 import { Markers, MarkerVoice } from "./Markers";
 import { NodeState } from "./NodeState";
+import { Ink, Pen } from "./Pen";
 import { Progress } from "./Progress";
 import type { Size } from "./place";
 import { SlideStack } from "./SlideStack";
@@ -67,6 +69,7 @@ function Study({ store }: { store: SessionStore }) {
   const savedAsks = useStore(store, (s) => s.saved);
   const currentId = useStore(store, (s) => s.currentId);
   const popover = useStore(store, (s) => s.popover);
+  const pen = useStore(store, (s) => s.pen);
   const draft = useStore(store, (s) => s.draft.popover);
   const reply = useStore(store, (s) => s.reply);
   const news = useStore(store, (s) => s.news);
@@ -108,6 +111,7 @@ function Study({ store }: { store: SessionStore }) {
   const run = useCallback((command: Command) => {
     const s = store.getState();
     if (!s.currentId) return;
+    const isReady = () => shownNodes(s).find((n) => n.id === s.currentId)?.status === "ready";
     const go = (id: string | null) => { if (id) jump(id); };
     switch (command) {
       case "previous": return go(prevId(s.nodes, s.currentId));
@@ -117,10 +121,12 @@ function Study({ store }: { store: SessionStore }) {
       case "chat": return dispatch({ type: "panel", panel: "chat", open: !s.chatOpen });
       case "ask": {
         if (s.popover) return dispatch({ type: "closePopover" });
-        const node = shownNodes(s).find((n) => n.id === s.currentId);
-        if (node?.status === "ready") dispatch({ type: "select", selection: WHOLE_SLIDE });
+        if (isReady()) dispatch({ type: "select", selection: WHOLE_SLIDE });
         return;
       }
+      case "draw":
+        if (s.pen || isReady()) dispatch({ type: "pen", on: !s.pen });
+        return;
       case "fullscreen":
         // Refused when the browser doesn't allow it. There is nothing to undo then.
         void (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {});
@@ -149,8 +155,21 @@ function Study({ store }: { store: SessionStore }) {
 
   /* asking */
 
+  const frame = useRef<FrameHandle>(null);
+  /** The picture of the spot that is being asked about. It's made while the student types, so nobody waits for it. */
+  const seen = useRef<{ selection: Selection; look: Promise<Partial<Selection>> } | null>(null);
+  const spot = popover?.selection;
+  useEffect(() => {
+    const worthSeeing = spot && (spot.kind === "drawing" || (spot as FrameSelection).visual);
+    seen.current = worthSeeing && popover && frame.current
+      ? { selection: spot, look: store.look(popover.nodeId, spot, frame.current) } : null;
+  }, [store, spot, popover]);
+
   const ask = (selection: Selection, source: "popover" | "chat", preset: Parameters<typeof store.ask>[0]["preset"], question: string | null) => {
-    if (currentId) store.ask({ nodeId: currentId, selection, preset, question, source });
+    if (currentId) {
+      store.ask({ nodeId: currentId, selection, preset, question, source }, undefined,
+        seen.current?.selection === selection ? seen.current.look : undefined);
+    }
   };
   /** The button beside something the companion said. */
   const follow = (n: News) => {
@@ -171,7 +190,8 @@ function Study({ store }: { store: SessionStore }) {
   const ready = current.status === "ready";
   const exit = branchExit(nodes, current.id);
   const atEnd = current.kind === "trunk" && !nextId(nodes, current.id);
-  const highlight: BBox | null = popover?.selection.bbox ?? focused?.ask.selection.bbox ?? null;
+  const marked = spot ?? focused?.ask.selection;
+  const highlight: BBox | null = marked?.kind === "drawing" ? null : marked?.bbox ?? null;
 
   return (
     <div className="flex h-dvh flex-col overflow-hidden">
@@ -192,7 +212,7 @@ function Study({ store }: { store: SessionStore }) {
           )}
           <div ref={stageRef} tabIndex={-1} className={cx("quiet-focus relative min-h-0 flex-1", !fullscreen && "m-3")}>
             <SlideStack store={store} nodes={saved} checking={checking} currentId={current.id} show={ready} tokens={info.tokens}
-              highlight={highlight} onKey={onKey} />
+              highlight={highlight} frame={frame} onKey={onKey} />
             {stage && (
               <>
                 {!ready && <NodeState node={current} stage={stage} onRetry={() => store.retry(current.id)} />}
@@ -200,8 +220,14 @@ function Study({ store }: { store: SessionStore }) {
                   <Markers list={here} stage={stage} margin={info.tokens.spacing.margin} openKey={focused?.key ?? null}
                     onPick={(key) => dispatch(key === reply ? { type: "closeReply" } : { type: "openReply", key })} />
                 )}
+                {ready && pen && (
+                  <Pen stage={stage} strokes={pen} onStroke={(stroke) => dispatch({ type: "stroke", stroke })} onPause={() => dispatch({ type: "drawn" })}
+                    onUndo={() => dispatch({ type: "undoStroke" })} onDone={() => dispatch({ type: "pen", on: false })} />
+                )}
+                {!popover && focused?.ask.selection.strokes && <Ink strokes={focused.ask.selection.strokes} stage={stage} />}
                 {popover && (
-                  <AskPopover key={String(popover.selection.bbox)} stage={stage} selection={popover.selection} draft={draft} home={stageRef}
+                  // While a drawing grows, the box stays the same one and keeps what's typed in it.
+                  <AskPopover key={popover.selection.kind === "drawing" ? "drawing" : String(popover.selection.bbox)} stage={stage} selection={popover.selection} draft={draft} home={stageRef}
                     onDraft={(text) => dispatch({ type: "draft", where: "popover", text })}
                     onAsk={(preset, question) => ask(popover.selection, "popover", preset, question)} />
                 )}
@@ -230,7 +256,7 @@ function Study({ store }: { store: SessionStore }) {
         path={<Breadcrumbs nodes={nodes} currentId={current.id} onJump={jump} />}
         middle={exit ? <BranchEndBar nodes={nodes} currentId={current.id} onJump={jump} />
           : atEnd && <p className="px-2 text-sm text-ink-dim">{copy.deck.endOfCourse}</p>}
-        answers={answered.length} open={{ tree: treeOpen, chat: chatOpen, ask: !!popover, answers: answersOpen }}
+        answers={answered.length} open={{ tree: treeOpen, chat: chatOpen, ask: !!popover && !pen, pen: !!pen, answers: answersOpen }}
         onAnswers={() => dispatch({ type: "panel", panel: "answers", open: !answersOpen })} fullscreen={fullscreen}
         companion={(
           <Companion lines={lines} working={working} unread={news.some((n) => n.state !== "read")} chatOpen={chatOpen} talk={talk} nodes={nodes}

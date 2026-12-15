@@ -50,5 +50,8 @@
 .spot-box { position: absolute; border-radius: 5px; border: 2px solid var(--color-ink); opacity: 0; }
 .on-tab[aria-expanded="false"]:hover + .spot + .spot-box, .on-tab[aria-expanded="false"]:focus-visible + .spot + .spot-box { opacity: 0.75; }
 
+.spot-ink { opacity: 0.6; }
+.on-tab:hover + .spot-ink, .on-tab:focus-visible + .spot-ink { opacity: 1; }
+
 @keyframes bubble-in { from { opacity: 0; transform: translateY(4px); } }
 .bubble-in { animation: bubble-in 160ms ease-out; }

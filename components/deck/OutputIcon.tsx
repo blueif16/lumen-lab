@@ -22,10 +22,10 @@ const DRAWING: Record<OutputKind, (state: TreeNode["status"]) => ReactNode> = {
   ),
 };
 
-/** The colour of each kind, the same everywhere: behind an icon, and as text. */
-export const TONE: Record<OutputKind, { fill: string; text: string }> = {
-  text: { fill: "bg-answer", text: "text-answer-ink" },
-  slide: { fill: "bg-slide", text: "text-slide-ink" },
+/** The colour of each kind, the same everywhere: as a line, behind an icon, and as text. */
+export const TONE: Record<OutputKind, { line: string; fill: string; text: string }> = {
+  text: { line: "stroke-answer", fill: "bg-answer", text: "text-answer-ink" },
+  slide: { line: "stroke-slide", fill: "bg-slide", text: "text-slide-ink" },
 };
 
 interface Props {

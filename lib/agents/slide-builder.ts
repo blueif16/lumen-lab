@@ -57,6 +57,7 @@ export async function repairSlide(ctx: AgentContext, job: SlideJob, html: string
   try {
     const { text, record } = await ctx.gate(() => callModel({
       ...ctx.call, role: "repair", nodeKey: job.label,
+      picture: null, // the repair is about the new slide, and this shows the old one
       user: repairUser({ title: job.title ?? "(write one)", html, issues }),
     }));
     const slide = checkSlide(text, { ...job, truncated: record.status === "truncated" });

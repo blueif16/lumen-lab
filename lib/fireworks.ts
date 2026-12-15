@@ -36,6 +36,8 @@ export interface CallOptions {
   system: string;
   /** `ROLE: <name>` line plus the task. */
   user: string;
+  /** A data: URL, sent after the text so the cached part of the prompt stays the same. */
+  picture?: string | null;
   /** `${courseId}:${sessionId}`, or `${courseId}:ingest` during ingestion. */
   affinityKey: string;
   /** JSON schema for structured output (use z.toJSONSchema). */
@@ -102,7 +104,12 @@ async function attemptCall(opts: CallOptions, retries: number, onEmit: () => voi
     const stream = await fw().chat.completions.create(
       {
         model: MODEL,
-        messages: [{ role: "system", content: opts.system }, { role: "user", content: opts.user }],
+        messages: [{ role: "system", content: opts.system }, {
+          role: "user",
+          content: opts.picture
+            ? [{ type: "text", text: opts.user }, { type: "image_url", image_url: { url: opts.picture } }]
+            : opts.user,
+        }],
         stream: true,
         stream_options: { include_usage: true }, // without this, auto sends no usage at all
         max_tokens: limit.maxTokens,

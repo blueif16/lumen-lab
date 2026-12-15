@@ -1,16 +1,17 @@
 // Mounts the real components on a bare page. Only the tests load this: it isn't a route of the app.
-import { StrictMode, type ReactNode } from "react";
+import { createRef, StrictMode, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { BranchEndBar } from "@/components/tree/BranchEndBar";
 import { Breadcrumbs } from "@/components/tree/Breadcrumbs";
 import { TreeDrawer } from "@/components/tree/TreeDrawer";
-import { SlideFrame } from "@/components/frame/SlideFrame";
-import { DEFAULT_TOKENS, type FrameReport, type FrameSelection, type SlideFrameProps, type TreeNode } from "@/lib/types";
+import { SlideFrame, type FrameHandle } from "@/components/frame/SlideFrame";
+import { DEFAULT_TOKENS, type BBox, type FrameReport, type FrameSelection, type SlideFrameProps, type TreeNode } from "@/lib/types";
 import "@/app/globals.css";
 
 const reactRoot = createRoot(document.getElementById("app")!);
 // Strict, because Next runs the app that way in development: every effect runs twice.
 const root = { render: (ui: ReactNode) => reactRoot.render(<StrictMode>{ui}</StrictMode>) };
+const handle = createRef<FrameHandle>();
 let drawFrame: (changes: Partial<SlideFrameProps>) => void;
 
 const harness = {
@@ -36,10 +37,11 @@ const harness = {
     const key = Math.random();
     drawFrame = (changes) => {
       now = { ...now, ...changes };
-      root.render(<div key={key} style={style}><SlideFrame {...now} /></div>);
+      root.render(<div key={key} style={style}><SlideFrame {...now} ref={handle} /></div>);
     };
     drawFrame({});
   },
+  snapshot: (bbox: BBox) => handle.current!.snapshot(bbox),
   /** New props for the frame that is already there. */
   update: (changes: Partial<SlideFrameProps>) => drawFrame(changes),
   /** Two frames side by side, for messages that claim to come from the other one. */

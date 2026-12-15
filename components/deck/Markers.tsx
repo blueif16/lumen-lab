@@ -4,6 +4,7 @@
 import { Fragment, useMemo } from "react";
 import { copy } from "@/lib/copy";
 import { outcome, outputKinds, slidesOf, type Exchange, type News, type OutputKind, type Outcome } from "@/lib/client/session-store";
+import { inkPath } from "@/lib/ink";
 import { CANVAS, type BBox, type TreeNode } from "@/lib/types";
 import { OutputIcon, TONE } from "./OutputIcon";
 import { fitCanvas, onStage, placeTabs, type Size } from "./place";
@@ -61,6 +62,7 @@ export function Markers({ list, stage, margin, openKey, onPick }: Props) {
     return marked.map((m, i) => ({ ...m, place: places[i] }));
   }, [list, stage, margin]);
 
+  const slide = fitCanvas(stage);
   return (
     // Only the tabs and the lines take the pointer. The slide under the rest of this layer can be selected as always.
     <div className="pointer-events-none absolute inset-0 z-10">
@@ -88,11 +90,18 @@ export function Markers({ list, stage, margin, openKey, onPick }: Props) {
               })}
             </button>
             {/* In the space under the line of text, where only the tails of letters reach. */}
-            <span aria-hidden data-spot onClick={() => onPick(x.key)} style={{ left: anchor.x, top: anchor.y + anchor.h - 2, width: anchor.w }}
+            {x.ask.selection.strokes ? (
+              // A drawing stays where it was made, fainter than when its card is open.
+              <svg aria-hidden data-spot viewBox={`0 0 ${CANVAS.width} ${CANVAS.height}`} fill="none" strokeLinecap="round" strokeLinejoin="round"
+                style={{ left: slide.x, top: slide.y, width: slide.w, height: slide.h }} className="spot-ink absolute">
+                <path d={inkPath(x.ask.selection.strokes)} vectorEffect="non-scaling-stroke" strokeWidth={3} pointerEvents="stroke" onClick={() => onPick(x.key)}
+                  className={cx("cursor-pointer", ready ? TONE[now.state === "answerReady" ? "text" : "slide"].line : failed ? "stroke-failed" : "stroke-you motion-safe:animate-pulse")} />
+              </svg>
+            ) : <><span aria-hidden data-spot onClick={() => onPick(x.key)} style={{ left: anchor.x, top: anchor.y + anchor.h - 2, width: anchor.w }}
               className="spot pointer-events-auto absolute h-[7px] cursor-pointer">
               <span className={cx("block h-[2.5px] rounded-full", ready ? TONE[now.state === "answerReady" ? "text" : "slide"].fill : failed ? "bg-failed" : "bg-you motion-safe:animate-pulse")} />
             </span>
-            <span aria-hidden className="spot-box" style={{ left: anchor.x - 4, top: anchor.y - 3, width: anchor.w + 8, height: anchor.h + 6 }} />
+            <span aria-hidden className="spot-box" style={{ left: anchor.x - 4, top: anchor.y - 3, width: anchor.w + 8, height: anchor.h + 6 }} /></>}
           </Fragment>
         );
       })}

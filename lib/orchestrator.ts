@@ -7,7 +7,8 @@ import { writeAnswer } from "./agents/answer";
 import { buildSlide, plainSlide, repairSlide, type BuiltSlide, type SlideJob } from "./agents/slide-builder";
 import { answers, db, events, nodes, slides } from "./db";
 import { newId } from "./ids";
-import { answerLine, slideLine, type AskedFor } from "./prompts/build";
+import { readPicture } from "./picture";
+import { answerLine, slideLine, type AskedFor, type Pictured } from "./prompts/build";
 import { needsRouter } from "./interactions";
 import { givenTitle, planPreset, runRouter, type AnswerAction, type RouterHooks } from "./router";
 import {
@@ -47,6 +48,8 @@ const MAX_SELECTION = 2000;
 function readSelection(node: NodeRow, ask: AskEvent): { text: string; forPrompt: string } {
   const clip = (t: string) => t.trim().slice(0, MAX_SELECTION);
   const { kind, bbox, text } = ask.selection;
+  // Around a drawing the words say little about what was meant: an arrow's box covers everything it passes. The picture does.
+  if (kind === "drawing") return { text: clip(text), forPrompt: clip(text) || "(no words there)" };
   if (kind === "region" && bbox && node.slideId) {
     const slide = db.select({ shapes: slides.shapes }).from(slides).where(eq(slides.id, node.slideId)).get();
     const hit = shapesUnder(slide?.shapes ?? [], bbox);
@@ -59,6 +62,9 @@ function readSelection(node: NodeRow, ask: AskEvent): { text: string; forPrompt:
   if (kind === "slide" && !node.slideId) return { text: "", forPrompt: clip(textBlocks(node.html).join("\n")) };
   return { text: clip(text), forPrompt: clip(text) };
 }
+
+const picturedAs = ({ selection }: AskEvent, picture: string | null): Pictured =>
+  picture ? (selection.kind === "drawing" ? "drawing" : "region") : null;
 
 const studentAsked = ({ question, preset }: AskedFor) => question ?? `(typed nothing, pressed the "${preset}" button)`;
 
@@ -105,12 +111,15 @@ async function runPlan(
 
   emit({ type: "accepted", eventId });
   const gate = makeGate(MAX_PARALLEL);
+  const picture = await readPicture(ask.selection.picture);
+  const pictureMs = ask.selection.picture ? since() : null;
   const ctx: AgentContext = {
-    call: { system: systemFor(session), affinityKey: affinityKey(session), packVersion: session.packVersion, eventId },
+    call: { system: systemFor(session), affinityKey: affinityKey(session), packVersion: session.packVersion, eventId, picture },
     gate,
   };
   const asked: AskedFor = { question: ask.question, preset: ask.preset };
-  const base = { parent: `Slide ${node.label}`, selectionText, studentQuestion: studentAsked(asked) };
+  const pictured = picturedAs(ask, picture);
+  const base = { parent: `Slide ${node.label}`, selectionText, studentQuestion: studentAsked(asked), pictured };
 
   const runAnswer = async (action: AnswerAction) => {
     const row = db.insert(answers).values({
@@ -179,8 +188,8 @@ async function runPlan(
   const { plan, source } = ask.preset && !needsRouter(ask)
     ? planPreset(ask.preset, node.title, hooks)
     : await runRouter({
-      system: ctx.call.system, affinityKey: ctx.call.affinityKey!, eventId, packVersion: session.packVersion, gate,
-      input: { label: node.label, title: node.title, selection: { kind: ask.selection.kind, text: selectionText }, ...asked },
+      system: ctx.call.system, picture, affinityKey: ctx.call.affinityKey!, eventId, packVersion: session.packVersion, gate,
+      input: { label: node.label, title: node.title, selection: { kind: ask.selection.kind, text: selectionText }, ...asked, pictured },
     }, hooks);
   const routerMs = since();
   db.update(events).set({ plan }).where(eq(events.id, eventId)).run();
@@ -188,7 +197,7 @@ async function runPlan(
 
   await Promise.allSettled(jobs);
   db.update(events).set({
-    timings: { routerMs, ...first, slideReadyMs, endToEndMs: since(), parallelism: gate.peak, repairs, fallbacks, planSource: source },
+    timings: { pictureMs, pictured: !!picture, routerMs, ...first, slideReadyMs, endToEndMs: since(), parallelism: gate.peak, repairs, fallbacks, planSource: source },
   }).where(eq(events.id, eventId)).run();
 }
 
@@ -212,17 +221,17 @@ function once(nodeId: string, run: () => Promise<TreeNode>): Promise<TreeNode> {
   return job;
 }
 
-function contextFor(session: SessionRow, eventId: string | null): AgentContext {
+function contextFor(session: SessionRow, eventId: string | null, picture: string | null = null): AgentContext {
   return {
     call: {
-      system: systemFor(session), affinityKey: affinityKey(session), packVersion: session.packVersion, eventId: eventId ?? undefined,
+      system: systemFor(session), affinityKey: affinityKey(session), packVersion: session.packVersion, eventId: eventId ?? undefined, picture,
     },
     gate: makeGate(MAX_PARALLEL),
   };
 }
 
 /** Everything the builder was told the first time, put together again from what was saved. */
-function rebuildInputs(node: NodeRow): { job: SlideJob; handoff: Handoff; asked: AskedFor } {
+function rebuildInputs(node: NodeRow): { job: SlideJob; handoff: Handoff; asked: AskedFor; ask?: AskEvent } {
   const parent = getNode(node.parentId!);
   const event = node.eventId ? db.select().from(events).where(eq(events.id, node.eventId)).get() : undefined;
   const asked: AskedFor = { question: event?.ask.question ?? null, preset: event?.ask.preset ?? null };
@@ -235,7 +244,7 @@ function rebuildInputs(node: NodeRow): { job: SlideJob; handoff: Handoff; asked:
   const title = node.template ? givenTitle(node.title, asked.preset, parent.title) : null;
   const saved = node.template ? null : db.select({ text: answers.text }).from(answers).where(eq(answers.promotedNodeId, node.id)).get();
   return {
-    asked,
+    asked, ask: event?.ask,
     job: { title, fallbackTitle: node.title, template: node.template, plainText: saved?.text ?? (title && node.brief), parentLabel: parent.label, label: node.label },
     handoff: {
       role: "slide_builder", parent: `Slide ${parent.label}`, brief: node.brief, maxWords: SLIDE_WORDS,
@@ -249,10 +258,11 @@ function rebuildInputs(node: NodeRow): { job: SlideJob; handoff: Handoff; asked:
 
 async function rebuild(node: NodeRow): Promise<TreeNode> {
   const session = getSession(node.sessionId);
-  const { job, handoff, asked } = rebuildInputs(node);
+  const { job, handoff, asked, ask } = rebuildInputs(node);
+  const picture = await readPicture(ask?.selection.picture);
   updateNode(node.id, { status: "pending", error: null, repairs: 0, fallback: false });
   try {
-    return saveSlide(session.id, node, await buildSlide(contextFor(session, node.eventId), job, handoff), asked);
+    return saveSlide(session.id, node, await buildSlide(contextFor(session, node.eventId, picture), job, { ...handoff, pictured: ask && picturedAs(ask, picture) }), asked);
   } catch (e) {
     return failSlide(node, e);
   }

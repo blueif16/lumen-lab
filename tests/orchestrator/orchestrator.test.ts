@@ -12,6 +12,8 @@ import {
 
 process.env.LEARNEASE_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "learnease-orch-"));
 vi.mock("../../lib/fireworks", () => import("./fake-model"));
+const PICTURE = "data:image/webp;base64,AAAA";
+vi.mock("../../lib/picture", () => ({ readPicture: async (id?: string) => (id === "pic_there" ? PICTURE : null) }));
 
 const { db, answers, events, nodes, sessions } = await import("../../lib/db");
 const { seedCourse } = await import("./seed");
@@ -447,5 +449,53 @@ describe("after a restart", () => {
     expect(seen.nodes[0].answers).toMatchObject([{ status: "failed" }]);
     expect(await repairNode(branch.id, { reason: "retry", issues: [] })).toMatchObject({ status: "ready" });
     expect(db.select().from(nodes).where(eq(nodes.id, branch.id)).get()!.error).toBeNull();
+  });
+});
+
+describe("a drawing", () => {
+  const strokes: [number, number][][] = [[[0.1, 0.1], [0.2, 0.2]]];
+  const drawing = (picture?: string) => ({ kind: "drawing" as const, bbox: [0.1, 0.1, 0.2, 0.2] as [number, number, number, number], text: "cytoplasm", strokes, picture });
+
+  it("shows its picture to the router and to everyone the router sends, and says what it is", async () => {
+    fake.script.router = () => planJson("x", answerAction(), slidesAction(slidePlan("a", "One")));
+    await run({ selection: drawing("pic_there") });
+    for (const role of ["router", "answer", "slide_builder"] as const) {
+      expect(fake.of(role)[0].picture, role).toBe(PICTURE);
+      expect(fake.of(role)[0].user, role).toContain("drew on it with a pen");
+    }
+    expect(view().asks[0].selection).toMatchObject({ kind: "drawing", strokes, text: "cytoplasm" });
+  });
+
+  it("goes straight to the agent with a button", async () => {
+    await run({ selection: drawing("pic_there"), preset: "simpler", question: null });
+    expect(fake.of("router")).toHaveLength(0);
+    expect(fake.of("answer")[0].picture).toBe(PICTURE);
+  });
+
+  it("isn't shown to a repair, which is about the new slide", async () => {
+    let first = true;
+    fake.script.slide_builder = (o) => { const bad = first; first = false; return bad ? slideHtml("X", "x", '<img src="http://a.b/c.png">') : buildFromHandoff(o); };
+    fake.script.repair = () => slideHtml("Show me visually");
+    await run({ selection: drawing("pic_there"), preset: "visual", question: null });
+    expect(fake.of("repair").map((c) => c.picture)).toEqual([null]);
+  });
+
+  it("is seen again when its slide is made a second time", async () => {
+    fake.script.slide_builder = () => new Error("down");
+    silent();
+    await run({ selection: drawing("pic_there"), preset: "visual", question: null });
+    fake.script.slide_builder = buildFromHandoff;
+    await repairNode(branches()[0].id, { reason: "retry", issues: [] });
+    expect(fake.of("slide_builder").at(-1)).toMatchObject({ picture: PICTURE, user: expect.stringContaining("drew on it with a pen") });
+  });
+
+  it("goes ahead on words alone when the picture is missing, without promising one", async () => {
+    fake.script.router = () => planJson("x", answerAction());
+    for (const picture of [undefined, "pic_gone"]) await run({ selection: drawing(picture) });
+    for (const c of fake.calls) {
+      expect(c.picture).toBeNull();
+      expect(c.user).not.toContain("magenta");
+    }
+    expect(fake.of("answer")).toHaveLength(2);
   });
 });

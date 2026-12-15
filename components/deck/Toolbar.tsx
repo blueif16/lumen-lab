@@ -38,7 +38,7 @@ interface Props {
   canNext: boolean;
   canAsk: boolean;
   answers: number;
-  open: { tree: boolean; chat: boolean; ask: boolean; answers: boolean };
+  open: { tree: boolean; chat: boolean; ask: boolean; pen: boolean; answers: boolean };
   onAnswers: () => void;
   fullscreen: boolean;
   /** Sits in the corner. */
@@ -60,6 +60,7 @@ export function Toolbar({ run, path, middle, canPrevious, canNext, canAsk, answe
       <div className="flex items-center justify-end gap-1">
         {answers > 0 && <Tool icon={<OutputIcon kind="text" />} label={copy.tree.answers(answers)} on={open.answers} onClick={onAnswers} />}
         <Tool icon="ask" label={copy.deck.question} shortcut="/" look={ASK} on={open.ask} disabled={!canAsk} onClick={() => run("ask")} />
+        <Tool icon="pen" label={copy.deck.draw} shortcut="D" on={open.pen} disabled={!canAsk} onClick={() => run("draw")} />
         <Tool icon="chat" label={copy.deck.chat} shortcut="C" on={open.chat} onClick={() => run("chat")} />
         <Tool icon="tree" label={copy.deck.tree} shortcut="T" on={open.tree} onClick={() => run("tree")} />
         <Tool bare icon={fullscreen ? "window" : "fullscreen"} label={fullscreen ? copy.deck.leaveFullScreen : copy.deck.fullScreen} shortcut="F" onClick={() => run("fullscreen")} />

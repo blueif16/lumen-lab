@@ -1,8 +1,8 @@
 "use client";
 // The slide on screen, the ones a key press away, and the ones in their hidden render check: all mounted on top of each
 // other, with one showing. Moving only changes which one that is, so it's instant and nothing loads again.
-import { memo, useCallback, useMemo, useState } from "react";
-import { SlideFrame } from "@/components/frame/SlideFrame";
+import { memo, useCallback, useMemo, useState, type Ref } from "react";
+import { SlideFrame, type FrameHandle } from "@/components/frame/SlideFrame";
 import { branchExit, childrenOf, nextId, parentId, prevId } from "@/lib/client/tree";
 import type { SessionStore } from "@/lib/client/session-store";
 import type { BBox, FrameSelection, StyleTokens, TreeNode } from "@/lib/types";
@@ -14,24 +14,25 @@ interface LayerProps {
   tokens: StyleTokens;
   visible: boolean;
   highlight: BBox | null;
+  frame?: Ref<FrameHandle>;
   onKey: (key: string) => void;
   onLoaded: () => void;
 }
 
-const Layer = memo(function Layer({ store, node, tokens, visible, highlight, onKey, onLoaded }: LayerProps) {
+const Layer = memo(function Layer({ store, node, tokens, visible, highlight, frame, onKey, onLoaded }: LayerProps) {
   const { id, html } = node;
   const onSelect = (selection: FrameSelection | null) => store.dispatch(selection ? { type: "select", selection } : { type: "unselect" });
   return (
     // Hidden with opacity: a frame that is off the screen or display:none is paused by the browser and can't be checked.
     <div inert={!visible} className={cx("absolute inset-0", visible ? "z-10" : "pointer-events-none z-0 opacity-0")}>
-      <SlideFrame html={html} source={node.kind === "trunk" ? "upload" : "generated"} tokens={tokens} title={node.title}
+      <SlideFrame ref={frame} html={html} source={node.kind === "trunk" ? "upload" : "generated"} tokens={tokens} title={node.title}
         interactive={visible} highlight={highlight} onSelect={onSelect} onKey={onKey}
         onReport={(report) => { onLoaded(); store.report(id, html, report); }} />
     </div>
   );
 }, (a, b) =>
   a.node.id === b.node.id && a.node.html === b.node.html && a.node.title === b.node.title && a.visible === b.visible &&
-  a.highlight === b.highlight && a.tokens === b.tokens && a.onKey === b.onKey && a.onLoaded === b.onLoaded);
+  a.highlight === b.highlight && a.frame === b.frame && a.tokens === b.tokens && a.onKey === b.onKey && a.onLoaded === b.onLoaded);
 
 interface Props {
   store: SessionStore;
@@ -43,10 +44,12 @@ interface Props {
   show: boolean;
   tokens: StyleTokens;
   highlight: BBox | null;
+  /** Gets the slide on screen. */
+  frame: Ref<FrameHandle>;
   onKey: (key: string) => void;
 }
 
-export function SlideStack({ store, nodes, checking, currentId, show, tokens, highlight, onKey }: Props) {
+export function SlideStack({ store, nodes, checking, currentId, show, tokens, highlight, frame, onKey }: Props) {
   // The first slide gets the machine to itself; its neighbours load once it's up.
   const [started, setStarted] = useState(false);
   const onLoaded = useCallback(() => setStarted(true), []);
@@ -65,7 +68,7 @@ export function SlideStack({ store, nodes, checking, currentId, show, tokens, hi
     const visible = show && node.id === currentId;
     return (
       <Layer key={node.id} store={store} node={node} tokens={tokens} visible={visible}
-        highlight={visible ? highlight : null} onKey={onKey} onLoaded={onLoaded} />
+        highlight={visible ? highlight : null} frame={visible ? frame : undefined} onKey={onKey} onLoaded={onLoaded} />
     );
   });
 }

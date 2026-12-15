@@ -3,20 +3,27 @@
 // One slide in a sandboxed iframe, scaled to fit whatever box it's put in.
 // Inside the frame, public/slide-frame/runtime.js handles pointing, keys, maths and the render check, and talks to this
 // component by postMessage. The slide itself is untrusted: see lib/slide-kit/srcdoc.ts and messages.ts.
-import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useEffectEvent, useImperativeHandle, useLayoutEffect, useRef, useState, useSyncExternalStore, type Ref } from "react";
 import { parseFrameMessage, type FrameMessage } from "@/lib/slide-kit/messages";
 import { buildSrcdoc } from "@/lib/slide-kit/srcdoc";
 import { tokenVars } from "@/lib/slide-kit/tokens";
-import { CANVAS, type BBox, type FrameReport, type SlideFrameProps } from "@/lib/types";
+import { CANVAS, type BBox, type FrameReport, type FrameSnapshot, type SlideFrameProps } from "@/lib/types";
 
 const REPORT_TIMEOUT_MS = 1500;
 const STEP_MS = 100;
+const SNAPSHOT_TIMEOUT_MS = 2000;
+
+export interface FrameHandle {
+  /** The slide as it looks right now, and the words inside the box. null when the slide doesn't answer. */
+  snapshot(bbox: BBox): Promise<FrameSnapshot | null>;
+}
+type Props = SlideFrameProps & { ref?: Ref<FrameHandle> };
 
 const never = () => () => {};
 const readOrigin = () => window.location.origin;
 const noOrigin = () => null;
 
-export function SlideFrame(props: SlideFrameProps) {
+export function SlideFrame(props: Props) {
   const { html, source } = props;
   // The frame needs the page's address for its policy, so it's only drawn in the browser.
   const origin = useSyncExternalStore<string | null>(never, readOrigin, noOrigin);
@@ -46,13 +53,14 @@ function forbidFrameNavigation() {
 }
 
 function Frame({
-  html, source, tokens, title, interactive = true, highlight = null, onSelect, onReport, onKey, className, origin,
-}: SlideFrameProps & { origin: string }) {
+  html, source, tokens, title, interactive = true, highlight = null, onSelect, onReport, onKey, className, origin, ref,
+}: Props & { origin: string }) {
   const [token] = useState(newToken);
   const [srcdoc] = useState(() => buildSrcdoc({ html, title, tokens }, { token, origin, source, interactive }));
   const box = useRef<HTMLDivElement>(null);
   const iframe = useRef<HTMLIFrameElement>(null);
   const reported = useRef(false);
+  const asked = useRef(new Map<string, (s: FrameSnapshot | null) => void>());
   const [fit, setFit] = useState({ scale: 0, left: 0, top: 0 });
   const [band, setBand] = useState<BBox | null>(null);
 
@@ -77,6 +85,7 @@ function Frame({
 
   const receive = useEffectEvent((message: FrameMessage) => {
     if (message.type === "report") return report(message.report);
+    if (message.type === "snapshot") return asked.current.get(message.id)?.(message.snapshot);
     if (!interactive) return;
     if (message.type === "band") setBand(message.bbox);
     else if (message.type === "key") onKey?.(message.key);
@@ -114,6 +123,19 @@ function Frame({
 
   // The frame's origin is opaque, so there is no origin to address these to. They carry nothing secret.
   const tell = (message: object) => iframe.current?.contentWindow?.postMessage(message, "*");
+  useImperativeHandle(ref, () => ({
+    snapshot: (bbox) => new Promise((done) => {
+      const id = newToken();
+      const finish = (s: FrameSnapshot | null) => {
+        window.clearTimeout(timer);
+        asked.current.delete(id);
+        done(s);
+      };
+      const timer = window.setTimeout(finish, SNAPSHOT_TIMEOUT_MS, null);
+      asked.current.set(id, finish);
+      tell({ type: "snapshot", id, bbox });
+    }),
+  }), []);
   const tellInteractive = () => tell({ type: "interactive", value: interactive });
   useEffect(tellInteractive, [interactive]);
   const marked = highlight !== null;

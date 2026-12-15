@@ -490,6 +490,7 @@
     // A drag that has left the slide: the page sees the pointer now, and passes it on.
     if (e.data?.type === "drag") move(e.data.x, e.data.y);
     if (e.data?.type === "drop") release(e.data.x, e.data.y);
+    if (e.data?.type === "snapshot") snapshot(e.data.id, e.data.bbox);
   }, true);
 
   /* ---------- what counts as the slide's own control ---------- */
@@ -599,9 +600,9 @@
 
   /* ---------- pointing ---------- */
 
-  function emit(kind, box, text) {
+  function emit(kind, box, text, visual = false) {
     const bbox = [box.left / W, box.top / H, box.right / W, box.bottom / H].map((n) => Math.round(Math.min(1, Math.max(0, n)) * 1e4) / 1e4);
-    send("select", { selection: bbox[2] > bbox[0] && bbox[3] > bbox[1] ? { kind, bbox, text } : null });
+    send("select", { selection: bbox[2] > bbox[0] && bbox[3] > bbox[1] ? { kind, bbox, text, visual } : null });
   }
 
   function isOverText(x, y, target) {
@@ -641,7 +642,7 @@
       if (share(r) >= 0.9) return null;
       const caption = picture.closest("figure")?.querySelector("figcaption");
       const text = [readText(picture) || textInBox(r), caption ? readText(caption) : ""].filter(Boolean).join("\n");
-      return { box: r, text };
+      return { box: r, text, visual: true };
     }
     if (block === document.body) return null;
     const words = pickText(block, x, y);
@@ -656,7 +657,7 @@
     for (const el of document.elementsFromPoint(x, y)) {
       if (el === document.body || el === root) break;
       const hit = pickFrom(el, x, y);
-      if (hit) return emit("region", hit.box, hit.text);
+      if (hit) return emit("region", hit.box, hit.text, hit.visual);
     }
     send("select", { selection: null });
   }
@@ -695,7 +696,8 @@
     const box = boxTo(x, y);
     press = null;
     if (mode === "control") return;
-    if (mode === "box") return moved ? emit("region", box, textInBox(box)) : click(x, y);
+    // Someone who draws a box means the part of the slide in it, and not only the words.
+    if (mode === "box") return moved ? emit("region", box, textInBox(box), true) : click(x, y);
     // The browser finishes its own selection after this event.
     setTimeout(() => {
       const selection = getSelection();
@@ -734,6 +736,52 @@
   window.addEventListener("click", (e) => {
     if (e.target instanceof Element && e.target.closest("a[href], area[href]")) e.preventDefault();
   }, true);
+
+  /* ---------- a copy of the slide as it stands ---------- */
+
+  /** HTML says how a slide started. What has happened to it since is written into the copy, so it looks the same without its scripts. */
+  function snapshot(id, [x0, y0, x1, y1]) {
+    const copy = root.cloneNode(true);
+    const twins = new Map([[root, copy]]);
+    const copies = copy.querySelectorAll("*");
+    root.querySelectorAll("*").forEach((el, i) => twins.set(el, copies[i]));
+
+    for (const [el, twin] of twins) {
+      if (el.scrollTop || el.scrollLeft) twin.setAttribute("data-le-scroll", `${el.scrollLeft},${el.scrollTop}`);
+      if (el instanceof HTMLInputElement) {
+        twin.setAttribute("value", el.value);
+        twin.toggleAttribute("checked", el.checked);
+      } else if (el instanceof HTMLTextAreaElement) twin.textContent = el.value;
+      else if (el instanceof HTMLOptionElement) twin.toggleAttribute("selected", el.selected);
+      // Rules a script put in are in the sheet and not in the text of the tag.
+      else if (el instanceof HTMLStyleElement && el.sheet && !el.textContent.trim()) twin.textContent = [...el.sheet.cssRules].map((r) => r.cssText).join("\n");
+    }
+    // Where every animation is right now.
+    for (const a of document.getAnimations()) {
+      const twin = !a.effect?.pseudoElement && twins.get(a.effect?.target);
+      if (!twin) continue;
+      const now = getComputedStyle(a.effect.target);
+      for (const name of new Set(a.effect.getKeyframes().flatMap(Object.keys))) {
+        const property = name.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
+        if (now.getPropertyValue(property)) twin.style.setProperty(property, now.getPropertyValue(property), "important");
+      }
+      twin.style.setProperty("animation", "none", "important");
+      twin.style.setProperty("transition", "none", "important");
+    }
+    for (const canvas of all("canvas")) {
+      const img = document.createElement("img");
+      for (const { name, value } of canvas.attributes) if (!/^(width|height)$/.test(name)) img.setAttribute(name, value);
+      try { img.src = canvas.toDataURL(); } catch { continue; } // it holds a picture from elsewhere, which can't be read back
+      const { width, height } = getComputedStyle(canvas);
+      Object.assign(img.style, { width, height });
+      twins.get(canvas).replaceWith(img);
+    }
+    for (const el of all('script, meta[http-equiv], base, link[rel="preload"]', copy)) el.remove();
+
+    // Addresses without our own in front, so they still work where the picture is made.
+    const html = `<!doctype html>${copy.outerHTML}`.replaceAll(`${origin}/`, "/");
+    send("snapshot", { id, html, text: textInBox({ left: x0 * W, top: y0 * H, right: x1 * W, bottom: y1 * H }) });
+  }
 
   /* ---------- keys ---------- */
 

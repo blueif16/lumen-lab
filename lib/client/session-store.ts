@@ -3,10 +3,13 @@
 // `reduce` is pure and holds all the rules. `createSessionStore` adds the network and the timers.
 import { useSyncExternalStore } from "react";
 import type {
-  Answer, AskEvent, AskStreamEvent, FrameIssue, FrameReport, Plan, RepairRequest, SavedAsk, Selection, SessionView, TreeNode,
+  Answer, AskEvent, AskStreamEvent, FrameIssue, FrameReport, PictureRequest, Plan, RepairRequest, SavedAsk, Selection, SessionView, Stroke, TreeNode,
 } from "../types";
+import { MAX_STROKES } from "../types";
+import { drawingOf } from "../ink";
 import { needsRouter, PRESET_OUTPUT, type PresetOutput } from "../interactions";
 import { AskError, streamAsk } from "./ask-stream";
+import type { FrameHandle } from "@/components/frame/SlideFrame";
 
 /* ---------- state ---------- */
 
@@ -63,6 +66,8 @@ export interface SessionState {
   promoteFailed: string[];
   refreshing: boolean;
   popover: { nodeId: string; selection: Selection } | null;
+  /** What's on the slide in pen so far. null while the pen is down. */
+  pen: Stroke[] | null;
   /** Key of the exchange whose card is open beside the slide (or in focus in the chat). */
   reply: string | null;
   draft: { popover: string; chat: string };
@@ -76,7 +81,7 @@ export interface SessionState {
 
 export const initialState: SessionState = {
   status: "loading", info: null, nodes: [], currentId: null, asks: [], saved: [], live: {}, checking: [], passed: {}, busy: [], fresh: [],
-  promoting: [], promoteFailed: [], refreshing: false, popover: null, reply: null, draft: { popover: "", chat: "" },
+  promoting: [], promoteFailed: [], refreshing: false, popover: null, pen: null, reply: null, draft: { popover: "", chat: "" },
   treeOpen: false, chatOpen: false, answersOpen: false, bannerClosed: false, news: [],
 };
 
@@ -90,6 +95,13 @@ export type Action =
   | { type: "select"; selection: Selection }
   | { type: "unselect" }
   | { type: "closePopover" }
+  | { type: "pen"; on: boolean }
+  | { type: "stroke"; stroke: Stroke }
+  | { type: "undoStroke" }
+  /** The student has stopped drawing for a moment, so now they can ask. */
+  | { type: "drawn" }
+  /** What the slide added to a question that has already been sent off: its picture, and the words around a drawing. */
+  | { type: "seen"; key: string; selection: Selection }
   | { type: "draft"; where: "popover" | "chat"; text: string }
   | { type: "panel"; panel: Panel; open: boolean }
   | { type: "openReply"; key: string }
@@ -345,7 +357,7 @@ function step(s: SessionState, a: Action): SessionState {
       // A card stays open while it's still working, and when the student comes back to the slide it's about.
       const run = s.asks.find((r) => r.key === s.reply);
       const keep = (run && isUnfinished(run)) || replyNode(s) === a.nodeId;
-      const next = { ...s, currentId: a.nodeId, popover: null, answersOpen: false, reply: keep ? s.reply : null };
+      const next = { ...s, currentId: a.nodeId, popover: null, pen: null, answersOpen: false, reply: keep ? s.reply : null };
       // One of its slides is open now, or the question was asked on this slide and its marker is in view.
       const marked = new Set([...s.asks.map((r) => ({ key: r.key, ...r.event })), ...s.saved.map((x) => ({ key: x.eventId, ...x }))]
         .filter((x) => x.nodeId === a.nodeId && x.selection.bbox).map((x) => x.key));
@@ -353,12 +365,23 @@ function step(s: SessionState, a: Action): SessionState {
     }
     case "select":
       if (!s.currentId) return s;
-      return { ...s, popover: { nodeId: s.currentId, selection: a.selection }, reply: null, answersOpen: false };
+      return { ...s, popover: { nodeId: s.currentId, selection: a.selection }, pen: a.selection.strokes ?? null, reply: null, answersOpen: false };
     case "unselect":
       // A click on empty space closes the question box, unless something has been typed in it.
       return s.popover && !s.draft.popover.trim() ? { ...s, popover: null } : s;
     case "closePopover":
-      return { ...s, popover: null };
+      return closeQuestion(s);
+    case "pen":
+      return a.on ? { ...s, pen: [], popover: null, reply: null, answersOpen: false } : { ...closeQuestion(s), pen: null };
+    case "stroke":
+      return s.pen && s.pen.length < MAX_STROKES ? { ...s, pen: [...s.pen, a.stroke] } : s;
+    case "undoStroke": {
+      if (!s.pen?.length) return s;
+      const pen = s.pen.slice(0, -1);
+      return pen.length ? askAboutDrawing({ ...s, pen }, !!s.popover) : closeQuestion(s);
+    }
+    case "drawn":
+      return askAboutDrawing(s, true);
     case "draft":
       return { ...s, draft: { ...s.draft, [a.where]: a.text } };
     case "panel": {
@@ -367,12 +390,13 @@ function step(s: SessionState, a: Action): SessionState {
       return a.panel === "chat" ? toggleChat(s, a.open) : { ...s, [field]: a.open };
     }
     case "openReply":
-      return markRead({ ...s, reply: a.key, popover: null, answersOpen: false }, (n) => n.key === a.key);
+      return markRead({ ...s, reply: a.key, popover: null, pen: null, answersOpen: false }, (n) => n.key === a.key);
     case "closeReply":
       return { ...s, reply: null };
     case "escape":
       // One layer at a time, the topmost first.
-      if (s.popover) return { ...s, popover: null };
+      if (s.popover) return closeQuestion(s);
+      if (s.pen) return { ...s, pen: null };
       if (s.answersOpen) return { ...s, answersOpen: false };
       if (s.reply && !s.chatOpen && replyNode(s) === s.currentId) return { ...s, reply: null };
       if (speaking(s).length) return setNews(s, "unread", (n) => n.state === "new");
@@ -397,11 +421,13 @@ function step(s: SessionState, a: Action): SessionState {
         ...s,
         asks: [...s.asks.filter((r) => !replaced(r)), run],
         news: s.news.filter((n) => n.kind !== "failed" || n.key !== a.replaces),
-        popover: null,
+        popover: null, pen: null,
         reply: a.key,
         draft: { ...s.draft, [a.event.source]: "" },
       };
     }
+    case "seen":
+      return patchRun(s, a.key, (r) => ({ event: { ...r.event, selection: a.selection } }));
     case "stream": {
       const run = s.asks.find((r) => r.key === a.key);
       return run ? applyStream(s, run, a.event) : s;
@@ -470,6 +496,14 @@ function setNews(s: SessionState, state: News["state"], which: (n: News) => bool
 const markRead = (s: SessionState, which: (n: News) => boolean) => setNews(s, "read", (n) => n.state !== "read" && which(n));
 
 /** The conversation starts at its newest words. A question stays in focus only if there's nothing newer to show. */
+/** The pen stays in hand, with a clean slide to draw on. */
+const closeQuestion = (s: SessionState): SessionState => ({ ...s, popover: null, pen: s.pen && [] });
+
+function askAboutDrawing(s: SessionState, open: boolean): SessionState {
+  if (!s.currentId || !s.pen?.length || !open) return s;
+  return { ...s, popover: { nodeId: s.currentId, selection: drawingOf(s.pen) } };
+}
+
 function toggleChat(s: SessionState, open: boolean): SessionState {
   const unread = s.news.some((n) => n.state !== "read");
   // Closing it leaves nothing open beside the slide: a question with a spot has its marker, and the companion has the rest.
@@ -713,7 +747,10 @@ export interface SessionStore {
   /** Loads the session. Returns a function that stops all timers. */
   start(): () => void;
   load(): Promise<void>;
-  ask(event: AskEvent, replaces?: string): void;
+  /** `seen`: what the slide still has to say about the spot. The question shows at once and is sent when that's there. */
+  ask(event: AskEvent, replaces?: string, seen?: Promise<Partial<Selection>>): void;
+  /** Has a picture made of the slide with this spot marked. Comes back empty when that doesn't work: words alone will do. */
+  look(nodeId: string, selection: Selection, frame: FrameHandle): Promise<Partial<Selection>>;
   /** A slide frame has finished loading this html, hidden or on screen. */
   report(nodeId: string, html: string, report: FrameReport): void;
   retry(nodeId: string): void;
@@ -789,7 +826,16 @@ export function createSessionStore(sessionId: string): SessionStore {
     accepted?.abort.abort();
   }
 
-  function ask(event: AskEvent, replaces?: string) {
+  async function look(nodeId: string, { kind, bbox, strokes, text }: Selection, frame: FrameHandle): Promise<Partial<Selection>> {
+    const now = bbox && await frame.snapshot(bbox);
+    if (!now) return {};
+    const words = kind === "drawing" ? now.text : text;
+    const body: PictureRequest = { nodeId, html: now.html, bbox, strokes };
+    const made = await api<{ id: string }>(`${path}/pictures`, body).catch(() => null);
+    return { text: words, ...(made && { picture: made.id }) };
+  }
+
+  async function ask(event: AskEvent, replaces?: string, seen?: Promise<Partial<Selection>>) {
     const key = `ask:${crypto.randomUUID()}`;
     dispatch({ type: "asked", key, event, at: Date.now(), replaces });
 
@@ -814,6 +860,10 @@ export function createSessionStore(sessionId: string): SessionStore {
       dispatch({ type: "stream", key, event: e });
     };
 
+    if (seen) {
+      event = { ...event, selection: { ...event.selection, ...(await seen) } };
+      dispatch({ type: "seen", key, selection: event.selection });
+    }
     freeConnection();
     const stream = { key, abort: new AbortController() };
     streams.push(stream);
@@ -917,7 +967,8 @@ export function createSessionStore(sessionId: string): SessionStore {
         pollTimer = null;
       };
     },
-    load, ask, report,
+    load, report, look,
+    ask: (event, replaces, seen) => void ask(event, replaces, seen),
     retry: (id) => void retry(id),
     promote: (id) => void promote(id),
     refresh: () => void refresh(),

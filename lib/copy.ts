@@ -38,12 +38,19 @@ export const copy = {
   ask: {
     placeholder: "Ask about this",
     placeholderSlide: "Ask about this slide",
+    placeholderDrawing: "Ask about what you drew",
     submit: "Ask",
     close: "Close",
     thinking: "Reading your question",
     failed: "That question didn't get through. Try it again.",
     tooMany: "That's a lot of questions in one minute. Give it a few seconds and ask again.",
     retry: "Try again",
+  },
+  pen: {
+    hint: "Circle or underline the part you mean",
+    undo: "Undo",
+    done: "Stop drawing",
+    drawing: "Your drawing on the slide",
   },
   answer: {
     makeSlide: "Make this a slide",
@@ -61,7 +68,7 @@ export const copy = {
     builtSlides: (n: number) => (n === 1 ? "Built 1 slide" : `Built ${n} slides`),
   },
   deck: {
-    tree: "Tree", chat: "Chat", question: "Ask",
+    tree: "Tree", chat: "Chat", question: "Ask", draw: "Draw",
     fullScreen: "Full screen", leaveFullScreen: "Leave full screen",
     previous: "Previous slide", next: "Next slide",
     backTo: (label: string) => `Back to slide ${label}`,
