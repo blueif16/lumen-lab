@@ -41,6 +41,7 @@ A drawing with up to 3 points beside it, each \`<p>\` up to 15 words. Leave out 
 <div class="body">
 <figure>
 <svg viewBox="0 0 1000 600" role="img"><title>Water moves from the tank to the tap</title>
+<!-- labels: Tank, 4 big, box 300. Tap, 3 big, circle 260. 3 m of height, 13, free from 430 to 990. the pipe carries 3 litres a minute, 34 small, free from 40 to 640. -->
 <rect class="fill-primary-soft" x="40" y="60" width="300" height="300" rx="12"/>
 <text class="big mid" x="190" y="220">Tank</text>
 <path class="line-primary" d="M190 360V500H640"/>
@@ -61,8 +62,11 @@ A drawing with up to 3 points beside it, each \`<p>\` up to 15 words. Leave out 
 Drawing rules:
 - Always use \`viewBox="0 0 1000 600"\`, fill it nearly to the edges, and start with a \`<title>\` that says what the drawing shows.
 - Colour only with classes. Fills: \`fill-primary\`, \`fill-accent\`, \`fill-primary-soft\`, \`fill-accent-soft\`, \`fill-plain\`. Lines: \`line\` (grey), \`line-primary\`, \`line-accent\`; add \`dash\` for a dashed line and \`arrow\` for an arrowhead at the end.
-- Text is 26 units high, and about 14 units wide per character. \`small\` is 21 high and \`big\` is 36. \`mid\` centres it on x, \`end\` ends it at x. On a strong fill add \`on-primary\` or \`on-accent\`. To match a line, use \`primary\` or \`accent\`.
-- Text doesn't wrap. Keep labels under 35 characters, at least 40 units apart vertically, 10 or more away from lines, and draw them last.
+- Text is 26 units high, \`small\` is 21 and \`big\` is 36. \`mid\` centres it on x, \`end\` ends it at x. On a strong fill add \`on-primary\` or \`on-accent\`. To match a line, use \`primary\` or \`accent\`.
+- Text doesn't wrap. So before you draw, list every label in a comment, as in the example: its words, how many letters they are, and the width you give it. The style guide lists the width for each number of letters. If there isn't that much room, use fewer words or two lines. Then draw each box as wide as you wrote down.
+- What belongs to a shape is written inside it, name first and notes under it, so make the shape tall enough: 40 for each line and 20 more.
+- Outside the shapes there are only labels of arrows. On a level arrow the label goes 14 above it, and the gap between the two shapes has to be as wide as the label needs. On an upright arrow it starts 14 to the right of it. No line runs through a label.
+- Lines of text are 40 apart vertically. Everything, labels too, stays between 10 and 990 across and 10 and 590 down. Draw labels last.
 - Plot points from the real numbers. With more than about 12 marks, draw them in a script.
 
 ### worked_example

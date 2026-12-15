@@ -1,0 +1,73 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { beforeAll, describe, expect, it } from "vitest";
+import { biology, history } from "./courses";
+
+process.env.LEARNEASE_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "learnease-prompts-"));
+const { seedCourse } = await import("./seed");
+const { assembleSystem, answerLine, buildSystem, oneLine, routerUser, slideLine } = await import("../../lib/prompts/build");
+const { SLIDE_TEMPLATES_MD } = await import("../../lib/slide-kit/templates");
+
+const at = (p2: string, sessionId = "s1") => buildSystem({ sessionId, courseId: "bio", packVersion: 1, p2 });
+const line = slideLine({ label: "3.a", title: "T", summary: "S", question: null, preset: "example" });
+
+describe("the system prompt", () => {
+  let markdown = "";
+  beforeAll(() => {
+    markdown = seedCourse("bio", biology, SLIDE_TEMPLATES_MD).markdown;
+    seedCourse("his", history, SLIDE_TEMPLATES_MD);
+  });
+
+  it("is byte-identical when built twice, from memory or from scratch", () => {
+    const bytes = (s: string) => Buffer.from(s).toString("hex");
+    expect(bytes(at(""))).toBe(bytes(at("")));
+    expect(bytes(at("", "s2"))).toBe(bytes(at("", "s1")));
+    expect(bytes(assembleSystem(markdown, line))).toBe(bytes(at(line)));
+  });
+
+  it("keeps everything before it when the session path grows", () => {
+    let p2 = "", before = at(p2);
+    for (const add of [line, answerLine({ label: "3", selection: "a\nb", text: "**Yes.**\n\nIt does.", question: "Does it?", preset: null }), line]) {
+      p2 += add;
+      const after = at(p2);
+      expect(after).toBe(before + add);
+      expect(after).toBe(assembleSystem(markdown, p2));
+      before = after;
+    }
+  });
+
+  it("holds the pack untouched, and no ids or dates of its own", () => {
+    const system = at("");
+    expect(system).toContain(markdown);
+    const own = system.replace(markdown, "");
+    expect(own).not.toMatch(/\b(c|sl|s|n|e|a|call)_[0-9a-z]{12}\b/);
+    expect(own).not.toMatch(/\b20\d\d-\d\d|\d{13}\b/);
+  });
+
+  it("names nothing from a course, so the instructions work for any subject", () => {
+    const own = assembleSystem("", "").toLowerCase();
+    const terms = [...biology.slides, ...history.slides].flatMap((s) => s.digest.concepts.map((c) => c.toLowerCase()));
+    expect(terms.filter((t) => own.includes(t))).toEqual([]);
+  });
+
+  it("starts the user message with the role", () => {
+    const user = routerUser({ label: "4.b", title: "T", selection: { kind: "slide", text: "" }, preset: "quiz", question: null });
+    expect(user.split("\n")[0]).toBe("ROLE: router");
+    expect(user).toContain('"Slide 4.b"');
+  });
+});
+
+describe("session path lines", () => {
+  it("stay on one line each", () => {
+    expect(slideLine({ label: "3.a", title: "A\nB", summary: "C\n\nD", question: 'Why "x"?\nAnd y?', preset: null }))
+      .toBe('- Slide 3.a "A B": C D (student asked "Why "x"? And y?")\n');
+    expect(answerLine({ label: "3", selection: "a\nb", text: "# **Yes**\n\nIt `does`.", question: null, preset: "why" }))
+      .toBe('- On slide 3 the student pressed "why" about "a b". Answered: Yes It does.\n');
+  });
+  it("are cut at a word, or at a character without spaces", () => {
+    expect(oneLine("one two three four", 12)).toBe("one two…");
+    expect(oneLine("一二三四五六七八", 5)).toBe("一二三四…");
+    expect(oneLine("short", 5)).toBe("short");
+  });
+});
