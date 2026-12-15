@@ -17,6 +17,8 @@ vi.mock("../../lib/picture", () => ({ readPicture: async (id?: string) => (id ==
 
 const { db, answers, events, nodes, sessions } = await import("../../lib/db");
 const { seedCourse } = await import("./seed");
+const { savePack } = await import("../../lib/ingest/pack");
+const { SLIDE_TEMPLATES_MD } = await import("../../lib/slide-kit/templates");
 const lib = await import("../../lib/sessions");
 const { promoteAnswer, repairNode, shapesUnder, startAsk } = await import("../../lib/orchestrator");
 
@@ -38,13 +40,15 @@ async function run(over: Partial<AskEvent> = {}, onEvent?: (e: AskStreamEvent) =
 const at = (types: string[], type: string) => types.indexOf(type);
 const silent = () => vi.spyOn(console, "error").mockImplementation(() => {});
 
-beforeAll(() => { seedCourse("bio", biology, "(templates)"); });
-beforeEach(() => {
+beforeAll(() => { seedCourse("bio", biology, SLIDE_TEMPLATES_MD); });
+beforeEach(async () => {
   vi.restoreAllMocks();
   fake.reset();
   sessionId = lib.createSession("bio").id;
+  await lib.warmedUp(sessionId);
   trunk = view().nodes;
   fake.calls = [];
+  fake.peak = 0;
   fake.script.slide_builder = buildFromHandoff;
   fake.script.answer = () => "Because water follows the solute.\n\nFrom slide 3";
 });
@@ -55,11 +59,64 @@ describe("sessions", () => {
     expect(s.nodes.map((n) => n.label)).toEqual(["1", "2", "3", "4", "5"]);
     expect(s.nodes[0].html).toContain("<h1>What every cell has</h1>");
     expect(s).toMatchObject({ packVersion: 1, updateAvailable: false, courseTitle: biology.title });
-    expect(fake.of("warmup")).toHaveLength(1);
+    await lib.warmedUp(s.id);
+    const warmups = fake.of("warmup").map((c) => c.affinityKey);
+    expect(warmups).toHaveLength(8);
+    expect(new Set(warmups).size).toBe(4);
     fake.script.router = () => planJson("x", answerAction());
     await startAsk(s.id, ask({ nodeId: s.nodes[0].id }), () => {}).finished;
     expect(fake.of("router")[0].system).toBe(fake.of("warmup")[0].system);
     expect(fake.of("router")[0].affinityKey).toBe(`bio:${s.id}`);
+  });
+
+  it("keeps the cache key that answers fastest, for every call, and the first one when none can be timed", async () => {
+    const slow = [300, 200, 90, 400];
+    fake.totalMs = (o) => slow[Number(o.affinityKey.split(":")[2] ?? 0)];
+    const s = lib.createSession("bio");
+    await lib.warmedUp(s.id);
+    fake.script.router = () => planJson("x", answerAction());
+    await startAsk(s.id, ask({ nodeId: s.nodes[0].id }), () => {}).finished;
+    for (const role of ["router", "answer"] as const) expect(fake.of(role).at(-1)!.affinityKey).toBe(`bio:${s.id}:2`);
+
+    silent();
+    fake.script.warmup = () => new Error("down");
+    const cold = lib.createSession("bio");
+    await lib.warmedUp(cold.id);
+    expect(lib.affinityKey(lib.getSession(cold.id))).toBe(`bio:${cold.id}`);
+  });
+
+  it("warms up again only when a session is opened after a long time", async () => {
+    const before = fake.of("warmup").length;
+    view();
+    view();
+    expect(fake.of("warmup")).toHaveLength(before);
+    vi.spyOn(Date, "now").mockReturnValue(Date.now() + 11 * 60_000);
+    view();
+    view();
+    await lib.warmedUp(sessionId);
+    expect(fake.of("warmup")).toHaveLength(before + 8);
+  });
+
+  it("moves a course and its open sessions to today's kit without calling that new slides", async () => {
+    seedCourse("old", biology, "(templates from before)");
+    const s = lib.createSession("old");
+    expect(s).toMatchObject({ packVersion: 2, updateAvailable: false });
+    expect(lib.systemFor(lib.getSession(s.id))).not.toContain("(templates from before)");
+    // Opened before the kit changed.
+    db.update(sessions).set({ packVersion: 1 }).where(eq(sessions.id, s.id)).run();
+    expect(lib.sessionView(s.id)).toMatchObject({ packVersion: 2, updateAvailable: false });
+    expect(lib.createSession("old").packVersion).toBe(2); // once is enough
+    await lib.warmedUp(s.id);
+  });
+
+  it("offers slides that were added, and leaves the choice to the student", async () => {
+    const pack = seedCourse("grown", biology, SLIDE_TEMPLATES_MD);
+    const s = lib.createSession("grown");
+    await lib.warmedUp(s.id);
+    savePack("grown", { ...pack.json, records: [...pack.json.records, { ...pack.json.records[0], order: 6 }] });
+    expect(lib.sessionView(s.id)).toMatchObject({ packVersion: 1, updateAvailable: true });
+    expect(lib.refreshSession(s.id)).toMatchObject({ packVersion: 2, updateAvailable: false });
+    await lib.warmedUp(s.id);
   });
 
   it("gives back every question, oldest first, also one that only built slides", async () => {

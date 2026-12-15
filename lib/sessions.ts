@@ -4,7 +4,7 @@ import { and, asc, desc, eq, sql } from "drizzle-orm";
 import { answers, courses, db, events, nodes, sessions, slides } from "./db";
 import { callModel } from "./fireworks";
 import { newId } from "./ids";
-import { getPack } from "./ingest/pack";
+import { getPack, latestPack } from "./ingest/pack";
 import { childLabel } from "./labels";
 import { buildSystem } from "./prompts/build";
 import type { Answer, ApiError, SavedAsk, SessionView, TemplateName, TreeNode } from "./types";
@@ -29,8 +29,9 @@ export async function respond(run: () => unknown | Promise<unknown>): Promise<Re
 }
 
 // Route bundles and hot reloads can load this module more than once, so per-process state lives on globalThis.
-const state = ((globalThis as unknown as { __learneaseSessions?: { recovered: boolean; asks: Map<string, number[]> } })
-  .__learneaseSessions ??= { recovered: false, asks: new Map<string, number[]>() });
+interface State { recovered: boolean; asks: Map<string, number[]>; warm: Map<string, { at: number; done: Promise<void> }> }
+const state: State = ((globalThis as unknown as { __learneaseSessions?: State })
+  .__learneaseSessions ??= { recovered: false, asks: new Map(), warm: new Map() });
 
 /** Whatever was still being made when the server stopped can't finish any more. Marks it failed, so it can be retried. */
 export function recoverInterrupted() {
@@ -101,7 +102,7 @@ export function updateNode(id: string, set: Partial<NodeRow>): TreeNode {
   return treeNode(id);
 }
 
-export const affinityKey = (s: SessionRow) => `${s.courseId}:${s.id}`;
+export const affinityKey = (s: SessionRow, n = s.cacheKey) => `${s.courseId}:${s.id}${n ? `:${n}` : ""}`;
 export const systemFor = (s: SessionRow) =>
   buildSystem({ sessionId: s.id, courseId: s.courseId, packVersion: s.packVersion, p2: s.p2 });
 
@@ -137,7 +138,7 @@ export function addBranch(b: NewBranch, inSameTransaction?: (node: NodeRow) => v
 /* ---------- sessions ---------- */
 
 function packFor(courseId: string, version?: number) {
-  const pack = getPack(courseId, version);
+  const pack = version ? getPack(courseId, version) : latestPack(courseId);
   if (!pack) throw new HttpError(409, "This course isn't ready yet. Wait until its slides are done.");
   return pack;
 }
@@ -159,13 +160,34 @@ function addTrunk(sessionId: string, courseId: string) {
   }, { behavior: "immediate" });
 }
 
-/** Puts the session's prompt into the cache before the first question. Nobody waits for it, and it may fail. */
+const CACHE_KEYS = 4;
+/** After this long the provider may have dropped the prompt, so a session that is opened again is warmed up again. */
+const WARM_MS = 10 * 60_000;
+
+/**
+ * Puts the session's prompt into the cache before the first question, under a few keys, and keeps the key that answers
+ * fastest. A key decides which machine gets the calls, and about half of them are twice as far away: measured Dec 15 over
+ * 16 keys, the first word took 0.7 s or 1.4 s, and a key kept its speed. A typed question waits for two calls in a row.
+ * Nobody waits for this, and it may fail.
+ */
 function warmUp(session: SessionRow) {
-  void callModel({
-    role: "warmup", system: systemFor(session), user: "ROLE: warmup", affinityKey: affinityKey(session),
-    packVersion: session.packVersion,
-  }).catch((e) => console.error("prompt warm-up failed:", (e as Error).message));
+  const call = { role: "warmup" as const, system: systemFor(session), user: "ROLE: warmup", packVersion: session.packVersion };
+  const time = async (n: number) => {
+    const once = () => callModel({ ...call, affinityKey: affinityKey(session, n) });
+    await once(); // fills the cache, so it says little about the key
+    return { n, ms: (await once()).record.totalMs };
+  };
+  const done = Promise.allSettled(Array.from({ length: CACHE_KEYS }, (_, n) => time(n))).then((tried) => {
+    const worked = tried.flatMap((t) => (t.status === "fulfilled" ? [t.value] : []));
+    for (const t of tried) if (t.status === "rejected") console.error("prompt warm-up failed:", (t.reason as Error).message);
+    if (!worked.length) return;
+    const best = worked.reduce((a, b) => (b.ms < a.ms ? b : a));
+    db.update(sessions).set({ cacheKey: best.n }).where(eq(sessions.id, session.id)).run();
+  });
+  state.warm.set(session.id, { at: Date.now(), done });
 }
+/** For tests: settles when the warm-up is over. */
+export const warmedUp = (sessionId: string) => state.warm.get(sessionId)?.done;
 
 export function createSession(courseId: string): SessionView {
   recoverInterrupted();
@@ -203,8 +225,23 @@ function savedAsks(sessionId: string): SavedAsk[] {
     }));
 }
 
+/** Only new slides are the student's to take. The same slides written up for a newer kit are simply used from now on. */
+function upToDate(session: SessionRow): { session: SessionRow; newSlides: boolean } {
+  const latest = packFor(session.courseId);
+  if (latest.version === session.packVersion) {
+    if (Date.now() - (state.warm.get(session.id)?.at ?? 0) > WARM_MS) warmUp(session);
+    return { session, newSlides: false };
+  }
+  const own = packFor(session.courseId, session.packVersion);
+  if (latest.json.records.length > own.json.records.length) return { session, newSlides: true };
+  db.update(sessions).set({ packVersion: latest.version }).where(eq(sessions.id, session.id)).run();
+  const moved = getSession(session.id);
+  warmUp(moved);
+  return { session: moved, newSlides: false };
+}
+
 export function sessionView(id: string): SessionView {
-  const session = getSession(id);
+  const { session, newSlides } = upToDate(getSession(id));
   const course = db.select().from(courses).where(eq(courses.id, session.courseId)).get();
   if (!course) throw new HttpError(404, "This course doesn't exist.");
   const pack = packFor(session.courseId, session.packVersion);
@@ -218,7 +255,7 @@ export function sessionView(id: string): SessionView {
   const rows = db.select().from(nodes).where(eq(nodes.sessionId, id)).orderBy(asc(nodes.order)).all();
   return {
     id, courseId: course.id, courseTitle: course.title, packVersion: session.packVersion,
-    updateAvailable: course.latestPackVersion > session.packVersion,
+    updateAvailable: newSlides,
     tokens: pack.json.style,
     nodes: [...rows.filter((n) => n.kind === "trunk"), ...rows.filter((n) => n.kind === "branch")]
       .map((n) => ({ ...toTreeNode(n, byNode.get(n.id)), ...(n.slideId && { html: html.get(n.slideId) ?? "" }) })),

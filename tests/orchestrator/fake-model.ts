@@ -8,11 +8,14 @@ type Script = (opts: CallOptions, nth: number) => Reply | Promise<Reply>;
 export const fake = {
   calls: [] as CallOptions[],
   script: {} as Partial<Record<CallRole, Script>>,
+  /** How long a call says it took. */
+  totalMs: (() => 1) as (opts: CallOptions) => number,
   inFlight: 0,
   peak: 0,
   reset() {
     this.calls = [];
     this.script = {};
+    this.totalMs = () => 1;
     this.inFlight = this.peak = 0;
   },
   of: (role: CallRole) => fake.calls.filter((c) => c.role === role),
@@ -32,7 +35,7 @@ export async function callModel(opts: CallOptions): Promise<CallResult> {
       opts.onDelta?.(text.slice(i, i + chunk));
       await tick();
     }
-    return { text, record: { status } as CallRecord };
+    return { text, record: { status, totalMs: fake.totalMs(opts) } as CallRecord };
   } finally {
     fake.inFlight--;
   }

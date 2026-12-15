@@ -147,6 +147,22 @@ export function getPack(courseId: string, version?: number): Pack | null {
   return db.select().from(packs).where(and(eq(packs.courseId, courseId), eq(packs.version, v))).get() ?? null;
 }
 
+/** Versions already compared with today's code. A hot reload starts afresh, which is when the code may have changed. */
+const compared = new Set<string>();
+
+/**
+ * A course's newest pack. The kit's instructions in it belong to the code and not to the course, so when today's code would
+ * write the same slides up differently, they are written up again. Otherwise courses made before a change never get it.
+ */
+export function latestPack(courseId: string): Pack | null {
+  const saved = getPack(courseId);
+  if (!saved || compared.has(`${courseId} ${saved.version}`)) return saved;
+  const json = assemblePack(saved.json);
+  const pack = renderPack(json) === saved.markdown ? saved : savePack(courseId, json);
+  compared.add(`${courseId} ${pack.version}`);
+  return pack;
+}
+
 /** Saves a new version and makes it the course's latest. Older versions stay for the sessions that use them. */
 export function savePack(courseId: string, json: PackJson): Pack {
   const markdown = renderPack(json);

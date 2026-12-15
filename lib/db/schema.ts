@@ -44,6 +44,8 @@ export const sessions = sqliteTable("sessions", {
   packVersion: integer("pack_version").notNull(),
   /** Append-only. Never edit what is already here: it is part of the cached prompt prefix. */
   p2: text("p2").notNull().default(""),
+  /** Which of its cache keys this session uses: the one that answered fastest. See warmUp in lib/sessions.ts. */
+  cacheKey: integer("cache_key").notNull().default(0),
   createdAt: integer("created_at").notNull(),
 });
 
