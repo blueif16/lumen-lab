@@ -13,7 +13,8 @@
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "smoke": "tsx --env-file=.env.local scripts/smoke.ts"
+    "smoke": "tsx --env-file=.env.local scripts/smoke.ts",
+    "bench": "tsx --env-file=.env.local scripts/bench.ts"
   },
   "packageManager": "pnpm@10.10.0",
   "dependencies": {

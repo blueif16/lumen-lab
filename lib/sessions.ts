@@ -87,8 +87,8 @@ export function toAnswer(row: AnswerRow): Answer {
 }
 
 export function toTreeNode(row: NodeRow, nodeAnswers: Answer[] = []): TreeNode {
-  const { brief, ...node } = row;
-  void brief; // written for the builder, not for the student
+  const { brief, shownMs, ...node } = row;
+  void [brief, shownMs]; // written for the builder and the speed page, not for the student
   return { ...node, answers: nodeAnswers };
 }
 
@@ -160,7 +160,8 @@ function addTrunk(sessionId: string, courseId: string) {
   }, { behavior: "immediate" });
 }
 
-const CACHE_KEYS = 4;
+/** The benchmark sets this to compare. */
+const CACHE_KEYS = Number(process.env.LEARNEASE_CACHE_KEYS) || 4;
 /** After this long the provider may have dropped the prompt, so a session that is opened again is warmed up again. */
 const WARM_MS = 10 * 60_000;
 

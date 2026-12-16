@@ -1,8 +1,8 @@
-export type Command = "previous" | "next" | "parent" | "tree" | "chat" | "ask" | "draw" | "fullscreen" | "escape";
+export type Command = "previous" | "next" | "parent" | "tree" | "chat" | "ask" | "draw" | "speed" | "fullscreen" | "escape";
 
 const COMMANDS: Record<string, Command> = {
   ArrowLeft: "previous", ArrowRight: "next", ArrowUp: "parent",
-  t: "tree", c: "chat", "/": "ask", d: "draw", f: "fullscreen", Escape: "escape",
+  t: "tree", c: "chat", "/": "ask", d: "draw", s: "speed", f: "fullscreen", Escape: "escape",
 };
 
 /** One table for both places keys come from: the window, and a slide's iframe. */

@@ -779,6 +779,7 @@ export function createSessionStore(sessionId: string): SessionStore {
     state = next;
     if (next.currentId && next.currentId !== before.currentId) savePosition(sessionId, next.currentId);
     for (const id of next.checking) if (!before.checking.includes(id)) watchReport(id);
+    if (action.type === "checked" && before.checking.includes(action.nodeId)) reportShown(action.nodeId);
     for (const l of listeners) l();
     schedulePoll();
   }
@@ -893,6 +894,14 @@ export function createSessionStore(sessionId: string): SessionStore {
     }, REPORT_LIMIT_MS);
   }
 
+  /** Slides the student asked for again: the time since the question says nothing about those. */
+  const retried = new Set<string>();
+  /** Only the browser knows when a slide is there to be opened, so it tells the server for the speed page. */
+  function reportShown(nodeId: string) {
+    const run = state.asks.find((r) => r.nodeIds.includes(nodeId));
+    if (run && !retried.has(nodeId)) void api(`/api/nodes/${encodeURIComponent(nodeId)}/shown`, { ms: Date.now() - run.at }).catch(() => {});
+  }
+
   function report(nodeId: string, html: string, result: FrameReport) {
     const node = state.nodes.find((n) => n.id === nodeId);
     if (!node || node.kind !== "branch" || node.status !== "ready" || node.html !== html || state.busy.includes(nodeId)) return;
@@ -923,6 +932,7 @@ export function createSessionStore(sessionId: string): SessionStore {
   async function retry(nodeId: string) {
     const before = state.nodes.find((n) => n.id === nodeId);
     if (!before || state.busy.includes(nodeId)) return;
+    retried.add(nodeId);
     dispatch({ type: "nodeBusy", nodeId, retry: true });
     const body: RepairRequest = { reason: "retry", issues: [] };
     try {

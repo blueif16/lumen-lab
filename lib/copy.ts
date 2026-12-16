@@ -1,6 +1,6 @@
 // Every word the student sees in the app's own interface. Components import from here and never hardcode text.
 // Style: say what the person does or what just happened, in whole plain sentences. Buttons are verbs.
-import type { Preset } from "./types";
+import type { CallRole, Preset } from "./types";
 
 export const copy = {
   app: {
@@ -139,5 +139,48 @@ export const copy = {
     pending: "Building",
     failed: "Didn't work",
     answers: (n: number) => (n === 1 ? "1 answer" : `${n} answers`),
+  },
+  speed: {
+    title: "Speed",
+    close: "Close the speed chart",
+    about: "How long LearnEase takes to answer and to make a slide, measured on every question and every model call.",
+    empty: "Ask something, and you'll see here how long each step took.",
+    running: "Still working on it",
+    question: "The last question",
+    roles: {
+      router: "Plan", answer: "Answer", slide_builder: "Slide", repair: "Fix", warmup: "Warm-up", digest: "Read a slide", course_summary: "Sum up the course",
+    } satisfies Record<CallRole, string>,
+    waiting: "Waiting for the first word",
+    writing: "Writing",
+    firstSeen: "First thing to see",
+    slideShown: "Slide on screen",
+    plan: "Plan ready",
+    seconds: (ms: number) => `${(ms / 1000).toFixed(ms < 9_950 ? 2 : 1)} s`,
+    rate: (perSecond: number) => `${Math.round(perSecond).toLocaleString("en")} tokens/s`,
+    percent: (share: number) => `${Math.round(share * 100)}%`,
+    call: (wait: string, whole: string, tokens: number | null) => `first word after ${wait}, done after ${whole}${tokens === null ? "" : `, ${tokens.toLocaleString("en")} tokens written`}`,
+    fromCache: (share: string) => `${share} of the prompt came from the cache`,
+    callFailed: "this call didn't go through",
+    servedBy: (model: string) => `Served by ${model}`,
+    session: (n: number) => (n === 1 ? "1 question in this session" : `${n} questions in this session`),
+    half: "Half are under",
+    most: "9 in 10 are under",
+    target: "Target for half",
+    measured: "Measured",
+    none: "Nothing measured yet",
+    since: { hour: "Last hour", day: "Last 24 hours", all: "Everything" },
+    targets: "Against our targets",
+    met: "on target",
+    missed: "too slow",
+    tooFew: "too few",
+    twoNumbers: "Half of the calls were faster than the first number, and 9 in 10 were faster than the one under it.",
+    under: (limit: string) => `under ${limit}`,
+    atLeast: (share: string) => `at least ${share}`,
+    goodSlides: "Slides that came out as designed",
+    goodSlidesOf: (good: number, n: number, repaired: number) => `${good} of ${n}, ${repaired} of them after one fix`,
+    byRole: "By step",
+    byModel: "By the model that answered",
+    columns: { calls: "Calls", firstWord: "First word", whole: "Whole call", rate: "Tokens/s", cached: "From cache", failed: "Failed" },
+    download: "Every call as",
   },
 } as const;

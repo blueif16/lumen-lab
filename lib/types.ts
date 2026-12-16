@@ -347,6 +347,28 @@ export interface ApiError {
   error: string;
 }
 
+/* ---------- how long things take ---------- */
+
+/** One question, in ms from the moment the server got it. */
+export interface EventTimings {
+  /** Making the picture of the slide, when there was one to wait for. */
+  pictureMs: number | null;
+  pictured: boolean;
+  /** The whole plan is in. Close to 0 when a button decided it. */
+  routerMs: number;
+  statusMs: number | null;
+  firstActionMs: number | null;
+  firstAnswerMs: number | null;
+  /** The first word of an answer, or the first finished slide. */
+  firstVisibleMs: number | null;
+  slideReadyMs: number[];
+  endToEndMs: number;
+  parallelism: number;
+  repairs: number;
+  fallbacks: number;
+  planSource: "model" | "retry" | "preset" | "direct";
+}
+
 /* ---------- model calls ---------- */
 
 export type CallRole = "router" | "answer" | "slide_builder" | "repair" | "digest" | "course_summary" | "warmup";

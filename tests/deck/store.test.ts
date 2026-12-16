@@ -20,6 +20,7 @@ beforeEach(() => {
   vi.stubGlobal("fetch", async (path: string, init?: RequestInit) => {
     calls.push({ path, body: init?.body ? JSON.parse(String(init.body)) : undefined });
     if (path.endsWith("/tree")) return Response.json(tree);
+    if (path.endsWith("/shown")) return Response.json({ ok: true });
     if (path.endsWith("/repair")) {
       const id = path.split("/")[3];
       return Response.json(repaired(store.getState().nodes.find((n) => n.id === id)!));
@@ -170,6 +171,31 @@ describe("the render check", () => {
     store.report("na", "<p>a</p>", bad);
     await settle();
     expect(repairs()).toHaveLength(1);
+  });
+
+  it("tells the server how long it took until the slide could be opened, counted from the question", async () => {
+    const told = () => calls.filter((c) => c.path.endsWith("/shown"));
+    await slideReady();
+    await vi.advanceTimersByTimeAsync(700);
+    store.report("na", "<p>a</p>", bad);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(told()).toEqual([]); // still being repaired
+    store.report("na", "<p>fixed</p>", good);
+    await settle();
+    expect(told()).toEqual([{ path: "/api/nodes/na/shown", body: { ms: 1200 } }]);
+  });
+
+  it("says nothing about a slide from an earlier visit, or one the student had made again", async () => {
+    tree = view([node("n4", "4"), branch("na", "n4", "4.a", 1, { status: "ready", html: "<p>a</p>" })]);
+    await open();
+    store.report("na", "<p>a</p>", good);
+    await slideReady();
+    store.retry("na");
+    await settle();
+    store.report("na", "<p>fixed</p>", good);
+    await settle();
+    expect(store.getState().checking).toEqual([]);
+    expect(calls.filter((c) => c.path.endsWith("/shown"))).toEqual([]);
   });
 
   it("shows the slide anyway if no report ever comes", async () => {

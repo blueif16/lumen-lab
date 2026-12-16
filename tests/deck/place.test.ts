@@ -71,8 +71,8 @@ describe("the card beside a selection", () => {
 });
 
 it("reads the same keys from the window and from a slide", () => {
-  expect(["ArrowLeft", "ArrowRight", "ArrowUp", "t", "T", "c", "C", "/", "d", "f", "Escape"].map(commandFor)).toEqual(
-    ["previous", "next", "parent", "tree", "tree", "chat", "chat", "ask", "draw", "fullscreen", "escape"],
+  expect(["ArrowLeft", "ArrowRight", "ArrowUp", "t", "T", "c", "C", "/", "d", "s", "f", "Escape"].map(commandFor)).toEqual(
+    ["previous", "next", "parent", "tree", "tree", "chat", "chat", "ask", "draw", "speed", "fullscreen", "escape"],
   );
   for (const key of ["ArrowDown", "a", "Enter", " ", "Tab", "constructor", "toString"]) expect(commandFor(key)).toBeNull();
 });

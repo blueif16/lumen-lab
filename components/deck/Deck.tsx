@@ -23,6 +23,7 @@ import { Ink, Pen } from "./Pen";
 import { Progress } from "./Progress";
 import type { Size } from "./place";
 import { SlideStack } from "./SlideStack";
+import { SpeedOverlay } from "./SpeedOverlay";
 import { Toolbar } from "./Toolbar";
 import { cx } from "./ui";
 
@@ -79,6 +80,7 @@ function Study({ store }: { store: SessionStore }) {
   const answersOpen = useStore(store, (s) => s.answersOpen);
   const bannerClosed = useStore(store, (s) => s.bannerClosed);
   const refreshing = useStore(store, (s) => s.refreshing);
+  const [speedOpen, setSpeedOpen] = useState(false);
   const fullscreen = useSyncExternalStore(onFullscreenChange, isFullscreen, never);
 
   const nodes = useMemo(() => shownNodes({ nodes: saved, checking }), [saved, checking]);
@@ -127,6 +129,7 @@ function Study({ store }: { store: SessionStore }) {
       case "draw":
         if (s.pen || isReady()) dispatch({ type: "pen", on: !s.pen });
         return;
+      case "speed": return setSpeedOpen((open) => !open);
       case "fullscreen":
         // Refused when the browser doesn't allow it. There is nothing to undo then.
         void (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {});
@@ -241,6 +244,7 @@ function Study({ store }: { store: SessionStore }) {
             {info.updateAvailable && !bannerClosed && (
               <Banner busy={refreshing} onRefresh={store.refresh} onClose={() => dispatch({ type: "closeBanner" })} />
             )}
+            {speedOpen && <SpeedOverlay sessionId={info.id} onClose={() => setSpeedOpen(false)} />}
             <MarkerVoice news={news} />
           </div>
         </main>

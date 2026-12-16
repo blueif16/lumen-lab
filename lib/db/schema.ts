@@ -1,6 +1,7 @@
 import { integer, primaryKey, real, sqliteTable, text } from "drizzle-orm/sqlite-core";
 import type {
   AskEvent, CallRole, Digest, PackJson, Plan, Preset, Selection, Shape, SlideStatus, SourceKind, TemplateName,
+  EventTimings,
 } from "../types";
 
 export const courses = sqliteTable("courses", {
@@ -67,6 +68,8 @@ export const nodes = sqliteTable("nodes", {
   brief: text("brief").notNull().default(""),
   repairs: integer("repairs").notNull().default(0),
   fallback: integer("fallback", { mode: "boolean" }).notNull().default(false),
+  /** From pressing Ask until this slide had passed its check in the browser and could be opened. The browser reports it. */
+  shownMs: integer("shown_ms"),
   error: text("error"),
 });
 
@@ -91,8 +94,7 @@ export const events = sqliteTable("events", {
   nodeId: text("node_id").notNull(),
   ask: text("ask", { mode: "json" }).$type<AskEvent>().notNull(),
   plan: text("plan", { mode: "json" }).$type<Plan | null>(),
-  /** routerMs, firstVisibleMs, slideReadyMs[], endToEndMs, parallelism, repairs, fallbacks */
-  timings: text("timings", { mode: "json" }).$type<Record<string, unknown> | null>(),
+  timings: text("timings", { mode: "json" }).$type<EventTimings | null>(),
   createdAt: integer("created_at").notNull(),
 });
 

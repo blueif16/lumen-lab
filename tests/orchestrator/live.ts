@@ -98,7 +98,7 @@ for (const [id, list] of Object.entries(tries)) {
     const made = db.select().from(calls).where(eq(calls.eventId, eventId)).all();
     const slides = seen.flatMap((e) => (e.type === "slide.ready" || e.type === "slide.failed" ? [e.node] : []));
     const answer = seen.flatMap((e) => (e.type === "answer.done" ? [e.answer] : []))[0];
-    const tm = ev.timings as Record<string, number & number[]>;
+    const tm = ev.timings as unknown as Record<string, number & number[]>;
     console.log(`\n=== ${id} ${node.label} · ${[t.preset && `[${t.preset}]`, t.question].filter(Boolean).join(" ")}`);
     console.log(`  ${ev.plan!.statusLine}  |  status ${tm.statusMs}  first action ${tm.firstActionMs}  plan ${tm.routerMs}  answer ${tm.firstAnswerMs}  slides ${tm.slideReadyMs}  (${tm.planSource})`);
     for (const a of ev.plan!.actions) {
