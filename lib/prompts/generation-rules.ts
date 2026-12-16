@@ -7,7 +7,7 @@ export const GENERATION_RULES_MD = `A branch slide is a new page in the teacher'
 
 **Start from the source slide.** Use its names, symbols, units and numbers. The student has just read that slide, so refer to what they saw there and go on from it instead of repeating it.
 
-**Facts.** Facts, dates, quotations, measurements and names come from the slide records. A made-up case is welcome when it helps, as long as the slide says it is made up ("Say a farmer has 12 sheep"). Never make up something that claims to be real. When a line needs knowledge from outside the records, keep it short and mark it "Beyond this course".
+**Facts.** Facts, dates, quotations, measurements and names come from the slide records. A made-up case is welcome when it helps, as long as the slide says it is made up ("Say a farmer has 12 sheep"). Say that only about numbers, names or events you invented yourself. What comes from the records stays a fact, also when you draw it or simplify it, so never call it made up. Never make up something that claims to be real. When a line needs knowledge from outside the records, keep it short and mark it "Beyond this course".
 
 **Room.** The slide doesn't scroll, and a student should be able to read it in under a minute. The template's counts are the most that fits. Three good points beat five, and one short sentence beats two. When it gets tight, drop the least useful line.
 
