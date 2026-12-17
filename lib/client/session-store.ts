@@ -480,11 +480,11 @@ function step(s: SessionState, a: Action, now: number): SessionState {
       return { ...s, reply: null };
     case "escape":
       // One layer at a time, the topmost first.
+      if (s.settingsOpen) return { ...s, settingsOpen: false };
       if (s.popover) return closeQuestion(s);
       if (s.pen) return { ...s, pen: null };
       if (s.answersOpen) return { ...s, answersOpen: false };
       if (hasCard(s)) return { ...s, reply: null };
-      if (s.settingsOpen) return { ...s, settingsOpen: false };
       if (speaking(s).length) return setNews(s, "unread", (n) => n.state === "new");
       if (s.treeOpen) return { ...s, treeOpen: false };
       if (s.chatOpen) return toggleChat(s, false);

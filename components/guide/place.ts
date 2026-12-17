@@ -15,8 +15,8 @@ export interface GuideInput {
   targets: FrameTarget[];
   /** The bubble as it is. null: nothing to say. */
   bubble: Size | null;
-  /** What lies over the slide and has to stay free: an open card. */
-  avoid?: Rect[];
+  /** A card lies over the slide and the companion has something to add to it. It stands beside it then, whatever else it points at. */
+  card?: Rect | null;
   /** Where it is now, when it's still about the same thing. Something new in the bubble shouldn't make it jump. */
   was?: GuidePlace | null;
 }
@@ -38,7 +38,7 @@ const EDGE = 8;
 const STEP = 24;
 
 /** What it costs to cover a pixel. A figure or a frame is mostly air, and its labels are on the list themselves. */
-const COVERS: Record<FrameTarget["kind"], number> = { title: 1, text: 1, option: 1, card: 1, control: 1, label: 1.2, box: 0.5, arrow: 0.4, figure: 0.06 };
+const COVERS: Record<FrameTarget["kind"], number> = { title: 1, text: 1, option: 1, card: 1, control: 1, label: 1.2, box: 0.5, arrow: 0.4, figure: 0.2 };
 const PER_PIXEL = 0.02;
 /** Touching words at all looks careless, even by a few pixels. */
 const TOUCH = 50;
@@ -60,9 +60,9 @@ const bodyAt = ({ x, y }: Point, side: GuideSide, size: number): Rect =>
 interface Spot { tip: Point; side: GuideSide; body: Rect; cost: number }
 
 /** Places for the tip on a thing's right, lower and left edge. Never the upper one, because the body hangs down from the tip. */
-function spotsOn(r: Rect, stage: Size, size: number): Spot[] {
-  const inX = Math.min(6, r.w / 4);
-  const inY = Math.min(6, r.h / 4);
+function spotsOn(r: Rect, stage: Size, size: number, inside = r.h > size ? 6 : -3): Spot[] {
+  // On the edge of something big, and just beside a few words, so that the outline doesn't cover the last letter.
+  const [inX, inY] = [inside, inside];
   const low = r.y + r.h - inY;
   const middle = r.y + r.h * (r.h > size * 1.5 ? 0.5 : 0.6);
   const spots: [number, number, GuideSide, number][] = [
@@ -101,20 +101,23 @@ function along(lo: number, hi: number, exact: number[]): number[] {
   return [...out, hi];
 }
 
-export function placeGuide({ stage, at, to, targets, bubble, avoid = [], was = null }: GuideInput): GuidePlace {
+export function placeGuide({ stage, move, at, to, targets, bubble, card = null, was = null }: GuideInput): GuidePlace {
   const slide = fitCanvas(stage);
   const size = mascotSize(stage);
-  const aims = [at, to].flatMap((t) => (t ? [onStage(t.bbox, slide)] : []));
+  const aims = card ? [] : [at, to].flatMap((t) => (t ? [onStage(t.bbox, slide)] : []));
   const isAim = (t: FrameTarget) => t.n === at?.n || t.n === to?.n;
   const things = targets.filter((t) => !isAim(t)).map((t) => ({ r: onStage(t.bbox, slide), cost: COVERS[t.kind] }));
   const covered = (r: Rect) => things.reduce((sum, t) => {
     const hidden = overlap(r, t.r);
     return hidden ? sum + (hidden * PER_PIXEL + TOUCH) * t.cost : sum;
-  }, 0) + avoid.reduce((sum, a) => (overlap(r, a) ? sum + AVOID + overlap(r, a) : sum), 0);
+  }, 0) + (card && overlap(r, card) ? AVOID + overlap(r, card) : 0);
   const moved = (a: Point, b: Point | undefined | null) => (b ? Math.hypot(a.x - b.x, a.y - b.y) * MOVING : 0);
   const last = aims.at(-1);
+  // The line it traces belongs to what it shows, so the bubble keeps off that too.
+  const line = move === "trace" && aims.length === 2 ? traceOf(aims[0], aims[1]) : null;
+  const onLine = line ? Array.from({ length: 24 }, (_, i) => ({ x: line.from.x + (line.to.x - line.from.x) * i / 23, y: line.from.y + (line.to.y - line.from.y) * i / 23 })) : [];
 
-  const spots = (last ? spotsOn(last, stage, size) : spotsAtRest(stage, size)).map((s) => ({
+  const spots = (card ? spotsOn(card, stage, size, -size * TIP - 2) : last ? spotsOn(last, stage, size) : spotsAtRest(stage, size)).map((s) => ({
     ...s,
     // A sliver of the target under the tip is how pointing looks. More than that hides it.
     cost: s.cost + covered(s.body) + moved(s.tip, was?.tip) + aims.reduce((sum, a) => sum + Math.max(0, overlap(s.body, a) - size * size * 0.2) * 0.25, 0),
@@ -144,6 +147,7 @@ export function placeGuide({ stage, at, to, targets, bubble, avoid = [], was = n
         const hidden = overlap(r, { x: a.x - 4, y: a.y - 4, w: a.w + 8, h: a.h + 8 });
         if (hidden) cost += 300 + hidden * 0.3;
       }
+      for (const p of onLine) if (p.x > x - 4 && p.x < x + w + 4 && p.y > y - 4 && p.y < y + h + 4) cost += 60;
       if (best && cost >= best.cost) continue;
       cost += covered(r);
       if (!best || cost < best.cost) best = { cost, spot, at: r };

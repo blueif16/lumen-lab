@@ -208,6 +208,7 @@ export function stayMs(s: LoopState): number | null {
 /* ---------- pointing ---------- */
 
 const plain = (text: string) => text.replace(/\s+/g, " ").trim();
+const noDigits = (text: string) => plain(text).replace(/\d+([.,]\d+)*/g, "0");
 
 /** The thing a number stood for when the step was written, if it's still on the slide. It never settles for something else. */
 export function findTarget(step: Pick<LessonStep, "anchors">, n: number | null, targets: FrameTarget[]): FrameTarget | null {
@@ -221,7 +222,10 @@ export function findTarget(step: Pick<LessonStep, "anchors">, n: number | null, 
   // The same words twice, and neither where it was: nobody can say which one was meant.
   if (same.length) return same.length === 1 ? same[0] : null;
   const alike = targets.filter((t) => plain(t.text) === text);
-  return alike.length === 1 ? alike[0] : null;
+  if (alike.length) return alike.length === 1 ? alike[0] : null;
+  // A counter that runs on the slide ("step 3 / 10"): the same thing in the same place, with other digits in the same words.
+  const here = targets.find((t) => t.n === n && t.kind === anchor.kind);
+  return here && /[\p{L}]{3}/u.test(text) && noDigits(here.text) === noDigits(text) ? here : null;
 }
 
 export interface Aim { move: Move; at: FrameTarget | null; to: FrameTarget | null }

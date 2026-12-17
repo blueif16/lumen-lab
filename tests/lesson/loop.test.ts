@@ -251,6 +251,11 @@ describe("the script", () => {
     expect(findTarget(s, 3, [target(3, "", { kind: "figure" })])?.n).toBe(3);
     expect(findTarget(s, 3, [target(4, "", { kind: "figure" })])).toBe(null);
     expect(findTarget(s, 9, was)).toBe(null); // a number without an anchor was never checked
+    // A counter was running on the slide while the step was written.
+    const counter = step("s", { anchors: [anchor(target(1, "Expert step 8 / 10", { kind: "box" })), anchor(target(2, "Layer 1"))] });
+    expect(findTarget(counter, 1, [target(1, "Expert step 10 / 10", { kind: "box" })])?.n).toBe(1);
+    expect(findTarget(counter, 1, [target(1, "Expert step 10 / 10", { kind: "label" }), target(2, "Reader step 8 / 10", { kind: "box" })])).toBe(null);
+    expect(findTarget(counter, 2, [target(2, "Layer 0"), target(3, "Layer 1")])?.n).toBe(3); // the real one has only moved
     expect(aimOf(s, undefined).move).toBe("none");
   });
 
