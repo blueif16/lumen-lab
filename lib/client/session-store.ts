@@ -56,6 +56,8 @@ export interface SessionState {
   currentId: string | null;
   /** The teaching: which slide, which step, and what comes next. */
   loop: LoopState;
+  /** Where each slide has something on it. See PRINT in lib/slide-kit/messages.ts. */
+  prints: Record<string, string>;
   prefs: Prefs;
   /** Event ids of questions that were answered on the slide itself. Kept in the browser, because the server's list doesn't say so. */
   shown: string[];
@@ -94,7 +96,7 @@ export interface SessionState {
 }
 
 export const initialState: SessionState = {
-  status: "loading", info: null, nodes: [], currentId: null, loop: initialLoop, prefs: DEFAULT_PREFS, shown: [], declined: [], asks: [], saved: [], live: {}, checking: [], passed: {}, busy: [], fresh: [],
+  status: "loading", info: null, nodes: [], currentId: null, loop: initialLoop, prints: {}, prefs: DEFAULT_PREFS, shown: [], declined: [], asks: [], saved: [], live: {}, checking: [], passed: {}, busy: [], fresh: [],
   promoting: [], promoteFailed: [], refreshing: false, popover: null, pen: null, reply: null, draft: { popover: "", chat: "" },
   treeOpen: false, chatOpen: false, answersOpen: false, settingsOpen: false, bannerClosed: false, news: [],
 };
@@ -109,6 +111,7 @@ export type Action =
   | { type: "goto"; nodeId: string; teach?: boolean }
   /** Something for the teaching loop. */
   | { type: "teach"; what: LoopAction }
+  | { type: "print"; nodeId: string; print: string }
   | { type: "prefs"; prefs: Prefs }
   /** The offer of formats that came with this question isn't wanted. */
   | { type: "decline"; key: string }
@@ -444,6 +447,8 @@ function step(s: SessionState, a: Action, now: number): SessionState {
     case "teach":
       // "Next" and "back" always work, whatever lies over the slide.
       return teach(s.loop.teaching && (a.what.type === "next" || a.what.type === "back") ? clearSlide(s) : s, a.what, now);
+    case "print":
+      return { ...s, prints: { ...s.prints, [a.nodeId]: a.print } };
     case "prefs":
       return teach({ ...s, prefs: a.prefs }, { type: "teaching", on: a.prefs.teaching }, now);
     case "decline":
@@ -987,6 +992,7 @@ export function createSessionStore(sessionId: string): SessionStore {
   async function ask(event: AskEvent, replaces?: string, seen?: Promise<Partial<Selection>>) {
     const key = `ask:${crypto.randomUUID()}`;
     const stands = standsAt(event);
+    if (stands.targets) dispatch({ type: "teach", what: { type: "told", nodeId: event.nodeId, targets: state.loop.targets[event.nodeId] } });
     dispatch({ type: "asked", key, event, at: Date.now(), replaces });
 
     // Words arrive far faster than anyone reads, so they're merged; every other event goes straight

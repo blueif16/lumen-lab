@@ -1,6 +1,7 @@
 // Where the companion goes, in pixels on the stage. Pure, so every edge can be tested. Its tip is on the thing it talks
 // about, its body beside it, and its bubble near the body where it covers the least.
 import type { FrameTarget, Move } from "../../lib/types";
+import { PRINT } from "../../lib/slide-kit/messages";
 import { fitCanvas, onStage, type Rect, type Size } from "../deck/place";
 
 export interface Point { x: number; y: number }
@@ -13,6 +14,8 @@ export interface GuideInput {
   to: FrameTarget | null;
   /** Everything on the slide, so that the bubble can keep off it. */
   targets: FrameTarget[];
+  /** Where the slide has something on it, words and drawing: PRINT in lib/slide-kit/messages.ts. Until it's there, the targets' boxes have to do. */
+  print?: string;
   /** The bubble as it is. null: nothing to say. */
   bubble: Size | null;
   /** A card lies over the slide and the companion has something to add to it. It stands beside it then, whatever else it points at. */
@@ -37,15 +40,25 @@ const GAP = 6;
 const EDGE = 8;
 const STEP = 24;
 
-/** What it costs to cover a pixel. A figure or a frame is mostly air, and its labels are on the list themselves. */
-const COVERS: Record<FrameTarget["kind"], number> = { title: 1, text: 1, option: 1, card: 1, control: 1, label: 1.2, box: 0.5, arrow: 0.4, figure: 0.2 };
+/*
+ * The costs, measured on a slide of this width, so that every window size comes out alike.
+ */
+const WIDTH = 1400;
+/** Covering something at all, and what it costs by the pixel while there's no print to say where in its box it is. */
+const COVERS: Record<FrameTarget["kind"], number> = { title: 1, text: 1, option: 1, card: 1, control: 1, label: 1.2, box: 0.7, arrow: 0.4, figure: 0.04 };
+const AIR = 0.08;
 const PER_PIXEL = 0.02;
+/** Covering a cell of the print. */
+const PER_CELL = 8;
 /** Touching words at all looks careless, even by a few pixels. */
 const TOUCH = 50;
+/** What stands beside the thing it talks about usually belongs to what it says: the bars beside their number, the next box in the chain. */
+const SAME_ROW = 3;
 /** Never, as long as there is anywhere else. */
 const AVOID = 5000;
-/** What moving away by a pixel costs. */
-const MOVING = 0.4;
+/** Moving while the student reads: at all, and by a pixel. */
+const MOVING = 120;
+const MOVING_FAR = 0.4;
 
 const overlap = (a: Rect, b: Rect) =>
   Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)) * Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
@@ -78,6 +91,28 @@ function spotsOn(r: Rect, stage: Size, size: number, inside = r.h > size ? 6 : -
   });
 }
 
+/** Adds up a map of costs, so that any rectangle of it can be looked up at once. */
+function sumOf(print: string | undefined, slide: Rect, weight: (y: number) => number): (r: Rect) => number {
+  if (!print) return () => 0;
+  const { columns, rows } = PRINT;
+  const row = columns + 1;
+  const sums = new Float32Array(row * (rows + 1));
+  const cell = slide.w / columns;
+  for (let y = 0; y < rows; y++) {
+    const each = weight(slide.y + (y + 0.5) * cell);
+    let sum = 0;
+    for (let x = 0; x < columns; x++) {
+      if (print[y * columns + x] === "1") sum += each;
+      sums[(y + 1) * row + x + 1] = sums[y * row + x + 1] + sum;
+    }
+  }
+  return (r) => {
+    const x0 = clamp(Math.floor((r.x - slide.x) / cell), 0, columns), x1 = clamp(Math.ceil((r.x + r.w - slide.x) / cell), 0, columns);
+    const y0 = clamp(Math.floor((r.y - slide.y) / cell), 0, rows), y1 = clamp(Math.ceil((r.y + r.h - slide.y) / cell), 0, rows);
+    return sums[y1 * row + x1] - sums[y0 * row + x1] - sums[y1 * row + x0] + sums[y0 * row + x0];
+  };
+}
+
 /** With nothing to point at, it waits by the lower edge of the slide, as far right as there is room. */
 function spotsAtRest(stage: Size, size: number): Spot[] {
   const slide = fitCanvas(stage);
@@ -89,7 +124,7 @@ function spotsAtRest(stage: Size, size: number): Spot[] {
     spots.push({ tip: { x: x + size * (1 - TIP), y: y + size * TIP }, side: "left", body, cost: (right - x) * 0.15 + (low - y) * 0.25 });
   };
   for (let x = right; x >= slide.x; x -= STEP) for (const y of [low, low - size * 0.6]) add(x, y);
-  for (let y = low - STEP; y >= slide.y + slide.h * 0.3; y -= STEP) add(right, y);
+  for (let y = low - STEP; y >= slide.y + slide.h * 0.15; y -= STEP) add(right, y);
   return spots;
 }
 
@@ -101,18 +136,36 @@ function along(lo: number, hi: number, exact: number[]): number[] {
   return [...out, hi];
 }
 
-export function placeGuide({ stage, move, at, to, targets, bubble, card = null, was = null }: GuideInput): GuidePlace {
+export function placeGuide({ stage, move, at, to, targets, print, bubble, card = null, was = null }: GuideInput): GuidePlace {
   const slide = fitCanvas(stage);
   const size = mascotSize(stage);
   const aims = card ? [] : [at, to].flatMap((t) => (t ? [onStage(t.bbox, slide)] : []));
   const isAim = (t: FrameTarget) => t.n === at?.n || t.n === to?.n;
-  const things = targets.filter((t) => !isAim(t)).map((t) => ({ r: onStage(t.bbox, slide), cost: COVERS[t.kind] }));
+  const scale = slide.w / WIDTH;
+  const last = aims.at(-1);
+  // Its row: as high as the thing itself and a little more, because a number is often lower than the bars it counts.
+  const reach = last ? Math.min(last.h, slide.h * 0.04) : 0;
+  const rowCost = (top: number, bottom: number) => (last && bottom > last.y - reach && top < last.y + last.h + reach ? SAME_ROW : 1);
+  const rects = targets.map((t) => ({ t, r: onStage(t.bbox, slide) }));
+  const things = rects.filter(({ t }) => !isAim(t)).map(({ t, r }) => {
+    const holds = t.kind === "box" && rects.filter((o) => o.t !== t && overlap(o.r, r) > o.r.w * o.r.h * 0.9).length > 1;
+    const middle = r.y + r.h / 2;
+    // A panel with several things in it is mostly air. They count by themselves.
+    return { r, cost: holds ? AIR : COVERS[t.kind] * rowCost(middle, middle) };
+  });
+  const printed = sumOf(print, slide, (y) => rowCost(y, y) * PER_CELL);
   const covered = (r: Rect) => things.reduce((sum, t) => {
     const hidden = overlap(r, t.r);
-    return hidden ? sum + (hidden * PER_PIXEL + TOUCH) * t.cost : sum;
-  }, 0) + (card && overlap(r, card) ? AVOID + overlap(r, card) : 0);
-  const moved = (a: Point, b: Point | undefined | null) => (b ? Math.hypot(a.x - b.x, a.y - b.y) * MOVING : 0);
-  const last = aims.at(-1);
+    if (!hidden) return sum;
+    if (!print) return sum + (hidden * PER_PIXEL / scale ** 2 + TOUCH) * t.cost;
+    // The end of a short last line is in the box of the text, but there's nothing there to cover.
+    const x = Math.max(r.x, t.r.x), y = Math.max(r.y, t.r.y);
+    return printed({ x, y, w: Math.min(r.x + r.w, t.r.x + t.r.w) - x, h: Math.min(r.y + r.h, t.r.y + t.r.h) - y }) ? sum + TOUCH * t.cost : sum + hidden * PER_PIXEL / scale ** 2 * AIR;
+  }, 0) + printed(r) + (card && overlap(r, card) ? AVOID + overlap(r, card) : 0);
+  const moved = (a: Point, b: Point | undefined | null) => {
+    const far = b ? Math.hypot(a.x - b.x, a.y - b.y) : 0;
+    return far < 1 ? 0 : MOVING + far * MOVING_FAR;
+  };
   // The line it traces belongs to what it shows, so the bubble keeps off that too.
   const line = move === "trace" && aims.length === 2 ? traceOf(aims[0], aims[1]) : null;
   const onLine = line ? Array.from({ length: 24 }, (_, i) => ({ x: line.from.x + (line.to.x - line.from.x) * i / 23, y: line.from.y + (line.to.y - line.from.y) * i / 23 })) : [];
@@ -130,7 +183,7 @@ export function placeGuide({ stage, move, at, to, targets, bubble, card = null, 
   const w = Math.min(bubble.w, stage.w - EDGE * 2);
   const h = Math.min(bubble.h, stage.h - EDGE * 2);
   let best: { cost: number; spot: Spot; at: Rect } | null = null;
-  for (const spot of spots.slice(0, 8)) {
+  for (const spot of spots) {
     if (best && spot.cost >= best.cost) break;
     const { body } = spot;
     const xs = along(EDGE, stage.w - EDGE - w, [was?.bubble?.x ?? EDGE, body.x + body.w + GAP, body.x - GAP - w, body.x, body.x + body.w - w]);
@@ -139,7 +192,7 @@ export function placeGuide({ stage, move, at, to, targets, bubble, card = null, 
       const r = { x, y, w, h };
       const gap = distance(r, body);
       // Close by, it reads as what the companion says. The farther off, the less.
-      let cost = spot.cost + Math.max(0, gap - GAP) + Math.max(0, gap - 160) * 3 + Math.hypot(centre(r).x - centre(body).x, centre(r).y - centre(body).y) * 0.04;
+      let cost = spot.cost + Math.max(0, gap - GAP) / scale + Math.max(0, gap / scale - 160) * 3 + Math.hypot(centre(r).x - centre(body).x, centre(r).y - centre(body).y) * 0.04;
       if (gap < GAP - 1) cost += 400 + overlap(r, body);
       cost += moved(r, was?.bubble);
       if (best && cost >= best.cost) continue;

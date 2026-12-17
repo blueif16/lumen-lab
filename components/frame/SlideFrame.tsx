@@ -27,6 +27,8 @@ type Props = Omit<SlideFrameProps, "onKey"> & {
   onKey?: (key: string, repeat: boolean) => void;
   /** After targets() has been asked once: things on the slide have moved, come or gone. */
   onTargets?: (targets: FrameTarget[]) => void;
+  /** Where the slide has something on it, also after targets() has been asked. See PRINT in lib/slide-kit/messages.ts. */
+  onPrint?: (print: string) => void;
   /** The student took hold of one of the slide's own controls. */
   onTouch?: () => void;
 };
@@ -65,7 +67,7 @@ function forbidFrameNavigation() {
 }
 
 function Frame({
-  html, source, tokens, title, interactive = true, highlight = null, onSelect, onTap, onTargets, onTouch, onPlay, onReport, onKey, className, origin, ref,
+  html, source, tokens, title, interactive = true, highlight = null, onSelect, onTap, onTargets, onPrint, onTouch, onPlay, onReport, onKey, className, origin, ref,
 }: Props & { origin: string }) {
   const [token] = useState(newToken);
   const [srcdoc] = useState(() => buildSrcdoc({ html, title, tokens }, { token, origin, source, interactive }));
@@ -100,6 +102,7 @@ function Frame({
     if (message.type === "report") return report(message.report);
     if (message.type === "snapshot") return asked.current.get(`snapshot ${message.id}`)?.finish(message.snapshot);
     if (message.type === "targets" && message.id !== null) return asked.current.get(`targets ${message.id}`)?.finish(message.targets);
+    if (message.type === "print") return onPrint?.(message.print); // also for a slide that isn't on the screen yet
     if (!interactive) return;
     switch (message.type) {
       case "band": return setBand(message.bbox);
