@@ -2,7 +2,7 @@
 // commands that need no model (spoken.ts). How the answer comes back is the same as for a typed one.
 import type { FrameSelection, Selection, VoiceEvent } from "@/lib/types";
 import { drawingOf } from "../ink";
-import { currentStep, readingMs } from "../lesson/loop";
+import { currentStep, isLeading, readingMs } from "../lesson/loop";
 import { WHOLE_SLIDE, type SessionStore } from "./session-store";
 import { commandIn, plain } from "./spoken";
 import { nextId, prevId } from "./tree";
@@ -55,14 +55,11 @@ interface Sentence {
   /** What it's about, once that's known. `seen`: the picture of the spot, which is made once. */
   spot: { nodeId: string; selection: Selection; seen?: Promise<Partial<Selection>> } | null;
   /** Sent already, when it was probably over. */
-  asked: { question: string; key: string | undefined } | null;
+  asked: { question: string; key: string } | null;
 }
 
 /** The part of the store that talking needs. */
-export type TalkStore = Pick<SessionStore, "getState" | "subscribe" | "dispatch" | "teach" | "frame" | "look"> & {
-  /** Returns its key, which a later question can replace. */
-  ask(...question: Parameters<SessionStore["ask"]>): string | void;
-};
+export type TalkStore = Pick<SessionStore, "getState" | "subscribe" | "dispatch" | "teach" | "ask" | "frame" | "look">;
 
 export function createTalk(store: TalkStore, listen: (options: VoiceOptions) => Voice = startVoice): Talk {
   const page = globalThis.document as Document | undefined; // there is none in the tests
@@ -104,7 +101,7 @@ export function createTalk(store: TalkStore, listen: (options: VoiceOptions) => 
    */
   function unanswered(): string | null {
     const { loop, asks } = store.getState();
-    return last?.asked?.key && loop.asking && asks.at(-1)?.key === last.asked.key ? last.asked.question : null;
+    return last?.asked && loop.asking && asks.at(-1)?.key === last.asked.key ? last.asked.question : null;
   }
 
   function ask(sentence: Sentence, words: string) {
@@ -116,7 +113,7 @@ export function createTalk(store: TalkStore, listen: (options: VoiceOptions) => 
     const frame = selection.kind === "drawing" || (selection as FrameSelection).visual ? store.frame(nodeId) : null;
     if (frame) spot.seen ??= store.look(nodeId, selection, frame);
     const key = store.ask({ nodeId, selection, preset: null, question, source: "voice", ...(sentence.cut && { cut: true }) }, sentence.asked?.key, spot.seen);
-    sentence.asked = { question, key: key || undefined };
+    sentence.asked = { question, key };
     last = sentence;
   }
 
@@ -131,7 +128,7 @@ export function createTalk(store: TalkStore, listen: (options: VoiceOptions) => 
     const hasAsked = act?.type === "reply" || (act?.type === "choose" && loop.reply !== "right");
     if (hasAsked && command !== "stop" && command !== "next") return null;
     const move = (to: "next" | "back") => () => {
-      if (loop.teaching) return store.teach({ type: to });
+      if (isLeading(loop)) return store.teach({ type: to });
       const id = currentId && (to === "next" ? nextId : prevId)(nodes, currentId);
       if (id) store.dispatch({ type: "goto", nodeId: id });
     };
