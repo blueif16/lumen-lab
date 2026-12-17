@@ -103,6 +103,8 @@ function Frame({
     if (message.type === "snapshot") return asked.current.get(`snapshot ${message.id}`)?.finish(message.snapshot);
     if (message.type === "targets" && message.id !== null) return asked.current.get(`targets ${message.id}`)?.finish(message.targets);
     if (message.type === "print") return onPrint?.(message.print); // also for a slide that isn't on the screen yet
+    // Whoever waits for a key to come up listens on the window, and doesn't need to know where it was pressed.
+    if (message.type === "key" && message.up) return window.dispatchEvent(new KeyboardEvent("keyup", { key: message.key }));
     if (!interactive) return;
     switch (message.type) {
       case "band": return setBand(message.bbox);

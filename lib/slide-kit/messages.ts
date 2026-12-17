@@ -17,7 +17,7 @@ export type FrameMessage =
   | { type: "play"; play: Play }
   /** The student took hold of one of the slide's own controls. */
   | { type: "touch" }
-  | { type: "key"; key: string; /** It's being held down. */ repeat?: true }
+  | { type: "key"; key: string; /** It's being held down. */ repeat?: true; /** It has come up. */ up?: true }
   | { type: "report"; report: FrameReport }
   | { type: "snapshot"; id: string; snapshot: FrameSnapshot };
 
@@ -84,7 +84,7 @@ export function parseFrameMessage(data: unknown, token: string): FrameMessage | 
     case "touch":
       return { type: "touch" };
     case "key":
-      return typeof data.key === "string" && data.key.length > 0 && data.key.length <= 20 ? { type: "key", key: data.key, ...(data.repeat === true && { repeat: true }) } : null;
+      return typeof data.key === "string" && data.key.length > 0 && data.key.length <= 20 ? { type: "key", key: data.key, ...(data.repeat === true && { repeat: true }), ...(data.up === true && { up: true }) } : null;
     case "report": {
       if (!Array.isArray(data.issues) || typeof data.ms !== "number" || !Number.isFinite(data.ms)) return null;
       const issues: FrameIssue[] = data.issues

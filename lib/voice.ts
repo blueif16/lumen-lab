@@ -12,15 +12,14 @@ const MODEL = "flux-general-multi";
 /** How sure it has to be that a sentence is over: probably, and surely. */
 const SURE = { maybe: 0.5, done: 0.7 };
 const MAX_TERMS = 60;
+/** After this, and between two sentences, the browser has to connect again. */
 const LONGEST_MS = 10 * 60_000;
 /** The browser sends all the time while it listens, silence too. Nothing for this long means it's gone. */
 const GONE_MS = 10_000;
 
-interface Ear { socket: WebSocket; heard: number; speaking: boolean }
+interface Ear { socket: WebSocket; heard: number; /** Someone is in the middle of a sentence. */ speaking: boolean; /** Of that one: it's probably over. */ over: boolean }
 // Route bundles and hot reloads can load this module more than once.
 const ears: Map<string, Ear> = ((globalThis as unknown as { __learneaseEars?: Map<string, Ear> }).__learneaseEars ??= new Map());
-
-const STAGE: Record<string, (VoiceEvent & { type: "words" })["stage"]> = { EagerEndOfTurn: "maybe", EndOfTurn: "done" };
 
 /** Listens until the browser stops or goes away. `terms`: words of the course that are hard to hear right. */
 export function listen({ terms, signal, send }: { terms: string[]; signal: AbortSignal; send: (e: VoiceEvent) => void }): Promise<void> {
@@ -34,12 +33,12 @@ export function listen({ terms, signal, send }: { terms: string[]; signal: Abort
   return new Promise((resolve) => {
     const id = crypto.randomUUID();
     const socket = new WebSocket(`${URL_BASE}?${query}`, ["token", key]);
-    const ear: Ear = { socket, heard: Date.now(), speaking: false };
+    const ear: Ear = { socket, heard: Date.now(), speaking: false, over: false };
     ears.set(id, ear);
     const tell = (e: VoiceEvent) => { try { send(e); } catch { socket.close(); } };
     const started = Date.now();
     const watch = setInterval(() => {
-      if (Date.now() - ear.heard > GONE_MS || Date.now() - started > LONGEST_MS) hush(id);
+      if (Date.now() - ear.heard > GONE_MS || (Date.now() - started > LONGEST_MS && !ear.speaking)) hush(id);
     }, 1000);
     const leave = () => socket.close();
     signal.addEventListener("abort", leave);
@@ -48,9 +47,12 @@ export function listen({ terms, signal, send }: { terms: string[]; signal: Abort
     socket.onmessage = ({ data }) => {
       const m = JSON.parse(String(data)) as { type: string; event?: string; transcript?: string; code?: string; description?: string };
       if (m.type === "TurnInfo") {
-        ear.speaking = m.event !== "EndOfTurn" && (ear.speaking || m.event === "StartOfTurn");
+        const done = m.event === "EndOfTurn";
+        ear.speaking = !done && (ear.speaking || m.event === "StartOfTurn");
+        // More updates come after "probably over". Only "TurnResumed" takes that back.
+        ear.over = ear.speaking && (m.event === "EagerEndOfTurn" || (ear.over && m.event === "Update"));
         // Before a sentence has begun, its guesses come and go.
-        if (m.transcript && (ear.speaking || m.event === "EndOfTurn")) tell({ type: "words", text: m.transcript, stage: STAGE[m.event!] ?? "hearing" });
+        if (m.transcript && (ear.speaking || done)) tell({ type: "words", text: m.transcript, stage: done ? "done" : ear.over ? "maybe" : "hearing" });
       } else if (m.type === "Error") {
         console.error("deepgram:", m.code, m.description);
         tell({ type: "failed" });
@@ -81,6 +83,7 @@ export function hear(id: string, sound: ArrayBuffer): boolean {
 export function hush(id: string) {
   const ear = ears.get(id);
   if (ear?.socket.readyState !== WebSocket.OPEN) return;
-  if (ear.speaking) ear.socket.send(JSON.stringify({ type: "ForceEndTurn" }));
+  // Also when we know of no sentence: it may be in the sound that Deepgram hasn't got to yet. Without one, this does nothing.
+  ear.socket.send(JSON.stringify({ type: "ForceEndTurn" }));
   ear.socket.send(JSON.stringify({ type: "CloseStream" }));
 }
