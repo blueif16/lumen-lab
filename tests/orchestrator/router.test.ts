@@ -1,18 +1,23 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { RouterInput } from "../../lib/prompts/build";
+import { FORMATS, type Format, type TemplateName } from "../../lib/types";
 import { answerAction, fake, planJson, slidePlan, slidesAction } from "./fake-model";
 
 vi.mock("../../lib/fireworks", () => import("./fake-model"));
-const { runRouter } = await import("../../lib/router");
+const { givenTitle, planDirect, runRouter } = await import("../../lib/router");
 
-const input = { label: "4", title: "Osmosis", selection: { kind: "slide" as const, text: "" }, preset: null, question: "Why?" };
+const input: RouterInput = {
+  label: "4", title: "Osmosis", selection: { kind: "slide", text: "" }, preset: null, question: "Why?", formats: [...FORMATS], off: [],
+};
 
-async function route(over: Partial<typeof input> | { preset: "quiz" | "visual" | "why" } = {}) {
+async function route(over: Partial<RouterInput> = {}) {
   const log: string[] = [];
   const result = await runRouter(
     { system: "S", input: { ...input, ...over }, affinityKey: "k", eventId: "e", packVersion: 1, gate: (run) => run() },
     {
       onStatus: (l) => log.push(`status ${l}`),
       onAnswer: (a) => log.push(`answer ${a.maxWords}`),
+      onShow: (a) => log.push(`show ${a.brief}`),
       onSlide: (s) => log.push(`slide ${s.key}${s.dependsOn ? `<-${s.dependsOn}` : ""}`),
     },
   );
@@ -106,5 +111,82 @@ describe("runRouter", () => {
     const r = await route({ preset: "why" });
     expect(fake.calls).toHaveLength(1);
     expect(r.plan.actions).toMatchObject([{ type: "answer" }]);
+  });
+});
+
+const without = (...off: Format[]) => ({ off, formats: FORMATS.filter((f) => !off.includes(f)) });
+const game = (template: TemplateName) => ({ ...slidePlan("a", "A"), template });
+const offer = (...formats: Format[]) => ({ type: "offer", question: "Which?", options: formats.map((format) => ({ format, label: `The ${format}` })) });
+
+describe("formats", () => {
+  it("shows something on the slide the student is on", async () => {
+    fake.script.router = () => planJson("Showing it", { type: "show", brief: "Go over the arrows." });
+    const r = await route();
+    expect(r.log).toEqual(["status Showing it", "show Go over the arrows."]);
+    expect(r.plan.actions).toEqual([{ type: "show", brief: "Go over the arrows." }]);
+  });
+
+  it("tells the router what it may use, and what the student switched off", async () => {
+    fake.script.router = () => planJson("x", answerAction());
+    await route();
+    await route(without("order"));
+    const [all, some] = fake.calls.map((c) => c.user);
+    expect(all).toContain('"order"');
+    expect(all).not.toContain("switched off");
+    expect(JSON.parse(some.split("\n\n")[0].slice("ROLE: router\n".length)).formats).not.toContain("order");
+    expect(some).toContain('switched off: order ("Put in order")');
+    expect(fake.calls[1].system).toBe(fake.calls[0].system);
+  });
+
+  it.each<[TemplateName, Format[], string]>([
+    ["game_order", ["order"], "game_sort"],
+    ["game_gap", ["gap"], "game_match"],
+    ["game_gap", ["gap", "match"], "game_label"],
+    ["check_question", ["question"], "pop_quiz"],
+    ["concept_diagram", ["drawing", "show"], "worked_example"],
+    ["pop_quiz", [], "pop_quiz"],
+  ])("makes %s, with %j switched off, into the nearest thing that's on", async (template, off, made) => {
+    fake.script.router = () => planJson("x", slidesAction(game(template)));
+    const r = await route(without(...off));
+    expect(r.plan.actions).toMatchObject([{ type: "slides", slides: [{ title: "A", template: made }] }]);
+    expect(r.log).toEqual(["status x", "slide a"]);
+  });
+
+  it("answers in writing when the whole group is off, and shows on the slide instead of drawing when that's nearest", async () => {
+    fake.script.router = () => planJson("x", slidesAction(game("pop_quiz")));
+    expect((await route(without("question", "pop_quiz"))).plan.actions).toMatchObject([{ type: "answer", brief: "About A." }]);
+    expect((await route(without("question", "pop_quiz"))).source).toBe("model");
+    fake.script.router = () => planJson("x", slidesAction(game("concept_diagram")));
+    expect((await route(without("drawing"))).plan.actions).toEqual([{ type: "show", brief: "About A." }]);
+    fake.script.router = () => planJson("x", { type: "show", brief: "b" });
+    const drawn = await route(without("show"));
+    expect(drawn.plan.actions).toMatchObject([{ type: "slides", slides: [{ template: "concept_diagram", brief: "b" }] }]);
+    expect(givenTitle((drawn.plan.actions[0] as { slides: { title: string }[] }).slides[0].title, input.title)).toBeNull();
+  });
+
+  it("keeps an offer only with its answer, and with two things that are on", async () => {
+    const reply = (...actions: unknown[]) => { fake.script.router = () => planJson("x", ...actions); };
+    reply(answerAction(), offer("sort", "match", "answer"));
+    expect((await route()).plan.actions).toMatchObject([{ type: "answer" }, { type: "offer", options: [{ format: "sort" }, { format: "match" }] }]);
+    expect((await route(without("sort"))).plan.actions).toMatchObject([{ type: "answer" }]);
+    reply(offer("sort", "drawing"));
+    expect((await route()).plan.actions).toMatchObject([{ type: "answer" }, { type: "offer" }]);
+    reply(answerAction(), offer("sort", "drawing"), slidesAction(slidePlan("a", "A")));
+    expect((await route()).plan.actions).toMatchObject([{ type: "answer" }, { type: "slides" }]);
+  });
+
+  it("makes exactly the format the student chose, without a model", () => {
+    const made = (format: Format, formats: Format[] = [...FORMATS], seen: string | null = null) => {
+      const hooks = { onStatus: () => {}, onAnswer: () => {}, onShow: () => {}, onSlide: () => {} };
+      return planDirect({ question: "How?", preset: null, format }, seen, input.title, formats, hooks).plan;
+    };
+    const kinds = FORMATS.map((f) => made(f).actions.map((a) => (a.type === "slides" ? a.slides[0].template : a.type)));
+    expect(kinds).toEqual([
+      ["answer"], ["show"], ["concept_bullets"], ["comparison"], ["concept_diagram"], ["worked_example"],
+      ["check_question"], ["pop_quiz"], ["game_order"], ["game_sort"], ["game_match"], ["game_gap"], ["game_label"],
+    ]);
+    expect(fake.calls).toHaveLength(0);
+    expect(made("order", without("order").formats).actions).toMatchObject([{ slides: [{ template: "game_sort" }] }]);
+    expect(JSON.stringify(made("drawing", undefined, 'Slide 4.a, "Water": It flows.').actions)).toContain("want it another way: Slide 4.a");
   });
 });

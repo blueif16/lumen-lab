@@ -114,7 +114,7 @@ export const filledGames = (k: number): Record<GameTemplate, string> => {
   const boxes = ["flour mill", "water tank", "mixing bowl", "proving basket", "baking oven", "cooling rack"];
   return {
     game_order: slide("game_order", `<ol>${repeat(6, item)}</ol>`, head),
-    game_sort: slide("game_sort", `<h3>${words(3)}</h3><ul>${repeat(4, item)}</ul><h3>${words(3, 5)}</h3><ul>${repeat(3, (i) => item(i + 4))}</ul><h3>${words(3, 11)}</h3><ul>${item(7)}</ul>`, head),
+    game_sort: slide("game_sort", `<h3>${words(3)}</h3><ul>${repeat(4, item)}</ul><h3>${words(3, 5)}</h3><ul>${repeat(2, (i) => item(i + 4))}</ul><h3>${words(3, 11)}</h3><ul>${repeat(2, (i) => item(i + 6))}</ul>`, head),
     game_match: slide("game_match", `<ul>${repeat(5, (i) => `<li>${card(i)}${card(i + 7)}${why(i)}</li>`)}</ul>`, head),
     game_gap: slide("game_gap", `<ul>${repeat(5, (i) => `<li>${sentence(n(8), i * 3).slice(0, -1)} <b>${missing(i * 4)}</b> ${words(n(5), i)}.${why(i)}</li>`)}</ul><p class="extra"><b>${missing(21)}</b><b>${missing(25)}</b></p>`, head),
     game_label: slide("game_label", `<div class="flow">${repeat(8, (i) => `<div class="box" id="b${i}"><b>${boxes[i] ?? `shelf ${i}`}</b>${i < 6 ? why(i) : `<small>${words(n(4), i)}</small>`}</div>`)}<ul class="arrows">${repeat(7, (i) => `<li data-from="b${Math.max(0, i - (i % 3 === 2 ? 1 : 0))}" data-to="b${i + 1}">${words(n(3), i * 2)}</li>`)}</ul></div>`, head),

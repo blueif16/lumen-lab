@@ -1,13 +1,7 @@
-@keyframes mascot-blink { 0%, 95%, 100% { transform: scaleY(1); } 97.5% { transform: scaleY(0.1); } }
-.mascot-eye { transform-box: fill-box; transform-origin: center; animation: mascot-blink 5.2s linear infinite; }
+/* Glance. Drop and Arrow move by themselves, in LiveMascot.tsx. */
 @keyframes mascot-look { 0%, 40% { transform: translateX(0); } 50%, 90% { transform: translateX(2.5px); } }
 .mascot-look { animation: mascot-look 2.6s ease-in-out infinite; }
-/* The mouth moves for a moment when a new sentence comes, and then shows the expression. */
-@keyframes mascot-talk { 0%, 40%, 80% { transform: scaleY(1); opacity: 1; } 20%, 60%, 99% { transform: scaleY(0.4); opacity: 1; } 100% { opacity: 0; } }
-.mascot-talk { transform-box: fill-box; transform-origin: center; animation: mascot-talk 1.5s ease-in-out forwards; }
-@keyframes mascot-after { from, 99% { opacity: 0; } }
-.mascot-after { animation: mascot-after 1.5s linear; }
 /* Looks at the student first, then at the thing. */
 @keyframes mascot-glance { from, 70% { transform: translate(2.6px, 3px); } }
 .mascot-glance { animation: mascot-glance 1.6s ease-in-out; }
-@media (prefers-reduced-motion: reduce) { .mascot-talk { display: none; } .mascot-eye, .mascot-look, .mascot-after, .mascot-glance { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .mascot-look, .mascot-glance { animation: none; } }

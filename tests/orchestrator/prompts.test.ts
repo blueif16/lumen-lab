@@ -52,7 +52,7 @@ describe("the system prompt", () => {
   });
 
   it("starts the user message with the role", () => {
-    const user = routerUser({ label: "4.b", title: "T", selection: { kind: "slide", text: "" }, preset: "quiz", question: null });
+    const user = routerUser({ label: "4.b", title: "T", selection: { kind: "slide", text: "" }, preset: "quiz", question: null, formats: ["answer"], off: [] });
     expect(user.split("\n")[0]).toBe("ROLE: router");
     expect(user).toContain('"Slide 4.b"');
   });

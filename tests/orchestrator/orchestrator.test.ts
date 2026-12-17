@@ -425,6 +425,22 @@ describe("repair", () => {
     expect(branches()[0].html).not.toContain("iframe");
   });
 
+  it("tells a broken game instead of playing it, and a retry makes the game again", async () => {
+    silent();
+    const game = (reason: string) => `<section data-slide class="game_sort" lang="en"><h1>A</h1><p class="lead">Put each card in its group.</p><div class="body">
+      <h3>In</h3><ul><li><b>Oxygen</b><p>${reason}</p></li><li><b>Water</b><p>Nothing pushes it.</p></li></ul>
+      <h3>Out</h3><ul><li><b>Sodium</b><p>A pump takes it out.</p></li><li><b>Waste</b><p>There is more of it inside.</p></li></ul></div>
+      <p class="source">From slide 3</p><!-- summary: Four cards to sort. --></section>`;
+    fake.script.router = () => planJson("x", slidesAction({ ...slidePlan("a", "A"), template: "game_sort" }));
+    fake.script.slide_builder = fake.script.repair = () => game("");
+    await run();
+    const { id } = branches()[0];
+    expect(branches()[0]).toMatchObject({ status: "ready", fallback: true, template: "concept_bullets" });
+    expect(branches()[0].summary).not.toContain("cards");
+    fake.script.slide_builder = () => game("There is less of it inside.");
+    expect(await repairNode(id, { reason: "retry", issues: [] })).toMatchObject({ status: "ready", fallback: false, template: "game_sort", summary: "Four cards to sort." });
+  });
+
   it("repairs once for the browser's check, then accepts layout issues and replaces errors", async () => {
     one();
     fake.script.repair = () => slideHtml("A", "Shorter.");

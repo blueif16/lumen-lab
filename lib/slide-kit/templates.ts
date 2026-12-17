@@ -154,7 +154,7 @@ The student plays the six templates below. The page runs them: it shuffles the c
 \`\`\`
 
 ### game_sort
-4 to 8 cards that go into 2 or 3 groups. Each \`<h3>\` names a group, and the list after it holds the group's cards.
+4 to 8 cards that go into 2 or 3 groups, at least 2 in each. Each \`<h3>\` names a group, and the list after it holds the group's cards.
 
 \`\`\`html
 <div class="body">
