@@ -1,5 +1,6 @@
 // The slide builder: one call, one repair if the check finds something, then a plain slide made in code.
 import { callModel } from "../fireworks";
+import { isGame } from "../formats";
 import { agentUser, oneLine, repairUser } from "../prompts/build";
 import type { FrameIssue, Handoff, TemplateName } from "../types";
 import { checkSlide, headingOf, textBlocks, type CheckedSlide } from "../validate";
@@ -74,7 +75,9 @@ export function plainSlide(job: SlideJob, brokenHtml: string): BuiltSlide {
   const title = job.title ?? headingOf(brokenHtml) ?? job.fallbackTitle;
   const plain = fallbackSlide({ title, text: job.plainText, brokenHtml, parentLabel: job.parentLabel });
   if (!plain) throw new Error("The slide came back broken, with too little in it to show.");
+  // A broken game comes back as another kind of slide, and what was written about the game doesn't fit that one.
+  const summary = isGame(job.template) ? null : job.summary;
   return {
-    html: plain.html, title, summary: job.summary ?? firstSentence(plain.points.join(" ")), template: job.template, repairs: 1, fallback: true,
+    html: plain.html, title, summary: summary ?? firstSentence(plain.points.join(" ")), template: plain.template, repairs: 1, fallback: true,
   };
 }

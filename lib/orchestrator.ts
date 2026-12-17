@@ -273,20 +273,23 @@ function rebuildInputs(node: NodeRow): { job: SlideJob; handoff: Handoff; asked:
   const event = node.eventId ? db.select().from(events).where(eq(events.id, node.eventId)).get() : undefined;
   const asked: AskedFor = event ? askedFor(event.ask) : { question: null, preset: null };
   const planned = event?.plan?.actions.flatMap((a) => (a.type === "slides" ? a.slides : [])) ?? [];
-  const before = planned.find((s) => s.key === planned.find((p) => p.title === node.title)?.dependsOn);
+  const plan = planned.find((p) => p.title === node.title);
+  const before = planned.find((s) => s.key === plan?.dependsOn);
   const siblings = node.eventId
     ? db.select().from(nodes).where(and(eq(nodes.eventId, node.eventId), eq(nodes.parentId, parent.id))).all().filter((n) => n.id !== node.id)
     : [];
+  const saved = db.select({ text: answers.text }).from(answers).where(eq(answers.promotedNodeId, node.id)).get();
+  // A plain slide has a template of its own, and a retry should make what was asked for.
+  const template = !node.fallback ? node.template : saved ? null : plan?.template ?? node.template;
   // Without a template this slide came from an answer. Then, and while it only has a placeholder, the model writes the title.
-  const title = node.template ? givenTitle(node.title, parent.title) : null;
-  const saved = node.template ? null : db.select({ text: answers.text }).from(answers).where(eq(answers.promotedNodeId, node.id)).get();
+  const title = template ? givenTitle(node.title, parent.title) : null;
   return {
     asked, ask: event?.ask,
-    job: { title, fallbackTitle: node.title, template: node.template, plainText: saved?.text ?? (title && node.brief), parentLabel: parent.label, label: node.label },
+    job: { title, fallbackTitle: node.title, template, plainText: (!template && saved?.text) || (title && node.brief), parentLabel: parent.label, label: node.label },
     handoff: {
       role: "slide_builder", parent: `Slide ${parent.label}`, brief: node.brief, maxWords: SLIDE_WORDS,
       selectionText: event ? readSelection(parent, event.ask).forPrompt : "", studentQuestion: event ? studentAsked(asked) : "",
-      ...(title && { title }), ...(node.template && { template: node.template }),
+      ...(title && { title }), ...(template && { template }),
       siblingTitles: siblings.map((s) => s.title),
       dependsOnSummary: siblings.find((s) => s.title === before?.title && s.status === "ready")?.summary,
     },
@@ -297,7 +300,7 @@ async function rebuild(node: NodeRow): Promise<TreeNode> {
   const session = getSession(node.sessionId);
   const { job, handoff, asked, ask } = rebuildInputs(node);
   const picture = await readPicture(ask?.selection.picture);
-  updateNode(node.id, { status: "pending", error: null, repairs: 0, fallback: false });
+  updateNode(node.id, { status: "pending", error: null, repairs: 0, fallback: false, template: job.template });
   try {
     return saveSlide(session.id, node, await buildSlide(contextFor(session, node.eventId, picture), job, { ...handoff, pictured: ask && picturedAs(ask, picture) }), asked);
   } catch (e) {
