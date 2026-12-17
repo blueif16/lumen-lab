@@ -79,12 +79,14 @@ export function createTalk(store: TalkStore, listen: (options: VoiceOptions) => 
   /* what they say */
 
   let step = { id: "", since: 0 };
-  let thinking = { on: false, since: 0 };
+  /** When he last stopped thinking about a question: his answer began, or nothing came of it. */
+  let thought = { asking: false, at: 0 };
   store.subscribe(() => {
     const { loop } = store.getState();
     const id = currentStep(loop)?.id ?? "";
     if (id !== step.id) step = { id, since: Date.now() };
-    if (loop.asking !== thinking.on) thinking = { on: loop.asking, since: Date.now() };
+    if (thought.asking && !loop.asking) thought.at = Date.now();
+    thought.asking = loop.asking;
   });
   const isExplaining = () => {
     const now = currentStep(store.getState().loop);
@@ -105,9 +107,9 @@ export function createTalk(store: TalkStore, listen: (options: VoiceOptions) => 
    * the last one, or has only just begun to answer, more words belong to it, and both are asked together.
    */
   function unanswered(): string | null {
-    const { asks, currentId } = store.getState();
+    const { loop, asks, currentId } = store.getState();
     if (!last?.asked || asks.at(-1)?.key !== last.asked.key || last.spot?.nodeId !== currentId) return null;
-    return thinking.on || Date.now() - thinking.since < UNREAD_MS ? last.asked.question : null;
+    return loop.asking || Date.now() - thought.at < UNREAD_MS ? last.asked.question : null;
   }
 
   function ask(sentence: Sentence, words: string) {

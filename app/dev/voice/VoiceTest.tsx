@@ -6,24 +6,27 @@ import { createTalk, PROBLEM, SILENT, type TalkStore } from "@/lib/client/talk";
 
 interface Asked { key: string; question: string; replaced: boolean }
 
-/** He would be thinking for about this long, and more words in that time belong to the same question. */
-const THINKS_MS = 2000;
+/** He would be thinking for about this long, as with the real model. More words in that time, and soon after, belong to the same question. */
+const THINKS_MS = 1300;
 
 /** What the deck's store would get. It knows no slides, so "open it" is a question here. */
 function listOnly(courseId: string | null, changed: (change: (all: Asked[]) => Asked[]) => void): TalkStore {
   let n = 0;
   let last = { key: "", at: 0 };
+  let heard = () => {};
   const getState = () => ({
     ...initialState, currentId: "here", info: { courseId } as typeof initialState.info,
     asks: [last] as typeof initialState.asks, loop: { ...initialState.loop, asking: Date.now() - last.at < THINKS_MS },
   });
   const did = (question: string) => changed((all) => [{ key: String(++n), question, replaced: false }, ...all].slice(0, 12));
   return {
-    getState, subscribe: () => () => {}, dispatch: () => {}, pick: () => {}, frame: () => null, look: async () => ({}),
+    getState, subscribe: (listener) => { heard = listener; return () => {}; }, dispatch: () => {}, pick: () => {}, frame: () => null, look: async () => ({}),
     teach: (what) => { if (what.type !== "touched") did(`(${what.type})`); },
     ask: ({ question }, replaces) => {
       const key = String(++n);
       last = { key, at: Date.now() };
+      heard();
+      setTimeout(heard, THINKS_MS);
       changed((all) => [{ key, question: question ?? "", replaced: false }, ...all.map((a) => (a.key === replaces ? { ...a, replaced: true } : a))].slice(0, 12));
       return key;
     },
