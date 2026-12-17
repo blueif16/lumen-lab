@@ -1,13 +1,27 @@
-// The agent that writes a lesson's steps. One call writes them all, and each one is handed over the moment it closes.
+// The agent that writes steps: a slide's lesson, or the answer to a question. One call writes them all, and each one is handed
+// over the moment it closes.
 import { z } from "zod";
 import { callModel } from "../fireworks";
 import { NO_WORDS } from "../prompts/build";
-import { writtenStepSchema, type LessonStep, type Target } from "../types";
+import { FORMATS, stepActSchema, writtenStepSchema, type LessonStep, type StepAct, type Target } from "../types";
 import type { AgentContext } from "./context";
 import { JsonStream } from "./json-stream";
 
+const words = z.string().trim().min(1);
+const ref = z.union([z.string(), z.number()]);
+const [choose, offer, , , reply, draw, remember] = stepActSchema.options;
+const mark = draw.shape.marks.element;
+/** What a step does, as the model writes it: it names things and slides, and knows no numbers for sure and no ids. */
+const writtenActSchema = z.discriminatedUnion("type", [
+  choose.refine((a) => a.options.some((o) => o.right), "no answer is right"), offer, reply, remember,
+  z.object({ type: z.literal("make"), format: z.enum(FORMATS), title: words, brief: words }),
+  z.object({ type: z.literal("go"), slide: words }),
+  z.object({ type: z.literal("draw"), marks: z.array(mark.extend({ at: ref, to: ref.nullable() })).min(1).max(8) }),
+]);
+/** The same with the marks on things that are there. What a slide becomes is settled in acts.ts. */
+export type WrittenAct = Exclude<z.infer<typeof writtenActSchema>, { type: "draw" }> | Extract<StepAct, { type: "draw" }>;
 /** A step before it has its place in a lesson. */
-export type NewStep = Omit<LessonStep, "id" | "detour">;
+export type NewStep = Omit<LessonStep, "id" | "detour" | "act"> & { act?: WrittenAct };
 
 export interface StepRules {
   /** What the model was shown. A number that isn't in here never reaches the page. */
@@ -24,7 +38,7 @@ const letters = (s: string) => s.normalize("NFKC").toLowerCase().replace(/[^\p{L
 /**
  * The thing a step means. The model writes its number and its first words ("3 Tank"), because it sometimes takes the number
  * next to the right one and hardly ever the wrong words. So the words decide when the two disagree.
- * undefined: there is no such thing. "unsure": the number exists, and its words say something else.
+ * undefined: there is no such thing. "unsure": the number exists and its words say something else, or several things say this.
  */
 export function findTarget(ref: string | number, targets: Target[]): Target | "unsure" | undefined {
   const [, n, rest] = String(ref).match(/^\s*(\d*)[\s:.)]*([\s\S]*)$/)!;
@@ -33,18 +47,37 @@ export function findTarget(ref: string | number, targets: Target[]): Target | "u
   if (numbered && !words) return numbered;
   const says = (wanted: string) => (t: Target) => letters(t.text || NO_WORDS).includes(wanted);
   if (numbered && says(words)(numbered)) return numbered;
-  const same = targets.filter(says(numbered ? words : letters(String(ref))));
-  return same.length === 1 ? same[0] : numbered && "unsure";
+  const wanted = numbered ? words : letters(String(ref));
+  const same = targets.filter(says(wanted));
+  // A box says what each of its lines says. Whatever says this and nothing else is meant.
+  const exact = same.filter((t) => letters(t.text) === wanted);
+  if (exact.length === 1) return exact[0];
+  return same.length === 1 ? same[0] : numbered || same.length ? "unsure" : undefined;
 }
 
 // The order is the order the model writes in: first what the step is about, then what to say about it.
 const shape = writtenStepSchema.shape;
-const ref = z.union([z.string(), z.number()]);
 const replySchema = z.object({
   at: ref.nullable(), move: shape.move, to: ref.nullable(), say: shape.say, face: shape.face, pace: shape.pace,
   check: z.object({ at: ref, right: shape.say, wrong: shape.say }).nullable(),
-  added: z.string().trim().max(160).nullish().catch(null), // a note about the step, so a bad one never costs the step
+  // These two are extras, so a bad one never costs the step its sentence.
+  added: z.string().trim().max(160).nullish().catch(null),
+  act: writtenActSchema.nullish().catch(null),
 });
+
+/** The marks on things that are there. Like a step, a mark never goes on a card that's still in play. */
+function readMarks(marks: { move: "ring" | "underline" | "trace" | "point"; at: string | number; to: string | number | null; text: string | null }[], { targets, playing }: StepRules) {
+  const there = (r: string | number) => {
+    const t = findTarget(r, targets);
+    return t && t !== "unsure" && !(playing && PLAYED_WITH.has(t.kind)) ? t : null;
+  };
+  const read = marks.flatMap(({ move, text, ...m }) => {
+    const at = there(m.at), to = move === "trace" && m.to !== null ? there(m.to) : null;
+    return at && (move !== "trace" || (to && to !== at)) ? [{ move, text: text || null, at, to }] : [];
+  });
+  return { marks: read.map((m) => ({ ...m, at: m.at.n, to: m.to?.n ?? null })), on: read.flatMap((m) => [m.at, m.to]) };
+}
+
 /** The step as the page gets it, or what is wrong with it. */
 export function readStep(raw: unknown, { targets, playing }: StepRules): NewStep | string {
   const parsed = replySchema.safeParse(raw);
@@ -52,12 +85,16 @@ export function readStep(raw: unknown, { targets, playing }: StepRules): NewStep
   const { say, face, added } = parsed.data;
   let { move, pace } = parsed.data;
   const [at0, to0, find] = [parsed.data.at, parsed.data.to, parsed.data.check?.at ?? null].map((r) => (r === null ? null : findTarget(r, targets)));
-  if ([at0, to0, find].includes(undefined) || find === "unsure") return `a step is about something that isn't on the slide: ${JSON.stringify(parsed.data)}`;
-  let at = at0 === "unsure" ? null : at0!;
-  let to = to0 === "unsure" ? null : to0!;
+  if (find === undefined || find === "unsure") return `a step asks for something that isn't on the slide: ${JSON.stringify(parsed.data)}`;
+  // Without a place to point at, the sentence still helps.
+  let at = at0 === "unsure" ? null : at0 ?? null;
+  let to = to0 === "unsure" ? null : to0 ?? null;
+  const drawn = parsed.data.act?.type === "draw" ? readMarks(parsed.data.act.marks, { targets, playing }) : null;
+  const act: WrittenAct | null = parsed.data.act?.type !== "draw" ? parsed.data.act ?? null : drawn!.marks.length ? { type: "draw", marks: drawn!.marks } : null;
 
   const { right, wrong } = parsed.data.check ?? {};
-  const check = pace === "click" && !playing && find ? { n: find.n, right: right!, wrong: wrong! } : null;
+  // One thing to do at a time, and what the act asks for comes first.
+  const check = pace === "click" && !playing && !act && find ? { n: find.n, right: right!, wrong: wrong! } : null;
   if (pace === "click" && !check) pace = "press";
   // The cursor would be standing on the thing they have to find.
   if (check && (at === find || to === find)) at = null;
@@ -68,23 +105,39 @@ export function readStep(raw: unknown, { targets, playing }: StepRules): NewStep
 
   const step = writtenStepSchema.safeParse({ say, move, at: at?.n ?? null, to: to?.n ?? null, face, pace, check });
   if (!step.success) return `a step is not valid: ${z.prettifyError(step.error)}`;
-  return { ...step.data, anchors: [...new Set([at, to, check && find])].filter((t): t is Target => !!t), ...(added && { added }) };
+  return { ...step.data, anchors: [...new Set([at, to, check && find, ...(act && drawn ? drawn.on : [])])].filter((t): t is Target => !!t), ...(added && { added }), ...(act && { act }) };
 }
 
 // What the model is held to while it writes. Only the shape: the limits are checked afterwards. `added` comes after
-// `say` because the model judges a finished sentence far better than one it is about to write.
+// `say` because the model judges a finished sentence far better than one it is about to write. `material` is for the model
+// alone: it counts what there is for a game before it has named one, because afterwards it makes the material fit.
 const thing = z.string().nullable();
+const wireAct = {
+  choose: z.object({ type: z.literal("choose"), options: z.array(z.object({ label: z.string(), right: z.boolean(), reply: z.string() })).min(2).max(4) }),
+  offer: z.object({ type: z.literal("offer"), options: z.array(z.object({ label: z.string(), question: z.string(), format: z.enum(FORMATS).nullable() })).min(1).max(3) }),
+  reply: z.object({ type: z.literal("reply") }),
+  draw: z.object({ type: z.literal("draw"), marks: z.array(z.object({ move: mark.shape.move, at: z.string(), to: thing, text: thing })).min(1).max(8) }),
+  make: z.object({ type: z.literal("make"), material: z.string().nullable(), format: z.enum(FORMATS), title: z.string(), brief: z.string() }),
+  go: z.object({ type: z.literal("go"), slide: z.string() }),
+  remember: z.object({ type: z.literal("remember"), text: z.string() }),
+};
 const wireStep = z.object({
   at: thing, move: shape.move, to: thing, say: z.string(), added: z.string().nullable(), face: shape.face, pace: shape.pace,
   check: z.object({ at: z.string(), right: z.string(), wrong: z.string() }).nullable(),
 });
+// A lesson is written before anyone has said a word, so it makes no slides, goes nowhere and has nothing to remember.
+const lessonStep = wireStep.extend({ act: z.union([wireAct.choose, wireAct.reply, wireAct.offer, wireAct.draw]).nullable() });
+const liveStep = wireStep.extend({ act: z.union(Object.values(wireAct)).nullable() });
+// The notes the model writes to itself first are here because the steps follow them closely: a question to the student that
+// isn't in `try` hardly ever gets asked.
 const SCHEMAS = {
-  lesson: z.toJSONSchema(z.object({ missed: z.string(), stops: z.array(z.string()), steps: z.array(wireStep).min(1) })),
-  lesson_change: z.toJSONSchema(z.object({ steps: z.array(wireStep).min(1), said: z.array(z.string()), rest: z.array(wireStep).nullable() })),
-} as Record<"lesson" | "lesson_change", Record<string, unknown>>;
+  lesson: z.toJSONSchema(z.object({ missed: z.string(), stops: z.array(z.string()), try: z.string().nullable(), steps: z.array(lessonStep).min(1) })),
+  lesson_change: z.toJSONSchema(z.object({ steps: z.array(lessonStep).min(1) })),
+  live: z.toJSONSchema(z.object({ want: z.string(), steps: z.array(liveStep).min(1), said: z.array(z.string()), rest: z.array(lessonStep).nullable() })),
+} as Record<"lesson" | "lesson_change" | "live", Record<string, unknown>>;
 
 export interface LessonCall {
-  role: "lesson" | "lesson_change";
+  role: keyof typeof SCHEMAS;
   user: string;
   rules: StepRules;
   /** The slide's label, for the call log. */
@@ -93,12 +146,14 @@ export interface LessonCall {
   max: number;
 }
 
-/** What becomes of the steps still to come (lesson_change only). */
+/** What becomes of the steps of the lesson that are still to come (live only). */
 export interface Ahead {
   /** Ids of those that have nothing left to say. */
   said: string[];
   /** Written in place of all of them. */
   rest: NewStep[];
+  /** The reply came through to its end, with at least one step in it. */
+  complete: boolean;
 }
 
 /**
@@ -106,15 +161,20 @@ export interface Ahead {
  * A reply without a single usable step is asked for once more, because nobody has seen anything of it yet.
  */
 export async function writeSteps(call: AgentContext["call"], { role, user, rules, label, max }: LessonCall, onStep: (step: NewStep) => void): Promise<Ahead> {
-  for (let attempt = 0; attempt < 2; attempt++) {
+  const nothing: Ahead = { said: [], rest: [], complete: false };
+  let again = true;
+  for (let attempt = 0; attempt < 2 && again; attempt++) {
     let written = 0;
     let last: NewStep | null = null;
-    const ahead: Ahead = { said: [], rest: [] };
+    const ahead: Ahead = { said: [], rest: [], complete: true };
+    const breaks = (why: string) => { problems.push(why); ahead.rest = []; ahead.complete = false; }; // half an ending can't replace a whole one
     const problems: string[] = [];
     const take = (use: (step: NewStep) => void) => (raw: unknown) => {
       const step = readStep(raw, rules);
-      if (typeof step === "string") problems.push(step);
-      else use(step);
+      if (typeof step === "string") return void problems.push(step);
+      const { act } = raw as { act?: unknown };
+      if (act && !step.act) problems.push(`what a step does can't be used: ${JSON.stringify(act)}`);
+      use(step);
     };
     const stream = new JsonStream({
       steps: take((step) => {
@@ -126,16 +186,15 @@ export async function writeSteps(call: AgentContext["call"], { role, user, rules
     }, (problem) => problems.push(problem));
     try {
       const { record } = await callModel({ ...call, role, nodeKey: label, user, schema: SCHEMAS[role], onDelta: (t) => stream.push(t) });
-      // What was cut off can't replace a whole ending.
-      if (record.status !== "ok" || !stream.complete) { problems.push("the reply was cut off"); ahead.rest = []; }
+      if (record.status !== "ok" || !stream.complete) breaks("the reply was cut off");
     } catch (e) {
-      problems.push((e as Error).message);
-      if (!written) { console.error(`lesson on slide ${label}:`, problems.join(" | ")); return ahead; } // callModel has already tried again
-      ahead.rest = [];
+      if (call.signal?.aborted) return nothing;
+      breaks((e as Error).message);
+      again = false; // callModel has already tried again
     }
-    if (problems.length) console.error(`lesson on slide ${label}:`, problems.join(" | "));
+    if (problems.length) console.error(`${role} on slide ${label}:`, problems.join(" | "));
     if (last) onStep(last);
     if (written) return ahead;
   }
-  return { said: [], rest: [] };
+  return nothing;
 }

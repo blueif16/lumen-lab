@@ -616,7 +616,9 @@ export interface EventTimings {
 
 export type CallRole = "router" | "answer" | "slide_builder" | "repair" | "digest" | "course_summary" | "warmup"
   /** Writes a slide's lesson, or changes the steps still to come. */
-  | "lesson" | "lesson_change";
+  | "lesson" | "lesson_change"
+  /** Answers whatever the student asks, in steps. */
+  | "live";
 export interface CallRecord {
   id: string;
   createdAt: number;
