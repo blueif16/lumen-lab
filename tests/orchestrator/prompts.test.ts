@@ -56,7 +56,7 @@ describe("the system prompt", () => {
     const cell: Target = { n: 7, kind: "box", text: "Cell" };
     const step: LessonStep = { id: "s1", detour: false, say: "Water goes in.", move: "ring", at: 2, to: null, face: "attentive", pace: "press", check: null, anchors: [{ ...cell, n: 2 }] };
     const user = liveUser({
-      label: "4.b", title: "T", next: null, madeFor: null, lang: null, ask: { source: "popover", selection: { kind: "slide", bbox: null, text: "" }, question: "Why?" },
+      label: "4.b", title: "T", next: null, madeFor: null, lang: null, wishes: "Go slowly.\nRemembered: Likes drawings.", ask: { source: "popover", selection: { kind: "slide", bbox: null, text: "" }, question: "Why?" },
       selectionText: "", wants: null, pictured: null, targets: [cell], playing: false, formats: ["points"], off: ["order"],
       soFar: { lesson: null, after: null, current: { ...step, act: { type: "choose", options: [{ label: "In", right: true, reply: "Yes." }, { label: "Out", right: false, reply: "No." }] }, did: 'they picked "Out", which is wrong' }, before: [], ahead: [] },
     });
@@ -64,6 +64,7 @@ describe("the system prompt", () => {
     expect(user).toContain('"Slide 4.b"');
     expect(user).toContain('- Water goes in. [at: 7 Cell] [it asks them to pick: "In", "Out". Right: "In". Then they picked "Out", which is wrong]');
     expect(user).toContain('switched off: order ("Put in order")');
+    expect(user).toMatch(/What this student wishes\..*:\nGo slowly\.\nRemembered: Likes drawings\.\n/);
   });
 });
 

@@ -3,19 +3,23 @@
 import { z } from "zod";
 import { callModel } from "../fireworks";
 import { NO_WORDS } from "../prompts/build";
-import { FORMATS, stepActSchema, writtenStepSchema, type LessonStep, type Target } from "../types";
+import { FORMATS, stepActSchema, writtenStepSchema, type LessonStep, type StepAct, type Target } from "../types";
 import type { AgentContext } from "./context";
 import { JsonStream } from "./json-stream";
 
 const words = z.string().trim().min(1);
-/** What a step does, as the model writes it: it describes a slide or gives its label, and knows no ids. See acts.ts. */
+const ref = z.union([z.string(), z.number()]);
+const [choose, offer, , , reply, draw, remember] = stepActSchema.options;
+const mark = draw.shape.marks.element;
+/** What a step does, as the model writes it: it names things and slides, and knows no numbers for sure and no ids. */
 const writtenActSchema = z.discriminatedUnion("type", [
-  stepActSchema.options[0].refine((a) => a.options.some((o) => o.right), "no answer is right"),
-  stepActSchema.options[1],
+  choose.refine((a) => a.options.some((o) => o.right), "no answer is right"), offer, reply, remember,
   z.object({ type: z.literal("make"), format: z.enum(FORMATS), title: words, brief: words }),
   z.object({ type: z.literal("go"), slide: words }),
+  z.object({ type: z.literal("draw"), marks: z.array(mark.extend({ at: ref, to: ref.nullable() })).min(1).max(8) }),
 ]);
-export type WrittenAct = z.infer<typeof writtenActSchema>;
+/** The same with the marks on things that are there. What a slide becomes is settled in acts.ts. */
+export type WrittenAct = Exclude<z.infer<typeof writtenActSchema>, { type: "draw" }> | Extract<StepAct, { type: "draw" }>;
 /** A step before it has its place in a lesson. */
 export type NewStep = Omit<LessonStep, "id" | "detour" | "act"> & { act?: WrittenAct };
 
@@ -53,7 +57,6 @@ export function findTarget(ref: string | number, targets: Target[]): Target | "u
 
 // The order is the order the model writes in: first what the step is about, then what to say about it.
 const shape = writtenStepSchema.shape;
-const ref = z.union([z.string(), z.number()]);
 const replySchema = z.object({
   at: ref.nullable(), move: shape.move, to: ref.nullable(), say: shape.say, face: shape.face, pace: shape.pace,
   check: z.object({ at: ref, right: shape.say, wrong: shape.say }).nullable(),
@@ -61,16 +64,33 @@ const replySchema = z.object({
   added: z.string().trim().max(160).nullish().catch(null),
   act: writtenActSchema.nullish().catch(null),
 });
+
+/** The marks on things that are there. Like a step, a mark never goes on a card that's still in play. */
+function readMarks(marks: { move: "ring" | "underline" | "trace" | "point"; at: string | number; to: string | number | null; text: string | null }[], { targets, playing }: StepRules) {
+  const there = (r: string | number) => {
+    const t = findTarget(r, targets);
+    return t && t !== "unsure" && !(playing && PLAYED_WITH.has(t.kind)) ? t : null;
+  };
+  const read = marks.flatMap(({ move, text, ...m }) => {
+    const at = there(m.at), to = move === "trace" && m.to !== null ? there(m.to) : null;
+    return at && (move !== "trace" || (to && to !== at)) ? [{ move, text: text || null, at, to }] : [];
+  });
+  return { marks: read.map((m) => ({ ...m, at: m.at.n, to: m.to?.n ?? null })), on: read.flatMap((m) => [m.at, m.to]) };
+}
+
 /** The step as the page gets it, or what is wrong with it. */
 export function readStep(raw: unknown, { targets, playing }: StepRules): NewStep | string {
   const parsed = replySchema.safeParse(raw);
   if (!parsed.success) return `a step is not valid: ${z.prettifyError(parsed.error)}`;
-  const { say, face, added, act } = parsed.data;
+  const { say, face, added } = parsed.data;
   let { move, pace } = parsed.data;
   const [at0, to0, find] = [parsed.data.at, parsed.data.to, parsed.data.check?.at ?? null].map((r) => (r === null ? null : findTarget(r, targets)));
-  if ([at0, to0, find].includes(undefined) || find === "unsure") return `a step is about something that isn't on the slide: ${JSON.stringify(parsed.data)}`;
-  let at = at0 === "unsure" ? null : at0!;
-  let to = to0 === "unsure" ? null : to0!;
+  if (find === undefined || find === "unsure") return `a step asks for something that isn't on the slide: ${JSON.stringify(parsed.data)}`;
+  // Without a place to point at, the sentence still helps.
+  let at = at0 === "unsure" ? null : at0 ?? null;
+  let to = to0 === "unsure" ? null : to0 ?? null;
+  const drawn = parsed.data.act?.type === "draw" ? readMarks(parsed.data.act.marks, { targets, playing }) : null;
+  const act: WrittenAct | null = parsed.data.act?.type !== "draw" ? parsed.data.act ?? null : drawn!.marks.length ? { type: "draw", marks: drawn!.marks } : null;
 
   const { right, wrong } = parsed.data.check ?? {};
   // One thing to do at a time, and what the act asks for comes first.
@@ -85,7 +105,7 @@ export function readStep(raw: unknown, { targets, playing }: StepRules): NewStep
 
   const step = writtenStepSchema.safeParse({ say, move, at: at?.n ?? null, to: to?.n ?? null, face, pace, check });
   if (!step.success) return `a step is not valid: ${z.prettifyError(step.error)}`;
-  return { ...step.data, anchors: [...new Set([at, to, check && find])].filter((t): t is Target => !!t), ...(added && { added }), ...(act && { act }) };
+  return { ...step.data, anchors: [...new Set([at, to, check && find, ...(act && drawn ? drawn.on : [])])].filter((t): t is Target => !!t), ...(added && { added }), ...(act && { act }) };
 }
 
 // What the model is held to while it writes. Only the shape: the limits are checked afterwards. `added` comes after
@@ -95,15 +115,18 @@ const thing = z.string().nullable();
 const wireAct = {
   choose: z.object({ type: z.literal("choose"), options: z.array(z.object({ label: z.string(), right: z.boolean(), reply: z.string() })).min(2).max(4) }),
   offer: z.object({ type: z.literal("offer"), options: z.array(z.object({ label: z.string(), question: z.string(), format: z.enum(FORMATS).nullable() })).min(1).max(3) }),
+  reply: z.object({ type: z.literal("reply") }),
+  draw: z.object({ type: z.literal("draw"), marks: z.array(z.object({ move: mark.shape.move, at: z.string(), to: thing, text: thing })).min(1).max(8) }),
   make: z.object({ type: z.literal("make"), material: z.string().nullable(), format: z.enum(FORMATS), title: z.string(), brief: z.string() }),
   go: z.object({ type: z.literal("go"), slide: z.string() }),
+  remember: z.object({ type: z.literal("remember"), text: z.string() }),
 };
 const wireStep = z.object({
   at: thing, move: shape.move, to: thing, say: z.string(), added: z.string().nullable(), face: shape.face, pace: shape.pace,
   check: z.object({ at: z.string(), right: z.string(), wrong: z.string() }).nullable(),
 });
-// A lesson makes no slides and goes nowhere.
-const lessonStep = wireStep.extend({ act: z.union([wireAct.choose, wireAct.offer]).nullable() });
+// A lesson is written before anyone has said a word, so it makes no slides, goes nowhere and has nothing to remember.
+const lessonStep = wireStep.extend({ act: z.union([wireAct.choose, wireAct.reply, wireAct.offer, wireAct.draw]).nullable() });
 const liveStep = wireStep.extend({ act: z.union(Object.values(wireAct)).nullable() });
 // The notes the model writes to itself first are here because the steps follow them closely: a question to the student that
 // isn't in `try` hardly ever gets asked.

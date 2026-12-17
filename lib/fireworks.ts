@@ -16,7 +16,7 @@ const LIMITS: Record<CallRole, { maxTokens: number; timeoutMs: number; temperatu
   repair: { maxTokens: 5_000, timeoutMs: 20_000, temperature: 0.2 },
   digest: { maxTokens: 700, timeoutMs: 20_000, temperature: 0.2 },
   course_summary: { maxTokens: 2_000, timeoutMs: 30_000, temperature: 0.2 },
-  live: { maxTokens: 1_800, timeoutMs: 15_000, temperature: 0.3 },
+  live: { maxTokens: 2_500, timeoutMs: 15_000, temperature: 0.3 },
   lesson: { maxTokens: 1_600, timeoutMs: 15_000, temperature: 0.4 },
   lesson_change: { maxTokens: 900, timeoutMs: 12_000, temperature: 0.3 },
   warmup: { maxTokens: 1, timeoutMs: 15_000, temperature: 0 },

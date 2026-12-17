@@ -12,6 +12,8 @@ export interface Doing {
   make?: (slide: { format: Format; title: string; brief: string }) => string | null;
   /** The id of the slide with this label, if they can go there. */
   go?: (label: string) => string | null;
+  /** Keeps this for every later lesson and answer. */
+  remember?: (text: string) => void;
 }
 
 /** The model has its habits about where the right answer goes, so the order comes from the words. It's the same every time. */
@@ -26,7 +28,7 @@ export function slideFormat(format: Format, isOn: Doing["isOn"]): Format | null 
   return FORMAT_INFO[nearest].template ? nearest : null;
 }
 
-function actFor(act: WrittenAct, { isOn, make, go }: Doing): StepAct | null {
+function actFor(act: WrittenAct, { isOn, make, go, remember }: Doing): StepAct | null {
   switch (act.type) {
     case "choose":
       return { ...act, options: shuffled(act.options) };
@@ -43,6 +45,11 @@ function actFor(act: WrittenAct, { isOn, make, go }: Doing): StepAct | null {
       const nodeId = label && go?.(label.toLowerCase());
       return nodeId ? { type: "go", nodeId, stepId: null } : null;
     }
+    case "remember":
+      remember?.(act.text);
+      return remember ? act : null;
+    default: // reply and draw are as they are
+      return act;
   }
 }
 

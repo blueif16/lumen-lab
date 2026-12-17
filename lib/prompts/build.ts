@@ -113,7 +113,13 @@ export interface LessonSlide {
   madeFor: AskedFor | null;
   /** Language code of a slide we made. The teacher's slides don't say. */
   lang: string | null;
+  /** How this student wants it, from Prefs. */
+  wishes: string | null;
 }
+
+/** It comes near the end, where it's read last. It changes from student to student, so it isn't part of the cached prompt. */
+const wishing = ({ wishes }: LessonSlide) =>
+  wishes ? `\n\nWhat this student wishes. It counts more than our default and everything else about how you do this, also for which kinds of slide you pick:\n${wishes}` : "";
 
 /** Stands for a thing without words, such as a picture nobody described. */
 export const NO_WORDS = "(no words)";
@@ -132,7 +138,9 @@ function asks({ act, check, anchors, did }: SeenStep): string {
   const what = check ? `it asks them to tap "${oneLine(anchors.find((a) => a.n === check.n)?.text ?? "", 60)}"`
     : act?.type === "choose" ? `it asks them to pick: ${list(act.options.map((o) => o.label))}. Right: ${list(act.options.filter((o) => o.right).map((o) => o.label))}`
     : act?.type === "offer" ? `it offers: ${list(act.options.map((o) => o.question ?? o.label))}`
-    : act?.type === "make" ? "it makes them a slide" : null;
+    : act?.type === "make" ? "it makes them a slide"
+    : act?.type === "reply" ? "it asks for their own words"
+    : act?.type === "draw" ? `it draws on: ${list(act.marks.map((m) => oneLine(anchors.find((a) => a.n === m.at)?.text ?? "", 40)))}` : null;
   return what ? ` [${what}${did ? `. Then ${did}` : ""}]` : "";
 }
 /** Steps that are written already, with what the cursor was on. */
@@ -143,7 +151,7 @@ const slideHead = (s: LessonSlide, more: Record<string, unknown> = {}) =>
   JSON.stringify({ slide: `Slide ${s.label}`, title: s.title, madeFor: s.madeFor ? `The student ${asked(s.madeFor)}` : undefined, next: s.next, ...more }, null, 1);
 
 export const lessonUser = (s: LessonSlide & { targets: Target[]; playing: boolean }) =>
-  `ROLE: lesson\n${slideHead(s, { kind: s.playing ? "a quiz or game the student is about to play" : undefined })}\n\nOn the slide:\n${numbered(s.targets)}\n\nWrite every step in ${inLanguage(s)}.`;
+  `ROLE: lesson\n${slideHead(s, { kind: s.playing ? "a quiz or game the student is about to play" : undefined })}\n\nOn the slide:\n${numbered(s.targets)}${wishing(s)}\n\nWrite every step in ${inLanguage(s)}.`;
 
 /** More than this says nothing new about where the student is. */
 const MAX_BEFORE = 20;
@@ -180,7 +188,7 @@ export const liveUser = (r: LiveInput) =>
     ? `\n\nThe student has switched off: ${r.off.map((f) => `${f} ("${FORMAT_NAMES[f]}")`).join(", ")}. If they ask for one of these by name, say that it's off and that they can switch it on under "${SWITCHES_TITLE}", and help in words meanwhile.`
     : ""}\n\nOn the slide:\n${numbered(r.targets)}\n\nWhat you've said on this slide, oldest first:\n${
     script(r.soFar.before.slice(-MAX_BEFORE), r.targets)}\n\nThe step they are on:\n${r.soFar.current ? script([r.soFar.current], r.targets) : "(none: the lesson isn't running)"}\n\nSteps of the lesson still to come:\n${
-    script(r.soFar.ahead, r.targets, true)}\n\nWrite \`steps\` in the language ${r.ask.question ? "of the question, also when the course is in another one" : "of this slide"}. Write \`rest\` in ${inLanguage(r)}.`;
+    script(r.soFar.ahead, r.targets, true)}${wishing(r)}\n\nWrite \`steps\` in the language ${r.ask.question ? "of the question, also when the course is in another one" : "of this slide"}. Write \`rest\` in ${inLanguage(r)}.`;
 
 const MAX_SOURCE = 8000;
 const MAX_WRONG = 20;
@@ -191,4 +199,4 @@ export const reviewUser = (s: LessonSlide & { targets: Target[]; html: string; p
   `ROLE: lesson_change\n${slideHead(s, { kind: "a quiz or game the student has just finished" })}\n\nOn the slide:\n${numbered(s.targets)}\n\nThe slide's source, with the right answers:\n${
     source(s.html)}\n\nWhat went wrong, in order:\n${
     s.plays.filter((p) => !p.right).slice(0, MAX_WRONG).map((p) => `- "${oneLine(p.item, 120)}" in the wrong place, or the wrong choice (try ${p.tries})`).join("\n") || "(nothing)"
-  }\n\nRight at the first try: ${s.plays.filter((p) => p.right && p.tries === 1).length} of ${s.plays.at(-1)!.total}\n\nWrite every step in ${inLanguage(s)}.`;
+  }\n\nRight at the first try: ${s.plays.filter((p) => p.right && p.tries === 1).length} of ${s.plays.at(-1)!.total}${wishing(s)}\n\nWrite every step in ${inLanguage(s)}.`;

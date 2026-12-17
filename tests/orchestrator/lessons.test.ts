@@ -15,6 +15,7 @@ const { db, lessons, nodes, sessions, trail } = await import("../../lib/db");
 const { seedCourse } = await import("./seed");
 const { SLIDE_TEMPLATES_MD } = await import("../../lib/slide-kit/templates");
 const lib = await import("../../lib/sessions");
+const { getPrefs, remember, unremember } = await import("../../lib/prefs");
 const { teach } = await import("../../lib/agents/teacher");
 const { readStep } = await import("../../lib/agents/lesson");
 const { startAsk } = await import("../../lib/orchestrator");
@@ -51,7 +52,7 @@ beforeAll(() => { seedCourse("bio", biology, SLIDE_TEMPLATES_MD); });
 beforeEach(async () => {
   vi.restoreAllMocks();
   fake.reset();
-  await route.prefs.PUT(new Request("http://x", { method: "PUT", body: JSON.stringify({ teaching: true, off: [] }) }));
+  await route.prefs.PUT(new Request("http://x", { method: "PUT", body: JSON.stringify({ teaching: true, off: [], wishes: "" }) }));
   sessionId = lib.createSession("bio").id;
   await lib.warmedUp(sessionId);
   trunk = view().nodes;
@@ -75,12 +76,20 @@ describe("a step", () => {
     expect(read({ at })).toMatchObject({ at: n, move: n ? "point" : "none", say: "x" });
   });
 
-  it.each<[string, Partial<Written>]>([
-    ["at", { at: 9 }], ["to", { move: "trace", to: 9 }], ["check", { pace: "click", check: { at: 9, right: "a", wrong: "b" } }],
-    ["at, while nothing is pointed at", { move: "none", at: 9 }],
-    ["check, when its words are nowhere", { pace: "click", check: { at: "4 Nucleus", right: "a", wrong: "b" } }],
-  ])("is dropped when a number isn't in the list: %s", (_, over) => {
-    expect(read(over)).toMatch(/isn't on the slide/);
+  it("keeps its sentence when there's no such thing to point at, and is dropped when there's no such thing to find", () => {
+    expect(read({ at: 9 })).toMatchObject({ say: "x", move: "none", at: null, anchors: [] });
+    expect(read({ move: "trace", to: 9 })).toMatchObject({ say: "x", move: "point", at: 2, to: null });
+    for (const at of [9, "4 Nucleus"]) expect(read({ pace: "click", check: { at, right: "a", wrong: "b" } })).toMatch(/isn't on the slide/);
+  });
+
+  it("draws on the things that are there, and leaves out the other marks", () => {
+    const draw = (marks: unknown[], playing = false) => readStep({ ...step("x", { at: null, move: "none" }), act: { type: "draw", marks } }, { targets, playing });
+    const ring = (at: unknown, text: string | null = null) => ({ move: "ring", at, to: null, text });
+    expect(draw([ring("3 Cell", "1"), ring("9 Nucleus"), { move: "trace", at: 2, to: "4 Cell", text: "in" }, { move: "trace", at: 2, to: null, text: null }, ring(5, "")])).toMatchObject({
+      act: { type: "draw", marks: [ring(4, "1"), { move: "trace", at: 2, to: 4, text: "in" }, ring(5)] }, anchors: [targets[3], targets[1], targets[4]], at: null,
+    });
+    expect(draw([ring(1), ring(5)], true)).toMatchObject({ act: { marks: [ring(1)] } }); // 5 is an option of the quiz
+    expect(draw([ring("9 Nucleus")])).not.toHaveProperty("act");
   });
 
   it.each<[string, Partial<Written>, Partial<WrittenStep>]>([
@@ -177,10 +186,10 @@ describe("a slide's lesson", () => {
 
   it("leaves out a step that can't be used, and keeps the others", async () => {
     silent();
-    fake.script.lesson = () => script(step("One."), step("Wrong.", { at: 77 }), { say: "Half a step" }, step("Two."));
+    fake.script.lesson = () => script(step("One."), step("Find it.", { pace: "click", check: { at: 77, right: "a", wrong: "b" } }), { say: "Half a step" }, step("Two."));
     const { lesson, seen } = await teachOn();
     expect(says(lesson)).toEqual(["One.", "Two."]);
-    expect(JSON.stringify(seen)).not.toContain('"at":77');
+    expect(JSON.stringify(seen)).not.toContain("77");
   });
 
   it("keeps the steps of a reply that breaks off, because the student may be looking at them", async () => {
@@ -293,6 +302,27 @@ describe("prefs", () => {
     expect(view().prefs).toEqual({ teaching: true, off: [], look });
     expect((await put({ teaching: true, off: [], look: { shape: "cat", color: "pink" } })).status).toBe(400);
   });
+  it("keep what the student wishes until somebody clears it", async () => {
+    await put({ teaching: true, off: [], wishes: " Go slowly. " });
+    expect(view().prefs).toMatchObject({ wishes: "Go slowly." });
+    expect(await (await put({ teaching: false, off: [] })).json()).toMatchObject({ teaching: false, wishes: "Go slowly." });
+    expect(await (await put({ teaching: true, off: [], wishes: "" })).json()).not.toHaveProperty("wishes");
+  });
+  it("add what the companion remembers, and make room without touching the student's own words", async () => {
+    const own = "x".repeat(3800);
+    await put({ teaching: true, off: [], wishes: own });
+    for (const t of ["Likes drawings.", "Likes drawings.", "Has an\n exam."]) remember(t);
+    expect(getPrefs().wishes).toBe(`${own}\nRemembered: Likes drawings.\nRemembered: Has an exam.`);
+    remember("y".repeat(140));
+    expect(getPrefs().wishes!.split("\n")).toEqual([own, "Remembered: Has an exam.", `Remembered: ${"y".repeat(140)}`]);
+    unremember("Has an exam.");
+    expect(getPrefs().wishes).not.toContain("exam");
+    const full = "x".repeat(4000);
+    await put({ teaching: true, off: [], wishes: full });
+    remember("No room.");
+    expect(getPrefs().wishes).toBe(full);
+    await put({ teaching: true, off: [], wishes: "" });
+  });
   it("can't switch written answers off", async () => {
     expect((await put({ teaching: true, off: ["answer"] })).status).toBe(400);
     expect((await put({ off: [] })).status).toBe(400);
@@ -358,6 +388,21 @@ describe("a question during a lesson", () => {
     await route.prefs.PUT(new Request("http://x", { method: "PUT", body: JSON.stringify({ teaching: false, off: [] }) }));
     const { seen } = await askOn(null, "", { nodeId: trunk[1].id });
     expect(seen.find((e) => e.type === "lesson.started")).toMatchObject({ lesson: { nodeId: trunk[1].id, aside: { after: null } } });
+  });
+
+  it("remembers what the student is like, tells every later call, and forgets it with the question", async () => {
+    fake.script.live = () => liveJson([say("Then slower.", { act: { type: "remember", text: "Likes to go slowly." } }), say("How was that?", { act: { type: "reply" } })]);
+    const { seen, eventId } = await askOn(null, "", { question: "I'm tired" });
+    const aside = seen.flatMap((e) => (e.type === "lesson.ready" ? [e.lesson] : []))[0];
+    expect(aside.steps.map((s) => s.act)).toEqual([{ type: "remember", text: "Likes to go slowly." }, { type: "reply" }]);
+    await teachOn();
+    await askOn(aside, aside.steps[1].id, { question: "Fine." });
+    for (const role of ["lesson", "live"] as const) expect(fake.of(role).at(-1)!.user).toContain("Remembered: Likes to go slowly.");
+    expect(fake.of("live")[1].system).not.toContain("Remembered:");
+    expect(fake.of("live")[1].user).toContain("- How was that? [it asks for their own words]");
+    fake.script.live = () => liveJson([say("Hm.")]);
+    await askOn(null, "", { replaces: eventId });
+    expect(getPrefs().wishes).toBeUndefined();
   });
 
   it("takes out steps that became needless, but none they have seen and never the ending", async () => {

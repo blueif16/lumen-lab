@@ -149,7 +149,7 @@ export function aboutSlide(node: NodeRow): LessonSlide {
   return {
     label: node.label, title: node.title, next: whatComesNext(node),
     madeFor: ask ? { question: ask.question, preset: ask.preset, format: ask.format } : null,
-    lang: node.html.match(/<section\b[^>]*\slang=["']?([\w-]+)/i)?.[1] ?? null,
+    lang: node.html.match(/<section\b[^>]*\slang=["']?([\w-]+)/i)?.[1] ?? null, wishes: getPrefs().wishes ?? null,
   };
 }
 
