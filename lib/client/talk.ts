@@ -1,19 +1,35 @@
-// Talking to the companion: one key, and what's heard becomes a question like any other.
-import { startVoice, type Voice } from "./voice";
+// Talking to the companion: one key, and every sentence becomes a question like any other (store.ask), or one of the few
+// commands that need no model (spoken.ts). How the answer comes back is the same as for a typed one.
+import type { FrameSelection, Selection, VoiceEvent } from "@/lib/types";
+import { drawingOf } from "../ink";
+import { currentStep, isLeading, readingMs } from "../lesson/loop";
 import { WHOLE_SLIDE, type SessionStore } from "./session-store";
+import { commandIn, plain } from "./spoken";
+import { nextId, prevId } from "./tree";
+import { startVoice, type Voice, type VoiceOptions } from "./voice";
 
 export interface TalkState {
-  /** It's listening. */
+  /** It's listening: the microphone is open. */
   on: boolean;
+  /** The key was pressed, and the microphone isn't open yet. The browser may be asking whether it may. */
+  starting: boolean;
   /** How loud it is, from 0 to 1. */
   level: number;
   /** The sentence so far. */
   words: string;
   /** It's probably over, so the companion is thinking about it. */
   over: boolean;
-  problem: "noMicrophone" | "failed" | null;
+  /** Why it stopped listening by itself. Gone with the next press. PROBLEM has the words for it. */
+  problem: "noMicrophone" | "failed" | "quiet" | null;
 }
-export const SILENT: TalkState = { on: false, level: 0, words: "", over: false, problem: null };
+export const SILENT: TalkState = { on: false, starting: false, level: 0, words: "", over: false, problem: null };
+
+// COPY:
+export const PROBLEM: Record<NonNullable<TalkState["problem"]>, string> = {
+  noMicrophone: "I can't get any sound from your microphone. Check that it's connected and that the browser may use it here, then press V again.",
+  failed: "I lost the connection, so I can't hear you right now. Press V to try again.",
+  quiet: "I haven't heard anything for five minutes, so I stopped listening. Press V when you want to talk.",
+};
 
 export interface Talk {
   getState(): TalkState;
@@ -27,48 +43,196 @@ export interface Talk {
 
 /** Held longer than this, the key is for holding. */
 const HOLD_MS = 350;
+/** While it's held: how often we look whether the window is still the one in use. Its coming up isn't heard from another one. */
+const LOOK_MS = 250;
 
-export function createTalk(store: SessionStore): Talk {
+/** One sentence, from its first word until it's surely over. */
+interface Sentence {
+  /** The question it goes on with, after a pause. */
+  before: string;
+  /** They talked over him: he hadn't finished his step. */
+  cut: boolean;
+  /** What it's about, once that's known. `seen`: the picture of the spot, which is made once. */
+  spot: { nodeId: string; selection: Selection; seen?: Promise<Partial<Selection>> } | null;
+  /** Sent already, when it was probably over. */
+  asked: { question: string; key: string } | null;
+}
+
+/** The part of the store that talking needs. */
+export type TalkStore = Pick<SessionStore, "getState" | "subscribe" | "dispatch" | "teach" | "ask" | "frame" | "look">;
+
+export function createTalk(store: TalkStore, listen: (options: VoiceOptions) => Voice = startVoice): Talk {
+  const page = globalThis.document as Document | undefined; // there is none in the tests
   let state = SILENT;
   let voice: Voice | null = null;
-  let pressed = 0;
+  /** They want to be heard. While the page is hidden it doesn't listen, and goes on when they're back. */
+  let wanted = false;
+  let held: { since: number; look: ReturnType<typeof setInterval> } | null = null;
   const listeners = new Set<() => void>();
   const set = (changes: Partial<TalkState>) => {
     state = { ...state, ...changes };
     for (const l of listeners) l();
   };
-  function start() {
-    pressed = performance.now();
-    set({ ...SILENT, on: true });
-    const mine = startVoice({
+
+  /* what they say */
+
+  let step = { id: "", since: 0 };
+  store.subscribe(() => {
+    const id = currentStep(store.getState().loop)?.id ?? "";
+    if (id !== step.id) step = { id, since: Date.now() };
+  });
+  const isExplaining = () => {
+    const now = currentStep(store.getState().loop);
+    return !!now && Date.now() - step.since < readingMs(now.say);
+  };
+
+  /** What they have picked, or drawn on the slide so far. */
+  function spotNow(): Sentence["spot"] {
+    const { popover, pen, currentId } = store.getState();
+    if (popover) return popover;
+    return currentId && pen?.length ? { nodeId: currentId, selection: drawingOf(pen) } : null;
+  }
+
+  /** The last one that was asked. */
+  let last: Sentence | null = null;
+  /**
+   * People pause in the middle of a sentence, longer than any end of a sentence can wait. So while he's only thinking about
+   * the last one, more words belong to it, and both are asked together.
+   */
+  function unanswered(): string | null {
+    const { loop, asks } = store.getState();
+    return last?.asked && loop.asking && asks.at(-1)?.key === last.asked.key ? last.asked.question : null;
+  }
+
+  function ask(sentence: Sentence, words: string) {
+    const nodeId = sentence.spot?.nodeId ?? store.getState().currentId;
+    const question = `${sentence.before} ${words}`.trim().slice(0, 2000);
+    if (!nodeId || (sentence.asked && plain(sentence.asked.question) === plain(question))) return;
+    const spot = sentence.spot ??= { nodeId, selection: WHOLE_SLIDE };
+    const { selection } = spot;
+    const frame = selection.kind === "drawing" || (selection as FrameSelection).visual ? store.frame(nodeId) : null;
+    if (frame) spot.seen ??= store.look(nodeId, selection, frame);
+    const key = store.ask({ nodeId, selection, preset: null, question, source: "voice", ...(sentence.cut && { cut: true }) }, sentence.asked?.key, spot.seen);
+    sentence.asked = { question, key };
+    last = sentence;
+  }
+
+  /** What to do for a sentence that is a command, or one of the answers to choose from. null: it's a question. */
+  function commandHere(words: string): (() => void) | null {
+    const { loop, nodes, news, currentId } = store.getState();
+    const act = currentStep(loop)?.act;
+    const option = act?.type === "choose" ? act.options.findIndex((o) => plain(o.label) === plain(words)) : -1;
+    if (option >= 0) return () => store.teach({ type: "choose", option });
+    const command = commandIn(words);
+    // He has just asked them something, so "go back" may be what they answer.
+    const hasAsked = act?.type === "reply" || (act?.type === "choose" && loop.reply !== "right");
+    if (hasAsked && command !== "stop" && command !== "next") return null;
+    const move = (to: "next" | "back") => () => {
+      if (isLeading(loop)) return store.teach({ type: to });
+      const id = currentId && (to === "next" ? nextId : prevId)(nodes, currentId);
+      if (id) store.dispatch({ type: "goto", nodeId: id });
+    };
+    switch (command) {
+      case "next": return move("next");
+      case "back": return move("back");
+      // In the middle of the lesson there's no place to return to. After "stop", it means "go on".
+      case "resume": return loop.home ? () => store.teach({ type: "resume" }) : move("next");
+      case "stop": return () => {}; // he stopped at the first word
+      case "open": {
+        const made = act?.type === "make" ? act.nodeId : news.findLast((n) => n.kind === "slides" && n.state !== "read")?.slides[0];
+        return made ? () => store.dispatch({ type: "goto", nodeId: made, teach: true }) : null;
+      }
+      case null: return null;
+    }
+  }
+
+  function begin(): Sentence {
+    const before = unanswered();
+    return before !== null && last ? { ...last, before } : { before: "", cut: isExplaining(), spot: null, asked: null };
+  }
+  /** null: it's over. */
+  function hear(current: Sentence | null, { text, stage }: Extract<VoiceEvent, { type: "words" }>): Sentence | null {
+    const sentence = current ?? begin();
+    // He lets them speak. Also when they go on after he has begun to answer.
+    if (!current || stage === "hearing") store.teach({ type: "touched", onSlide: false });
+    // Asking closes the question box. A sentence that goes on after that is still about the same thing.
+    sentence.spot = spotNow() ?? sentence.spot;
+    if (stage === "hearing") return sentence;
+    const command = commandHere(text);
+    if (!command) ask(sentence, text);
+    // This can't be taken back if the sentence goes on, so it waits until it's surely over.
+    else if (stage === "done") command();
+    return stage === "done" ? null : sentence;
+  }
+
+  /* listening */
+
+  function open() {
+    let sentence: Sentence | null = null;
+    /** One that was let go still brings its last words, but a newer one has the say over what's shown. */
+    const isShown = () => voice === mine || !voice;
+    const mine: Voice = listen({
       courseId: store.getState().info?.courseId ?? null,
-      onLevel: (level) => set({ level }),
-      onWords: ({ text, stage }) => {
-        if (stage !== "done") return set({ words: text, over: stage === "maybe" });
-        set({ words: "", over: false });
-        const nodeId = store.getState().currentId;
-        if (nodeId) store.ask({ nodeId, selection: WHOLE_SLIDE, preset: null, question: text, source: "voice" });
+      onLevel: (level) => { if (voice === mine) set({ on: true, starting: false, level }); },
+      onWords: (words) => {
+        sentence = hear(sentence, words);
+        if (isShown()) set({ words: sentence ? `${sentence.before} ${words.text}`.trim() : "", over: words.stage === "maybe" });
       },
       onEnd: (why) => {
-        if (voice === mine) voice = null;
-        if (!voice) set({ ...SILENT, problem: why === "stopped" ? null : why });
+        if (!isShown()) return;
+        if (voice) letGo();
+        set({ ...SILENT, problem: why === "stopped" ? null : why });
       },
     });
     voice = mine;
+    set({ ...SILENT, starting: true });
+  }
+  function close() {
+    const mine = voice;
+    voice = null;
+    mine?.stop();
+    if (mine) set({ on: false, starting: false, level: 0 });
+  }
+  function onVisible() {
+    if (!page?.hidden) { if (!voice) open(); }
+    else if (held) stop();
+    else close();
+  }
+  function release() {
+    if (held) clearInterval(held.look);
+    held = null;
+  }
+  /** Nobody wants to be heard any more. */
+  function letGo() {
+    release();
+    wanted = false;
+    voice = null;
+    page?.removeEventListener("visibilitychange", onVisible);
   }
   function stop() {
-    voice?.stop();
-    voice = null;
-    set({ on: false, level: 0 });
+    close();
+    letGo();
   }
+
+  function down() {
+    if (wanted) return stop();
+    wanted = true;
+    held = { since: performance.now(), look: setInterval(() => { if (page && !page.hasFocus()) stop(); }, LOOK_MS) };
+    page?.addEventListener("visibilitychange", onVisible);
+    open();
+  }
+  function up() {
+    const long = !!held && performance.now() - held.since > HOLD_MS;
+    release();
+    if (long) stop();
+  }
+
   return {
     getState: () => state,
     subscribe(listener) {
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
-    down: () => (voice ? stop() : start()),
-    up: () => { if (voice && performance.now() - pressed > HOLD_MS) stop(); },
-    stop,
+    down, up, stop,
   };
 }

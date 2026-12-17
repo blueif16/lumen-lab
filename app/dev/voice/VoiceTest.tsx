@@ -1,67 +1,44 @@
 "use client";
-import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useState, useSyncExternalStore } from "react";
 import { Mascot } from "@/components/guide/Mascot";
-import { startVoice, type Voice } from "@/lib/client/voice";
-import type { VoiceEvent } from "@/lib/types";
+import { initialState } from "@/lib/client/session-store";
+import { createTalk, PROBLEM, SILENT, type TalkStore } from "@/lib/client/talk";
 
-/** Held longer than this, the key is for holding. Shorter, it turns listening on until the next press. */
-const HOLD_MS = 350;
-const PROBLEM = { noMicrophone: "I can't use the microphone. Allow it for this page in the browser.", failed: "Listening didn't work. Press V to try again." } as const;
-const seconds = (ms: number) => `${(ms / 1000).toFixed(1)} s`;
+interface Asked { key: string; question: string; replaced: boolean }
 
-interface Said { text: string; /** From the key coming up to the finished sentence. */ after: number | null }
+/** He would be thinking for about this long, and more words in that time belong to the same question. */
+const THINKS_MS = 2000;
+
+/** What the deck's store would get. It knows no slides, so "open it" is a question here. */
+function listOnly(courseId: string | null, changed: (change: (all: Asked[]) => Asked[]) => void): TalkStore {
+  let n = 0;
+  let last = { key: "", at: 0 };
+  const getState = () => ({
+    ...initialState, currentId: "here", info: { courseId } as typeof initialState.info,
+    asks: [last] as typeof initialState.asks, loop: { ...initialState.loop, asking: Date.now() - last.at < THINKS_MS },
+  });
+  const did = (question: string) => changed((all) => [{ key: String(++n), question, replaced: false }, ...all].slice(0, 12));
+  return {
+    getState, subscribe: () => () => {}, dispatch: () => {}, frame: () => null, look: async () => ({}),
+    teach: (what) => { if (what.type !== "touched") did(`(${what.type})`); },
+    ask: ({ question }, replaces) => {
+      const key = String(++n);
+      last = { key, at: Date.now() };
+      changed((all) => [{ key, question: question ?? "", replaced: false }, ...all.map((a) => (a.key === replaces ? { ...a, replaced: true } : a))].slice(0, 12));
+      return key;
+    },
+  };
+}
 
 export function VoiceTest({ course }: { course: { id: string; title: string } | null }) {
-  /** The one that's listening now. One that was let go still brings its last words. */
-  const voice = useRef<Voice | null>(null);
-  const pressed = useRef(0);
-  const letGo = useRef(() => {});
-  const [on, setOn] = useState(false);
-  const [level, setLevel] = useState(0);
-  const [now, setNow] = useState<{ text: string; stage: Extract<VoiceEvent, { type: "words" }>["stage"] } | null>(null);
-  const [said, setSaid] = useState<Said[]>([]);
-  const [problem, setProblem] = useState<keyof typeof PROBLEM | null>(null);
-
-  const start = () => {
-    pressed.current = performance.now();
-    let released = 0;
-    letGo.current = () => { released = performance.now(); };
-    setProblem(null);
-    setOn(true);
-    const mine = startVoice({
-      courseId: course?.id ?? null,
-      onLevel: setLevel,
-      onWords: ({ text, stage }) => {
-        if (stage !== "done") return setNow({ text, stage });
-        const after = released ? performance.now() - released : null;
-        setNow(null);
-        setSaid((all) => [{ text, after }, ...all].slice(0, 12));
-      },
-      onEnd: (why) => {
-        if (voice.current === mine) voice.current = null;
-        if (!voice.current) {
-          setOn(false);
-          setLevel(0);
-          setNow(null);
-        }
-        if (why !== "stopped") setProblem(why);
-      },
-    });
-    voice.current = mine;
-  };
-  const stop = () => {
-    letGo.current();
-    setOn(false);
-    voice.current?.stop();
-    voice.current = null;
-  };
-  const down = () => (voice.current ? stop() : start());
-  const up = () => { if (voice.current && performance.now() - pressed.current > HOLD_MS) stop(); };
+  const [asked, setAsked] = useState<Asked[]>([]);
+  const [talk] = useState(() => createTalk(listOnly(course?.id ?? null, setAsked)));
+  const { on, starting, level, words, over, problem } = useSyncExternalStore(talk.subscribe, talk.getState, () => SILENT);
 
   const onKey = useEffectEvent((e: KeyboardEvent) => {
     if (e.key.toLowerCase() !== "v" || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
-    if (e.type === "keydown") down();
-    else up();
+    if (e.type === "keydown") talk.down();
+    else talk.up();
   });
   useEffect(() => {
     const listener = (e: KeyboardEvent) => onKey(e);
@@ -70,9 +47,9 @@ export function VoiceTest({ course }: { course: { id: string; title: string } | 
     return () => {
       removeEventListener("keydown", listener);
       removeEventListener("keyup", listener);
-      voice.current?.stop();
+      talk.stop();
     };
-  }, []);
+  }, [talk]);
 
   return (
     <main className="mx-auto flex min-h-dvh max-w-3xl flex-col px-6 py-12">
@@ -80,24 +57,22 @@ export function VoiceTest({ course }: { course: { id: string; title: string } | 
       <p className="mt-2 max-w-[60ch] text-ink-dim">Hold <Key /> while you speak, or press it once and talk for as long as you like.{course && ` It knows the terms from “${course.title}”.`}</p>
 
       <div className="mt-10 flex items-start gap-7">
-        <button type="button" aria-label={on ? "Stop listening" : "Start listening"} aria-pressed={on} onPointerDown={down} onPointerUp={up}
+        <button type="button" aria-label={on ? "Stop listening" : "Start listening"} aria-pressed={on} onPointerDown={talk.down} onPointerUp={talk.up}
           className="relative grid size-28 shrink-0 cursor-pointer touch-none place-items-center rounded-full">
           {on && [1, 0.5].map((part) => (
             <span key={part} aria-hidden className="absolute inset-4 rounded-full bg-companion" style={{ opacity: 0.2, scale: String(1 + level * 0.55 * part) }} />
           ))}
-          <span className="relative"><Mascot face={now?.stage === "maybe" ? "thinking" : on ? "curious" : "attentive"} size={64} /></span>
+          <span className="relative"><Mascot face={over ? "thinking" : on ? "curious" : "attentive"} size={64} /></span>
         </button>
         <p role="status" className="min-h-28 flex-1 self-center pt-7 text-2xl leading-snug">
-          {problem ? <span className="text-failed-ink">{PROBLEM[problem]}</span> : now ? now.text : <span className="text-ink-dim">{on ? "I'm listening." : said.length ? "" : "Press V and say something."}</span>}
+          {problem ? <span className="text-failed-ink">{PROBLEM[problem]}</span>
+            : words || <span className="text-ink-dim">{on ? "I'm listening." : starting || asked.length ? "" : "Press V and say something."}</span>}
         </p>
       </div>
 
       <ul className="mt-6 divide-y divide-line rounded-card bg-card empty:hidden">
-        {said.map((s, i) => (
-          <li key={said.length - i} className="flex items-baseline justify-between gap-6 px-5 py-3.5">
-            <span className="text-lg leading-snug">{s.text}</span>
-            {s.after !== null && <span className="shrink-0 text-sm text-ink-dim">ready {seconds(s.after)} after you let go</span>}
-          </li>
+        {asked.map((a) => (
+          <li key={a.key} className={`px-5 py-3.5 text-lg leading-snug ${a.replaced ? "text-ink-dim line-through" : ""}`}>{a.question}</li>
         ))}
       </ul>
     </main>

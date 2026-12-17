@@ -1522,11 +1522,16 @@
     return control.matches("input, textarea, select, [contenteditable]") || ROLES.test(control.getAttribute("role"));
   }
 
+  /** Keys that the page knows are down. */
+  const passed = new Set();
   window.addEventListener("keydown", (e) => {
     if (!interactive || !e.isTrusted || e.defaultPrevented || e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.shiftKey && e.key.length > 1) return;
     if (/^(Tab|Shift|Control|Alt|Meta|CapsLock|F\d+)$/.test(e.key) || (e.target instanceof Element && usesKey(e.target, e.key))) return;
     if (MOVES.test(e.key) || e.key === "/") e.preventDefault(); // scrolling, or the browser's quick find
+    passed.add(e.code);
     send("key", { key: e.key, repeat: e.repeat });
   });
+  // The key for talking can be held, so the page has to hear when it comes up, also if the slide has been left by then.
+  window.addEventListener("keyup", (e) => { if (e.isTrusted && passed.delete(e.code)) send("key", { key: e.key, up: true }); });
 })();

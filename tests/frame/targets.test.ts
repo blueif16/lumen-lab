@@ -52,6 +52,7 @@ describe("messages from a frame", () => {
   it("a key, held down or not", () => {
     expect(parse({ type: "key", key: "ArrowRight" })).toEqual({ type: "key", key: "ArrowRight" });
     expect(parse({ type: "key", key: "ArrowRight", repeat: true })).toEqual({ type: "key", key: "ArrowRight", repeat: true });
+    expect(parse({ type: "key", key: "v", up: true })).toEqual({ type: "key", key: "v", up: true });
   });
 
   it("nothing without the frame's own token", () => {
