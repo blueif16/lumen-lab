@@ -34,6 +34,7 @@ const press = async (...keys: string[]) => { for (const k of keys) await page.ke
 describe("TreeDrawer", () => {
   beforeEach(async () => {
     await page.evaluate(() => { (window as unknown as Win).harness.clear(); (window as unknown as Win).harness.jumps.length = 0; });
+    await expect.poll(() => page.getByRole("treeitem").count()).toBe(0); // or the next map is still the last one, with its focus
   });
 
   it("opens on the current slide, however far down it is", async () => {
