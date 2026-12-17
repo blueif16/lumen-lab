@@ -215,6 +215,9 @@
       ["Going back one layer, it's multiplied by the slope there. That is a quarter at best.", "ring", "@"],
       ["The next layer takes a quarter of that quarter, so a sixteenth is left.", "point", "@"],
       ["After ten layers you have a millionth. That's why the first layer hardly learns.", "none", null, { face: "pleased" }]] },
+    { words: ["mark", "parts"], steps: [["These are the three things to keep apart. Read them in this order.", "none", null, { act: { type: "draw", marks: "each" } }]] },
+    { words: ["what i think", "my words"], steps: [["Then tell me first. What do you think happens to the gradient on its way back?", "ring", "@", { face: "curious", act: { type: "reply" } }]] },
+    { words: ["slower", "remember", "tired"], steps: [["All right, I'll take smaller steps from now on. There's no hurry.", "none", null, { face: "pleased", act: { type: "remember", text: "Wants to go slowly, in small steps." } }]] },
     { words: ["quiz", "test", "ask me"], steps: [["Suppose every slope were exactly one. What would happen to the gradient?", "none", null, { face: "curious", act: { type: "choose", options: [
       { label: "It would stay the same", right: true, reply: "Right. Multiplying by one changes nothing, however many layers there are." },
       { label: "It would vanish faster", right: false, reply: "Think of what multiplying by one does to a number." },
@@ -254,7 +257,14 @@
           state.nodes.push(slide);
           send({ type: "slide.started", node: { ...slide, answers: [] } });
         }
-        if (act) step.act = act.type === "make" ? { ...act, nodeId: slide.id } : act;
+        if (act?.type === "draw") {
+          // The first three lines of the slide, with a number each, and the path from the last one to the figure if there is one.
+          const lines = targets.filter((t) => t.kind === "text").slice(0, 3), figure = targets.find((t) => t.text.startsWith("Figure"));
+          step.act = { type: "draw", marks: [...lines.map((t, n) => ({ move: ["ring", "underline", "point"][n % 3], at: t.n, to: null, text: String(n + 1) })),
+            ...(figure ? [{ move: "ring", at: figure.n, to: null, text: "steepest in the middle" }, { move: "trace", at: lines[2].n, to: figure.n, text: null }] : [])] };
+          step.anchors = [figure, ...lines].filter(Boolean);
+        } else if (act) step.act = act.type === "make" ? { ...act, nodeId: slide.id } : act;
+        if (act?.type === "remember") state.prefs = { ...state.prefs, wishes: [state.prefs.wishes, act.text].filter(Boolean).join("\n") };
         mine.steps.push(step);
         if (!i) send({ type: "lesson.started", lesson: copyOf({ ...mine, steps: [] }) });
         send({ type: "lesson.step", lessonId: mine.id, step });

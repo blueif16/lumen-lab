@@ -21,6 +21,8 @@ export default async function StreamPage({ searchParams }: PageProps<"/dev/strea
   return (
     <>
       <script dangerouslySetInnerHTML={{ __html: setup }} />
+      {/* Over everything and never in the way of a click. These answers aren't the companion's own. */}
+      <p className="pointer-events-none fixed left-1/2 top-0 z-50 -translate-x-1/2 rounded-b-md bg-ink px-3 py-0.5 text-xs text-card">Sample answers without a model</p>
       <Deck sessionId="demo" />
     </>
   );

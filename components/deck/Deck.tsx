@@ -7,7 +7,7 @@ import { Settings } from "@/components/guide/Settings";
 import { Breadcrumbs } from "@/components/tree/Breadcrumbs";
 import { BranchEndBar } from "@/components/tree/BranchEndBar";
 import { TreeDrawer } from "@/components/tree/TreeDrawer";
-import { combine, createSessionStore, exchanges, outcome, shownNodes, speaking, useStore, WHOLE_SLIDE, type News, type SessionStore } from "@/lib/client/session-store";
+import { combine, createSessionStore, exchanges, shownNodes, speaking, useStore, WHOLE_SLIDE, type News, type SessionStore } from "@/lib/client/session-store";
 import { createTalk } from "@/lib/client/talk";
 import { branchExit, nextId, parentId, prevId, slideAfter, slideBefore } from "@/lib/client/tree";
 import { copy } from "@/lib/copy";
@@ -224,7 +224,6 @@ function Study({ store }: { store: SessionStore }) {
   // An answer he says on the slide himself isn't news.
   const isSaid = (n: News) => n.kind === "answer" && !!history.find((x) => x.key === n.key)?.shown;
   const lines = combine(speaking({ news, popover, answersOpen, chatOpen, reply, asks, saved: savedAsks, currentId }).filter((n) => !isSaid(n)));
-  const working = history.some((x) => ["working", "building"].includes(outcome(x).state));
   const ready = current.status === "ready";
   const { teaching } = prefs;
   const exit = branchExit(nodes, current.id);
@@ -265,7 +264,7 @@ function Study({ store }: { store: SessionStore }) {
                 )}
                 {!popover && focused?.ask.selection.strokes && <Ink strokes={focused.ask.selection.strokes} stage={stage} />}
                 {(!pen || popover) && (
-                  <Guide store={store} stage={stage} node={current} nodes={nodes} talk={history} voice={talk} lines={lines} working={working}
+                  <Guide store={store} stage={stage} node={current} nodes={nodes} talk={history} voice={talk} lines={lines}
                     covered={answersOpen || !!card} drawing={!!pen} home={stageRef} onNews={follow} onBox={() => run("ask")} onOver={setOver}
                     onAsk={(preset, question) => popover && ask(popover.selection, "popover", preset, question)} />
                 )}
@@ -279,7 +278,7 @@ function Study({ store }: { store: SessionStore }) {
             {info.updateAvailable && !bannerClosed && (
               <Banner busy={refreshing} onRefresh={store.refresh} onClose={() => dispatch({ type: "closeBanner" })} />
             )}
-            {settingsOpen && <Settings prefs={prefs} onChange={store.setPrefs} onClose={() => dispatch({ type: "panel", panel: "settings", open: false })} />}
+            {settingsOpen && <Settings prefs={prefs} onChange={store.setPrefs} onFresh={(fresh) => dispatch({ type: "prefs", prefs: fresh })} onClose={() => dispatch({ type: "panel", panel: "settings", open: false })} />}
             {speedOpen && <SpeedOverlay sessionId={info.id} onClose={() => setSpeedOpen(false)} />}
             <MarkerVoice news={news} />
           </div>

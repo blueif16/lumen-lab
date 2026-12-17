@@ -1,13 +1,19 @@
 /* The colour of what it's saying now: its own in the lesson, blue in an answer or away from the lesson. */
 .guide { --color-track: var(--color-companion); }
 .guide[data-aside] { --color-track: var(--color-answer); }
-/* The marks are drawn in one go, just after the cursor has set off. */
+/*
+ * These are measured right after they've been changed. With movement switched off, globals.css gives every change a moment that
+ * is too short to see, and then the first look still finds the old size.
+ */
+.guide [data-bubble], .guide [data-label] { transition-property: none; }
+/* The marks are drawn in one go, just after the cursor has set off. Several come one after the other: --i is which one. */
 @keyframes guide-draw { from { stroke-dashoffset: 1; } }
-.guide-line { stroke-dasharray: 1; animation: guide-draw 400ms ease-out 180ms backwards; }
+.guide-line { stroke-dasharray: 1; animation: guide-draw 400ms ease-out calc(180ms + var(--i, 0) * 260ms) backwards; }
 /* Drawn by the tip itself, on its way from one thing to the other. */
 .guide-trace { animation: guide-draw 650ms ease-in-out 350ms backwards; }
 @keyframes guide-fade { from { opacity: 0; } }
 .guide-dim { animation: guide-fade 300ms ease-out; }
 .guide-words { animation: guide-fade 200ms ease-out; }
+.guide-label { animation: guide-fade 200ms ease-out calc(380ms + var(--i, 0) * 260ms) backwards; }
 .guide-words .md { font-size: inherit; line-height: 1.45; }
-@media (prefers-reduced-motion: reduce) { .guide-line, .guide-trace, .guide-dim, .guide-words { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .guide-line, .guide-trace, .guide-dim, .guide-words, .guide-label { animation: none; } }

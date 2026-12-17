@@ -11,6 +11,8 @@ import { words } from "./words";
 /** Long words wrap inside the button, and the button never gets wider than what it's in. */
 const button = "min-h-9 max-w-full cursor-pointer rounded-md px-3 py-1.5 text-left font-medium leading-snug [overflow-wrap:anywhere]";
 
+const said = "flex flex-wrap items-center gap-x-1.5 text-[0.9em] text-ink-dim";
+
 interface Props {
   act: StepAct;
   nodes: TreeNode[];
@@ -22,9 +24,13 @@ interface Props {
   onOpen: (nodeId: string) => void;
   onGo: (nodeId: string) => void;
   onRetry: (nodeId: string) => void;
+  /** Opens the settings, where everything it has noted can be read and changed. */
+  onNotes: () => void;
+  /** Read later, away from the slide: then what was drawn there is told in words. */
+  isPast?: boolean;
 }
 
-export function Act({ act, nodes, picked, onChoose, onOffer, onOpen, onGo, onRetry }: Props) {
+export function Act({ act, nodes, picked, onChoose, onOffer, onOpen, onGo, onRetry, onNotes, isPast = false }: Props) {
   switch (act.type) {
     case "choose": {
       const solved = picked !== null && act.options[picked]?.right;
@@ -71,5 +77,18 @@ export function Act({ act, nodes, picked, onChoose, onOffer, onOpen, onGo, onRet
       const node = nodes.find((n) => n.id === act.nodeId);
       return node ? <button type="button" onClick={() => onGo(node.id)} className={cx(button, "bg-slide/35 hover:bg-slide/60")}>{words.goTo(node.label)}</button> : null;
     }
+    case "remember":
+      return (
+        <p data-noted className={said}>
+          <Icon name="check" size={16} />{words.noted}
+          <button type="button" onClick={onNotes} className="cursor-pointer rounded font-medium text-ink underline underline-offset-2">{words.seeNotes}</button>
+        </p>
+      );
+    // The marks are on the slide: Marks.tsx.
+    case "draw":
+      return isPast ? <p className={said}><Icon name="pen" size={16} />{words.drawn(act.marks.flatMap((m) => m.text ?? []))}</p> : null;
+    // The box to type in is the same one as always, so it belongs to the bubble.
+    case "reply":
+      return null;
   }
 }

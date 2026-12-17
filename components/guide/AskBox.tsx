@@ -1,5 +1,6 @@
 "use client";
-// The one box to type a question in. It's part of the companion's bubble, for the whole slide and for anything selected on it.
+// The one box to type in. It's part of the companion's bubble: for a question about the whole slide or about anything selected
+// on it, and for the student's own words when the companion has asked for them.
 import { useLayoutEffect, useRef, type FormEvent, type KeyboardEvent, type RefObject } from "react";
 import { copy } from "@/lib/copy";
 import type { OutputKind } from "@/lib/client/session-store";
@@ -7,6 +8,7 @@ import { outputOf } from "@/lib/client/session-store";
 import { PRESET_OUTPUT } from "@/lib/interactions";
 import { PRESETS, type Format, type Preset, type Selection } from "@/lib/types";
 import { OutputIcon, TONE } from "@/components/deck/OutputIcon";
+import { isTyping } from "@/components/deck/keys";
 import { Button, cx, Icon } from "@/components/deck/ui";
 import type { Talk } from "@/lib/client/talk";
 import { useTalk } from "./Listening";
@@ -22,28 +24,33 @@ const GROUPS = PRESETS.reduce<{ kind: OutputKind; presets: Preset[] }[]>((groups
 }, []);
 
 interface Props {
-  selection: Selection;
+  /** null: it has asked them something. There's nothing to choose then, only their own words. */
+  selection: Selection | null;
   draft: string;
   voice: Talk;
   /** Formats that are switched off. A chip for one of them gives the nearest one that's on. */
   off?: Format[];
   onDraft: (text: string) => void;
   onAsk: (preset: Preset | null, question: string | null) => void;
+  /** The arrow keys, as long as there's nothing typed that they could move through. */
+  onArrow?: (to: "next" | "back") => void;
   /** Where the keyboard goes when the box closes and what opened it is gone. */
   home: RefObject<HTMLElement | null>;
 }
 
-export function AskBox({ selection, draft, voice, off = [], onDraft, onAsk, home }: Props) {
+export function AskBox({ selection, draft, voice, off = [], onDraft, onAsk, onArrow, home }: Props) {
   const form = useRef<HTMLFormElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const typed = draft.trim();
   const listening = useTalk(voice, (s) => s.on);
-  const placeholder = { slide: copy.ask.placeholderSlide, drawing: copy.ask.placeholderDrawing, region: copy.ask.placeholder, text: copy.ask.placeholder }[selection.kind];
+  const placeholder = !selection ? words.yourWords : { slide: copy.ask.placeholderSlide, drawing: copy.ask.placeholderDrawing, region: copy.ask.placeholder, text: copy.ask.placeholder }[selection.kind];
 
   useLayoutEffect(() => {
     const opener = document.activeElement;
     const box = form.current!;
     const fallback = home.current;
+    // It comes up by itself when it's for an answer. Whoever is typing somewhere else goes on there.
+    if (isTyping(opener)) return;
     input.current!.focus({ preventScroll: true });
     input.current!.select(); // words left from a question that was never sent: typing replaces them
     return () => {
@@ -68,17 +75,26 @@ export function AskBox({ selection, draft, voice, off = [], onDraft, onAsk, home
     chips[(i + step + chips.length) % chips.length].focus();
   };
 
+  const onKey = (e: KeyboardEvent<HTMLElement>) => {
+    if (selection || draft || e.nativeEvent.isComposing) return;
+    const to = ({ ArrowRight: "next", ArrowLeft: "back" } as const)[e.key];
+    if (e.key === "Escape") home.current?.focus({ preventScroll: true });
+    else if (to && onArrow) onArrow(to);
+    else return;
+    e.preventDefault();
+  };
+
   return (
-    <div role="dialog" aria-label={placeholder}>
+    <div role={selection ? "dialog" : "group"} data-own-words={!selection || undefined} aria-label={placeholder} onKeyDown={onKey}>
       <form ref={form} onSubmit={(e: FormEvent) => { e.preventDefault(); submit(null); }}>
         <div className="flex items-end gap-1.5 p-2.5 pl-4">
           <TextBox ref={input} value={draft} onChange={onDraft} onEnter={() => submit(null)}
             placeholder={placeholder} />
           <button type="button" aria-pressed={listening} aria-label={listening ? words.stopTalking : words.talk} title={listening ? words.stopTalking : words.talk} onClick={() => voice.down()}
             className={cx("grid size-9 shrink-0 cursor-pointer place-items-center rounded-md", listening ? "bg-you text-ink" : "text-ink-dim hover:bg-soft hover:text-ink")}><Icon name="mic" /></button>
-          <Button type="submit" look="ask" disabled={!typed}>{copy.ask.submit}</Button>
+          <Button type="submit" look="ask" disabled={!typed}>{selection ? copy.ask.submit : copy.chat.send}</Button>
         </div>
-        <div onKeyDown={walk} className="@container">
+        {selection && <div onKeyDown={walk} className="@container">
           {GROUPS.map(({ kind, presets }) => (
             <div key={kind} className="grid gap-1.5 @min-[430px]:grid-cols-[1fr_auto] border-t border-line p-2.5">
               {presets.map((p) => {
@@ -87,7 +103,7 @@ export function AskBox({ selection, draft, voice, off = [], onDraft, onAsk, home
               })}
             </div>
           ))}
-        </div>
+        </div>}
       </form>
     </div>
   );

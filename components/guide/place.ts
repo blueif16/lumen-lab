@@ -22,6 +22,8 @@ export interface GuideInput {
   beside?: Size | null;
   /** A card lies over the slide and the companion has something to add to it. It stands beside it then, whatever else it points at. */
   card?: Rect | null;
+  /** Several things he has marked, and the words beside them, on the stage. With nothing else to point at he stands at one of the things. */
+  drawn?: { things: Rect[]; words: Rect[] };
   /** Where it is now, when it's still about the same thing. Something new in the bubble shouldn't make it jump. */
   was?: GuidePlace | null;
 }
@@ -78,7 +80,8 @@ const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(v, Ma
 const bodyAt = ({ x, y }: Point, side: GuideSide, size: number, extra: number): Rect =>
   ({ x: side === "right" ? x - size * TIP : x - size * (1 - TIP) - extra, y: y - size * TIP, w: size + extra, h: size });
 
-interface Spot { tip: Point; side: GuideSide; body: Rect; cost: number }
+interface Spot { tip: Point; side: GuideSide; body: Rect; cost: number; /** The thing its tip is on. */ on?: Rect }
+const NOTHING = { things: [], words: [] };
 
 /** Places for the tip on a thing's right, lower and left edge. Never the upper one, because the body hangs down from the tip. */
 function spotsOn(r: Rect, stage: Size, size: number, extra: number, inside = r.h > size ? 6 : -3): Spot[] {
@@ -95,9 +98,17 @@ function spotsOn(r: Rect, stage: Size, size: number, extra: number, inside = r.h
     // Near the edge of the stage it moves in, as far as it has to.
     const dx = clamp(body.x, 2, stage.w - 2 - body.w) - body.x;
     const dy = clamp(body.y, 2, stage.h - 2 - size) - body.y;
-    return { tip: { x: x + dx, y: y + dy }, side, body: { ...body, x: body.x + dx, y: body.y + dy }, cost: cost + (Math.abs(dx) + Math.abs(dy)) * 8 };
+    return { tip: { x: x + dx, y: y + dy }, side, body: { ...body, x: body.x + dx, y: body.y + dy }, cost: cost + (Math.abs(dx) + Math.abs(dy)) * 8, on: r };
   });
 }
+
+/** Covering what he points at, or something he has drawn: at all, and by the pixel. */
+const SHOWN = 300;
+const SHOWN_PIXEL = 0.3;
+const hides = (r: Rect, shown: Rect[]) => shown.reduce((sum, a) => {
+  const hidden = overlap(r, { x: a.x - 4, y: a.y - 4, w: a.w + 8, h: a.h + 8 });
+  return hidden ? sum + SHOWN + hidden * SHOWN_PIXEL : sum;
+}, 0);
 
 /** Adds up a map of costs, so that any rectangle of it can be looked up at once. */
 function sumOf(print: string | undefined, slide: Rect, weight: (y: number) => number): (r: Rect) => number {
@@ -144,7 +155,7 @@ function along(lo: number, hi: number, exact: number[]): number[] {
   return [...out, hi];
 }
 
-export function placeGuide({ stage, move, at, to, targets, print, bubble, beside = null, card = null, was = null }: GuideInput): GuidePlace {
+export function placeGuide({ stage, move, at, to, targets, print, bubble, beside = null, card = null, drawn = NOTHING, was = null }: GuideInput): GuidePlace {
   const slide = fitCanvas(stage);
   const size = mascotSize(stage);
   const extra = beside ? beside.w + NEXT_TO : 0;
@@ -179,10 +190,13 @@ export function placeGuide({ stage, move, at, to, targets, print, bubble, beside
   const line = move === "trace" && aims.length === 2 ? traceOf(aims[0], aims[1]) : null;
   const onLine = line ? Array.from({ length: 24 }, (_, i) => ({ x: line.from.x + (line.to.x - line.from.x) * i / 23, y: line.from.y + (line.to.y - line.from.y) * i / 23 })) : [];
 
-  const spots = (card ? spotsOn(card, stage, size, extra, -size * TIP - 2) : last ? spotsOn(last, stage, size, extra) : spotsAtRest(stage, size, extra)).map((s) => ({
+  const shown = [...aims, ...drawn.things, ...drawn.words];
+  const marked = drawn.things.filter((r) => r.w > 0);
+  const spots = (card ? spotsOn(card, stage, size, extra, -size * TIP - 2) : last ? spotsOn(last, stage, size, extra)
+    : marked.length ? marked.flatMap((r) => spotsOn(r, stage, size, extra)) : spotsAtRest(stage, size, extra)).map((s) => ({
     ...s,
     // A sliver of the target under the tip is how pointing looks. More than that hides it.
-    cost: s.cost + covered(s.body) + moved(s.tip, was?.tip) + aims.reduce((sum, a) => sum + Math.max(0, overlap(s.body, a) - size * size * 0.2) * 0.25, 0),
+    cost: s.cost + covered(s.body) + hides(s.body, shown.filter((r) => r !== s.on && !aims.includes(r))) + moved(s.tip, was?.tip) + (s.on && !card && !aims.length ? [s.on] : aims).reduce((sum, a) => sum + Math.max(0, overlap(s.body, a) - size * size * 0.2) * 0.25, 0),
   })).sort((a, b) => a.cost - b.cost);
   const placed = ({ tip, side, body: all }: Spot, found: Rect | null): GuidePlace => {
     const body = { x: side === "right" ? all.x : all.x + extra, y: all.y, w: size, h: size };
@@ -213,10 +227,7 @@ export function placeGuide({ stage, move, at, to, targets, print, bubble, beside
       if (gap < GAP - 1) cost += 400 + overlap(r, body);
       cost += moved(r, was?.bubble);
       if (best && cost >= best.cost) continue;
-      for (const a of aims) {
-        const hidden = overlap(r, { x: a.x - 4, y: a.y - 4, w: a.w + 8, h: a.h + 8 });
-        if (hidden) cost += 300 + hidden * 0.3;
-      }
+      cost += hides(r, shown);
       for (const p of onLine) if (p.x > x - 4 && p.x < x + w + 4 && p.y > y - 4 && p.y < y + h + 4) cost += 60;
       if (best && cost >= best.cost) continue;
       cost += covered(r);
@@ -253,6 +264,33 @@ export function thingAt(p: Point, targets: FrameTarget[], stage: Size): FrameTar
 }
 
 /* ---------- the marks ---------- */
+
+/** Where a word or a number can stand beside its thing, the best place first: x and y from -1 (before it) over 0 (level with its middle) to 1. */
+const LABEL_SPOTS: [number, number][] = [[1, 0], [-1, 0], [0, -1], [0, 1], [1, -1], [-1, -1], [1, 1], [-1, 1]];
+
+export interface Labelled { /** What it's beside, on the stage. */ at: Rect; size: Size }
+/**
+ * Puts a word beside each thing he marks: close by, off every marked thing and off the other words, and where it covers the
+ * least. `things` are all the marked ones, also those without a word.
+ */
+export function placeLabels(labels: Labelled[], things: Rect[], stage: Size, print?: string): Rect[] {
+  const slide = fitCanvas(stage);
+  const printed = sumOf(print, slide, () => PER_CELL);
+  const gap = slide.w * 0.012;
+  const placed: Rect[] = [];
+  for (const { at, size: { w, h } } of labels) {
+    let best: { cost: number; r: Rect } | null = null;
+    for (const far of [1, 2.5, 5]) for (const [i, [dx, dy]] of LABEL_SPOTS.entries()) {
+      const side = (from: number, long: number, own: number, d: number) =>
+        d > 0 ? from + long + gap * far : d < 0 ? from - gap * far - own : from + (long - own) / 2;
+      const r = { x: clamp(side(at.x, at.w, w, dx), 4, stage.w - 4 - w), y: clamp(side(at.y, at.h, h, dy), 4, stage.h - 4 - h), w, h };
+      const cost = i * 2 + far * 10 + printed(r) + hides(r, [...things, ...placed]) * 10;
+      if (!best || cost < best.cost) best = { cost, r };
+    }
+    placed.push(best!.r);
+  }
+  return placed;
+}
 
 /** Taller than this share of the slide, words are a passage, and a line under its end would only mark the last one. */
 const PASSAGE = 0.085;

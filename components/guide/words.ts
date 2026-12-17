@@ -16,6 +16,15 @@ export const words = {
   /** The rest of the answer is still being written. */
   more: "More coming",
   tapIt: "Tap it on the slide",
+  /** Where the student's own words go, when it has asked for them. */
+  yourWords: "Say it in your own words",
+  /** When it has kept something about the student. */
+  noted: "I've noted that.",
+  seeNotes: "See my notes",
+  /** In the chat: the words and numbers it has put on the slide. */
+  drawn: (labels: string[]) => (labels.length ? `Marked on the slide: ${labels.join(", ")}` : "Marked on the slide"),
+  /** What it's doing right now, beside its face. */
+  doing: { listening: "Listening", thinking: "Thinking", answering: "Answering", making: "Making a slide", done: "Done" },
   goTo: (label: string) => `Go to slide ${label}`,
   /** The small buttons around it: what they do is in around.ts. */
   around: "More you can do",
@@ -41,6 +50,10 @@ export const words = {
   anotherWay: "Show it another way",
   whichWay: "How would you like to see it?",
   shownOnSlide: "I showed you this on the slide.",
+  /** In the settings. */
+  wishes: "How I should teach you",
+  wishesHint: "For example: go slowly, use more games, or just talk to me.",
+  wishesAbout: "I read this before every lesson and every answer. My own notes about you go here too, and you can change them.",
   /** Beside copy.kind, copy.marker and copy.companion. */
   kindShow: "Shown on the slide",
   markerShown: "The companion can show you",
