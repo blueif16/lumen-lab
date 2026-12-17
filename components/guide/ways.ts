@@ -8,7 +8,7 @@ const FAMILY = { read: "explain", see: "explain", test: "practise", play: "pract
 /** Someone who wants to see it differently still wants to see it, and someone with the wrong game wants another one. */
 export function otherWays(now: Format | null, off: Format[], canShow: boolean): Format[] {
   const family = FAMILY[FORMAT_INFO[now ?? "answer"].group];
-  return FORMATS.filter((f) => f !== now && !off.includes(f) && FAMILY[FORMAT_INFO[f].group] === family && (f !== "show" || canShow));
+  return FORMATS.filter((f) => f !== now && FAMILY[FORMAT_INFO[f].group] === family && (f === "show" ? canShow : !off.includes(f)));
 }
 
 /** A slide that had to be replaced by a plain one has no template, and then nothing is left out. */

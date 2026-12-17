@@ -3,7 +3,7 @@
 import { useEffect, useRef, type KeyboardEvent } from "react";
 import { AnotherWay } from "@/components/guide/AnotherWay";
 import { resultOf } from "@/components/guide/ways";
-import { words } from "@/components/guide/words";
+import { smallButton, words } from "@/components/guide/words";
 import { copy } from "@/lib/copy";
 import { outcome, useStore, type Exchange, type SessionStore } from "@/lib/client/session-store";
 import type { Answer } from "@/lib/types";
@@ -72,10 +72,10 @@ export function ExchangeFooter({ store, x, onOpen }: { store: SessionStore; x: E
       );
     }
     return (
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+      <div className="flex flex-wrap items-center gap-x-1 gap-y-1">
         {slide?.nodeId && slide.label
           ? <Button look="slide" onClick={() => onOpen(slide.nodeId!)} icon={<OutputIcon kind="slide" state={slide.status} className="ml-1.5 text-slide-ink" />}>{copy.marker.openSlide(slide.label)}</Button>
-          : <Button look="slide" onClick={() => store.promote(answer.id)} icon={<OutputIcon kind="slide" className="ml-1.5 text-slide-ink" />}>{copy.answer.makeSlide}</Button>}
+          : !x.cards.length && <button type="button" onClick={() => store.promote(answer.id)} className={smallButton}>{copy.answer.makeSlide}</button>}
         {promoteFailed && <p role="alert" className="text-sm text-failed-ink">{copy.deck.failed}</p>}
         {another}
       </div>

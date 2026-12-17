@@ -16,10 +16,14 @@ export interface GuideInput {
   targets: FrameTarget[];
   /** Where the slide has something on it, words and drawing: PRINT in lib/slide-kit/messages.ts. Until it's there, the targets' boxes have to do. */
   print?: string;
-  /** The bubble as it is. null: nothing to say. */
-  bubble: Size | null;
+  /** The shapes its bubble can have, the usual one first: the same words fit in somewhere else when they run wide. Empty: nothing to say. */
+  bubble: Size[];
+  /** A button that always stands with it: on the side away from the tip, or under it where that hides less. */
+  beside?: Size | null;
   /** A card lies over the slide and the companion has something to add to it. It stands beside it then, whatever else it points at. */
   card?: Rect | null;
+  /** Several things he has marked, and the words beside them, on the stage. With nothing else to point at he stands at one of the things. */
+  drawn?: { things: Rect[]; words: Rect[] };
   /** Where it is now, when it's still about the same thing. Something new in the bubble shouldn't make it jump. */
   was?: GuidePlace | null;
 }
@@ -28,6 +32,7 @@ export interface GuidePlace {
   side: GuideSide;
   /** Its square box. */
   body: Rect;
+  beside: Rect | null;
   bubble: Rect | null;
 }
 
@@ -38,6 +43,8 @@ export const mascotSize = (stage: Size) => Math.round(Math.max(38, Math.min(66, 
 const TIP = 1 / 16;
 const GAP = 6;
 const EDGE = 8;
+/** Between it and the buttons beside it. */
+const NEXT_TO = 4;
 const STEP = 24;
 
 /*
@@ -48,32 +55,60 @@ const WIDTH = 1400;
 const COVERS: Record<FrameTarget["kind"], number> = { title: 1, text: 1, option: 1, card: 1, control: 1, label: 1.2, box: 0.7, arrow: 0.4, figure: 0.04 };
 const AIR = 0.08;
 const PER_PIXEL = 0.02;
-/** Covering a cell of the print. */
-const PER_CELL = 8;
+/** Covering a cell of the print. Enough that on a full slide the bubble goes a little further for an empty place (measured on seven real ones). */
+const PER_CELL = 14;
 /** Touching words at all looks careless, even by a few pixels. */
 const TOUCH = 50;
 /** What stands beside the thing it talks about usually belongs to what it says: the bars beside their number, the next box in the chain. */
 const SAME_ROW = 3;
 /** Never, as long as there is anywhere else. */
 const AVOID = 5000;
+/** Any other shape than the usual one, which reads best. */
+const RESHAPED = 50;
+/** The button reads best beside it. */
+const UNDER = 15;
 /** Moving while the student reads: at all, and by a pixel. */
 const MOVING = 120;
 const MOVING_FAR = 0.4;
 
-const overlap = (a: Rect, b: Rect) =>
+export const overlap = (a: Rect, b: Rect) =>
   Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)) * Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
 const distance = (a: Rect, b: Rect) =>
   Math.hypot(Math.max(0, a.x - b.x - b.w, b.x - a.x - a.w), Math.max(0, a.y - b.y - b.h, b.y - a.y - a.h));
 const centre = (r: Rect): Point => ({ x: r.x + r.w / 2, y: r.y + r.h / 2 });
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(v, Math.max(lo, hi)));
 
-const bodyAt = ({ x, y }: Point, side: GuideSide, size: number): Rect =>
-  ({ x: x - size * (side === "right" ? TIP : 1 - TIP), y: y - size * TIP, w: size, h: size });
-
-interface Spot { tip: Point; side: GuideSide; body: Rect; cost: number }
+interface Spot {
+  tip: Point; side: GuideSide; body: Rect; beside: Rect | null;
+  /** The body and the button. */
+  all: Rect;
+  cost: number;
+  /** The thing its tip is on. */
+  on?: Rect;
+}
+const shift = (r: Rect, dx: number, dy: number): Rect => ({ ...r, x: r.x + dx, y: r.y + dy });
+/** Its body where the tip is on this point, with the button beside or under it. */
+function standAt(tip: Point, side: GuideSide, size: number, button: Size | null, under = false): Spot {
+  const body = { x: side === "right" ? tip.x - size * TIP : tip.x - size * (1 - TIP), y: tip.y - size * TIP, w: size, h: size };
+  if (!button) return { tip, side, body, beside: null, all: body, cost: 0 };
+  // Beside it, the button is level with its round part, not with the tip above that.
+  const beside = { ...button, ...(under ? { x: side === "right" ? body.x : body.x + size - button.w, y: body.y + size + NEXT_TO }
+    : { x: side === "right" ? body.x + size + NEXT_TO : body.x - NEXT_TO - button.w, y: body.y + size * 0.56 - button.h / 2 }) };
+  const x = Math.min(body.x, beside.x);
+  return { tip, side, body, beside, all: { x, y: body.y, w: Math.max(body.x + size, beside.x + beside.w) - x, h: Math.max(size, beside.y + beside.h - body.y) }, cost: 0 };
+}
+/** Near the edge of the stage it moves in, as far as it has to. */
+function moveIn(s: Spot, stage: Size, cost: number): Spot {
+  const dx = clamp(s.all.x, 2, stage.w - 2 - s.all.w) - s.all.x, dy = clamp(s.all.y, 2, stage.h - 2 - s.all.h) - s.all.y;
+  return {
+    ...s, tip: { x: s.tip.x + dx, y: s.tip.y + dy }, body: shift(s.body, dx, dy), beside: s.beside && shift(s.beside, dx, dy), all: shift(s.all, dx, dy),
+    cost: cost + (Math.abs(dx) + Math.abs(dy)) * 8,
+  };
+}
+const NOTHING = { things: [], words: [] };
 
 /** Places for the tip on a thing's right, lower and left edge. Never the upper one, because the body hangs down from the tip. */
-function spotsOn(r: Rect, stage: Size, size: number, inside = r.h > size ? 6 : -3): Spot[] {
+function spotsOn(r: Rect, stage: Size, size: number, button: Size | null, inside = r.h > size ? 6 : -3): Spot[] {
   // On the edge of something big, and just beside a few words, so that the outline doesn't cover the last letter.
   const [inX, inY] = [inside, inside];
   const low = r.y + r.h - inY;
@@ -82,13 +117,20 @@ function spotsOn(r: Rect, stage: Size, size: number, inside = r.h > size ? 6 : -
     [r.x + r.w - inX, middle, "right", 0], [r.x + r.w * 0.8, low, "right", 6], [r.x + r.w * 0.5, low, "right", 8],
     [r.x + r.w * 0.5, low, "left", 10], [r.x + r.w * 0.2, low, "left", 12], [r.x + inX, middle, "left", 10],
   ];
-  return spots.map(([x, y, side, cost]) => {
-    const body = bodyAt({ x, y }, side, size);
-    // Near the edge of the stage it moves in, as far as it has to.
-    const dx = clamp(body.x, 2, stage.w - 2 - size) - body.x;
-    const dy = clamp(body.y, 2, stage.h - 2 - size) - body.y;
-    return { tip: { x: x + dx, y: y + dy }, side, body: { ...body, x: body.x + dx, y: body.y + dy }, cost: cost + (Math.abs(dx) + Math.abs(dy)) * 8 };
-  });
+  return spots.flatMap(([x, y, side, cost]) => (button ? [false, true] : [false]).map((under) =>
+    ({ ...moveIn(standAt({ x, y }, side, size, button, under), stage, cost + (under ? UNDER : 0)), on: r })));
+}
+
+/** Covering what he points at, or something he has drawn: at all, and by the pixel. */
+const SHOWN = 300;
+const SHOWN_PIXEL = 0.3;
+function hides(r: Rect, shown: Rect[]): number {
+  let sum = 0;
+  for (const a of shown) {
+    const w = Math.min(r.x + r.w, a.x + a.w + 4) - Math.max(r.x, a.x - 4), h = Math.min(r.y + r.h, a.y + a.h + 4) - Math.max(r.y, a.y - 4);
+    if (w > 0 && h > 0) sum += SHOWN + w * h * SHOWN_PIXEL;
+  }
+  return sum;
 }
 
 /** Adds up a map of costs, so that any rectangle of it can be looked up at once. */
@@ -114,16 +156,16 @@ function sumOf(print: string | undefined, slide: Rect, weight: (y: number) => nu
 }
 
 /** With nothing to point at, it waits by the lower edge of the slide, as far right as there is room. */
-function spotsAtRest(stage: Size, size: number): Spot[] {
+function spotsAtRest(stage: Size, size: number, button: Size | null): Spot[] {
   const slide = fitCanvas(stage);
   const right = Math.min(stage.w - EDGE, slide.x + slide.w + size + EDGE) - size;
   const low = Math.min(stage.h - EDGE, slide.y + slide.h + size + EDGE) - size;
   const spots: Spot[] = [];
   const add = (x: number, y: number) => {
-    const body = { x, y, w: size, h: size };
-    spots.push({ tip: { x: x + size * (1 - TIP), y: y + size * TIP }, side: "left", body, cost: (right - x) * 0.15 + (low - y) * 0.25 });
+    const tip = { x: x + size * (1 - TIP), y: y + size * TIP };
+    spots.push(moveIn(standAt(tip, "left", size, button), stage, (right - x) * 0.15 + (low - y) * 0.25));
   };
-  for (let x = right; x >= slide.x; x -= STEP) for (const y of [low, low - size * 0.6]) add(x, y);
+  for (let x = right; x >= slide.x + (button ? button.w + NEXT_TO : 0); x -= STEP) for (const y of [low, low - size * 0.6]) add(x, y);
   for (let y = low - STEP; y >= slide.y + slide.h * 0.15; y -= STEP) add(right, y);
   return spots;
 }
@@ -136,7 +178,7 @@ function along(lo: number, hi: number, exact: number[]): number[] {
   return [...out, hi];
 }
 
-export function placeGuide({ stage, move, at, to, targets, print, bubble, card = null, was = null }: GuideInput): GuidePlace {
+export function placeGuide({ stage, move, at, to, targets, print, bubble, beside = null, card = null, drawn = NOTHING, was = null }: GuideInput): GuidePlace {
   const slide = fitCanvas(stage);
   const size = mascotSize(stage);
   const aims = card ? [] : [at, to].flatMap((t) => (t ? [onStage(t.bbox, slide)] : []));
@@ -154,14 +196,15 @@ export function placeGuide({ stage, move, at, to, targets, print, bubble, card =
     return { r, cost: holds ? AIR : COVERS[t.kind] * rowCost(middle, middle) };
   });
   const printed = sumOf(print, slide, (y) => rowCost(y, y) * PER_CELL);
-  const covered = (r: Rect) => things.reduce((sum, t) => {
-    const hidden = overlap(r, t.r);
-    if (!hidden) return sum;
-    if (!print) return sum + (hidden * PER_PIXEL / scale ** 2 + TOUCH) * t.cost;
+  const hidden = (r: Rect) => things.reduce((sum, t) => {
+    const area = overlap(r, t.r);
+    if (!area) return sum;
+    if (!print) return sum + (area * PER_PIXEL / scale ** 2 + TOUCH) * t.cost;
     // The end of a short last line is in the box of the text, but there's nothing there to cover.
     const x = Math.max(r.x, t.r.x), y = Math.max(r.y, t.r.y);
-    return printed({ x, y, w: Math.min(r.x + r.w, t.r.x + t.r.w) - x, h: Math.min(r.y + r.h, t.r.y + t.r.h) - y }) ? sum + TOUCH * t.cost : sum + hidden * PER_PIXEL / scale ** 2 * AIR;
-  }, 0) + printed(r) + (card && overlap(r, card) ? AVOID + overlap(r, card) : 0);
+    return printed({ x, y, w: Math.min(r.x + r.w, t.r.x + t.r.w) - x, h: Math.min(r.y + r.h, t.r.y + t.r.h) - y }) ? sum + TOUCH * t.cost : sum + area * PER_PIXEL / scale ** 2 * AIR;
+  }, 0) + (card && overlap(r, card) ? AVOID + overlap(r, card) : 0);
+  const covered = (r: Rect) => printed(r) + hidden(r);
   const moved = (a: Point, b: Point | undefined | null) => {
     const far = b ? Math.hypot(a.x - b.x, a.y - b.y) : 0;
     return far < 1 ? 0 : MOVING + far * MOVING_FAR;
@@ -170,47 +213,102 @@ export function placeGuide({ stage, move, at, to, targets, print, bubble, card =
   const line = move === "trace" && aims.length === 2 ? traceOf(aims[0], aims[1]) : null;
   const onLine = line ? Array.from({ length: 24 }, (_, i) => ({ x: line.from.x + (line.to.x - line.from.x) * i / 23, y: line.from.y + (line.to.y - line.from.y) * i / 23 })) : [];
 
-  const spots = (card ? spotsOn(card, stage, size, -size * TIP - 2) : last ? spotsOn(last, stage, size) : spotsAtRest(stage, size)).map((s) => ({
+  const shown = [...aims, ...drawn.things, ...drawn.words];
+  const marked = drawn.things.filter((r) => r.w > 0);
+  const spots = (card ? spotsOn(card, stage, size, beside, -size * TIP - 2) : last ? spotsOn(last, stage, size, beside)
+    : marked.length ? marked.flatMap((r) => spotsOn(r, stage, size, beside)) : spotsAtRest(stage, size, beside)).map((s) => ({
     ...s,
     // A sliver of the target under the tip is how pointing looks. More than that hides it.
-    cost: s.cost + covered(s.body) + moved(s.tip, was?.tip) + aims.reduce((sum, a) => sum + Math.max(0, overlap(s.body, a) - size * size * 0.2) * 0.25, 0),
+    cost: s.cost + covered(s.all) + hides(s.all, shown.filter((r) => r !== s.on && !aims.includes(r))) + moved(s.tip, was?.tip) + (s.on && !card && !aims.length ? [s.on] : aims).reduce((sum, a) => sum + Math.max(0, overlap(s.all, a) - size * size * 0.2) * 0.25, 0),
   })).sort((a, b) => a.cost - b.cost);
-  if (!bubble) {
-    const { tip, side, body } = spots[0];
-    return { tip, side, body, bubble: null };
-  }
+  const placed = ({ tip, side, body, beside: button }: Spot, found: Rect | null): GuidePlace => ({ tip, side, body, beside: button, bubble: found });
+  if (!bubble.length) return placed(spots[0], null);
 
-  const w = Math.min(bubble.w, stage.w - EDGE * 2);
-  const h = Math.min(bubble.h, stage.h - EDGE * 2);
+  const shapes = bubble.map((b, i) => ({
+    w: Math.min(b.w, stage.w - EDGE * 2), h: Math.min(b.h, stage.h - EDGE * 2),
+    // While the student reads, the lines stay as they are.
+    cost: (i ? RESHAPED : 0) + (was?.bubble && Math.abs(was.bubble.w - b.w) > 1 ? MOVING : 0),
+  }));
   let best: { cost: number; spot: Spot; at: Rect } | null = null;
-  for (const spot of spots) {
-    if (best && spot.cost >= best.cost) break;
-    const { body } = spot;
+  for (const spot of spots) for (const { w, h, cost: shape } of shapes) {
+    if (best && spot.cost + shape >= best.cost) continue;
+    const { all: body } = spot;
     const xs = along(EDGE, stage.w - EDGE - w, [was?.bubble?.x ?? EDGE, body.x + body.w + GAP, body.x - GAP - w, body.x, body.x + body.w - w]);
     const ys = along(EDGE, stage.h - EDGE - h, [was?.bubble?.y ?? EDGE, body.y + body.h + GAP, body.y - GAP - h, body.y, body.y + body.h - h, body.y + (body.h - h) / 2]);
     for (const x of xs) for (const y of ys) {
       const r = { x, y, w, h };
       const gap = distance(r, body);
       // Close by, it reads as what the companion says. The farther off, the less.
-      let cost = spot.cost + Math.max(0, gap - GAP) / scale + Math.max(0, gap / scale - 160) * 3 + Math.hypot(centre(r).x - centre(body).x, centre(r).y - centre(body).y) * 0.04;
+      let cost = spot.cost + shape + Math.max(0, gap - GAP) / scale + Math.max(0, gap / scale - 160) * 3 + Math.hypot(centre(r).x - centre(body).x, centre(r).y - centre(body).y) * 0.04;
       if (gap < GAP - 1) cost += 400 + overlap(r, body);
       cost += moved(r, was?.bubble);
       if (best && cost >= best.cost) continue;
-      for (const a of aims) {
-        const hidden = overlap(r, { x: a.x - 4, y: a.y - 4, w: a.w + 8, h: a.h + 8 });
-        if (hidden) cost += 300 + hidden * 0.3;
-      }
+      cost += hides(r, shown);
       for (const p of onLine) if (p.x > x - 4 && p.x < x + w + 4 && p.y > y - 4 && p.y < y + h + 4) cost += 60;
       if (best && cost >= best.cost) continue;
-      cost += covered(r);
+      cost += printed(r);
+      if (best && cost >= best.cost) continue;
+      cost += hidden(r);
       if (!best || cost < best.cost) best = { cost, spot, at: r };
     }
   }
-  const { spot, at: found } = best!;
-  return { tip: spot.tip, side: spot.side, body: spot.body, bubble: found };
+  return placed(best!.spot, best!.at);
+}
+
+/** Where the small buttons come up: right beside it, on the stage, and off its bubble so that it can still be read. */
+export function placeAround({ w, h }: Size, { body, beside, bubble, side }: GuidePlace, stage: Size): Point {
+  const left = Math.min(body.x, beside?.x ?? body.x), right = Math.max(body.x + body.w, beside ? beside.x + beside.w : 0);
+  const level = body.y + body.h * 0.56 - h / 2, low = body.y + body.h + NEXT_TO, high = body.y - NEXT_TO - h;
+  const out = { right: [right + NEXT_TO, level], left: [left - NEXT_TO - w, level] };
+  const spots = [out[side], [left, low], [right - w, low], [left, high], [right - w, high], out[side === "right" ? "left" : "right"]];
+  const all = spots.map(([x, y], i) => {
+    const r = { x: clamp(x, 2, stage.w - 2 - w), y: clamp(y, 2, stage.h - 2 - h), w, h };
+    return { r, cost: i + [body, beside, bubble].reduce((sum, o) => sum + (o ? overlap(r, o) : 0), 0) };
+  });
+  return all.reduce((a, b) => (b.cost < a.cost ? b : a)).r;
+}
+
+/** Between two lines of text the tip is on neither, so it counts as the nearer one. In pixels. */
+const REACH = 18;
+
+/** The thing under its tip while it's being carried: the smallest one, because things lie on panels and in drawings. */
+export function thingAt(p: Point, targets: FrameTarget[], stage: Size): FrameTarget | null {
+  const slide = fitCanvas(stage);
+  const at = { ...p, w: 0, h: 0 };
+  const all = targets.map((t) => { const r = onStage(t.bbox, slide); return { t, far: distance(at, r), area: r.w * r.h }; }).filter((x) => x.far <= REACH);
+  const on = all.filter((x) => x.far === 0);
+  if (on.length) return on.reduce((a, b) => (b.area < a.area ? b : a)).t;
+  return all.length ? all.reduce((a, b) => (b.far < a.far ? b : a)).t : null;
 }
 
 /* ---------- the marks ---------- */
+
+/** Where a word or a number can stand beside its thing, the best place first: x and y from -1 (before it) over 0 (level with its middle) to 1. */
+const LABEL_SPOTS: [number, number][] = [[1, 0], [-1, 0], [0, -1], [0, 1], [1, -1], [-1, -1], [1, 1], [-1, 1]];
+
+export interface Labelled { /** What it's beside, on the stage. */ at: Rect; size: Size }
+/**
+ * Puts a word beside each thing he marks: close by, off every marked thing and off the other words, and where it covers the
+ * least. `things` are all the marked ones, also those without a word, and `his` is where the companion and its bubble are.
+ */
+export function placeLabels(labels: Labelled[], things: Rect[], stage: Size, print?: string, his: Rect[] = []): Rect[] {
+  const slide = fitCanvas(stage);
+  const printed = sumOf(print, slide, () => PER_CELL);
+  const gap = slide.w * 0.012;
+  const placed: Rect[] = [];
+  for (const { at, size: { w, h } } of labels) {
+    let best: { cost: number; r: Rect } | null = null;
+    for (const far of [1, 2.5, 5]) for (const [i, [dx, dy]] of LABEL_SPOTS.entries()) {
+      const side = (from: number, long: number, own: number, d: number) =>
+        d > 0 ? from + long + gap * far : d < 0 ? from - gap * far - own : from + (long - own) / 2;
+      const r = { x: clamp(side(at.x, at.w, w, dx), 4, stage.w - 4 - w), y: clamp(side(at.y, at.h, h, dy), 4, stage.h - 4 - h), w, h };
+      const cost = i * 2 + far * 10 + printed(r) + hides(r, [...things, ...placed, ...his]) * 10;
+      if (!best || cost < best.cost) best = { cost, r };
+    }
+    placed.push(best!.r);
+  }
+  return placed;
+}
 
 /** Taller than this share of the slide, words are a passage, and a line under its end would only mark the last one. */
 const PASSAGE = 0.085;

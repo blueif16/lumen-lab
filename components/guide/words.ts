@@ -5,14 +5,57 @@ import type { TreeNode } from "@/lib/types";
 
 // COPY: the whole object, for lib/copy.ts
 export const words = {
-  ask: "Ask about this slide",
+  /** On the companion itself. */
+  handle: "Ask about this slide, or drag me onto something",
+  back: "Back",
   next: "Next",
+  /** Back to the lesson, from an answer or another slide. */
+  resumeLesson: "Resume",
+  resumeTitle: "Back to where you left the lesson",
+  stepOf: (i: number, n: number) => `Step ${i} of ${n}`,
+  /** The rest of the answer is still being written. */
+  more: "More coming",
+  tapIt: "Tap it on the slide",
+  /** Where the student's own words go, when it has asked for them. */
+  yourWords: "Say it in your own words",
+  /** When it has kept something about the student. */
+  noted: "I've noted that.",
+  seeNotes: "See my notes",
+  /** In the chat: the words and numbers it has put on the slide. */
+  drawn: (labels: string[]) => (labels.length ? `Marked on the slide: ${labels.join(", ")}` : "Marked on the slide"),
+  /** What it's doing right now, beside its face. */
+  doing: { listening: "Listening", thinking: "Thinking", answering: "Answering", making: "Making a slide", done: "Done" },
+  goTo: (label: string) => `Go to slide ${label}`,
+  /** The small buttons around it: what they do is in around.ts. */
+  around: "More you can do",
+  askMe: "Ask",
+  talk: "Talk",
+  stopTalking: "Stop listening",
+  simpler: "Simpler",
+  stuck: "I'm stuck",
+  /** What "I'm stuck" asks. */
+  stuckAsked: "I'm stuck, what should I do?",
+  listening: "I'm listening.",
+  /** While it looks at what it was put on. */
+  looking: "Let me look at this.",
+  /** Why it stopped listening by itself: TalkState.problem. */
+  problem: <Record<string, string>>{
+    quiet: "I haven't heard anything for five minutes, so I stopped listening. Press V when you want to talk.",
+    noMicrophone: "I can't get any sound from your microphone. Check that it's connected and that the browser may use it here, then press V again.",
+    failed: "I lost the connection, so I can't hear you right now. Press V to try again.",
+  },
+  /** In the chat: how a question was asked, when it wasn't typed. */
+  asked: { voice: "Spoken", option: "Picked", drop: "Dropped on the slide" },
+  droppedOn: "What about this?",
   resume: "We stopped here last time. Shall we go on?",
   goOn: "Go on",
-  noThanks: "No thanks",
   anotherWay: "Show it another way",
   whichWay: "How would you like to see it?",
   shownOnSlide: "I showed you this on the slide.",
+  /** In the settings. */
+  wishes: "How I should teach you",
+  wishesHint: "For example: go slowly, use more games, or just talk to me.",
+  wishesAbout: "I read this before every lesson and every answer. My own notes about you go here too, and you can change them.",
   /** Beside copy.kind, copy.marker and copy.companion. */
   kindShow: "Shown on the slide",
   markerShown: "The companion can show you",
@@ -45,4 +88,6 @@ export const ACT_LOOK: Record<News["kind"], string> = {
   answer: "bg-answer hover:bg-answer/70", shown: "bg-companion hover:bg-companion/70", slides: "bg-slide hover:bg-slide/70", failed: "bg-you hover:bg-you/70",
 };
 
+/** A small extra under an answer. What to do next is for the companion to offer, with the answer itself. */
+export const smallButton = "h-7 shrink-0 cursor-pointer rounded-md px-2 text-[13px] font-medium text-ink-dim hover:bg-soft hover:text-ink";
 export const textButton = "h-8 shrink-0 cursor-pointer rounded-md px-2 text-sm font-semibold text-ink hover:bg-soft";

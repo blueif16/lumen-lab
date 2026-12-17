@@ -7,15 +7,14 @@ import { Settings } from "@/components/guide/Settings";
 import { Breadcrumbs } from "@/components/tree/Breadcrumbs";
 import { BranchEndBar } from "@/components/tree/BranchEndBar";
 import { TreeDrawer } from "@/components/tree/TreeDrawer";
-import { combine, createSessionStore, exchanges, outcome, shownNodes, speaking, useStore, WHOLE_SLIDE, type News, type SessionStore } from "@/lib/client/session-store";
+import { combine, createSessionStore, exchanges, shownNodes, speaking, useStore, WHOLE_SLIDE, type News, type SessionStore } from "@/lib/client/session-store";
 import { createTalk } from "@/lib/client/talk";
 import { branchExit, nextId, parentId, prevId, slideAfter, slideBefore } from "@/lib/client/tree";
 import { copy } from "@/lib/copy";
-import { tapMeans } from "@/lib/lesson/loop";
+import { isLeading, tapMeans } from "@/lib/lesson/loop";
 import type { BBox, FrameSelection, FrameTap, Selection } from "@/lib/types";
 import { AnswerCard, tryAgain } from "./AnswerCard";
 import { Answers } from "./Answers";
-import { AskPopover } from "./AskPopover";
 import { Banner } from "./Banner";
 import { ChatPanel } from "./ChatPanel";
 import "./deck.css";
@@ -28,6 +27,7 @@ import type { Size } from "./place";
 import { SlideStack } from "./SlideStack";
 import { SpeedOverlay } from "./SpeedOverlay";
 import { Toolbar } from "./Toolbar";
+import { useNoted } from "./transcript";
 import { cx } from "./ui";
 
 export function Deck({ sessionId }: { sessionId: string }) {
@@ -75,7 +75,6 @@ function Study({ store }: { store: SessionStore }) {
   const currentId = useStore(store, (s) => s.currentId);
   const popover = useStore(store, (s) => s.popover);
   const pen = useStore(store, (s) => s.pen);
-  const draft = useStore(store, (s) => s.draft.popover);
   const reply = useStore(store, (s) => s.reply);
   const news = useStore(store, (s) => s.news);
   const promoting = useStore(store, (s) => s.promoting);
@@ -88,10 +87,13 @@ function Study({ store }: { store: SessionStore }) {
   const bannerClosed = useStore(store, (s) => s.bannerClosed);
   const refreshing = useStore(store, (s) => s.refreshing);
   const [speedOpen, setSpeedOpen] = useState(false);
+  /** What the companion is being carried over. */
+  const [over, setOver] = useState<BBox | null>(null);
   const fullscreen = useSyncExternalStore(onFullscreenChange, isFullscreen, never);
 
   const nodes = useMemo(() => shownNodes({ nodes: saved, checking }), [saved, checking]);
   const history = useMemo(() => exchanges({ nodes: saved, asks, saved: savedAsks, checking, promoting, shown, prefs }), [saved, asks, savedAsks, checking, promoting, shown, prefs]);
+  const noted = useNoted(store);
   const current = nodes.find((n) => n.id === currentId) ?? null;
   const here = useMemo(() => history.filter((x) => x.nodeId === currentId), [history, currentId]);
   const answered = here.filter((x) => x.answer);
@@ -153,7 +155,7 @@ function Study({ store }: { store: SessionStore }) {
 
   /** The one handler. Keys pressed inside a slide arrive here too, through SlideFrame. */
   const onKey = useCallback((key: string, repeat: boolean) => {
-    const command = commandFor(key, store.getState().loop.teaching);
+    const command = commandFor(key, isLeading(store.getState().loop));
     if (command && (!repeat || canRepeat(command))) run(command);
     return command !== null;
   }, [store, run]);
@@ -221,14 +223,15 @@ function Study({ store }: { store: SessionStore }) {
   };
 
   if (!current) return null;
-  const lines = combine(speaking({ news, popover, answersOpen, chatOpen, reply, asks, saved: savedAsks, currentId }));
-  const working = history.some((x) => ["working", "building"].includes(outcome(x).state));
+  // An answer he says on the slide himself isn't news.
+  const isSaid = (n: News) => n.kind === "answer" && !!history.find((x) => x.key === n.key)?.shown;
+  const lines = combine(speaking({ news, popover, answersOpen, chatOpen, reply, asks, saved: savedAsks, currentId }).filter((n) => !isSaid(n)));
   const ready = current.status === "ready";
   const { teaching } = prefs;
   const exit = branchExit(nodes, current.id);
   const atEnd = current.kind === "trunk" && !nextId(nodes, current.id);
   const marked = spot ?? focused?.ask.selection;
-  const highlight: BBox | null = marked?.kind === "drawing" ? null : marked?.bbox ?? null;
+  const highlight: BBox | null = over ?? (marked?.kind === "drawing" ? null : marked?.bbox ?? null);
 
   return (
     <div className="flex h-dvh flex-col overflow-hidden">
@@ -257,20 +260,15 @@ function Study({ store }: { store: SessionStore }) {
                   <Markers list={here} stage={stage} margin={info.tokens.spacing.margin} openKey={focused?.key ?? null}
                     onPick={(key) => dispatch(key === reply ? { type: "closeReply" } : { type: "openReply", key })} />
                 )}
-                {!pen && (
-                  <Guide store={store} stage={stage} node={current} nodes={nodes} talk={history} voice={talk} lines={lines} working={working}
-                    covered={!!popover || answersOpen || !!card} cardKey={card?.key ?? null} onNews={follow} onAsk={() => run("ask")} />
-                )}
                 {ready && pen && (
                   <Pen stage={stage} strokes={pen} onStroke={(stroke) => dispatch({ type: "stroke", stroke })} onPause={() => dispatch({ type: "drawn" })}
                     onUndo={() => dispatch({ type: "undoStroke" })} onDone={() => dispatch({ type: "pen", on: false })} />
                 )}
                 {!popover && focused?.ask.selection.strokes && <Ink strokes={focused.ask.selection.strokes} stage={stage} />}
-                {popover && (
-                  // While a drawing grows, the box stays the same one and keeps what's typed in it.
-                  <AskPopover key={popover.selection.kind === "drawing" ? "drawing" : String(popover.selection.bbox)} stage={stage} selection={popover.selection} draft={draft} off={prefs.off} home={stageRef}
-                    onDraft={(text) => dispatch({ type: "draft", where: "popover", text })}
-                    onAsk={(preset, question) => ask(popover.selection, "popover", preset, question)} />
+                {(!pen || popover) && (
+                  <Guide store={store} stage={stage} node={current} nodes={nodes} talk={history} voice={talk} lines={lines}
+                    covered={answersOpen || !!card} drawing={!!pen} home={stageRef} onNews={follow} onBox={() => run("ask")} onOver={setOver}
+                    onAsk={(preset, question) => popover && ask(popover.selection, "popover", preset, question)} />
                 )}
                 {card && !popover && (
                   <AnswerCard key={card.key} store={store} stage={stage} x={card} onOpen={open}
@@ -282,14 +280,14 @@ function Study({ store }: { store: SessionStore }) {
             {info.updateAvailable && !bannerClosed && (
               <Banner busy={refreshing} onRefresh={store.refresh} onClose={() => dispatch({ type: "closeBanner" })} />
             )}
-            {settingsOpen && <Settings prefs={prefs} onChange={store.setPrefs} onClose={() => dispatch({ type: "panel", panel: "settings", open: false })} />}
+            {settingsOpen && <Settings prefs={prefs} onChange={store.setPrefs} onFresh={(fresh) => dispatch({ type: "prefs", prefs: fresh })} onClose={() => dispatch({ type: "panel", panel: "settings", open: false })} />}
             {speedOpen && <SpeedOverlay sessionId={info.id} onClose={() => setSpeedOpen(false)} />}
             <MarkerVoice news={news} />
           </div>
         </main>
 
         {chatOpen && (
-          <ChatPanel store={store} list={history} news={news} nodes={nodes} current={current} onOpen={open} onJump={jump} onNews={follow} home={stageRef}
+          <ChatPanel store={store} list={history} noted={noted} voice={talk} news={news} nodes={nodes} current={current} onOpen={open} onJump={jump} onNews={follow} home={stageRef}
             onSend={(question) => ask(WHOLE_SLIDE, "chat", null, question)} />
         )}
       </div>
