@@ -11,7 +11,7 @@ process.env.LEARNEASE_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "learneas
 vi.mock("../../lib/fireworks", () => import("./fake-model"));
 vi.mock("../../lib/picture", () => ({ readPicture: async () => null }));
 
-const { db, lessons, nodes, sessions, trail } = await import("../../lib/db");
+const { db, lessons, nodes, trail } = await import("../../lib/db");
 const { seedCourse } = await import("./seed");
 const { SLIDE_TEMPLATES_MD } = await import("../../lib/slide-kit/templates");
 const lib = await import("../../lib/sessions");

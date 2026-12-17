@@ -1,16 +1,13 @@
-// Live check of quizzes and games as a student gets them, run by hand: the router plans each one and the builder writes it.
+// Live check of quizzes and games as a student gets them, run by hand: the companion plans each one and the builder writes it.
 //   LEARNEASE_DATA_DIR=/tmp/somewhere pnpm tsx --env-file=.env.local scripts/games.ts [--runs 2] [--only pop_quiz]
 // Prints the words, because the checks can't see a card that isn't true or a title that gives an answer away.
 import { parseArgs } from "node:util";
 import { formatOf, isGame } from "../lib/formats";
-import { FORMATS, type Format, type Handoff, type PlannedSlide } from "../lib/types";
-import { checkSlide, textBlocks } from "../lib/validate";
-import { average, liveCourse, seconds, type CourseName } from "./live-courses";
+import type { Format } from "../lib/types";
+import { textBlocks } from "../lib/validate";
+import { askLive, liveCourse, targetsOnSlide, type CourseName } from "./live-courses";
 
-const { getSession, affinityKey, createSession, systemFor, warmedUp } = await import("../lib/sessions");
-const { runRouter } = await import("../lib/router");
-const { callModel } = await import("../lib/fireworks");
-const { agentUser } = await import("../lib/prompts/build");
+const { createSession, warmedUp } = await import("../lib/sessions");
 
 const { values: args } = parseArgs({ args: process.argv.slice(2).filter((x) => x !== "--"), options: { runs: { type: "string", default: "1" }, only: { type: "string" } } });
 
@@ -33,41 +30,28 @@ const ASKS: { course: CourseName; slide: number; want: Format; thin?: string; qu
   { course: "statistics", slide: 2, want: "pop_quiz", question: "考考我贝叶斯公式" },
 ];
 
-const sessions = new Map<CourseName, ReturnType<typeof createSession>>();
-const times: number[] = [];
-let right = 0, all = 0, leads = 0, quizzes = 0;
+const sessions = new Map<CourseName, { courseId: string; view: ReturnType<typeof createSession> }>();
+let right = 0, all = 0, plain = 0;
 for (let run = 0; run < Number(args.runs); run++) {
   for (const q of ASKS.filter((a) => !args.only || a.want === args.only)) {
     if (!sessions.has(q.course)) {
-      const made = createSession(await liveCourse(q.course));
-      await warmedUp(made.id);
-      sessions.set(q.course, made);
+      const courseId = await liveCourse(q.course);
+      const view = createSession(courseId);
+      await warmedUp(view.id);
+      sessions.set(q.course, { courseId, view });
     }
-    const view = sessions.get(q.course)!;
-    const session = getSession(view.id);
-    const call = { system: systemFor(session), affinityKey: affinityKey(session), packVersion: session.packVersion, eventId: "games" };
-    const { plan } = await runRouter({
-      ...call, gate: (go) => go(),
-      input: { label: String(q.slide), title: view.nodes.find((n) => n.label === String(q.slide))!.title, preset: null, question: q.question, selection: { kind: "slide", text: "" }, formats: FORMATS.filter((f) => f !== "show"), off: [] },
-    }, { onStatus: () => {}, onAnswer: () => {}, onShow: () => {}, onSlide: () => {} });
-    const planned = plan.actions.flatMap((a): PlannedSlide[] => (a.type === "slides" ? a.slides : []));
-    const got = planned.length ? planned.map((s): string => formatOf(s.template)) : plan.actions.map((a) => a.type as string);
+    const { courseId, view } = sessions.get(q.course)!;
+    const { steps, made } = await askLive(view.id, { nodeId: view.nodes.find((n) => n.label === String(q.slide))!.id, question: q.question, targets: targetsOnSlide(courseId, q.slide) });
+    const got = made.map((n) => n.template && formatOf(n.template));
     const ok = q.thin ? !got.includes(q.want) : got[0] === q.want;
     all++;
     if (ok) right++;
-    console.log(`\n${ok ? "  " : "✗ "}${q.course} ${q.slide}: ${q.question}${q.thin ? ` (${q.thin})` : ""}\n   → ${got.join(" + ")} | ${plan.statusLine}`);
-    for (const s of planned.filter((p) => isGame(p.template))) {
-      console.log(`   title: ${s.title}\n   brief: ${s.brief}`);
-      const handoff: Handoff = { role: "slide_builder", parent: `Slide ${q.slide}`, selectionText: "", studentQuestion: q.question, brief: s.brief, title: s.title, template: s.template, siblingTitles: [], maxWords: 90 };
-      const t0 = performance.now();
-      const { text, record } = await callModel({ ...call, role: "slide_builder", nodeKey: "games", user: agentUser(handoff) });
-      times.push(performance.now() - t0);
-      const slide = checkSlide(text, { title: s.title, template: s.template, truncated: record.status === "truncated" });
-      for (const line of textBlocks(slide.html, (el) => el.tagName === "h1")) console.log(`     ${line}`);
-      console.log(`     summary: ${slide.summary}${slide.issues.map((i) => `\n     ISSUE ${i.message}`).join("")}`);
-      if (s.template === "pop_quiz") { quizzes++; if (/class="lead"/.test(slide.html)) { leads++; console.log("     HAS A LEAD"); } }
+    console.log(`\n${ok ? "  " : "✗ "}${q.course} ${q.slide}: ${q.question}${q.thin ? ` (${q.thin})` : ""}\n   → ${got.join(" + ") || "no slide"} | ${steps.map((s) => s.say).join(" / ")}`);
+    for (const n of made) {
+      if (n.fallback) plain++;
+      console.log(`   ${n.title}${n.fallback ? " (a plain slide in its place)" : ""}${isGame(n.template) ? `\n     ${textBlocks(n.html, (el) => el.tagName === "h1").join("\n     ")}` : ""}\n     summary: ${n.summary}`);
     }
   }
 }
-console.log(`\nFormat right in ${right} of ${all}. Pop quizzes with a lead: ${leads} of ${quizzes}. A game is written in ${seconds(average(times))} on average.`);
+console.log(`\nFormat right in ${right} of ${all}. Plain slides in place of a broken one: ${plain}.`);
 process.exit(0);

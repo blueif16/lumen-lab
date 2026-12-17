@@ -36,7 +36,6 @@ async function run(over: Partial<AskEvent> = {}, onEvent?: (e: AskStreamEvent) =
   await finished;
   return { seen, types: seen.map((e) => e.type), eventId };
 }
-const at = (types: string[], type: string) => types.indexOf(type);
 const silent = () => vi.spyOn(console, "error").mockImplementation(() => {});
 
 beforeAll(() => { seedCourse("bio", biology, SLIDE_TEMPLATES_MD); });
