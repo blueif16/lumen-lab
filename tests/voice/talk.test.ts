@@ -21,8 +21,9 @@ let page: { hidden: boolean; focused: boolean; hasFocus: () => boolean; addEvent
 
 const say = (...said: [string, Stage][]) => { for (const [text, stage] of said) voices.at(-1)!.onWords({ type: "words", text, stage }); };
 const questions = () => asked.map((a) => [a.event.question, a.replaces]);
+/** His answer has begun, and they've had this long to read it. */
+const answered = (ms = 3000) => { state = { ...state, loop: { ...state.loop, asking: false } }; changed(); vi.advanceTimersByTime(ms); };
 /** Pressed for a moment, and the microphone has opened. */
-const answered = () => { state = { ...state, loop: { ...state.loop, asking: false } }; };
 const listen = () => { talk.down(); talk.up(); voices.at(-1)!.onLevel(0); };
 
 beforeEach(() => {
@@ -40,6 +41,7 @@ beforeEach(() => {
       asked.push({ event, replaces, seen: !!seen });
       const key = `q${asked.length}`;
       state = { ...state, popover: null, pen: null, asks: [{ key } as SessionState["asks"][0]], loop: { ...state.loop, asking: true } }; // as the real one does
+      changed();
       return key;
     },
   };
@@ -86,6 +88,18 @@ describe("a sentence becomes a question", () => {
     answered();
     say(["Thanks, and why?", "done"]);
     expect(questions().at(-1)).toEqual(["Thanks, and why?", undefined]);
+  });
+
+  it("together with the last one, when he has only just begun to answer: nobody has read that yet", () => {
+    listen();
+    say(["What happens when the camera", "done"]);
+    answered(1500);
+    say(["is", "hearing"], ["is moved?", "done"]);
+    expect(questions()).toEqual([["What happens when the camera", undefined], ["What happens when the camera is moved?", "q1"]]);
+    answered(1500);
+    state = { ...state, currentId: "n2" };
+    say(["And what's this?", "done"]);
+    expect(asked[2]).toMatchObject({ event: { nodeId: "n2", question: "And what's this?" }, replaces: undefined });
   });
 
   it("one after the other, for as long as they talk, and also the last words after the key has come up", () => {

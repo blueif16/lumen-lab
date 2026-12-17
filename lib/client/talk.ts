@@ -45,6 +45,8 @@ export interface Talk {
 const HOLD_MS = 350;
 /** While it's held: how often we look whether the window is still the one in use. Its coming up isn't heard from another one. */
 const LOOK_MS = 250;
+/** Nobody has read an answer yet that came up this short a time ago. */
+const UNREAD_MS = 2000;
 
 /** One sentence, from its first word until it's surely over. */
 interface Sentence {
@@ -77,9 +79,12 @@ export function createTalk(store: TalkStore, listen: (options: VoiceOptions) => 
   /* what they say */
 
   let step = { id: "", since: 0 };
+  let thinking = { on: false, since: 0 };
   store.subscribe(() => {
-    const id = currentStep(store.getState().loop)?.id ?? "";
+    const { loop } = store.getState();
+    const id = currentStep(loop)?.id ?? "";
     if (id !== step.id) step = { id, since: Date.now() };
+    if (loop.asking !== thinking.on) thinking = { on: loop.asking, since: Date.now() };
   });
   const isExplaining = () => {
     const now = currentStep(store.getState().loop);
@@ -97,11 +102,12 @@ export function createTalk(store: TalkStore, listen: (options: VoiceOptions) => 
   let last: Sentence | null = null;
   /**
    * People pause in the middle of a sentence, longer than any end of a sentence can wait. So while he's only thinking about
-   * the last one, more words belong to it, and both are asked together.
+   * the last one, or has only just begun to answer, more words belong to it, and both are asked together.
    */
   function unanswered(): string | null {
-    const { loop, asks } = store.getState();
-    return last?.asked && loop.asking && asks.at(-1)?.key === last.asked.key ? last.asked.question : null;
+    const { asks, currentId } = store.getState();
+    if (!last?.asked || asks.at(-1)?.key !== last.asked.key || last.spot?.nodeId !== currentId) return null;
+    return thinking.on || Date.now() - thinking.since < UNREAD_MS ? last.asked.question : null;
   }
 
   function ask(sentence: Sentence, words: string) {
