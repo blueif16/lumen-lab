@@ -58,14 +58,18 @@ export function You({ talk, asked, isThinking, onClose, under }: YouProps) {
     <div data-you={heard ? "hearing" : asked ? "asked" : "listening"} className={cx(line, "flex items-start gap-2.5")}>
       {on ? <span className="mt-px grid size-6 shrink-0 place-items-center rounded-full bg-you"><Icon name="mic" size={15} /></span>
         : <span aria-hidden className="w-1 shrink-0 self-stretch rounded-full bg-you" />}
-      {/* A long sentence keeps its end in view, because that's where the new words come. */}
-      <div className="flex max-h-[6.9em] min-w-0 flex-1 flex-col justify-end overflow-hidden leading-snug [overflow-wrap:anywhere]">
-        {/* Whatever was heard so far, the student first needs to know that nothing gets through. */}
-        <div className={cx((late || (!heard && !asked)) && "text-ink-dim")}>
-          {late ? words.late : heard || asked || words.listening}
-          {!late && (heard ? over : isThinking) && <Dots />}
+      {late || heard || !asked ? (
+        // A long sentence keeps its end in view, because that's where the new words come.
+        <div className="flex max-h-[6.9em] min-w-0 flex-1 flex-col justify-end overflow-hidden leading-snug [overflow-wrap:anywhere]">
+          {/* Whatever was heard so far, the student first needs to know that nothing gets through. */}
+          <div className={cx((late || !heard) && "text-ink-dim")}>{late ? words.late : heard || words.listening}{!late && heard && over && <Dots />}</div>
         </div>
-      </div>
+      ) : (
+        <div className="flex min-w-0 flex-1 items-end leading-snug [overflow-wrap:anywhere]">
+          <div className="line-clamp-5 min-w-0">{asked}</div>
+          {isThinking && <Dots className="mb-[0.45em] ml-2 shrink-0" />}
+        </div>
+      )}
     </div>
   );
 }

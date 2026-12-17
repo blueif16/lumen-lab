@@ -1,29 +1,33 @@
 // Drives the real page in headless Chromium against the mock API and saves screenshots. Run it by hand:
-//   pnpm tsx tests/deck/drive.ts http://localhost:3000 /some/folder [scenario]
+//   pnpm tsx tests/deck/drive.ts http://localhost:3000 /some/folder [scenario,…] [size,…]
 import { strict as assert } from "node:assert";
 import { mkdirSync, readFileSync } from "node:fs";
 import { chromium, type Browser, type Page } from "playwright";
-import { PRESET_OUTPUT } from "../../lib/interactions";
 
-const [base = "http://localhost:3000", out = "/tmp/deck-shots", only] = process.argv.slice(2);
+const [base = "http://localhost:3000", out = "/tmp/deck-shots", only, sizes] = process.argv.slice(2);
 mkdirSync(out, { recursive: true });
 const mock = readFileSync(new URL("./mock-api.js", import.meta.url), "utf8");
 const SIZES = { xl: [1920, 1080], lg: [1440, 900], sm: [1280, 720] } as const;
 type SizeName = keyof typeof SIZES;
 
-interface Options { dense?: boolean; marks?: [number[], "answer" | "slides" | "nothing"][]; pace?: number; fail?: string; update?: boolean; pendingOnLoad?: number; answer?: string }
-async function open(browser: Browser, size: SizeName, options: Options = {}) {
+/** For the pretend server, see the top of mock-api.js. `reduced`: the student has asked for less motion. */
+interface Options { teaching?: boolean; dense?: boolean; marks?: [number[], "answer" | "slides" | "nothing"][]; pace?: number; fail?: string; update?: boolean; pendingOnLoad?: number; reduced?: boolean }
+async function open(browser: Browser, size: SizeName, { reduced, ...options }: Options = {}) {
   const [width, height] = SIZES[size];
-  const context = await browser.newContext({ viewport: { width, height } });
+  const context = await browser.newContext({ viewport: { width, height }, reducedMotion: reduced ? "reduce" : "no-preference" });
   const page = await context.newPage();
   const problems: string[] = [];
   page.on("pageerror", (e) => problems.push(e.message));
   page.on("console", (m) => { if (m.type() === "error") problems.push(m.text()); });
-  await page.addInitScript({ content: `window.__mock = ${JSON.stringify({ ...options, output: PRESET_OUTPUT })};\n${mock}` });
+  await page.addInitScript({ content: `window.__mock = ${JSON.stringify(options)};\n${mock}` });
   await page.goto(`${base}/learn/demo`);
   await page.getByRole("button", { name: "Next slide" }).waitFor();
   await page.waitForTimeout(700);
-  const shot = (name: string) => page.screenshot({ path: `${out}/${size}-${name}.png` });
+  const shot = async (name: string) => {
+    // After he has moved: halfway there, a picture shows nothing.
+    await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== "running" || a.effect!.getComputedTiming().iterations === Infinity), null, { timeout: 3000 }).catch(() => {});
+    await page.screenshot({ path: `${out}/${size}-${name}.png` });
+  };
   return { page, shot, problems, close: () => context.close() };
 }
 
@@ -64,8 +68,16 @@ async function drag(page: Page, [x0, y0, x1, y1]: number[]) {
 }
 const title = (page: Page) => page.locator("div:not([inert]) > div iframe:not([inert])").first().getAttribute("title");
 const dialog = (page: Page) => page.getByRole("dialog");
-const bubble = (page: Page) => page.getByRole("group", { name: "Study companion" });
-const companion = (page: Page) => page.getByRole("button", { name: "Chat with your study companion" });
+const bubble = (page: Page) => page.locator("[data-bubble]");
+const him = (page: Page) => page.locator("[data-guide]");
+/** What was sent to the server with each question, oldest first. */
+const asked = (page: Page) => page.evaluate(() => (window as unknown as { __calls: { url: string; body: Record<string, unknown> }[] }).__calls.filter((c) => c.url.endsWith("/ask")).map((c) => c.body));
+const says = (page: Page, words: string, timeout = 9000) => bubble(page).getByText(words).first().waitFor({ timeout });
+const ask = async (page: Page, question: string) => {
+  await page.keyboard.press("/");
+  await page.keyboard.type(question);
+  await page.keyboard.press("Enter");
+};
 type Box = { x: number; y: number; width: number; height: number };
 const apart = (a: Box, b: Box) => a.x >= b.x + b.width - 0.5 || b.x >= a.x + a.width - 0.5 || a.y >= b.y + b.height - 0.5 || b.y >= a.y + a.height - 0.5;
 const onPage = (slide: Box, [x0, y0, x1, y1]: number[]): Box =>
@@ -90,6 +102,72 @@ const scenarios: Record<string, (browser: Browser, size: SizeName) => Promise<vo
     await shot("last");
     const calls = await page.evaluate(() => (window as unknown as { __calls: { url: string }[] }).__calls.map((c) => c.url));
     assert(calls.every((c) => c.endsWith("/tree")), `unexpected calls: ${calls}`);
+    assert.deepEqual(problems, []);
+    await close();
+  },
+
+  /** Teaching: steps and back, an answer beside the lesson and the way back to it, a short answer on its own, offers, and a drop. */
+  async teaching(browser, size) {
+    const { page, shot, problems, close } = await open(browser, size, { teaching: true, pace: 0.3 });
+    const [w, h] = SIZES[size];
+    const inView = async (what: string) => {
+      const b = (await bubble(page).boundingBox())!;
+      assert(b.x >= 0 && b.y >= 0 && b.x + b.width <= w && b.y + b.height <= h - 48, `${what}: the bubble is cut off`);
+    };
+    const back = () => bubble(page).getByRole("button", { name: "Back" });
+    await says(page, "Every weight in this network is a random number");
+    assert(!(await back().count()) || await back().isDisabled(), "back from the very first step");
+    await shot("teach-1");
+    await page.keyboard.press("ArrowRight");
+    await says(page, "Training changes each one");
+    assert(await back().isEnabled());
+
+    // An answer beside the lesson, and Resume beside him back to it.
+    await ask(page, "why is that?");
+    await page.locator("[data-you=asked]").waitFor();
+    await says(page, "Good question.");
+    await page.locator("[data-resume]").waitFor();
+    await inView("answer");
+    await shot("teach-2-answer");
+    await page.locator("[data-resume]").click();
+    await says(page, "Training changes each one");
+    assert.equal(await page.locator("[data-resume]").count(), 0);
+
+    // A short answer stands alone: a way back, none forward.
+    await ask(page, "ok, and the slope?");
+    await says(page, "It's how steep the curve is at that point.");
+    assert.equal(await bubble(page).getByRole("button", { name: "Next" }).count(), 0);
+    assert(await back().isEnabled());
+    await shot("teach-3-short");
+
+    // What he offers are buttons, and picking one asks it.
+    await ask(page, "I'm stuck");
+    await says(page, "Then take one idea at a time.");
+    await page.keyboard.press("ArrowRight");
+    await says(page, "What would help you most now?");
+    await inView("offers");
+    await shot("teach-4-offers");
+    await bubble(page).getByRole("button", { name: "Test me" }).click();
+    await says(page, "Suppose every slope were exactly one");
+    assert.equal((await asked(page)).at(-1)!.source, "option");
+    await bubble(page).getByRole("button", { name: "It would stay the same" }).click();
+    await page.locator("[data-reply=right]").waitFor();
+    await shot("teach-5-chosen");
+
+    // Carried onto something on the slide, he asks what about it.
+    const [x0, y0, x1, y1] = await wordsAt(page, "The nudge is the gradient");
+    const g = (await him(page).boundingBox())!;
+    await page.mouse.move(g.x + g.width / 2, g.y + g.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(g.x + g.width / 2 + 20, g.y + g.height / 2 - 10, { steps: 3 });
+    await page.mouse.move(...(await point(page, (x0 + x1) / 2, (y0 + y1) / 2)), { steps: 8 });
+    await page.mouse.up();
+    await says(page, "What would you like to know about this?");
+    const dropped = (await asked(page)).at(-1)!;
+    assert.equal(dropped.source, "drop");
+    assert.match((dropped.selection as { text: string }).text, /The nudge is the gradient/);
+    await inView("drop");
+    await shot("teach-6-drop");
     assert.deepEqual(problems, []);
     await close();
   },
@@ -124,7 +202,7 @@ const scenarios: Record<string, (browser: Browser, size: SizeName) => Promise<vo
     await close();
   },
 
-  /** A typed question with a chip: status, placeholders, streaming answer, and the slides to open when the student wants to. */
+  /** A typed question with a chip: he thinks, answers in his own bubble step by step, and the answer stays with the slide. */
   async asking(browser, size) {
     const { page, shot, problems, close } = await open(browser, size);
     await page.keyboard.press("ArrowRight");
@@ -132,97 +210,58 @@ const scenarios: Record<string, (browser: Browser, size: SizeName) => Promise<vo
     await dialog(page).waitFor();
     await page.keyboard.type("where does 0.25 come from?");
     await page.getByRole("button", { name: "Why does this matter?" }).click();
-    await page.getByText("Reading your question").waitFor({ timeout: 100 });
+    await page.locator("[data-you=asked]").waitFor({ timeout: 500 });
     await shot("ask-1-thinking");
-    await page.getByText("Answering + building 2 slides").waitFor();
-    await page.waitForTimeout(900);
-    await shot("ask-2-streaming");
-    const sent = await page.evaluate(() => (window as unknown as { __calls: { url: string; body: unknown }[] }).__calls.find((c) => c.url.endsWith("/ask"))!.body);
-    assert.equal((sent as { question: string }).question, "where does 0.25 come from?");
-    assert.equal((sent as { preset: string }).preset, "why");
-    await page.getByRole("button", { name: "Open slide 2.b" }).waitFor();
-    await page.waitForTimeout(2500);
-    assert.equal(await title(page), "Why gradients vanish");
-    assert.equal(await bubble(page).count(), 0);
-    await shot("ask-3-ready");
-    await page.getByRole("button", { name: "Open slide 2.a" }).click();
-    assert.match((await title(page))!, /^Ten layers/);
-    await page.waitForTimeout(150);
-    await shot("ask-3-opened");
+    const [sent] = await asked(page);
+    assert.equal(sent.question, "where does 0.25 come from?");
+    assert.equal(sent.preset, "why");
+    await says(page, "Good question.");
+    await shot("ask-2-first");
+    // The first step goes on by itself. Then the arrows lead through the rest, and back.
+    await says(page, "a quarter at best");
     await page.keyboard.press("ArrowRight");
-    await page.waitForTimeout(150);
-    await shot("ask-4-second");
-    await page.keyboard.press("ArrowUp");
-    await page.waitForTimeout(200);
+    await says(page, "a sixteenth is left");
+    await page.keyboard.press("ArrowRight");
+    await says(page, "you have a millionth");
+    assert.equal(await bubble(page).getByRole("button", { name: "Next" }).count(), 0, "the answer is over, so there's no way forward");
+    await shot("ask-3-last");
+    await page.keyboard.press("ArrowLeft");
+    await says(page, "a sixteenth is left");
+    assert.equal(await title(page), "Why gradients vanish");
     await page.getByRole("button", { name: "2 answers" }).click();
     await page.waitForTimeout(150);
     await shot("answers-list");
-    await page.getByRole("button", { name: "2 answers" }).click();
-    await page.getByRole("button", { name: "Your answer is here. 2 new slides are ready: Why does this matter? where does 0.25 come from?" }).click();
-    await page.getByRole("button", { name: "Open slide 2.a" }).waitFor();
+    await page.getByRole("region", { name: "2 answers" }).getByRole("button", { name: /where does 0\.25 come from\?/ }).click();
+    await page.getByText("you have a millionth").first().waitFor();
     await page.waitForTimeout(250);
     await shot("answer-reopened");
     assert.deepEqual(problems, []);
     await close();
   },
 
-  /** What finishes out of sight: the companion says so, once, without moving the student or taking the keyboard. */
-  async companion(browser, size) {
+  /** What finishes out of sight: he says so once, in his bubble, without moving the student or taking the keyboard. */
+  async news(browser, size) {
     const { page, shot, problems, close } = await open(browser, size);
-    const [w, h] = SIZES[size];
-    const slide = await slideBox(page);
-    const idle = (await companion(page).boundingBox())!;
-    assert(apart(idle, slide) && idle.x + idle.width <= w && idle.y + idle.height <= h, "the companion is on the slide");
-    await page.keyboard.press("/");
-    await page.getByRole("button", { name: "Show me visually" }).click();
-    await page.waitForTimeout(900);
-    await shot("slides-only");
-    await page.keyboard.press("ArrowRight");
+    await ask(page, "draw it for me");
+    await says(page, "I'm making you a slide");
+    await page.getByRole("button", { name: "Next slide" }).click();
     await page.evaluate(() => (document.querySelector("div:not([inert]) > div iframe:not([inert])") as HTMLIFrameElement).focus());
-    await bubble(page).waitFor();
+    await says(page, "I made slide 1.d for you");
     assert.equal(await title(page), "Why gradients vanish");
     assert.equal(await page.evaluate(() => document.activeElement?.tagName), "IFRAME");
-    await page.waitForTimeout(250);
-    assert.match(await bubble(page).innerText(), /I made slide 1\.d for you: Ten layers, number by number/);
     assert.equal(await page.getByRole("status").filter({ hasText: "I made slide 1.d" }).count(), 1);
     const said = (await bubble(page).boundingBox())!;
+    const [w, h] = SIZES[size];
     assert(said.x >= 0 && said.x + said.width <= w && said.y + said.height <= h - 48, "the bubble is cut off");
-    console.log(`      bubble ${Math.round(said.width)}x${Math.round(said.height)}`);
-    await shot("companion-says");
-    // It stops by itself, and the dot stays.
-    await bubble(page).waitFor({ state: "detached", timeout: 14_000 });
-    assert.equal(await page.locator("[data-unread]").count(), 1);
-    await shot("companion-dot");
-    await companion(page).click();
-    await page.locator("[data-news]").waitFor();
-    assert.equal(await page.locator("[data-unread]").count(), 0);
     await page.waitForTimeout(250);
-    await shot("companion-chat");
-    await page.locator("[data-news]").getByRole("button", { name: "Open it" }).click();
-    assert.match((await title(page))!, /^Ten layers/);
-    await page.keyboard.press("Escape");
-
-    // Two questions about two slides, finishing together.
+    await shot("news");
+    await bubble(page).getByRole("button", { name: "Open it" }).click();
+    assert.equal(await title(page), "The gradient, layer by layer");
+    // Told once: back where it was asked, he doesn't bring it up again.
     await page.keyboard.press("ArrowUp");
-    await page.keyboard.press("/");
-    await page.getByRole("button", { name: "Explain simpler" }).click();
-    await page.keyboard.press("/");
-    await page.getByRole("button", { name: "Quiz me" }).click();
-    await page.keyboard.press("ArrowRight");
-    await page.keyboard.press("ArrowRight");
-    await bubble(page).getByText("I made slide").waitFor();
-    await bubble(page).getByText("I answered your question on slide 1.").waitFor();
-    assert.equal(await bubble(page).count(), 1);
-    await page.waitForTimeout(250);
-    await shot("companion-both");
-    await bubble(page).getByRole("button", { name: "Read it" }).click();
+    await page.waitForTimeout(400);
     assert.equal(await title(page), "What a network learns");
-    await page.getByText("That's why the first layers learn so slowly.").waitFor();
-    assert.equal(await bubble(page).count(), 0, "it talks over the open card");
-    await page.keyboard.press("Escape");
-    await bubble(page).getByRole("button", { name: "Not now" }).click();
-    assert.equal(await page.locator("[data-unread]").count(), 0);
-    assert.equal(await title(page), "What a network learns");
+    assert.equal(await bubble(page).getByText("I made slide 1.d").count(), 0);
     assert.deepEqual(problems, []);
     await close();
   },
@@ -322,7 +361,7 @@ const scenarios: Record<string, (browser: Browser, size: SizeName) => Promise<vo
     await close();
   },
 
-  /** A marker from the moment of asking to the result, with the card closed all the while. */
+  /** A marker from the moment of asking to the result. */
   async markerLife(browser, size) {
     const { page, shot, problems, close } = await open(browser, size);
     await page.keyboard.press("ArrowRight");
@@ -332,67 +371,33 @@ const scenarios: Record<string, (browser: Browser, size: SizeName) => Promise<vo
     await page.keyboard.press("Enter");
     const marker = page.getByRole("button", { name: /: really\?$/ });
     await marker.waitFor();
-    await page.keyboard.press("Escape");
     const seen: string[] = [];
-    for (let i = 0; i < 160 && seen.at(-1) !== "Your answer is here. 2 new slides are ready"; i++) {
+    for (let i = 0; i < 160 && !seen.at(-1)?.startsWith("Your answer is here"); i++) {
       const words = (await marker.getAttribute("title"))!;
       if (words !== seen.at(-1)) { seen.push(words); await shot(`marker-life-${seen.length}`); }
       await page.waitForTimeout(50);
     }
     console.log("      marker:", seen.join(" > "));
     assert.equal(seen[0], "Working on it");
-    assert.equal(seen.at(-1), "Your answer is here. 2 new slides are ready");
+    assert(seen.at(-1)!.startsWith("Your answer is here"));
     assert.equal(await title(page), "Why gradients vanish");
-    assert.equal(await bubble(page).count(), 0);
-    assert.equal(await page.getByRole("status").filter({ hasText: "2 new slides are ready" }).count(), 1);
     assert.deepEqual(problems, []);
     await close();
   },
 
-  /** A chip on its own is answered at once: every status line that can be seen, frame by frame. */
-  async statusLine(browser, size) {
-    for (const [chip, pace] of [["Explain simpler", 1], ["Show me visually", 1]] as const) {
-      const { page, close } = await open(browser, size, { pace });
-      await page.keyboard.press("/");
-      await dialog(page).waitFor();
-      // As text: tsx adds a helper to named functions that doesn't exist inside the page.
-      await page.evaluate(`{
-        const log = window.__lines = [];
-        const look = () => {
-          const line = document.querySelector("[role=region] [role=status]");
-          const words = line?.querySelector("span + span");
-          const text = !line ? "(none)" : words && getComputedStyle(words).opacity === "0" ? "(icon only)" : line.innerText.trim();
-          if (text !== log.at(-1)?.text) log.push({ text, at: performance.now() });
-          requestAnimationFrame(look);
-        };
-        look();
-      }`);
-      await page.getByRole("button", { name: chip }).click();
-      await page.waitForTimeout(1500);
-      const lines = await page.evaluate(() => (window as unknown as { __lines: { text: string; at: number }[] }).__lines);
-      const shown = lines.map((l, i) => `${l.text} ${i + 1 < lines.length ? Math.round(lines[i + 1].at - l.at) : "…"}ms`);
-      console.log(`      ${chip}:`, shown.join(" > "));
-      assert(!lines.some((l) => l.text.includes("Reading")), "the wait for the router flashed up");
-      await close();
-    }
-  },
-
-  /** With reduced motion nothing moves by itself, also while something is being made. */
+  /** With reduced motion nothing moves by itself: not while he thinks, nor while he makes a slide. */
   async still(browser, size) {
     if (size !== "lg") return;
-    const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, reducedMotion: "reduce" });
-    const page = await context.newPage();
-    await page.addInitScript({ content: `window.__mock = ${JSON.stringify({ output: PRESET_OUTPUT })};\n${mock}` });
-    await page.goto(`${base}/learn/demo`);
-    await page.waitForTimeout(900);
-    await drag(page, [0.04, 0.42, 0.45, 0.5]);
-    await page.keyboard.type("really?");
-    await page.keyboard.press("Enter");
-    await page.waitForTimeout(1200);
-    const moving = await page.evaluate(() => document.getAnimations().filter((a) => a.playState === "running" && a.effect!.getComputedTiming().iterations === Infinity).length);
-    assert.equal(moving, 0);
-    await page.screenshot({ path: `${out}/${size}-still.png` });
-    await context.close();
+    const { page, shot, close } = await open(browser, size, { reduced: true });
+    const moving = () => page.evaluate(() => document.getAnimations().filter((a) => a.playState === "running" && a.effect!.getComputedTiming().iterations === Infinity).map((a) => `${(a as CSSAnimation).animationName} on ${((a.effect as KeyframeEffect).target as Element)?.outerHTML.slice(0, 200)}`));
+    await ask(page, "draw it for me");
+    await page.locator("[data-you=asked]").waitFor();
+    assert.deepEqual(await moving(), [], "something moves while he thinks");
+    await says(page, "I'm making you a slide");
+    await page.waitForTimeout(300);
+    assert.deepEqual(await moving(), [], "something moves while he makes a slide");
+    await shot("still");
+    await close();
   },
 
   /** The chat: pushes the deck, shows history, and takes questions about the whole slide. */
@@ -412,14 +417,16 @@ const scenarios: Record<string, (browser: Browser, size: SizeName) => Promise<vo
     await shot("chat-streaming");
     await page.waitForTimeout(3500);
     await shot("chat-done");
-    // Another question while the first one's slides are still being built: the older one reports back further down.
+    // A slide that's ready after two more questions: he tells it further down, where the student is reading.
+    await page.keyboard.type("can you draw that?");
+    await page.keyboard.press("Enter");
+    await page.waitForTimeout(1600);
     await page.keyboard.type("and a loss?");
     await page.keyboard.press("Enter");
     await page.waitForTimeout(700);
     await page.keyboard.type("and a weight?");
     await page.keyboard.press("Enter");
     await page.locator("[data-news=slides]").waitFor();
-    assert.equal(await bubble(page).count(), 0);
     await page.waitForTimeout(300);
     await shot("chat-news");
     const log = (await page.getByRole("log").boundingBox())!;
@@ -439,7 +446,8 @@ const scenarios: Record<string, (browser: Browser, size: SizeName) => Promise<vo
     const body = await page.evaluate(() => (window as unknown as { __calls: { url: string; body: { source: string; selection: unknown } }[] }).__calls.find((c) => c.url.endsWith("/ask"))!.body);
     assert.equal(body.source, "chat");
     assert.deepEqual(body.selection, { kind: "slide", bbox: null, text: "" });
-    await page.keyboard.press("Escape");
+    // One layer at a time: what he's telling, the answer he shows, then the chat.
+    for (let i = 0; i < 3 && await page.getByRole("log").count(); i++) await page.keyboard.press("Escape");
     assert.equal(await page.getByRole("log").count(), 0);
     assert.deepEqual(problems, []);
     await close();
@@ -466,30 +474,28 @@ const scenarios: Record<string, (browser: Browser, size: SizeName) => Promise<vo
     await close();
   },
 
-  /** Too many questions, a refusal, a broken connection, and a slide that fails its render check. */
+  /** Too many questions, a refusal, an error, a broken connection, and a slide that fails its render check. */
   async trouble(browser, size) {
-    for (const [fail, text] of [["tooMany", "That's a lot of questions"], ["refused", "didn't get through"], ["error", "didn't get through"]]) {
+    for (const [fail, text] of [["tooMany", "That's a lot of questions"], ["refused", "didn't work out"], ["error", "didn't work out"]]) {
       const { page, shot, close } = await open(browser, size, { fail });
-      await page.keyboard.press("/");
-      await page.keyboard.type("why?");
-      await page.keyboard.press("Enter");
-      await page.getByText(text).waitFor();
+      await ask(page, "why?");
+      await says(page, text);
       await shot(`trouble-${fail}`);
-      await page.getByRole("button", { name: "Try again" }).click();
-      await page.getByText("Reading your question").waitFor();
+      await bubble(page).getByRole("button", { name: "Try again" }).click();
+      await page.waitForFunction(() => (window as unknown as { __calls: { url: string }[] }).__calls.filter((c) => c.url.endsWith("/ask")).length === 2);
       await close();
     }
+    // The rest of the answer is picked up from the session.
     const lost = await open(browser, size, { fail: "lost" });
-    await lost.page.keyboard.press("/");
-    await lost.page.getByRole("button", { name: "Explain simpler" }).click();
-    await lost.page.getByText("That's why the first layers learn so slowly.").waitFor({ timeout: 9000 });
-    await lost.page.getByRole("button", { name: "Make this a slide" }).waitFor();
+    await ask(lost.page, "explain why");
+    await says(lost.page, "Good question.");
+    await lost.page.getByRole("img", { name: "Step 1 of 4" }).waitFor({ timeout: 12_000 });
+    await lost.shot("trouble-lost");
     await lost.close();
 
     const broken = await open(browser, size, { fail: "render" });
-    await broken.page.keyboard.press("/");
-    await broken.page.getByRole("button", { name: "Show me visually" }).click();
-    await broken.page.getByRole("button", { name: "Open slide 1.d" }).waitFor({ timeout: 9000 });
+    await ask(broken.page, "draw it for me");
+    await broken.page.waitForFunction(() => (window as unknown as { __calls: { url: string }[] }).__calls.some((c) => c.url.endsWith("/repair")), null, { timeout: 12_000 });
     const repairs = await broken.page.evaluate(() => (window as unknown as { __calls: { url: string; body: { reason: string; issues: unknown[] } }[] }).__calls.filter((c) => c.url.endsWith("/repair")));
     assert.equal(repairs.length, 1);
     assert.equal(repairs[0].body.reason, "check");
@@ -539,8 +545,8 @@ const scenarios: Record<string, (browser: Browser, size: SizeName) => Promise<vo
     await page.waitForTimeout(100);
     assert.equal(await page.locator("textarea").inputValue(), "");
     assert.equal(await page.evaluate(() => document.activeElement?.tagName), "TEXTAREA");
-    // From the text box through the chips with the arrows, without leaving the slide.
-    await page.keyboard.press("Tab");
+    // Through the chips with the arrows, without leaving the slide.
+    await dialog(page).getByRole("button", { name: "Explain simpler" }).focus();
     await page.keyboard.press("ArrowRight");
     assert.match((await page.evaluate(() => document.activeElement?.textContent))!, /Why does this matter\?$/);
     assert.equal(await title(page), "Why gradients vanish");
@@ -657,8 +663,9 @@ const scenarios: Record<string, (browser: Browser, size: SizeName) => Promise<vo
 const browser = await chromium.launch();
 let failed = 0;
 for (const size of Object.keys(SIZES) as SizeName[]) {
+  if (sizes && !sizes.split(",").includes(size)) continue;
   for (const [name, scenario] of Object.entries(scenarios)) {
-    if (only && !only.split(",").includes(name)) continue;
+    if (only && only !== "all" && !only.split(",").includes(name)) continue;
     try {
       await scenario(browser, size);
       console.log(`ok    ${size} ${name}`);

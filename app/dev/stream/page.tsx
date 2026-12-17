@@ -4,7 +4,6 @@ import type { Metadata } from "next";
 import { connection } from "next/server";
 import games from "@/app/design/games/games.json";
 import { Deck } from "@/components/deck/Deck";
-import { PRESET_OUTPUT } from "@/lib/interactions";
 
 export const metadata: Metadata = { title: "The companion, without a model" };
 
@@ -18,7 +17,7 @@ export default async function StreamPage({ searchParams }: PageProps<"/dev/strea
   const { pace, game } = await searchParams;
   const sample = games.games.find((g) => g.template === (game ?? "game_sort"));
   const mock = await readFile(path.join(process.cwd(), "tests/deck/mock-api.js"), "utf8");
-  const options = { teaching: true, reply: "stream", pace: Number(pace) || 1, output: PRESET_OUTPUT, game: sample && { title: sample.title, template: sample.template, html: sample.html } };
+  const options = { teaching: true, pace: Number(pace) || 1, game: sample && { title: sample.title, template: sample.template, html: sample.html } };
   // Before the page's own code, and from the start every time. Nothing here comes from the student.
   const setup = `for (const k of ["loop", "position"]) localStorage.removeItem("learnease:" + k + ":demo"); window.__mock = ${JSON.stringify(options).replaceAll("<", "\\u003c")};\n${mock}`;
   return (
