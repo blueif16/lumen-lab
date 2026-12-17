@@ -70,11 +70,12 @@ export function readStep(raw: unknown, { targets, playing }: StepRules): NewStep
   return { ...step.data, anchors: [...new Set([at, to, check && find])].filter((t): t is Target => !!t) };
 }
 
-// What the model is held to while it writes. Only the shape: the limits are checked afterwards. `from` is for the model alone:
-// having to say where a fact comes from keeps it from making up reasons.
+// What the model is held to while it writes. Only the shape: the limits are checked afterwards. `added` comes after
+// `say` because the model judges a finished sentence far better than one it is about to write. The page can't show it yet:
+// LessonStep has no field for it.
 const thing = z.string().nullable();
 const wireStep = z.object({
-  at: thing, move: shape.move, to: thing, from: z.enum(["course", "beyond"]), say: z.string(), face: shape.face, pace: shape.pace,
+  at: thing, move: shape.move, to: thing, say: z.string(), added: z.string().nullable(), face: shape.face, pace: shape.pace,
   check: z.object({ at: z.string(), right: z.string(), wrong: z.string() }).nullable(),
 });
 const SCHEMAS = {
