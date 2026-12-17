@@ -1,8 +1,6 @@
 "use client";
 import { useRef, useState, type ReactNode } from "react";
 import { Banner } from "@/components/deck/Banner";
-import { Companion } from "@/components/deck/Companion";
-import { CompanionFace } from "@/components/deck/CompanionFace";
 import "@/components/deck/deck.css";
 import { Markers } from "@/components/deck/Markers";
 import { NodeState } from "@/components/deck/NodeState";
@@ -15,7 +13,7 @@ import { Mascot, MascotStyle } from "@/components/guide/Mascot";
 import { MascotPicker } from "@/components/guide/MascotPicker";
 import { BoardButton } from "@/components/course/ui";
 import { BranchEndBar } from "@/components/tree/BranchEndBar";
-import type { Exchange, NewsLine, SlideCard } from "@/lib/client/session-store";
+import type { Exchange, SlideCard } from "@/lib/client/session-store";
 import { SILENT } from "@/lib/client/talk";
 import { copy } from "@/lib/copy";
 import { DEFAULT_LOOK, FACES, type Answer, type BBox, type Preset, type TreeNode } from "@/lib/types";
@@ -49,7 +47,6 @@ const ASKED: [string, Exchange][] = [
   ["Both", asked("4", row(3), "example", { answer: "ready", cards: [slide("ready", "4.c", "")] })],
   ["Didn't work", asked("5", row(4), "quiz", { phase: "failed" })],
 ];
-const NEWS: NewsLine[] = [{ kind: "slides", slides: ["b2"], items: [{ id: "x", key: "3", kind: "slides", slides: ["b2"], by: "companion", state: "new", after: null } as unknown as NewsLine["items"][number]] }];
 const COLOURS = [["bg-you", "You: asking, what you pointed at, where you are"], ["bg-answer", "A written answer"], ["bg-slide", "A new slide, and going on"], ["bg-failed", "Didn't work"], ["bg-companion", "The companion"]];
 const FACES_SHOWN = [...FACES, "thinking"] as const;
 const none = () => {};
@@ -96,12 +93,6 @@ export function Parts() {
           <ul className="mt-6 flex flex-wrap gap-5">{FACES_SHOWN.map((f) => <li key={f} className="grid justify-items-center gap-2 text-[13px] capitalize"><Mascot face={f} size={56} />{f}</li>)}</ul>
           <div className="mt-6 flex flex-wrap items-center gap-8"><Mascot key={look.shape} face="attentive" speaking size={44} /><Mascot face="curious" side="left" size={44} /><span className="rounded-md bg-ink p-4"><Mascot face="pleased" size={44} /></span><span className="h-8 w-24 rounded-md border-[3px] border-companion" /></div>
         </MascotStyle>
-      </Part>
-      <Part title="Companion in the corner (until the cursor is in)">
-        <div className="flex items-center gap-6">{(["idle", "working", "speaking"] as const).map((m) => <CompanionFace key={m} mood={m} size={44} />)}</div>
-        <div className="mt-24 flex justify-end pr-2">
-          <Companion lines={NEWS} working={false} unread chatOpen={false} talk={[]} nodes={NODES} onChat={none} onAct={none} onNotNow={none} onQuiet={none} />
-        </div>
       </Part>
       <div className="md:col-span-2">
         <Part title="Progress"><div className="overflow-hidden rounded-card border border-line"><Progress nodes={NODES} currentId={at} onJump={setAt} /></div></Part>
