@@ -4,7 +4,7 @@
 import { nextId, parentId, pathTo, prevId } from "../client/tree";
 import { isGame } from "../formats";
 import type {
-  FrameTarget, Lesson, LessonPlace, LessonStep, Move, Play, TrailEvent, TrailRequest, TreeNode,
+  FrameTarget, Lesson, LessonPlace, LessonStep, Move, Play, StepAct, TrailEvent, TrailRequest, TreeNode,
 } from "../types";
 
 /** With no next step after this long, the companion stops thinking. */
@@ -339,6 +339,9 @@ export function replyTo(s: LoopState): string | null {
   return step.act?.type === "choose" ? step.act.options[s.picked ?? -1]?.reply ?? null : step.check?.[s.reply] ?? null;
 }
 
+/** He has asked them something, or has something to choose from, so he waits. What else a step does goes at its own pace. */
+const WAITS: StepAct["type"][] = ["choose", "offer", "go", "reply"];
+
 /** How long until the current step goes on by itself. null: it waits for the student. */
 export function stayMs(s: LoopState): number | null {
   const step = currentStep(s);
@@ -351,8 +354,7 @@ export function stayMs(s: LoopState): number | null {
     const said = replyTo(s);
     return s.reply === "right" && said ? readingMs(said) : null;
   }
-  // It waits for an answer, or has something to choose from.
-  if (step.act && step.act.type !== "make") return null;
+  if (step.act && WAITS.includes(step.act.type)) return null;
   return step.pace === "auto" && s.row < MAX_AUTO ? readingMs(step.say) : null;
 }
 
@@ -408,8 +410,11 @@ export function findTarget(step: Pick<LessonStep, "anchors">, n: number | null, 
 export interface Aim { move: Move; at: FrameTarget | null; to: FrameTarget | null }
 const NOWHERE: Aim = { move: "none", at: null, to: null };
 
-/** What the companion does over the slide during a step, with everything checked against what is really there. */
-export function aimOf(step: LessonStep, targets: FrameTarget[] | undefined, told?: FrameTarget[]): Aim {
+/**
+ * What the companion does over the slide during a step, with everything checked against what is really there. A mark of the act
+ * "draw" is the same with the step's anchors: aimOf({ ...mark, anchors: step.anchors }, …).
+ */
+export function aimOf(step: Pick<LessonStep, "move" | "at" | "to" | "anchors">, targets: FrameTarget[] | undefined, told?: FrameTarget[]): Aim {
   if (step.move === "none" || !targets) return NOWHERE;
   const at = findTarget(step, step.at, targets, told);
   if (!at) return NOWHERE;
@@ -547,7 +552,7 @@ function putAside(s: LoopState, theirs: Lesson, passed = false): LoopState {
 const close = (s: LoopState, asides: Lesson[]): LoopState => ({ ...s, closed: [...new Set([...s.closed, ...asides.map((l) => l.id)])] });
 
 /** The step of this slide's own lesson where they are, or where they left it. */
-export function whereInLesson(s: LoopState, nodeId: string): string | null {
+function whereInLesson(s: LoopState, nodeId: string): string | null {
   const isOwn = (id: string | null | undefined): id is string => !!s.lessons[nodeId]?.steps.some((x) => x.id === id);
   const place = s.places[nodeId];
   const at = s.home?.nodeId === nodeId ? s.home.stepId : place?.stepId;

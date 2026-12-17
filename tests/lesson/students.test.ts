@@ -1,12 +1,13 @@
 // Simulated students. Each one does whatever comes to mind while lessons arrive late, in pieces, broken, twice or never, and
-// changes arrive in the wrong order. They ask, ask again before the answer is there, and go back to the lesson. After everything that happens, the things that must always be true are checked.
+// changes arrive in the wrong order. They ask, ask again before the answer is there, and go back to the lesson. After everything
+// that happens, the things that must always be true are checked.
 // A failing run prints its seed and what was done. To run only that one: SEED=123 pnpm vitest run tests/lesson/students
 import { describe, expect, it } from "vitest";
 import {
-  aimOf, currentStep, initialLoop, isLeading, isSameStep, lessonsToAsk, loop, memoryOf, openAside, standing, stayMs, stepsAt, streamOf, tapMeans, trackOf,
+  aimOf, currentStep, initialLoop, isSameStep, lessonsToAsk, loop, memoryOf, openAside, standing, stayMs, stepsAt, streamOf, tapMeans, trackOf,
   type LoopAction, type LoopMemory, type LoopState,
 } from "../../lib/lesson/loop";
-import type { FrameTarget, Lesson, LessonPlace, LessonStep, TreeNode } from "../../lib/types";
+import type { FrameTarget, Lesson, LessonPlace, LessonStep, StepAct, TreeNode } from "../../lib/types";
 import { branch, node } from "../deck/fixtures";
 import { anchor, step, target } from "./fixtures";
 
@@ -56,10 +57,11 @@ class World {
     const { d } = this;
     const on = this.slides.get(nodeId)!;
     const [at, to] = [d.pick(on), d.pick(on)];
+    const act = d.pick([{ type: "reply" }, { type: "choose", options: [{ label: "Yes", reply: "Right.", right: true }, { label: "No", reply: "Look again.", right: false }] }, { type: "remember", text: "Likes pumps" }] as const);
     const pace = this.hasty ? "auto" : d.pick(["press", "press", "auto", "auto", "click"] as const);
     return step(`s${++this.ids}`, {
       say: `Something about ${at.text}, number ${this.ids}`, move: d.pick(["point", "ring", "underline", "trace", "spotlight"] as const), at: at.n, to: to.n, pace, detour,
-      check: pace === "click" ? { n: to.n, right: "Yes.", wrong: "No." } : null, anchors: [at, to].map(anchor),
+      check: pace === "click" ? { n: to.n, right: "Yes.", wrong: "No." } : null, anchors: [at, to].map(anchor), ...(d.chance(0.1) && { act: structuredClone(act) as StepAct }),
     });
   }
 
@@ -168,6 +170,8 @@ function simulate(seed: number) {
     if (stream?.aside) expect([track.aside, s.teaching ? !!s.home : !track.canResume]).toEqual([true, true]);
     const isOwnSlide = w.nodes.find((n) => n.id === s.nodeId)?.kind === "trunk";
     if (stream && !stream.aside && isOwnSlide && s.home && step !== currentStep(before)) expect([before.wants, currentStep(before)?.act?.type], "he took them there").toContain("go");
+    // When he has asked them something, he waits.
+    if (a.type === "time" && ["reply", "choose"].includes(currentStep(before)?.act?.type ?? "") && before.reply !== "right") expect(step).toBe(currentStep(before));
     // An answer never runs on into the lesson by itself.
     if (a.type === "time" && streamNow(before)?.aside) expect(stream?.id, "stays in the answer").toBe(streamNow(before)!.id);
     // Only what they asked last takes over the bubble. With "next" they get whatever comes next.

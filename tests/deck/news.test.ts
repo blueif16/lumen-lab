@@ -111,14 +111,14 @@ describe("a marker, with events in every legal order", () => {
 });
 
 describe("who tells the student, with events in every legal order", () => {
-  const closed: Action = { type: "closeReply" };
+  const card: Action = { type: "openReply", key: "k1" };
   const away: Action = { type: "goto", nodeId: "n5" };
   const cases: [string, Selection, Action[], "marker" | "companion" | null][] = [
-    ["nobody, when the card is open", spot(), [], null],
-    ["the marker, when the card was closed on the same slide", spot(), [closed], "marker"],
+    ["the marker, on the same slide", spot(), [], "marker"],
+    ["nobody, when they've opened its card", spot(), [card], null],
     ["the companion, on another slide", spot(), [away], "companion"],
-    ["nobody, for the whole slide with its card open", whole, [], null],
-    ["the companion, for the whole slide with its card closed", whole, [closed], "companion"],
+    ["the companion, for the whole slide", whole, [], "companion"],
+    ["nobody, for the whole slide when they've opened its card", whole, [card], null],
   ];
   it.each(cases)("%s", (_, selection, then, by) => {
     for (const order of orders) {
@@ -139,9 +139,9 @@ describe("who tells the student, with events in every legal order", () => {
 
   it("puts it in the conversation instead of a bubble while the chat is open", () => {
     const chat: Action = { type: "panel", panel: "chat", open: true };
-    const inView = run(begin(whole, chat), ...finish);
-    expect(inView.news).toEqual([]);
-    const older = run(begin(whole, chat), asked(whole, "k2", "chat"), ...finish);
+    const inView = run(opened(), chat, asked(whole, "k1", "chat"), e({ type: "accepted", eventId: "e1" }));
+    expect(run(inView, ...finish).news).toEqual([]);
+    const older = run(inView, asked(whole, "k2", "chat"), ...finish);
     expect(speaking(older)).toEqual([]);
     expect(older.news).toMatchObject([{ key: "k1", by: "companion", state: "read", after: "k2" }]);
   });

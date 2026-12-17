@@ -50,7 +50,10 @@ beforeEach(() => {
       if (trailStatus === 204) trail.push(JSON.parse(String(init!.body)));
       return new Response(null, { status: trailStatus });
     }
-    if (path === "/api/prefs") { prefs.push(JSON.parse(String(init!.body))); return Response.json({}); }
+    if (path === "/api/prefs") {
+      if (init?.body) prefs.push(JSON.parse(String(init.body)));
+      return Response.json(prefs.at(-1) ?? tree.prefs);
+    }
     return Response.json({});
   });
 });
@@ -337,9 +340,8 @@ describe("questions in the loop", () => {
     expect(only().ask).not.toHaveProperty("lesson");
   });
 
-  it("are answered on the slide: the card makes way for the new step, and the lesson goes on after it", async () => {
+  it("are answered on the slide, and no card opens: the new step is there at once, and the lesson goes on after it", async () => {
     await ask([plan]);
-    expect(store.getState().reply).not.toBeNull();
     asks[0].send({ type: "lesson.changed", lesson: longer(), after: "s1" }, { type: "done", eventId: "e1" });
     await wait();
     expect(store.getState().reply).toBeNull();
@@ -359,13 +361,12 @@ describe("questions in the loop", () => {
     expect(outcome(only()).state).toBe("shown");
   });
 
-  it("keep their card when there are words to read as well", async () => {
+  it("have their words in the chat as well", async () => {
     const text = answer("a1", "n1", "e1", { status: "ready", text: "Because" });
     await ask([{ type: "answer.started", answer: text }, { type: "answer.done", answer: text }, { type: "lesson.changed", lesson: longer(), after: "s1" }, { type: "done", eventId: "e1" }]);
-    expect(store.getState().reply).not.toBeNull();
-    expect(at()).toBe("n1 s1");
-    store.dispatch({ type: "closeReply" });
+    expect(store.getState().reply).toBeNull();
     expect(at()).toBe("n1 s3");
+    expect(only().answer?.text).toBe("Because");
   });
 
   it("say it didn't work when the change doesn't fit the lesson any more", async () => {
@@ -432,8 +433,10 @@ describe("the switch", () => {
     expect(at()).toBe("n1");
     store.teach({ type: "next" });
     expect(at()).toBe("n1");
+    await wait();
     store.setPrefs({ teaching: true });
     expect(at()).toBe("n1 s1");
+    await wait();
     expect(prefs.map((p) => p.teaching)).toEqual([false, true]);
   });
 

@@ -10,7 +10,7 @@ import { FORMAT_INFO, formatOf } from "../formats";
 import { drawingOf } from "../ink";
 import { nearestOn, needsRouter, PRESET_OUTPUT, type PresetOutput } from "../interactions";
 import {
-  currentStep, initialLoop, isLeading, loop, openAside, streamOf, trackOf, whereInLesson, type LoopAction, type LoopContext, type LoopState,
+  currentStep, initialLoop, isLeading, loop, openAside, streamOf, trackOf, type LoopAction, type LoopContext, type LoopState,
 } from "../lesson/loop";
 import { AskError, streamAsk } from "./ask-stream";
 import { createTeaching, readMemory, type Memory } from "./teaching";
@@ -296,13 +296,7 @@ function lessonChanged(s: SessionState, run: AskRun, e: Extract<AskStreamEvent, 
   const next = teach(s, { type: "changed", lesson: e.lesson, after: e.after }, now);
   const took = next.loop.lessons[nodeId]?.version === version || nodeId in next.loop.behind;
   if (!took || !next.loop.teaching) return next;
-  const only = (r: AskRun) => !r.nodeIds.length && !s.nodes.some((n) => n.answers.some((a) => a.eventId === r.eventId));
-  return {
-    ...patchRun(next, run.key, () => ({ shown: true })),
-    shown: run.eventId ? withId(next.shown, run.eventId) : next.shown,
-    // Its card has nothing more to say, and the companion can only show it once the card is gone.
-    reply: next.reply === run.key && only(run) ? null : next.reply,
-  };
+  return { ...patchRun(next, run.key, () => ({ shown: true })), shown: run.eventId ? withId(next.shown, run.eventId) : next.shown };
 }
 
 function applyStream(s: SessionState, run: AskRun, e: AskStreamEvent, now: number): SessionState {
@@ -466,7 +460,9 @@ function merge(s: SessionState, theirs: SessionView, now: number): SessionState 
   const live = Object.fromEntries(
     Object.entries(s.live).filter(([id]) => nodes.some((n) => n.answers.some((a) => a.id === id && a.status === "streaming"))),
   );
-  let next: SessionState = mergeAsks({ ...s, info, nodes, live }, view.asks, now);
+  // Their switches are this page's own. What he has noted about them comes from the server.
+  const prefs = view.prefs && view.prefs.wishes !== s.prefs.wishes ? { ...s.prefs, wishes: view.prefs.wishes } : s.prefs;
+  let next: SessionState = mergeAsks({ ...s, info, nodes, live, prefs }, view.asks, now);
   for (const node of settled) next = slideSettled(next, node);
   // What an answer had before it broke off is still worth having.
   for (const lesson of view.lessons ?? []) if (lesson.status !== "failed" || lesson.aside) next = teach(next, { type: "lesson", lesson, passed: isPassed(next, lesson) }, now);
@@ -1034,6 +1030,11 @@ export function createSessionStore(sessionId: string): SessionStore {
     }
   }
 
+  async function sync() {
+    const view = await api<SessionView>(`${path}/tree`).catch(() => null);
+    if (view && !stopped) dispatch({ type: "synced", view, now: Date.now() });
+  }
+
   let pollTimer: ReturnType<typeof setTimeout> | null = null;
   let polls = 0;
   function schedulePoll() {
@@ -1041,10 +1042,9 @@ export function createSessionStore(sessionId: string): SessionStore {
     if (!needsPolling(state)) { polls = 0; return; }
     pollTimer = setTimeout(async () => {
       polls++;
-      const view = await api<SessionView>(`${path}/tree`).catch(() => null);
+      await sync();
       pollTimer = null;
       if (stopped) return;
-      if (view) dispatch({ type: "synced", view, now: Date.now() });
       for (const r of state.asks) {
         if (r.phase === "recovering" && Date.now() - (lostAt.get(r.key) ?? r.at) > RECOVER_MS && !(r.eventId && hasTrace(state, r.eventId))) {
           dispatch({ type: "askFailed", key: r.key, reason: "failed" });
@@ -1072,15 +1072,14 @@ export function createSessionStore(sessionId: string): SessionStore {
     teaching.retry();
   }
 
-  /** What the server should know about the moment they asked: where the lesson stood, what can be pointed at, and whether he was cut short. */
-  function standsAt({ nodeId, source }: AskEvent): Pick<AskEvent, "lesson" | "targets" | "cut"> {
+  /** What the server should know about the moment they asked: the step he was on, in the lesson or in an answer, and what can be pointed at. */
+  function standsAt({ nodeId }: AskEvent): Pick<AskEvent, "lesson" | "targets"> {
     const { loop } = state;
-    const { id: lessonId, version } = loop.lessons[nodeId] ?? {};
-    const stepId = loop.teaching && nodeId === state.currentId && currentStep(loop) ? whereInLesson(loop, nodeId) : null;
+    const step = nodeId === state.currentId ? currentStep(loop) : null;
+    const stream = step && streamOf(loop, nodeId, step.id);
     return {
-      ...(lessonId && version !== undefined && stepId && { lesson: { lessonId, version, stepId } }),
+      ...(stream && { lesson: { lessonId: stream.id, version: stream.version, stepId: step.id } }),
       ...(loop.targets[nodeId] && { targets: loop.targets[nodeId].map(({ n, kind, text }) => ({ n, kind, text })) }),
-      ...(source === "voice" && trackOf(loop, contextOf(state, Date.now())).more && { cut: true }),
     };
   }
 
@@ -1152,6 +1151,9 @@ export function createSessionStore(sessionId: string): SessionStore {
       }
       flush();
       dispatch({ type: "stream", key, event: e });
+      // The server has added it to their wishes, and the page still has the old ones.
+      const isNoted = (l: Lesson) => l.steps.some((x) => x.act?.type === "remember");
+      if (e.type === "done" && asidesOf(state).some((l) => l.aside!.eventId === e.eventId && isNoted(l))) void sync();
     };
 
     freeConnection();
@@ -1267,11 +1269,15 @@ export function createSessionStore(sessionId: string): SessionStore {
     dispatch({ type: "refreshing", on: false });
   }
 
+  /** One after the other, so that the last one is the one that stays. */
+  let saving: Promise<unknown> = Promise.resolve();
   function setPrefs(changes: Partial<Prefs>) {
-    const prefs = { ...state.prefs, ...changes };
-    dispatch({ type: "prefs", prefs });
-    // When the server can't be reached, the switch still counts for this visit.
-    void fetch("/api/prefs", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(prefs) }).catch(() => {});
+    dispatch({ type: "prefs", prefs: { ...state.prefs, ...changes } });
+    saving = saving.then(async () => {
+      // He may have noted something since the page last looked, here or in another window. Only their own words replace that.
+      const { wishes } = "wishes" in changes ? changes : await api<Prefs>("/api/prefs");
+      await fetch("/api/prefs", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...state.prefs, wishes }) });
+    }).catch(() => { /* When the server can't be reached, the switch still counts for this visit. */ });
   }
 
   return {

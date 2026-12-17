@@ -210,10 +210,10 @@ describe("reloads and lost connections", () => {
 });
 
 describe("errors and retries", () => {
-  it("shows a failed question in its card, and has the companion say so when the card isn't on screen", () => {
+  it("has the companion say that a question didn't work, wherever the student is, until it's asked again", () => {
     const s = run(ask(start()), { type: "askFailed", key: "k1", reason: "tooMany" });
     expect(s.asks[0]).toMatchObject({ phase: "failed", error: "tooMany" });
-    expect(s.news).toEqual([]);
+    expect(s.news).toMatchObject([{ key: "k1", kind: "failed", by: "companion", state: "new" }]);
     const away = run(ask(start()), { type: "goto", nodeId: "n5" }, { type: "askFailed", key: "k1", reason: "failed" });
     expect(away.news).toMatchObject([{ key: "k1", kind: "failed", by: "companion", state: "new" }]);
     const again = run(away, { type: "asked", key: "k2", event: askOn("n4"), at: 2, replaces: "k1" });
