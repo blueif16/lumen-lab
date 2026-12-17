@@ -278,6 +278,17 @@ describe("the trail", () => {
     expect(at()).toBe("n1 s2");
   });
 
+  it("in a browser that hasn't seen the session: waits on the furthest slide they've begun, at their step", async () => {
+    tree = view(trunk, {
+      prefs: { teaching: true, off: [] }, lessons: [lesson("n1", ["s1"]), lesson("n2", ["s1", "s2"])],
+      places: [{ nodeId: "n2", lessonId: "l-n2", stepId: "s2", done: false }, { nodeId: "n1", lessonId: "l-n1", stepId: "s1", done: true }],
+    });
+    await open();
+    expect([at(), loopNow().resumes]).toEqual(["n2", true]);
+    store.teach({ type: "goto", nodeId: "n2", teach: true });
+    expect(at()).toBe("n2 s2");
+  });
+
   it("leaves out what the server refuses, so the rest gets through", async () => {
     const warned = vi.spyOn(console, "warn").mockImplementation(() => {});
     trailStatus = 400;

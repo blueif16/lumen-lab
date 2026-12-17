@@ -307,7 +307,8 @@ export type TapMeaning =
 export function tapMeans(s: LoopState, node: TreeNode, boxOpen: boolean, onSomething: boolean): TapMeaning {
   if (!s.teaching || boxOpen) return onSomething ? "ask" : "close";
   if (isAsking(s)) return "check";
-  return isGame(node.template) && !s.finished.includes(node.id) ? "nothing" : "next";
+  // They tap the cards to play, and after the end to look at them again. Neither means "go on".
+  return isGame(node.template) && (onSomething || !s.finished.includes(node.id)) ? "nothing" : "next";
 }
 
 /* ---------- changes to a lesson ---------- */
