@@ -8,12 +8,13 @@ let lines: Line[];
 let up: boolean;
 let hears: string[];
 let end: string | null;
+let late: boolean[];
 let mic: { piece: (n: number) => void; gone: () => void; open: boolean };
 let voice: Voice;
 
 beforeEach(() => {
   vi.useFakeTimers();
-  [lines, up, hears, end] = [[], true, [], null];
+  [lines, up, hears, end, late] = [[], true, [], null, []];
   vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
     if (!up) throw new TypeError("refused");
     const id = /voice\/(\d+)/.exec(url)?.[1];
@@ -45,7 +46,7 @@ afterEach(() => {
 const ms = (n: number) => vi.advanceTimersByTimeAsync(n);
 async function start(microphone?: () => Promise<() => void>) {
   voice = startVoice({
-    courseId: null, onLevel: () => {}, onEnd: (why) => { end = why; },
+    courseId: null, onLevel: () => {}, onLate: (is) => late.push(is), onEnd: (why) => { end = why; },
     onWords: ({ text, stage }) => hears.push(`${text} (${stage})`),
   }, microphone ?? (async (onPiece, onGone) => {
     mic = { piece: (n) => { if (mic.open) onPiece(new Int16Array([n]).buffer); }, gone: onGone, open: true };
@@ -78,10 +79,11 @@ describe("the sound", () => {
     lines[0].close();
     await talk(30);
     expect(hears).toEqual(["What is (hearing)", "What is (done)"]);
+    expect(late).toEqual([true]); // and it says so
     up = true;
     await talk(20);
     expect(lines[0].got.concat(lines[1].got)).toEqual(upTo(1, 53));
-    expect(end).toBe(null);
+    expect([end, late]).toEqual([null, [true, false]]);
   });
 
   it("goes on when only the server's ear is gone, as after ten minutes", async () => {
@@ -90,6 +92,7 @@ describe("the sound", () => {
     lines[0].ok = false;
     await talk(20);
     expect(lines[0].got.concat(lines[1].got)).toEqual(upTo(1, 23));
+    expect(late).toEqual([]); // making it again is too quick to mention
   });
 
   it("says so when the connection doesn't come back, or never came", async () => {

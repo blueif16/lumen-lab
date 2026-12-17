@@ -5,7 +5,7 @@ import { VoiceTest } from "./VoiceTest";
 
 export const metadata: Metadata = { title: "Talk to the companion" };
 
-/** Only for trying whether speech works here. It isn't connected to the companion in the deck yet. */
+/** For trying speech on its own, without the deck: every sentence that would be asked becomes a line in a list. */
 export default async function VoicePage() {
   await connection();
   const courses = listCourses();

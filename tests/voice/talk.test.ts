@@ -21,8 +21,9 @@ let page: { hidden: boolean; focused: boolean; hasFocus: () => boolean; addEvent
 
 const say = (...said: [string, Stage][]) => { for (const [text, stage] of said) voices.at(-1)!.onWords({ type: "words", text, stage }); };
 const questions = () => asked.map((a) => [a.event.question, a.replaces]);
+/** His answer has begun, and they've had this long to read it. */
+const answered = (ms = 3000) => { state = { ...state, loop: { ...state.loop, asking: false } }; changed(); vi.advanceTimersByTime(ms); };
 /** Pressed for a moment, and the microphone has opened. */
-const answered = () => { state = { ...state, loop: { ...state.loop, asking: false } }; };
 const listen = () => { talk.down(); talk.up(); voices.at(-1)!.onLevel(0); };
 
 beforeEach(() => {
@@ -34,12 +35,14 @@ beforeEach(() => {
   const store: TalkStore = {
     getState: () => state, subscribe: (f) => { changed = f; return () => {}; },
     teach: (what) => { did.push(what.type === "choose" ? `choose ${what.option}` : what.type); },
+    pick: (option) => { did.push(`pick ${option.label}`); },
     dispatch: (a) => { did.push(a.type === "goto" ? `goto ${a.nodeId}${a.teach ? " teach" : ""}` : a.type); },
     frame: () => ({}) as never, look: async () => ({ text: "seen" }),
     ask: (event, replaces, seen) => {
       asked.push({ event, replaces, seen: !!seen });
       const key = `q${asked.length}`;
       state = { ...state, popover: null, pen: null, asks: [{ key } as SessionState["asks"][0]], loop: { ...state.loop, asking: true } }; // as the real one does
+      changed();
       return key;
     },
   };
@@ -86,6 +89,18 @@ describe("a sentence becomes a question", () => {
     answered();
     say(["Thanks, and why?", "done"]);
     expect(questions().at(-1)).toEqual(["Thanks, and why?", undefined]);
+  });
+
+  it("together with the last one, when he has only just begun to answer: nobody has read that yet", () => {
+    listen();
+    say(["What happens when the camera", "done"]);
+    answered(1500);
+    say(["is", "hearing"], ["is moved?", "done"]);
+    expect(questions()).toEqual([["What happens when the camera", undefined], ["What happens when the camera is moved?", "q1"]]);
+    answered(1500);
+    state = { ...state, currentId: "n2" };
+    say(["And what's this?", "done"]);
+    expect(asked[2]).toMatchObject({ event: { nodeId: "n2", question: "And what's this?" }, replaces: undefined });
   });
 
   it("one after the other, for as long as they talk, and also the last words after the key has come up", () => {
@@ -183,8 +198,26 @@ describe("when he has asked them something", () => {
     say(["it would vanish", "maybe"]);
     expect(did).not.toContain("choose 1");
     say(["it would vanish.", "done"], ["Go back.", "done"], ["I have no idea", "done"]);
-    expect(did.filter((d) => d !== "touched")).toEqual(["choose 1", "choose 0"]);
-    expect(questions()).toEqual([["I have no idea", undefined]]);
+    answered();
+    say(["The second one, I think.", "done"], ["The last one.", "done"], ["The fifth one.", "done"]);
+    expect(did.filter((d) => d !== "touched")).toEqual(["choose 1", "choose 0", "choose 1", "choose 1"]);
+    expect(questions()).toEqual([["I have no idea", undefined], ["The fifth one.", undefined]]);
+  });
+
+  it("once they've got it right, the words of an answer are a question", () => {
+    asks({ type: "choose", options: [{ label: "The tap", right: true, reply: "Yes." }, { label: "The tank", right: false, reply: "No." }] });
+    state = { ...state, loop: { ...state.loop, reply: "right" } };
+    listen();
+    say(["The tank.", "done"]);
+    expect(questions()).toEqual([["The tank.", undefined]]);
+  });
+
+  it("what he offers to say is picked by its words or its place", () => {
+    asks({ type: "offer", options: [{ label: "Go slower", question: "Can we go slower?", format: null }, { label: "Just continue", question: null, format: null }] });
+    listen();
+    say(["Okay, go slower.", "done"], ["The second one.", "done"], ["Why?", "done"]);
+    expect(did.filter((d) => d !== "touched")).toEqual(["pick Go slower", "pick Just continue"]);
+    expect(questions()).toEqual([["Why?", undefined]]);
   });
 });
 

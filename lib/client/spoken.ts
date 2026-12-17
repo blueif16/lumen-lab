@@ -67,8 +67,71 @@ const SAID: Record<SpokenCommand, string[]> = {
     "open het, open hem, maak open, open de dia",
   ],
 };
-/** Said before or after a command, these change nothing. */
-const ASIDE = "please, ok, okay, now, no, yes, so, and, um, uh, por favor, vale, s'il te plaît, s'il vous plaît, d'accord, bitte, gut, कृपया, प्लीज़, пожалуйста, ладно, お願いします, per favore, va bene, alsjeblieft, oké";
+/** One of the answers he gives to pick from, by its place: the first to the fourth, and the last. */
+const PLACES = [
+  [
+    "first, the first, first one, the first one, number one, option one, number 1, option 1, the top one",
+    "el primero, la primera, primero, primera, la primera opción, el número uno",
+    "le premier, la première, premier, première, la première réponse, numéro un",
+    "der erste, die erste, das erste, erste, die erste Antwort, Nummer eins",
+    "पहला, पहली, पहला वाला, पहली वाली, पहला विकल्प",
+    "первый, первая, первое, первый вариант, номер один",
+    "o primeiro, a primeira, primeiro, primeira, a primeira opção, número um",
+    "最初, 最初の, 最初のやつ, 一番目, 1番目, 1番, 一つ目, 1つ目",
+    "il primo, la prima, primo, prima, la prima risposta, numero uno",
+    "de eerste, het eerste, eerste, nummer een, nummer één",
+  ],
+  [
+    "second, the second, second one, the second one, number two, option two, number 2, option 2",
+    "el segundo, la segunda, segundo, segunda, la segunda opción, el número dos",
+    "le deuxième, la deuxième, deuxième, le second, la seconde, numéro deux",
+    "der zweite, die zweite, das zweite, zweite, Nummer zwei",
+    "दूसरा, दूसरी, दूसरा वाला, दूसरी वाली, दूसरा विकल्प",
+    "второй, вторая, второе, второй вариант, номер два",
+    "o segundo, a segunda, segundo, segunda, a segunda opção, número dois",
+    "二番目, 2番目, 2番, 二つ目, 2つ目",
+    "il secondo, la seconda, secondo, seconda, numero due",
+    "de tweede, het tweede, tweede, nummer twee",
+  ],
+  [
+    "third, the third, third one, the third one, number three, option three, number 3, option 3",
+    "el tercero, la tercera, tercero, tercera, la tercera opción, el número tres",
+    "le troisième, la troisième, troisième, numéro trois",
+    "der dritte, die dritte, das dritte, dritte, Nummer drei",
+    "तीसरा, तीसरी, तीसरा वाला, तीसरी वाली, तीसरा विकल्प",
+    "третий, третья, третье, третий вариант, номер три",
+    "o terceiro, a terceira, terceiro, terceira, a terceira opção, número três",
+    "三番目, 3番目, 3番, 三つ目, 3つ目",
+    "il terzo, la terza, terzo, terza, numero tre",
+    "de derde, het derde, derde, nummer drie",
+  ],
+  [
+    "fourth, the fourth, fourth one, the fourth one, number four, option four, number 4, option 4",
+    "el cuarto, la cuarta, cuarto, cuarta, la cuarta opción, el número cuatro",
+    "le quatrième, la quatrième, quatrième, numéro quatre",
+    "der vierte, die vierte, das vierte, vierte, Nummer vier",
+    "चौथा, चौथी, चौथा वाला, चौथी वाली, चौथा विकल्प",
+    "четвёртый, четвёртая, четвёртое, четвёртый вариант, номер четыре",
+    "o quarto, a quarta, quarto, quarta, a quarta opção, número quatro",
+    "四番目, 4番目, 4番, 四つ目, 4つ目",
+    "il quarto, la quarta, quarto, quarta, numero quattro",
+    "de vierde, het vierde, vierde, nummer vier",
+  ],
+  [
+    "last, the last, last one, the last one, the bottom one",
+    "el último, la última, último, última",
+    "le dernier, la dernière, dernier, dernière",
+    "der letzte, die letzte, das letzte, letzte",
+    "आखिरी, आख़िरी, आखिरी वाला, अंतिम",
+    "последний, последняя, последнее",
+    "o último, a última, último, última",
+    "最後, 最後の, 最後のやつ",
+    "l'ultimo, l'ultima, ultimo, ultima",
+    "de laatste, het laatste, laatste",
+  ],
+];
+/** Said before or after a command or an answer, these change nothing. */
+const ASIDE = "please, ok, okay, now, no, yes, so, and, um, uh, i think, it's, maybe, por favor, vale, creo que, s'il te plaît, s'il vous plaît, d'accord, je crois, bitte, gut, ich glaube, कृपया, प्लीज़, मुझे लगता है, пожалуйста, ладно, думаю, お願いします, acho que, per favore, va bene, credo, alsjeblieft, oké, ik denk";
 
 /** Only the words, so that two ways of writing down the same sentence are the same. */
 export const plain = (text: string) =>
@@ -76,6 +139,7 @@ export const plain = (text: string) =>
 
 const list = (phrases: string) => phrases.split(",").map(plain);
 const MEANS = new Map((Object.keys(SAID) as SpokenCommand[]).flatMap((c) => SAID[c].flatMap((line) => list(line).map((phrase) => [phrase, c] as const))));
+const PLACE = new Map(PLACES.flatMap((lines, i) => lines.flatMap((line) => list(line).map((phrase) => [phrase, i === PLACES.length - 1 ? -1 : i] as const))));
 const aside = list(ASIDE).join("|");
 const AROUND = new RegExp(`^(?:(?:${aside})(?: |$))+|(?: (?:${aside}))+$`, "g");
 
@@ -84,4 +148,12 @@ export function commandIn(sentence: string): SpokenCommand | null {
   const parts = sentence.split(/[.,;:!?…।。、！？]/).map((part) => plain(part).replace(AROUND, "").replace(/^(.+?)(?: \1)+$/, "$1")).filter(Boolean);
   const commands = parts.map((part) => MEANS.get(part) ?? null);
   return commands.includes(null) ? null : commands.at(-1) ?? null;
+}
+
+/** Which of the answers on offer the sentence is: its words, or its place ("the second one"). -1: none of them. */
+export function answerIn(sentence: string, labels: string[]): number {
+  const said = plain(sentence).replace(AROUND, "");
+  const named = labels.findIndex((label) => plain(label) === said);
+  const at = PLACE.get(said);
+  return named >= 0 || at === undefined ? named : at < 0 ? labels.length - 1 : at < labels.length ? at : -1;
 }

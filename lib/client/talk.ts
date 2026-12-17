@@ -4,7 +4,7 @@ import type { FrameSelection, Selection, VoiceEvent } from "@/lib/types";
 import { drawingOf } from "../ink";
 import { currentStep, isLeading, readingMs } from "../lesson/loop";
 import { WHOLE_SLIDE, type SessionStore } from "./session-store";
-import { commandIn, plain } from "./spoken";
+import { answerIn, commandIn, plain } from "./spoken";
 import { nextId, prevId } from "./tree";
 import { startVoice, type Voice, type VoiceOptions } from "./voice";
 
@@ -19,10 +19,12 @@ export interface TalkState {
   words: string;
   /** It's probably over, so the companion is thinking about it. */
   over: boolean;
+  /** The microphone is open, but what they say doesn't get to the server right now. It's kept for when it does. */
+  late: boolean;
   /** Why it stopped listening by itself. Gone with the next press. PROBLEM has the words for it. */
   problem: "noMicrophone" | "failed" | "quiet" | null;
 }
-export const SILENT: TalkState = { on: false, starting: false, level: 0, words: "", over: false, problem: null };
+export const SILENT: TalkState = { on: false, starting: false, level: 0, words: "", over: false, late: false, problem: null };
 
 // COPY:
 export const PROBLEM: Record<NonNullable<TalkState["problem"]>, string> = {
@@ -45,6 +47,8 @@ export interface Talk {
 const HOLD_MS = 350;
 /** While it's held: how often we look whether the window is still the one in use. Its coming up isn't heard from another one. */
 const LOOK_MS = 250;
+/** Nobody has read an answer yet that came up this short a time ago. */
+const UNREAD_MS = 2000;
 
 /** One sentence, from its first word until it's surely over. */
 interface Sentence {
@@ -59,7 +63,7 @@ interface Sentence {
 }
 
 /** The part of the store that talking needs. */
-export type TalkStore = Pick<SessionStore, "getState" | "subscribe" | "dispatch" | "teach" | "ask" | "frame" | "look">;
+export type TalkStore = Pick<SessionStore, "getState" | "subscribe" | "dispatch" | "teach" | "ask" | "pick" | "frame" | "look">;
 
 export function createTalk(store: TalkStore, listen: (options: VoiceOptions) => Voice = startVoice): Talk {
   const page = globalThis.document as Document | undefined; // there is none in the tests
@@ -77,9 +81,14 @@ export function createTalk(store: TalkStore, listen: (options: VoiceOptions) => 
   /* what they say */
 
   let step = { id: "", since: 0 };
+  /** When he last stopped thinking about a question: his answer began, or nothing came of it. */
+  const thought = { asking: false, at: 0 };
   store.subscribe(() => {
-    const id = currentStep(store.getState().loop)?.id ?? "";
+    const { loop } = store.getState();
+    const id = currentStep(loop)?.id ?? "";
     if (id !== step.id) step = { id, since: Date.now() };
+    if (thought.asking && !loop.asking) thought.at = Date.now();
+    thought.asking = loop.asking;
   });
   const isExplaining = () => {
     const now = currentStep(store.getState().loop);
@@ -97,11 +106,12 @@ export function createTalk(store: TalkStore, listen: (options: VoiceOptions) => 
   let last: Sentence | null = null;
   /**
    * People pause in the middle of a sentence, longer than any end of a sentence can wait. So while he's only thinking about
-   * the last one, more words belong to it, and both are asked together.
+   * the last one, or has only just begun to answer, more words belong to it, and both are asked together.
    */
   function unanswered(): string | null {
-    const { loop, asks } = store.getState();
-    return last?.asked && loop.asking && asks.at(-1)?.key === last.asked.key ? last.asked.question : null;
+    const { loop, asks, currentId } = store.getState();
+    if (!last?.asked || asks.at(-1)?.key !== last.asked.key || last.spot?.nodeId !== currentId) return null;
+    return loop.asking || Date.now() - thought.at < UNREAD_MS ? last.asked.question : null;
   }
 
   function ask(sentence: Sentence, words: string) {
@@ -121,8 +131,15 @@ export function createTalk(store: TalkStore, listen: (options: VoiceOptions) => 
   function commandHere(words: string): (() => void) | null {
     const { loop, nodes, news, currentId } = store.getState();
     const act = currentStep(loop)?.act;
-    const option = act?.type === "choose" ? act.options.findIndex((o) => plain(o.label) === plain(words)) : -1;
-    if (option >= 0) return () => store.teach({ type: "choose", option });
+    // One of the answers he gives to pick from, or one of the things he offers to say: as if it had been pressed.
+    if (act?.type === "choose" && loop.reply !== "right") {
+      const option = answerIn(words, act.options.map((o) => o.label));
+      if (option >= 0) return () => store.teach({ type: "choose", option });
+    }
+    if (act?.type === "offer") {
+      const option = answerIn(words, act.options.map((o) => o.label));
+      if (option >= 0) return () => store.pick(act.options[option]);
+    }
     const command = commandIn(words);
     // He has just asked them something, so "go back" may be what they answer.
     const hasAsked = act?.type === "reply" || (act?.type === "choose" && loop.reply !== "right");
@@ -174,6 +191,7 @@ export function createTalk(store: TalkStore, listen: (options: VoiceOptions) => 
     const mine: Voice = listen({
       courseId: store.getState().info?.courseId ?? null,
       onLevel: (level) => { if (voice === mine) set({ on: true, starting: false, level }); },
+      onLate: (late) => { if (voice === mine) set({ late }); },
       onWords: (words) => {
         sentence = hear(sentence, words);
         if (isShown()) set({ words: sentence ? `${sentence.before} ${words.text}`.trim() : "", over: words.stage === "maybe" });
@@ -191,7 +209,7 @@ export function createTalk(store: TalkStore, listen: (options: VoiceOptions) => 
     const mine = voice;
     voice = null;
     mine?.stop();
-    if (mine) set({ on: false, starting: false, level: 0 });
+    if (mine) set({ on: false, starting: false, level: 0, late: false });
   }
   function onVisible() {
     if (!page?.hidden) { if (!voice) open(); }
