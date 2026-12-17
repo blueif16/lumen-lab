@@ -212,7 +212,7 @@
       words.style.width = "";
       return ratio;
     });
-    const smallest = 18 / parseFloat(getComputedStyle(all[0]).fontSize); // below this, a word breaks instead
+    const smallest = 19 / parseFloat(getComputedStyle(all[0]).fontSize); // below this, a word breaks instead
     const size = Math.max(smallest, Math.min(1, ...ratios) * 0.99);
     if (size < 0.99) cloth.style.setProperty("--words", size);
   }

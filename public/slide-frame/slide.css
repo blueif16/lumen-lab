@@ -386,6 +386,7 @@ section[data-slide] > .body:has(> .board) { grid-template: minmax(0, 1fr) auto /
 .game_gap .cloth, .game_label .cloth { grid-template-columns: minmax(0, 1fr) minmax(min-content, auto); column-gap: calc(var(--gap) * 2.4); align-items: center; }
 .sentences { display: grid; gap: calc(var(--g) * 0.7); font-size: calc(var(--t-body) * 1.14); line-height: 1.7; }
 .loose { display: grid; align-content: center; gap: calc(var(--g) * 0.45); }
+.extra { display: flex; gap: var(--gap); } /* until game.js has made cards of them */
 .game_gap .place { display: inline-grid; vertical-align: baseline; }
 .game_gap .loose { font-size: calc(var(--t-body) * 1.14); }
 .game_gap :is(.place, .card) { grid-template-columns: auto; padding: 0.22em 0.7em; line-height: 1.3; text-align: center; }

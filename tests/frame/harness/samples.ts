@@ -109,12 +109,14 @@ export const filledGames = (k: number): Record<GameTemplate, string> => {
   const why = (i: number) => `<p>${sentence(n(15), i * 7)}</p>`;
   const card = (i: number, long = 5) => `<b>${words(n(long), i * 5)}</b>`;
   const item = (i: number) => `<li>${card(i)}${why(i)}</li>`;
+  // Backwards, so that no hint has the same words in a row.
+  const missing = (at: number) => words(n(2), at).split(" ").reverse().join(" ");
   const boxes = ["flour mill", "water tank", "mixing bowl", "proving basket", "baking oven", "cooling rack"];
   return {
     game_order: slide("game_order", `<ol>${repeat(6, item)}</ol>`, head),
     game_sort: slide("game_sort", `<h3>${words(3)}</h3><ul>${repeat(4, item)}</ul><h3>${words(3, 5)}</h3><ul>${repeat(3, (i) => item(i + 4))}</ul><h3>${words(3, 11)}</h3><ul>${item(7)}</ul>`, head),
     game_match: slide("game_match", `<ul>${repeat(5, (i) => `<li>${card(i)}${card(i + 7)}${why(i)}</li>`)}</ul>`, head),
-    game_gap: slide("game_gap", `<ul>${repeat(5, (i) => `<li>${sentence(n(8), i * 3).slice(0, -1)} <b>${words(n(2), i * 4)}</b> ${words(n(5), i)}.${why(i)}</li>`)}</ul><p class="extra"><b>${words(n(2), 21)}</b><b>${words(n(2), 25)}</b></p>`, head),
+    game_gap: slide("game_gap", `<ul>${repeat(5, (i) => `<li>${sentence(n(8), i * 3).slice(0, -1)} <b>${missing(i * 4)}</b> ${words(n(5), i)}.${why(i)}</li>`)}</ul><p class="extra"><b>${missing(21)}</b><b>${missing(25)}</b></p>`, head),
     game_label: slide("game_label", `<div class="flow">${repeat(8, (i) => `<div class="box" id="b${i}"><b>${boxes[i] ?? `shelf ${i}`}</b>${i < 6 ? why(i) : `<small>${words(n(4), i)}</small>`}</div>`)}<ul class="arrows">${repeat(7, (i) => `<li data-from="b${Math.max(0, i - (i % 3 === 2 ? 1 : 0))}" data-to="b${i + 1}">${words(n(3), i * 2)}</li>`)}</ul></div>`, head),
     pop_quiz: slide("pop_quiz", `<ol>${repeat(5, (q) => `<li><h3>${sentence(n(20), q * 3)}</h3><ul>${repeat(4, (i) => `<li${i === 1 ? ' class="right"' : ""}><b>${sentence(n(8), q + i * 4)}</b><p>${sentence(n(20), q + i)}</p></li>`)}</ul></li>`)}</ol>`, head),
   };

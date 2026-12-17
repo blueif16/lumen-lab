@@ -74,17 +74,22 @@ export function textBlocks(html: string, skip: (el: Element) => boolean = () => 
     line = "";
   };
   const visit = (node: ParentNode, inSvg: boolean) => {
+    let before: Element | null = null;
     for (const c of node.childNodes) {
-      if ("value" in c) line += c.value;
-      else if (isElement(c)) {
+      if ("value" in c) {
+        line += c.value;
+        if (c.value.trim()) before = null;
+      } else if (isElement(c)) {
         if (SKIP_TEXT.has(c.tagName) || (inSvg && (c.tagName === "title" || c.tagName === "desc")) || skip(c)) continue;
         if (c.tagName === "br") { line += " "; continue; }
         const block = BLOCKS.has(c.tagName);
         if (block) flush();
         if (c.tagName === "small" && line.trim()) line += ": ";
+        if (c.tagName === "b" && before?.tagName === "b") line += " · "; // two cards, side by side
         const [from, to] = ["data-from", "data-to"].map((a) => names.get(attr(c, a) ?? ""));
         if (from && to) line = `${from} → ${to}${rawText(c).trim() && ": "}`;
         visit(c, inSvg || c.tagName === "svg");
+        before = c;
         if (block) flush();
       }
     }

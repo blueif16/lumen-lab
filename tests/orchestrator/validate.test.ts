@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { fallbackSlide } from "../../lib/agents/fallback";
+import { GAME_TEMPLATES, type GameTemplate } from "../../lib/types";
 import { checkSlide, escapeHtml, textBlocks } from "../../lib/validate";
+import { filledGames, GAMES, GAMES_ZH } from "../frame/harness/samples";
 
 const TITLE = "Why cells stay small";
 const wrap = (inner: string, attrs = 'class="concept_bullets"') =>
@@ -105,6 +107,150 @@ describe("check questions", () => {
     for (const place of [0, 1, 2, 3]) expect(at.filter((x) => x === place).length).toBeGreaterThan(3);
   });
   it("can be open, with one answer to reveal", () => expect(quiz(["Show the answer", false])).toEqual([]));
+});
+
+describe("quizzes and card games", () => {
+  /** What the repairing model is told about a game with these contents. */
+  const told = (template: GameTemplate, body: string, title = TITLE) =>
+    checkSlide(`<section data-slide class="${template}"><h1>${title}</h1><div class="body">${body}</div></section>`, { title, template }).issues.map((i) => i.message);
+  const li = (says: string, why = "Why.") => `<li><b>${says}</b><p>${why}</p></li>`;
+  const list = (...cards: string[]) => `<ul>${cards.map((c) => li(c)).join("")}</ul>`;
+  const times = (n: number, f: (i: number) => string) => Array.from({ length: n }, (_, i) => f(i)).join("");
+
+  it("are fine as the prompt shows them, when they're full, and in Chinese", () => {
+    for (const set of [GAMES, filledGames(1), GAMES_ZH]) for (const name of GAME_TEMPLATES) {
+      const { issues, template } = checkSlide(set[name], { title: null, template: name });
+      expect({ issues, template }, name).toEqual({ issues: [], template: name });
+    }
+  });
+
+  it("have no script and no handlers, because the page runs them", () => {
+    const cards = `<ol>${times(3, (i) => li(`Step ${i}`))}</ol>`;
+    expect(told("game_order", cards)).toEqual([]);
+    expect(told("game_order", `${cards}<script>let a = 1</script>`)).toEqual([expect.stringMatching(/Take the <script> out/)]);
+    expect(told("game_order", cards.replace("<b>", '<b onclick="go()">'))).toEqual([expect.stringMatching(/<b> has onclick.*Take the attribute out/)]);
+    expect(checkSlide(`<section data-slide class="game_order"><h1>${TITLE}</h1>${cards}</section>`, { title: TITLE, template: "game_order" }).issues[0].message).toMatch(/no <div class="body">/);
+  });
+
+  it("game_order: 3 to 6 whole cards that all say something else", () => {
+    const order = (...cards: string[]) => told("game_order", `<ol>${cards.join("")}</ol>`);
+    expect(order(li("a"), li("b"))).toEqual([expect.stringMatching(/^There are 2 cards, and game_order needs 3 to 6\. Add a step/)]);
+    expect(told("game_order", times(7, (i) => li(`s${i}`)))).toEqual([expect.stringMatching(/^There are 7 cards.*Take out/)]);
+    expect(order(li("a"), li("b"), "<li>c<p>Why.</p></li>")).toEqual([expect.stringMatching(/^Card 3 has no <b>/)]);
+    expect(order(li("a"), li("b"), "<li><b>c</b></li>")).toEqual([expect.stringMatching(/^Card 3 has no <p>/)]);
+    expect(order(li("Add milk"), li("Stir"), li("add  milk."))).toEqual([expect.stringMatching(/^The card "add milk\." is there twice/)]);
+    expect(order(li("x + 1"), li("x - 1"), li("x"))).toEqual([]);
+    expect(order(li("H₂O"), li("H₂"), li("O₂"))).toEqual([]);
+  });
+
+  it("game_sort: 4 to 8 cards in 2 or 3 named groups, each in one only", () => {
+    const sort = (...groups: [string, string[]][]) => told("game_sort", groups.map(([name, cards]) => `<h3>${name}</h3>${list(...cards)}`).join(""));
+    expect(sort(["A", ["1", "2"]], ["B", ["3", "4"]])).toEqual([]);
+    expect(sort(["A", ["1", "2", "3", "4"]])).toEqual([expect.stringMatching(/^There is 1 groups?, and game_sort needs 2 to 3/)]);
+    expect(sort(["A", ["1"]], ["B", ["2"]], ["C", ["3"]], ["D", ["4"]])).toEqual([expect.stringMatching(/^There are 4 groups/)]);
+    expect(sort(["A", ["1", "2"]], ["B", ["3"]])).toEqual([expect.stringMatching(/^There are 3 cards/)]);
+    expect(sort(["A", ["1", "2", "3", "4"]], ["B", []])).toEqual([expect.stringMatching(/^The group "B" has no cards/)]);
+    expect(sort(["A", ["1", "2"]], ["B", ["2", "3"]])).toEqual([expect.stringMatching(/^The card "2" is there twice\. A card goes into one group only/)]);
+    expect(sort(["A", ["1", "2"]], ["B", ["A", "3"]])).toEqual([expect.stringMatching(/^The card "A" is there twice/)]);
+    expect(sort(["A", ["1", "2"]], ["a", ["3", "4"]])).toContainEqual(expect.stringMatching(/^The group "a" is there twice/));
+    expect(told("game_sort", `${list("0")}<h3>A</h3>${list("1", "2")}<h3>B</h3>${list("3")}`)).toEqual([expect.stringMatching(/before the first <h3>/)]);
+  });
+
+  it("game_match: 3 to 5 pairs of two cards that all say something else", () => {
+    const pair = (a: string, b: string) => `<li><b>${a}</b><b>${b}</b><p>Why.</p></li>`;
+    const match = (...pairs: string[]) => told("game_match", `<ul>${pairs.join("")}</ul>`);
+    expect(match(pair("a", "1"), pair("b", "2"), pair("c", "3"))).toEqual([]);
+    expect(match(pair("a", "1"), pair("b", "2"))).toEqual([expect.stringMatching(/^There are 2 pairs/)]);
+    expect(match(pair("a", "1"), pair("b", "2"), li("c"))).toEqual([expect.stringMatching(/^Pair 3 has 1 <b>, and needs two/)]);
+    expect(match(pair("a", "1"), pair("b", "2"), pair("c", "1"))).toEqual([expect.stringMatching(/^The card "1" is there twice. Each card belongs to one pair only/)]);
+  });
+
+  it("game_gap: every word fits its own gap only, and no hint says it", () => {
+    const extra = '<p class="extra"><b>salt</b></p>';
+    const gap = (...items: string[]) => told("game_gap", `<ul>${items.map((x) => `<li>${x}</li>`).join("")}</ul>${extra}`);
+    const one = "Yeast eats <b>sugar</b>.<p>It's sweet.</p>";
+    const two = "Bread is full of <b>gas</b>.<p>Something blew it up.</p>";
+    expect(gap(one, two)).toEqual([]);
+    expect(gap(one)).toEqual([expect.stringMatching(/^There is 1 sentences?, and game_gap needs 2 to 5/)]);
+    expect(told("game_gap", `<ul><li>${one}</li><li>${two}</li></ul>`)).toEqual([expect.stringMatching(/^There are no words too many.*class="extra"/)]);
+    expect(gap(one, two.replace("gas", "sugar"))).toEqual([expect.stringMatching(/^The word "sugar" is there twice/)]);
+    expect(gap(one, two.replace("gas", "salt"))).toEqual([expect.stringMatching(/^The word "salt" is there twice/)]);
+    expect(gap(one, two.replace("Something", "Gas"))).toEqual([expect.stringMatching(/^The hint of sentence 2 says "gas"/)]);
+    expect(gap(one, two.replace("Something", "Gasoline never"))).toEqual([]);
+    expect(gap(one, "Yeast eats <b>flour</b>.<p>It's white.</p>")).toEqual([expect.stringMatching(/^Sentences 1 and 2 are the same without their missing word/)]);
+    expect(gap(one, "Yeast <b>eats</b> and <b>grows</b>.<p>No.</p>")).toEqual([expect.stringMatching(/^Sentence 2 has 2 <b>, and needs exactly one/)]);
+    expect(gap(one, "<b>Bread</b><p>No.</p>")).toEqual([expect.stringMatching(/^Sentence 2 is only a gap/)]);
+    expect(told("game_gap", `<ul><li>酵母吃<b>糖</b>。<p>它是甜的。</p></li><li>面包里有<b>气</b>。<p>空气把它吹大。</p></li></ul>${extra}`)).toEqual([expect.stringMatching(/^The hint of sentence 2 says "气"/)]);
+  });
+
+  describe("game_label", () => {
+    type Box = { id: string; note?: string; shown?: true };
+    const draw = (boxes: Box[], arrows: [string, string, string?][]) => told("game_label", `<div class="flow">${boxes.map((b) =>
+      `<div class="box" id="${b.id}"><b>The ${b.id}</b>${b.note ? `<small>${b.note}</small>` : ""}${b.shown ? "" : "<p>Why.</p>"}</div>`).join("")}<ul class="arrows">${arrows.map(([from, to, label = ""]) =>
+      `<li data-from="${from}" data-to="${to}">${label}</li>`).join("")}</ul></div>`);
+    const [a, b, c, d] = ["a", "b", "c", "d"].map((id) => ({ id }));
+    const swap = [expect.stringMatching(/could swap places, because nothing in the drawing tells them apart/)];
+
+    it("a chain says by itself which name goes where", () => expect(draw([a, b, c], [["a", "b"], ["b", "c"]])).toEqual([]));
+    it("two arms that look the same don't", () => {
+      expect(draw([a, b, c], [["a", "b"], ["a", "c"]])).toEqual(swap);
+      expect(draw([a, b, c], [["a", "b", "left"], ["a", "c", "right"]])).toEqual([]);
+      expect(draw([a, { ...b, note: "on the left" }, c], [["a", "b"], ["a", "c"]])).toEqual([]);
+      expect(draw([a, b, c, { ...d, shown: true }], [["a", "b"], ["a", "c"], ["c", "d"]])).toEqual([]);
+    });
+    it("a circle needs a fixed point, and so do two arms with more than one box", () => {
+      const circle: [string, string][] = [["a", "b"], ["b", "c"], ["c", "a"]];
+      expect(draw([a, b, c], circle)).toEqual(swap);
+      expect(draw([a, b, c, { ...d, shown: true }], [...circle, ["d", "a"]])).toEqual([]);
+      expect(draw([a, b, c, d], [["a", "b"], ["c", "d"]])).toEqual(swap);
+    });
+    it("has 3 to 6 open boxes of 8, names of their own, and arrows that lead somewhere", () => {
+      expect(draw([a, b, { ...c, shown: true }], [["a", "b"], ["b", "c"]])).toEqual([expect.stringMatching(/^There are 2 boxes with a <p>, and game_label needs 3 to 6/)]);
+      expect(draw([a, b, c], [["a", "b"], ["b", "x"]])).toContainEqual(expect.stringMatching(/^An arrow leads from "b" to "x"/));
+      expect(draw([a, b, c], [])).toContainEqual(expect.stringMatching(/no arrows/));
+      expect(draw([a, b, c], [["a", "b"], ["b", "c", "into the C"]])).toEqual([expect.stringMatching(/^"into the C" is printed in the drawing and gives the name "The c" away/)]);
+      const many = Array.from({ length: 9 }, (_, i) => ({ id: `n${i}`, ...(i > 4 && { shown: true as const }) }));
+      expect(draw(many, many.slice(1).map((n, i) => [many[i].id, n.id]))).toEqual([expect.stringMatching(/^There are 9 boxes, and 8 fit/)]);
+      expect(told("game_label", list("a", "b", "c"))).toEqual([expect.stringMatching(/no drawing/)]);
+    });
+  });
+
+  it("pop_quiz: 3 to 5 questions with one right option each, and feedback for all", () => {
+    const option = (says: string, right = false, why = "Why.") => `<li${right ? ' class="right"' : ""}><b>${says}</b>${why && `<p>${why}</p>`}</li>`;
+    const ask = (name: string, ...options: string[]) => `<li><h3>${name}</h3><ul>${options.length ? options.join("") : option("a") + option("b", true) + option("c")}</ul></li>`;
+    const quiz = (...questions: string[]) => told("pop_quiz", `<ol>${questions.join("")}</ol>`);
+    expect(quiz(ask("1?"), ask("2?"), ask("3?"))).toEqual([]);
+    expect(quiz(ask("1?"), ask("2?"))).toEqual([expect.stringMatching(/^There are 2 questions, and pop_quiz needs 3 to 5/)]);
+    expect(quiz(ask("1?"), ask("2?"), ask("2?"))).toEqual([expect.stringMatching(/^The question "2\?" is there twice/)]);
+    expect(quiz(ask("1?"), ask("2?"), ask("3?", option("a"), option("b")))).toEqual([expect.stringMatching(/^Question 3 needs exactly one option with class="right"\. None has it/)]);
+    expect(quiz(ask("1?"), ask("2?"), ask("3?", option("a", true), option("b", true)))).toEqual([expect.stringMatching(/2 have it/)]);
+    expect(quiz(ask("1?"), ask("2?"), ask("3?", option("a", true)))).toEqual([expect.stringMatching(/^Question 3 has 1 option\. Give it 3/)]);
+    expect(quiz(ask("1?"), ask("2?", option("a", true), option("b", false, "")), ask("3?"))).toEqual([expect.stringMatching(/^Option 2 of question 2 has no <p>/)]);
+    expect(quiz(ask("1?", option("a", true), option("a")), ask("2?"), ask("3?"))).toEqual([expect.stringMatching(/^In question 1, the option "a" is there twice/)]);
+  });
+
+  it("become a plain slide that tells what goes where, when they can't be repaired", () => {
+    const plain = (name: GameTemplate, brokenHtml = GAMES[name]) => fallbackSlide({ title: TITLE, text: null, parentLabel: "4", brokenHtml })!;
+    for (const name of GAME_TEMPLATES) {
+      const { html, template } = plain(name);
+      expect(checkSlide(html, { title: TITLE, template }), name).toMatchObject({ issues: [], template });
+      expect(template, name).toBe(name === "pop_quiz" ? "check_question" : "concept_bullets");
+    }
+    const lines = (name: GameTemplate, html?: string) => textBlocks(plain(name, html).html).slice(1, 4);
+    expect(lines("game_sort")).toEqual(["Floats", "Cork · Ice cube", "Sinks"]);
+    expect(lines("game_match")).toEqual(["Thermometer", "How warm it is", "Kitchen scale"]);
+    expect(lines("game_gap")).toEqual(["Yeast feeds on the sugar in the flour.", "The holes in bread are made by gas.", "From slide 4"]);
+    expect(lines("game_label")).toEqual(["Tank", "It is big enough to hold water for weeks.", "Filter"]);
+    // A question that has no right option is left out, and the next whole one is asked.
+    expect(lines("pop_quiz", GAMES.pop_quiz.replace('class="right"', ""))[0]).toBe("Where does most of the salt in the sea come from?");
+    expect(plain("pop_quiz", '<section data-slide class="pop_quiz"><h1>x</h1><div class="body"></div></section>')).toBeNull();
+    expect(fallbackSlide({ title: TITLE, text: "Water moves in. The cell bursts.", parentLabel: "4", brokenHtml: '<section data-slide class="game_sort"><h1>x</h1>' })?.points).toEqual(["Water moves in.", "The cell bursts."]);
+  });
+
+  it("read as text with the two cards of a pair apart", () => {
+    expect(textBlocks(GAMES.game_match)).toContain("Thermometer · How warm it is");
+    expect(textBlocks("<p><b>a</b> and <b>b</b></p>")).toEqual(["a and b"]);
+  });
 });
 
 describe("scripts", () => {
