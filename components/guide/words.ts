@@ -36,6 +36,8 @@ export const words = {
   /** What "I'm stuck" asks. */
   stuckAsked: "I'm stuck, what should I do?",
   listening: "I'm listening.",
+  /** Listening, but the sound doesn't get through right now. It's kept, and heard when it does. */
+  late: "The connection is slow, so I can't hear you yet. I'll catch up when it's back.",
   /** While it looks at what it was put on. */
   looking: "Let me look at this.",
   /** Why it stopped listening by itself: TalkState.problem. */

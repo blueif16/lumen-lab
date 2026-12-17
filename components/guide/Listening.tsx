@@ -44,7 +44,7 @@ interface YouProps {
 
 /** The student's side of the bubble: what it hears right now, or the question it's working on. Yellow, like everything that is theirs. */
 export function You({ talk, asked, isThinking, onClose, under }: YouProps) {
-  const [on, heard, over, problem] = [useTalk(talk, (s) => s.on), useTalk(talk, (s) => s.words), useTalk(talk, (s) => s.over), useTalk(talk, (s) => s.problem)];
+  const [on, heard, over, late, problem] = [useTalk(talk, (s) => s.on), useTalk(talk, (s) => s.words), useTalk(talk, (s) => s.over), useTalk(talk, (s) => s.late), useTalk(talk, (s) => s.problem)];
   const line = cx("px-3.5 py-2", under && "border-t border-line");
   if (problem && !on) {
     return (
@@ -60,9 +60,10 @@ export function You({ talk, asked, isThinking, onClose, under }: YouProps) {
         : <span aria-hidden className="w-1 shrink-0 self-stretch rounded-full bg-you" />}
       {/* A long sentence keeps its end in view, because that's where the new words come. */}
       <div className="flex max-h-[6.9em] min-w-0 flex-1 flex-col justify-end overflow-hidden leading-snug [overflow-wrap:anywhere]">
-        <div className={cx(!heard && !asked && "text-ink-dim")}>
-          {heard || asked || words.listening}
-          {(heard ? over : isThinking) && <Dots />}
+        {/* Whatever was heard so far, the student first needs to know that nothing gets through. */}
+        <div className={cx((late || (!heard && !asked)) && "text-ink-dim")}>
+          {late ? words.late : heard || asked || words.listening}
+          {!late && (heard ? over : isThinking) && <Dots />}
         </div>
       </div>
     </div>

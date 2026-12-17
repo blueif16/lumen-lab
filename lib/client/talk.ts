@@ -19,10 +19,12 @@ export interface TalkState {
   words: string;
   /** It's probably over, so the companion is thinking about it. */
   over: boolean;
+  /** The microphone is open, but what they say doesn't get to the server right now. It's kept for when it does. */
+  late: boolean;
   /** Why it stopped listening by itself. Gone with the next press. PROBLEM has the words for it. */
   problem: "noMicrophone" | "failed" | "quiet" | null;
 }
-export const SILENT: TalkState = { on: false, starting: false, level: 0, words: "", over: false, problem: null };
+export const SILENT: TalkState = { on: false, starting: false, level: 0, words: "", over: false, late: false, problem: null };
 
 // COPY:
 export const PROBLEM: Record<NonNullable<TalkState["problem"]>, string> = {
@@ -189,6 +191,7 @@ export function createTalk(store: TalkStore, listen: (options: VoiceOptions) => 
     const mine: Voice = listen({
       courseId: store.getState().info?.courseId ?? null,
       onLevel: (level) => { if (voice === mine) set({ on: true, starting: false, level }); },
+      onLate: (late) => { if (voice === mine) set({ late }); },
       onWords: (words) => {
         sentence = hear(sentence, words);
         if (isShown()) set({ words: sentence ? `${sentence.before} ${words.text}`.trim() : "", over: words.stage === "maybe" });
@@ -206,7 +209,7 @@ export function createTalk(store: TalkStore, listen: (options: VoiceOptions) => 
     const mine = voice;
     voice = null;
     mine?.stop();
-    if (mine) set({ on: false, starting: false, level: 0 });
+    if (mine) set({ on: false, starting: false, level: 0, late: false });
   }
   function onVisible() {
     if (!page?.hidden) { if (!voice) open(); }
