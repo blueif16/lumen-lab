@@ -3,12 +3,15 @@
 // Everything else uses <Mascot> and tipOf() and never looks inside the drawings. Every shape has its tip in the same place.
 import { createContext, use, useId, type CSSProperties, type ReactNode } from "react";
 import { DEFAULT_LOOK, type Face, type MascotLook } from "@/lib/types";
+import { LiveMascot } from "./LiveMascot";
 import "./mascot.css";
 
 export interface MascotProps {
   face: Face;
-  /** It's saying something. The mouth moves for a moment and then shows the face, so give it a new `key` for each sentence. */
+  /** It's saying something: the mouth or the eyes move for a moment, and then show the face. */
   speaking?: boolean;
+  /** What it's saying, or a number for it. It speaks again when this changes. Never use a `key` for that: it would jump to the new face. */
+  sentence?: string | number;
   /** Which side of its tip the body is on. The face stays upright on both. */
   side?: "right" | "left";
   size?: number;
@@ -44,33 +47,8 @@ const Outline = ({ d }: { d: string }) => (
   </>
 );
 
-type Look = Pick<MascotProps, "face" | "speaking" | "side">;
-
-const MOUTH: Record<Face, string> = {
-  attentive: "M-3.8 6.2q3.8 2.8 7.6 0", curious: "M-1.2 7.5h2.4", pleased: "M-5 5.5q5 5 10 0", puzzled: "M-4.5 8.5q2.2-3.5 4.5-1t4.5-1", thinking: "M-1 8h4",
-};
-
-/** Two eyes and a mouth around 0,0. `w` is half the distance between the eyes. */
-function LineFace({ face, speaking, side, w }: Look & { w: number }) {
-  const eye = (x: number, up = 0) => <path className="mascot-eye" d={`M${x} ${-4 - up}v5`} />;
-  const eyes: Record<Face, ReactNode> = {
-    attentive: <>{eye(-w)}{eye(w)}</>,
-    curious: <>{eye(-w)}{eye(w, 1)}<path d={`M${w - 3} -9.5q3-2.2 6 0`} strokeWidth={2.4} /></>,
-    pleased: <path d={`M${-w - 3} -1q3-4.5 6 0M${w - 3} -1q3-4.5 6 0`} />,
-    puzzled: <>{eye(-w)}{eye(w)}<path d={`M${-w - 3} -7.8l6-1.8M${w - 3} -9.6l6 1.8`} strokeWidth={2.4} /></>,
-    thinking: <g className="mascot-look"><path d={`M${-w} -4v.01M${w} -4v.01`} strokeWidth={5} /></g>,
-  };
-  return (
-    <g fill="none" stroke={INK} strokeWidth={3.4} strokeLinecap="round" strokeLinejoin="round" transform={side === "left" ? "scale(-1 1)" : undefined}>
-      {eyes[face]}
-      {speaking && <ellipse className="mascot-talk" cx={0} cy={7.5} rx={3.2} ry={2.6} fill={INK} stroke="none" />}
-      <path className={speaking ? "mascot-after" : undefined} d={MOUTH[face]} strokeWidth={3} />
-    </g>
-  );
-}
-
 /** Eyes that look at the student when it starts to speak, and then at what the tip is on. The lids do the rest. */
-function Eyes({ face, speaking }: Look) {
+function Eyes({ face, speaking }: Pick<MascotProps, "face" | "speaking">) {
   const id = useId();
   const [x, y] = face === "thinking" ? [2.6, -3] : [-2.6, -2.4];
   return [25, 43].map((at, i) => (
@@ -93,26 +71,18 @@ function Eyes({ face, speaking }: Look) {
   ));
 }
 
-/** Moved so that the tip of the dark outline is at 4,4 in each of them. */
-const DRAW: Record<MascotLook["shape"], (look: Look) => ReactNode> = {
-  drop: (look) => (
-    <g transform="translate(0.4 0.4)"><Outline d="M5 5 39.5 11.3A25 25 0 1 1 11.3 39.5Z" /><g transform="translate(36.5 35.5)"><LineFace {...look} w={8.5} /></g></g>
-  ),
-  arrow: (look) => (
-    <g transform="translate(-0.6 -0.6)"><Outline d="M6 6 60 28 45 45 28 60Z" /><g transform="translate(32 33)"><LineFace {...look} w={6.5} /></g></g>
-  ),
-  glance: (look) => (
-    <g transform="translate(-1.6 0.6)"><Outline d="M7 5V52L19 42 27 59 37 54.5 29.5 38.5H47Z" /><Eyes {...look} /></g>
-  ),
-};
-
-export function Mascot({ face, speaking = false, side = "right", size = 44, shape }: MascotProps) {
+export function Mascot({ face, speaking = false, side = "right", size = 44, shape, sentence }: MascotProps) {
   const chosen = use(Shape);
+  const body = shape ?? chosen;
   // Nothing is said while it thinks.
-  const look = { face, speaking: speaking && face !== "thinking", side };
+  const says = speaking && face !== "thinking";
+  if (body !== "glance") return <LiveMascot face={face} speaking={says} side={side} size={size} shape={body} sentence={sentence} />;
   return (
-    <svg viewBox="0 0 64 64" width={size} height={size} aria-hidden data-face={face} data-speaking={look.speaking || undefined} className="block shrink-0 overflow-visible">
-      <g transform={side === "left" ? "matrix(-1 0 0 1 64 0)" : undefined}>{DRAW[shape ?? chosen](look)}</g>
+    <svg viewBox="0 0 64 64" width={size} height={size} aria-hidden data-face={face} className="block shrink-0 overflow-visible">
+      <g transform={side === "left" ? "matrix(-1 0 0 1 64 0)" : undefined}>
+        {/* Moved so that the tip of the dark outline is at 4,4, as in the other two. */}
+        <g transform="translate(-1.6 0.6)"><Outline d="M7 5V52L19 42 27 59 37 54.5 29.5 38.5H47Z" /><Eyes key={sentence} face={face} speaking={says} /></g>
+      </g>
     </svg>
   );
 }
