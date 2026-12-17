@@ -59,7 +59,8 @@ export function Guide({ store, stage, node, nodes, talk, lines, working, covered
   const now = standing(loop, { nodes, now: 0 });
   const step = now === "noSlide" ? null : currentStep(loop);
   // Once they play, the cards need the room. It comes back when the game is over, or with the next step.
-  const isAside = now === "noSlide" || (isGame(node.template) && loop.handsOn && !loop.finished.includes(node.id));
+  const isToPlay = isGame(node.template) && !loop.finished.includes(node.id);
+  const isAside = now === "noSlide" || (isToPlay && loop.handsOn);
   const targets = loop.targets[node.id];
   const print = useStore(store, (s) => s.prints[node.id]);
   const aim = useMemo(() => aimNow(loop, isAside), [loop, isAside]);
@@ -71,7 +72,7 @@ export function Guide({ store, stage, node, nodes, talk, lines, working, covered
   const open = openOffer(talk, declined);
   const offer = open && open.x.nodeId === node.id && (!covered || cardKey === open.x.key) ? open : null;
   const isLast = !!says && !!step && !upcoming(loop) && loop.lessons[node.id]?.status !== "writing" && !loop.reply;
-  const made = isLast && node.kind === "branch" ? talk.find((x) => x.cards.some((c) => c.nodeId === node.id)) : undefined;
+  const made = isLast && !isToPlay && node.kind === "branch" ? talk.find((x) => x.cards.some((c) => c.nodeId === node.id)) : undefined;
   const instead = made && talk.findLast((x) => x.run?.event.insteadOf === node.id && isWorking(x));
   const news = lines.flatMap((l) => l.items.map((n) => n.id)).join();
   const isSpeaking = !!says || !!offer || lines.length > 0;

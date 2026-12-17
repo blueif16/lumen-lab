@@ -96,7 +96,8 @@ describe("moving around", () => {
     me.do(open("g"));
     expect(tapMeans(me.s, g, false, true)).toBe("nothing");
     me.do({ type: "play", nodeId: "g", play: played({ done: true }) });
-    expect(tapMeans(me.s, g, false, true)).toBe("next");
+    expect(tapMeans(me.s, g, false, true)).toBe("nothing"); // a card they look at once more
+    expect(tapMeans(me.s, g, false, false)).toBe("next");
     me.do({ type: "teaching", on: false });
     expect(tapMeans(me.s, g, false, true)).toBe("ask");
     expect(tapMeans(me.s, g, false, false)).toBe("close");

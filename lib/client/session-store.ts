@@ -12,6 +12,7 @@ import { nearestOn, needsRouter, PRESET_OUTPUT, type PresetOutput } from "../int
 import { currentStep, initialLoop, loop, type LoopAction, type LoopContext, type LoopState } from "../lesson/loop";
 import { AskError, streamAsk } from "./ask-stream";
 import { createTeaching, readMemory, type Memory } from "./teaching";
+import { flatten } from "./tree";
 import type { FrameHandle } from "@/components/frame/SlideFrame";
 
 /* ---------- state ---------- */
@@ -421,9 +422,10 @@ function step(s: SessionState, a: Action, now: number): SessionState {
     case "loaded": {
       if (s.status === "ready") return merge(s, a.view, a.now);
       const { nodes } = a.view;
-      const start = nodes.find((n) => n.id === a.at)
-        ?? nodes.filter((n) => n.kind === "trunk").sort((x, y) => x.order - y.order)[0];
       const { lessons = [], places = [], prefs = DEFAULT_PREFS } = a.view;
+      const rows = flatten(nodes).map((r) => r.node);
+      // A browser that hasn't seen this session doesn't know where they were. The furthest slide they've begun is most likely it.
+      const start = rows.find((n) => n.id === a.at) ?? (prefs.teaching ? rows.findLast((n) => places.some((p) => p.nodeId === n.id)) : undefined) ?? rows[0];
       const memory = a.memory ?? null;
       const opened: SessionState = {
         ...s, status: "ready", info: mergeInfo(null, a.view), nodes, currentId: start?.id ?? null, prefs, shown: memory?.shown ?? [],
