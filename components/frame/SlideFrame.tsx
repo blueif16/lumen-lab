@@ -67,10 +67,10 @@ function forbidFrameNavigation() {
 }
 
 function Frame({
-  html, source, tokens, title, interactive = true, highlight = null, onSelect, onTap, onTargets, onPrint, onTouch, onPlay, onReport, onKey, className, origin, ref,
+  html, source, tokens, title, interactive = true, moving, highlight = null, onSelect, onTap, onTargets, onPrint, onTouch, onPlay, onReport, onKey, className, origin, ref,
 }: Props & { origin: string }) {
   const [token] = useState(newToken);
-  const [srcdoc] = useState(() => buildSrcdoc({ html, title, tokens }, { token, origin, source, interactive }));
+  const [srcdoc] = useState(() => buildSrcdoc({ html, title, tokens }, { token, origin, source, interactive, moving }));
   const box = useRef<HTMLDivElement>(null);
   const iframe = useRef<HTMLIFrameElement>(null);
   const reported = useRef(false);

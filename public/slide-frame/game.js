@@ -2,8 +2,9 @@
 // each card where it belongs. This takes the cards up, shuffles them, lets the student put them back, and judges each try.
 // lib/validate.ts reads the same HTML in the same way, and refuses a game without exactly one right place for every card.
 //
-// All six have one layout: the board on the left, the loose cards on the right, and below them the reason for a wrong try
-// and a row of squares that fill in. Nothing changes its size or place while they play:
+// The sort game has our own look (games.css): cards on a table, and under them a coloured bin for each group. The other five
+// still have the deck's look and one layout: the board on the left, the loose cards on the right, and below them the reason
+// for a wrong try and a row of squares that fill in. In all six, nothing changes its size or place while they play:
 //   - a card stays where it is in the document and only moves by `translate`, so nothing is ever laid out again
 //   - all cards and all places are as big as the biggest card (see ghosts), so a place doesn't tell which card it's for
 //   - all reasons lie on top of each other and take the room of the longest, and so do all questions of a quiz
@@ -21,7 +22,11 @@
     return el;
   };
   const textOf = (el) => el.textContent.replace(/\s+/g, " ").trim();
-  const still = matchMedia("(prefers-reduced-motion: reduce)");
+  const calm = matchMedia("(prefers-reduced-motion: reduce)");
+  // The page that shows the slide can ask for movement, whatever the computer is set to.
+  const { moving } = document.currentScript.dataset;
+  if (moving !== undefined) document.documentElement.dataset.moving = "";
+  const isStill = () => moving === undefined && calm.matches;
 
   /** The order on screen follows from the words, so the same slide always looks the same. Never the order it's written in. */
   function shuffled(list) {
@@ -104,22 +109,58 @@
       };
     },
 
+    /** Cards on the table, and under them a bin for each group. */
     game_sort(body) {
       const items = readItems(body);
       const headings = all("h3", body);
       const words = items.map((i) => i.words[0]);
       const cards = items.map(({ why }, i) => newCard(words[i], why, words));
-      const rows = Math.max(...headings.map((h) => items.filter((i) => i.heading === h).length), Math.ceil(cards.length / 2));
+      const n = headings.length;
+      const most = Math.max(...headings.map((h) => items.filter((i) => i.heading === h).length));
+      const wide = n > 2 && most < 3 ? 1 : 2; // cards side by side in a bin
+      const deep = Math.ceil(most / wide);
+      const lying = Math.ceil(cards.length / (n * wide));
+      const across = Math.ceil(cards.length / lying);
+
+      /** Rows of cards, each row in the middle. In a bin they pile up from the bottom. */
+      const rows = (els, across, className, inBin) => {
+        els.forEach((el, i) => {
+          const row = Math.floor(i / across);
+          const missing = across - Math.min(across, els.length - row * across);
+          el.style.gridColumn = `${1 + missing + 2 * (i % across)} / span 2`;
+          el.style.gridRow = inBin ? deep - row : row + 1;
+        });
+        const box = make("div", className, ...els);
+        box.style.setProperty("--halves", across * 2);
+        return box;
+      };
       const places = headings.map((h, i) => {
         const takes = cards.filter((_, j) => items[j].heading === h);
-        const cells = takes.map((_, row) => at(make("div", "cell", ...ghosts(words)), i + 1, row + 2));
+        const cells = takes.map(() => make("div", "cell", ...ghosts(words)));
+        const inside = rows(cells, wide, "inside", true);
         const tray = make("div", "tray");
-        tray.style.gridArea = `1 / ${i + 1} / span ${rows + 1}`;
-        return newPlace(tray, takes, textOf(h), { cells, isTray: true });
+        const left = i * (wide + 3) + 1;
+        tray.style.gridArea = `${lying + 2} / ${left} / -1 / span ${wide + 2}`;
+        h.style.gridArea = `${lying + 2} / ${left} / auto / span ${wide + 2}`;
+        inside.style.gridArea = `${lying + 3} / ${left + 1} / span ${deep} / span ${wide}`;
+        const tone = `tone-${(i % 3) + 1}`;
+        for (const el of [tray, h]) el.classList.add(tone);
+        return newPlace(tray, takes, textOf(h), { cells, inside, tone, isTray: true, bin: [tray, h] });
       });
-      const n = headings.length;
-      const loose = shuffled(cards).map((c, i) => at(c.home, n + 2 + (i % 2), Math.floor(i / 2) + 2));
-      return { cards, places, rows: rows + 0.7, groups: n, table: [...places.flatMap((p, i) => [p.el, at(headings[i], i + 1, 1), ...p.cells]), ...loose] };
+      shuffled(cards).forEach((c, i) => c.el.style.setProperty("--tilt", `${[-1.8, 1.3, -0.9, 2, -1.4, 0.8, 1.7, -2][i % 8]}deg`));
+      const loose = rows(shuffled(cards).map((c) => c.home), across, "lying");
+      loose.style.gridArea = `1 / 1 / span ${lying} / -1`;
+
+      const tracks = n * (wide + 3) - 1;
+      const columns = Array(n).fill(`var(--pad) ${"minmax(0, 1fr) ".repeat(wide)}var(--pad)`).join(" var(--apart) ");
+      const card = "minmax(min-content, var(--tall))";
+      return {
+        cards, places, table: [...places.flatMap((p) => [p.el, p.bin[1], p.inside]), loose],
+        style: {
+          "grid-template": `repeat(${lying}, ${card}) minmax(0, 1fr) auto repeat(${deep}, ${card}) var(--lift) / ${columns}`,
+          "--w": `calc((100% - ${2 * n} * var(--pad) - ${n - 1} * var(--apart) - ${tracks - 1} * var(--c)) / ${n * wide})`,
+        },
+      };
     },
 
     /** The left cards are the places. Nothing moves here: a pair gets a line. */
@@ -189,9 +230,15 @@
     count.setAttribute("role", "img");
     const foot = {
       el: make("div", "foot", make("div", "said", why), count),
-      say: (reason) => { for (const p of why.children) p.classList.toggle("on", p === reason); },
-      fill(got) {
+      squares,
+      say(reason) {
+        for (const p of why.children) p.classList.toggle("on", p === reason);
+        foot.el.classList.toggle("wrong", Boolean(reason) && reason !== takeaway);
+      },
+      /** `tone`: the colour of the group the last card went to. */
+      fill(got, tone) {
         squares.forEach((s, i) => s.classList.toggle("on", i < got));
+        if (tone) squares[got - 1]?.classList.add(tone);
         count.setAttribute("aria-label", `${got} / ${total}`);
       },
       end: () => foot.say(takeaway),
@@ -282,7 +329,73 @@
       for (const p of line.children) p.setAttribute("d", `M${x0} ${y0}C${(x0 + x1) / 2} ${y0} ${(x0 + x1) / 2} ${y1} ${x1} ${y1}`);
     }
 
-    function lay(card, place) {
+    /* a bin, and everything in it, moves as one */
+    const binOf = (place) => [...place.bin, ...place.cards.map((c) => c.el)];
+    const moveBin = (place, frames, options) => {
+      if (!isStill()) for (const el of binOf(place)) el.animate(frames.map((transform) => ({ transform })), { easing: "ease-in-out", ...options });
+    };
+    const lift = (over) => {
+      for (const p of places) if (p.bin) for (const el of binOf(p)) el.classList.toggle("up", p === over);
+    };
+    const px = ([x, y]) => `${x}px ${y}px`;
+    const tilt = (card) => card.el.style.getPropertyValue("--tilt");
+
+    /** Up over the rim and down into the bin, which gives a little. `from` is where the card was let go, or where it lay. */
+    function dropIn(card, place, from, thrown) {
+      card.el.classList.add(place.tone);
+      const { translate } = wayTo(card, place.cells[place.cards.length - 1]);
+      card.el.style.translate = translate;
+      if (isStill()) return;
+      const to = translate.split(" ").map(parseFloat);
+      const top = thrown ? [(from[0] + to[0]) / 2, Math.min(from[1], to[1]) - 14] : [from[0] + (to[0] - from[0]) * 0.55, Math.min(from[1], to[1]) - 70];
+      const turn = Math.max(-11, Math.min(11, (to[0] - from[0]) / 45));
+      const duration = thrown ? 300 : 520;
+      card.el.animate([
+        { translate: px(from), scale: 1.08, zIndex: 3, easing: "cubic-bezier(0.2, 0.7, 0.4, 1)" },
+        { translate: px(top), rotate: `${turn}deg`, scale: 1.08, zIndex: 3, offset: 0.45, easing: "cubic-bezier(0.6, 0, 0.9, 0.6)" },
+        { translate, rotate: tilt(card), scale: "1.07 0.88", zIndex: 3, offset: 0.82, easing: "ease-out" },
+        { translate, rotate: tilt(card), scale: 1, zIndex: 3 },
+      ], duration);
+      moveBin(place, ["none", "translateY(9px)", "translateY(-5px)", "none"], { duration: 300, delay: duration * 0.8 });
+    }
+    /** It bounces off, the bin shakes its head, and the card falls back to where it lay. */
+    function bounceOff(card, place, from, thrown) {
+      card.el.style.translate = "";
+      if (isStill()) return;
+      const [x, y] = wayTo(card, place.bin[1]).translate.split(" ").map(parseFloat);
+      const hit = thrown ? from : [x, y - card.el.offsetHeight * 0.6];
+      const turn = hit[0] > 0 ? -16 : 16;
+      const start = thrown ? 0 : 0.36;
+      const duration = thrown ? 480 : 780;
+      card.el.animate([
+        ...(thrown ? [] : [{ translate: px(from), scale: 1.08, zIndex: 3, easing: "cubic-bezier(0.5, 0, 0.8, 0.5)" }]),
+        { translate: px(hit), rotate: "0deg", scale: 1.08, zIndex: 3, offset: start, easing: "cubic-bezier(0.2, 0.6, 0.4, 1)" },
+        { translate: px([hit[0] * 0.55, Math.min(0, hit[1]) - 46]), rotate: `${turn}deg`, scale: 1.05, zIndex: 3, offset: start + (1 - start) * 0.5, easing: "cubic-bezier(0.6, 0, 0.8, 0.6)" },
+        { translate: "0 0", rotate: tilt(card), scale: "1.05 0.92", zIndex: 3, offset: start + (1 - start) * 0.88, easing: "ease-out" },
+        { translate: "0 0", rotate: tilt(card), scale: 1, zIndex: 3 },
+      ], duration);
+      moveBin(place, ["none", "translateX(-14px)", "translateX(11px)", "translateX(-7px)", "translateX(4px)", "none"], { duration: 420, delay: duration * start });
+    }
+    /** Once through the whole board, from the first bin to the last. */
+    function celebrate() {
+      if (isStill()) return;
+      const hop = (el, height, delay) => el.animate([
+        { transform: "none", easing: "cubic-bezier(0.2, 0.7, 0.4, 1)" },
+        { transform: `translateY(${-height}px)`, offset: 0.42, easing: "cubic-bezier(0.6, 0, 0.8, 0.5)" },
+        { transform: "translateY(5px)", offset: 0.8 },
+        { transform: "none" },
+      ], { duration: 460, delay });
+      let n = 0;
+      places.forEach((p, i) => {
+        const start = 620 + i * 190;
+        for (const el of p.bin) hop(el, 20, start);
+        p.cards.forEach((c, j) => hop(c.el, 46, start + 40 + j * 60));
+        for (let j = 0; j < p.cards.length; j++) hop(foot.squares[n], 16, 620 + 70 * n++);
+      });
+    }
+
+    function lay(card, place, from, thrown) {
+      if (place.bin) return dropIn(card, place, from, thrown);
       if (wires) {
         place.line = path("line-primary");
         draw(place.line, place, card);
@@ -291,13 +404,14 @@
       Object.assign(card.el.style, wayTo(card, place.cells[place.cards.length - 1]));
     }
     /** `thrown`: the student let go of it over there, so it doesn't have to go there first. */
-    function sendBack(card, place, thrown) {
+    function sendBack(card, place, from, thrown) {
+      if (place.bin) return bounceOff(card, place, from, thrown);
       card.el.style.translate = "";
       if (wires) {
         const line = path("line-accent");
         draw(line, place, card);
         line.animate([{ opacity: 1, offset: 0.6 }, { opacity: 0 }], 700).onfinish = () => line.remove();
-      } else if (!thrown && !still.matches) {
+      } else if (!thrown && !isStill()) {
         const there = { translate: wayTo(card, place.cells[place.cards.length] ?? place.el).translate, zIndex: 3 };
         const here = { translate: "0 0", zIndex: 3 };
         card.el.animate([{ ...here, easing: "ease-out" }, { ...there, offset: 0.4 }, { ...there, offset: 0.6, easing: "ease-in-out" }, here], 560);
@@ -309,24 +423,27 @@
       const right = place.takes.includes(card);
       // A pair is one item, whichever side they start with.
       const item = wires && first.isCard ? places.find((p) => p.takes.includes(card)) : first;
+      const from = offHome(card);
       item.tries++;
       hand = null;
+      lift(null);
       for (const x of things.values()) x.el.classList.remove("missed");
       if (right) {
         got++;
         card.place = place;
         place.cards.push(card);
-        lay(card, place);
+        lay(card, place, from, thrown);
         foot.say(null);
       } else {
-        sendBack(card, place, thrown);
+        sendBack(card, place, from, thrown);
         // The mark goes where the sentence is about: the card, or the gap it doesn't fit.
         (first.why ? first : place).el.classList.add("missed");
         foot.say(first.why ?? place.why);
       }
-      foot.fill(got);
+      foot.fill(got, right && place.tone);
       refresh();
       if (got === total) {
+        if (places[0].bin) celebrate();
         document.activeElement?.blur();
         foot.end();
       }
@@ -352,8 +469,9 @@
     /** How far a card is from home right now. It can be caught on its way back. */
     const offHome = (x) => {
       if (wires) return [0, 0];
-      const [a, b] = [x.home, x.el].map((el) => el.getBoundingClientRect());
-      return [b.left - a.left, b.top - a.top];
+      // From middle to middle, because a card can be turned or bigger for the moment.
+      const [a, b] = [x.home, x.el].map((el) => centre(el.getBoundingClientRect()));
+      return [b[0] - a[0], b[1] - a[1]];
     };
     let drag = null;
     let thread = null;
@@ -368,9 +486,22 @@
       const best = spots.sort((a, b) => shared(b) - shared(a))[0];
       return best && shared(best) > 0.35 * Math.min(c.width * c.height, best.r.width * best.r.height) ? best.x : undefined;
     }
-    const mark = (over) => { for (const x of things.values()) x.el.classList.toggle("over", x === over); };
+    const mark = (over) => {
+      for (const x of things.values()) x.el.classList.toggle("over", x === over);
+      lift(over);
+    };
+    /** A card on the move leans back, as if it hung from the pointer. */
+    function swing() {
+      if (!drag?.moved || !drag.thing?.isCard) return;
+      const { thing } = drag;
+      drag.lean += (Math.max(-15, Math.min(15, drag.speed * 1.3)) - drag.lean) * 0.2;
+      drag.speed *= 0.86;
+      thing.el.style.rotate = `${drag.lean.toFixed(2)}deg`;
+      requestAnimationFrame(swing);
+    }
     function letGo() {
       const { thing } = drag;
+      if (thing?.isCard) thing.el.style.rotate = "";
       drag = null;
       thread?.remove();
       thread = null;
@@ -382,13 +513,19 @@
       if (!e.isTrusted || !e.isPrimary || e.button !== 0 || drag) return;
       const thing = thingAt(e.target);
       const loose = Boolean(thing) && isLoose(thing);
-      drag = { thing, id: e.pointerId, x: e.clientX, y: e.clientY, off: loose ? offHome(thing) : [0, 0], moved: false };
+      drag = { thing, id: e.pointerId, x: e.clientX, y: e.clientY, off: loose ? offHome(thing) : [0, 0], moved: false, speed: 0, lean: 0, last: e.clientX };
       if (loose) thing.el.setPointerCapture(e.pointerId);
     });
     window.addEventListener("pointermove", (e) => {
+      // With a card picked up by a tap, the bin under the pointer shows that it's ready.
+      if (!drag && places[0].bin) {
+        const under = hand && e.pointerType === "mouse" ? thingAt(e.target) : null;
+        lift(under && isTarget(under) ? under : null);
+      }
       if (!drag || e.pointerId !== drag.id) return;
       const { thing } = drag;
       const [dx, dy] = [e.clientX - drag.x, e.clientY - drag.y];
+      const started = !drag.moved;
       drag.moved ||= Math.hypot(dx, dy) > 10;
       if (!drag.moved || !thing || !isLoose(thing)) return;
       if (e.pointerType === "mouse" && !(e.buttons & 1)) { // the button came up where we couldn't see it
@@ -402,6 +539,11 @@
         for (const a of thing.el.getAnimations()) a.cancel();
         thing.el.classList.add("dragged");
         thing.el.style.translate = `${drag.off[0] + dx}px ${drag.off[1] + dy}px`;
+        if (places[0].bin && !isStill()) {
+          drag.speed = drag.speed * 0.6 + (e.clientX - drag.last) * 0.4;
+          drag.last = e.clientX;
+          if (started) requestAnimationFrame(swing);
+        }
       }
       mark(targetUnder(e.clientX, e.clientY));
     });
@@ -549,11 +691,11 @@
       const foot = footer(total, [...new Set([...game.cards, ...game.places].map((x) => x.why))].filter((p) => reasons.includes(p)), takeaway);
       cloth.append(...game.table);
       if (game.rows) cloth.style.setProperty("--rows", game.rows);
-      if (game.groups) cloth.style.setProperty("--n", game.groups);
+      for (const [name, value] of Object.entries(game.style ?? {})) cloth.style.setProperty(name, value);
       body.replaceChildren(make("div", "board", cloth), foot.el);
       const places = play(game, foot, tell);
       settle = () => {
-        if (game.rows) fitWords(cloth);
+        if (game.rows || game.style) fitWords(cloth);
         places();
       };
     } else if (section.matches(".pop_quiz")) {

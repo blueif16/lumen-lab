@@ -322,7 +322,8 @@ section[data-slide] .body > .takeaway {
 .body :focus-visible { outline: 4px solid var(--accent-ink); outline-offset: 4px; }
 
 /* ---------- quizzes and card games ---------- */
-/* game.js builds all of this from the template's plain lists. One layout for all six: the board on the left, the loose cards on
+/* game.js builds all of this from the template's plain lists. The sort game has our own look: see games.css, which comes after
+   this and only with a game. One layout for the other five: the board on the left, the loose cards on
    the right, the reason and the squares below. What is in its place has the deck's first colour, and what didn't work its
    second one, as in a check question. */
 
@@ -368,17 +369,10 @@ section[data-slide] > .body:has(> .board) { grid-template: minmax(0, 1fr) auto /
 
 .game_order .cloth, .game_match .cloth { grid-template-columns: minmax(0, 1fr) minmax(0, 0.4fr) minmax(0, 1fr); grid-auto-rows: 1fr; }
 .game_order .cloth { --link: max(26px, var(--g) * 0.9); row-gap: var(--link); }
-.game_order .place, .cell { display: grid; grid-template-columns: minmax(0, 1fr); padding: calc(var(--g) * 0.5) calc(var(--gap) * 0.75); line-height: 1.3; }
+.game_order .place { display: grid; grid-template-columns: minmax(0, 1fr); padding: calc(var(--g) * 0.5) calc(var(--gap) * 0.75); line-height: 1.3; }
 /* An arrow from each place to the next, in the gap above it. */
 .link { align-self: start; justify-self: center; width: 26px; height: 18px; margin-top: calc(var(--link) / -2 - 9px); clip-path: polygon(0 0, 100% 0, 50% 100%); background: var(--border); transition: background-color 0.2s; }
 .link.on { background: var(--primary-line); }
-
-/* Trays and loose cards share their rows and columns, so a card is as big in a tray as it was beside it. The tray is drawn
-   a little wider than its column. */
-.game_sort .cloth { --in: calc(var(--gap) * 0.5); grid-template-columns: repeat(var(--n), minmax(0, 1fr)) 0 repeat(2, minmax(0, 1fr)); grid-template-rows: auto; grid-auto-rows: 1fr; column-gap: calc(var(--in) * 3); padding: 0 0 var(--in) var(--in); }
-.game_sort .cloth > h3 { margin-top: calc(var(--in) * 0.9); }
-.game_sort .cloth > :not(.tray, .home) { pointer-events: none; } /* a tap on them is a tap on the tray */
-.place.tray { margin: 0 calc(var(--in) * -1) calc(var(--in) * -1); outline-style: solid; outline-color: var(--border); background: var(--surface); }
 
 .game_match .wires { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .game_match .line-around { fill: none; stroke: var(--bg); stroke-width: 15px; } /* where two lines cross, one lies on top */
@@ -435,7 +429,7 @@ section[data-slide] > .body:has(> .board) { grid-template: minmax(0, 1fr) auto /
 .body .next svg { width: 34px; }
 .next path { fill: none; stroke: currentColor; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
 
-@media (prefers-reduced-motion: reduce) { .card, .place, .link, .count > i { transition: none !important; } }
+@media (prefers-reduced-motion: reduce) { html:not([data-moving]) :is(.card, .place, .link, .count > i) { transition: none !important; } }
 
 /* ---------- maths ---------- */
 

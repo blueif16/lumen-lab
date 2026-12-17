@@ -10,8 +10,10 @@ const NAMES: Partial<Record<TemplateName, string>> = {
 const tokens = data.tokens as StyleTokens;
 
 export function GameTable() {
-  const [at, setAt] = useState(0);
+  const [at, setAt] = useState(() => data.games.findIndex((g) => g.template === "game_sort"));
   const [round, setRound] = useState(0);
+  /** On from the start: many computers have animations switched off, and this page is for judging them. */
+  const [moving, setMoving] = useState(true);
   const game = data.games[at];
   const pick = (i: number) => { setAt(i); setRound((n) => n + 1); };
   return (
@@ -27,8 +29,12 @@ export function GameTable() {
           </div>
         ))}
         <button type="button" onClick={() => setRound(round + 1)} className="h-9 cursor-pointer rounded-md bg-slide px-3 text-sm font-semibold">Start this one again</button>
+        <label className="mt-3 flex cursor-pointer items-center gap-2 px-2 text-sm">
+          <input type="checkbox" checked={moving} onChange={(e) => { setMoving(e.target.checked); setRound(round + 1); }} />
+          Show movement, also if this computer has animations off
+        </label>
       </nav>
-      <div className="min-h-0 min-w-0 flex-1"><SlideFrame key={`${at}:${round}`} html={game.html} source="generated" tokens={tokens} title={game.title} /></div>
+      <div className="min-h-0 min-w-0 flex-1"><SlideFrame key={`${at}:${round}`} html={game.html} source="generated" tokens={tokens} title={game.title} moving={moving} /></div>
     </main>
   );
 }

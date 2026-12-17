@@ -501,6 +501,8 @@ export interface SlideFrameProps {
   title: string;
   /** false: no selection handling (thumbnails, hidden checks). Default true. */
   interactive?: boolean;
+  /** Games move even when the computer asks for less movement. Read once, when the slide loads. */
+  moving?: boolean;
   /** Drawn over the slide while the question popover is open. */
   highlight?: BBox | null;
   /** null when the student clicks empty space or clears the selection. */

@@ -13,6 +13,7 @@ const { url, close } = await startHarness();
 const browser = await launch();
 const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
 page.on("console", (m) => m.type() !== "debug" && console.log("  console:", m.text().slice(0, 200)));
+page.on("pageerror", (e) => console.log("  error:", e.message));
 await page.goto(url);
 await page.waitForFunction(() => "harness" in window);
 const me = player(() => page);
