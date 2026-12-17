@@ -239,16 +239,17 @@ export function placeAround({ w, h }: Size, { body, beside, bubble, side }: Guid
   return all.reduce((a, b) => (b.cost < a.cost ? b : a)).r;
 }
 
+/** Between two lines of text the tip is on neither, so it counts as the nearer one. In pixels. */
+const REACH = 18;
+
 /** The thing under its tip while it's being carried: the smallest one, because things lie on panels and in drawings. */
 export function thingAt(p: Point, targets: FrameTarget[], stage: Size): FrameTarget | null {
   const slide = fitCanvas(stage);
-  const near = 4;
-  const under = targets.filter((t) => {
-    const r = onStage(t.bbox, slide);
-    return p.x >= r.x - near && p.x <= r.x + r.w + near && p.y >= r.y - near && p.y <= r.y + r.h + near;
-  });
-  const area = ({ bbox: [x0, y0, x1, y1] }: FrameTarget) => (x1 - x0) * (y1 - y0);
-  return under.reduce<FrameTarget | null>((a, b) => (a && area(a) <= area(b) ? a : b), null);
+  const at = { ...p, w: 0, h: 0 };
+  const all = targets.map((t) => { const r = onStage(t.bbox, slide); return { t, far: distance(at, r), area: r.w * r.h }; }).filter((x) => x.far <= REACH);
+  const on = all.filter((x) => x.far === 0);
+  if (on.length) return on.reduce((a, b) => (b.area < a.area ? b : a)).t;
+  return all.length ? all.reduce((a, b) => (b.far < a.far ? b : a)).t : null;
 }
 
 /* ---------- the marks ---------- */

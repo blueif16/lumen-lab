@@ -194,7 +194,7 @@ export function Guide({ store, stage, node, nodes, talk, voice, lines, working, 
       if (thing) store.drop(selectionOf(thing));
     },
   });
-  const cursor = useCursor(place, carried, aim, stage, size);
+  const [cursor, behind] = useCursor(place, carried, aim, stage, size);
   const { near, handlers: nearHandlers } = useNear();
 
   /* what can be done */
@@ -230,9 +230,10 @@ export function Guide({ store, stage, node, nodes, talk, voice, lines, working, 
       {says && !carried && <Marks key={sentence} aim={aim} stage={stage} />}
       {/* Over the slide while it's carried, so that nothing in there reacts. */}
       {carried && <div className="pointer-events-auto absolute inset-0 cursor-grabbing" />}
+      {/* Under the bubble, so that a loud voice doesn't hide the words. */}
+      {place && body && <div ref={behind} className="absolute left-0 top-0" style={{ transform: `translate(${body.x}px, ${body.y}px)`, width: size, height: size }}><Rings talk={voice} side={place.at.side} /></div>}
       {place && body && (
         <div ref={cursor} className="absolute left-0 top-0 z-10" style={{ transform: `translate(${body.x}px, ${body.y}px)` }} {...nearHandlers}>
-          <Rings talk={voice} side={place.at.side} />
           <button type="button" data-guide={now} {...carry} onClick={() => { if (isClick()) onBox(); }} aria-label={words.handle} title={carried ? undefined : words.handle}
             className={cx("relative block touch-none rounded-full", !drawing && "pointer-events-auto", carried ? "cursor-grabbing" : "cursor-pointer")}>
             <Mascot face={carried ? "curious" : face} speaking={!!says} sentence={sentence} side={place.at.side} size={size} />
@@ -356,9 +357,13 @@ function useQuiet(said: string, items: number, onQuiet: () => void) {
   return { onPointerMove: () => setHeld(true), onPointerLeave: () => setHeld(false), onFocus: () => setHeld(true), onBlur: () => setHeld(false) };
 }
 
-/** Moves the cursor from where its tip is now to its new place, along the line when it traces one. Never when the window changes size. */
+/**
+ * Moves the cursor from where its tip is now to its new place, along the line when it traces one. Never when the window changes
+ * size. What's drawn behind it goes the same way: that's the second element.
+ */
 function useCursor(now: { about: string; at: GuidePlace } | null, carried: Point | null, aim: Aim, stage: Size, size: number) {
   const ref = useRef<HTMLDivElement>(null);
+  const behind = useRef<HTMLDivElement>(null);
   const last = useRef<{ stage: Size; about: string; at: GuidePlace } | null>(null);
   useLayoutEffect(() => {
     const el = ref.current;
@@ -367,29 +372,33 @@ function useCursor(now: { about: string; at: GuidePlace } | null, carried: Point
     const { about, at: place } = now;
     // In the student's hand it's where they hold it. Let go, it sets off from there.
     last.current = { stage, about: carried ? "carried" : about, at: carried ? { ...place, tip: carried } : place };
-    const running = el.getAnimations()[0];
-    if (carried || was?.stage !== stage || matchMedia("(prefers-reduced-motion: reduce)").matches) return running?.cancel();
+    const both = [el, behind.current!];
+    const isRunning = el.getAnimations().length > 0;
+    const halt = () => { for (const e of both) for (const a of e.getAnimations()) a.cancel(); };
+    if (carried || was?.stage !== stage || matchMedia("(prefers-reduced-motion: reduce)").matches) return halt();
     const traces = aim.move === "trace" && was.about !== about;
     let from = was.at.tip;
     if (from.x === place.tip.x && from.y === place.tip.y && !traces) return;
-    if (running) {
+    if (isRunning) {
       // Cut short: it goes on from where it is at this moment.
       const at = new DOMMatrix(getComputedStyle(el).transform);
       const tip = tipOf(was.at.side);
       from = { x: at.e + tip.x * size, y: at.f + tip.y * size };
-      running.cancel();
+      halt();
     }
     const tip = tipOf(place.side);
     const to = (p: Point) => `translate(${p.x - tip.x * size}px, ${p.y - tip.y * size}px)`;
+    let way: [Keyframe[], KeyframeAnimationOptions] = [[{ transform: to(from) }, { transform: to(place.tip) }], { duration: MOVE_MS, easing: "cubic-bezier(0.3, 0, 0.2, 1)" }];
     if (traces && aim.at && aim.to) {
       const slide = fitCanvas(stage);
       const line = traceOf(onStage(aim.at.bbox, slide), onStage(aim.to.bbox, slide));
       const whole = TRACE_MS.there + TRACE_MS.along + 150;
-      el.animate([
+      way = [[
         { transform: to(from), easing: "ease-in-out" }, { transform: to(line.from), offset: TRACE_MS.there / whole, easing: "ease-in-out" },
         { transform: to(line.to), offset: (TRACE_MS.there + TRACE_MS.along) / whole, easing: "ease-out" }, { transform: to(place.tip) },
-      ], whole);
-    } else el.animate([{ transform: to(from) }, { transform: to(place.tip) }], { duration: MOVE_MS, easing: "cubic-bezier(0.3, 0, 0.2, 1)" });
+      ], { duration: whole }];
+    }
+    for (const e of both) e.animate(...way);
   }, [now, carried, aim, stage, size]);
-  return ref;
+  return [ref, behind] as const;
 }

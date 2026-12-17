@@ -29,8 +29,10 @@ export const words = {
   listening: "I'm listening.",
   /** While it looks at what it was put on. */
   looking: "Let me look at this.",
-  noMicrophone: "I can't use the microphone. Allow it for this page in your browser.",
-  voiceFailed: "I couldn't hear you. Press V to try again.",
+  problem: {
+    noMicrophone: "I can't get any sound from your microphone. Check that it's connected and that the browser may use it here, then press V again.",
+    failed: "I lost the connection, so I can't hear you right now. Press V to try again.",
+  },
   /** In the chat: how a question was asked, when it wasn't typed. */
   asked: { voice: "Spoken", option: "Picked", drop: "Dropped on the slide" },
   droppedOn: "What about this?",

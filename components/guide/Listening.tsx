@@ -17,7 +17,7 @@ export function Rings({ talk, side }: { talk: Talk; side: "right" | "left" }) {
   if (level === null) return null;
   return (
     <span aria-hidden data-rings className="pointer-events-none absolute inset-0">
-      {[0.9, 0.4].map((part) => (
+      {[0.75, 0.35].map((part) => (
         <span key={part} className="absolute size-full rounded-full border-2 border-you bg-you/30"
           // Around its round part. Never gone, so it's clear that it listens before anyone says a word.
           style={{ left: side === "right" ? "6%" : "-6%", top: "6%", scale: String(1.18 + (part < 0.5 ? 0 : 0.18) + level * part) }} />
@@ -43,7 +43,7 @@ export function You({ talk, asked, isThinking, onClose, under }: YouProps) {
   if (problem && !on) {
     return (
       <div role="alert" className={cx(line, "flex items-start gap-2 pr-1.5")}>
-        <p className="min-w-0 flex-1 py-1 leading-snug text-failed-ink">{problem === "noMicrophone" ? words.noMicrophone : words.voiceFailed}</p>
+        <p className="min-w-0 flex-1 py-1 leading-snug text-failed-ink">{words.problem[problem]}</p>
         <IconButton icon="close" label={copy.answer.dismiss} onClick={onClose} />
       </div>
     );
