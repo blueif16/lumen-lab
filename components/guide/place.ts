@@ -26,6 +26,8 @@ export interface GuideInput {
   drawn?: { things: Rect[]; words: Rect[] };
   /** Where it is now, when it's still about the same thing. Something new in the bubble shouldn't make it jump. */
   was?: GuidePlace | null;
+  /** How much higher the bubble can get while the student types or speaks. It starts where there's room for that. */
+  room?: number;
 }
 export interface GuidePlace {
   tip: Point;
@@ -54,6 +56,8 @@ const WIDTH = 1400;
 /** Covering something at all, and what it costs by the pixel while there's no print to say where in its box it is. */
 const COVERS: Record<FrameTarget["kind"], number> = { title: 1, text: 1, option: 1, card: 1, control: 1, label: 1.2, box: 0.7, arrow: 0.4, figure: 0.04 };
 const AIR = 0.08;
+/** What can be pressed is needed up to its edge, also where it has no words. */
+const PRESSED: FrameTarget["kind"][] = ["option", "card", "control"];
 const PER_PIXEL = 0.02;
 /** Covering a cell of the print. Enough that on a full slide the bubble goes a little further for an empty place (measured on seven real ones). */
 const PER_CELL = 14;
@@ -70,11 +74,14 @@ const UNDER = 15;
 /** Moving while the student reads: at all, and by a pixel. */
 const MOVING = 120;
 const MOVING_FAR = 0.4;
+/** By the pixel, where the bubble couldn't grow as far as it may have to. */
+const NO_ROOM = 3;
 
 export const overlap = (a: Rect, b: Rect) =>
   Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)) * Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
 const distance = (a: Rect, b: Rect) =>
   Math.hypot(Math.max(0, a.x - b.x - b.w, b.x - a.x - a.w), Math.max(0, a.y - b.y - b.h, b.y - a.y - a.h));
+const isAbove = (a: Rect, b: Rect) => a.y + a.h <= b.y;
 const centre = (r: Rect): Point => ({ x: r.x + r.w / 2, y: r.y + r.h / 2 });
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(v, Math.max(lo, hi)));
 
@@ -178,7 +185,7 @@ function along(lo: number, hi: number, exact: number[]): number[] {
   return [...out, hi];
 }
 
-export function placeGuide({ stage, move, at, to, targets, print, bubble, beside = null, card = null, drawn = NOTHING, was = null }: GuideInput): GuidePlace {
+export function placeGuide({ stage, move, at, to, targets, print, bubble, beside = null, card = null, drawn = NOTHING, was = null, room = 0 }: GuideInput): GuidePlace {
   const slide = fitCanvas(stage);
   const size = mascotSize(stage);
   const aims = card ? [] : [at, to].flatMap((t) => (t ? [onStage(t.bbox, slide)] : []));
@@ -193,7 +200,7 @@ export function placeGuide({ stage, move, at, to, targets, print, bubble, beside
     const holds = t.kind === "box" && rects.filter((o) => o.t !== t && overlap(o.r, r) > o.r.w * o.r.h * 0.9).length > 1;
     const middle = r.y + r.h / 2;
     // A panel with several things in it is mostly air. They count by themselves.
-    return { r, cost: holds ? AIR : COVERS[t.kind] * rowCost(middle, middle) };
+    return { r, cost: holds ? AIR : COVERS[t.kind] * rowCost(middle, middle), whole: PRESSED.includes(t.kind) };
   });
   const printed = sumOf(print, slide, (y) => rowCost(y, y) * PER_CELL);
   const hidden = (r: Rect) => things.reduce((sum, t) => {
@@ -202,7 +209,7 @@ export function placeGuide({ stage, move, at, to, targets, print, bubble, beside
     if (!print) return sum + (area * PER_PIXEL / scale ** 2 + TOUCH) * t.cost;
     // The end of a short last line is in the box of the text, but there's nothing there to cover.
     const x = Math.max(r.x, t.r.x), y = Math.max(r.y, t.r.y);
-    return printed({ x, y, w: Math.min(r.x + r.w, t.r.x + t.r.w) - x, h: Math.min(r.y + r.h, t.r.y + t.r.h) - y }) ? sum + TOUCH * t.cost : sum + area * PER_PIXEL / scale ** 2 * AIR;
+    return t.whole || printed({ x, y, w: Math.min(r.x + r.w, t.r.x + t.r.w) - x, h: Math.min(r.y + r.h, t.r.y + t.r.h) - y }) ? sum + TOUCH * t.cost : sum + area * PER_PIXEL / scale ** 2 * AIR;
   }, 0) + (card && overlap(r, card) ? AVOID + overlap(r, card) : 0);
   const covered = (r: Rect) => printed(r) + hidden(r);
   const moved = (a: Point, b: Point | undefined | null) => {
@@ -241,6 +248,7 @@ export function placeGuide({ stage, move, at, to, targets, print, bubble, beside
       // Close by, it reads as what the companion says. The farther off, the less.
       let cost = spot.cost + shape + Math.max(0, gap - GAP) / scale + Math.max(0, gap / scale - 160) * 3 + Math.hypot(centre(r).x - centre(body).x, centre(r).y - centre(body).y) * 0.04;
       if (gap < GAP - 1) cost += 400 + overlap(r, body);
+      if (room) cost += Math.max(0, isAbove(r, body) ? EDGE + room - y : y + h + room - stage.h + EDGE) * NO_ROOM;
       cost += moved(r, was?.bubble);
       if (best && cost >= best.cost) continue;
       cost += hides(r, shown);
@@ -253,6 +261,18 @@ export function placeGuide({ stage, move, at, to, targets, print, bubble, beside
     }
   }
   return placed(best!.spot, best!.at);
+}
+
+/**
+ * The student is typing or speaking, and the bubble gets higher with their words. It stays where it is and grows away from him.
+ * null: there's no more room that way.
+ */
+export function growBubble(was: GuidePlace, h: number, stage: Size): GuidePlace | null {
+  if (!was.bubble) return null;
+  const { y, h: old } = was.bubble;
+  const all = was.beside ? [was.body, was.beside] : [was.body];
+  const bubble = { ...was.bubble, h, y: clamp(all.every((r) => isAbove(was.bubble!, r)) ? y + old - h : y, EDGE, stage.h - EDGE - h) };
+  return all.some((r) => overlap(r, bubble) > 0) ? null : { ...was, bubble };
 }
 
 /** Where the small buttons come up: right beside it, on the stage, and off its bubble so that it can still be read. */
@@ -268,17 +288,18 @@ export function placeAround({ w, h }: Size, { body, beside, bubble, side }: Guid
   return all.reduce((a, b) => (b.cost < a.cost ? b : a)).r;
 }
 
-/** Between two lines of text the tip is on neither, so it counts as the nearer one. In pixels. */
+/** How far beside a thing the tip still means it: between two lines of text it's on neither, and nobody hits a small label exactly. In pixels. */
 const REACH = 18;
 
 /** The thing under its tip while it's being carried: the smallest one, because things lie on panels and in drawings. */
 export function thingAt(p: Point, targets: FrameTarget[], stage: Size): FrameTarget | null {
   const slide = fitCanvas(stage);
   const at = { ...p, w: 0, h: 0 };
-  const all = targets.map((t) => { const r = onStage(t.bbox, slide); return { t, far: distance(at, r), area: r.w * r.h }; }).filter((x) => x.far <= REACH);
-  const on = all.filter((x) => x.far === 0);
-  if (on.length) return on.reduce((a, b) => (b.area < a.area ? b : a)).t;
-  return all.length ? all.reduce((a, b) => (b.far < a.far ? b : a)).t : null;
+  const all = targets.map((t) => { const r = onStage(t.bbox, slide); return { t, r, far: distance(at, r), area: r.w * r.h }; }).filter((x) => x.far <= REACH);
+  const on = all.filter((x) => x.far === 0).reduce((a: typeof all[number] | null, b) => (a && a.area <= b.area ? a : b), null);
+  // In an empty place of a drawing or a panel it's the thing in there that's right beside the tip.
+  const near = all.filter((x) => x !== on && (!on || (x.area < on.area && overlap(x.r, on.r) > x.area * 0.9)));
+  return (near.length ? near.reduce((a, b) => (b.far < a.far ? b : a)) : on)?.t ?? null;
 }
 
 /* ---------- the marks ---------- */

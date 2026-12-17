@@ -57,16 +57,20 @@ export function AroundStrip({ place, stage, origin, children }: { place: GuidePl
 /** Time to get from the companion to the buttons. */
 const LEAVE_MS = 350;
 
-/** Is the pointer or the keyboard on it? */
-export function useNear() {
+/**
+ * Is the pointer or the keyboard on it? A pointer that rests where he walks to doesn't mean him, so it has to move. off: not
+ * now, and afterwards it has to move again.
+ */
+export function useNear(off: boolean) {
   const [pointed, setPointed] = useState(false);
   const [focused, setFocused] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
+  if (off && pointed) setPointed(false);
   return {
-    near: pointed || focused,
+    near: !off && (pointed || focused),
     handlers: {
-      onPointerEnter(e: PointerEvent) { if (e.pointerType !== "touch") { clearTimeout(timer.current); setPointed(true); } },
+      onPointerMove(e: PointerEvent) { if (e.pointerType !== "touch" && !off) { clearTimeout(timer.current); setPointed(true); } },
       onPointerLeave() { clearTimeout(timer.current); timer.current = setTimeout(() => setPointed(false), LEAVE_MS); },
       // A click puts the keyboard there too, but then it's the pointer that counts.
       onFocus(e: FocusEvent) { if (e.target.matches(":focus-visible")) setFocused(true); },

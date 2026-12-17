@@ -1,6 +1,6 @@
 // The companion points at the right thing, keeps itself and its bubble off it, and never leaves the stage.
 import { describe, expect, it } from "vitest";
-import { around, mascotSize, placeAround, placeGuide, placeLabels, thingAt, traceOf, underlineOf } from "../../components/guide/place";
+import { around, growBubble, mascotSize, placeAround, placeGuide, placeLabels, thingAt, traceOf, underlineOf } from "../../components/guide/place";
 import { fitCanvas, onStage, type Rect } from "../../components/deck/place";
 import { PRINT } from "../../lib/slide-kit/messages";
 import type { BBox, FrameTarget } from "../../lib/types";
@@ -181,6 +181,25 @@ describe("where the companion goes", () => {
     }
   });
 
+  it("while the student types, the bubble grows away from him and nothing else moves", () => {
+    const beside = { w: 104, h: 32 };
+    const room = 108;
+    for (const stage of STAGES) for (let x = 0; x <= 0.9; x += 0.15) for (let y = 0; y <= 0.9; y += 0.15) {
+      const at = thing(1, [x, y, x + 0.1, y + 0.08]);
+      const first = placeGuide({ stage, move: "point", at, to: null, targets: [at], bubble: [bubble], beside, room });
+      const where = `${JSON.stringify(stage)} ${x} ${y}`;
+      for (let h = bubble.h; h <= bubble.h + room; h += 24) {
+        const p = growBubble(first, h, stage);
+        expect(p, where).not.toBeNull();
+        expect([p!.tip, p!.body, p!.beside, p!.bubble!.x], where).toEqual([first.tip, first.body, first.beside, first.bubble!.x]);
+        expect(inside(p!.bubble!, stage.w, stage.h), where).toBe(true);
+        expect(hits(p!.bubble!, p!.body) + hits(p!.bubble!, p!.beside!), where).toBe(0);
+        // One of its edges stays where it was.
+        expect(Math.min(Math.abs(p!.bubble!.y - first.bubble!.y), Math.abs(p!.bubble!.y + h - first.bubble!.y - bubble.h)), where).toBeLessThan(1);
+      }
+    }
+  });
+
   it("several marks with words: every word is on the stage, off all the things and off the others, and he keeps off them all", () => {
     const things = [[0.1, 0.3, 0.3, 0.36], [0.1, 0.4, 0.35, 0.46], [0.1, 0.5, 0.28, 0.56], [0.6, 0.6, 0.95, 0.95]] as BBox[];
     const sizes = [{ w: 28, h: 28 }, { w: 28, h: 28 }, { w: 28, h: 28 }, { w: 190, h: 28 }];
@@ -225,6 +244,10 @@ describe("what it's dropped on", () => {
     expect(thingAt(at(0.25, 0.23), all, stage)?.n).toBe(3);
     expect(thingAt(at(0.38, 0.28), all, stage)?.n).toBe(2);
     expect(thingAt(at(0.7, 0.7), all, stage)?.n).toBe(1);
+  });
+  it("just beside a label in a drawing: the label, and not the whole drawing", () => {
+    expect(thingAt(at(0.305, 0.235), [all[0], all[2]], stage)?.n).toBe(3);
+    expect(thingAt(at(0.33, 0.235), [all[0], all[2]], stage)?.n).toBe(1);
   });
   it("between two lines, the nearer one; far from everything, nothing", () => {
     const lines = [thing(1, [0.1, 0.1, 0.5, 0.14]), thing(2, [0.1, 0.17, 0.5, 0.21])];

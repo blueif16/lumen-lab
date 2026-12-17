@@ -3,6 +3,8 @@ import {
   combine, exchanges, initialState, outcome, reduce, speaking, type Action, type SessionState,
 } from "../../lib/client/session-store";
 import type { AskStreamEvent, BBox, Selection } from "../../lib/types";
+import { currentStep } from "../../lib/lesson/loop";
+import { lesson, step } from "../lesson/fixtures";
 import { answer, askOn, branch, node, savedAsk, view } from "./fixtures";
 
 const run = (s: SessionState, ...actions: Action[]) => actions.reduce(reduce, s);
@@ -170,6 +172,23 @@ describe("who tells the student, with events in every legal order", () => {
       expect(states({ type: "hush" }, action), JSON.stringify(action)).toEqual(["read"]);
     }
     expect(states({ type: "goto", nodeId: "n3" })).toEqual(["new"]);
+  });
+});
+
+describe("a slide he's making while he says so", () => {
+  const says = lesson("n4", [step("q.1", { act: { type: "make", nodeId: "na" } })], { id: "l-q", aside: { eventId: "e1", after: null } });
+  const making = () => begin(whole, e({ type: "lesson.started", lesson: { ...says, steps: [], status: "writing" } }), e({ type: "lesson.step", lessonId: "l-q", step: says.steps[0] }),
+    e({ type: "lesson.ready", lesson: says }), e({ type: "slide.started", node: a }));
+
+  it("isn't news when it's there, nor when it didn't work out: that step has the button", () => {
+    const there = run(making(), e({ type: "slide.ready", node: ready(a) }), checked("na"), e({ type: "done", eventId: "e1" }));
+    expect(currentStep(there.loop)?.id).toBe("q.1");
+    expect(there.news).toEqual([]);
+    expect(run(making(), e({ type: "slide.failed", node: failed(a) }), e({ type: "done", eventId: "e1" })).news).toEqual([]);
+  });
+  it("is news when they've gone on in the meantime", () => {
+    const s = run(making(), { type: "goto", nodeId: "n5" }, e({ type: "slide.ready", node: ready(a) }), checked("na"), e({ type: "done", eventId: "e1" }));
+    expect(combine(speaking(s))).toMatchObject([{ kind: "slides", slides: ["na"] }]);
   });
 });
 

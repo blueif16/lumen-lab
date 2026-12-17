@@ -36,8 +36,6 @@ export const words = {
   /** What "I'm stuck" asks. */
   stuckAsked: "I'm stuck, what should I do?",
   listening: "I'm listening.",
-  /** While it looks at what it was put on. */
-  looking: "Let me look at this.",
   /** Why it stopped listening by itself: TalkState.problem. */
   problem: <Record<string, string>>{
     quiet: "I haven't heard anything for five minutes, so I stopped listening. Press V when you want to talk.",
@@ -46,6 +44,7 @@ export const words = {
   },
   /** In the chat: how a question was asked, when it wasn't typed. */
   asked: { voice: "Spoken", option: "Picked", drop: "Dropped on the slide" },
+  /** The question, when it was put on something and nothing was typed. */
   droppedOn: "What about this?",
   resume: "We stopped here last time. Shall we go on?",
   goOn: "Go on",

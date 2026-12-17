@@ -696,6 +696,8 @@ function tell(before: SessionState, after: SessionState): SessionState {
   const old = new Map(exchanges(before).map((x) => [x.key, x]));
   const list = exchanges(after);
   const fresh = new Set(after.fresh);
+  const act = currentStep(after.loop)?.act;
+  const making = act?.type === "make" ? act.nodeId : null;
   const news: News[] = [];
 
   for (const x of list) {
@@ -710,6 +712,8 @@ function tell(before: SessionState, after: SessionState): SessionState {
       const focused = after.reply === x.key && (after.chatOpen || after.currentId === x.nodeId);
       const shown = kind === "answer" ? [] : kind === "shown" ? [x.nodeId] : kind === "slides" ? slides : all.map((c) => c.nodeId);
       if (focused || shown.includes(after.currentId)) return;
+      // Or the step that says it's being made, which also says when it's there or didn't work out.
+      if (making && (kind === "slides" || (kind === "failed" && x.run?.phase !== "failed")) && shown.every((id) => id === making)) return;
       // That it didn't work is for him to say, since the answer would have been his too.
       const by = kind !== "failed" && x.ask.selection.bbox && x.nodeId === after.currentId ? "marker" : "companion";
       news.push({
