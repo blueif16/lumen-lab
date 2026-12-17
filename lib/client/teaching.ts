@@ -122,7 +122,7 @@ export function createTeaching({ sessionId, get, act, connect }: World) {
     for (const done of waiting.get(nodeId) ?? []) done();
     postponed.delete(nodeId);
     const { loop } = get();
-    if (loop.teaching && (nodeId === loop.nodeId || nodeId in loop.targets)) void listTargets(nodeId);
+    if (nodeId === loop.nodeId || nodeId in loop.targets) void listTargets(nodeId);
     update();
   }
 
@@ -225,7 +225,7 @@ export function createTeaching({ sessionId, get, act, connect }: World) {
   const late = createClock();
   const stayed = createClock();
   let here: string | null = null;
-  let saved: { seen: unknown; outbox: unknown; shown: unknown } | null = null;
+  let saved: unknown[] = [];
 
   function update() {
     const { loop, context, shown, talking } = get();
@@ -234,20 +234,23 @@ export function createTeaching({ sessionId, get, act, connect }: World) {
     if (stopped || !nodeId) return;
     const step = currentStep(loop);
 
-    if (saved?.seen !== loop.seen || saved.outbox !== loop.outbox || saved.shown !== shown) {
-      saved = { seen: loop.seen, outbox: loop.outbox, shown };
+    const worthKeeping = [loop.seen, loop.outbox, loop.home, loop.closed, shown];
+    if (worthKeeping.some((x, i) => x !== saved[i])) {
+      saved = worthKeeping;
       saveMemory(sessionId, { ...memoryOf(loop), shown });
     }
     const moved = nodeId !== here;
     here = nodeId;
     if (moved) postponed.clear();
-    // Also for a slide that was listed before: it may have changed while it was hidden and kept quiet.
-    if (loop.teaching && (moved || !(nodeId in loop.targets)) && !listing.has(nodeId)) void listTargets(nodeId);
+    // Also for a slide that was listed before: it may have changed while it was hidden and kept quiet. And also without teaching:
+    // an answer points at things too.
+    if ((moved || !(nodeId in loop.targets)) && !listing.has(nodeId)) void listTargets(nodeId);
 
     // Reading time starts once the cursor can be where it belongs.
     const stay = talking || !(nodeId in loop.targets) ? null : stayMs(loop);
     auto(stay === null ? null : `${nodeId} ${step?.id} ${loop.reply}`, stay ?? 0, () => act({ type: "time", stepId: step!.id }));
-    const isWaiting = !loop.away && standing(loop, context) === "thinking";
+    // A question takes the time it takes. Only someone who has pressed "next" meanwhile isn't kept waiting.
+    const isWaiting = !loop.away && (!loop.asking || loop.wants === "press") && standing(loop, context) === "thinking";
     late(isWaiting ? `${nodeId} ${step?.id}` : null, LATE_MS, () => act({ type: "late", nodeId }));
     stayed(loop.teaching && !loop.away && !loop.stayed ? nodeId : null, STAYED_MS, () => act({ type: "stayed", nodeId }));
 

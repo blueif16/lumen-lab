@@ -362,7 +362,8 @@ const label = z.string().trim().min(1).max(80);
 /**
  * What a step does besides saying something. Every one of them can be skipped with "next".
  * choose: a question with answers to pick from.
- * offer:  questions the student may want to ask now. Picking one is the same as asking it.
+ * offer:  questions the student may want to ask now. Picking one is the same as asking it. One without a question and without
+ *         a format means to go on, like "next".
  * make:   a slide that is being made for them. The step doesn't wait for it: it says so, and opens it once it's there.
  * go:     takes the student to another slide, or to one step there.
  * reply:  asks for the student's own words, typed or spoken. What they say is a question like any other, about this step.
@@ -616,7 +617,9 @@ export interface EventTimings {
 
 export type CallRole = "router" | "answer" | "slide_builder" | "repair" | "digest" | "course_summary" | "warmup"
   /** Writes a slide's lesson, or changes the steps still to come. */
-  | "lesson" | "lesson_change";
+  | "lesson" | "lesson_change"
+  /** Answers whatever the student asks, in steps. */
+  | "live";
 export interface CallRecord {
   id: string;
   createdAt: number;

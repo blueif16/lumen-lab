@@ -1,6 +1,6 @@
 // A scripted callModel. Each role has a function that returns what the model would reply.
 import type { CallOptions, CallResult } from "../../lib/fireworks";
-import type { CallRecord, CallRole } from "../../lib/types";
+import type { CallRecord, CallRole, WrittenStep } from "../../lib/types";
 
 export type Reply = string | { text: string; status?: CallRecord["status"]; chunk?: number } | Error;
 type Script = (opts: CallOptions, nth: number) => Reply | Promise<Reply>;
@@ -48,8 +48,12 @@ export const slideHtml = (title: string, summary = `${title} in one line.`, extr
   `<section data-slide><h1>${title}</h1><p>Body of ${title}.</p>${extra}\n<!-- summary: ${summary} -->\n</section>`;
 export const buildFromHandoff = (opts: CallOptions) => slideHtml(handoff(opts).title ?? "A title of its own");
 
-export const planJson = (statusLine: string, ...actions: unknown[]) => JSON.stringify({ statusLine, actions });
-export const answerAction = (brief = "Say it briefly.", maxWords = 80) => ({ type: "answer", brief, maxWords });
-export const slidePlan = (key: string, title: string, dependsOn: string | null = null) =>
-  ({ key, title, template: "concept_bullets", brief: `About ${title}.`, dependsOn });
-export const slidesAction = (...slides: unknown[]) => ({ type: "slides", slides });
+/** A step as the model writes it. `at` can be a thing's number, its first words, or both. */
+export type Written = Omit<WrittenStep, "at" | "to" | "check"> & {
+  at: string | number | null; to: string | number | null; check: { at: string | number; right: string; wrong: string } | null; act?: unknown;
+};
+export const say = (words: string, over: Partial<Written> = {}): Written =>
+  ({ say: words, move: "none", at: null, to: null, face: "attentive", pace: "press", check: null, ...over });
+export const liveJson = (steps: unknown[], more: { said?: string[]; rest?: unknown[] | null } = {}) => JSON.stringify({ want: "Why.", steps, said: [], rest: null, ...more });
+export const making = (title: string, over: Record<string, unknown> = {}) =>
+  say(`I'll make ${title}.`, { act: { type: "make", material: null, format: "points", title, brief: `About ${title}.`, ...over } });

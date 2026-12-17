@@ -1,7 +1,7 @@
 // Live check of the teaching routes over HTTP, run by hand. The server and this script need the same LEARNEASE_DATA_DIR:
 //   pnpm dev -p 3103, then  LEARNEASE_DATA_DIR=/tmp/somewhere pnpm tsx scripts/teaching.ts http://localhost:3103
 import type { AskEvent, AskStreamEvent, Lesson, LessonStep, LessonStreamEvent, Play, Prefs, SessionView, Target, TrailEvent } from "../lib/types";
-import { liveCourse, targetsOnSlide } from "./live-courses";
+import { liveCourse, show, targetsOnSlide } from "./live-courses";
 
 const { db, nodes } = await import("../lib/db");
 const base = process.argv.slice(2).find((a) => a.startsWith("http")) ?? "http://localhost:3103";
@@ -27,8 +27,7 @@ async function stream<E>(url: string, body: unknown): Promise<{ e: E; ms: number
   }
   return out;
 }
-const line = (s: LessonStep) => `  ${s.id}${s.detour ? "+" : " "} [${s.pace} ${s.move} ${s.face}] ${s.say}  → ${s.anchors.map((a) => a.text.slice(0, 40)).join(" / ") || "–"}${s.check ? `\n       ✓ ${s.check.right}\n       ✗ ${s.check.wrong}` : ""}`;
-const print = (title: string, steps: LessonStep[]) => console.log(`\n${title}\n${steps.map(line).join("\n")}`);
+const print = (title: string, steps: LessonStep[]) => console.log(`\n${title}\n${steps.map((s) => `  ${show(s)}`).join("\n")}`);
 let failed = 0;
 const ok = (what: string, yes: boolean) => { console.log(`${yes ? "ok   " : "WRONG"} ${what}`); if (!yes) failed++; };
 
@@ -45,12 +44,15 @@ const open = async (nodeId: string, targets: Target[], reason = "open") => {
 const saw = (lesson: Lesson, ids: string[]): TrailEvent[] => ids.map((stepId) => ({ type: "step", nodeId: lesson.nodeId, lessonId: lesson.id, stepId, at: Date.now(), by: "next", target: null }));
 const ask = (label: string, question: string | null, more: Partial<AskEvent> = {}) =>
   stream<AskStreamEvent>(`${api}/ask`, { nodeId: node(label).id, selection: { kind: "slide", shapeIds: [], text: "", bbox: [0, 0, 1, 1] }, preset: null, question, source: "popover", ...more });
-const outcome = (events: { e: AskStreamEvent }[]) => {
-  for (const { e } of events) {
-    if (e.type === "plan") console.log("  plan:", e.plan.statusLine, "|", JSON.stringify(e.plan.actions).slice(0, 420));
-    if (e.type === "answer.done") console.log("  answer:", e.answer.text ?? JSON.stringify(e.answer));
-    if (e.type === "slide.ready" || e.type === "slide.failed") console.log(`  ${e.type}:`, e.node.label, e.node.title);
-  }
+const outcome = (events: { e: AskStreamEvent; ms: number }[]) => {
+  const steps = events.flatMap(({ e }) => (e.type === "lesson.step" ? [e.step] : []));
+  console.log(steps.map((s) => `  ${show(s)}`).join("\n"));
+  for (const { e } of events) if (e.type === "slide.ready" || e.type === "slide.failed") console.log(`  ${e.type}:`, e.node.label, e.node.template, e.node.title);
+  const aside = events.flatMap(({ e }) => (e.type === "lesson.ready" ? [e.lesson] : []))[0];
+  ok("it comes back as steps beside the lesson", !!aside?.aside && aside.steps.length === steps.length);
+  const said = events.flatMap(({ e }) => (e.type === "answer.done" ? [e.answer.text] : []))[0];
+  ok("the transcript says the same", said === steps.map((s) => s.say).join("\n\n"));
+  return { aside, made: events.flatMap(({ e }) => (e.type === "slide.ready" ? [e.node] : [])) };
 };
 
 /* a lesson, opened twice at once */
@@ -61,41 +63,45 @@ ok("two requests at once get the same lesson", JSON.stringify(one.lesson) === JS
 const again = await open(node("3").id, targets);
 ok("a finished lesson comes back whole, in one event", again.events.length === 1 && JSON.stringify(again.lesson) === JSON.stringify(one.lesson));
 
-/* a question that is answered on the slide */
+/* questions during the lesson */
 let lesson = one.lesson!;
 const at = lesson.steps[2];
 ok("the trail is taken", (await send("POST", `${api}/trail`, { events: saw(lesson, lesson.steps.slice(0, 3).map((s) => s.id)), place: { nodeId: lesson.nodeId, lessonId: lesson.id, stepId: at.id, done: false } })).status === 204);
-const changed = async (what: string, question: string) => {
-  const here = lesson.steps.findIndex((s) => s.id === at.id);
-  console.log(`\n${what}: "${question}"`);
-  const events = await ask("3", question, { targets, lesson: { lessonId: lesson.id, version: lesson.version, stepId: at.id } });
-  outcome(events);
-  const e = events.find((x) => x.e.type === "lesson.changed")?.e;
-  if (e?.type !== "lesson.changed") return ok("the lesson changed", false);
-  print(`Version ${e.lesson.version}, after ${e.after}`, e.lesson.steps.slice(here + 1));
-  ok("the steps before are the same, byte for byte", JSON.stringify(e.lesson.steps.slice(0, here + 1)) === JSON.stringify(lesson.steps.slice(0, here + 1)));
-  ok("the last step is still there, or a new one", !e.lesson.steps.at(-1)!.detour);
-  ok("the version went up by one", e.lesson.version === lesson.version + 1);
-  const ids = e.lesson.steps.map((s) => s.id);
-  ok("no id is used twice", new Set(ids).size === ids.length);
-  lesson = e.lesson;
-};
-await changed("Show", "how do I read this table?");
-await changed("Other steps from here", "this is too hard for me, can you do the rest of this slide in easier words?");
+const here = () => ({ targets, lesson: { lessonId: lesson.id, version: lesson.version, stepId: at.id } });
+console.log('\n"how do I read this table?"');
+const first = outcome(await ask("3", "how do I read this table?", here()));
+ok("it stands beside the step they're on", first.aside?.aside?.after === at.id);
+
+console.log('\n"this is too hard for me, can you do the rest of this slide in easier words?"');
+const events = await ask("3", "this is too hard for me, can you do the rest of this slide in easier words?", here());
+outcome(events);
+const change = events.flatMap(({ e }) => (e.type === "lesson.changed" ? [e.lesson] : []))[0];
+ok("the rest of the lesson changed", !!change);
+if (change) {
+  const i = lesson.steps.findIndex((s) => s.id === at.id) + 1;
+  print(`Version ${change.version}`, change.steps.slice(i));
+  ok("the steps before are the same, byte for byte", JSON.stringify(change.steps.slice(0, i)) === JSON.stringify(lesson.steps.slice(0, i)));
+  ok("the version went up by one", change.version === lesson.version + 1);
+  ok("no id is used twice", new Set(change.steps.map((s) => s.id)).size === change.steps.length);
+  lesson = change;
+}
+
+console.log("\nGoing on talking: a question in place of the one before");
+const half = await ask("3", "why does the", here());
+const halfId = half.flatMap(({ e }) => (e.type === "accepted" ? [e.eventId] : []))[0];
+outcome(await ask("3", "why does the cell swell in pure water?", { ...here(), source: "voice", cut: true, replaces: halfId }));
+const asks = ((await (await send("GET", `${api}/tree`)).json()) as SessionView).asks;
+ok("the first half is gone", !asks.some((a) => a.eventId === halfId) && asks.at(-1)!.question === "why does the cell swell in pure water?");
 
 /* formats */
-console.log("\nStuck, and it's open what would help");
-outcome(await ask("4", "ok I think I get it roughly, but it doesn't stick. what could we do with this?"));
 const before: Prefs = await (await send("GET", "/api/prefs")).json();
 ok("formats can be switched off", (await send("PUT", "/api/prefs", { ...before, off: ["sort", "drawing"] } satisfies Prefs)).ok);
-console.log("\nA drawing, while drawings are off");
-outcome(await ask("4", "can you draw how the pump works?"));
 console.log("\nSorting cards, while sorting is off");
-outcome(await ask("4", "give me cards to sort into passive and active transport"));
+const unsorted = outcome(await ask("4", "give me cards to sort into passive and active transport"));
+ok("no sorting cards", unsorted.made.every((n) => n.template !== "game_sort"));
 ok("and on again", (await send("PUT", "/api/prefs", before)).ok);
-console.log("\nChosen format, no router");
-const chosen = await ask("2", "why does the crowd thin out?", { format: "comparison" });
-outcome(chosen);
+console.log("\nChosen format, no model asked first");
+ok("a comparison", outcome(await ask("2", "why does the crowd thin out?", { format: "comparison" })).made[0]?.template === "comparison");
 
 /* a game, put in by hand, so this doesn't hang on the model's markup */
 const html = `<section class="slide game_sort" lang="en"><h2>Passive or active?</h2><p class="lead">Put each card under the way it crosses the membrane.</p><div class="body"><h3>Passive</h3><ul><li><b>Oxygen enters a muscle cell</b><p>Look at where there is more of it.</p></li><li><b>Water enters a root</b><p>Nothing pushes it.</p></li></ul><h3>Active</h3><ul><li><b>Sodium leaves a nerve cell</b><p>Outside there is already more sodium.</p></li><li><b>A root takes up scarce nitrate</b><p>The soil holds less of it than the root.</p></li></ul></div></section>`;
@@ -119,6 +125,6 @@ ok("asked twice, reviewed once", JSON.stringify((await open(gameId, gameTargets,
 ok("a slide of another session: 404", (await send("POST", `${api}/lessons`, { nodeId: "nope", targets: [], reason: "open" })).status === 404);
 ok("a broken request: 400", (await send("POST", `${api}/lessons`, { nodeId: 1 })).status === 400);
 const reload: SessionView = await (await send("GET", `${api}/tree`)).json();
-ok("a reload gets the lessons, the place and the prefs", reload.lessons?.length === 2 && !!reload.places && !!reload.prefs);
+ok("a reload gets the lessons, the place and the prefs", reload.lessons?.filter((l) => !l.aside).length === 2 && !!reload.places && !!reload.prefs);
 console.log(failed ? `\n${failed} WRONG` : "\nAll as it should be");
 process.exit(failed ? 1 : 0);

@@ -5,7 +5,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { getPack } from "../ingest/pack";
 import { FORMAT_NAMES, SWITCHES_TITLE } from "../interactions";
-import type { Format, FrameIssue, Handoff, LessonStep, Play, Preset, Selection, Target } from "../types";
+import type { SeenStep, SoFar } from "../agents/lesson-store";
+import type { AskEvent, Format, FrameIssue, Handoff, Play, Preset, Target } from "../types";
 
 let p0: string | undefined;
 export const getP0 = () =>
@@ -65,19 +66,15 @@ export interface AskedFor {
 }
 
 const asked = ({ question, preset, format }: AskedFor) =>
-  question ? `asked "${oneLine(question, 160)}"` : preset ? `pressed "${preset}"` : `chose "${format}"`;
+  question ? `asked "${oneLine(question, 160)}"` : preset ? `pressed "${preset}"` : format ? `chose "${format}"` : "put the companion on it";
 
 export const slideLine = (s: { label: string; title: string; summary: string } & AskedFor) =>
   `- Slide ${s.label} "${oneLine(s.title, 100)}": ${oneLine(s.summary, 220)} (student ${asked(s)})\n`;
 
-const replyLine = (a: { label: string; selection: string } & AskedFor, how: string, text: string) =>
+export const answerLine = (a: { label: string; selection: string; text: string } & AskedFor) =>
   `- On slide ${a.label} the student ${asked(a)}${
     a.selection ? ` about "${oneLine(a.selection, 100)}"` : ""
-  }. ${how}: ${oneLine(text.replace(/[*_#`>]+/g, ""), 260)}\n`;
-
-export const answerLine = (a: { label: string; selection: string; text: string } & AskedFor) => replyLine(a, "Answered", a.text);
-export const shownLine = (a: { label: string; selection: string; steps: Pick<LessonStep, "say">[] } & AskedFor) =>
-  replyLine(a, "Shown on that slide", a.steps.map((s) => s.say).join(" "));
+  }. Answered: ${oneLine(a.text.replace(/[*_#`>]+/g, ""), 260)}\n`;
 
 /* ---------- user messages (T): the only part that differs between calls ---------- */
 
@@ -91,35 +88,6 @@ const pictureNote = (p: Pictured | undefined) => p
     ? "What they drew on it with a pen is in bright magenta, and is not part of the slide. Work out what the drawing points at or asks about: a ring or an underline picks something out, an arrow or a line joins two things or shows a direction, and a word or a sign says what they mean."
     : "The magenta frame is theirs and shows the part they mean."} The selection text was read from the same area and can leave things out, so where the two disagree, trust the picture. Never mention the picture, the colour magenta or the frame to the student.`
   : "";
-
-export interface RouterInput {
-  label: string;
-  title: string;
-  selection: { kind: Selection["kind"]; text: string };
-  preset: Preset | null;
-  question: string | null;
-  pictured?: Pictured;
-  /** The step of the lesson they were on when they asked. */
-  justSaid?: string;
-  /** What this question can become. */
-  formats: Format[];
-  /** What the student has switched off. */
-  off: Format[];
-}
-
-export const routerUser = (r: RouterInput) =>
-  `ROLE: router\n${JSON.stringify(
-    { on: `Slide ${r.label}`, slideTitle: r.title, selection: r.selection, justSaid: r.justSaid, button: r.preset, question: r.question, formats: r.formats },
-    null, 1,
-  )}${pictureNote(r.pictured)}${r.off.length
-    ? `\n\nThe student has switched off: ${r.off.map((f) => `${f} ("${FORMAT_NAMES[f]}")`).join(", ")}. If they ask for one of these by name, plan an answer. Its brief says which one is off, that they can switch it on under "${SWITCHES_TITLE}", and what would help them in words meanwhile.`
-    : ""}\n\nWrite everything in the plan in the language of the question, also when the course is in another one.`;
-
-/** For the one retry. `running` names what has already started, so the new plan keeps it. */
-export const routerRetryUser = (first: string, problem: string, running: string[]) =>
-  `${first}\n\nYour last reply couldn't be used: ${problem}. Reply again with the whole plan as JSON.${
-    running.length ? ` These have already started, so keep them in the plan with the same keys: ${running.join("; ")}.` : ""
-  }`;
 
 export function agentUser(h: Handoff & { justSaid?: string }): string {
   const { role, parent, title, template, brief, selectionText, justSaid, studentQuestion, siblingTitles, dependsOnSummary, maxWords, pictured } = h;
@@ -145,34 +113,82 @@ export interface LessonSlide {
   madeFor: AskedFor | null;
   /** Language code of a slide we made. The teacher's slides don't say. */
   lang: string | null;
+  /** How this student wants it, from Prefs. */
+  wishes: string | null;
 }
+
+/** It comes near the end, where it's read last. It changes from student to student, so it isn't part of the cached prompt. */
+const wishing = ({ wishes }: LessonSlide) =>
+  wishes ? `\n\nWhat this student wishes. It counts more than our default and everything else about how you do this, also for which kinds of slide you pick:\n${wishes}` : "";
 
 /** Stands for a thing without words, such as a picture nobody described. */
 export const NO_WORDS = "(no words)";
 /** "3 Tank → Filter [arrow]", with the words next to the number, because that's how the model names a thing. Positions stay in the page. */
 const numbered = (targets: Target[]) =>
   targets.length ? targets.map((t) => `${t.n} ${oneLine(t.text, 160) || NO_WORDS} [${t.kind}]`).join("\n") : "(nothing that can be pointed at)";
+/** The same for a thing an earlier step was about. It carries today's number, or the model writes its own steps without one too. */
+const named = ({ text, kind }: Target, targets: Target[]) => {
+  const n = targets.find((t) => t.text === text && t.kind === kind)?.n;
+  return `${n ? `${n} ` : ""}${oneLine(text, 60) || NO_WORDS}`;
+};
 const inLanguage = (s: LessonSlide) => (s.lang ? `the language of this slide ("${s.lang}")` : "the language of this slide");
+/** What a step asked of the student, and what they did. A follow-up such as "why not the second one?" is about this. */
+function asks({ act, check, anchors, did }: SeenStep): string {
+  const list = (all: string[]) => all.map((t) => `"${t}"`).join(", ");
+  const what = check ? `it asks them to tap "${oneLine(anchors.find((a) => a.n === check.n)?.text ?? "", 60)}"`
+    : act?.type === "choose" ? `it asks them to pick: ${list(act.options.map((o) => o.label))}. Right: ${list(act.options.filter((o) => o.right).map((o) => o.label))}`
+    : act?.type === "offer" ? `it offers: ${list(act.options.map((o) => o.question ?? o.label))}`
+    : act?.type === "make" ? "it makes them a slide"
+    : act?.type === "reply" ? "it asks for their own words"
+    : act?.type === "draw" ? `it draws on: ${list(act.marks.map((m) => oneLine(anchors.find((a) => a.n === m.at)?.text ?? "", 40)))}` : null;
+  return what ? ` [${what}${did ? `. Then ${did}` : ""}]` : "";
+}
 /** Steps that are written already, with what the cursor was on. */
-const script = (steps: LessonStep[], withIds = false) =>
-  steps.length ? steps.map((s) => `- ${withIds ? `${s.id}: ` : ""}${oneLine(s.say, 320)}${s.anchors[0] ? ` [at: ${oneLine(s.anchors[0].text, 60)}]` : ""}`).join("\n") : "(none)";
+const script = (steps: SeenStep[], targets: Target[], withIds = false) =>
+  steps.length ? steps.map((s) => `- ${withIds ? `${s.id}: ` : ""}${oneLine(s.say, 320)}${s.anchors[0] && !s.check ? ` [at: ${named(s.anchors[0], targets)}]` : ""}${asks(s)}`).join("\n") : "(none)";
 
 const slideHead = (s: LessonSlide, more: Record<string, unknown> = {}) =>
   JSON.stringify({ slide: `Slide ${s.label}`, title: s.title, madeFor: s.madeFor ? `The student ${asked(s.madeFor)}` : undefined, next: s.next, ...more }, null, 1);
 
 export const lessonUser = (s: LessonSlide & { targets: Target[]; playing: boolean }) =>
-  `ROLE: lesson\n${slideHead(s, { kind: s.playing ? "a quiz or game the student is about to play" : undefined })}\n\nOn the slide:\n${numbered(s.targets)}\n\nWrite every step in ${inLanguage(s)}.`;
+  `ROLE: lesson\n${slideHead(s, { kind: s.playing ? "a quiz or game the student is about to play" : undefined })}\n\nOn the slide:\n${numbered(s.targets)}${wishing(s)}\n\nWrite every step in ${inLanguage(s)}.`;
 
-export const changeUser = (s: LessonSlide & {
-  targets: Target[]; playing: boolean; brief: string; selectionText: string; studentQuestion: string; pictured: Pictured;
-  before: LessonStep[]; current: LessonStep; ahead: LessonStep[];
-}) =>
-  `ROLE: lesson_change\n${slideHead(s, {
-    kind: s.playing ? "a quiz or game the student is still playing" : undefined,
-    brief: s.brief, selectionText: s.selectionText, studentQuestion: s.studentQuestion,
-  })}${pictureNote(s.pictured)}\n\nOn the slide:\n${numbered(s.targets)}\n\nSteps they have seen:\n${script(s.before)}\n\nThe step they are on:\n${
-    script([s.current])}\n\nSteps still to come:\n${script(s.ahead, true)}\n\nWrite \`steps\` in the language the student typed in, or ${
-    inLanguage(s)} if they typed nothing. Write \`rest\` in ${inLanguage(s)}.`;
+/** More than this says nothing new about where the student is. */
+const MAX_BEFORE = 20;
+/** How the question reached us, for the model. */
+const HOW: Record<AskEvent["source"], string> = {
+  popover: "typed it", chat: "typed it", option: "picked it from the questions you offered",
+  voice: "said it out loud, and it was written down by a machine, so a word can be wrong",
+  drop: "put the companion on the thing in `selection` and said nothing",
+};
+
+export interface LiveInput extends LessonSlide {
+  ask: Pick<AskEvent, "source" | "selection" | "question" | "cut">;
+  /** What they pointed at, as readSelection in the orchestrator describes it. */
+  selectionText: string;
+  /** What the button or the format they pressed stands for. */
+  wants: string | null;
+  pictured: Pictured;
+  targets: Target[];
+  playing: boolean;
+  soFar: SoFar;
+  /** What a new slide can be. */
+  formats: Format[];
+  /** What the student has switched off. */
+  off: Format[];
+}
+
+export const liveUser = (r: LiveInput) =>
+  `ROLE: live\n${slideHead(r, {
+    kind: r.playing ? "a quiz or game the student is still playing" : undefined,
+    selection: { kind: r.ask.selection.kind, text: r.selectionText },
+    student: r.ask.question || r.ask.source === "drop" ? HOW[r.ask.source] : "pressed a button",
+    question: r.ask.question ?? undefined, wants: r.wants ?? undefined, interrupted: r.ask.cut || undefined, formats: r.formats,
+  })}${pictureNote(r.pictured)}${r.off.length
+    ? `\n\nThe student has switched off: ${r.off.map((f) => `${f} ("${FORMAT_NAMES[f]}")`).join(", ")}. If they ask for one of these by name, say that it's off and that they can switch it on under "${SWITCHES_TITLE}", and help in words meanwhile.`
+    : ""}\n\nOn the slide:\n${numbered(r.targets)}\n\nWhat you've said on this slide, oldest first:\n${
+    script(r.soFar.before.slice(-MAX_BEFORE), r.targets)}\n\nThe step they are on:\n${r.soFar.current ? script([r.soFar.current], r.targets) : "(none: the lesson isn't running)"}\n\nSteps of the lesson still to come:\n${
+    script(r.soFar.ahead, r.targets, true)}${wishing(r)}\n\nWrite \`steps\` in the language ${r.ask.question ? "of the question, also when the course is in another one" : "of this slide"}. Write \`rest\` in ${inLanguage(r)}.`;
 
 const MAX_SOURCE = 8000;
 const MAX_WRONG = 20;
@@ -183,4 +199,4 @@ export const reviewUser = (s: LessonSlide & { targets: Target[]; html: string; p
   `ROLE: lesson_change\n${slideHead(s, { kind: "a quiz or game the student has just finished" })}\n\nOn the slide:\n${numbered(s.targets)}\n\nThe slide's source, with the right answers:\n${
     source(s.html)}\n\nWhat went wrong, in order:\n${
     s.plays.filter((p) => !p.right).slice(0, MAX_WRONG).map((p) => `- "${oneLine(p.item, 120)}" in the wrong place, or the wrong choice (try ${p.tries})`).join("\n") || "(nothing)"
-  }\n\nRight at the first try: ${s.plays.filter((p) => p.right && p.tries === 1).length} of ${s.plays.at(-1)!.total}\n\nWrite \`steps\` in ${inLanguage(s)}. Nothing is still to come, so \`said\` is [] and \`rest\` is null.`;
+  }\n\nRight at the first try: ${s.plays.filter((p) => p.right && p.tries === 1).length} of ${s.plays.at(-1)!.total}${wishing(s)}\n\nWrite every step in ${inLanguage(s)}.`;

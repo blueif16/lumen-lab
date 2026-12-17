@@ -16,7 +16,7 @@ function parse(chunks: Uint8Array[]): SseMessage[] {
 
 const events: AskStreamEvent[] = [
   { type: "accepted", eventId: "e1" },
-  { type: "status", statusLine: "正在回答 · Answering 🧠" },
+  { type: "lesson.failed", nodeId: "正在回答 · Answering 🧠" },
   { type: "answer.delta", answerId: "a", text: "Größe → 梯度消失 👩‍🏫\n\nline two" },
   { type: "done", eventId: "e1" },
 ];
@@ -74,7 +74,7 @@ describe("asking", () => {
 
   it("finishes on done, even when the server leaves the connection open", async () => {
     const r = await run(async () => new Response(body(events.map(wire), "hang")));
-    expect(r).toMatchObject({ error: null, seen: ["accepted", "status", "answer.delta", "done"] });
+    expect(r).toMatchObject({ error: null, seen: ["accepted", "lesson.failed", "answer.delta", "done"] });
   });
 
   it("tells a 429 from other refusals", async () => {
