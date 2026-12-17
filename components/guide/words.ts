@@ -75,7 +75,11 @@ export function wordsFor({ kind, items, slides }: NewsLine, { talk, nodes }: Kno
   const askedOn = () => nodes.find((n) => n.id === talk.find((x) => x.key === items[0].key)?.nodeId)?.label ?? "";
   if (kind === "answer") return items.length > 1 ? companion.answersReady(items.length) : companion.answerReady(askedOn());
   if (kind === "shown") return items.length > 1 ? words.shownMany(items.length) : words.shownReady(askedOn());
-  if (kind === "failed") return items.length > 1 ? companion.failedMany(items.length) : companion.failed(askedOn());
+  if (kind === "failed") {
+    if (items.length > 1) return companion.failedMany(items.length);
+    // Asked again at once, it would fail again: they have to know to wait.
+    return talk.find((x) => x.key === items[0].key)?.run?.error === "tooMany" ? copy.ask.tooMany : companion.failed(askedOn());
+  }
   const slide = nodes.find((n) => n.id === slides[0]);
   return slides.length === 1 && slide ? companion.slideReady(slide.label, slide.title) : companion.slidesReady(slides.length);
 }

@@ -4,8 +4,9 @@
 //   teaching  the companion teaches. Without it the deck only does what the student asks for.
 //   lessons   "slow" (the first step takes 2.5 s), "never" (it's never written), "broken" (the connection breaks after two
 //             steps, every time), "failed", "missing" (404). One word for all slides, or one per slide: { n2: "never" }
-//   reply     what a question gets: "stream" (an aside, as the app answers now: see SAMPLES for the words that choose one).
-//             Without it: a written answer and two slides, or what the button stands for, to try the cards and the markers with
+//   fail      what goes wrong with a question: "tooMany" (429), "refused" (500), "error" (said in the stream), "lost" (the connection
+//             breaks after the first step, the answer is finished on the server), "slide" (the slide it makes fails), "render"
+//             (the slide it makes throws when it's shown), "repair" (a repair is refused)
 //   game      slide 3.a is this game: { title, template, html }
 //   keep      lessons, places and settings survive a reload
 (() => {
@@ -167,7 +168,7 @@
     },
   }), { headers: { "content-type": "text/event-stream" } });
 
-  /* ---------- asides: the answer as a stream of steps beside the lesson ---------- */
+  /* ---------- questions: the answer as a stream of steps beside the lesson ---------- */
 
   // Typed, spoken, picked or dropped: the same question gets the same stream. The first sample with one of its words in the
   // question is the answer. Steps are written as in SCRIPTS, with `act` for what they do.
@@ -214,9 +215,10 @@
     // "@": what the question is about, or else the first line of the slide's text.
     const [spot] = body.selection.bbox ? targets.filter((t) => t.text && (body.selection.text.includes(t.text) || t.text.includes(body.selection.text))) : [];
     const thing = (spot ?? targets.find((t) => t.kind === "text") ?? targets[0])?.text;
-    return sse(async (send) => {
+    return sse(async (send, broken) => {
       send({ type: "accepted", eventId });
       await pace(900);
+      if (opts.fail === "error") return send({ type: "error", message: "x" });
       const mine = { id: `l-${eventId}`, nodeId: body.nodeId, aside: { eventId, after: body.lesson?.stepId ?? null }, version: 1, status: "writing", steps: [] };
       state.lessons.push(mine);
       const answer = { id: `a${eventId}`, nodeId: body.nodeId, eventId, source: body.source, preset: body.preset, question: body.question, selection: body.selection, text: "", status: "streaming", createdAt: Date.now(), promotedNodeId: null };
@@ -250,6 +252,12 @@
         if (!i) send({ type: "answer.started", answer: { ...answer } });
         answer.text += `${i ? "\n\n" : ""}${say}`;
         send({ type: "answer.delta", answerId: answer.id, text: `${i ? "\n\n" : ""}${say}` });
+        if (opts.fail === "lost" && !i) {
+          // The server goes on without the page, which finds the rest in the session.
+          const rest = sample.steps.slice(1).map((line, k) => ({ ...stepFrom(line, k + 1, targets), id: `${mine.id}.${k + 2}` }));
+          setTimeout(() => { mine.steps.push(...rest); mine.status = answer.status = "ready"; answer.text = [answer.text, ...rest.map((x) => x.say)].join("\n\n"); }, 1500);
+          return broken();
+        }
       }
       mine.status = answer.status = "ready";
       keep();
@@ -257,8 +265,14 @@
       send({ type: "answer.done", answer: { ...answer } });
       if (slide) {
         await pace(3000);
-        Object.assign(slide, ready(slide, page(slide.title, bullets("Start with a gradient of 1", "Multiply by 0.25 at each layer", "After ten layers: 0.00000095"))));
-        send({ type: "slide.ready", node: { ...slide, answers: [] } });
+        if (opts.fail === "slide") {
+          Object.assign(slide, { status: "failed", error: "x" });
+          send({ type: "slide.failed", node: { ...slide, answers: [] } });
+        } else {
+          const thrown = opts.fail === "render" ? "<script>throw new Error('boom')</" + "script>" : "";
+          Object.assign(slide, ready(slide, page(slide.title, bullets("Start with a gradient of 1", "Multiply by 0.25 at each layer", "After ten layers: 0.00000095"), thrown)));
+          send({ type: "slide.ready", node: { ...slide, answers: [] } });
+        }
       }
       send({ type: "done", eventId });
     });
@@ -268,59 +282,10 @@
   let asks = 0;
 
   function ask(body) {
-    const n = ++asks;
-    const eventId = `e1${n}`;
+    const eventId = `e1${++asks}`;
     const { nodeId, source, preset, question, selection } = body;
     state.asks.push({ eventId, nodeId, source, preset, question, selection, createdAt: Date.now() });
-    if (opts.reply === "stream") return askAside(body, eventId);
-    const parent = state.nodes.find((x) => x.id === body.nodeId);
-    const kids = state.nodes.filter((x) => x.parentId === parent.id).length;
-    const letter = (i) => `${parent.label}.${parent.kind === "trunk" ? "abcdefghijklmnop"[kids + i] : kids + i + 1}`;
-    // Like the server: a chip on its own has one fixed result and starts at once. Typed words take a moment.
-    const direct = body.format ? (body.format === "answer" ? "text" : "slide") : body.preset && !body.question ? opts.output[body.preset].kind : null;
-    const slidesOnly = direct === "slide";
-    const answerOnly = direct === "text";
-    const text = opts.answer ?? "The slope of a sigmoid is at most **0.25**, and the gradient is multiplied by that slope once per layer:\n\n$$\\frac{\\partial L}{\\partial w_1} = \\prod_{i=2}^{n} \\sigma'(z_i)\\, w_i \\cdot \\frac{\\partial L}{\\partial a_n}$$\n\nSo after ten layers almost nothing is left for $w_1$:\n\n- layer 10 gets about a quarter of the signal\n- layer 5 gets about a thousandth\n- layer 1 gets about a millionth\n\nThat's why the first layers learn so slowly.\n\nFrom slide 2";
-    const titles = ["Ten layers, number by number", "Picture it: gradient size per layer"];
-    const planned = (direct ? [`Chip: ${parent.title}`] : titles).map((title, i) => ({ key: "ab"[i], title }));
-
-    return new Response(new ReadableStream({
-      async start(c) {
-        const send = (e) => { for (const part of cut(`event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`)) c.enqueue(part); };
-        const pace = (ms) => wait(ms * opts.pace);
-        send({ type: "accepted", eventId });
-        if (!direct) await pace(400);
-        if (opts.fail === "error") { send({ type: "error", message: "x" }); send({ type: "done", eventId }); return c.close(); }
-        const jobs = [];
-        if (!slidesOnly) jobs.push((async () => {
-          const a = { id: `a${n}`, nodeId: parent.id, eventId, source: body.source, preset: body.preset, question: body.question, selection: body.selection, text: "", status: "streaming", createdAt: Date.now(), promotedNodeId: null };
-          parent.answers.push(a);
-          send({ type: "answer.started", answer: { ...a } });
-          for (let i = 0; i < text.length; i += 5) {
-            await pace(18);
-            send({ type: "answer.delta", answerId: a.id, text: text.slice(i, i + 5) });
-            if (opts.fail === "lost" && i > 150) { setTimeout(() => Object.assign(a, { text, status: "ready" }), 1500); c.error(new TypeError("network error")); return; }
-          }
-          Object.assign(a, { text, status: "ready" });
-          send({ type: "answer.done", answer: { ...a } });
-        })());
-        if (!answerOnly) jobs.push(...planned.map(async (p, i) => {
-          if (!direct) await pace(150 * (i + 1));
-          const b = branch(`g${n}${p.key}`, parent.id, letter(i), kids + i + 1, p.title, { eventId });
-          state.nodes.push(b);
-          send({ type: "slide.started", node: { ...b, answers: [] } });
-          await pace(2200 + 900 * i);
-          if (opts.fail === "slide" && i === 0) { Object.assign(b, { status: "failed", error: "x" }); return send({ type: "slide.failed", node: { ...b, answers: [] } }); }
-          const broken = opts.fail === "render" && i === 0 ? "<script>throw new Error('boom')</" + "script>" : "";
-          b.title = titles[i];
-          Object.assign(b, ready(b, page(b.title, bullets("Start with a gradient of 1", "Multiply by 0.25 at each layer", "After ten layers: 0.00000095"), broken)));
-          send({ type: "slide.ready", node: { ...b, answers: [] } });
-        }));
-        await Promise.all(jobs);
-        send({ type: "done", eventId });
-        c.close();
-      },
-    }), { headers: { "content-type": "text/event-stream" } });
+    return askAside(body, eventId);
   }
 
   window.__calls = [];
