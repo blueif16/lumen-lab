@@ -3,13 +3,15 @@
 // `reduce` is pure and holds all the rules. `createSessionStore` adds the network and the timers.
 import { useSyncExternalStore } from "react";
 import type {
-  Answer, AskEvent, AskStreamEvent, Format, FrameIssue, FrameReport, Offer, OfferOption, PictureRequest, Plan, Prefs, Preset, RepairRequest, SavedAsk, Selection, SessionView, Stroke, TreeNode,
+  Answer, AskEvent, AskStreamEvent, Format, FrameIssue, FrameReport, FrameSelection, Lesson, Offer, OfferOption, PictureRequest, Plan, Prefs, Preset, RepairRequest, SavedAsk, Selection, SessionView, Stroke, TreeNode,
 } from "../types";
 import { DEFAULT_PREFS, MAX_STROKES } from "../types";
 import { FORMAT_INFO, formatOf } from "../formats";
 import { drawingOf } from "../ink";
 import { nearestOn, needsRouter, PRESET_OUTPUT, type PresetOutput } from "../interactions";
-import { currentStep, initialLoop, loop, openAside, type LoopAction, type LoopContext, type LoopState } from "../lesson/loop";
+import {
+  currentStep, initialLoop, isLeading, loop, openAside, streamOf, trackOf, whereInLesson, type LoopAction, type LoopContext, type LoopState,
+} from "../lesson/loop";
 import { AskError, streamAsk } from "./ask-stream";
 import { createTeaching, readMemory, type Memory } from "./teaching";
 import { flatten } from "./tree";
@@ -28,7 +30,7 @@ export interface AskRun {
   statusLine: string | null;
   plan: Plan | null;
   nodeIds: string[];
-  /** The answer went into the slide's lesson: the companion shows it there. */
+  /** The answer is steps, and they have begun to come: the companion shows it on the slide. */
   shown?: boolean;
   error: "tooMany" | "failed" | null;
 }
@@ -60,8 +62,10 @@ export interface SessionState {
   /** Where each slide has something on it. See PRINT in lib/slide-kit/messages.ts. */
   prints: Record<string, string>;
   prefs: Prefs;
-  /** Event ids of questions that were answered on the slide itself. Kept in the browser, because the server's list doesn't say so. */
+  /** Event ids of questions that were answered with steps. Kept in the browser, because an answer inside the lesson itself doesn't say so. */
   shown: string[];
+  /** Event ids of questions the student took back. The server may still speak of them for a moment. */
+  forgotten: string[];
   /** Questions whose offer of formats the student has put away. */
   declined: string[];
   /** Questions this page is following. */
@@ -97,7 +101,7 @@ export interface SessionState {
 }
 
 export const initialState: SessionState = {
-  status: "loading", info: null, nodes: [], currentId: null, loop: initialLoop, prints: {}, prefs: DEFAULT_PREFS, shown: [], declined: [], asks: [], saved: [], live: {}, checking: [], passed: {}, busy: [], fresh: [],
+  status: "loading", info: null, nodes: [], currentId: null, loop: initialLoop, prints: {}, prefs: DEFAULT_PREFS, shown: [], forgotten: [], declined: [], asks: [], saved: [], live: {}, checking: [], passed: {}, busy: [], fresh: [],
   promoting: [], promoteFailed: [], refreshing: false, popover: null, pen: null, reply: null, draft: { popover: "", chat: "" },
   treeOpen: false, chatOpen: false, answersOpen: false, settingsOpen: false, bannerClosed: false, news: [],
 };
@@ -136,7 +140,10 @@ export type Action =
   /** "Not now". */
   | { type: "notNow" }
   | { type: "closeBanner" }
+  /** replaces: key of a question that failed, or that they take back because the sentence went on. */
   | { type: "asked"; key: string; event: AskEvent; at: number; replaces?: string }
+  /** The server's id of a question that had been taken back before that was known. */
+  | { type: "forget"; eventId: string }
   | { type: "stream"; key: string; event: AskStreamEvent }
   | { type: "askFailed"; key: string; reason: "tooMany" | "failed" }
   | { type: "askLost"; key: string }
@@ -159,6 +166,8 @@ const isActive = (r: AskRun) => r.phase === "sending" || r.phase === "working";
 /** More may still come, through the stream or from the session. */
 const isUnfinished = (r: AskRun) => isActive(r) || r.phase === "recovering";
 const working = (r: AskRun): AskRun["phase"] => (r.phase === "failed" ? "failed" : "working");
+const asidesOf = (s: Pick<SessionState, "loop">): Lesson[] => Object.values(s.loop.asides).flat();
+const isGoingOn = (l: Lesson) => l.status === "writing";
 
 function putNode(nodes: TreeNode[], node: TreeNode): TreeNode[] {
   const i = nodes.findIndex((n) => n.id === node.id);
@@ -199,11 +208,10 @@ export function judge(node: TreeNode, report: FrameReport): "accept" | "repair" 
   return report.issues.some((i) => i.kind === "error") ? "repair" : "accept";
 }
 
+const askedOn = (s: Pick<SessionState, "asks" | "saved">, key: string): string | null =>
+  s.asks.find((r) => r.key === key)?.event.nodeId ?? s.saved.find((x) => x.eventId === key)?.nodeId ?? null;
 /** The slide the open card belongs to. */
-function replyNode(s: Pick<SessionState, "reply" | "asks" | "saved">): string | null {
-  if (!s.reply) return null;
-  return s.asks.find((r) => r.key === s.reply)?.event.nodeId ?? s.saved.find((x) => x.eventId === s.reply)?.nodeId ?? null;
-}
+const replyNode = (s: Pick<SessionState, "reply" | "asks" | "saved">): string | null => s.reply && askedOn(s, s.reply);
 
 /** A slide has its final html. Its hidden render decides when it's shown. */
 function slideSettled(s: SessionState, node: TreeNode): SessionState {
@@ -217,7 +225,36 @@ const contextOf = (s: Pick<SessionState, "nodes" | "checking">, now: number): Lo
 function teach(s: SessionState, what: LoopAction, now: number): SessionState {
   const next = loop(s.loop, what, contextOf(s, now));
   if (next === s.loop) return s;
-  return next.nodeId && next.nodeId !== s.currentId ? visit({ ...s, loop: next }, next.nodeId) : { ...s, loop: next };
+  const after = next.asides === s.loop.asides ? { ...s, loop: next } : noteShown({ ...s, loop: next });
+  return next.nodeId && next.nodeId !== s.currentId ? visit(after, next.nodeId) : after;
+}
+
+/** An answer has begun with its first step. */
+function noteShown(s: SessionState): SessionState {
+  const begun = new Set(asidesOf(s).flatMap((l) => (l.steps.length ? [l.aside!.eventId] : [])));
+  const isNew = (r: AskRun) => !r.shown && !!r.eventId && begun.has(r.eventId);
+  return {
+    ...s, shown: [...new Set([...s.shown, ...begun])],
+    asks: s.asks.some(isNew) ? s.asks.map((r) => (isNew(r) ? { ...r, shown: true } : r)) : s.asks,
+  };
+}
+
+/** The question the companion answers on this slide: the last one. One that failed doesn't count. */
+const lastAsk = (s: SessionState, nodeId: string | null) => s.asks.findLast((r) => r.event.nodeId === nodeId && r.phase !== "failed");
+/** The answer to an earlier question than that, or to one that was asked somewhere else. */
+const isPassed = (s: SessionState, l: Lesson) => !!l.aside && lastAsk(s, l.nodeId)?.eventId !== l.aside.eventId;
+
+/** Nothing of the answer to the last question here has come yet: no step, no words and no slide. */
+function isAwaited(s: SessionState): boolean {
+  const run = lastAsk(s, s.currentId);
+  if (!run || !isUnfinished(run) || run.shown || run.nodeIds.length) return false;
+  return !s.nodes.some((n) => n.answers.some((a) => a.eventId === run.eventId && (a.text || s.live[a.id])));
+}
+
+/** No more steps will come for this question. */
+function endAside(s: SessionState, run: AskRun | undefined, now: number): SessionState {
+  const aside = run?.eventId && asidesOf(s).find((l) => l.aside!.eventId === run.eventId);
+  return aside && isGoingOn(aside) ? teach(s, { type: "lessonFailed", nodeId: aside.nodeId, lessonId: aside.id }, now) : s;
 }
 
 function visit(s: SessionState, nodeId: string): SessionState {
@@ -242,9 +279,15 @@ function inform(before: SessionState, after: SessionState, now: number): Session
   if (after.status !== "ready") return after;
   let s = after;
   if (before.nodes !== s.nodes || before.checking !== s.checking) s = teach(s, { type: "slides" }, now);
+  // Before the box makes way, so that the lesson doesn't go on in between.
+  const asking = isAwaited(s);
+  if (asking !== s.loop.asking) s = teach(s, { type: "asking", on: asking }, now);
   const boxed = !!s.popover || !!s.pen || s.answersOpen || hasCard(s);
   if (boxed !== s.loop.boxed) s = teach(s, { type: "boxed", on: boxed }, now);
-  return s.chatOpen && !before.chatOpen ? teach(s, { type: "touched", onSlide: false }, now) : s;
+  if (s.chatOpen && !before.chatOpen) s = teach(s, { type: "touched", onSlide: false }, now);
+  // He's giving an answer here, so he doesn't have to say that he could.
+  const isAnswering = trackOf(s.loop, contextOf(s, now)).aside && !!currentStep(s.loop) && s.news.some((n) => n.kind === "shown");
+  return isAnswering ? markRead(s, (n) => n.kind === "shown" && askedOn(s, n.key) === s.currentId) : s;
 }
 
 /** The answer to this question is steps in the slide's lesson, or will be. */
@@ -293,19 +336,15 @@ function applyStream(s: SessionState, run: AskRun, e: AskStreamEvent, now: numbe
     case "lesson.changed":
       return lessonChanged(s, run, e, now);
     case "lesson.started":
-    case "lesson.ready": {
-      // The answer is steps beside the lesson. The companion goes through them, so nothing else has to open.
-      const next = teach(s, { type: "lesson", lesson: e.lesson }, now);
-      return { ...patchRun(next, run.key, () => ({ shown: true })), shown: run.eventId ? withId(next.shown, run.eventId) : next.shown };
-    }
+    case "lesson.ready":
+      return teach(s, { type: "lesson", lesson: e.lesson, passed: isPassed(s, e.lesson) }, now);
     case "lesson.step":
-      return teach(s, { type: "step", lessonId: e.lessonId, step: e.step }, now);
+      return teach(s, { type: "step", lessonId: e.lessonId, step: e.step, passed: lastAsk(s, run.event.nodeId)?.key !== run.key }, now);
     case "lesson.failed":
-      return teach(s, { type: "lessonFailed", nodeId: e.nodeId, lessonId: e.lessonId }, now);
     case "error":
-      return patchRun(teach(s, { type: "asking", on: false }, now), run.key, () => ({ phase: "failed", error: "failed" }));
+      return patchRun(endAside(s, run, now), run.key, () => ({ phase: "failed", error: "failed" }));
     case "done":
-      return patchRun(teach(s, { type: "asking", on: false }, now), run.key, (r) => ({ eventId: e.eventId, phase: r.phase === "failed" ? "failed" : "done" }));
+      return patchRun(endAside(s, run, now), run.key, (r) => ({ eventId: e.eventId, phase: r.phase === "failed" ? "failed" : "done" }));
   }
 }
 
@@ -326,12 +365,12 @@ type Asked = Pick<SavedAsk, "nodeId" | "preset" | "question" | "selection">;
 const sameQuestion = (a: Asked, b: Asked) =>
   same([a.nodeId, a.preset, a.question, a.selection.kind, a.selection.bbox], [b.nodeId, b.preset, b.question, b.selection.kind, b.selection.bbox]);
 
-const hasTrace = (nodes: TreeNode[], eventId: string) =>
-  nodes.some((n) => (n.kind === "branch" && n.eventId === eventId) || n.answers.some((a) => a.eventId === eventId));
+const hasTrace = (s: Pick<SessionState, "nodes" | "shown">, eventId: string) =>
+  s.shown.includes(eventId) || s.nodes.some((n) => (n.kind === "branch" && n.eventId === eventId) || n.answers.some((a) => a.eventId === eventId));
 
 /** Nothing came of it and it was asked again later, so only the later one is worth showing. */
 function askedAgain(s: Pick<SessionState, "nodes" | "asks" | "saved" | "shown">, ask: SavedAsk): boolean {
-  if (hasTrace(s.nodes, ask.eventId) || s.shown.includes(ask.eventId)) return false;
+  if (hasTrace(s, ask.eventId)) return false;
   return (
     s.saved.some((x) => x.eventId !== ask.eventId && x.createdAt > ask.createdAt && sameQuestion(x, ask)) ||
     s.asks.some((r) => r.eventId !== ask.eventId && r.at > ask.createdAt && sameQuestion(r.event, ask))
@@ -351,7 +390,7 @@ function mergeAsks(s: SessionState, saved: SavedAsk[], now: number): SessionStat
   });
   const next = { ...s, asks, saved: same(s.saved, saved) ? s.saved : saved };
   for (const x of next.saved) {
-    if (claimed.has(x.eventId) || now - x.createdAt > RECOVER_MS || hasTrace(s.nodes, x.eventId) || next.shown.includes(x.eventId) || askedAgain(next, x)) continue;
+    if (claimed.has(x.eventId) || now - x.createdAt > RECOVER_MS || hasTrace(next, x.eventId) || askedAgain(next, x)) continue;
     const { nodeId, selection, preset, question, source } = x;
     asks.push({
       key: x.eventId, event: { nodeId, selection, preset, question, source }, eventId: x.eventId, at: x.createdAt,
@@ -369,11 +408,35 @@ function mergeInfo(old: SessionState["info"], view: SessionView): SessionState["
   return same(old, info) ? old : { ...info, tokens: same(old.tokens, info.tokens) ? old.tokens : info.tokens };
 }
 
+/** The slides without what came of this question. One they are looking at stays. */
+const nodesWithout = (nodes: TreeNode[], eventId: string, currentId: string | null): TreeNode[] =>
+  nodes.filter((n) => n.kind === "trunk" || n.eventId !== eventId || n.id === currentId)
+    .map((n) => (n.answers.some((a) => a.eventId === eventId) ? { ...n, answers: n.answers.filter((a) => a.eventId !== eventId) } : n));
+
+/** The sentence went on, so this question was only the beginning of one. Nothing of it stays. */
+function takeBack(s: SessionState, eventId: string, now: number): SessionState {
+  const isIt = (r: AskRun) => r.eventId === eventId;
+  const key = s.asks.find(isIt)?.key;
+  return teach({
+    ...s, forgotten: withId(s.forgotten, eventId), shown: without(s.shown, eventId), nodes: nodesWithout(s.nodes, eventId, s.currentId),
+    saved: s.saved.filter((x) => x.eventId !== eventId), asks: s.asks.filter((r) => !isIt(r)), news: s.news.filter((n) => n.key !== key && n.key !== eventId),
+  }, { type: "forget", eventId }, now);
+}
+
+/** The run behind this key, if it's one that can be taken back. A question that failed is asked again instead. */
+export function toTakeBack(s: SessionState, key: string | undefined): AskRun | null {
+  const x = key === undefined ? undefined : exchanges(s).find((e) => e.key === key);
+  return x?.run && outcome(x).state !== "failed" ? x.run : null;
+}
+
 /**
  * Bring in the tree from the server without losing what this page knows better: anything a live
  * stream or a request in flight is still writing, and anything newer than the server's snapshot.
  */
-function merge(s: SessionState, view: SessionView, now: number): SessionState {
+function merge(s: SessionState, theirs: SessionView, now: number): SessionState {
+  const view = s.forgotten.reduce((v, eventId): SessionView => ({
+    ...v, nodes: nodesWithout(v.nodes, eventId, s.currentId), asks: v.asks.filter((x) => x.eventId !== eventId), lessons: v.lessons?.filter((l) => l.aside?.eventId !== eventId),
+  }), theirs);
   const running = s.asks.filter(isActive);
   const streaming = new Set(running.flatMap((r) => (r.eventId ? [r.eventId] : [])));
   const held = new Set([...s.busy, ...running.flatMap((r) => r.nodeIds)]);
@@ -405,7 +468,8 @@ function merge(s: SessionState, view: SessionView, now: number): SessionState {
   );
   let next: SessionState = mergeAsks({ ...s, info, nodes, live }, view.asks, now);
   for (const node of settled) next = slideSettled(next, node);
-  for (const lesson of view.lessons ?? []) if (lesson.status !== "failed") next = teach(next, { type: "lesson", lesson }, now);
+  // What an answer had before it broke off is still worth having.
+  for (const lesson of view.lessons ?? []) if (lesson.status !== "failed" || lesson.aside) next = teach(next, { type: "lesson", lesson, passed: isPassed(next, lesson) }, now);
   /** A question whose connection broke may have been answered with new steps in the lesson. */
   const grew = (id: string) => !!s.loop.lessons[id]?.id && (next.loop.lessons[id]?.version ?? 0) > s.loop.lessons[id].version;
 
@@ -419,7 +483,9 @@ function merge(s: SessionState, view: SessionView, now: number): SessionState {
       const answers = nodes.flatMap((n) => n.answers.filter((a) => a.eventId === r.eventId));
       const shown = !!r.shown || grew(r.event.nodeId);
       const found = mine.length + answers.length > 0 || shown;
-      const open = mine.some((n) => n.status === "pending") || answers.some((a) => a.status === "streaming");
+      const aside = asidesOf(next).find((l) => l.aside!.eventId === r.eventId);
+      const open = mine.some((n) => n.status === "pending") || answers.some((a) => a.status === "streaming") || (!!aside && isGoingOn(aside));
+      if (aside?.status === "failed" && !open) return { ...r, shown, phase: "failed", error: "failed" };
       return { ...r, nodeIds: [...new Set([...r.nodeIds, ...mine.map((n) => n.id)])], shown, phase: found && !open ? "done" : r.phase };
     }),
   };
@@ -445,7 +511,7 @@ function step(s: SessionState, a: Action, now: number): SessionState {
           fresh: !a.at && !memory && !places.length,
         }, contextOf({ nodes, checking: s.checking }, a.now)),
       };
-      return mergeAsks(opened, a.view.asks, a.now);
+      return mergeAsks(noteShown(opened), a.view.asks, a.now);
     }
     case "loadFailed":
       return s.status === "ready" ? s : { ...s, status: "failed" };
@@ -458,7 +524,7 @@ function step(s: SessionState, a: Action, now: number): SessionState {
     }
     case "teach":
       // "Next" and "back" always work, whatever lies over the slide.
-      return teach(s.loop.teaching && (a.what.type === "next" || a.what.type === "back") ? clearSlide(s) : s, a.what, now);
+      return teach(isLeading(s.loop) && ["next", "back", "resume"].includes(a.what.type) ? clearSlide(s) : s, a.what, now);
     case "print":
       return { ...s, prints: { ...s.prints, [a.nodeId]: a.print } };
     case "prefs":
@@ -503,6 +569,8 @@ function step(s: SessionState, a: Action, now: number): SessionState {
       if (s.answersOpen) return { ...s, answersOpen: false };
       if (hasCard(s)) return { ...s, reply: null };
       if (speaking(s).length) return setNews(s, "unread", (n) => n.state === "new");
+      // Without a lesson to go back to, an answer is simply put away.
+      if (!s.loop.teaching && currentStep(s.loop)) return teach(s, { type: "resume" }, now);
       if (s.treeOpen) return { ...s, treeOpen: false };
       if (s.chatOpen) return toggleChat(s, false);
       return s;
@@ -518,19 +586,22 @@ function step(s: SessionState, a: Action, now: number): SessionState {
         key: a.key, event: a.event, eventId: null, at: a.at, phase: "sending", statusLine: null, plan: null,
         nodeIds: [], shown: false, error: null,
       };
+      const back = toTakeBack(s, a.replaces);
+      const before = back?.eventId ? takeBack(s, back.eventId, now) : s;
       // A failed question makes way for its second try, unless part of it did arrive.
-      const replaced = (r: AskRun) => r.key === a.replaces && !(r.eventId && hasTrace(s.nodes, r.eventId));
+      const replaced = (r: AskRun) => r.key === a.replaces && (!!back || !(r.eventId && hasTrace(s, r.eventId)));
       return {
-        ...s,
-        loop: a.event.nodeId === s.currentId ? loop(s.loop, { type: "asking", on: true }, contextOf(s, now)) : s.loop,
-        asks: [...s.asks.filter((r) => !replaced(r)), run],
-        news: s.news.filter((n) => n.kind !== "failed" || n.key !== a.replaces),
+        ...before,
+        asks: [...before.asks.filter((r) => !replaced(r)), run],
+        news: before.news.filter((n) => n.kind !== "failed" || n.key !== a.replaces),
         popover: null, pen: null,
         // The companion says the answer on the slide. In the chat the question has its own place.
         reply: s.chatOpen ? a.key : null,
         draft: { popover: a.event.source === "popover" ? "" : s.draft.popover, chat: a.event.source === "chat" ? "" : s.draft.chat },
       };
     }
+    case "forget":
+      return takeBack(s, a.eventId, now);
     case "seen":
       return patchRun(s, a.key, (r) => ({ event: { ...r.event, selection: a.selection } }));
     case "stream": {
@@ -538,7 +609,7 @@ function step(s: SessionState, a: Action, now: number): SessionState {
       return run ? applyStream(s, run, a.event, now) : s;
     }
     case "askFailed":
-      return patchRun(teach(s, { type: "asking", on: false }, now), a.key, () => ({ phase: "failed", error: a.reason }));
+      return patchRun(endAside(s, s.asks.find((r) => r.key === a.key), now), a.key, () => ({ phase: "failed", error: a.reason }));
     case "askLost":
       return patchRun(s, a.key, (r) => (isActive(r) ? { phase: "recovering" } : {}));
 
@@ -627,6 +698,12 @@ function sameAgain(before: SessionState, after: SessionState, nodeId: string): b
   return was?.status === "pending" && !!was.html && was.html === find(after, nodeId)?.html;
 }
 
+/** The answer is steps, and they don't come any more. */
+function isOvertaken(s: SessionState, { run, nodeId }: Exchange): boolean {
+  const aside = s.loop.asides[nodeId]?.find((l) => l.aside!.eventId === run?.eventId);
+  return !!aside && aside !== openAside(s.loop, nodeId);
+}
+
 /** Compares every question before and after, so it doesn't matter how the news came: a stream, the server's record, a retry. */
 function tell(before: SessionState, after: SessionState): SessionState {
   if (before.status !== "ready" || (
@@ -649,7 +726,8 @@ function tell(before: SessionState, after: SessionState): SessionState {
       const focused = after.reply === x.key && (after.chatOpen || after.currentId === x.nodeId);
       const shown = kind === "answer" ? [] : kind === "shown" ? [x.nodeId] : kind === "slides" ? slides : all.map((c) => c.nodeId);
       if (focused || shown.includes(after.currentId)) return;
-      const by = x.ask.selection.bbox && x.nodeId === after.currentId ? "marker" : "companion";
+      // That it didn't work is for him to say, since the answer would have been his too.
+      const by = kind !== "failed" && x.ask.selection.bbox && x.nodeId === after.currentId ? "marker" : "companion";
       news.push({
         id: `${kind}:${x.key}:${after.news.length + news.length}`, key: x.key, kind, slides, by,
         // With the chat open it's said there, in plain sight.
@@ -658,8 +736,9 @@ function tell(before: SessionState, after: SessionState): SessionState {
       });
     };
 
-    if (x.answer?.status === "ready" && was.answer?.status !== "ready") add("answer");
-    if (x.shown && !was.shown) add("shown");
+    // The words of an answer in steps are only its transcript. And after a later question, nobody waits for this one.
+    if (x.answer?.status === "ready" && was.answer?.status !== "ready" && !x.shown) add("answer");
+    if (x.shown && !was.shown && !isOvertaken(after, x)) add("shown");
     const mine = all.flatMap((c) => (c.nodeId && fresh.has(c.nodeId) ? [c.nodeId] : []));
     const complete = !all.some((c) => c.status === "pending") && (!x.run || !!x.run.plan || !isUnfinished(x.run));
     if (mine.length && complete) {
@@ -837,10 +916,11 @@ export function shownNodes(s: Pick<SessionState, "nodes" | "checking">): TreeNod
 export function needsPolling(s: SessionState): boolean {
   if (s.status !== "ready") return false;
   const running = s.asks.filter(isActive);
-  const events = new Set(running.map((r) => r.eventId));
+  const events = new Set<string | null>(running.map((r) => r.eventId));
   const ids = new Set([...s.busy, ...running.flatMap((r) => r.nodeIds)]);
   return (
     s.asks.some((r) => r.phase === "recovering") ||
+    asidesOf(s).some((l) => isGoingOn(l) && !events.has(l.aside!.eventId)) ||
     s.nodes.some((n) => (n.status === "pending" && !ids.has(n.id)) || n.answers.some((a) => a.status === "streaming" && !events.has(a.eventId)))
   );
 }
@@ -877,12 +957,16 @@ export interface SessionStore {
   /** Loads the session. Returns a function that stops all timers. */
   start(): () => void;
   load(): Promise<void>;
-  /** `seen`: what the slide still has to say about the spot. The question shows at once and is sent when that's there. */
-  ask(event: AskEvent, replaces?: string, seen?: Promise<Partial<Selection>>): void;
+  /**
+   * Returns the question's key. `replaces`: the key of one that failed, or of one that was sent before the sentence was over.
+   * That one disappears, with whatever has come of it. `seen`: what the slide still has to say about the spot. The question
+   * shows at once and is sent when that's there.
+   */
+  ask(event: AskEvent, replaces?: string, seen?: Promise<Partial<Selection>>): string;
   /** One of the questions the companion offered. The same as asking it. */
   pick(option: OfferOption): void;
   /** They put the companion on something. It answers with questions about it. */
-  drop(selection: Selection): void;
+  drop(selection: Selection | FrameSelection): void;
   /** Has a picture made of the slide with this spot marked. Comes back empty when that doesn't work: words alone will do. */
   look(nodeId: string, selection: Selection, frame: FrameHandle): Promise<Partial<Selection>>;
   frame(nodeId: string): FrameHandle | null;
@@ -962,7 +1046,7 @@ export function createSessionStore(sessionId: string): SessionStore {
       if (stopped) return;
       if (view) dispatch({ type: "synced", view, now: Date.now() });
       for (const r of state.asks) {
-        if (r.phase === "recovering" && Date.now() - (lostAt.get(r.key) ?? r.at) > RECOVER_MS && !(r.eventId && hasTrace(state.nodes, r.eventId))) {
+        if (r.phase === "recovering" && Date.now() - (lostAt.get(r.key) ?? r.at) > RECOVER_MS && !(r.eventId && hasTrace(state, r.eventId))) {
           dispatch({ type: "askFailed", key: r.key, reason: "failed" });
         }
       }
@@ -988,15 +1072,15 @@ export function createSessionStore(sessionId: string): SessionStore {
     teaching.retry();
   }
 
-  /** Where the teaching stands on this slide, so that the answer can become part of it. */
-  function standsAt({ nodeId }: AskEvent): Pick<AskEvent, "lesson" | "targets"> {
-    const { teaching: on, lessons, targets } = state.loop;
-    if (!on) return {};
-    const step = nodeId === state.currentId && currentStep(state.loop);
-    const { id: lessonId, version } = lessons[nodeId] ?? {};
+  /** What the server should know about the moment they asked: where the lesson stood, what can be pointed at, and whether he was cut short. */
+  function standsAt({ nodeId, source }: AskEvent): Pick<AskEvent, "lesson" | "targets" | "cut"> {
+    const { loop } = state;
+    const { id: lessonId, version } = loop.lessons[nodeId] ?? {};
+    const stepId = loop.teaching && nodeId === state.currentId && currentStep(loop) ? whereInLesson(loop, nodeId) : null;
     return {
-      ...(step && lessonId && version !== undefined && { lesson: { lessonId, version, stepId: step.id } }),
-      ...(targets[nodeId] && { targets: targets[nodeId].map(({ n, kind, text }) => ({ n, kind, text })) }),
+      ...(lessonId && version !== undefined && stepId && { lesson: { lessonId, version, stepId } }),
+      ...(loop.targets[nodeId] && { targets: loop.targets[nodeId].map(({ n, kind, text }) => ({ n, kind, text })) }),
+      ...(source === "voice" && trackOf(loop, contextOf(state, Date.now())).more && { cut: true }),
     };
   }
 
@@ -1009,11 +1093,38 @@ export function createSessionStore(sessionId: string): SessionStore {
     return { text: words, ...(made && { picture: made.id }) };
   }
 
-  async function ask(event: AskEvent, replaces?: string, seen?: Promise<Partial<Selection>>) {
+  /** For each question: the moment it was asked, and its id on the server. null when the server never took it. */
+  const sent = new Map<string, { stands: ReturnType<typeof standsAt>; eventId: Promise<string | null> }>();
+
+  function ask(event: AskEvent, replaces?: string, seen?: Promise<Partial<Selection>>): string {
     const key = `ask:${crypto.randomUUID()}`;
-    const stands = standsAt(event);
+    const back = toTakeBack(state, replaces);
+    const before = back ? sent.get(back.key) : undefined;
+    // It's still the same sentence, so it was asked when that began.
+    const stands = before?.stands ?? standsAt(event);
+    const { promise: eventId, resolve: accept } = Promise.withResolvers<string | null>();
+    sent.set(key, { stands, eventId });
     if (stands.targets) dispatch({ type: "teach", what: { type: "told", nodeId: event.nodeId, targets: state.loop.targets[event.nodeId] } });
     dispatch({ type: "asked", key, event, at: Date.now(), replaces });
+    // Before the server has said which one it is, nobody could tell it to forget that one.
+    if (back?.eventId) streams.find((x) => x.key === back.key)?.abort.abort();
+    void send(key, event, stands, accept, before?.eventId, seen);
+    return key;
+  }
+
+  async function send(
+    key: string, event: AskEvent, stands: ReturnType<typeof standsAt>, accept: (eventId: string | null) => void,
+    before?: Promise<string | null>, seen?: Promise<Partial<Selection>>,
+  ) {
+    const isWanted = () => state.asks.some((r) => r.key === key);
+    let replaces: string | null = null;
+    if (seen) {
+      event = { ...event, selection: { ...event.selection, ...(await seen) } };
+      dispatch({ type: "seen", key, selection: event.selection });
+    }
+    if (before) replaces = await before;
+    // Taken back before it was sent. Whatever takes its place takes back the one before it as well.
+    if (!isWanted()) return accept(replaces);
 
     // Words arrive far faster than anyone reads, so they're merged; every other event goes straight
     // through, after the words that came before it.
@@ -1027,6 +1138,13 @@ export function createSessionStore(sessionId: string): SessionStore {
       for (const [answerId, text] of batch) dispatch({ type: "stream", key, event: { type: "answer.delta", answerId, text } });
     };
     const onEvent = (e: AskStreamEvent) => {
+      if (e.type === "accepted") {
+        accept(e.eventId);
+        if (!isWanted()) {
+          dispatch({ type: "forget", eventId: e.eventId });
+          return stream.abort.abort();
+        }
+      }
       if (e.type === "answer.delta") {
         pending.set(e.answerId, (pending.get(e.answerId) ?? "") + e.text);
         timer ??= setTimeout(flush, FLUSH_MS);
@@ -1036,18 +1154,15 @@ export function createSessionStore(sessionId: string): SessionStore {
       dispatch({ type: "stream", key, event: e });
     };
 
-    if (seen) {
-      event = { ...event, selection: { ...event.selection, ...(await seen) } };
-      dispatch({ type: "seen", key, selection: event.selection });
-    }
     freeConnection();
     const stream: Stream = { key, abort: new AbortController() };
     streams.push(stream);
     const closed = () => {
       flush();
+      accept(null);
       disconnect(stream);
     };
-    streamAsk(sessionId, { ...event, ...stands }, { onEvent, signal: stream.abort.signal }).then(closed, (err: unknown) => {
+    streamAsk(sessionId, { ...event, ...stands, ...(replaces && { replaces }) }, { onEvent, signal: stream.abort.signal }).then(closed, (err: unknown) => {
       closed();
       const kind = err instanceof AskError ? err.kind : "rejected";
       if (kind === "lost") {
@@ -1060,14 +1175,19 @@ export function createSessionStore(sessionId: string): SessionStore {
   }
 
   function pick({ question, label, format }: OfferOption) {
+    const { loop, currentId: nodeId } = state;
+    if (!nodeId) return;
+    // The question they were offered this for, and what that was about.
+    const step = currentStep(loop);
+    const eventId = step && streamOf(loop, nodeId, step.id)?.aside?.eventId;
+    const about = eventId && (state.asks.find((r) => r.eventId === eventId)?.event ?? state.saved.find((x) => x.eventId === eventId))?.selection;
+    ask({ nodeId, selection: about || WHOLE_SLIDE, preset: null, question: question ?? label, ...(format && { format }), source: "option" });
+  }
+  function drop(selection: Selection | FrameSelection) {
     const nodeId = state.currentId;
     if (!nodeId) return;
-    const aside = openAside(state.loop, nodeId)?.aside;
-    const about = state.asks.find((r) => aside && r.eventId === aside.eventId)?.event.selection ?? state.saved.find((x) => x.eventId === aside?.eventId)?.selection;
-    void ask({ nodeId, selection: about ?? WHOLE_SLIDE, preset: null, question: question ?? label, ...(format && { format }), source: "option" });
-  }
-  function drop(selection: Selection) {
-    if (state.currentId) void ask({ nodeId: state.currentId, selection, preset: null, question: null, source: "drop" });
+    const frame = "visual" in selection && selection.visual ? teaching.frame(nodeId) : null;
+    ask({ nodeId, selection, preset: null, question: null, source: "drop" }, undefined, frame ? look(nodeId, selection, frame) : undefined);
   }
 
   /* the render check */
@@ -1176,8 +1296,7 @@ export function createSessionStore(sessionId: string): SessionStore {
     teach: (what) => dispatch({ type: "teach", what }),
     attach: teaching.attach,
     frame: teaching.frame,
-    ask: (event, replaces, seen) => void ask(event, replaces, seen),
-    pick, drop,
+    ask, pick, drop,
     retry: (id) => void retry(id),
     promote: (id) => void promote(id),
     refresh: () => void refresh(),
