@@ -440,12 +440,21 @@ export const trailRequestSchema = z.object({
 });
 export type TrailRequest = z.infer<typeof trailRequestSchema>;
 
+/** How the companion looks: the student's choice. components/guide/Mascot.tsx draws them. */
+export const MASCOT_SHAPES = ["drop", "arrow", "glance"] as const;
+export const MASCOT_COLORS = ["purple", "pink", "slate", "sand"] as const;
+export const mascotLookSchema = z.object({ shape: z.enum(MASCOT_SHAPES), color: z.enum(MASCOT_COLORS) });
+export type MascotLook = z.infer<typeof mascotLookSchema>;
+export const DEFAULT_LOOK: MascotLook = { shape: "drop", color: "purple" };
+
 /** The student's own switches. One set for this computer, because there are no accounts. Body of PUT /api/prefs. */
 export const prefsSchema = z.object({
   /** The companion teaches by itself. */
   teaching: z.boolean(),
   /** Formats that are never picked and never offered. "answer" can't be in here. */
   off: z.array(z.enum(FORMATS)).max(FORMATS.length).refine((off) => !off.includes("answer"), "Written answers stay on"),
+  /** Missing until they choose one: then it's DEFAULT_LOOK. */
+  look: mascotLookSchema.optional(),
 });
 export type Prefs = z.infer<typeof prefsSchema>;
 export const DEFAULT_PREFS: Prefs = { teaching: true, off: [] };
