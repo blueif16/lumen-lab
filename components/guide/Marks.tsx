@@ -25,7 +25,7 @@ export function Marks({ aim: { move, at, to }, stage }: { aim: Aim; stage: Size 
       {move === "ring" && line(ring, "guide-line")}
       {move === "underline" && line(straight(underlineOf(r, slide)), "guide-line")}
       {move === "trace" && to && line(straight(traceOf(r, onStage(to.bbox, slide))), "guide-line guide-trace")}
-      {move === "spotlight" && <path d={`M${slide.x} ${slide.y}h${slide.w}v${slide.h}h${-slide.w}Z${ring}`} fillRule="evenodd" fill="var(--color-ink)" fillOpacity={0.5} className="guide-dim" />}
+      {move === "spotlight" && <path d={`M${slide.x} ${slide.y}h${slide.w}v${slide.h}h${-slide.w}Z${ring}`} fillRule="evenodd" fill="var(--color-ink)" fillOpacity={0.42} className="guide-dim" />}
     </svg>
   );
 }

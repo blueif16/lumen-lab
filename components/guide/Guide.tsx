@@ -48,8 +48,9 @@ function aimNow(loop: LoopState, isAside: boolean): Aim {
   const step = currentStep(loop);
   if (!step || isAside) return NOWHERE;
   const targets = loop.targets[loop.nodeId!];
-  const found = loop.reply === "right" && step.check && targets && findTarget(step, step.check.n, targets);
-  return found ? { move: "ring", at: found, to: null } : aimOf(step, targets);
+  const told = loop.told[loop.nodeId!];
+  const found = loop.reply === "right" && step.check && targets && findTarget(step, step.check.n, targets, told);
+  return found ? { move: "ring", at: found, to: null } : aimOf(step, targets, told);
 }
 
 export function Guide({ store, stage, node, nodes, talk, lines, working, covered, cardKey, onNews, onAsk }: Props) {
@@ -60,6 +61,7 @@ export function Guide({ store, stage, node, nodes, talk, lines, working, covered
   // Once they play, the cards need the room. It comes back when the game is over, or with the next step.
   const isAside = now === "noSlide" || (isGame(node.template) && loop.handsOn && !loop.finished.includes(node.id));
   const targets = loop.targets[node.id];
+  const print = useStore(store, (s) => s.prints[node.id]);
   const aim = useMemo(() => aimNow(loop, isAside), [loop, isAside]);
 
   /* what it says */
@@ -87,12 +89,13 @@ export function Guide({ store, stage, node, nodes, talk, lines, working, covered
   const sentence = `${about} ${says !== null}`;
   useLayoutEffect(() => {
     const el = bubble.current;
+    // Only an offer is made while a card is open.
     const card = cardKey !== null && el?.parentElement?.parentElement?.querySelector<HTMLElement>("[data-card]");
     const put = () => setPlace((was) => {
-      const avoid: Rect[] = card ? [{ x: card.offsetLeft, y: card.offsetTop, w: card.offsetWidth, h: card.offsetHeight }] : [];
+      const over: Rect | null = card ? { x: card.offsetLeft, y: card.offsetTop, w: card.offsetWidth, h: card.offsetHeight } : null;
       const size = el && { w: Math.ceil(el.offsetWidth), h: Math.ceil(el.offsetHeight) };
-      const keep = was?.about === about && !avoid.length ? was.at : null;
-      const at = placeGuide({ stage, ...aim, targets: targets ?? [], bubble: size, avoid, was: keep });
+      const keep = was?.about === about && !over ? was.at : null;
+      const at = placeGuide({ stage, ...aim, targets: targets ?? [], print, bubble: size, card: over, was: keep });
       return was && keep && JSON.stringify(at) === JSON.stringify(was.at) ? was : { about, at };
     });
     // Straight away, and again when something is added to the bubble. Always before the page is painted.
@@ -102,7 +105,7 @@ export function Guide({ store, stage, node, nodes, talk, lines, working, covered
     observer.observe(el);
     if (card) observer.observe(card);
     return () => observer.disconnect();
-  }, [stage, about, aim, targets, isSpeaking, cardKey]);
+  }, [stage, about, aim, targets, print, isSpeaking, cardKey]);
 
   const size = mascotSize(stage);
   const cursor = useCursor(place, aim, stage, size);
@@ -117,7 +120,7 @@ export function Guide({ store, stage, node, nodes, talk, lines, working, covered
   const isWaiting = !!says && !loop.ended && !isAsking(loop);
 
   return (
-    <div className="pointer-events-none absolute inset-0 z-10 overflow-clip">
+    <div className="pointer-events-none absolute inset-0 z-10">
       {says && <Marks key={sentence} aim={aim} stage={stage} />}
       {place && (
         <div ref={cursor} className="absolute left-0 top-0" style={{ transform: `translate(${place.at.body.x}px, ${place.at.body.y}px)` }}>
@@ -127,7 +130,7 @@ export function Guide({ store, stage, node, nodes, talk, lines, working, covered
         </div>
       )}
       <div role="status" className="sr-only">
-        {says && <p key={sentence}>{reply ?? says}</p>}
+        {says && <div key={sentence}><Markdown text={reply ?? says} streaming={false} /></div>}
         {lines.map((l) => <p key={l.items.map((n) => n.id).join()}>{wordsFor(l, { talk, nodes })}</p>)}
       </div>
       {isSpeaking && (

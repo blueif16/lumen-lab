@@ -144,6 +144,7 @@ export function createTeaching({ sessionId, get, act, connect }: World) {
     const found = get().loop.targets[nodeId] ?? await listTargets(nodeId);
     // A lesson that is written ahead can wait until it can point at things. Someone who is waiting for it can't.
     if (!found && nodeId !== get().loop.nodeId) return "later";
+    if (found) act({ type: "told", nodeId, targets: found });
     const targets = (found ?? []).map(({ n, kind, text }) => ({ n, kind, text }));
     for (let second = false; !abort.signal.aborted; second = true) {
       const disconnect = connect(abort, nodeId);

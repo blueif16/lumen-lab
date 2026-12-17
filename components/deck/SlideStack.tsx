@@ -33,7 +33,8 @@ const Layer = memo(function Layer({ store, node, tokens, visible, highlight, onK
     <div inert={!visible} className={cx("absolute inset-0", visible ? "z-10" : "pointer-events-none z-0 opacity-0")}>
       <SlideFrame ref={frame} html={html} source={node.kind === "trunk" ? "upload" : "generated"} tokens={tokens} title={node.title}
         interactive={visible} highlight={highlight} onSelect={onSelect} onKey={onKey} onTap={onTap ?? undefined}
-        onTargets={(targets) => store.teach({ type: "targets", nodeId: id, targets })} onTouch={() => store.teach({ type: "touched", onSlide: true })}
+        onTargets={(targets) => store.teach({ type: "targets", nodeId: id, targets })} onPrint={(print) => store.dispatch({ type: "print", nodeId: id, print })}
+        onTouch={() => store.teach({ type: "touched", onSlide: true })}
         onPlay={(play) => store.teach({ type: "play", nodeId: id, play })}
         onReport={(report) => { onLoaded(); store.report(id, html, report); }} />
     </div>

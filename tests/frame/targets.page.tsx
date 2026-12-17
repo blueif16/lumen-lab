@@ -15,17 +15,18 @@ const bench = {
   taps: [] as FrameTap[],
   selections: [] as (FrameSelection | null)[],
   moved: [] as FrameTarget[][],
+  prints: [] as string[],
   plays: [] as Play[],
   keys: [] as [string, boolean][],
   touches: 0,
 
   show(props: Partial<SlideFrameProps> & { html: string }, withTap = true) {
-    Object.assign(bench, { reports: 0, taps: [], selections: [], moved: [], plays: [], keys: [], touches: 0 });
+    Object.assign(bench, { reports: 0, taps: [], selections: [], moved: [], prints: [], plays: [], keys: [], touches: 0 });
     root.render(
       <SlideFrame
         key={Math.random()} ref={handle} source="generated" tokens={DEFAULT_TOKENS} title="Test slide" {...props}
         onReport={() => bench.reports++} onSelect={(s) => bench.selections.push(s)} onTap={withTap ? (t) => bench.taps.push(t) : undefined}
-        onTargets={(t) => bench.moved.push(t)} onPlay={(p) => bench.plays.push(p)} onKey={(key, repeat) => bench.keys.push([key, repeat])} onTouch={() => bench.touches++}
+        onTargets={(t) => bench.moved.push(t)} onPrint={(p) => bench.prints.push(p)} onPlay={(p) => bench.plays.push(p)} onKey={(key, repeat) => bench.keys.push([key, repeat])} onTouch={() => bench.touches++}
       />,
     );
   },

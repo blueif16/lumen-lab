@@ -251,7 +251,43 @@ describe("the script", () => {
     expect(findTarget(s, 3, [target(3, "", { kind: "figure" })])?.n).toBe(3);
     expect(findTarget(s, 3, [target(4, "", { kind: "figure" })])).toBe(null);
     expect(findTarget(s, 9, was)).toBe(null); // a number without an anchor was never checked
+    // A counter was running on the slide while the step was written.
+    const counter = step("s", { anchors: [anchor(target(1, "Expert step 8 / 10", { kind: "box" })), anchor(target(2, "Layer 1"))] });
+    expect(findTarget(counter, 1, [target(1, "Expert step 10 / 10", { kind: "box" })])?.n).toBe(1);
+    expect(findTarget(counter, 1, [target(1, "Expert step 10 / 10", { kind: "label" }), target(2, "Reader step 8 / 10", { kind: "box" })])).toBe(null);
+    expect(findTarget(counter, 2, [target(2, "Layer 0"), target(3, "Layer 1")])?.n).toBe(3); // the real one has only moved
+    // Things have come up before it, so it has another number too.
+    expect(findTarget(counter, 1, [target(1, "Encoder", { kind: "box" }), target(3, "Expert step 10 / 10", { kind: "box" })])).toBe(null); // too few letters to be sure
+    const long = step("s", { anchors: [anchor(target(27, "action expert 300M step 0 / 10", { kind: "box" }))] });
+    const later = target(29, "action expert 300M step 10 / 10", { kind: "box" });
+    expect(findTarget(long, 27, [target(27, "action chunk", { kind: "box" }), later])?.n).toBe(29);
+    expect(findTarget(long, 27, [later, target(30, "action expert 300M step 4 / 10", { kind: "box" })])).toBe(null); // which of the two?
     expect(aimOf(s, undefined).move).toBe("none");
+  });
+
+  it("a number that was running when the step was written is known by its place", () => {
+    const label = (n: number, text: string, x: number, y: number, w = 0.02) => target(n, text, { kind: "label", bbox: [x, y, x + w, y + 0.05] });
+    const then = [label(14, "50", 0.8, 0.2), label(17, "50", 0.8, 0.4), label(20, "50", 0.8, 0.6)];
+    const now = [label(14, "50", 0.8, 0.2), label(17, "6", 0.81, 0.4, 0.01), label(20, "50", 0.8, 0.6)];
+    const s = step("s", { at: 17, move: "point", anchors: [anchor(then[1])] });
+    expect(findTarget(s, 17, now)).toBe(null); // by its words it could be any of them
+    expect(findTarget(s, 17, now, then)).toBe(now[1]);
+    expect(findTarget(s, 17, now.map((t) => ({ ...t, n: t.n + 2 })), then)?.n).toBe(19); // and things came up before it
+    expect(findTarget(s, 17, [now[0], now[2]], then)).toBe(null); // gone: the others never were it
+    expect(findTarget(s, 17, [now[0], label(17, "kg", 0.8, 0.4), now[2]], then)).toBe(null); // something else is there now
+    // A badge that changed places is still itself.
+    const badges = [label(1, "1", 0.1, 0.1), label(2, "2", 0.1, 0.3)];
+    const swapped = [label(1, "2", 0.1, 0.1), label(2, "1", 0.1, 0.3)];
+    expect(findTarget(step("s", { anchors: [anchor(badges[0])] }), 1, swapped, badges)?.text).toBe("1");
+    expect(checkTap(step("s", { pace: "click", anchors: [anchor(then[1])], check: { n: 17, right: "Yes.", wrong: "No." } }), now, 17, then)).toBe(true);
+  });
+
+  it("what the steps were written from is remembered, also for the next visit", () => {
+    const list = [target(1, "50", { kind: "label", bbox: [0.1, 0.1, 0.2, 0.2] }), target(2, "Pump")];
+    const me = student(tree, [lesson("n1", [step("s1", { at: 1, move: "point", anchors: [anchor(list[0])] }), "s2"])]);
+    me.do({ type: "told", nodeId: "n1", targets: list }, { type: "told", nodeId: "n1", targets: list });
+    expect(me.s.told.n1).toEqual(list);
+    expect(memoryOf(me.s).told).toEqual({ n1: [list[0]] }); // the pump isn't in any step
   });
 
   it("written ahead: the next slide's lesson, once this one's is in and they've been here a while", () => {
