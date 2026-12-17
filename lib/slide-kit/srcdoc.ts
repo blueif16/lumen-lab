@@ -16,6 +16,10 @@ export interface FrameConfig {
   source: SlideFrameProps["source"];
   interactive: boolean;
 }
+type Options = FrameConfig & {
+  /** Games move even when the computer asks for less movement. */
+  moving?: boolean;
+};
 
 const attr = (s: string) => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
@@ -51,7 +55,7 @@ const hasFlow = (html: string) => /class\s*=\s*["']?[^"'>]*\bflow\b/.test(html);
 /** Quizzes and card games, which the page runs itself. */
 const isGame = (html: string) => new RegExp(`<section\\b[^>]*\\b(${GAME_TEMPLATES.join("|")})\\b`, "i").test(html);
 
-export function buildSrcdoc(slide: { html: string; title: string; tokens: StyleTokens }, config: FrameConfig): string {
+export function buildSrcdoc(slide: { html: string; title: string; tokens: StyleTokens }, { moving, ...config }: Options): string {
   const { source, origin } = config;
   const generated = source === "generated";
   const kit = `${attr(origin)}/slide-frame`;
@@ -66,7 +70,9 @@ export function buildSrcdoc(slide: { html: string; title: string; tokens: StyleT
       : // :where() has no weight, so anything the teacher's own stylesheet says wins.
         "<style>:where(html){overflow:hidden}:where(body){margin:0}</style>",
     // Before the runtime, which takes it away before the slide's own HTML is read.
-    generated && isGame(slide.html) ? `<script src="${kit}/game.js"></script>` : "",
+    generated && isGame(slide.html)
+      ? `<link rel="stylesheet" href="${kit}/lexend.css"><link rel="stylesheet" href="${kit}/games.css"><script src="${kit}/game.js"${moving ? " data-moving" : ""}></script>`
+      : "",
     // After the stylesheet: a script waits for the styles before it, and so does the slide behind it. Otherwise the runtime
     // can measure and colour a slide that has no styles yet.
     `<script src="${kit}/runtime.js" data-config="${attr(JSON.stringify(config))}"></script>`,

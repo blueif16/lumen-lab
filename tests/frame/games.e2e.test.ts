@@ -88,8 +88,8 @@ describe("the games fit", () => {
       const { issues } = await show(slide(name, body));
       expect(issues, name).toEqual([]);
       const sizes = await frameOf().evaluate(() => [...document.querySelectorAll(".card, .cell, .place:not(.tray)")].map((el) => {
-        const r = el.getBoundingClientRect();
-        return `${Math.round(r.width)} x ${Math.round(r.height)}`;
+        const { offsetWidth: w, offsetHeight: h } = el as HTMLElement; // as they are laid out: in the sort game, cards lie a little crooked
+        return `${w} x ${h}`;
       }));
       expect(new Set(sizes).size, `${name}: ${sizes}`).toBe(1);
       // Nothing sticks out of its card.
@@ -169,8 +169,17 @@ describe.each(CARD_GAMES)("%s", (name) => {
       expect(now).toEqual({ ...start, reason: [], squares: i + 1, loose: now.loose });
       if (name === "game_match") continue;
       const [at, there] = [await me.find(card), await me.find(place)];
+      if (name === "game_sort") { // anywhere in its bin, whole
+        const spare = await frameOf().evaluate(([place, x, y]) => {
+          const bin = document.querySelectorAll<HTMLElement>(".place")[place].getBoundingClientRect();
+          const { offsetWidth: w, offsetHeight: h } = document.querySelector<HTMLElement>(".card")!;
+          return Math.min(x - w / 2 - bin.left, bin.right - x - w / 2, y - h / 2 - bin.top, bin.bottom - y - h / 2);
+        }, [place, at.x, at.y]);
+        expect(spare).toBeGreaterThan(8);
+        continue;
+      }
       expect(Math.abs(at.x - there.x)).toBeLessThan(2);
-      if (name !== "game_sort") expect(Math.abs(at.y - there.y)).toBeLessThan(2);
+      expect(Math.abs(at.y - there.y)).toBeLessThan(2);
     }
   });
 
@@ -221,6 +230,7 @@ describe.each(CARD_GAMES)("%s", (name) => {
     await show(html);
     for (const { card, place } of moves) await me.place(card, place);
     await said();
+    await me.rest(); // the sort game goes once through the whole board when it's done
     await me.tap(moves[0].card);
     const after = await said();
     expect(after.plays).toEqual([]);
@@ -346,6 +356,33 @@ describe("more about cards", () => {
     expect(await hand.find(card)).toEqual(await hand.find(0));
     expect(await frameOf(calm).evaluate(() => document.getAnimations().length)).toBe(0);
     await calm.close();
+  });
+  it("the sort game lies still with reduced motion, unless the page asks for movement", async () => {
+    const calm = await open({ reducedMotion: "reduce" });
+    const hand = player(() => calm);
+    const running = () => frameOf(calm).evaluate(() => document.getAnimations().length);
+    for (const moving of [false, true]) {
+      await show(GAMES.game_sort, { moving }, calm);
+      await hand.place("Cork", 1);
+      expect((await running()) > 0, `wrong, moving: ${moving}`).toBe(moving);
+      await hand.rest();
+      for (const { card, place } of solutionOf(GAMES.game_sort)) await hand.place(card, place);
+      expect((await running()) > 0, `done, moving: ${moving}`).toBe(moving);
+    }
+    await calm.close();
+  });
+  it("the sort game has our colours and letters in every deck, and a card takes its bin's colour", async () => {
+    const seen = new Set<string>();
+    for (const tokens of Object.values(DECKS)) {
+      await show(GAMES.game_sort, { tokens });
+      await me.place("Cork", 0);
+      await me.rest();
+      seen.add(await frameOf().evaluate(() => {
+        const of = (selector: string) => getComputedStyle(document.querySelector(selector)!);
+        return [of("section").backgroundColor, of("h1").fontFamily, of(".tray").backgroundColor, of(".card.in").backgroundColor, of(".count > i.on").backgroundColor].join(" / ");
+      }));
+    }
+    expect([...seen]).toEqual(['rgb(234, 242, 251) / Lexend, system-ui, sans-serif / rgb(108, 192, 250) / rgb(211, 236, 255) / rgb(108, 192, 250)']);
   });
 });
 

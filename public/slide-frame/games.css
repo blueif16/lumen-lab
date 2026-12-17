@@ -1,0 +1,110 @@
+/* How the games look. This is ours and not the teacher's: the same colours, letters and outlines in every deck, so a game is
+   easy to tell from a slide. Loaded after slide.css, and only with a game. So far it's only the sort game; the other five
+   still look like the deck (slide.css, "quizzes and card games"). docs/UI.md says what was agreed with the user.
+
+   Each group has its own colour, and a card takes it on when it lands in the right place: the colour says what belongs
+   together. Coral is only for a try that didn't work. Purple is the companion's. */
+
+section[data-slide].game_sort {
+  --bg: #eaf2fb;
+  --surface: #ffffff;
+  --text: #1d2350;
+  --muted: #565e8a;
+  --line: #1d2350;
+  --floor: #cddff5;
+  --wrong: #ff8270;
+  --wrong-soft: #ffd5ce;
+  --accent-ink: #6d4fd0; /* where the keyboard is */
+  --font-heading: "Lexend", system-ui, sans-serif;
+  --font-body: "Lexend", system-ui, sans-serif;
+  --fs-title: 62px;
+  --fs-heading: 38px;
+  --fs-body: 30px;
+  --fs-small: 22px;
+  --margin: 84px;
+  --gap: 32px;
+  --radius: 20px;
+  --pop: cubic-bezier(0.3, 1.6, 0.5, 1);
+  isolation: isolate;
+  color: var(--text);
+  font-family: var(--font-body);
+}
+.tone-1 { --tone: #6cc0fa; --tone-soft: #d3ecff; }
+.tone-2 { --tone: #ffcc3e; --tone-soft: #fff0c2; }
+.tone-3 { --tone: #5fce73; --tone-soft: #d2f5d8; }
+
+.game_sort > .body { margin-top: calc(var(--g) * 0.9); }
+section[data-slide].game_sort > .body:has(> .board) { gap: 0; }
+
+/* ---------- cards ---------- */
+
+.game_sort .card {
+  padding: calc(var(--g) * 0.4) calc(var(--gap) * 0.6);
+  border-radius: 18px;
+  background: #fff;
+  box-shadow: inset 0 0 0 4px var(--line), 0 7px 0 var(--line);
+  text-align: center;
+  text-wrap: balance;
+  rotate: var(--tilt, 0deg);
+  transition: rotate 0.3s var(--pop), scale 0.22s var(--pop), background-color 0.2s, box-shadow 0.18s;
+}
+.game_sort .card b { font-size: calc(1.1em * var(--words, 1)); line-height: 1.24; }
+.game_sort .card.loose { cursor: grab; }
+.game_sort .card.loose:hover { rotate: 0deg; scale: 1.04; box-shadow: inset 0 0 0 4px var(--line), 0 11px 0 var(--line); }
+.game_sort .card.card.held.loose { rotate: 0deg; scale: 1.08; box-shadow: inset 0 0 0 5px var(--line), 0 12px 0 var(--line), 0 34px 30px -6px rgb(29 35 80 / 0.3); }
+.game_sort .card.card.dragged { cursor: grabbing; }
+.game_sort .card.in { background: var(--tone-soft); box-shadow: inset 0 0 0 4px var(--line), 0 5px 0 var(--line); }
+.game_sort .card.missed, .game_sort .card.missed:hover { background: var(--wrong-soft); box-shadow: inset 0 0 0 4px var(--line), 0 7px 0 var(--line); }
+
+/* ---------- the table: cards above, bins below ---------- */
+
+/* game.js writes the columns and rows, and --w, the width of one card. */
+.game_sort .cloth { --c: 24px; --pad: 10px; --apart: 44px; --tall: 172px; --lift: 26px; max-height: none; padding: 0 16px; gap: 24px var(--c); }
+.game_sort .board { grid-template-rows: minmax(0, 1fr); } /* so the cards share the height there is */
+/* Every card takes two of the narrow columns, so a row with fewer cards can lie in the middle. */
+.lying, .inside { display: grid; grid-template-columns: repeat(var(--halves), minmax(0, 1fr)); grid-template-rows: subgrid; column-gap: var(--c); }
+.lying { grid-template-columns: repeat(var(--halves), calc((var(--w) - var(--c)) / 2)); justify-content: center; }
+.game_sort .cell { display: grid; grid-template-columns: minmax(0, 1fr); padding: calc(var(--g) * 0.4) calc(var(--gap) * 0.6); line-height: 1.24; font-size: 1.1em; }
+.inside, .game_sort .cloth > h3 { pointer-events: none; } /* a tap on them is a tap on the bin */
+
+.game_sort .place.tray {
+  margin: 12px 0 0;
+  border: 5px solid var(--line);
+  border-radius: 12px 12px 44px 44px;
+  outline: none;
+  background: var(--tone);
+  box-shadow: 0 12px 0 rgb(29 35 80 / 0.16);
+}
+/* The rim, a little wider than the bin, with the group's name on it. */
+.game_sort .cloth > h3 {
+  margin: 0 -16px;
+  padding: calc(var(--g) * 0.34) 16px calc(var(--g) * 0.38);
+  border: 5px solid var(--line);
+  border-radius: 20px;
+  background: var(--tone);
+  font-size: calc(var(--t-body) * 1.2);
+  text-align: center;
+  align-self: center;
+}
+.game_sort :is(.place.tray, .cloth > h3) { transition: transform 0.24s var(--pop), filter 0.2s; }
+.game_sort :is(.place.tray, .cloth > h3).up { filter: brightness(1.07); }
+.game_sort :is(.place.tray, .cloth > h3, .card).up { transform: translateY(-12px); }
+.game_sort .card.in { transition: transform 0.24s var(--pop), rotate 0.3s var(--pop), background-color 0.2s, box-shadow 0.18s; }
+.game_sort .place.tray.missed { outline: none; background: var(--tone); }
+
+/* ---------- the floor: the bins stand on it, and it says why a card didn't fit ---------- */
+
+.game_sort .foot { position: relative; min-height: calc(var(--t-body) * 2.5 + 44px); padding: 34px 0 10px; }
+/* As wide as the slide. A shadow takes no room, so the checks don't see anything sticking out. */
+.game_sort .foot::before { content: ""; position: absolute; inset: -44px 0 0; z-index: -1; background: var(--floor); box-shadow: 0 0 0 1920px var(--floor); clip-path: inset(0 -1920px -1920px); transition: background-color 0.25s, box-shadow 0.25s; }
+.game_sort .foot.wrong::before { background: var(--wrong-soft); box-shadow: 0 0 0 1920px var(--wrong-soft); }
+section.game_sort .body .foot .why > p { padding: 0; background: none; color: var(--text); font-size: calc(var(--t-body) * 1.06); font-weight: 500; line-height: 1.36; }
+section[data-slide].game_sort > .source { position: relative; margin: 0; }
+.game_sort .count { gap: 10px; }
+.game_sort .count > i { width: 34px; height: 34px; border-radius: 11px; background: #fff; box-shadow: inset 0 0 0 4px var(--line); }
+.game_sort .count > i.on { background: var(--tone); box-shadow: inset 0 0 0 4px var(--line); }
+
+@media (prefers-reduced-motion: reduce) {
+  html:not([data-moving]) .game_sort :is(.card, .card.in, .place.tray, .cloth > h3, .count > i) { transition: none; }
+  html:not([data-moving]) .game_sort .foot::before { transition: none; }
+}
