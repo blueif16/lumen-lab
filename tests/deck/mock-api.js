@@ -5,7 +5,7 @@
 //   lessons   "slow" (the first step takes 2.5 s), "never" (it's never written), "broken" (the connection breaks after two
 //             steps, every time), "failed", "missing" (404). One word for all slides, or one per slide: { n2: "never" }
 //   reply     what a question gets: "stream" (an aside, as the app answers now: see SAMPLES for the words that choose one).
-//             The older ones: "show" (steps in the lesson), "offer" (a short answer and formats to choose from)
+//             Without it: a written answer and two slides, or what the button stands for, to try the cards and the markers with
 //   game      slide 3.a is this game: { title, template, html }
 //   keep      lessons, places and settings survive a reload
 (() => {
@@ -167,42 +167,6 @@
     },
   }), { headers: { "content-type": "text/event-stream" } });
 
-  /** A question that is answered on the slide, or with a choice. */
-  function askInLesson(body, eventId, reply) {
-    const pace = (ms) => wait(ms * opts.pace);
-    const mine = state.lessons.find((l) => l.nodeId === body.nodeId && !l.aside);
-    return sse(async (send) => {
-      send({ type: "accepted", eventId });
-      await pace(400);
-      if (reply === "show" && mine) {
-        send({ type: "status", statusLine: "Showing it on the slide" });
-        send({ type: "plan", plan: { statusLine: "Showing it on the slide", actions: [{ type: "show", brief: "" }] } });
-        await pace(1200);
-        const after = body.lesson.stepId;
-        const at = mine.steps.findIndex((s) => s.id === after) + 1;
-        const n = mine.steps.length;
-        mine.steps.splice(at, 0,
-          stepFrom(["The slope is how steep this curve is. At both ends it's nearly flat, so the slope there is almost zero.", "ring", "Figure: slope", { detour: true, face: "curious" }], n, body.targets),
-          stepFrom(["And that is where this number comes from.", "underline", "A sigmoid's slope", { detour: true }], n + 1, body.targets));
-        mine.version++;
-        keep();
-        send({ type: "lesson.changed", lesson: copyOf(mine), after });
-      }
-      if (reply === "offer") {
-        send({ type: "status", statusLine: "Answering" });
-        const answer = { id: `a${eventId}`, nodeId: body.nodeId, eventId, source: body.source, preset: body.preset, question: body.question, selection: body.selection, text: "", status: "streaming", createdAt: Date.now(), promotedNodeId: null };
-        state.nodes.find((n) => n.id === body.nodeId).answers.push(answer);
-        send({ type: "answer.started", answer: { ...answer } });
-        send({ type: "plan", plan: { statusLine: "Answering", actions: [{ type: "answer", brief: "", maxWords: 40 },
-          { type: "offer", question: "Would you like to see it, or try it yourself?", options: [{ format: "drawing", label: "Draw the ten layers" }, { format: "order", label: "Put the steps in order" }] }] } });
-        await pace(500);
-        Object.assign(answer, { text: "Each layer keeps at most a quarter of the gradient, so after ten layers about a millionth is left.", status: "ready" });
-        send({ type: "answer.done", answer: { ...answer } });
-      }
-      send({ type: "done", eventId });
-    });
-  }
-
   /* ---------- asides: the answer as a stream of steps beside the lesson ---------- */
 
   // Typed, spoken, picked or dropped: the same question gets the same stream. The first sample with one of its words in the
@@ -309,23 +273,16 @@
     const { nodeId, source, preset, question, selection } = body;
     state.asks.push({ eventId, nodeId, source, preset, question, selection, createdAt: Date.now() });
     if (opts.reply === "stream") return askAside(body, eventId);
-    const reply = body.format === "show" ? "show" : body.format || !question ? null : opts.reply;
-    if (reply) return askInLesson(body, eventId, reply);
     const parent = state.nodes.find((x) => x.id === body.nodeId);
     const kids = state.nodes.filter((x) => x.parentId === parent.id).length;
     const letter = (i) => `${parent.label}.${parent.kind === "trunk" ? "abcdefghijklmnop"[kids + i] : kids + i + 1}`;
-    // Like the server: a chip on its own has one fixed result and starts at once. Typed words get planned first.
+    // Like the server: a chip on its own has one fixed result and starts at once. Typed words take a moment.
     const direct = body.format ? (body.format === "answer" ? "text" : "slide") : body.preset && !body.question ? opts.output[body.preset].kind : null;
     const slidesOnly = direct === "slide";
     const answerOnly = direct === "text";
     const text = opts.answer ?? "The slope of a sigmoid is at most **0.25**, and the gradient is multiplied by that slope once per layer:\n\n$$\\frac{\\partial L}{\\partial w_1} = \\prod_{i=2}^{n} \\sigma'(z_i)\\, w_i \\cdot \\frac{\\partial L}{\\partial a_n}$$\n\nSo after ten layers almost nothing is left for $w_1$:\n\n- layer 10 gets about a quarter of the signal\n- layer 5 gets about a thousandth\n- layer 1 gets about a millionth\n\nThat's why the first layers learn so slowly.\n\nFrom slide 2";
     const titles = ["Ten layers, number by number", "Picture it: gradient size per layer"];
-    const planned = (direct ? [`Chip: ${parent.title}`] : titles).map((title, i) => ({ key: "ab"[i], title, template: "concept_bullets", brief: "", dependsOn: null }));
-    const statusLine = answerOnly ? "Answering" : slidesOnly ? "Drawing it" : "Answering + building 2 slides";
-    const plan = { statusLine, actions: [
-      ...(slidesOnly ? [] : [{ type: "answer", brief: "", maxWords: 120 }]),
-      ...(answerOnly ? [] : [{ type: "slides", slides: planned }]),
-    ] };
+    const planned = (direct ? [`Chip: ${parent.title}`] : titles).map((title, i) => ({ key: "ab"[i], title }));
 
     return new Response(new ReadableStream({
       async start(c) {
@@ -334,7 +291,6 @@
         send({ type: "accepted", eventId });
         if (!direct) await pace(400);
         if (opts.fail === "error") { send({ type: "error", message: "x" }); send({ type: "done", eventId }); return c.close(); }
-        send({ type: "status", statusLine });
         const jobs = [];
         if (!slidesOnly) jobs.push((async () => {
           const a = { id: `a${n}`, nodeId: parent.id, eventId, source: body.source, preset: body.preset, question: body.question, selection: body.selection, text: "", status: "streaming", createdAt: Date.now(), promotedNodeId: null };
@@ -360,8 +316,6 @@
           Object.assign(b, ready(b, page(b.title, bullets("Start with a gradient of 1", "Multiply by 0.25 at each layer", "After ten layers: 0.00000095"), broken)));
           send({ type: "slide.ready", node: { ...b, answers: [] } });
         }));
-        if (!direct) await pace(260);
-        send({ type: "plan", plan });
         await Promise.all(jobs);
         send({ type: "done", eventId });
         c.close();

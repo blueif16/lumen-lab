@@ -2,7 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { transcriptOf } from "../../components/deck/transcript";
 import { doingOf } from "../../components/guide/doing";
-import type { Exchange } from "../../lib/client/session-store";
+import type { AskRun, Exchange } from "../../lib/client/session-store";
 import { initialLoop, type LoopState } from "../../lib/lesson/loop";
 import type { Lesson, LessonStep, TreeNode } from "../../lib/types";
 
@@ -40,7 +40,7 @@ describe("the transcript", () => {
 
 describe("what he's busy with", () => {
   const quiet = { loop: { ...loop, asides: {} }, nodes, talk: [], listens: false, hears: false, isOver: false };
-  const run = (phase: "working" | "done") => ({ key: "k", event: asked("k", "n1", 1).ask, eventId: "e1", at: 1, phase, statusLine: null, plan: null, nodeIds: [], error: null });
+  const run = (phase: "working" | "done") => ({ key: "k", event: asked("k", "n1", 1).ask, eventId: "e1", at: 1, phase, nodeIds: [], error: null }) as Partial<AskRun> as AskRun;
   const coming = { key: "c", label: "1.a", title: "", nodeId: "b", status: "pending" as const };
   it("nothing, listening, hearing a sentence, and thinking about it", () => {
     expect(doingOf(quiet)).toBeNull();

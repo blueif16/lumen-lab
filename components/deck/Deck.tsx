@@ -11,7 +11,7 @@ import { combine, createSessionStore, exchanges, shownNodes, speaking, useStore,
 import { createTalk } from "@/lib/client/talk";
 import { branchExit, nextId, parentId, prevId, slideAfter, slideBefore } from "@/lib/client/tree";
 import { copy } from "@/lib/copy";
-import { tapMeans } from "@/lib/lesson/loop";
+import { isLeading, tapMeans } from "@/lib/lesson/loop";
 import type { BBox, FrameSelection, FrameTap, Selection } from "@/lib/types";
 import { AnswerCard, tryAgain } from "./AnswerCard";
 import { Answers } from "./Answers";
@@ -155,7 +155,7 @@ function Study({ store }: { store: SessionStore }) {
 
   /** The one handler. Keys pressed inside a slide arrive here too, through SlideFrame. */
   const onKey = useCallback((key: string, repeat: boolean) => {
-    const command = commandFor(key, store.getState().loop.teaching);
+    const command = commandFor(key, isLeading(store.getState().loop));
     if (command && (!repeat || canRepeat(command))) run(command);
     return command !== null;
   }, [store, run]);
