@@ -1,0 +1,177 @@
+// Where the companion goes, in pixels on the stage. Pure, so every edge can be tested. Its tip is on the thing it talks
+// about, its body beside it, and its bubble near the body where it covers the least.
+import type { FrameTarget, Move } from "../../lib/types";
+import { fitCanvas, onStage, type Rect, type Size } from "../deck/place";
+
+export interface Point { x: number; y: number }
+export type GuideSide = "right" | "left";
+
+export interface GuideInput {
+  stage: Size;
+  move: Move;
+  at: FrameTarget | null;
+  to: FrameTarget | null;
+  /** Everything on the slide, so that the bubble can keep off it. */
+  targets: FrameTarget[];
+  /** The bubble as it is. null: nothing to say. */
+  bubble: Size | null;
+}
+export interface GuidePlace {
+  tip: Point;
+  side: GuideSide;
+  /** Its square box. */
+  body: Rect;
+  bubble: Rect | null;
+}
+
+/** Big enough to see the face, and in step with the slide. */
+export const mascotSize = (stage: Size) => Math.round(Math.max(38, Math.min(66, fitCanvas(stage).w * 0.036)));
+
+/** Where Mascot.tsx has its tip, measured from the side it's on. */
+const TIP = 1 / 16;
+const GAP = 6;
+const EDGE = 8;
+const STEP = 24;
+
+/** What it costs to cover a pixel. A figure or a frame is mostly air, and its labels are on the list themselves. */
+const COVERS: Record<FrameTarget["kind"], number> = { title: 1, text: 1, option: 1, card: 1, control: 1, label: 1.2, box: 0.5, arrow: 0.4, figure: 0.06 };
+const PER_PIXEL = 0.02;
+/** Touching words at all looks careless, even by a few pixels. */
+const TOUCH = 50;
+
+const overlap = (a: Rect, b: Rect) =>
+  Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)) * Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
+const distance = (a: Rect, b: Rect) =>
+  Math.hypot(Math.max(0, a.x - b.x - b.w, b.x - a.x - a.w), Math.max(0, a.y - b.y - b.h, b.y - a.y - a.h));
+const centre = (r: Rect): Point => ({ x: r.x + r.w / 2, y: r.y + r.h / 2 });
+const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(v, Math.max(lo, hi)));
+
+const bodyAt = ({ x, y }: Point, side: GuideSide, size: number): Rect =>
+  ({ x: x - size * (side === "right" ? TIP : 1 - TIP), y: y - size * TIP, w: size, h: size });
+
+interface Spot { tip: Point; side: GuideSide; body: Rect; cost: number }
+
+/** Places for the tip on a thing's right, lower and left edge. Never the upper one, because the body hangs down from the tip. */
+function spotsOn(r: Rect, stage: Size, size: number): Spot[] {
+  const inX = Math.min(6, r.w / 4);
+  const inY = Math.min(6, r.h / 4);
+  const low = r.y + r.h - inY;
+  const middle = r.y + r.h * (r.h > size * 1.5 ? 0.5 : 0.6);
+  const spots: [number, number, GuideSide, number][] = [
+    [r.x + r.w - inX, middle, "right", 0], [r.x + r.w * 0.8, low, "right", 6], [r.x + r.w * 0.5, low, "right", 8],
+    [r.x + r.w * 0.5, low, "left", 10], [r.x + r.w * 0.2, low, "left", 12], [r.x + inX, middle, "left", 10],
+  ];
+  return spots.map(([x, y, side, cost]) => {
+    const body = bodyAt({ x, y }, side, size);
+    // Near the edge of the stage it moves in, as far as it has to.
+    const dx = clamp(body.x, 2, stage.w - 2 - size) - body.x;
+    const dy = clamp(body.y, 2, stage.h - 2 - size) - body.y;
+    return { tip: { x: x + dx, y: y + dy }, side, body: { ...body, x: body.x + dx, y: body.y + dy }, cost: cost + (Math.abs(dx) + Math.abs(dy)) * 8 };
+  });
+}
+
+/** With nothing to point at, it waits by the lower edge of the slide, as far right as there is room. */
+function spotsAtRest(stage: Size, size: number): Spot[] {
+  const slide = fitCanvas(stage);
+  const right = Math.min(stage.w - EDGE, slide.x + slide.w + size + EDGE) - size;
+  const low = Math.min(stage.h - EDGE, slide.y + slide.h + size + EDGE) - size;
+  const spots: Spot[] = [];
+  const add = (x: number, y: number) => {
+    const body = { x, y, w: size, h: size };
+    spots.push({ tip: { x: x + size * (1 - TIP), y: y + size * TIP }, side: "left", body, cost: (right - x) * 0.15 + (low - y) * 0.25 });
+  };
+  for (let x = right; x >= slide.x; x -= STEP) for (const y of [low, low - size * 0.6]) add(x, y);
+  for (let y = low - STEP; y >= slide.y + slide.h * 0.3; y -= STEP) add(right, y);
+  return spots;
+}
+
+/** A list from lo to hi in steps, with a few exact places in between. */
+function along(lo: number, hi: number, exact: number[]): number[] {
+  if (hi <= lo) return [lo];
+  const out = exact.filter((v) => v >= lo && v <= hi);
+  for (let v = lo; v < hi; v += STEP) out.push(v);
+  return [...out, hi];
+}
+
+export function placeGuide({ stage, at, to, targets, bubble }: GuideInput): GuidePlace {
+  const slide = fitCanvas(stage);
+  const size = mascotSize(stage);
+  const aims = [at, to].flatMap((t) => (t ? [onStage(t.bbox, slide)] : []));
+  const isAim = (t: FrameTarget) => t.n === at?.n || t.n === to?.n;
+  const things = targets.filter((t) => !isAim(t)).map((t) => ({ r: onStage(t.bbox, slide), cost: COVERS[t.kind] }));
+  const covered = (r: Rect) => things.reduce((sum, t) => {
+    const hidden = overlap(r, t.r);
+    return hidden ? sum + (hidden * PER_PIXEL + TOUCH) * t.cost : sum;
+  }, 0);
+  const last = aims.at(-1);
+
+  const spots = (last ? spotsOn(last, stage, size) : spotsAtRest(stage, size)).map((s) => ({
+    ...s,
+    // A sliver of the target under the tip is how pointing looks. More than that hides it.
+    cost: s.cost + covered(s.body) + aims.reduce((sum, a) => sum + Math.max(0, overlap(s.body, a) - size * size * 0.2) * 0.25, 0),
+  })).sort((a, b) => a.cost - b.cost);
+  if (!bubble) {
+    const { tip, side, body } = spots[0];
+    return { tip, side, body, bubble: null };
+  }
+
+  const w = Math.min(bubble.w, stage.w - EDGE * 2);
+  const h = Math.min(bubble.h, stage.h - EDGE * 2);
+  let best: { cost: number; spot: Spot; at: Rect } | null = null;
+  for (const spot of spots.slice(0, 8)) {
+    if (best && spot.cost >= best.cost) break;
+    const { body } = spot;
+    const xs = along(EDGE, stage.w - EDGE - w, [body.x + body.w + GAP, body.x - GAP - w, body.x, body.x + body.w - w]);
+    const ys = along(EDGE, stage.h - EDGE - h, [body.y + body.h + GAP, body.y - GAP - h, body.y, body.y + body.h - h, body.y + (body.h - h) / 2]);
+    for (const x of xs) for (const y of ys) {
+      const r = { x, y, w, h };
+      const gap = distance(r, body);
+      // Close by, it reads as what the companion says. The farther off, the less.
+      let cost = spot.cost + Math.max(0, gap - GAP) + Math.max(0, gap - 160) * 3 + Math.hypot(centre(r).x - centre(body).x, centre(r).y - centre(body).y) * 0.04;
+      if (gap < GAP - 1) cost += 400 + overlap(r, body);
+      if (best && cost >= best.cost) continue;
+      for (const a of aims) {
+        const hidden = overlap(r, { x: a.x - 4, y: a.y - 4, w: a.w + 8, h: a.h + 8 });
+        if (hidden) cost += 300 + hidden * 0.3;
+      }
+      if (best && cost >= best.cost) continue;
+      cost += covered(r);
+      if (!best || cost < best.cost) best = { cost, spot, at: r };
+    }
+  }
+  const { spot, at: found } = best!;
+  return { tip: spot.tip, side: spot.side, body: spot.body, bubble: found };
+}
+
+/* ---------- the marks ---------- */
+
+/** Taller than this share of the slide, words are a passage, and a line under its end would only mark the last one. */
+const PASSAGE = 0.085;
+
+export interface Line { from: Point; to: Point }
+/** A line under a few words, or down the side of a whole passage. */
+export function underlineOf(r: Rect, slide: Rect): Line {
+  const off = slide.w * 0.005;
+  return r.h > slide.h * PASSAGE
+    ? { from: { x: r.x - off * 2, y: r.y }, to: { x: r.x - off * 2, y: r.y + r.h } }
+    : { from: { x: r.x, y: r.y + r.h + off * 0.4 }, to: { x: r.x + r.w, y: r.y + r.h + off * 0.4 } };
+}
+
+/** With some air around it, but never off the stage. */
+export function around(r: Rect, slide: Rect, stage: Size): Rect {
+  const pad = slide.w * 0.007;
+  const x = Math.max(3, r.x - pad);
+  const y = Math.max(3, r.y - pad);
+  return { x, y, w: Math.min(stage.w - 3, r.x + r.w + pad) - x, h: Math.min(stage.h - 3, r.y + r.h + pad) - y };
+}
+
+/** Where the straight way from the middle of one thing to the middle of another leaves the first and reaches the second. */
+export function traceOf(a: Rect, b: Rect): Line {
+  const [p, q] = [centre(a), centre(b)];
+  const [dx, dy] = [q.x - p.x, q.y - p.y];
+  const edge = (r: Rect) => Math.min(dx ? r.w / 2 / Math.abs(dx) : Infinity, dy ? r.h / 2 / Math.abs(dy) : Infinity);
+  const [out, back] = [edge(a), edge(b)];
+  // One inside the other, or on top of it: from middle to middle.
+  if (!Number.isFinite(out + back) || out + back >= 0.95) return { from: p, to: q };
+  return { from: { x: p.x + dx * out, y: p.y + dy * out }, to: { x: q.x - dx * back, y: q.y - dy * back } };
+}
