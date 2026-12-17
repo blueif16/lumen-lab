@@ -28,9 +28,11 @@ const targets: Target[] = [
   { n: 1, kind: "title", text: "Osmosis" }, { n: 2, kind: "text", text: "Water moves" }, { n: 3, kind: "arrow", text: "in" },
   { n: 4, kind: "box", text: "Cell" }, { n: 5, kind: "option", text: "It swells" },
 ];
-const step = (say: string, over: Partial<WrittenStep> = {}): WrittenStep =>
+/** A step as the model writes it. It may give a thing's number, its first words, or both. */
+type Reply = Omit<WrittenStep, "at" | "to" | "check"> & { at: string | number | null; to: string | number | null; check: { at: string | number; right: string; wrong: string } | null };
+const step = (say: string, over: Partial<Reply> = {}): Reply =>
   ({ say, move: "point", at: 2, to: null, face: "attentive", pace: "press", check: null, ...over });
-const script = (...steps: unknown[]) => JSON.stringify({ goal: "Knows why.", steps });
+const script = (...steps: unknown[]) => JSON.stringify({ missed: "Why.", steps });
 const change = (steps: unknown[], rest: unknown[] | null = null) => JSON.stringify({ steps, rest });
 
 let sessionId = "";
@@ -61,29 +63,37 @@ beforeEach(async () => {
 });
 
 describe("a step", () => {
-  const read = (over: Partial<WrittenStep>, playing = false) => readStep(step("x", over), { targets, playing });
+  const read = (over: Partial<Reply>, playing = false) => readStep(step("x", over), { targets, playing });
 
   it("keeps what its numbers stood for", () => {
     expect(read({ move: "trace", at: 3, to: 4 })).toMatchObject({ move: "trace", at: 3, to: 4, anchors: [targets[2], targets[3]] });
-    const check = { n: 4, right: "Yes.", wrong: "Look again." };
-    expect(read({ at: null, move: "none", pace: "click", check })).toMatchObject({ pace: "click", check, anchors: [targets[3]] });
+    expect(read({ at: null, move: "none", pace: "click", check: { at: 4, right: "Yes.", wrong: "Look again." } }))
+      .toMatchObject({ pace: "click", check: { n: 4, right: "Yes.", wrong: "Look again." }, anchors: [targets[3]] });
   });
 
-  it.each<[string, Partial<WrittenStep>]>([
-    ["at", { at: 9 }], ["to", { move: "trace", to: 9 }], ["check", { pace: "click", check: { n: 9, right: "a", wrong: "b" } }],
+  it.each<[string, string | number, number | null]>([
+    ["number and words", "4 Cell", 4], ["only a number", "4", 4], ["only words", "It swells", 5],
+    ["the number next to the right one", "3 Cell", 4], ["words that are cut", "2 Water mo…", 2], ["words that are nowhere, so nothing is sure", "4 Nucleus", null],
+  ])("finds its thing by %s", (_, at, n) => {
+    expect(read({ at })).toMatchObject({ at: n, move: n ? "point" : "none", say: "x" });
+  });
+
+  it.each<[string, Partial<Reply>]>([
+    ["at", { at: 9 }], ["to", { move: "trace", to: 9 }], ["check", { pace: "click", check: { at: 9, right: "a", wrong: "b" } }],
     ["at, while nothing is pointed at", { move: "none", at: 9 }],
+    ["check, when its words are nowhere", { pace: "click", check: { at: "4 Nucleus", right: "a", wrong: "b" } }],
   ])("is dropped when a number isn't in the list: %s", (_, over) => {
     expect(read(over)).toMatch(/isn't on the slide/);
   });
 
-  it.each<[string, Partial<WrittenStep>, Partial<WrittenStep>]>([
+  it.each<[string, Partial<Reply>, Partial<WrittenStep>]>([
     ["no number, so no move", { at: null }, { move: "none", at: null }],
     ["no move, so no number", { move: "none" }, { move: "none", at: null }],
     ["a line that goes nowhere is a point", { move: "trace", to: null }, { move: "point", to: null }],
     ["only a line has an end", { move: "ring", to: 3 }, { move: "ring", at: 2, to: null }],
     ["a click with nothing to find waits for a press", { pace: "click" }, { pace: "press", check: null }],
-    ["only a click has something to find", { check: { n: 4, right: "a", wrong: "b" } }, { pace: "press", check: null }],
-    ["the cursor doesn't stand on what they have to find", { at: 4, pace: "click", check: { n: 4, right: "a", wrong: "b" } }, { move: "none", at: null, pace: "click" }],
+    ["only a click has something to find", { check: { at: 4, right: "a", wrong: "b" } }, { pace: "press", check: null }],
+    ["the cursor doesn't stand on what they have to find", { at: 4, pace: "click", check: { at: 4, right: "a", wrong: "b" } }, { move: "none", at: null, pace: "click" }],
   ])("is put right: %s", (_, over, want) => {
     expect(read(over)).toMatchObject(want);
   });
@@ -91,7 +101,7 @@ describe("a step", () => {
   it("never points at an option, or asks for a tap, while a quiz is on", () => {
     expect(read({ at: 5 }, true)).toMatchObject({ move: "none", at: null, anchors: [] });
     expect(read({ at: 1 }, true)).toMatchObject({ move: "point", at: 1 });
-    expect(read({ pace: "click", check: { n: 4, right: "a", wrong: "b" } }, true)).toMatchObject({ pace: "press", check: null });
+    expect(read({ pace: "click", check: { at: 4, right: "a", wrong: "b" } }, true)).toMatchObject({ pace: "press", check: null });
     expect(read({ at: 5 })).toMatchObject({ at: 5 });
   });
 
@@ -177,7 +187,7 @@ describe("a slide's lesson", () => {
     const [call] = fake.of("lesson");
     expect(call.system).toBe(lib.systemFor(lib.getSession(sessionId)));
     expect(call.user.split("\n")[0]).toBe("ROLE: lesson");
-    expect(call.user).toContain("3 arrow: in");
+    expect(call.user).toContain("3 in [arrow]");
     expect(call.user).toContain(`"next": "Slide 4: ${trunk[3].title}"`);
     expect(call.user).not.toContain("bbox");
     await teachOn({ nodeId: trunk[4].id });
@@ -445,7 +455,7 @@ describe("after a quiz or a game", () => {
 describe("after a restart", () => {
   it("keeps the steps of a lesson that was being written, and lets an empty one be written again", async () => {
     const row = { version: 1, sessionId, status: "writing" as const, createdAt: 1 };
-    const kept = { id: "s1", detour: false, anchors: [], ...step("One.") };
+    const kept = { id: "s1", detour: false, anchors: [], ...(step("One.") as WrittenStep) };
     db.insert(lessons).values([{ ...row, id: "l_some", nodeId: trunk[0].id, steps: [kept] }, { ...row, id: "l_none", nodeId: trunk[1].id }]).run();
     delete (globalThis as Record<string, unknown>).__learneaseSessions;
     vi.resetModules();

@@ -1,7 +1,8 @@
 // The agent that writes a lesson's steps. One call writes them all, and each one is handed over the moment it closes.
 import { z } from "zod";
 import { callModel } from "../fireworks";
-import { writtenStepSchema, type LessonStep, type Target, type WrittenStep } from "../types";
+import { NO_WORDS } from "../prompts/build";
+import { writtenStepSchema, type LessonStep, type Target } from "../types";
 import type { AgentContext } from "./context";
 import { JsonStream } from "./json-stream";
 
@@ -18,37 +19,66 @@ export interface StepRules {
 /** Text a student may be asked to find, or that gives a hint when the cursor goes there. */
 const PLAYED_WITH = new Set<Target["kind"]>(["option", "card", "control"]);
 
-/** The step as the page gets it, or what is wrong with it. */
-export function readStep(raw: unknown, { targets, playing }: StepRules): NewStep | string {
-  const parsed = writtenStepSchema.safeParse(raw);
-  if (!parsed.success) return `a step is not valid: ${z.prettifyError(parsed.error)}`;
-  let { move, at, to, pace, check } = parsed.data;
-  const named = [at, to, check?.n].filter((n) => typeof n === "number");
-  const anchors = [...new Set(named)].map((n) => targets.find((t) => t.n === n));
-  const missing = named.find((n) => !targets.some((t) => t.n === n));
-  if (missing !== undefined) return `a step names thing ${missing}, which isn't on the slide`;
+const letters = (s: string) => s.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
 
-  if (pace !== "click" || playing) check = null;
-  if (pace === "click" && !check) pace = "press";
-  // The cursor would be standing on the thing they have to find.
-  if (check && (at === check.n || to === check.n)) at = null;
-  if (playing && anchors.some((t) => t && PLAYED_WITH.has(t.kind))) at = null;
-  if (move !== "trace" || to === at) to = null;
-  if (move === "trace" && to === null) move = "point";
-  if (at === null || move === "none") [at, to, move] = [null, null, "none"];
-
-  const used = [at, to, check?.n];
-  return { ...parsed.data, move, at, to, pace, check, anchors: anchors.filter((t): t is Target => !!t && used.includes(t.n)) };
+/**
+ * The thing a step means. The model writes its number and its first words ("3 Tank"), because it sometimes takes the number
+ * next to the right one and hardly ever the wrong words. So the words decide when the two disagree.
+ * undefined: there is no such thing. "unsure": the number exists, and its words say something else.
+ */
+export function findTarget(ref: string | number, targets: Target[]): Target | "unsure" | undefined {
+  const [, n, rest] = String(ref).match(/^\s*(\d*)[\s:.)]*([\s\S]*)$/)!;
+  const numbered = n ? targets.find((t) => t.n === Number(n)) : undefined;
+  const words = letters(rest);
+  if (numbered && !words) return numbered;
+  const says = (wanted: string) => (t: Target) => letters(t.text || NO_WORDS).includes(wanted);
+  if (numbered && says(words)(numbered)) return numbered;
+  const same = targets.filter(says(numbered ? words : letters(String(ref))));
+  return same.length === 1 ? same[0] : numbered && "unsure";
 }
 
 // The order is the order the model writes in: first what the step is about, then what to say about it.
 const shape = writtenStepSchema.shape;
+const ref = z.union([z.string(), z.number()]);
+const replySchema = z.object({
+  at: ref.nullable(), move: shape.move, to: ref.nullable(), say: shape.say, face: shape.face, pace: shape.pace,
+  check: z.object({ at: ref, right: shape.say, wrong: shape.say }).nullable(),
+});
+/** The step as the page gets it, or what is wrong with it. */
+export function readStep(raw: unknown, { targets, playing }: StepRules): NewStep | string {
+  const parsed = replySchema.safeParse(raw);
+  if (!parsed.success) return `a step is not valid: ${z.prettifyError(parsed.error)}`;
+  const { say, face } = parsed.data;
+  let { move, pace } = parsed.data;
+  const [at0, to0, find] = [parsed.data.at, parsed.data.to, parsed.data.check?.at ?? null].map((r) => (r === null ? null : findTarget(r, targets)));
+  if ([at0, to0, find].includes(undefined) || find === "unsure") return `a step is about something that isn't on the slide: ${JSON.stringify(parsed.data)}`;
+  let at = at0 === "unsure" ? null : at0!;
+  let to = to0 === "unsure" ? null : to0!;
+
+  const { right, wrong } = parsed.data.check ?? {};
+  const check = pace === "click" && !playing && find ? { n: find.n, right: right!, wrong: wrong! } : null;
+  if (pace === "click" && !check) pace = "press";
+  // The cursor would be standing on the thing they have to find.
+  if (check && (at === find || to === find)) at = null;
+  if (playing && [at, to].some((t) => t && PLAYED_WITH.has(t.kind))) at = null;
+  if (move !== "trace" || to === at) to = null;
+  if (move === "trace" && !to) move = "point";
+  if (!at || move === "none") [at, to, move] = [null, null, "none"];
+
+  const step = writtenStepSchema.safeParse({ say, move, at: at?.n ?? null, to: to?.n ?? null, face, pace, check });
+  if (!step.success) return `a step is not valid: ${z.prettifyError(step.error)}`;
+  return { ...step.data, anchors: [...new Set([at, to, check && find])].filter((t): t is Target => !!t) };
+}
+
+// What the model is held to while it writes. Only the shape: the limits are checked afterwards. `from` is for the model alone:
+// having to say where a fact comes from keeps it from making up reasons.
+const thing = z.string().nullable();
 const wireStep = z.object({
-  at: shape.at, move: shape.move, to: shape.to, say: z.string(), face: shape.face, pace: shape.pace,
-  check: z.object({ n: z.number().int(), right: z.string(), wrong: z.string() }).nullable(),
-} satisfies Record<keyof WrittenStep, z.ZodType>);
+  at: thing, move: shape.move, to: thing, from: z.enum(["course", "beyond"]), say: z.string(), face: shape.face, pace: shape.pace,
+  check: z.object({ at: z.string(), right: z.string(), wrong: z.string() }).nullable(),
+});
 const SCHEMAS = {
-  lesson: z.toJSONSchema(z.object({ goal: z.string(), steps: z.array(wireStep).min(1) })),
+  lesson: z.toJSONSchema(z.object({ missed: z.string(), steps: z.array(wireStep).min(1) })),
   lesson_change: z.toJSONSchema(z.object({ steps: z.array(wireStep).min(1), rest: z.array(wireStep).nullable() })),
 } as Record<"lesson" | "lesson_change", Record<string, unknown>>;
 

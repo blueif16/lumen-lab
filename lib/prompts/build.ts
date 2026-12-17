@@ -147,9 +147,11 @@ export interface LessonSlide {
   lang: string | null;
 }
 
-/** "3 arrow: Tank → Filter". Positions stay in the page. */
+/** Stands for a thing without words, such as a picture nobody described. */
+export const NO_WORDS = "(no words)";
+/** "3 Tank → Filter [arrow]", with the words next to the number, because that's how the model names a thing. Positions stay in the page. */
 const numbered = (targets: Target[]) =>
-  targets.length ? targets.map((t) => `${t.n} ${t.kind}: ${oneLine(t.text, 160) || "(no words)"}`).join("\n") : "(nothing that can be pointed at)";
+  targets.length ? targets.map((t) => `${t.n} ${oneLine(t.text, 160) || NO_WORDS} [${t.kind}]`).join("\n") : "(nothing that can be pointed at)";
 const inLanguage = (s: LessonSlide) => (s.lang ? `the language of this slide ("${s.lang}")` : "the language of this slide");
 /** Steps that are written already, with what the cursor was on. */
 const script = (steps: LessonStep[]) =>
