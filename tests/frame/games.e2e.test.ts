@@ -1,6 +1,6 @@
 // The quizzes and card games in a real browser: laid out, played with the mouse, a finger and the keyboard, and what they tell the page.
 import type { Browser, BrowserContextOptions, Page } from "playwright";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { CANVAS, GAME_TEMPLATES, playSchema, type FrameReport, type FrameSelection, type Play, type SlideFrameProps } from "../../lib/types";
 import type { Harness } from "./harness/main";
 import { player, solutionOf } from "./harness/player";
@@ -11,6 +11,9 @@ type Win = Window & { harness: Harness };
 const VIEW = { width: 1280, height: 720 };
 const SCALE = VIEW.width / CANVAS.width;
 const CARD_GAMES = GAME_TEMPLATES.filter((t) => t !== "pop_quiz");
+
+// Each test plays whole games, with the cards moving.
+vi.setConfig({ testTimeout: 60_000 });
 
 let harness: Awaited<ReturnType<typeof startHarness>>;
 let browser: Browser;

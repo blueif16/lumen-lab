@@ -373,12 +373,12 @@ section[data-slide] > .body:has(> .board) { grid-template: minmax(0, 1fr) auto /
 .link { align-self: start; justify-self: center; width: 26px; height: 18px; margin-top: calc(var(--link) / -2 - 9px); clip-path: polygon(0 0, 100% 0, 50% 100%); background: var(--border); transition: background-color 0.2s; }
 .link.on { background: var(--primary-line); }
 
-/* Trays and loose cards share their rows, so a card is as big in a tray as it was beside it. */
-.game_sort .cloth { --in: calc(var(--gap) * 0.5); grid-template-columns: repeat(var(--n), minmax(0, 1fr)) calc(var(--gap) * 0.4) repeat(2, minmax(0, 1fr)); grid-template-rows: auto; grid-auto-rows: 1fr; column-gap: calc(var(--gap) * 0.5); padding-bottom: var(--in); }
-.game_sort .cloth > :not(.tray) { margin-inline: var(--in); }
+/* Trays and loose cards share their rows and columns, so a card is as big in a tray as it was beside it. The tray is drawn
+   a little wider than its column. */
+.game_sort .cloth { --in: calc(var(--gap) * 0.5); grid-template-columns: repeat(var(--n), minmax(0, 1fr)) 0 repeat(2, minmax(0, 1fr)); grid-template-rows: auto; grid-auto-rows: 1fr; column-gap: calc(var(--in) * 3); padding: 0 0 var(--in) var(--in); }
 .game_sort .cloth > h3 { margin-top: calc(var(--in) * 0.9); }
 .game_sort .cloth > :not(.tray, .home) { pointer-events: none; } /* a tap on them is a tap on the tray */
-.place.tray { margin-bottom: calc(var(--in) * -1); outline-style: solid; outline-color: var(--border); background: var(--surface); }
+.place.tray { margin: 0 calc(var(--in) * -1) calc(var(--in) * -1); outline-style: solid; outline-color: var(--border); background: var(--surface); }
 
 .game_match .wires { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
 .game_match .line-around { fill: none; stroke: var(--bg); stroke-width: 15px; } /* where two lines cross, one lies on top */
@@ -399,7 +399,7 @@ section[data-slide] > .body:has(> .board) { grid-template: minmax(0, 1fr) auto /
 .game_label .flow .box .ghost { min-width: auto; }
 .game_label .flow .arrows > li { font-size: max(19px, calc(var(--fs-small) * min(1.1, var(--k)))); }
 .game_label .place { display: grid; }
-.game_label .key .place { outline-color: currentColor; }
+.game_label .key .place:not(.in) { outline-color: currentColor; }
 .game_label :is(.place, .card) { grid-template-columns: auto; min-width: min-content; max-width: 10em; padding: 0.35em 0.7em; line-height: 1.22; text-align: center; text-wrap: balance; }
 /* Back in its box, a name looks like any other. */
 .game_label .card.in { background: none; box-shadow: none; }
