@@ -215,6 +215,17 @@
       ["Going back one layer, it's multiplied by the slope there. That is a quarter at best.", "ring", "@"],
       ["The next layer takes a quarter of that quarter, so a sixteenth is left.", "point", "@"],
       ["After ten layers you have a millionth. That's why the first layer hardly learns.", "none", null, { face: "pleased" }]] },
+    // As long as the real model writes them: eight words on a button, four at a mark, eight marks, and a place of his own beside them.
+    { words: ["everything"], steps: [
+      ["Look at the whole slide once more. Each of these has its own part in it, and the first line is where it all starts.", "ring", "@", { act: { type: "draw", marks: "all" } }],
+      ["Which of these would keep the gradient alive through fifty layers?", "none", null, { face: "curious", act: { type: "choose", options: [
+        { label: "A slope of exactly one for positive inputs", right: true, reply: "Yes. One times one stays one, so the first layer still hears what the last one has to say. That's the idea behind ReLU." },
+        { label: "Starting with much larger weights in every layer", right: false, reply: "That only moves the problem. Think about what fifty numbers above one do when you multiply them." },
+        { label: "Training the same network for ten times longer", right: false, reply: "The first layer would get ten times almost nothing. What has to change in each layer?" },
+        { label: "Leaving out the first layers while it's learning", right: false, reply: "Then they never learn. What would let the signal reach them?" }] } }],
+      ["Where would you like to go from here?", "none", null, { face: "attentive", act: { type: "offer", options: [
+        { label: "Just go on", question: null, format: null }, { label: "Work through one with numbers", question: "Explain it in steps.", format: null },
+        { label: "Compare sigmoid and ReLU directly", question: null, format: "comparison" }, { label: "Let me sort some cards", question: null, format: "sort" }] } }]] },
     { words: ["mark", "parts"], steps: [["These are the three things to keep apart. Read them in this order.", "none", null, { act: { type: "draw", marks: "each" } }]] },
     { words: ["what i think", "my words"], steps: [["Then tell me first. What do you think happens to the gradient on its way back?", "ring", "@", { face: "curious", act: { type: "reply" } }]] },
     { words: ["slower", "remember", "tired"], steps: [["All right, I'll take smaller steps from now on. There's no hurry.", "none", null, { face: "pleased", act: { type: "remember", text: "Wants to go slowly, in small steps." } }]] },
@@ -257,7 +268,11 @@
           state.nodes.push(slide);
           send({ type: "slide.started", node: { ...slide, answers: [] } });
         }
-        if (act?.type === "draw") {
+        if (act?.marks === "all") {
+          const all = targets.slice(0, 8), says = ["where it all starts", "1", "2", "3", "steepest in the middle", "taken from the lecture", "4", "5"];
+          step.act = { type: "draw", marks: all.map((t, n) => ({ move: ["ring", "underline", "point", "ring"][n % 4], at: t.n, to: null, text: says[n] })) };
+          step.anchors = all;
+        } else if (act?.type === "draw") {
           // The first three lines of the slide, with a number each, and the path from the last one to the figure if there is one.
           const lines = targets.filter((t) => t.kind === "text").slice(0, 3), figure = targets.find((t) => t.text.startsWith("Figure"));
           step.act = { type: "draw", marks: [...lines.map((t, n) => ({ move: ["ring", "underline", "point"][n % 3], at: t.n, to: null, text: String(n + 1) })),

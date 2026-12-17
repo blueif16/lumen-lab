@@ -198,6 +198,18 @@ describe("where the companion goes", () => {
     }
   });
 
+  it("lines right under each other are all marked, and he has a place of his own on one: the words make room for him", () => {
+    const things = [0, 1, 2].map((i): BBox => [0.07, 0.2 + i * 0.053, 0.5 - i * 0.04, 0.24 + i * 0.053]);
+    for (const stage of STAGES) {
+      const rects = things.map((b) => onStage(b, fitCanvas(stage)));
+      const wanted = rects.map((at) => ({ at, size: { w: 28, h: 28 } }));
+      const targets = things.map((b, i) => thing(i + 1, b));
+      const p = placeGuide({ stage, move: "underline", at: targets[0], to: null, targets, print: printOf(things), bubble: [bubble], beside: { w: 104, h: 32 }, drawn: { things: rects.slice(1), words: placeLabels(wanted, rects, stage, printOf(things)) } });
+      const his = [p.body, p.beside!, p.bubble!];
+      for (const l of placeLabels(wanted, rects, stage, printOf(things), his)) for (const r of [...his, ...rects]) expect(hits(l, r), JSON.stringify(stage)).toBe(0);
+    }
+  });
+
   it("a bubble bigger than the stage still stays on it", () => {
     const p = placeGuide({ stage: { w: 300, h: 200 }, move: "none", at: null, to: null, targets: [], bubble: [{ w: 500, h: 400 }] });
     expect(inside(p.bubble!, 300, 200)).toBe(true);

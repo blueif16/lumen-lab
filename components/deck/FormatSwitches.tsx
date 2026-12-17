@@ -15,6 +15,8 @@ const text = {
 };
 
 const GROUPS = Object.keys(GROUP_NAMES) as FormatInfo["group"][];
+/** Showing something on the slide is how the companion talks, so there's nothing to switch off. */
+const SWITCHED = FORMATS.filter((f) => f !== "show");
 
 function Switch({ name, on, onFlip, note }: { name: string; on: boolean; onFlip?: () => void; note?: string }) {
   return (
@@ -52,7 +54,7 @@ export function FormatSwitches({ value, onChange }: { value: Prefs; onChange: (p
       </div>
       {GROUPS.map((group) => (
         <Group key={group} name={GROUP_NAMES[group]}>
-          {FORMATS.filter((f) => FORMAT_INFO[f].group === group).map((f) => f === "answer"
+          {SWITCHED.filter((f) => FORMAT_INFO[f].group === group).map((f) => f === "answer"
             ? <Switch key={f} name={FORMAT_NAMES[f]} on note={text.always} />
             : <Switch key={f} name={FORMAT_NAMES[f]} on={!value.off.includes(f)} onFlip={() => flip(f)} />)}
         </Group>

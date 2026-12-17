@@ -71,7 +71,7 @@ const UNDER = 15;
 const MOVING = 120;
 const MOVING_FAR = 0.4;
 
-const overlap = (a: Rect, b: Rect) =>
+export const overlap = (a: Rect, b: Rect) =>
   Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)) * Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
 const distance = (a: Rect, b: Rect) =>
   Math.hypot(Math.max(0, a.x - b.x - b.w, b.x - a.x - a.w), Math.max(0, a.y - b.y - b.h, b.y - a.y - a.h));
@@ -289,9 +289,9 @@ const LABEL_SPOTS: [number, number][] = [[1, 0], [-1, 0], [0, -1], [0, 1], [1, -
 export interface Labelled { /** What it's beside, on the stage. */ at: Rect; size: Size }
 /**
  * Puts a word beside each thing he marks: close by, off every marked thing and off the other words, and where it covers the
- * least. `things` are all the marked ones, also those without a word.
+ * least. `things` are all the marked ones, also those without a word, and `his` is where the companion and its bubble are.
  */
-export function placeLabels(labels: Labelled[], things: Rect[], stage: Size, print?: string): Rect[] {
+export function placeLabels(labels: Labelled[], things: Rect[], stage: Size, print?: string, his: Rect[] = []): Rect[] {
   const slide = fitCanvas(stage);
   const printed = sumOf(print, slide, () => PER_CELL);
   const gap = slide.w * 0.012;
@@ -302,7 +302,7 @@ export function placeLabels(labels: Labelled[], things: Rect[], stage: Size, pri
       const side = (from: number, long: number, own: number, d: number) =>
         d > 0 ? from + long + gap * far : d < 0 ? from - gap * far - own : from + (long - own) / 2;
       const r = { x: clamp(side(at.x, at.w, w, dx), 4, stage.w - 4 - w), y: clamp(side(at.y, at.h, h, dy), 4, stage.h - 4 - h), w, h };
-      const cost = i * 2 + far * 10 + printed(r) + hides(r, [...things, ...placed]) * 10;
+      const cost = i * 2 + far * 10 + printed(r) + hides(r, [...things, ...placed, ...his]) * 10;
       if (!best || cost < best.cost) best = { cost, r };
     }
     placed.push(best!.r);

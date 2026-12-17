@@ -23,7 +23,7 @@ import "./guide.css";
 import { Dots, Rings, useTalk, You } from "./Listening";
 import { Marks, marksOf, placeOf, type Mark } from "./Marks";
 import { Mascot, tipOf } from "./Mascot";
-import { around, mascotSize, placeGuide, placeLabels, thingAt, traceOf, type GuidePlace, type Point } from "./place";
+import { around, mascotSize, overlap, placeGuide, placeLabels, thingAt, traceOf, type GuidePlace, type Point } from "./place";
 import { StepView, Way } from "./StepView";
 import { ACT_LOOK, ACTION, textButton, words, wordsFor } from "./words";
 
@@ -163,9 +163,13 @@ export function Guide({ store, stage, node, nodes, talk, voice, lines, covered, 
       // What's drawn comes first, with its words. The companion and its bubble keep off all of it.
       const words = [...root.current!.querySelectorAll<HTMLElement>("[data-label]")].map((e) => ({ w: e.offsetWidth, h: e.offsetHeight }));
       const things = drawn.map((m) => (m.move === "trace" ? placeOf(m, stage) : around(placeOf(m, stage), fitCanvas(stage), stage)));
-      const labels = placeLabels(drawn.flatMap((m, i) => (m.text ? [things[i]] : [])).slice(0, words.length).map((at, i) => ({ at, size: words[i] })), things, stage, print);
+      const wanted = drawn.flatMap((m, i) => (m.text ? [things[i]] : [])).slice(0, words.length).map((at, i) => ({ at, size: words[i] }));
+      let labels = placeLabels(wanted, things, stage, print);
       const others = things.filter((_, i) => drawn[i].at!.n !== aim.at?.n);
       const at = placeGuide({ stage, ...aim, drawn: { things: others, words: labels }, targets: targets ?? [], print, bubble: el ? shapesOf(el, usual, fixed, stage) : [], beside, card: over, was: keep });
+      // Where many things are marked, he may find no place that hides none of the words. Then they make room for him.
+      const his = [at.body, at.beside, at.bubble].filter((r) => r !== null);
+      if (labels.some((l) => his.some((r) => overlap(l, r) > 0))) labels = placeLabels(wanted, things, stage, print, his);
       if (was && keep && JSON.stringify([at, labels]) === JSON.stringify([was.at, was.labels])) return;
       placed.current = { about, at, labels };
       setPlace(placed.current);

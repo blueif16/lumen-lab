@@ -17,8 +17,8 @@ export function FormatButton({ format, label, onClick }: { format: Format; label
 export function AnotherWay({ store, x, result }: { store: SessionStore; x: Exchange; result: Result }) {
   const [open, setOpen] = useState(false);
   const off = useStore(store, (s) => s.prefs.off);
-  // Steps on the slide are only worth something where the companion can show them.
-  const canShow = useStore(store, (s) => s.loop.teaching && s.currentId === x.nodeId);
+  // Only on the slide it's about. It works without the teaching too, like every answer.
+  const canShow = useStore(store, (s) => s.currentId === x.nodeId);
   const ways = otherWays(result.format, off, canShow);
   if (!ways.length) return null;
   if (!open) return <button type="button" onClick={() => setOpen(true)} className={smallButton}>{words.anotherWay}</button>;

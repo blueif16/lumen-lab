@@ -40,7 +40,8 @@ export function Settings({ prefs, onChange, onFresh, onClose }: Props) {
       </header>
       <div className="min-h-0 overflow-y-auto px-3 py-3">
         <Wishes value={prefs.wishes ?? ""} onChange={(wishes) => onChange({ wishes })} />
-        <div className="mt-4 border-t border-line pt-3"><FormatSwitches value={prefs} onChange={onChange} /></div>
+        {/* Without the wishes: the companion may have noted something since, and an old copy would wipe it out. */}
+        <div className="mt-4 border-t border-line pt-3"><FormatSwitches value={prefs} onChange={({ teaching, off }) => onChange({ teaching, off })} /></div>
         <div className="mt-4 border-t border-line px-2 pt-3">
           <h2 className="mb-3 text-sm font-semibold">{words.look}</h2>
           <MascotPicker value={prefs.look ?? DEFAULT_LOOK} onChange={(look) => onChange({ look })} />

@@ -1,7 +1,6 @@
 "use client";
 import { words } from "@/components/guide/words";
 import { copy } from "@/lib/copy";
-import { needsRouter } from "@/lib/interactions";
 import { outputKinds, type Exchange, type SlideCard } from "@/lib/client/session-store";
 import { OutputIcon, TONE } from "./OutputIcon";
 import { cx } from "./ui";
@@ -16,10 +15,7 @@ export function StatusLine({ x }: { x: Exchange }) {
       <span className="flex shrink-0 motion-safe:animate-pulse items-center gap-2 text-ink-dim">
         {kinds.length ? kinds.map((k) => <OutputIcon key={k} kind={k} className={TONE[k].text} />) : <span aria-hidden className="size-2 rounded-full bg-current" />}
       </span>
-      {x.run?.statusLine || (
-        // A chip alone has nothing to read: the server starts at once and says so. These words only come up if it's slow.
-        <span className={needsRouter(x.ask) ? undefined : "if-slow"}>{words.doing[x.cards.length ? "making" : x.shown || x.answer ? "answering" : "thinking"]}</span>
-      )}
+      {words.doing[x.cards.length ? "making" : x.shown || x.answer ? "answering" : "thinking"]}
     </p>
   );
 }
