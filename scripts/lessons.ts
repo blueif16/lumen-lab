@@ -2,8 +2,8 @@
 // long the first step took:
 //   LEARNEASE_DATA_DIR=/tmp/somewhere pnpm tsx --env-file=.env.local scripts/lessons.ts [vla|biology|history|statistics …]
 import { and, eq, gte } from "drizzle-orm";
-import type { Lesson, LessonStep } from "../lib/types";
-import { average, COURSES, liveCourse, seconds, targetsOnSlide, type CourseName } from "./live-courses";
+import type { Lesson } from "../lib/types";
+import { average, COURSES, liveCourse, seconds, show, targetsOnSlide, type CourseName } from "./live-courses";
 
 const { teach } = await import("../lib/agents/teacher");
 const { calls, db } = await import("../lib/db");
@@ -11,7 +11,6 @@ const { createSession, warmedUp } = await import("../lib/sessions");
 
 const names = process.argv.slice(2).filter((a) => a !== "--") as CourseName[];
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
-const thing = (s: LessonStep, n: number | null) => `"${s.anchors.find((a) => a.n === n)?.text.slice(0, 60)}"`;
 const startedAt = Date.now();
 const first: number[] = [], whole: number[] = [], counts: number[] = [];
 
@@ -30,10 +29,7 @@ for (const name of names.length ? names : COURSES) {
     const ms = performance.now() - t0;
     if (firstMs !== null) { first.push(firstMs); whole.push(ms); counts.push(lesson!.steps.length); }
     console.log(`\n## ${session.courseTitle} · ${node.label} ${node.title}\n(first step ${seconds(firstMs)}, all ${seconds(ms)})\n`);
-    for (const s of lesson?.steps ?? []) {
-      const where = s.move === "none" ? "" : s.to === null ? ` ${s.move} ${thing(s, s.at)}` : ` ${s.move} ${thing(s, s.at)} to ${thing(s, s.to)}`;
-      console.log(`${s.id}  ${s.say}\n      [${s.face}, ${s.pace}${where}]${s.check ? `\n      find ${thing(s, s.check.n)}\n      right: ${s.check.right}\n      wrong: ${s.check.wrong}` : ""}`);
-    }
+    for (const s of lesson?.steps ?? []) console.log(show(s));
     if (!lesson) console.log("NO LESSON");
   }
 }

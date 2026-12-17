@@ -2,7 +2,7 @@
 import { callModel } from "../fireworks";
 import { isGame } from "../formats";
 import { agentUser, oneLine, repairUser } from "../prompts/build";
-import type { FrameIssue, Handoff, TemplateName } from "../types";
+import type { FrameIssue, TemplateName } from "../types";
 import { checkSlide, headingOf, textBlocks, type CheckedSlide } from "../validate";
 import type { AgentContext } from "./context";
 import { fallbackSlide } from "./fallback";
@@ -17,7 +17,7 @@ export interface BuiltSlide {
 }
 
 export interface SlideJob {
-  /** null: the model writes the title (a button without a router, or an answer turned into a slide). */
+  /** null: the model writes the title (a button, a chosen format, or an answer turned into a slide). */
   title: string | null;
   /** Only for the plain slide, when the model was free to choose and wrote no heading. */
   fallbackTitle: string;
@@ -43,7 +43,7 @@ function finished(job: SlideJob, slide: CheckedSlide, repairs: number): BuiltSli
 }
 
 /** Throws when the first call itself fails (network, timeout) or nothing usable came of it. That slide can be retried. */
-export async function buildSlide(ctx: AgentContext, job: SlideJob, handoff: Handoff): Promise<BuiltSlide> {
+export async function buildSlide(ctx: AgentContext, job: SlideJob, handoff: Parameters<typeof agentUser>[0]): Promise<BuiltSlide> {
   const { text, record } = await ctx.gate(() => callModel({
     ...ctx.call, role: "slide_builder", nodeKey: job.label, user: agentUser(handoff),
   }));
