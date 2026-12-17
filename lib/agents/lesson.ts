@@ -79,7 +79,7 @@ const wireStep = z.object({
 });
 const SCHEMAS = {
   lesson: z.toJSONSchema(z.object({ missed: z.string(), stops: z.array(z.string()), steps: z.array(wireStep).min(1) })),
-  lesson_change: z.toJSONSchema(z.object({ steps: z.array(wireStep).min(1), rest: z.array(wireStep).nullable() })),
+  lesson_change: z.toJSONSchema(z.object({ steps: z.array(wireStep).min(1), said: z.array(z.string()), rest: z.array(wireStep).nullable() })),
 } as Record<"lesson" | "lesson_change", Record<string, unknown>>;
 
 export interface LessonCall {
@@ -92,15 +92,23 @@ export interface LessonCall {
   max: number;
 }
 
+/** What becomes of the steps still to come (lesson_change only). */
+export interface Ahead {
+  /** Ids of those that have nothing left to say. */
+  said: string[];
+  /** Written in place of all of them. */
+  rest: NewStep[];
+}
+
 /**
- * Resolves when the call is over, however it went, with the steps that replace the ones still to come (lesson_change only).
+ * Resolves when the call is over, however it went.
  * A reply without a single usable step is asked for once more, because nobody has seen anything of it yet.
  */
-export async function writeSteps(call: AgentContext["call"], { role, user, rules, label, max }: LessonCall, onStep: (step: NewStep) => void): Promise<NewStep[]> {
+export async function writeSteps(call: AgentContext["call"], { role, user, rules, label, max }: LessonCall, onStep: (step: NewStep) => void): Promise<Ahead> {
   for (let attempt = 0; attempt < 2; attempt++) {
     let written = 0;
     let last: NewStep | null = null;
-    const rest: NewStep[] = [];
+    const ahead: Ahead = { said: [], rest: [] };
     const problems: string[] = [];
     const take = (use: (step: NewStep) => void) => (raw: unknown) => {
       const step = readStep(raw, rules);
@@ -112,20 +120,21 @@ export async function writeSteps(call: AgentContext["call"], { role, user, rules
         if (++written < max) onStep(step);
         else last = step;
       }),
-      rest: take((step) => rest.push(step)),
+      said: (id) => { if (typeof id === "string") ahead.said.push(id); },
+      rest: take((step) => ahead.rest.push(step)),
     }, (problem) => problems.push(problem));
     try {
       const { record } = await callModel({ ...call, role, nodeKey: label, user, schema: SCHEMAS[role], onDelta: (t) => stream.push(t) });
       // What was cut off can't replace a whole ending.
-      if (record.status !== "ok" || !stream.complete) { problems.push("the reply was cut off"); rest.length = 0; }
+      if (record.status !== "ok" || !stream.complete) { problems.push("the reply was cut off"); ahead.rest = []; }
     } catch (e) {
       problems.push((e as Error).message);
-      if (!written) { console.error(`lesson on slide ${label}:`, problems.join(" | ")); return []; } // callModel has already tried again
-      rest.length = 0;
+      if (!written) { console.error(`lesson on slide ${label}:`, problems.join(" | ")); return ahead; } // callModel has already tried again
+      ahead.rest = [];
     }
     if (problems.length) console.error(`lesson on slide ${label}:`, problems.join(" | "));
     if (last) onStep(last);
-    if (written) return rest;
+    if (written) return ahead;
   }
-  return [];
+  return { said: [], rest: [] };
 }

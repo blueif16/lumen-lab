@@ -33,7 +33,7 @@ type Reply = Omit<WrittenStep, "at" | "to" | "check"> & { at: string | number | 
 const step = (say: string, over: Partial<Reply> = {}): Reply =>
   ({ say, move: "point", at: 2, to: null, face: "attentive", pace: "press", check: null, ...over });
 const script = (...steps: unknown[]) => JSON.stringify({ missed: "Why.", steps });
-const change = (steps: unknown[], rest: unknown[] | null = null) => JSON.stringify({ steps, rest });
+const change = (steps: unknown[], rest: unknown[] | null = null, said: string[] = []) => JSON.stringify({ steps, said, rest });
 
 let sessionId = "";
 let trunk: TreeNode[] = [];
@@ -310,7 +310,7 @@ describe("a question that changes the lesson", () => {
     expect(db.select().from(lessons).where(eq(lessons.id, lesson.id)).all().map((r) => [r.version, r.eventId, r.steps.length])).toEqual([[1, null, 3], [2, eventId, 5]]);
     expect(db.select().from(sessions).where(eq(sessions.id, sessionId)).get()!.p2).toBe('- On slide 3 the student asked "Why?". Shown on that slide: Because. So it goes in.\n');
     const { user } = fake.of("lesson_change")[0];
-    expect(user).toMatch(/The step they are on:\n- One\. \[at: Water moves\]\n\nSteps still to come:\n- Two\./);
+    expect(user).toMatch(/The step they are on:\n- One\. \[at: Water moves\]\n\nSteps still to come:\n- s2: Two\./);
     expect(view().asks[0]).not.toHaveProperty("targets");
   });
 
@@ -329,7 +329,20 @@ describe("a question that changes the lesson", () => {
     const { changed } = await askOn(lesson, "s1");
     expect(says(changed!.lesson)).toEqual(["One.", "Because.", "Two.", "A new end."]);
     expect(changed!.lesson.steps.at(-1)).toMatchObject({ id: "s5", detour: false });
-    expect(fake.of("lesson_change")[0].user).toMatch(/Steps still to come:\n- Three\./);
+    expect(fake.of("lesson_change")[0].user).toMatch(/Steps still to come:\n- s3: Three\./);
+  });
+
+  it("takes out steps that became needless, but none they have seen and never the ending", async () => {
+    const { lesson } = await teachOn();
+    fake.script.lesson_change = () => change([step("Two, and why.")], null, ["s1", "s2", "s3", "s9"]);
+    const { changed } = await askOn(lesson, "s1");
+    expect(says(changed!.lesson)).toEqual(["One.", "Two, and why.", "Three."]);
+  });
+
+  it("doesn't say a step that is still to come twice", async () => {
+    const { lesson } = await teachOn();
+    fake.script.lesson_change = () => change([step("Because."), step("Two.")]);
+    expect(says((await askOn(lesson, "s1")).changed!.lesson)).toEqual(["One.", "Because.", "Two.", "Three."]);
   });
 
   it("doesn't take away a step the student reached while it was being written", async () => {
@@ -430,7 +443,7 @@ describe("after a quiz or a game", () => {
     expect(after.steps[0]).toEqual(lesson.steps[0]);
     expect(after.steps[1]).toMatchObject({ id: "s3", say: "Water goes in, because.", at: 5, detour: false });
     const { user } = fake.of("lesson_change")[0];
-    expect(user).toContain('- "Out": wrong, try 1\n- "In": right, try 2');
+    expect(user).toMatch(/What went wrong, in order:\n- "Out" .*\(try 1\)\n\nRight at the first try: \d of \d/);
     expect(user).toContain('<details class="right">');
     expect(user).not.toContain("secret()");
 

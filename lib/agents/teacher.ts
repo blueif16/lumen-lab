@@ -173,8 +173,8 @@ export interface ShowRequest {
 }
 
 /**
- * Adds steps after the one the student is on, and sometimes new ones in place of those still to come. null when nothing
- * usable came back: then the lesson stays as it was.
+ * Adds steps after the one the student is on. Steps still to come that these make needless go, and sometimes new ones take
+ * the place of all of them. null when nothing usable came back: then the lesson stays as it was.
  */
 export async function showOnSlide(r: ShowRequest): Promise<{ lesson: Lesson; after: string; added: LessonStep[] } | null> {
   await writers.get(r.node.id)?.done;
@@ -186,14 +186,17 @@ export async function showOnSlide(r: ShowRequest): Promise<{ lesson: Lesson; aft
 
   const added: NewStep[] = [];
   const playing = isGame(r.node.template) && !lastRound(r.session.id, r.node.id);
-  const rest = await r.ctx.gate(() => writeSteps(r.ctx.call, {
+  const { said, rest } = await r.ctx.gate(() => writeSteps(r.ctx.call, {
     role: "lesson_change", label: r.node.label, max: MAX_ADDED, rules: { targets: r.targets, playing },
     user: changeUser({
       ...aboutSlide(r.node), targets: r.targets, playing, brief: r.brief, selectionText: r.selectionText, studentQuestion: r.studentQuestion,
       pictured: r.pictured, before: asked.lesson.steps.slice(0, at), current: asked.step, ahead,
     }),
   }, (step) => added.push(step)));
-  if (!added.length) return null;
+  // "Bring them back" sometimes comes out as a copy of the step they come back to.
+  const copied = (s: NewStep) => [...ahead, ...rest].some((next) => next.say === s.say);
+  const fresh = added.filter((s) => !copied(s));
+  if (!fresh.length) return null;
 
   // From here on nothing waits, so two questions about the same slide can't overwrite each other. The lesson may have moved
   // on since the call began: whatever the student has seen by now, or the model wasn't shown, stays.
@@ -201,8 +204,10 @@ export async function showOnSlide(r: ShowRequest): Promise<{ lesson: Lesson; aft
   const nextId = stepIds(now.id);
   const make = (detour: boolean) => (s: NewStep): LessonStep => ({ id: nextId(), detour, ...s });
   const i = now.steps.findIndex((s) => s.id === asked.step.id);
-  const gone = new Set(rest.length ? ahead.filter((s) => !seen().has(s.id)).map((s) => s.id) : []);
-  const detour = added.map(make(true));
+  // The last step leads on to the next slide, so only a new ending can take its place.
+  const over = rest.length ? ahead : ahead.filter((s) => said.includes(s.id) && s !== asked.lesson.steps.at(-1));
+  const gone = new Set(over.filter((s) => !seen().has(s.id)).map((s) => s.id));
+  const detour = fresh.map(make(true));
   const lesson: Lesson = {
     ...now, version: now.version + 1, status: "ready",
     steps: [...now.steps.slice(0, i + 1), ...detour, ...now.steps.slice(i + 1).filter((s) => !gone.has(s.id)), ...rest.map(make(false))],

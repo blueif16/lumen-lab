@@ -127,7 +127,7 @@ export class PlanBuilder {
   /** Nothing more is coming: a slide that still waits named a missing one or is part of a circle, and an offer needs its answer. */
   settle() {
     while (this.held.length) this.start({ ...this.held.shift()!, dependsOn: null });
-    if (this.offer && !this.answer && !this.show && !this.slides.length) this.make("answer", ANSWER_BRIEF);
+    if (this.offer && !this.answer && !this.show && !this.slides.length) this.make("answer", OFFER_BRIEF);
   }
 
   nextAttempt() {
@@ -159,6 +159,7 @@ export class PlanBuilder {
 
 /* ---------- buttons and chosen formats: the plan is known without a model ---------- */
 
+const OFFER_BRIEF = "They haven't said what kind of help they want, and will be asked below your answer. Until then, give them in one or two sentences the idea that makes the rest of this easier to hold on to.";
 const ANSWER_BRIEF = "Answer the student's question about what they pointed at.";
 /** What the button means, for the agent. p0.md ("No plan") tells it how to settle the rest itself. */
 const PRESET_BRIEF: Record<Preset, string> = {

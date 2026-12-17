@@ -154,8 +154,8 @@ const numbered = (targets: Target[]) =>
   targets.length ? targets.map((t) => `${t.n} ${oneLine(t.text, 160) || NO_WORDS} [${t.kind}]`).join("\n") : "(nothing that can be pointed at)";
 const inLanguage = (s: LessonSlide) => (s.lang ? `the language of this slide ("${s.lang}")` : "the language of this slide");
 /** Steps that are written already, with what the cursor was on. */
-const script = (steps: LessonStep[]) =>
-  steps.length ? steps.map((s) => `- ${oneLine(s.say, 320)}${s.anchors[0] ? ` [at: ${oneLine(s.anchors[0].text, 60)}]` : ""}`).join("\n") : "(none)";
+const script = (steps: LessonStep[], withIds = false) =>
+  steps.length ? steps.map((s) => `- ${withIds ? `${s.id}: ` : ""}${oneLine(s.say, 320)}${s.anchors[0] ? ` [at: ${oneLine(s.anchors[0].text, 60)}]` : ""}`).join("\n") : "(none)";
 
 const slideHead = (s: LessonSlide, more: Record<string, unknown> = {}) =>
   JSON.stringify({ slide: `Slide ${s.label}`, title: s.title, madeFor: s.madeFor ? `The student ${asked(s.madeFor)}` : undefined, next: s.next, ...more }, null, 1);
@@ -171,16 +171,16 @@ export const changeUser = (s: LessonSlide & {
     kind: s.playing ? "a quiz or game the student is still playing" : undefined,
     brief: s.brief, selectionText: s.selectionText, studentQuestion: s.studentQuestion,
   })}${pictureNote(s.pictured)}\n\nOn the slide:\n${numbered(s.targets)}\n\nSteps they have seen:\n${script(s.before)}\n\nThe step they are on:\n${
-    script([s.current])}\n\nSteps still to come:\n${script(s.ahead)}\n\nWrite \`steps\` in the language the student typed in, or ${
+    script([s.current])}\n\nSteps still to come:\n${script(s.ahead, true)}\n\nWrite \`steps\` in the language the student typed in, or ${
     inLanguage(s)} if they typed nothing. Write \`rest\` in ${inLanguage(s)}.`;
 
 const MAX_SOURCE = 8000;
-const MAX_PLAYS = 40;
+const MAX_WRONG = 20;
 /** The words and marks of a slide without what only draws it, so the right places can be read off it. */
 const source = (html: string) => html.replace(/<(script|style|svg)\b[\s\S]*?<\/\1>/gi, "").replace(/<!--[\s\S]*?-->/g, "").replace(/\s+/g, " ").slice(0, MAX_SOURCE);
 
 export const reviewUser = (s: LessonSlide & { targets: Target[]; html: string; plays: Play[] }) =>
   `ROLE: lesson_change\n${slideHead(s, { kind: "a quiz or game the student has just finished" })}\n\nOn the slide:\n${numbered(s.targets)}\n\nThe slide's source, with the right answers:\n${
-    source(s.html)}\n\nWhat they did, in order:\n${
-    s.plays.slice(-MAX_PLAYS).map((p) => `- "${oneLine(p.item, 120)}": ${p.right ? "right" : "wrong"}, try ${p.tries}`).join("\n")
-  }\n\nWrite \`steps\` in ${inLanguage(s)}. \`rest\` is null.`;
+    source(s.html)}\n\nWhat went wrong, in order:\n${
+    s.plays.filter((p) => !p.right).slice(0, MAX_WRONG).map((p) => `- "${oneLine(p.item, 120)}" in the wrong place, or the wrong choice (try ${p.tries})`).join("\n") || "(nothing)"
+  }\n\nRight at the first try: ${s.plays.filter((p) => p.right && p.tries === 1).length} of ${s.plays.at(-1)!.total}\n\nWrite \`steps\` in ${inLanguage(s)}. Nothing is still to come, so \`said\` is [] and \`rest\` is null.`;

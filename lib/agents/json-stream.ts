@@ -62,8 +62,7 @@ export class JsonStream {
     const raw = this.buf.slice(this.stringStart, this.pos + 1);
     this.stringStart = -1;
     const top = this.stack.at(-1)!;
-    if (top.kind === "array") return;
-    if (this.afterColon) return this.handOver(raw);
+    if (top.kind === "array" || this.afterColon) return this.handOver(raw);
     const key = this.parse(raw);
     if (typeof key === "string") top.key = key;
   }
