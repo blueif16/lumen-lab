@@ -19,7 +19,7 @@ function listOnly(courseId: string | null, changed: (change: (all: Asked[]) => A
   });
   const did = (question: string) => changed((all) => [{ key: String(++n), question, replaced: false }, ...all].slice(0, 12));
   return {
-    getState, subscribe: () => () => {}, dispatch: () => {}, frame: () => null, look: async () => ({}),
+    getState, subscribe: () => () => {}, dispatch: () => {}, pick: () => {}, frame: () => null, look: async () => ({}),
     teach: (what) => { if (what.type !== "touched") did(`(${what.type})`); },
     ask: ({ question }, replaces) => {
       const key = String(++n);

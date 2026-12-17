@@ -4,7 +4,7 @@ import type { FrameSelection, Selection, VoiceEvent } from "@/lib/types";
 import { drawingOf } from "../ink";
 import { currentStep, isLeading, readingMs } from "../lesson/loop";
 import { WHOLE_SLIDE, type SessionStore } from "./session-store";
-import { commandIn, plain } from "./spoken";
+import { answerIn, commandIn, plain } from "./spoken";
 import { nextId, prevId } from "./tree";
 import { startVoice, type Voice, type VoiceOptions } from "./voice";
 
@@ -61,7 +61,7 @@ interface Sentence {
 }
 
 /** The part of the store that talking needs. */
-export type TalkStore = Pick<SessionStore, "getState" | "subscribe" | "dispatch" | "teach" | "ask" | "frame" | "look">;
+export type TalkStore = Pick<SessionStore, "getState" | "subscribe" | "dispatch" | "teach" | "ask" | "pick" | "frame" | "look">;
 
 export function createTalk(store: TalkStore, listen: (options: VoiceOptions) => Voice = startVoice): Talk {
   const page = globalThis.document as Document | undefined; // there is none in the tests
@@ -127,8 +127,15 @@ export function createTalk(store: TalkStore, listen: (options: VoiceOptions) => 
   function commandHere(words: string): (() => void) | null {
     const { loop, nodes, news, currentId } = store.getState();
     const act = currentStep(loop)?.act;
-    const option = act?.type === "choose" ? act.options.findIndex((o) => plain(o.label) === plain(words)) : -1;
-    if (option >= 0) return () => store.teach({ type: "choose", option });
+    // One of the answers he gives to pick from, or one of the things he offers to say: as if it had been pressed.
+    if (act?.type === "choose" && loop.reply !== "right") {
+      const option = answerIn(words, act.options.map((o) => o.label));
+      if (option >= 0) return () => store.teach({ type: "choose", option });
+    }
+    if (act?.type === "offer") {
+      const option = answerIn(words, act.options.map((o) => o.label));
+      if (option >= 0) return () => store.pick(act.options[option]);
+    }
     const command = commandIn(words);
     // He has just asked them something, so "go back" may be what they answer.
     const hasAsked = act?.type === "reply" || (act?.type === "choose" && loop.reply !== "right");

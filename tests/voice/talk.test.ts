@@ -35,6 +35,7 @@ beforeEach(() => {
   const store: TalkStore = {
     getState: () => state, subscribe: (f) => { changed = f; return () => {}; },
     teach: (what) => { did.push(what.type === "choose" ? `choose ${what.option}` : what.type); },
+    pick: (option) => { did.push(`pick ${option.label}`); },
     dispatch: (a) => { did.push(a.type === "goto" ? `goto ${a.nodeId}${a.teach ? " teach" : ""}` : a.type); },
     frame: () => ({}) as never, look: async () => ({ text: "seen" }),
     ask: (event, replaces, seen) => {
@@ -197,8 +198,26 @@ describe("when he has asked them something", () => {
     say(["it would vanish", "maybe"]);
     expect(did).not.toContain("choose 1");
     say(["it would vanish.", "done"], ["Go back.", "done"], ["I have no idea", "done"]);
-    expect(did.filter((d) => d !== "touched")).toEqual(["choose 1", "choose 0"]);
-    expect(questions()).toEqual([["I have no idea", undefined]]);
+    answered();
+    say(["The second one, I think.", "done"], ["The last one.", "done"], ["The fifth one.", "done"]);
+    expect(did.filter((d) => d !== "touched")).toEqual(["choose 1", "choose 0", "choose 1", "choose 1"]);
+    expect(questions()).toEqual([["I have no idea", undefined], ["The fifth one.", undefined]]);
+  });
+
+  it("once they've got it right, the words of an answer are a question", () => {
+    asks({ type: "choose", options: [{ label: "The tap", right: true, reply: "Yes." }, { label: "The tank", right: false, reply: "No." }] });
+    state = { ...state, loop: { ...state.loop, reply: "right" } };
+    listen();
+    say(["The tank.", "done"]);
+    expect(questions()).toEqual([["The tank.", undefined]]);
+  });
+
+  it("what he offers to say is picked by its words or its place", () => {
+    asks({ type: "offer", options: [{ label: "Go slower", question: "Can we go slower?", format: null }, { label: "Just continue", question: null, format: null }] });
+    listen();
+    say(["Okay, go slower.", "done"], ["The second one.", "done"], ["Why?", "done"]);
+    expect(did.filter((d) => d !== "touched")).toEqual(["pick Go slower", "pick Just continue"]);
+    expect(questions()).toEqual([["Why?", undefined]]);
   });
 });
 
