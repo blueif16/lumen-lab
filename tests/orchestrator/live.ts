@@ -103,6 +103,7 @@ for (const [id, list] of Object.entries(tries)) {
     console.log(`  ${ev.plan!.statusLine}  |  status ${tm.statusMs}  first action ${tm.firstActionMs}  plan ${tm.routerMs}  answer ${tm.firstAnswerMs}  slides ${tm.slideReadyMs}  (${tm.planSource})`);
     for (const a of ev.plan!.actions) {
       if (a.type === "answer") console.log(`  ANSWER (${a.maxWords}) ${a.brief}`);
+      else if (a.type !== "slides") console.log(`  ${a.type.toUpperCase()} ${JSON.stringify(a)}`);
       else for (const s of a.slides) console.log(`  SLIDE ${s.key}${s.dependsOn ? `<-${s.dependsOn}` : ""} ${s.template} "${s.title}" ${s.brief}`);
     }
     if (answer) console.log(`  > ${answer.status} ${answer.text.split(/\s+/).length}w: ${answer.text.replace(/\n+/g, " / ")}`);

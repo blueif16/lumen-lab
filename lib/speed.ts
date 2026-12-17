@@ -141,7 +141,7 @@ export interface CallGroup {
 }
 
 /** The order of the work, which is also the order to read the table in. */
-const ROLES: CallRole[] = ["router", "answer", "slide_builder", "repair", "warmup", "digest", "course_summary"];
+const ROLES: CallRole[] = ["router", "answer", "slide_builder", "repair", "lesson", "lesson_change", "warmup", "digest", "course_summary"];
 
 function group(name: string, rows: CallRow[]): CallGroup {
   const ok = rows.filter((c) => c.status === "ok");

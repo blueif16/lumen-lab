@@ -6,12 +6,19 @@ import { copy } from "./copy";
 import { callModel } from "./fireworks";
 import { PRESET_OUTPUT } from "./interactions";
 import { routerRetryUser, routerUser, type RouterInput } from "./prompts/build";
-import { plannedSlideSchema, planSchema, type Plan, type PlannedSlide, type Preset } from "./types";
+import { plannedSlideSchema, TEMPLATES, type Plan, type PlannedSlide, type Preset } from "./types";
 
 export const MAX_SLIDES = 3;
 const MIN_WORDS = 30;
 const MAX_WORDS = 160;
-const PLAN_JSON_SCHEMA = z.toJSONSchema(planSchema) as Record<string, unknown>;
+// The model may only use what its prompt explains. Use planSchema here once p0.md knows the new formats (docs/TEACHING.md, lane C).
+const PLAN_JSON_SCHEMA = z.toJSONSchema(z.object({
+  statusLine: z.string(),
+  actions: z.array(z.discriminatedUnion("type", [
+    z.object({ type: z.literal("answer"), brief: z.string(), maxWords: z.number() }),
+    z.object({ type: z.literal("slides"), slides: z.array(plannedSlideSchema.extend({ template: z.enum(TEMPLATES) })).min(1) }),
+  ])).min(1),
+})) as Record<string, unknown>;
 
 export type AnswerAction = Extract<Plan["actions"][number], { type: "answer" }>;
 const answerSchema = z.object({ type: z.literal("answer"), brief: z.string().trim().min(1), maxWords: z.number() });

@@ -117,7 +117,33 @@ export interface Pack {
   tokenEstimate: number;
 }
 
+/* ---------- templates and formats ---------- */
+
+export const TEMPLATES = [
+  "concept_bullets", "concept_diagram", "worked_example", "comparison", "check_question",
+] as const;
+/** Quizzes and card games. They are slides like any other, but the page runs them: see docs/TEACHING.md. */
+export const GAME_TEMPLATES = ["pop_quiz", "game_order", "game_sort", "game_match", "game_gap", "game_label"] as const;
+export type GameTemplate = (typeof GAME_TEMPLATES)[number];
+export type TemplateName = (typeof TEMPLATES)[number] | GameTemplate;
+
+/** Everything a question can turn into, as the student switches it on and off. lib/formats.ts says what each one is. */
+export const FORMATS = [
+  "answer", "show", "points", "comparison", "drawing", "worked_example",
+  "question", "pop_quiz", "order", "sort", "match", "gap", "label",
+] as const;
+export type Format = (typeof FORMATS)[number];
+
 /* ---------- asking ---------- */
+
+/** What the script's writer gets. Positions stay in the page: a model doesn't need them. */
+export const targetSchema = z.object({
+  n: z.number().int().min(1).max(200),
+  kind: z.enum(["title", "text", "box", "arrow", "label", "figure", "option", "card", "control"]),
+  text: z.string().max(160),
+});
+export type Target = z.infer<typeof targetSchema>;
+export const MAX_TARGETS = 80;
 
 export const PRESETS = ["simpler", "example", "visual", "steps", "why", "quiz"] as const;
 export type Preset = (typeof PRESETS)[number];
@@ -146,25 +172,35 @@ export const askEventSchema = z
     preset: z.enum(PRESETS).nullable(),
     question: z.string().trim().max(2000).nullable(),
     source: z.enum(["popover", "chat"]),
+    /** The student chose the format: from an offer, or with "Show it another way". No router then. */
+    format: z.enum(FORMATS).optional(),
+    /** "Show it another way": id of the node or the answer that didn't suit. */
+    insteadOf: z.string().max(60).optional(),
+    /** Where the teaching stood when they asked. Missing when it was off or hadn't started on this slide. */
+    lesson: z.object({ lessonId: z.string().max(60), version: z.number().int(), stepId: z.string().max(20) }).optional(),
+    /** What's on the slide, for an answer that points at it. Not saved with the question. */
+    targets: z.array(targetSchema).max(MAX_TARGETS).optional(),
   })
-  .refine((e) => e.preset || e.question, "Pick a preset or type a question");
+  .refine((e) => e.preset || e.question || e.format, "Pick a preset or type a question");
 export type AskEvent = z.infer<typeof askEventSchema>;
 
 /* ---------- router plan ---------- */
 
-export const TEMPLATES = [
-  "concept_bullets", "concept_diagram", "worked_example", "comparison", "check_question",
-] as const;
-export type TemplateName = (typeof TEMPLATES)[number];
-
 export const plannedSlideSchema = z.object({
   key: z.string(),
   title: z.string(),
-  template: z.enum(TEMPLATES),
+  template: z.enum([...TEMPLATES, ...GAME_TEMPLATES]),
   brief: z.string(),
   dependsOn: z.string().nullable(),
 });
 export type PlannedSlide = z.infer<typeof plannedSlideSchema>;
+
+/** Two or three formats that would each help in a different way. The companion asks, and the student picks. */
+export const offerSchema = z.object({
+  question: z.string(),
+  options: z.array(z.object({ format: z.enum(FORMATS), label: z.string() })).min(2).max(3),
+});
+export type Offer = z.infer<typeof offerSchema>;
 
 export const planSchema = z.object({
   statusLine: z.string(),
@@ -172,6 +208,9 @@ export const planSchema = z.object({
     z.discriminatedUnion("type", [
       z.object({ type: z.literal("answer"), brief: z.string(), maxWords: z.number() }),
       z.object({ type: z.literal("slides"), slides: z.array(plannedSlideSchema).min(1) }),
+      /** The companion shows it on the slide the student is on: new steps in this slide's lesson. */
+      z.object({ type: z.literal("show"), brief: z.string() }),
+      offerSchema.extend({ type: z.literal("offer") }),
     ]),
   ).min(1),
 });
@@ -266,6 +305,11 @@ export interface SessionView {
   nodes: TreeNode[];
   /** Oldest first. */
   asks: SavedAsk[];
+  /** The newest version of each slide's lesson. */
+  lessons?: Lesson[];
+  /** Where the student stands in each slide's lesson. */
+  places?: LessonPlace[];
+  prefs?: Prefs;
 }
 
 /* ---------- SSE: POST /api/sessions/:id/ask ---------- */
@@ -283,8 +327,128 @@ export type AskStreamEvent =
   | { type: "slide.started"; node: TreeNode } // pending placeholder; title and label are known
   | { type: "slide.ready"; node: TreeNode }
   | { type: "slide.failed"; node: TreeNode }
+  /** A new version of the lesson on the slide where they asked. Every step up to and including `after` is the same as before. */
+  | { type: "lesson.changed"; lesson: Lesson; after: string }
   | { type: "error"; message: string }
   | { type: "done"; eventId: string };
+
+/* ---------- teaching: see docs/TEACHING.md ---------- */
+
+/** One thing on a slide that can be pointed at. The frame numbers them in reading order, the same way for the same html. */
+export interface FrameTarget {
+  n: number;
+  kind: "title" | "text" | "box" | "arrow" | "label" | "figure" | "option" | "card" | "control";
+  /** What it says, or the description of a figure. Cut at 160 characters. */
+  text: string;
+  bbox: BBox;
+}
+export const MOVES = ["point", "ring", "underline", "trace", "spotlight", "none"] as const;
+export type Move = (typeof MOVES)[number];
+/** The faces a script can choose. "thinking" isn't one of them: it's only ever shown while something is really being worked on. */
+export const FACES = ["attentive", "curious", "pleased", "puzzled"] as const;
+export type Face = (typeof FACES)[number] | "thinking";
+/** press: waits for the student. auto: goes on by itself after its reading time. click: waits until the student taps a thing. */
+export const PACES = ["press", "auto", "click"] as const;
+export type Pace = (typeof PACES)[number];
+
+/** One step as the model writes it. */
+export const writtenStepSchema = z.object({
+  /** One or two short sentences. */
+  say: z.string().trim().min(1).max(320),
+  move: z.enum(MOVES),
+  /** Number of the thing it's about. null only with the move "none". */
+  at: z.number().int().nullable(),
+  /** Only for "trace": where the line ends. */
+  to: z.number().int().nullable(),
+  face: z.enum(FACES),
+  pace: z.enum(PACES),
+  /** Only for the pace "click": the thing to tap, and what to say to a right and a wrong tap. */
+  check: z.object({ n: z.number().int(), right: z.string().trim().min(1).max(200), wrong: z.string().trim().min(1).max(200) }).nullable(),
+});
+export type WrittenStep = z.infer<typeof writtenStepSchema>;
+
+export interface LessonStep extends WrittenStep {
+  /** "s1", "s2", … Never used twice in a lesson, also not in a later version. */
+  id: string;
+  /** Added because of a question. */
+  detour: boolean;
+  /** What at, to and check.n stood for when this was written, so a step never points at something else. */
+  anchors: Target[];
+}
+export interface Lesson {
+  id: string;
+  nodeId: string;
+  /** Goes up by one with every change. */
+  version: number;
+  status: "writing" | "ready" | "failed";
+  steps: LessonStep[];
+}
+/** The student's place on one slide. */
+export interface LessonPlace {
+  nodeId: string;
+  lessonId: string;
+  stepId: string;
+  /** They went past the last step. */
+  done: boolean;
+}
+
+/** Body of POST /api/sessions/:id/lessons. */
+export const lessonRequestSchema = z.object({
+  nodeId: z.string().max(60),
+  targets: z.array(targetSchema).max(MAX_TARGETS),
+  /** open: the slide's lesson, written now if there is none. played: the quiz or game is over, so go through what went wrong. */
+  reason: z.enum(["open", "played"]),
+});
+export type LessonRequest = z.infer<typeof lessonRequestSchema>;
+/** What comes back, as SSE. A lesson that exists comes whole, in one lesson.ready. */
+export type LessonStreamEvent =
+  | { type: "lesson.started"; lesson: Lesson }
+  | { type: "lesson.step"; lessonId: string; step: LessonStep }
+  | { type: "lesson.ready"; lesson: Lesson }
+  | { type: "lesson.failed"; nodeId: string };
+
+/** One move in a quiz or a game. */
+export const playSchema = z.object({
+  /** What was placed or chosen, in its own words. */
+  item: z.string().max(200),
+  right: z.boolean(),
+  /** 1 for the first try at this item. */
+  tries: z.number().int().min(1),
+  /** The squares of the counter. */
+  got: z.number().int().min(0),
+  total: z.number().int().min(1),
+  done: z.boolean(),
+});
+export type Play = z.infer<typeof playSchema>;
+
+const bboxSchema = z.tuple([z.number(), z.number(), z.number(), z.number()]);
+const spot = { nodeId: z.string().max(60), lessonId: z.string().max(60), stepId: z.string().max(20), at: z.number() };
+/** What happened, in order: the trajectory. The next script, and later the choice of formats, are made from this. */
+export const trailEventSchema = z.discriminatedUnion("type", [
+  /** A step was shown, how the student got to it, and where the cursor went. */
+  z.object({ type: z.literal("step"), ...spot, by: z.enum(["next", "back", "auto", "check", "arrive", "resume"]), target: bboxSchema.nullable() }),
+  z.object({ type: z.literal("tapped"), ...spot, n: z.number().int().nullable(), right: z.boolean() }),
+  /** They moved to another slide before the lesson was over. */
+  z.object({ type: z.literal("left"), ...spot }),
+  z.object({ type: z.literal("played"), nodeId: z.string().max(60), at: z.number(), play: playSchema }),
+]);
+export type TrailEvent = z.infer<typeof trailEventSchema>;
+/** Body of POST /api/sessions/:id/trail. Sent after every move, so a reload loses nothing. */
+export const trailRequestSchema = z.object({
+  events: z.array(trailEventSchema).max(100),
+  place: z.object({ nodeId: z.string().max(60), lessonId: z.string().max(60), stepId: z.string().max(20), done: z.boolean() }).nullable(),
+});
+export type TrailRequest = z.infer<typeof trailRequestSchema>;
+
+/** The student's own switches. One set for this computer, because there are no accounts. Body of PUT /api/prefs. */
+export const prefsSchema = z.object({
+  /** The companion teaches by itself. */
+  teaching: z.boolean(),
+  /** Formats that are never picked and never offered. "answer" can't be in here. */
+  off: z.array(z.enum(FORMATS)).max(FORMATS.length).refine((off) => !off.includes("answer"), "Written answers stay on"),
+});
+export type Prefs = z.infer<typeof prefsSchema>;
+export const DEFAULT_PREFS: Prefs = { teaching: true, off: [] };
 
 /* ---------- slide frame (iframe) ---------- */
 
@@ -299,6 +463,13 @@ export interface FrameSnapshot {
   html: string;
   /** The words inside the box that was asked about. */
   text: string;
+}
+/** A single tap on the slide, outside its own controls. What it means is up to the page: see docs/TEACHING.md. */
+export interface FrameTap {
+  /** What a question about this spot would be about. null on empty space. */
+  selection: FrameSelection | null;
+  /** The number of the thing under the tap. */
+  n: number | null;
 }
 export interface FrameIssue {
   /** error: script/runtime failure. layout: text runs off the canvas or over other text. */
@@ -323,6 +494,10 @@ export interface SlideFrameProps {
   highlight?: BBox | null;
   /** null when the student clicks empty space or clears the selection. */
   onSelect?: (sel: FrameSelection | null) => void;
+  /** With this, single taps come here. onSelect then only gets selected text and dragged boxes. */
+  onTap?: (tap: FrameTap) => void;
+  /** A move in a quiz or a game on this slide. */
+  onPlay?: (play: Play) => void;
   /** Once per load, within 1.5 s; a frame that stays silent reports ok: false. */
   onReport?: (report: FrameReport) => void;
   /** Keys pressed while focus is inside the iframe, except when typing in a slide's own control. */
@@ -371,7 +546,9 @@ export interface EventTimings {
 
 /* ---------- model calls ---------- */
 
-export type CallRole = "router" | "answer" | "slide_builder" | "repair" | "digest" | "course_summary" | "warmup";
+export type CallRole = "router" | "answer" | "slide_builder" | "repair" | "digest" | "course_summary" | "warmup"
+  /** Writes a slide's lesson, or changes the steps still to come. */
+  | "lesson" | "lesson_change";
 export interface CallRecord {
   id: string;
   createdAt: number;

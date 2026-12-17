@@ -1,7 +1,7 @@
 import { integer, primaryKey, real, sqliteTable, text } from "drizzle-orm/sqlite-core";
 import type {
-  AskEvent, CallRole, Digest, PackJson, Plan, Preset, Selection, Shape, SlideStatus, SourceKind, TemplateName,
-  EventTimings,
+  AskEvent, CallRole, Digest, Format, LessonStep, PackJson, Plan, Preset, Selection, Shape, SlideStatus, SourceKind, TemplateName,
+  EventTimings, TrailEvent,
 } from "../types";
 
 export const courses = sqliteTable("courses", {
@@ -96,6 +96,50 @@ export const events = sqliteTable("events", {
   plan: text("plan", { mode: "json" }).$type<Plan | null>(),
   timings: text("timings", { mode: "json" }).$type<EventTimings | null>(),
   createdAt: integer("created_at").notNull(),
+});
+
+/** One row per version, so an older script can still be read next to what the student did with it. */
+export const lessons = sqliteTable(
+  "lessons",
+  {
+    id: text("id").notNull(),
+    version: integer("version").notNull(),
+    sessionId: text("session_id").notNull(),
+    nodeId: text("node_id").notNull(),
+    status: text("status").$type<"writing" | "ready" | "failed">().notNull(),
+    steps: text("steps", { mode: "json" }).$type<LessonStep[]>().notNull().default([]),
+    /** The question that changed it. */
+    eventId: text("event_id"),
+    createdAt: integer("created_at").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.id, t.version] })],
+);
+
+export const places = sqliteTable(
+  "places",
+  {
+    sessionId: text("session_id").notNull(),
+    nodeId: text("node_id").notNull(),
+    lessonId: text("lesson_id").notNull(),
+    stepId: text("step_id").notNull(),
+    done: integer("done", { mode: "boolean" }).notNull().default(false),
+  },
+  (t) => [primaryKey({ columns: [t.sessionId, t.nodeId] })],
+);
+
+/** The trajectory. Append-only. */
+export const trail = sqliteTable("trail", {
+  id: integer("id").primaryKey(),
+  sessionId: text("session_id").notNull(),
+  nodeId: text("node_id").notNull(),
+  event: text("event", { mode: "json" }).$type<TrailEvent>().notNull(),
+});
+
+/** One row, with id 1. */
+export const prefs = sqliteTable("prefs", {
+  id: integer("id").primaryKey(),
+  teaching: integer("teaching", { mode: "boolean" }).notNull().default(true),
+  off: text("off", { mode: "json" }).$type<Format[]>().notNull().default([]),
 });
 
 export const calls = sqliteTable("calls", {

@@ -215,6 +215,8 @@ function applyStream(s: SessionState, run: AskRun, e: AskStreamEvent): SessionSt
       const next = slideSettled({ ...s, nodes: putNode(s.nodes, e.node) }, e.node);
       return patchRun(next, run.key, (r) => ({ nodeIds: withId(r.nodeIds, e.node.id) }));
     }
+    case "lesson.changed":
+      return s; // lane A: the new steps go into the lesson, if its version still fits
     case "error":
       return patchRun(s, run.key, () => ({ phase: "failed", error: "failed" }));
     case "done":
