@@ -3,7 +3,8 @@ import { fileURLToPath } from "node:url";
 import { type Browser, type Page } from "playwright";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { CANVAS, MAX_TARGETS, type FrameTarget, type SlideFrameProps } from "../../lib/types";
-import { filled, PICTURE, SHORT, slide, SLIDER } from "./harness/samples";
+import { player, solutionOf } from "./harness/player";
+import { filled, GAMES, PICTURE, SHORT, slide, SLIDER } from "./harness/samples";
 import { launch, startHarness } from "./harness/server";
 import type { Bench } from "./targets.page";
 
@@ -151,6 +152,48 @@ describe("the list", () => {
     const t = await targetsOf(slide("game", '<div data-target="card" style="width:300px;height:80px"><b>Yeast</b><p>A fungus</p></div><div data-target="nonsense">Plain</div>'));
     expect(said(t)).toContain("card Yeast A fungus");
     expect(said(t).filter((x) => x.includes("fungus"))).toHaveLength(1);
+  });
+
+  describe("a quiz or a game", () => {
+    const { tap: play, place } = player(() => page);
+    const of = (t: FrameTarget[], kind: string) => t.filter((x) => x.kind === kind).map((x) => x.text);
+
+    it.each(Object.entries(GAMES))("%s: what can be pointed at, and not where it belongs", async (name, html) => {
+      const t = await targetsOf(html);
+      const right = solutionOf(html);
+      const kind = name === "pop_quiz" ? "option" : "card";
+      expect(of(t, kind).length).toBeGreaterThan(1);
+      if (name !== "pop_quiz") for (const { card } of right) expect(of(t, "card")).toContain(card);
+      // Everything else on the slide keeps quiet about the cards, also the sizes of places and the ends of arrows.
+      if (name === "game_label" || name === "game_gap" || name === "game_order") {
+        for (const { card } of right) for (const x of t) if (!["card", "title"].includes(x.kind)) expect(` ${x.text} `).not.toContain(` ${card} `);
+      }
+      if (name === "game_label") expect(of(t, "arrow").some((x) => /\b1\b/.test(x))).toBe(true);
+      if (name === "game_sort") expect(of(t, "text")).not.toContain(of(t, "box")[0]);
+      if (name === "game_gap") expect(of(t, "text").filter((x) => x.includes("___"))).toHaveLength(2);
+    });
+
+    it("a card that's been put in its place is found there", async () => {
+      const html = GAMES.game_order;
+      const before = await targetsOf(html);
+      const { card, place: to } = solutionOf(html)[0];
+      await place(card, to);
+      await expect.poll(() => bench((b) => b.plays)).toEqual([{ item: card, right: true, tries: 1, got: 1, total: 4, done: false }]);
+      await expect.poll(() => bench((b) => b.moved.length)).toBeGreaterThan(0);
+      await page.waitForTimeout(900);
+      const now = (await bench((b) => b.moved.at(-1))) as FrameTarget[];
+      const spot = before.find((x) => x.kind === "box" && x.text === String(to + 1))!;
+      now.find((x) => x.text === card)!.bbox.forEach((v, i) => expect(v).toBeCloseTo(spot.bbox[i], 1));
+      expect(await list()).toEqual(now);
+    });
+
+    it("pressing a card is the game's, and beside the cards it's a tap", async () => {
+      await show(GAMES.game_order);
+      await play(solutionOf(GAMES.game_order)[0].card);
+      expect(await bench((b) => b.taps)).toEqual([]);
+      expect(await bench((b) => b.touches)).toBe(1);
+      expect(await tap(0.003, 0.995)).toEqual([{ selection: null, n: null }]);
+    });
   });
 
   it("says so when things have moved, and only then", async () => {

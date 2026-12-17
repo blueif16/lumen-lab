@@ -972,11 +972,16 @@
       if (node.matches(SILENT)) return;
       if (node.matches(".flow .arrows > li")) {
         // "Tank → Filter: overflow". The page draws the arrow, so its ends aren't in the text.
-        const name = (id) => node.closest(".flow").querySelector(`[id="${CSS.escape(id ?? "")}"] :is(b, h3)`)?.textContent.trim();
+        // In a game, a box whose name is still to be found goes by its number.
+        const name = (id) => {
+          const end = node.closest(".flow").querySelector(`[id="${CSS.escape(id ?? "")}"]`);
+          return end?.querySelector(".place")?.getAttribute("aria-label") ?? end?.querySelector("b, h3")?.textContent.trim();
+        };
         const label = node.textContent.trim();
         const [from, to] = [name(node.dataset.from), name(node.dataset.to)];
         return takes(node) && from && to && out.push(`\n${from} → ${to}${label && `: ${label}`}\n`);
       }
+      if (node.matches(".place:not(.card)")) return takes(node) && out.push(" ___ ");
       if (node.matches(".katex")) return takes(node) && out.push(`$${node.querySelector("annotation")?.textContent.trim() ?? ""}$`);
       if (!visible(node) && getComputedStyle(node).display !== "contents") return;
       const label = node.tagName === "IMG" ? node.alt : node.matches("canvas, [role=img]:not(svg)") ? node.getAttribute("aria-label") : null;
@@ -1179,6 +1184,11 @@
 
     // A slide that knows better says so itself: data-target="card".
     for (const el of all("[data-target]")) if (el.dataset.target in WORTH) take(el, el.dataset.target, readText(el));
+    // A quiz or a game, as game.js lays it out. A place is called by its number or its group, and never by what belongs there.
+    for (const card of all("section[data-slide] .card")) take(card, card.matches(".option") ? "option" : "card", readText(card.querySelector("b:not(.ghost)") ?? card));
+    for (const place of all("section[data-slide] .place:not(.card)")) take(place.closest(".flow .box") ?? place, "box", place.getAttribute("aria-label") ?? "");
+    for (const heading of all(".game_sort .cloth > h3")) taken.add(heading); // the name of the place under it
+    for (const next of all("section[data-slide] .next")) take(next, "control", next.getAttribute("aria-label") ?? "");
     const title = all('h1, [data-le-kind="title"]').find((el) => visible(el) && readText(el));
     if (title) take(title, "title", readText(title), union([...pieces(title)].flatMap(rectsOf)));
     for (const flow of all(".flow")) {

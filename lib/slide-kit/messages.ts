@@ -70,7 +70,7 @@ export function parseFrameMessage(data: unknown, token: string): FrameMessage | 
     case "targets":
       return Array.isArray(data.targets) ? { type: "targets", id: typeof data.id === "string" ? data.id.slice(0, 40) : null, targets: parseTargets(data.targets) } : null;
     case "play": {
-      const play = playSchema.safeParse(data.play);
+      const play = playSchema.safeParse(data);
       return play.success ? { type: "play", play: play.data } : null;
     }
     case "touch":

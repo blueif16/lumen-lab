@@ -38,8 +38,8 @@ describe("messages from a frame", () => {
 
   it("a move in a game", () => {
     const play = { item: "Yeast", right: true, tries: 1, got: 1, total: 4, done: false };
-    expect(parse({ type: "play", play: { ...play, extra: 1 } })).toEqual({ type: "play", play });
-    expect(parse({ type: "play", play: { ...play, got: -1 } })).toBe(null);
+    expect(parse({ type: "play", ...play, extra: 1 })).toEqual({ type: "play", play });
+    expect(parse({ type: "play", ...play, got: -1 })).toBe(null);
     expect(parse({ type: "play" })).toBe(null);
   });
 
