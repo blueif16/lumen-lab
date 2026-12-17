@@ -3,12 +3,15 @@
 // `reduce` is pure and holds all the rules. `createSessionStore` adds the network and the timers.
 import { useSyncExternalStore } from "react";
 import type {
-  Answer, AskEvent, AskStreamEvent, FrameIssue, FrameReport, PictureRequest, Plan, RepairRequest, SavedAsk, Selection, SessionView, Stroke, TreeNode,
+  Answer, AskEvent, AskStreamEvent, FrameIssue, FrameReport, Offer, PictureRequest, Plan, Prefs, RepairRequest, SavedAsk, Selection, SessionView, Stroke, TreeNode,
 } from "../types";
-import { MAX_STROKES } from "../types";
+import { DEFAULT_PREFS, MAX_STROKES } from "../types";
+import { FORMAT_INFO } from "../formats";
 import { drawingOf } from "../ink";
 import { needsRouter, PRESET_OUTPUT, type PresetOutput } from "../interactions";
+import { currentStep, initialLoop, loop, type LoopAction, type LoopContext, type LoopState } from "../lesson/loop";
 import { AskError, streamAsk } from "./ask-stream";
+import { createTeaching, readMemory, type Memory } from "./teaching";
 import type { FrameHandle } from "@/components/frame/SlideFrame";
 
 /* ---------- state ---------- */
@@ -24,6 +27,8 @@ export interface AskRun {
   statusLine: string | null;
   plan: Plan | null;
   nodeIds: string[];
+  /** The answer went into the slide's lesson: the companion shows it there. */
+  shown?: boolean;
   error: "tooMany" | "failed" | null;
 }
 
@@ -32,7 +37,7 @@ export interface News {
   id: string;
   /** The exchange it's about. */
   key: string;
-  kind: "answer" | "slides" | "failed";
+  kind: "answer" | "shown" | "slides" | "failed";
   /** kind "slides": the ones that are new. */
   slides: string[];
   /** marker: the question's own marker is on the slide in view and shows it. companion: nothing in view does. */
@@ -45,9 +50,17 @@ export interface News {
 
 export interface SessionState {
   status: "loading" | "ready" | "failed";
-  info: Omit<SessionView, "nodes" | "asks"> | null;
+  info: Omit<SessionView, "nodes" | "asks" | "lessons" | "places" | "prefs"> | null;
   nodes: TreeNode[];
+  /** Always the same as `loop.nodeId`. */
   currentId: string | null;
+  /** The teaching: which slide, which step, and what comes next. */
+  loop: LoopState;
+  prefs: Prefs;
+  /** Event ids of questions that were answered on the slide itself. Kept in the browser, because the server's list doesn't say so. */
+  shown: string[];
+  /** Questions whose offer of formats the student has put away. */
+  declined: string[];
   /** Questions this page is following. */
   asks: AskRun[];
   /** Every question the server has on record as of the last look, oldest first. Includes the ones in `asks`. */
@@ -74,24 +87,31 @@ export interface SessionState {
   treeOpen: boolean;
   chatOpen: boolean;
   answersOpen: boolean;
+  settingsOpen: boolean;
   bannerClosed: boolean;
   /** Oldest first. */
   news: News[];
 }
 
 export const initialState: SessionState = {
-  status: "loading", info: null, nodes: [], currentId: null, asks: [], saved: [], live: {}, checking: [], passed: {}, busy: [], fresh: [],
+  status: "loading", info: null, nodes: [], currentId: null, loop: initialLoop, prefs: DEFAULT_PREFS, shown: [], declined: [], asks: [], saved: [], live: {}, checking: [], passed: {}, busy: [], fresh: [],
   promoting: [], promoteFailed: [], refreshing: false, popover: null, pen: null, reply: null, draft: { popover: "", chat: "" },
-  treeOpen: false, chatOpen: false, answersOpen: false, bannerClosed: false, news: [],
+  treeOpen: false, chatOpen: false, answersOpen: false, settingsOpen: false, bannerClosed: false, news: [],
 };
 
-export type Panel = "tree" | "chat" | "answers";
+export type Panel = "tree" | "chat" | "answers" | "settings";
 
 export type Action =
-  | { type: "loaded"; view: SessionView; at: string | null; now: number }
+  | { type: "loaded"; view: SessionView; at: string | null; now: number; memory?: Memory | null }
   | { type: "loadFailed" }
   | { type: "synced"; view: SessionView; now: number }
-  | { type: "goto"; nodeId: string }
+  /** teach: the lesson there begins at once, as on a slide that was made for them. */
+  | { type: "goto"; nodeId: string; teach?: boolean }
+  /** Something for the teaching loop. */
+  | { type: "teach"; what: LoopAction }
+  | { type: "prefs"; prefs: Prefs }
+  /** The offer of formats that came with this question isn't wanted. */
+  | { type: "decline"; key: string }
   | { type: "select"; selection: Selection }
   | { type: "unselect" }
   | { type: "closePopover" }
@@ -187,7 +207,58 @@ function slideSettled(s: SessionState, node: TreeNode): SessionState {
   return { ...s, checking: check ? withId(s.checking, node.id) : without(s.checking, node.id) };
 }
 
-function applyStream(s: SessionState, run: AskRun, e: AskStreamEvent): SessionState {
+const contextOf = (s: Pick<SessionState, "nodes" | "checking">, now: number): LoopContext => ({ nodes: shownNodes(s), now });
+
+/** The loop decides, and what's open on the page follows when it has moved to another slide. */
+function teach(s: SessionState, what: LoopAction, now: number): SessionState {
+  const next = loop(s.loop, what, contextOf(s, now));
+  if (next === s.loop) return s;
+  return next.nodeId && next.nodeId !== s.currentId ? visit({ ...s, loop: next }, next.nodeId) : { ...s, loop: next };
+}
+
+function visit(s: SessionState, nodeId: string): SessionState {
+  // A card stays open while it's still working, and when the student comes back to the slide it's about.
+  const run = s.asks.find((r) => r.key === s.reply);
+  const keep = (run && isUnfinished(run)) || replyNode(s) === nodeId;
+  const next = { ...s, currentId: nodeId, popover: null, pen: null, answersOpen: false, reply: keep ? s.reply : null };
+  // One of its slides is open now, or the question was asked on this slide and its marker is in view.
+  const marked = new Set([...s.asks.map((r) => ({ key: r.key, ...r.event })), ...s.saved.map((x) => ({ key: x.eventId, ...x }))]
+    .filter((x) => x.nodeId === nodeId && x.selection.bbox).map((x) => x.key));
+  return markRead(next, (n) => n.slides.includes(nodeId) || marked.has(n.key));
+}
+
+/** Its card lies over the slide right now. In the chat it has its own place. */
+const hasCard = (s: SessionState) => !!s.reply && !s.chatOpen && replyNode(s) === s.currentId;
+/** Takes away whatever lies over the slide. A draft stays. */
+const clearSlide = (s: SessionState): SessionState =>
+  s.popover || s.pen || s.answersOpen || hasCard(s) ? { ...s, popover: null, pen: null, answersOpen: false, reply: hasCard(s) ? null : s.reply } : s;
+
+/** The loop hears what the rest of the page has done: a slide is there now, something lies over the slide, the chat was opened. */
+function inform(before: SessionState, after: SessionState, now: number): SessionState {
+  if (after.status !== "ready") return after;
+  let s = after;
+  if (before.nodes !== s.nodes || before.checking !== s.checking) s = teach(s, { type: "slides" }, now);
+  const boxed = !!s.popover || !!s.pen || s.answersOpen || hasCard(s);
+  if (boxed !== s.loop.boxed) s = teach(s, { type: "boxed", on: boxed }, now);
+  return s.chatOpen && !before.chatOpen ? teach(s, { type: "touched", onSlide: false }, now) : s;
+}
+
+/** The answer to this question is steps in the slide's lesson, or will be. */
+function lessonChanged(s: SessionState, run: AskRun, e: Extract<AskStreamEvent, { type: "lesson.changed" }>, now: number): SessionState {
+  const { nodeId, version } = e.lesson;
+  const next = teach(s, { type: "changed", lesson: e.lesson, after: e.after }, now);
+  const took = next.loop.lessons[nodeId]?.version === version || nodeId in next.loop.behind;
+  if (!took || !next.loop.teaching) return next;
+  const only = (r: AskRun) => !r.nodeIds.length && !s.nodes.some((n) => n.answers.some((a) => a.eventId === r.eventId));
+  return {
+    ...patchRun(next, run.key, () => ({ shown: true })),
+    shown: run.eventId ? withId(next.shown, run.eventId) : next.shown,
+    // Its card has nothing more to say, and the companion can only show it once the card is gone.
+    reply: next.reply === run.key && only(run) ? null : next.reply,
+  };
+}
+
+function applyStream(s: SessionState, run: AskRun, e: AskStreamEvent, now: number): SessionState {
   switch (e.type) {
     case "accepted":
       return patchRun(s, run.key, () => ({ eventId: e.eventId, phase: "working" }));
@@ -216,7 +287,7 @@ function applyStream(s: SessionState, run: AskRun, e: AskStreamEvent): SessionSt
       return patchRun(next, run.key, (r) => ({ nodeIds: withId(r.nodeIds, e.node.id) }));
     }
     case "lesson.changed":
-      return s; // lane A: the new steps go into the lesson, if its version still fits
+      return lessonChanged(s, run, e, now);
     case "error":
       return patchRun(s, run.key, () => ({ phase: "failed", error: "failed" }));
     case "done":
@@ -245,8 +316,8 @@ const hasTrace = (nodes: TreeNode[], eventId: string) =>
   nodes.some((n) => (n.kind === "branch" && n.eventId === eventId) || n.answers.some((a) => a.eventId === eventId));
 
 /** Nothing came of it and it was asked again later, so only the later one is worth showing. */
-function askedAgain(s: Pick<SessionState, "nodes" | "asks" | "saved">, ask: SavedAsk): boolean {
-  if (hasTrace(s.nodes, ask.eventId)) return false;
+function askedAgain(s: Pick<SessionState, "nodes" | "asks" | "saved" | "shown">, ask: SavedAsk): boolean {
+  if (hasTrace(s.nodes, ask.eventId) || s.shown.includes(ask.eventId)) return false;
   return (
     s.saved.some((x) => x.eventId !== ask.eventId && x.createdAt > ask.createdAt && sameQuestion(x, ask)) ||
     s.asks.some((r) => r.eventId !== ask.eventId && r.at > ask.createdAt && sameQuestion(r.event, ask))
@@ -266,11 +337,11 @@ function mergeAsks(s: SessionState, saved: SavedAsk[], now: number): SessionStat
   });
   const next = { ...s, asks, saved: same(s.saved, saved) ? s.saved : saved };
   for (const x of next.saved) {
-    if (claimed.has(x.eventId) || now - x.createdAt > RECOVER_MS || hasTrace(s.nodes, x.eventId) || askedAgain(next, x)) continue;
+    if (claimed.has(x.eventId) || now - x.createdAt > RECOVER_MS || hasTrace(s.nodes, x.eventId) || next.shown.includes(x.eventId) || askedAgain(next, x)) continue;
     const { nodeId, selection, preset, question, source } = x;
     asks.push({
       key: x.eventId, event: { nodeId, selection, preset, question, source }, eventId: x.eventId, at: x.createdAt,
-      phase: "recovering", statusLine: null, plan: null, nodeIds: [], error: null,
+      phase: "recovering", statusLine: null, plan: null, nodeIds: [], shown: false, error: null,
     });
   }
   return next;
@@ -278,9 +349,8 @@ function mergeAsks(s: SessionState, saved: SavedAsk[], now: number): SessionStat
 
 /** Keeps the old objects when nothing changed: new tokens would make every slide load again. */
 function mergeInfo(old: SessionState["info"], view: SessionView): SessionState["info"] {
-  const info: NonNullable<SessionState["info"]> & { nodes?: unknown; asks?: unknown } = { ...view };
-  delete info.nodes;
-  delete info.asks;
+  const info: NonNullable<SessionState["info"]> & Partial<SessionView> = { ...view };
+  for (const own of ["nodes", "asks", "lessons", "places", "prefs"] as const) delete info[own];
   if (!old) return info;
   return same(old, info) ? old : { ...info, tokens: same(old.tokens, info.tokens) ? old.tokens : info.tokens };
 }
@@ -321,6 +391,9 @@ function merge(s: SessionState, view: SessionView, now: number): SessionState {
   );
   let next: SessionState = mergeAsks({ ...s, info, nodes, live }, view.asks, now);
   for (const node of settled) next = slideSettled(next, node);
+  for (const lesson of view.lessons ?? []) if (lesson.status !== "failed") next = teach(next, { type: "lesson", lesson }, now);
+  /** A question whose connection broke may have been answered with new steps in the lesson. */
+  const grew = (id: string) => !!s.loop.lessons[id]?.id && (next.loop.lessons[id]?.version ?? 0) > s.loop.lessons[id].version;
 
   // Questions whose connection broke find their results here. A slide made from an answer shares its event.
   const promoted = new Set(nodes.flatMap((n) => n.answers.map((a) => a.promotedNodeId)));
@@ -330,22 +403,33 @@ function merge(s: SessionState, view: SessionView, now: number): SessionState {
       if (r.phase !== "recovering" || !r.eventId) return r;
       const mine = nodes.filter((n) => n.eventId === r.eventId && n.kind === "branch" && !promoted.has(n.id));
       const answers = nodes.flatMap((n) => n.answers.filter((a) => a.eventId === r.eventId));
-      const found = mine.length + answers.length > 0;
+      const shown = !!r.shown || grew(r.event.nodeId);
+      const found = mine.length + answers.length > 0 || shown;
       const open = mine.some((n) => n.status === "pending") || answers.some((a) => a.status === "streaming");
-      return { ...r, nodeIds: [...new Set([...r.nodeIds, ...mine.map((n) => n.id)])], phase: found && !open ? "done" : r.phase };
+      return { ...r, nodeIds: [...new Set([...r.nodeIds, ...mine.map((n) => n.id)])], shown, phase: found && !open ? "done" : r.phase };
     }),
   };
-  return next;
+  const late = next.asks.filter((r) => r.shown && r.eventId && !next.shown.includes(r.eventId)).map((r) => r.eventId!);
+  return late.length ? { ...next, shown: [...next.shown, ...late] } : next;
 }
 
-function step(s: SessionState, a: Action): SessionState {
+function step(s: SessionState, a: Action, now: number): SessionState {
   switch (a.type) {
     case "loaded": {
       if (s.status === "ready") return merge(s, a.view, a.now);
       const { nodes } = a.view;
       const start = nodes.find((n) => n.id === a.at)
         ?? nodes.filter((n) => n.kind === "trunk").sort((x, y) => x.order - y.order)[0];
-      const opened: SessionState = { ...s, status: "ready", info: mergeInfo(null, a.view), nodes, currentId: start?.id ?? null };
+      const { lessons = [], places = [], prefs = DEFAULT_PREFS } = a.view;
+      const memory = a.memory ?? null;
+      const opened: SessionState = {
+        ...s, status: "ready", info: mergeInfo(null, a.view), nodes, currentId: start?.id ?? null, prefs, shown: memory?.shown ?? [],
+        loop: loop(s.loop, {
+          type: "opened", nodeId: start?.id ?? null, teaching: prefs.teaching, lessons, places, memory,
+          // Nobody has been here before, so teaching can start by itself.
+          fresh: !a.at && !memory && !places.length,
+        }, contextOf({ nodes, checking: s.checking }, a.now)),
+      };
       return mergeAsks(opened, a.view.asks, a.now);
     }
     case "loadFailed":
@@ -355,16 +439,15 @@ function step(s: SessionState, a: Action): SessionState {
 
     case "goto": {
       if (!find(s, a.nodeId)) return s;
-      if (a.nodeId === s.currentId) return s;
-      // A card stays open while it's still working, and when the student comes back to the slide it's about.
-      const run = s.asks.find((r) => r.key === s.reply);
-      const keep = (run && isUnfinished(run)) || replyNode(s) === a.nodeId;
-      const next = { ...s, currentId: a.nodeId, popover: null, pen: null, answersOpen: false, reply: keep ? s.reply : null };
-      // One of its slides is open now, or the question was asked on this slide and its marker is in view.
-      const marked = new Set([...s.asks.map((r) => ({ key: r.key, ...r.event })), ...s.saved.map((x) => ({ key: x.eventId, ...x }))]
-        .filter((x) => x.nodeId === a.nodeId && x.selection.bbox).map((x) => x.key));
-      return markRead(next, (n) => n.slides.includes(a.nodeId) || marked.has(n.key));
+      return teach(a.teach && a.nodeId === s.currentId ? clearSlide(s) : s, { type: "goto", nodeId: a.nodeId, teach: !!a.teach }, now);
     }
+    case "teach":
+      // "Next" and "back" always work, whatever lies over the slide.
+      return teach(s.loop.teaching && (a.what.type === "next" || a.what.type === "back") ? clearSlide(s) : s, a.what, now);
+    case "prefs":
+      return teach({ ...s, prefs: a.prefs }, { type: "teaching", on: a.prefs.teaching }, now);
+    case "decline":
+      return { ...s, declined: withId(s.declined, a.key) };
     case "select":
       if (!s.currentId) return s;
       return { ...s, popover: { nodeId: s.currentId, selection: a.selection }, pen: a.selection.strokes ?? null, reply: null, answersOpen: false };
@@ -400,7 +483,8 @@ function step(s: SessionState, a: Action): SessionState {
       if (s.popover) return closeQuestion(s);
       if (s.pen) return { ...s, pen: null };
       if (s.answersOpen) return { ...s, answersOpen: false };
-      if (s.reply && !s.chatOpen && replyNode(s) === s.currentId) return { ...s, reply: null };
+      if (hasCard(s)) return { ...s, reply: null };
+      if (s.settingsOpen) return { ...s, settingsOpen: false };
       if (speaking(s).length) return setNews(s, "unread", (n) => n.state === "new");
       if (s.treeOpen) return { ...s, treeOpen: false };
       if (s.chatOpen) return toggleChat(s, false);
@@ -415,7 +499,7 @@ function step(s: SessionState, a: Action): SessionState {
     case "asked": {
       const run: AskRun = {
         key: a.key, event: a.event, eventId: null, at: a.at, phase: "sending", statusLine: null, plan: null,
-        nodeIds: [], error: null,
+        nodeIds: [], shown: false, error: null,
       };
       // A failed question makes way for its second try, unless part of it did arrive.
       const replaced = (r: AskRun) => r.key === a.replaces && !(r.eventId && hasTrace(s.nodes, r.eventId));
@@ -432,7 +516,7 @@ function step(s: SessionState, a: Action): SessionState {
       return patchRun(s, a.key, (r) => ({ event: { ...r.event, selection: a.selection } }));
     case "stream": {
       const run = s.asks.find((r) => r.key === a.key);
-      return run ? applyStream(s, run, a.event) : s;
+      return run ? applyStream(s, run, a.event, now) : s;
     }
     case "askFailed":
       return patchRun(s, a.key, () => ({ phase: "failed", error: a.reason }));
@@ -484,9 +568,9 @@ function step(s: SessionState, a: Action): SessionState {
   }
 }
 
-/** The rules above, and then: has anything finished that the student should hear about? Only a "goto" ever changes the slide. */
-export function reduce(s: SessionState, a: Action): SessionState {
-  return tell(s, step(s, a));
+/** The rules above, and then: has anything finished that the student should hear about? Only the loop ever changes the slide. */
+export function reduce(s: SessionState, a: Action, now = Date.now()): SessionState {
+  return inform(s, tell(s, step(s, a, now)), now);
 }
 
 /* ---------- what's new ---------- */
@@ -544,7 +628,7 @@ function tell(before: SessionState, after: SessionState): SessionState {
     const add = (kind: News["kind"], slides: string[] = []) => {
       // Right in front of the student: its card, its place in the chat, or the slide itself.
       const focused = after.reply === x.key && (after.chatOpen || after.currentId === x.nodeId);
-      const shown = kind === "answer" ? [] : kind === "slides" ? slides : all.map((c) => c.nodeId);
+      const shown = kind === "answer" ? [] : kind === "shown" ? [x.nodeId] : kind === "slides" ? slides : all.map((c) => c.nodeId);
       if (focused || shown.includes(after.currentId)) return;
       const by = x.ask.selection.bbox && x.nodeId === after.currentId ? "marker" : "companion";
       news.push({
@@ -556,6 +640,7 @@ function tell(before: SessionState, after: SessionState): SessionState {
     };
 
     if (x.answer?.status === "ready" && was.answer?.status !== "ready") add("answer");
+    if (x.shown && !was.shown) add("shown");
     const mine = all.flatMap((c) => (c.nodeId && fresh.has(c.nodeId) ? [c.nodeId] : []));
     const complete = !all.some((c) => c.status === "pending") && (!x.run || !!x.run.plan || !isUnfinished(x.run));
     if (mine.length && complete) {
@@ -571,7 +656,7 @@ function tell(before: SessionState, after: SessionState): SessionState {
 /** Several things at once are one message: a line per kind, each about everything of that kind. */
 export interface NewsLine { kind: News["kind"]; items: News[]; slides: string[] }
 export function combine(news: News[]): NewsLine[] {
-  return (["answer", "slides", "failed"] as const).flatMap((kind) => {
+  return (["answer", "shown", "slides", "failed"] as const).flatMap((kind) => {
     const items = news.filter((n) => n.kind === kind);
     return items.length ? [{ kind, items, slides: [...new Set(items.flatMap((n) => n.slides))] }] : [];
   });
@@ -596,11 +681,13 @@ export interface Exchange {
   run: AskRun | null;
   answer: Answer | null;
   cards: SlideCard[];
+  /** The companion shows the answer on the slide itself. */
+  shown?: boolean;
   /** The slide made from the answer, with "Make this a slide". */
   promoted: SlideCard | null;
 }
 
-type ExchangeInput = Pick<SessionState, "nodes" | "asks" | "saved" | "checking" | "promoting">;
+type ExchangeInput = Pick<SessionState, "nodes" | "asks" | "saved" | "checking" | "promoting" | "shown">;
 
 const card = (s: ExchangeInput, n: TreeNode): SlideCard =>
   ({ key: n.id, title: n.title, label: n.label, nodeId: n.id, status: shownStatus(s, n) });
@@ -644,13 +731,13 @@ export function exchanges(s: ExchangeInput): Exchange[] {
 
   const followed = new Set(s.asks.map((r) => r.eventId));
   const list = s.asks.map((run): Exchange => ({
-    key: run.key, nodeId: run.event.nodeId, at: run.at, ask: run.event, run, ...answerTo(run.eventId), cards: runCards(s, run),
+    key: run.key, nodeId: run.event.nodeId, at: run.at, ask: run.event, run, ...answerTo(run.eventId), cards: runCards(s, run), shown: !!run.shown,
   }));
   for (const x of s.saved) {
     if (followed.has(x.eventId) || askedAgain(s, x)) continue;
     const { nodeId, selection, preset, question, source } = x;
     list.push({
-      key: x.eventId, nodeId, at: x.createdAt, ask: { nodeId, selection, preset, question, source }, run: null, ...answerTo(x.eventId),
+      key: x.eventId, nodeId, at: x.createdAt, ask: { nodeId, selection, preset, question, source }, run: null, ...answerTo(x.eventId), shown: s.shown.includes(x.eventId),
       cards: s.nodes.filter((n) => n.kind === "branch" && n.eventId === x.eventId && !promoted.has(n.id))
         .sort((a, b) => a.order - b.order).map((n) => card(s, n)),
     });
@@ -666,7 +753,7 @@ const isOpen = (x: Exchange) =>
 
 /** How a question stands, for its marker. `slides` is how many are being built, or are ready. */
 export interface Outcome {
-  state: "working" | "answerReady" | "building" | "slidesReady" | "failed";
+  state: "working" | "answerReady" | "shown" | "building" | "slidesReady" | "failed";
   slides: number;
   /** The answer can be read, whatever the slides are doing. */
   answered: boolean;
@@ -679,23 +766,35 @@ export function outcome(x: Exchange): Outcome {
   if (isOpen(x)) return { state: "working", slides: 0, answered };
   if (x.run?.phase === "failed") return { state: "failed", slides: 0, answered };
   if (count("ready")) return { state: "slidesReady", slides: count("ready"), answered };
-  return { state: answered ? "answerReady" : "failed", slides: 0, answered };
+  return { state: answered ? "answerReady" : x.shown ? "shown" : "failed", slides: 0, answered };
 }
 
 /** The kinds of result there are. A new kind in lib/interactions.ts shows up here by itself. */
-export type OutputKind = PresetOutput["kind"];
+export type OutputKind = PresetOutput["kind"] | "show";
 
 /** A chip on its own settles what comes back. Once words are typed, that's for the router to say. */
-const presetKind = (ask: AskEvent): OutputKind | null => (ask.preset && !needsRouter(ask) ? PRESET_OUTPUT[ask.preset].kind : null);
+function presetKind(ask: AskEvent): OutputKind | null {
+  // So does a format the student picked.
+  if (ask.format) return FORMAT_INFO[ask.format].template ? "slide" : ask.format === "show" ? "show" : "text";
+  return ask.preset && !needsRouter(ask) ? PRESET_OUTPUT[ask.preset].kind : null;
+}
 
 /** What this question gives back, or is going to. Empty while nobody knows yet. */
-export function outputKinds({ ask, run, answer, cards, promoted }: Exchange): OutputKind[] {
+export function outputKinds({ ask, run, answer, cards, shown, promoted }: Exchange): OutputKind[] {
   const planned = run?.plan?.actions.map((a) => a.type) ?? [];
   const promised = run && !run.plan ? presetKind(ask) : null;
   const kinds: OutputKind[] = [];
   if (answer || planned.includes("answer") || promised === "text") kinds.push("text");
+  if (shown || planned.includes("show") || promised === "show") kinds.push("show");
   if (cards.length || promoted || planned.includes("slides") || promised === "slide") kinds.push("slide");
   return kinds;
+}
+
+/** The formats the companion offers for the last question, once its short answer is there. Any new question takes the offer away. */
+export function openOffer(list: Exchange[], declined: string[]): { x: Exchange; offer: Offer } | null {
+  const x = list.at(-1);
+  const offer = x?.run?.plan?.actions.find((a) => a.type === "offer");
+  return x && offer && x.run?.phase === "done" && !declined.includes(x.key) ? { x, offer } : null;
 }
 
 /** The tree as the student should see it: slides in their hidden render still count as pending. */
@@ -753,11 +852,17 @@ export interface SessionStore {
   ask(event: AskEvent, replaces?: string, seen?: Promise<Partial<Selection>>): void;
   /** Has a picture made of the slide with this spot marked. Comes back empty when that doesn't work: words alone will do. */
   look(nodeId: string, selection: Selection, frame: FrameHandle): Promise<Partial<Selection>>;
+  frame(nodeId: string): FrameHandle | null;
   /** A slide frame has finished loading this html, hidden or on screen. */
   report(nodeId: string, html: string, report: FrameReport): void;
   retry(nodeId: string): void;
   promote(answerId: string): void;
   refresh(): void;
+  /** Something for the teaching loop: a press, a tap, a move in a game. */
+  teach(what: LoopAction): void;
+  /** The frame of a slide, as soon as there is one, also a hidden one. null when it goes. */
+  attach(nodeId: string, frame: FrameHandle | null): void;
+  setPrefs(changes: Partial<Prefs>): void;
 }
 
 export function createSessionStore(sessionId: string): SessionStore {
@@ -765,6 +870,20 @@ export function createSessionStore(sessionId: string): SessionStore {
   const listeners = new Set<() => void>();
   const path = `/api/sessions/${encodeURIComponent(sessionId)}`;
   let stopped = false;
+
+  const teaching = createTeaching({
+    sessionId,
+    get: () => ({ loop: state.loop, context: contextOf(state, Date.now()), shown: state.shown, talking: speaking(state).length > 0 }),
+    act: (what) => dispatch({ type: "teach", what }),
+    connect(abort, nodeId) {
+      const isWaitedFor = () => nodeId === state.loop.nodeId;
+      if (isWaitedFor()) freeConnection();
+      else if (streams.length >= MAX_STREAMS) return null;
+      const stream: Stream = { key: `lesson:${nodeId}`, abort, canWait: () => !isWaitedFor() };
+      streams.push(stream);
+      return () => disconnect(stream);
+    },
+  });
 
   async function api<T>(url: string, body?: unknown): Promise<T> {
     const res = await fetch(url, body === undefined
@@ -784,6 +903,7 @@ export function createSessionStore(sessionId: string): SessionStore {
     if (action.type === "checked" && before.checking.includes(action.nodeId)) reportShown(action.nodeId);
     for (const l of listeners) l();
     schedulePoll();
+    teaching.update();
   }
 
   /* the tree */
@@ -791,7 +911,7 @@ export function createSessionStore(sessionId: string): SessionStore {
   async function load() {
     try {
       const view = await api<SessionView>(`${path}/tree`);
-      dispatch({ type: "loaded", view, at: readPosition(sessionId), now: Date.now() });
+      dispatch({ type: "loaded", view, at: readPosition(sessionId), now: Date.now(), memory: readMemory(sessionId) });
     } catch {
       dispatch({ type: "loadFailed" });
     }
@@ -820,13 +940,31 @@ export function createSessionStore(sessionId: string): SessionStore {
 
   /* asking */
 
-  const streams: { key: string; abort: AbortController }[] = [];
-  /** Past the limit, the oldest question is followed through the session, as after a lost connection. */
+  interface Stream { key: string; abort: AbortController; /** A lesson nobody is waiting for yet. */ canWait?: () => boolean }
+  const streams: Stream[] = [];
+  /** Past the limit, a lesson written ahead waits. Then the oldest question is followed through the session, as after a lost connection. */
   function freeConnection() {
     const open = streams.filter((x) => !x.abort.signal.aborted);
     if (open.length < MAX_STREAMS) return;
-    const accepted = open.find(({ key }) => state.asks.some((r) => r.key === key && r.eventId));
-    accepted?.abort.abort();
+    const spare = open.find((x) => x.canWait?.()) ?? open.find(({ key }) => state.asks.some((r) => r.key === key && r.eventId));
+    spare?.abort.abort();
+  }
+  function disconnect(stream: Stream) {
+    const i = streams.indexOf(stream);
+    if (i >= 0) streams.splice(i, 1);
+    teaching.retry();
+  }
+
+  /** Where the teaching stands on this slide, so that the answer can become part of it. */
+  function standsAt({ nodeId }: AskEvent): Pick<AskEvent, "lesson" | "targets"> {
+    const { teaching: on, lessons, targets } = state.loop;
+    if (!on) return {};
+    const step = nodeId === state.currentId && currentStep(state.loop);
+    const { id: lessonId, version } = lessons[nodeId] ?? {};
+    return {
+      ...(step && lessonId && version !== undefined && { lesson: { lessonId, version, stepId: step.id } }),
+      ...(targets[nodeId] && { targets: targets[nodeId].map(({ n, kind, text }) => ({ n, kind, text })) }),
+    };
   }
 
   async function look(nodeId: string, { kind, bbox, strokes, text }: Selection, frame: FrameHandle): Promise<Partial<Selection>> {
@@ -840,6 +978,7 @@ export function createSessionStore(sessionId: string): SessionStore {
 
   async function ask(event: AskEvent, replaces?: string, seen?: Promise<Partial<Selection>>) {
     const key = `ask:${crypto.randomUUID()}`;
+    const stands = standsAt(event);
     dispatch({ type: "asked", key, event, at: Date.now(), replaces });
 
     // Words arrive far faster than anyone reads, so they're merged; every other event goes straight
@@ -868,13 +1007,13 @@ export function createSessionStore(sessionId: string): SessionStore {
       dispatch({ type: "seen", key, selection: event.selection });
     }
     freeConnection();
-    const stream = { key, abort: new AbortController() };
+    const stream: Stream = { key, abort: new AbortController() };
     streams.push(stream);
     const closed = () => {
-      streams.splice(streams.indexOf(stream), 1);
       flush();
+      disconnect(stream);
     };
-    streamAsk(sessionId, event, { onEvent, signal: stream.abort.signal }).then(closed, (err: unknown) => {
+    streamAsk(sessionId, { ...event, ...stands }, { onEvent, signal: stream.abort.signal }).then(closed, (err: unknown) => {
       closed();
       const kind = err instanceof AskError ? err.kind : "rejected";
       if (kind === "lost") {
@@ -963,6 +1102,13 @@ export function createSessionStore(sessionId: string): SessionStore {
     dispatch({ type: "refreshing", on: false });
   }
 
+  function setPrefs(changes: Partial<Prefs>) {
+    const prefs = { ...state.prefs, ...changes };
+    dispatch({ type: "prefs", prefs });
+    // When the server can't be reached, the switch still counts for this visit.
+    void fetch("/api/prefs", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(prefs) }).catch(() => {});
+  }
+
   return {
     getState: () => state,
     subscribe(listener) {
@@ -972,14 +1118,19 @@ export function createSessionStore(sessionId: string): SessionStore {
     dispatch,
     start() {
       stopped = false;
+      teaching.start();
       void load();
       return () => {
         stopped = true;
+        teaching.stop();
         if (pollTimer) clearTimeout(pollTimer);
         pollTimer = null;
       };
     },
-    load, report, look,
+    load, report, look, setPrefs,
+    teach: (what) => dispatch({ type: "teach", what }),
+    attach: teaching.attach,
+    frame: teaching.frame,
     ask: (event, replaces, seen) => void ask(event, replaces, seen),
     retry: (id) => void retry(id),
     promote: (id) => void promote(id),

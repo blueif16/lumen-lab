@@ -18,6 +18,7 @@ const PATHS = {
   close: "m5 5 10 10M15 5 5 15",
   courses: "M3 4h5v5H3zM12 4h5v5h-5zM3 12h5v5H3zM12 12h5v5h-5z",
   fullscreen: "M3 7.5V3h4.5M12.5 3H17v4.5M17 12.5V17h-4.5M7.5 17H3v-4.5",
+  settings: "M3 6h7M14 6h3M12 4v4M3 14h3M10 14h7M8 12v4",
   window: "M7.5 3v4.5H3M17 7.5h-4.5V3M12.5 17v-4.5H17M3 12.5h4.5V17",
 } as const;
 
@@ -46,6 +47,7 @@ const BUTTONS = {
   quiet: "bg-soft text-ink hover:bg-line disabled:text-ink-dim",
   text: "bg-answer/20 text-ink hover:bg-answer/45",
   slide: "bg-slide/20 text-ink hover:bg-slide/45",
+  show: "bg-companion/20 text-ink hover:bg-companion/45",
 } as const;
 interface ButtonProps extends ComponentProps<"button"> { look?: keyof typeof BUTTONS; icon?: ReactNode }
 export function Button({ look = "quiet", icon, className, children, ...props }: ButtonProps) {

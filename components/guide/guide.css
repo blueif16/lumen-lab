@@ -1,0 +1,10 @@
+/* The marks are drawn in one go, just after the cursor has set off. */
+@keyframes guide-draw { from { stroke-dashoffset: 1; } }
+.guide-line { stroke-dasharray: 1; animation: guide-draw 400ms ease-out 180ms backwards; }
+/* Drawn by the tip itself, on its way from one thing to the other. */
+.guide-trace { animation: guide-draw 650ms ease-in-out 350ms backwards; }
+@keyframes guide-fade { from { opacity: 0; } }
+.guide-dim { animation: guide-fade 300ms ease-out; }
+.guide-words { animation: guide-fade 200ms ease-out; }
+.guide-words .md { font-size: inherit; line-height: 1.45; }
+@media (prefers-reduced-motion: reduce) { .guide-line, .guide-trace, .guide-dim, .guide-words { animation: none; } }

@@ -1,7 +1,8 @@
 "use client";
-// The study companion in the corner of the tray, and the short things it says. Its look is all in CompanionFace.
+// The companion as it was before it became a cursor on the slide. Only /design still shows it, and it can go with that.
 import { useEffect, useRef, useState } from "react";
 import { copy } from "@/lib/copy";
+import { ACT_LOOK, ACTION, textButton, wordsFor } from "@/components/guide/words";
 import type { Exchange, News, NewsLine } from "@/lib/client/session-store";
 import type { TreeNode } from "@/lib/types";
 import { CompanionFace } from "./CompanionFace";
@@ -11,22 +12,6 @@ import { cx } from "./ui";
 const readingMs = (lines: number) => 8000 + 4000 * lines;
 
 interface Known { talk: Exchange[]; nodes: TreeNode[] }
-
-export function wordsFor({ kind, items, slides }: NewsLine, { talk, nodes }: Known): string {
-  const { companion } = copy;
-  const askedOn = () => nodes.find((n) => n.id === talk.find((x) => x.key === items[0].key)?.nodeId)?.label ?? "";
-  if (kind === "answer") return items.length > 1 ? companion.answersReady(items.length) : companion.answerReady(askedOn());
-  if (kind === "failed") return items.length > 1 ? companion.failedMany(items.length) : companion.failed(askedOn());
-  const slide = nodes.find((n) => n.id === slides[0]);
-  return slides.length === 1 && slide ? companion.slideReady(slide.label, slide.title) : companion.slidesReady(slides.length);
-}
-
-export const ACTION: Record<News["kind"], string> = { answer: copy.companion.read, slides: copy.companion.open, failed: copy.ask.retry };
-
-/** The button has the colour of what it opens. */
-export const ACT_LOOK: Record<News["kind"], string> = { answer: "bg-answer hover:bg-answer/70", slides: "bg-slide hover:bg-slide/70", failed: "bg-you hover:bg-you/70" };
-
-export const textButton = "h-8 shrink-0 cursor-pointer rounded-md px-2 text-sm font-semibold text-ink hover:bg-soft";
 
 interface Props extends Known {
   lines: NewsLine[];

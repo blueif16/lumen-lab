@@ -311,7 +311,7 @@ function simulate(seed: number) {
     [2, () => act({ type: "teaching", on: false })],
     [12, () => act({ type: "teaching", on: true })],
     [2, () => act({ type: "away", on: !s.away })],
-    [2, () => act({ type: "touched" })],
+    [2, () => act({ type: "touched", onSlide: true })],
     [3, () => act({ type: "play", nodeId: s.nodeId!, play: { item: "x", right: true, tries: 1, got: 1, total: 1, done: d.chance(0.5) } })],
     [2, reload],
   ];

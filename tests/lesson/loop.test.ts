@@ -229,7 +229,7 @@ describe("the script", () => {
     expect(stayMs(boxed.s)).toBe(null);
     expect(boxed.do({ type: "time", stepId: "s1" }).at).toBe("n1 s1"); // a timer that was too late to stop
     expect(stayMs(boxed.do(box(false)).s)).toBe(null); // they go on when they're ready
-    expect(stayMs(me().do({ type: "touched" }).s)).toBe(null);
+    expect(stayMs(me().do({ type: "touched", onSlide: true }).s)).toBe(null);
     const away = me().do({ type: "away", on: true });
     expect(stayMs(away.s)).toBe(null);
     expect(stayMs(away.do({ type: "away", on: false }).s)).toBe(readingMs("Words of s1"));

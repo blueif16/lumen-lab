@@ -87,3 +87,8 @@ export function flatten(nodes: TreeNode[]): TreeRow[] {
   trunkOf(nodes).forEach((n, i, trunk) => visit(n, 0, [], i + 1, trunk.length));
   return rows;
 }
+
+/** The slide after this one, past the end of a branch as well: ↓ and the toolbar's arrow while the companion teaches. */
+export const slideAfter = (nodes: TreeNode[], id: string): string | null => nextId(nodes, id) ?? branchExit(nodes, id)?.next?.id ?? null;
+/** The one before it. The first slide of a branch has the slide it grew from. */
+export const slideBefore = (nodes: TreeNode[], id: string): string | null => prevId(nodes, id) ?? parentId(nodes, id);

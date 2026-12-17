@@ -1,11 +1,11 @@
 "use client";
 // The slide on screen, the ones a key press away, and the ones in their hidden render check: all mounted on top of each
 // other, with one showing. Moving only changes which one that is, so it's instant and nothing loads again.
-import { memo, useCallback, useMemo, useState, type Ref } from "react";
+import { memo, useCallback, useMemo, useState } from "react";
 import { SlideFrame, type FrameHandle } from "@/components/frame/SlideFrame";
 import { branchExit, childrenOf, nextId, parentId, prevId } from "@/lib/client/tree";
 import type { SessionStore } from "@/lib/client/session-store";
-import type { BBox, FrameSelection, StyleTokens, TreeNode } from "@/lib/types";
+import type { BBox, FrameSelection, FrameTap, StyleTokens, TreeNode } from "@/lib/types";
 import { cx } from "./ui";
 
 interface LayerProps {
@@ -14,25 +14,33 @@ interface LayerProps {
   tokens: StyleTokens;
   visible: boolean;
   highlight: BBox | null;
-  frame?: Ref<FrameHandle>;
-  onKey: (key: string) => void;
+  onKey: (key: string, repeat: boolean) => void;
+  /** null: a tap asks about what's there, like any other selection. */
+  onTap: ((tap: FrameTap) => void) | null;
   onLoaded: () => void;
 }
 
-const Layer = memo(function Layer({ store, node, tokens, visible, highlight, frame, onKey, onLoaded }: LayerProps) {
+const Layer = memo(function Layer({ store, node, tokens, visible, highlight, onKey, onTap, onLoaded }: LayerProps) {
   const { id, html } = node;
+  // Hidden ones too: the companion wants to know what's on the next slide before the student gets there.
+  const frame = useCallback((handle: FrameHandle) => {
+    store.attach(id, handle);
+    return () => store.attach(id, null);
+  }, [store, id]);
   const onSelect = (selection: FrameSelection | null) => store.dispatch(selection ? { type: "select", selection } : { type: "unselect" });
   return (
     // Hidden with opacity: a frame that is off the screen or display:none is paused by the browser and can't be checked.
     <div inert={!visible} className={cx("absolute inset-0", visible ? "z-10" : "pointer-events-none z-0 opacity-0")}>
       <SlideFrame ref={frame} html={html} source={node.kind === "trunk" ? "upload" : "generated"} tokens={tokens} title={node.title}
-        interactive={visible} highlight={highlight} onSelect={onSelect} onKey={onKey}
+        interactive={visible} highlight={highlight} onSelect={onSelect} onKey={onKey} onTap={onTap ?? undefined}
+        onTargets={(targets) => store.teach({ type: "targets", nodeId: id, targets })} onTouch={() => store.teach({ type: "touched", onSlide: true })}
+        onPlay={(play) => store.teach({ type: "play", nodeId: id, play })}
         onReport={(report) => { onLoaded(); store.report(id, html, report); }} />
     </div>
   );
 }, (a, b) =>
   a.node.id === b.node.id && a.node.html === b.node.html && a.node.title === b.node.title && a.visible === b.visible &&
-  a.highlight === b.highlight && a.frame === b.frame && a.tokens === b.tokens && a.onKey === b.onKey && a.onLoaded === b.onLoaded);
+  a.highlight === b.highlight && a.tokens === b.tokens && a.onKey === b.onKey && a.onTap === b.onTap && a.onLoaded === b.onLoaded);
 
 interface Props {
   store: SessionStore;
@@ -44,12 +52,11 @@ interface Props {
   show: boolean;
   tokens: StyleTokens;
   highlight: BBox | null;
-  /** Gets the slide on screen. */
-  frame: Ref<FrameHandle>;
-  onKey: (key: string) => void;
+  onKey: LayerProps["onKey"];
+  onTap: LayerProps["onTap"];
 }
 
-export function SlideStack({ store, nodes, checking, currentId, show, tokens, highlight, frame, onKey }: Props) {
+export function SlideStack({ store, nodes, checking, currentId, show, tokens, highlight, onKey, onTap }: Props) {
   // The first slide gets the machine to itself; its neighbours load once it's up.
   const [started, setStarted] = useState(false);
   const onLoaded = useCallback(() => setStarted(true), []);
@@ -68,7 +75,7 @@ export function SlideStack({ store, nodes, checking, currentId, show, tokens, hi
     const visible = show && node.id === currentId;
     return (
       <Layer key={node.id} store={store} node={node} tokens={tokens} visible={visible}
-        highlight={visible ? highlight : null} frame={visible ? frame : undefined} onKey={onKey} onLoaded={onLoaded} />
+        highlight={visible ? highlight : null} onKey={onKey} onTap={onTap} onLoaded={onLoaded} />
     );
   });
 }

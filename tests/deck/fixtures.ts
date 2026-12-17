@@ -23,5 +23,7 @@ export const savedAsk = (eventId: string, nodeId: string, patch: Partial<SavedAs
 });
 
 export const view = (nodes: TreeNode[], patch: Partial<SessionView> = {}): SessionView => ({
-  id: "s", courseId: "c", courseTitle: "Course", packVersion: 1, updateAvailable: false, tokens: DEFAULT_TOKENS, nodes, asks: [], ...patch,
+  id: "s", courseId: "c", courseTitle: "Course", packVersion: 1, updateAvailable: false, tokens: DEFAULT_TOKENS, nodes, asks: [],
+  // Without teaching, unless a test is about it: then the deck only does what the student asks for.
+  prefs: { teaching: false, off: [] }, ...patch,
 });

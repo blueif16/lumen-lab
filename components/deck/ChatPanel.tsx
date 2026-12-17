@@ -1,12 +1,12 @@
 "use client";
 import { Fragment, useEffect, useLayoutEffect, useRef, type RefObject } from "react";
+import { Mascot } from "@/components/guide/Mascot";
+import { ACTION, textButton, wordsFor } from "@/components/guide/words";
 import { copy } from "@/lib/copy";
 import { combine, useStore, type Exchange, type News, type SessionStore } from "@/lib/client/session-store";
 import type { TreeNode } from "@/lib/types";
 import { AnswerText, ExchangeFooter, keepScrollKeys } from "./AnswerCard";
 import { TextBox } from "./AskPopover";
-import { ACTION, textButton, wordsFor } from "./Companion";
-import { CompanionFace } from "./CompanionFace";
 import { followEnd } from "./follow";
 import { SlideCards } from "./PlanStatus";
 import { aboutWhat, Button, CloseButton, cx, Question } from "./ui";
@@ -17,13 +17,16 @@ interface Props {
   news: News[];
   nodes: TreeNode[];
   current: TreeNode;
+  /** A slide that was made for them. */
   onOpen: (nodeId: string) => void;
+  /** The slide a question was asked on. */
+  onJump: (nodeId: string) => void;
   onNews: (news: News) => void;
   onSend: (question: string) => void;
   home: RefObject<HTMLElement | null>;
 }
 
-export function ChatPanel({ store, list, news, nodes, current, onOpen, onNews, onSend, home }: Props) {
+export function ChatPanel({ store, list, news, nodes, current, onOpen, onJump, onNews, onSend, home }: Props) {
   const draft = useStore(store, (s) => s.draft.chat);
   const focused = useStore(store, (s) => s.reply);
   const panel = useRef<HTMLElement>(null);
@@ -65,7 +68,7 @@ export function ChatPanel({ store, list, news, nodes, current, onOpen, onNews, o
               <Fragment key={x.key}>
                 <article id={`exchange-${x.key}`} className="border-b border-line px-5 py-4">
                   {on && (
-                    <button type="button" onClick={() => onOpen(on.id)}
+                    <button type="button" onClick={() => onJump(on.id)}
                       className={cx("cursor-pointer text-[13px] text-ink-dim hover:underline", on.id === current.id && "font-semibold")}>
                       {copy.chat.onSlide(on.label)}
                     </button>
@@ -78,7 +81,7 @@ export function ChatPanel({ store, list, news, nodes, current, onOpen, onNews, o
                 </article>
                 {news.filter((n) => n.by === "companion" && n.after === x.key).map((n) => (
                   <div key={n.id} data-news={n.kind} className="flex items-center gap-2.5 border-b border-line bg-soft py-2 pl-4 pr-3">
-                    <CompanionFace mood="idle" size={26} />
+                    <Mascot face="attentive" size={28} />
                     <p className="min-w-0 flex-1 text-sm leading-snug [overflow-wrap:anywhere]">{wordsFor(combine([n])[0], { talk: list, nodes })}</p>
                     <button type="button" onClick={() => onNews(n)} className={textButton}>{ACTION[n.kind]}</button>
                   </div>

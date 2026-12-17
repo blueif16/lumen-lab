@@ -2,6 +2,7 @@
 // Every spot the student asked about stays marked: a line under the words, and a tab beside it in the slide's margin that
 // shows how the question stands. Either one opens what came of it.
 import { Fragment, useMemo } from "react";
+import { words as own } from "@/components/guide/words";
 import { copy } from "@/lib/copy";
 import { outcome, outputKinds, slidesOf, type Exchange, type News, type OutputKind, type Outcome } from "@/lib/client/session-store";
 import { inkPath } from "@/lib/ink";
@@ -19,7 +20,7 @@ const COUNT = 11;
 export function markerWords({ state, slides, answered }: Outcome): string {
   const { marker } = copy;
   const words = {
-    working: marker.working, answerReady: marker.answerReady, building: marker.building(slides),
+    working: marker.working, answerReady: marker.answerReady, shown: own.markerShown, building: marker.building(slides),
     slidesReady: marker.slidesReady(slides), failed: marker.failed,
   }[state];
   return answered && (state === "building" || state === "slidesReady") ? `${marker.answerReady}. ${words}` : words;
@@ -29,6 +30,7 @@ const question = ({ ask }: Exchange) => [ask.preset && copy.presets[ask.preset],
 
 function iconState(x: Exchange, kind: OutputKind, failed: boolean): TreeNode["status"] {
   if (failed) return "failed";
+  if (kind === "show") return x.shown ? "ready" : "pending";
   if (kind === "text") return x.answer?.status === "ready" ? "ready" : x.answer?.status === "failed" ? "failed" : "pending";
   const all = slidesOf(x).map((c) => c.status);
   return all.includes("pending") ? "pending" : all.includes("ready") ? "ready" : "failed";
@@ -68,7 +70,7 @@ export function Markers({ list, stage, margin, openKey, onPick }: Props) {
     <div className="pointer-events-none absolute inset-0 z-10">
       {tabs.map(({ x, now, kinds, count, anchor, place }) => {
         const failed = now.state === "failed";
-        const ready = now.state === "answerReady" || now.state === "slidesReady";
+        const result = ({ answerReady: "text", shown: "show", slidesReady: "slide", working: null, building: null, failed: null } as const)[now.state];
         const words = markerWords(now);
         return (
           <Fragment key={x.key}>
@@ -95,11 +97,11 @@ export function Markers({ list, stage, margin, openKey, onPick }: Props) {
               <svg aria-hidden data-spot viewBox={`0 0 ${CANVAS.width} ${CANVAS.height}`} fill="none" strokeLinecap="round" strokeLinejoin="round"
                 style={{ left: slide.x, top: slide.y, width: slide.w, height: slide.h }} className="spot-ink absolute">
                 <path d={inkPath(x.ask.selection.strokes)} vectorEffect="non-scaling-stroke" strokeWidth={3} pointerEvents="stroke" onClick={() => onPick(x.key)}
-                  className={cx("cursor-pointer", ready ? TONE[now.state === "answerReady" ? "text" : "slide"].line : failed ? "stroke-failed" : "stroke-you motion-safe:animate-pulse")} />
+                  className={cx("cursor-pointer", result ? TONE[result].line : failed ? "stroke-failed" : "stroke-you motion-safe:animate-pulse")} />
               </svg>
             ) : <><span aria-hidden data-spot onClick={() => onPick(x.key)} style={{ left: anchor.x, top: anchor.y + anchor.h - 2, width: anchor.w }}
               className="spot pointer-events-auto absolute h-[7px] cursor-pointer">
-              <span className={cx("block h-[2.5px] rounded-full", ready ? TONE[now.state === "answerReady" ? "text" : "slide"].fill : failed ? "bg-failed" : "bg-you motion-safe:animate-pulse")} />
+              <span className={cx("block h-[2.5px] rounded-full", result ? TONE[result].fill : failed ? "bg-failed" : "bg-you motion-safe:animate-pulse")} />
             </span>
             <span aria-hidden className="spot-box" style={{ left: anchor.x - 4, top: anchor.y - 3, width: anchor.w + 8, height: anchor.h + 6 }} /></>}
           </Fragment>
@@ -114,6 +116,6 @@ export function MarkerVoice({ news }: { news: News[] }) {
   const last = news.at(-1);
   const { marker } = copy;
   const words = last?.by === "marker"
-    ? { answer: marker.answerReady, slides: marker.slidesReady(last.slides.length), failed: marker.failed }[last.kind] : null;
+    ? { answer: marker.answerReady, shown: own.markerShown, slides: marker.slidesReady(last.slides.length), failed: marker.failed }[last.kind] : null;
   return <div role="status" className="sr-only">{words && <span key={last!.id}>{words}</span>}</div>;
 }

@@ -1,6 +1,6 @@
 // POST an AskEvent and read the Server-Sent Events that come back on the same response.
 // EventSource can't POST, so the body is parsed here by hand.
-import type { AskEvent, AskStreamEvent } from "../types";
+import type { AskEvent, AskStreamEvent, LessonRequest, LessonStreamEvent } from "../types";
 
 export interface SseMessage {
   event: string;
@@ -92,6 +92,53 @@ export class AskError extends Error {
 /** Longer than any model timeout plus its retry. Silence past this means the connection is dead. */
 const SILENCE_MS = 45_000;
 
+interface PostOptions {
+  /** Says whether this was the last one. */
+  onMessage: (m: SseMessage) => boolean;
+  signal?: AbortSignal;
+  fetch?: typeof fetch;
+  silenceMs?: number;
+}
+/** POSTs, and reads the events until the last one. Resolves to the status and whether that one came. Throws when the connection breaks. */
+export async function postForEvents(url: string, body: unknown, { onMessage, signal, fetch: send = fetch, silenceMs = SILENCE_MS }: PostOptions): Promise<{ status: number; finished: boolean }> {
+  const abort = new AbortController();
+  const stop = () => abort.abort();
+  signal?.addEventListener("abort", stop);
+  if (signal?.aborted) stop();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const heard = () => {
+    clearTimeout(timer);
+    timer = setTimeout(stop, silenceMs);
+  };
+  try {
+    heard();
+    const res = await send(url, {
+      method: "POST",
+      headers: { "content-type": "application/json", accept: "text/event-stream" },
+      body: JSON.stringify(body),
+      signal: abort.signal,
+    });
+    if (!res.ok || !res.body) return { status: res.ok ? 502 : res.status, finished: false };
+    let finished = false;
+    const parser = createSseParser((m) => { if (!finished) finished = onMessage(m); });
+    const reader = res.body.getReader();
+    while (!finished) {
+      const { value, done: closed } = await reader.read();
+      if (closed) {
+        parser.end();
+        break;
+      }
+      heard();
+      parser.push(value);
+    }
+    void reader.cancel().catch(() => {});
+    return { status: res.status, finished };
+  } finally {
+    signal?.removeEventListener("abort", stop);
+    clearTimeout(timer);
+  }
+}
+
 export interface AskStreamOptions {
   onEvent: (e: AskStreamEvent) => void;
   /** Stops listening. The server finishes the work all the same. */
@@ -101,56 +148,53 @@ export interface AskStreamOptions {
 }
 
 /** Resolves after `done`. Anything else throws an AskError. */
-export async function streamAsk(sessionId: string, ask: AskEvent, options: AskStreamOptions): Promise<void> {
-  const { onEvent, signal, fetch: send = fetch, silenceMs = SILENCE_MS } = options;
-  const abort = new AbortController();
-  const stop = () => abort.abort();
-  signal?.addEventListener("abort", stop);
+export async function streamAsk(sessionId: string, ask: AskEvent, { onEvent, ...options }: AskStreamOptions): Promise<void> {
   let accepted = false;
-  let done = false;
   const fail = (why: string) => new AskError(accepted ? "lost" : "rejected", why);
-
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const heard = () => {
-    clearTimeout(timer);
-    timer = setTimeout(stop, silenceMs);
+  const onMessage = (m: SseMessage) => {
+    const e = parseAskEvent(m);
+    if (!e) return false;
+    if (e.type === "accepted") accepted = true;
+    onEvent(e);
+    return e.type === "done";
   };
+  const { status, finished } = await postForEvents(`/api/sessions/${encodeURIComponent(sessionId)}/ask`, ask, { ...options, onMessage })
+    .catch((err: unknown) => { throw fail(err instanceof Error ? err.message : String(err)); });
+  if (status === 429) throw new AskError("tooMany", "Too many questions in one minute");
+  if (status >= 400) throw new AskError("rejected", `The server answered ${status}`);
+  if (!finished) throw fail("The connection closed before the work was finished");
+}
 
+/* ---------- lessons ---------- */
+
+const LESSON_TYPES: Record<LessonStreamEvent["type"], true> = { "lesson.started": true, "lesson.step": true, "lesson.ready": true, "lesson.failed": true };
+export function parseLessonEvent(m: SseMessage): LessonStreamEvent | null {
   try {
-    heard();
-    const res = await send(`/api/sessions/${encodeURIComponent(sessionId)}/ask`, {
-      method: "POST",
-      headers: { "content-type": "application/json", accept: "text/event-stream" },
-      body: JSON.stringify(ask),
-      signal: abort.signal,
-    });
-    if (res.status === 429) throw new AskError("tooMany", "Too many questions in one minute");
-    if (!res.ok || !res.body) throw new AskError("rejected", `The server answered ${res.status}`);
-
-    const parser = createSseParser((m) => {
-      const e = parseAskEvent(m);
-      if (!e || done) return;
-      if (e.type === "accepted") accepted = true;
-      if (e.type === "done") done = true;
-      onEvent(e);
-    });
-    const reader = res.body.getReader();
-    while (!done) {
-      const { value, done: closed } = await reader.read();
-      if (closed) {
-        parser.end();
-        break;
-      }
-      heard();
-      parser.push(value);
-    }
-    if (!done) throw fail("The connection closed before the work was finished");
-    void reader.cancel().catch(() => {});
-  } catch (err) {
-    if (err instanceof AskError) throw err;
-    throw fail(err instanceof Error ? err.message : String(err));
-  } finally {
-    signal?.removeEventListener("abort", stop);
-    clearTimeout(timer);
+    const value = JSON.parse(m.data) as LessonStreamEvent | null;
+    return value && Object.hasOwn(LESSON_TYPES, value.type) ? value : null;
+  } catch {
+    return null;
   }
+}
+
+/**
+ * Resolves once the lesson is there or has failed. Throws when it broke off. `final`: trying again won't help, because the
+ * server has understood the request and won't do it.
+ */
+export class LessonError extends Error {
+  constructor(readonly final: boolean, message: string) {
+    super(message);
+    this.name = "LessonError";
+  }
+}
+export async function streamLesson(sessionId: string, request: LessonRequest, { onEvent, ...options }: Omit<AskStreamOptions, "onEvent"> & { onEvent: (e: LessonStreamEvent) => void }): Promise<void> {
+  const onMessage = (m: SseMessage) => {
+    const e = parseLessonEvent(m);
+    if (!e) return false;
+    onEvent(e);
+    return e.type === "lesson.ready" || e.type === "lesson.failed";
+  };
+  const { status, finished } = await postForEvents(`/api/sessions/${encodeURIComponent(sessionId)}/lessons`, request, { ...options, onMessage });
+  if (status >= 400) throw new LessonError(status < 500 && status !== 429, `The server answered ${status}`);
+  if (!finished) throw new LessonError(false, "The connection closed before the lesson was finished");
 }

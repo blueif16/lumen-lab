@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { commandFor } from "../../components/deck/keys";
+import { canRepeat, commandFor } from "../../components/deck/keys";
 import { fitCanvas, onStage, placeCard, placeTabs, type Rect, type Size } from "../../components/deck/place";
 import type { BBox } from "../../lib/types";
 
@@ -70,11 +70,22 @@ describe("the card beside a selection", () => {
   });
 });
 
-it("reads the same keys from the window and from a slide", () => {
-  expect(["ArrowLeft", "ArrowRight", "ArrowUp", "t", "T", "c", "C", "/", "d", "s", "f", "Escape"].map(commandFor)).toEqual(
-    ["previous", "next", "parent", "tree", "tree", "chat", "chat", "ask", "draw", "speed", "fullscreen", "escape"],
-  );
-  for (const key of ["ArrowDown", "a", "Enter", " ", "Tab", "constructor", "toString"]) expect(commandFor(key)).toBeNull();
+describe("keys, from the window and from a slide alike", () => {
+  const all = (teaching: boolean, keys: string[]) => keys.map((key) => commandFor(key, teaching));
+  it("mean the same tools whether the companion teaches or not", () => {
+    for (const teaching of [true, false]) {
+      expect(all(teaching, ["t", "T", "c", "C", "/", "d", "s", "f", "Escape"])).toEqual(["tree", "tree", "chat", "chat", "ask", "draw", "speed", "fullscreen", "escape"]);
+      expect(all(teaching, ["a", "Enter", "Tab", "constructor", "toString"])).toEqual([null, null, null, null, null]);
+    }
+  });
+  const moves = ["ArrowRight", " ", "ArrowLeft", "ArrowDown", "ArrowUp"];
+  it("go through the lesson while the companion teaches, and through the slides when it doesn't", () => {
+    expect(all(true, moves)).toEqual(["step", "step", "stepBack", "next", "previous"]);
+    expect(all(false, moves)).toEqual(["next", null, "previous", null, "parent"]);
+  });
+  it("only move slides when they're held down", () => {
+    expect(all(true, moves).map(canRepeat)).toEqual([false, false, false, true, true]);
+  });
 });
 
 describe("markers", () => {

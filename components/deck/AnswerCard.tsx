@@ -1,6 +1,9 @@
 "use client";
 // What came back for one question. The same parts are used beside the selection and in the chat.
 import { useEffect, useRef, type KeyboardEvent } from "react";
+import { AnotherWay } from "@/components/guide/AnotherWay";
+import { resultOf } from "@/components/guide/ways";
+import { words } from "@/components/guide/words";
 import { copy } from "@/lib/copy";
 import { outcome, useStore, type Exchange, type SessionStore } from "@/lib/client/session-store";
 import type { Answer } from "@/lib/types";
@@ -41,6 +44,7 @@ export function tryAgain(store: SessionStore, x: Exchange) {
 export function ExchangeFooter({ store, x, onOpen }: { store: SessionStore; x: Exchange; onOpen: (nodeId: string) => void }) {
   const { run, answer } = x;
   const promoteFailed = useStore(store, (s) => !!answer && s.promoteFailed.includes(answer.id));
+  const nodes = useStore(store, (s) => s.nodes);
 
   if (isWorking(x)) return <StatusLine x={x} />;
   // Also a question from an earlier visit with nothing to show for it.
@@ -55,6 +59,8 @@ export function ExchangeFooter({ store, x, onOpen }: { store: SessionStore; x: E
       </div>
     );
   }
+  const result = resultOf(x, (id) => nodes.find((n) => n.id === id)?.template ?? null);
+  const another = result && <AnotherWay store={store} x={x} result={result} />;
   if (answer?.status === "ready") {
     const slide = x.promoted;
     if (slide?.status === "pending") {
@@ -66,16 +72,23 @@ export function ExchangeFooter({ store, x, onOpen }: { store: SessionStore; x: E
       );
     }
     return (
-      <div className="flex items-center gap-3">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         {slide?.nodeId && slide.label
           ? <Button look="slide" onClick={() => onOpen(slide.nodeId!)} icon={<OutputIcon kind="slide" state={slide.status} className="ml-1.5 text-slide-ink" />}>{copy.marker.openSlide(slide.label)}</Button>
           : <Button look="slide" onClick={() => store.promote(answer.id)} icon={<OutputIcon kind="slide" className="ml-1.5 text-slide-ink" />}>{copy.answer.makeSlide}</Button>}
         {promoteFailed && <p role="alert" className="text-sm text-failed-ink">{copy.deck.failed}</p>}
+        {another}
       </div>
     );
   }
   const built = x.cards.filter((c) => c.status === "ready").length;
-  return built ? <p className="text-sm text-ink-dim">{copy.chat.builtSlides(built)}</p> : null;
+  const came = built ? copy.chat.builtSlides(built) : x.shown ? words.shownOnSlide : null;
+  return came && (
+    <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+      <p className="text-sm text-ink-dim">{came}</p>
+      {another}
+    </div>
+  );
 }
 
 interface CardProps {
@@ -98,7 +111,7 @@ export function AnswerCard({ store, stage, x, onOpen, onClose }: CardProps) {
   }, [x.answer?.status]);
 
   return (
-    <Beside stage={stage} bbox={x.ask.selection.bbox} width={412} reserve={300} role="region"
+    <Beside data-card stage={stage} bbox={x.ask.selection.bbox} width={412} reserve={300} role="region"
       aria-label={[x.ask.preset && copy.presets[x.ask.preset], x.ask.question].filter(Boolean).join(" ")}>
       <div className="flex items-start gap-2 py-2 pl-4 pr-2">
         <Question ask={x.ask} className="flex-1 py-1.5 text-ink-dim" />
@@ -120,8 +133,8 @@ export function AnswerCard({ store, stage, x, onOpen, onClose }: CardProps) {
   );
 }
 
-/** Up scrolls a long text that has the focus. Without this it would also leave for the parent slide. */
+/** These scroll a long text that has the focus. Without this they would also leave the slide. */
 export function keepScrollKeys(e: KeyboardEvent<HTMLElement>) {
   const el = e.currentTarget;
-  if (e.key === "ArrowUp" && el.scrollHeight > el.clientHeight) e.stopPropagation();
+  if (["ArrowUp", "ArrowDown", " "].includes(e.key) && el.scrollHeight > el.clientHeight) e.stopPropagation();
 }

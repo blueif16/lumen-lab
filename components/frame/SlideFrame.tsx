@@ -73,7 +73,7 @@ function Frame({
   const iframe = useRef<HTMLIFrameElement>(null);
   const reported = useRef(false);
   /** Questions to the slide that it hasn't answered yet, by their kind and id. */
-  const asked = useRef(new Map<string, (answer: unknown) => void>());
+  const asked = useRef(new Map<string, { message: object; finish: (answer: unknown) => void }>());
   const [fit, setFit] = useState({ scale: 0, left: 0, top: 0 });
   const [band, setBand] = useState<BBox | null>(null);
 
@@ -98,8 +98,8 @@ function Frame({
 
   const receive = useEffectEvent((message: FrameMessage) => {
     if (message.type === "report") return report(message.report);
-    if (message.type === "snapshot") return asked.current.get(`snapshot ${message.id}`)?.(message.snapshot);
-    if (message.type === "targets" && message.id !== null) return asked.current.get(`targets ${message.id}`)?.(message.targets);
+    if (message.type === "snapshot") return asked.current.get(`snapshot ${message.id}`)?.finish(message.snapshot);
+    if (message.type === "targets" && message.id !== null) return asked.current.get(`targets ${message.id}`)?.finish(message.targets);
     if (!interactive) return;
     switch (message.type) {
       case "band": return setBand(message.bbox);
@@ -153,7 +153,7 @@ function Frame({
         done(answer as T | null);
       };
       const timer = window.setTimeout(finish, ms, null);
-      asked.current.set(question, finish);
+      asked.current.set(question, { message: { ...message, id }, finish });
       tell({ ...message, id });
     });
     return {
@@ -162,6 +162,11 @@ function Frame({
     };
   }, []);
   const tellInteractive = () => tell({ type: "interactive", value: interactive });
+  const onLoad = () => {
+    tellInteractive();
+    // Whatever was asked while the slide was still loading went unheard.
+    for (const { message } of asked.current.values()) tell(message);
+  };
   useEffect(tellInteractive, [interactive]);
   const marked = highlight !== null;
   useEffect(() => {
@@ -210,7 +215,7 @@ function Frame({
           height={CANVAS.height}
           tabIndex={interactive ? 0 : -1}
           inert={!interactive}
-          onLoad={tellInteractive}
+          onLoad={onLoad}
           className="block max-w-none border-0"
           style={{ transform: `scale(${fit.scale})`, transformOrigin: "0 0" }}
         />

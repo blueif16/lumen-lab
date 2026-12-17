@@ -1,10 +1,16 @@
 // A stand-in for the session API, injected into the page with Playwright's addInitScript (see drive.ts).
-// It replaces window.fetch for /api/sessions, /api/nodes and /api/answers and replays an ask as real SSE bytes,
-// cut in awkward places. Nothing in the app imports it.
+// It replaces window.fetch for /api/sessions, /api/nodes, /api/answers and /api/prefs and replays an ask or a lesson as real
+// SSE bytes, cut in awkward places. Nothing in the app imports it.
+//   teaching  the companion teaches. Without it the deck only does what the student asks for.
+//   lessons   "slow" (the first step takes 2.5 s), "never" (it's never written), "broken" (the connection breaks after two
+//             steps, every time), "failed", "missing" (404). One word for all slides, or one per slide: { n2: "never" }
+//   reply     what a typed question gets: "show" (steps on the slide), "offer" (a short answer and formats to choose from)
+//   game      slide 3 is this game
+//   keep      lessons, places and settings survive a reload
 (() => {
   const real = window.fetch.bind(window);
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-  const opts = { pace: 1, fail: null, update: false, ...(window.__mock ?? {}) };
+  const opts = { pace: 1, fail: null, update: false, teaching: false, lessons: null, ...(window.__mock ?? {}) };
 
   const page = (title, body, extra = "") => `<section data-slide style="position:relative;width:1920px;height:1080px;padding:88px;box-sizing:border-box;font:30px/1.45 system-ui;background:#fff;color:#1d2521">
     <h1 style="font-size:64px;margin:0 0 40px">${title}</h1>${body}${extra}</section>`;
@@ -70,6 +76,129 @@
     setTimeout(() => Object.assign(n, ready(n, page(n.title, bullets("Finished on the server")))), opts.pendingOnLoad);
   }
 
+  if (opts.game) Object.assign(state.nodes[2], { title: opts.game.title, html: opts.game.html, template: opts.game.template });
+
+  /* ---------- teaching ---------- */
+
+  const kept = opts.keep ? JSON.parse(sessionStorage.getItem("mock") ?? "{}") : {};
+  Object.assign(state, { lessons: kept.lessons ?? [], places: kept.places ?? [], prefs: kept.prefs ?? { teaching: opts.teaching, off: opts.off ?? [], ...(opts.look && { look: opts.look }) } });
+  const keep = () => opts.keep && sessionStorage.setItem("mock", JSON.stringify({ lessons: state.lessons, places: state.places, prefs: state.prefs }));
+
+  // [sentence, move, the words it points at, more]
+  const SCRIPTS = {
+    n1: [
+      ["Every weight in this network is a random number at first, so its first guesses are useless.", "underline", "Weights start out random"],
+      ["Training changes each one a little at a time, so that the **loss** goes down.", "ring", "Training nudges", { pace: "auto" }],
+      ["And this tells it which way to change them.", "point", "The nudge is", { face: "curious" }],
+      ["Next we look at what happens to the gradient in a deep network.", "none", null, { face: "pleased" }],
+    ],
+    n2: [
+      ["In a deep network the first layers often learn very slowly. This slide shows why.", "point", "Why gradients vanish", { face: "curious" }],
+      ["On its way back, the gradient is multiplied once in every layer it passes.", "underline", "Each layer multiplies"],
+      ["And this number is small: for a sigmoid it's $0.25$ at most.", "ring", "A sigmoid's slope", { pace: "auto" }],
+      ["You can see it in this curve. Its steepest point is in the middle, and that is the $0.25$.", "trace", "A sigmoid's slope", { to: "Figure: slope" }],
+      ["Can you find the line that says what is left after ten layers? Tap it.", "none", null, { pace: "click", face: "curious", check: ["Ten layers", "Yes. A millionth of the signal is as good as nothing.", "Not that one. Look for the line with the number of layers in it."] }],
+      ["So the first layer hardly gets told what to change. The next slide has three ways out.", "spotlight", "Figure: slope", { face: "pleased" }],
+    ],
+    n3: [
+      ["The first way out is to use another function, one whose slope is $1$ for everything above zero.", "ring", "ReLU"],
+      ["The second one gives the gradient a path around the layer.", "point", "Residual connections"],
+      ["And the third keeps the numbers in the range where the slope is useful.", "underline", "Normalization"],
+    ],
+  };
+  const GAME = [["Put each card where it belongs. Tap a card and then its place, or drag it there.", "none", null, { face: "curious" }]];
+  const stepFrom = ([say, move, words, more = {}], i, targets) => {
+    const find = (text) => (text ? targets.find((t) => t.text.startsWith(text)) ?? null : null);
+    const [at, to, check] = [find(words), find(more.to), more.check && find(more.check[0])];
+    return {
+      id: `s${i + 1}`, say, move: at ? move : "none", at: at?.n ?? null, to: to?.n ?? null, face: more.face ?? "attentive", pace: more.check && !check ? "press" : more.pace ?? "press",
+      check: check ? { n: check.n, right: more.check[1], wrong: more.check[2] } : null, detour: !!more.detour, anchors: [at, to, check].filter(Boolean),
+    };
+  };
+  const how = (nodeId) => (typeof opts.lessons === "object" ? opts.lessons?.[nodeId] : opts.lessons) ?? null;
+  const copyOf = (value) => JSON.parse(JSON.stringify(value));
+
+  async function lesson({ nodeId, targets, reason }) {
+    const node = state.nodes.find((n) => n.id === nodeId);
+    if (how(nodeId) === "missing") return json({ error: "x" }, 404);
+    const script = node.template?.startsWith("game_") || node.template === "pop_quiz" ? GAME
+      : SCRIPTS[nodeId] ?? [[`This slide is about one thing: ${node.title}.`, "ring", node.title], ["Take your time with it.", "none", null, { face: "pleased" }]];
+    return sse(async (send, broken) => {
+      let mine = state.lessons.find((l) => l.nodeId === nodeId);
+      if (reason === "played" && mine) {
+        await wait(600 * opts.pace);
+        mine.version++;
+        mine.steps.push({ ...stepFrom(["You had that one wrong at first: look at what comes before it, and you'll get it right next time.", "none", null, { face: "pleased" }], mine.steps.length, targets) });
+        keep();
+        return send({ type: "lesson.ready", lesson: copyOf(mine) });
+      }
+      if (mine?.status === "ready") return send({ type: "lesson.ready", lesson: copyOf(mine) });
+      mine = { id: `l-${nodeId}`, nodeId, version: 1, status: "writing", steps: [] };
+      state.lessons = [...state.lessons.filter((l) => l.nodeId !== nodeId), mine];
+      send({ type: "lesson.started", lesson: copyOf(mine) });
+      if (how(nodeId) === "never") return new Promise(() => {});
+      await wait((how(nodeId) === "slow" ? 2500 : 450) * opts.pace);
+      if (how(nodeId) === "failed") { mine.status = "failed"; return send({ type: "lesson.failed", nodeId }); }
+      for (const [i, line] of script.entries()) {
+        if (i) await wait(250 * opts.pace);
+        if (how(nodeId) === "broken" && i === 2) return broken();
+        const step = stepFrom(line, i, targets);
+        mine.steps.push(step);
+        send({ type: "lesson.step", lessonId: mine.id, step });
+      }
+      mine.status = "ready";
+      keep();
+      send({ type: "lesson.ready", lesson: copyOf(mine) });
+    });
+  }
+
+  const cut = (s) => { const b = new TextEncoder().encode(s); const at = Math.floor(b.length / 3); return [b.slice(0, at), b.slice(at)]; };
+  /** `work` gets a function that sends an event, and one that breaks the connection. */
+  const sse = (work) => new Response(new ReadableStream({
+    async start(c) {
+      let open = true;
+      const send = (e) => { if (open) try { for (const part of cut(`event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`)) c.enqueue(part); } catch { open = false; } };
+      await work(send, () => { open = false; c.error(new TypeError("network error")); });
+      if (open) try { c.close(); } catch { /* the page has stopped listening */ }
+    },
+  }), { headers: { "content-type": "text/event-stream" } });
+
+  /** A question that is answered on the slide, or with a choice. */
+  function askInLesson(body, eventId, reply) {
+    const pace = (ms) => wait(ms * opts.pace);
+    const mine = state.lessons.find((l) => l.nodeId === body.nodeId);
+    return sse(async (send) => {
+      send({ type: "accepted", eventId });
+      await pace(400);
+      if (reply === "show" && mine) {
+        send({ type: "status", statusLine: "Showing it on the slide" });
+        send({ type: "plan", plan: { statusLine: "Showing it on the slide", actions: [{ type: "show", brief: "" }] } });
+        await pace(1200);
+        const after = body.lesson.stepId;
+        const at = mine.steps.findIndex((s) => s.id === after) + 1;
+        const n = mine.steps.length;
+        mine.steps.splice(at, 0,
+          stepFrom(["The slope is how steep this curve is. At both ends it's nearly flat, so the slope there is almost zero.", "ring", "Figure: slope", { detour: true, face: "curious" }], n, body.targets),
+          stepFrom(["And that is where this number comes from.", "underline", "A sigmoid's slope", { detour: true }], n + 1, body.targets));
+        mine.version++;
+        keep();
+        send({ type: "lesson.changed", lesson: copyOf(mine), after });
+      }
+      if (reply === "offer") {
+        send({ type: "status", statusLine: "Answering" });
+        const answer = { id: `a${eventId}`, nodeId: body.nodeId, eventId, source: body.source, preset: body.preset, question: body.question, selection: body.selection, text: "", status: "streaming", createdAt: Date.now(), promotedNodeId: null };
+        state.nodes.find((n) => n.id === body.nodeId).answers.push(answer);
+        send({ type: "answer.started", answer: { ...answer } });
+        send({ type: "plan", plan: { statusLine: "Answering", actions: [{ type: "answer", brief: "", maxWords: 40 },
+          { type: "offer", question: "Would you like to see it, or try it yourself?", options: [{ format: "drawing", label: "Draw the ten layers" }, { format: "order", label: "Put the steps in order" }] }] } });
+        await pace(500);
+        Object.assign(answer, { text: "Each layer keeps at most a quarter of the gradient, so after ten layers about a millionth is left.", status: "ready" });
+        send({ type: "answer.done", answer: { ...answer } });
+      }
+      send({ type: "done", eventId });
+    });
+  }
+
   const json = (value, status = 200) => new Response(JSON.stringify(value), { status, headers: { "content-type": "application/json" } });
   let asks = 0;
 
@@ -78,11 +207,13 @@
     const eventId = `e1${n}`;
     const { nodeId, source, preset, question, selection } = body;
     state.asks.push({ eventId, nodeId, source, preset, question, selection, createdAt: Date.now() });
+    const reply = body.format === "show" ? "show" : body.format || !question ? null : opts.reply;
+    if (reply) return askInLesson(body, eventId, reply);
     const parent = state.nodes.find((x) => x.id === body.nodeId);
     const kids = state.nodes.filter((x) => x.parentId === parent.id).length;
     const letter = (i) => `${parent.label}.${parent.kind === "trunk" ? "abcdefghijklmnop"[kids + i] : kids + i + 1}`;
     // Like the server: a chip on its own has one fixed result and starts at once. Typed words get planned first.
-    const direct = body.preset && !body.question ? opts.output[body.preset].kind : null;
+    const direct = body.format ? (body.format === "answer" ? "text" : "slide") : body.preset && !body.question ? opts.output[body.preset].kind : null;
     const slidesOnly = direct === "slide";
     const answerOnly = direct === "text";
     const text = opts.answer ?? "The slope of a sigmoid is at most **0.25**, and the gradient is multiplied by that slope once per layer:\n\n$$\\frac{\\partial L}{\\partial w_1} = \\prod_{i=2}^{n} \\sigma'(z_i)\\, w_i \\cdot \\frac{\\partial L}{\\partial a_n}$$\n\nSo after ten layers almost nothing is left for $w_1$:\n\n- layer 10 gets about a quarter of the signal\n- layer 5 gets about a thousandth\n- layer 1 gets about a millionth\n\nThat's why the first layers learn so slowly.\n\nFrom slide 2";
@@ -93,7 +224,6 @@
       ...(slidesOnly ? [] : [{ type: "answer", brief: "", maxWords: 120 }]),
       ...(answerOnly ? [] : [{ type: "slides", slides: planned }]),
     ] };
-    const cut = (s) => { const b = new TextEncoder().encode(s); const at = Math.floor(b.length / 3); return [b.slice(0, at), b.slice(at)]; };
 
     return new Response(new ReadableStream({
       async start(c) {
@@ -140,10 +270,17 @@
   window.__calls = [];
   window.fetch = async (input, init) => {
     const url = typeof input === "string" ? input : input.url ?? String(input);
-    if (!/^\/api\/(sessions|nodes|answers)\//.test(url)) return real(input, init);
+    if (!/^\/api\/(prefs$|(sessions|nodes|answers)\/)/.test(url)) return real(input, init);
     const body = init?.body ? JSON.parse(init.body) : null;
     window.__calls.push({ url, body });
     if (url.endsWith("/tree")) return json(state);
+    if (url === "/api/prefs") { state.prefs = body ?? state.prefs; keep(); return json(state.prefs); }
+    if (url.endsWith("/trail")) {
+      if (body.place) state.places = [...state.places.filter((p) => p.nodeId !== body.place.nodeId), body.place];
+      keep();
+      return new Response(null, { status: 204 });
+    }
+    if (url.endsWith("/lessons")) { await wait(60); return lesson(body); }
     if (url.endsWith("/refresh")) {
       await wait(300);
       state.updateAvailable = false; state.packVersion++;

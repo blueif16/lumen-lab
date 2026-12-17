@@ -45,6 +45,8 @@ export interface LoopState {
   row: number;
   /** The student did something of their own during this step, or went back to it. It no longer goes on by itself. */
   paused: boolean;
+  /** They've begun to use the slide's own controls during this step, so the companion makes room. */
+  handsOn: boolean;
   /** Something of the student's lies over the slide: the question box, a card, the pen. Nothing moves under it. */
   boxed: boolean;
   /** Nobody is looking: the tab is hidden. */
@@ -66,7 +68,7 @@ export interface LoopState {
 }
 
 export const initialLoop: LoopState = {
-  teaching: true, nodeId: null, lessons: {}, seen: {}, places: {}, targets: {}, playing: false, wants: null, reply: null, row: 0, paused: false,
+  teaching: true, nodeId: null, lessons: {}, seen: {}, places: {}, targets: {}, playing: false, wants: null, reply: null, row: 0, paused: false, handsOn: false,
   boxed: false, away: false, stayed: false, late: false, finished: [], behind: {}, resumes: false, ended: false, outbox: [],
 };
 
@@ -83,8 +85,8 @@ export type LoopAction =
   /** Straight to a slide. teach: begin at once, as with a slide that was made for them. */
   | { type: "goto"; nodeId: string; teach: boolean }
   | { type: "teaching"; on: boolean }
-  /** They used one of the slide's own controls. */
-  | { type: "touched" }
+  /** They turned to something else: one of the slide's own controls, or the chat. */
+  | { type: "touched"; onSlide: boolean }
   | { type: "play"; nodeId: string; play: Play }
   /* around them */
   | { type: "opened"; nodeId: string | null; teaching: boolean; lessons: Lesson[]; places: LessonPlace[]; memory: LoopMemory | null; fresh: boolean }
@@ -384,6 +386,7 @@ function show(s: LoopState, step: LessonStep, by: Extract<TrailEvent, { type: "s
     row: by === "auto" && s.wants !== "show" ? s.row + 1 : 0,
     // Someone who comes back to a step wants to look at it, so it stays.
     paused: by === "back" || by === "resume",
+    handsOn: false,
   };
   const target = aimOf(step, s.targets[nodeId]).at?.bbox ?? null;
   return emit(next, [{ type: "step", nodeId, lessonId, stepId: step.id, at: c.now, by, target }], place);
@@ -426,7 +429,7 @@ function arrive(s: LoopState, nodeId: string, start: "arrive" | "back" | null, c
   if (step && lesson && !s.places[lesson.nodeId].done && (upcoming(s) || !isOver(lesson))) {
     next = emit(s, [{ type: "left", nodeId: lesson.nodeId, lessonId: lesson.id, stepId: step.id, at: c.now }], s.places[lesson.nodeId]);
   }
-  next = { ...next, nodeId, playing: false, wants: null, reply: null, paused: false, stayed: false, late: false, resumes: false, ended: false };
+  next = { ...next, nodeId, playing: false, wants: null, reply: null, paused: false, handsOn: false, stayed: false, late: false, resumes: false, ended: false };
   // A lesson that failed gets another chance with every visit.
   const there = next.lessons[nodeId];
   if (there?.status === "failed") {
@@ -524,7 +527,7 @@ export function loop(s: LoopState, a: LoopAction, c: LoopContext): LoopState {
       if (!a.on) return { ...s, teaching: false, playing: false, wants: null, reply: null, resumes: false, ended: false };
       return settle({ ...s, teaching: true, playing: false, wants: "start", late: false }, c);
     case "touched":
-      return s.paused ? s : { ...s, paused: true };
+      return s.paused && (s.handsOn || !a.onSlide) ? s : { ...s, paused: true, handsOn: s.handsOn || a.onSlide };
     case "tap": {
       const step = currentStep(s);
       if (!step || !s.nodeId || !isAsking(s)) return s;
@@ -534,7 +537,8 @@ export function loop(s: LoopState, a: LoopAction, c: LoopContext): LoopState {
     }
     case "play": {
       const finished = a.play.done && !s.finished.includes(a.nodeId) ? [...s.finished, a.nodeId] : s.finished;
-      return emit({ ...s, finished, paused: s.paused || a.nodeId === s.nodeId }, [{ type: "played", nodeId: a.nodeId, at: c.now, play: a.play }], s.places[a.nodeId] ?? null);
+      const here = a.nodeId === s.nodeId;
+      return emit({ ...s, finished, paused: s.paused || here, handsOn: s.handsOn || here }, [{ type: "played", nodeId: a.nodeId, at: c.now, play: a.play }], s.places[a.nodeId] ?? null);
     }
 
     case "opened":

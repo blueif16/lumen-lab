@@ -11,6 +11,8 @@ const GAP = 24;
 const MARK = { x: 8, y: 6 };
 
 interface BesideProps extends ComponentProps<"div"> {
+  /** An answer's card, so that the companion can keep off it. */
+  "data-card"?: boolean;
   stage: Size;
   /** null: about the whole slide, so it sits in the corner above the Ask button. */
   bbox: BBox | null;

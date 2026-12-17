@@ -1,0 +1,433 @@
+// The store with teaching on, against a scripted server: when lessons are asked for, what the clocks do, what the server
+// hears, and what happens when a connection breaks. The rules of the loop itself are tested in tests/lesson.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { FrameHandle } from "../../components/frame/SlideFrame";
+import { createSessionStore, exchanges, openOffer, outcome } from "../../lib/client/session-store";
+import { packTrail } from "../../lib/client/teaching";
+import { currentStep, LATE_MS, readingMs, standing, STAYED_MS } from "../../lib/lesson/loop";
+import type {
+  AskEvent, AskStreamEvent, FrameTarget, Lesson, LessonRequest, LessonStreamEvent, Prefs, SessionView, TrailRequest,
+} from "../../lib/types";
+import { anchor, lesson, step, target } from "../lesson/fixtures";
+import { answer, askOn, node, view } from "./fixtures";
+
+interface Stream<E, B> { body: B; send: (...events: E[]) => void; end: () => void; aborted: boolean }
+let lessons: Stream<LessonStreamEvent, LessonRequest>[];
+let asks: Stream<AskStreamEvent, AskEvent>[];
+let trail: TrailRequest[];
+let prefs: Prefs[];
+let tree: SessionView;
+let trailStatus: number;
+let lessonStatus: number;
+let kept: Map<string, string>;
+
+const trunk = [node("n1", "1"), node("n2", "2"), node("n3", "3")];
+const things = [target(1, "Slope", { kind: "title" }), target(2, "Rise over run")];
+
+function sse<E extends { type: string }, B>(list: Stream<E, B>[], init: RequestInit) {
+  const entry: Stream<E, B> = { body: JSON.parse(String(init.body)), send: () => {}, end: () => {}, aborted: false };
+  const body = new ReadableStream<Uint8Array>({
+    start(c) {
+      entry.send = (...events) => { for (const e of events) c.enqueue(new TextEncoder().encode(`event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`)); };
+      entry.end = () => c.close();
+      init.signal!.addEventListener("abort", () => { if (!entry.aborted) { entry.aborted = true; c.error(new DOMException("aborted", "AbortError")); } });
+    },
+  });
+  list.push(entry);
+  return new Response(body);
+}
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  tree = view(trunk, { prefs: { teaching: true, off: [] } });
+  [lessons, asks, trail, prefs, trailStatus, lessonStatus, kept] = [[], [], [], [], 204, 200, new Map()];
+  vi.stubGlobal("localStorage", { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v) });
+  vi.stubGlobal("fetch", async (path: string, init?: RequestInit) => {
+    if (path.endsWith("/tree")) return Response.json(tree);
+    if (path.endsWith("/lessons")) return lessonStatus === 200 ? sse(lessons, init!) : new Response(null, { status: lessonStatus });
+    if (path.endsWith("/ask")) return sse(asks, init!);
+    if (path.endsWith("/trail")) {
+      if (trailStatus === 204) trail.push(JSON.parse(String(init!.body)));
+      return new Response(null, { status: trailStatus });
+    }
+    if (path === "/api/prefs") { prefs.push(JSON.parse(String(init!.body))); return Response.json({}); }
+    return Response.json({});
+  });
+});
+afterEach(() => {
+  stop();
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+let store: ReturnType<typeof createSessionStore>;
+let stop = () => {};
+const wait = (ms = 0) => vi.advanceTimersByTimeAsync(ms);
+const frame = (targets: FrameTarget[] | null = things): FrameHandle => ({ snapshot: async () => null, targets: async () => targets });
+async function open({ frames = true } = {}) {
+  store = createSessionStore("s");
+  stop = store.start();
+  await wait();
+  if (frames) for (const n of trunk) store.attach(n.id, frame());
+  await wait();
+}
+const loopNow = () => store.getState().loop;
+const at = () => [store.getState().currentId, currentStep(loopNow())?.id].filter(Boolean).join(" ");
+const stands = () => standing(loopNow(), { nodes: store.getState().nodes, now: 0 });
+const written = (nodeId: string, ...steps: Parameters<typeof lesson>[1]): LessonStreamEvent => ({ type: "lesson.ready", lesson: lesson(nodeId, steps) });
+const started = (nodeId: string): LessonStreamEvent => ({ type: "lesson.started", lesson: lesson(nodeId, [], { status: "writing" }) });
+const asked = () => lessons.map((l) => l.body.nodeId);
+
+describe("asking for lessons", () => {
+  it("says what's on the slide, without places, and teaches as soon as the first step is there", async () => {
+    await open();
+    expect(lessons.map((l) => l.body)).toEqual([{ nodeId: "n1", targets: things.map(anchor), reason: "open" }]);
+    expect(stands()).toBe("thinking");
+    lessons[0].send(started("n1"), { type: "lesson.step", lessonId: "l-n1", step: step("s1") });
+    await wait();
+    expect(at()).toBe("n1 s1");
+  });
+
+  it("waits for a slide that is still loading, and not forever", async () => {
+    await open({ frames: false });
+    expect(lessons).toHaveLength(0);
+    await wait(2000);
+    store.attach("n1", frame());
+    await wait();
+    expect(lessons[0].body.targets).toHaveLength(2);
+
+    stop();
+    lessons = [];
+    await open({ frames: false });
+    await wait(4000);
+    expect(lessons.map((l) => l.body.targets)).toEqual([[]]);
+  });
+
+  it("asks the slide again when it's loaded anew while it was being asked", async () => {
+    await open({ frames: false });
+    let answer: (t: FrameTarget[] | null) => void = () => {};
+    store.attach("n1", { snapshot: async () => null, targets: () => new Promise((done) => { answer = done; }) });
+    await wait();
+    store.attach("n1", null);
+    store.attach("n1", frame());
+    answer(null);
+    await wait();
+    expect(lessons.map((l) => l.body.targets)).toEqual([things.map(anchor)]);
+  });
+
+  it("writes the next slide's ahead once this one is in and they stay, and nothing for slides they skim", async () => {
+    await open();
+    lessons[0].send(written("n1", "s1"));
+    await wait(STAYED_MS - 100);
+    expect(asked()).toEqual(["n1"]);
+    await wait(200);
+    expect(asked()).toEqual(["n1", "n2"]);
+
+    store.dispatch({ type: "goto", nodeId: "n3" });
+    await wait(STAYED_MS - 100);
+    expect(asked()).toEqual(["n1", "n2"]);
+    await wait(200);
+    expect(asked()).toEqual(["n1", "n2", "n3"]);
+    expect(at()).toBe("n3");
+  });
+
+  it("tries a broken one once more, goes on with what came through, and lets them leave", async () => {
+    await open();
+    lessons[0].send(started("n1"), { type: "lesson.step", lessonId: "l-n1", step: step("s1") });
+    lessons[0].end();
+    await wait(1000);
+    expect(asked()).toEqual(["n1", "n1"]);
+    lessons[1].end();
+    await wait(1000);
+    expect(asked()).toEqual(["n1", "n1", "n2"]); // and now it's the next one's turn
+    expect(at()).toBe("n1 s1");
+    store.teach({ type: "next" });
+    expect(at()).toBe("n2");
+  });
+
+  it("takes no for an answer: one request, and the slide works as if it had no steps", async () => {
+    lessonStatus = 404;
+    await open();
+    await wait(5000);
+    expect(stands()).toBe("noLesson");
+    store.teach({ type: "next" });
+    expect(at()).toBe("n2");
+  });
+
+  it("stops thinking after a while, and takes the lesson when it does come", async () => {
+    await open();
+    await wait(LATE_MS + 100);
+    expect(stands()).not.toBe("thinking");
+    lessons[0].send(written("n1", "s1"));
+    await wait();
+    expect(at()).toBe("n1");
+    store.teach({ type: "next" });
+    expect(at()).toBe("n1 s1");
+  });
+
+  it("asks for what went wrong once a game is over, and only once", async () => {
+    await open();
+    lessons[0].send(written("n1", "s1"));
+    await wait();
+    const play = { item: "Rise", right: true, tries: 2, got: 3, total: 3, done: true };
+    store.teach({ type: "play", nodeId: "n1", play });
+    store.teach({ type: "play", nodeId: "n1", play });
+    await wait();
+    expect(lessons.filter((l) => l.body.reason === "played")).toHaveLength(1);
+    lessons.at(-1)!.send({ type: "lesson.ready", lesson: lesson("n1", ["s1", "s2"], { version: 2 }) });
+    await wait();
+    expect(at()).toBe("n1 s2");
+  });
+
+  it("shares the connections: a question comes before a lesson nobody is waiting for", async () => {
+    await open();
+    lessons[0].send(written("n1", "s1"));
+    await wait(STAYED_MS + 100);
+    expect(asked()).toEqual(["n1", "n2"]);
+    for (let i = 0; i < 4; i++) {
+      store.ask(askOn("n1"));
+      await wait();
+      asks[i].send({ type: "accepted", eventId: `e${i}` });
+      await wait();
+    }
+    expect(lessons[1].aborted).toBe(true);
+    expect(asks.filter((a) => a.aborted)).toHaveLength(0);
+    asks[0].send({ type: "done", eventId: "e0" });
+    await wait();
+    expect(asked()).toEqual(["n1", "n2", "n2"]);
+  });
+});
+
+describe("the clock", () => {
+  const auto = step("s1", { pace: "auto", say: "One two three" });
+  const start = async () => {
+    await open();
+    lessons[0].send(written("n1", auto, "s2"));
+    await wait();
+  };
+
+  it("goes on by itself after the time it takes to read", async () => {
+    await start();
+    await wait(readingMs(auto.say) - 50);
+    expect(at()).toBe("n1 s1");
+    await wait(100);
+    expect(at()).toBe("n1 s2");
+  });
+
+  it("stops while a box is open, and afterwards waits for a press", async () => {
+    await start();
+    store.dispatch({ type: "select", selection: { kind: "slide", bbox: null, text: "" } });
+    await wait(60_000);
+    store.dispatch({ type: "closePopover" });
+    await wait(60_000);
+    expect(at()).toBe("n1 s1");
+    store.teach({ type: "next" });
+    expect(at()).toBe("n1 s2");
+  });
+
+  it("only starts once it's known where the cursor goes", async () => {
+    await open({ frames: false });
+    await wait(3000);
+    let tell: (t: FrameTarget[]) => void = () => {};
+    const slow = new Promise<FrameTarget[]>((done) => { tell = done; });
+    store.dispatch({ type: "teach", what: { type: "lesson", lesson: lesson("n1", [auto, "s2"]) } });
+    store.attach("n1", { snapshot: async () => null, targets: () => slow });
+    await wait(60_000);
+    expect(at()).toBe("n1 s1");
+    tell(things);
+    await wait(readingMs(auto.say) + 50);
+    expect(at()).toBe("n1 s2");
+  });
+});
+
+describe("the trail", () => {
+  const two = async () => {
+    await open();
+    lessons[0].send(written("n1", "s1", "s2", "s3"));
+    await wait();
+  };
+
+  it("tells the server every move with the place it leads to", async () => {
+    await two();
+    store.teach({ type: "next" });
+    await wait(400);
+    expect(trail.flatMap((t) => t.events).map((e) => e.type === "step" && `${e.stepId} ${e.by}`)).toEqual(["s1 arrive", "s2 next"]);
+    expect(trail.at(-1)!.place).toEqual({ nodeId: "n1", lessonId: "l-n1", stepId: "s2", done: false });
+  });
+
+  it("tries again in order, and keeps the moves over a reload", async () => {
+    trailStatus = 500;
+    await two();
+    await wait(5000);
+    store.teach({ type: "next" });
+    stop();
+    expect(trail).toHaveLength(0);
+
+    trailStatus = 204;
+    tree = { ...tree, lessons: [lesson("n1", ["s1", "s2", "s3"])] };
+    await open();
+    await wait(400);
+    expect(trail.flatMap((t) => t.events).map((e) => e.type === "step" && e.stepId)).toEqual(["s1", "s2"]);
+    // Their place is the one the server had not heard about yet. It waits there, and offers to go on.
+    expect(at()).toBe("n1");
+    expect(loopNow().resumes).toBe(true);
+    store.teach({ type: "next" });
+    expect(at()).toBe("n1 s2");
+  });
+
+  it("leaves out what the server refuses, so the rest gets through", async () => {
+    const warned = vi.spyOn(console, "warn").mockImplementation(() => {});
+    trailStatus = 400;
+    await two();
+    await wait(400);
+    trailStatus = 204;
+    store.teach({ type: "next" });
+    await wait(400);
+    expect(trail.flatMap((t) => t.events).map((e) => e.type === "step" && e.stepId)).toEqual(["s2"]);
+    expect(warned).toHaveBeenCalledOnce();
+    warned.mockRestore();
+  });
+
+  it("packs what follows each other into one request, with one place and no more than 100 moves", () => {
+    const move = (nodeId: string, events = 1): TrailRequest => ({
+      events: Array.from({ length: events }, (_, i) => ({ type: "left", nodeId, lessonId: "l", stepId: `s${i}`, at: i })),
+      place: { nodeId, lessonId: "l", stepId: "s1", done: false },
+    });
+    const none: TrailRequest = { events: [], place: null };
+    expect(packTrail([move("a"), none, move("a"), move("b")]).count).toBe(3);
+    expect(packTrail([move("a", 60), move("a", 60)]).count).toBe(1);
+    expect(packTrail([none, move("a"), move("b")]).body.place?.nodeId).toBe("a");
+  });
+});
+
+describe("questions in the loop", () => {
+  const ours = () => lesson("n1", ["s1", "s2"]);
+  const longer = (patch: Partial<Lesson> = {}): Lesson => lesson("n1", ["s1", step("s3", { detour: true }), "s2"], { version: 2, ...patch });
+  const ask = async (events: AskStreamEvent[]) => {
+    await open();
+    lessons[0].send({ type: "lesson.ready", lesson: ours() });
+    await wait();
+    store.ask(askOn("n1", { selection: { kind: "text", bbox: [0.1, 0.1, 0.4, 0.2], text: "words" } }));
+    await wait();
+    asks[0].send({ type: "accepted", eventId: "e1" }, ...events);
+    await wait();
+  };
+  const only = () => exchanges(store.getState())[0];
+  const plan: AskStreamEvent = { type: "plan", plan: { statusLine: "Showing it", actions: [{ type: "show", brief: "" }] } };
+
+  it("come with the step they were asked at and what can be pointed at", async () => {
+    await ask([]);
+    expect(asks[0].body.lesson).toEqual({ lessonId: "l-n1", version: 1, stepId: "s1" });
+    expect(asks[0].body.targets).toEqual(things.map(anchor));
+    // What's kept is the question as it was asked: asked again later, it's about the step they're at then.
+    expect(only().ask).not.toHaveProperty("lesson");
+  });
+
+  it("are answered on the slide: the card makes way for the new step, and the lesson goes on after it", async () => {
+    await ask([plan]);
+    expect(store.getState().reply).not.toBeNull();
+    asks[0].send({ type: "lesson.changed", lesson: longer(), after: "s1" }, { type: "done", eventId: "e1" });
+    await wait();
+    expect(store.getState().reply).toBeNull();
+    expect(at()).toBe("n1 s3");
+    expect(outcome(only()).state).toBe("shown");
+    expect(store.getState().news).toHaveLength(0);
+    store.teach({ type: "next" });
+    expect(at()).toBe("n1 s2");
+  });
+
+  it("don't open the card again after a reload, because the browser remembers where the answer went", async () => {
+    await ask([plan, { type: "lesson.changed", lesson: longer(), after: "s1" }, { type: "done", eventId: "e1" }]);
+    stop();
+    tree = { ...tree, lessons: [longer()], asks: [{ eventId: "e1", ...askOn("n1"), createdAt: Date.now() }] };
+    await open();
+    expect(store.getState().asks).toHaveLength(0);
+    expect(outcome(only()).state).toBe("shown");
+  });
+
+  it("keep their card when there are words to read as well", async () => {
+    const text = answer("a1", "n1", "e1", { status: "ready", text: "Because" });
+    await ask([{ type: "answer.started", answer: text }, { type: "answer.done", answer: text }, { type: "lesson.changed", lesson: longer(), after: "s1" }, { type: "done", eventId: "e1" }]);
+    expect(store.getState().reply).not.toBeNull();
+    expect(at()).toBe("n1 s1");
+    store.dispatch({ type: "closeReply" });
+    expect(at()).toBe("n1 s3");
+  });
+
+  it("say it didn't work when the change doesn't fit the lesson any more", async () => {
+    await ask([plan, { type: "lesson.changed", lesson: longer({ steps: [step("s1", { say: "Something else" })] }), after: "s1" }, { type: "done", eventId: "e1" }]);
+    expect(at()).toBe("n1 s1");
+    expect(outcome(only()).state).toBe("failed");
+  });
+
+  it("are told about when the student is on another slide by then", async () => {
+    await ask([plan]);
+    store.dispatch({ type: "goto", nodeId: "n2" });
+    asks[0].send({ type: "lesson.changed", lesson: longer(), after: "s1" }, { type: "done", eventId: "e1" });
+    await wait();
+    expect(store.getState().news.map((n) => [n.kind, n.state])).toEqual([["shown", "new"]]);
+    store.dispatch({ type: "goto", nodeId: "n1", teach: true });
+    store.teach({ type: "next" });
+    expect(at()).toBe("n1 s3");
+  });
+
+  it("can come with an offer, which is there once the short answer is, and goes when it's declined or the next question is asked", async () => {
+    const offer = { question: "What would help?", options: [{ format: "drawing" as const, label: "Draw it" }, { format: "order" as const, label: "Put it in order" }] };
+    const text = answer("a1", "n1", "e1", { status: "ready", text: "Because" });
+    await ask([{ type: "answer.started", answer: text }, { type: "plan", plan: { statusLine: "", actions: [{ type: "answer", brief: "", maxWords: 40 }, { type: "offer", ...offer }] } }]);
+    const found = () => openOffer(exchanges(store.getState()), store.getState().declined);
+    expect(found()).toBeNull();
+    asks[0].send({ type: "answer.done", answer: text }, { type: "done", eventId: "e1" });
+    await wait();
+    expect(found()?.offer.options).toHaveLength(2);
+    store.dispatch({ type: "decline", key: only().key });
+    expect(found()).toBeNull();
+  });
+});
+
+describe("what lies over the slide", () => {
+  it("makes way for \"next\", and the draft stays", async () => {
+    await open();
+    lessons[0].send(written("n1", "s1", "s2"));
+    await wait();
+    store.dispatch({ type: "select", selection: { kind: "slide", bbox: null, text: "" } });
+    store.dispatch({ type: "draft", where: "popover", text: "half a quest" });
+    store.teach({ type: "next" });
+    expect(store.getState().popover).toBeNull();
+    expect(store.getState().draft.popover).toBe("half a quest");
+    expect(at()).toBe("n1 s2");
+  });
+
+  it("closes when the loop moves to another slide, as with any other way there", async () => {
+    await open();
+    lessons[0].send(written("n1", "s1"));
+    await wait();
+    store.dispatch({ type: "pen", on: true });
+    store.teach({ type: "next" });
+    expect([store.getState().currentId, store.getState().pen]).toEqual(["n2", null]);
+    expect(kept.get("learnease:position:s")).toBe("n2");
+  });
+});
+
+describe("the switch", () => {
+  it("turns teaching off and on again, and the server hears about it", async () => {
+    await open();
+    lessons[0].send(written("n1", "s1", "s2"));
+    await wait();
+    store.setPrefs({ teaching: false });
+    expect(at()).toBe("n1");
+    store.teach({ type: "next" });
+    expect(at()).toBe("n1");
+    store.setPrefs({ teaching: true });
+    expect(at()).toBe("n1 s1");
+    expect(prefs.map((p) => p.teaching)).toEqual([false, true]);
+  });
+
+  it("asks for no lesson while it's off", async () => {
+    tree = { ...tree, prefs: { teaching: false, off: [] } };
+    await open();
+    await wait(10_000);
+    expect(lessons).toHaveLength(0);
+    expect(trail).toHaveLength(0);
+  });
+});

@@ -1,7 +1,9 @@
 "use client";
-// What an action gives back, as a picture: lines of writing for an answer, a framed slide for a new slide.
+// What an action gives back, as a picture: lines of writing for an answer, a framed slide for a new slide, a cursor for
+// something the companion shows on the slide.
 // One set for the chips, the plan and the results, so what was promised and what came look the same.
 import type { ReactNode } from "react";
+import { words } from "@/components/guide/words";
 import { copy } from "@/lib/copy";
 import type { OutputKind } from "@/lib/client/session-store";
 import type { TreeNode } from "@/lib/types";
@@ -12,6 +14,12 @@ const Frame = ({ className }: { className?: string }) => <rect x="1" y="1" width
 // A kind added to lib/interactions.ts won't typecheck until it has its drawing and its meaning here.
 const DRAWING: Record<OutputKind, (state: TreeNode["status"]) => ReactNode> = {
   text: (state) => (state === "failed" ? <path d="M2 2.2h18M2 7h8M2 11.8h6m5.5-5 5 5m0-5-5 5" /> : <path d="M2 2.2h18M2 7h18M2 11.8h10" />),
+  show: (state) => (
+    <>
+      <path d="M5 1 16.5 5 11 7.2 8.8 12.8Z" opacity={state === "pending" ? 0.4 : 1} />
+      {state === "failed" && <path d="m15 8 5 5m0-5-5 5" />}
+    </>
+  ),
   slide: (state) => (
     <>
       {state === "pending" && <g opacity={0.3}><Frame /></g>}
@@ -25,6 +33,7 @@ const DRAWING: Record<OutputKind, (state: TreeNode["status"]) => ReactNode> = {
 /** The colour of each kind, the same everywhere: as a line, behind an icon, and as text. */
 export const TONE: Record<OutputKind, { line: string; fill: string; text: string }> = {
   text: { line: "stroke-answer", fill: "bg-answer", text: "text-answer-ink" },
+  show: { line: "stroke-companion", fill: "bg-companion", text: "text-ink" },
   slide: { line: "stroke-slide", fill: "bg-slide", text: "text-slide-ink" },
 };
 
@@ -41,7 +50,7 @@ export function OutputIcon({ kind, state = "ready", size = 20, className }: Prop
   return (
     <svg viewBox="0 0 22 14" width={size} height={(size * 14) / 22} role="img" fill="none" stroke="currentColor" strokeWidth={1.6}
       strokeLinecap="round" strokeLinejoin="round" className={cx("shrink-0 overflow-visible", className)}>
-      <title>{copy.kind[kind]}</title>
+      <title>{kind === "show" ? words.kindShow : copy.kind[kind]}</title>
       {DRAWING[kind](state)}
     </svg>
   );
