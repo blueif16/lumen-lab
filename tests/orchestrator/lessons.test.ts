@@ -247,6 +247,12 @@ describe("prefs", () => {
     expect(await (await route.prefs.GET()).json()).toEqual({ teaching: false, off: ["show", "gap"] });
     expect(view().prefs).toEqual({ teaching: false, off: ["show", "gap"] });
   });
+  it("keep how the companion looks", async () => {
+    const look = { shape: "glance", color: "pink" };
+    expect(await (await put({ teaching: true, off: [], look })).json()).toEqual({ teaching: true, off: [], look });
+    expect(view().prefs).toEqual({ teaching: true, off: [], look });
+    expect((await put({ teaching: true, off: [], look: { shape: "cat", color: "pink" } })).status).toBe(400);
+  });
   it("can't switch written answers off", async () => {
     expect((await put({ teaching: true, off: ["answer"] })).status).toBe(400);
     expect((await put({ off: [] })).status).toBe(400);
