@@ -149,11 +149,12 @@ describe("quizzes and card games", () => {
     expect(sort(["A", ["1", "2", "3", "4"]])).toEqual([expect.stringMatching(/^There is 1 groups?, and game_sort needs 2 to 3/)]);
     expect(sort(["A", ["1"]], ["B", ["2"]], ["C", ["3"]], ["D", ["4"]])).toEqual([expect.stringMatching(/^There are 4 groups/)]);
     expect(sort(["A", ["1", "2"]], ["B", ["3"]])).toEqual([expect.stringMatching(/^There are 3 cards/)]);
+    expect(sort(["A", ["1", "2", "3"]], ["B", ["4"]])).toEqual([expect.stringMatching(/^The group "B" has only one card.* only what the slide records have/)]);
     expect(sort(["A", ["1", "2", "3", "4"]], ["B", []])).toEqual([expect.stringMatching(/^The group "B" has no cards/)]);
     expect(sort(["A", ["1", "2"]], ["B", ["2", "3"]])).toEqual([expect.stringMatching(/^The card "2" is there twice\. A card goes into one group only/)]);
     expect(sort(["A", ["1", "2"]], ["B", ["A", "3"]])).toEqual([expect.stringMatching(/^The card "A" is there twice/)]);
     expect(sort(["A", ["1", "2"]], ["a", ["3", "4"]])).toContainEqual(expect.stringMatching(/^The group "a" is there twice/));
-    expect(told("game_sort", `${list("0")}<h3>A</h3>${list("1", "2")}<h3>B</h3>${list("3")}`)).toEqual([expect.stringMatching(/before the first <h3>/)]);
+    expect(told("game_sort", `${list("0")}<h3>A</h3>${list("1", "2")}<h3>B</h3>${list("3", "4")}`)).toEqual([expect.stringMatching(/before the first <h3>/)]);
   });
 
   it("game_match: 3 to 5 pairs of two cards that all say something else", () => {

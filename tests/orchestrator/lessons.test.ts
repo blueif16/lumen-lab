@@ -105,6 +105,15 @@ describe("a step", () => {
     expect(read({ at: 5 })).toMatchObject({ at: 5 });
   });
 
+  it("carries what the course doesn't have, and a bad note about that never costs the step", () => {
+    const note = (added: unknown) => readStep({ ...step("x"), added }, { targets, playing: false });
+    expect(note(" sand holds the dirt back ")).toMatchObject({ say: "x", added: "sand holds the dirt back" });
+    for (const none of [null, undefined, "", 7, "x".repeat(400)]) {
+      expect(note(none)).toMatchObject({ say: "x" });
+      expect(note(none)).not.toHaveProperty("added");
+    }
+  });
+
   it("is dropped when it isn't one", () => {
     for (const raw of [null, {}, step(""), step("x".repeat(400)), { ...step("x"), face: "thinking" }]) expect(readStep(raw, { targets, playing: false })).toBeTypeOf("string");
   });

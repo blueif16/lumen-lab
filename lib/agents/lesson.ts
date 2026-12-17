@@ -43,12 +43,13 @@ const ref = z.union([z.string(), z.number()]);
 const replySchema = z.object({
   at: ref.nullable(), move: shape.move, to: ref.nullable(), say: shape.say, face: shape.face, pace: shape.pace,
   check: z.object({ at: ref, right: shape.say, wrong: shape.say }).nullable(),
+  added: z.string().trim().max(160).nullish().catch(null), // a note about the step, so a bad one never costs the step
 });
 /** The step as the page gets it, or what is wrong with it. */
 export function readStep(raw: unknown, { targets, playing }: StepRules): NewStep | string {
   const parsed = replySchema.safeParse(raw);
   if (!parsed.success) return `a step is not valid: ${z.prettifyError(parsed.error)}`;
-  const { say, face } = parsed.data;
+  const { say, face, added } = parsed.data;
   let { move, pace } = parsed.data;
   const [at0, to0, find] = [parsed.data.at, parsed.data.to, parsed.data.check?.at ?? null].map((r) => (r === null ? null : findTarget(r, targets)));
   if ([at0, to0, find].includes(undefined) || find === "unsure") return `a step is about something that isn't on the slide: ${JSON.stringify(parsed.data)}`;
@@ -67,12 +68,11 @@ export function readStep(raw: unknown, { targets, playing }: StepRules): NewStep
 
   const step = writtenStepSchema.safeParse({ say, move, at: at?.n ?? null, to: to?.n ?? null, face, pace, check });
   if (!step.success) return `a step is not valid: ${z.prettifyError(step.error)}`;
-  return { ...step.data, anchors: [...new Set([at, to, check && find])].filter((t): t is Target => !!t) };
+  return { ...step.data, anchors: [...new Set([at, to, check && find])].filter((t): t is Target => !!t), ...(added && { added }) };
 }
 
 // What the model is held to while it writes. Only the shape: the limits are checked afterwards. `added` comes after
-// `say` because the model judges a finished sentence far better than one it is about to write. The page can't show it yet:
-// LessonStep has no field for it.
+// `say` because the model judges a finished sentence far better than one it is about to write.
 const thing = z.string().nullable();
 const wireStep = z.object({
   at: thing, move: shape.move, to: thing, say: z.string(), added: z.string().nullable(), face: shape.face, pace: shape.pace,

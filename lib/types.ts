@@ -374,6 +374,8 @@ export interface LessonStep extends WrittenStep {
   detour: boolean;
   /** What at, to and check.n stood for when this was written, so a step never points at something else. */
   anchors: Target[];
+  /** What it says that the course doesn't, in a few words. The bubble marks it. The model notices most of these, not all. */
+  added?: string;
 }
 export interface Lesson {
   id: string;

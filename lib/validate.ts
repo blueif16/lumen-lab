@@ -252,6 +252,9 @@ interface GameCard {
 /** A tray with its cards, a question with its options, or all the cards there are. */
 interface GameGroup { name: string | null; cards: GameCard[] }
 
+/** Where there is too little, nothing may be made up. A game that stays too small becomes a plain slide. */
+const ONLY_REAL = "Use only what the slide records have, and if there is nothing more, leave it as it is.";
+
 const isGameTemplate = (t: TemplateName | null): t is GameTemplate => (GAME_TEMPLATES as readonly (string | null)[]).includes(t);
 
 const plain = (s: string) => s.replace(/\s+/g, " ").trim();
@@ -322,7 +325,7 @@ function checkGame(section: Element, template: GameTemplate, add: (m: string) =>
   const cards = groups.flatMap((g) => g.cards);
   switch (template) {
     case "game_order":
-      count(cards.length, 3, 6, "cards", "Add a step that belongs in between, as another <li> with <b> and <p>.");
+      count(cards.length, 3, 6, "cards", `Add a step as another <li> with <b> and <p>. ${ONLY_REAL}`);
       cards.forEach((c, i) => whole(c, `Card ${i + 1}`));
       return distinct(cards.flatMap((c) => c.words), "The card", "Take one out, or say in each what is different about it.");
 
@@ -330,15 +333,19 @@ function checkGame(section: Element, template: GameTemplate, add: (m: string) =>
       const trays = groups.filter((g) => g.name !== null);
       if (groups.some((g) => g.name === null)) add("There are cards before the first <h3>, so they are in no group. Put each list under the <h3> of its group.");
       count(trays.length, 2, 3, "groups", "Write a <h3> for each group, with the list of its cards under it.");
-      count(cards.length, 4, 8, "cards", "Add more, as <li> with <b> and <p>.");
-      for (const t of trays) if (!t.cards.length) add(`The group "${t.name}" has no cards. Put at least one <li> in the list under it, or take the group out.`);
+      count(cards.length, 4, 8, "cards", `Add more, as <li> with <b> and <p>. ${ONLY_REAL}`);
+      for (const t of trays) if (!t.cards.length) add(`The group "${t.name}" has no cards. Put its cards in the list under it, or take the group out.`);
+      // A lone card is told apart from the rest without knowing anything about it.
+      if (trays.length <= 3 && cards.length >= 4) {
+        for (const t of trays) if (t.cards.length === 1) add(`The group "${t.name}" has only one card, and needs at least 2. Add another to it, or take the group out if two are left. ${ONLY_REAL}`);
+      }
       cards.forEach((c) => whole(c, `The card "${c.words[0] ?? c.around.slice(0, 40)}"`));
       distinct(trays.map((t) => t.name!), "The group", "Give each group its own name.");
       return distinct([...trays.map((t) => t.name!), ...cards.flatMap((c) => c.words)], "The card", "A card goes into one group only, and doesn't repeat a group's name. Take it out, or write another one.");
     }
 
     case "game_match":
-      count(cards.length, 3, 5, "pairs", "Add another <li> with two <b> and a <p>.");
+      count(cards.length, 3, 5, "pairs", `Add another <li> with two <b> and a <p>. ${ONLY_REAL}`);
       cards.forEach((c, i) => whole(c, `Pair ${i + 1}`, 2));
       return distinct(cards.flatMap((c) => c.words), "The card", "Each card belongs to one pair only, so reword one of the two, or take its pair out.");
 
