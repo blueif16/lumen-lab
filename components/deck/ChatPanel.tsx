@@ -1,19 +1,30 @@
 "use client";
-import { Fragment, useEffect, useLayoutEffect, useRef, type RefObject } from "react";
+// Everything that was said and asked, in order, with everything that can be done with it. The companion says it on the slide
+// first; here it stays.
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, type ReactNode, type RefObject } from "react";
+import { Act } from "@/components/guide/Act";
+import { useDoing } from "@/components/guide/doing";
+import { Dots, useTalk, You } from "@/components/guide/Listening";
 import { Mascot } from "@/components/guide/Mascot";
-import { ACTION, textButton, wordsFor } from "@/components/guide/words";
+import { ACTION, textButton, words, wordsFor } from "@/components/guide/words";
 import { copy } from "@/lib/copy";
-import { combine, useStore, type Exchange, type News, type SessionStore } from "@/lib/client/session-store";
-import type { TreeNode } from "@/lib/types";
+import { combine, useStore, WHOLE_SLIDE, type Exchange, type News, type SessionStore } from "@/lib/client/session-store";
+import type { Talk } from "@/lib/client/talk";
+import { currentStep } from "@/lib/lesson/loop";
+import type { LessonStep, OfferOption, TreeNode } from "@/lib/types";
 import { AnswerText, ExchangeFooter, keepScrollKeys } from "./AnswerCard";
 import { TextBox } from "@/components/guide/AskBox";
 import { followEnd } from "./follow";
+import { Markdown } from "./Markdown";
 import { SlideCards } from "./PlanStatus";
+import { transcriptOf, type Noted } from "./transcript";
 import { aboutWhat, Button, CloseButton, cx, Question } from "./ui";
 
 interface Props {
   store: SessionStore;
   list: Exchange[];
+  noted: Noted;
+  voice: Talk;
   news: News[];
   nodes: TreeNode[];
   current: TreeNode;
@@ -26,9 +37,13 @@ interface Props {
   home: RefObject<HTMLElement | null>;
 }
 
-export function ChatPanel({ store, list, news, nodes, current, onOpen, onJump, onNews, onSend, home }: Props) {
+export function ChatPanel({ store, list, noted, voice, news, nodes, current, onOpen, onJump, onNews, onSend, home }: Props) {
   const draft = useStore(store, (s) => s.draft.chat);
   const focused = useStore(store, (s) => s.reply);
+  const loop = useStore(store, (s) => s.loop);
+  const doing = useDoing(store, nodes, list, voice);
+  const hears = useTalk(voice, (s) => s.words !== "");
+  const items = useMemo(() => transcriptOf(loop, nodes, list, noted), [loop, nodes, list, noted]);
   const panel = useRef<HTMLElement>(null);
   const log = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
@@ -50,32 +65,82 @@ export function ChatPanel({ store, list, news, nodes, current, onOpen, onJump, o
     if (focused) document.getElementById(`exchange-${focused}`)?.scrollIntoView({ block: "nearest" });
   }, [focused]);
 
+  const now = currentStep(loop);
+  /** The same words and buttons as in the bubble. `x`: the question it's the answer to. */
+  const said = (step: LessonStep, nodeId: string, x?: Exchange) => {
+    const isNow = step.id === now?.id;
+    const picked = isNow && loop.picked !== null ? loop.picked : noted.picked[step.id] ?? null;
+    const { act } = step;
+    const reply = act?.type === "choose" && picked !== null ? act.options[picked]?.reply : null;
+    const isListed = act?.type === "make" && x?.cards.some((c) => c.nodeId === act.nodeId);
+    // Picking one is asking it, about the thing the companion was asked about.
+    const onOffer = (o: OfferOption) => store.ask({
+      nodeId, selection: x?.ask.selection ?? WHOLE_SLIDE, preset: null, question: o.question ?? o.label, source: "option", ...(o.format && { format: o.format }),
+    });
+    return (
+      // A line beside what the companion is saying right now, so it's clear that the two belong together.
+      <div key={step.id} data-said={step.id} data-now={isNow || undefined} className={cx("-ml-3 border-l-2 pl-2.5", isNow ? (x ? "border-answer" : "border-companion") : "border-transparent")}>
+        <Markdown text={step.say} streaming={false} />
+        {step.added && <p className="mt-0.5 text-[13px] leading-snug text-ink-dim">{words.notInSlides(step.added)}</p>}
+        {act && !isListed && (
+          <div className="mt-2 text-[14.5px] empty:hidden">
+            <Act act={act} nodes={nodes} picked={picked} isPast onChoose={isNow ? (option) => store.teach({ type: "choose", option }) : undefined}
+              onOffer={onOffer} onOpen={onOpen} onGo={onJump} onRetry={store.retry} onNotes={() => store.dispatch({ type: "panel", panel: "settings", open: true })} />
+          </div>
+        )}
+        {reply && <div className="mt-2 text-ink-dim"><Markdown text={reply} streaming={false} /></div>}
+      </div>
+    );
+  };
+  const where = (nodeId: string, how?: ReactNode) => {
+    const on = nodes.find((n) => n.id === nodeId);
+    return on && (
+      <p className="text-[13px] text-ink-dim">
+        <button type="button" onClick={() => onJump(on.id)} className={cx("cursor-pointer hover:underline", on.id === current.id && "font-semibold")}>{copy.chat.onSlide(on.label)}</button>
+        {how && <span data-how> · {how}</span>}
+      </p>
+    );
+  };
+
   return (
     <aside ref={panel} aria-label={copy.chat.title}
       className="absolute inset-y-0 right-0 z-30 flex w-[min(380px,100%)] shrink-0 flex-col border-l border-line bg-card text-ink max-lg:shadow-card lg:relative lg:inset-auto">
       <header className="flex items-center justify-between border-b border-line py-2 pl-5 pr-2">
         <h2 className="text-[15px] font-semibold">{copy.chat.title}</h2>
+        {/* The same as on the slide. It's read out there, so not here as well. */}
+        <p data-doing={doing ?? "nothing"} className={cx("ml-auto mr-1.5 flex items-center gap-2 rounded-full py-0.5 pl-3 pr-1.5 text-sm", doing === "listening" ? "bg-you" : "text-ink-dim")}>
+          {doing && <span>{words.doing[doing]}{doing === "thinking" && <Dots />}</span>}
+          <Mascot face={doing === "thinking" ? "thinking" : doing === "listening" ? "curious" : doing === "done" ? "pleased" : "attentive"} size={26} />
+        </p>
         <CloseButton label={copy.chat.close} onClick={() => store.dispatch({ type: "panel", panel: "chat", open: false })} />
       </header>
 
       <div ref={log} role="log" tabIndex={0} onKeyDown={keepScrollKeys} className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
         <div>
-          {!list.length && <p className="px-5 py-6 text-[15px] leading-relaxed text-ink-dim">{copy.chat.empty}</p>}
-          {list.map((x) => {
-            const on = nodes.find((n) => n.id === x.nodeId);
+          {!items.length && <p className="px-5 py-6 text-[15px] leading-relaxed text-ink-dim">{copy.chat.empty}</p>}
+          {items.map((item, i) => {
+            if (item.type === "said") {
+              return (
+                <div key={`${item.nodeId} ${item.steps[0].id}`} className={cx("space-y-2.5 px-5 py-4", i < items.length - 1 && "border-b border-line")}>
+                  {where(item.nodeId)}
+                  {item.steps.map((step) => said(step, item.nodeId))}
+                </div>
+              );
+            }
+            const { x, steps } = item;
             const quote = aboutWhat(x.ask.selection);
+            const isSilent = !x.ask.question && !x.ask.preset;
             return (
               <Fragment key={x.key}>
                 <article id={`exchange-${x.key}`} className="border-b border-line px-5 py-4">
-                  {on && (
-                    <button type="button" onClick={() => onJump(on.id)}
-                      className={cx("cursor-pointer text-[13px] text-ink-dim hover:underline", on.id === current.id && "font-semibold")}>
-                      {copy.chat.onSlide(on.label)}
-                    </button>
-                  )}
-                  <Question ask={x.ask} className="mt-0.5 font-medium" />
+                  {where(x.nodeId, x.ask.source in words.asked && words.asked[x.ask.source as keyof typeof words.asked])}
+                  {isSilent ? <p className="mt-0.5 text-[15px] font-medium leading-snug">{words.droppedOn}</p> : <Question ask={x.ask} className="mt-0.5 font-medium" />}
                   {quote && <p className="mt-1.5 line-clamp-2 border-l-2 border-you pl-2.5 text-[13.5px] leading-snug text-ink-dim">{quote}</p>}
-                  {x.answer && <div className="mt-3"><AnswerText store={store} answer={x.answer} /></div>}
+                  {steps.length > 0 ? (
+                    <div className="mt-3 space-y-2.5">
+                      {steps.map((step) => said(step, x.nodeId, x))}
+                    </div>
+                  ) : x.answer && <div className="mt-3"><AnswerText store={store} answer={x.answer} /></div>}
                   <SlideCards x={x} onOpen={onOpen} className="mt-3" />
                   <div className="mt-3 empty:hidden"><ExchangeFooter store={store} x={x} onOpen={onOpen} /></div>
                 </article>
@@ -89,6 +154,7 @@ export function ChatPanel({ store, list, news, nodes, current, onOpen, onJump, o
               </Fragment>
             );
           })}
+          {hears && <You talk={voice} asked={null} isThinking={false} onClose={() => {}} under={false} />}
         </div>
       </div>
 

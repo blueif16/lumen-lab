@@ -1,4 +1,5 @@
 "use client";
+import { words } from "@/components/guide/words";
 import { copy } from "@/lib/copy";
 import { needsRouter } from "@/lib/interactions";
 import { outputKinds, type Exchange, type SlideCard } from "@/lib/client/session-store";
@@ -17,7 +18,7 @@ export function StatusLine({ x }: { x: Exchange }) {
       </span>
       {x.run?.statusLine || (
         // A chip alone has nothing to read: the server starts at once and says so. These words only come up if it's slow.
-        <span className={needsRouter(x.ask) ? undefined : "if-slow"}>{copy.ask.thinking}</span>
+        <span className={needsRouter(x.ask) ? undefined : "if-slow"}>{words.doing[x.cards.length ? "making" : x.shown || x.answer ? "answering" : "thinking"]}</span>
       )}
     </p>
   );

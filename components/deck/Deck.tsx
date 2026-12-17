@@ -27,6 +27,7 @@ import type { Size } from "./place";
 import { SlideStack } from "./SlideStack";
 import { SpeedOverlay } from "./SpeedOverlay";
 import { Toolbar } from "./Toolbar";
+import { useNoted } from "./transcript";
 import { cx } from "./ui";
 
 export function Deck({ sessionId }: { sessionId: string }) {
@@ -92,6 +93,7 @@ function Study({ store }: { store: SessionStore }) {
 
   const nodes = useMemo(() => shownNodes({ nodes: saved, checking }), [saved, checking]);
   const history = useMemo(() => exchanges({ nodes: saved, asks, saved: savedAsks, checking, promoting, shown, prefs }), [saved, asks, savedAsks, checking, promoting, shown, prefs]);
+  const noted = useNoted(store);
   const current = nodes.find((n) => n.id === currentId) ?? null;
   const here = useMemo(() => history.filter((x) => x.nodeId === currentId), [history, currentId]);
   const answered = here.filter((x) => x.answer);
@@ -285,7 +287,7 @@ function Study({ store }: { store: SessionStore }) {
         </main>
 
         {chatOpen && (
-          <ChatPanel store={store} list={history} news={news} nodes={nodes} current={current} onOpen={open} onJump={jump} onNews={follow} home={stageRef}
+          <ChatPanel store={store} list={history} noted={noted} voice={talk} news={news} nodes={nodes} current={current} onOpen={open} onJump={jump} onNews={follow} home={stageRef}
             onSend={(question) => ask(WHOLE_SLIDE, "chat", null, question)} />
         )}
       </div>

@@ -86,4 +86,6 @@ export const ACT_LOOK: Record<News["kind"], string> = {
   answer: "bg-answer hover:bg-answer/70", shown: "bg-companion hover:bg-companion/70", slides: "bg-slide hover:bg-slide/70", failed: "bg-you hover:bg-you/70",
 };
 
+/** A small extra under an answer. What to do next is for the companion to offer, with the answer itself. */
+export const smallButton = "h-7 shrink-0 cursor-pointer rounded-md px-2 text-[13px] font-medium text-ink-dim hover:bg-soft hover:text-ink";
 export const textButton = "h-8 shrink-0 cursor-pointer rounded-md px-2 text-sm font-semibold text-ink hover:bg-soft";
