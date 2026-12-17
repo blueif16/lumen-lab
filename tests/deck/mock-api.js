@@ -4,7 +4,8 @@
 //   teaching  the companion teaches. Without it the deck only does what the student asks for.
 //   lessons   "slow" (the first step takes 2.5 s), "never" (it's never written), "broken" (the connection breaks after two
 //             steps, every time), "failed", "missing" (404). One word for all slides, or one per slide: { n2: "never" }
-//   reply     what a typed question gets: "show" (steps on the slide), "offer" (a short answer and formats to choose from)
+//   reply     what a question gets: "stream" (an aside, as the app answers now: see SAMPLES for the words that choose one).
+//             The older ones: "show" (steps in the lesson), "offer" (a short answer and formats to choose from)
 //   game      slide 3.a is this game: { title, template, html }
 //   keep      lessons, places and settings survive a reload
 (() => {
@@ -127,7 +128,7 @@
     const script = node.template?.startsWith("game_") || node.template === "pop_quiz" ? GAME
       : SCRIPTS[nodeId] ?? [[`This slide is about one thing: ${node.title}.`, "ring", node.title], ["Take your time with it.", "none", null, { face: "pleased" }]];
     return sse(async (send, broken) => {
-      let mine = state.lessons.find((l) => l.nodeId === nodeId);
+      let mine = state.lessons.find((l) => l.nodeId === nodeId && !l.aside);
       if (reason === "played" && mine) {
         await wait(600 * opts.pace);
         mine.version++;
@@ -137,7 +138,7 @@
       }
       if (mine?.status === "ready") return send({ type: "lesson.ready", lesson: copyOf(mine) });
       mine = { id: `l-${nodeId}`, nodeId, version: 1, status: "writing", steps: [] };
-      state.lessons = [...state.lessons.filter((l) => l.nodeId !== nodeId), mine];
+      state.lessons = [...state.lessons.filter((l) => l.nodeId !== nodeId || l.aside), mine];
       send({ type: "lesson.started", lesson: copyOf(mine) });
       if (how(nodeId) === "never") return new Promise(() => {});
       await wait((how(nodeId) === "slow" ? 2500 : 450) * opts.pace);
@@ -169,7 +170,7 @@
   /** A question that is answered on the slide, or with a choice. */
   function askInLesson(body, eventId, reply) {
     const pace = (ms) => wait(ms * opts.pace);
-    const mine = state.lessons.find((l) => l.nodeId === body.nodeId);
+    const mine = state.lessons.find((l) => l.nodeId === body.nodeId && !l.aside);
     return sse(async (send) => {
       send({ type: "accepted", eventId });
       await pace(400);
@@ -202,6 +203,78 @@
     });
   }
 
+  /* ---------- asides: the answer as a stream of steps beside the lesson ---------- */
+
+  // Typed, spoken, picked or dropped: the same question gets the same stream. The first sample with one of its words in the
+  // question is the answer. Steps are written as in SCRIPTS, with `act` for what they do.
+  const SAMPLES = [
+    { words: ["(dropped)"], steps: [["What would you like to know about this?", "ring", "@", { face: "curious", act: { type: "offer", options: [
+      { label: "Why is this so?", question: "Why is this so? Explain it in steps.", format: null }, { label: "Give me a short version", question: "Say it short.", format: null }, { label: "Draw it", question: "Draw this for me.", format: "drawing" }] } }]] },
+    { words: ["long", "why", "steps", "explain"], steps: [
+      ["Good question. Start at the output, where the gradient is still whole.", "none", null, { pace: "auto", face: "curious" }],
+      ["Going back one layer, it's multiplied by the slope there. That is a quarter at best.", "ring", "@"],
+      ["The next layer takes a quarter of that quarter, so a sixteenth is left.", "point", "@"],
+      ["After ten layers you have a millionth. That's why the first layer hardly learns.", "none", null, { face: "pleased" }]] },
+    { words: ["quiz", "test", "ask me"], steps: [["Suppose every slope were exactly one. What would happen to the gradient?", "none", null, { face: "curious", act: { type: "choose", options: [
+      { label: "It would stay the same", right: true, reply: "Right. Multiplying by one changes nothing, however many layers there are." },
+      { label: "It would vanish faster", right: false, reply: "Think of what multiplying by one does to a number." },
+      { label: "It would explode", right: false, reply: "That takes slopes above one. What does exactly one do?" }] } }]] },
+    { words: ["draw", "slide", "picture", "game"], make: "The gradient, layer by layer", steps: [["I'm making you a slide for that. Go on here, I'll tell you when it's there.", "none", null, { face: "pleased", act: { type: "make" } }]] },
+    { words: ["go to", "where"], steps: [["That comes up on slide 3, so let's look there.", "none", null, { act: { type: "go", nodeId: "n3", stepId: null } }]] },
+    { words: ["stuck", "help", "practise"], steps: [
+      ["Then take one idea at a time. The gradient tells each weight which way to change.", "ring", "@"],
+      ["What would help you most now?", "none", null, { face: "curious", act: { type: "offer", options: [
+        { label: "Take me through it", question: "Explain it in steps.", format: null }, { label: "Draw it", question: "Draw this for me.", format: "drawing" }, { label: "Test me", question: "Ask me something, as a test.", format: null }] } }]] },
+    { words: [""], steps: [["It's how steep the curve is at that point.", "ring", "@", { face: "pleased" }]] }, // short: everything else
+  ];
+  function askAside(body, eventId) {
+    const pace = (ms) => wait(ms * opts.pace);
+    const about = body.source === "drop" ? "(dropped)" : `${body.question ?? ""} ${body.preset ?? ""} ${body.format ?? ""}`.toLowerCase();
+    const sample = SAMPLES.find((x) => x.words.some((w) => about.includes(w)));
+    const node = state.nodes.find((n) => n.id === body.nodeId);
+    const targets = body.targets ?? [];
+    // "@": what the question is about, or else the first line of the slide's text.
+    const [spot] = body.selection.bbox ? targets.filter((t) => t.text && (body.selection.text.includes(t.text) || t.text.includes(body.selection.text))) : [];
+    const thing = (spot ?? targets.find((t) => t.kind === "text") ?? targets[0])?.text;
+    return sse(async (send) => {
+      send({ type: "accepted", eventId });
+      await pace(900);
+      const mine = { id: `l-${eventId}`, nodeId: body.nodeId, aside: { eventId, after: body.lesson?.stepId ?? null }, version: 1, status: "writing", steps: [] };
+      state.lessons.push(mine);
+      const answer = { id: `a${eventId}`, nodeId: body.nodeId, eventId, source: body.source, preset: body.preset, question: body.question, selection: body.selection, text: "", status: "streaming", createdAt: Date.now(), promotedNodeId: null };
+      node.answers.push(answer);
+      let slide = null;
+      for (const [i, [say, move, words, more = {}]] of sample.steps.entries()) {
+        if (i) await pace(500);
+        const { act, ...rest } = more;
+        const step = { ...stepFrom([say, move, words === "@" ? thing : words, rest], i, targets), id: `${mine.id}.${i + 1}` };
+        if (act?.type === "make") {
+          const kids = state.nodes.filter((x) => x.parentId === node.id).length;
+          slide = branch(`g${eventId}`, node.id, `${node.label}.${node.kind === "trunk" ? "abcdefghijklmnop"[kids] : kids + 1}`, kids + 1, sample.make, { eventId, template: "concept_bullets" });
+          state.nodes.push(slide);
+          send({ type: "slide.started", node: { ...slide, answers: [] } });
+        }
+        if (act) step.act = act.type === "make" ? { ...act, nodeId: slide.id } : act;
+        mine.steps.push(step);
+        if (!i) send({ type: "lesson.started", lesson: copyOf({ ...mine, steps: [] }) });
+        send({ type: "lesson.step", lessonId: mine.id, step });
+        if (!i) send({ type: "answer.started", answer: { ...answer } });
+        answer.text += `${i ? "\n\n" : ""}${say}`;
+        send({ type: "answer.delta", answerId: answer.id, text: `${i ? "\n\n" : ""}${say}` });
+      }
+      mine.status = answer.status = "ready";
+      keep();
+      send({ type: "lesson.ready", lesson: copyOf(mine) });
+      send({ type: "answer.done", answer: { ...answer } });
+      if (slide) {
+        await pace(3000);
+        Object.assign(slide, ready(slide, page(slide.title, bullets("Start with a gradient of 1", "Multiply by 0.25 at each layer", "After ten layers: 0.00000095"))));
+        send({ type: "slide.ready", node: { ...slide, answers: [] } });
+      }
+      send({ type: "done", eventId });
+    });
+  }
+
   const json = (value, status = 200) => new Response(JSON.stringify(value), { status, headers: { "content-type": "application/json" } });
   let asks = 0;
 
@@ -210,6 +283,7 @@
     const eventId = `e1${n}`;
     const { nodeId, source, preset, question, selection } = body;
     state.asks.push({ eventId, nodeId, source, preset, question, selection, createdAt: Date.now() });
+    if (opts.reply === "stream") return askAside(body, eventId);
     const reply = body.format === "show" ? "show" : body.format || !question ? null : opts.reply;
     if (reply) return askInLesson(body, eventId, reply);
     const parent = state.nodes.find((x) => x.id === body.nodeId);

@@ -7,7 +7,8 @@ import { Settings } from "@/components/guide/Settings";
 import { Breadcrumbs } from "@/components/tree/Breadcrumbs";
 import { BranchEndBar } from "@/components/tree/BranchEndBar";
 import { TreeDrawer } from "@/components/tree/TreeDrawer";
-import { combine, createSessionStore, exchanges, outcome, shownNodes, speaking, useStore, type News, type SessionStore } from "@/lib/client/session-store";
+import { combine, createSessionStore, exchanges, outcome, shownNodes, speaking, useStore, WHOLE_SLIDE, type News, type SessionStore } from "@/lib/client/session-store";
+import { createTalk } from "@/lib/client/talk";
 import { branchExit, nextId, parentId, prevId, slideAfter, slideBefore } from "@/lib/client/tree";
 import { copy } from "@/lib/copy";
 import { tapMeans } from "@/lib/lesson/loop";
@@ -28,8 +29,6 @@ import { SlideStack } from "./SlideStack";
 import { SpeedOverlay } from "./SpeedOverlay";
 import { Toolbar } from "./Toolbar";
 import { cx } from "./ui";
-
-const WHOLE_SLIDE: Selection = { kind: "slide", bbox: null, text: "" };
 
 export function Deck({ sessionId }: { sessionId: string }) {
   const [store] = useState(() => createSessionStore(sessionId));
@@ -66,6 +65,8 @@ const never = () => false;
 
 function Study({ store }: { store: SessionStore }) {
   const { dispatch } = store;
+  const [talk] = useState(() => createTalk(store));
+  useEffect(() => () => talk.stop(), [talk]);
   const info = useStore(store, (s) => s.info)!;
   const saved = useStore(store, (s) => s.nodes);
   const checking = useStore(store, (s) => s.checking);
@@ -90,9 +91,9 @@ function Study({ store }: { store: SessionStore }) {
   const fullscreen = useSyncExternalStore(onFullscreenChange, isFullscreen, never);
 
   const nodes = useMemo(() => shownNodes({ nodes: saved, checking }), [saved, checking]);
-  const talk = useMemo(() => exchanges({ nodes: saved, asks, saved: savedAsks, checking, promoting, shown, prefs }), [saved, asks, savedAsks, checking, promoting, shown, prefs]);
+  const history = useMemo(() => exchanges({ nodes: saved, asks, saved: savedAsks, checking, promoting, shown, prefs }), [saved, asks, savedAsks, checking, promoting, shown, prefs]);
   const current = nodes.find((n) => n.id === currentId) ?? null;
-  const here = useMemo(() => talk.filter((x) => x.nodeId === currentId), [talk, currentId]);
+  const here = useMemo(() => history.filter((x) => x.nodeId === currentId), [history, currentId]);
   const answered = here.filter((x) => x.answer);
   const focused = here.find((x) => x.key === reply);
   const card = chatOpen ? undefined : focused;
@@ -145,9 +146,10 @@ function Study({ store }: { store: SessionStore }) {
         // Refused when the browser doesn't allow it. There is nothing to undo then.
         void (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen()).catch(() => {});
         return;
+      case "talk": return talk.down();
       case "escape": return dispatch({ type: "escape" });
     }
-  }, [store, dispatch, jump]);
+  }, [store, dispatch, jump, talk]);
 
   /** The one handler. Keys pressed inside a slide arrive here too, through SlideFrame. */
   const onKey = useCallback((key: string, repeat: boolean) => {
@@ -163,9 +165,14 @@ function Study({ store }: { store: SessionStore }) {
       if (e.key === " " && isPressed(e.target)) return;
       if (onKey(e.key, e.repeat)) e.preventDefault();
     };
+    const onKeyUp = (e: KeyboardEvent) => { if (e.key.toLowerCase() === "v") talk.up(); };
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [onKey]);
+    window.addEventListener("keyup", onKeyUp);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keyup", onKeyUp);
+    };
+  }, [onKey, talk]);
 
   /** A tap on the slide, while the companion teaches. */
   const onTap = useCallback(({ selection, n }: FrameTap) => {
@@ -202,7 +209,7 @@ function Study({ store }: { store: SessionStore }) {
   };
   /** The button beside something the companion said. */
   const follow = (n: News) => {
-    const x = talk.find((t) => t.key === n.key);
+    const x = history.find((t) => t.key === n.key);
     if (n.kind === "slides") return open(n.slides[0]);
     if (!x) return;
     if (n.kind === "shown") return open(x.nodeId);
@@ -215,7 +222,7 @@ function Study({ store }: { store: SessionStore }) {
 
   if (!current) return null;
   const lines = combine(speaking({ news, popover, answersOpen, chatOpen, reply, asks, saved: savedAsks, currentId }));
-  const working = talk.some((x) => ["working", "building"].includes(outcome(x).state));
+  const working = history.some((x) => ["working", "building"].includes(outcome(x).state));
   const ready = current.status === "ready";
   const { teaching } = prefs;
   const exit = branchExit(nodes, current.id);
@@ -251,7 +258,7 @@ function Study({ store }: { store: SessionStore }) {
                     onPick={(key) => dispatch(key === reply ? { type: "closeReply" } : { type: "openReply", key })} />
                 )}
                 {!pen && (
-                  <Guide store={store} stage={stage} node={current} nodes={nodes} talk={talk} lines={lines} working={working}
+                  <Guide store={store} stage={stage} node={current} nodes={nodes} talk={history} voice={talk} lines={lines} working={working}
                     covered={!!popover || answersOpen || !!card} cardKey={card?.key ?? null} onNews={follow} onAsk={() => run("ask")} />
                 )}
                 {ready && pen && (
@@ -282,7 +289,7 @@ function Study({ store }: { store: SessionStore }) {
         </main>
 
         {chatOpen && (
-          <ChatPanel store={store} list={talk} news={news} nodes={nodes} current={current} onOpen={open} onJump={jump} onNews={follow} home={stageRef}
+          <ChatPanel store={store} list={history} news={news} nodes={nodes} current={current} onOpen={open} onJump={jump} onNews={follow} home={stageRef}
             onSend={(question) => ask(WHOLE_SLIDE, "chat", null, question)} />
         )}
       </div>

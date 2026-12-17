@@ -1,7 +1,7 @@
-export type Command = "step" | "stepBack" | "previous" | "next" | "parent" | "tree" | "chat" | "ask" | "draw" | "speed" | "fullscreen" | "escape";
+export type Command = "step" | "stepBack" | "previous" | "next" | "parent" | "tree" | "chat" | "ask" | "draw" | "speed" | "fullscreen" | "talk" | "escape";
 
 const COMMANDS: Record<string, Command> = {
-  t: "tree", c: "chat", "/": "ask", d: "draw", s: "speed", f: "fullscreen", Escape: "escape",
+  t: "tree", c: "chat", "/": "ask", d: "draw", s: "speed", f: "fullscreen", v: "talk", Escape: "escape",
 };
 /** Through the lesson, and past it. */
 const TEACHING: Record<string, Command> = { ArrowRight: "step", " ": "step", ArrowLeft: "stepBack", ArrowDown: "next", ArrowUp: "previous" };

@@ -8,8 +8,9 @@ import { isWorking, StatusLine } from "@/components/deck/PlanStatus";
 import { cx, Icon } from "@/components/deck/ui";
 import { copy } from "@/lib/copy";
 import { isGame } from "@/lib/formats";
+import type { Talk } from "@/lib/client/talk";
 import { openOffer, useStore, type Exchange, type News, type NewsLine, type SessionStore } from "@/lib/client/session-store";
-import { aimOf, currentStep, findTarget, isAsking, standing, upcoming, type Aim, type LoopState } from "@/lib/lesson/loop";
+import { aimOf, currentStep, findTarget, isAsking, replyTo, standing, trackOf, upcoming, type Aim, type LoopState } from "@/lib/lesson/loop";
 import type { Face, TreeNode } from "@/lib/types";
 import { AnotherWay, FormatButton } from "./AnotherWay";
 import "./guide.css";
@@ -31,6 +32,7 @@ interface Props {
   node: TreeNode;
   nodes: TreeNode[];
   talk: Exchange[];
+  voice: Talk;
   /** What has happened that the student should hear about. */
   lines: NewsLine[];
   /** A question is being worked on. */
@@ -68,7 +70,8 @@ export function Guide({ store, stage, node, nodes, talk, lines, working, covered
   /* what it says */
 
   const says = covered || isAside ? null : loop.ended ? copy.deck.endOfCourse : step ? step.say : loop.resumes ? words.resume : null;
-  const reply = says && step?.check && loop.reply ? step.check[loop.reply] : null;
+  const reply = says ? replyTo(loop) : null;
+  const track = trackOf(loop, { nodes, now: 0 });
   const open = openOffer(talk, declined);
   const offer = open && open.x.nodeId === node.id && (!covered || cardKey === open.x.key) ? open : null;
   const isLast = !!says && !!step && !upcoming(loop) && loop.lessons[node.id]?.status !== "writing" && !loop.reply;
@@ -158,6 +161,17 @@ export function Guide({ store, stage, node, nodes, talk, lines, working, covered
           {says && loop.resumes && (
             <Row><button type="button" onClick={goOn} className="h-8 cursor-pointer rounded-md bg-slide px-3 text-sm font-semibold hover:bg-slide/70">{words.goOn}</button></Row>
           )}
+          {/* A first version of what a step can do, and of the way back. How it looks is up to this file's owner. */}
+          {says && step?.act && step.act.type !== "go" && (
+            <Row>
+              <div className="flex flex-wrap gap-1.5">
+                {step.act.type === "choose" && step.act.options.map((o, i) => <button key={o.label} type="button" onClick={() => store.teach({ type: "choose", option: i })} className={textButton}>{o.label}</button>)}
+                {step.act.type === "offer" && step.act.options.map((o) => <button key={o.label} type="button" onClick={() => store.pick(o)} className={textButton}>{o.label}</button>)}
+                {step.act.type === "make" && <button type="button" onClick={() => store.dispatch({ type: "goto", nodeId: (step.act as { nodeId: string }).nodeId, teach: true })} className={textButton}>{copy.companion.open}</button>}
+              </div>
+            </Row>
+          )}
+          {says && track.canResume && <Row><button type="button" onClick={() => store.teach({ type: "resume" })} className={textButton}>{words.goOn}</button></Row>}
           {made && (
             <Row under={!!says}>
               {instead ? <StatusLine x={instead} />

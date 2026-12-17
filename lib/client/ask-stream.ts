@@ -60,7 +60,7 @@ export function createSseParser(onMessage: (m: SseMessage) => void) {
 const TYPES: Record<AskStreamEvent["type"], true> = {
   accepted: true, status: true, plan: true,
   "answer.started": true, "answer.delta": true, "answer.done": true,
-  "slide.started": true, "slide.ready": true, "slide.failed": true, "lesson.changed": true,
+  "slide.started": true, "slide.ready": true, "slide.failed": true, "lesson.changed": true, "lesson.started": true, "lesson.step": true, "lesson.ready": true, "lesson.failed": true,
   error: true, done: true,
 };
 

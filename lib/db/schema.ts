@@ -1,6 +1,6 @@
 import { integer, primaryKey, real, sqliteTable, text } from "drizzle-orm/sqlite-core";
 import type {
-  AskEvent, CallRole, Digest, Format, LessonStep, MascotLook, PackJson, Plan, Preset, Selection, Shape, SlideStatus, SourceKind, TemplateName,
+  AskEvent, CallRole, Digest, Format, Lesson, LessonStep, MascotLook, PackJson, Plan, Preset, Selection, Shape, SlideStatus, SourceKind, TemplateName,
   EventTimings, TrailEvent,
 } from "../types";
 
@@ -110,6 +110,8 @@ export const lessons = sqliteTable(
     steps: text("steps", { mode: "json" }).$type<LessonStep[]>().notNull().default([]),
     /** The question that changed it. */
     eventId: text("event_id"),
+    /** Only for an aside. */
+    aside: text("aside", { mode: "json" }).$type<Lesson["aside"]>(),
     createdAt: integer("created_at").notNull(),
   },
   (t) => [primaryKey({ columns: [t.id, t.version] })],

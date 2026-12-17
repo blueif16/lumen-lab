@@ -29,8 +29,16 @@ export interface LoopState {
   /** The student's switch. */
   teaching: boolean;
   nodeId: string | null;
-  /** As the server has them. `stepsOf` gives the order on the page. */
+  /** Each slide's own lesson, as the server has it. `stepsAt` gives the order on the page. */
   lessons: Record<string, Lesson>;
+  /** What came of the student's questions on each slide, oldest first. */
+  asides: Record<string, Lesson[]>;
+  /** Asides that are over: the student asked something else, or went back to the lesson. Steps they hadn't seen don't come any more. */
+  closed: string[];
+  /** A question about this slide has been sent, and nothing of the answer is here yet. */
+  asking: boolean;
+  /** Where the lesson stood when they left it: by asking, or by going to another slide themselves. null while they're in it. */
+  home: { nodeId: string; stepId: string | null } | null;
   /** For each slide, the steps they've been shown, in the order they first came up. */
   seen: Record<string, string[]>;
   places: Record<string, LessonPlace>;
@@ -41,8 +49,10 @@ export interface LoopState {
   /** One of this slide's steps is showing. false: nothing has begun here on this visit. */
   playing: boolean;
   wants: Wants | null;
-  /** What their tap on a "click" step came to. */
+  /** What their tap on a "click" step came to, or the answer they picked. */
   reply: "right" | "wrong" | null;
+  /** The answer they picked last, on a step with the act "choose". */
+  picked: number | null;
   /** How many steps in a row have come by themselves. Counted as it happens, because a script can change on the way. */
   row: number;
   /** The student did something of their own during this step, or went back to it. It no longer goes on by itself. */
@@ -70,7 +80,8 @@ export interface LoopState {
 }
 
 export const initialLoop: LoopState = {
-  teaching: true, nodeId: null, lessons: {}, seen: {}, places: {}, targets: {}, told: {}, playing: false, wants: null, reply: null, row: 0, paused: false, handsOn: false,
+  teaching: true, nodeId: null, lessons: {}, asides: {}, closed: [], asking: false, home: null, seen: {}, places: {}, targets: {}, told: {},
+  playing: false, wants: null, reply: null, picked: null, row: 0, paused: false, handsOn: false,
   boxed: false, away: false, stayed: false, late: false, finished: [], behind: {}, resumes: false, ended: false, outbox: [],
 };
 
@@ -91,6 +102,12 @@ export type LoopAction =
   | { type: "back" }
   /** On the slide, during a step that asks for a tap. */
   | { type: "tap"; n: number | null }
+  /** An answer, on a step with the act "choose". */
+  | { type: "choose"; option: number }
+  /** Back to the lesson, at the step where they left it. */
+  | { type: "resume" }
+  /** A question about the slide they're on has been sent, or has come to nothing. */
+  | { type: "asking"; on: boolean }
   /** Straight to a slide. teach: begin at once, as with a slide that was made for them. */
   | { type: "goto"; nodeId: string; teach: boolean }
   | { type: "teaching"; on: boolean }
@@ -114,7 +131,8 @@ export type LoopAction =
   /** A whole lesson, or one that has just been started. */
   | { type: "lesson"; lesson: Lesson }
   | { type: "step"; lessonId: string; step: LessonStep }
-  | { type: "lessonFailed"; nodeId: string }
+  /** lessonId: only for an aside. */
+  | { type: "lessonFailed"; nodeId: string; lessonId?: string }
   /** The connection broke for good. What came through can still be used. */
   | { type: "lessonLost"; nodeId: string }
   | { type: "changed"; lesson: Lesson; after: string }
@@ -147,7 +165,21 @@ export function stepsOf(lesson: Lesson | undefined, seen: string[] = []): Lesson
   const rest = lesson.steps.filter((s) => !been.includes(s));
   return [...been, ...rest.filter((s) => s.detour), ...rest.filter((s) => !s.detour)];
 }
-const stepsAt = (s: LoopState, nodeId: string) => stepsOf(s.lessons[nodeId], s.seen[nodeId]);
+/** The aside on this slide that still has something to say, or is being written. There is at most one. */
+export const openAside = (s: LoopState, nodeId: string): Lesson | null => s.asides[nodeId]?.find((l) => !s.closed.includes(l.id)) ?? null;
+/** Everything on this slide in the order the student gets it: what they've seen, then the rest of the open aside, then the rest of the lesson. */
+export function stepsAt(s: LoopState, nodeId: string): LessonStep[] {
+  const asides = s.asides[nodeId];
+  if (!asides?.length) return stepsOf(s.lessons[nodeId], s.seen[nodeId]);
+  const seen = s.seen[nodeId] ?? [];
+  const all = [...(s.lessons[nodeId]?.steps ?? []), ...asides.flatMap((l) => l.steps)];
+  const been = seen.flatMap((id) => all.find((x) => x.id === id) ?? []);
+  const rest = (l: Lesson | null | undefined) => stepsOf(l ?? undefined).filter((x) => !seen.includes(x.id));
+  return [...been, ...rest(openAside(s, nodeId)), ...rest(s.lessons[nodeId])];
+}
+/** The stream a step belongs to. */
+export const streamOf = (s: LoopState, nodeId: string, stepId: string): Lesson | null =>
+  [s.lessons[nodeId], ...(s.asides[nodeId] ?? [])].find((l) => l?.steps.some((x) => x.id === stepId)) ?? null;
 
 /** No more steps are on their way. */
 const isOver = (lesson: Lesson) => lesson.status !== "writing";
@@ -156,7 +188,7 @@ const isOver = (lesson: Lesson) => lesson.status !== "writing";
 export function currentStep(s: LoopState): LessonStep | null {
   const place = s.nodeId ? s.places[s.nodeId] : undefined;
   if (!s.teaching || !s.playing || !place) return null;
-  return s.lessons[place.nodeId]?.steps.find((x) => x.id === place.stepId) ?? null;
+  return streamOf(s, place.nodeId, place.stepId)?.steps.find((x) => x.id === place.stepId) ?? null;
 }
 
 /** The step after the one that is being shown, or the first one. */
@@ -164,7 +196,10 @@ export function upcoming(s: LoopState): LessonStep | null {
   if (!s.nodeId) return null;
   const steps = stepsAt(s, s.nodeId);
   const now = currentStep(s);
-  return (now ? steps[steps.indexOf(now) + 1] : steps[0]) ?? null;
+  const next = (now ? steps[steps.indexOf(now) + 1] : steps[0]) ?? null;
+  // The rest of the answer is still being written, so the lesson doesn't go on yet.
+  const aside = openAside(s, s.nodeId);
+  return aside && !isOver(aside) && !aside.steps.some((x) => x === next) ? null : next;
 }
 
 const isReady = (c: LoopContext, id: string | null) => c.nodes.find((n) => n.id === id)?.status === "ready";
@@ -172,7 +207,7 @@ const isReady = (c: LoopContext, id: string | null) => c.nodes.find((n) => n.id 
 /** Something is on its way that could still bring the next step. */
 function isComing(s: LoopState, c: LoopContext): boolean {
   if (!s.nodeId || s.late || !isReady(c, s.nodeId)) return false;
-  const lesson = s.lessons[s.nodeId];
+  const lesson = openAside(s, s.nodeId) ?? s.lessons[s.nodeId];
   return !lesson || !isOver(lesson);
 }
 
@@ -191,9 +226,34 @@ export type Standing =
 export function standing(s: LoopState, c: LoopContext): Standing {
   if (!s.teaching || !s.nodeId) return "off";
   if (!isReady(c, s.nodeId)) return "noSlide";
-  if (s.wants && isComing(s, c) && !upcoming(s)) return "thinking";
+  if (s.asking || (s.wants && isComing(s, c) && !upcoming(s))) return "thinking";
   if (currentStep(s)) return "step";
   return stepsAt(s, s.nodeId).length || isComing(s, c) ? "waiting" : "noLesson";
+}
+
+/** What the buttons around the companion show. */
+export interface Track {
+  /** What's shown isn't the lesson: an answer, a slide made for them, or a slide they went to themselves. It has another colour. */
+  aside: boolean;
+  /** There is a place in the lesson to go back to. */
+  canResume: boolean;
+  canBack: boolean;
+  /** This stream goes on after the current step: another step is here, or being written. A short answer has nothing after it. */
+  more: boolean;
+}
+export function trackOf(s: LoopState, c: LoopContext): Track {
+  if (!s.nodeId) return { aside: false, canResume: false, canBack: false, more: false };
+  const step = currentStep(s);
+  const stream = step && streamOf(s, s.nodeId, step.id);
+  const aside = !!stream?.aside || (!!s.home && s.home.nodeId !== s.nodeId);
+  const steps = stepsAt(s, s.nodeId);
+  const at = steps.findIndex((x) => x.id === s.places[s.nodeId!]?.stepId);
+  const next = upcoming(s);
+  return {
+    aside, canResume: aside && !!s.home,
+    canBack: at > 0 || !!(prevId(c.nodes, s.nodeId) ?? parentId(c.nodes, s.nodeId)),
+    more: !!stream && (!isOver(stream) || stream.steps.some((x) => x === next)),
+  };
 }
 
 /* ---------- pace ---------- */
@@ -206,13 +266,27 @@ export function countWords(text: string): number {
 }
 export const readingMs = (text: string) => 1500 + Math.round(280 * countWords(text));
 
+/** What the companion says to what they tapped or picked. */
+export function replyTo(s: LoopState): string | null {
+  const step = currentStep(s);
+  if (!step || !s.reply) return null;
+  return step.act?.type === "choose" ? step.act.options[s.picked ?? -1]?.reply ?? null : step.check?.[s.reply] ?? null;
+}
+
 /** How long until the current step goes on by itself. null: it waits for the student. */
 export function stayMs(s: LoopState): number | null {
   const step = currentStep(s);
-  if (!step || !s.nodeId || s.wants || s.paused || s.boxed || s.away) return null;
-  // Nothing after it: a step never leaves the slide by itself.
-  if (!upcoming(s) && isOver(s.lessons[s.nodeId])) return null;
-  if (s.reply) return s.reply === "right" && step.check ? readingMs(step.check.right) : null;
+  if (!step || !s.nodeId || s.wants || s.asking || s.paused || s.boxed || s.away) return null;
+  // Nothing after it in its own stream: a step never leaves the slide by itself, and an answer never runs on into the lesson.
+  const stream = streamOf(s, s.nodeId, step.id)!;
+  const next = upcoming(s);
+  if (isOver(stream) && !stream.steps.some((x) => x === next)) return null;
+  if (s.reply) {
+    const said = replyTo(s);
+    return s.reply === "right" && said ? readingMs(said) : null;
+  }
+  // It waits for an answer, or has something to choose from.
+  if (step.act && step.act.type !== "make") return null;
   return step.pace === "auto" && s.row < MAX_AUTO ? readingMs(step.say) : null;
 }
 
@@ -351,12 +425,14 @@ function setLesson(s: LoopState, lesson: Lesson): LoopState {
   const next = { ...s, lessons: { ...s.lessons, [nodeId]: lesson } };
   const place = s.places[nodeId];
   if (!place) return { ...next, seen: omit(next.seen, nodeId) };
+  // They're reading an answer. That place holds, whatever happens to the lesson under it.
+  if (s.asides[nodeId]?.some((l) => l.id === place.lessonId)) return next;
   const at = lesson.steps.findIndex((x) => x.id === place.stepId);
   if (place.lessonId !== lesson.id || (at < 0 && isOver(lesson))) {
     // Their step isn't in this lesson. It starts from the top instead of showing some other step as theirs.
     return { ...next, places: omit(s.places, nodeId), seen: omit(s.seen, nodeId) };
   }
-  const seen = (s.seen[nodeId] ?? []).filter((id) => lesson.steps.some((x) => x.id === id));
+  const seen = (s.seen[nodeId] ?? []).filter((id) => !!streamOf(next, nodeId, id));
   // Without a record of it, everything before their place counts as seen.
   return { ...next, seen: { ...s.seen, [nodeId]: at < 0 || seen.includes(place.stepId) ? seen : lesson.steps.slice(0, at + 1).map((x) => x.id) } };
 }
@@ -383,6 +459,30 @@ function putLesson(s: LoopState, theirs: Lesson): LoopState {
   // They had come to the end, and now there is more: what went wrong in a game, for example.
   const atEnd = nodeId === s.nodeId && !!currentStep(s) && !upcoming(s) && !s.wants;
   return reopen(atEnd ? { ...next, wants: "auto" } : next, nodeId);
+}
+
+/** An answer, or more of one. A new one takes the place of whatever was still to be said about an earlier question. */
+function putAside(s: LoopState, theirs: Lesson): LoopState {
+  const { nodeId } = theirs;
+  const list = s.asides[nodeId] ?? [];
+  const i = list.findIndex((l) => l.id === theirs.id);
+  if (i >= 0) {
+    const merged = merge(list[i], theirs, s.seen[nodeId] ?? []);
+    return merged === list[i] ? s : { ...s, asides: { ...s.asides, [nodeId]: list.with(i, merged) } };
+  }
+  const next: LoopState = { ...s, asides: { ...s.asides, [nodeId]: [...list, theirs] }, closed: [...new Set([...s.closed, ...list.map((l) => l.id)])] };
+  if (nodeId !== s.nodeId) return next;
+  return { ...leaveHome(next), asking: false, wants: "show", late: false, resumes: false };
+}
+
+/** Remembers the place in the lesson, unless they had already left it. */
+function leaveHome(s: LoopState): LoopState {
+  if (s.home || !s.nodeId) return s;
+  const { nodeId } = s;
+  const isOwn = (id: string) => !!s.lessons[nodeId]?.steps.some((x) => x.id === id);
+  const at = s.places[nodeId]?.stepId;
+  // They may have been looking at an earlier answer. The lesson is where they were last in it.
+  return { ...s, home: { nodeId, stepId: (at && isOwn(at) ? at : s.seen[nodeId]?.findLast(isOwn)) ?? null } };
 }
 
 /** No more steps will come. What they've seen stays as it was. failed: the rest isn't to be trusted either. */
@@ -416,16 +516,19 @@ const emit = (s: LoopState, events: TrailEvent[], place: LessonPlace | null): Lo
 
 function show(s: LoopState, step: LessonStep, by: Extract<TrailEvent, { type: "step" }>["by"], c: LoopContext): LoopState {
   const nodeId = s.nodeId!;
-  const lessonId = s.lessons[nodeId].id;
+  const stream = streamOf(s, nodeId, step.id)!;
+  const lessonId = stream.id;
   const place: LessonPlace = { nodeId, lessonId, stepId: step.id, done: false };
   const been = s.seen[nodeId] ?? [];
   const next: LoopState = {
     ...s,
     places: { ...s.places, [nodeId]: place },
     seen: been.includes(step.id) ? s.seen : { ...s.seen, [nodeId]: [...been, step.id] },
-    playing: true, wants: null, reply: null, late: false, ended: false, resumes: false,
+    playing: true, wants: null, reply: null, picked: null, late: false, ended: false, resumes: false,
+    // In the course's own slides, a step of the lesson is the lesson again, wherever that is.
+    home: !stream.aside && c.nodes.find((n) => n.id === nodeId)?.kind === "trunk" ? null : s.home,
     // The answer to their question is something they asked for.
-    row: by === "auto" && s.wants !== "show" ? s.row + 1 : 0,
+    row: by === "auto" ? s.row + 1 : 0,
     // Someone who comes back to a step wants to look at it, so it stays.
     paused: by === "back" || by === "resume",
     handsOn: false,
@@ -449,8 +552,10 @@ function settle(s: LoopState, c: LoopContext): LoopState {
   if (!s.teaching || !s.wants || !isReady(c, s.nodeId) || !s.nodeId || s.boxed || s.away) return s;
   const { nodeId, wants } = s;
   if (wants === "show") {
-    const fresh = stepsAt(s, nodeId).find((x) => !s.seen[nodeId]?.includes(x.id));
-    return fresh ? show(s, fresh, "auto", c) : { ...s, wants: null };
+    const aside = openAside(s, nodeId);
+    const fresh = (aside ? aside.steps : stepsAt(s, nodeId)).find((x) => !s.seen[nodeId]?.includes(x.id));
+    if (fresh) return show(s, fresh, "asked", c);
+    return aside && !isOver(aside) ? s : { ...s, wants: null };
   }
   if (!currentStep(s)) {
     const begun = begin(s, wants === "press" ? "next" : "arrive", c);
@@ -471,7 +576,7 @@ function arrive(s: LoopState, nodeId: string, start: "arrive" | "back" | null, c
   if (step && lesson && !s.places[lesson.nodeId].done && (upcoming(s) || !isOver(lesson))) {
     next = emit(s, [{ type: "left", nodeId: lesson.nodeId, lessonId: lesson.id, stepId: step.id, at: c.now }], s.places[lesson.nodeId]);
   }
-  next = { ...next, nodeId, playing: false, wants: null, reply: null, paused: false, handsOn: false, stayed: false, late: false, resumes: false, ended: false };
+  next = { ...next, nodeId, playing: false, wants: null, reply: null, picked: null, asking: false, paused: false, handsOn: false, stayed: false, late: false, resumes: false, ended: false };
   // A lesson that failed gets another chance with every visit.
   const there = next.lessons[nodeId];
   if (there?.status === "failed") {
@@ -549,6 +654,18 @@ function goBack(s: LoopState, c: LoopContext): LoopState {
   return before ? arrive(s, before, "back", c) : forgetPress(s);
 }
 
+/** Back to the lesson, at the step where they left it. What was still to be said about their question isn't said any more. */
+function goHome(s: LoopState, c: LoopContext): LoopState {
+  if (!s.home) return s;
+  const { nodeId, stepId } = s.home;
+  const aside = openAside(s, nodeId);
+  let next: LoopState = aside ? { ...s, closed: [...s.closed, aside.id] } : s;
+  if (nodeId !== s.nodeId) next = arrive(next, nodeId, null, c);
+  const steps = stepsAt(next, nodeId);
+  const step = steps.find((x) => x.id === stepId) ?? steps.find((x) => !streamOf(next, nodeId, x.id)?.aside);
+  return step ? show(next, step, "resume", c) : { ...next, home: null, playing: false };
+}
+
 /* ---------- the reducer ---------- */
 
 /** When the student moves, they're looking, and whatever lay over the slide goes away. */
@@ -562,19 +679,30 @@ export function loop(s: LoopState, a: LoopAction, c: LoopContext): LoopState {
       return goBack(present(s), c);
     case "goto":
       if (!c.nodes.some((n) => n.id === a.nodeId)) return s;
-      if (a.nodeId !== s.nodeId) return arrive(present(s), a.nodeId, a.teach ? "arrive" : null, c);
+      if (a.nodeId !== s.nodeId) return arrive(present(leaveHome(s)), a.nodeId, a.teach ? "arrive" : null, c);
       return a.teach && s.teaching && !s.playing ? settle({ ...present(s), wants: "start", resumes: false }, c) : s;
     case "teaching":
       if (a.on === s.teaching) return s;
       if (!a.on) return { ...s, teaching: false, playing: false, wants: null, reply: null, resumes: false, ended: false };
       return settle({ ...s, teaching: true, playing: false, wants: "start", late: false }, c);
+    case "resume":
+      return goHome(present(s), c);
+    case "asking":
+      return a.on === s.asking ? s : { ...s, asking: a.on };
+    case "choose": {
+      const step = currentStep(s);
+      const option = step?.act?.type === "choose" ? step.act.options[a.option] : undefined;
+      if (!step || !option || !s.nodeId || s.reply === "right") return s;
+      const spot = { nodeId: s.nodeId, lessonId: streamOf(s, s.nodeId, step.id)!.id, stepId: step.id, at: c.now };
+      return emit({ ...s, reply: option.right ? "right" : "wrong", picked: a.option, paused: false }, [{ type: "chose", ...spot, option: a.option, right: option.right }], s.places[s.nodeId]);
+    }
     case "touched":
       return s.paused && (s.handsOn || !a.onSlide) ? s : { ...s, paused: true, handsOn: s.handsOn || a.onSlide };
     case "tap": {
       const step = currentStep(s);
       if (!step || !s.nodeId || !isAsking(s)) return s;
       const right = checkTap(step, s.targets[s.nodeId], a.n, s.told[s.nodeId]) === true;
-      const spot = { nodeId: s.nodeId, lessonId: s.lessons[s.nodeId].id, stepId: step.id, at: c.now };
+      const spot = { nodeId: s.nodeId, lessonId: streamOf(s, s.nodeId, step.id)!.id, stepId: step.id, at: c.now };
       return emit({ ...s, reply: right ? "right" : "wrong", paused: false }, [{ type: "tapped", ...spot, n: a.n, right }], s.places[s.nodeId]);
     }
     case "play": {
@@ -608,14 +736,20 @@ export function loop(s: LoopState, a: LoopAction, c: LoopContext): LoopState {
     }
 
     case "lesson":
-      return settle(putLesson(s, a.lesson), c);
+      return settle(a.lesson.aside ? putAside(s, a.lesson) : putLesson(s, a.lesson), c);
     case "step": {
+      const mine = Object.values(s.asides).flat().find((l) => l.id === a.lessonId);
+      if (mine) return settle(putAside(s, { ...mine, steps: [...mine.steps.filter((x) => x.id !== a.step.id), a.step] }), c);
       const lesson = Object.values(s.lessons).find((l) => l.id === a.lessonId);
       if (!lesson || isOver(lesson) || lesson.steps.some((x) => x.id === a.step.id)) return s;
       return settle({ ...s, lessons: { ...s.lessons, [lesson.nodeId]: { ...lesson, steps: [...lesson.steps, a.step] } } }, c);
     }
-    case "lessonFailed":
+    case "lessonFailed": {
+      const mine = a.lessonId && s.asides[a.nodeId]?.find((l) => l.id === a.lessonId);
+      // What has come of an answer can still be read.
+      if (mine) return settle({ ...s, asides: { ...s.asides, [a.nodeId]: s.asides[a.nodeId].map((l) => (l === mine ? { ...l, status: "failed" } : l)) } }, c);
       return settle(endLesson(s, a.nodeId, true), c);
+    }
     case "lessonLost":
       return settle(endLesson(s, a.nodeId, false), c);
     case "changed":
@@ -632,7 +766,13 @@ function open(s: LoopState, a: Extract<LoopAction, { type: "opened" }>, c: LoopC
   const places: LoopState["places"] = Object.fromEntries(a.places.map((p) => [p.nodeId, p]));
   for (const { place } of outbox) if (place) places[place.nodeId] = place;
   let next: LoopState = { ...initialLoop, teaching: a.teaching, places, seen: { ...a.memory?.seen }, outbox, boxed: s.boxed, away: s.away, targets: s.targets, told: { ...a.memory?.told, ...s.told } };
-  for (const lesson of a.lessons) if (lesson.status !== "failed") next = setLesson(next, lesson);
+  const asides = a.lessons.filter((l) => l.aside && l.steps.length);
+  next = {
+    ...next, asides: Object.fromEntries([...new Set(asides.map((l) => l.nodeId))].map((id) => [id, asides.filter((l) => l.nodeId === id)])),
+    // Only the one they were reading goes on.
+    closed: asides.filter((l) => places[l.nodeId]?.lessonId !== l.id).map((l) => l.id),
+  };
+  for (const lesson of a.lessons) if (lesson.status !== "failed" && !lesson.aside) next = setLesson(next, lesson);
   if (a.teaching && a.nodeId && a.fresh) return arrive(next, a.nodeId, "arrive", c);
   return { ...next, nodeId: a.nodeId, resumes: a.teaching && !!a.nodeId };
 }

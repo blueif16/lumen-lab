@@ -3,13 +3,13 @@
 // `reduce` is pure and holds all the rules. `createSessionStore` adds the network and the timers.
 import { useSyncExternalStore } from "react";
 import type {
-  Answer, AskEvent, AskStreamEvent, Format, FrameIssue, FrameReport, Offer, PictureRequest, Plan, Prefs, Preset, RepairRequest, SavedAsk, Selection, SessionView, Stroke, TreeNode,
+  Answer, AskEvent, AskStreamEvent, Format, FrameIssue, FrameReport, Offer, OfferOption, PictureRequest, Plan, Prefs, Preset, RepairRequest, SavedAsk, Selection, SessionView, Stroke, TreeNode,
 } from "../types";
 import { DEFAULT_PREFS, MAX_STROKES } from "../types";
 import { FORMAT_INFO, formatOf } from "../formats";
 import { drawingOf } from "../ink";
 import { nearestOn, needsRouter, PRESET_OUTPUT, type PresetOutput } from "../interactions";
-import { currentStep, initialLoop, loop, type LoopAction, type LoopContext, type LoopState } from "../lesson/loop";
+import { currentStep, initialLoop, loop, openAside, type LoopAction, type LoopContext, type LoopState } from "../lesson/loop";
 import { AskError, streamAsk } from "./ask-stream";
 import { createTeaching, readMemory, type Memory } from "./teaching";
 import { flatten } from "./tree";
@@ -292,10 +292,20 @@ function applyStream(s: SessionState, run: AskRun, e: AskStreamEvent, now: numbe
     }
     case "lesson.changed":
       return lessonChanged(s, run, e, now);
+    case "lesson.started":
+    case "lesson.ready": {
+      // The answer is steps beside the lesson. The companion goes through them, so nothing else has to open.
+      const next = teach(s, { type: "lesson", lesson: e.lesson }, now);
+      return { ...patchRun(next, run.key, () => ({ shown: true })), shown: run.eventId ? withId(next.shown, run.eventId) : next.shown };
+    }
+    case "lesson.step":
+      return teach(s, { type: "step", lessonId: e.lessonId, step: e.step }, now);
+    case "lesson.failed":
+      return teach(s, { type: "lessonFailed", nodeId: e.nodeId, lessonId: e.lessonId }, now);
     case "error":
-      return patchRun(s, run.key, () => ({ phase: "failed", error: "failed" }));
+      return patchRun(teach(s, { type: "asking", on: false }, now), run.key, () => ({ phase: "failed", error: "failed" }));
     case "done":
-      return patchRun(s, run.key, (r) => ({ eventId: e.eventId, phase: r.phase === "failed" ? "failed" : "done" }));
+      return patchRun(teach(s, { type: "asking", on: false }, now), run.key, (r) => ({ eventId: e.eventId, phase: r.phase === "failed" ? "failed" : "done" }));
   }
 }
 
@@ -512,11 +522,13 @@ function step(s: SessionState, a: Action, now: number): SessionState {
       const replaced = (r: AskRun) => r.key === a.replaces && !(r.eventId && hasTrace(s.nodes, r.eventId));
       return {
         ...s,
+        loop: a.event.nodeId === s.currentId ? loop(s.loop, { type: "asking", on: true }, contextOf(s, now)) : s.loop,
         asks: [...s.asks.filter((r) => !replaced(r)), run],
         news: s.news.filter((n) => n.kind !== "failed" || n.key !== a.replaces),
         popover: null, pen: null,
-        reply: a.key,
-        draft: { ...s.draft, [a.event.source]: "" },
+        // The companion says the answer on the slide. In the chat the question has its own place.
+        reply: s.chatOpen ? a.key : null,
+        draft: { popover: a.event.source === "popover" ? "" : s.draft.popover, chat: a.event.source === "chat" ? "" : s.draft.chat },
       };
     }
     case "seen":
@@ -526,7 +538,7 @@ function step(s: SessionState, a: Action, now: number): SessionState {
       return run ? applyStream(s, run, a.event, now) : s;
     }
     case "askFailed":
-      return patchRun(s, a.key, () => ({ phase: "failed", error: a.reason }));
+      return patchRun(teach(s, { type: "asking", on: false }, now), a.key, () => ({ phase: "failed", error: a.reason }));
     case "askLost":
       return patchRun(s, a.key, (r) => (isActive(r) ? { phase: "recovering" } : {}));
 
@@ -848,6 +860,8 @@ const SILENT_MS = 1500;
  */
 const MAX_STREAMS = 4;
 
+export const WHOLE_SLIDE: Selection = { kind: "slide", bbox: null, text: "" };
+
 const positionKey = (sessionId: string) => `learnease:position:${sessionId}`;
 function readPosition(sessionId: string): string | null {
   try { return localStorage.getItem(positionKey(sessionId)); } catch { return null; }
@@ -865,6 +879,10 @@ export interface SessionStore {
   load(): Promise<void>;
   /** `seen`: what the slide still has to say about the spot. The question shows at once and is sent when that's there. */
   ask(event: AskEvent, replaces?: string, seen?: Promise<Partial<Selection>>): void;
+  /** One of the questions the companion offered. The same as asking it. */
+  pick(option: OfferOption): void;
+  /** They put the companion on something. It answers with questions about it. */
+  drop(selection: Selection): void;
   /** Has a picture made of the slide with this spot marked. Comes back empty when that doesn't work: words alone will do. */
   look(nodeId: string, selection: Selection, frame: FrameHandle): Promise<Partial<Selection>>;
   frame(nodeId: string): FrameHandle | null;
@@ -1041,6 +1059,17 @@ export function createSessionStore(sessionId: string): SessionStore {
     });
   }
 
+  function pick({ question, label, format }: OfferOption) {
+    const nodeId = state.currentId;
+    if (!nodeId) return;
+    const aside = openAside(state.loop, nodeId)?.aside;
+    const about = state.asks.find((r) => aside && r.eventId === aside.eventId)?.event.selection ?? state.saved.find((x) => x.eventId === aside?.eventId)?.selection;
+    void ask({ nodeId, selection: about ?? WHOLE_SLIDE, preset: null, question: question ?? label, ...(format && { format }), source: "option" });
+  }
+  function drop(selection: Selection) {
+    if (state.currentId) void ask({ nodeId: state.currentId, selection, preset: null, question: null, source: "drop" });
+  }
+
   /* the render check */
 
   function watchReport(nodeId: string) {
@@ -1148,6 +1177,7 @@ export function createSessionStore(sessionId: string): SessionStore {
     attach: teaching.attach,
     frame: teaching.frame,
     ask: (event, replaces, seen) => void ask(event, replaces, seen),
+    pick, drop,
     retry: (id) => void retry(id),
     promote: (id) => void promote(id),
     refresh: () => void refresh(),

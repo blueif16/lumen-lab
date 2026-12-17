@@ -1,25 +1,27 @@
 // Lessons, places and the trail in SQLite. Every version of a lesson stays, so an older script can still be read next to what
 // the student did with it.
-import { and, asc, desc, eq, sql } from "drizzle-orm";
+import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
 import { db, lessons, places, trail } from "../db";
 import type { Lesson, LessonPlace, TrailEvent, TrailRequest } from "../types";
 
-const toLesson = ({ id, nodeId, version, status, steps }: typeof lessons.$inferSelect): Lesson => ({ id, nodeId, version, status, steps });
+const toLesson = ({ id, nodeId, version, status, steps, aside }: typeof lessons.$inferSelect): Lesson =>
+  ({ id, nodeId, ...(aside && { aside }), version, status, steps });
 
-/** The newest version of the newest lesson on this slide. */
+/** The newest version of this slide's own lesson. */
 export function currentLesson(nodeId: string): Lesson | null {
-  const row = db.select().from(lessons).where(eq(lessons.nodeId, nodeId)).orderBy(desc(sql`rowid`)).limit(1).get();
+  const row = db.select().from(lessons).where(and(eq(lessons.nodeId, nodeId), isNull(lessons.aside))).orderBy(desc(sql`rowid`)).limit(1).get();
   return row ? toLesson(row) : null;
 }
 
+/** Each slide's own lesson, and every aside. */
 export function currentLessons(sessionId: string): Lesson[] {
   const rows = db.select().from(lessons).where(eq(lessons.sessionId, sessionId)).orderBy(asc(sql`rowid`)).all();
-  return [...new Map(rows.map((r) => [r.nodeId, toLesson(r)])).values()];
+  return [...new Map(rows.map((r) => [r.aside ? r.id : r.nodeId, toLesson(r)])).values()];
 }
 
 /** `cause`: the question that changed it, or the game that was played. */
-export function saveLesson(sessionId: string, { id, nodeId, version, status, steps }: Lesson, cause: string | null = null) {
-  db.insert(lessons).values({ id, version, sessionId, nodeId, status, steps, eventId: cause, createdAt: Date.now() })
+export function saveLesson(sessionId: string, { id, nodeId, version, status, steps, aside }: Lesson, cause: string | null = null) {
+  db.insert(lessons).values({ id, version, sessionId, nodeId, status, steps, aside, eventId: cause, createdAt: Date.now() })
     .onConflictDoUpdate({ target: [lessons.id, lessons.version], set: { status, steps } }).run();
 }
 
@@ -28,11 +30,12 @@ export const changedBy = (lessonId: string, cause: string): boolean =>
   !!db.select({ v: lessons.version }).from(lessons).where(and(eq(lessons.id, lessonId), eq(lessons.eventId, cause))).get();
 
 /** Numbers for new steps. One that was ever used in this lesson, in any version, is never used again. */
-export function stepIds(lessonId: string): () => string {
+export function stepIds(lessonId: string, aside = false): () => string {
+  const prefix = aside ? `${lessonId}.` : "s";
   const used = db.select({ steps: lessons.steps }).from(lessons).where(eq(lessons.id, lessonId)).all()
-    .flatMap((v) => v.steps.map((s) => Number(s.id.slice(1))));
+    .flatMap((v) => v.steps.map((s) => Number(s.id.match(/\d+$/)?.[0] ?? 0)));
   let last = Math.max(0, ...used);
-  return () => `s${++last}`;
+  return () => `${prefix}${++last}`;
 }
 
 /* ---------- where the student is, and what they did ---------- */

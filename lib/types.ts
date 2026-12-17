@@ -171,17 +171,22 @@ export const askEventSchema = z
     selection: selectionSchema,
     preset: z.enum(PRESETS).nullable(),
     question: z.string().trim().max(2000).nullable(),
-    source: z.enum(["popover", "chat"]),
+    /** option: a follow-up question the companion offered. drop: they put the companion on something, and said nothing. */
+    source: z.enum(["popover", "chat", "voice", "option", "drop"]),
     /** The student chose the format: from an offer, or with "Show it another way". No router then. */
     format: z.enum(FORMATS).optional(),
     /** "Show it another way": id of the node or the answer that didn't suit. */
     insteadOf: z.string().max(60).optional(),
     /** Where the teaching stood when they asked. Missing when it was off or hadn't started on this slide. */
     lesson: z.object({ lessonId: z.string().max(60), version: z.number().int(), stepId: z.string().max(20) }).optional(),
+    /** They talked over the companion: it hadn't finished the step it was on. */
+    cut: z.boolean().optional(),
+    /** The sentence went on after this question had been sent. Forget that one, and whatever was being made for it. */
+    replaces: z.string().max(60).optional(),
     /** What's on the slide, for an answer that points at it. Not saved with the question. */
     targets: z.array(targetSchema).max(MAX_TARGETS).optional(),
   })
-  .refine((e) => e.preset || e.question || e.format, "Pick a preset or type a question");
+  .refine((e) => e.preset || e.question || e.format || e.source === "drop", "Pick a preset or type a question");
 export type AskEvent = z.infer<typeof askEventSchema>;
 
 /* ---------- router plan ---------- */
@@ -305,7 +310,7 @@ export interface SessionView {
   nodes: TreeNode[];
   /** Oldest first. */
   asks: SavedAsk[];
-  /** The newest version of each slide's lesson. */
+  /** The newest version of each slide's lesson, and every aside, oldest first. */
   lessons?: Lesson[];
   /** Where the student stands in each slide's lesson. */
   places?: LessonPlace[];
@@ -327,6 +332,8 @@ export type AskStreamEvent =
   | { type: "slide.started"; node: TreeNode } // pending placeholder; title and label are known
   | { type: "slide.ready"; node: TreeNode }
   | { type: "slide.failed"; node: TreeNode }
+  /** The answer: a stream of its own, with `aside`. It comes the way a lesson does, step by step. */
+  | LessonStreamEvent
   /** A new version of the lesson on the slide where they asked. Every step up to and including `after` is the same as before. */
   | { type: "lesson.changed"; lesson: Lesson; after: string }
   | { type: "error"; message: string }
@@ -351,6 +358,24 @@ export type Face = (typeof FACES)[number] | "thinking";
 export const PACES = ["press", "auto", "click"] as const;
 export type Pace = (typeof PACES)[number];
 
+const label = z.string().trim().min(1).max(80);
+/**
+ * What a step does besides saying something. Every one of them can be skipped with "next".
+ * choose: a question with answers to pick from.
+ * offer:  questions the student may want to ask now. Picking one is the same as asking it.
+ * make:   a slide that is being made for them. The step doesn't wait for it: it says so, and opens it once it's there.
+ * go:     takes the student to another slide, or to one step there.
+ * Tapping the right thing on the slide isn't in here: that's the pace "click" with a `check`.
+ */
+export const stepActSchema = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("choose"), options: z.array(z.object({ label, right: z.boolean(), reply: z.string().trim().min(1).max(240) })).min(2).max(4) }),
+  z.object({ type: z.literal("offer"), options: z.array(z.object({ label, question: z.string().trim().max(300).nullable(), format: z.enum(FORMATS).nullable() })).min(1).max(4) }),
+  z.object({ type: z.literal("make"), nodeId: z.string().max(60) }),
+  z.object({ type: z.literal("go"), nodeId: z.string().max(60), stepId: z.string().max(20).nullable() }),
+]);
+export type StepAct = z.infer<typeof stepActSchema>;
+export type OfferOption = Extract<StepAct, { type: "offer" }>["options"][number];
+
 /** One step as the model writes it. */
 export const writtenStepSchema = z.object({
   /** One or two short sentences. */
@@ -368,18 +393,25 @@ export const writtenStepSchema = z.object({
 export type WrittenStep = z.infer<typeof writtenStepSchema>;
 
 export interface LessonStep extends WrittenStep {
-  /** "s1", "s2", … Never used twice in a lesson, also not in a later version. */
+  /** "s1", "s2", … in the slide's own lesson, "<lesson id>.1", … in an aside. Never used twice on a slide, also not in a later version. */
   id: string;
-  /** Added because of a question. */
+  /** Only in lessons from before there were asides: added because of a question. */
   detour: boolean;
+  act?: StepAct;
   /** What at, to and check.n stood for when this was written, so a step never points at something else. */
   anchors: Target[];
   /** What it says that the course doesn't, in a few words. The bubble marks it. The model notices most of these, not all. */
   added?: string;
 }
+/**
+ * A stream of steps. Everything the companion does is one, whether it was written long ago or is being written right now.
+ * Each slide has its own lesson. Whatever the student asks opens an aside: another stream in the same format, on the same slide.
+ */
 export interface Lesson {
   id: string;
   nodeId: string;
+  /** Missing in the slide's own lesson. after: the step of that lesson where they asked, or null if it hadn't begun. */
+  aside?: { eventId: string; after: string | null };
   /** Goes up by one with every change. */
   version: number;
   status: "writing" | "ready" | "failed";
@@ -407,7 +439,8 @@ export type LessonStreamEvent =
   | { type: "lesson.started"; lesson: Lesson }
   | { type: "lesson.step"; lessonId: string; step: LessonStep }
   | { type: "lesson.ready"; lesson: Lesson }
-  | { type: "lesson.failed"; nodeId: string };
+  /** lessonId: only for an aside. */
+  | { type: "lesson.failed"; nodeId: string; lessonId?: string };
 
 /** One move in a quiz or a game. */
 export const playSchema = z.object({
@@ -428,8 +461,9 @@ const spot = { nodeId: z.string().max(60), lessonId: z.string().max(60), stepId:
 /** What happened, in order: the trajectory. The next script, and later the choice of formats, are made from this. */
 export const trailEventSchema = z.discriminatedUnion("type", [
   /** A step was shown, how the student got to it, and where the cursor went. */
-  z.object({ type: z.literal("step"), ...spot, by: z.enum(["next", "back", "auto", "check", "arrive", "resume"]), target: bboxSchema.nullable() }),
+  z.object({ type: z.literal("step"), ...spot, by: z.enum(["next", "back", "auto", "check", "arrive", "resume", "asked"]), target: bboxSchema.nullable() }),
   z.object({ type: z.literal("tapped"), ...spot, n: z.number().int().nullable(), right: z.boolean() }),
+  z.object({ type: z.literal("chose"), ...spot, option: z.number().int(), right: z.boolean() }),
   /** They moved to another slide before the lesson was over. */
   z.object({ type: z.literal("left"), ...spot }),
   z.object({ type: z.literal("played"), nodeId: z.string().max(60), at: z.number(), play: playSchema }),
