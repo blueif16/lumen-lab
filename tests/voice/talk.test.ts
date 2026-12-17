@@ -22,6 +22,7 @@ let page: { hidden: boolean; focused: boolean; hasFocus: () => boolean; addEvent
 const say = (...said: [string, Stage][]) => { for (const [text, stage] of said) voices.at(-1)!.onWords({ type: "words", text, stage }); };
 const questions = () => asked.map((a) => [a.event.question, a.replaces]);
 /** Pressed for a moment, and the microphone has opened. */
+const answered = () => { state = { ...state, loop: { ...state.loop, asking: false } }; };
 const listen = () => { talk.down(); talk.up(); voices.at(-1)!.onLevel(0); };
 
 beforeEach(() => {
@@ -37,8 +38,9 @@ beforeEach(() => {
     frame: () => ({}) as never, look: async () => ({ text: "seen" }),
     ask: (event, replaces, seen) => {
       asked.push({ event, replaces, seen: !!seen });
-      state = { ...state, popover: null, pen: null }; // as the real one does
-      return `q${asked.length}`;
+      const key = `q${asked.length}`;
+      state = { ...state, popover: null, pen: null, asks: [{ key } as SessionState["asks"][0]], loop: { ...state.loop, asking: true } }; // as the real one does
+      return key;
     },
   };
   talk = createTalk(store, (options) => {
@@ -69,13 +71,28 @@ describe("a sentence becomes a question", () => {
     listen();
     say(["What is a token", "maybe"], ["What is a token and", "hearing"], ["What is a token and who makes it", "maybe"], ["What is a token and who makes it?", "done"]);
     expect(questions()).toEqual([["What is a token", undefined], ["What is a token and who makes it", "q1"]]);
+    answered();
     say(["Why?", "done"]);
     expect(questions().at(-1)).toEqual(["Why?", undefined]);
   });
 
+  it("together with the last one, as long as he's only thinking about that: they had paused in the middle", () => {
+    listen();
+    say(["When the camera moves", "done"], ["does it", "hearing"]);
+    expect(talk.getState().words).toBe("When the camera moves does it");
+    say(["does it learn again?", "maybe"], ["does it learn again?", "done"], ["Next.", "done"]);
+    expect(questions()).toEqual([["When the camera moves", undefined], ["When the camera moves does it learn again?", "q1"]]);
+    expect(did.at(-1)).toBe("next");
+    answered();
+    say(["Thanks, and why?", "done"]);
+    expect(questions().at(-1)).toEqual(["Thanks, and why?", undefined]);
+  });
+
   it("one after the other, for as long as they talk, and also the last words after the key has come up", () => {
     listen();
-    say(["Draw it for me", "done"], ["And what about", "hearing"]);
+    say(["Draw it for me", "done"]);
+    answered();
+    say(["And what about", "hearing"]);
     talk.down();
     say(["And what about speed?", "done"]);
     expect(questions().map(([q]) => q)).toEqual(["Draw it for me", "And what about speed?"]);
@@ -153,6 +170,7 @@ describe("what it's about", () => {
     listen();
     say(["What is this", "maybe"], ["What is this for", "done"]);
     expect(asked.map((a) => a.event.selection)).toEqual([box, box]);
+    answered();
     say(["And the rest?", "done"]);
     expect(asked[2].event.selection).toEqual(WHOLE_SLIDE);
   });
@@ -169,7 +187,9 @@ describe("what it's about", () => {
     listen();
     say(["What is this", "maybe"]);
     state = { ...state, currentId: "n2" };
-    say(["What is this for", "done"], ["And this?", "done"]);
+    say(["What is this for", "done"]);
+    answered();
+    say(["And this?", "done"]);
     expect(asked.map((a) => a.event.nodeId)).toEqual(["n1", "n1", "n2"]);
   });
 });

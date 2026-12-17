@@ -48,12 +48,14 @@ const LOOK_MS = 250;
 
 /** One sentence, from its first word until it's surely over. */
 interface Sentence {
+  /** The question it goes on with, after a pause. */
+  before: string;
   /** They talked over him: he hadn't finished his step. */
   cut: boolean;
-  /** What it's about, if not the whole slide. */
-  spot: { nodeId: string; selection: Selection } | null;
+  /** What it's about, once that's known. `seen`: the picture of the spot, which is made once. */
+  spot: { nodeId: string; selection: Selection; seen?: Promise<Partial<Selection>> } | null;
   /** Sent already, when it was probably over. */
-  asked: { words: string; key: string | undefined; seen: Promise<Partial<Selection>> | undefined } | null;
+  asked: { question: string; key: string | undefined } | null;
 }
 
 /** The part of the store that talking needs. */
@@ -94,15 +96,28 @@ export function createTalk(store: TalkStore, listen: (options: VoiceOptions) => 
     return currentId && pen?.length ? { nodeId: currentId, selection: drawingOf(pen) } : null;
   }
 
+  /** The last one that was asked. */
+  let last: Sentence | null = null;
+  /**
+   * People pause in the middle of a sentence, longer than any end of a sentence can wait. So while he's only thinking about
+   * the last one, more words belong to it, and both are asked together.
+   */
+  function unanswered(): string | null {
+    const { loop, asks } = store.getState();
+    return last?.asked?.key && loop.asking && asks.at(-1)?.key === last.asked.key ? last.asked.question : null;
+  }
+
   function ask(sentence: Sentence, words: string) {
     const nodeId = sentence.spot?.nodeId ?? store.getState().currentId;
-    if (!nodeId) return;
-    const { selection } = sentence.spot ??= { nodeId, selection: WHOLE_SLIDE };
+    const question = `${sentence.before} ${words}`.trim().slice(0, 2000);
+    if (!nodeId || (sentence.asked && plain(sentence.asked.question) === plain(question))) return;
+    const spot = sentence.spot ??= { nodeId, selection: WHOLE_SLIDE };
+    const { selection } = spot;
     const frame = selection.kind === "drawing" || (selection as FrameSelection).visual ? store.frame(nodeId) : null;
-    const seen = sentence.asked?.seen ?? (frame ? store.look(nodeId, selection, frame) : undefined);
-    const event = { nodeId, selection, preset: null, question: words.slice(0, 2000), source: "voice" as const, ...(sentence.cut && { cut: true }) };
-    const key = store.ask(event, sentence.asked?.key, seen);
-    sentence.asked = { words: plain(words), key: key || undefined, seen };
+    if (frame) spot.seen ??= store.look(nodeId, selection, frame);
+    const key = store.ask({ nodeId, selection, preset: null, question, source: "voice", ...(sentence.cut && { cut: true }) }, sentence.asked?.key, spot.seen);
+    sentence.asked = { question, key: key || undefined };
+    last = sentence;
   }
 
   /** What to do for a sentence that is a command. null: it's a question. */
@@ -128,17 +143,22 @@ export function createTalk(store: TalkStore, listen: (options: VoiceOptions) => 
     }
   }
 
-  function hear(before: Sentence | null, { text, stage }: Extract<VoiceEvent, { type: "words" }>): Sentence | null {
-    const sentence = before ?? { cut: isExplaining(), spot: null, asked: null };
+  function begin(): Sentence {
+    const before = unanswered();
+    return before !== null && last ? { ...last, before } : { before: "", cut: isExplaining(), spot: null, asked: null };
+  }
+  /** null: it's over. */
+  function hear(current: Sentence | null, { text, stage }: Extract<VoiceEvent, { type: "words" }>): Sentence | null {
+    const sentence = current ?? begin();
     // He lets them speak. Also when they go on after he has begun to answer.
-    if (!before || stage === "hearing") store.teach({ type: "touched", onSlide: false });
+    if (!current || stage === "hearing") store.teach({ type: "touched", onSlide: false });
     // Asking closes the question box. A sentence that goes on after that is still about the same thing.
-    if (!sentence.asked) sentence.spot = spotNow() ?? sentence.spot;
+    sentence.spot = spotNow() ?? sentence.spot;
     if (stage === "hearing") return sentence;
     const command = commandHere(text);
-    // A command can't be taken back if the sentence goes on, so that waits until it's surely over.
-    if (command) { if (stage === "done") command(); }
-    else if (sentence.asked?.words !== plain(text)) ask(sentence, text);
+    if (!command) ask(sentence, text);
+    // This can't be taken back if the sentence goes on, so it waits until it's surely over.
+    else if (stage === "done") command();
     return stage === "done" ? null : sentence;
   }
 
@@ -153,7 +173,7 @@ export function createTalk(store: TalkStore, listen: (options: VoiceOptions) => 
       onLevel: (level) => { if (voice === mine) set({ on: true, starting: false, level }); },
       onWords: (words) => {
         sentence = hear(sentence, words);
-        if (isShown()) set({ words: sentence ? words.text : "", over: words.stage === "maybe" });
+        if (isShown()) set({ words: sentence ? `${sentence.before} ${words.text}`.trim() : "", over: words.stage === "maybe" });
       },
       onEnd: (why) => {
         if (!isShown()) return;
