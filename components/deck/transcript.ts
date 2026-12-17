@@ -52,7 +52,7 @@ export function transcriptOf(loop: LoopState, nodes: TreeNode[], talk: Exchange[
       // Seen on an earlier visit, so nobody knows when. But the steps of an answer are in the same list, and that has a time.
       const answers = asked.filter(({ item }) => item.steps.some((s) => seen.includes(s.id)));
       const next = answers.find(({ item }) => item.steps.some((s) => seen.indexOf(s.id) > seen.indexOf(step.id)));
-      return { time: at[step.id] ?? (next ? next.time - 1 : answers.at(-1)?.time ?? 0), item: { type: "said" as const, nodeId: node.id, steps: [step] } };
+      return { time: at[step.id] ?? (next ? next.time - 1 : (answers.at(-1)?.time ?? -1) + 1), item: { type: "said" as const, nodeId: node.id, steps: [step] } };
     });
   });
   const items: Item[] = [];

@@ -55,8 +55,8 @@ const WIDTH = 1400;
 const COVERS: Record<FrameTarget["kind"], number> = { title: 1, text: 1, option: 1, card: 1, control: 1, label: 1.2, box: 0.7, arrow: 0.4, figure: 0.04 };
 const AIR = 0.08;
 const PER_PIXEL = 0.02;
-/** Covering a cell of the print. */
-const PER_CELL = 8;
+/** Covering a cell of the print. Enough that on a full slide the bubble goes a little further for an empty place (measured on seven real ones). */
+const PER_CELL = 14;
 /** Touching words at all looks careless, even by a few pixels. */
 const TOUCH = 50;
 /** What stands beside the thing it talks about usually belongs to what it says: the bars beside their number, the next box in the chain. */
@@ -124,10 +124,14 @@ function spotsOn(r: Rect, stage: Size, size: number, button: Size | null, inside
 /** Covering what he points at, or something he has drawn: at all, and by the pixel. */
 const SHOWN = 300;
 const SHOWN_PIXEL = 0.3;
-const hides = (r: Rect, shown: Rect[]) => shown.reduce((sum, a) => {
-  const hidden = overlap(r, { x: a.x - 4, y: a.y - 4, w: a.w + 8, h: a.h + 8 });
-  return hidden ? sum + SHOWN + hidden * SHOWN_PIXEL : sum;
-}, 0);
+function hides(r: Rect, shown: Rect[]): number {
+  let sum = 0;
+  for (const a of shown) {
+    const w = Math.min(r.x + r.w, a.x + a.w + 4) - Math.max(r.x, a.x - 4), h = Math.min(r.y + r.h, a.y + a.h + 4) - Math.max(r.y, a.y - 4);
+    if (w > 0 && h > 0) sum += SHOWN + w * h * SHOWN_PIXEL;
+  }
+  return sum;
+}
 
 /** Adds up a map of costs, so that any rectangle of it can be looked up at once. */
 function sumOf(print: string | undefined, slide: Rect, weight: (y: number) => number): (r: Rect) => number {
@@ -192,14 +196,15 @@ export function placeGuide({ stage, move, at, to, targets, print, bubble, beside
     return { r, cost: holds ? AIR : COVERS[t.kind] * rowCost(middle, middle) };
   });
   const printed = sumOf(print, slide, (y) => rowCost(y, y) * PER_CELL);
-  const covered = (r: Rect) => things.reduce((sum, t) => {
-    const hidden = overlap(r, t.r);
-    if (!hidden) return sum;
-    if (!print) return sum + (hidden * PER_PIXEL / scale ** 2 + TOUCH) * t.cost;
+  const hidden = (r: Rect) => things.reduce((sum, t) => {
+    const area = overlap(r, t.r);
+    if (!area) return sum;
+    if (!print) return sum + (area * PER_PIXEL / scale ** 2 + TOUCH) * t.cost;
     // The end of a short last line is in the box of the text, but there's nothing there to cover.
     const x = Math.max(r.x, t.r.x), y = Math.max(r.y, t.r.y);
-    return printed({ x, y, w: Math.min(r.x + r.w, t.r.x + t.r.w) - x, h: Math.min(r.y + r.h, t.r.y + t.r.h) - y }) ? sum + TOUCH * t.cost : sum + hidden * PER_PIXEL / scale ** 2 * AIR;
-  }, 0) + printed(r) + (card && overlap(r, card) ? AVOID + overlap(r, card) : 0);
+    return printed({ x, y, w: Math.min(r.x + r.w, t.r.x + t.r.w) - x, h: Math.min(r.y + r.h, t.r.y + t.r.h) - y }) ? sum + TOUCH * t.cost : sum + area * PER_PIXEL / scale ** 2 * AIR;
+  }, 0) + (card && overlap(r, card) ? AVOID + overlap(r, card) : 0);
+  const covered = (r: Rect) => printed(r) + hidden(r);
   const moved = (a: Point, b: Point | undefined | null) => {
     const far = b ? Math.hypot(a.x - b.x, a.y - b.y) : 0;
     return far < 1 ? 0 : MOVING + far * MOVING_FAR;
@@ -241,7 +246,9 @@ export function placeGuide({ stage, move, at, to, targets, print, bubble, beside
       cost += hides(r, shown);
       for (const p of onLine) if (p.x > x - 4 && p.x < x + w + 4 && p.y > y - 4 && p.y < y + h + 4) cost += 60;
       if (best && cost >= best.cost) continue;
-      cost += covered(r);
+      cost += printed(r);
+      if (best && cost >= best.cost) continue;
+      cost += hidden(r);
       if (!best || cost < best.cost) best = { cost, spot, at: r };
     }
   }

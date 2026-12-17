@@ -1,6 +1,6 @@
 // The companion points at the right thing, keeps itself and its bubble off it, and never leaves the stage.
 import { describe, expect, it } from "vitest";
-import { around, mascotSize, placeGuide, traceOf, underlineOf } from "../../components/guide/place";
+import { around, mascotSize, placeAround, placeGuide, placeLabels, thingAt, traceOf, underlineOf } from "../../components/guide/place";
 import { fitCanvas, onStage, type Rect } from "../../components/deck/place";
 import { PRINT } from "../../lib/slide-kit/messages";
 import type { BBox, FrameTarget } from "../../lib/types";
@@ -154,9 +154,71 @@ describe("where the companion goes", () => {
     expect((performance.now() - t0) / 40).toBeLessThan(40);
   });
 
+  it("the words take another shape where the usual one would hide something", () => {
+    // Free is only a low band across the slide, and the thing is right above it.
+    const full: BBox[] = [[0.02, 0.02, 0.98, 0.5], [0.02, 0.68, 0.98, 0.98]];
+    const at = thing(1, [0.4, 0.4, 0.5, 0.5]);
+    const stage = STAGES[1];
+    const ask = { stage, move: "point" as const, at, to: null, targets: [at, thing(2, full[0], "figure"), thing(3, full[1])], print: printOf(full) };
+    const [usual, wide] = [{ w: 380, h: 190 }, { w: 620, h: 105 }];
+    expect(placeGuide({ ...ask, bubble: [usual, wide] }).bubble).toMatchObject(wide);
+    expect(placeGuide({ ...ask, print: printOf([]), targets: [at], bubble: [usual, wide] }).bubble).toMatchObject(usual);
+  });
+
+  it("the button that goes with it: on the stage, off the body, the bubble and what it points at", () => {
+    const beside = { w: 104, h: 32 };
+    for (const stage of STAGES) for (const bbox of [[0.4, 0.4, 0.6, 0.5], [0.9, 0.9, 1, 1], [0, 0, 0.1, 0.05], [0.95, 0.1, 1, 0.2]] as BBox[]) {
+      const at = thing(1, bbox);
+      const p = placeGuide({ stage, move: "point", at, to: null, targets: [at], bubble: [bubble], beside });
+      expect(inside(p.beside!, stage.w, stage.h)).toBe(true);
+      expect([hits(p.beside!, p.body), hits(p.beside!, p.bubble!)]).toEqual([0, 0]);
+      expect(hits(p.beside!, onStage(bbox, fitCanvas(stage))) / (beside.w * beside.h)).toBeLessThan(0.3);
+      // The small buttons come up off all three.
+      const strip = { w: 320, h: 40 };
+      const around = { ...strip, ...placeAround(strip, p, stage) };
+      expect(inside(around, stage.w, stage.h)).toBe(true);
+      expect(hits(around, p.body) + hits(around, p.beside!)).toBe(0);
+    }
+  });
+
+  it("several marks with words: every word is on the stage, off all the things and off the others, and he keeps off them all", () => {
+    const things = [[0.1, 0.3, 0.3, 0.36], [0.1, 0.4, 0.35, 0.46], [0.1, 0.5, 0.28, 0.56], [0.6, 0.6, 0.95, 0.95]] as BBox[];
+    const sizes = [{ w: 28, h: 28 }, { w: 28, h: 28 }, { w: 28, h: 28 }, { w: 190, h: 28 }];
+    for (const stage of STAGES) {
+      const rects = things.map((b) => onStage(b, fitCanvas(stage)));
+      const labels = placeLabels(rects.map((at, i) => ({ at, size: sizes[i] })), rects, stage, printOf(things));
+      const p = placeGuide({ stage, move: "none", at: null, to: null, targets: things.map((b, i) => thing(i + 1, b)), print: printOf(things), bubble: [bubble], drawn: { things: rects, words: labels } });
+      labels.forEach((l, i) => {
+        expect(inside(l, stage.w, stage.h)).toBe(true);
+        for (const r of rects) expect(hits(l, r)).toBe(0);
+        for (const other of labels.slice(i + 1)) expect(hits(l, other)).toBe(0);
+        expect(hits(l, p.bubble!) + hits(l, p.body)).toBe(0);
+      });
+      for (const r of rects) expect(hits(r, p.bubble!)).toBe(0);
+    }
+  });
+
   it("a bubble bigger than the stage still stays on it", () => {
     const p = placeGuide({ stage: { w: 300, h: 200 }, move: "none", at: null, to: null, targets: [], bubble: [{ w: 500, h: 400 }] });
     expect(inside(p.bubble!, 300, 200)).toBe(true);
+  });
+});
+
+describe("what it's dropped on", () => {
+  const stage = STAGES[1];
+  const slide = fitCanvas(stage);
+  const at = (x: number, y: number) => ({ x: slide.x + x * slide.w, y: slide.y + y * slide.h });
+  const all = [thing(1, [0.1, 0.1, 0.9, 0.9], "figure"), thing(2, [0.2, 0.2, 0.4, 0.3], "box"), thing(3, [0.22, 0.22, 0.3, 0.25], "label")];
+  it("the smallest one under the tip", () => {
+    expect(thingAt(at(0.25, 0.23), all, stage)?.n).toBe(3);
+    expect(thingAt(at(0.38, 0.28), all, stage)?.n).toBe(2);
+    expect(thingAt(at(0.7, 0.7), all, stage)?.n).toBe(1);
+  });
+  it("between two lines, the nearer one; far from everything, nothing", () => {
+    const lines = [thing(1, [0.1, 0.1, 0.5, 0.14]), thing(2, [0.1, 0.17, 0.5, 0.21])];
+    expect(thingAt(at(0.3, 0.15), lines, stage)?.n).toBe(1);
+    expect(thingAt(at(0.3, 0.165), lines, stage)?.n).toBe(2);
+    expect(thingAt(at(0.8, 0.8), lines, stage)).toBeNull();
   });
 });
 
