@@ -5,21 +5,28 @@ import { and, eq } from "drizzle-orm";
 import { makeGate, type AgentContext } from "./agents/context";
 import { writeAnswer } from "./agents/answer";
 import { buildSlide, plainSlide, repairSlide, type BuiltSlide, type SlideJob } from "./agents/slide-builder";
+import { askedDuring, showOnSlide } from "./agents/teacher";
 import { answers, db, events, nodes, slides } from "./db";
 import { newId } from "./ids";
 import { readPicture } from "./picture";
-import { answerLine, slideLine, type AskedFor, type Pictured } from "./prompts/build";
+import { getPrefs } from "./prefs";
+import { answerLine, oneLine, shownLine, slideLine, type AskedFor, type Pictured } from "./prompts/build";
 import { needsRouter } from "./interactions";
-import { givenTitle, planPreset, runRouter, type AnswerAction, type RouterHooks } from "./router";
+import { givenTitle, planDirect, runRouter, type AnswerAction, type RouterHooks, type ShowAction } from "./router";
 import {
-  addBranch, affinityKey, appendPath, getAnswer, getNode, getSession, HttpError, systemFor, toAnswer, treeNode, updateNode,
+  addBranch, affinityKey, appendPath, getAnswer, getNode, getSession, HttpError, readyNode, systemFor, toAnswer, treeNode, updateNode,
   type NodeRow, type SessionRow,
 } from "./sessions";
-import type { AskEvent, AskStreamEvent, BBox, Handoff, PlannedSlide, RepairRequest, Shape, TreeNode } from "./types";
+import {
+  FORMATS, type AskEvent, type AskStreamEvent, type BBox, type Format, type Handoff, type PlannedSlide, type RepairRequest, type Shape,
+  type Target, type TreeNode,
+} from "./types";
 import { textBlocks } from "./validate";
 
 const MAX_PARALLEL = 4;
 const SLIDE_WORDS = 90;
+/** An answer in place of something that was to be shown on the slide and didn't come. */
+const INSTEAD_WORDS = 90;
 
 /* ---------- what the student pointed at ---------- */
 
@@ -66,7 +73,17 @@ function readSelection(node: NodeRow, ask: AskEvent): { text: string; forPrompt:
 const picturedAs = ({ selection }: AskEvent, picture: string | null): Pictured =>
   picture ? (selection.kind === "drawing" ? "drawing" : "region") : null;
 
-const studentAsked = ({ question, preset }: AskedFor) => question ?? `(typed nothing, pressed the "${preset}" button)`;
+const studentAsked = ({ question, preset, format }: AskedFor) =>
+  question ?? (preset ? `(typed nothing, pressed the "${preset}" button)` : `(typed nothing, chose the format "${format}")`);
+const askedFor = ({ question, preset, format }: AskEvent): AskedFor => ({ question, preset, ...(format && { format }) });
+
+/** "Show it another way": what they were given before, in a sentence for the brief. */
+function seenBefore(sessionId: string, id: string | undefined): string | null {
+  const node = id && db.select().from(nodes).where(and(eq(nodes.id, id), eq(nodes.sessionId, sessionId))).get();
+  if (node) return `Slide ${node.label}, "${oneLine(node.title, 100)}": ${oneLine(node.summary, 220)}`;
+  const answer = id && db.select().from(answers).where(and(eq(answers.id, id), eq(answers.sessionId, sessionId))).get();
+  return answer ? `a written answer, "${oneLine(answer.text, 260)}"` : null;
+}
 
 /* ---------- one question ---------- */
 
@@ -79,18 +96,17 @@ export interface AskRun {
 /** Throws an HttpError before anything starts; afterwards problems are reported through `emit`. */
 export function startAsk(sessionId: string, ask: AskEvent, emit: (e: AskStreamEvent) => void): AskRun {
   const session = getSession(sessionId);
-  const node = getNode(ask.nodeId);
-  if (node.sessionId !== sessionId) throw new HttpError(404, "This slide isn't part of this study session.");
-  if (node.status !== "ready") throw new HttpError(409, "This slide isn't ready yet.");
+  const node = readyNode(sessionId, ask.nodeId);
   const eventId = newId("e");
   const selection = readSelection(node, ask);
-  const saved: AskEvent = { ...ask, selection: { ...ask.selection, text: selection.text } };
+  const { targets = [], ...rest } = ask; // what's on the slide can be listed again, so it isn't saved
+  const saved: AskEvent = { ...rest, selection: { ...ask.selection, text: selection.text } };
   db.insert(events).values({ id: eventId, sessionId, nodeId: node.id, ask: saved, createdAt: Date.now() }).run();
 
   const safeEmit = (e: AskStreamEvent) => {
     try { emit(e); } catch { /* the client is gone; the work goes on */ }
   };
-  const finished = runPlan(session, node, saved, selection.forPrompt, eventId, safeEmit)
+  const finished = runPlan(session, node, saved, selection.forPrompt, targets, eventId, safeEmit)
     .catch((e) => {
       console.error(`event ${eventId} failed:`, e);
       safeEmit({ type: "error", message: copy.error.question });
@@ -100,7 +116,7 @@ export function startAsk(sessionId: string, ask: AskEvent, emit: (e: AskStreamEv
 }
 
 async function runPlan(
-  session: SessionRow, node: NodeRow, ask: AskEvent, selectionText: string, eventId: string, emit: (e: AskStreamEvent) => void,
+  session: SessionRow, node: NodeRow, ask: AskEvent, selectionText: string, targets: Target[], eventId: string, emit: (e: AskStreamEvent) => void,
 ) {
   const t0 = performance.now();
   const since = () => Math.round(performance.now() - t0);
@@ -117,13 +133,21 @@ async function runPlan(
     call: { system: systemFor(session), affinityKey: affinityKey(session), packVersion: session.packVersion, eventId, picture },
     gate,
   };
-  const asked: AskedFor = { question: ask.question, preset: ask.preset };
+  const asked = askedFor(ask);
   const pictured = picturedAs(ask, picture);
-  const base = { parent: `Slide ${node.label}`, selectionText, studentQuestion: studentAsked(asked), pictured };
+  const during = askedDuring(ask);
+  const justSaid = during?.step.say;
+  const base = { parent: `Slide ${node.label}`, selectionText, justSaid, studentQuestion: studentAsked(asked), pictured };
 
+  const { off } = getPrefs();
+  // Showing it on the slide means more steps in its lesson, so there has to be one, and things to point at.
+  const formats = FORMATS.filter((f: Format) => !off.includes(f) && (f !== "show" || (during && targets.length)));
+
+  let answered = false;
   const runAnswer = async (action: AnswerAction) => {
+    answered = true;
     const row = db.insert(answers).values({
-      id: newId("a"), sessionId: session.id, nodeId: node.id, eventId, source: ask.source, ...asked,
+      id: newId("a"), sessionId: session.id, nodeId: node.id, eventId, source: ask.source, question: ask.question, preset: ask.preset,
       selection: ask.selection, status: "streaming", createdAt: Date.now(),
     }).returning().get();
     emit({ type: "answer.started", answer: toAnswer(row) });
@@ -137,13 +161,22 @@ async function runPlan(
     emit({ type: "answer.done", answer: toAnswer(done) });
   };
 
+  const runShow = async ({ brief }: ShowAction) => {
+    const changed = await showOnSlide({ session, node, ask, targets, eventId, brief, selectionText, studentQuestion: base.studentQuestion, pictured, ctx });
+    if (changed) {
+      first.firstVisibleMs ??= since();
+      appendPath(session.id, shownLine({ label: node.label, selection: ask.selection.text, steps: changed.added, ...asked }));
+      emit({ type: "lesson.changed", lesson: changed.lesson, after: changed.after });
+    } else if (!answered) await runAnswer({ type: "answer", brief, maxWords: INSTEAD_WORDS });
+  };
+
   const running = new Map<string, Promise<BuiltSlide | null>>();
   const titles: string[] = [];
 
   const runSlide = async (slide: PlannedSlide, branch: TreeNode, siblingTitles: string[]): Promise<BuiltSlide | null> => {
     try {
       const before = slide.dependsOn ? await running.get(slide.dependsOn) : null;
-      const title = givenTitle(slide.title, ask.preset, node.title);
+      const title = givenTitle(slide.title, node.title);
       const job: SlideJob = {
         title, fallbackTitle: slide.title, template: slide.template, plainText: title && slide.brief, parentLabel: node.label, label: branch.label,
       };
@@ -173,6 +206,10 @@ async function runPlan(
       first.firstActionMs ??= since();
       jobs.push(runAnswer(action));
     },
+    onShow: (action) => {
+      first.firstActionMs ??= since();
+      jobs.push(runShow(action));
+    },
     onSlide: (slide) => {
       first.firstActionMs ??= since();
       const branch = addBranch({
@@ -185,11 +222,11 @@ async function runPlan(
       jobs.push(job);
     },
   };
-  const { plan, source } = ask.preset && !needsRouter(ask)
-    ? planPreset(ask.preset, node.title, hooks)
+  const { plan, source } = !needsRouter(ask)
+    ? planDirect(asked, seenBefore(session.id, ask.insteadOf), node.title, formats, hooks)
     : await runRouter({
       system: ctx.call.system, picture, affinityKey: ctx.call.affinityKey!, eventId, packVersion: session.packVersion, gate,
-      input: { label: node.label, title: node.title, selection: { kind: ask.selection.kind, text: selectionText }, ...asked, pictured },
+      input: { label: node.label, title: node.title, selection: { kind: ask.selection.kind, text: selectionText }, ...asked, pictured, justSaid, formats, off },
     }, hooks);
   const routerMs = since();
   db.update(events).set({ plan }).where(eq(events.id, eventId)).run();
@@ -234,22 +271,25 @@ function contextFor(session: SessionRow, eventId: string | null, picture: string
 function rebuildInputs(node: NodeRow): { job: SlideJob; handoff: Handoff; asked: AskedFor; ask?: AskEvent } {
   const parent = getNode(node.parentId!);
   const event = node.eventId ? db.select().from(events).where(eq(events.id, node.eventId)).get() : undefined;
-  const asked: AskedFor = { question: event?.ask.question ?? null, preset: event?.ask.preset ?? null };
+  const asked: AskedFor = event ? askedFor(event.ask) : { question: null, preset: null };
   const planned = event?.plan?.actions.flatMap((a) => (a.type === "slides" ? a.slides : [])) ?? [];
-  const before = planned.find((s) => s.key === planned.find((p) => p.title === node.title)?.dependsOn);
+  const plan = planned.find((p) => p.title === node.title);
+  const before = planned.find((s) => s.key === plan?.dependsOn);
   const siblings = node.eventId
     ? db.select().from(nodes).where(and(eq(nodes.eventId, node.eventId), eq(nodes.parentId, parent.id))).all().filter((n) => n.id !== node.id)
     : [];
-  // Without a template this slide came from an answer. Then, and while it only has a button's placeholder, the model writes the title.
-  const title = node.template ? givenTitle(node.title, asked.preset, parent.title) : null;
-  const saved = node.template ? null : db.select({ text: answers.text }).from(answers).where(eq(answers.promotedNodeId, node.id)).get();
+  const saved = db.select({ text: answers.text }).from(answers).where(eq(answers.promotedNodeId, node.id)).get();
+  // A plain slide has a template of its own, and a retry should make what was asked for.
+  const template = !node.fallback ? node.template : saved ? null : plan?.template ?? node.template;
+  // Without a template this slide came from an answer. Then, and while it only has a placeholder, the model writes the title.
+  const title = template ? givenTitle(node.title, parent.title) : null;
   return {
     asked, ask: event?.ask,
-    job: { title, fallbackTitle: node.title, template: node.template, plainText: saved?.text ?? (title && node.brief), parentLabel: parent.label, label: node.label },
+    job: { title, fallbackTitle: node.title, template, plainText: (!template && saved?.text) || (title && node.brief), parentLabel: parent.label, label: node.label },
     handoff: {
       role: "slide_builder", parent: `Slide ${parent.label}`, brief: node.brief, maxWords: SLIDE_WORDS,
       selectionText: event ? readSelection(parent, event.ask).forPrompt : "", studentQuestion: event ? studentAsked(asked) : "",
-      ...(title && { title }), ...(node.template && { template: node.template }),
+      ...(title && { title }), ...(template && { template }),
       siblingTitles: siblings.map((s) => s.title),
       dependsOnSummary: siblings.find((s) => s.title === before?.title && s.status === "ready")?.summary,
     },
@@ -260,7 +300,7 @@ async function rebuild(node: NodeRow): Promise<TreeNode> {
   const session = getSession(node.sessionId);
   const { job, handoff, asked, ask } = rebuildInputs(node);
   const picture = await readPicture(ask?.selection.picture);
-  updateNode(node.id, { status: "pending", error: null, repairs: 0, fallback: false });
+  updateNode(node.id, { status: "pending", error: null, repairs: 0, fallback: false, template: job.template });
   try {
     return saveSlide(session.id, node, await buildSlide(contextFor(session, node.eventId, picture), job, { ...handoff, pictured: ask && picturedAs(ask, picture) }), asked);
   } catch (e) {
