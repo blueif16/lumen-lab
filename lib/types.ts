@@ -518,6 +518,15 @@ export interface SlideFrameProps {
   className?: string;
 }
 
+/* ---------- voice ---------- */
+
+/** What POST /api/voice streams while the student talks. Their sound goes to POST /api/voice/:id. */
+export type VoiceEvent =
+  | { type: "open"; id: string }
+  /** The whole sentence so far. maybe: it's probably over. done: it's over, and the next one starts from nothing. */
+  | { type: "words"; text: string; stage: "hearing" | "maybe" | "done" }
+  | { type: "failed" };
+
 /* ---------- JSON API ---------- */
 
 export interface CourseDetail {
