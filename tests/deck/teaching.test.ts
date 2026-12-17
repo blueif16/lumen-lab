@@ -2,7 +2,7 @@
 // hears, and what happens when a connection breaks. The rules of the loop itself are tested in tests/lesson.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { FrameHandle } from "../../components/frame/SlideFrame";
-import { createSessionStore, exchanges, openOffer, outcome } from "../../lib/client/session-store";
+import { createSessionStore, exchanges, outcome } from "../../lib/client/session-store";
 import { packTrail } from "../../lib/client/teaching";
 import { currentStep, LATE_MS, readingMs, standing, STAYED_MS } from "../../lib/lesson/loop";
 import type {
@@ -50,10 +50,7 @@ beforeEach(() => {
       if (trailStatus === 204) trail.push(JSON.parse(String(init!.body)));
       return new Response(null, { status: trailStatus });
     }
-    if (path === "/api/prefs") {
-      if (init?.body) prefs.push(JSON.parse(String(init.body)));
-      return Response.json(prefs.at(-1) ?? tree.prefs);
-    }
+    if (path === "/api/prefs") { prefs.push(JSON.parse(String(init!.body))); return Response.json({}); }
     return Response.json({});
   });
 });
@@ -330,7 +327,6 @@ describe("questions in the loop", () => {
     await wait();
   };
   const only = () => exchanges(store.getState())[0];
-  const plan: AskStreamEvent = { type: "plan", plan: { statusLine: "Showing it", actions: [{ type: "show", brief: "" }] } };
 
   it("come with the step they were asked at and what can be pointed at", async () => {
     await ask([]);
@@ -341,7 +337,7 @@ describe("questions in the loop", () => {
   });
 
   it("are answered on the slide, and no card opens: the new step is there at once, and the lesson goes on after it", async () => {
-    await ask([plan]);
+    await ask([]);
     asks[0].send({ type: "lesson.changed", lesson: longer(), after: "s1" }, { type: "done", eventId: "e1" });
     await wait();
     expect(store.getState().reply).toBeNull();
@@ -353,7 +349,7 @@ describe("questions in the loop", () => {
   });
 
   it("don't open the card again after a reload, because the browser remembers where the answer went", async () => {
-    await ask([plan, { type: "lesson.changed", lesson: longer(), after: "s1" }, { type: "done", eventId: "e1" }]);
+    await ask([{ type: "lesson.changed", lesson: longer(), after: "s1" }, { type: "done", eventId: "e1" }]);
     stop();
     tree = { ...tree, lessons: [longer()], asks: [{ eventId: "e1", ...askOn("n1"), createdAt: Date.now() }] };
     await open();
@@ -370,13 +366,13 @@ describe("questions in the loop", () => {
   });
 
   it("say it didn't work when the change doesn't fit the lesson any more", async () => {
-    await ask([plan, { type: "lesson.changed", lesson: longer({ steps: [step("s1", { say: "Something else" })] }), after: "s1" }, { type: "done", eventId: "e1" }]);
+    await ask([{ type: "lesson.changed", lesson: longer({ steps: [step("s1", { say: "Something else" })] }), after: "s1" }, { type: "done", eventId: "e1" }]);
     expect(at()).toBe("n1 s1");
     expect(outcome(only()).state).toBe("failed");
   });
 
   it("are told about when the student is on another slide by then", async () => {
-    await ask([plan]);
+    await ask([]);
     store.dispatch({ type: "goto", nodeId: "n2" });
     asks[0].send({ type: "lesson.changed", lesson: longer(), after: "s1" }, { type: "done", eventId: "e1" });
     await wait();
@@ -384,19 +380,6 @@ describe("questions in the loop", () => {
     store.dispatch({ type: "goto", nodeId: "n1", teach: true });
     store.teach({ type: "next" });
     expect(at()).toBe("n1 s3");
-  });
-
-  it("can come with an offer, which is there once the short answer is, and goes when it's declined or the next question is asked", async () => {
-    const offer = { question: "What would help?", options: [{ format: "drawing" as const, label: "Draw it" }, { format: "order" as const, label: "Put it in order" }] };
-    const text = answer("a1", "n1", "e1", { status: "ready", text: "Because" });
-    await ask([{ type: "answer.started", answer: text }, { type: "plan", plan: { statusLine: "", actions: [{ type: "answer", brief: "", maxWords: 40 }, { type: "offer", ...offer }] } }]);
-    const found = () => openOffer(exchanges(store.getState()), store.getState().declined);
-    expect(found()).toBeNull();
-    asks[0].send({ type: "answer.done", answer: text }, { type: "done", eventId: "e1" });
-    await wait();
-    expect(found()?.offer.options).toHaveLength(2);
-    store.dispatch({ type: "decline", key: only().key });
-    expect(found()).toBeNull();
   });
 });
 
@@ -474,6 +457,15 @@ describe("an answer in steps", () => {
     expect(picked).toMatchObject({ source: "option", question: "Draw it", format: "drawing", selection: spot });
     expect(dropped).toMatchObject({ source: "drop", question: null, selection: spot });
     for (const body of [picked, dropped]) expect(body).toMatchObject({ lesson: { stepId: "q.1" }, targets: things.map(anchor) });
+  });
+
+  it("an offer with nothing to ask or to make only means \"go on\"", async () => {
+    await teach();
+    await ask({}, accepted("q"), ...first("q"), { type: "done", eventId: "q" });
+    store.pick({ label: "Go on", question: null, format: null });
+    await wait();
+    expect(asks).toHaveLength(1);
+    expect(at()).toBe("n1 s2");
   });
 
   it("the sentence went on before the server had answered: it hears which question to forget, and only the whole one shows", async () => {
@@ -562,11 +554,9 @@ describe("an answer in steps", () => {
     tree = { ...tree, prefs: { teaching: true, off: [], wishes: "More drawings" } };
     await ask({}, accepted("q"), ...first("q", { act: { type: "remember", text: "More drawings" } }), { type: "done", eventId: "q" });
     expect(store.getState().prefs.wishes).toBe("More drawings");
-    // Noted in another window since then.
-    tree = { ...tree, prefs: { teaching: true, off: [], wishes: "More drawings\nGo slowly" } };
     store.setPrefs({ off: ["sort"] });
     await wait();
-    expect(prefs.at(-1)).toEqual({ teaching: true, off: ["sort"], wishes: "More drawings\nGo slowly" });
+    expect(prefs.at(-1)).toEqual({ teaching: true, off: ["sort"] }); // the server keeps the wishes it has
     store.setPrefs({ wishes: "Just talk to me" });
     await wait();
     expect(prefs.at(-1)?.wishes).toBe("Just talk to me");
@@ -582,10 +572,8 @@ describe("the switch", () => {
     expect(at()).toBe("n1");
     store.teach({ type: "next" });
     expect(at()).toBe("n1");
-    await wait();
     store.setPrefs({ teaching: true });
     expect(at()).toBe("n1 s1");
-    await wait();
     expect(prefs.map((p) => p.teaching)).toEqual([false, true]);
   });
 

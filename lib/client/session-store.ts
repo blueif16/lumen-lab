@@ -27,6 +27,7 @@ export interface AskRun {
   at: number;
   /** recovering: the connection broke, so the results are being picked up from the session instead. */
   phase: "sending" | "working" | "recovering" | "done" | "failed";
+  /** Nothing sets these two any more. They go when the last components that read them have changed: openOffer, StatusLine, /design. */
   statusLine: string | null;
   plan: Plan | null;
   nodeIds: string[];
@@ -165,7 +166,6 @@ const find = (s: SessionState, id: string | null) => s.nodes.find((n) => n.id ==
 const isActive = (r: AskRun) => r.phase === "sending" || r.phase === "working";
 /** More may still come, through the stream or from the session. */
 const isUnfinished = (r: AskRun) => isActive(r) || r.phase === "recovering";
-const working = (r: AskRun): AskRun["phase"] => (r.phase === "failed" ? "failed" : "working");
 const asidesOf = (s: Pick<SessionState, "loop">): Lesson[] => Object.values(s.loop.asides).flat();
 const isGoingOn = (l: Lesson) => l.status === "writing";
 
@@ -303,10 +303,10 @@ function applyStream(s: SessionState, run: AskRun, e: AskStreamEvent, now: numbe
   switch (e.type) {
     case "accepted":
       return patchRun(s, run.key, () => ({ eventId: e.eventId, phase: "working" }));
+    // Not sent any more.
     case "status":
-      return patchRun(s, run.key, (r) => ({ statusLine: e.statusLine, phase: working(r) }));
     case "plan":
-      return patchRun(s, run.key, (r) => ({ plan: e.plan, statusLine: e.plan.statusLine, phase: working(r) }));
+      return s;
     case "answer.started":
       return { ...s, nodes: putAnswer(s.nodes, e.answer), live: { ...s.live, [e.answer.id]: s.live[e.answer.id] ?? e.answer.text } };
     case "answer.delta":
@@ -736,7 +736,7 @@ function tell(before: SessionState, after: SessionState): SessionState {
     if (x.answer?.status === "ready" && was.answer?.status !== "ready" && !x.shown) add("answer");
     if (x.shown && !was.shown && !isOvertaken(after, x)) add("shown");
     const mine = all.flatMap((c) => (c.nodeId && fresh.has(c.nodeId) ? [c.nodeId] : []));
-    const complete = !all.some((c) => c.status === "pending") && (!x.run || !!x.run.plan || !isUnfinished(x.run));
+    const complete = !all.some((c) => c.status === "pending") && !(x.run && isUnfinished(x.run));
     if (mine.length && complete) {
       for (const id of mine) fresh.delete(id);
       add("slides", mine);
@@ -788,28 +788,11 @@ type ExchangeInput = Pick<SessionState, "nodes" | "asks" | "saved" | "checking" 
 const card = (s: ExchangeInput, n: TreeNode): SlideCard =>
   ({ key: n.id, title: n.title, label: n.label, nodeId: n.id, status: shownStatus(s, n) });
 
-/** Planned titles first, each one replaced by its real slide once that has started. */
 function runCards(s: ExchangeInput, run: AskRun): SlideCard[] {
-  const started = run.nodeIds.map((id) => s.nodes.find((n) => n.id === id)).filter((n) => n !== undefined);
-  const rest = [...started];
-  const planned = run.plan?.actions.flatMap((a) => (a.type === "slides" ? a.slides : [])) ?? [];
-  const cards = planned.map((p): SlideCard => {
-    const i = rest.findIndex((n) => n.title === p.title);
-    if (i >= 0) return card(s, rest.splice(i, 1)[0]);
-    return { key: `planned:${p.key}`, title: p.title, label: null, nodeId: null, status: "pending" };
-  });
-  // Slides that started before the plan arrived, or whose title was changed on the way.
-  for (const n of rest) {
-    const open = cards.findIndex((c) => c.nodeId === null);
-    if (open >= 0) cards[open] = card(s, n);
-    else cards.push(card(s, n));
-  }
+  const cards = s.nodes.filter((n) => run.nodeIds.includes(n.id)).sort((a, b) => a.order - b.order).map((n) => card(s, n));
   // A chip says by itself that a slide is coming, so its place is there before the server has named it.
-  if (!run.plan && !cards.length && promisedKind(run.event, s.prefs.off) === "slide") {
-    cards.push({ key: "planned:preset", title: "", label: null, nodeId: null, status: "pending" });
-  }
-  // Nothing more will start once the question is finished.
-  return isUnfinished(run) ? cards : cards.filter((c) => c.nodeId !== null);
+  return !cards.length && isUnfinished(run) && promisedKind(run.event, s.prefs.off) === "slide"
+    ? [{ key: "promised", title: "", label: null, nodeId: null, status: "pending" }] : cards;
 }
 
 /** Every question with what came of it, oldest first: the ones this page follows, and the rest from the server's record. */
@@ -828,7 +811,7 @@ export function exchanges(s: ExchangeInput): Exchange[] {
   const followed = new Set(s.asks.map((r) => r.eventId));
   const list = s.asks.map((run): Exchange => ({
     key: run.key, nodeId: run.event.nodeId, at: run.at, ask: run.event, run, ...answerTo(run.eventId), cards: runCards(s, run), shown: !!run.shown,
-    promised: run.plan ? null : promisedKind(run.event, s.prefs.off),
+    promised: run.phase === "done" ? null : promisedKind(run.event, s.prefs.off),
   }));
   for (const x of s.saved) {
     if (followed.has(x.eventId) || askedAgain(s, x)) continue;
@@ -883,12 +866,11 @@ function promisedKind(ask: AskEvent, off: Format[]): OutputKind | null {
 }
 
 /** What this question gives back, or is going to. Empty while nobody knows yet. */
-export function outputKinds({ run, answer, cards, shown, promised, promoted }: Exchange): OutputKind[] {
-  const planned = run?.plan?.actions.map((a) => a.type) ?? [];
+export function outputKinds({ answer, cards, shown, promised, promoted }: Exchange): OutputKind[] {
   const kinds: OutputKind[] = [];
-  if (answer || planned.includes("answer") || promised === "text") kinds.push("text");
-  if (shown || planned.includes("show") || promised === "show") kinds.push("show");
-  if (cards.length || promoted || planned.includes("slides") || promised === "slide") kinds.push("slide");
+  if (answer || promised === "text") kinds.push("text");
+  if (shown || promised === "show") kinds.push("show");
+  if (cards.length || promoted || promised === "slide") kinds.push("slide");
   return kinds;
 }
 
@@ -959,7 +941,7 @@ export interface SessionStore {
    * shows at once and is sent when that's there.
    */
   ask(event: AskEvent, replaces?: string, seen?: Promise<Partial<Selection>>): string;
-  /** One of the questions the companion offered. The same as asking it. */
+  /** One of the questions the companion offered. The same as asking it. With nothing to ask or to make, it means "go on". */
   pick(option: OfferOption): void;
   /** They put the companion on something. It answers with questions about it. */
   drop(selection: Selection | FrameSelection): void;
@@ -1179,11 +1161,12 @@ export function createSessionStore(sessionId: string): SessionStore {
   function pick({ question, label, format }: OfferOption) {
     const { loop, currentId: nodeId } = state;
     if (!nodeId) return;
+    if (!question && !format) return dispatch({ type: "teach", what: { type: "next" } });
     // The question they were offered this for, and what that was about.
     const step = currentStep(loop);
     const eventId = step && streamOf(loop, nodeId, step.id)?.aside?.eventId;
     const about = eventId && (state.asks.find((r) => r.eventId === eventId)?.event ?? state.saved.find((x) => x.eventId === eventId))?.selection;
-    ask({ nodeId, selection: about || WHOLE_SLIDE, preset: null, question: question ?? label, ...(format && { format }), source: "option" });
+    ask({ nodeId, selection: about || WHOLE_SLIDE, preset: null, question: question || label, ...(format && { format }), source: "option" });
   }
   function drop(selection: Selection | FrameSelection) {
     const nodeId = state.currentId;
@@ -1269,15 +1252,13 @@ export function createSessionStore(sessionId: string): SessionStore {
     dispatch({ type: "refreshing", on: false });
   }
 
-  /** One after the other, so that the last one is the one that stays. */
-  let saving: Promise<unknown> = Promise.resolve();
   function setPrefs(changes: Partial<Prefs>) {
-    dispatch({ type: "prefs", prefs: { ...state.prefs, ...changes } });
-    saving = saving.then(async () => {
-      // He may have noted something since the page last looked, here or in another window. Only their own words replace that.
-      const { wishes } = "wishes" in changes ? changes : await api<Prefs>("/api/prefs");
-      await fetch("/api/prefs", { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...state.prefs, wishes }) });
-    }).catch(() => { /* When the server can't be reached, the switch still counts for this visit. */ });
+    const prefs = { ...state.prefs, ...changes };
+    dispatch({ type: "prefs", prefs });
+    // Their wishes only go along when they've edited them: he may have noted something that this page doesn't know yet.
+    const body = JSON.stringify({ ...prefs, wishes: changes.wishes });
+    // When the server can't be reached, the switch still counts for this visit.
+    void fetch("/api/prefs", { method: "PUT", headers: { "content-type": "application/json" }, body }).catch(() => {});
   }
 
   return {

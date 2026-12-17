@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   exchanges, initialState, judge, needsPolling, reduce, shownNodes, type Action, type SessionState,
 } from "../../lib/client/session-store";
-import type { AskStreamEvent, Plan } from "../../lib/types";
+import type { AskStreamEvent } from "../../lib/types";
 import { answer, askOn, branch, node, savedAsk, view } from "./fixtures";
 
 const run = (s: SessionState, ...actions: Action[]) => actions.reduce(reduce, s);
@@ -12,14 +12,6 @@ const stream = (s: SessionState, key: string, ...events: AskStreamEvent[]) =>
   events.reduce((acc, event) => reduce(acc, { type: "stream", key, event }), s);
 const pass = (s: SessionState, id: string) => run(s, { type: "checked", nodeId: id, html: s.nodes.find((n) => n.id === id)!.html });
 const at = (s: SessionState) => s.nodes.find((n) => n.id === s.currentId)?.label;
-
-const plan = (...titles: string[]): Plan => ({
-  statusLine: "Answering + building slides",
-  actions: [
-    { type: "answer", brief: "", maxWords: 80 },
-    { type: "slides", slides: titles.map((title, i) => ({ key: "ab"[i], title, template: "concept_bullets", brief: "", dependsOn: null })) },
-  ],
-});
 
 const a = branch("na", "n4", "4.a", 1, { eventId: "e1", title: "First" });
 const b = branch("nb", "n4", "4.b", 2, { eventId: "e1", title: "Second" });
@@ -43,23 +35,21 @@ describe("one question, events in every legal order", () => {
     ],
     [{ type: "slide.started", node: a }, { type: "slide.ready", node: ready(a) }],
     [{ type: "slide.started", node: b }, { type: "slide.ready", node: ready(b) }],
-    [{ type: "plan", plan: plan("First", "Second") }],
   ];
   const orders = interleavings(streams);
 
-  it("covers the orders where a slide or the answer starts before the plan", () => {
-    expect(orders.length).toBe(3780); // 9! / (4! · 2! · 2! · 1!)
+  it("covers the orders where a slide starts first, and those where the answer does", () => {
+    expect(orders.length).toBe(420); // 8! / (4! · 2! · 2!)
     expect(orders.some((o) => o[0].type === "slide.started")).toBe(true);
     expect(orders.some((o) => o[0].type === "answer.started")).toBe(true);
   });
 
   it("always ends in the same place", () => {
     for (const order of orders) {
-      let s = stream(ask(start()), "k1", { type: "accepted", eventId: "e1" }, { type: "status", statusLine: "Answering" });
+      let s = stream(ask(start()), "k1", { type: "accepted", eventId: "e1" });
       for (const e of order) {
         s = stream(s, "k1", e);
         const cards = exchanges(s)[0].cards;
-        if (s.asks[0].plan) expect(cards.map((c) => c.title)).toEqual(["First", "Second"]);
         expect(new Set(cards.map((c) => c.key)).size).toBe(cards.length);
       }
       s = stream(s, "k1", { type: "done", eventId: "e1" });

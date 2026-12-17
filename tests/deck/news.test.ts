@@ -22,10 +22,6 @@ const asked = (selection: Selection, key = "k1", source: "popover" | "chat" = "p
 const a = branch("na", "n4", "4.a", 1, { eventId: "e1", title: "First" });
 const b = branch("nb", "n4", "4.b", 2, { eventId: "e1", title: "Second" });
 const done = answer("x1", "n4", "e1", { text: "Because", status: "ready" });
-const plan: AskStreamEvent = { type: "plan", plan: { statusLine: "Working", actions: [
-  { type: "answer", brief: "", maxWords: 80 },
-  { type: "slides", slides: [a, b].map((n, i) => ({ key: "ab"[i], title: n.title, template: "concept_bullets", brief: "", dependsOn: null })) },
-] } };
 
 function interleavings<T>(lists: T[][]): T[][] {
   const open = lists.filter((l) => l.length);
@@ -39,7 +35,6 @@ const orders = interleavings<Action>([
   [e({ type: "answer.started", answer: answer("x1", "n4", "e1") }), e({ type: "answer.done", answer: done })],
   [e({ type: "slide.started", node: a }), e({ type: "slide.ready", node: ready(a) }), checked("na")],
   [e({ type: "slide.started", node: b }), e({ type: "slide.ready", node: ready(b) }), checked("nb")],
-  [e(plan)],
 ]).map((order) => {
   const last = order.findLastIndex((x) => x.type === "stream");
   return order.toSpliced(last + 1, 0, e({ type: "done", eventId: "e1" }));
@@ -48,7 +43,7 @@ const begin = (selection: Selection, ...then: Action[]) => run(opened(), asked(s
 
 describe("a marker, with events in every legal order", () => {
   it("shows the truth after each one", () => {
-    expect(orders).toHaveLength(5040); // 9! / (2! · 3! · 3! · 1!)
+    expect(orders).toHaveLength(560); // 8! / (2! · 3! · 3!)
     for (const order of orders) {
       let s = begin(spot());
       const happened = new Set<string>();
@@ -58,7 +53,7 @@ describe("a marker, with events in every legal order", () => {
           : action.type === "checked" ? `shown${action.nodeId}` : "");
         // Worked out here from what has happened, without looking at the state.
         const shown = ["na", "nb"].filter((id) => happened.has(`shown${id}`)).length;
-        const known = happened.has("plan") ? 2 : ["na", "nb"].filter((id) => happened.has(`slide.started${id}`)).length;
+        const known = ["na", "nb"].filter((id) => happened.has(`slide.started${id}`)).length;
         const state = known > shown ? "building" : happened.has("done") ? "slidesReady" : "working";
         expect(outcome(exchanges(s)[0])).toEqual({
           state, slides: state === "building" ? known - shown : state === "slidesReady" ? shown : 0, answered: happened.has("answer.done"),
@@ -224,7 +219,7 @@ describe("nothing but the student changes the slide", () => {
         const said = answer(`x${key[1]}`, "n4", eventId);
         const actions: Action[] = [
           ...(s.asks.some((x) => x.key === key) ? [] : [{ type: "asked", key, at: i, event: askOn("n4", { selection: pick([spot(), whole]), source: pick(["popover", "chat"]) }) } as Action]),
-          event(key, { type: "accepted", eventId }), event(key, plan), event(key, { type: "status", statusLine: "x" }),
+          event(key, { type: "accepted", eventId }),
           event(key, { type: "answer.started", answer: said }), event(key, { type: "answer.done", answer: { ...said, text: "x", status: pick(["ready", "failed"]) } }),
           event(key, { type: "slide.started", node: slide }), event(key, { type: "slide.ready", node: ready(slide) }), event(key, { type: "slide.failed", node: failed(slide) }),
           event(key, { type: "done", eventId }), event(key, { type: "error", message: "x" }),

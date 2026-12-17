@@ -162,6 +162,11 @@ describe("when it doesn't go smoothly", () => {
     expect([me.at, track(me).aside, me.do("next").at]).toEqual(["n1 s1", false, "n1 s2"]);
   });
 
+  it("an answer the page has never heard of fails: the lesson goes on being written", () => {
+    const me = start(trunk, [lesson("n1", ["s1"], { status: "writing" })]).do({ type: "lessonFailed", nodeId: "n1", lessonId: "l-x" }, "next");
+    expect(me.do({ type: "step", lessonId: "l-n1", step: step("s2") }).at).toBe("n1 s2");
+  });
+
   it("the sentence went on: the first answer is gone as if it had never been there", () => {
     const me = start().do("next", ...answered("n1", "q", "q1"), { type: "forget", eventId: "q" });
     expect([me.at, me.do("back").at]).toEqual(["n1 s2", "n1 s1"]);
@@ -195,10 +200,12 @@ describe("what a step does", () => {
     expect(start(trunk, [lesson("n1", [step("s1", { act: { type: "reply" } }), "s2"])]).do("next").at).toBe("n1 s2");
   });
 
-  it("draws each mark on the thing it means, and leaves out one that is gone", () => {
+  it("draws each mark on the thing it means, leaves out one that is gone, and can point at something besides", () => {
     const on = [target(1, "Rise"), target(2, "Run")];
     const marks = [{ move: "ring" as const, at: 1, to: null, text: "1" }, { move: "trace" as const, at: 1, to: 2, text: null }, { move: "ring" as const, at: 3, to: null, text: "3" }];
-    const { anchors } = step("q1", { act: { type: "draw", marks }, anchors: [...on, target(3, "Slope")].map(anchor) });
+    const draws = step("q1", { move: "point", at: 2, act: { type: "draw", marks }, anchors: [...on, target(3, "Slope")].map(anchor) });
+    const { anchors } = draws;
+    expect(aimOf(draws, on)).toMatchObject({ move: "point", at: { n: 2 } });
     expect(marks.map((m) => aimOf({ ...m, anchors }, on)).map((a) => [a.at?.n, a.to?.n])).toEqual([[1, undefined], [1, 2], [undefined, undefined]]);
   });
 });
