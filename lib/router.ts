@@ -14,7 +14,9 @@ const MIN_WORDS = 30;
 const MAX_WORDS = 160;
 /** For an answer nobody set a length for. */
 const DEFAULT_WORDS = 90;
-const PLAN_JSON_SCHEMA = z.toJSONSchema(planSchema) as Record<string, unknown>;
+// `material` is for the model alone. It counts what there is for a game before it has named one, because afterwards it makes
+// the material fit.
+const PLAN_JSON_SCHEMA = z.toJSONSchema(z.object({ material: z.string().nullable(), ...planSchema.shape })) as Record<string, unknown>;
 
 type Action<T extends Plan["actions"][number]["type"]> = Extract<Plan["actions"][number], { type: T }>;
 export type AnswerAction = Action<"answer">;
