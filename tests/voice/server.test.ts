@@ -8,7 +8,7 @@ class Deepgram extends EventTarget {
   static last: Deepgram;
   readyState = 0;
   sent: unknown[] = [];
-  onopen = () => {}; onclose = () => {}; onmessage = (_: { data: string }) => {};
+  onopen = () => {}; onclose = () => {}; onmessage: (m: { data: string }) => void = () => {};
   constructor(readonly url: string) { super(); Deepgram.last = this; }
   open() { this.readyState = 1; this.onopen(); this.dispatchEvent(new Event("open")); }
   send(data: unknown) { this.sent.push(typeof data === "string" ? JSON.parse(data).type : data); }

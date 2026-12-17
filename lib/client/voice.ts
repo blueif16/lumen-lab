@@ -48,7 +48,8 @@ const COLLECT = `registerProcessor("collect", class extends AudioWorkletProcesso
 /** Returns what closes it. Throws when there is none, or when it isn't allowed. */
 async function openMicrophone(onPiece: (sound: ArrayBuffer) => void, onGone: () => void): Promise<() => void> {
   const stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } });
-  const audio = new AudioContext({ sampleRate: RATE });
+  // Without a place to play sound: else its clock is the loudspeaker's, and when that one hangs, so does our listening.
+  const audio = new AudioContext({ sampleRate: RATE, sinkId: { type: "none" } } as AudioContextOptions);
   const close = () => {
     for (const track of stream.getTracks()) track.stop();
     void audio.close().catch(() => {});
