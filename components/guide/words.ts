@@ -38,7 +38,9 @@ export const words = {
   listening: "I'm listening.",
   /** While it looks at what it was put on. */
   looking: "Let me look at this.",
-  problem: {
+  /** Why it stopped listening by itself: TalkState.problem. */
+  problem: <Record<string, string>>{
+    quiet: "I haven't heard anything for five minutes, so I stopped listening. Press V when you want to talk.",
     noMicrophone: "I can't get any sound from your microphone. Check that it's connected and that the browser may use it here, then press V again.",
     failed: "I lost the connection, so I can't hear you right now. Press V to try again.",
   },

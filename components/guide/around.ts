@@ -2,6 +2,7 @@
 // every game.
 import type { Talk } from "@/lib/client/talk";
 import type { Preset } from "@/lib/types";
+import { pressTalk } from "./Listening";
 import { words } from "./words";
 
 export interface AroundContext {
@@ -22,7 +23,7 @@ export interface AroundButton {
 
 export const AROUND: AroundButton[] = [
   { label: words.askMe, shortcut: "/", run: (c) => c.openBox() },
-  { label: words.talk, shortcut: "V", isTalk: true, run: (c) => c.voice.down() },
+  { label: words.talk, shortcut: "V", isTalk: true, run: (c) => pressTalk(c.voice) },
   { label: words.simpler, run: (c) => c.say({ preset: "simpler" }) },
   { label: words.stuck, run: (c) => c.say({ question: words.stuckAsked }) },
 ];

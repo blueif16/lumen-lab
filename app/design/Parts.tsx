@@ -53,7 +53,7 @@ const NEWS: NewsLine[] = [{ kind: "slides", slides: ["b2"], items: [{ id: "x", k
 const COLOURS = [["bg-you", "You: asking, what you pointed at, where you are"], ["bg-answer", "A written answer"], ["bg-slide", "A new slide, and going on"], ["bg-failed", "Didn't work"], ["bg-companion", "The companion"]];
 const FACES_SHOWN = [...FACES, "thinking"] as const;
 const none = () => {};
-const quiet = { getState: () => SILENT, subscribe: () => none, down: none, up: none, stop: none };
+const quiet = { getState: () => SILENT, subscribe: () => none, down: none, up: none, press: none, stop: none };
 
 /* ---------- the page ---------- */
 const Part = ({ title, children }: { title: string; children: ReactNode }) => <section><h2 className="mb-3 text-lg font-semibold">{title}</h2>{children}</section>;

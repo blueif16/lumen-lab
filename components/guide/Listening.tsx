@@ -11,6 +11,12 @@ export function useTalk<T extends string | number | boolean | null>(talk: Talk, 
   return useSyncExternalStore(talk.subscribe, () => read(talk.getState()), () => read(SILENT));
 }
 
+/** For a button: the key goes down and comes up at once, so it goes on listening until the next press. */
+export function pressTalk(talk: Talk) {
+  talk.down();
+  talk.up();
+}
+
 /** Behind the companion. Their size is the loudness itself and nothing animated, so they also work with movement switched off. */
 export function Rings({ talk, side }: { talk: Talk; side: "right" | "left" }) {
   const level = useTalk(talk, (s) => (s.on ? s.level : null));

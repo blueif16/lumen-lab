@@ -11,7 +11,7 @@ import { OutputIcon, TONE } from "@/components/deck/OutputIcon";
 import { isTyping } from "@/components/deck/keys";
 import { Button, cx, Icon } from "@/components/deck/ui";
 import type { Talk } from "@/lib/client/talk";
-import { useTalk } from "./Listening";
+import { pressTalk, useTalk } from "./Listening";
 import { words } from "./words";
 
 /** The chips by what they give back, in the order the kinds first come up. */
@@ -90,7 +90,7 @@ export function AskBox({ selection, draft, voice, off = [], onDraft, onAsk, onAr
         <div className="flex items-end gap-1.5 p-2.5 pl-4">
           <TextBox ref={input} value={draft} onChange={onDraft} onEnter={() => submit(null)}
             placeholder={placeholder} />
-          <button type="button" aria-pressed={listening} aria-label={listening ? words.stopTalking : words.talk} title={listening ? words.stopTalking : words.talk} onClick={() => voice.down()}
+          <button type="button" aria-pressed={listening} aria-label={listening ? words.stopTalking : words.talk} title={listening ? words.stopTalking : words.talk} onClick={() => pressTalk(voice)}
             className={cx("grid size-9 shrink-0 cursor-pointer place-items-center rounded-md", listening ? "bg-you text-ink" : "text-ink-dim hover:bg-soft hover:text-ink")}><Icon name="mic" /></button>
           <Button type="submit" look="ask" disabled={!typed}>{selection ? copy.ask.submit : copy.chat.send}</Button>
         </div>
