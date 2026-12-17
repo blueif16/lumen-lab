@@ -164,6 +164,11 @@ function Frame({
       targets: () => request<FrameTarget[]>({ type: "targets" }, TARGETS_TIMEOUT_MS),
     };
   }, []);
+  // Taken off the page, the slide can't answer any more. Whoever asked hears that now, and can ask the next frame.
+  useEffect(() => {
+    const open = asked.current;
+    return () => { for (const { finish } of [...open.values()]) finish(null); };
+  }, []);
   const tellInteractive = () => tell({ type: "interactive", value: interactive });
   const onLoad = () => {
     tellInteractive();

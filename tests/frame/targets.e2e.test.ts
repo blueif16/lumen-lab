@@ -306,4 +306,19 @@ describe("the print: where the slide has something on it", () => {
     }, SHORT.concept_diagram);
     expect(found?.length).toBeGreaterThan(3);
   });
+
+  it("a question to a slide that's taken off the page ends at once, so the next frame can be asked", async () => {
+    const waited = await page.evaluate(async ([first, second]) => {
+      const { bench } = window as unknown as Win;
+      const before = document.querySelector("iframe");
+      bench.show({ html: first });
+      while (document.querySelector("iframe") === before || !document.querySelector("iframe")) await new Promise((done) => setTimeout(done));
+      const answer = bench.targets();
+      const t0 = performance.now();
+      bench.show({ html: second });
+      return { answer: await answer, ms: performance.now() - t0 };
+    }, [SHORT.concept_diagram, SHORT.concept_bullets]);
+    expect(waited.answer).toBe(null);
+    expect(waited.ms).toBeLessThan(1500);
+  });
 });
