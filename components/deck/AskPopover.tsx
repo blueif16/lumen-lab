@@ -2,8 +2,9 @@
 import { useLayoutEffect, useRef, type FormEvent, type KeyboardEvent, type RefObject } from "react";
 import { copy } from "@/lib/copy";
 import type { OutputKind } from "@/lib/client/session-store";
+import { outputOf } from "@/lib/client/session-store";
 import { PRESET_OUTPUT } from "@/lib/interactions";
-import { PRESETS, type Preset, type Selection } from "@/lib/types";
+import { PRESETS, type Format, type Preset, type Selection } from "@/lib/types";
 import { Beside } from "./Beside";
 import { OutputIcon, TONE } from "./OutputIcon";
 import type { Size } from "./place";
@@ -22,13 +23,15 @@ interface Props {
   stage: Size;
   selection: Selection;
   draft: string;
+  /** Formats that are switched off. A chip for one of them gives the nearest one that's on. */
+  off?: Format[];
   onDraft: (text: string) => void;
   onAsk: (preset: Preset | null, question: string | null) => void;
   /** Where the keyboard goes when the box closes and what opened it is gone. */
   home: RefObject<HTMLElement | null>;
 }
 
-export function AskPopover({ stage, selection, draft, onDraft, onAsk, home }: Props) {
+export function AskPopover({ stage, selection, draft, off = [], onDraft, onAsk, home }: Props) {
   const form = useRef<HTMLFormElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const typed = draft.trim();
@@ -74,9 +77,10 @@ export function AskPopover({ stage, selection, draft, onDraft, onAsk, home }: Pr
         <div onKeyDown={walk} className="@container">
           {GROUPS.map(({ kind, presets }) => (
             <div key={kind} className="grid gap-1.5 @min-[430px]:grid-cols-[1fr_auto] border-t border-line p-2.5">
-              {presets.map((p) => (
-                <Button key={p} onClick={() => submit(p)} look={kind} className="whitespace-nowrap" icon={<span className={cx("grid h-6 w-8 place-items-center rounded", TONE[kind].fill)}><OutputIcon kind={kind} size={18} /></span>}>{copy.presets[p]}</Button>
-              ))}
+              {presets.map((p) => {
+                const gives = outputOf(p, off);
+                return <Button key={p} onClick={() => submit(p)} look={gives} className="whitespace-nowrap" icon={<span className={cx("grid h-6 w-8 place-items-center rounded", TONE[gives].fill)}><OutputIcon kind={gives} size={18} /></span>}>{copy.presets[p]}</Button>;
+              })}
             </div>
           ))}
         </div>

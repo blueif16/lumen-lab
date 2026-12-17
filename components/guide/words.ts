@@ -1,7 +1,7 @@
 // What the companion says in its own words, and the names of what it can do.
 import { copy } from "@/lib/copy";
 import type { Exchange, News, NewsLine } from "@/lib/client/session-store";
-import type { Format, TreeNode } from "@/lib/types";
+import type { TreeNode } from "@/lib/types";
 
 // COPY: the whole object, for lib/copy.ts
 export const words = {
@@ -19,15 +19,11 @@ export const words = {
   shownReady: (label: string) => `I can show you the answer on slide ${label}.`,
   shownMany: (n: number) => `I can show you ${n} answers on their slides.`,
   show: "Show me",
+  /** Under a sentence that says more than the course does. */
+  notInSlides: (what: string) => `Not in your slides: ${what}`,
   settings: "Settings",
   closeSettings: "Close the settings",
-  teaching: "Teach me step by step",
-  teachingAbout: "The companion explains each slide, one step at a time. When this is off, the arrow keys only change the slide.",
-  formats: {
-    answer: "In words", points: "As a short list", comparison: "Side by side", show: "On this slide", drawing: "As a drawing",
-    worked_example: "With a worked example", question: "Ask me one question", pop_quiz: "Give me a short quiz", order: "Put it in order",
-    sort: "Sort it into groups", match: "Match the pairs", gap: "Fill in the gaps", label: "Label the drawing",
-  } satisfies Record<Format, string>,
+  look: "Your companion",
 } as const;
 
 interface Known { talk: Exchange[]; nodes: TreeNode[] }

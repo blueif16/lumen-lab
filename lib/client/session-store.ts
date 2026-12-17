@@ -3,12 +3,12 @@
 // `reduce` is pure and holds all the rules. `createSessionStore` adds the network and the timers.
 import { useSyncExternalStore } from "react";
 import type {
-  Answer, AskEvent, AskStreamEvent, FrameIssue, FrameReport, Offer, PictureRequest, Plan, Prefs, RepairRequest, SavedAsk, Selection, SessionView, Stroke, TreeNode,
+  Answer, AskEvent, AskStreamEvent, Format, FrameIssue, FrameReport, Offer, PictureRequest, Plan, Prefs, Preset, RepairRequest, SavedAsk, Selection, SessionView, Stroke, TreeNode,
 } from "../types";
 import { DEFAULT_PREFS, MAX_STROKES } from "../types";
-import { FORMAT_INFO } from "../formats";
+import { FORMAT_INFO, formatOf } from "../formats";
 import { drawingOf } from "../ink";
-import { needsRouter, PRESET_OUTPUT, type PresetOutput } from "../interactions";
+import { nearestOn, needsRouter, PRESET_OUTPUT, type PresetOutput } from "../interactions";
 import { currentStep, initialLoop, loop, type LoopAction, type LoopContext, type LoopState } from "../lesson/loop";
 import { AskError, streamAsk } from "./ask-stream";
 import { createTeaching, readMemory, type Memory } from "./teaching";
@@ -683,11 +683,13 @@ export interface Exchange {
   cards: SlideCard[];
   /** The companion shows the answer on the slide itself. */
   shown?: boolean;
+  /** What's sure to come, before the server has said so. */
+  promised?: OutputKind | null;
   /** The slide made from the answer, with "Make this a slide". */
   promoted: SlideCard | null;
 }
 
-type ExchangeInput = Pick<SessionState, "nodes" | "asks" | "saved" | "checking" | "promoting" | "shown">;
+type ExchangeInput = Pick<SessionState, "nodes" | "asks" | "saved" | "checking" | "promoting" | "shown" | "prefs">;
 
 const card = (s: ExchangeInput, n: TreeNode): SlideCard =>
   ({ key: n.id, title: n.title, label: n.label, nodeId: n.id, status: shownStatus(s, n) });
@@ -709,7 +711,7 @@ function runCards(s: ExchangeInput, run: AskRun): SlideCard[] {
     else cards.push(card(s, n));
   }
   // A chip says by itself that a slide is coming, so its place is there before the server has named it.
-  if (!run.plan && !cards.length && presetKind(run.event) === "slide") {
+  if (!run.plan && !cards.length && promisedKind(run.event, s.prefs.off) === "slide") {
     cards.push({ key: "planned:preset", title: "", label: null, nodeId: null, status: "pending" });
   }
   // Nothing more will start once the question is finished.
@@ -732,6 +734,7 @@ export function exchanges(s: ExchangeInput): Exchange[] {
   const followed = new Set(s.asks.map((r) => r.eventId));
   const list = s.asks.map((run): Exchange => ({
     key: run.key, nodeId: run.event.nodeId, at: run.at, ask: run.event, run, ...answerTo(run.eventId), cards: runCards(s, run), shown: !!run.shown,
+    promised: run.plan ? null : promisedKind(run.event, s.prefs.off),
   }));
   for (const x of s.saved) {
     if (followed.has(x.eventId) || askedAgain(s, x)) continue;
@@ -772,17 +775,22 @@ export function outcome(x: Exchange): Outcome {
 /** The kinds of result there are. A new kind in lib/interactions.ts shows up here by itself. */
 export type OutputKind = PresetOutput["kind"] | "show";
 
-/** A chip on its own settles what comes back. Once words are typed, that's for the router to say. */
-function presetKind(ask: AskEvent): OutputKind | null {
-  // So does a format the student picked.
-  if (ask.format) return FORMAT_INFO[ask.format].template ? "slide" : ask.format === "show" ? "show" : "text";
-  return ask.preset && !needsRouter(ask) ? PRESET_OUTPUT[ask.preset].kind : null;
+export const kindOf = (format: Format): OutputKind => (FORMAT_INFO[format].template ? "slide" : format === "show" ? "show" : "text");
+/** What a chip gives back: its own format, or the nearest one that isn't switched off. The server chooses the same way. */
+export function outputOf(preset: Preset, off: Format[]): OutputKind {
+  const output = PRESET_OUTPUT[preset];
+  return output.kind === "text" ? "text" : kindOf(nearestOn(formatOf(output.template), (f) => !off.includes(f)));
+}
+
+/** A chip on its own, or a format the student picked, settles what comes back. Once words are typed, that's for the router to say. */
+function promisedKind(ask: AskEvent, off: Format[]): OutputKind | null {
+  if (ask.format) return kindOf(ask.format);
+  return ask.preset && !needsRouter(ask) ? outputOf(ask.preset, off) : null;
 }
 
 /** What this question gives back, or is going to. Empty while nobody knows yet. */
-export function outputKinds({ ask, run, answer, cards, shown, promoted }: Exchange): OutputKind[] {
+export function outputKinds({ run, answer, cards, shown, promised, promoted }: Exchange): OutputKind[] {
   const planned = run?.plan?.actions.map((a) => a.type) ?? [];
-  const promised = run && !run.plan ? presetKind(ask) : null;
   const kinds: OutputKind[] = [];
   if (answer || planned.includes("answer") || promised === "text") kinds.push("text");
   if (shown || planned.includes("show") || promised === "show") kinds.push("show");

@@ -90,7 +90,7 @@ function Study({ store }: { store: SessionStore }) {
   const fullscreen = useSyncExternalStore(onFullscreenChange, isFullscreen, never);
 
   const nodes = useMemo(() => shownNodes({ nodes: saved, checking }), [saved, checking]);
-  const talk = useMemo(() => exchanges({ nodes: saved, asks, saved: savedAsks, checking, promoting, shown }), [saved, asks, savedAsks, checking, promoting, shown]);
+  const talk = useMemo(() => exchanges({ nodes: saved, asks, saved: savedAsks, checking, promoting, shown, prefs }), [saved, asks, savedAsks, checking, promoting, shown, prefs]);
   const current = nodes.find((n) => n.id === currentId) ?? null;
   const here = useMemo(() => talk.filter((x) => x.nodeId === currentId), [talk, currentId]);
   const answered = here.filter((x) => x.answer);
@@ -261,7 +261,7 @@ function Study({ store }: { store: SessionStore }) {
                 {!popover && focused?.ask.selection.strokes && <Ink strokes={focused.ask.selection.strokes} stage={stage} />}
                 {popover && (
                   // While a drawing grows, the box stays the same one and keeps what's typed in it.
-                  <AskPopover key={popover.selection.kind === "drawing" ? "drawing" : String(popover.selection.bbox)} stage={stage} selection={popover.selection} draft={draft} home={stageRef}
+                  <AskPopover key={popover.selection.kind === "drawing" ? "drawing" : String(popover.selection.bbox)} stage={stage} selection={popover.selection} draft={draft} off={prefs.off} home={stageRef}
                     onDraft={(text) => dispatch({ type: "draft", where: "popover", text })}
                     onAsk={(preset, question) => ask(popover.selection, "popover", preset, question)} />
                 )}

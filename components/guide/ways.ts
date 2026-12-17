@@ -1,7 +1,7 @@
 // "Show it another way": what else a question can turn into.
 import { FORMAT_INFO, formatOf } from "../../lib/formats";
 import { FORMATS, type Format, type TemplateName } from "../../lib/types";
-import type { Exchange, OutputKind } from "../../lib/client/session-store";
+import type { Exchange } from "../../lib/client/session-store";
 
 const FAMILY = { read: "explain", see: "explain", test: "practise", play: "practise" } as const;
 
@@ -10,8 +10,6 @@ export function otherWays(now: Format | null, off: Format[], canShow: boolean): 
   const family = FAMILY[FORMAT_INFO[now ?? "answer"].group];
   return FORMATS.filter((f) => f !== now && !off.includes(f) && FAMILY[FORMAT_INFO[f].group] === family && (f !== "show" || canShow));
 }
-
-export const kindOf = (format: Format): OutputKind => (FORMAT_INFO[format].template ? "slide" : format === "show" ? "show" : "text");
 
 /** A slide that had to be replaced by a plain one has no template, and then nothing is left out. */
 export const formatOfSlide = (template: TemplateName | null): Format | null => (template ? formatOf(template) ?? null : null);

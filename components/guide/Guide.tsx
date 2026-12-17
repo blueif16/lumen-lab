@@ -122,7 +122,7 @@ export function Guide({ store, stage, node, nodes, talk, lines, working, covered
       {place && (
         <div ref={cursor} className="absolute left-0 top-0" style={{ transform: `translate(${place.at.body.x}px, ${place.at.body.y}px)` }}>
           <button type="button" data-guide={now} onClick={onAsk} aria-label={words.ask} title={words.ask} className="pointer-events-auto block cursor-pointer rounded-full">
-            <Mascot key={sentence} face={face} speaking={!!says} side={place.at.side} size={size} />
+            <Mascot face={face} speaking={!!says} sentence={sentence} side={place.at.side} size={size} />
           </button>
         </div>
       )}
@@ -143,6 +143,7 @@ export function Guide({ store, stage, node, nodes, talk, lines, working, covered
               <div className="min-w-0 flex-1 py-0.5 pr-1">
                 {reply && <Markdown text={reply} streaming={false} />}
                 {loop.reply !== "right" && <div className={cx(reply && "mt-2 text-ink-dim")}><Markdown text={says} streaming={false} /></div>}
+                {step?.added && !loop.reply && !loop.ended && <p data-added className="mt-1.5 text-[0.82em] leading-snug text-ink-dim">{words.notInSlides(step.added)}</p>}
               </div>
               {isWaiting && !loop.resumes && (
                 <button type="button" onClick={goOn} aria-label={words.next} title={words.next} aria-keyshortcuts="ArrowRight"

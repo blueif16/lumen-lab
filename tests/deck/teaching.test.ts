@@ -173,6 +173,9 @@ describe("asking for lessons", () => {
     store.teach({ type: "play", nodeId: "n1", play });
     store.teach({ type: "play", nodeId: "n1", play });
     await wait();
+    expect(lessons.filter((l) => l.body.reason === "played")).toHaveLength(0); // the server doesn't know the moves yet
+    await wait(400);
+    expect(trail.flatMap((t) => t.events).filter((e) => e.type === "played")).toHaveLength(2);
     expect(lessons.filter((l) => l.body.reason === "played")).toHaveLength(1);
     lessons.at(-1)!.send({ type: "lesson.ready", lesson: lesson("n1", ["s1", "s2"], { version: 2 }) });
     await wait();

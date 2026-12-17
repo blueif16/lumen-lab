@@ -189,7 +189,9 @@ export function createTeaching({ sessionId, get, act, connect }: World) {
       told.add(id);
       if (loop.teaching) played.add(id);
     }
-    for (const id of [...played]) if (!lessons.has(id) && !postponed.has(id)) {
+    // What went wrong is in the moves, so the server has to have those first.
+    const unsent = (id: string) => loop.outbox.some((x) => x.events.some((e) => e.type === "played" && e.nodeId === id));
+    for (const id of [...played]) if (!unsent(id) && !lessons.has(id) && !postponed.has(id)) {
       played.delete(id);
       startLesson(id, "played");
     }

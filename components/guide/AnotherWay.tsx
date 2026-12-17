@@ -3,9 +3,10 @@
 import { useState } from "react";
 import { OutputIcon } from "@/components/deck/OutputIcon";
 import { Button, cx } from "@/components/deck/ui";
-import { useStore, type Exchange, type SessionStore } from "@/lib/client/session-store";
+import { FORMAT_NAMES } from "@/lib/interactions";
+import { kindOf, useStore, type Exchange, type SessionStore } from "@/lib/client/session-store";
 import type { Format } from "@/lib/types";
-import { kindOf, otherWays, type Result } from "./ways";
+import { otherWays, type Result } from "./ways";
 import { textButton, words } from "./words";
 
 export function FormatButton({ format, label, onClick }: { format: Format; label: string; onClick: () => void }) {
@@ -30,7 +31,7 @@ export function AnotherWay({ store, x, result, className }: { store: SessionStor
     <div role="group" aria-label={words.whichWay} className="w-full">
       <p className="pb-2 text-sm text-ink-dim">{words.whichWay}</p>
       <div className="flex flex-wrap gap-1.5">
-        {ways.map((f) => <FormatButton key={f} format={f} label={words.formats[f]} onClick={() => pick(f)} />)}
+        {ways.map((f) => <FormatButton key={f} format={f} label={FORMAT_NAMES[f]} onClick={() => pick(f)} />)}
       </div>
     </div>
   );
