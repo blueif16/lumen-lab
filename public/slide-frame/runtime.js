@@ -280,6 +280,8 @@
   }
 
   const flowIssues = new Set();
+  /** The line drawn for an arrow's list item. */
+  const wireOf = new WeakMap();
 
   function placeFlow(flow) {
     const boxes = all(".box", flow);
@@ -396,6 +398,7 @@
       path.setAttribute("class", `${li.matches(".accent") ? "line-accent" : "line"} arrow${li.matches(".dash") ? " dash" : ""}`);
       path.setAttribute("d", wire(a.points.map(([x, y]) => [x + x0, y + y0]), a.both));
       if (a.both) path.setAttribute("marker-start", "url(#kit-arrow)");
+      wireOf.set(li, path);
       wires.append(path);
     });
     flow.style.transformOrigin = "0 0";
@@ -868,6 +871,9 @@
   };
 
   const loaded = new Promise((done) => window.addEventListener("load", done));
+  /** Everything is in its place now, so it can be measured. */
+  let finished;
+  const ready = new Promise((done) => (finished = done));
   /**
    * The slide can be running before the page has got round to placing its frame, when the page is busy or the frame is in a
    * display: none. Until then everything measures 0: any text seems to fit, and there seems to be none.
@@ -898,6 +904,7 @@
       ...layout.map((message) => ({ kind: "layout", message })),
     ].slice(0, 8);
     send("report", { issues, ms: performance.now() }); // since the frame began, with the wait for its files
+    finished();
   });
 
   window.addEventListener("message", (e) => {
@@ -909,6 +916,7 @@
     if (e.data?.type === "drag") move(e.data.x, e.data.y);
     if (e.data?.type === "drop") release(e.data.x, e.data.y);
     if (e.data?.type === "snapshot") snapshot(e.data.id, e.data.bbox);
+    if (e.data?.type === "targets") tellTargets(e.data.id);
   }, true);
 
   /* ---------- what counts as the slide's own control ---------- */
@@ -1026,10 +1034,12 @@
 
   /* ---------- pointing ---------- */
 
-  function emit(kind, box, text, visual = false) {
-    const bbox = [box.left / W, box.top / H, box.right / W, box.bottom / H].map((n) => Math.round(Math.min(1, Math.max(0, n)) * 1e4) / 1e4);
-    send("select", { selection: bbox[2] > bbox[0] && bbox[3] > bbox[1] ? { kind, bbox, text, visual } : null });
-  }
+  const bboxOf = (r) => [r.left / W, r.top / H, r.right / W, r.bottom / H].map((n) => Math.round(Math.min(1, Math.max(0, n)) * 1e4) / 1e4);
+  const selectionOf = (kind, box, text, visual = false) => {
+    const bbox = bboxOf(box);
+    return bbox[2] > bbox[0] && bbox[3] > bbox[1] ? { kind, bbox, text, visual } : null;
+  };
+  const emit = (...spot) => send("select", { selection: selectionOf(...spot) });
 
   function isOverText(x, y, target) {
     const caret = document.caretPositionFromPoint?.(x, y);
@@ -1079,13 +1089,226 @@
     return isCard && share(r) < 0.4 ? { box: r, text: readText(block) || textInBox(r) } : null;
   }
 
+  /* ---------- what can be pointed at ---------- */
+
+  const MAX_TARGETS = 80; // as in lib/types.ts
+  const MEDIA = "svg, img, picture, video, canvas, [role=img]";
+  const CONTROLS = 'button, input:not([type=hidden]), select, textarea, summary, [role=button], [role=slider], [role=checkbox], [role=switch], [role=tab], [role=combobox]';
+  /** When a slide has more things than fit, the ones that can be told from the others by their neighbours go first. */
+  const WORTH = { title: 0, figure: 1, box: 1, option: 1, card: 1, arrow: 2, text: 2, control: 3, label: 4 };
+
+  const oneLine = (text) => text.replace(/\s+/g, " ").trim().slice(0, 160);
+  const contains = (outer, r, by = 1) => r.left >= outer.left - by && r.right <= outer.right + by && r.top >= outer.top - by && r.bottom <= outer.bottom + by;
+  const isFilled = (el) => {
+    const style = getComputedStyle(el);
+    return alphaOf(style.backgroundColor) > 0 || style.backgroundImage !== "none" || parseFloat(style.borderTopWidth) + parseFloat(style.borderLeftWidth) > 0 || style.boxShadow !== "none";
+  };
+
+  /** A control by its label, or by what it says. */
+  function nameOfControl(el) {
+    const labels = [...(el.labels ?? [])].map((l) => readText(l)).join(" ");
+    return labels || el.getAttribute("aria-label") || (el.matches("input, select, textarea") ? el.placeholder || el.name : readText(el)) || "";
+  }
+
+  /** Where an arrow is. Its own middle if it goes round corners, because the box around it is mostly not the arrow. */
+  function boxOfArrow(li) {
+    const path = wireOf.get(li);
+    const label = li.hidden ? null : li.getBoundingClientRect();
+    if (!path?.isConnected) return label;
+    const r = path.getBoundingClientRect();
+    const pad = (b, by) => ({ left: b.left - by, right: b.right + by, top: b.top - by, bottom: b.bottom + by });
+    let line = pad(r, 8);
+    if (Math.min(r.width, r.height) > 60) {
+      const { x, y } = path.getPointAtLength(path.getTotalLength() / 2).matrixTransform(path.getScreenCTM());
+      line = pad({ left: x, right: x, top: y, bottom: y }, 36);
+    }
+    return label ? union([line, label]) : line;
+  }
+
+  /** The shapes in a drawing that hold a few words of their own, each with the labels in it. */
+  function boxesIn(svg, labels) {
+    const shapes = all("rect, circle, ellipse, polygon, path", svg).filter((el) => !el.closest("defs, marker, clipPath, mask, pattern, symbol") && !el.hasAttribute("marker-end"));
+    const boxes = new Map();
+    const sized = shapes.map((el) => ({ el, r: el.getBoundingClientRect() })).filter(({ r }) => r.width > 24 && r.height > 24 && share(r) < 0.25)
+      .sort((a, b) => a.r.width * a.r.height - b.r.width * b.r.height);
+    for (const label of labels) {
+      const home = sized.find(({ el, r }) => contains(r, label.r, 4) && visible(el) && (alphaOf(getComputedStyle(el).fill) > 0 || alphaOf(getComputedStyle(el).stroke) > 0));
+      if (home) boxes.set(home, [...(boxes.get(home) ?? []), label]);
+    }
+    return [...boxes].filter(([, inside]) => inside.length <= 3);
+  }
+
+  /** A slide without a marked title usually still has one: the largest short text near the top. The rule of lib/ingest/measure.ts. */
+  function titleAmong(texts) {
+    const sized = texts.map((t) => ({ t, size: parseFloat(getComputedStyle(t.el).fontSize) }));
+    const sizes = sized.flatMap(({ t, size }) => Array(Math.ceil(t.text.length / 20)).fill(size)).sort((a, b) => a - b);
+    const usual = sizes[sizes.length >> 1];
+    return sized.filter(({ t, size }) => t.r.top < H * 0.45 && t.text.length <= 160 && (t.el.closest("h1, h2, h3, h4, [role=heading]") || size >= usual * 1.25 || texts.length === 1))
+      .sort((a, b) => b.size - a.size || a.t.r.top - b.t.r.top)[0]?.t ?? null;
+  }
+
+  /** Everything on the slide that the companion can point at, in reading order. The same slide always gives the same list. */
+  function findTargets() {
+    const found = [];
+    const add = (el, kind, text, r) => {
+      if (!r) return;
+      const box = { left: Math.max(0, r.left), top: Math.max(0, r.top), right: Math.min(W, r.right), bottom: Math.min(H, r.bottom) };
+      if (box.right - box.left < 4 || box.bottom - box.top < 4) return;
+      found.push({ el, kind, text: oneLine(text), r: box });
+    };
+    /** Whatever is in here has been listed, so its words aren't listed once more. */
+    const taken = new Set();
+    const isTaken = (el) => {
+      for (let a = el; a && a !== document.body; a = a.parentElement) if (taken.has(a)) return true;
+      return false;
+    };
+    const take = (el, kind, text, r = el.getBoundingClientRect()) => {
+      if (isTaken(el) || !visible(el)) return;
+      add(el, kind, text, r);
+      taken.add(el);
+    };
+
+    // A slide that knows better says so itself: data-target="card".
+    for (const el of all("[data-target]")) if (el.dataset.target in WORTH) take(el, el.dataset.target, readText(el));
+    const title = all('h1, [data-le-kind="title"]').find((el) => visible(el) && readText(el));
+    if (title) take(title, "title", readText(title), union([...pieces(title)].flatMap(rectsOf)));
+    for (const flow of all(".flow")) {
+      for (const box of all(".box", flow)) take(box, "box", readText(box));
+      for (const li of all(".arrows > li", flow)) {
+        if (isTaken(li) || !(wireOf.has(li) || visible(li))) continue;
+        add(li, "arrow", readText(li), boxOfArrow(li)); // its words are hidden when there are none on the line
+        taken.add(li);
+      }
+      for (const group of all(".group", flow)) if (visible(group)) {
+        const heading = group.querySelector("h3");
+        add(group, "box", heading ? readText(heading) : "", group.getBoundingClientRect());
+        if (heading) taken.add(heading);
+      }
+      for (const svg of all("svg", flow)) taken.add(svg);
+    }
+    // What an option says when it's opened gives the answer away, so only its first line is listed.
+    for (const el of all(".options > details")) take(el, "option", readText(el.querySelector("summary") ?? el));
+    for (const el of all("[role=option], [role=radio]")) take(el, "option", readText(el));
+    for (const el of all(CONTROLS)) take(el, "control", nameOfControl(el), el.labels?.length ? union([el, ...el.labels].map((x) => x.getBoundingClientRect())) : undefined);
+    for (const el of all("label")) if (el.control && taken.has(el.control)) taken.add(el);
+
+    for (const el of all(MEDIA)) {
+      if (isTaken(el) || el.ownerSVGElement || el.parentElement.closest("picture, svg")) continue;
+      const r = el.getBoundingClientRect();
+      const labels = el.matches("svg") ? all("text, foreignObject", el).filter((t) => !t.parentElement.closest("text, foreignObject") && visible(t) && readText(t))
+        .map((t) => ({ el: t, text: readText(t), r: t.getBoundingClientRect() })) : [];
+      const named = [el.getAttribute("aria-label"), el.getAttribute("alt"), el.matches("svg") ? el.querySelector(":scope > title")?.textContent : null,
+        el.closest("[data-le-text]")?.getAttribute("data-le-text"), el.closest("figure")?.querySelector("figcaption")?.textContent].find((t) => t?.trim()) ?? "";
+      // An icon, a stripe or the background isn't something to talk about.
+      const isDecoration = el.closest('[aria-hidden="true"], [data-le-kind="skip"]') || share(r) >= 0.9 || (share(r) < 0.008 && !named);
+      if (visible(el)) {
+        if (!isDecoration) add(el, "figure", named, r);
+        const boxes = boxesIn(el, labels);
+        for (const [home, inside] of boxes) add(inside[0].el, "box", inside.map((l) => l.text).join(" "), home.r);
+        const boxed = new Set(boxes.flatMap(([, inside]) => inside));
+        for (const l of labels) if (!boxed.has(l)) add(l.el, "label", l.text, l.r);
+      }
+      taken.add(el);
+    }
+
+    // The rows of a large table, and the cells of a small one.
+    for (const table of all("table")) if (table.querySelectorAll("td, th").length > 24) for (const row of all("tr", table)) take(row, "text", readText(row));
+    const blocks = new Map();
+    for (const piece of pieces(document.body)) {
+      const block = blockOf(piece.el);
+      if (block === document.body || isTaken(piece.el)) continue;
+      blocks.set(block, [...(blocks.get(block) ?? []), piece]);
+    }
+    const texts = [...blocks].flatMap(([el, own]) => {
+      const rects = own.flatMap(rectsOf);
+      const text = readText(el, (n) => (blockOf(n.parentElement) === el ? n.data : ""), (x) => blockOf(x) === el);
+      return rects.length && /[\p{L}\p{N}]/u.test(text) ? [{ el, text, r: union(rects) }] : [];
+    });
+    // A card on the slide is one thing. With a single text in it, the card stands for the text.
+    const cards = new Map();
+    for (const t of texts) {
+      for (let a = t.el; a && a !== document.body && !a.matches("section, [data-slide], table, tr, ul, ol"); a = a.parentElement) {
+        if (a.matches("td, th") || !isFilled(a)) continue;
+        const r = a.getBoundingClientRect();
+        if (share(r) < 0.35 && r.height > 24 && contains(r, t.r, 12)) cards.set(a, [...(cards.get(a) ?? []), t]);
+        break;
+      }
+    }
+    const heading = title ? null : titleAmong(texts);
+    const alone = new Set([...cards.values()].filter((inside) => inside.length === 1).flat());
+    for (const [el, inside] of cards) add(el, "box", inside.map((t) => t.text).join(" "), el.getBoundingClientRect());
+    for (const t of texts) if (!alone.has(t)) add(t.el, t === heading ? "title" : "text", t.text, t.r);
+
+    const read = (t) => Number(t.el.closest("[data-le-read]")?.getAttribute("data-le-read") ?? 0);
+    const inOrder = (a, b) => (b.kind === "title") - (a.kind === "title") || read(a) - read(b)
+      || (a.el === b.el ? 0 : a.el.compareDocumentPosition(b.el) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1);
+    found.sort(inOrder);
+    const kept = found.length <= MAX_TARGETS ? found
+      : found.map((t, i) => ({ t, i })).sort((a, b) => WORTH[a.t.kind] - WORTH[b.t.kind] || a.i - b.i).slice(0, MAX_TARGETS).sort((a, b) => a.i - b.i).map(({ t }) => t);
+    return kept.map((t, i) => ({ ...t, n: i + 1 }));
+  }
+
+  function listTargets() {
+    let list = [];
+    guarded(() => atRest(() => (list = findTargets())));
+    return list.map(({ n, kind, text, r }) => ({ n, kind, text, bbox: bboxOf(r) }));
+  }
+
+  /** The smallest thing under this point. */
+  function numberAt(list, x, y) {
+    const size = ({ bbox: [x0, y0, x1, y1] }) => (x1 - x0) * (y1 - y0);
+    return list.filter(({ bbox: [x0, y0, x1, y1] }) => near({ left: x0 * W, top: y0 * H, right: x1 * W, bottom: y1 * H }, x, y, 12))
+      .sort((a, b) => size(a) - size(b))[0]?.n ?? null;
+  }
+
+  let told = null;
+  async function tellTargets(id) {
+    await ready;
+    const targets = listTargets();
+    told = JSON.stringify(targets);
+    send("targets", { id, targets });
+    watchTargets();
+  }
+
+  /** Once the page has asked, it also hears when things move: an option is opened, a card is put in its place, a step comes in. */
+  const PAUSE = 250;
+  let pause = PAUSE;
+  let watching = false;
+  function watchTargets() {
+    if (watching) return;
+    watching = true;
+    let due = false;
+    const look = () => {
+      due = false;
+      if (!interactive) return;
+      const targets = listTargets();
+      const now = JSON.stringify(targets);
+      // A slide that never stops moving without changing anything gets looked at less and less.
+      pause = now === told ? Math.min(pause * 2, 4000) : PAUSE;
+      if (now !== told) send("targets", { id: null, targets });
+      told = now;
+      changes.takeRecords();
+    };
+    const soon = () => {
+      if (due) return;
+      due = true;
+      setTimeout(look, pause);
+    };
+    const changes = new MutationObserver(soon);
+    changes.observe(document.body, { childList: true, characterData: true, subtree: true, attributes: true, attributeFilter: ["class", "style", "open", "hidden", "d", "transform", "x", "y", "points"] });
+    for (const type of ["transitionend", "animationend", "toggle", "input"]) window.addEventListener(type, () => { pause = PAUSE; soon(); }, true);
+  }
+
   function click(x, y) {
+    let selection = null;
     for (const el of document.elementsFromPoint(x, y)) {
       if (el === document.body || el === root) break;
       const hit = pickFrom(el, x, y);
-      if (hit) return emit("region", hit.box, hit.text, hit.visual);
+      if (!hit) continue;
+      selection = selectionOf("region", hit.box, hit.text, hit.visual);
+      break;
     }
-    send("select", { selection: null });
+    send("tap", { selection, n: numberAt(listTargets(), x, y) });
   }
 
   let press = null;
@@ -1099,6 +1322,7 @@
     if (!interactive || !e.isTrusted || !e.isPrimary || e.button !== 0 || !(e.target instanceof Element)) return;
     const overText = e.pointerType !== "touch" && isOverText(e.clientX, e.clientY, e.target);
     press = { x: e.clientX, y: e.clientY, id: e.pointerId, mode: isControl(e.target) ? "control" : overText ? "text" : "box", moved: false };
+    if (press.mode === "control") send("touch", {});
   }, true);
 
   window.addEventListener("mousedown", (e) => {
@@ -1228,6 +1452,6 @@
     if (e.shiftKey && e.key.length > 1) return;
     if (/^(Tab|Shift|Control|Alt|Meta|CapsLock|F\d+)$/.test(e.key) || (e.target instanceof Element && usesKey(e.target, e.key))) return;
     if (MOVES.test(e.key) || e.key === "/") e.preventDefault(); // scrolling, or the browser's quick find
-    send("key", { key: e.key });
+    send("key", { key: e.key, repeat: e.repeat });
   });
 })();

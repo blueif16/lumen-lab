@@ -7,17 +7,29 @@ import { useEffect, useEffectEvent, useImperativeHandle, useLayoutEffect, useRef
 import { parseFrameMessage, type FrameMessage } from "@/lib/slide-kit/messages";
 import { buildSrcdoc } from "@/lib/slide-kit/srcdoc";
 import { tokenVars } from "@/lib/slide-kit/tokens";
-import { CANVAS, type BBox, type FrameReport, type FrameSnapshot, type SlideFrameProps } from "@/lib/types";
+import { CANVAS, type BBox, type FrameReport, type FrameSnapshot, type FrameTarget, type SlideFrameProps } from "@/lib/types";
 
 const REPORT_TIMEOUT_MS = 1500;
 const STEP_MS = 100;
-const SNAPSHOT_TIMEOUT_MS = 2000;
+const ANSWER_TIMEOUT_MS = 2000;
+/** A slide lists what's on it once it's all in place, so a question from before that waits as long as loading can take. */
+const TARGETS_TIMEOUT_MS = 5000;
 
 export interface FrameHandle {
   /** The slide as it looks right now, and the words inside the box. null when the slide doesn't answer. */
   snapshot(bbox: BBox): Promise<FrameSnapshot | null>;
+  /** Everything on the slide that can be pointed at, numbered in reading order. null when the slide doesn't answer. */
+  targets(): Promise<FrameTarget[] | null>;
 }
-type Props = SlideFrameProps & { ref?: Ref<FrameHandle> };
+type Props = Omit<SlideFrameProps, "onKey"> & {
+  ref?: Ref<FrameHandle>;
+  /** repeat: the key is being held down. */
+  onKey?: (key: string, repeat: boolean) => void;
+  /** After targets() has been asked once: things on the slide have moved, come or gone. */
+  onTargets?: (targets: FrameTarget[]) => void;
+  /** The student took hold of one of the slide's own controls. */
+  onTouch?: () => void;
+};
 
 const never = () => () => {};
 const readOrigin = () => window.location.origin;
@@ -53,14 +65,15 @@ function forbidFrameNavigation() {
 }
 
 function Frame({
-  html, source, tokens, title, interactive = true, highlight = null, onSelect, onReport, onKey, className, origin, ref,
+  html, source, tokens, title, interactive = true, highlight = null, onSelect, onTap, onTargets, onTouch, onPlay, onReport, onKey, className, origin, ref,
 }: Props & { origin: string }) {
   const [token] = useState(newToken);
   const [srcdoc] = useState(() => buildSrcdoc({ html, title, tokens }, { token, origin, source, interactive }));
   const box = useRef<HTMLDivElement>(null);
   const iframe = useRef<HTMLIFrameElement>(null);
   const reported = useRef(false);
-  const asked = useRef(new Map<string, (s: FrameSnapshot | null) => void>());
+  /** Questions to the slide that it hasn't answered yet, by their kind and id. */
+  const asked = useRef(new Map<string, (answer: unknown) => void>());
   const [fit, setFit] = useState({ scale: 0, left: 0, top: 0 });
   const [band, setBand] = useState<BBox | null>(null);
 
@@ -85,13 +98,19 @@ function Frame({
 
   const receive = useEffectEvent((message: FrameMessage) => {
     if (message.type === "report") return report(message.report);
-    if (message.type === "snapshot") return asked.current.get(message.id)?.(message.snapshot);
+    if (message.type === "snapshot") return asked.current.get(`snapshot ${message.id}`)?.(message.snapshot);
+    if (message.type === "targets" && message.id !== null) return asked.current.get(`targets ${message.id}`)?.(message.targets);
     if (!interactive) return;
-    if (message.type === "band") setBand(message.bbox);
-    else if (message.type === "key") onKey?.(message.key);
-    else {
-      setBand(null);
-      onSelect?.(message.selection);
+    switch (message.type) {
+      case "band": return setBand(message.bbox);
+      case "key": return onKey?.(message.key, !!message.repeat);
+      case "touch": return onTouch?.();
+      case "play": return onPlay?.(message.play);
+      case "targets": return onTargets?.(message.targets);
+      case "tap": return onTap ? onTap(message.tap) : onSelect?.(message.tap.selection);
+      case "select":
+        setBand(null);
+        return onSelect?.(message.selection);
     }
   });
 
@@ -123,19 +142,25 @@ function Frame({
 
   // The frame's origin is opaque, so there is no origin to address these to. They carry nothing secret.
   const tell = (message: object) => iframe.current?.contentWindow?.postMessage(message, "*");
-  useImperativeHandle(ref, () => ({
-    snapshot: (bbox) => new Promise((done) => {
+  useImperativeHandle(ref, () => {
+    // What comes back has been checked and rebuilt by parseFrameMessage, which also makes sure it's of the kind that was asked for.
+    const request = <T,>(message: { type: "snapshot" | "targets"; bbox?: BBox }, ms: number) => new Promise<T | null>((done) => {
       const id = newToken();
-      const finish = (s: FrameSnapshot | null) => {
+      const question = `${message.type} ${id}`;
+      const finish = (answer: unknown) => {
         window.clearTimeout(timer);
-        asked.current.delete(id);
-        done(s);
+        asked.current.delete(question);
+        done(answer as T | null);
       };
-      const timer = window.setTimeout(finish, SNAPSHOT_TIMEOUT_MS, null);
-      asked.current.set(id, finish);
-      tell({ type: "snapshot", id, bbox });
-    }),
-  }), []);
+      const timer = window.setTimeout(finish, ms, null);
+      asked.current.set(question, finish);
+      tell({ ...message, id });
+    });
+    return {
+      snapshot: (bbox) => request<FrameSnapshot>({ type: "snapshot", bbox }, ANSWER_TIMEOUT_MS),
+      targets: () => request<FrameTarget[]>({ type: "targets" }, TARGETS_TIMEOUT_MS),
+    };
+  }, []);
   const tellInteractive = () => tell({ type: "interactive", value: interactive });
   useEffect(tellInteractive, [interactive]);
   const marked = highlight !== null;

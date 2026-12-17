@@ -95,7 +95,7 @@ describe("a question that needs a picture", () => {
   });
   afterEach(() => { vi.unstubAllGlobals(); });
 
-  const frame = (reply: { html: string; text: string } | null) => ({ snapshot: async () => reply });
+  const frame = (reply: { html: string; text: string } | null) => ({ snapshot: async () => reply, targets: async () => [] });
   const event = { ...askOn("n4"), selection: drawingOf([ring]) };
 
   it("shows at once, and is sent when the picture has its id", async () => {

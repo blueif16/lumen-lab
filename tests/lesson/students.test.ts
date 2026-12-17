@@ -192,12 +192,12 @@ function simulate(seed: number) {
     const left = parent ? before.places[parent] : undefined;
     const row = w.nodes.filter((n) => n.parentId === parent).sort((x, y) => x.order - y.order);
     if (a.type === "next" && s.nodeId !== before.nodeId && left && !left.done && row.at(-1)?.id === before.nodeId) {
-      const known = before.seen[parent!];
+      const known = before.seen[parent!] ?? []; // none when they came back before the lesson did
       const more = known.at(-1) !== left.stepId || before.lessons[parent!]?.steps.some((x) => !known.includes(x.id));
       if (more) expect(s.nodeId, "there was more to say on the slide it grew from").toBe(parent);
     }
     if (a.type === "next" && parent === s.nodeId && left && !left.done && step) {
-      const known = before.seen[parent!];
+      const known = before.seen[parent!] ?? []; // none when they came back before the lesson did
       expect(step.id, "after the step they left").toBe(known[known.indexOf(left.stepId) + 1] ?? step.id);
       if (known.at(-1) === left.stepId && step.id !== left.stepId) expect(known).not.toContain(step.id);
       if (step.id === left.stepId) expect(before.lessons[parent!]?.status ?? "none", "only when the next one isn't written yet").not.toBe("ready");

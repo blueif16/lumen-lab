@@ -1,12 +1,21 @@
 // What the slide frame may say to the page. Messages come from a document that also runs untrusted scripts, so every field
 // is checked and rebuilt here, and nothing else is passed on.
-import type { BBox, FrameIssue, FrameReport, FrameSelection, FrameSnapshot } from "../types";
+import {
+  MAX_TARGETS, playSchema, targetSchema,
+  type BBox, type FrameIssue, type FrameReport, type FrameSelection, type FrameSnapshot, type FrameTap, type FrameTarget, type Play,
+} from "../types";
 
 export type FrameMessage =
   | { type: "select"; selection: FrameSelection | null }
   /** The box while it is being dragged; null when the drag ends. */
   | { type: "band"; bbox: BBox | null }
-  | { type: "key"; key: string }
+  | { type: "tap"; tap: FrameTap }
+  /** id: the answer to a question of ours. null: things on the slide have moved since. */
+  | { type: "targets"; id: string | null; targets: FrameTarget[] }
+  | { type: "play"; play: Play }
+  /** The student took hold of one of the slide's own controls. */
+  | { type: "touch" }
+  | { type: "key"; key: string; /** It's being held down. */ repeat?: true }
   | { type: "report"; report: FrameReport }
   | { type: "snapshot"; id: string; snapshot: FrameSnapshot };
 
@@ -26,6 +35,18 @@ function parseSelection(v: unknown): FrameSelection | null {
   return bbox && { kind: v.kind, bbox, text: v.text.slice(0, MAX_TEXT), ...(v.visual === true && { visual: true }) };
 }
 
+/** What isn't right is left out. The numbers stay as they are, because scripts refer to them. */
+function parseTargets(v: unknown[]): FrameTarget[] {
+  const seen = new Set<number>();
+  return v.slice(0, MAX_TARGETS).flatMap((t) => {
+    const bbox = isObject(t) && parseBBox(t.bbox);
+    const target = isObject(t) && targetSchema.safeParse({ ...t, text: typeof t.text === "string" ? t.text.slice(0, 160) : "" });
+    if (!bbox || !target || !target.success || seen.has(target.data.n)) return [];
+    seen.add(target.data.n);
+    return [{ ...target.data, bbox }];
+  });
+}
+
 /** null for anything that isn't exactly one of our messages with this frame's token. */
 export function parseFrameMessage(data: unknown, token: string): FrameMessage | null {
   if (!isObject(data) || data.token !== token) return null;
@@ -40,8 +61,22 @@ export function parseFrameMessage(data: unknown, token: string): FrameMessage | 
       const bbox = parseBBox(data.bbox);
       return bbox && { type: "band", bbox };
     }
+    case "tap": {
+      const selection = data.selection === null ? null : parseSelection(data.selection);
+      if (data.selection !== null && !selection) return null;
+      const n = Number.isInteger(data.n) && Number(data.n) >= 1 && Number(data.n) <= MAX_TARGETS ? Number(data.n) : null;
+      return { type: "tap", tap: { selection, n } };
+    }
+    case "targets":
+      return Array.isArray(data.targets) ? { type: "targets", id: typeof data.id === "string" ? data.id.slice(0, 40) : null, targets: parseTargets(data.targets) } : null;
+    case "play": {
+      const play = playSchema.safeParse(data.play);
+      return play.success ? { type: "play", play: play.data } : null;
+    }
+    case "touch":
+      return { type: "touch" };
     case "key":
-      return typeof data.key === "string" && data.key.length > 0 && data.key.length <= 20 ? { type: "key", key: data.key } : null;
+      return typeof data.key === "string" && data.key.length > 0 && data.key.length <= 20 ? { type: "key", key: data.key, ...(data.repeat === true && { repeat: true }) } : null;
     case "report": {
       if (!Array.isArray(data.issues) || typeof data.ms !== "number" || !Number.isFinite(data.ms)) return null;
       const issues: FrameIssue[] = data.issues
