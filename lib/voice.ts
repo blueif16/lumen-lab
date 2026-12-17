@@ -11,6 +11,8 @@ export const SAMPLE_RATE = 16_000;
 const MODEL = "flux-general-multi";
 /** How sure it has to be that a sentence is over: probably, and surely. */
 const SURE = { maybe: 0.5, done: 0.7 };
+/** After this much silence it's over in any case. Else a "next" that comes later would count as the rest of the sentence. */
+const SILENCE_MS = 1500;
 const MAX_TERMS = 60;
 /** After this, and between two sentences, the browser has to connect again. */
 const LONGEST_MS = 10 * 60_000;
@@ -26,7 +28,7 @@ export function listen({ terms, signal, send }: { terms: string[]; signal: Abort
   const key = process.env.DEEPGRAM_API_KEY;
   if (!key) throw new Error("DEEPGRAM_API_KEY is not set (see .env.example)");
   const query = new URLSearchParams({
-    model: MODEL, encoding: "linear16", sample_rate: String(SAMPLE_RATE), eager_eot_threshold: String(SURE.maybe), eot_threshold: String(SURE.done),
+    model: MODEL, encoding: "linear16", sample_rate: String(SAMPLE_RATE), eager_eot_threshold: String(SURE.maybe), eot_threshold: String(SURE.done), eot_timeout_ms: String(SILENCE_MS),
   });
   for (const term of terms.slice(0, MAX_TERMS)) query.append("keyterm", term);
 
