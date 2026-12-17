@@ -16,6 +16,7 @@ const AGAIN_MS = 1000;
 const DEAF_MS = 3000;
 /** Nobody has said a word for this long, so the microphone doesn't stay open. */
 const QUIET_MS = 5 * 60_000;
+const STEP_MS = 500;
 /** People let go of the key on their last word. */
 const TAIL_MS = 200;
 
@@ -84,9 +85,9 @@ export function startVoice({ courseId, onWords, onLevel, onEnd }: VoiceOptions, 
   /** The sentence that isn't over yet. */
   let sentence = "";
   let closeMic = () => {};
-  /** When the last piece came, when the server last took one, and when there last were words. 0: the microphone isn't open yet. */
-  const last = { piece: 0, taken: 0, words: 0 };
-  const opened = () => { if (!last.piece) last.piece = last.taken = last.words = Date.now(); };
+  let micOpen = false;
+  /** How long ago the last piece came, the server last took one, and there last were words, since the microphone is open. */
+  const ago = { piece: 0, taken: 0, words: 0 };
 
   function finishSentence() {
     const text = sentence;
@@ -112,7 +113,7 @@ export function startVoice({ courseId, onWords, onLevel, onEnd }: VoiceOptions, 
       const res = await fetch(`/api/voice/${to}`, { method: "POST", body: await new Blob(some).arrayBuffer(), signal: over.signal }).catch(() => null);
       if (res?.ok) {
         waiting.splice(0, some.length);
-        last.taken = Date.now();
+        ago.taken = 0;
       } else {
         // Nobody is listening there any more. The pieces stay for the next connection.
         over.abort();
@@ -125,24 +126,25 @@ export function startVoice({ courseId, onWords, onLevel, onEnd }: VoiceOptions, 
 
   const mic = microphone((sound) => {
     if (stopped || ended) return;
-    opened();
-    last.piece = Date.now();
+    micOpen = true;
+    ago.piece = 0;
     if (!stopping) onLevel(loudness(new Int16Array(sound)));
     waiting.push(sound);
     void pass();
   }, () => end("noMicrophone")).then((close) => {
     if (stopped || ended) return close();
     closeMic = close;
-    opened();
+    micOpen = true;
   }, () => end("noMicrophone"));
 
+  // Counted in short steps, so that time in which this page was busy or asleep doesn't count against anyone.
   const watch = setInterval(() => {
-    if (!last.piece) return;
-    const now = Date.now();
-    if ((waiting.length || stopped) && now - last.taken > PATIENCE_MS) end(waiting.length ? "failed" : "stopped");
-    else if (!stopped && now - last.piece > DEAF_MS) end("noMicrophone");
-    else if (now - last.words > QUIET_MS) end("quiet");
-  }, 500);
+    if (!micOpen) return;
+    for (const what of ["piece", "taken", "words"] as const) ago[what] += STEP_MS;
+    if ((waiting.length || stopped) && ago.taken > PATIENCE_MS) end(waiting.length ? "failed" : "stopped");
+    else if (!stopped && ago.piece > DEAF_MS) end("noMicrophone");
+    else if (ago.words > QUIET_MS) end("quiet");
+  }, STEP_MS);
 
   void (async () => {
     while (!ended) {
@@ -157,7 +159,7 @@ export function startVoice({ courseId, onWords, onLevel, onEnd }: VoiceOptions, 
             void pass();
           } else if (e.type === "words") {
             sentence = e.stage === "done" ? "" : e.text;
-            last.words = Date.now();
+            ago.words = 0;
             onWords(e);
           }
           return e.type === "failed";
