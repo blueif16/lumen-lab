@@ -711,11 +711,12 @@ export function whereNext(s: LoopState, nodes: TreeNode[], from: string): { node
   if (!parent) return null;
   const place = s.places[parent];
   const lesson = s.lessons[parent];
-  if (place && lesson) {
+  if (place) {
     const steps = stepsAt(s, parent);
-    const step = steps[steps.findIndex((x) => x.id === place.stepId) + 1];
-    if (step && !place.done) return { nodeId: parent, step };
-    if (isOver(lesson)) return whereNext(s, nodes, parent);
+    const at = steps.findIndex((x) => x.id === place.stepId);
+    // Without a lesson there can still be an answer, and they may have left in the middle of that.
+    if (at >= 0 && steps[at + 1] && !place.done) return { nodeId: parent, step: steps[at + 1] };
+    if (lesson && isOver(lesson)) return whereNext(s, nodes, parent);
   }
   return { nodeId: parent };
 }

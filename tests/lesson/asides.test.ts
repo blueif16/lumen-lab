@@ -96,6 +96,14 @@ describe("where they ask", () => {
     }
   });
 
+  it("and from there to a slide made for them: at its end they come back to the step after the one they left, also while there is no lesson yet", () => {
+    for (const lessons of [own(), [own()[1]]]) {
+      const me = start([...trunk, made], lessons).do(...answered("n1", "q", "q1", "q2"));
+      me.do({ type: "goto", nodeId: "b1", teach: true }, { type: "lesson", lesson: lesson("b1", ["u1"]) }, "next");
+      expect(me.at).toBe("n1 q2");
+    }
+  });
+
   it("with teaching off: next and back walk through the answer, and beyond it they change the slide", () => {
     const me = start().do({ type: "teaching", on: false }, ...answered("n1", "q", "q1", "q2"));
     expect(me.at).toBe("n1 q1");
