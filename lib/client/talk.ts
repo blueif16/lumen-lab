@@ -80,7 +80,7 @@ export function createTalk(store: TalkStore, listen: (options: VoiceOptions) => 
 
   let step = { id: "", since: 0 };
   /** When he last stopped thinking about a question: his answer began, or nothing came of it. */
-  let thought = { asking: false, at: 0 };
+  const thought = { asking: false, at: 0 };
   store.subscribe(() => {
     const { loop } = store.getState();
     const id = currentStep(loop)?.id ?? "";
