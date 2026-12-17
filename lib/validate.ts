@@ -3,12 +3,13 @@
 import { createHash } from "node:crypto";
 import vm from "node:vm";
 import { parseFragment, type DefaultTreeAdapterTypes } from "parse5";
-import { TEMPLATES, type FrameIssue, type TemplateName } from "./types";
+import { GAME_TEMPLATES, TEMPLATES, type FrameIssue, type GameTemplate, type TemplateName } from "./types";
 
 type Element = DefaultTreeAdapterTypes.Element;
 type ChildNode = DefaultTreeAdapterTypes.ChildNode;
 type ParentNode = DefaultTreeAdapterTypes.ParentNode;
 
+const ALL_TEMPLATES: readonly TemplateName[] = [...TEMPLATES, ...GAME_TEMPLATES];
 const MAX_BYTES = 60 * 1024;
 const FORBIDDEN_TAGS = new Set(["iframe", "frame", "frameset", "object", "embed", "form", "base", "meta", "link"]);
 /** Attributes the browser loads or goes to. */
@@ -73,17 +74,22 @@ export function textBlocks(html: string, skip: (el: Element) => boolean = () => 
     line = "";
   };
   const visit = (node: ParentNode, inSvg: boolean) => {
+    let before: Element | null = null;
     for (const c of node.childNodes) {
-      if ("value" in c) line += c.value;
-      else if (isElement(c)) {
+      if ("value" in c) {
+        line += c.value;
+        if (c.value.trim()) before = null;
+      } else if (isElement(c)) {
         if (SKIP_TEXT.has(c.tagName) || (inSvg && (c.tagName === "title" || c.tagName === "desc")) || skip(c)) continue;
         if (c.tagName === "br") { line += " "; continue; }
         const block = BLOCKS.has(c.tagName);
         if (block) flush();
         if (c.tagName === "small" && line.trim()) line += ": ";
+        if (c.tagName === "b" && before?.tagName === "b") line += " · "; // two cards, side by side
         const [from, to] = ["data-from", "data-to"].map((a) => names.get(attr(c, a) ?? ""));
         if (from && to) line = `${from} → ${to}${rawText(c).trim() && ": "}`;
         visit(c, inSvg || c.tagName === "svg");
+        before = c;
         if (block) flush();
       }
     }
@@ -170,7 +176,7 @@ function checkScript(code: string, where: string, add: (m: string) => void) {
 /** The layout hangs on the template's class. If the model left it off, we know which one it was asked for. */
 function withTemplate(html: string, section: Element, asked: TemplateName | null): { html: string; template: TemplateName | null } {
   const classes = (attr(section, "class") ?? "").split(/\s+/);
-  const used = TEMPLATES.find((t) => classes.includes(t)) ?? null;
+  const used = ALL_TEMPLATES.find((t) => classes.includes(t)) ?? null;
   if (used || !asked) return { html, template: used };
   const open = html.slice(0, html.indexOf(">") + 1);
   const fixed = attr(section, "class") === undefined
@@ -231,6 +237,258 @@ function shuffleOptions(html: string): string {
   return places.reduceRight((out, p, i) => out.slice(0, p.startOffset) + order[i] + out.slice(p.endOffset), html);
 }
 
+/* ---------- quizzes and card games ---------- */
+// public/slide-frame/game.js reads the same HTML in the same way, in the browser. Change the two together.
+
+interface GameCard {
+  /** One entry, or two for a pair. */
+  words: string[];
+  /** What a wrong try gets. */
+  why: string;
+  right: boolean;
+  /** The text around the card's words: the sentence of a gap, with "___" for the gap. */
+  around: string;
+}
+/** A tray with its cards, a question with its options, or all the cards there are. */
+interface GameGroup { name: string | null; cards: GameCard[] }
+
+const isGameTemplate = (t: TemplateName | null): t is GameTemplate => (GAME_TEMPLATES as readonly (string | null)[]).includes(t);
+
+const plain = (s: string) => s.replace(/\s+/g, " ").trim();
+const textOf = (el: Element | undefined) => (el ? plain(rawText(el)) : "");
+const inside = (root: ParentNode, tag: string) => [...walk(root)].filter((el) => el.tagName === tag);
+
+/** The last <p> of an item is its reason. Every <b> outside it is a card. */
+function readCard(li: Element): GameCard {
+  const why = inside(li, "p").at(-1);
+  const out = (node: ParentNode): string => node.childNodes.map((c) =>
+    "value" in c ? c.value : !isElement(c) || c === why ? "" : c.tagName === "b" ? "___" : out(c)).join("");
+  const hidden = new Set(why ? walk(why) : []);
+  return { words: inside(li, "b").filter((b) => !hidden.has(b)).map(textOf), why: textOf(why), right: hasClass(li, "right"), around: plain(out(li)) };
+}
+
+/** The items of a game. A <h3> starts a group, and every item after it belongs to it. */
+function readGroups(root: ParentNode): GameGroup[] {
+  const groups: GameGroup[] = [];
+  for (const el of walk(root)) {
+    if (el.tagName === "h3") groups.push({ name: textOf(el), cards: [] });
+    else if (el.tagName === "li" && !inside(el, "h3").length) {
+      if (!groups.length) groups.push({ name: null, cards: [] });
+      groups.at(-1)!.cards.push(readCard(el));
+    }
+  }
+  return groups;
+}
+
+/** Letter by letter, because "x + 1" and "x - 1" are two cards. Only case, spaces and a full stop don't count. */
+const sameText = (s: string) => plain(s.normalize("NFKC")).toLowerCase().replace(/[.,;:!?。，、；：！？]+$/, "");
+/** Is this word in the text as a word of its own? Scripts without spaces have no edges to look for. */
+function says(text: string, word: string): boolean {
+  const [t, w] = [sameText(text), sameText(word)];
+  if (!w) return false;
+  const edge = (c: string) => (/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}]/u.test(c) ? "" : "(?![\\p{L}\\p{N}])");
+  const escaped = w.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
+  return new RegExp(`${edge(w[0]).replace("?!", "?<!")}${escaped}${edge(w.at(-1)!)}`, "u").test(t);
+}
+
+function checkGame(section: Element, template: GameTemplate, add: (m: string) => void) {
+  const body = [...walk(section)].find((el) => hasClass(el, "body"));
+  if (!body) return add('The game has no <div class="body">. Put everything but the title, the lead and the source into it.');
+  for (const el of walk(section)) {
+    if (el.tagName === "script") add("The slide has a script, but the page runs this game by itself. Take the <script> out and keep the cards.");
+    for (const a of el.attrs) if (a.name.startsWith("on")) add(`<${el.tagName}> has ${a.name}, but the page runs this game by itself. Take the attribute out.`);
+  }
+
+  const count = (n: number, from: number, to: number, things: string, few: string) => {
+    if (n < from) add(`There ${n === 1 ? "is" : "are"} ${n || "no"} ${things}, and ${template} needs ${from} to ${to}. ${few}`);
+    if (n > to) add(`There are ${n} ${things}, and ${template} takes ${from} to ${to}. Take out the ones that matter least.`);
+  };
+  const whole = (c: GameCard, where: string, cards = 1) => {
+    if (c.words.length !== cards || c.words.some((w) => !w)) {
+      add(`${where} has ${c.words.filter(Boolean).length || "no"} <b>, and needs ${cards === 1 ? "one with what the card says" : "two: the left card and the right card"}.`);
+    }
+    if (!c.why) add(`${where} has no <p>. After the <b>, write one sentence for a student who got it wrong.`);
+  };
+  /** Two cards that say the same could swap places, and then a right move would count as wrong. */
+  const distinct = (words: string[], what: string, remedy: string) => {
+    const seen = new Set<string>();
+    for (const w of words.filter(Boolean)) {
+      if (seen.has(sameText(w))) add(`${what} "${w}" is there twice. ${remedy}`);
+      seen.add(sameText(w));
+    }
+  };
+
+  const groups = readGroups(body);
+  const cards = groups.flatMap((g) => g.cards);
+  switch (template) {
+    case "game_order":
+      count(cards.length, 3, 6, "cards", "Add a step that belongs in between, as another <li> with <b> and <p>.");
+      cards.forEach((c, i) => whole(c, `Card ${i + 1}`));
+      return distinct(cards.flatMap((c) => c.words), "The card", "Take one out, or say in each what is different about it.");
+
+    case "game_sort": {
+      const trays = groups.filter((g) => g.name !== null);
+      if (groups.some((g) => g.name === null)) add("There are cards before the first <h3>, so they are in no group. Put each list under the <h3> of its group.");
+      count(trays.length, 2, 3, "groups", "Write a <h3> for each group, with the list of its cards under it.");
+      count(cards.length, 4, 8, "cards", "Add more, as <li> with <b> and <p>.");
+      for (const t of trays) if (!t.cards.length) add(`The group "${t.name}" has no cards. Put at least one <li> in the list under it, or take the group out.`);
+      cards.forEach((c) => whole(c, `The card "${c.words[0] ?? c.around.slice(0, 40)}"`));
+      distinct(trays.map((t) => t.name!), "The group", "Give each group its own name.");
+      return distinct([...trays.map((t) => t.name!), ...cards.flatMap((c) => c.words)], "The card", "A card goes into one group only, and doesn't repeat a group's name. Take it out, or write another one.");
+    }
+
+    case "game_match":
+      count(cards.length, 3, 5, "pairs", "Add another <li> with two <b> and a <p>.");
+      cards.forEach((c, i) => whole(c, `Pair ${i + 1}`, 2));
+      return distinct(cards.flatMap((c) => c.words), "The card", "Each card belongs to one pair only, so reword one of the two, or take its pair out.");
+
+    case "game_gap": {
+      const extra = [...walk(body)].find((el) => hasClass(el, "extra"));
+      const spare = extra ? inside(extra, "b").map(textOf).filter(Boolean) : [];
+      const aside = new Set(extra ? inside(extra, "li") : []);
+      const sentences = inside(body, "li").filter((li) => !aside.has(li)).map(readCard);
+      count(sentences.length, 2, 5, "sentences", "Add another <li> with a sentence, its missing word in <b>, and a <p>.");
+      count(spare.length, 1, 2, "words too many", 'End the body with <p class="extra"><b>…</b></p>: a word that fits in no gap.');
+      sentences.forEach((s, i) => {
+        const where = `Sentence ${i + 1}`;
+        if (s.words.length !== 1 || !s.words[0]) add(`${where} has ${s.words.length || "no"} <b>, and needs exactly one, around the word that is missing.`);
+        if (!s.why) add(`${where} has no <p>. After the sentence, write a hint for a student who got it wrong.`);
+        if (!/[\p{L}\p{N}]/u.test(s.around)) add(`${where} is only a gap. Write the sentence around its <b>.`);
+        for (const w of s.words) if (says(s.why, w)) add(`The hint of sentence ${i + 1} says "${w}", which is the answer. Describe it without that word.`);
+        const twin = sentences.findIndex((t) => sameText(t.around) === sameText(s.around));
+        if (twin < i && s.words.length === 1) add(`Sentences ${twin + 1} and ${i + 1} are the same without their missing word, so either word fits in both. Say something in each that is true of its own word only.`);
+      });
+      return distinct([...sentences.flatMap((s) => s.words), ...spare], "The word", "It would fit in two places. Use another word, or leave one of them out.");
+    }
+
+    case "game_label": return checkLabelGame(body, { add, count, distinct });
+
+    case "pop_quiz":
+      if (groups.some((g) => g.name === null)) add("There are options before the first question. Start each question with a <h3>, and put its options in the list after it.");
+      count(groups.length, 3, 5, "questions", "Add another <li> with a <h3> and a list of options.");
+      groups.forEach(({ cards: options }, i) => {
+        const where = `Question ${i + 1}`;
+        if (options.length < 2 || options.length > 4) add(`${where} has ${options.length || "no"} option${options.length === 1 ? "" : "s"}. Give it 3.`);
+        const right = options.filter((o) => o.right).length;
+        if (options.length && right !== 1) add(`${where} needs exactly one option with class="right". ${right ? `${right} have it` : "None has it"}.`);
+        options.forEach((o, j) => whole(o, `Option ${j + 1} of question ${i + 1}`));
+        distinct(options.flatMap((o) => o.words), `In question ${i + 1}, the option`, "Replace one of them with a different mistake, or take it out.");
+      });
+      return distinct(groups.map((g) => g.name ?? ""), "The question", "Ask something else, or take it out.");
+  }
+}
+
+interface LabelBox { id: string; name: string; note: string; why: string; group: string }
+function readBoxes(root: ParentNode): LabelBox[] {
+  const groups = [...walk(root)].filter((el) => hasClass(el, "group"));
+  return [...walk(root)].filter((el) => hasClass(el, "box")).map((el) => {
+    const group = groups.find((g) => [...walk(g)].includes(el));
+    return {
+      id: (attr(el, "id") ?? "").trim(), name: textOf(inside(el, "b")[0]), note: textOf(inside(el, "small")[0]), why: textOf(inside(el, "p").at(-1)),
+      group: group ? `${attr(group, "id") ?? ""} ${textOf(inside(group, "h3")[0])}` : "",
+    };
+  });
+}
+
+function checkLabelGame(body: Element, { add, count, distinct }: {
+  add: (m: string) => void;
+  count: (n: number, from: number, to: number, things: string, few: string) => void;
+  distinct: (words: string[], what: string, remedy: string) => void;
+}) {
+  const flow = [...walk(body)].find((el) => hasClass(el, "flow"));
+  if (!flow) return add('There is no drawing. Write <div class="flow"> with the boxes and arrows, as in the template.');
+  const boxes = readBoxes(flow);
+  const open = boxes.filter((b) => b.why);
+  if (boxes.length > 8) add(`There are ${boxes.length} boxes, and 8 fit. Take out the ones that matter least, with their arrows.`);
+  count(open.length, 3, 6, "boxes with a <p>", "Only those start without their name. Write a <p> in more boxes: what a student missed who put the name elsewhere.");
+  boxes.forEach((b, i) => { if (!b.name) add(`Box ${i + 1} has no <b> with its name.`); });
+  distinct(boxes.map((b) => b.name), "The name", "Each box needs a name of its own.");
+
+  // As runtime.js reads them: an arrow may use a box's name in place of its id.
+  const groups = [...walk(flow)].filter((el) => hasClass(el, "group")).map((el) => ({ id: (attr(el, "id") ?? "").trim(), name: textOf(inside(el, "h3")[0]) }));
+  const ends = [...boxes, ...groups];
+  const find = (end: string | undefined) => {
+    const id = (end ?? "").trim();
+    const i = ends.findIndex((b) => b.id === id);
+    return i >= 0 || !id ? i : ends.findIndex((b) => b.name.toLowerCase() === id.toLowerCase());
+  };
+  const arrows = [...walk(flow)].filter((el) => attr(el, "data-from") !== undefined).map((el) => {
+    const [from, to] = [attr(el, "data-from"), attr(el, "data-to")];
+    if (find(from) < 0 || find(to) < 0) add(`An arrow leads from "${from}" to "${to ?? ""}", but there is no box with that id.`);
+    return { from: find(from), to: find(to), label: textOf(el) };
+  });
+  if (!arrows.length) add("The drawing has no arrows, so nothing tells which name goes where. Add them as <li data-from data-to> in .arrows.");
+
+  const printed = [...boxes.map((b) => b.note), ...arrows.map((a) => a.label), ...groups.map((g) => g.name)];
+  for (const b of open) {
+    const shown = printed.find((t) => says(t, b.name));
+    if (shown) add(`"${shown}" is printed in the drawing and gives the name "${b.name}" away. Say it without that name.`);
+  }
+
+  const pair = swappable(boxes, arrows);
+  if (pair) add(`"${pair[0]}" and "${pair[1]}" could swap places, because nothing in the drawing tells them apart. Give one of them a note in <small>, or put a label on its arrow.`);
+}
+
+/**
+ * Two open boxes the drawing can't tell apart: the names can be moved around, and every arrow and note still fits. A colour
+ * doesn't help, because it says that two boxes differ and not which name is whose.
+ */
+function swappable(boxes: LabelBox[], arrows: { from: number; to: number; label: string }[]): [string, string] | null {
+  const kinds = boxes.map((b, i) => (b.why ? `${b.note}|${b.group}` : `fixed ${i}`));
+  const between = (a: number, b: number) => arrows.filter((e) => e.from === a && e.to === b).map((e) => `[${e.label}]`).sort().join("");
+  // Groups can be ends of arrows too, and stay where they are.
+  const fixed = [...new Set(arrows.flatMap((e) => [e.from, e.to]))].filter((i) => i >= boxes.length);
+  const image: number[] = [];
+  const fits = (i: number, to: number) => kinds[i] === kinds[to] && !image.includes(to) &&
+    [...image, to].every((t, j) => between(i, j) === between(to, t) && between(j, i) === between(t, to)) &&
+    fixed.every((f) => between(i, f) === between(to, f) && between(f, i) === between(f, to));
+  const search = (i: number): boolean => {
+    if (i === boxes.length) return image.some((to, j) => to !== j);
+    for (let to = 0; to < boxes.length; to++) {
+      if (!fits(i, to)) continue;
+      image.push(to);
+      if (search(i + 1)) return true;
+      image.pop();
+    }
+    return false;
+  };
+  // More than 8 boxes is an issue of its own, and trying out every arrangement of them would take too long.
+  if (boxes.length > 8 || !search(0)) return null;
+  const moved = image.findIndex((to, i) => to !== i);
+  return [boxes[moved].name, boxes[image[moved]].name];
+}
+
+/** For the plain slide: what is still good in a broken game. null if it isn't one. */
+export function readGame(html: string): {
+  /** The first question of a quiz that has everything it needs. */
+  question: { name: string; cards: GameCard[] } | null;
+  /** What goes where, in words. The first of each two can be empty. */
+  told: [string, string][];
+} | null {
+  const page = parseFragment(html);
+  const section = [...walk(page)].find((el) => el.tagName === "section");
+  const template = section && GAME_TEMPLATES.find((t) => hasClass(section, t));
+  if (!template) return null;
+  const groups = readGroups(section);
+  const cards = groups.flatMap((g) => g.cards).filter((c) => c.words[0]);
+  const told = (pairs: [string, string][]) => ({ question: null, told: pairs.filter(([, text]) => text).slice(0, 6) });
+  switch (template) {
+    case "pop_quiz": {
+      const whole = groups.find((g) => {
+        const words = g.cards.map((c) => sameText(c.words[0] ?? ""));
+        return g.name && words.length > 1 && words.every(Boolean) && new Set(words).size === words.length && g.cards.every((c) => c.why) && g.cards.filter((c) => c.right).length === 1;
+      });
+      const answers = groups.map((g): [string, string] => [g.name ?? "", g.cards.filter((c) => c.right).length === 1 ? g.cards.find((c) => c.right)!.words[0] ?? "" : ""]);
+      return { ...told(answers), question: whole ? { name: whole.name!, cards: whole.cards } : null };
+    }
+    case "game_order": return told(cards.map((c) => (c.why ? [c.words[0], c.why] : ["", c.words[0]])));
+    case "game_sort": return told(groups.map((g) => [g.name ?? "", g.cards.map((c) => c.words[0]).filter(Boolean).join(" · ")]));
+    case "game_match": return told(cards.map((c) => [c.words[0], c.words[1] ?? ""]));
+    case "game_gap": return told(cards.filter((c) => c.around !== "___").map((c) => ["", c.words.reduce((text, w) => text.replace("___", w), c.around)]));
+    case "game_label": return told(readBoxes(section).map((b) => [b.name, b.why || b.note]));
+  }
+}
+
 export function checkSlide(raw: string, { title, template: asked, truncated = false }: Expected): CheckedSlide {
   const issues: FrameIssue[] = [];
   const seen = new Set<string>();
@@ -248,7 +506,7 @@ export function checkSlide(raw: string, { title, template: asked, truncated = fa
   const { html: framed, template } = withTemplate(found.html, section, asked);
   const scoped = closed ? isolateScript(framed) : framed;
   const html = closed && template === "check_question" ? shuffleOptions(scoped) : scoped;
-  if (!template) add(`The section has no template class. Use one of: ${TEMPLATES.join(", ")}.`);
+  if (!template) add(`The section has no template class. Use one of: ${ALL_TEMPLATES.join(", ")}.`);
   if (truncated || !closed) add("The slide was cut off before its end, because it was too long.");
   if (Buffer.byteLength(html) > MAX_BYTES) add(`The slide is ${Math.round(Buffer.byteLength(html) / 1024)} KB. The limit is 60 KB.`);
   if (closed && /<section\b[^>]*\sdata-slide(?=[\s=>/])/i.test(raw.slice(raw.indexOf(found.html) + found.html.length))) {
@@ -273,6 +531,7 @@ export function checkSlide(raw: string, { title, template: asked, truncated = fa
     }
   }
   if (template === "check_question") checkOptions(section, add);
+  if (isGameTemplate(template)) checkGame(section, template, add);
   const style = attr(section, "style");
   if (style) checkCss(style, add);
 
