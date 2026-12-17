@@ -143,6 +143,7 @@ export const prefs = sqliteTable("prefs", {
   teaching: integer("teaching", { mode: "boolean" }).notNull().default(true),
   off: text("off", { mode: "json" }).$type<Format[]>().notNull().default([]),
   look: text("look", { mode: "json" }).$type<MascotLook>(),
+  wishes: text("wishes"),
 });
 
 export const calls = sqliteTable("calls", {

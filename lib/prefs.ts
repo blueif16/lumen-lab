@@ -1,4 +1,5 @@
-// The student's switches: teaching on or off, and the formats they don't want. Also how their companion looks. One set for
+// The student's switches: teaching on or off, and the formats they don't want. Also how their companion looks, and how they
+// want to be taught in their own words. One set for
 // this computer, because there are no accounts.
 import { eq } from "drizzle-orm";
 import { db, prefs } from "./db";
@@ -11,11 +12,11 @@ export function getPrefs(): Prefs {
   const row = db.select().from(prefs).where(eq(prefs.id, ROW)).get();
   if (!row) return DEFAULT_PREFS;
   const look = mascotLookSchema.safeParse(row.look).data;
-  return { teaching: row.teaching, off: FORMATS.filter((f) => row.off.includes(f)), ...(look && { look }) };
+  return { teaching: row.teaching, off: FORMATS.filter((f) => row.off.includes(f)), ...(look && { look }), ...(row.wishes && { wishes: row.wishes }) };
 }
 
-export function savePrefs({ teaching, off, look }: Prefs): Prefs {
-  const set = { teaching, off, look: look ?? null };
+export function savePrefs({ teaching, off, look, wishes }: Prefs): Prefs {
+  const set = { teaching, off, look: look ?? null, wishes: wishes?.trim() || null };
   db.insert(prefs).values({ id: ROW, ...set }).onConflictDoUpdate({ target: prefs.id, set }).run();
   return getPrefs();
 }
