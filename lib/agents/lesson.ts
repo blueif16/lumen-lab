@@ -78,7 +78,7 @@ const wireStep = z.object({
   check: z.object({ at: z.string(), right: z.string(), wrong: z.string() }).nullable(),
 });
 const SCHEMAS = {
-  lesson: z.toJSONSchema(z.object({ missed: z.string(), steps: z.array(wireStep).min(1) })),
+  lesson: z.toJSONSchema(z.object({ missed: z.string(), stops: z.array(z.string()), steps: z.array(wireStep).min(1) })),
   lesson_change: z.toJSONSchema(z.object({ steps: z.array(wireStep).min(1), rest: z.array(wireStep).nullable() })),
 } as Record<"lesson" | "lesson_change", Record<string, unknown>>;
 
@@ -88,7 +88,7 @@ export interface LessonCall {
   rules: StepRules;
   /** The slide's label, for the call log. */
   label: string;
-  /** Steps past this one are left out. */
+  /** With more steps than this, the last one takes the place of the others past it: it's the one that leads on. */
   max: number;
 }
 
@@ -99,6 +99,7 @@ export interface LessonCall {
 export async function writeSteps(call: AgentContext["call"], { role, user, rules, label, max }: LessonCall, onStep: (step: NewStep) => void): Promise<NewStep[]> {
   for (let attempt = 0; attempt < 2; attempt++) {
     let written = 0;
+    let last: NewStep | null = null;
     const rest: NewStep[] = [];
     const problems: string[] = [];
     const take = (use: (step: NewStep) => void) => (raw: unknown) => {
@@ -107,7 +108,10 @@ export async function writeSteps(call: AgentContext["call"], { role, user, rules
       else use(step);
     };
     const stream = new JsonStream({
-      steps: take((step) => { if (written++ < max) onStep(step); }),
+      steps: take((step) => {
+        if (++written < max) onStep(step);
+        else last = step;
+      }),
       rest: take((step) => rest.push(step)),
     }, (problem) => problems.push(problem));
     try {
@@ -120,6 +124,7 @@ export async function writeSteps(call: AgentContext["call"], { role, user, rules
       rest.length = 0;
     }
     if (problems.length) console.error(`lesson on slide ${label}:`, problems.join(" | "));
+    if (last) onStep(last);
     if (written) return rest;
   }
   return [];

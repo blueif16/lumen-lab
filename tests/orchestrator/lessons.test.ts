@@ -145,6 +145,11 @@ describe("a slide's lesson", () => {
     expect(steps).toHaveLength(3);
   });
 
+  it("keeps the ending when the model writes too many steps", async () => {
+    fake.script.lesson = () => script(...Array.from({ length: 11 }, (_, i) => step(`Step ${i + 1}.`)));
+    expect(says((await teachOn()).lesson)).toEqual([1, 2, 3, 4, 5, 6, 7, 11].map((n) => `Step ${n}.`));
+  });
+
   it("leaves out a step that can't be used, and keeps the others", async () => {
     silent();
     fake.script.lesson = () => script(step("One."), step("Wrong.", { at: 77 }), { say: "Half a step" }, step("Two."));
@@ -199,7 +204,7 @@ describe("a slide's lesson", () => {
     lib.updateNode(quiz.id, { status: "ready", html: '<section data-slide class="pop_quiz" lang="es"></section>' });
     fake.script.lesson = () => script(step("One.", { at: 5 }), step("Two."), step("Three."));
     const { lesson } = await teachOn({ nodeId: quiz.id });
-    expect(lesson.steps).toMatchObject([{ say: "One.", move: "none", at: null }, { say: "Two." }]);
+    expect(lesson.steps).toMatchObject([{ say: "One.", move: "none", at: null }, { say: "Three." }]);
     const { user } = fake.of("lesson")[0];
     expect(user).toContain("about to play");
     expect(user).toContain("back to Slide 3");
