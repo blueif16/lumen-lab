@@ -19,11 +19,14 @@ const harness = {
   reports: [] as FrameReport[],
   keys: [] as string[],
   jumps: [] as string[],
+  /** What a game says about each move, as it arrives from the frame. */
+  plays: [] as Record<string, unknown>[],
 
   frame(props: Partial<SlideFrameProps> & { html: string }, box = "width:100vw;height:100vh") {
     harness.selections = [];
     harness.reports = [];
     harness.keys = [];
+    harness.plays = [];
     let now: SlideFrameProps = {
       source: "generated",
       tokens: DEFAULT_TOKENS,
@@ -75,4 +78,9 @@ const harness = {
   clear: () => root.render(null),
 };
 export type Harness = typeof harness;
+window.addEventListener("message", ({ data }) => {
+  if (data?.type !== "play") return;
+  const { type, token, ...play } = data;
+  harness.plays.push(type && token ? play : { forged: true });
+});
 Object.assign(window, { harness });

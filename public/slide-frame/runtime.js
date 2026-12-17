@@ -410,8 +410,16 @@
   function placeFlows() {
     flowIssues.clear();
     const flows = window.slideFlow ? all("section[data-slide] .flow") : [];
-    return flows.length ? Math.min(...flows.map((flow) => placeFlow(flow) ?? 0)) : 0;
+    const worst = flows.length ? Math.min(...flows.map((flow) => placeFlow(flow) ?? 0)) : 0;
+    game?.settle(); // the slide has just been fitted, and its cards follow
+    return worst;
   }
+
+  // Quizzes and card games. game.js came before this file, so it's taken here before anything of the slide's can touch it.
+  // It gets a way to tell the moves, and never the token.
+  const game = window.slideGame;
+  delete window.slideGame;
+  const setGame = () => game?.set(document.querySelector("section[data-slide]"), (play) => send("play", play));
 
   /** A slide's own script may change the words in a box, and then the box needs another size. */
   function watchFlows() {
@@ -885,6 +893,7 @@
   document.addEventListener("DOMContentLoaded", async () => {
     await placed();
     if (generated) guarded(addArrowhead);
+    if (generated) guarded(setGame);
     guarded(renderMaths);
     if (generated) guarded(fit);
     show();
