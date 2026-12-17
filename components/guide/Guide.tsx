@@ -150,15 +150,15 @@ export function Guide({ store, stage, node, nodes, talk, voice, lines, covered, 
   const usual = Math.max(bar ? 364 : 260, Math.min(460, slide.w * 0.27));
   // It has asked for their own words. The box stays until they've answered or gone on.
   const isReply = !!says && step?.act?.type === "reply" && !spot && !loop.asking;
-  // While they type or speak, and until he has an answer, the bubble stays where it is and only its height changes.
   const fixed = spot ? BOX_WIDTH : isReply ? Math.max(340, usual) : null;
   const isTyping = fixed !== null || heard;
-  const isKept = isTyping || (!!flight && !!says);
+  const isAsked = !!flight && !!says;
   useLayoutEffect(() => {
     const el = bubble.current;
     const card = covered && el?.parentElement?.parentElement?.querySelector<HTMLElement>("[data-card]");
     // It measures the page, so it can't be left to React when it runs.
-    const put = () => {
+    // more: only what's in the bubble has changed.
+    const put = (more: boolean) => {
       const was = placed.current;
       const beside = resume.current && { w: Math.ceil(resume.current.offsetWidth), h: resume.current.offsetHeight };
       const over: Rect | null = card ? { x: card.offsetLeft, y: card.offsetTop, w: card.offsetWidth, h: card.offsetHeight } : null;
@@ -169,10 +169,12 @@ export function Guide({ store, stage, node, nodes, talk, voice, lines, covered, 
       const wanted = drawn.flatMap((m, i) => (m.text ? [things[i]] : [])).slice(0, words.length).map((at, i) => ({ at, size: words[i] }));
       let labels = placeLabels(wanted, things, stage, print);
       const others = things.filter((_, i) => drawn[i].at!.n !== aim.at?.n);
-      const width = fixed ?? (isKept ? keep?.bubble?.w ?? usual : null);
+      // Something more in the bubble, their own words, or their question under what he said: the bubble stays where it is, as wide as
+      // it was, and only gets higher or lower. Unless it was too narrow for more.
+      const kept = (more || isTyping || isAsked) && was?.stage === stage && !!keep?.beside === !!beside ? keep?.bubble : null;
+      const width = fixed ?? (kept && kept.w >= usual * 0.78 - 1 ? kept.w : heard ? usual : null);
       const shapes = el ? shapesOf(el, usual, width, stage) : [];
-      const isSame = isKept && keep?.bubble?.w === shapes[0]?.w && was?.stage === stage && !!keep?.beside === !!beside;
-      const at = (isSame && growBubble(keep!, shapes[0].h, stage))
+      const at = (kept && kept.w === shapes[0]?.w && growBubble(keep!, shapes[0].h, stage))
         || placeGuide({ stage, ...aim, drawn: { things: others, words: labels }, targets: targets ?? [], print, bubble: shapes, beside, card: over, was: keep, room: isTyping ? BOX_GROWS : 0 });
       // Where many things are marked, he may find no place that hides none of the words. Then they make room for him.
       const his = [at.body, at.beside, at.bubble].filter((r) => r !== null);
@@ -182,13 +184,13 @@ export function Guide({ store, stage, node, nodes, talk, voice, lines, covered, 
       setPlace(placed.current);
     };
     // Straight away, and again when something is added to the bubble. Always before the page is painted.
-    put();
+    put(false);
     if (!el) return;
-    const observer = new ResizeObserver(put);
+    const observer = new ResizeObserver(() => put(true));
     observer.observe(el);
     if (card) observer.observe(card);
     return () => observer.disconnect();
-  }, [stage, about, aim, drawn, targets, print, hasBubble, covered, usual, fixed, isTyping, isKept, track.canResume]);
+  }, [stage, about, aim, drawn, targets, print, hasBubble, covered, usual, fixed, heard, isTyping, isAsked, track.canResume]);
 
   /* carrying it */
 
@@ -257,7 +259,8 @@ export function Guide({ store, stage, node, nodes, talk, voice, lines, covered, 
       {place && body && <div ref={behind} className="absolute left-0 top-0" style={{ transform: `translate(${body.x}px, ${body.y}px)`, width: size, height: size }}><Rings talk={voice} side={place.at.side} /></div>}
       {place && body && (
         <div ref={cursor} className="absolute left-0 top-0 z-10" style={{ transform: `translate(${body.x}px, ${body.y}px)` }} {...nearHandlers}>
-          <button type="button" data-guide={now} {...carry} onClick={() => { if (isClick()) onBox(); }} aria-label={words.handle} title={carried ? undefined : words.handle}
+          {/* A click or a drag leaves the keyboard where it is. Otherwise he'd have a ring around him after every question. */}
+          <button type="button" data-guide={now} {...carry} onMouseDown={(e) => e.preventDefault()} onClick={() => { if (isClick()) onBox(); }} aria-label={words.handle} title={carried ? undefined : words.handle}
             className={cx("relative block touch-none rounded-full", !drawing && "pointer-events-auto", carried ? "cursor-grabbing" : "cursor-pointer")}>
             <Mascot face={carried ? "curious" : face} speaking={!!says} sentence={sentence} side={place.at.side} size={size} />
           </button>
