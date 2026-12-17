@@ -15,7 +15,7 @@ import { Mascot, MascotStyle } from "@/components/guide/Mascot";
 import { MascotPicker } from "@/components/guide/MascotPicker";
 import { BoardButton } from "@/components/course/ui";
 import { BranchEndBar } from "@/components/tree/BranchEndBar";
-import type { AskRun, Exchange, NewsLine, SlideCard } from "@/lib/client/session-store";
+import type { Exchange, NewsLine, SlideCard } from "@/lib/client/session-store";
 import { SILENT } from "@/lib/client/talk";
 import { copy } from "@/lib/copy";
 import { DEFAULT_LOOK, FACES, type Answer, type BBox, type Preset, type TreeNode } from "@/lib/types";
@@ -37,7 +37,7 @@ function asked(key: string, bbox: BBox, preset: Preset, got: { answer?: Answer["
   const ask = { nodeId: "n4", selection: { kind: "region" as const, bbox, text: "" }, preset, question: null, source: "popover" as const };
   return {
     key, nodeId: "n4", at: 0, ask, promoted: null, cards: got.cards ?? [],
-    run: { key, event: ask, eventId: key, at: 0, phase: got.phase ?? "done", nodeIds: [], error: got.phase === "failed" ? "failed" : null } as Partial<AskRun> as AskRun,
+    run: { key, event: ask, eventId: key, at: 0, phase: got.phase ?? "done", nodeIds: [], error: got.phase === "failed" ? "failed" : null },
     answer: got.answer ? { id: key, nodeId: "n4", eventId: key, source: "popover", preset, question: null, selection: ask.selection, text: "", status: got.answer, createdAt: 0, promotedNodeId: null } : null,
   };
 }

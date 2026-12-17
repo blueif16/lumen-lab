@@ -25,19 +25,19 @@ function flip(name: string, from = value) {
 describe("FormatSwitches", () => {
   it("has a switch for teaching and one for each format, in the state they're in", () => {
     const all = switches(FormatSwitches({ value, onChange: () => {} }));
-    expect(Object.keys(all)).toEqual(["Teach me on each slide", ...["answer", "points", "comparison", "show", "drawing", "worked_example", "question", "pop_quiz", "order", "sort", "match", "gap", "label"].map((f) => FORMAT_NAMES[f as Format])]);
+    expect(Object.keys(all)).toEqual(["Teach me on each slide", ...["answer", "points", "comparison", "drawing", "worked_example", "question", "pop_quiz", "order", "sort", "match", "gap", "label"].map((f) => FORMAT_NAMES[f as Format])]);
     expect(Object.values(all).filter((s) => !s.on)).toHaveLength(1);
     const html = renderToStaticMarkup(<FormatSwitches value={value} onChange={() => {}} />);
-    expect(html.match(/role="switch"/g)).toHaveLength(FORMATS.length + 1);
+    expect(html.match(/role="switch"/g)).toHaveLength(FORMATS.length); // "show" has none, and the teaching has one
     expect(html.match(/aria-checked="false"/g)).toHaveLength(1);
   });
 
   it("changes one thing at a time and passes the rest on, also the companion's look", () => {
     expect(flip(FORMAT_NAMES.gap)).toEqual({ ...value, off: [] });
-    expect(flip(FORMAT_NAMES.show)).toEqual({ ...value, off: ["gap", "show"] });
+    expect(flip(FORMAT_NAMES.drawing)).toEqual({ ...value, off: ["gap", "drawing"] });
     expect(flip("Teach me on each slide")).toEqual({ ...value, teaching: false });
     expect(flip(FORMAT_NAMES.answer)).toBeUndefined();
-    const all = FORMATS.filter((f) => f !== "answer").reduce<Prefs>((p, f) => flip(FORMAT_NAMES[f], p)!, { teaching: true, off: [] });
+    const all = FORMATS.filter((f) => f !== "answer" && f !== "show").reduce<Prefs>((p, f) => flip(FORMAT_NAMES[f], p)!, { teaching: true, off: [] });
     expect(prefsSchema.safeParse(all).success).toBe(true);
   });
 });

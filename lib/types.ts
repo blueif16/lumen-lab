@@ -200,26 +200,8 @@ export const plannedSlideSchema = z.object({
 });
 export type PlannedSlide = z.infer<typeof plannedSlideSchema>;
 
-/** Two or three formats that would each help in a different way. The companion asks, and the student picks. */
-export const offerSchema = z.object({
-  question: z.string(),
-  options: z.array(z.object({ format: z.enum(FORMATS), label: z.string() })).min(2).max(3),
-});
-export type Offer = z.infer<typeof offerSchema>;
-
-export const planSchema = z.object({
-  statusLine: z.string(),
-  actions: z.array(
-    z.discriminatedUnion("type", [
-      z.object({ type: z.literal("answer"), brief: z.string(), maxWords: z.number() }),
-      z.object({ type: z.literal("slides"), slides: z.array(plannedSlideSchema).min(1) }),
-      /** The companion shows it on the slide the student is on: new steps in this slide's lesson. */
-      z.object({ type: z.literal("show"), brief: z.string() }),
-      offerSchema.extend({ type: z.literal("offer") }),
-    ]),
-  ).min(1),
-});
-export type Plan = z.infer<typeof planSchema>;
+/** What's on record for a question whose slides were started: "Try again" builds them from this. Older sessions also have answers and offers in here. */
+export interface Plan { statusLine: string; actions: ({ type: "slides"; slides: PlannedSlide[] } | { type: "answer" | "show" | "offer" })[] }
 
 /** Body of POST /api/sessions/:id/pictures: the slide as it looks right now, and what the student marked on it. */
 export const pictureRequestSchema = z.object({
@@ -240,7 +222,6 @@ export interface Handoff {
   title?: string;
   template?: TemplateName;
   siblingTitles?: string[];
-  dependsOnSummary?: string;
   maxWords: number;
   /** Set when the call carries a picture of the slide, and says what is marked on it. */
   pictured?: "drawing" | "region" | null;
@@ -319,13 +300,11 @@ export interface SessionView {
 
 /* ---------- SSE: POST /api/sessions/:id/ask ---------- */
 // Wire format: `event: <type>\ndata: <json of the whole object>\n\n`
-// Order: accepted → status → (answer.* and slide.* interleaved as the plan streams in) → plan → … → done.
-// Actions start as soon as each one is parsed, so answer.started or slide.started can arrive BEFORE plan.
+// Order: accepted → the steps of the answer (lesson.*), with the same words for the transcript (answer.*) and the slides he makes
+// on the side (slide.*) in between → lesson.changed if the slide's own lesson goes on in another way → done.
 
 export type AskStreamEvent =
   | { type: "accepted"; eventId: string }
-  | { type: "status"; statusLine: string }
-  | { type: "plan"; plan: Plan }
   | { type: "answer.started"; answer: Answer }
   | { type: "answer.delta"; answerId: string; text: string }
   | { type: "answer.done"; answer: Answer }

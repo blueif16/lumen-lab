@@ -15,8 +15,8 @@ export const PRESET_OUTPUT: Record<Preset, PresetOutput> = {
   quiz: { kind: "slide", template: "check_question" },
 };
 
-/** Presets and chosen formats say exactly what the student wants. Only with other words does a model decide what comes back. */
-export const needsRouter = (ask: { preset: Preset | null; question: string | null; format?: Format }) =>
+/** Presets and chosen formats say exactly what the student wants. With other words, or only words, he decides what comes back. */
+export const hasWords = (ask: { preset: Preset | null; question: string | null; format?: Format }) =>
   !ask.format && (!ask.preset || !!ask.question);
 
 /** The format itself when it's on, or else the nearest one in its group that is, or a written answer. */

@@ -3,12 +3,12 @@
 // `reduce` is pure and holds all the rules. `createSessionStore` adds the network and the timers.
 import { useSyncExternalStore } from "react";
 import type {
-  Answer, AskEvent, AskStreamEvent, Format, FrameIssue, FrameReport, FrameSelection, Lesson, Offer, OfferOption, PictureRequest, Plan, Prefs, Preset, RepairRequest, SavedAsk, Selection, SessionView, Stroke, TreeNode,
+  Answer, AskEvent, AskStreamEvent, Format, FrameIssue, FrameReport, FrameSelection, Lesson, OfferOption, PictureRequest, Prefs, Preset, RepairRequest, SavedAsk, Selection, SessionView, Stroke, TreeNode,
 } from "../types";
 import { DEFAULT_PREFS, MAX_STROKES } from "../types";
 import { FORMAT_INFO, formatOf } from "../formats";
 import { drawingOf } from "../ink";
-import { nearestOn, needsRouter, PRESET_OUTPUT, type PresetOutput } from "../interactions";
+import { hasWords, nearestOn, PRESET_OUTPUT, type PresetOutput } from "../interactions";
 import {
   currentStep, initialLoop, isLeading, loop, openAside, streamOf, trackOf, type LoopAction, type LoopContext, type LoopState,
 } from "../lesson/loop";
@@ -27,9 +27,6 @@ export interface AskRun {
   at: number;
   /** recovering: the connection broke, so the results are being picked up from the session instead. */
   phase: "sending" | "working" | "recovering" | "done" | "failed";
-  /** Nothing sets these two any more. They go when the last components that read them have changed: openOffer, StatusLine, /design. */
-  statusLine: string | null;
-  plan: Plan | null;
   nodeIds: string[];
   /** The answer is steps, and they have begun to come: the companion shows it on the slide. */
   shown?: boolean;
@@ -67,8 +64,6 @@ export interface SessionState {
   shown: string[];
   /** Event ids of questions the student took back. The server may still speak of them for a moment. */
   forgotten: string[];
-  /** Questions whose offer of formats the student has put away. */
-  declined: string[];
   /** Questions this page is following. */
   asks: AskRun[];
   /** Every question the server has on record as of the last look, oldest first. Includes the ones in `asks`. */
@@ -102,7 +97,7 @@ export interface SessionState {
 }
 
 export const initialState: SessionState = {
-  status: "loading", info: null, nodes: [], currentId: null, loop: initialLoop, prints: {}, prefs: DEFAULT_PREFS, shown: [], forgotten: [], declined: [], asks: [], saved: [], live: {}, checking: [], passed: {}, busy: [], fresh: [],
+  status: "loading", info: null, nodes: [], currentId: null, loop: initialLoop, prints: {}, prefs: DEFAULT_PREFS, shown: [], forgotten: [], asks: [], saved: [], live: {}, checking: [], passed: {}, busy: [], fresh: [],
   promoting: [], promoteFailed: [], refreshing: false, popover: null, pen: null, reply: null, draft: { popover: "", chat: "" },
   treeOpen: false, chatOpen: false, answersOpen: false, settingsOpen: false, bannerClosed: false, news: [],
 };
@@ -120,7 +115,6 @@ export type Action =
   | { type: "print"; nodeId: string; print: string }
   | { type: "prefs"; prefs: Prefs }
   /** The offer of formats that came with this question isn't wanted. */
-  | { type: "decline"; key: string }
   | { type: "select"; selection: Selection }
   | { type: "unselect" }
   | { type: "closePopover" }
@@ -303,10 +297,6 @@ function applyStream(s: SessionState, run: AskRun, e: AskStreamEvent, now: numbe
   switch (e.type) {
     case "accepted":
       return patchRun(s, run.key, () => ({ eventId: e.eventId, phase: "working" }));
-    // Not sent any more.
-    case "status":
-    case "plan":
-      return s;
     case "answer.started":
       return { ...s, nodes: putAnswer(s.nodes, e.answer), live: { ...s.live, [e.answer.id]: s.live[e.answer.id] ?? e.answer.text } };
     case "answer.delta":
@@ -388,7 +378,7 @@ function mergeAsks(s: SessionState, saved: SavedAsk[], now: number): SessionStat
     const { nodeId, selection, preset, question, source } = x;
     asks.push({
       key: x.eventId, event: { nodeId, selection, preset, question, source }, eventId: x.eventId, at: x.createdAt,
-      phase: "recovering", statusLine: null, plan: null, nodeIds: [], shown: false, error: null,
+      phase: "recovering", nodeIds: [], shown: false, error: null,
     });
   }
   return next;
@@ -525,8 +515,6 @@ function step(s: SessionState, a: Action, now: number): SessionState {
       return { ...s, prints: { ...s.prints, [a.nodeId]: a.print } };
     case "prefs":
       return teach({ ...s, prefs: a.prefs }, { type: "teaching", on: a.prefs.teaching }, now);
-    case "decline":
-      return { ...s, declined: withId(s.declined, a.key) };
     case "select":
       if (!s.currentId) return s;
       return { ...s, popover: { nodeId: s.currentId, selection: a.selection }, pen: a.selection.strokes ?? null, reply: null, answersOpen: false };
@@ -579,7 +567,7 @@ function step(s: SessionState, a: Action, now: number): SessionState {
 
     case "asked": {
       const run: AskRun = {
-        key: a.key, event: a.event, eventId: null, at: a.at, phase: "sending", statusLine: null, plan: null,
+        key: a.key, event: a.event, eventId: null, at: a.at, phase: "sending",
         nodeIds: [], shown: false, error: null,
       };
       const back = toTakeBack(s, a.replaces);
@@ -859,10 +847,10 @@ export function outputOf(preset: Preset, off: Format[]): OutputKind {
   return output.kind === "text" ? "text" : kindOf(nearestOn(formatOf(output.template), (f) => !off.includes(f)));
 }
 
-/** A chip on its own, or a format the student picked, settles what comes back. Once words are typed, that's for the router to say. */
+/** A chip on its own, or a format the student picked, settles what comes back. Once words are typed, he decides. */
 function promisedKind(ask: AskEvent, off: Format[]): OutputKind | null {
   if (ask.format) return kindOf(ask.format);
-  return ask.preset && !needsRouter(ask) ? outputOf(ask.preset, off) : null;
+  return ask.preset && !hasWords(ask) ? outputOf(ask.preset, off) : null;
 }
 
 /** What this question gives back, or is going to. Empty while nobody knows yet. */
@@ -872,13 +860,6 @@ export function outputKinds({ answer, cards, shown, promised, promoted }: Exchan
   if (shown || promised === "show") kinds.push("show");
   if (cards.length || promoted || promised === "slide") kinds.push("slide");
   return kinds;
-}
-
-/** The formats the companion offers for the last question, once its short answer is there. Any new question takes the offer away. */
-export function openOffer(list: Exchange[], declined: string[]): { x: Exchange; offer: Offer } | null {
-  const x = list.at(-1);
-  const offer = x?.run?.plan?.actions.find((a) => a.type === "offer");
-  return x && offer && x.run?.phase === "done" && !declined.includes(x.key) ? { x, offer } : null;
 }
 
 /** The tree as the student should see it: slides in their hidden render still count as pending. */

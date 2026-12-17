@@ -90,9 +90,9 @@ const pictureNote = (p: Pictured | undefined) => p
   : "";
 
 export function agentUser(h: Handoff & { justSaid?: string }): string {
-  const { role, parent, title, template, brief, selectionText, justSaid, studentQuestion, siblingTitles, dependsOnSummary, maxWords, pictured } = h;
+  const { role, parent, title, template, brief, selectionText, justSaid, studentQuestion, siblingTitles, maxWords, pictured } = h;
   return `ROLE: ${role}\n${JSON.stringify(
-    { parent, title, template, brief, selectionText, justSaid, studentQuestion, siblingTitles, dependsOnSummary, maxWords },
+    { parent, title, template, brief, selectionText, justSaid, studentQuestion, siblingTitles, maxWords },
     null, 1,
   )}${pictureNote(pictured)}\n\nWrite every word in the language the student typed in, also when the course is in another one. If they typed nothing, use the language of ${parent}.`;
 }
