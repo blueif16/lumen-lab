@@ -114,7 +114,7 @@ export function readStep(raw: unknown, { targets, playing }: StepRules): NewStep
 const thing = z.string().nullable();
 const wireAct = {
   choose: z.object({ type: z.literal("choose"), options: z.array(z.object({ label: z.string(), right: z.boolean(), reply: z.string() })).min(2).max(4) }),
-  offer: z.object({ type: z.literal("offer"), options: z.array(z.object({ label: z.string(), question: z.string(), format: z.enum(FORMATS).nullable() })).min(1).max(3) }),
+  offer: z.object({ type: z.literal("offer"), options: z.array(z.object({ label: z.string(), question: z.string().nullable(), format: z.enum(FORMATS).nullable() })).min(1).max(3) }),
   reply: z.object({ type: z.literal("reply") }),
   draw: z.object({ type: z.literal("draw"), marks: z.array(z.object({ move: mark.shape.move, at: z.string(), to: thing, text: thing })).min(1).max(8) }),
   make: z.object({ type: z.literal("make"), material: z.string().nullable(), format: z.enum(FORMATS), title: z.string(), brief: z.string() }),
