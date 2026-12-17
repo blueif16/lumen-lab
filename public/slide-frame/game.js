@@ -200,13 +200,33 @@
     return foot;
   }
 
+  /** Where the columns have a fixed width, a word too long for its card makes the words on all cards a little smaller. */
+  function fitWords(cloth) {
+    cloth.style.removeProperty("--words");
+    const all = [...cloth.querySelectorAll(".card")];
+    const ratios = all.map((card) => {
+      const words = card.querySelector("b:not(.ghost)");
+      const { paddingLeft, paddingRight } = getComputedStyle(card);
+      words.style.width = "min-content"; // as wide as its longest word
+      const ratio = (card.clientWidth - parseFloat(paddingLeft) - parseFloat(paddingRight)) / words.offsetWidth;
+      words.style.width = "";
+      return ratio;
+    });
+    const smallest = 18 / parseFloat(getComputedStyle(all[0]).fontSize); // below this, a word breaks instead
+    const size = Math.max(smallest, Math.min(1, ...ratios) * 0.99);
+    if (size < 0.99) cloth.style.setProperty("--words", size);
+  }
+
   /* ---------- playing a card game ---------- */
 
   const centre = (r) => [(r.left + r.right) / 2, (r.top + r.bottom) / 2];
-  const gapBetween = (from, to) => {
-    const [[x0, y0], [x1, y1]] = [from, to].map((el) => centre(el.getBoundingClientRect()));
-    return `${x1 - x0}px ${y1 - y0}px`;
-  };
+  /** How a card gets from where it lies to a place. Only a drawing that had to be scaled down has smaller places. */
+  function wayTo(card, cell) {
+    const [from, to] = [card.home, cell].map((el) => el.getBoundingClientRect());
+    const [[x0, y0], [x1, y1]] = [from, to].map(centre);
+    const ratio = to.width / from.width;
+    return { translate: `${x1 - x0}px ${y1 - y0}px`, scale: card.home.closest(".cloth").querySelector(".flow") && ratio < 0.99 ? String(ratio) : "none" };
+  }
 
   function play({ cards, places, wires, after, settle }, foot, tell) {
     const total = places.reduce((n, p) => n + p.takes.length, 0);
@@ -268,7 +288,7 @@
         draw(place.line, place, card);
         return;
       }
-      card.el.style.translate = gapBetween(card.home, place.cells[place.cards.length - 1]);
+      Object.assign(card.el.style, wayTo(card, place.cells[place.cards.length - 1]));
     }
     /** `thrown`: the student let go of it over there, so it doesn't have to go there first. */
     function sendBack(card, place, thrown) {
@@ -278,7 +298,7 @@
         draw(line, place, card);
         line.animate([{ opacity: 1, offset: 0.6 }, { opacity: 0 }], 700).onfinish = () => line.remove();
       } else if (!thrown && !still.matches) {
-        const there = { translate: gapBetween(card.home, place.cells[place.cards.length] ?? place.el), zIndex: 3 };
+        const there = { translate: wayTo(card, place.cells[place.cards.length] ?? place.el).translate, zIndex: 3 };
         const here = { translate: "0 0", zIndex: 3 };
         card.el.animate([{ ...here, easing: "ease-out" }, { ...there, offset: 0.4 }, { ...there, offset: 0.6, easing: "ease-in-out" }, here], 560);
       }
@@ -329,6 +349,12 @@
     }
 
     /* the pointer */
+    /** How far a card is from home right now. It can be caught on its way back. */
+    const offHome = (x) => {
+      if (wires) return [0, 0];
+      const [a, b] = [x.home, x.el].map((el) => el.getBoundingClientRect());
+      return [b.left - a.left, b.top - a.top];
+    };
     let drag = null;
     let thread = null;
     function targetUnder(px, py) {
@@ -355,8 +381,9 @@
     window.addEventListener("pointerdown", (e) => {
       if (!e.isTrusted || !e.isPrimary || e.button !== 0 || drag) return;
       const thing = thingAt(e.target);
-      drag = { thing, id: e.pointerId, x: e.clientX, y: e.clientY, moved: false };
-      if (thing && isLoose(thing)) thing.el.setPointerCapture(e.pointerId);
+      const loose = Boolean(thing) && isLoose(thing);
+      drag = { thing, id: e.pointerId, x: e.clientX, y: e.clientY, off: loose ? offHome(thing) : [0, 0], moved: false };
+      if (loose) thing.el.setPointerCapture(e.pointerId);
     });
     window.addEventListener("pointermove", (e) => {
       if (!drag || e.pointerId !== drag.id) return;
@@ -372,8 +399,9 @@
       if (hand !== thing) take(thing);
       if (wires) draw((thread ??= path("line-primary")), thing, [e.clientX, e.clientY]);
       else {
+        for (const a of thing.el.getAnimations()) a.cancel();
         thing.el.classList.add("dragged");
-        thing.el.style.translate = `${dx}px ${dy}px`;
+        thing.el.style.translate = `${drag.off[0] + dx}px ${drag.off[1] + dy}px`;
       }
       mark(targetUnder(e.clientX, e.clientY));
     });
@@ -425,7 +453,7 @@
       for (const p of places) p.cards.forEach((c, i) => {
         if (wires) return draw(p.line, p, c);
         c.el.style.transition = "none";
-        c.el.style.translate = gapBetween(c.home, p.cells[i]);
+        Object.assign(c.el.style, wayTo(c, p.cells[i]));
         void c.el.offsetWidth;
         c.el.style.transition = "";
       });
@@ -523,7 +551,11 @@
       if (game.rows) cloth.style.setProperty("--rows", game.rows);
       if (game.groups) cloth.style.setProperty("--n", game.groups);
       body.replaceChildren(make("div", "board", cloth), foot.el);
-      settle = play(game, foot, tell);
+      const places = play(game, foot, tell);
+      settle = () => {
+        if (game.rows) fitWords(cloth);
+        places();
+      };
     } else if (section.matches(".pop_quiz")) {
       const questions = readQuiz(body);
       const foot = footer(questions.length, questions.flatMap((q) => q.options.map((o) => o.why)), null);

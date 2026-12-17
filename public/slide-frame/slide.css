@@ -335,6 +335,7 @@ section[data-slide] > .body:has(> .board) { grid-template: minmax(0, 1fr) auto /
 .card {
   position: relative;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   align-items: center;
   height: 100%;
   padding: calc(var(--g) * 0.5) calc(var(--gap) * 0.75);
@@ -342,13 +343,12 @@ section[data-slide] > .body:has(> .board) { grid-template: minmax(0, 1fr) auto /
   background: var(--surface);
   box-shadow: inset 0 0 0 2px var(--border);
   line-height: 1.3;
-  overflow-wrap: normal; /* a long word makes its card wider, and then the whole slide is fitted again */
   user-select: none;
   touch-action: none;
   transition: translate 0.24s cubic-bezier(0.2, 0.7, 0.3, 1), background-color 0.15s, box-shadow 0.15s;
 }
 .card > *, .ghost { grid-area: 1 / 1; }
-.card b, b.ghost { font-weight: 600; }
+.card b, b.ghost { font-size: calc(1em * var(--words, 1)); font-weight: 600; } /* --words: game.js makes room for a long word */
 .card:is(.loose, .target, .option[role]), .place.target { cursor: pointer; }
 .card:is(.loose, .target, [role]):hover, .card.target { box-shadow: inset 0 0 0 3px var(--primary-line); }
 .card.in { background: var(--primary-soft); box-shadow: inset 0 0 0 2px var(--primary-line); }
@@ -366,15 +366,15 @@ section[data-slide] > .body:has(> .board) { grid-template: minmax(0, 1fr) auto /
 .place.place:focus-visible { outline: 4px solid var(--accent-ink); outline-offset: 4px; }
 .holding .card.in { pointer-events: none; } /* with a card in the hand, a tap on one in a tray is a tap on the tray */
 
-.game_order .cloth, .game_match .cloth { grid-template-columns: minmax(min-content, 1fr) minmax(0, 0.4fr) minmax(min-content, 1fr); grid-auto-rows: 1fr; }
+.game_order .cloth, .game_match .cloth { grid-template-columns: minmax(0, 1fr) minmax(0, 0.4fr) minmax(0, 1fr); grid-auto-rows: 1fr; }
 .game_order .cloth { --link: max(26px, var(--g) * 0.9); row-gap: var(--link); }
-.game_order .place, .cell { display: grid; padding: calc(var(--g) * 0.5) calc(var(--gap) * 0.75); line-height: 1.3; }
+.game_order .place, .cell { display: grid; grid-template-columns: minmax(0, 1fr); padding: calc(var(--g) * 0.5) calc(var(--gap) * 0.75); line-height: 1.3; }
 /* An arrow from each place to the next, in the gap above it. */
 .link { align-self: start; justify-self: center; width: 26px; height: 18px; margin-top: calc(var(--link) / -2 - 9px); clip-path: polygon(0 0, 100% 0, 50% 100%); background: var(--border); transition: background-color 0.2s; }
 .link.on { background: var(--primary-line); }
 
 /* Trays and loose cards share their rows, so a card is as big in a tray as it was beside it. */
-.game_sort .cloth { --in: calc(var(--gap) * 0.5); grid-template-columns: repeat(var(--n), minmax(min-content, 1fr)) calc(var(--gap) * 0.4) repeat(2, minmax(min-content, 1fr)); grid-template-rows: auto; grid-auto-rows: 1fr; column-gap: calc(var(--gap) * 0.5); padding-bottom: var(--in); }
+.game_sort .cloth { --in: calc(var(--gap) * 0.5); grid-template-columns: repeat(var(--n), minmax(0, 1fr)) calc(var(--gap) * 0.4) repeat(2, minmax(0, 1fr)); grid-template-rows: auto; grid-auto-rows: 1fr; column-gap: calc(var(--gap) * 0.5); padding-bottom: var(--in); }
 .game_sort .cloth > :not(.tray) { margin-inline: var(--in); }
 .game_sort .cloth > h3 { margin-top: calc(var(--in) * 0.9); }
 .game_sort .cloth > :not(.tray, .home) { pointer-events: none; } /* a tap on them is a tap on the tray */
@@ -388,18 +388,18 @@ section[data-slide] > .body:has(> .board) { grid-template: minmax(0, 1fr) auto /
 .loose { display: grid; align-content: center; gap: calc(var(--g) * 0.45); }
 .game_gap .place { display: inline-grid; vertical-align: baseline; }
 .game_gap .loose { font-size: calc(var(--t-body) * 1.14); }
-.game_gap :is(.place, .card) { padding: 0.22em 0.7em; line-height: 1.3; text-align: center; }
+.game_gap :is(.place, .card) { grid-template-columns: auto; padding: 0.22em 0.7em; line-height: 1.3; text-align: center; }
 
 /* The drawing needs all the room there is. Its names take one size, in their boxes and beside them. */
 .game_label .flow { height: 100%; }
 .game_label :is(.flow .box, .loose) { font-size: max(21px, calc(var(--fs-body) * min(1, var(--k, 1), var(--f)))); }
 .game_label .flow .box { max-width: none; align-items: center; }
 .game_label .flow .box:has(.place) { padding: calc(0.4em * var(--k)) calc(0.45em * var(--k)); }
-.game_label .flow .box .ghost { min-width: 0; }
+.game_label .flow .box .ghost { min-width: auto; }
 .game_label .flow .arrows > li { font-size: max(19px, calc(var(--fs-small) * min(1.1, var(--k)))); }
 .game_label .place { display: grid; }
 .game_label .key .place { outline-color: currentColor; }
-.game_label :is(.place, .card) { max-width: 10em; padding: 0.35em 0.7em; line-height: 1.22; text-align: center; text-wrap: balance; }
+.game_label :is(.place, .card) { grid-template-columns: auto; min-width: min-content; max-width: 10em; padding: 0.35em 0.7em; line-height: 1.22; text-align: center; text-wrap: balance; }
 /* Back in its box, a name looks like any other. */
 .game_label .card.in { background: none; box-shadow: none; }
 .game_label .card.on-key { color: var(--on-primary); }

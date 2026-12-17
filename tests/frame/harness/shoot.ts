@@ -15,7 +15,7 @@ const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
 page.on("console", (m) => m.type() !== "debug" && console.log("  console:", m.text().slice(0, 200)));
 await page.goto(url);
 await page.waitForFunction(() => "harness" in window);
-const me = player(page, () => page.frames()[1]);
+const me = player(() => page);
 
 async function shootGame(name: string, html: string) {
   const shoot = async (moment: string) => {
@@ -34,10 +34,7 @@ async function shootGame(name: string, html: string) {
       }
       await me.tap(options.find((o) => o[1])![2]);
       if (i === 0) await shoot("3-half");
-      if (i < questions.length - 1) {
-        const { x, y } = await page.frames()[1].evaluate(() => document.querySelector(".next")!.getBoundingClientRect());
-        await page.mouse.click(((x + 20) * 1280) / 1920, ((y + 20) * 1280) / 1920);
-      }
+      if (i < questions.length - 1) await me.next();
     }
   } else {
     const moves = solutionOf(html);

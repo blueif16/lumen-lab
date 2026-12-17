@@ -17,8 +17,9 @@ export function solutionOf(html: string): { card: string; place: number }[] {
   return tags(html.split('<p class="extra">')[0], "b").map((card, place) => ({ card, place }));
 }
 
-export function player(page: Page, frame: () => Frame) {
-  const scale = () => page.viewportSize()!.width / CANVAS.width;
+export function player(getPage: () => Page) {
+  const frame = (): Frame => getPage().frames().find((f) => f !== getPage().mainFrame())!;
+  const scale = () => getPage().viewportSize()!.width / CANVAS.width;
   /** The middle of a card, by what it says, or of the nth place, on the canvas. */
   const find = (what: string | number) => frame().evaluate((what) => {
     const shown = [...document.querySelectorAll(typeof what === "number" ? ".place" : ".card")].filter((el) => getComputedStyle(el).visibility !== "hidden");
@@ -29,14 +30,14 @@ export function player(page: Page, frame: () => Frame) {
   }, what);
   const move = async (what: string | number) => {
     const { x, y } = await find(what);
-    await page.mouse.move(x * scale(), y * scale(), { steps: 4 });
+    await getPage().mouse.move(x * scale(), y * scale(), { steps: 4 });
   };
   const me = {
     find,
     async tap(what: string | number) {
       await move(what);
-      await page.mouse.down();
-      await page.mouse.up();
+      await getPage().mouse.down();
+      await getPage().mouse.up();
     },
     async place(card: string, place: number) {
       await me.tap(card);
@@ -44,9 +45,29 @@ export function player(page: Page, frame: () => Frame) {
     },
     async drag(card: string, place: number) {
       await move(card);
-      await page.mouse.down();
+      await getPage().mouse.down();
       await move(place);
-      await page.mouse.up();
+      await getPage().mouse.up();
+    },
+    /** With the keyboard alone: Tab until it has the focus, then Enter. */
+    async key(what: string | number, press = "Enter") {
+      for (let i = 0; i < 20; i++) {
+        const focused = await frame().evaluate((what) => {
+          const el = document.activeElement;
+          if (typeof what === "number") return el === document.querySelectorAll(".place")[what];
+          return (el?.querySelector("b:not(.ghost)")?.textContent ?? "").replace(/\s+/g, " ").trim() === what;
+        }, what);
+        if (focused) return getPage().keyboard.press(press);
+        await getPage().keyboard.press("Tab");
+      }
+      throw new Error(`Tab never gets to ${what}`);
+    },
+    async next() {
+      const { x, y } = await frame().evaluate(() => {
+        const r = document.querySelector(".next.on")!.getBoundingClientRect();
+        return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+      });
+      await getPage().mouse.click(x * scale(), y * scale());
     },
     /** Until every card lies still. */
     rest: () => frame().evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished.catch(() => null))).then(() => undefined)),
