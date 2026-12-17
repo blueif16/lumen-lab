@@ -4,7 +4,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { getPack } from "../ingest/pack";
-import type { FrameIssue, Handoff, Preset, Selection } from "../types";
+import { FORMAT_NAMES, SWITCHES_TITLE } from "../interactions";
+import type { Format, FrameIssue, Handoff, LessonStep, Play, Preset, Selection, Target } from "../types";
 
 let p0: string | undefined;
 export const getP0 = () =>
@@ -56,21 +57,27 @@ export function oneLine(text: string, max: number): string {
   return `${(space > cut.length * 0.6 ? cut.slice(0, space) : cut).trimEnd()}…`;
 }
 
-const asked = (question: string | null, preset: Preset | null) =>
-  question ? `asked "${oneLine(question, 160)}"` : `pressed "${preset}"`;
-
 export interface AskedFor {
   question: string | null;
   preset: Preset | null;
+  /** The student chose it themselves. */
+  format?: Format;
 }
 
-export const slideLine = (s: { label: string; title: string; summary: string } & AskedFor) =>
-  `- Slide ${s.label} "${oneLine(s.title, 100)}": ${oneLine(s.summary, 220)} (student ${asked(s.question, s.preset)})\n`;
+const asked = ({ question, preset, format }: AskedFor) =>
+  question ? `asked "${oneLine(question, 160)}"` : preset ? `pressed "${preset}"` : `chose "${format}"`;
 
-export const answerLine = (a: { label: string; selection: string; text: string } & AskedFor) =>
-  `- On slide ${a.label} the student ${asked(a.question, a.preset)}${
+export const slideLine = (s: { label: string; title: string; summary: string } & AskedFor) =>
+  `- Slide ${s.label} "${oneLine(s.title, 100)}": ${oneLine(s.summary, 220)} (student ${asked(s)})\n`;
+
+const replyLine = (a: { label: string; selection: string } & AskedFor, how: string, text: string) =>
+  `- On slide ${a.label} the student ${asked(a)}${
     a.selection ? ` about "${oneLine(a.selection, 100)}"` : ""
-  }. Answered: ${oneLine(a.text.replace(/[*_#`>]+/g, ""), 260)}\n`;
+  }. ${how}: ${oneLine(text.replace(/[*_#`>]+/g, ""), 260)}\n`;
+
+export const answerLine = (a: { label: string; selection: string; text: string } & AskedFor) => replyLine(a, "Answered", a.text);
+export const shownLine = (a: { label: string; selection: string; steps: Pick<LessonStep, "say">[] } & AskedFor) =>
+  replyLine(a, "Shown on that slide", a.steps.map((s) => s.say).join(" "));
 
 /* ---------- user messages (T): the only part that differs between calls ---------- */
 
@@ -92,13 +99,21 @@ export interface RouterInput {
   preset: Preset | null;
   question: string | null;
   pictured?: Pictured;
+  /** The step of the lesson they were on when they asked. */
+  justSaid?: string;
+  /** What this question can become. */
+  formats: Format[];
+  /** What the student has switched off. */
+  off: Format[];
 }
 
 export const routerUser = (r: RouterInput) =>
   `ROLE: router\n${JSON.stringify(
-    { on: `Slide ${r.label}`, slideTitle: r.title, selection: r.selection, button: r.preset, question: r.question },
+    { on: `Slide ${r.label}`, slideTitle: r.title, selection: r.selection, justSaid: r.justSaid, button: r.preset, question: r.question, formats: r.formats },
     null, 1,
-  )}${pictureNote(r.pictured)}\n\nWrite statusLine, title and brief in the language of the question, also when the course is in another one.`;
+  )}${pictureNote(r.pictured)}${r.off.length
+    ? `\n\nThe student has switched off: ${r.off.map((f) => `${f} ("${FORMAT_NAMES[f]}")`).join(", ")}. If they ask for one of these by name, plan an answer. Its brief says which one is off, that they can switch it on under "${SWITCHES_TITLE}", and what would help them in words meanwhile.`
+    : ""}\n\nWrite everything in the plan in the language of the question, also when the course is in another one.`;
 
 /** For the one retry. `running` names what has already started, so the new plan keeps it. */
 export const routerRetryUser = (first: string, problem: string, running: string[]) =>
@@ -106,10 +121,10 @@ export const routerRetryUser = (first: string, problem: string, running: string[
     running.length ? ` These have already started, so keep them in the plan with the same keys: ${running.join("; ")}.` : ""
   }`;
 
-export function agentUser(h: Handoff): string {
-  const { role, parent, title, template, brief, selectionText, studentQuestion, siblingTitles, dependsOnSummary, maxWords, pictured } = h;
+export function agentUser(h: Handoff & { justSaid?: string }): string {
+  const { role, parent, title, template, brief, selectionText, justSaid, studentQuestion, siblingTitles, dependsOnSummary, maxWords, pictured } = h;
   return `ROLE: ${role}\n${JSON.stringify(
-    { parent, title, template, brief, selectionText, studentQuestion, siblingTitles, dependsOnSummary, maxWords },
+    { parent, title, template, brief, selectionText, justSaid, studentQuestion, siblingTitles, dependsOnSummary, maxWords },
     null, 1,
   )}${pictureNote(pictured)}\n\nWrite every word in the language the student typed in, also when the course is in another one. If they typed nothing, use the language of ${parent}.`;
 }
@@ -118,3 +133,52 @@ export const repairUser = (r: { title: string; html: string; issues: FrameIssue[
   `ROLE: repair\nTitle: ${oneLine(r.title, 200)}\n\nWhat's wrong:\n${
     r.issues.map((i) => `- ${oneLine(i.message, 400)}`).join("\n")
   }\n\nThe slide:\n${r.html}`;
+
+/* ---------- lessons ---------- */
+
+export interface LessonSlide {
+  label: string;
+  title: string;
+  /** Where the student goes after the last step. null at the end of the course. */
+  next: string | null;
+  /** The question this slide was made for. null for the teacher's own slides. */
+  madeFor: AskedFor | null;
+  /** Language code of a slide we made. The teacher's slides don't say. */
+  lang: string | null;
+}
+
+/** "3 arrow: Tank → Filter". Positions stay in the page. */
+const numbered = (targets: Target[]) =>
+  targets.length ? targets.map((t) => `${t.n} ${t.kind}: ${oneLine(t.text, 160) || "(no words)"}`).join("\n") : "(nothing that can be pointed at)";
+const inLanguage = (s: LessonSlide) => (s.lang ? `the language of this slide ("${s.lang}")` : "the language of this slide");
+/** Steps that are written already, with what the cursor was on. */
+const script = (steps: LessonStep[]) =>
+  steps.length ? steps.map((s) => `- ${oneLine(s.say, 320)}${s.anchors[0] ? ` [at: ${oneLine(s.anchors[0].text, 60)}]` : ""}`).join("\n") : "(none)";
+
+const slideHead = (s: LessonSlide, more: Record<string, unknown> = {}) =>
+  JSON.stringify({ slide: `Slide ${s.label}`, title: s.title, madeFor: s.madeFor ? `The student ${asked(s.madeFor)}` : undefined, next: s.next, ...more }, null, 1);
+
+export const lessonUser = (s: LessonSlide & { targets: Target[]; playing: boolean }) =>
+  `ROLE: lesson\n${slideHead(s, { kind: s.playing ? "a quiz or game the student is about to play" : undefined })}\n\nOn the slide:\n${numbered(s.targets)}\n\nWrite every step in ${inLanguage(s)}.`;
+
+export const changeUser = (s: LessonSlide & {
+  targets: Target[]; playing: boolean; brief: string; selectionText: string; studentQuestion: string; pictured: Pictured;
+  before: LessonStep[]; current: LessonStep; ahead: LessonStep[];
+}) =>
+  `ROLE: lesson_change\n${slideHead(s, {
+    kind: s.playing ? "a quiz or game the student is still playing" : undefined,
+    brief: s.brief, selectionText: s.selectionText, studentQuestion: s.studentQuestion,
+  })}${pictureNote(s.pictured)}\n\nOn the slide:\n${numbered(s.targets)}\n\nSteps they have seen:\n${script(s.before)}\n\nThe step they are on:\n${
+    script([s.current])}\n\nSteps still to come:\n${script(s.ahead)}\n\nWrite \`steps\` in the language the student typed in, or ${
+    inLanguage(s)} if they typed nothing. Write \`rest\` in ${inLanguage(s)}.`;
+
+const MAX_SOURCE = 8000;
+const MAX_PLAYS = 40;
+/** The words and marks of a slide without what only draws it, so the right places can be read off it. */
+const source = (html: string) => html.replace(/<(script|style|svg)\b[\s\S]*?<\/\1>/gi, "").replace(/<!--[\s\S]*?-->/g, "").replace(/\s+/g, " ").slice(0, MAX_SOURCE);
+
+export const reviewUser = (s: LessonSlide & { targets: Target[]; html: string; plays: Play[] }) =>
+  `ROLE: lesson_change\n${slideHead(s, { kind: "a quiz or game the student has just finished" })}\n\nOn the slide:\n${numbered(s.targets)}\n\nThe slide's source, with the right answers:\n${
+    source(s.html)}\n\nWhat they did, in order:\n${
+    s.plays.slice(-MAX_PLAYS).map((p) => `- "${oneLine(p.item, 120)}": ${p.right ? "right" : "wrong"}, try ${p.tries}`).join("\n")
+  }\n\nWrite \`steps\` in ${inLanguage(s)}. \`rest\` is null.`;

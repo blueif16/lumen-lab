@@ -1,11 +1,13 @@
 // Study sessions: the branch tree in SQLite, and the session path (P2) that goes into prompts.
 import { copy } from "./copy";
 import { and, asc, desc, eq, sql } from "drizzle-orm";
-import { answers, courses, db, events, nodes, sessions, slides } from "./db";
+import { currentLessons, placesIn } from "./agents/lesson-store";
+import { answers, courses, db, events, lessons, nodes, sessions, slides } from "./db";
 import { callModel } from "./fireworks";
 import { newId } from "./ids";
 import { getPack, latestPack } from "./ingest/pack";
 import { childLabel } from "./labels";
+import { getPrefs } from "./prefs";
 import { buildSystem } from "./prompts/build";
 import type { Answer, ApiError, SavedAsk, SessionView, TemplateName, TreeNode } from "./types";
 
@@ -28,18 +30,41 @@ export async function respond(run: () => unknown | Promise<unknown>): Promise<Re
   }
 }
 
+/**
+ * Server-Sent Events, for work that outlives its request. If the student leaves, `send` throws: whoever calls it ignores
+ * that, and the work is still finished and saved.
+ */
+export function eventStream<E extends { type: string }>(start: (send: (e: E) => void) => Promise<void>): Response {
+  const encoder = new TextEncoder();
+  let controller!: ReadableStreamDefaultController<Uint8Array>;
+  const stream = new ReadableStream<Uint8Array>({ start(c) { controller = c; } });
+  const send = (e: E) => controller.enqueue(encoder.encode(`event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`));
+  start(send).then(() => controller.close()).catch(() => {});
+  return new Response(stream, {
+    headers: {
+      "Content-Type": "text/event-stream; charset=utf-8",
+      "Cache-Control": "no-cache, no-transform", // no-transform: compression would hold the events back
+      "X-Accel-Buffering": "no",
+    },
+  });
+}
+
 // Route bundles and hot reloads can load this module more than once, so per-process state lives on globalThis.
 interface State { recovered: boolean; asks: Map<string, number[]>; warm: Map<string, { at: number; done: Promise<void> }> }
 const state: State = ((globalThis as unknown as { __learneaseSessions?: State })
   .__learneaseSessions ??= { recovered: false, asks: new Map(), warm: new Map() });
 
-/** Whatever was still being made when the server stopped can't finish any more. Marks it failed, so it can be retried. */
+/**
+ * Whatever was still being made when the server stopped can't finish any more. Marks it failed, so it can be retried.
+ * A lesson keeps the steps it had, as it does when its call breaks off.
+ */
 export function recoverInterrupted() {
   if (state.recovered) return;
   state.recovered = true;
   db.transaction((tx) => {
     tx.update(nodes).set({ status: "failed", error: "interrupted" }).where(eq(nodes.status, "pending")).run();
     tx.update(answers).set({ status: "failed" }).where(eq(answers.status, "streaming")).run();
+    tx.update(lessons).set({ status: sql`iif(json_array_length(${lessons.steps}) > 0, 'ready', 'failed')` }).where(eq(lessons.status, "writing")).run();
   });
 }
 
@@ -71,6 +96,17 @@ export function getNode(id: string): NodeRow {
   const row = db.select().from(nodes).where(eq(nodes.id, id)).get();
   if (!row) throw new HttpError(404, "This slide doesn't exist.");
   return row;
+}
+
+export const isInSession = (sessionId: string, nodeId: string): boolean =>
+  !!db.select({ id: nodes.id }).from(nodes).where(and(eq(nodes.id, nodeId), eq(nodes.sessionId, sessionId))).get();
+
+/** A slide of this session that can be worked on. */
+export function readyNode(sessionId: string, nodeId: string): NodeRow {
+  const node = getNode(nodeId);
+  if (node.sessionId !== sessionId) throw new HttpError(404, "This slide isn't part of this study session.");
+  if (node.status !== "ready") throw new HttpError(409, "This slide isn't ready yet.");
+  return node;
 }
 
 export function getAnswer(id: string): AnswerRow {
@@ -260,6 +296,6 @@ export function sessionView(id: string): SessionView {
     tokens: pack.json.style,
     nodes: [...rows.filter((n) => n.kind === "trunk"), ...rows.filter((n) => n.kind === "branch")]
       .map((n) => ({ ...toTreeNode(n, byNode.get(n.id)), ...(n.slideId && { html: html.get(n.slideId) ?? "" }) })),
-    asks: savedAsks(id),
+    asks: savedAsks(id), lessons: currentLessons(id), places: placesIn(id), prefs: getPrefs(),
   };
 }
