@@ -123,9 +123,16 @@ const wishing = ({ wishes }: LessonSlide) =>
 
 /** Stands for a thing without words, such as a picture nobody described. */
 export const NO_WORDS = "(no words)";
-/** "3 Tank → Filter [arrow]", with the words next to the number, because that's how the model names a thing. Positions stay in the page. */
+/** Roughly where a thing is, in thirds: enough to say "on the left" or "below", which the model can't see otherwise. */
+export function placeOf([x0, y0, x1, y1]: [number, number, number, number]): string {
+  const third = (a: number, b: number, [low, mid, high]: string[]) => ((a + b) / 2 < 1 / 3 ? low : (a + b) / 2 < 2 / 3 ? mid : high);
+  if (x1 - x0 > 0.6 && y1 - y0 > 0.6) return "most of the slide";
+  const across = x1 - x0 > 0.6 ? "full width" : third(x0, x1, ["left", "centre", "right"]);
+  return `${third(y0, y1, ["top", "middle", "bottom"])}, ${across}`;
+}
+/** "3 Tank → Filter [arrow, top, left]", with the words next to the number, because that's how the model names a thing. */
 const numbered = (targets: Target[]) =>
-  targets.length ? targets.map((t) => `${t.n} ${oneLine(t.text, 160) || NO_WORDS} [${t.kind}]`).join("\n") : "(nothing that can be pointed at)";
+  targets.length ? targets.map((t) => `${t.n} ${oneLine(t.text, 160) || NO_WORDS} [${t.kind}${t.bbox ? `, ${placeOf(t.bbox)}` : ""}]`).join("\n") : "(nothing that can be pointed at)";
 /** The same for a thing an earlier step was about. It carries today's number, or the model writes its own steps without one too. */
 const named = ({ text, kind }: Target, targets: Target[]) => {
   const n = targets.find((t) => t.text === text && t.kind === kind)?.n;

@@ -8,7 +8,7 @@ import { currentStep, LATE_MS, readingMs, standing, STAYED_MS } from "../../lib/
 import type {
   AskEvent, AskStreamEvent, FrameTarget, Lesson, LessonRequest, LessonStreamEvent, Prefs, SessionView, TrailRequest,
 } from "../../lib/types";
-import { anchor, lesson, step, target } from "../lesson/fixtures";
+import { lesson, step, target } from "../lesson/fixtures";
 import { answer, askOn, node, view } from "./fixtures";
 
 interface Stream<E, B> { body: B; send: (...events: E[]) => void; end: () => void; aborted: boolean }
@@ -79,9 +79,9 @@ const started = (nodeId: string): LessonStreamEvent => ({ type: "lesson.started"
 const asked = () => lessons.map((l) => l.body.nodeId);
 
 describe("asking for lessons", () => {
-  it("says what's on the slide, without places, and teaches as soon as the first step is there", async () => {
+  it("says what's on the slide and roughly where, and teaches as soon as the first step is there", async () => {
     await open();
-    expect(lessons.map((l) => l.body)).toEqual([{ nodeId: "n1", targets: things.map(anchor), reason: "open" }]);
+    expect(lessons.map((l) => l.body)).toEqual([{ nodeId: "n1", targets: things, reason: "open" }]);
     expect(stands()).toBe("thinking");
     lessons[0].send(started("n1"), { type: "lesson.step", lessonId: "l-n1", step: step("s1") });
     await wait();
@@ -112,7 +112,7 @@ describe("asking for lessons", () => {
     store.attach("n1", frame());
     answer(null);
     await wait();
-    expect(lessons.map((l) => l.body.targets)).toEqual([things.map(anchor)]);
+    expect(lessons.map((l) => l.body.targets)).toEqual([things]);
   });
 
   it("writes the next slide's ahead once this one is in and they stay, and nothing for slides they skim", async () => {
@@ -331,7 +331,7 @@ describe("questions in the loop", () => {
   it("come with the step they were asked at and what can be pointed at", async () => {
     await ask([]);
     expect(asks[0].body.lesson).toEqual({ lessonId: "l-n1", version: 1, stepId: "s1" });
-    expect(asks[0].body.targets).toEqual(things.map(anchor));
+    expect(asks[0].body.targets).toEqual(things);
     // What's kept is the question as it was asked: asked again later, it's about the step they're at then.
     expect(only().ask).not.toHaveProperty("lesson");
   });
@@ -456,7 +456,7 @@ describe("an answer in steps", () => {
     const [, picked, dropped] = asks.map((a) => a.body);
     expect(picked).toMatchObject({ source: "option", question: "Draw it", format: "drawing", selection: spot });
     expect(dropped).toMatchObject({ source: "drop", question: null, selection: spot });
-    for (const body of [picked, dropped]) expect(body).toMatchObject({ lesson: { stepId: "q.1" }, targets: things.map(anchor) });
+    for (const body of [picked, dropped]) expect(body).toMatchObject({ lesson: { stepId: "q.1" }, targets: things });
   });
 
   it("an offer with nothing to ask or to make only means \"go on\"", async () => {

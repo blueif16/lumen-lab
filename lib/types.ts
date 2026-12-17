@@ -136,11 +136,12 @@ export type Format = (typeof FORMATS)[number];
 
 /* ---------- asking ---------- */
 
-/** What the script's writer gets. Positions stay in the page: a model doesn't need them. */
+/** What the writer of steps gets. `bbox` (0 to 1 across and down the slide) says roughly where it is, because he talks about the slide's layout too. */
 export const targetSchema = z.object({
   n: z.number().int().min(1).max(200),
   kind: z.enum(["title", "text", "box", "arrow", "label", "figure", "option", "card", "control"]),
   text: z.string().max(160),
+  bbox: z.tuple([z.number(), z.number(), z.number(), z.number()]).optional(),
 });
 export type Target = z.infer<typeof targetSchema>;
 export const MAX_TARGETS = 80;

@@ -1046,7 +1046,7 @@ export function createSessionStore(sessionId: string): SessionStore {
     const stream = step && streamOf(loop, nodeId, step.id);
     return {
       ...(stream && { lesson: { lessonId: stream.id, version: stream.version, stepId: step.id } }),
-      ...(loop.targets[nodeId] && { targets: loop.targets[nodeId].map(({ n, kind, text }) => ({ n, kind, text })) }),
+      ...(loop.targets[nodeId] && { targets: loop.targets[nodeId].map(({ n, kind, text, bbox }) => ({ n, kind, text, bbox })) }),
     };
   }
 
