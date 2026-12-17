@@ -1,6 +1,6 @@
 import { integer, primaryKey, real, sqliteTable, text } from "drizzle-orm/sqlite-core";
 import type {
-  AskEvent, CallRole, Digest, Format, LessonStep, PackJson, Plan, Preset, Selection, Shape, SlideStatus, SourceKind, TemplateName,
+  AskEvent, CallRole, Digest, Format, LessonStep, MascotLook, PackJson, Plan, Preset, Selection, Shape, SlideStatus, SourceKind, TemplateName,
   EventTimings, TrailEvent,
 } from "../types";
 
@@ -140,6 +140,7 @@ export const prefs = sqliteTable("prefs", {
   id: integer("id").primaryKey(),
   teaching: integer("teaching", { mode: "boolean" }).notNull().default(true),
   off: text("off", { mode: "json" }).$type<Format[]>().notNull().default([]),
+  look: text("look", { mode: "json" }).$type<MascotLook>(),
 });
 
 export const calls = sqliteTable("calls", {

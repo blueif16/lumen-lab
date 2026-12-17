@@ -11,11 +11,13 @@ import { OutputIcon } from "@/components/deck/OutputIcon";
 import { SlideCards, StatusLine } from "@/components/deck/PlanStatus";
 import { Progress } from "@/components/deck/Progress";
 import { Button } from "@/components/deck/ui";
+import { Mascot, MascotStyle } from "@/components/guide/Mascot";
+import { MascotPicker } from "@/components/guide/MascotPicker";
 import { BoardButton } from "@/components/course/ui";
 import { BranchEndBar } from "@/components/tree/BranchEndBar";
 import type { Exchange, NewsLine, SlideCard } from "@/lib/client/session-store";
 import { copy } from "@/lib/copy";
-import type { Answer, BBox, Preset, TreeNode } from "@/lib/types";
+import { DEFAULT_LOOK, FACES, type Answer, type BBox, type Preset, type TreeNode } from "@/lib/types";
 
 /* ---------- sample data ---------- */
 const TITLES = [
@@ -48,6 +50,7 @@ const ASKED: [string, Exchange][] = [
 ];
 const NEWS: NewsLine[] = [{ kind: "slides", slides: ["b2"], items: [{ id: "x", key: "3", kind: "slides", slides: ["b2"], by: "companion", state: "new", after: null } as unknown as NewsLine["items"][number]] }];
 const COLOURS = [["bg-you", "You: asking, what you pointed at, where you are"], ["bg-answer", "A written answer"], ["bg-slide", "A new slide, and going on"], ["bg-failed", "Didn't work"], ["bg-companion", "The companion"]];
+const FACES_SHOWN = [...FACES, "thinking"] as const;
 const none = () => {};
 
 /* ---------- the page ---------- */
@@ -55,6 +58,7 @@ const Part = ({ title, children }: { title: string; children: ReactNode }) => <s
 
 export function Parts() {
   const [at, setAt] = useState("n4");
+  const [look, setLook] = useState(DEFAULT_LOOK);
   const home = useRef<HTMLElement>(null);
   return (
     <main className="mx-auto grid max-w-5xl gap-x-12 gap-y-12 px-6 py-12 md:grid-cols-2">
@@ -84,7 +88,14 @@ export function Parts() {
           <SlideCards className="mt-2" onOpen={none} x={{ ...ASKED[2][1], cards: [slide("pending", "4.a", "What the KV arrow carries"), slide("ready", "4.b", "Ten flow steps, one at a time"), slide("failed", "4.c", "Why the prefix is read once")] }} />
         </div>
       </Part>
-      <Part title="Companion (placeholder)">
+      <Part title="Companion">
+        <MascotPicker value={look} onChange={setLook} />
+        <MascotStyle look={look}>
+          <ul className="mt-6 flex flex-wrap gap-5">{FACES_SHOWN.map((f) => <li key={f} className="grid justify-items-center gap-2 text-[13px] capitalize"><Mascot face={f} size={56} />{f}</li>)}</ul>
+          <div className="mt-6 flex flex-wrap items-center gap-8"><Mascot key={look.shape} face="attentive" speaking size={44} /><Mascot face="curious" side="left" size={44} /><span className="rounded-md bg-ink p-4"><Mascot face="pleased" size={44} /></span><span className="h-8 w-24 rounded-md border-[3px] border-companion" /></div>
+        </MascotStyle>
+      </Part>
+      <Part title="Companion in the corner (until the cursor is in)">
         <div className="flex items-center gap-6">{(["idle", "working", "speaking"] as const).map((m) => <CompanionFace key={m} mood={m} size={44} />)}</div>
         <div className="mt-24 flex justify-end pr-2">
           <Companion lines={NEWS} working={false} unread chatOpen={false} talk={[]} nodes={NODES} onChat={none} onAct={none} onNotNow={none} onQuiet={none} />
