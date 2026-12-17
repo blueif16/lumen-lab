@@ -38,8 +38,6 @@ export interface Talk {
   down(): void;
   /** The key comes up. After a long press it stops listening, after a short one it goes on. */
   up(): void;
-  /** A click on a button for it, which has no coming up. */
-  press(): void;
   stop(): void;
 }
 
@@ -239,9 +237,5 @@ export function createTalk(store: TalkStore, listen: (options: VoiceOptions) => 
       return () => listeners.delete(listener);
     },
     down, up, stop,
-    press() {
-      down();
-      up();
-    },
   };
 }

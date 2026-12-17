@@ -23,7 +23,7 @@ const say = (...said: [string, Stage][]) => { for (const [text, stage] of said) 
 const questions = () => asked.map((a) => [a.event.question, a.replaces]);
 /** Pressed for a moment, and the microphone has opened. */
 const answered = () => { state = { ...state, loop: { ...state.loop, asking: false } }; };
-const listen = () => { talk.press(); voices.at(-1)!.onLevel(0); };
+const listen = () => { talk.down(); talk.up(); voices.at(-1)!.onLevel(0); };
 
 beforeEach(() => {
   vi.useFakeTimers();
