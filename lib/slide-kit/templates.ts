@@ -1,4 +1,4 @@
-// The five slide skeletons, as the model reads them. This goes into every prompt (about 2,000 tokens), so each line has to
+// The slide skeletons, as the model reads them. This goes into every prompt (about 3,000 tokens), so each line has to
 // earn its place. The classes are defined in public/slide-frame/slide.css: change the two together.
 // The examples come from everyday subjects on purpose, so that nothing in them leaks into a course.
 
@@ -130,6 +130,108 @@ One question of up to 30 words, with 3 or 4 options of up to 12 words. Exactly o
 \`\`\`
 
 For an open question, use a single \`<details><summary>Show the answer</summary><p>…</p></details>\` in \`.options\`.
+
+### Quizzes and card games
+The student plays the six templates below. The page runs them: it shuffles the cards, judges each try and counts, so they have no script. You write every card where it belongs, and that is how the page knows the answer.
+
+- The lead says what to do, such as "Put the steps in order, from first to last." A \`pop_quiz\` has no lead.
+- \`<b>\` is what a card says, 1 to 5 words. Each card says something else and fits in one place only.
+- \`<p>\` is what the student reads after a wrong try: one sentence, up to 15 words, on what they missed. It doesn't name the right place.
+- The title and the lead give no answer away, and there is no takeaway.
+
+### game_order
+3 to 6 cards, written from first to last. Each one needs the one before it, so no two could swap.
+
+\`\`\`html
+<div class="body">
+<ol>
+<li><b>Write the letter</b><p>Every other step needs something to send.</p></li>
+<li><b>Put it in the envelope</b><p>The letter has to be finished, and the envelope still open.</p></li>
+<li><b>Seal the envelope</b><p>What isn't inside by now stays out.</p></li>
+<li><b>Drop it in the postbox</b><p>From here on you can't change anything any more.</p></li>
+</ol>
+</div>
+\`\`\`
+
+### game_sort
+4 to 8 cards that go into 2 or 3 groups. Each \`<h3>\` names a group, and the list after it holds the group's cards.
+
+\`\`\`html
+<div class="body">
+<h3>Floats</h3>
+<ul>
+<li><b>Cork</b><p>It is full of tiny pockets of air.</p></li>
+<li><b>Ice cube</b><p>Water takes up more room once it is frozen.</p></li>
+</ul>
+<h3>Sinks</h3>
+<ul>
+<li><b>Coin</b><p>It is small, but metal is heavy for its size.</p></li>
+<li><b>Glass marble</b><p>It has no air in it, and glass is heavier than water.</p></li>
+</ul>
+</div>
+\`\`\`
+
+### game_match
+3 to 5 pairs. Each \`<li>\` is one pair: the left card, the right card and the reason.
+
+\`\`\`html
+<div class="body">
+<ul>
+<li><b>Thermometer</b><b>How warm it is</b><p>The liquid in it swells and climbs up the tube.</p></li>
+<li><b>Kitchen scale</b><b>How heavy it is</b><p>The bowl presses a spring down.</p></li>
+<li><b>Measuring jug</b><b>How much room it takes</b><p>You read off how high the milk stands.</p></li>
+</ul>
+</div>
+\`\`\`
+
+### game_gap
+2 to 5 sentences with one gap each. The \`<b>\` is the missing word, and its \`<p>\` gives a hint without saying the word. \`.extra\` holds 1 or 2 words that fit in no gap.
+
+\`\`\`html
+<div class="body">
+<ul>
+<li>Yeast feeds on the <b>sugar</b> in the flour.<p>It is something sweet.</p></li>
+<li>The holes in bread are made by <b>gas</b>.<p>Something has to blow them up from inside.</p></li>
+</ul>
+<p class="extra"><b>salt</b><b>water</b></p>
+</div>
+\`\`\`
+
+### game_label
+Boxes and arrows as in concept_diagram, up to 8, with 3 to 6 names for the student to put back. A box with a \`<p>\` starts without its name, and one without a \`<p>\` keeps it. The arrows, their labels and the notes in \`<small>\` have to tell which name goes where, and don't contain the names.
+
+\`\`\`html
+<div class="body">
+<div class="flow">
+<div class="box" id="rain"><b>Rain</b></div>
+<div class="box" id="tank"><b>Tank</b><p>It is big enough to hold water for weeks.</p></div>
+<div class="box" id="filter"><b>Filter</b><p>It takes the dirt out on the way to the garden.</p></div>
+<div class="box" id="tap"><b>Garden tap</b><p>This is where you fill the can.</p></div>
+<ul class="arrows">
+<li data-from="rain" data-to="tank">down the gutter</li>
+<li data-from="tank" data-to="filter">pumped up</li>
+<li data-from="filter" data-to="tap">now clean</li>
+</ul>
+</div>
+</div>
+\`\`\`
+
+### pop_quiz
+3 to 5 questions, shown one at a time. \`<h3>\` is the question, up to 20 words, with 3 options of up to 8 words. Exactly one option has \`class="right"\`. Each \`<p>\` says why it's right, or where that thinking went wrong.
+
+\`\`\`html
+<div class="body">
+<ol>
+<li><h3>Why does a puddle disappear on a cool day?</h3>
+<ul>
+<li><b>The sun boils it</b><p>It never gets that hot. Water also turns to vapour far below 100 °C.</p></li>
+<li class="right"><b>It slowly turns to vapour</b><p>Yes. Some water leaves the surface all the time, and the wind carries it off.</p></li>
+<li><b>The air pulls it up as drops</b><p>Drops are far too heavy. Water leaves as a gas you can't see.</p></li>
+</ul></li>
+<!-- 2 to 4 more questions like this one -->
+</ol>
+</div>
+\`\`\`
 
 ### A slider or a small script
 Add one only when moving a value teaches something. Whatever it changes in the drawing gets an \`id\`. The slider goes at the end of \`<figure>\`, and the script goes last, just before \`</section>\`. The slide must already look right before anyone touches it.

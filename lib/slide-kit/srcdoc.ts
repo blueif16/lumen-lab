@@ -4,7 +4,7 @@
 // comment or tag to swallow. Our part is only head elements with no closing </head>: the HTML parser then treats a full
 // document (<html>, <head>, <body class>) and a bare <section> the same way, and keeps the attributes of both.
 // The result is set as the srcdoc property, never written into markup, so it can't close the iframe either.
-import type { SlideFrameProps, StyleTokens } from "../types";
+import { GAME_TEMPLATES, type SlideFrameProps, type StyleTokens } from "../types";
 import { guardScripts } from "./loops";
 import { tokensToCss } from "./tokens";
 
@@ -48,6 +48,8 @@ export function framePolicy(source: SlideFrameProps["source"], origin: string): 
 const mayHaveMaths = (html: string) => /\$|\\\(|\\\[/.test(html);
 /** Boxes and arrows, which the page places itself. */
 const hasFlow = (html: string) => /class\s*=\s*["']?[^"'>]*\bflow\b/.test(html);
+/** Quizzes and card games, which the page runs itself. */
+const isGame = (html: string) => new RegExp(`<section\\b[^>]*\\b(${GAME_TEMPLATES.join("|")})\\b`, "i").test(html);
 
 export function buildSrcdoc(slide: { html: string; title: string; tokens: StyleTokens }, config: FrameConfig): string {
   const { source, origin } = config;
@@ -63,6 +65,8 @@ export function buildSrcdoc(slide: { html: string; title: string; tokens: StyleT
       ? `<link rel="stylesheet" href="${kit}/slide.css"><style>${tokensToCss(slide.tokens)}.arrow{marker-end:url(#kit-arrow)}</style>`
       : // :where() has no weight, so anything the teacher's own stylesheet says wins.
         "<style>:where(html){overflow:hidden}:where(body){margin:0}</style>",
+    // Before the runtime, which takes it away before the slide's own HTML is read.
+    generated && isGame(slide.html) ? `<script src="${kit}/game.js"></script>` : "",
     // After the stylesheet: a script waits for the styles before it, and so does the slide behind it. Otherwise the runtime
     // can measure and colour a slide that has no styles yet.
     `<script src="${kit}/runtime.js" data-config="${attr(JSON.stringify(config))}"></script>`,
