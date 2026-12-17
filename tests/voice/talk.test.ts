@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { initialState, WHOLE_SLIDE, type SessionState } from "../../lib/client/session-store";
 import { createTalk, type TalkStore } from "../../lib/client/talk";
 import type { VoiceOptions } from "../../lib/client/voice";
-import type { Selection, VoiceEvent } from "../../lib/types";
+import type { Selection, StepAct, VoiceEvent } from "../../lib/types";
 import { node } from "../deck/fixtures";
 import { lesson, step, student } from "../lesson/fixtures";
 
@@ -23,7 +23,7 @@ const say = (...said: [string, Stage][]) => { for (const [text, stage] of said) 
 const questions = () => asked.map((a) => [a.event.question, a.replaces]);
 /** Pressed for a moment, and the microphone has opened. */
 const answered = () => { state = { ...state, loop: { ...state.loop, asking: false } }; };
-const listen = () => { talk.down(); talk.up(); voices.at(-1)!.onLevel(0); };
+const listen = () => { talk.press(); voices.at(-1)!.onLevel(0); };
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -33,7 +33,7 @@ beforeEach(() => {
   state = { ...initialState, status: "ready", nodes, currentId: "n1", loop: student(nodes, [lesson("n1", [step("s1", { say: "Nine words that take a little while to read." }), "s2"])]).s };
   const store: TalkStore = {
     getState: () => state, subscribe: (f) => { changed = f; return () => {}; },
-    teach: (what) => { did.push(what.type); },
+    teach: (what) => { did.push(what.type === "choose" ? `choose ${what.option}` : what.type); },
     dispatch: (a) => { did.push(a.type === "goto" ? `goto ${a.nodeId}${a.teach ? " teach" : ""}` : a.type); },
     frame: () => ({}) as never, look: async () => ({ text: "seen" }),
     ask: (event, replaces, seen) => {
@@ -161,6 +161,30 @@ describe("commands", () => {
     listen();
     say(["Next.", "done"]);
     expect(did.at(-1)).toBe("goto n2");
+  });
+});
+
+describe("when he has asked them something", () => {
+  const asks = (act: StepAct) => { state = { ...state, loop: student(nodes, [lesson("n1", [step("s1", { act }), "s2"])]).s }; };
+
+  it("the plain commands may be the answer, all but next and stop", () => {
+    asks({ type: "reply" });
+    listen();
+    say(["Go back.", "done"]);
+    expect(questions()).toEqual([["Go back.", undefined]]);
+    say(["Next.", "done"], ["Stop.", "done"]);
+    expect([did.includes("back"), did.includes("next"), asked.length]).toEqual([false, true, 1]);
+  });
+
+  it("the words of one of the answers pick it, and anything else is a question", () => {
+    const option = (label: string, right: boolean) => ({ label, right, reply: "So." });
+    asks({ type: "choose", options: [option("Go back", false), option("It would vanish", true)] });
+    listen();
+    say(["it would vanish", "maybe"]);
+    expect(did).not.toContain("choose 1");
+    say(["it would vanish.", "done"], ["Go back.", "done"], ["I have no idea", "done"]);
+    expect(did.filter((d) => d !== "touched")).toEqual(["choose 1", "choose 0"]);
+    expect(questions()).toEqual([["I have no idea", undefined]]);
   });
 });
 

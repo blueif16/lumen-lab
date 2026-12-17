@@ -38,6 +38,8 @@ export interface Talk {
   down(): void;
   /** The key comes up. After a long press it stops listening, after a short one it goes on. */
   up(): void;
+  /** A click on a button for it, which has no coming up. */
+  press(): void;
   stop(): void;
 }
 
@@ -120,22 +122,28 @@ export function createTalk(store: TalkStore, listen: (options: VoiceOptions) => 
     last = sentence;
   }
 
-  /** What to do for a sentence that is a command. null: it's a question. */
+  /** What to do for a sentence that is a command, or one of the answers to choose from. null: it's a question. */
   function commandHere(words: string): (() => void) | null {
     const { loop, nodes, news, currentId } = store.getState();
+    const act = currentStep(loop)?.act;
+    const option = act?.type === "choose" ? act.options.findIndex((o) => plain(o.label) === plain(words)) : -1;
+    if (option >= 0) return () => store.teach({ type: "choose", option });
+    const command = commandIn(words);
+    // He has just asked them something, so "go back" may be what they answer.
+    const hasAsked = act?.type === "reply" || (act?.type === "choose" && loop.reply !== "right");
+    if (hasAsked && command !== "stop" && command !== "next") return null;
     const move = (to: "next" | "back") => () => {
       if (loop.teaching) return store.teach({ type: to });
       const id = currentId && (to === "next" ? nextId : prevId)(nodes, currentId);
       if (id) store.dispatch({ type: "goto", nodeId: id });
     };
-    switch (commandIn(words)) {
+    switch (command) {
       case "next": return move("next");
       case "back": return move("back");
       // In the middle of the lesson there's no place to return to. After "stop", it means "go on".
       case "resume": return loop.home ? () => store.teach({ type: "resume" }) : move("next");
       case "stop": return () => {}; // he stopped at the first word
       case "open": {
-        const act = currentStep(loop)?.act;
         const made = act?.type === "make" ? act.nodeId : news.findLast((n) => n.kind === "slides" && n.state !== "read")?.slides[0];
         return made ? () => store.dispatch({ type: "goto", nodeId: made, teach: true }) : null;
       }
@@ -211,24 +219,29 @@ export function createTalk(store: TalkStore, listen: (options: VoiceOptions) => 
     letGo();
   }
 
+  function down() {
+    if (wanted) return stop();
+    wanted = true;
+    held = { since: performance.now(), look: setInterval(() => { if (page && !page.hasFocus()) stop(); }, LOOK_MS) };
+    page?.addEventListener("visibilitychange", onVisible);
+    open();
+  }
+  function up() {
+    const long = !!held && performance.now() - held.since > HOLD_MS;
+    release();
+    if (long) stop();
+  }
+
   return {
     getState: () => state,
     subscribe(listener) {
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
-    down() {
-      if (wanted) return stop();
-      wanted = true;
-      held = { since: performance.now(), look: setInterval(() => { if (page && !page.hasFocus()) stop(); }, LOOK_MS) };
-      page?.addEventListener("visibilitychange", onVisible);
-      open();
+    down, up, stop,
+    press() {
+      down();
+      up();
     },
-    up() {
-      const long = !!held && performance.now() - held.since > HOLD_MS;
-      release();
-      if (long) stop();
-    },
-    stop,
   };
 }
