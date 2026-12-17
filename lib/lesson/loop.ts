@@ -223,9 +223,12 @@ export function findTarget(step: Pick<LessonStep, "anchors">, n: number | null, 
   if (same.length) return same.length === 1 ? same[0] : null;
   const alike = targets.filter((t) => plain(t.text) === text);
   if (alike.length) return alike.length === 1 ? alike[0] : null;
-  // A counter that runs on the slide ("step 3 / 10"): the same thing in the same place, with other digits in the same words.
-  const here = targets.find((t) => t.n === n && t.kind === anchor.kind);
-  return here && /[\p{L}]{3}/u.test(text) && noDigits(here.text) === noDigits(text) ? here : null;
+  // A counter runs on the slide: the same words with other digits. A few words are enough when it's also where it was. When the
+  // slide has built itself up and the numbers have moved on, it takes a whole phrase: "Layer 2" isn't "Layer 1".
+  const counts = targets.filter((t) => t.kind === anchor.kind && noDigits(t.text) === noDigits(text));
+  if (counts.length !== 1) return null;
+  const letters = text.match(/\p{L}/gu)?.length ?? 0;
+  return letters >= (counts[0].n === n ? 3 : 12) ? counts[0] : null;
 }
 
 export interface Aim { move: Move; at: FrameTarget | null; to: FrameTarget | null }

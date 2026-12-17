@@ -256,6 +256,12 @@ describe("the script", () => {
     expect(findTarget(counter, 1, [target(1, "Expert step 10 / 10", { kind: "box" })])?.n).toBe(1);
     expect(findTarget(counter, 1, [target(1, "Expert step 10 / 10", { kind: "label" }), target(2, "Reader step 8 / 10", { kind: "box" })])).toBe(null);
     expect(findTarget(counter, 2, [target(2, "Layer 0"), target(3, "Layer 1")])?.n).toBe(3); // the real one has only moved
+    // Things have come up before it, so it has another number too.
+    expect(findTarget(counter, 1, [target(1, "Encoder", { kind: "box" }), target(3, "Expert step 10 / 10", { kind: "box" })])).toBe(null); // too few letters to be sure
+    const long = step("s", { anchors: [anchor(target(27, "action expert 300M step 0 / 10", { kind: "box" }))] });
+    const later = target(29, "action expert 300M step 10 / 10", { kind: "box" });
+    expect(findTarget(long, 27, [target(27, "action chunk", { kind: "box" }), later])?.n).toBe(29);
+    expect(findTarget(long, 27, [later, target(30, "action expert 300M step 4 / 10", { kind: "box" })])).toBe(null); // which of the two?
     expect(aimOf(s, undefined).move).toBe("none");
   });
 
