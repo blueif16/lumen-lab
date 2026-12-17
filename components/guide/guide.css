@@ -1,3 +1,6 @@
+/* The colour of what it's saying now: its own in the lesson, blue in an answer or away from the lesson. */
+.guide { --color-track: var(--color-companion); }
+.guide[data-aside] { --color-track: var(--color-answer); }
 /* The marks are drawn in one go, just after the cursor has set off. */
 @keyframes guide-draw { from { stroke-dashoffset: 1; } }
 .guide-line { stroke-dasharray: 1; animation: guide-draw 400ms ease-out 180ms backwards; }

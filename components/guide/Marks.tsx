@@ -1,5 +1,5 @@
 // What the companion draws over the slide: a ring, a line under words, a path from one thing to another, or everything else
-// made darker. Always in its own colour, with a white edge so it also shows on a dark slide.
+// made darker. In the colour of the lesson or of an answer, with a white edge so it also shows on a dark slide.
 import { fitCanvas, onStage, type Size } from "@/components/deck/place";
 import type { Aim } from "@/lib/lesson/loop";
 import { around, traceOf, underlineOf } from "./place";
@@ -12,7 +12,7 @@ export function Marks({ aim: { move, at, to }, stage }: { aim: Aim; stage: Size 
   const line = (d: string, className: string) => (
     <g fill="none" strokeLinecap="round" strokeLinejoin="round">
       <path d={d} pathLength={1} className={className} stroke="#fff" strokeOpacity={0.85} strokeWidth={w + 3} />
-      <path d={d} pathLength={1} className={className} stroke="var(--color-companion)" strokeWidth={w} />
+      <path d={d} pathLength={1} className={className} stroke="var(--color-track)" strokeWidth={w} />
     </g>
   );
   const box = around(r, slide, stage);

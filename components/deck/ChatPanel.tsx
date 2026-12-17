@@ -6,7 +6,7 @@ import { copy } from "@/lib/copy";
 import { combine, useStore, type Exchange, type News, type SessionStore } from "@/lib/client/session-store";
 import type { TreeNode } from "@/lib/types";
 import { AnswerText, ExchangeFooter, keepScrollKeys } from "./AnswerCard";
-import { TextBox } from "./AskPopover";
+import { TextBox } from "@/components/guide/AskBox";
 import { followEnd } from "./follow";
 import { SlideCards } from "./PlanStatus";
 import { aboutWhat, Button, CloseButton, cx, Question } from "./ui";

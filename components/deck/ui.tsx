@@ -19,6 +19,9 @@ const PATHS = {
   courses: "M3 4h5v5H3zM12 4h5v5h-5zM3 12h5v5H3zM12 12h5v5h-5z",
   fullscreen: "M3 7.5V3h4.5M12.5 3H17v4.5M17 12.5V17h-4.5M7.5 17H3v-4.5",
   settings: "M3 6h7M14 6h3M12 4v4M3 14h3M10 14h7M8 12v4",
+  mic: "M10 2.5A2.5 2.5 0 0 0 7.5 5v4.5a2.5 2.5 0 0 0 5 0V5A2.5 2.5 0 0 0 10 2.5zM4.8 9.5a5.2 5.2 0 0 0 10.4 0M10 14.7v2.8",
+  pointer: "M4 3l4.6 13 2-5.4L16 8.6z",
+  check: "m4.5 10.5 3.7 3.7 7.3-8.4",
   window: "M7.5 3v4.5H3M17 7.5h-4.5V3M12.5 17v-4.5H17M3 12.5h4.5V17",
 } as const;
 

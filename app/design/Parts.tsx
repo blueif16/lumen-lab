@@ -1,6 +1,5 @@
 "use client";
 import { useRef, useState, type ReactNode } from "react";
-import { AskPopover } from "@/components/deck/AskPopover";
 import { Banner } from "@/components/deck/Banner";
 import { Companion } from "@/components/deck/Companion";
 import { CompanionFace } from "@/components/deck/CompanionFace";
@@ -11,11 +10,13 @@ import { OutputIcon } from "@/components/deck/OutputIcon";
 import { SlideCards, StatusLine } from "@/components/deck/PlanStatus";
 import { Progress } from "@/components/deck/Progress";
 import { Button } from "@/components/deck/ui";
+import { AskBox } from "@/components/guide/AskBox";
 import { Mascot, MascotStyle } from "@/components/guide/Mascot";
 import { MascotPicker } from "@/components/guide/MascotPicker";
 import { BoardButton } from "@/components/course/ui";
 import { BranchEndBar } from "@/components/tree/BranchEndBar";
 import type { Exchange, NewsLine, SlideCard } from "@/lib/client/session-store";
+import { SILENT } from "@/lib/client/talk";
 import { copy } from "@/lib/copy";
 import { DEFAULT_LOOK, FACES, type Answer, type BBox, type Preset, type TreeNode } from "@/lib/types";
 
@@ -52,6 +53,7 @@ const NEWS: NewsLine[] = [{ kind: "slides", slides: ["b2"], items: [{ id: "x", k
 const COLOURS = [["bg-you", "You: asking, what you pointed at, where you are"], ["bg-answer", "A written answer"], ["bg-slide", "A new slide, and going on"], ["bg-failed", "Didn't work"], ["bg-companion", "The companion"]];
 const FACES_SHOWN = [...FACES, "thinking"] as const;
 const none = () => {};
+const quiet = { getState: () => SILENT, subscribe: () => none, down: none, up: none, stop: none };
 
 /* ---------- the page ---------- */
 const Part = ({ title, children }: { title: string; children: ReactNode }) => <section><h2 className="mb-3 text-lg font-semibold">{title}</h2>{children}</section>;
@@ -74,7 +76,7 @@ export function Parts() {
         <div className="mt-4"><BranchEndBar nodes={NODES} currentId="b2" onJump={setAt} /></div>
       </Part>
       <Part title="Asking">
-        <div className="relative h-[250px] w-[460px]"><AskPopover stage={{ w: 460, h: 250 }} selection={{ kind: "slide", bbox: null, text: "" }} draft="" onDraft={none} onAsk={none} home={home} /></div>
+        <div className="w-[436px] rounded-card bg-card shadow-card"><AskBox selection={{ kind: "slide", bbox: null, text: "" }} draft="" voice={quiet} onDraft={none} onAsk={none} home={home} /></div>
       </Part>
       <Part title="Markers on a slide">
         <div className="relative h-[250px] w-[444px] max-w-full rounded-md bg-card">

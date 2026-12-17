@@ -1,14 +1,16 @@
 "use client";
+// The one box to type a question in. It's part of the companion's bubble, for the whole slide and for anything selected on it.
 import { useLayoutEffect, useRef, type FormEvent, type KeyboardEvent, type RefObject } from "react";
 import { copy } from "@/lib/copy";
 import type { OutputKind } from "@/lib/client/session-store";
 import { outputOf } from "@/lib/client/session-store";
 import { PRESET_OUTPUT } from "@/lib/interactions";
 import { PRESETS, type Format, type Preset, type Selection } from "@/lib/types";
-import { Beside } from "./Beside";
-import { OutputIcon, TONE } from "./OutputIcon";
-import type { Size } from "./place";
-import { Button, cx } from "./ui";
+import { OutputIcon, TONE } from "@/components/deck/OutputIcon";
+import { Button, cx, Icon } from "@/components/deck/ui";
+import type { Talk } from "@/lib/client/talk";
+import { useTalk } from "./Listening";
+import { words } from "./words";
 
 /** The chips by what they give back, in the order the kinds first come up. */
 const GROUPS = PRESETS.reduce<{ kind: OutputKind; presets: Preset[] }[]>((groups, p) => {
@@ -20,9 +22,9 @@ const GROUPS = PRESETS.reduce<{ kind: OutputKind; presets: Preset[] }[]>((groups
 }, []);
 
 interface Props {
-  stage: Size;
   selection: Selection;
   draft: string;
+  voice: Talk;
   /** Formats that are switched off. A chip for one of them gives the nearest one that's on. */
   off?: Format[];
   onDraft: (text: string) => void;
@@ -31,10 +33,11 @@ interface Props {
   home: RefObject<HTMLElement | null>;
 }
 
-export function AskPopover({ stage, selection, draft, off = [], onDraft, onAsk, home }: Props) {
+export function AskBox({ selection, draft, voice, off = [], onDraft, onAsk, home }: Props) {
   const form = useRef<HTMLFormElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const typed = draft.trim();
+  const listening = useTalk(voice, (s) => s.on);
   const placeholder = { slide: copy.ask.placeholderSlide, drawing: copy.ask.placeholderDrawing, region: copy.ask.placeholder, text: copy.ask.placeholder }[selection.kind];
 
   useLayoutEffect(() => {
@@ -66,12 +69,13 @@ export function AskPopover({ stage, selection, draft, off = [], onDraft, onAsk, 
   };
 
   return (
-    <Beside stage={stage} bbox={selection.bbox} width={436} role="dialog" className="card-in"
-      aria-label={placeholder}>
+    <div role="dialog" aria-label={placeholder}>
       <form ref={form} onSubmit={(e: FormEvent) => { e.preventDefault(); submit(null); }}>
-        <div className="flex items-end gap-2 p-2.5 pl-4">
+        <div className="flex items-end gap-1.5 p-2.5 pl-4">
           <TextBox ref={input} value={draft} onChange={onDraft} onEnter={() => submit(null)}
             placeholder={placeholder} />
+          <button type="button" aria-pressed={listening} aria-label={listening ? words.stopTalking : words.talk} title={listening ? words.stopTalking : words.talk} onClick={() => voice.down()}
+            className={cx("grid size-9 shrink-0 cursor-pointer place-items-center rounded-md", listening ? "bg-you text-ink" : "text-ink-dim hover:bg-soft hover:text-ink")}><Icon name="mic" /></button>
           <Button type="submit" look="ask" disabled={!typed}>{copy.ask.submit}</Button>
         </div>
         <div onKeyDown={walk} className="@container">
@@ -85,7 +89,7 @@ export function AskPopover({ stage, selection, draft, off = [], onDraft, onAsk, 
           ))}
         </div>
       </form>
-    </Beside>
+    </div>
   );
 }
 

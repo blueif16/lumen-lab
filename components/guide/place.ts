@@ -16,8 +16,10 @@ export interface GuideInput {
   targets: FrameTarget[];
   /** Where the slide has something on it, words and drawing: PRINT in lib/slide-kit/messages.ts. Until it's there, the targets' boxes have to do. */
   print?: string;
-  /** The bubble as it is. null: nothing to say. */
-  bubble: Size | null;
+  /** The shapes its bubble can have, the usual one first: the same words fit in somewhere else when they run wide. Empty: nothing to say. */
+  bubble: Size[];
+  /** A button that always stands beside it, on the side away from the tip. */
+  beside?: Size | null;
   /** A card lies over the slide and the companion has something to add to it. It stands beside it then, whatever else it points at. */
   card?: Rect | null;
   /** Where it is now, when it's still about the same thing. Something new in the bubble shouldn't make it jump. */
@@ -28,6 +30,7 @@ export interface GuidePlace {
   side: GuideSide;
   /** Its square box. */
   body: Rect;
+  beside: Rect | null;
   bubble: Rect | null;
 }
 
@@ -38,6 +41,8 @@ export const mascotSize = (stage: Size) => Math.round(Math.max(38, Math.min(66, 
 const TIP = 1 / 16;
 const GAP = 6;
 const EDGE = 8;
+/** Between it and the buttons beside it. */
+const NEXT_TO = 4;
 const STEP = 24;
 
 /*
@@ -56,6 +61,8 @@ const TOUCH = 50;
 const SAME_ROW = 3;
 /** Never, as long as there is anywhere else. */
 const AVOID = 5000;
+/** Any other shape than the usual one, which reads best. */
+const RESHAPED = 50;
 /** Moving while the student reads: at all, and by a pixel. */
 const MOVING = 120;
 const MOVING_FAR = 0.4;
@@ -67,13 +74,14 @@ const distance = (a: Rect, b: Rect) =>
 const centre = (r: Rect): Point => ({ x: r.x + r.w / 2, y: r.y + r.h / 2 });
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(v, Math.max(lo, hi)));
 
-const bodyAt = ({ x, y }: Point, side: GuideSide, size: number): Rect =>
-  ({ x: x - size * (side === "right" ? TIP : 1 - TIP), y: y - size * TIP, w: size, h: size });
+/** Its body with what stands beside it. `extra` is how much room that takes. */
+const bodyAt = ({ x, y }: Point, side: GuideSide, size: number, extra: number): Rect =>
+  ({ x: side === "right" ? x - size * TIP : x - size * (1 - TIP) - extra, y: y - size * TIP, w: size + extra, h: size });
 
 interface Spot { tip: Point; side: GuideSide; body: Rect; cost: number }
 
 /** Places for the tip on a thing's right, lower and left edge. Never the upper one, because the body hangs down from the tip. */
-function spotsOn(r: Rect, stage: Size, size: number, inside = r.h > size ? 6 : -3): Spot[] {
+function spotsOn(r: Rect, stage: Size, size: number, extra: number, inside = r.h > size ? 6 : -3): Spot[] {
   // On the edge of something big, and just beside a few words, so that the outline doesn't cover the last letter.
   const [inX, inY] = [inside, inside];
   const low = r.y + r.h - inY;
@@ -83,9 +91,9 @@ function spotsOn(r: Rect, stage: Size, size: number, inside = r.h > size ? 6 : -
     [r.x + r.w * 0.5, low, "left", 10], [r.x + r.w * 0.2, low, "left", 12], [r.x + inX, middle, "left", 10],
   ];
   return spots.map(([x, y, side, cost]) => {
-    const body = bodyAt({ x, y }, side, size);
+    const body = bodyAt({ x, y }, side, size, extra);
     // Near the edge of the stage it moves in, as far as it has to.
-    const dx = clamp(body.x, 2, stage.w - 2 - size) - body.x;
+    const dx = clamp(body.x, 2, stage.w - 2 - body.w) - body.x;
     const dy = clamp(body.y, 2, stage.h - 2 - size) - body.y;
     return { tip: { x: x + dx, y: y + dy }, side, body: { ...body, x: body.x + dx, y: body.y + dy }, cost: cost + (Math.abs(dx) + Math.abs(dy)) * 8 };
   });
@@ -114,16 +122,16 @@ function sumOf(print: string | undefined, slide: Rect, weight: (y: number) => nu
 }
 
 /** With nothing to point at, it waits by the lower edge of the slide, as far right as there is room. */
-function spotsAtRest(stage: Size, size: number): Spot[] {
+function spotsAtRest(stage: Size, size: number, extra: number): Spot[] {
   const slide = fitCanvas(stage);
   const right = Math.min(stage.w - EDGE, slide.x + slide.w + size + EDGE) - size;
   const low = Math.min(stage.h - EDGE, slide.y + slide.h + size + EDGE) - size;
   const spots: Spot[] = [];
   const add = (x: number, y: number) => {
-    const body = { x, y, w: size, h: size };
-    spots.push({ tip: { x: x + size * (1 - TIP), y: y + size * TIP }, side: "left", body, cost: (right - x) * 0.15 + (low - y) * 0.25 });
+    const tip = { x: x + size * (1 - TIP), y: y + size * TIP };
+    spots.push({ tip, side: "left", body: bodyAt(tip, "left", size, extra), cost: (right - x) * 0.15 + (low - y) * 0.25 });
   };
-  for (let x = right; x >= slide.x; x -= STEP) for (const y of [low, low - size * 0.6]) add(x, y);
+  for (let x = right; x >= slide.x + extra; x -= STEP) for (const y of [low, low - size * 0.6]) add(x, y);
   for (let y = low - STEP; y >= slide.y + slide.h * 0.15; y -= STEP) add(right, y);
   return spots;
 }
@@ -136,9 +144,10 @@ function along(lo: number, hi: number, exact: number[]): number[] {
   return [...out, hi];
 }
 
-export function placeGuide({ stage, move, at, to, targets, print, bubble, card = null, was = null }: GuideInput): GuidePlace {
+export function placeGuide({ stage, move, at, to, targets, print, bubble, beside = null, card = null, was = null }: GuideInput): GuidePlace {
   const slide = fitCanvas(stage);
   const size = mascotSize(stage);
+  const extra = beside ? beside.w + NEXT_TO : 0;
   const aims = card ? [] : [at, to].flatMap((t) => (t ? [onStage(t.bbox, slide)] : []));
   const isAim = (t: FrameTarget) => t.n === at?.n || t.n === to?.n;
   const scale = slide.w / WIDTH;
@@ -170,21 +179,29 @@ export function placeGuide({ stage, move, at, to, targets, print, bubble, card =
   const line = move === "trace" && aims.length === 2 ? traceOf(aims[0], aims[1]) : null;
   const onLine = line ? Array.from({ length: 24 }, (_, i) => ({ x: line.from.x + (line.to.x - line.from.x) * i / 23, y: line.from.y + (line.to.y - line.from.y) * i / 23 })) : [];
 
-  const spots = (card ? spotsOn(card, stage, size, -size * TIP - 2) : last ? spotsOn(last, stage, size) : spotsAtRest(stage, size)).map((s) => ({
+  const spots = (card ? spotsOn(card, stage, size, extra, -size * TIP - 2) : last ? spotsOn(last, stage, size, extra) : spotsAtRest(stage, size, extra)).map((s) => ({
     ...s,
     // A sliver of the target under the tip is how pointing looks. More than that hides it.
     cost: s.cost + covered(s.body) + moved(s.tip, was?.tip) + aims.reduce((sum, a) => sum + Math.max(0, overlap(s.body, a) - size * size * 0.2) * 0.25, 0),
   })).sort((a, b) => a.cost - b.cost);
-  if (!bubble) {
-    const { tip, side, body } = spots[0];
-    return { tip, side, body, bubble: null };
-  }
+  const placed = ({ tip, side, body: all }: Spot, found: Rect | null): GuidePlace => {
+    const body = { x: side === "right" ? all.x : all.x + extra, y: all.y, w: size, h: size };
+    return {
+      tip, side, body, bubble: found,
+      // Level with its round part, not with the tip above it.
+      beside: beside && { ...beside, x: side === "right" ? all.x + size + NEXT_TO : all.x, y: clamp(all.y + size * 0.56 - beside.h / 2, 2, stage.h - 2 - beside.h) },
+    };
+  };
+  if (!bubble.length) return placed(spots[0], null);
 
-  const w = Math.min(bubble.w, stage.w - EDGE * 2);
-  const h = Math.min(bubble.h, stage.h - EDGE * 2);
+  const shapes = bubble.map((b, i) => ({
+    w: Math.min(b.w, stage.w - EDGE * 2), h: Math.min(b.h, stage.h - EDGE * 2),
+    // While the student reads, the lines stay as they are.
+    cost: (i ? RESHAPED : 0) + (was?.bubble && Math.abs(was.bubble.w - b.w) > 1 ? MOVING : 0),
+  }));
   let best: { cost: number; spot: Spot; at: Rect } | null = null;
-  for (const spot of spots) {
-    if (best && spot.cost >= best.cost) break;
+  for (const spot of spots) for (const { w, h, cost: shape } of shapes) {
+    if (best && spot.cost + shape >= best.cost) continue;
     const { body } = spot;
     const xs = along(EDGE, stage.w - EDGE - w, [was?.bubble?.x ?? EDGE, body.x + body.w + GAP, body.x - GAP - w, body.x, body.x + body.w - w]);
     const ys = along(EDGE, stage.h - EDGE - h, [was?.bubble?.y ?? EDGE, body.y + body.h + GAP, body.y - GAP - h, body.y, body.y + body.h - h, body.y + (body.h - h) / 2]);
@@ -192,7 +209,7 @@ export function placeGuide({ stage, move, at, to, targets, print, bubble, card =
       const r = { x, y, w, h };
       const gap = distance(r, body);
       // Close by, it reads as what the companion says. The farther off, the less.
-      let cost = spot.cost + Math.max(0, gap - GAP) / scale + Math.max(0, gap / scale - 160) * 3 + Math.hypot(centre(r).x - centre(body).x, centre(r).y - centre(body).y) * 0.04;
+      let cost = spot.cost + shape + Math.max(0, gap - GAP) / scale + Math.max(0, gap / scale - 160) * 3 + Math.hypot(centre(r).x - centre(body).x, centre(r).y - centre(body).y) * 0.04;
       if (gap < GAP - 1) cost += 400 + overlap(r, body);
       cost += moved(r, was?.bubble);
       if (best && cost >= best.cost) continue;
@@ -206,8 +223,32 @@ export function placeGuide({ stage, move, at, to, targets, print, bubble, card =
       if (!best || cost < best.cost) best = { cost, spot, at: r };
     }
   }
-  const { spot, at: found } = best!;
-  return { tip: spot.tip, side: spot.side, body: spot.body, bubble: found };
+  return placed(best!.spot, best!.at);
+}
+
+/** Where the small buttons come up: right beside it, on the stage, and off its bubble so that it can still be read. */
+export function placeAround({ w, h }: Size, { body, beside, bubble, side }: GuidePlace, stage: Size): Point {
+  const left = Math.min(body.x, beside?.x ?? body.x), right = Math.max(body.x + body.w, beside ? beside.x + beside.w : 0);
+  const level = body.y + body.h * 0.56 - h / 2, low = body.y + body.h + NEXT_TO, high = body.y - NEXT_TO - h;
+  const out = { right: [right + NEXT_TO, level], left: [left - NEXT_TO - w, level] };
+  const spots = [out[side], [left, low], [right - w, low], [left, high], [right - w, high], out[side === "right" ? "left" : "right"]];
+  const all = spots.map(([x, y], i) => {
+    const r = { x: clamp(x, 2, stage.w - 2 - w), y: clamp(y, 2, stage.h - 2 - h), w, h };
+    return { r, cost: i + [body, beside, bubble].reduce((sum, o) => sum + (o ? overlap(r, o) : 0), 0) };
+  });
+  return all.reduce((a, b) => (b.cost < a.cost ? b : a)).r;
+}
+
+/** The thing under its tip while it's being carried: the smallest one, because things lie on panels and in drawings. */
+export function thingAt(p: Point, targets: FrameTarget[], stage: Size): FrameTarget | null {
+  const slide = fitCanvas(stage);
+  const near = 4;
+  const under = targets.filter((t) => {
+    const r = onStage(t.bbox, slide);
+    return p.x >= r.x - near && p.x <= r.x + r.w + near && p.y >= r.y - near && p.y <= r.y + r.h + near;
+  });
+  const area = ({ bbox: [x0, y0, x1, y1] }: FrameTarget) => (x1 - x0) * (y1 - y0);
+  return under.reduce<FrameTarget | null>((a, b) => (a && area(a) <= area(b) ? a : b), null);
 }
 
 /* ---------- the marks ---------- */

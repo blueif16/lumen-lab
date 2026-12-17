@@ -23,7 +23,7 @@ describe("where the companion goes", () => {
       for (const [w, h] of [[0.05, 0.03], [0.2, 0.1], [0.5, 0.04], [0.15, 0.35], [0.4, 0.3]]) {
         for (let x = 0; x <= 1 - w; x += (1 - w) / 6) for (let y = 0; y <= 1 - h; y += (1 - h) / 6) {
           const at = thing(1, [x, y, x + w, y + h]);
-          const p = placeGuide({ stage, move: "point", at, to: null, targets: [at], bubble });
+          const p = placeGuide({ stage, move: "point", at, to: null, targets: [at], bubble: [bubble] });
           const r = onStage(at.bbox, slide);
           const where = `${JSON.stringify(stage)} ${JSON.stringify(at.bbox)}`;
           expect(inside(p.body, stage.w, stage.h), `body on the stage ${where}`).toBe(true);
@@ -41,7 +41,7 @@ describe("where the companion goes", () => {
 
   it("the bubble stays close to the body", () => {
     const at = thing(1, [0.4, 0.4, 0.6, 0.5]);
-    const p = placeGuide({ stage: STAGES[1], move: "point", at, to: null, targets: [at], bubble });
+    const p = placeGuide({ stage: STAGES[1], move: "point", at, to: null, targets: [at], bubble: [bubble] });
     const gap = Math.hypot(Math.max(0, p.bubble!.x - p.body.x - p.body.w, p.body.x - p.bubble!.x - p.bubble!.w), Math.max(0, p.bubble!.y - p.body.y - p.body.h, p.body.y - p.bubble!.y - p.bubble!.h));
     expect(gap).toBeLessThan(12);
   });
@@ -49,7 +49,7 @@ describe("where the companion goes", () => {
   it("near the right edge its body is on the left", () => {
     const at = thing(1, [0.96, 0.45, 1, 0.55]);
     const stage = { w: 1600, h: 900 };
-    expect(placeGuide({ stage, move: "point", at, to: null, targets: [at], bubble }).side).toBe("left");
+    expect(placeGuide({ stage, move: "point", at, to: null, targets: [at], bubble: [bubble] }).side).toBe("left");
   });
 
   it("keeps the bubble off the other words, unless that would take it away from the companion", () => {
@@ -59,7 +59,7 @@ describe("where the companion goes", () => {
       // Text on the left half, free space on the right.
       const targets = Array.from({ length: 8 }, (_, i) => thing(i + 1, [0.05, 0.1 + i * 0.1, 0.25 + next() * 0.2, 0.15 + i * 0.1]));
       const at = targets[k % 8];
-      const { bubble: b } = placeGuide({ stage, move: "underline", at, to: null, targets, bubble });
+      const { bubble: b } = placeGuide({ stage, move: "underline", at, to: null, targets, bubble: [bubble] });
       const slide = fitCanvas(stage);
       const hidden = targets.reduce((sum, t) => sum + hits(b!, onStage(t.bbox, slide)), 0);
       if (hidden) touched++;
@@ -72,7 +72,7 @@ describe("where the companion goes", () => {
     const [a, b] = [thing(1, [0.1, 0.4, 0.25, 0.55], "box"), thing(2, [0.6, 0.4, 0.75, 0.55], "box")];
     for (const stage of STAGES) {
       const slide = fitCanvas(stage);
-      const p = placeGuide({ stage, move: "trace", at: a, to: b, targets: [a, b], bubble });
+      const p = placeGuide({ stage, move: "trace", at: a, to: b, targets: [a, b], bubble: [bubble] });
       const [ra, rb] = [onStage(a.bbox, slide), onStage(b.bbox, slide)];
       expect(hits(p.bubble!, ra) + hits(p.bubble!, rb)).toBe(0);
       expect(p.tip.x).toBeGreaterThan(rb.x - 1);
@@ -83,7 +83,7 @@ describe("where the companion goes", () => {
     const figure = thing(1, [0.03, 0.2, 0.97, 0.95], "figure");
     const labels = Array.from({ length: 12 }, (_, i) => thing(i + 2, [0.08 + (i % 4) * 0.1, 0.25 + Math.floor(i / 4) * 0.2, 0.15 + (i % 4) * 0.1, 0.3 + Math.floor(i / 4) * 0.2], "label"));
     const stage = { w: 1280, h: 650 };
-    const p = placeGuide({ stage, move: "ring", at: figure, to: null, targets: [figure, ...labels], bubble });
+    const p = placeGuide({ stage, move: "ring", at: figure, to: null, targets: [figure, ...labels], bubble: [bubble] });
     expect(inside(p.bubble!, stage.w, stage.h)).toBe(true);
     for (const l of labels) expect(hits(p.bubble!, onStage(l.bbox, fitCanvas(stage)))).toBe(0);
   });
@@ -91,7 +91,7 @@ describe("where the companion goes", () => {
   it("with nothing to point at it waits low on the right, off the words", () => {
     for (const stage of STAGES) {
       const targets = [thing(1, [0.05, 0.05, 0.9, 0.15], "title"), thing(2, [0.6, 0.85, 0.97, 0.97])];
-      const p = placeGuide({ stage, move: "none", at: null, to: null, targets, bubble });
+      const p = placeGuide({ stage, move: "none", at: null, to: null, targets, bubble: [bubble] });
       const slide = fitCanvas(stage);
       expect(p.tip.y).toBeGreaterThan(stage.h * 0.45);
       for (const t of targets) {
@@ -118,7 +118,7 @@ describe("where the companion goes", () => {
     const targets = [title, figure, ...numbers, takeaway];
     const print = printOf([...lines, ...bars, ...numbers.map((t) => t.bbox), [0.1, 0.84, 0.9, 0.91]]);
     for (const stage of STAGES) numbers.forEach((at, i) => {
-      const p = placeGuide({ stage, move: "point", at, to: null, targets, print, bubble });
+      const p = placeGuide({ stage, move: "point", at, to: null, targets, print, bubble: [bubble] });
       const [x, y, w, h] = Object.values(onStage(bars[i], fitCanvas(stage)));
       expect(hits(p.bubble!, { x, y, w, h }) / (w * h), `${JSON.stringify(stage)} row ${i}`).toBeLessThan(0.05);
     });
@@ -129,7 +129,7 @@ describe("where the companion goes", () => {
     const targets = [title, thing(2, drawing, "figure")];
     for (const stage of STAGES) {
       const slide = fitCanvas(stage);
-      const p = placeGuide({ stage, move: "none", at: null, to: null, targets, print: printOf([...lines, drawing]), bubble });
+      const p = placeGuide({ stage, move: "none", at: null, to: null, targets, print: printOf([...lines, drawing]), bubble: [bubble] });
       const covered = [lines[0], lines[1], drawing].reduce((sum, b) => sum + hits(p.bubble!, onStage(b, slide)), 0);
       expect(covered / (bubble.w * bubble.h), JSON.stringify(stage)).toBeLessThan(0.1);
     }
@@ -137,7 +137,7 @@ describe("where the companion goes", () => {
 
   it("stays where it is while the student reads, unless something comes up right under it", () => {
     const at = thing(2, [0.1, 0.4, 0.3, 0.5], "box");
-    const ask = { stage: STAGES[1], move: "ring" as const, at, to: null, targets: [title, at], bubble };
+    const ask = { stage: STAGES[1], move: "ring" as const, at, to: null, targets: [title, at], bubble: [bubble] };
     const was = placeGuide({ ...ask, print: printOf([...lines, at.bbox]) });
     expect(placeGuide({ ...ask, was, print: printOf([...lines, at.bbox, [0.8, 0.8, 0.9, 0.9]]) })).toEqual(was);
     const slide = fitCanvas(ask.stage);
@@ -150,12 +150,12 @@ describe("where the companion goes", () => {
     const targets = Array.from({ length: 80 }, (_, i) => { const [x, y] = [next() * 0.9, next() * 0.9]; return thing(i + 1, [x, y, x + 0.08, y + 0.05]); });
     const t0 = performance.now();
     const print = printOf(targets.map((t) => t.bbox));
-    for (let i = 0; i < 40; i++) placeGuide({ stage: STAGES[0], move: i % 2 ? "point" : "none", at: i % 2 ? targets[i] : null, to: null, targets, print, bubble });
+    for (let i = 0; i < 40; i++) placeGuide({ stage: STAGES[0], move: i % 2 ? "point" : "none", at: i % 2 ? targets[i] : null, to: null, targets, print, bubble: [bubble] });
     expect((performance.now() - t0) / 40).toBeLessThan(40);
   });
 
   it("a bubble bigger than the stage still stays on it", () => {
-    const p = placeGuide({ stage: { w: 300, h: 200 }, move: "none", at: null, to: null, targets: [], bubble: { w: 500, h: 400 } });
+    const p = placeGuide({ stage: { w: 300, h: 200 }, move: "none", at: null, to: null, targets: [], bubble: [{ w: 500, h: 400 }] });
     expect(inside(p.bubble!, 300, 200)).toBe(true);
   });
 });

@@ -5,11 +5,37 @@ import type { TreeNode } from "@/lib/types";
 
 // COPY: the whole object, for lib/copy.ts
 export const words = {
-  ask: "Ask about this slide",
+  /** On the companion itself. */
+  handle: "Ask about this slide, or drag me onto something",
+  back: "Back",
   next: "Next",
+  /** Back to the lesson, from an answer or another slide. */
+  resumeLesson: "Resume",
+  resumeTitle: "Back to where you left the lesson",
+  stepOf: (i: number, n: number) => `Step ${i} of ${n}`,
+  /** The rest of the answer is still being written. */
+  more: "More coming",
+  tapIt: "Tap it on the slide",
+  goTo: (label: string) => `Go to slide ${label}`,
+  /** The small buttons around it: what they do is in around.ts. */
+  around: "More you can do",
+  askMe: "Ask",
+  talk: "Talk",
+  stopTalking: "Stop listening",
+  simpler: "Simpler",
+  stuck: "I'm stuck",
+  /** What "I'm stuck" asks. */
+  stuckAsked: "I'm stuck, what should I do?",
+  listening: "I'm listening.",
+  /** While it looks at what it was put on. */
+  looking: "Let me look at this.",
+  noMicrophone: "I can't use the microphone. Allow it for this page in your browser.",
+  voiceFailed: "I couldn't hear you. Press V to try again.",
+  /** In the chat: how a question was asked, when it wasn't typed. */
+  asked: { voice: "Spoken", option: "Picked", drop: "Dropped on the slide" },
+  droppedOn: "What about this?",
   resume: "We stopped here last time. Shall we go on?",
   goOn: "Go on",
-  noThanks: "No thanks",
   anotherWay: "Show it another way",
   whichWay: "How would you like to see it?",
   shownOnSlide: "I showed you this on the slide.",
