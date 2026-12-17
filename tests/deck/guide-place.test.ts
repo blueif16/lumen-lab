@@ -2,6 +2,7 @@
 import { describe, expect, it } from "vitest";
 import { around, mascotSize, placeGuide, traceOf, underlineOf } from "../../components/guide/place";
 import { fitCanvas, onStage, type Rect } from "../../components/deck/place";
+import { PRINT } from "../../lib/slide-kit/messages";
 import type { BBox, FrameTarget } from "../../lib/types";
 
 const STAGES = [{ w: 1920, h: 1010 }, { w: 1440, h: 830 }, { w: 1280, h: 650 }, { w: 900, h: 700 }, { w: 1600, h: 600 }];
@@ -100,11 +101,56 @@ describe("where the companion goes", () => {
     }
   });
 
+  /* A slide as its frame describes it: what has words is on the list, and the print says where anything is at all. */
+  const printOf = (boxes: BBox[]) => Array.from({ length: PRINT.columns * PRINT.rows }, (_, i) => {
+    const [x, y] = [(i % PRINT.columns + 0.5) / PRINT.columns, (Math.floor(i / PRINT.columns) + 0.5) / PRINT.rows];
+    return boxes.some(([x0, y0, x1, y1]) => x > x0 && x < x1 && y > y0 && y < y1) ? "1" : "0";
+  }).join("");
+  const title = thing(1, [0.05, 0.05, 0.95, 0.2], "title"); // two lines, and the second is short
+  const lines: BBox[] = [[0.05, 0.05, 0.95, 0.12], [0.05, 0.13, 0.2, 0.2]];
+
+  it("three rows of bars, each with its number: the bubble leaves the row alone that the number belongs to", () => {
+    const tops = [0.3, 0.46, 0.62];
+    const numbers = tops.map((y, i) => thing(i + 2, [0.82, y + 0.02, 0.86, y + 0.08], "label"));
+    const bars = tops.map((y): BBox => [0.5, y, 0.78, y + 0.1]);
+    const figure = thing(9, [0.05, 0.25, 0.95, 0.75], "figure");
+    const takeaway = thing(10, [0.05, 0.82, 0.95, 0.93], "box");
+    const targets = [title, figure, ...numbers, takeaway];
+    const print = printOf([...lines, ...bars, ...numbers.map((t) => t.bbox), [0.1, 0.84, 0.9, 0.91]]);
+    for (const stage of STAGES) numbers.forEach((at, i) => {
+      const p = placeGuide({ stage, move: "point", at, to: null, targets, print, bubble });
+      const [x, y, w, h] = Object.values(onStage(bars[i], fitCanvas(stage)));
+      expect(hits(p.bubble!, { x, y, w, h }) / (w * h), `${JSON.stringify(stage)} row ${i}`).toBeLessThan(0.05);
+    });
+  });
+
+  it("nothing to point at, and a drawing below the title: the bubble goes where the slide is empty", () => {
+    const drawing: BBox = [0.05, 0.36, 0.95, 0.97];
+    const targets = [title, thing(2, drawing, "figure")];
+    for (const stage of STAGES) {
+      const slide = fitCanvas(stage);
+      const p = placeGuide({ stage, move: "none", at: null, to: null, targets, print: printOf([...lines, drawing]), bubble });
+      const covered = [lines[0], lines[1], drawing].reduce((sum, b) => sum + hits(p.bubble!, onStage(b, slide)), 0);
+      expect(covered / (bubble.w * bubble.h), JSON.stringify(stage)).toBeLessThan(0.1);
+    }
+  });
+
+  it("stays where it is while the student reads, unless something comes up right under it", () => {
+    const at = thing(2, [0.1, 0.4, 0.3, 0.5], "box");
+    const ask = { stage: STAGES[1], move: "ring" as const, at, to: null, targets: [title, at], bubble };
+    const was = placeGuide({ ...ask, print: printOf([...lines, at.bbox]) });
+    expect(placeGuide({ ...ask, was, print: printOf([...lines, at.bbox, [0.8, 0.8, 0.9, 0.9]]) })).toEqual(was);
+    const slide = fitCanvas(ask.stage);
+    const under: BBox = [(was.bubble!.x - slide.x) / slide.w, (was.bubble!.y - slide.y) / slide.h, (was.bubble!.x + bubble.w - slide.x) / slide.w, (was.bubble!.y + bubble.h - slide.y) / slide.h];
+    expect(placeGuide({ ...ask, was, print: printOf([...lines, at.bbox, under]) }).bubble).not.toEqual(was.bubble);
+  });
+
   it("is quick, also on a full slide", () => {
     const next = random(3);
     const targets = Array.from({ length: 80 }, (_, i) => { const [x, y] = [next() * 0.9, next() * 0.9]; return thing(i + 1, [x, y, x + 0.08, y + 0.05]); });
     const t0 = performance.now();
-    for (let i = 0; i < 40; i++) placeGuide({ stage: STAGES[0], move: "point", at: targets[i], to: null, targets, bubble });
+    const print = printOf(targets.map((t) => t.bbox));
+    for (let i = 0; i < 40; i++) placeGuide({ stage: STAGES[0], move: i % 2 ? "point" : "none", at: i % 2 ? targets[i] : null, to: null, targets, print, bubble });
     expect((performance.now() - t0) / 40).toBeLessThan(40);
   });
 

@@ -5,7 +5,7 @@
 //   lessons   "slow" (the first step takes 2.5 s), "never" (it's never written), "broken" (the connection breaks after two
 //             steps, every time), "failed", "missing" (404). One word for all slides, or one per slide: { n2: "never" }
 //   reply     what a typed question gets: "show" (steps on the slide), "offer" (a short answer and formats to choose from)
-//   game      slide 3 is this game
+//   game      slide 3.a is this game: { title, template, html }
 //   keep      lessons, places and settings survive a reload
 (() => {
   const real = window.fetch.bind(window);
@@ -76,7 +76,10 @@
     setTimeout(() => Object.assign(n, ready(n, page(n.title, bullets("Finished on the server")))), opts.pendingOnLoad);
   }
 
-  if (opts.game) Object.assign(state.nodes[2], { title: opts.game.title, html: opts.game.html, template: opts.game.template });
+  if (opts.game) {
+    state.nodes.push(branch("game", "n3", "3.a", 1, opts.game.title, { ...opts.game, eventId: "e6", status: "ready" }));
+    state.asks.push({ ...state.asks[1], eventId: "e6", nodeId: "n3", question: "can I try it myself?", createdAt: 970 });
+  }
 
   /* ---------- teaching ---------- */
 

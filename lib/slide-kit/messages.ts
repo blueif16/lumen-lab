@@ -12,12 +12,18 @@ export type FrameMessage =
   | { type: "tap"; tap: FrameTap }
   /** id: the answer to a question of ours. null: things on the slide have moved since. */
   | { type: "targets"; id: string | null; targets: FrameTarget[] }
+  /** Where the slide has something on it, for keeping the bubble off. It comes before the targets. */
+  | { type: "print"; print: string }
   | { type: "play"; play: Play }
   /** The student took hold of one of the slide's own controls. */
   | { type: "touch" }
   | { type: "key"; key: string; /** It's being held down. */ repeat?: true }
   | { type: "report"; report: FrameReport }
   | { type: "snapshot"; id: string; snapshot: FrameSnapshot };
+
+/** The map of what is on a slide, words and drawing: row by row, "1" where there is some. */
+export const PRINT = { columns: 96, rows: 54 };
+const isPrint = (v: unknown): v is string => typeof v === "string" && v.length === PRINT.columns * PRINT.rows && /^[01]*$/.test(v);
 
 const MAX_TEXT = 8000; // the limit of selectionSchema
 const MAX_HTML = 12_000_000; // the limit of pictureRequestSchema
@@ -69,6 +75,8 @@ export function parseFrameMessage(data: unknown, token: string): FrameMessage | 
     }
     case "targets":
       return Array.isArray(data.targets) ? { type: "targets", id: typeof data.id === "string" ? data.id.slice(0, 40) : null, targets: parseTargets(data.targets) } : null;
+    case "print":
+      return isPrint(data.print) ? { type: "print", print: data.print } : null;
     case "play": {
       const play = playSchema.safeParse(data);
       return play.success ? { type: "play", play: play.data } : null;

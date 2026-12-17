@@ -1,6 +1,6 @@
 // Slides are written by teachers and models, so nothing they send is taken at its word.
 import { describe, expect, it } from "vitest";
-import { parseFrameMessage } from "../../lib/slide-kit/messages";
+import { parseFrameMessage, PRINT } from "../../lib/slide-kit/messages";
 import { MAX_TARGETS } from "../../lib/types";
 
 const parse = (message: object) => parseFrameMessage({ token: "t", ...message }, "t");
@@ -13,6 +13,12 @@ describe("messages from a frame", () => {
       .toEqual({ type: "targets", id: "q1", targets: [good, { ...good, n: 2, text: "a".repeat(160) }] });
     expect(parse({ type: "targets", id: null, targets: [] })).toEqual({ type: "targets", id: null, targets: [] });
     expect(parse({ type: "targets", id: "q1", targets: "all" })).toBe(null);
+  });
+
+  it("the print: one mark for each cell, and nothing else", () => {
+    const print = "01".repeat((PRINT.columns * PRINT.rows) / 2);
+    expect(parse({ type: "print", print })).toEqual({ type: "print", print });
+    for (const bad of [print.slice(1), `${print}0`, print.replace("0", "x"), 12, null]) expect(parse({ type: "print", print: bad })).toBe(null);
   });
 
   it.each([

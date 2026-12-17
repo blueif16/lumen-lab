@@ -2,6 +2,7 @@
 import { fileURLToPath } from "node:url";
 import { type Browser, type Page } from "playwright";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { PRINT } from "../../lib/slide-kit/messages";
 import { CANVAS, MAX_TARGETS, type FrameTarget, type SlideFrameProps } from "../../lib/types";
 import { player, solutionOf } from "./harness/player";
 import { filled, GAMES, PICTURE, SHORT, slide, SLIDER } from "./harness/samples";
@@ -259,5 +260,50 @@ describe("messages from a slide", () => {
     await page.keyboard.down("ArrowRight");
     await page.keyboard.up("ArrowRight");
     await expect.poll(() => bench((b) => b.keys)).toEqual([["ArrowRight", false], ["ArrowRight", true]]);
+  });
+});
+
+describe("the print: where the slide has something on it", () => {
+  /** Is there something within this box, from 0 to 1? */
+  const has = (print: string, [x0, y0, x1, y1]: number[]) => {
+    for (let y = Math.ceil(y0 * PRINT.rows); y < Math.floor(y1 * PRINT.rows); y++) for (let x = Math.ceil(x0 * PRINT.columns); x < Math.floor(x1 * PRINT.columns); x++) if (print[y * PRINT.columns + x] === "1") return true;
+    return false;
+  };
+  const printOf = async (html: string) => { await show(html); await list(); return bench((b) => b.prints.at(-1)!); };
+
+  it("lines, bars, pictures and words, but not the air between them", async () => {
+    const print = await printOf(whole(`<h1 style="position:absolute;left:96px;top:54px;width:1700px;margin:0;font-size:64px">One line</h1>
+      <svg style="position:absolute;left:0;top:216px" width="1920" height="648"><path d="M192 540 L960 108" stroke="black" fill="none"/><rect x="1152" y="216" width="96" height="324"/><rect x="960" y="20" width="900" height="600" fill="#eee"/><path d="M0 600H1900" stroke="none" fill="none"/></svg>
+      <div style="position:absolute;left:1500px;top:950px;width:200px;height:60px;background:teal"></div>`));
+    expect(has(print, [0.05, 0.05, 0.15, 0.11])).toBe(true); // the words of the title
+    expect(has(print, [0.4, 0.05, 0.9, 0.11])).toBe(false); // its box goes on, its words don't
+    expect(has(print, [0.28, 0.46, 0.34, 0.54])).toBe(true); // on the line
+    expect(has(print, [0.12, 0.25, 0.25, 0.4])).toBe(false); // beside it, in the box around it
+    expect(has(print, [0.61, 0.45, 0.64, 0.6])).toBe(true); // a bar
+    expect(has(print, [0.7, 0.3, 0.9, 0.7])).toBe(false); // the panel the bar stands on
+    expect(has(print, [0.79, 0.89, 0.88, 0.93])).toBe(true); // a filled box without words
+    expect(has(print, [0.1, 0.74, 0.45, 0.78])).toBe(false); // a line nobody can see
+  });
+
+  it("is sent again when the slide changes, and the page that asks again gets it again", async () => {
+    await printOf(whole('<p style="margin:60px">Words</p><div id="later" style="position:absolute;left:900px;top:700px;width:300px;height:200px"></div>'));
+    const before = await bench((b) => b.prints.length);
+    await list();
+    expect(await bench((b) => b.prints.length)).toBe(before + 1);
+    await frameOf().evaluate(() => { document.getElementById("later")!.style.background = "teal"; });
+    await page.waitForFunction((n) => (window as unknown as Win).bench.prints.length > n, before + 1, { timeout: 3000 });
+    expect(has(await bench((b) => b.prints.at(-1)!), [0.48, 0.66, 0.6, 0.8])).toBe(true);
+  });
+
+  it("a question asked while the slide is still loading is answered all the same", async () => {
+    const found = await page.evaluate(async (html) => {
+      const { bench } = window as unknown as Win;
+      const before = document.querySelector("iframe");
+      bench.show({ html });
+      while (document.querySelector("iframe") === before || !document.querySelector("iframe")) await new Promise((done) => setTimeout(done));
+      if (bench.reports) throw new Error("It has loaded already, so this shows nothing.");
+      return bench.targets();
+    }, SHORT.concept_diagram);
+    expect(found?.length).toBeGreaterThan(3);
   });
 });

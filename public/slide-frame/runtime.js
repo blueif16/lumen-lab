@@ -1273,6 +1273,59 @@
     return list.map(({ n, kind, text, r }) => ({ n, kind, text, bbox: bboxOf(r) }));
   }
 
+  /**
+   * Where the slide has something on it: each line of words, and drawing, which mostly has no words and so isn't on the list.
+   * A coarse map, row by row, "1" where there is some. Only for keeping the companion's bubble off it.
+   */
+  const PRINT = { columns: 96, rows: 54 }; // as in lib/slide-kit/messages.ts
+  const SHAPES = "path, rect, circle, ellipse, line, polyline, polygon";
+  function findPrint() {
+    const cells = new Uint8Array(PRINT.columns * PRINT.rows);
+    const size = W / PRINT.columns;
+    const dot = (x, y) => { if (x >= 0 && y >= 0 && x < W && y < H) cells[Math.floor(y / size) * PRINT.columns + Math.floor(x / size)] = 1; };
+    const fill = (r) => {
+      for (let y = Math.max(0, r.top); y < Math.min(H, r.bottom); y += size / 2) for (let x = Math.max(0, r.left); x < Math.min(W, r.right); x += size / 2) dot(x, y);
+      dot(r.right - 0.5, r.bottom - 0.5);
+    };
+    let left = 12000; // points, so that a map with a coastline doesn't hold up the slide
+    const along = (el) => {
+      const matrix = el.getScreenCTM();
+      const length = el.getTotalLength();
+      const count = Math.min(left, 600, Math.ceil((length * Math.hypot(matrix.a, matrix.b)) / (size * 0.7)));
+      for (let i = 0; i <= count; i++) {
+        const { x, y } = el.getPointAtLength((length * i) / count).matrixTransform(matrix);
+        dot(x, y);
+      }
+      left -= count;
+    };
+    const shows = (el) => !el.checkVisibility || el.checkVisibility({ opacityProperty: true, visibilityProperty: true });
+    for (const el of all("body *")) {
+      const r = el.getBoundingClientRect();
+      if (r.right <= 0 || r.bottom <= 0 || r.left >= W || r.top >= H || (r.width < 1 && r.height < 1)) continue;
+      if (el.ownerSVGElement) {
+        if (el.matches("text") && shows(el) && el.textContent.trim()) fill(r);
+        if (!el.matches(`${SHAPES}, image, use`) || el.closest("defs, marker, clipPath, mask, pattern, symbol") || !shows(el)) continue;
+        if (el.matches("image, use")) { if (share(r) < 0.25) fill(r); continue; }
+        const style = getComputedStyle(el);
+        const filled = alphaOf(style.fill) > 0 && !el.matches("line, polyline");
+        if (!filled && !alphaOf(style.stroke)) continue;
+        // A large shape is a panel with something on it, so only its edge counts.
+        if (filled && share(r) < 0.02) fill(r); else if (share(r) < 0.9 && left > 0) along(el);
+      } else if (el.matches("img, canvas, video")) {
+        if (share(r) < 0.9 && shows(el)) fill(r);
+      } else if (share(r) < 0.25 && !el.matches("svg, script, style") && !el.textContent.trim() && !el.querySelector("svg, img, canvas, video") && isFilled(el) && shows(el)) fill(r);
+    }
+    for (const piece of pieces(document.body)) for (const r of rectsOf(piece)) fill(r);
+    return cells.join("");
+  }
+  let printed = null;
+  function tellPrint() {
+    let print = null;
+    guarded(() => atRest(() => (print = findPrint())));
+    if (print !== null && print !== printed) send("print", { print });
+    printed = print;
+  }
+
   /** The smallest thing under this point. */
   function numberAt(list, x, y) {
     const size = ({ bbox: [x0, y0, x1, y1] }) => (x1 - x0) * (y1 - y0);
@@ -1285,6 +1338,8 @@
     await ready;
     const targets = listTargets();
     told = JSON.stringify(targets);
+    printed = null; // a page that asks again has forgotten
+    tellPrint();
     send("targets", { id, targets });
     watchTargets();
   }
@@ -1300,6 +1355,7 @@
     const look = () => {
       due = false;
       if (!interactive) return;
+      tellPrint();
       const targets = listTargets();
       const now = JSON.stringify(targets);
       // A slide that never stops moving without changing anything gets looked at less and less.

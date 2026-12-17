@@ -36,6 +36,8 @@ export interface LoopState {
   places: Record<string, LessonPlace>;
   /** What can be pointed at on each slide, as its frame last said. */
   targets: Record<string, FrameTarget[]>;
+  /** What the lessons were written from: every list that went to the server, so a step's thing is known by its place too. */
+  told: Record<string, FrameTarget[]>;
   /** One of this slide's steps is showing. false: nothing has begun here on this visit. */
   playing: boolean;
   wants: Wants | null;
@@ -68,13 +70,20 @@ export interface LoopState {
 }
 
 export const initialLoop: LoopState = {
-  teaching: true, nodeId: null, lessons: {}, seen: {}, places: {}, targets: {}, playing: false, wants: null, reply: null, row: 0, paused: false, handsOn: false,
+  teaching: true, nodeId: null, lessons: {}, seen: {}, places: {}, targets: {}, told: {}, playing: false, wants: null, reply: null, row: 0, paused: false, handsOn: false,
   boxed: false, away: false, stayed: false, late: false, finished: [], behind: {}, resumes: false, ended: false, outbox: [],
 };
 
 /** Kept in the browser: the moves the server doesn't have yet, and which steps were seen, which the server doesn't say. */
-export type LoopMemory = Pick<LoopState, "seen" | "outbox">;
-export const memoryOf = ({ seen, outbox }: LoopState): LoopMemory => ({ seen, outbox });
+export type LoopMemory = Pick<LoopState, "seen" | "outbox"> & Partial<Pick<LoopState, "told">>;
+export function memoryOf({ seen, outbox, told, lessons }: LoopState): LoopMemory {
+  // Only what the steps refer to, and whatever could be taken for it.
+  const needed = Object.entries(told).map(([id, list]) => {
+    const texts = new Set(lessons[id]?.steps.flatMap((s) => s.anchors.map((a) => plain(a.text))));
+    return [id, list.filter((t) => texts.has(plain(t.text)))];
+  });
+  return { seen, outbox, told: Object.fromEntries(needed) };
+}
 
 export type LoopAction =
   /* the student */
@@ -99,6 +108,8 @@ export type LoopAction =
   | { type: "stayed"; nodeId: string }
   | { type: "late"; nodeId: string }
   | { type: "targets"; nodeId: string; targets: FrameTarget[] }
+  /** This list is on its way to the server, and steps will be written from it. */
+  | { type: "told"; nodeId: string; targets: FrameTarget[] }
   /* lessons */
   /** A whole lesson, or one that has just been started. */
   | { type: "lesson"; lesson: Lesson }
@@ -208,12 +219,36 @@ export function stayMs(s: LoopState): number | null {
 /* ---------- pointing ---------- */
 
 const plain = (text: string) => text.replace(/\s+/g, " ").trim();
+const noDigits = (text: string) => plain(text).replace(/\d+([.,]\d+)*/g, "0");
 
-/** The thing a number stood for when the step was written, if it's still on the slide. It never settles for something else. */
-export function findTarget(step: Pick<LessonStep, "anchors">, n: number | null, targets: FrameTarget[]): FrameTarget | null {
+/** In the same place: each covers at least half of the smaller one, and neither is the panel the other one lies on. */
+function isThere({ bbox: a }: FrameTarget, { bbox: b }: FrameTarget): boolean {
+  const size = ([x0, y0, x1, y1]: FrameTarget["bbox"]) => (x1 - x0) * (y1 - y0);
+  const both = Math.max(0, Math.min(a[2], b[2]) - Math.max(a[0], b[0])) * Math.max(0, Math.min(a[3], b[3]) - Math.max(a[1], b[1]));
+  return both > 0 && both >= Math.min(size(a), size(b)) * 0.5 && both >= Math.max(size(a), size(b)) * 0.2;
+}
+
+/**
+ * The thing a number stood for when the step was written, if it's still on the slide. It never settles for something else.
+ * told: the lists that steps on this slide were written from. After a reload in another browser there are none.
+ */
+export function findTarget(step: Pick<LessonStep, "anchors">, n: number | null, all: FrameTarget[], told: FrameTarget[] = []): FrameTarget | null {
   const anchor = n === null ? undefined : step.anchors.find((a) => a.n === n);
   if (!anchor) return null;
   const text = plain(anchor.text);
+  const alikeThen = told.filter((t) => t.kind === anchor.kind && plain(t.text) === text);
+  const then = alikeThen.find((t) => t.n === n);
+  // Others that said the same then, and still do, aren't the one that was meant.
+  const others = then ? alikeThen.filter((t) => !isThere(t, then)) : [];
+  const targets = all.filter((t) => !(plain(t.text) === text && others.some((o) => isThere(t, o))));
+  if (then) {
+    const here = targets.filter((t) => t.kind === anchor.kind && isThere(t, then));
+    const still = here.find((t) => plain(t.text) === text);
+    if (still) return still;
+    // A number that was running when the list was made: it stands where it stood, and says something else now.
+    const ran = here.filter((t) => noDigits(t.text) === noDigits(text));
+    if (ran.length === 1 && !targets.some((t) => t.kind === anchor.kind && plain(t.text) === text)) return ran[0];
+  }
   const same = targets.filter((t) => t.kind === anchor.kind && plain(t.text) === text);
   const exact = same.find((t) => t.n === n);
   if (exact) return exact;
@@ -221,25 +256,31 @@ export function findTarget(step: Pick<LessonStep, "anchors">, n: number | null, 
   // The same words twice, and neither where it was: nobody can say which one was meant.
   if (same.length) return same.length === 1 ? same[0] : null;
   const alike = targets.filter((t) => plain(t.text) === text);
-  return alike.length === 1 ? alike[0] : null;
+  if (alike.length) return alike.length === 1 ? alike[0] : null;
+  // A counter runs on the slide: the same words with other digits. A few words are enough when it's also where it was. When the
+  // slide has built itself up and the numbers have moved on, it takes a whole phrase: "Layer 2" isn't "Layer 1".
+  const counts = targets.filter((t) => t.kind === anchor.kind && noDigits(t.text) === noDigits(text));
+  if (counts.length !== 1) return null;
+  const letters = text.match(/\p{L}/gu)?.length ?? 0;
+  return letters >= (counts[0].n === n ? 3 : 12) ? counts[0] : null;
 }
 
 export interface Aim { move: Move; at: FrameTarget | null; to: FrameTarget | null }
 const NOWHERE: Aim = { move: "none", at: null, to: null };
 
 /** What the companion does over the slide during a step, with everything checked against what is really there. */
-export function aimOf(step: LessonStep, targets: FrameTarget[] | undefined): Aim {
+export function aimOf(step: LessonStep, targets: FrameTarget[] | undefined, told?: FrameTarget[]): Aim {
   if (step.move === "none" || !targets) return NOWHERE;
-  const at = findTarget(step, step.at, targets);
+  const at = findTarget(step, step.at, targets, told);
   if (!at) return NOWHERE;
   if (step.move !== "trace") return { move: step.move, at, to: null };
-  const to = findTarget(step, step.to, targets);
+  const to = findTarget(step, step.to, targets, told);
   return to && to.n !== at.n ? { move: "trace", at, to } : { move: "point", at, to: null };
 }
 
 /** Is the tapped thing what the step asked for? A label inside the drawing that was meant is part of it. null: what it asked for is gone. */
-export function checkTap(step: LessonStep, targets: FrameTarget[], n: number | null): boolean | null {
-  const wanted = step.check && findTarget(step, step.check.n, targets);
+export function checkTap(step: LessonStep, targets: FrameTarget[], n: number | null, told?: FrameTarget[]): boolean | null {
+  const wanted = step.check && findTarget(step, step.check.n, targets, told);
   if (!wanted) return null;
   const hit = targets.find((t) => t.n === n);
   if (!hit) return false;
@@ -252,7 +293,7 @@ export function checkTap(step: LessonStep, targets: FrameTarget[], n: number | n
 /** The current step waits for a tap on one particular thing, and that thing is there. */
 export function isAsking(s: LoopState): boolean {
   const step = currentStep(s);
-  return !!step && !!s.nodeId && step.pace === "click" && s.reply !== "right" && checkTap(step, s.targets[s.nodeId] ?? [], null) !== null;
+  return !!step && !!s.nodeId && step.pace === "click" && s.reply !== "right" && checkTap(step, s.targets[s.nodeId] ?? [], null, s.told[s.nodeId]) !== null;
 }
 
 export type TapMeaning =
@@ -388,7 +429,7 @@ function show(s: LoopState, step: LessonStep, by: Extract<TrailEvent, { type: "s
     paused: by === "back" || by === "resume",
     handsOn: false,
   };
-  const target = aimOf(step, s.targets[nodeId]).at?.bbox ?? null;
+  const target = aimOf(step, s.targets[nodeId], s.told[nodeId]).at?.bbox ?? null;
   return emit(next, [{ type: "step", nodeId, lessonId, stepId: step.id, at: c.now, by, target }], place);
 }
 
@@ -531,7 +572,7 @@ export function loop(s: LoopState, a: LoopAction, c: LoopContext): LoopState {
     case "tap": {
       const step = currentStep(s);
       if (!step || !s.nodeId || !isAsking(s)) return s;
-      const right = checkTap(step, s.targets[s.nodeId], a.n) === true;
+      const right = checkTap(step, s.targets[s.nodeId], a.n, s.told[s.nodeId]) === true;
       const spot = { nodeId: s.nodeId, lessonId: s.lessons[s.nodeId].id, stepId: step.id, at: c.now };
       return emit({ ...s, reply: right ? "right" : "wrong", paused: false }, [{ type: "tapped", ...spot, n: a.n, right }], s.places[s.nodeId]);
     }
@@ -558,6 +599,12 @@ export function loop(s: LoopState, a: LoopAction, c: LoopContext): LoopState {
       return a.nodeId === s.nodeId && standing(s, c) === "thinking" ? { ...s, late: true, wants: null } : s;
     case "targets":
       return seeTargets(s, a.nodeId, a.targets);
+    case "told": {
+      const list = s.told[a.nodeId] ?? [];
+      const isNew = (t: FrameTarget) => !list.some((o) => o.n === t.n && o.kind === t.kind && o.text === t.text && isThere(o, t));
+      const added = a.targets.filter(isNew);
+      return added.length ? { ...s, told: { ...s.told, [a.nodeId]: [...list, ...added] } } : s;
+    }
 
     case "lesson":
       return settle(putLesson(s, a.lesson), c);
@@ -583,7 +630,7 @@ function open(s: LoopState, a: Extract<LoopAction, { type: "opened" }>, c: LoopC
   // What the server doesn't have yet is newer than what it has.
   const places: LoopState["places"] = Object.fromEntries(a.places.map((p) => [p.nodeId, p]));
   for (const { place } of outbox) if (place) places[place.nodeId] = place;
-  let next: LoopState = { ...initialLoop, teaching: a.teaching, places, seen: { ...a.memory?.seen }, outbox, boxed: s.boxed, away: s.away, targets: s.targets };
+  let next: LoopState = { ...initialLoop, teaching: a.teaching, places, seen: { ...a.memory?.seen }, outbox, boxed: s.boxed, away: s.away, targets: s.targets, told: { ...a.memory?.told, ...s.told } };
   for (const lesson of a.lessons) if (lesson.status !== "failed") next = setLesson(next, lesson);
   if (a.teaching && a.nodeId && a.fresh) return arrive(next, a.nodeId, "arrive", c);
   return { ...next, nodeId: a.nodeId, resumes: a.teaching && !!a.nodeId };
@@ -596,7 +643,7 @@ function seeTargets(s: LoopState, nodeId: string, targets: FrameTarget[]): LoopS
   const event = last?.events.at(-1);
   const step = currentStep(next);
   if (!last || !step || event?.type !== "step" || event.nodeId !== nodeId || event.stepId !== step.id || event.target) return next;
-  const target = aimOf(step, targets).at?.bbox ?? null;
+  const target = aimOf(step, targets, s.told[nodeId]).at?.bbox ?? null;
   return target ? { ...next, outbox: [...s.outbox.slice(0, -1), { ...last, events: [...last.events.slice(0, -1), { ...event, target }] }] } : next;
 }
 
