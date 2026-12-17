@@ -147,6 +147,13 @@ export function appendPath(sessionId: string, line: string) {
   db.update(sessions).set({ p2: sql`${sessions.p2} || ${line}` }).where(eq(sessions.id, sessionId)).run();
 }
 
+/** Takes back the last line that says exactly this. What comes before it stays in the cache, and that is nearly everything. */
+export function takeFromPath(sessionId: string, line: string) {
+  const { p2 } = getSession(sessionId);
+  const at = p2.lastIndexOf(line);
+  if (at >= 0) db.update(sessions).set({ p2: p2.slice(0, at) + p2.slice(at + line.length) }).where(eq(sessions.id, sessionId)).run();
+}
+
 export interface NewBranch {
   sessionId: string;
   parent: NodeRow;
@@ -204,7 +211,7 @@ const WARM_MS = 10 * 60_000;
 /**
  * Puts the session's prompt into the cache before the first question, under a few keys, and keeps the key that answers
  * fastest. A key decides which machine gets the calls, and about half of them are twice as far away: measured Dec 15 over
- * 16 keys, the first word took 0.7 s or 1.4 s, and a key kept its speed. A typed question waits for two calls in a row.
+ * 16 keys, the first word took 0.7 s or 1.4 s, and a key kept its speed.
  * Nobody waits for this, and it may fail.
  */
 function warmUp(session: SessionRow) {

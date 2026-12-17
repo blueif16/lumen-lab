@@ -3,17 +3,19 @@ import { and, eq } from "drizzle-orm";
 import { db, events, nodes } from "../db";
 import { isGame } from "../formats";
 import { newId } from "../ids";
-import { changeUser, lessonUser, reviewUser, type LessonSlide, type Pictured } from "../prompts/build";
+import { getPrefs } from "../prefs";
+import { lessonUser, reviewUser, type LessonSlide } from "../prompts/build";
 import { affinityKey, getSession, readyNode, systemFor, type NodeRow, type SessionRow } from "../sessions";
-import type { AskEvent, Lesson, LessonRequest, LessonStep, LessonStreamEvent, Target } from "../types";
+import type { Lesson, LessonRequest, LessonStep, LessonStreamEvent, Target } from "../types";
+import { playable, type Doing } from "./acts";
 import type { AgentContext } from "./context";
-import { writeSteps, type NewStep } from "./lesson";
-import { changedBy, currentLesson, lastRound, saveLesson, seenSteps, stepIds } from "./lesson-store";
+import { writeSteps, type Ahead, type NewStep } from "./lesson";
+import { changedBy, currentLesson, lastRound, saveLesson, seenSteps, stepIds, type SoFar } from "./lesson-store";
 
 const MAX_STEPS = 8;
 /** On a quiz or game: what it's about and what to do. */
 const MAX_GAME_STEPS = 2;
-/** What a question adds, and what is said about a game that was played. */
+/** What is said about a game that was played. */
 const MAX_ADDED = 4;
 
 type Tell = (e: LessonStreamEvent) => void;
@@ -93,6 +95,7 @@ function write(
   const all: Tell = (e) => [...writer.listeners].forEach((l) => l(e));
   const isNew = start.version === 1;
   const nextId = stepIds(start.id);
+  const { off } = getPrefs(); // a lesson can ask and offer, but only a question starts a slide or leads to another one
   const set = (lesson: Lesson) => {
     const first = !writer.lesson;
     writer.lesson = lesson;
@@ -101,7 +104,7 @@ function write(
   };
   if (isNew) set(start);
   const onStep = (written: NewStep) => {
-    const step: LessonStep = { id: nextId(), detour: false, ...written };
+    const step: LessonStep = { id: nextId(), detour: false, ...playable(written, { isOn: (f) => !off.includes(f) }) };
     set({ ...(writer.lesson ?? start), steps: [...(writer.lesson ?? start).steps, step] });
     all({ type: "lesson.step", lessonId: start.id, step });
   };
@@ -141,7 +144,7 @@ function whatComesNext(node: NodeRow): string | null {
   return from ? `back to Slide ${from.label}: ${from.title}, where the lesson goes on` : null;
 }
 
-function aboutSlide(node: NodeRow): LessonSlide {
+export function aboutSlide(node: NodeRow): LessonSlide {
   const ask = node.eventId ? db.select({ ask: events.ask }).from(events).where(eq(events.id, node.eventId)).get()?.ask : undefined;
   return {
     label: node.label, title: node.title, next: whatComesNext(node),
@@ -152,66 +155,25 @@ function aboutSlide(node: NodeRow): LessonSlide {
 
 /* ---------- a question changes the lesson ---------- */
 
-/** The lesson a question was asked in, and the step they were on. null when the teaching was off or hadn't started there. */
-export function askedDuring(ask: AskEvent): { lesson: Lesson; step: LessonStep } | null {
-  const lesson = ask.lesson ? currentLesson(ask.nodeId) : null;
-  const step = lesson?.id === ask.lesson?.lessonId && lesson?.steps.find((s) => s.id === ask.lesson!.stepId);
-  return lesson && step ? { lesson, step } : null;
-}
-
-export interface ShowRequest {
-  session: SessionRow;
-  node: NodeRow;
-  ask: AskEvent;
-  targets: Target[];
-  eventId: string;
-  brief: string;
-  selectionText: string;
-  studentQuestion: string;
-  pictured: Pictured;
-  ctx: AgentContext;
-}
-
 /**
- * Adds steps after the one the student is on. Steps still to come that these make needless go, and sometimes new ones take
- * the place of all of them. null when nothing usable came back: then the lesson stays as it was.
+ * Takes out the steps still to come that an answer has made needless, or puts new ones in place of all of them. `asked`: where
+ * the question found them. null when nothing changes, or when the lesson wasn't there as a whole yet.
  */
-export async function showOnSlide(r: ShowRequest): Promise<{ lesson: Lesson; after: string; added: LessonStep[] } | null> {
-  await writers.get(r.node.id)?.done;
-  const asked = askedDuring(r.ask);
-  if (!asked) return null;
-  const seen = () => seenSteps(r.session.id, asked.lesson).add(asked.step.id);
-  const at = asked.lesson.steps.indexOf(asked.step);
-  const ahead = asked.lesson.steps.slice(at + 1).filter((s) => !seen().has(s.id));
-
-  const added: NewStep[] = [];
-  const playing = isGame(r.node.template) && !lastRound(r.session.id, r.node.id);
-  const { said, rest } = await r.ctx.gate(() => writeSteps(r.ctx.call, {
-    role: "lesson_change", label: r.node.label, max: MAX_ADDED, rules: { targets: r.targets, playing },
-    user: changeUser({
-      ...aboutSlide(r.node), targets: r.targets, playing, brief: r.brief, selectionText: r.selectionText, studentQuestion: r.studentQuestion,
-      pictured: r.pictured, before: asked.lesson.steps.slice(0, at), current: asked.step, ahead,
-    }),
-  }, (step) => added.push(step)));
-  // "Bring them back" sometimes comes out as a copy of the step they come back to.
-  const copied = (s: NewStep) => [...ahead, ...rest].some((next) => next.say === s.say);
-  const fresh = added.filter((s) => !copied(s));
-  if (!fresh.length) return null;
-
-  // From here on nothing waits, so two questions about the same slide can't overwrite each other. The lesson may have moved
-  // on since the call began: whatever the student has seen by now, or the model wasn't shown, stays.
-  const now = currentLesson(r.node.id)!;
-  const nextId = stepIds(now.id);
-  const make = (detour: boolean) => (s: NewStep): LessonStep => ({ id: nextId(), detour, ...s });
-  const i = now.steps.findIndex((s) => s.id === asked.step.id);
+export function changeAhead(sessionId: string, eventId: string, asked: SoFar, { said, rest }: Ahead, isOn: Doing["isOn"]): { lesson: Lesson; after: string } | null {
+  const { after, ahead } = asked;
+  const now = asked.lesson && currentLesson(asked.lesson.nodeId);
+  if (!after || !ahead.length || now?.status !== "ready" || asked.lesson?.status !== "ready" || now.id !== asked.lesson.id) return null;
   // The last step leads on to the next slide, so only a new ending can take its place.
-  const over = rest.length ? ahead : ahead.filter((s) => said.includes(s.id) && s !== asked.lesson.steps.at(-1));
-  const gone = new Set(over.filter((s) => !seen().has(s.id)).map((s) => s.id));
-  const detour = fresh.map(make(true));
+  const over = rest.length ? ahead : ahead.filter((s) => said.includes(s.id) && s.id !== now.steps.at(-1)!.id);
+  // The student may have moved on since the call began. Whatever they've seen by now stays.
+  const seen = seenSteps(sessionId, now).add(after);
+  const gone = new Set(over.filter((s) => !seen.has(s.id)).map((s) => s.id));
+  if (!gone.size && !rest.length) return null;
+  const nextId = stepIds(now.id);
   const lesson: Lesson = {
-    ...now, version: now.version + 1, status: "ready",
-    steps: [...now.steps.slice(0, i + 1), ...detour, ...now.steps.slice(i + 1).filter((s) => !gone.has(s.id)), ...rest.map(make(false))],
+    ...now, version: now.version + 1,
+    steps: [...now.steps.filter((s) => !gone.has(s.id)), ...rest.map((s): LessonStep => ({ id: nextId(), detour: false, ...playable(s, { isOn }) }))],
   };
-  saveLesson(r.session.id, lesson, r.eventId);
-  return { lesson, after: asked.step.id, added: detour };
+  saveLesson(sessionId, lesson, eventId);
+  return { lesson, after };
 }

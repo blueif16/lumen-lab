@@ -6,9 +6,7 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { PRESET_OUTPUT, type PresetOutput } from "../../lib/interactions";
 import type { AskEvent, AskStreamEvent, Preset, RepairRequest, TreeNode } from "../../lib/types";
 import { biology } from "./courses";
-import {
-  answerAction, buildFromHandoff, fake, handoff, planJson, slideHtml, slidePlan, slidesAction, tick,
-} from "./fake-model";
+import { buildFromHandoff, fake, handoff, liveJson, making, say, slideHtml, tick } from "./fake-model";
 
 process.env.LEARNEASE_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "learnease-orch-"));
 vi.mock("../../lib/fireworks", () => import("./fake-model"));
@@ -21,6 +19,7 @@ const { savePack } = await import("../../lib/ingest/pack");
 const { SLIDE_TEMPLATES_MD } = await import("../../lib/slide-kit/templates");
 const lib = await import("../../lib/sessions");
 const { promoteAnswer, repairNode, shapesUnder, startAsk } = await import("../../lib/orchestrator");
+const askRoute = (await import("../../app/api/sessions/[id]/ask/route")).POST;
 
 let sessionId = "";
 let trunk: TreeNode[] = [];
@@ -50,7 +49,7 @@ beforeEach(async () => {
   fake.calls = [];
   fake.peak = 0;
   fake.script.slide_builder = buildFromHandoff;
-  fake.script.answer = () => "Because water follows the solute.\n\nFrom slide 3";
+  fake.script.live = () => liveJson([say("Because water follows the solute.")]);
 });
 
 describe("sessions", () => {
@@ -63,10 +62,9 @@ describe("sessions", () => {
     const warmups = fake.of("warmup").map((c) => c.affinityKey);
     expect(warmups).toHaveLength(8);
     expect(new Set(warmups).size).toBe(4);
-    fake.script.router = () => planJson("x", answerAction());
     await startAsk(s.id, ask({ nodeId: s.nodes[0].id }), () => {}).finished;
-    expect(fake.of("router")[0].system).toBe(fake.of("warmup")[0].system);
-    expect(fake.of("router")[0].affinityKey).toBe(`bio:${s.id}`);
+    expect(fake.of("live")[0].system).toBe(fake.of("warmup")[0].system);
+    expect(fake.of("live")[0].affinityKey).toBe(`bio:${s.id}`);
   });
 
   it("keeps the cache key that answers fastest, for every call, and the first one when none can be timed", async () => {
@@ -74,9 +72,9 @@ describe("sessions", () => {
     fake.totalMs = (o) => slow[Number(o.affinityKey.split(":")[2] ?? 0)];
     const s = lib.createSession("bio");
     await lib.warmedUp(s.id);
-    fake.script.router = () => planJson("x", answerAction());
+    fake.script.live = () => liveJson([making("A")]);
     await startAsk(s.id, ask({ nodeId: s.nodes[0].id }), () => {}).finished;
-    for (const role of ["router", "answer"] as const) expect(fake.of(role).at(-1)!.affinityKey).toBe(`bio:${s.id}:2`);
+    for (const role of ["live", "slide_builder"] as const) expect(fake.of(role).at(-1)!.affinityKey).toBe(`bio:${s.id}:2`);
 
     silent();
     fake.script.warmup = () => new Error("down");
@@ -121,7 +119,6 @@ describe("sessions", () => {
 
   it("gives back every question, oldest first, also one that only built slides", async () => {
     expect(view().asks).toEqual([]);
-    fake.script.router = () => planJson("x", answerAction());
     const one = await run({ preset: "quiz", question: null });
     const two = await run({ nodeId: trunk[0].id, question: "And this?", source: "chat", selection: { kind: "text", bbox: null, text: "cytoplasm" } });
     const asks = [
@@ -148,105 +145,193 @@ describe("sessions", () => {
 });
 
 describe("one question", () => {
-  it("streams in the agreed order and saves everything", async () => {
-    fake.script.router = () => planJson("Two things", answerAction("b", 60), slidesAction(slidePlan("a", "First"), slidePlan("b", "Second")));
+  it("is one call, and streams in the order the page expects", async () => {
+    fake.script.live = () => liveJson([say("First this."), say("Then that."), making("A")]);
     const { seen, types, eventId } = await run();
-    expect(types.slice(0, 2)).toEqual(["accepted", "status"]);
-    expect(types.at(-1)).toBe("done");
-    for (const type of ["accepted", "status", "plan", "done"]) expect(types.filter((t) => t === type)).toHaveLength(1);
-    expect(at(types, "answer.started")).toBeLessThan(at(types, "answer.delta"));
-    expect(types.lastIndexOf("answer.delta")).toBeLessThan(at(types, "answer.done"));
-    expect(at(types, "slide.started")).toBeLessThan(at(types, "slide.ready"));
-    expect(at(types, "answer.started")).toBeLessThan(at(types, "plan"));
-
-    const text = seen.flatMap((e) => (e.type === "answer.delta" ? [e.text] : [])).join("");
-    const node = view().nodes.find((n) => n.id === trunk[2].id)!;
-    expect(node.answers).toMatchObject([{ text, status: "ready", eventId, question: "Why?" }]);
-    expect(branches().map((n) => [n.label, n.title, n.status, n.parentId])).toEqual([
-      ["3.a", "First", "ready", trunk[2].id], ["3.b", "Second", "ready", trunk[2].id],
+    expect(types).toEqual([
+      "accepted", "lesson.started", "lesson.step", "answer.started", "answer.delta", "lesson.step", "answer.delta",
+      "slide.started", "lesson.step", "answer.delta", "lesson.ready", "answer.done", "slide.ready", "done",
     ]);
-    expect(branches()[0]).toMatchObject({
-      html: '<section class="concept_bullets" data-slide><h1>First</h1><p>Body of First.</p>\n</section>', summary: "First in one line.",
+    expect(fake.calls.map((c) => c.role)).toEqual(["live", "slide_builder"]);
+
+    // The steps are a lesson of their own beside the slide's, and the transcript says the same.
+    const [aside] = view().lessons!;
+    const made = branches()[0];
+    expect(aside).toMatchObject({ nodeId: trunk[2].id, aside: { eventId, after: null }, version: 1, status: "ready" });
+    expect(aside.steps.map((x) => x.id)).toEqual([1, 2, 3].map((n) => `${aside.id}.${n}`));
+    expect(aside.steps[2].act).toEqual({ type: "make", nodeId: made.id });
+    expect(seen.findLast((e) => e.type === "lesson.ready")).toEqual({ type: "lesson.ready", lesson: aside });
+    const text = "First this.\n\nThen that.\n\nI'll make A.";
+    expect(seen.flatMap((e) => (e.type === "answer.delta" ? [e.text] : [])).join("")).toBe(text);
+    expect(view().nodes[2].answers).toMatchObject([{ text, status: "ready", eventId, question: "Why?" }]);
+    expect(made).toMatchObject({
+      label: "3.a", title: "A", status: "ready", parentId: trunk[2].id, template: "concept_bullets", summary: "A in one line.",
+      html: '<section class="concept_bullets" data-slide><h1>A</h1><p>Body of A.</p>\n</section>',
     });
-    const saved = db.select().from(events).where(eq(events.id, eventId)).get()!;
-    expect(saved.plan?.actions).toHaveLength(2);
-    expect(saved.timings).toMatchObject({ repairs: 0, fallbacks: 0, planSource: "model", slideReadyMs: [expect.any(Number), expect.any(Number)] });
+    expect(db.select().from(events).where(eq(events.id, eventId)).get()!.timings).toMatchObject({ repairs: 0, fallbacks: 0, slideReadyMs: [expect.any(Number)] });
   });
 
-  it("starts an agent while the router is still writing", async () => {
-    const plan = planJson("x", answerAction(), slidesAction(slidePlan("a", "A")));
-    fake.script.router = () => ({ text: plan, chunk: 5 });
-    let answerWasRunning = false;
-    await run({}, (e) => { if (e.type === "slide.started") answerWasRunning = fake.of("answer").length === 1; });
-    expect(answerWasRunning).toBe(true);
+  it("shows a step and starts a slide while the reply is still being written", async () => {
+    fake.script.live = () => liveJson([say("One."), making("A"), say("Two.")]);
+    const open: string[] = [];
+    await run({}, (e) => { if (fake.inFlight === 1 && fake.calls.length === 1) open.push(e.type); });
+    expect(open.slice(0, 2)).toEqual(["lesson.started", "lesson.step"]);
+    expect(open.at(-1)).toBe("slide.started");
   });
 
-  it("builds independent slides side by side, with at most four calls at once", async () => {
-    fake.script.router = () => planJson("x", answerAction(), slidesAction(slidePlan("a", "A"), slidePlan("b", "B"), slidePlan("c", "C")));
-    // Each call stays open until all four are, however busy the machine is.
-    const together = async () => { for (let i = 0; i < 200 && fake.peak < 4; i++) await tick(10); };
-    fake.script.slide_builder = async (o) => { await together(); return buildFromHandoff(o); };
-    fake.script.answer = async () => { await together(); return "Yes."; };
-    const { eventId } = await run();
-    expect(fake.peak).toBe(4);
-    expect(db.select().from(events).where(eq(events.id, eventId)).get()!.timings).toMatchObject({ parallelism: 4 });
+  it("makes three slides at most, side by side, and keeps the sentence of one too many", async () => {
+    fake.script.live = () => liveJson(["A", "B", "C", "D"].map((t) => making(t)));
+    // Each call stays open until all three are, however busy the machine is.
+    fake.script.slide_builder = async (o) => { for (let i = 0; i < 200 && fake.peak < 3; i++) await tick(10); return buildFromHandoff(o); };
+    await run();
+    expect(fake.peak).toBeGreaterThanOrEqual(3);
+    expect(branches().map((n) => [n.label, n.title, n.status])).toEqual([["3.a", "A", "ready"], ["3.b", "B", "ready"], ["3.c", "C", "ready"]]);
+    expect(JSON.parse(JSON.stringify(fake.of("slide_builder").map((c) => handoff(c).siblingTitles)))).toEqual([[], ["A"], ["A", "B"]]);
+    const steps = view().lessons![0].steps;
+    expect(steps[3]).toMatchObject({ say: "I'll make D." });
+    expect(steps[3]).not.toHaveProperty("act");
   });
 
-  it("builds a dependent slide after the one it needs, and tells it what that one shows", async () => {
-    fake.script.router = () => planJson("x", slidesAction(slidePlan("a", "A"), slidePlan("b", "B", "a")));
-    const { seen } = await run();
-    const order = seen.flatMap((e) => (e.type === "slide.ready" ? [e.node.title] : []));
-    expect(order).toEqual(["A", "B"]);
-    const [a, b] = fake.of("slide_builder").map(handoff);
-    expect(a.dependsOnSummary).toBeUndefined();
-    expect(b.dependsOnSummary).toBe("A in one line.");
-    // Both placeholders were there from the start.
-    const types = seen.map((e) => e.type);
-    expect(types.lastIndexOf("slide.started")).toBeLessThan(at(types, "slide.ready"));
-  });
-
-  it("goes on when one part fails, also with a slide that depended on it", async () => {
+  it("goes on when one slide fails", async () => {
     silent();
-    fake.script.router = () => planJson("x", answerAction(), slidesAction(slidePlan("a", "A"), slidePlan("b", "B", "a"), slidePlan("c", "C")));
+    fake.script.live = () => liveJson([say("This."), making("A"), making("B")]);
     fake.script.slide_builder = (o) => (handoff(o).title === "A" ? new Error("timed out") : buildFromHandoff(o));
     const { types } = await run();
     expect(types.filter((t) => t === "slide.failed")).toHaveLength(1);
-    expect(types.filter((t) => t === "slide.ready")).toHaveLength(2);
     expect(types.at(-1)).toBe("done");
-    expect(branches().map((n) => n.status)).toEqual(["failed", "ready", "ready"]);
+    expect(branches().map((n) => n.status)).toEqual(["failed", "ready"]);
     expect(p2()).not.toContain("Slide 3.a");
   });
 
-  it("marks an answer that stops partway as failed and keeps what there is", async () => {
+  it("keeps the steps of an answer that stops partway, and says so", async () => {
     silent();
-    fake.script.router = () => planJson("x", answerAction());
-    fake.script.answer = () => ({ text: "Because wat", status: "truncated" });
-    const { seen } = await run();
-    expect(seen.find((e) => e.type === "answer.done")).toMatchObject({ answer: { status: "failed", text: "Because wat" } });
+    fake.script.live = () => ({ text: liveJson([say("Because."), say("And so.")]).slice(0, 190), status: "truncated" });
+    const { seen, types } = await run();
+    const [aside] = view().lessons!;
+    expect(aside).toMatchObject({ status: "failed", steps: [{ say: "Because." }] });
+    expect(seen.find((e) => e.type === "lesson.failed")).toEqual({ type: "lesson.failed", nodeId: trunk[2].id, lessonId: aside.id });
+    expect(seen.find((e) => e.type === "answer.done")).toMatchObject({ answer: { status: "failed", text: "Because." } });
+    expect(types).not.toContain("error");
+    expect(p2()).toBe("");
+  });
+
+  it("says only that it didn't work when nothing came", async () => {
+    silent();
+    for (const reply of ["Sorry.", new Error("503")]) {
+      fake.script.live = () => reply;
+      expect((await run()).types).toEqual(["accepted", "error", "done"]);
+    }
+    expect(view().lessons).toEqual([]);
+    expect(view().nodes[2].answers).toEqual([]);
   });
 
   it("finishes and saves when the student has left", async () => {
-    fake.script.router = () => planJson("x", answerAction(), slidesAction(slidePlan("a", "A")));
+    fake.script.live = () => liveJson([say("This."), making("A")]);
     await startAsk(sessionId, ask(), (e) => { if (e.type !== "accepted") throw new TypeError("stream closed"); }).finished;
     expect(branches()).toMatchObject([{ status: "ready" }]);
     expect(view().nodes[2].answers).toMatchObject([{ status: "ready" }]);
+    expect(view().lessons).toMatchObject([{ status: "ready" }]);
+  });
+
+  it("goes to a slide that is there, and nowhere else", async () => {
+    const go = (slide: string) => say("It's over there.", { act: { type: "go", slide } });
+    fake.script.live = () => liveJson([go("Slide 2"), go("9"), go("3")]);
+    await run();
+    expect(view().lessons![0].steps.map((x) => x.act)).toEqual([{ type: "go", nodeId: trunk[1].id, stepId: null }, undefined, undefined]);
+  });
+
+  it("is told how it was asked, and that the companion was cut short", async () => {
+    await run({ source: "voice", cut: true });
+    await run({ source: "drop", question: null, selection: { kind: "text", bbox: null, text: "Cell" } });
+    const [voice, drop] = fake.of("live").map(handoff);
+    expect(voice).toMatchObject({ student: expect.stringContaining("out loud"), interrupted: true, question: "Why?" });
+    expect(drop).toMatchObject({ student: expect.stringContaining("said nothing"), selection: { text: "Cell" } });
+    expect(drop).not.toHaveProperty("question");
+    // Nothing was asked yet, so there is nothing to remember.
+    expect(p2().trim().split("\n")).toHaveLength(1);
+  });
+});
+
+describe("a question in place of another", () => {
+  const replacing = async (replaces: string, over: Partial<AskEvent> = {}) => run({ question: "Why does it swell?", replaces, ...over });
+
+  it("takes the first one back, as if it had never been asked", async () => {
+    await run({ question: "Earlier." });
+    const before = p2();
+    fake.script.live = () => liveJson([say("Half a thought."), making("A")]);
+    const first = await run({ question: "Why does" });
+    const made = branches()[0].id;
+    expect(p2()).not.toBe(before);
+    db.update(nodes).set({ status: "failed" }).where(eq(nodes.id, made)).run();
+    fake.script.live = () => liveJson([say("It takes in water.")]);
+    const second = await replacing(first.eventId);
+    expect(view().asks.map((a) => a.question)).toEqual(["Earlier.", "Why does it swell?"]);
+    expect(view().nodes[2].answers.map((a) => a.eventId)).not.toContain(first.eventId);
+    expect(view().lessons!.map((l) => l.aside!.eventId)).toEqual([expect.any(String), second.eventId]);
+    expect(branches()).toEqual([]);
+    expect(p2()).not.toContain("Half a thought");
+    expect(p2().startsWith(before)).toBe(true);
+    expect(fake.of("live").at(-1)!.system).not.toContain("Half a thought");
+  });
+
+  it("stops one that is still being answered: nothing of it is sent or saved any more", async () => {
+    let release = () => {};
+    const held = new Promise<void>((r) => { release = r; });
+    fake.script.live = (o) => (o.user.includes("swell") ? liveJson([say("It takes in water.")]) : held.then(() => liveJson([say("Too late."), making("A")])));
+    const seen: AskStreamEvent[] = [];
+    const first = startAsk(sessionId, ask({ question: "Why does" }), (e) => seen.push(e));
+    await tick();
+    await replacing(first.eventId);
+    expect(fake.of("live")[0].signal!.aborted).toBe(true);
+    release();
+    await first.finished;
+    expect(seen.map((e) => e.type)).toEqual(["accepted", "done"]);
+    expect(view().lessons).toHaveLength(1);
+    expect(branches()).toEqual([]);
+    expect(p2()).not.toContain("Too late");
+  });
+
+  it("keeps a slide that is finished, and can't take back anything of another session", async () => {
+    fake.script.live = () => liveJson([making("A")]);
+    const first = await run();
+    await replacing(first.eventId);
+    expect(branches().filter((n) => n.title === "A")).toHaveLength(2); // the first one, and its own
+    const other = lib.createSession("bio");
+    await startAsk(other.id, ask({ nodeId: other.nodes[0].id, replaces: view().asks[0].eventId }), () => {}).finished;
+    expect(view().asks).toHaveLength(1);
+    await lib.warmedUp(other.id);
+  });
+
+  it("doesn't count as one more question", async () => {
+    const post = (body: AskEvent) => askRoute(new Request("http://x", { method: "POST", body: JSON.stringify(body) }), { params: Promise.resolve({ id: sessionId }) });
+    let last = "";
+    for (let i = 0; i < 12; i++) {
+      const res = await post(ask(last ? { replaces: last } : {}));
+      expect(res.status).toBe(200);
+      last = (await res.text()).match(/"eventId":"(e_\w+)"/)![1];
+    }
+    expect(view().asks).toHaveLength(1);
   });
 });
 
 describe("a button without typed words", () => {
   const presets = Object.entries(PRESET_OUTPUT) as [Preset, PresetOutput][];
 
-  it.each(presets)("%s skips the router and makes what its icon promises", async (preset, output) => {
-    const { seen, types, eventId } = await run({ preset, question: null });
-    expect(fake.of("router")).toHaveLength(0);
-    const part = output.kind === "text" ? "answer" : "slide";
-    expect(types.slice(0, 4)).toEqual(["accepted", "status", `${part}.started`, "plan"]);
-    expect(types.at(-1)).toBe("done");
+  it.each(presets)("%s makes what its icon promises, with one call", async (preset, output) => {
+    const { seen, types } = await run({ preset, question: null });
     expect(fake.calls).toHaveLength(1);
-    expect(handoff(fake.calls[0])).toMatchObject({ parent: "Slide 3", brief: expect.stringMatching(/^The student wants/) });
-    const started = seen.find((e) => e.type === "slide.started");
-    expect(started?.node.template).toBe(output.kind === "slide" ? output.template : undefined);
-    expect(db.select().from(events).where(eq(events.id, eventId)).get()!.timings).toMatchObject({ planSource: "direct" });
+    const { steps } = view().lessons![0];
+    if (output.kind === "text") {
+      expect(handoff(fake.of("live")[0])).toMatchObject({ slide: "Slide 3", student: "pressed a button", wants: expect.stringMatching(/^The student wants/) });
+      expect(types).not.toContain("slide.started");
+      return;
+    }
+    // The slide starts at once, and one step says so.
+    expect(types.slice(0, 5)).toEqual(["accepted", "slide.started", "lesson.started", "lesson.step", "answer.started"]);
+    expect(handoff(fake.of("slide_builder")[0])).toMatchObject({ parent: "Slide 3", brief: expect.stringMatching(/^The student wants/) });
+    expect(seen.find((e) => e.type === "slide.started")?.node.template).toBe(output.template);
+    expect(steps).toMatchObject([{ act: { type: "make", nodeId: branches()[0].id }, pace: "press" }]);
+    expect(p2().trim().split("\n")).toHaveLength(1); // the slide's own line
   });
 
   it("gives the slide the title its builder wrote", async () => {
@@ -278,20 +363,18 @@ describe("a button without typed words", () => {
     expect(node).toMatchObject({ status: "ready", title: "A title of its own" });
   });
 
-  it("goes through the router when the student typed something too", async () => {
-    fake.script.router = () => planJson("x", answerAction());
+  it("leaves the choice to the model when the student typed something too", async () => {
     await run({ preset: "visual", question: "But only the left half" });
-    expect(handoff(fake.of("router")[0])).toMatchObject({ button: "visual", question: "But only the left half" });
-    expect(fake.of("answer")).toHaveLength(1);
+    expect(handoff(fake.of("live")[0])).toMatchObject({ wants: expect.stringMatching(/^The student wants to see it/), question: "But only the left half" });
     expect(fake.of("slide_builder")).toHaveLength(0);
   });
 });
 
 describe("labels", () => {
   it("go on from earlier questions, and never repeat when two run at once", async () => {
-    fake.script.router = (o) => {
-      const t = o.user.includes("first") ? "F" : "S";
-      return { text: planJson("x", slidesAction(slidePlan("a", `${t}1`), slidePlan("b", `${t}2`))), chunk: 11 };
+    fake.script.live = (o) => {
+      const t = handoff(o).question === "first" ? "F" : "S";
+      return { text: liveJson([making(`${t}1`), making(`${t}2`)]), chunk: 11 };
     };
     await Promise.all([run({ question: "first" }), run({ question: "second" })]);
     expect(branches().map((n) => n.label)).toEqual(["3.a", "3.b", "3.c", "3.d"]);
@@ -306,13 +389,13 @@ describe("labels", () => {
 
 describe("the session path", () => {
   it("is one snapshot for all calls of a question, and only grows", async () => {
-    fake.script.router = () => planJson("x", answerAction(), slidesAction(slidePlan("a", "A"), slidePlan("b", "B", "a")));
+    fake.script.live = () => liveJson([say("Because."), making("A"), making("B")]);
     await run();
     expect(new Set(fake.calls.map((c) => c.system)).size).toBe(1);
     const before = fake.calls[0].system, path1 = p2();
     expect(path1.trim().split("\n")).toHaveLength(3);
     expect(path1).toContain('- Slide 3.a "A": A in one line. (student asked "Why?")\n');
-    expect(path1).toContain("- On slide 3 the student asked \"Why?\". Answered: Because water follows the solute. From slide 3\n");
+    expect(path1).toContain("- On slide 3 the student asked \"Why?\". Answered: Because. I'll make A. I'll make B.\n");
     fake.calls = [];
     await run({ question: "And then?" });
     expect(fake.calls[0].system).toBe(before + path1);
@@ -320,20 +403,19 @@ describe("the session path", () => {
   });
 
   it("never carries generated HTML into a prompt, except the slide being repaired", async () => {
-    fake.script.router = () => planJson("x", slidesAction(slidePlan("a", "A")));
+    fake.script.live = () => liveJson([making("A")]);
     await run();
     const child = branches()[0];
     await run({ nodeId: child.id, question: "What is this?" });
     for (const c of fake.calls) expect(c.system + c.user).not.toContain("Body of A.</p>");
-    expect(fake.of("router")[1].user).toContain("Body of A.");
+    expect(fake.of("live")[1].user).toContain("Body of A.");
   });
 });
 
 describe("what the student selected", () => {
   it("is read from the shapes under the box, not from what the client sent", async () => {
-    fake.script.router = () => planJson("x", answerAction());
     await run({ selection: { kind: "region", bbox: [0.1, 0.3, 0.2, 0.4], text: "made up" } });
-    const sent = fake.of("router")[0].user;
+    const sent = fake.of("live")[0].user;
     expect(sent).toContain("Osmosis is the diffusion of water");
     expect(sent).not.toContain("made up");
     expect(sent).not.toContain("Hypotonic");
@@ -341,9 +423,8 @@ describe("what the student selected", () => {
   });
 
   it("says what is there when the spot has no words", async () => {
-    fake.script.router = () => planJson("x", answerAction());
     await run({ nodeId: trunk[3].id, selection: { kind: "region", bbox: [0.1, 0.5, 0.3, 0.8], text: "" } });
-    expect(fake.of("router")[0].user).toContain("(a part without words: image)");
+    expect(fake.of("live")[0].user).toContain("(a part without words: image)");
   });
 
   it("finds shapes for a tap, a partial box and a box around everything", () => {
@@ -388,7 +469,7 @@ describe("what the student selected", () => {
 
 describe("repair", () => {
   const broken = (o: Parameters<typeof buildFromHandoff>[0]) => buildFromHandoff(o).replace("</section>", "<iframe></iframe></section>");
-  const one = () => { fake.script.router = () => planJson("x", slidesAction(slidePlan("a", "A"))); };
+  const one = () => { fake.script.live = () => liveJson([making("A")]); };
   const layout: RepairRequest = { reason: "check", issues: [{ kind: "layout", message: "Text runs off the canvas" }] };
   const crash: RepairRequest = { reason: "check", issues: [{ kind: "error", message: "x is not defined" }] };
 
@@ -431,7 +512,7 @@ describe("repair", () => {
       <h3>In</h3><ul><li><b>Oxygen</b><p>${reason}</p></li><li><b>Water</b><p>Nothing pushes it.</p></li></ul>
       <h3>Out</h3><ul><li><b>Sodium</b><p>A pump takes it out.</p></li><li><b>Waste</b><p>There is more of it inside.</p></li></ul></div>
       <p class="source">From slide 3</p><!-- summary: Four cards to sort. --></section>`;
-    fake.script.router = () => planJson("x", slidesAction({ ...slidePlan("a", "A"), template: "game_sort" }));
+    fake.script.live = () => liveJson([making("A", { format: "sort", material: "Four things, two groups." })]);
     fake.script.slide_builder = fake.script.repair = () => game("");
     await run();
     const { id } = branches()[0];
@@ -458,7 +539,7 @@ describe("repair", () => {
 
   it("builds a failed slide again from what was saved", async () => {
     silent();
-    fake.script.router = () => planJson("x", slidesAction(slidePlan("a", "A"), slidePlan("b", "B", "a")));
+    fake.script.live = () => liveJson([making("A"), making("B")]);
     fake.script.slide_builder = (o, n) => (n === 1 ? new Error("timed out") : buildFromHandoff(o));
     await run({ question: "How?" });
     const failed = branches()[1];
@@ -466,7 +547,7 @@ describe("repair", () => {
     const path = p2();
     expect(await repairNode(failed.id, { reason: "retry", issues: [] })).toMatchObject({ status: "ready", label: "3.b", error: null });
     expect(handoff(fake.of("slide_builder")[2])).toMatchObject({
-      title: "B", template: "concept_bullets", brief: "About B.", studentQuestion: "How?", dependsOnSummary: "A in one line.",
+      title: "B", template: "concept_bullets", brief: "About B.", studentQuestion: "How?", siblingTitles: ["A"],
     });
     expect(p2().startsWith(path)).toBe(true);
     expect(p2().slice(path.length)).toContain("Slide 3.b");
@@ -479,7 +560,6 @@ describe("repair", () => {
 
 describe("making an answer into a slide", () => {
   it("takes one builder call, and gives the same slide every time", async () => {
-    fake.script.router = () => planJson("x", answerAction());
     await run();
     const answer = view().nodes[2].answers[0];
     fake.script.slide_builder = async () => {
@@ -498,7 +578,6 @@ describe("making an answer into a slide", () => {
 
   it("tries again after a failure, in the same place", async () => {
     silent();
-    fake.script.router = () => planJson("x", answerAction());
     await run();
     const { id } = view().nodes[2].answers[0];
     fake.script.slide_builder = (_o, n) => (n === 0 ? new Error("503") : slideHtml("Mine").replace("<section", '<section class="concept_bullets"'));
@@ -531,20 +610,14 @@ describe("a drawing", () => {
   const strokes: [number, number][][] = [[[0.1, 0.1], [0.2, 0.2]]];
   const drawing = (picture?: string) => ({ kind: "drawing" as const, bbox: [0.1, 0.1, 0.2, 0.2] as [number, number, number, number], text: "cytoplasm", strokes, picture });
 
-  it("shows its picture to the router and to everyone the router sends, and says what it is", async () => {
-    fake.script.router = () => planJson("x", answerAction(), slidesAction(slidePlan("a", "One")));
+  it("shows its picture to whoever answers and to whoever builds, and says what it is", async () => {
+    fake.script.live = () => liveJson([making("One")]);
     await run({ selection: drawing("pic_there") });
-    for (const role of ["router", "answer", "slide_builder"] as const) {
+    for (const role of ["live", "slide_builder"] as const) {
       expect(fake.of(role)[0].picture, role).toBe(PICTURE);
       expect(fake.of(role)[0].user, role).toContain("drew on it with a pen");
     }
     expect(view().asks[0].selection).toMatchObject({ kind: "drawing", strokes, text: "cytoplasm" });
-  });
-
-  it("goes straight to the agent with a button", async () => {
-    await run({ selection: drawing("pic_there"), preset: "simpler", question: null });
-    expect(fake.of("router")).toHaveLength(0);
-    expect(fake.of("answer")[0].picture).toBe(PICTURE);
   });
 
   it("isn't shown to a repair, which is about the new slide", async () => {
@@ -565,12 +638,11 @@ describe("a drawing", () => {
   });
 
   it("goes ahead on words alone when the picture is missing, without promising one", async () => {
-    fake.script.router = () => planJson("x", answerAction());
     for (const picture of [undefined, "pic_gone"]) await run({ selection: drawing(picture) });
     for (const c of fake.calls) {
       expect(c.picture).toBeNull();
       expect(c.user).not.toContain("magenta");
     }
-    expect(fake.of("answer")).toHaveLength(2);
+    expect(fake.of("live")).toHaveLength(2);
   });
 });

@@ -1,8 +1,8 @@
 // Lessons, places and the trail in SQLite. Every version of a lesson stays, so an older script can still be read next to what
 // the student did with it.
-import { and, asc, desc, eq, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import { db, lessons, places, trail } from "../db";
-import type { Lesson, LessonPlace, TrailEvent, TrailRequest } from "../types";
+import type { AskEvent, Lesson, LessonPlace, LessonStep, TrailEvent, TrailRequest } from "../types";
 
 const toLesson = ({ id, nodeId, version, status, steps, aside }: typeof lessons.$inferSelect): Lesson =>
   ({ id, nodeId, ...(aside && { aside }), version, status, steps });
@@ -12,6 +12,10 @@ export function currentLesson(nodeId: string): Lesson | null {
   const row = db.select().from(lessons).where(and(eq(lessons.nodeId, nodeId), isNull(lessons.aside))).orderBy(desc(sql`rowid`)).limit(1).get();
   return row ? toLesson(row) : null;
 }
+
+/** The answers given on this slide, oldest first. */
+const asidesOn = (nodeId: string): Lesson[] =>
+  db.select().from(lessons).where(and(eq(lessons.nodeId, nodeId), isNotNull(lessons.aside))).orderBy(asc(sql`rowid`)).all().map(toLesson);
 
 /** Each slide's own lesson, and every aside. */
 export function currentLessons(sessionId: string): Lesson[] {
@@ -72,6 +76,43 @@ export function seenSteps(sessionId: string, lesson: Lesson): Set<string> {
   const place = placesIn(sessionId).find((p) => p.lessonId === lesson.id);
   const shown = trailOf(sessionId, lesson.nodeId).flatMap(({ event: e }) => ("lessonId" in e && e.lessonId === lesson.id ? [e.stepId] : []));
   return new Set([...shown, ...(place ? [place.stepId] : [])]);
+}
+
+/** A step the student has had, and what they did when it asked them something. */
+export type SeenStep = LessonStep & { did?: string };
+export interface SoFar {
+  /** The slide's own lesson, as far as it's written. */
+  lesson: Lesson | null;
+  /** The step of that lesson where they are, also while they're on an answer beside it. null: it hasn't begun. */
+  after: string | null;
+  /** The step they're on, in the lesson or in an answer. */
+  current: SeenStep | null;
+  /** What the companion has said on this slide, lesson and answers together, in the order it first came up. Without `current`. */
+  before: SeenStep[];
+  /** Steps of the lesson they haven't had yet. */
+  ahead: LessonStep[];
+}
+
+/** Where a question finds the student. `at` is where the page says they are: the trail may not have got that far. */
+export function soFar(sessionId: string, nodeId: string, at: AskEvent["lesson"]): SoFar {
+  const lesson = currentLesson(nodeId);
+  const streams = [...(lesson ? [lesson] : []), ...asidesOn(nodeId)];
+  const find = (id: string) => streams.flatMap((l) => l.steps).find((s) => s.id === id);
+  const did = new Map<string, string>(), shown = new Set<string>();
+  for (const { event: e } of trailOf(sessionId, nodeId)) {
+    if (e.type === "step") shown.add(e.stepId);
+    if (e.type === "tapped") did.set(e.stepId, e.right ? "they tapped the right thing" : "they tapped something else");
+    const act = e.type === "chose" ? find(e.stepId)?.act : undefined;
+    if (e.type === "chose" && act?.type === "choose") did.set(e.stepId, `they picked "${act.options[e.option]?.label}", which is ${e.right ? "right" : "wrong"}`);
+  }
+  const seen = (step: LessonStep): SeenStep => ({ ...step, ...(did.has(step.id) && { did: did.get(step.id) }) });
+  const stream = at && streams.find((l) => l.id === at.lessonId);
+  const current = stream?.steps.find((s) => s.id === at!.stepId) ?? null;
+  return {
+    lesson, current: current && seen(current), after: current && stream ? (stream.aside ? stream.aside.after : current.id) : null,
+    before: [...shown].filter((id) => id !== current?.id).flatMap((id) => find(id) ?? []).map(seen),
+    ahead: lesson?.steps.filter((s) => s.id !== current?.id && !shown.has(s.id)) ?? [],
+  };
 }
 
 export type Played = Extract<TrailEvent, { type: "played" }>["play"];

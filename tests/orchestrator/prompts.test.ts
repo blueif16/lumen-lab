@@ -2,11 +2,12 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
+import type { LessonStep, Target } from "../../lib/types";
 import { biology, history } from "./courses";
 
 process.env.LEARNEASE_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "learnease-prompts-"));
 const { seedCourse } = await import("./seed");
-const { assembleSystem, answerLine, buildSystem, oneLine, routerUser, slideLine } = await import("../../lib/prompts/build");
+const { assembleSystem, answerLine, buildSystem, liveUser, oneLine, slideLine } = await import("../../lib/prompts/build");
 const { SLIDE_TEMPLATES_MD } = await import("../../lib/slide-kit/templates");
 
 const at = (p2: string, sessionId = "s1") => buildSystem({ sessionId, courseId: "bio", packVersion: 1, p2 });
@@ -51,10 +52,18 @@ describe("the system prompt", () => {
     expect(terms.filter((t) => own.includes(t))).toEqual([]);
   });
 
-  it("starts the user message with the role", () => {
-    const user = routerUser({ label: "4.b", title: "T", selection: { kind: "slide", text: "" }, preset: "quiz", question: null, formats: ["answer"], off: [] });
-    expect(user.split("\n")[0]).toBe("ROLE: router");
+  it("starts the user message with the role, and names a thing from an earlier step by the number it has now", () => {
+    const cell: Target = { n: 7, kind: "box", text: "Cell" };
+    const step: LessonStep = { id: "s1", detour: false, say: "Water goes in.", move: "ring", at: 2, to: null, face: "attentive", pace: "press", check: null, anchors: [{ ...cell, n: 2 }] };
+    const user = liveUser({
+      label: "4.b", title: "T", next: null, madeFor: null, lang: null, ask: { source: "popover", selection: { kind: "slide", bbox: null, text: "" }, question: "Why?" },
+      selectionText: "", wants: null, pictured: null, targets: [cell], playing: false, formats: ["points"], off: ["order"],
+      soFar: { lesson: null, after: null, current: { ...step, act: { type: "choose", options: [{ label: "In", right: true, reply: "Yes." }, { label: "Out", right: false, reply: "No." }] }, did: 'they picked "Out", which is wrong' }, before: [], ahead: [] },
+    });
+    expect(user.split("\n")[0]).toBe("ROLE: live");
     expect(user).toContain('"Slide 4.b"');
+    expect(user).toContain('- Water goes in. [at: 7 Cell] [it asks them to pick: "In", "Out". Right: "In". Then they picked "Out", which is wrong]');
+    expect(user).toContain('switched off: order ("Put in order")');
   });
 });
 

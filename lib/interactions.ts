@@ -15,7 +15,7 @@ export const PRESET_OUTPUT: Record<Preset, PresetOutput> = {
   quiz: { kind: "slide", template: "check_question" },
 };
 
-/** Presets and chosen formats say exactly what the student wants, so they skip the router. Other typed words always go through it. */
+/** Presets and chosen formats say exactly what the student wants. Only with other words does a model decide what comes back. */
 export const needsRouter = (ask: { preset: Preset | null; question: string | null; format?: Format }) =>
   !ask.format && (!ask.preset || !!ask.question);
 

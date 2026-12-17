@@ -5,7 +5,7 @@ import { eq } from "drizzle-orm";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AskEvent, AskStreamEvent, Lesson, LessonRequest, LessonStreamEvent, Play, Target, TrailEvent, TreeNode, WrittenStep } from "../../lib/types";
 import { biology } from "./courses";
-import { answerAction, fake, planJson, slidePlan, slidesAction, tick } from "./fake-model";
+import { fake, liveJson, making, say, tick, type Written } from "./fake-model";
 
 process.env.LEARNEASE_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "learnease-lessons-"));
 vi.mock("../../lib/fireworks", () => import("./fake-model"));
@@ -28,12 +28,9 @@ const targets: Target[] = [
   { n: 1, kind: "title", text: "Osmosis" }, { n: 2, kind: "text", text: "Water moves" }, { n: 3, kind: "arrow", text: "in" },
   { n: 4, kind: "box", text: "Cell" }, { n: 5, kind: "option", text: "It swells" },
 ];
-/** A step as the model writes it. It may give a thing's number, its first words, or both. */
-type Reply = Omit<WrittenStep, "at" | "to" | "check"> & { at: string | number | null; to: string | number | null; check: { at: string | number; right: string; wrong: string } | null };
-const step = (say: string, over: Partial<Reply> = {}): Reply =>
-  ({ say, move: "point", at: 2, to: null, face: "attentive", pace: "press", check: null, ...over });
+const step = (words: string, over: Partial<Written> = {}) => say(words, { move: "point", at: 2, ...over });
 const script = (...steps: unknown[]) => JSON.stringify({ missed: "Why.", steps });
-const change = (steps: unknown[], rest: unknown[] | null = null, said: string[] = []) => JSON.stringify({ steps, said, rest });
+const choose = { type: "choose", options: [{ label: "In", right: true, reply: "Yes." }, { label: "Out", right: false, reply: "Look at the arrow." }] };
 
 let sessionId = "";
 let trunk: TreeNode[] = [];
@@ -63,7 +60,7 @@ beforeEach(async () => {
 });
 
 describe("a step", () => {
-  const read = (over: Partial<Reply>, playing = false) => readStep(step("x", over), { targets, playing });
+  const read = (over: Partial<Written>, playing = false) => readStep(step("x", over), { targets, playing });
 
   it("keeps what its numbers stood for", () => {
     expect(read({ move: "trace", at: 3, to: 4 })).toMatchObject({ move: "trace", at: 3, to: 4, anchors: [targets[2], targets[3]] });
@@ -78,7 +75,7 @@ describe("a step", () => {
     expect(read({ at })).toMatchObject({ at: n, move: n ? "point" : "none", say: "x" });
   });
 
-  it.each<[string, Partial<Reply>]>([
+  it.each<[string, Partial<Written>]>([
     ["at", { at: 9 }], ["to", { move: "trace", to: 9 }], ["check", { pace: "click", check: { at: 9, right: "a", wrong: "b" } }],
     ["at, while nothing is pointed at", { move: "none", at: 9 }],
     ["check, when its words are nowhere", { pace: "click", check: { at: "4 Nucleus", right: "a", wrong: "b" } }],
@@ -86,7 +83,7 @@ describe("a step", () => {
     expect(read(over)).toMatch(/isn't on the slide/);
   });
 
-  it.each<[string, Partial<Reply>, Partial<WrittenStep>]>([
+  it.each<[string, Partial<Written>, Partial<WrittenStep>]>([
     ["no number, so no move", { at: null }, { move: "none", at: null }],
     ["no move, so no number", { move: "none" }, { move: "none", at: null }],
     ["a line that goes nowhere is a point", { move: "trace", to: null }, { move: "point", to: null }],
@@ -114,6 +111,16 @@ describe("a step", () => {
     }
   });
 
+  it("asks one thing at a time, and loses only what it does when that can't be used", () => {
+    const doing = (act: unknown, over: Partial<Written> = {}) => readStep({ ...step("x", over), act }, { targets, playing: false });
+    expect(doing(choose)).toMatchObject({ say: "x", act: choose });
+    expect(doing(choose, { pace: "click", check: { at: 4, right: "a", wrong: "b" } })).toMatchObject({ pace: "press", check: null, act: choose });
+    for (const bad of [{ type: "dance" }, { type: "choose", options: choose.options.map((o) => ({ ...o, right: false })) }, { type: "offer", options: [] }]) {
+      expect(doing(bad)).toMatchObject({ say: "x", at: 2 });
+      expect(doing(bad)).not.toHaveProperty("act");
+    }
+  });
+
   it("is dropped when it isn't one", () => {
     for (const raw of [null, {}, step(""), step("x".repeat(400)), { ...step("x"), face: "thinking" }]) expect(readStep(raw, { targets, playing: false })).toBeTypeOf("string");
   });
@@ -138,6 +145,15 @@ describe("a slide's lesson", () => {
     expect(again.seen).toEqual([{ type: "lesson.ready", lesson }]);
     expect(fake.of("lesson")).toHaveLength(1);
     expect(view().lessons).toEqual([lesson]);
+  });
+
+  it("can ask and offer, but makes no slides and goes nowhere", async () => {
+    silent();
+    fake.script.lesson = () => script(step("One.", { act: choose }), making("A"), step("Three.", { act: { type: "go", slide: "1" } }));
+    const { lesson } = await teachOn();
+    expect(says(lesson)).toEqual(["One.", "I'll make A.", "Three."]);
+    expect(lesson.steps.map((s) => s.act?.type)).toEqual(["choose", undefined, undefined]);
+    expect(view().nodes.every((n) => n.kind === "trunk")).toBe(true);
   });
 
   it("has one writer: whoever comes later gets the steps so far and then the rest", async () => {
@@ -295,140 +311,107 @@ async function askOn(lesson: Lesson | null, stepId: string, over: Partial<AskEve
   await finished;
   return { seen, eventId, changed: seen.find((e) => e.type === "lesson.changed") };
 }
-const show = () => planJson("Showing it", { type: "show", brief: "Go over the arrow." });
+describe("a question during a lesson", () => {
+  beforeEach(() => { fake.script.live = () => liveJson([step("Because.", { at: 3 }), step("So it goes in.")]); });
 
-describe("a question that changes the lesson", () => {
-  beforeEach(() => {
-    fake.script.router = show;
-    fake.script.lesson_change = () => change([step("Because.", { at: 3 }), step("So it goes in.")]);
-    fake.script.answer = () => "In words.";
-  });
-
-  it("adds steps after the one they're on, and leaves every other step as it was", async () => {
+  it("is answered beside it, and the lesson stays as it was", async () => {
     const { lesson } = await teachOn();
-    const { changed, seen, eventId } = await askOn(lesson, "s1");
-    expect(changed).toMatchObject({ after: "s1", lesson: { id: lesson.id, version: 2, status: "ready" } });
-    const next = changed!.lesson;
-    expect(ids(next)).toEqual(["s1", "s4", "s5", "s2", "s3"]);
-    expect(next.steps.map((s) => s.detour)).toEqual([false, true, true, false, false]);
-    for (const s of lesson.steps) expect(JSON.stringify(next.steps.find((x) => x.id === s.id))).toBe(JSON.stringify(s));
-    expect(seen.at(-1)!.type).toBe("done");
-    expect(fake.of("answer")).toHaveLength(0);
-
-    expect(view().lessons).toEqual([next]);
-    expect(db.select().from(lessons).where(eq(lessons.id, lesson.id)).all().map((r) => [r.version, r.eventId, r.steps.length])).toEqual([[1, null, 3], [2, eventId, 5]]);
-    expect(db.select().from(sessions).where(eq(sessions.id, sessionId)).get()!.p2).toBe('- On slide 3 the student asked "Why?". Shown on that slide: Because. So it goes in.\n');
-    const { user } = fake.of("lesson_change")[0];
-    expect(user).toMatch(/The step they are on:\n- One\. \[at: Water moves\]\n\nSteps still to come:\n- s2: Two\./);
+    const { seen, eventId, changed } = await askOn(lesson, "s2");
+    expect(changed).toBeUndefined();
+    const aside = seen.flatMap((e) => (e.type === "lesson.ready" ? [e.lesson] : []))[0];
+    expect(aside).toMatchObject({ aside: { eventId, after: "s2" }, steps: [{ say: "Because.", at: 3, anchors: [targets[2]] }, { say: "So it goes in." }] });
+    expect(view().lessons).toEqual([lesson, aside]);
+    // Opened again, the slide still has its own lesson.
+    expect((await teachOn()).lesson).toEqual(lesson);
     expect(view().asks[0]).not.toHaveProperty("targets");
   });
 
-  it("tells every agent what had just been said", async () => {
+  it("tells the model where they are: what was said, what they did, and what is still to come", async () => {
+    fake.script.lesson = () => script(step("One."), step("Two.", { at: null, move: "none", act: choose }), step("Three."), step("Four."));
     const { lesson } = await teachOn();
-    fake.script.router = () => planJson("x", answerAction(), slidesAction(slidePlan("a", "A")));
-    await askOn(lesson, "s2");
-    for (const role of ["router", "answer", "slide_builder"] as const) expect(fake.of(role)[0].user, role).toContain('"justSaid": "Two."');
+    const option = lesson.steps[1].act!.type === "choose" ? lesson.steps[1].act!.options.findIndex((o) => !o.right) : -1;
+    const chose: TrailEvent = { type: "chose", nodeId: lesson.nodeId, lessonId: lesson.id, stepId: "s2", at: 2, option, right: false };
+    await post(route.trail, { events: [stepEvent(lesson, "s1", 1), stepEvent(lesson, "s2", 1), chose, stepEvent(lesson, "s3", 3)], place: null });
+    await askOn(lesson, "s3");
+    expect(fake.of("live")[0].user).toMatch(
+      /oldest first:\n- One\. \[at: 2 Water moves\]\n- Two\. \[it asks them to pick: .*Right: "In"\. Then they picked "Out", which is wrong\]\n\nThe step they are on:\n- Three\. .*\n\nSteps of the lesson still to come:\n- s4: Four\./,
+    );
   });
 
-  it("can rewrite what is still to come, but never a step they have seen", async () => {
+  it("goes on from an answer: the next question knows it, and stays beside the same step", async () => {
     const { lesson } = await teachOn();
-    // They went on to the second step and back to the first.
-    await post(route.trail, { events: [stepEvent(lesson, "s1", 1), stepEvent(lesson, "s2", 2)], place: placeOn(lesson, "s1") });
-    fake.script.lesson_change = () => change([step("Because.")], [step("A new end.")]);
-    const { changed } = await askOn(lesson, "s1");
-    expect(says(changed!.lesson)).toEqual(["One.", "Because.", "Two.", "A new end."]);
-    expect(changed!.lesson.steps.at(-1)).toMatchObject({ id: "s5", detour: false });
-    expect(fake.of("lesson_change")[0].user).toMatch(/Steps still to come:\n- s3: Three\./);
+    const aside = (await askOn(lesson, "s2")).seen.flatMap((e) => (e.type === "lesson.ready" ? [e.lesson] : []))[0];
+    await post(route.trail, { events: [stepEvent(lesson, "s1", 1), stepEvent(lesson, "s2", 2), stepEvent(aside, aside.steps[0].id, 3)], place: null });
+    const { seen } = await askOn(aside, aside.steps[1].id, { question: "And then?" });
+    expect(seen.find((e) => e.type === "lesson.started")).toMatchObject({ lesson: { aside: { after: "s2" } } });
+    const { user } = fake.of("live")[1];
+    expect(user).toMatch(/- Two\..*\n- Because\..*\n\nThe step they are on:\n- So it goes in\./);
+    expect(user).toMatch(/still to come:\n- s3: Three\./);
+  });
+
+  it("works while the lesson is still being written, without one, and where teaching is off", async () => {
+    let asked: ReturnType<typeof askOn> | undefined;
+    await teach(sessionId, { nodeId: trunk[2].id, targets, reason: "open" }, (e) => {
+      if (e.type === "lesson.step") asked ??= askOn(null, "");
+    }).finished;
+    expect((await asked!).seen.map((e) => e.type)).toContain("lesson.ready");
+    await route.prefs.PUT(new Request("http://x", { method: "PUT", body: JSON.stringify({ teaching: false, off: [] }) }));
+    const { seen } = await askOn(null, "", { nodeId: trunk[1].id });
+    expect(seen.find((e) => e.type === "lesson.started")).toMatchObject({ lesson: { nodeId: trunk[1].id, aside: { after: null } } });
   });
 
   it("takes out steps that became needless, but none they have seen and never the ending", async () => {
     const { lesson } = await teachOn();
-    fake.script.lesson_change = () => change([step("Two, and why.")], null, ["s1", "s2", "s3", "s9"]);
-    const { changed } = await askOn(lesson, "s1");
-    expect(says(changed!.lesson)).toEqual(["One.", "Two, and why.", "Three."]);
+    fake.script.live = () => liveJson([step("Two, and why.")], { said: ["s1", "s2", "s3", "s9"] });
+    const { changed, seen, eventId } = await askOn(lesson, "s1");
+    expect(changed).toMatchObject({ after: "s1", lesson: { id: lesson.id, version: 2, status: "ready" } });
+    expect(says(changed!.lesson)).toEqual(["One.", "Three."]);
+    expect(seen.map((e) => e.type).slice(-4)).toEqual(["lesson.ready", "answer.done", "lesson.changed", "done"]);
+    expect(db.select().from(lessons).where(eq(lessons.id, lesson.id)).all().map((r) => [r.version, r.eventId, r.steps.length])).toEqual([[1, null, 3], [2, eventId, 2]]);
   });
 
-  it("doesn't say a step that is still to come twice", async () => {
+  it("can rewrite what is still to come, but never a step they have seen, even while it was being written", async () => {
     const { lesson } = await teachOn();
-    fake.script.lesson_change = () => change([step("Because."), step("Two.")]);
-    expect(says((await askOn(lesson, "s1")).changed!.lesson)).toEqual(["One.", "Because.", "Two.", "Three."]);
-  });
-
-  it("doesn't take away a step the student reached while it was being written", async () => {
-    const { lesson } = await teachOn();
-    fake.script.lesson_change = async () => {
-      await post(route.trail, { events: [stepEvent(lesson, "s2", 5)], place: placeOn(lesson, "s2") });
-      return change([step("Because.")], [step("A new end.")]);
+    fake.script.live = async () => {
+      await post(route.trail, { events: [stepEvent(lesson, "s1", 1), stepEvent(lesson, "s2", 5)], place: placeOn(lesson, "s2") });
+      return liveJson([step("I'll say it in easier words.")], { rest: [step("Easier."), step("A new end.")] });
     };
     const { changed } = await askOn(lesson, "s1");
-    expect(says(changed!.lesson)).toEqual(["One.", "Because.", "Two.", "A new end."]);
+    expect(says(changed!.lesson)).toEqual(["One.", "Two.", "Easier.", "A new end."]);
+    expect(ids(changed!.lesson)).toEqual(["s1", "s2", "s4", "s5"]);
+    for (const s of lesson.steps.slice(0, 2)) expect(JSON.stringify(changed!.lesson.steps.find((x) => x.id === s.id))).toBe(JSON.stringify(s));
   });
 
-  it("keeps both when two questions come at once, one version after the other", async () => {
-    const { lesson } = await teachOn();
-    fake.script.lesson_change = (_, n) => change([step(`Reply ${n}.`)]);
-    const [a, b] = await Promise.all([askOn(lesson, "s1"), askOn(lesson, "s1", { question: "And?" })]);
-    const versions = [a, b].map((r) => r.changed!.lesson.version).sort();
-    expect(versions).toEqual([2, 3]);
-    const last = view().lessons![0];
-    expect(last.steps).toHaveLength(5);
-    expect(new Set(ids(last)).size).toBe(5);
-  });
-
-  it("waits for a lesson that is still being written", async () => {
-    let asked: ReturnType<typeof askOn> | undefined;
-    const seen: LessonStreamEvent[] = [];
-    await teach(sessionId, { nodeId: trunk[2].id, targets, reason: "open" }, (e) => {
-      seen.push(e);
-      if (e.type === "lesson.step" && !asked) asked = askOn((seen[0] as { lesson: Lesson }).lesson, "s1");
-    }).finished;
-    const { changed } = await asked!;
-    expect(says(changed!.lesson)).toEqual(["One.", "Because.", "So it goes in.", "Two.", "Three."]);
-  });
-
-  it("answers in writing when the steps don't come", async () => {
+  it("leaves the lesson alone when the reply broke off before its end", async () => {
     silent();
     const { lesson } = await teachOn();
-    fake.script.lesson_change = () => "Sorry.";
-    const { seen, changed } = await askOn(lesson, "s1");
-    expect(changed).toBeUndefined();
-    expect(seen.find((e) => e.type === "answer.done")).toMatchObject({ answer: { text: "In words.", status: "ready" } });
-    expect(view().lessons).toEqual([lesson]);
-  });
-
-  it("isn't possible without a lesson or without anything to point at", async () => {
-    const { lesson } = await teachOn();
-    const formats = () => JSON.parse(fake.of("router").at(-1)!.user.split("\n\n")[0].slice("ROLE: router\n".length)).formats as string[];
-    fake.script.router = () => planJson("x", answerAction());
-    await askOn(lesson, "s1");
-    expect(formats()).toContain("show");
-    for (const run of [() => askOn(null, ""), () => askOn(lesson, "s1", { targets: [] }), () => askOn(lesson, "s99")]) {
-      await run();
-      expect(formats()).not.toContain("show");
-    }
+    const whole = liveJson([step("Easier now.")], { rest: [step("Easier."), step("A new end.")] });
+    fake.script.live = () => ({ text: whole.slice(0, whole.indexOf("A new end")), status: "truncated" });
+    expect((await askOn(lesson, "s1")).changed).toBeUndefined();
+    expect(view().lessons![0]).toEqual(lesson);
   });
 });
 
 describe("a chosen format", () => {
-  it("skips the router, also with typed words, and says what they had before", async () => {
-    fake.script.router = () => planJson("x", answerAction());
-    fake.script.answer = () => "First go.";
+  it("starts at once, also with typed words, and says what they had before", async () => {
+    fake.script.live = () => liveJson([say("First go.")]);
     await askOn(null, "");
     const answer = view().nodes[2].answers[0];
     fake.script.slide_builder = () => '<section data-slide class="comparison"><h1>Two sides</h1><!-- summary: S. --></section>';
     const { seen } = await askOn(null, "", { format: "comparison", insteadOf: answer.id });
-    expect(fake.of("router")).toHaveLength(1);
+    expect(fake.of("live")).toHaveLength(1);
     expect(fake.of("slide_builder")[0].user).toContain('a written answer, \\"First go.\\"');
     expect(seen.find((e) => e.type === "slide.started")).toMatchObject({ node: { template: "comparison", title: `Side by side: ${trunk[2].title}` } });
     expect(seen.find((e) => e.type === "slide.ready")).toMatchObject({ node: { title: "Two sides", status: "ready" } });
   });
 
-  it("that is switched off becomes the nearest one that's on", async () => {
+  it("that is switched off becomes the nearest one that's on, and words when there is none", async () => {
     await route.prefs.PUT(new Request("http://x", { method: "PUT", body: JSON.stringify({ teaching: true, off: ["comparison", "points"] }) }));
-    fake.script.answer = () => "In words.";
+    fake.script.live = () => liveJson([say("In words.")]);
     const { seen } = await askOn(null, "", { format: "comparison", question: null });
-    expect(seen.find((e) => e.type === "plan")).toMatchObject({ plan: { actions: [{ type: "answer" }] } });
-    expect(fake.of("answer")[0].user).toContain("chose the format");
+    expect(seen.some((e) => e.type === "slide.started")).toBe(false);
+    expect(fake.of("live")[0].user).toContain("The student wants to see things side by side");
+    expect(fake.of("live")[0].user).toContain("switched off: points");
   });
 });
 
@@ -439,7 +422,7 @@ describe("after a quiz or a game", () => {
     quiz = lib.addBranch({ sessionId, parent: lib.getNode(trunk[2].id), title: "Try it", brief: "", template: "pop_quiz", eventId: null });
     db.update(nodes).set({ status: "ready", html }).where(eq(nodes.id, quiz.id)).run();
     fake.script.lesson = () => script(step("Pick one.", { at: 1 }), step("Then press on.", { at: null, move: "none" }));
-    fake.script.lesson_change = () => change([step("Water goes in, because.", { at: 5 })]);
+    fake.script.lesson_change = () => script(step("Water goes in, because.", { at: 5 }));
   });
   const played = (...plays: Play[]) => ({ events: plays.map((p, i): TrailEvent => ({ type: "played", nodeId: quiz.id, at: 100 + i, play: p })), place: null });
 

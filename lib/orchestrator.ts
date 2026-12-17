@@ -1,32 +1,36 @@
-// Turns one question into a plan and runs it. Plain server code: it starts agents, saves what they make,
-// and reports progress. Nothing here depends on the client still listening.
+// Answers one question: steps beside the slide's lesson, and slides built on the side. Plain server code: it starts the calls,
+// saves what they make, and reports progress. Nothing here depends on the client still listening.
 import { copy } from "./copy";
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNotNull, ne } from "drizzle-orm";
+import { playable, type Doing } from "./agents/acts";
+import { openAside } from "./agents/aside";
 import { makeGate, type AgentContext } from "./agents/context";
-import { writeAnswer } from "./agents/answer";
+import { writeSteps, type Ahead } from "./agents/lesson";
+import { lastRound, soFar } from "./agents/lesson-store";
 import { buildSlide, plainSlide, repairSlide, type BuiltSlide, type SlideJob } from "./agents/slide-builder";
-import { askedDuring, showOnSlide } from "./agents/teacher";
-import { answers, db, events, nodes, slides } from "./db";
+import { aboutSlide, changeAhead } from "./agents/teacher";
+import { givenTitle, slideBy, wantedBy } from "./buttons";
+import { answers, db, events, lessons, nodes, slides } from "./db";
+import { FORMAT_INFO, isGame } from "./formats";
 import { newId } from "./ids";
 import { readPicture } from "./picture";
 import { getPrefs } from "./prefs";
-import { answerLine, oneLine, shownLine, slideLine, type AskedFor, type Pictured } from "./prompts/build";
-import { needsRouter } from "./interactions";
-import { givenTitle, planDirect, runRouter, type AnswerAction, type RouterHooks, type ShowAction } from "./router";
+import { answerLine, liveUser, oneLine, slideLine, type AskedFor, type Pictured } from "./prompts/build";
 import {
-  addBranch, affinityKey, appendPath, getAnswer, getNode, getSession, HttpError, readyNode, systemFor, toAnswer, treeNode, updateNode,
+  addBranch, affinityKey, appendPath, getAnswer, getNode, getSession, HttpError, readyNode, systemFor, takeFromPath, treeNode, updateNode,
   type NodeRow, type SessionRow,
 } from "./sessions";
 import {
-  FORMATS, type AskEvent, type AskStreamEvent, type BBox, type Format, type Handoff, type PlannedSlide, type RepairRequest, type Shape,
+  FORMATS, type AskEvent, type AskStreamEvent, type BBox, type Format, type Handoff, type Plan, type PlannedSlide, type RepairRequest, type Shape,
   type Target, type TreeNode,
 } from "./types";
 import { textBlocks } from "./validate";
 
 const MAX_PARALLEL = 4;
 const SLIDE_WORDS = 90;
-/** An answer in place of something that was to be shown on the slide and didn't come. */
-const INSTEAD_WORDS = 90;
+/** An answer with more steps keeps its last one, as a lesson does. */
+const MAX_STEPS = 6;
+const MAX_SLIDES = 3;
 
 /* ---------- what the student pointed at ---------- */
 
@@ -74,7 +78,7 @@ const picturedAs = ({ selection }: AskEvent, picture: string | null): Pictured =
   picture ? (selection.kind === "drawing" ? "drawing" : "region") : null;
 
 const studentAsked = ({ question, preset, format }: AskedFor) =>
-  question ?? (preset ? `(typed nothing, pressed the "${preset}" button)` : `(typed nothing, chose the format "${format}")`);
+  question ?? (preset ? `(typed nothing, pressed the "${preset}" button)` : format ? `(typed nothing, chose the format "${format}")` : "(typed nothing)");
 const askedFor = ({ question, preset, format }: AskEvent): AskedFor => ({ question, preset, ...(format && { format }) });
 
 /** "Show it another way": what they were given before, in a sentence for the brief. */
@@ -89,14 +93,36 @@ function seenBefore(sessionId: string, id: string | undefined): string | null {
 
 export interface AskRun {
   eventId: string;
-  /** Settles when everything in the plan is finished and saved. Never rejects. */
+  /** Settles when everything that came of it is finished and saved. Never rejects. */
   finished: Promise<void>;
 }
 
+// What stops a question's calls, across route bundles and hot reloads.
+const running = ((globalThis as unknown as { __learneaseAsks?: Map<string, AbortController> }).__learneaseAsks ??= new Map());
+
+/** As if it had never been asked: its calls stop, and what came of it goes. A finished slide stays, because it may be open already. */
+function forget(sessionId: string, eventId: string) {
+  const event = db.select().from(events).where(and(eq(events.id, eventId), eq(events.sessionId, sessionId))).get();
+  if (!event) return;
+  running.get(eventId)?.abort();
+  db.transaction((tx) => {
+    const answer = tx.select().from(answers).where(eq(answers.eventId, eventId)).get();
+    if (answer) takeFromPath(sessionId, pathLine(getNode(event.nodeId), event.ask, answer.text));
+    tx.delete(answers).where(eq(answers.eventId, eventId)).run();
+    tx.delete(lessons).where(and(eq(lessons.eventId, eventId), isNotNull(lessons.aside))).run();
+    tx.delete(nodes).where(and(eq(nodes.eventId, eventId), ne(nodes.status, "ready"))).run();
+    tx.delete(events).where(eq(events.id, eventId)).run();
+  });
+}
+
+const pathLine = (node: Pick<NodeRow, "label">, ask: AskEvent, text: string) =>
+  answerLine({ label: node.label, selection: ask.selection.text, text, ...askedFor(ask) });
+
 /** Throws an HttpError before anything starts; afterwards problems are reported through `emit`. */
 export function startAsk(sessionId: string, ask: AskEvent, emit: (e: AskStreamEvent) => void): AskRun {
-  const session = getSession(sessionId);
-  const node = readyNode(sessionId, ask.nodeId);
+  const node = readyNode(getSession(sessionId).id, ask.nodeId);
+  if (ask.replaces) forget(sessionId, ask.replaces);
+  const session = getSession(sessionId); // read after that, because it may have changed the session path
   const eventId = newId("e");
   const selection = readSelection(node, ask);
   const { targets = [], ...rest } = ask; // what's on the slide can be listed again, so it isn't saved
@@ -106,22 +132,38 @@ export function startAsk(sessionId: string, ask: AskEvent, emit: (e: AskStreamEv
   const safeEmit = (e: AskStreamEvent) => {
     try { emit(e); } catch { /* the client is gone; the work goes on */ }
   };
-  const finished = runPlan(session, node, saved, selection.forPrompt, targets, eventId, safeEmit)
+  const stop = new AbortController();
+  running.set(eventId, stop);
+  const finished = answer({ session, node, ask: saved, selectionText: selection.forPrompt, targets, eventId, signal: stop.signal, emit: safeEmit })
     .catch((e) => {
+      if (stop.signal.aborted) return;
       console.error(`event ${eventId} failed:`, e);
       safeEmit({ type: "error", message: copy.error.question });
     })
-    .then(() => safeEmit({ type: "done", eventId }));
+    .then(() => {
+      running.delete(eventId);
+      safeEmit({ type: "done", eventId });
+    });
   return { eventId, finished };
 }
 
-async function runPlan(
-  session: SessionRow, node: NodeRow, ask: AskEvent, selectionText: string, targets: Target[], eventId: string, emit: (e: AskStreamEvent) => void,
-) {
+interface Question {
+  session: SessionRow;
+  node: NodeRow;
+  ask: AskEvent;
+  /** What they pointed at, for the prompt. */
+  selectionText: string;
+  targets: Target[];
+  eventId: string;
+  /** Aborted when the question is taken back. From then on nothing is saved or sent. */
+  signal: AbortSignal;
+  emit: (e: AskStreamEvent) => void;
+}
+
+async function answer({ session, node, ask, selectionText, targets, eventId, signal, emit }: Question) {
   const t0 = performance.now();
   const since = () => Math.round(performance.now() - t0);
-  const first: Record<"statusMs" | "firstActionMs" | "firstAnswerMs" | "firstVisibleMs", number | null> =
-    { statusMs: null, firstActionMs: null, firstAnswerMs: null, firstVisibleMs: null };
+  const first: Record<"firstActionMs" | "firstAnswerMs" | "firstVisibleMs", number | null> = { firstActionMs: null, firstAnswerMs: null, firstVisibleMs: null };
   const slideReadyMs: number[] = [];
   let repairs = 0, fallbacks = 0;
 
@@ -129,112 +171,100 @@ async function runPlan(
   const gate = makeGate(MAX_PARALLEL);
   const picture = await readPicture(ask.selection.picture);
   const pictureMs = ask.selection.picture ? since() : null;
+  if (signal.aborted) return;
   const ctx: AgentContext = {
-    call: { system: systemFor(session), affinityKey: affinityKey(session), packVersion: session.packVersion, eventId, picture },
+    call: { system: systemFor(session), affinityKey: affinityKey(session), packVersion: session.packVersion, eventId, picture, signal },
     gate,
   };
   const asked = askedFor(ask);
   const pictured = picturedAs(ask, picture);
-  const during = askedDuring(ask);
-  const justSaid = during?.step.say;
-  const base = { parent: `Slide ${node.label}`, selectionText, justSaid, studentQuestion: studentAsked(asked), pictured };
-
+  const where = soFar(session.id, node.id, ask.lesson);
   const { off } = getPrefs();
-  // Showing it on the slide means more steps in its lesson, so there has to be one, and things to point at.
-  const formats = FORMATS.filter((f: Format) => !off.includes(f) && (f !== "show" || (during && targets.length)));
+  const isOn = (f: Format) => !off.includes(f);
 
-  let answered = false;
-  const runAnswer = async (action: AnswerAction) => {
-    answered = true;
-    const row = db.insert(answers).values({
-      id: newId("a"), sessionId: session.id, nodeId: node.id, eventId, source: ask.source, question: ask.question, preset: ask.preset,
-      selection: ask.selection, status: "streaming", createdAt: Date.now(),
-    }).returning().get();
-    emit({ type: "answer.started", answer: toAnswer(row) });
-    const { text, complete } = await writeAnswer(ctx, { ...base, role: "answer", brief: action.brief, maxWords: action.maxWords }, (t) => {
-      first.firstAnswerMs ??= since();
-      first.firstVisibleMs ??= since();
-      emit({ type: "answer.delta", answerId: row.id, text: t });
-    });
-    const done = db.update(answers).set({ text, status: complete ? "ready" : "failed" }).where(eq(answers.id, row.id)).returning().get();
-    if (complete) appendPath(session.id, answerLine({ label: node.label, selection: ask.selection.text, text, ...asked }));
-    emit({ type: "answer.done", answer: toAnswer(done) });
-  };
+  /* the slides built on the side */
 
-  const runShow = async ({ brief }: ShowAction) => {
-    const changed = await showOnSlide({ session, node, ask, targets, eventId, brief, selectionText, studentQuestion: base.studentQuestion, pictured, ctx });
-    if (changed) {
-      first.firstVisibleMs ??= since();
-      appendPath(session.id, shownLine({ label: node.label, selection: ask.selection.text, steps: changed.added, ...asked }));
-      emit({ type: "lesson.changed", lesson: changed.lesson, after: changed.after });
-    } else if (!answered) await runAnswer({ type: "answer", brief, maxWords: INSTEAD_WORDS });
-  };
-
-  const running = new Map<string, Promise<BuiltSlide | null>>();
-  const titles: string[] = [];
-
-  const runSlide = async (slide: PlannedSlide, branch: TreeNode, siblingTitles: string[]): Promise<BuiltSlide | null> => {
+  const planned: PlannedSlide[] = [];
+  const jobs: Promise<void>[] = [];
+  const build = async (slide: PlannedSlide, branch: TreeNode, siblingTitles: string[]) => {
     try {
-      const before = slide.dependsOn ? await running.get(slide.dependsOn) : null;
       const title = givenTitle(slide.title, node.title);
       const job: SlideJob = {
         title, fallbackTitle: slide.title, template: slide.template, plainText: title && slide.brief, parentLabel: node.label, label: branch.label,
       };
       const built = await buildSlide(ctx, job, {
-        ...base, role: "slide_builder", ...(title && { title }), template: slide.template, brief: slide.brief, siblingTitles,
-        ...(before && { dependsOnSummary: before.summary }), maxWords: SLIDE_WORDS,
+        role: "slide_builder", parent: `Slide ${node.label}`, selectionText, justSaid: where.current?.say, studentQuestion: studentAsked(asked), pictured,
+        ...(title && { title }), template: slide.template, brief: slide.brief, siblingTitles, maxWords: SLIDE_WORDS,
       });
+      if (signal.aborted) return;
       slideReadyMs.push(since());
       first.firstVisibleMs ??= since();
       repairs += built.repairs;
       fallbacks += Number(built.fallback);
       emit({ type: "slide.ready", node: saveSlide(session.id, branch, built, asked) });
-      return built;
     } catch (e) {
-      emit({ type: "slide.failed", node: failSlide(branch, e) });
-      return null;
+      if (!signal.aborted) emit({ type: "slide.failed", node: failSlide(branch, e) });
     }
   };
-
-  const jobs: Promise<unknown>[] = [];
-  const hooks: RouterHooks = {
-    onStatus: (statusLine) => {
-      first.statusMs ??= since();
-      emit({ type: "status", statusLine });
-    },
-    onAnswer: (action) => {
-      first.firstActionMs ??= since();
-      jobs.push(runAnswer(action));
-    },
-    onShow: (action) => {
-      first.firstActionMs ??= since();
-      jobs.push(runShow(action));
-    },
-    onSlide: (slide) => {
-      first.firstActionMs ??= since();
-      const branch = addBranch({
-        sessionId: session.id, parent: node, title: slide.title, brief: slide.brief, template: slide.template, eventId,
-      });
-      emit({ type: "slide.started", node: branch });
-      const job = runSlide(slide, branch, [...titles]);
-      titles.push(slide.title);
-      running.set(slide.key, job);
-      jobs.push(job);
-    },
+  const make: Doing["make"] = ({ format, title, brief }) => {
+    const { template } = FORMAT_INFO[format];
+    if (!template || planned.length >= MAX_SLIDES) return null;
+    const branch = addBranch({ sessionId: session.id, parent: node, title, brief, template, eventId });
+    emit({ type: "slide.started", node: branch });
+    const slide: PlannedSlide = { key: branch.id, title, template, brief, dependsOn: null };
+    jobs.push(build(slide, branch, planned.map((p) => p.title)));
+    planned.push(slide);
+    // What a retry goes by, when a plain slide has taken the place of this one.
+    const plan: Plan = { statusLine: "", actions: [{ type: "slides", slides: planned }] };
+    db.update(events).set({ plan }).where(eq(events.id, eventId)).run();
+    return branch.id;
   };
-  const { plan, source } = !needsRouter(ask)
-    ? planDirect(asked, seenBefore(session.id, ask.insteadOf), node.title, formats, hooks)
-    : await runRouter({
-      system: ctx.call.system, picture, affinityKey: ctx.call.affinityKey!, eventId, packVersion: session.packVersion, gate,
-      input: { label: node.label, title: node.title, selection: { kind: ask.selection.kind, text: selectionText }, ...asked, pictured, justSaid, formats, off },
-    }, hooks);
-  const routerMs = since();
-  db.update(events).set({ plan }).where(eq(events.id, eventId)).run();
-  emit({ type: "plan", plan });
+  const go: Doing["go"] = (label) => {
+    const there = db.select().from(nodes).where(and(eq(nodes.sessionId, session.id), eq(nodes.label, label), eq(nodes.status, "ready"))).get();
+    return there && there.id !== node.id ? there.id : null;
+  };
 
-  await Promise.allSettled(jobs);
+  /* the steps */
+
+  const aside = openAside(session.id, eventId, ask, where.after, emit);
+  const seen = seenBefore(session.id, ask.insteadOf);
+  const direct = slideBy(asked, node.title, isOn);
+  let ahead: Ahead = { said: [], rest: [], complete: true };
+  if (direct) {
+    const nodeId = make({ format: direct.format, title: direct.title, brief: wantedBy({ ...asked, ...(asked.format && { format: direct.format }) }, seen)! });
+    aside.add({ say: direct.say, move: "none", at: null, to: null, face: "pleased", pace: "press", check: null, anchors: [], act: { type: "make", nodeId: nodeId! } });
+    first.firstActionMs = first.firstAnswerMs = first.firstVisibleMs = since();
+  } else {
+    const playing = isGame(node.template) && !lastRound(session.id, node.id);
+    ahead = await gate(() => writeSteps(ctx.call, {
+      role: "live", label: node.label, max: MAX_STEPS, rules: { targets, playing },
+      user: liveUser({
+        ...aboutSlide(node), ask, selectionText, wants: wantedBy(asked, seen), pictured, targets, playing, soFar: where, off,
+        formats: FORMATS.filter((f) => isOn(f) && FORMAT_INFO[f].template),
+      }),
+    }, (step) => {
+      if (signal.aborted) return;
+      aside.add(playable(step, { isOn, make, go }));
+      first.firstAnswerMs ??= since();
+      first.firstVisibleMs ??= since();
+      if (step.act) first.firstActionMs ??= since();
+    }));
+    if (signal.aborted) return;
+  }
+  const text = aside.end(ahead.complete);
+  if (text === null) emit({ type: "error", message: copy.error.question });
+  // A slide has a line of its own, and someone who said nothing hasn't asked anything yet.
+  else if (ahead.complete && ask.source !== "drop" && aside.steps.some((s) => s.act?.type !== "make")) appendPath(session.id, pathLine(node, ask, text));
+  const changed = text !== null && changeAhead(session.id, eventId, where, ahead, isOn);
+  if (changed) emit({ type: "lesson.changed", ...changed });
+
+  await Promise.all(jobs);
+  if (signal.aborted) return;
   db.update(events).set({
-    timings: { pictureMs, pictured: !!picture, routerMs, ...first, slideReadyMs, endToEndMs: since(), parallelism: gate.peak, repairs, fallbacks, planSource: source },
+    timings: {
+      pictureMs, pictured: !!picture, routerMs: 0, statusMs: null, ...first, slideReadyMs, endToEndMs: since(), parallelism: gate.peak, repairs, fallbacks,
+      planSource: "direct",
+    },
   }).where(eq(events.id, eventId)).run();
 }
 
@@ -273,8 +303,8 @@ function rebuildInputs(node: NodeRow): { job: SlideJob; handoff: Handoff; asked:
   const event = node.eventId ? db.select().from(events).where(eq(events.id, node.eventId)).get() : undefined;
   const asked: AskedFor = event ? askedFor(event.ask) : { question: null, preset: null };
   const planned = event?.plan?.actions.flatMap((a) => (a.type === "slides" ? a.slides : [])) ?? [];
-  const plan = planned.find((p) => p.title === node.title);
-  const before = planned.find((s) => s.key === plan?.dependsOn);
+  // In older sessions a planned slide had a key of its own, and only its title leads back to it.
+  const plan = planned.find((p) => p.key === node.id) ?? planned.find((p) => p.title === node.title);
   const siblings = node.eventId
     ? db.select().from(nodes).where(and(eq(nodes.eventId, node.eventId), eq(nodes.parentId, parent.id))).all().filter((n) => n.id !== node.id)
     : [];
@@ -291,7 +321,6 @@ function rebuildInputs(node: NodeRow): { job: SlideJob; handoff: Handoff; asked:
       selectionText: event ? readSelection(parent, event.ask).forPrompt : "", studentQuestion: event ? studentAsked(asked) : "",
       ...(title && { title }), ...(template && { template }),
       siblingTitles: siblings.map((s) => s.title),
-      dependsOnSummary: siblings.find((s) => s.title === before?.title && s.status === "ready")?.summary,
     },
   };
 }
