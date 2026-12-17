@@ -365,6 +365,9 @@ const label = z.string().trim().min(1).max(80);
  * offer:  questions the student may want to ask now. Picking one is the same as asking it.
  * make:   a slide that is being made for them. The step doesn't wait for it: it says so, and opens it once it's there.
  * go:     takes the student to another slide, or to one step there.
+ * reply:  asks for the student's own words, typed or spoken. What they say is a question like any other, about this step.
+ * draw:   several marks at once, each with a word or a number if it needs one: the parts of a figure, or 1, 2, 3 along the way.
+ * remember: something about this student for all later lessons and answers. It's added to `Prefs.wishes`.
  * Tapping the right thing on the slide isn't in here: that's the pace "click" with a `check`.
  */
 export const stepActSchema = z.discriminatedUnion("type", [
@@ -372,6 +375,10 @@ export const stepActSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("offer"), options: z.array(z.object({ label, question: z.string().trim().max(300).nullable(), format: z.enum(FORMATS).nullable() })).min(1).max(4) }),
   z.object({ type: z.literal("make"), nodeId: z.string().max(60) }),
   z.object({ type: z.literal("go"), nodeId: z.string().max(60), stepId: z.string().max(20).nullable() }),
+  z.object({ type: z.literal("reply") }),
+  /** at and to are numbers of things on the slide, and are in the step's `anchors` like any other. to: only for "trace". */
+  z.object({ type: z.literal("draw"), marks: z.array(z.object({ move: z.enum(["ring", "underline", "trace", "point"]), at: z.number().int(), to: z.number().int().nullable(), text: z.string().trim().max(40).nullable() })).min(1).max(8) }),
+  z.object({ type: z.literal("remember"), text: z.string().trim().min(1).max(300) }),
 ]);
 export type StepAct = z.infer<typeof stepActSchema>;
 export type OfferOption = Extract<StepAct, { type: "offer" }>["options"][number];
@@ -491,6 +498,11 @@ export const prefsSchema = z.object({
   off: z.array(z.enum(FORMATS)).max(FORMATS.length).refine((off) => !off.includes("answer"), "Written answers stay on"),
   /** Missing until they choose one: then it's DEFAULT_LOOK. */
   look: mascotLookSchema.optional(),
+  /**
+   * How this student wants to be taught, in plain words: "more games", "go slowly", "just talk to me". It goes to the model
+   * with every lesson and every answer, and it counts more than our own defaults. A persona is nothing but a text for this.
+   */
+  wishes: z.string().max(4000).optional(),
 });
 export type Prefs = z.infer<typeof prefsSchema>;
 export const DEFAULT_PREFS: Prefs = { teaching: true, off: [] };
