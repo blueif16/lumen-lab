@@ -1,5 +1,5 @@
 // Slides and token sets for the frame tests. Everyday subjects, unrelated to any course.
-import type { StyleTokens } from "../../../lib/types";
+import type { GameTemplate, StyleTokens } from "../../../lib/types";
 import { SLIDE_TEMPLATES_MD } from "../../../lib/slide-kit/templates";
 
 const spacing = { margin: 88, gap: 32, radius: 16 };
@@ -41,6 +41,30 @@ export const SHORT: Record<string, string> = {
   check_question: slide("check_question", example("check_question"), { title: "Does boiling water get hotter?", lead: "Think about where the extra heat goes." }),
 };
 
+/** A quiz in the prompt shows one question and asks for more like it. */
+const QUIZ_MORE = `<li><h3>Where does most of the salt in the sea come from?</h3>
+<ul>
+<li><b>From fish</b><p>Fish take salt in with the water, and give the same salt back.</p></li>
+<li class="right"><b>From rocks on land</b><p>Yes. Rain dissolves a little of the rock, and rivers carry it down to the sea.</p></li>
+<li><b>From melting ice</b><p>Ice holds almost no salt, so melting ice makes the sea less salty.</p></li>
+</ul></li>
+<li><h3>You open the fridge door and leave it open. What happens to the kitchen?</h3>
+<ul>
+<li><b>It cools down</b><p>The cold air comes out at first, but the motor at the back gives off more heat than the fridge takes in.</p></li>
+<li class="right"><b>It gets warmer</b><p>Yes. The motor runs all the time, and everything it uses ends up in the room as heat.</p></li>
+<li><b>Nothing changes</b><p>Moving heat from the front to the back takes electricity, and that turns into heat too.</p></li>
+</ul></li>`;
+
+/** The six games exactly as the model reads them. */
+export const GAMES: Record<GameTemplate, string> = {
+  game_order: slide("game_order", example("game_order"), { title: "How a letter gets on its way", lead: "Put the steps in order, from first to last." }),
+  game_sort: slide("game_sort", example("game_sort"), { title: "What floats and what sinks?", lead: "Put each thing where it ends up in a bowl of water." }),
+  game_match: slide("game_match", example("game_match"), { title: "What do kitchen tools measure?", lead: "Join each tool to what it tells you." }),
+  game_gap: slide("game_gap", example("game_gap"), { title: "What yeast does in the dough", lead: "Fill each gap with the word that fits. Two words are left over." }),
+  game_label: slide("game_label", example("game_label"), { title: "From the roof to the watering can", lead: "The names have come off the drawing. Put them back." }),
+  pop_quiz: slide("pop_quiz", example("pop_quiz").replace(/<!-- 2 to 4 more .*? -->/, QUIZ_MORE), { title: "Water and heat at home" }).replace(/<p class="lead">.*?<\/p>\n/, ""),
+};
+
 /** The other kind of drawing: the example picture in the place of the boxes and arrows. */
 export const PICTURE = (() => {
   const svg = /<svg viewBox[\s\S]*?<\/svg>/.exec(SLIDE_TEMPLATES_MD)![0];
@@ -76,4 +100,37 @@ export const filled = (k: number): Record<string, string> => {
     comparison: slide("comparison", `<table><thead><tr><th></th><th>Sourdough starter</th><th>Instant dry yeast</th><th>Baking powder</th></tr></thead><tbody>${repeat(4, (i) => `<tr><th>${words(n(3), i * 3)}</th><td>${sentence(n(10), i)}</td><td>${sentence(n(8), i + 4)}</td><td>${sentence(n(10), i + 9)}</td></tr>`)}</tbody></table>${takeaway}`, head),
     check_question: slide("check_question", `<p class="question">${sentence(n(30))}</p><div class="options">${repeat(4, (i) => `<details${i === 1 ? ' class="right"' : ""}><summary>${sentence(n(12), i * 4)}</summary><p>${sentence(n(40), i)}</p></details>`)}</div>`, head),
   };
+};
+
+/** The games with as much in them as the instructions allow, `k` times over. */
+export const filledGames = (k: number): Record<GameTemplate, string> => {
+  const n = (x: number) => Math.max(1, Math.round(x * k));
+  const head = { title: words(30).slice(0, n(60)), lead: sentence(n(14)) };
+  const why = (i: number) => `<p>${sentence(n(15), i * 7)}</p>`;
+  const card = (i: number, long = 5) => `<b>${words(n(long), i * 5)}</b>`;
+  const item = (i: number) => `<li>${card(i)}${why(i)}</li>`;
+  const boxes = ["flour mill", "water tank", "mixing bowl", "proving basket", "baking oven", "cooling rack"];
+  return {
+    game_order: slide("game_order", `<ol>${repeat(6, item)}</ol>`, head),
+    game_sort: slide("game_sort", `<h3>${words(3)}</h3><ul>${repeat(4, item)}</ul><h3>${words(3, 5)}</h3><ul>${repeat(3, (i) => item(i + 4))}</ul><h3>${words(3, 11)}</h3><ul>${item(7)}</ul>`, head),
+    game_match: slide("game_match", `<ul>${repeat(5, (i) => `<li>${card(i)}${card(i + 7)}${why(i)}</li>`)}</ul>`, head),
+    game_gap: slide("game_gap", `<ul>${repeat(5, (i) => `<li>${sentence(n(8), i * 3).slice(0, -1)} <b>${words(n(2), i * 4)}</b> ${words(n(5), i)}.${why(i)}</li>`)}</ul><p class="extra"><b>${words(n(2), 21)}</b><b>${words(n(2), 25)}</b></p>`, head),
+    game_label: slide("game_label", `<div class="flow">${repeat(8, (i) => `<div class="box" id="b${i}"><b>${boxes[i] ?? `shelf ${i}`}</b>${i < 6 ? why(i) : `<small>${words(n(4), i)}</small>`}</div>`)}<ul class="arrows">${repeat(7, (i) => `<li data-from="b${Math.max(0, i - (i % 3 === 2 ? 1 : 0))}" data-to="b${i + 1}">${words(n(3), i * 2)}</li>`)}</ul></div>`, head),
+    pop_quiz: slide("pop_quiz", `<ol>${repeat(5, (q) => `<li><h3>${sentence(n(20), q * 3)}</h3><ul>${repeat(4, (i) => `<li${i === 1 ? ' class="right"' : ""}><b>${sentence(n(8), q + i * 4)}</b><p>${sentence(n(20), q + i)}</p></li>`)}</ul></li>`)}</ol>`, head),
+  };
+};
+
+const zh = (template: GameTemplate, title: string, lead: string, body: string) =>
+  `<section data-slide class="${template}" lang="zh">\n<h1>${title}</h1>\n${lead && `<p class="lead">${lead}</p>\n`}<div class="body">${body}</div>\n<p class="source">来自第 4 页</p>\n</section>`;
+export const GAMES_ZH: Record<GameTemplate, string> = {
+  game_order: zh("game_order", "包子是怎么做出来的", "把这几步从头到尾排好。", `<ol><li><b>和面</b><p>没有面团，后面哪一步都做不了。</p></li><li><b>让面团发酵</b><p>酵母要先把面团撑大，皮才会软。</p></li><li><b>擀皮包馅</b><p>面发好了才擀得开，包好以后才能上锅。</p></li><li><b>上锅蒸十五分钟</b><p>包子要先成形，蒸完就不能再包了。</p></li></ol>`),
+  game_sort: zh("game_sort", "哪些会浮在水上？", "把每样东西放到它该去的那一边。", `<h3>浮起来</h3><ul><li><b>木头勺子</b><p>木头里有很多小孔，孔里是空气。</p></li><li><b>冰块</b><p>水结冰以后体积变大，同样大小就更轻。</p></li><li><b>乒乓球</b><p>它里面几乎全是空气。</p></li></ul><h3>沉下去</h3><ul><li><b>硬币</b><p>它虽然小，可金属比同样大的水重得多。</p></li><li><b>鸡蛋</b><p>新鲜鸡蛋里的空气很少，比同样大的水重一点。</p></li></ul>`),
+  game_match: zh("game_match", "这些工具是量什么的？", "把工具和它量的东西连起来。", `<ul><li><b>温度计</b><b>有多热</b><p>里面的液体遇热会膨胀，顺着管子往上升。</p></li><li><b>厨房秤</b><b>有多重</b><p>东西放上去，会把里面的弹簧压下去。</p></li><li><b>量杯</b><b>占多大地方</b><p>看液面到了哪条线就知道了。</p></li></ul>`),
+  game_gap: zh("game_gap", "酵母在面团里做了什么", "把合适的词填进空格，会多出一个词。", `<ul><li>酵母吃掉面粉里的<b>糖</b>，慢慢长大。<p>它是甜的。</p></li><li>面包里的小孔是被<b>气体</b>撑开的。<p>想想什么东西能把面团从里面吹起来。</p></li><li>放进冰箱以后，酵母会<b>变慢</b>，所以面团第二天才发好。<p>天冷的时候，酵母没那么有力气。</p></li></ul><p class="extra"><b>盐</b></p>`),
+  game_label: zh("game_label", "雨水怎么流到菜园", "图上的名字掉了，把它们放回去。", `<div class="flow"><div class="box" id="rain"><b>雨水</b></div><div class="box key" id="tank"><b>水箱</b><p>它装得下好几个星期的水。</p><small>能装两千升</small></div><div class="box" id="filter"><b>过滤器</b><p>它把脏东西拦下来。</p></div><div class="box" id="tap"><b>菜园水龙头</b><p>浇水壶就在这里接水。</p></div><ul class="arrows"><li data-from="rain" data-to="tank">顺着屋檐流下来</li><li data-from="tank" data-to="filter">水泵抽上去</li><li data-from="filter" data-to="tap">已经干净了</li></ul></div>`),
+  pop_quiz: zh("pop_quiz", "厨房里的水和热", "", `<ol>${[
+    ["水已经烧开了，再把火开大，水温会怎么变？", "继续往上升", "多出来的热都拿去把水变成水蒸气了，水温没有变。", "还是一百度", "对。火开大只会让水干得更快。", "会降一点", "水蒸气确实带走热量，可炉子又补上了同样多。"],
+    ["冬天从外面进屋，眼镜为什么会起雾？", "屋里的灰尘粘上去了", "灰尘一直都在，可只有冷的镜片才会起雾。", "水汽碰到冷镜片变成小水珠", "对。屋里的空气里有水汽，碰到冷的东西就变回水。", "镜片自己出水", "玻璃里没有水，水是从空气里来的。"],
+    ["冰块放进一杯水里，化完以后水面会怎样？", "会升高", "冰浮着的时候，已经占了它化成水以后要占的地方。", "不变", "对。冰化成的水正好填满它原来在水下占的地方。", "会降低", "冰确实会变小，可露在水面上的那部分也化进来了。"],
+  ].map(([q, a, pa, b, pb, c, pc]) => `<li><h3>${q}</h3><ul><li><b>${a}</b><p>${pa}</p></li><li class="right"><b>${b}</b><p>${pb}</p></li><li><b>${c}</b><p>${pc}</p></li></ul></li>`).join("")}</ol>`),
 };
