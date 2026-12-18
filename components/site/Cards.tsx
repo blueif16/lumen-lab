@@ -1,13 +1,24 @@
 // Course cards: one for a course in the library, one for a course of your own.
 import Link from "next/link";
-import { hasSlides, type CatalogEntry, type Subject } from "@/lib/catalog";
+import { findEntry, hasSlides, type CatalogEntry, type Subject } from "@/lib/catalog";
 import { copy } from "@/lib/copy";
 import { SlideRow, SUBJECT_BG, SubjectMark } from "./Decor";
 
 const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(" ");
 
+const COVERS = ["bg-answer", "bg-companion", "bg-failed", "bg-you"];
+/**
+ * A course's colour and mark: its subject's when it came from the catalog, otherwise a colour counted from the oldest course,
+ * so a course keeps its colour when another one is added. `courses` is newest first, as listCourses() gives them.
+ */
+export function lookOf(courses: { id: string; catalog: string | null }[], id: string): { bg: string; subject: Subject | null } {
+  const i = courses.findIndex((c) => c.id === id);
+  const entry = i >= 0 && courses[i].catalog ? findEntry(courses[i].catalog!) : null;
+  return entry ? { bg: SUBJECT_BG[entry.subject], subject: entry.subject } : { bg: COVERS[Math.max(0, courses.length - 1 - i) % COVERS.length], subject: null };
+}
+
 /** Three slides in a stack: the mark of a course made from your own slides. */
-function StackMark({ size = 56 }: { size?: number }) {
+export function StackMark({ size = 56 }: { size?: number }) {
   const s = { fill: "var(--color-card)", stroke: "currentColor", strokeWidth: 2.5, strokeLinejoin: "round" } as const;
   return (
     <svg aria-hidden viewBox="0 0 64 64" width={size} height={size}>

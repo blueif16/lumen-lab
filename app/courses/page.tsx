@@ -2,19 +2,15 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { connection } from "next/server";
 import { NewCourse } from "@/components/course/NewCourse";
-import { CourseCard, EntryCard } from "@/components/site/Cards";
-import { SUBJECT_BG, SubjectMark } from "@/components/site/Decor";
+import { CourseCard, EntryCard, lookOf } from "@/components/site/Cards";
+import { SubjectMark } from "@/components/site/Decor";
 import { Shell } from "@/components/site/Shell";
-import { findEntry, starters, SUBJECTS } from "@/lib/catalog";
+import { starters, SUBJECTS } from "@/lib/catalog";
 import { copy } from "@/lib/copy";
 import { addedFromCatalog } from "@/lib/ingest/catalog";
 import { listCourses } from "@/lib/ingest/courses";
 
 export const metadata: Metadata = { title: `${copy.library.heading} · ${copy.app.name}` };
-
-const COVERS = ["bg-answer", "bg-companion", "bg-failed", "bg-you"];
-/** Counted from the oldest, so a course keeps its colour when another one is added. */
-const cover = (age: number) => COVERS[age % COVERS.length];
 
 export default async function Library() {
   await connection(); // read the database for each visit, not once at build time
@@ -29,15 +25,9 @@ export default async function Library() {
             {courses.length === 0 && <p className="mt-6 max-w-xl text-lg text-ink-dim">{copy.library.empty}</p>}
             {courses.length > 0 && (
               <ul className="mt-8 grid grid-cols-[repeat(auto-fill,minmax(min(100%,15rem),1fr))] gap-5">
-                {courses.map((c, i) => {
-                  const entry = c.catalog ? findEntry(c.catalog) : null;
-                  return (
-                    <li key={c.id}>
-                      <CourseCard id={c.id} title={c.title} slideCount={c.slideCount} ready={c.ready}
-                        bg={entry ? SUBJECT_BG[entry.subject] : cover(courses.length - 1 - i)} subject={entry?.subject ?? null} />
-                    </li>
-                  );
-                })}
+                {courses.map((c) => (
+                  <li key={c.id}><CourseCard id={c.id} title={c.title} slideCount={c.slideCount} ready={c.ready} {...lookOf(courses, c.id)} /></li>
+                ))}
               </ul>
             )}
           </div>

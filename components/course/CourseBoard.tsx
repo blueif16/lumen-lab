@@ -5,6 +5,9 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, type DragEvent } from "react";
 import { copy } from "@/lib/copy";
 import type { CourseDetail, SessionView } from "@/lib/types";
+import { StackMark } from "@/components/site/Cards";
+import { SlideRow, SubjectMark } from "@/components/site/Decor";
+import type { Subject } from "@/lib/catalog";
 import { api, BoardButton } from "./ui";
 
 
@@ -12,7 +15,10 @@ type SlideItem = CourseDetail["slides"][number];
 const settled = (s: SlideItem) => s.status === "ready" || s.status === "failed";
 const POLL_MS = 1_000;
 
-export function CourseBoard({ initial }: { initial: CourseDetail }) {
+/** The course's colour and mark, the same as on its card in My courses. */
+interface Look { bg: string; subject: Subject | null }
+
+export function CourseBoard({ initial, look }: { initial: CourseDetail; look: Look }) {
   const router = useRouter();
   const [detail, setDetail] = useState(initial);
   const [lastSession, setLastSession] = useState<string | null>(null);
@@ -82,26 +88,29 @@ export function CourseBoard({ initial }: { initial: CourseDetail }) {
 
   return (
     <div {...drop} className="min-h-full">
-      <main className="mx-auto max-w-6xl px-6 pt-8 pb-20">
-        <Link href="/" className="text-[15px] text-ink-dim hover:text-ink">{copy.deck.backToCourses}</Link>
-        <header className="mt-8 flex flex-wrap items-end justify-between gap-x-10 gap-y-6">
-          <div className="min-w-0 flex-1 basis-80">
-            <h1 className="text-4xl font-semibold tracking-tight text-balance [overflow-wrap:anywhere]">{course.title}</h1>
-            <p role="status" className="mt-3 text-lg text-ink-dim">
-              {slides.length === 0 ? "" : ready ? copy.home.slideCount(slides.length) : nothingWorked ? copy.home.noneReady : done === slides.length ? copy.home.finishing : copy.home.progress(done, slides.length)}
-            </p>
-          </div>
-          {slides.length > 0 && !nothingWorked && (
-            <div>
-              <div className="flex flex-wrap gap-3">
-                {lastSession && <BoardButton onClick={() => router.push(`/learn/${lastSession}`)}>{copy.home.resume}</BoardButton>}
-                <BoardButton look={lastSession ? "line" : "main"} disabled={!ready || start === "starting"} aria-describedby={ready ? undefined : "not-ready"} onClick={study}>{copy.home.start}</BoardButton>
-              </div>
-              {!ready && <p id="not-ready" className="mt-3 text-[15px] text-ink-dim">{copy.home.notReady}</p>}
-              {start === "failed" && <p role="alert" className="mt-3 text-[15px]">{copy.home.startFailed}</p>}
+      <div className={`relative overflow-hidden border-b-2 border-ink ${look.bg}`}>
+        <div aria-hidden className="paper-on-colour absolute inset-0" />
+        <div aria-hidden className="absolute -right-4 -bottom-8 text-ink max-sm:hidden">{look.subject ? <SubjectMark subject={look.subject} size={220} /> : <StackMark size={220} />}</div>
+        <div className="relative mx-auto max-w-[76rem] px-5 pt-8 pb-12 sm:px-8 sm:pb-14">
+          <Link href="/courses" className="text-[15px] font-medium underline-offset-4 hover:underline">{copy.site.nav.library}</Link>
+          <h1 className="mt-6 max-w-3xl text-4xl font-semibold tracking-tight text-balance [overflow-wrap:anywhere] sm:text-5xl">{course.title}</h1>
+          <p role="status" className="mt-4 inline-flex rounded-md bg-card/85 px-3 py-1.5 text-[15px] font-medium empty:bg-transparent empty:p-0">
+            {slides.length === 0 ? "" : ready ? copy.home.slideCount(slides.length) : nothingWorked ? copy.home.noneReady : done === slides.length ? copy.home.finishing : copy.home.progress(done, slides.length)}
+          </p>
+          {slides.length > 0 && <SlideRow count={slides.length} made={ready} max={24} className="mt-6 max-w-xl" />}
+        </div>
+      </div>
+      <main className="mx-auto max-w-[76rem] px-5 pt-10 pb-20 sm:px-8">
+        {slides.length > 0 && !nothingWorked && (
+          <div>
+            <div className="flex flex-wrap gap-3">
+              {lastSession && <BoardButton className="h-12 px-6 text-base" onClick={() => router.push(`/learn/${lastSession}`)}>{copy.home.resume}</BoardButton>}
+              <BoardButton look={lastSession ? "line" : "main"} className="h-12 px-6 text-base" disabled={!ready || start === "starting"} aria-describedby={ready ? undefined : "not-ready"} onClick={study}>{copy.home.start}</BoardButton>
             </div>
-          )}
-        </header>
+            {!ready && <p id="not-ready" className="mt-3 text-[15px] text-ink-dim">{copy.home.notReady}</p>}
+            {start === "failed" && <p role="alert" className="mt-3 text-[15px]">{copy.home.startFailed}</p>}
+          </div>
+        )}
 
         <div role="alert" className="mt-6 space-y-1 text-[15px] empty:hidden">
           {upload.failed && <p>{copy.home.uploadFailed}</p>}
