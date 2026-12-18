@@ -8,7 +8,7 @@ import { useStore, type SessionState, type SessionStore } from "@/lib/client/ses
 import { copy } from "@/lib/copy";
 import { cornerBox, pickCorner, type Corner, type Thing } from "@/lib/tour/corner";
 import { eventsBetween, snapshot, talkedAbout, type Snap } from "@/lib/tour/snapshot";
-import { gateMs, HINT_MS, needsHint, shownIn, type TourState } from "@/lib/tour/steps";
+import { gateMs, HINT_MS, IMPORT_PAGE, needsHint, shownIn, type TourState } from "@/lib/tour/steps";
 import { tourStore, useTour } from "@/lib/tour/store";
 import { Card, goButton, plainButton, Said } from "./Card";
 import { Ghost } from "./Ghost";
@@ -204,7 +204,7 @@ function viewOf(t: TourState, snap: Snap, { popover, hinted, store, apply }: Con
         actions: (
           <>
             {/* The home page is where a new course is made. */}
-            <Link href="/" className={`${goButton} inline-grid place-items-center`}>{words.import.add}</Link>
+            <Link href={IMPORT_PAGE} className={`${goButton} inline-grid place-items-center`}>{words.import.add}</Link>
             <button type="button" className={plainButton} onClick={() => apply({ type: "finish" })}>{words.import.finishHere}</button>
           </>
         ),

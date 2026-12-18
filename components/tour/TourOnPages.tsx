@@ -1,12 +1,12 @@
 "use client";
-// The tour outside the deck: the invitation on a first visit to the home page, and the last step, which happens on the real
-// home page and course page, where students add their own slides (docs/design/tour.md, "Start, replay, skip, end").
+// The tour outside the deck: the invitation on a first visit to the main page, and the last step, which happens on the real
+// My courses page and course page, where students add their own slides (docs/design/tour.md, "Start, replay, skip, end").
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { MascotStyle } from "@/components/guide/Mascot";
 import { copy } from "@/lib/copy";
-import { gateMs, type TourState } from "@/lib/tour/steps";
+import { gateMs, IMPORT_PAGE, type TourState } from "@/lib/tour/steps";
 import { tourStore, useTour } from "@/lib/tour/store";
 import type { MascotLook } from "@/lib/types";
 import { Card, goButton, plainButton, Said, textButton } from "./Card";
@@ -117,7 +117,7 @@ function Coach({ tour, path, onClosed }: { tour: TourState; path: string; onClos
     <button type="button" onClick={() => { tourStore.apply({ type: "finish" }); onClosed(words.finished); }} className={textButton}>{words.import.finishHere}</button>
   );
   if (isDone) return <Card tour={tour} done taskKey="import-done" onLeave={leave}><Said text={words.import.done} /></Card>;
-  if (path === "/") {
+  if (path === "/courses") {
     return (
       <>
         <Card tour={tour} taskKey="import-home" onLeave={leave} footer={finish}><Said text={words.import.home} /></Card>
@@ -138,13 +138,13 @@ function Coach({ tour, path, onClosed }: { tour: TourState; path: string; onClos
   if (courseId && !isSample) return null;
   return (
     <Card tour={tour} taskKey="import-elsewhere" onLeave={leave}
-      actions={<Link href="/" className={`${goButton} inline-grid place-items-center`}>{words.import.goHome}</Link>} footer={finish}>
+      actions={<Link href={IMPORT_PAGE} className={`${goButton} inline-grid place-items-center`}>{words.import.goHome}</Link>} footer={finish}>
       <Said text={words.import.elsewhere} />
     </Card>
   );
 }
 
-/** The import box sits low on the home page: bring it into view once, so the ring around it is seen. */
+/** The import box sits low on My courses: bring it into view once, so the ring around it is seen. */
 function ScrollTo({ selector }: { selector: string }) {
   useEffect(() => {
     const timer = setTimeout(() => document.querySelector(selector)?.scrollIntoView({ behavior: "smooth", block: "center" }), 300);
