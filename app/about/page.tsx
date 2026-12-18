@@ -2,8 +2,9 @@ import Link from "next/link";
 import { connection } from "next/server";
 import type { ReactNode } from "react";
 import { NewCourse } from "@/components/course/NewCourse";
+import { Search } from "@/components/site/Search";
 import { Mascot } from "@/components/guide/Mascot";
-import { EntryCard, lookOf } from "@/components/site/Cards";
+import { EntryCard } from "@/components/site/Cards";
 import { Keycap, Segments, SUBJECT_BG, SubjectMark } from "@/components/site/Decor";
 import { LiveFrame } from "@/components/site/LiveFrame";
 import { AskScene, ImportScene, MakeScene, TeachScene, WishScene } from "@/components/site/Scenes";
@@ -11,7 +12,6 @@ import { Shell } from "@/components/site/Shell";
 import { CATALOG, hasSlides, starters, SUBJECTS } from "@/lib/catalog";
 import { copy } from "@/lib/copy";
 import { addedFromCatalog } from "@/lib/ingest/catalog";
-import { listCourses } from "@/lib/ingest/courses";
 
 const l = copy.landing;
 const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(" ");
@@ -45,38 +45,21 @@ function Part({ at, className, children, id }: { at: number; className?: string;
 export default async function Landing() {
   await connection(); // your courses, and which catalog courses are already yours, are read for each visit
   const added = addedFromCatalog();
-  const courses = listCourses();
-  const mine = courses.slice(0, 3);
   return (
     <Shell at="about" tone="day">
       <main>
-        {/* Someone who has courses already gets straight back to them. */}
-        {mine.length > 0 && (
-          <nav aria-label={copy.site.keepStudying} className="border-b border-ink/10 bg-card">
-            <div className={cx(wrap, "flex items-center gap-x-4 gap-y-2 overflow-x-auto py-2.5 text-[15px] whitespace-nowrap")}>
-              <span className="font-semibold">{copy.site.keepStudying}</span>
-              {mine.map((c) => {
-                const { bg } = lookOf(courses, c.id);
-                return (
-                  <Link key={c.id} href={`/courses/${c.id}`} className="flex items-center gap-2 rounded-md px-2 py-1 hover:bg-ink/6">
-                    <span aria-hidden className={cx("h-3.5 w-6 rounded-[3px] border-[1.5px] border-ink", bg)} />{c.title}
-                  </Link>
-                );
-              })}
-              <Link href="/courses" className="ml-auto font-medium text-ink-dim underline-offset-4 hover:text-ink hover:underline">{copy.site.allYours}</Link>
-            </div>
-          </nav>
-        )}
         {/* The hero: what it is, then the thing itself. */}
-        <section className="relative overflow-hidden pt-12 pb-20 sm:pt-20 sm:pb-28">
+        <section data-ground="light" className="relative pt-28 pb-20 sm:pt-36 sm:pb-28">
           <div className={wrap}>
             <div className="grid gap-x-12 gap-y-6 lg:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)] lg:items-end">
               <h1 className="text-[2.5rem] font-semibold leading-[1.05] tracking-tight text-balance sm:text-6xl">{l.heading}</h1>
               <div>
                 <p className="max-w-xl text-lg leading-relaxed text-ink-dim">{l.lede}</p>
-                <div className="mt-6 flex flex-wrap gap-3">
-                  <Link href="/courses#import" className="inline-flex h-12 items-center rounded-md bg-slide px-5 text-[16px] font-semibold hover:bg-slide/75">{l.importSlides}</Link>
-                  <Link href="/explore" className="inline-flex h-12 items-center rounded-md border-2 border-ink bg-card px-5 text-[16px] font-semibold hover:bg-ink hover:text-card">{l.explore}</Link>
+                {/* The same box as the main page: what do you want to learn? */}
+                <Search size="small" className="relative z-30 mt-6 max-w-xl" />
+                <div className="mt-4 flex flex-wrap gap-x-6 gap-y-2 text-[16px] font-semibold">
+                  <Link href="/courses#import" className="underline-offset-4 hover:underline">{l.importSlides}</Link>
+                  <Link href="/explore" className="underline-offset-4 hover:underline">{l.explore}</Link>
                 </div>
               </div>
             </div>

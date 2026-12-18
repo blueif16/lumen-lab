@@ -10,7 +10,7 @@ import type { SearchHit, SearchResult } from "@/lib/roadmap/types";
 import { whenText } from "@/lib/when";
 import { planMap, searchFor } from "./api";
 import { Star } from "./Marks";
-import { Cover } from "./Pictures";
+import { EntryArt } from "./EntryArt";
 
 const words = copy.search;
 const asSubject = (s: string | null): Subject | null => (SUBJECTS as readonly string[]).includes(s ?? "") ? (s as Subject) : null;
@@ -31,7 +31,7 @@ export function Search({ query: given, onQuery, className, size = "big" }: {
   const input = useRef<HTMLInputElement>(null);
   const wrap = useRef<HTMLDivElement>(null);
   const [result, setResult] = useState<SearchResult | null>(null);
-  const [looking, setLooking] = useState(false);
+  const [failedFor, setFailedFor] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(-1);
   const [plan, setPlan] = useState<{ state: "idle" | "working" | "failed" } | { state: "later"; opensAt: number }>({ state: "idle" });
@@ -39,14 +39,15 @@ export function Search({ query: given, onQuery, className, size = "big" }: {
 
   // Look as they type, a moment after the last key.
   useEffect(() => {
-    if (q.length < 2) { setResult(null); return; }
+    if (q.length < 2) return;
     let live = true;
-    setLooking(true);
     const timer = setTimeout(() => {
-      searchFor(q).then((r) => { if (live) { setResult(r); setActive(-1); setPlan({ state: "idle" }); } }, () => {}).finally(() => live && setLooking(false));
+      searchFor(q).then((r) => { if (live) { setResult(r); setActive(-1); setPlan({ state: "idle" }); } }, () => { if (live) setFailedFor(q); });
     }, 160);
     return () => { live = false; clearTimeout(timer); };
   }, [q]);
+  // Still looking: they've typed enough, and the answer for these words hasn't come (or failed) yet.
+  const looking = q.length >= 2 && result?.query !== q && failedFor !== q;
 
   // A topic put in from outside (the art) opens the results.
   const shownQuery = useRef(query);
@@ -142,7 +143,9 @@ function Row({ hit, active, id, seed }: { hit: SearchHit; active: boolean; id: s
   return (
     <li id={id} role="option" aria-selected={active}>
       <Link href={hit.href} className={cx("group flex items-center gap-4 rounded-[14px] p-2.5 transition-colors duration-200 hover:bg-lapis-lift", active && "bg-lapis-lift")}>
-        <Cover subject={asSubject(hit.subject)} seed={seed} className="h-[4.1rem] w-[6.6rem] shrink-0 rounded-[9px]" />
+        <span className="lapis-ground relative block h-[4.1rem] w-[6.6rem] shrink-0 overflow-hidden rounded-[9px]">
+          <EntryArt slug={hit.href.startsWith("/explore/") ? hit.href.slice(9) : null} subject={asSubject(hit.subject)} seed={seed} className="absolute inset-0 h-full w-full" />
+        </span>
         <span className="min-w-0 flex-1">
           <span className="block truncate font-display text-[20px] leading-tight text-bone">{hit.title}</span>
           <span className="mt-1 block truncate text-[14px] text-bone/70">{hit.about}</span>

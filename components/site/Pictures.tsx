@@ -25,7 +25,7 @@ export function SlideStill({ id, title, n, className, done = false, here = false
       <span className={cx("absolute inset-0 flex flex-col p-[7%] transition-opacity duration-500", state === "shown" && "opacity-0")}>
         <span className="line-clamp-2 font-display text-[clamp(13px,1.25vw,18px)] leading-[1.18] [overflow-wrap:anywhere]">{title}</span>
         {/* The body of the slide, as faint lines, until its picture is here. */}
-        <span aria-hidden className="mt-[6%] flex flex-col gap-[6%]">
+        <span aria-hidden className="mt-[7%] flex flex-col gap-[7px]">
           {lines(id ?? title).map((w, i) => <span key={i} className="h-[3px] rounded-full bg-night/12" style={{ width: `${w}%` }} />)}
         </span>
         {n !== undefined && <span className="mt-auto self-end font-display text-[13px] text-night/55 italic">{n}</span>}

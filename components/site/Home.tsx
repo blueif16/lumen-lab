@@ -50,6 +50,8 @@ export function Home({ children }: { children?: ReactNode }) {
             </div>
           </div>
         </div>
+        {/* The sky goes down into the night of the page below it, without a line between them. */}
+        {!light && <div aria-hidden className="pointer-events-none absolute inset-x-0 bottom-0 z-[5] h-40 bg-gradient-to-b from-transparent to-night" />}
         <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 px-5 pb-5 sm:px-10 sm:pb-7">
           <div className={cx("pointer-events-auto relative max-w-[27rem] before:absolute before:-inset-x-16 before:-inset-y-10 before:-z-10 before:rounded-full before:blur-2xl",
             light ? "before:bg-[#f2f1ec]/85" : "before:bg-night/80")}>

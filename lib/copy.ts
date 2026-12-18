@@ -187,6 +187,9 @@ export const copy = {
     pickUp: "Pick up where you stopped",
     more: (n: number) => `and ${n} more`,
     count: (n: number) => (n === 1 ? "1 course" : `${n} courses`),
+    all: "All your courses",
+    library: "From the library",
+    libraryBody: "Courses we've planned on many subjects, each with a drawing of what it's about.",
   },
   /** When something opens, said the way a person would. */
   when: {
