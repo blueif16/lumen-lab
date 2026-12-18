@@ -246,7 +246,7 @@ export const copy = {
       home: "Give your course a name, then press Create course.",
       elsewhere: "Your slides go in a new course, which you make on the home page.",
       goHome: "Go to the home page",
-      course: "Drop your .pptx or .html files here, or click to pick them.",
+      course: "Drop your .pptx or .html files on the Add slides box, or click it to pick them.",
       done: "I'm reading your slides now. When they're ready, press Start studying.",
     },
   },

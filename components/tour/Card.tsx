@@ -30,6 +30,8 @@ interface CardProps {
   hint?: string | null;
   actions?: ReactNode;
   onSkip?: () => void;
+  /** In place of "Skip this step", where a step can't be skipped: a quieter way out. */
+  footer?: ReactNode;
   onLeave?: () => void;
   className?: string;
   style?: CSSProperties;
@@ -38,7 +40,7 @@ interface CardProps {
   cardRef?: React.Ref<HTMLDivElement>;
 }
 
-export function Card({ tour, children, done, failed, hint, actions, onSkip, onLeave, className, style, taskKey, cardRef }: CardProps) {
+export function Card({ tour, children, done, failed, hint, actions, onSkip, footer, onLeave, className, style, taskKey, cardRef }: CardProps) {
   const at = tour ? STEPS.indexOf(tour.step) : -1;
   return (
     <section ref={cardRef} role="dialog" aria-modal={false} aria-label={words.name} data-tour-card className={`tour-card pointer-events-auto w-[22rem] max-w-[calc(100vw-2rem)] overflow-hidden rounded-[12px] text-ink ${className ?? ""}`} style={style}>
@@ -74,9 +76,9 @@ export function Card({ tour, children, done, failed, hint, actions, onSkip, onLe
           {hint && <p className="tour-in rounded-md bg-soft px-3 py-2 text-[15px] leading-snug text-ink-dim"><Said text={hint} /></p>}
           {failed && <p className="tour-in border-l-4 border-failed pl-2.5 text-[15px] font-medium leading-snug text-failed-ink">{failed}</p>}
           {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
-          {(onSkip || tour) && (
+          {(onSkip || footer || tour) && (
             <div className="-mx-1 flex items-center justify-between">
-              {onSkip ? <button type="button" onClick={onSkip} className={textButton}>{words.skip}</button> : <span />}
+              {onSkip ? <button type="button" onClick={onSkip} className={textButton}>{words.skip}</button> : footer ?? <span />}
               {tour && <span className="text-sm text-ink-dim">{words.stepOf(at + 1, STEPS.length)}</span>}
             </div>
           )}

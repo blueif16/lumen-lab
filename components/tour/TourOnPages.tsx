@@ -111,7 +111,7 @@ function Coach({ tour, path, onClosed }: { tour: TourState; path: string; onClos
   if (path === "/") {
     return (
       <>
-        <Card tour={tour} taskKey="import-home" onLeave={leave} actions={finish}><Said text={words.import.home} /></Card>
+        <Card tour={tour} taskKey="import-home" onLeave={leave} footer={finish}><Said text={words.import.home} /></Card>
         <Ring selector={NEW_COURSE} />
       </>
     );
@@ -119,7 +119,7 @@ function Coach({ tour, path, onClosed }: { tour: TourState; path: string; onClos
   if (courseId && !isSample && tour.course?.id === courseId) {
     return (
       <>
-        <Card tour={tour} taskKey="import-course" onLeave={leave} actions={finish}><Said text={words.import.course} /></Card>
+        <Card tour={tour} taskKey="import-course" onLeave={leave} footer={finish}><Said text={words.import.course} /></Card>
         <Ring selector={DROP_ZONE} />
       </>
     );
@@ -128,7 +128,7 @@ function Coach({ tour, path, onClosed }: { tour: TourState; path: string; onClos
   if (courseId && !isSample) return null;
   return (
     <Card tour={tour} taskKey="import-elsewhere" onLeave={leave}
-      actions={<><Link href="/" className={`${goButton} inline-grid place-items-center`}>{words.import.goHome}</Link>{finish}</>}>
+      actions={<Link href="/" className={`${goButton} inline-grid place-items-center`}>{words.import.goHome}</Link>} footer={finish}>
       <Said text={words.import.elsewhere} />
     </Card>
   );
