@@ -1,0 +1,13 @@
+import { copy } from "@/lib/copy";
+import { addFromCatalog } from "@/lib/ingest/catalog";
+import type { ApiError } from "@/lib/types";
+
+/** Adds a catalog course to "My courses": 201 with `{id}`, or 200 with the course it already became. */
+export async function POST(request: Request, { params }: RouteContext<"/api/catalog/[slug]">) {
+  // Like uploads: only pages of this app may add a course.
+  const site = request.headers.get("sec-fetch-site");
+  if (site && site !== "same-origin" && site !== "none") return Response.json({ error: copy.error.uploadElsewhere } satisfies ApiError, { status: 403 });
+  const result = await addFromCatalog((await params).slug);
+  if ("error" in result) return Response.json({ error: result.error === "unknown" ? copy.error.noCatalog : copy.error.catalogNoSlides } satisfies ApiError, { status: result.error === "unknown" ? 404 : 409 });
+  return Response.json({ id: result.id }, { status: result.added ? 201 : 200 });
+}

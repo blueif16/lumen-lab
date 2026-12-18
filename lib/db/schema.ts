@@ -9,6 +9,8 @@ export const courses = sqliteTable("courses", {
   title: text("title").notNull(),
   latestPackVersion: integer("latest_pack_version").notNull().default(0),
   createdAt: integer("created_at").notNull(),
+  /** The slug in lib/catalog.ts when the course was added from there. */
+  catalog: text("catalog"),
 });
 
 export const slides = sqliteTable("slides", {

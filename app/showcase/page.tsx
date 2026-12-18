@@ -1,0 +1,29 @@
+import { readFile } from "node:fs/promises";
+import path from "node:path";
+import type { Metadata } from "next";
+import { connection } from "next/server";
+import games from "@/app/design/games/games.json";
+import { Deck } from "@/components/deck/Deck";
+import { copy } from "@/lib/copy";
+
+export const metadata: Metadata = { title: copy.landing.sampleTitle, robots: { index: false } };
+
+/**
+ * The real deck with sample answers and no model, for the frame at the top of the landing page and for "Open the sample full
+ * screen". It runs against the pretend server of tests/deck/mock-api.js, as /dev/stream does, so it plays the same way for
+ * every visitor and costs nothing. Slide 3.a is a game.
+ */
+export default async function Showcase() {
+  await connection();
+  const sample = games.games.find((g) => g.template === "game_sort");
+  const mock = await readFile(path.join(process.cwd(), "tests/deck/mock-api.js"), "utf8");
+  const options = { teaching: true, pace: 1, game: sample && { title: sample.title, template: sample.template, html: sample.html } };
+  // Before the page's own code, and from the start on every visit. Nothing here comes from the visitor.
+  const setup = `for (const k of ["loop", "position"]) localStorage.removeItem("learnease:" + k + ":demo"); window.__mock = ${JSON.stringify(options).replaceAll("<", "\\u003c")};\n${mock}`;
+  return (
+    <>
+      <script dangerouslySetInnerHTML={{ __html: setup }} />
+      <Deck sessionId="demo" />
+    </>
+  );
+}
