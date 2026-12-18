@@ -322,7 +322,7 @@ function Sheet({ stage }: { stage: Size }) {
   const { x, y, w, h } = fitCanvas(stage);
   return (
     <div aria-hidden className="sheet pointer-events-none absolute rounded-[2px] bg-card" style={{ left: x, top: y, width: w, height: h }}>
-      <CropMarks />
+      <CropMarks targets />
     </div>
   );
 }

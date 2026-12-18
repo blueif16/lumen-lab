@@ -15,7 +15,7 @@ interface Props {
 export function PendingSheet({ edge, className, style, children }: Props) {
   return (
     <div className={`relative ${className ?? ""}`} style={style}>
-      <CropMarks />
+      <CropMarks targets />
       <div className={`decor-hatch sheet absolute inset-0 rounded-[3px] bg-card ${edge ?? ""}`} />
       <div className="relative size-full">{children}</div>
     </div>
