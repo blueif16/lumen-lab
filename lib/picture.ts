@@ -24,7 +24,7 @@ interface State { browser: Promise<Browser> | null; idle?: NodeJS.Timeout; unuse
 const state: State = ((globalThis as unknown as { __learneasePictures?: State }).__learneasePictures ??= { browser: null, unused: new Map() });
 
 /** One browser stays open between questions, because starting it takes longer than the picture does. */
-async function warmBrowser(): Promise<Browser> {
+export async function warmBrowser(): Promise<Browser> {
   clearTimeout(state.idle);
   state.idle = setTimeout(() => {
     const old = state.browser;

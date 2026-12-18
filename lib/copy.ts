@@ -65,6 +65,8 @@ export const copy = {
       made: (n: number) => `Unit ${n} is already made.`,
       before: (n: number, m: number) => `Unit ${n} comes after unit ${m}, which isn't ready yet.`,
       catalogHasSlides: "This course already has its slides, so add it from the library.",
+      elsewhere: "Courses can only be made from this app.",
+      noSlide: "There's no picture of this slide, because the slide doesn't exist or isn't read yet.",
     },
   },
   /** The pages around the slides: the landing page, My courses, Explore and the import box. */

@@ -1,0 +1,26 @@
+import { copy } from "@/lib/copy";
+import { getCourseMap, startUnit } from "@/lib/roadmap/pipeline";
+import { getUnitRows, mayMake } from "@/lib/roadmap/store";
+import type { NotToday } from "@/lib/roadmap/types";
+import type { ApiError } from "@/lib/types";
+
+/** Makes unit `n`: 202 when it has started, 429 NotToday before its day, 409 when it isn't the next one, 404 without a map. */
+export async function POST(request: Request, { params }: RouteContext<"/api/courses/[id]/units/[n]">) {
+  const site = request.headers.get("sec-fetch-site");
+  if (site && site !== "same-origin" && site !== "none") return Response.json({ error: copy.maps.error.elsewhere } satisfies ApiError, { status: 403 });
+  const { id, n: raw } = await params;
+  const n = Number(raw);
+  const map = getCourseMap(id);
+  if (!map) return Response.json({ error: copy.maps.error.noMap } satisfies ApiError, { status: 404 });
+  if (!Number.isInteger(n) || n < 1) return Response.json({ error: copy.maps.error.noUnit(n) } satisfies ApiError, { status: 404 });
+  const rows = new Map(getUnitRows(id).map((r) => [r.n, r]));
+  const units = map.units.map((u) => ({ n: u.n, status: u.status, phase: rows.get(u.n)!.phase, startedAt: rows.get(u.n)!.startedAt }));
+  const verdict = mayMake(map, units, n, Date.now());
+  if (!verdict.ok) {
+    return verdict.status === 429
+      ? Response.json({ error: verdict.error, opensAt: verdict.opensAt } satisfies NotToday, { status: 429 })
+      : Response.json({ error: verdict.error } satisfies ApiError, { status: verdict.status });
+  }
+  startUnit(id, n);
+  return new Response(null, { status: 202 });
+}

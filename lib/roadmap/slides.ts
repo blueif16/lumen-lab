@@ -138,7 +138,7 @@ export async function makeSlide(browser: Browser, ctx: UnitContext & { courseId:
     }
     checked = fixed;
   }
-  let shown = await renderSlide(browser, checked.html, section.title);
+  const shown = await renderSlide(browser, checked.html, section.title);
   if (shown.issues.length && repairs === 0) {
     const fixed = await repair(checked.html, shown.issues);
     if (fixed && !fixed.issues.length) {
