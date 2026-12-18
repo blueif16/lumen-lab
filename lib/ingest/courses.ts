@@ -28,8 +28,8 @@ export function listCourses(): CourseListItem[] {
   });
 }
 
-export function createCourse(title: string, catalog: string | null = null): Course {
-  const row = { id: newId("c"), title, latestPackVersion: 0, createdAt: Date.now(), catalog };
+export function createCourse(title: string, catalog: string | null = null, owner: string | null = null): Course {
+  const row = { id: newId("c"), title, latestPackVersion: 0, createdAt: Date.now(), catalog, owner };
   db.insert(courses).values(row).run();
   return asCourse(row);
 }
