@@ -16,7 +16,9 @@ export function nameFrom(file: string) {
   return (base.charAt(0).toUpperCase() + base.slice(1)).slice(0, 120);
 }
 
-export function NewCourse({ id }: { id?: string }) {
+/** night: on the outside pages (lapis and gold). day: on the landing page's light ground. */
+export function NewCourse({ id, tone = "night" }: { id?: string; tone?: "night" | "day" }) {
+  const night = tone === "night";
   const router = useRouter();
   const nameId = useId();
   const input = useRef<HTMLInputElement>(null);
@@ -68,21 +70,23 @@ export function NewCourse({ id }: { id?: string }) {
   );
 
   return (
-    <section id={id} data-tour="import" aria-labelledby={`${nameId}-h`} className="scroll-mt-24 rounded-[14px] border-2 border-ink bg-card p-5 sm:p-6">
-      <h2 id={`${nameId}-h`} className="text-xl font-semibold">{copy.importer.heading}</h2>
+    <section id={id} data-tour="import" aria-labelledby={`${nameId}-h`} className={night ? "scroll-mt-24 rounded-[18px] border border-gold/25 bg-lapis-lift/60 p-5 text-bone sm:p-7" : "scroll-mt-24 rounded-[14px] border-2 border-ink bg-card p-5 sm:p-6"}>
+      <h2 id={`${nameId}-h`} className={night ? "font-display text-[28px] leading-tight" : "text-xl font-semibold"}>{copy.importer.heading}</h2>
       {files.length === 0 ? (
-        <label {...drop} className={`mt-4 flex min-h-44 cursor-pointer flex-col items-center justify-center gap-2 rounded-md border-2 border-dashed px-6 py-8 text-center focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-ink ${over ? "border-ink bg-you/30" : "hatch border-ink/35 hover:border-ink"}`}>
-          <FileIcons />
-          <span className="mt-2 max-w-md text-lg font-semibold text-balance">{over ? copy.importer.dropNow : copy.importer.choose}</span>
-          <span className="max-w-md text-[15px] text-ink-dim">{copy.importer.hint}</span>
+        <label {...drop} className={night
+          ? `mt-5 flex min-h-44 cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border-[1.5px] border-dashed px-6 py-8 text-center transition-colors duration-300 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-gold ${over ? "border-gold bg-gold/10" : "border-bone/25 hover:border-gold/70"}`
+          : `mt-4 flex min-h-44 cursor-pointer flex-col items-center justify-center gap-2 rounded-md border-2 border-dashed px-6 py-8 text-center focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-ink ${over ? "border-ink bg-you/30" : "hatch border-ink/35 hover:border-ink"}`}>
+          <FileIcons night={night} />
+          <span className={`mt-2 max-w-md text-balance ${night ? "font-display text-[21px]" : "text-lg font-semibold"}`}>{over ? copy.importer.dropNow : copy.importer.choose}</span>
+          <span className={`max-w-md text-[15px] ${night ? "text-bone/65" : "text-ink-dim"}`}>{copy.importer.hint}</span>
           {picker}
         </label>
       ) : (
         <form onSubmit={create} className="mt-4" {...drop}>
           <ul className="flex flex-wrap gap-2">
             {files.map((f, i) => (
-              <li key={i} className="flex max-w-full items-center gap-2 rounded-md border-[1.5px] border-ink/20 bg-soft py-1.5 pr-3 pl-2 text-[15px]">
-                <span aria-hidden className="rounded bg-ink px-1.5 py-0.5 text-[11px] font-semibold uppercase text-card">{f.name.split(".").pop()}</span>
+              <li key={i} className={`flex max-w-full items-center gap-2 rounded-md py-1.5 pr-3 pl-2 text-[15px] ${night ? "border border-bone/15 bg-night/50" : "border-[1.5px] border-ink/20 bg-soft"}`}>
+                <span aria-hidden className={`rounded px-1.5 py-0.5 text-[11px] font-semibold uppercase ${night ? "bg-gold text-night" : "bg-ink text-card"}`}>{f.name.split(".").pop()}</span>
                 <span className="truncate">{f.name}</span>
               </li>
             ))}
@@ -91,17 +95,19 @@ export function NewCourse({ id }: { id?: string }) {
             <label className="min-w-60 flex-1">
               <span className="text-[15px] font-medium">{copy.importer.name}</span>
               <input value={name} onChange={(e) => setName(e.target.value)} required maxLength={120} autoComplete="off"
-                className="mt-1.5 h-11 w-full rounded-md border-[1.5px] border-ink/25 bg-card px-4 text-base text-ink focus:border-ink" />
+                className={night ? "mt-1.5 h-11 w-full rounded-lg border border-bone/20 bg-night/60 px-4 text-base text-bone outline-none focus:border-gold" : "mt-1.5 h-11 w-full rounded-md border-[1.5px] border-ink/25 bg-card px-4 text-base text-ink focus:border-ink"} />
             </label>
-            <BoardButton type="submit" disabled={state === "sending" || !name.trim()}>{state === "sending" ? copy.importer.sending : copy.importer.create}</BoardButton>
+            {night
+              ? <button type="submit" disabled={state === "sending" || !name.trim()} className="leaf h-11 cursor-pointer rounded-full px-6 text-[15px] font-semibold text-night disabled:cursor-default disabled:opacity-50">{state === "sending" ? copy.importer.sending : copy.importer.create}</button>
+              : <BoardButton type="submit" disabled={state === "sending" || !name.trim()}>{state === "sending" ? copy.importer.sending : copy.importer.create}</BoardButton>}
           </div>
-          <button type="button" disabled={state === "sending"} onClick={() => input.current?.click()} className="mt-3 cursor-pointer text-[15px] text-ink-dim underline-offset-4 hover:text-ink hover:underline">
+          <button type="button" disabled={state === "sending"} onClick={() => input.current?.click()} className={`mt-3 cursor-pointer text-[15px] underline-offset-4 hover:underline ${night ? "text-bone/65 hover:text-gold-pale" : "text-ink-dim hover:text-ink"}`}>
             {copy.importer.other}
           </button>
           {picker}
         </form>
       )}
-      <div role="alert" className="mt-3 space-y-1 text-[15px] empty:hidden">
+      <div role="alert" className={`mt-3 space-y-1 text-[15px] empty:hidden ${night ? "text-vermilion" : ""}`}>
         {state === "none" && <p>{copy.importer.noneLeft}</p>}
         {state !== "none" && left.length > 0 && <p className="[overflow-wrap:anywhere]">{copy.importer.skipped(left.join(", "))}</p>}
         {state === "failed" && <p>{copy.home.uploadFailed}</p>}
@@ -111,12 +117,12 @@ export function NewCourse({ id }: { id?: string }) {
 }
 
 /** Two file shapes, one for each kind of file it takes. */
-function FileIcons() {
+function FileIcons({ night }: { night: boolean }) {
   const file = (label: string, tilt: string) => (
-    <span className={`relative grid h-16 w-13 place-items-end rounded-[6px] border-2 border-ink bg-card p-1.5 ${tilt}`}>
+    <span className={`relative grid h-16 w-13 place-items-end rounded-[6px] p-1.5 ${night ? "bg-bone text-night shadow-[0_10px_24px_rgb(0_0_0/0.35)]" : "border-2 border-ink bg-card"} ${tilt}`}>
       <span className="absolute top-2.5 left-2 h-1 w-6 rounded-full bg-ink/20" />
       <span className="absolute top-5 left-2 h-1 w-4 rounded-full bg-ink/20" />
-      <span className="rounded bg-ink px-1 py-px text-[10px] font-semibold text-card">{label}</span>
+      <span className={`rounded px-1 py-px text-[10px] font-semibold ${night ? "bg-gold text-night" : "bg-ink text-card"}`}>{label}</span>
     </span>
   );
   return <span aria-hidden className="flex items-end gap-1">{file("PPTX", "-rotate-6")}{file("HTML", "rotate-3")}</span>;

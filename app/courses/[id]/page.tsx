@@ -1,11 +1,14 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { CourseBoard } from "@/components/course/CourseBoard";
-import { lookOf } from "@/components/site/Cards";
+import { connection } from "next/server";
+import { CourseView } from "@/components/course/CourseView";
 import { Shell } from "@/components/site/Shell";
-import { viewerId } from "@/lib/account";
+import { findEntry } from "@/lib/catalog";
 import { copy } from "@/lib/copy";
-import { getCourse, listCourses } from "@/lib/ingest/courses";
+import { addedFromCatalog } from "@/lib/ingest/catalog";
+import { getCourse } from "@/lib/ingest/courses";
+import { progressOf } from "@/lib/progress";
+import { viewerId } from "@/lib/account";
 
 export async function generateMetadata({ params }: PageProps<"/courses/[id]">): Promise<Metadata> {
   const detail = getCourse((await params).id, await viewerId());
@@ -13,12 +16,15 @@ export async function generateMetadata({ params }: PageProps<"/courses/[id]">): 
 }
 
 export default async function CoursePage({ params }: PageProps<"/courses/[id]">) {
+  await connection(); // progress changes with every lesson
+  const { id } = await params;
   const who = await viewerId();
-  const detail = getCourse((await params).id, who); // someone else's course is a 404
+  const detail = getCourse(id, who); // someone else's course is a 404
   if (!detail) notFound();
+  const slug = Object.entries(addedFromCatalog(who)).find(([, courseId]) => courseId === id)?.[0];
   return (
     <Shell at="library">
-      <CourseBoard initial={detail} look={lookOf(listCourses(who), detail.course.id)} />
+      <CourseView initial={detail} progress={progressOf(id, who)} subject={slug ? findEntry(slug)?.subject ?? null : null} catalog={slug ?? null} />
     </Shell>
   );
 }

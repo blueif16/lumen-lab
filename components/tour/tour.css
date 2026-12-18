@@ -58,3 +58,22 @@
 .tour-ghost { offset-rotate: 0deg; offset-anchor: 4px 4px; animation: tour-ghost 1.8s 0.3s cubic-bezier(0.45, 0, 0.3, 1) 3 both; }
 @keyframes tour-arc { from { stroke-dashoffset: 40; } }
 .tour-arc { animation: tour-arc 1.2s linear infinite; }
+
+/* On the outside pages (the search, My courses, Explore, a course page) the card takes their lapis and gold, so it sits in
+   the composition instead of on top of it. In the lesson it keeps the deck's look above. */
+.tour-outside .tour-card {
+  border: 1px solid rgb(226 182 92 / 0.35);
+  border-radius: 18px;
+  box-shadow: 0 30px 70px -24px rgb(0 0 0 / 0.75);
+  background: linear-gradient(180deg, #1a2768, #0f1a52);
+  color: var(--color-bone);
+}
+.tour-outside .tour-band { background: none; border-bottom: 1px solid rgb(226 182 92 / 0.2); }
+.tour-outside .tour-done { background: rgb(226 182 92 / 0.14); }
+.tour-outside .tour-card .text-ink-dim { color: var(--color-bone-dim); }
+.tour-outside .tour-card .hover\:bg-soft:hover,
+.tour-outside .tour-card .hover\:bg-card\/50:hover { background: rgb(243 240 232 / 0.08); color: var(--color-gold-pale); }
+.tour-outside .tour-card ol li { border-color: rgb(243 240 232 / 0.45); }
+.tour-outside .tour-card ol li.bg-slide { background: var(--color-gold); border-color: var(--color-gold); }
+.tour-outside .tour-card ol li.bg-companion { background: transparent; }
+.tour-outside .tour-card ol li.bg-card { background: var(--color-bone); }

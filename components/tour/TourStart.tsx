@@ -9,14 +9,24 @@ import { startTour } from "@/lib/tour/steps";
 import { tourStore } from "@/lib/tour/store";
 import { plainButton } from "./Card";
 
-/** The sample course is the one with this title. */
+/** The sample course: the library's entry, or a course with its title from before the library had it. */
 export const SAMPLE_TITLE = "VLAs in one sitting";
+const SAMPLE_ENTRY = "vlas";
 const words = copy.tour;
 
+/** Theirs already, or added to their courses from the library (made once for everyone, then shared). */
+async function sampleCourse(): Promise<string | null> {
+  const courses = (await (await fetch("/api/courses")).json()) as { id: string; title: string; catalog: string | null }[];
+  const mine = courses.find((c) => c.catalog === SAMPLE_ENTRY) ?? courses.find((c) => c.title === SAMPLE_TITLE);
+  if (mine) return mine.id;
+  const res = await fetch(`/api/catalog/${SAMPLE_ENTRY}`, { method: "POST" });
+  return res.ok ? ((await res.json()) as { id: string }).id : null;
+}
+
 async function begin(): Promise<string | "noSample"> {
-  const courses = (await (await fetch("/api/courses")).json()) as { id: string; title: string }[];
-  const sample = courses.find((c) => c.title === SAMPLE_TITLE);
-  if (!sample) return "noSample";
+  const sampleId = await sampleCourse();
+  if (!sampleId) return "noSample";
+  const sample = { id: sampleId };
   const res = await fetch("/api/sessions", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ courseId: sample.id }) });
   if (!res.ok) throw new Error(String(res.status));
   const session = (await res.json()) as { id: string };
@@ -48,7 +58,7 @@ export function TourStart() {
       {problem && (
         <div className="flex gap-3">
           {problem === words.startFailed && <button type="button" onClick={go} className={plainButton}>{words.tryAgain}</button>}
-          <Link href="/" className="grid h-9 place-items-center rounded-md px-3.5 text-ink-dim hover:bg-soft hover:text-ink">{words.toCourses}</Link>
+          <Link href="/courses" className="grid h-9 place-items-center rounded-md px-3.5 text-ink-dim hover:bg-soft hover:text-ink">{words.toCourses}</Link>
         </div>
       )}
     </main>

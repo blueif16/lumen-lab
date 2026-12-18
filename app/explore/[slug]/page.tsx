@@ -3,8 +3,10 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { AddButton } from "@/components/site/AddButton";
-import { EntryCard } from "@/components/site/Cards";
-import { SUBJECT_BG, SubjectMark } from "@/components/site/Decor";
+import { EntryTile } from "@/components/site/CourseTile";
+import { EntryArt } from "@/components/site/EntryArt";
+import { SlideStill } from "@/components/site/Pictures";
+import { PlanButton } from "@/components/site/PlanButton";
 import { Shell } from "@/components/site/Shell";
 import { viewerId } from "@/lib/account";
 import { bySubject, findEntry, hasSlides } from "@/lib/catalog";
@@ -16,8 +18,7 @@ export async function generateMetadata({ params }: PageProps<"/explore/[slug]">)
   return { title: entry ? `${entry.title} · ${copy.app.name}` : copy.app.name };
 }
 
-const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(" ");
-
+/** A course in the library: what it covers and who it's for, its slides (or its plan), and a way to make it yours. */
 export default async function Entry({ params }: PageProps<"/explore/[slug]">) {
   await connection(); // whether it's already yours is read for each visit
   const entry = findEntry((await params).slug);
@@ -30,54 +31,64 @@ export default async function Entry({ params }: PageProps<"/explore/[slug]">) {
 
   return (
     <Shell at="explore">
-      <div className={cx("relative overflow-hidden border-b-2 border-ink", SUBJECT_BG[entry.subject])}>
-        <div aria-hidden className="paper-on-colour absolute inset-0" />
-        <div aria-hidden className="absolute -right-6 -bottom-10 text-ink opacity-90 max-sm:hidden"><SubjectMark subject={entry.subject} size={260} /></div>
-        <div className="relative mx-auto max-w-[76rem] px-5 pt-8 pb-12 sm:px-8 sm:pb-16">
-          <nav aria-label="Breadcrumb" className="flex gap-2 text-[15px] font-medium">
-            <Link href="/explore" className="underline-offset-4 hover:underline">{copy.explore.back}</Link>
-            <span aria-hidden>/</span>
-            <span>{subject}</span>
-          </nav>
-          <h1 className="mt-6 max-w-3xl text-4xl font-semibold tracking-tight text-balance sm:text-5xl">{entry.title}</h1>
-          <p className="mt-4 max-w-2xl text-lg leading-relaxed">{entry.about}</p>
-          <p className="mt-5 inline-flex flex-wrap gap-x-2 rounded-md bg-card/85 px-3 py-1.5 text-[15px]"><span className="font-semibold">{copy.explore.audience}</span>{entry.audience}</p>
+      <header className="lapis-ground grain relative overflow-hidden">
+        <div className="relative mx-auto grid max-w-[84rem] items-center gap-10 px-5 pt-32 pb-20 sm:px-10 sm:pt-40 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
+          <div>
+            <nav aria-label="Breadcrumb" className="flex gap-2 text-[15px] text-bone/70">
+              <Link href="/explore" className="corner-link">{copy.explore.back}</Link>
+              <span aria-hidden>/</span>
+              <Link href={`/explore?subject=${entry.subject}`} className="corner-link">{subject}</Link>
+            </nav>
+            <h1 className="out-rise mt-6 font-display text-[clamp(2.6rem,5.4vw,4.6rem)] leading-[1.02] font-normal tracking-[-0.01em] text-balance">{entry.title}</h1>
+            <p className="mt-5 max-w-xl font-display text-[21px] leading-snug text-bone/80">{entry.about}</p>
+            <p className="mt-5 max-w-xl text-[15px] text-bone/65"><span className="text-gold-pale">{copy.explore.audience}.</span> {entry.audience}</p>
+            <div className="mt-9">
+              {mine
+                ? <Link href={`/courses/${mine}`} className="leaf inline-flex h-12 items-center rounded-full px-7 text-[16px] font-semibold text-night">{copy.explore.open}</Link>
+                : ready
+                  ? <AddButton slug={entry.slug} />
+                  : <>
+                      <p className="max-w-lg text-[16px] leading-relaxed text-bone/70">{copy.explore.notYetBody}</p>
+                      <div className="mt-5 flex flex-wrap items-center gap-x-7 gap-y-4">
+                        <PlanButton topic={entry.title} />
+                        <Link href="/courses#import" className="corner-link text-[16px]">{copy.explore.importOwn}</Link>
+                      </div>
+                    </>}
+            </div>
+          </div>
+          <div data-alive className="relative aspect-[2/1] w-full max-lg:hidden">
+            <EntryArt slug={entry.slug} subject={entry.subject} className="absolute inset-0 h-full w-full" />
+          </div>
         </div>
-      </div>
+      </header>
 
-      <main className="mx-auto max-w-[76rem] px-5 pt-10 pb-24 sm:px-8">
-        <div className="flex flex-wrap items-center gap-4">
-          {mine
-            ? <Link href={`/courses/${mine}`} className="grid h-12 place-items-center rounded-md bg-slide px-6 font-semibold hover:bg-slide/75">{copy.explore.open}</Link>
-            : ready
-              ? <AddButton slug={entry.slug} />
-              : <>
-                  <p className="max-w-xl text-[17px] text-ink-dim">{copy.explore.noSlides}</p>
-                  <Link href="/courses#import" className="grid h-11 place-items-center rounded-md border-[1.5px] border-ink bg-card px-5 text-[15px] font-semibold hover:bg-ink hover:text-card">{copy.explore.importOwn}</Link>
-                </>}
-        </div>
-
-        <section aria-labelledby="slides" className="mt-12">
-          <h2 id="slides" className="text-2xl font-semibold tracking-tight">{ready ? copy.explore.itsSlides : copy.explore.plan}</h2>
-          <ol className="mt-5 grid grid-cols-[repeat(auto-fill,minmax(min(100%,13.5rem),1fr))] gap-4">
-            {entry.topics.map((t, i) => (
-              <li key={i} className={cx("relative flex aspect-video flex-col justify-between overflow-hidden rounded-md p-4",
-                ready ? "border-[1.5px] border-ink/20 bg-card" : "hatch border-2 border-dashed border-ink/30 text-ink-dim")}>
-                <span className={cx("line-clamp-3 text-[15px] leading-snug", ready && "font-medium")}>{t}</span>
-                <span className="text-right text-[13px] text-ink-dim">{i + 1}</span>
-              </li>
-            ))}
-          </ol>
-        </section>
-
-        {others.length > 0 && (
-          <section aria-labelledby="more" className="mt-16">
-            <h2 id="more" className="text-2xl font-semibold tracking-tight">{copy.explore.more(subject)}</h2>
-            <ul className="mt-5 grid grid-cols-[repeat(auto-fill,minmax(min(100%,16.5rem),1fr))] gap-5">
-              {others.map((e) => <li key={e.slug}><EntryCard entry={e} added={!!added[e.slug]} /></li>)}
-            </ul>
+      <main className="bg-night">
+        <div className="mx-auto max-w-[84rem] px-5 py-20 sm:px-10">
+          <section aria-labelledby="slides">
+            <h2 id="slides" className="font-display text-[34px] leading-tight">{ready ? copy.explore.itsSlides : copy.explore.plan}</h2>
+            <ol className="mt-8 grid grid-cols-[repeat(auto-fill,minmax(min(100%,15rem),1fr))] gap-x-6 gap-y-8">
+              {entry.topics.map((t, i) => (
+                <li key={i}>
+                  {ready
+                    ? <SlideStill id={null} title={t} n={i + 1} className="rounded-[10px] shadow-[0_24px_50px_-24px_rgb(0_0_0/0.8)]" />
+                    : <span className="flex aspect-video flex-col justify-between rounded-[10px] border border-dashed border-bone/20 p-4 font-display text-[17px] leading-snug text-bone/60">
+                        <span className="line-clamp-3">{t}</span>
+                        <span className="self-end text-[13px] italic text-bone/40">{i + 1}</span>
+                      </span>}
+                </li>
+              ))}
+            </ol>
           </section>
-        )}
+
+          {others.length > 0 && (
+            <section aria-labelledby="more" className="mt-28">
+              <h2 id="more" className="font-display text-[clamp(2rem,3.4vw,2.8rem)] leading-tight">{copy.explore.more(subject)}</h2>
+              <ul className="mt-10 grid grid-cols-[repeat(auto-fill,minmax(min(100%,21rem),1fr))] gap-x-10 gap-y-14">
+                {others.map((e, i) => <li key={e.slug}><EntryTile entry={e} added={!!added[e.slug]} index={i + 1} /></li>)}
+              </ul>
+            </section>
+          )}
+        </div>
       </main>
     </Shell>
   );

@@ -18,7 +18,20 @@
   --color-failed-ink: #c23a25;
   --color-companion: #a98ff5;
 
+  /* Outside the lesson only (docs/design/explore.md): the search page, course pages, Explore and the landing. Lapis and gold
+     after Giotto's ceiling in Padua; the meaning colours above stay inside the lesson. */
+  --color-night: #080d2e;
+  --color-lapis: #0f1a52;
+  --color-lapis-lift: #1a2768;  /* a raised surface on lapis */
+  --color-gold: #e2b65c;
+  --color-gold-deep: #b98a34;
+  --color-gold-pale: #f4dc9c;
+  --color-vermilion: #e5533a;
+  --color-bone: #f3f0e8;
+  --color-bone-dim: #b9b8cc;
+
   --font-sans: var(--font-ui), system-ui, sans-serif;
+  --font-display: var(--font-garamond), "LE Art Han", "LE Art Arabic", "LE Art Deva", Georgia, serif;
   --font-mono: var(--font-code), ui-monospace, monospace; /* code in an answer */
   --radius-card: 10px;
   --shadow-card: 0 8px 28px rgb(29 35 80 / 0.16), 0 0 0 1px rgb(29 35 80 / 0.09);

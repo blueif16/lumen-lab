@@ -1,15 +1,15 @@
 "use client";
-// The tour outside the deck: the invitation on a first visit to the home page, and the last step, which happens on the real
-// home page and course page, where students add their own slides (docs/design/tour.md, "Start, replay, skip, end").
+// The tour outside the deck: the invitation on a first visit to the main page, and the last step, which happens on the real
+// My courses page and course page, where students add their own slides (docs/design/tour.md, "Start, replay, skip, end").
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { MascotStyle } from "@/components/guide/Mascot";
 import { copy } from "@/lib/copy";
-import { gateMs, type TourState } from "@/lib/tour/steps";
+import { gateMs, IMPORT_PAGE, type TourState } from "@/lib/tour/steps";
 import { tourStore, useTour } from "@/lib/tour/store";
 import type { MascotLook } from "@/lib/types";
-import { Card, goButton, plainButton, Said, textButton } from "./Card";
+import { Card, Said, textButton } from "./Card";
 import { Ring } from "./Ring";
 
 const words = copy.tour;
@@ -19,6 +19,9 @@ const DROP_ZONE = 'label:has(> input[type="file"])';
 const ELSEWHERE = /^\/(learn|tour|design|dev)(\/|$)/;
 
 const neverAsked = () => true;
+/** The outside pages' buttons: gold leaf for going on, a hairline for the other answer. */
+const goButton = "leaf h-10 cursor-pointer rounded-full px-5 font-semibold text-night";
+const plainButton = "h-10 cursor-pointer rounded-full border border-bone/30 px-5 text-bone hover:border-gold hover:text-gold-pale";
 
 export function TourOnPages() {
   const path = usePathname();
@@ -43,7 +46,7 @@ export function TourOnPages() {
   if (!content) return null;
   return (
     <MascotStyle look={look}>
-      <div className="pointer-events-none fixed bottom-5 right-5 z-50">{content}</div>
+      <div className="tour-outside pointer-events-none fixed bottom-5 right-5 z-50">{content}</div>
     </MascotStyle>
   );
 }
@@ -57,8 +60,8 @@ function Invite() {
           <button type="button" onClick={() => tourStore.answered("no")} className={plainButton}>{words.invite.later}</button>
         </>
       )}>
-      <span className="block font-semibold">{words.invite.title}</span>
-      <span className="mt-1 block text-[15px] text-ink-dim">{words.invite.body}</span>
+      <span className="block font-display text-[22px] leading-snug">{words.invite.title}</span>
+      <span className="mt-1.5 block text-[15px] text-ink-dim">{words.invite.body}</span>
     </Card>
   );
 }
@@ -117,7 +120,7 @@ function Coach({ tour, path, onClosed }: { tour: TourState; path: string; onClos
     <button type="button" onClick={() => { tourStore.apply({ type: "finish" }); onClosed(words.finished); }} className={textButton}>{words.import.finishHere}</button>
   );
   if (isDone) return <Card tour={tour} done taskKey="import-done" onLeave={leave}><Said text={words.import.done} /></Card>;
-  if (path === "/") {
+  if (path === "/courses") {
     return (
       <>
         <Card tour={tour} taskKey="import-home" onLeave={leave} footer={finish}><Said text={words.import.home} /></Card>
@@ -138,13 +141,13 @@ function Coach({ tour, path, onClosed }: { tour: TourState; path: string; onClos
   if (courseId && !isSample) return null;
   return (
     <Card tour={tour} taskKey="import-elsewhere" onLeave={leave}
-      actions={<Link href="/" className={`${goButton} inline-grid place-items-center`}>{words.import.goHome}</Link>} footer={finish}>
+      actions={<Link href={IMPORT_PAGE} className={`${goButton} inline-grid place-items-center`}>{words.import.goHome}</Link>} footer={finish}>
       <Said text={words.import.elsewhere} />
     </Card>
   );
 }
 
-/** The import box sits low on the home page: bring it into view once, so the ring around it is seen. */
+/** The import box sits low on My courses: bring it into view once, so the ring around it is seen. */
 function ScrollTo({ selector }: { selector: string }) {
   useEffect(() => {
     const timer = setTimeout(() => document.querySelector(selector)?.scrollIntoView({ behavior: "smooth", block: "center" }), 300);

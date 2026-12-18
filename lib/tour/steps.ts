@@ -4,6 +4,8 @@ import { readingMs } from "../lesson/loop";
 import type { Snap, TourEvent } from "./snapshot";
 
 export const STEPS = ["next", "ask", "resume", "drop", "make", "import"] as const;
+/** Where the last step sends them: the import box on My courses (docs/design/tour.md, "The last step"). */
+export const IMPORT_PAGE = "/courses#import";
 export type StepId = (typeof STEPS)[number];
 
 /**
