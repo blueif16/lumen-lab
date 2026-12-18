@@ -39,7 +39,7 @@ export function Home({ children }: { children?: ReactNode }) {
           <div ref={calm} className={cx("pointer-events-auto w-full max-w-[44rem] text-center transition-transform duration-700 ease-[cubic-bezier(0.2,0.7,0.1,1)]", ready && "out-rise", typing && "-translate-y-[min(24vh,13rem)]")} style={{ animationDuration: "1200ms" }}>
             <h1 className={cx("font-display text-[clamp(2.5rem,6.2vw,5.4rem)] leading-[1.02] font-normal tracking-[-0.012em] text-balance transition-[opacity,transform] duration-700 ease-[cubic-bezier(0.2,0.7,0.1,1)]", typing && "scale-[0.78] opacity-70")}>{copy.search.heading}</h1>
             <Search query={query} onQuery={setQuery} className="mx-auto mt-8 max-w-[40rem] sm:mt-10" />
-            <div role="group" aria-label={copy.search.subjects} className="mt-6 flex flex-wrap justify-center gap-x-6 gap-y-1 text-[15px] sm:gap-x-8">
+            <div role="group" aria-label={copy.search.subjects} className={cx("mt-6 flex flex-wrap justify-center gap-x-6 gap-y-1 text-[15px] transition-opacity duration-500 sm:gap-x-8", typing && "pointer-events-none opacity-0")}>
               {SUBJECTS.map((s) => (
                 <button key={s} type="button" onPointerEnter={() => setFocus(s)} onPointerLeave={() => setFocus(null)} onFocus={() => setFocus(s)} onBlur={() => setFocus(null)}
                   onClick={() => setQuery(copy.explore.subjects[s])}

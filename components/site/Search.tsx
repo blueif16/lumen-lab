@@ -104,16 +104,16 @@ export function Search({ query: given, onQuery, className, size = "big" }: {
 
       {showPanel && (
         <div id={`${ids}-list`} role="listbox" aria-label={words.label}
-          className="out-rise absolute inset-x-0 top-[calc(100%+14px)] z-20 max-h-[min(34rem,62vh)] overflow-y-auto rounded-[22px] border border-gold/25 bg-night/92 p-2.5 text-left text-bone shadow-[0_40px_90px_rgb(0_0_0/0.6)] backdrop-blur-md"
+          className="out-rise absolute inset-x-0 top-[calc(100%+14px)] z-20 max-h-[min(34rem,62vh)] overflow-y-auto rounded-[22px] border border-gold/25 bg-night/[0.97] p-2.5 text-left text-bone shadow-[0_40px_90px_rgb(0_0_0/0.6)] backdrop-blur-md"
           style={{ animationDuration: "380ms" }}>
           {!close && (
             <div className="px-4 pt-4 pb-5">
               <p className="font-display text-[27px] leading-tight">{words.nothing(q)}</p>
               <p className="mt-2 max-w-[36rem] text-[15px] leading-relaxed text-bone/80">{words.offer}</p>
               <button type="button" onClick={make} disabled={plan.state === "working"}
-                className="leaf mt-5 inline-flex h-12 max-w-full cursor-pointer items-center gap-2.5 rounded-full px-6 text-[15.5px] font-semibold text-night disabled:cursor-wait">
-                <Star size={15} className={cx(plan.state === "working" && "animate-spin [animation-duration:2s]")} />
-                <span className="truncate">{plan.state === "working" ? words.making : words.make(q)}</span>
+                className="leaf mt-5 inline-flex min-h-12 max-w-full cursor-pointer items-center gap-2.5 rounded-[26px] px-6 py-3 text-left text-[15.5px] leading-snug font-semibold text-night disabled:cursor-wait">
+                <Star size={15} className={cx("shrink-0", plan.state === "working" && "animate-spin [animation-duration:2s]")} />
+                <span className="line-clamp-2 [overflow-wrap:anywhere]">{plan.state === "working" ? words.making : words.make(q)}</span>
               </button>
               {plan.state === "failed" && <p role="alert" className="mt-3 text-[14px] text-vermilion">{words.failed}</p>}
               {plan.state === "later" && <p role="alert" className="mt-3 text-[14px] text-gold-pale">{words.notToday(whenText(plan.opensAt))}</p>}
