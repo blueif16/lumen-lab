@@ -68,7 +68,7 @@ export function NewCourse({ id }: { id?: string }) {
   );
 
   return (
-    <section id={id} aria-labelledby={`${nameId}-h`} className="scroll-mt-24 rounded-[14px] border-2 border-ink bg-card p-5 sm:p-6">
+    <section id={id} data-tour="import" aria-labelledby={`${nameId}-h`} className="scroll-mt-24 rounded-[14px] border-2 border-ink bg-card p-5 sm:p-6">
       <h2 id={`${nameId}-h`} className="text-xl font-semibold">{copy.importer.heading}</h2>
       {files.length === 0 ? (
         <label {...drop} className={`mt-4 flex min-h-44 cursor-pointer flex-col items-center justify-center gap-2 rounded-md border-2 border-dashed px-6 py-8 text-center focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-ink ${over ? "border-ink bg-you/30" : "hatch border-ink/35 hover:border-ink"}`}>

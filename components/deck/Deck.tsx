@@ -8,6 +8,7 @@ import { Guide } from "@/components/guide/Guide";
 import { Dots } from "@/components/guide/Listening";
 import { MascotStyle } from "@/components/guide/Mascot";
 import { Settings } from "@/components/guide/Settings";
+import { TourInDeck } from "@/components/tour/TourInDeck";
 import { BranchEndBar } from "@/components/tree/BranchEndBar";
 import { TreeDrawer } from "@/components/tree/TreeDrawer";
 import { combine, createSessionStore, exchanges, shownNodes, speaking, useStore, WHOLE_SLIDE, type News, type SessionStore } from "@/lib/client/session-store";
@@ -297,6 +298,7 @@ function Study({ store }: { store: SessionStore }) {
             {settingsOpen && <Settings prefs={prefs} onChange={store.setPrefs} onFresh={(fresh) => dispatch({ type: "prefs", prefs: fresh })} onClose={() => dispatch({ type: "panel", panel: "settings", open: false })} />}
             {speedOpen && <SpeedOverlay sessionId={info.id} onClose={() => setSpeedOpen(false)} />}
             <MarkerVoice news={news} />
+            <TourInDeck store={store} home={stageRef} />
           </div>
         </main>
 
