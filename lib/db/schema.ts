@@ -12,6 +12,8 @@ export const courses = sqliteTable("courses", {
   createdAt: integer("created_at").notNull(),
   /** The slug in lib/catalog.ts when the course was added from there. */
   catalog: text("catalog"),
+  /** Who it belongs to (lib/account). Set for courses made from a course map; null for the others until accounts. */
+  owner: text("owner"),
 });
 
 export const slides = sqliteTable("slides", {
@@ -177,8 +179,8 @@ export const maps = sqliteTable("maps", {
   courseId: text("course_id").primaryKey(),
   /** What the student typed, as they typed it. */
   topic: text("topic").notNull(),
-  /** The cookie of whoever started it, for the daily limit. */
-  visitor: text("visitor").notNull(),
+  /** Who started it, for the daily limit: see whoIsAsking in lib/roadmap/visitor.ts. */
+  owner: text("owner").notNull(),
   status: text("status").$type<MapPhase>().notNull(),
   /** Filled in step by step while planning, so a restart goes on from the last step done. */
   brief: text("brief", { mode: "json" }).$type<MapBrief | null>(),
