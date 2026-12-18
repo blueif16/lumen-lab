@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { JetBrains_Mono, Lexend } from "next/font/google";
+import { TourOnPages } from "@/components/tour/TourOnPages";
 import { copy } from "@/lib/copy";
 import "./globals.css";
 
@@ -11,7 +12,7 @@ export const metadata: Metadata = { title: copy.app.name, description: copy.app.
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en" className={`${ui.variable} ${code.variable} antialiased`}>
-      <body>{children}</body>
+      <body>{children}<TourOnPages /></body>
     </html>
   );
 }
