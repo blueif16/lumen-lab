@@ -3,7 +3,7 @@ import { connection } from "next/server";
 import type { ReactNode } from "react";
 import { NewCourse } from "@/components/course/NewCourse";
 import { Mascot } from "@/components/guide/Mascot";
-import { EntryCard } from "@/components/site/Cards";
+import { EntryCard, lookOf } from "@/components/site/Cards";
 import { Keycap, Segments, SUBJECT_BG, SubjectMark } from "@/components/site/Decor";
 import { LiveFrame } from "@/components/site/LiveFrame";
 import { AskScene, ImportScene, MakeScene, TeachScene, WishScene } from "@/components/site/Scenes";
@@ -11,6 +11,7 @@ import { Shell } from "@/components/site/Shell";
 import { CATALOG, hasSlides, starters, SUBJECTS } from "@/lib/catalog";
 import { copy } from "@/lib/copy";
 import { addedFromCatalog } from "@/lib/ingest/catalog";
+import { listCourses } from "@/lib/ingest/courses";
 
 const l = copy.landing;
 const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(" ");
@@ -42,11 +43,30 @@ function Part({ at, className, children, id }: { at: number; className?: string;
 }
 
 export default async function Landing() {
-  await connection(); // which catalog courses are already yours is read for each visit
+  await connection(); // your courses, and which catalog courses are already yours, are read for each visit
   const added = addedFromCatalog();
+  const courses = listCourses();
+  const mine = courses.slice(0, 3);
   return (
     <Shell at="home">
       <main>
+        {/* Someone who has courses already gets straight back to them. */}
+        {mine.length > 0 && (
+          <nav aria-label={copy.site.keepStudying} className="border-b border-ink/10 bg-card">
+            <div className={cx(wrap, "flex items-center gap-x-4 gap-y-2 overflow-x-auto py-2.5 text-[15px] whitespace-nowrap")}>
+              <span className="font-semibold">{copy.site.keepStudying}</span>
+              {mine.map((c) => {
+                const { bg } = lookOf(courses, c.id);
+                return (
+                  <Link key={c.id} href={`/courses/${c.id}`} className="flex items-center gap-2 rounded-md px-2 py-1 hover:bg-ink/6">
+                    <span aria-hidden className={cx("h-3.5 w-6 rounded-[3px] border-[1.5px] border-ink", bg)} />{c.title}
+                  </Link>
+                );
+              })}
+              <Link href="/courses" className="ml-auto font-medium text-ink-dim underline-offset-4 hover:text-ink hover:underline">{copy.site.allYours}</Link>
+            </div>
+          </nav>
+        )}
         {/* The hero: what it is, then the thing itself. */}
         <section className="relative overflow-hidden pt-12 pb-20 sm:pt-20 sm:pb-28">
           <div className={wrap}>
