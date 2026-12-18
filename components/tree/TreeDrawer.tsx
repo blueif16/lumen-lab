@@ -193,8 +193,8 @@ function Stop({ node, depth, current, asked }: { node: TreeNode; depth: number; 
       </span>
     );
   }
-  const look = { ready: "bg-slide", pending: "bg-card border-slide animate-pulse", failed: "bg-failed" }[node.status];
-  return <span aria-hidden className={`absolute size-3 -translate-x-1/2 -translate-y-1/2 rounded-[3px] border-[1.5px] border-ink ${look}`} style={{ left: lineX(depth), top: MIDDLE }} />;
+  const look = { ready: "border-ink bg-slide", pending: "border-slide bg-card animate-pulse", failed: "border-ink bg-failed" }[node.status];
+  return <span aria-hidden className={`absolute size-3 -translate-x-1/2 -translate-y-1/2 rounded-[3px] border-[1.5px] ${look}`} style={{ left: lineX(depth), top: MIDDLE }} />;
 }
 
 function Lines({ depth, open, grows, trunkStarts, trunkGoesOn }: { depth: number; open: boolean[]; grows: boolean; trunkStarts: boolean; trunkGoesOn: boolean }) {
