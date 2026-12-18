@@ -3,13 +3,16 @@ import { connection } from "next/server";
 import { Banner } from "@/components/site/Banner";
 import { ExploreBrowser } from "@/components/site/ExploreBrowser";
 import { Shell } from "@/components/site/Shell";
+import { SUBJECTS } from "@/lib/catalog";
 import { copy } from "@/lib/copy";
 import { addedFromCatalog } from "@/lib/ingest/catalog";
 
 export const metadata: Metadata = { title: `${copy.explore.heading} · ${copy.app.name}` };
 
-export default async function Explore() {
+export default async function Explore({ searchParams }: PageProps<"/explore">) {
   await connection(); // which courses are already yours is read for each visit
+  const { subject } = await searchParams;
+  const start = SUBJECTS.find((s) => s === subject) ?? null;
   return (
     <Shell at="explore">
       <main className="mx-auto max-w-[76rem] px-5 pt-10 pb-24 sm:px-8 sm:pt-14">
@@ -20,7 +23,7 @@ export default async function Explore() {
           </div>
           <Banner />
         </div>
-        <ExploreBrowser added={addedFromCatalog()} />
+        <ExploreBrowser added={addedFromCatalog()} start={start} />
       </main>
     </Shell>
   );

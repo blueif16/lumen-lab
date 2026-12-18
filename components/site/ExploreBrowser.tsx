@@ -9,9 +9,9 @@ import { SUBJECT_BG, SubjectMark } from "./Decor";
 const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(" ");
 const words = (e: CatalogEntry) => [e.title, e.about, e.audience, copy.explore.subjects[e.subject], ...e.topics].join(" ").toLowerCase();
 
-export function ExploreBrowser({ added }: { added: Record<string, string> }) {
+export function ExploreBrowser({ added, start = null }: { added: Record<string, string>; /** The subject picked when the page opens. */ start?: Subject | null }) {
   const [query, setQuery] = useState("");
-  const [subject, setSubject] = useState<Subject | null>(null);
+  const [subject, setSubject] = useState<Subject | null>(start);
   const q = useDeferredValue(query.trim().toLowerCase());
   const found = CATALOG.filter((e) => (!subject || e.subject === subject) && (!q || q.split(/\s+/).every((w) => words(e).includes(w))));
   const grid = (list: CatalogEntry[]) => (

@@ -68,9 +68,9 @@ function Him({ at, face, speaking, sentence }: { at: { x: number; y: number } | 
 }
 
 /** His bubble, as on the slide: a white box with an edge in the colour of what he's saying. */
-function Bubble({ children, tone = "lesson", className, style }: { children: ReactNode; tone?: "lesson" | "answer" | "you"; className?: string; style?: CSSProperties }) {
+function Bubble({ children, tone = "lesson", className, style, aside }: { children: ReactNode; tone?: "lesson" | "answer" | "you"; className?: string; style?: CSSProperties; aside?: boolean }) {
   const edge = { lesson: "border-companion", answer: "border-answer", you: "border-line" }[tone];
-  return <div className={cx("absolute z-10 rounded-card border-2 bg-card text-[15px] text-ink shadow-card", edge, className)} style={style}>{children}</div>;
+  return <div data-aside={aside || undefined} className={cx("absolute z-10 rounded-card border-2 bg-card text-[15px] text-ink shadow-card", aside && "guide", edge, className)} style={style}>{children}</div>;
 }
 
 /** A teacher's slide, small: a title and three lines. */
@@ -90,7 +90,7 @@ function MiniSlide({ lines, children, className }: { lines: RefObject<(HTMLEleme
   );
 }
 
-const frame = "scene relative h-[22rem] w-full max-w-[34rem] overflow-hidden rounded-[14px] border-2 border-ink bg-ground sm:h-[24rem]";
+const frame = "guide scene relative h-[22rem] w-full max-w-[34rem] overflow-hidden rounded-[14px] border-2 border-ink bg-ground sm:h-[24rem]";
 const dotsBg = "paper absolute inset-0 bg-transparent";
 
 /** A ring or a line under the words, drawn as he arrives. */
@@ -174,7 +174,7 @@ export function AskScene({ className }: { className?: string }) {
         </Bubble>
       )}
       {phase === 3 && (
-        <Bubble tone="answer" className="bottom-4 right-4 w-[min(17rem,70%)] site-fade">
+        <Bubble tone="answer" className="bottom-4 right-4 w-[min(17rem,70%)] site-fade" aside>
           <StepView say={w.answer} step={null} reply={null} isAsking={false} act={null} />
           <div className="h-3" />
         </Bubble>
@@ -195,21 +195,21 @@ export function MakeScene({ className }: { className?: string }) {
     <div ref={ref} data-play className={cx(frame, className)}>
       <span aria-hidden className={dotsBg} />
       {/* The slide he made: green, with its label under the one it came from. */}
-      <div className="absolute left-5 top-5 w-[58%] rounded-[8px] border-[1.5px] border-ink/20 bg-card p-4 shadow-[0_2px_0_rgb(29_35_80/0.12)]">
+      <div className="absolute left-5 top-5 w-[56%] rounded-[8px] border-[1.5px] border-ink/20 bg-card p-4 shadow-[0_2px_0_rgb(29_35_80/0.12)]">
         <span className="inline-flex items-center gap-1.5 rounded-md bg-slide px-2 py-0.5 text-[13px] font-semibold">{w.madeLabel}</span>
         <p className="mt-2 text-[15px] font-semibold leading-tight">{w.made}</p>
-        <div aria-hidden className="mt-3 flex h-24 items-end gap-2 border-b-[1.5px] border-l-[1.5px] border-ink/40 pl-2">
+        <div aria-hidden className="mt-3 flex h-[4.5rem] items-end gap-2 border-b-[1.5px] border-l-[1.5px] border-ink/40 pl-2">
           {FALL.map((v, i) => (
             <span key={v} className="flex flex-1 flex-col items-center justify-end gap-1">
               <span className="text-[10px] text-ink-dim">{i === 0 ? "1" : v.toFixed(i < 2 ? 2 : 3).replace(/^0/, "")}</span>
-              <span className="w-full rounded-t-[3px] bg-ink/75" style={{ height: `${Math.max(2, v * 64)}px` }} />
+              <span className="w-full rounded-t-[3px] bg-ink/75" style={{ height: `${Math.max(2, v * 46)}px` }} />
             </span>
           ))}
         </div>
       </div>
-      <span className="absolute left-[58%] top-9 -ml-3"><Mascot face="pleased" size={36} /></span>
+      <span className="absolute left-[56%] top-9 -ml-2"><Mascot face="pleased" size={36} /></span>
       {/* A game made from the same idea. */}
-      <div className="absolute bottom-4 right-4 w-[62%] rounded-[8px] border-2 border-ink bg-card p-3.5">
+      <div className="absolute bottom-4 right-4 w-[60%] rounded-[8px] border-2 border-ink bg-card p-3.5">
         <p className="text-[14px] font-semibold leading-snug">{w.game}</p>
         <div className="mt-2.5 grid grid-cols-2 gap-2">
           {w.bins.map((b, bi) => (

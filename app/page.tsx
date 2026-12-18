@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import { NewCourse } from "@/components/course/NewCourse";
 import { Mascot } from "@/components/guide/Mascot";
 import { EntryCard } from "@/components/site/Cards";
-import { Keycap, Path, Segments, SUBJECT_BG, SubjectMark } from "@/components/site/Decor";
+import { Keycap, Segments, SUBJECT_BG, SubjectMark } from "@/components/site/Decor";
 import { LiveFrame } from "@/components/site/LiveFrame";
 import { AskScene, ImportScene, MakeScene, TeachScene, WishScene } from "@/components/site/Scenes";
 import { Shell } from "@/components/site/Shell";
@@ -23,7 +23,7 @@ function shelf() {
   const ready = starters();
   const shown = new Set(ready.map((e) => e.subject));
   const plans = SUBJECTS.filter((s) => !shown.has(s)).map((s) => CATALOG.find((e) => e.subject === s && !hasSlides(e))).filter((e) => !!e);
-  return [...ready, ...plans].slice(0, 6);
+  return [...ready, ...plans].slice(0, 5);
 }
 
 const SCENES = [<TeachScene key="teach" />, <AskScene key="ask" />, <MakeScene key="make" />, <WishScene key="wish" />];
@@ -66,9 +66,10 @@ export default async function Landing() {
 
         {/* Meet him: four things he does, each beside a small scene of him doing it. */}
         <Part at={1} className="ruled border-y-2 border-ink">
-          <div className="relative max-w-2xl">
-            <span aria-hidden className="absolute -top-14 left-[11.5rem] sm:-top-16 sm:left-[15rem]"><Mascot face="curious" side="left" size={56} /></span>
-            <h2 className="text-4xl font-semibold tracking-tight sm:text-5xl">{l.meet.heading}</h2>
+          <div className="max-w-2xl">
+            <h2 className="text-4xl font-semibold tracking-tight sm:text-5xl">
+              <span className="relative">{l.meet.heading}<span aria-hidden className="absolute left-full top-[-0.35em] ml-1"><Mascot face="curious" size={52} /></span></span>
+            </h2>
             <p className="mt-4 text-lg leading-relaxed text-ink-dim">{l.meet.lede}</p>
           </div>
           <div className="mt-14 grid gap-20 sm:mt-20 sm:gap-28">
@@ -116,7 +117,7 @@ export default async function Landing() {
               </li>
             ))}
           </ul>
-          <ul className="mt-8 grid grid-cols-[repeat(auto-fill,minmax(min(100%,16.5rem),1fr))] gap-5">
+          <ul className="mt-8 grid grid-cols-[repeat(auto-fill,minmax(min(100%,13.5rem),1fr))] gap-5">
             {shelf().map((e) => <li key={e.slug}><EntryCard entry={e} added={!!added[e.slug]} /></li>)}
           </ul>
         </Part>
@@ -127,10 +128,10 @@ export default async function Landing() {
             <div className="max-w-lg">
               <h2 className="text-3xl font-semibold tracking-tight sm:text-[2.6rem] sm:leading-[1.1]">{l.close.heading}</h2>
               <p className="mt-4 text-[17px] leading-relaxed text-ink-dim">{l.close.body}</p>
-              <Path w={260} h={120} className="mt-8 hidden lg:block" d="M10 10 C 60 90, 160 110, 245 60" />
             </div>
-            <div className="deck-stack mr-[18px] mb-[18px]">
-              <div className="rounded-[14px] border-2 border-ink bg-card p-5"><NewCourse /></div>
+            <div className="relative">
+              <span aria-hidden className="absolute -top-9 right-10 z-10"><Mascot face="pleased" side="left" size={44} /></span>
+              <div className="deck-stack mr-[18px] mb-[18px]"><NewCourse /></div>
             </div>
           </div>
         </Part>
