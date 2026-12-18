@@ -76,6 +76,15 @@ function Coach({ tour, path, onClosed }: { tour: TourState; path: string; onClos
   const courseId = courseOn(path);
   const isSample = courseId === tour.courseId;
 
+  // The courses that exist as they set off, so the one they make can be told apart from one they already had.
+  const known = !!tour.known;
+  useEffect(() => {
+    if (known) return;
+    fetch("/api/courses").then((r) => (r.ok ? r.json() : null)).then((list: { id: string }[] | null) => {
+      if (list) tourStore.apply({ type: "known", ids: list.map((c) => c.id) });
+    }, () => {});
+  }, [known]);
+
   // A course page: say which course, and how many slides it has now, until there are more than when they came.
   useEffect(() => {
     if (!courseId || isSample) return;

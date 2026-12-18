@@ -109,6 +109,20 @@ describe("one task a step, proved by the session", () => {
     expect(at(t)).toBe("make done");
   });
 
+  it("your slides: a course made since they set off counts when it opens with its slides already in", () => {
+    let t = run(start(), [{ type: "skip" }, { type: "skip" }, { type: "skip" }, { type: "skip" }], lesson);
+    t = run(t, [{ type: "known", ids: ["c_sample", "c_old"] }, { type: "known", ids: ["c_late"] }]);
+    expect(t.known).toEqual(["c_sample", "c_old"]);
+    // An old course of theirs, opened with slides on it, isn't an import yet.
+    expect(at(run(t, [{ type: "course", id: "c_old", slides: 4 }]))).toBe("import waiting");
+    // The import box sent the files before the page opened.
+    expect(at(run(t, [{ type: "course", id: "c_new", slides: 6 }]))).toBe("import done");
+    // A new course whose slides haven't arrived yet waits for them.
+    const empty = run(t, [{ type: "course", id: "c_new", slides: 0 }]);
+    expect(at(empty)).toBe("import waiting");
+    expect(at(run(empty, [{ type: "slides", id: "c_new", slides: 3 }]))).toBe("import done");
+  });
+
   it("your slides: a course that isn't the sample, and more slides on it than when they came", () => {
     let t = run(start(), [{ type: "skip" }, { type: "skip" }, { type: "skip" }, { type: "skip" }], lesson);
     expect(at(t)).toBe("import doing");

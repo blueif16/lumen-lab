@@ -30,6 +30,8 @@ export interface TourState {
   made: string | null;
   /** "import": the course they're adding slides to, and how many it had when they came. */
   course: { id: string; slides: number } | null;
+  /** "import": the courses that already existed when they set off, so a new one can be told apart. Missing until known. */
+  known?: string[];
   done: StepId[];
   skipped: StepId[];
 }
@@ -45,7 +47,9 @@ export type TourInput =
   /** "import": a course page that isn't the sample is open, with this many slides on it. */
   | { type: "course"; id: string; slides: number }
   /** "import": that course has this many slides now. */
-  | { type: "slides"; id: string; slides: number };
+  | { type: "slides"; id: string; slides: number }
+  /** "import": the courses that exist as they set off for their own slides. */
+  | { type: "known"; ids: string[] };
 
 export function startTour(sessionId: string, courseId: string, now: number): TourState {
   return { v: 1, status: "on", sessionId, courseId, step: "next", phase: "doing", since: now, failed: false, made: null, course: null, done: [], skipped: [] };
@@ -106,6 +110,9 @@ export function advance(t: TourState, input: TourInput, now: number, snap?: Snap
       if (input.type === "askFailed" && t.phase === "doing") return { ...t, failed: true };
       return t;
     case "import":
+      if (input.type === "known") return t.known ? t : { ...t, known: input.ids };
+      // The import box sends the files before the course page opens, so a course made since they set off may arrive with its slides.
+      if (input.type === "course" && input.id !== t.courseId && t.known && !t.known.includes(input.id) && input.slides > 0) return finish(t, now);
       if (input.type === "course" && input.id !== t.courseId && t.course?.id !== input.id) return phase(t, "waiting", now, { course: { id: input.id, slides: input.slides } });
       if (input.type === "slides" && t.course?.id === input.id && input.slides > t.course.slides) return finish(t, now);
       return t;
