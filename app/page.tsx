@@ -137,7 +137,7 @@ export default async function Landing() {
               </li>
             ))}
           </ul>
-          <ul className="-mx-5 mt-8 flex snap-x snap-mandatory gap-4 overflow-x-auto px-5 pb-3 sm:mx-0 sm:grid sm:grid-cols-[repeat(auto-fill,minmax(13.5rem,1fr))] sm:gap-5 sm:overflow-visible sm:px-0 sm:pb-0">
+          <ul className="-mx-5 mt-8 flex snap-x snap-mandatory gap-4 overflow-x-auto px-5 pb-3 sm:mx-0 sm:grid sm:grid-cols-[repeat(auto-fill,minmax(13rem,1fr))] sm:gap-5 sm:overflow-visible sm:px-0 sm:pb-0">
             {shelf().map((e) => <li key={e.slug} className="w-[15.5rem] shrink-0 snap-start sm:w-auto"><EntryCard entry={e} added={!!added[e.slug]} /></li>)}
           </ul>
         </Part>
