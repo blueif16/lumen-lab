@@ -114,9 +114,11 @@ function moveIn(s: Spot, stage: Size, cost: number): Spot {
 }
 const NOTHING = { things: [], words: [] };
 
-/** Places for the tip on a thing's right, lower and left edge. Never the upper one, because the body hangs down from the tip. */
-function spotsOn(r: Rect, stage: Size, size: number, button: Size | null, inside = r.h > size ? 6 : -3): Spot[] {
-  // On the edge of something big, and just beside a few words, so that the outline doesn't cover the last letter.
+/**
+ * Places for the tip on a thing's right, lower and left edge. Never the upper one, because the body hangs down from the tip.
+ * Just outside it, so that the outline touches the thing and covers none of it.
+ */
+function spotsOn(r: Rect, stage: Size, size: number, button: Size | null, inside = -3): Spot[] {
   const [inX, inY] = [inside, inside];
   const low = r.y + r.h - inY;
   const middle = r.y + r.h * (r.h > size * 1.5 ? 0.5 : 0.6);
@@ -128,7 +130,21 @@ function spotsOn(r: Rect, stage: Size, size: number, button: Size | null, inside
     ({ ...moveIn(standAt({ x, y }, side, size, button, under), stage, cost + (under ? UNDER : 0)), on: r })));
 }
 
-/** Covering what he points at, or something he has drawn: at all, and by the pixel. */
+/**
+ * What he's talking about right now (what he points at, both ends of a line he traces, everything he has marked) is never
+ * covered by him, his button or his bubble while there's any other place. Covering anything else only costs (user, Dec 17:
+ * "The only thing that we really don't want to block is the current elements we are talking about").
+ */
+const BLOCKS = 4;
+function blocks(r: Rect, talked: Rect[], allowed = 0): number {
+  let sum = 0;
+  for (const a of talked) {
+    const area = overlap(r, { x: a.x - BLOCKS, y: a.y - BLOCKS, w: a.w + BLOCKS * 2, h: a.h + BLOCKS * 2 });
+    if (area > allowed) sum += AVOID + area;
+  }
+  return sum;
+}
+/** Covering the words beside his marks: at all, and by the pixel. They can still make room for him. */
 const SHOWN = 300;
 const SHOWN_PIXEL = 0.3;
 function hides(r: Rect, shown: Rect[]): number {
@@ -220,13 +236,13 @@ export function placeGuide({ stage, move, at, to, targets, print, bubble, beside
   const line = move === "trace" && aims.length === 2 ? traceOf(aims[0], aims[1]) : null;
   const onLine = line ? Array.from({ length: 24 }, (_, i) => ({ x: line.from.x + (line.to.x - line.from.x) * i / 23, y: line.from.y + (line.to.y - line.from.y) * i / 23 })) : [];
 
-  const shown = [...aims, ...drawn.things, ...drawn.words];
+  const talked = [...aims, ...drawn.things.filter((r) => r.w > 0)];
   const marked = drawn.things.filter((r) => r.w > 0);
   const spots = (card ? spotsOn(card, stage, size, beside, -size * TIP - 2) : last ? spotsOn(last, stage, size, beside)
     : marked.length ? marked.flatMap((r) => spotsOn(r, stage, size, beside)) : spotsAtRest(stage, size, beside)).map((s) => ({
     ...s,
-    // A sliver of the target under the tip is how pointing looks. More than that hides it.
-    cost: s.cost + covered(s.all) + hides(s.all, shown.filter((r) => r !== s.on && !aims.includes(r))) + moved(s.tip, was?.tip) + (s.on && !card && !aims.length ? [s.on] : aims).reduce((sum, a) => sum + Math.max(0, overlap(s.all, a) - size * size * 0.2) * 0.25, 0),
+    // The tip touches what it points at. Its outline may graze the edge around it, and no more.
+    cost: s.cost + covered(s.all) + hides(s.all, drawn.words) + moved(s.tip, was?.tip) + blocks(s.all, card ? [] : talked, (BLOCKS + 3) * size),
   })).sort((a, b) => a.cost - b.cost);
   const placed = ({ tip, side, body, beside: button }: Spot, found: Rect | null): GuidePlace => ({ tip, side, body, beside: button, bubble: found });
   if (!bubble.length) return placed(spots[0], null);
@@ -251,7 +267,7 @@ export function placeGuide({ stage, move, at, to, targets, print, bubble, beside
       if (room) cost += Math.max(0, isAbove(r, body) ? EDGE + room - y : y + h + room - stage.h + EDGE) * NO_ROOM;
       cost += moved(r, was?.bubble);
       if (best && cost >= best.cost) continue;
-      cost += hides(r, shown);
+      cost += blocks(r, talked) + hides(r, drawn.words);
       for (const p of onLine) if (p.x > x - 4 && p.x < x + w + 4 && p.y > y - 4 && p.y < y + h + 4) cost += 60;
       if (best && cost >= best.cost) continue;
       cost += printed(r);

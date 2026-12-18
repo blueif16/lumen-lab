@@ -229,6 +229,34 @@ describe("where the companion goes", () => {
     }
   });
 
+  it("on a full slide he and his bubble cover other things if they must, but never the thing he's talking about", () => {
+    // Four columns of six lines each: there's nowhere to stand that covers nothing.
+    const targets = Array.from({ length: 24 }, (_, i) => thing(i + 1, [0.03 + (i % 4) * 0.24, 0.12 + Math.floor(i / 4) * 0.14, 0.23 + (i % 4) * 0.24, 0.2 + Math.floor(i / 4) * 0.14]));
+    for (const stage of STAGES) {
+      const slide = fitCanvas(stage);
+      const size = mascotSize(stage);
+      for (const at of targets) for (const move of ["point", "ring", "underline"] as const) {
+        const p = placeGuide({ stage, move, at, to: null, targets, bubble: [bubble], beside: { w: 90, h: 32 } });
+        const r = onStage(at.bbox, slide);
+        const where = `${JSON.stringify(stage)} ${at.n} ${move}`;
+        expect(hits(p.bubble!, r), `bubble ${where}`).toBe(0);
+        expect(hits(p.beside!, r), `button ${where}`).toBe(0);
+        // The tip touches it; the outline grazes its edge at most.
+        expect(hits(p.body, r), `body ${where}`).toBeLessThanOrEqual(size * 2);
+      }
+    }
+  });
+
+  it("several marked things: the bubble covers none of them", () => {
+    const targets = Array.from({ length: 6 }, (_, i) => thing(i + 1, [0.1 + (i % 3) * 0.3, 0.2 + Math.floor(i / 3) * 0.4, 0.3 + (i % 3) * 0.3, 0.35 + Math.floor(i / 3) * 0.4], "box"));
+    for (const stage of STAGES) {
+      const slide = fitCanvas(stage);
+      const things = [targets[0], targets[2], targets[4]].map((t) => around(onStage(t.bbox, slide), slide, stage));
+      const p = placeGuide({ stage, move: "none", at: null, to: null, targets, bubble: [bubble], drawn: { things, words: [] } });
+      for (const r of things) expect(hits(p.bubble!, r), JSON.stringify(stage)).toBe(0);
+    }
+  });
+
   it("a bubble bigger than the stage still stays on it", () => {
     const p = placeGuide({ stage: { w: 300, h: 200 }, move: "none", at: null, to: null, targets: [], bubble: [{ w: 500, h: 400 }] });
     expect(inside(p.bubble!, 300, 200)).toBe(true);

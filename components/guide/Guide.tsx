@@ -185,7 +185,10 @@ export function Guide({ store, stage, node, nodes, talk, voice, lines, covered, 
       const shape = el && sizeOf(el, width, stage);
       // From the step before, too: the next place is near the last one, so it glides a little instead of jumping across.
       const from = keep ?? (was?.stage === stage ? was.at : null);
-      const at = (kept && shape && kept.w === shape.w && growBubble(keep!, shape.h, stage))
+      // Grown where it was, it may not reach over what he's talking about. Then it finds a new place.
+      const talked = [aim.at, aim.to].flatMap((t) => (t ? [onStage(t.bbox, fitCanvas(stage))] : [])).concat(things.filter((r) => r.w > 0));
+      const grown = kept && shape && kept.w === shape.w ? growBubble(keep!, shape.h, stage) : null;
+      const at = (grown && !talked.some((r) => overlap(grown.bubble!, r) > 0) && grown)
         || placeGuide({ stage, ...aim, drawn: { things: others, words: labels }, targets: targets ?? [], print, bubble: shape ? [shape] : [], beside, card: over, was: from, room: isTyping ? BOX_GROWS : 0 });
       // Where many things are marked, he may find no place that hides none of the words. Then they make room for him.
       const his = [at.body, at.beside, at.bubble].filter((r) => r !== null);
