@@ -106,14 +106,18 @@ export function SubjectArt({ subject, className, seed = 0 }: { subject: Subject 
         ))}
       </g>
     </>,
-    none: <>
-      {[[80, 50, 6], [150, 120, 9], [240, 60, 7], [300, 140, 5], [200, 170, 4]].map(([x, y, r], i) => (
-        <g key={i} className="art-twinkle" style={{ animationDelay: `${i * 0.4}s`, transformOrigin: `${x}px ${y}px` }}>
-          <path d={starPath(x, y, r)} fill={i % 2 ? G : P} />
-        </g>
-      ))}
-      <path {...line} opacity={0.35} d="M80 50 L150 120 L240 60 L300 140 M150 120 L200 170" />
-    </>,
+    // A course with no subject: one of three small constellations, so neighbouring covers differ.
+    none: (() => {
+      const sky = NONE_SKIES[seed % NONE_SKIES.length];
+      return <>
+        {sky.stars.map(([x, y, r], i) => (
+          <g key={i} className="art-twinkle" style={{ animationDelay: `${i * 0.4}s`, transformOrigin: `${x}px ${y}px` }}>
+            <path d={starPath(x, y, r)} fill={i % 2 ? G : P} />
+          </g>
+        ))}
+        <path {...line} opacity={0.35} d={sky.path} />
+      </>;
+    })(),
   };
   return (
     <svg viewBox="0 0 400 200" preserveAspectRatio="xMidYMid slice" aria-hidden className={cx("block", className)} style={{ transform: flip < 0 ? "scaleX(-1)" : undefined }}>
@@ -121,6 +125,12 @@ export function SubjectArt({ subject, className, seed = 0 }: { subject: Subject 
     </svg>
   );
 }
+
+const NONE_SKIES = [
+  { stars: [[80, 50, 6], [150, 120, 9], [240, 60, 7], [300, 140, 5], [200, 170, 4]], path: "M80 50 L150 120 L240 60 L300 140 M150 120 L200 170" },
+  { stars: [[70, 130, 6], [135, 62, 8], [200, 112, 6], [268, 48, 9], [330, 122, 5]], path: "M70 130 L135 62 L200 112 L268 48 L330 122" },
+  { stars: [[62, 72, 5], [122, 92, 6], [182, 80, 7], [236, 112, 6], [246, 166, 8], [326, 172, 6], [330, 118, 5]], path: "M62 72 L122 92 L182 80 L236 112 L246 166 L326 172 L330 118 L236 112" },
+];
 
 function starPath(x: number, y: number, r: number) {
   const p: string[] = [];

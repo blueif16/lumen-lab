@@ -180,6 +180,13 @@ export const copy = {
     progress: (done: number, total: number) => (total === 0 ? "" : `${done} of ${total} finished`),
     notStarted: "Not started",
     units: (n: number) => (n === 1 ? "1 unit" : `${n} units`),
+    planning: "Being planned",
+    unitMaking: (n: number) => `Unit ${n} is being made`,
+    unitsReady: (ready: number, total: number) => `${ready} of ${total} units made`,
+    stoppedAt: (title: string) => `You stopped at \u201c${title}\u201d.`,
+    pickUp: "Pick up where you stopped",
+    more: (n: number) => `and ${n} more`,
+    count: (n: number) => (n === 1 ? "1 course" : `${n} courses`),
   },
   /** When something opens, said the way a person would. */
   when: {

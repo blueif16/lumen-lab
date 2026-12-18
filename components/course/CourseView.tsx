@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, type DragEvent } from "react";
 import { Star } from "@/components/site/Marks";
 import { SlideStill, SubjectArt } from "@/components/site/Pictures";
+import { Constellation, Fan, Line } from "./Figures";
 import * as site from "@/components/site/api";
 import type { Subject } from "@/lib/catalog";
 import { copy } from "@/lib/copy";
@@ -89,7 +90,7 @@ export function CourseView({ initial, progress, subject }: { initial: CourseDeta
           </div>
           <div className="relative hidden h-full min-h-[22rem] lg:block" data-alive>
             {!isMap && slides.length > 0 ? <Fan slides={slides.slice(0, 3)} />
-              : isMap && map.units.length > 0 ? <Constellation units={map.units} />
+              : isMap && map.units.length > 0 ? <Constellation units={map.units} seed={course.id} />
               : <SubjectArt subject={subject} className="absolute inset-0 h-full w-full" />}
           </div>
         </div>
@@ -100,37 +101,6 @@ export function CourseView({ initial, progress, subject }: { initial: CourseDeta
           ? <Roadmap map={map} titleOf={titleOf} done={done} onStudy={() => study()} onChanged={() => { void loadMap(); void refresh(); }} starting={start === "starting"} />
           : <Gallery detail={detail} progress={progress} onAdded={refresh} />}
       </main>
-    </div>
-  );
-}
-
-/** The thin line of the course: one segment per slide (or unit), gold when done, a star where they stopped. */
-function Line({ items }: { items: { key: string; state: "done" | "started" | "making" | "todo"; here: boolean }[] }) {
-  return (
-    <ol aria-hidden className="mt-7 flex max-w-xl items-center gap-[3px]">
-      {items.map((it, i) => (
-        <li key={it.key} className="relative h-6 min-w-[4px] flex-1">
-          <span className={cx("absolute inset-x-0 top-1/2 h-[3px] -translate-y-1/2 rounded-full origin-left",
-            it.state === "done" ? "bg-gold" : it.state === "started" ? "bg-gold/45" : it.state === "making" ? "line-making bg-gold/30" : "bg-bone/15")}
-            style={{ animation: `out-grow 700ms ${i * 40}ms cubic-bezier(0.2,0.7,0.1,1) both` }} />
-          {it.here && <span className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 text-gold-pale"><Star size={18} /></span>}
-        </li>
-      ))}
-    </ol>
-  );
-}
-
-/** The first slides, fanned like cards on a table; pointing at them spreads them out. */
-function Fan({ slides }: { slides: SlideItem[] }) {
-  const pose = ["-rotate-[9deg] -translate-x-[26%] translate-y-[6%] group-hover:-translate-x-[46%] group-hover:-rotate-[12deg]", "rotate-[7deg] translate-x-[24%] translate-y-[4%] group-hover:translate-x-[44%] group-hover:rotate-[10deg]", "-rotate-[1deg] group-hover:-translate-y-[6%]"];
-  return (
-    <div className="group absolute inset-0 grid place-items-center">
-      {slides.map((s, i) => (
-        <div key={s.id} className={cx("absolute w-[68%] shadow-[0_30px_70px_rgb(0_0_0/0.5)] transition-transform duration-700 ease-[cubic-bezier(0.2,0.7,0.1,1)]", pose[slides.length === 1 ? 2 : i] ?? pose[2])}
-          style={{ zIndex: i === slides.length - 1 ? 3 : i }}>
-          <SlideStill id={s.status === "ready" ? s.id : null} title={s.title || "…"} className="rounded-[8px] ring-1 ring-black/10" />
-        </div>
-      ))}
     </div>
   );
 }
@@ -324,45 +294,6 @@ function UnitRow({ unit, index, map, now, titleOf, done, onStudy, onChanged, sta
       </div>
     </li>
   );
-}
-
-/** A course map drawn as a constellation: a star for each unit, bright once made, faint until it opens. */
-function Constellation({ units }: { units: Unit[] }) {
-  const n = units.length;
-  const pts = units.map((_, i) => {
-    const t = n > 1 ? i / (n - 1) : 0.5;
-    return [60 + t * 380, 200 - Math.sin(t * Math.PI * 1.15 + 0.3) * 110 + (i % 2 ? 26 : -18)] as const;
-  });
-  return (
-    <svg viewBox="0 0 500 360" aria-hidden className="absolute inset-0 h-full w-full overflow-visible">
-      <defs>
-        <radialGradient id="unit-glow"><stop offset="0" stopColor="var(--color-gold)" stopOpacity={0.35} /><stop offset="1" stopColor="var(--color-gold)" stopOpacity={0} /></radialGradient>
-      </defs>
-      <path d={`M${pts.map(([x, y]) => `${x} ${y}`).join(" L")}`} fill="none" stroke="var(--color-gold)" strokeOpacity={0.35} strokeWidth={1.2} strokeDasharray="2 6" className="out-fade" />
-      {units.map((u, i) => {
-        const [x, y] = pts[i];
-        const lit = u.status === "ready", making = u.status === "making";
-        const r = lit ? 16 : making ? 14 : 9;
-        return (
-          <g key={u.n} className="out-fade" style={{ animationDelay: `${300 + i * 160}ms`, transformOrigin: `${x}px ${y}px` }}>
-            {(lit || making) && <circle cx={x} cy={y} r={r * 3.2} fill="url(#unit-glow)" className={making ? "animate-pulse" : undefined} />}
-            <path d={starD(x, y, r)} fill={lit || making ? "var(--color-gold-pale)" : "none"} stroke="var(--color-gold)" strokeOpacity={lit || making ? 0 : 0.5} strokeWidth={1.2}
-              className={making ? "origin-center animate-spin [animation-duration:9s] [transform-box:fill-box]" : undefined} />
-            <text x={x} y={y + r + 24} textAnchor="middle" fontSize={15} fill="var(--color-bone)" opacity={lit || making ? 0.85 : 0.4} className="font-display italic">{u.n}</text>
-          </g>
-        );
-      })}
-    </svg>
-  );
-}
-
-function starD(x: number, y: number, r: number) {
-  const p: string[] = [];
-  for (let i = 0; i < 16; i++) {
-    const rr = i % 2 ? r * 0.42 : r, a = (i * Math.PI) / 8 - Math.PI / 2;
-    p.push(`${(x + Math.cos(a) * rr).toFixed(1)} ${(y + Math.sin(a) * rr).toFixed(1)}`);
-  }
-  return `M${p.join(" L")} Z`;
 }
 
 function Lock() {

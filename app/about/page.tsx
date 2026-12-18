@@ -151,7 +151,7 @@ export default async function Landing() {
             </div>
             <div className="relative">
               <span aria-hidden className="absolute -top-9 right-10 z-10"><Mascot face="pleased" side="left" size={44} /></span>
-              <div className="deck-stack mr-[18px] mb-[18px]"><NewCourse /></div>
+              <div className="deck-stack mr-[18px] mb-[18px]"><NewCourse tone="day" /></div>
             </div>
           </div>
         </Part>

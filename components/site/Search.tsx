@@ -16,12 +16,16 @@ const words = copy.search;
 const asSubject = (s: string | null): Subject | null => (SUBJECTS as readonly string[]).includes(s ?? "") ? (s as Subject) : null;
 const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(" ");
 
-export function Search({ query, onQuery, className, size = "big" }: {
-  query: string;
-  onQuery: (q: string) => void;
+/** Controlled when the page gives `query` (the main page sets it from the subjects); otherwise it keeps its own. */
+export function Search({ query: given, onQuery, className, size = "big" }: {
+  query?: string;
+  onQuery?: (q: string) => void;
   className?: string;
   size?: "big" | "small";
 }) {
+  const [own, setOwn] = useState("");
+  const query = given ?? own;
+  const setQuery = onQuery ?? setOwn;
   const router = useRouter();
   const ids = useId();
   const input = useRef<HTMLInputElement>(null);
@@ -88,7 +92,7 @@ export function Search({ query, onQuery, className, size = "big" }: {
         <label htmlFor={`${ids}-q`} className="sr-only">{words.label}</label>
         <input ref={input} id={`${ids}-q`} type="search" autoComplete="off" spellCheck={false} value={query} placeholder={words.placeholder}
           role="combobox" aria-expanded={showPanel} aria-controls={`${ids}-list`} aria-autocomplete="list" aria-activedescendant={active >= 0 ? `${ids}-${active}` : undefined}
-          onChange={(e) => { onQuery(e.target.value); setOpen(true); }} onFocus={() => setOpen(true)} onKeyDown={key}
+          onChange={(e) => { setQuery(e.target.value); setOpen(true); }} onFocus={() => setOpen(true)} onKeyDown={key}
           onBlur={(e) => { if (!wrap.current?.contains(e.relatedTarget as Node)) setTimeout(() => setOpen(false), 150); }}
           className={cx("h-full min-w-0 flex-1 bg-transparent pl-4 text-night outline-none focus-visible:outline-none placeholder:text-night/45 [&::-webkit-search-cancel-button]:hidden", big ? "text-[20px]" : "text-[17px]")} />
         <button type="button" aria-label={words.label} onClick={() => { if (q.length >= 2) { setOpen(true); input.current?.focus(); } else input.current?.focus(); }}
