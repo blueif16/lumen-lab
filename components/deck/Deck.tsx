@@ -248,7 +248,7 @@ function Study({ store }: { store: SessionStore }) {
     <div className="decor-dots flex h-dvh flex-col overflow-hidden">
       <Rail course={info.courseTitle} nodes={nodes} currentId={current.id} onJump={jump} />
       <div className="relative flex min-h-0 flex-1">
-        <TreeDrawer nodes={nodes} currentId={current.id} open={treeOpen}
+        <TreeDrawer nodes={nodes} currentId={current.id} course={info.courseTitle} open={treeOpen}
           onClose={() => dispatch({ type: "panel", panel: "tree", open: false })}
           // The map lies over the left of the slide, so it makes way for the one just picked.
           onJump={(id) => { jump(id); dispatch({ type: "panel", panel: "tree", open: false }); }} />

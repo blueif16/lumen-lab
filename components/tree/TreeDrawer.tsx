@@ -1,28 +1,33 @@
 "use client";
 
-// The course map. The teacher's slides are a line down the page, like stops on a route, and everything the student asked
-// for grows out of that line in green. A stop turns solid once something has been asked there, so a glance down the line
-// shows where the student got stuck.
+// The course map, a tile floating on the canvas at the left. The teacher's slides are a line down the page, like stops on a
+// route, each a numbered tile, and everything the student asked for grows out of that line in green. A stop turns green
+// once something has been asked there, so a glance down the line shows where the student got stuck.
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { CloseButton, Icon } from "@/components/deck/ui";
+import "@/components/decor/decor.css";
 import { flatten, type TreeRow } from "@/lib/client/tree";
 import { copy } from "@/lib/copy";
 import type { TreeNode } from "@/lib/types";
 
 const TRUNK_X = 22; // px from the left of a row to the trunk line
 const STEP = 22; // how far each level moves to the right
-const MIDDLE = 19; // px from the top of a row to the middle of its first line, where the lines meet the node
+const MIDDLE = 20; // px from the top of a row to the middle of its first line, where the lines meet the node
 const lineX = (depth: number) => TRUNK_X + depth * STEP;
 
 export interface TreeDrawerProps {
   nodes: TreeNode[];
   currentId: string;
+  /** The course's name, for the header. */
+  course?: string;
   open: boolean;
   onClose: () => void;
   onJump: (nodeId: string) => void;
 }
 
-export function TreeDrawer({ nodes, currentId, open, onClose, onJump }: TreeDrawerProps) {
+export function TreeDrawer({ nodes, currentId, course, open, onClose, onJump }: TreeDrawerProps) {
   const rows = useMemo(() => flatten(nodes), [nodes]);
+  const teachers = rows.filter((r) => r.depth === 0).length;
   // Where the student has walked to with the arrow keys, until the deck moves to another slide.
   const [focused, setFocused] = useState<{ id: string; on: string } | null>(null);
   const list = useRef<HTMLDivElement>(null);
@@ -98,15 +103,25 @@ export function TreeDrawer({ nodes, currentId, open, onClose, onJump }: TreeDraw
     <aside
       inert={!open}
       onKeyDown={onKeyDown}
-      className={`fixed inset-y-0 left-0 z-40 flex w-[min(400px,100vw)] flex-col bg-card text-ink transition-[translate] duration-200 ease-out ${open ? "translate-x-0 shadow-card" : "-translate-x-full"}`}
+      // Between the rail and the dock, with the canvas showing around it. Closed, it slides out past the window's edge.
+      className={`tile absolute bottom-2 left-3.5 top-0.5 z-40 flex w-[min(380px,calc(100%-28px))] flex-col overflow-hidden text-ink transition-[translate] duration-200 ease-out ${open ? "translate-x-0" : "-translate-x-[calc(100%+40px)]"}`}
     >
-      <header className="flex items-center justify-between pb-2 pl-5 pr-3 pt-4">
-        <h2 id="course-map" className="text-lg font-semibold">{copy.tree.title}</h2>
-        <button type="button" onClick={onClose} aria-label={copy.tree.close} className="grid size-9 cursor-pointer place-items-center rounded-lg text-ink-dim hover:bg-soft hover:text-ink focus-visible:outline-ink!">
-          <svg viewBox="0 0 16 16" className="size-4" aria-hidden><path d="M3 3l10 10M13 3L3 13" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" /></svg>
-        </button>
+      <header className="flex items-start gap-2 border-b-[1.5px] border-ink/15 pb-3 pl-4 pr-2 pt-3">
+        <div className="min-w-0 flex-1">
+          <h2 id="course-map" className="text-[17px] font-semibold leading-6">{copy.tree.title}</h2>
+          {course && <p title={course} className="truncate text-sm text-ink-dim">{course}</p>}
+          {/* How many of each, drawn the way the map draws them. */}
+          <p className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-ink-dim">
+            <span className="flex items-center gap-1.5"><span aria-hidden className="h-3 w-3.5 rounded-[3px] border-[1.5px] border-ink bg-card" />{copy.around.teacherSlides(teachers)}</span>
+            {rows.length > teachers && (
+              <span className="flex items-center gap-1.5"><span aria-hidden className="size-2.5 rounded-[3px] border-[1.5px] border-ink bg-slide" />{copy.around.madeForYou(rows.length - teachers)}</span>
+            )}
+          </p>
+        </div>
+        <CloseButton label={copy.tree.close} onClick={onClose} className="focus-visible:outline-ink!" />
       </header>
-      <div ref={list} role="tree" aria-labelledby="course-map" className="flex-1 overflow-y-auto overscroll-contain px-2 pb-8 pt-1">
+      {/* The body is the canvas itself: the slides are laid out on it like stops on a route. */}
+      <div ref={list} role="tree" aria-labelledby="course-map" className="decor-dots flex-1 overflow-y-auto overscroll-contain px-2 pb-8 pt-2">
         {rows.map((row, i) => (
           <Row
             key={row.node.id}
@@ -144,11 +159,12 @@ function Row({ row, current, tabbable, trunkStarts, trunkGoesOn, onFocus, onJump
       tabIndex={tabbable ? 0 : -1}
       onFocus={onFocus}
       onClick={onJump}
-      className="relative flex min-h-[38px] scroll-my-16 cursor-pointer items-start gap-3 rounded-lg py-[9px] pr-3 hover:bg-soft focus-visible:outline-ink! focus-visible:-outline-offset-2!"
+      // One that is still being made is hatched, like every slide that isn't there yet.
+      className={`relative flex min-h-[40px] scroll-my-16 cursor-pointer items-start gap-3 rounded-lg py-[10px] pr-3 hover:bg-card/85 focus-visible:outline-ink! focus-visible:-outline-offset-2! ${node.status === "pending" ? "decor-hatch" : ""}`}
       style={{ paddingLeft: lineX(depth) + (trunk ? 22 : 14) }}
     >
       <Lines depth={depth} open={open} grows={row.children > 0} trunkStarts={trunkStarts} trunkGoesOn={trunkGoesOn} />
-      <Stop node={node} depth={depth} asked={answers > 0 || row.children > 0} />
+      <Stop node={node} depth={depth} current={current} asked={answers > 0 || row.children > 0} />
       <span className="min-w-0 flex-1 text-sm leading-5">
         {/* The current slide is marked the way you'd mark a line on paper. */}
         <span className={`line-clamp-2 ${trunk ? "font-medium" : ""} ${current ? "-ml-1" : ""}`}>
@@ -157,6 +173,7 @@ function Row({ row, current, tabbable, trunkStarts, trunkGoesOn, onFocus, onJump
             {node.title}
           </span>
         </span>
+        {current && <span className="mt-1 flex items-center gap-1 text-xs font-medium"><Icon name="pointer" size={13} />{copy.around.here}</span>}
         {node.status === "pending" && <span className="block text-xs text-ink-dim">{copy.tree.pending}</span>}
         {node.status === "failed" && <span className="block text-xs font-medium text-failed-ink">{copy.tree.failed}</span>}
       </span>
@@ -166,17 +183,18 @@ function Row({ row, current, tabbable, trunkStarts, trunkGoesOn, onFocus, onJump
 }
 
 /** A numbered stop for the teacher's slide, a bud for a slide that grew from one. */
-function Stop({ node, depth, asked }: { node: TreeNode; depth: number; asked: boolean }) {
+function Stop({ node, depth, current, asked }: { node: TreeNode; depth: number; current: boolean; asked: boolean }) {
   if (depth === 0) {
-    const look = asked ? "bg-slide text-ink" : "bg-card text-ink-dim ring-[1.5px] ring-inset ring-line";
+    // A small tile with a thickness, like the sheet it stands for. The one they're on is yellow.
+    const look = current ? "bg-you" : asked ? "bg-slide" : "bg-card";
     return (
-      <span className={`absolute grid h-[22px] min-w-[26px] -translate-x-1/2 -translate-y-1/2 place-items-center rounded-[5px] px-1.5 text-xs font-medium ${look}`} style={{ left: lineX(0), top: MIDDLE }}>
+      <span className={`absolute grid h-6 min-w-7 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-[6px] border-[1.5px] border-ink px-1.5 text-xs font-semibold tabular-nums shadow-[0_2px_0_var(--color-ink)] ${look}`} style={{ left: lineX(0), top: MIDDLE - 1 }}>
         {node.label}
       </span>
     );
   }
-  const look = { ready: "bg-slide", pending: "bg-card ring-2 ring-inset ring-slide animate-pulse", failed: "bg-failed" }[node.status];
-  return <span aria-hidden className={`absolute size-2.5 -translate-x-1/2 -translate-y-1/2 rounded-[3px] ${look}`} style={{ left: lineX(depth), top: MIDDLE }} />;
+  const look = { ready: "bg-slide", pending: "bg-card border-slide animate-pulse", failed: "bg-failed" }[node.status];
+  return <span aria-hidden className={`absolute size-3 -translate-x-1/2 -translate-y-1/2 rounded-[3px] border-[1.5px] border-ink ${look}`} style={{ left: lineX(depth), top: MIDDLE }} />;
 }
 
 function Lines({ depth, open, grows, trunkStarts, trunkGoesOn }: { depth: number; open: boolean[]; grows: boolean; trunkStarts: boolean; trunkGoesOn: boolean }) {
@@ -184,7 +202,7 @@ function Lines({ depth, open, grows, trunkStarts, trunkGoesOn }: { depth: number
   return (
     <span aria-hidden>
       {(depth === 0 || trunkGoesOn) && (
-        <span className="absolute w-[3px] -translate-x-1/2 bg-line" style={{ left: lineX(0), top: trunkStarts ? MIDDLE : 0, bottom: trunkGoesOn ? 0 : undefined, height: trunkGoesOn ? undefined : trunkStarts ? 0 : MIDDLE }} />
+        <span className="absolute w-[3px] -translate-x-1/2 rounded-full bg-ink/20" style={{ left: lineX(0), top: trunkStarts ? MIDDLE : 0, bottom: trunkGoesOn ? 0 : undefined, height: trunkGoesOn ? undefined : trunkStarts ? 0 : MIDDLE }} />
       )}
       {/* Levels above this one whose branch carries on further down. */}
       {open.map((goesOn, level) => goesOn && !(level === 0 && trunkGoesOn) && (
