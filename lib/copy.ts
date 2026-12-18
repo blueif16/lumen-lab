@@ -33,10 +33,30 @@ export const copy = {
   },
   /** The pages around the slides: the landing page, My courses, Explore and the import box. */
   site: {
-    nav: { home: "LearnEase home", explore: "Explore", library: "My courses", import: "Import slides" },
+    nav: { label: "LearnEase", home: "LearnEase home", search: "Search", explore: "Explore", library: "My courses", about: "About", import: "Import slides" },
     keepStudying: "Keep studying",
     allYours: "All your courses",
-    footer: "LearnEase. Study the slides from your class with an instructor who explains them.",
+    footer: "Ask for anything you want to learn. An instructor goes through it with you, one slide at a time, and you can stop him to ask.",
+  },
+  /** The person in the top right corner (docs/design/accounts.md). */
+  account: {
+    open: "Your account",
+    guest: "Guest",
+    guestTitle: "You're trying LearnEase as a guest",
+    guestBody: "Your courses are kept in this browser. Sign up to keep them when you use another one.",
+    signUp: "Sign up",
+    signIn: "Sign in",
+    signOut: "Sign out",
+    haveAccount: "I have an account",
+    newHere: "I'm new here",
+    name: "Your name",
+    email: "Email",
+    password: "Password",
+    color: "Your colour",
+    colorName: (n: number) => `Colour ${n}`,
+    working: "One moment",
+    failed: "That didn't work. Check what you typed and try again.",
+    signedIn: (name: string) => `Signed in as ${name}`,
   },
   landing: {
     heading: "Study your slides with someone who explains them",
@@ -107,6 +127,85 @@ export const copy = {
     close: {
       heading: "Start with the slides you have",
       body: "Drop them here and give the course a name. He'll be ready to go through them with you once they're read.",
+    },
+  },
+  /** When something opens, said the way a person would. */
+  when: {
+    today: (time: string) => `today at ${time}`,
+    tomorrow: (time: string) => `tomorrow at ${time}`,
+    day: (day: string, time: string) => `on ${day} at ${time}`,
+    now: "now",
+  },
+  /** The main page: one box over the art (docs/design/explore.md). */
+  search: {
+    title: "LearnEase: what do you want to learn?",
+    heading: "What do you want to learn?",
+    label: "Search for a subject or a topic",
+    placeholder: "Any subject or topic",
+    subjects: "Or start from a subject",
+    searching: "Looking",
+    yours: "In your courses",
+    slides: (n: number) => (n === 1 ? "1 slide" : `${n} slides`),
+    plan: "Planned, no slides yet",
+    nothing: (q: string) => `Nothing on \u201c${q}\u201d yet`,
+    offer: "He can plan a course on it for you. He reads up on the topic, splits it into units, and makes the first unit into slides you can study today. Each unit after that opens a day later.",
+    make: (q: string) => `Plan a course on \u201c${q}\u201d`,
+    making: "Planning your course",
+    closest: "The closest we have",
+    alsoMake: (q: string) => `Or plan a new course on \u201c${q}\u201d`,
+    failed: "That didn't go through. Try again.",
+    notToday: (when: string) => `You can plan your next course ${when}.`,
+    progress: (done: number, total: number) => `${done} of ${total} done`,
+    more: "What is LearnEase?",
+    yourCourses: "Your courses",
+    allYours: "All your courses",
+  },
+  /**
+   * The art behind the search page (components/art). Every piece of it is something people found or wrote; pointing at one
+   * shows its title and note, and clicking it puts its topic in the search box.
+   */
+  art: {
+    looks: { firmament: "Firmament", conversation: "Conversation", construction: "Construction" },
+    switchLabel: "Background",
+    captions: {
+      firmament: "After Giotto's ceiling in Padua and Andreas Cellarius's star atlas of 1660. Drag to turn the sky. Point at anything to see what it is, and click it to look it up.",
+      conversation: "Lines that people wrote, in their own languages and notations. Your pointer parts the stream. Click a line to look it up.",
+      construction: "After Oliver Byrne's Euclid of 1847, drawn in colour instead of letters. Drag anywhere to draw a circle with the compass. Click a figure to look it up.",
+    },
+    lookUp: "Click to look it up",
+    firmament: {
+      planets: [
+        { title: "Kepler's third law", note: "A planet further from the sun takes longer to go round, and its year squared grows as its distance cubed. Johannes Kepler, 1619.", topic: "Kepler's laws of planetary motion" },
+        { title: "Mars", note: "Kepler worked out from the orbit of Mars that planets move on ellipses, not circles.", topic: "Why planets move in ellipses" },
+        { title: "Jupiter's moons", note: "Galileo saw four moons going round Jupiter in 1610, so not everything went round the Earth.", topic: "Galileo and the telescope" },
+      ],
+      letters: [
+        { glyph: "字", title: "字, a written character", note: "Most Chinese characters join a part that hints at the meaning to a part that hints at the sound.", topic: "Reading Chinese characters" },
+        { glyph: "α", title: "Alpha", note: "The Greeks took their letters from the Phoenicians and added letters for vowels.", topic: "The history of the alphabet" },
+        { glyph: "ج", title: "Jīm, a letter of Arabic", note: "Arabic is written from right to left, and most of its letters join the one after.", topic: "Arabic script" },
+        { glyph: "ज्ञान", title: "Jñāna, knowledge", note: "A Sanskrit word, written in Devanagari, the script Hindi uses today.", topic: "Sanskrit" },
+        { glyph: "Ж", title: "Zhe, a letter of Cyrillic", note: "Cyrillic was made in the 9th century to write the Slavic languages.", topic: "Learning Russian" },
+        { glyph: "Ω", title: "Omega", note: "The last letter of the Greek alphabet, and in physics the sign for electrical resistance.", topic: "Ancient Greek" },
+        { glyph: "知", title: "知, to know", note: "The character Confucius uses when he says what knowing is.", topic: "Confucius and the Analects" },
+      ],
+      years: [
+        { label: "300 BC", title: "Euclid's Elements", note: "Thirteen books that build geometry from a few plain starting points. They were taught for two thousand years.", topic: "Euclid's Elements" },
+        { label: "1440", title: "The printing press", note: "Around 1440 Gutenberg began printing with movable metal type, and books became cheap.", topic: "The printing press" },
+        { label: "1543", title: "The sun in the middle", note: "Copernicus put the sun, not the Earth, at the centre of the planets' orbits.", topic: "The Copernican revolution" },
+        { label: "1687", title: "Newton's Principia", note: "The three laws of motion and gravity, in one book.", topic: "Newton's laws of motion" },
+        { label: "1859", title: "On the Origin of Species", note: "Charles Darwin's account of how species change by natural selection.", topic: "Evolution by natural selection" },
+        { label: "1953", title: "The double helix", note: "Watson and Crick, working from Rosalind Franklin's X-ray pictures, described the shape of DNA.", topic: "DNA" },
+        { label: "1969", title: "Apollo 11", note: "The first people to walk on the Moon.", topic: "The Moon landing" },
+      ],
+      figures: [
+        { title: "Euclid's first proposition", note: "Two circles drawn through each other's centres give an equilateral triangle. Book I, Proposition 1.", topic: "Euclid's Elements" },
+        { title: "The pentagram", note: "Each line of a regular five-pointed star is cut in the golden ratio, about 1.618.", topic: "The golden ratio" },
+      ],
+      networks: [
+        { title: "A neural network", note: "Layers of simple units, each passing a weighted sum to the next. Training changes the weights.", topic: "How a neural network learns" },
+        { title: "The bridges of Königsberg", note: "In 1736 Leonhard Euler showed that no walk crosses each of the city's seven bridges exactly once. That was the start of graph theory.", topic: "Graph theory" },
+        { title: "A tree of calls", note: "A function that calls itself, drawn as a tree: each call waits for the ones below it.", topic: "Recursion" },
+      ],
     },
   },
   library: {

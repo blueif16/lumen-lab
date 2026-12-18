@@ -1,0 +1,130 @@
+"use client";
+// Pictures on the outside pages: a slide as it looks (its still, from /api/slides/:id/still), and the art of a subject for a
+// course that has no slides yet. Both stand still until pointed at, then come alive (the user: "you got to see some
+// movements", "covers that come alive on hover").
+import { useState, type ReactNode } from "react";
+import type { Subject } from "@/lib/catalog";
+import { Star } from "./Marks";
+
+const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(" ");
+
+/**
+ * A picture of one slide. Until its still exists (or when it can't be made), the slide's title is set on a sheet of its own,
+ * like the title page of a book, so the tile never looks broken.
+ */
+export function SlideStill({ id, title, n, className, done = false, here = false }: {
+  id: string | null; title: string; n?: number; className?: string;
+  /** Its lesson was finished. */
+  done?: boolean;
+  /** Where they stopped. */
+  here?: boolean;
+}) {
+  const [state, setState] = useState<"loading" | "shown" | "none">(id ? "loading" : "none");
+  return (
+    <span className={cx("relative block aspect-video overflow-hidden rounded-[6px] bg-bone text-night", className)}>
+      <span className={cx("absolute inset-0 flex flex-col justify-between p-[7%] transition-opacity duration-500", state === "shown" && "opacity-0")}>
+        <span className="line-clamp-3 font-display text-[clamp(13px,1.35vw,19px)] leading-[1.18] [overflow-wrap:anywhere]">{title}</span>
+        {n !== undefined && <span className="self-end font-display text-[13px] text-night/55 italic">{n}</span>}
+      </span>
+      {id && state !== "none" && (
+        // eslint-disable-next-line @next/next/no-img-element -- a picture made on request, at whatever size the slide has
+        <img src={`/api/slides/${id}/still`} alt="" loading="lazy" decoding="async" onLoad={() => setState("shown")} onError={() => setState("none")}
+          className={cx("absolute inset-0 h-full w-full object-cover transition-opacity duration-500", state === "shown" ? "opacity-100" : "opacity-0")} />
+      )}
+      {done && <span aria-hidden className="absolute right-2 bottom-2 grid size-6 place-items-center rounded-full bg-gold text-night shadow-[0_2px_8px_rgb(0_0_0/0.3)]"><Tick /></span>}
+      {here && <span aria-hidden className="absolute top-2 left-2 text-gold drop-shadow-[0_1px_3px_rgb(0_0_0/0.5)]"><Star size={20} /></span>}
+    </span>
+  );
+}
+
+function Tick() {
+  return <svg viewBox="0 0 16 16" width="12" height="12"><path d="M3 8.5 L6.5 12 L13 4.5" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" /></svg>;
+}
+
+const G = "var(--color-gold)", P = "var(--color-gold-pale)", V = "var(--color-vermilion)", B = "var(--color-bone)";
+
+/** The art of a subject, in gold on lapis. `alive` plays its movement; covers set it on hover through the `group` class. */
+export function SubjectArt({ subject, className, seed = 0 }: { subject: Subject | null; className?: string; seed?: number }) {
+  const line = { fill: "none", stroke: G, strokeWidth: 1.3, strokeLinecap: "round", strokeLinejoin: "round", vectorEffect: "non-scaling-stroke" } as const;
+  // Two covers of one subject side by side shouldn't be twins: every other one is mirrored (never one with letters in it).
+  const flip = seed % 2 && subject !== "languages" && subject !== "history" ? -1 : 1;
+  const art: Record<Subject | "none", ReactNode> = {
+    maths: <>
+      <g className="art-spin-slow" style={{ transformOrigin: "200px 100px" }}>
+        <circle {...line} cx={175} cy={100} r={50} opacity={0.7} />
+        <circle {...line} cx={225} cy={100} r={50} opacity={0.7} />
+      </g>
+      <path {...line} className="art-draw" pathLength={1} d="M175 100 L200 56.7 L225 100 Z" stroke={P} strokeWidth={1.6} />
+      <path {...line} d="M175 100 H225" />
+      <path {...line} className="art-draw" pathLength={1} opacity={0.55} d="M40 170 A 60 60 0 0 1 100 110 A 37 37 0 0 1 137 147 A 23 23 0 0 1 114 170 A 14 14 0 0 1 100 156" />
+      <circle cx={200} cy={56.7} r={3} fill={P} />
+    </>,
+    science: <>
+      <g style={{ transformOrigin: "200px 100px", transform: "scale(1, 0.42)" }}>
+        {[38, 66, 100, 140].map((r) => <circle key={r} {...line} cx={200} cy={100} r={r} opacity={0.55} />)}
+        <g className="art-orbit" style={{ transformOrigin: "200px 100px", ["--dur" as string]: "7s" }}><circle cx={238} cy={100} r={4} fill={P} /></g>
+        <g className="art-orbit" style={{ transformOrigin: "200px 100px", ["--dur" as string]: "13s" }}><circle cx={134} cy={100} r={6} fill={V} /></g>
+        <g className="art-orbit" style={{ transformOrigin: "200px 100px", ["--dur" as string]: "24s" }}><circle cx={200} cy={240} r={9} fill={G} /></g>
+      </g>
+      <circle cx={200} cy={100} r={11} fill={G} opacity={0.9} />
+    </>,
+    computing: <>
+      {[[90, 60, 160, 40], [90, 60, 160, 100], [90, 140, 160, 100], [90, 140, 160, 160], [160, 40, 240, 70], [160, 100, 240, 70], [160, 100, 240, 130], [160, 160, 240, 130], [240, 70, 310, 100], [240, 130, 310, 100]].map(([a, b, c, d], i) => (
+        <g key={i}>
+          <path {...line} d={`M${a} ${b} L${c} ${d}`} opacity={0.45} />
+          <path {...line} className="art-pulse" pathLength={1} d={`M${a} ${b} L${c} ${d}`} stroke={P} strokeWidth={2} style={{ animationDelay: `${(i % 5) * 0.28}s` }} />
+        </g>
+      ))}
+      {[[90, 60], [90, 140], [160, 40], [160, 100], [160, 160], [240, 70], [240, 130], [310, 100]].map(([x, y]) => <circle key={`${x}${y}`} cx={x} cy={y} r={4.5} fill={P} />)}
+    </>,
+    languages: <>
+      {[["字", 92, 120, 74], ["α", 196, 96, 64], ["ج", 290, 132, 60], ["Ж", 250, 62, 34], ["Ω", 150, 168, 30]].map(([g, x, y, s], i) => (
+        <text key={i} x={x} y={y} fontSize={s} textAnchor="middle" className="art-float font-display" fill={i < 3 ? B : G} opacity={i < 3 ? 0.92 : 0.65}
+          style={{ animationDelay: `${i * 0.5}s` }}>{g}</text>
+      ))}
+    </>,
+    history: <>
+      <g className="art-spin" style={{ transformOrigin: "200px 210px" }}>
+        <circle {...line} cx={200} cy={210} r={150} opacity={0.6} />
+        {Array.from({ length: 72 }, (_, i) => {
+          const a = (i / 72) * Math.PI * 2, r1 = 150, r2 = i % 6 === 0 ? 162 : 155;
+          return <path key={i} {...line} opacity={0.6} d={`M${200 + Math.cos(a) * r1} ${210 + Math.sin(a) * r1} L${200 + Math.cos(a) * r2} ${210 + Math.sin(a) * r2}`} />;
+        })}
+        {[["1440", -1.95], ["1687", -1.45], ["1859", -1.0], ["300 BC", -2.45]].map(([y, a]) => (
+          <text key={y} x={200 + Math.cos(+a) * 182} y={210 + Math.sin(+a) * 182} fontSize={15} textAnchor="middle" fill={P} className="font-display">{y}</text>
+        ))}
+      </g>
+    </>,
+    none: <>
+      {[[80, 50, 6], [150, 120, 9], [240, 60, 7], [300, 140, 5], [200, 170, 4]].map(([x, y, r], i) => (
+        <g key={i} className="art-twinkle" style={{ animationDelay: `${i * 0.4}s`, transformOrigin: `${x}px ${y}px` }}>
+          <path d={starPath(x, y, r)} fill={i % 2 ? G : P} />
+        </g>
+      ))}
+      <path {...line} opacity={0.35} d="M80 50 L150 120 L240 60 L300 140 M150 120 L200 170" />
+    </>,
+  };
+  return (
+    <svg viewBox="0 0 400 200" preserveAspectRatio="xMidYMid slice" aria-hidden className={cx("block", className)} style={{ transform: flip < 0 ? "scaleX(-1)" : undefined }}>
+      {art[subject ?? "none"]}
+    </svg>
+  );
+}
+
+function starPath(x: number, y: number, r: number) {
+  const p: string[] = [];
+  for (let i = 0; i < 16; i++) {
+    const rr = i % 2 ? r * 0.42 : r, a = (i * Math.PI) / 8 - Math.PI / 2;
+    p.push(`${(x + Math.cos(a) * rr).toFixed(1)} ${(y + Math.sin(a) * rr).toFixed(1)}`);
+  }
+  return `M${p.join(" L")} Z`;
+}
+
+/** A subject's cover: its art on lapis. Put it inside an element with the `group` class to bring it alive on hover. */
+export function Cover({ subject, className, seed }: { subject: Subject | null; className?: string; seed?: number }) {
+  return (
+    <span className={cx("lapis-ground grain relative block overflow-hidden", className)}>
+      <SubjectArt subject={subject} seed={seed} className="absolute inset-0 h-full w-full" />
+    </span>
+  );
+}
