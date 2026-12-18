@@ -184,4 +184,70 @@ export const copy = {
     columns: { calls: "Calls", firstWord: "First word", whole: "Whole call", rate: "Tokens/s", cached: "From cache", failed: "Failed" },
     download: "Every call as",
   },
+  /**
+   * The tour (docs/design/tour.md). He says it, in the first person. A key in braces, {→}, is drawn as a keycap.
+   * task: what to do. hint: said harder after a while with nothing done. done: what just happened, before the next task.
+   */
+  tour: {
+    name: "Tour",
+    stepOf: (n: number, total: number) => `Step ${n} of ${total}`,
+    skip: "Skip this step",
+    leave: "Leave the tour",
+    left: "You can take the tour again from the settings, or at /tour.",
+    finished: "That's the tour. You can take it again from the settings.",
+    again: "Take the tour again",
+    starting: "Opening a fresh copy of the sample course for the tour.",
+    noSample: "The sample course isn't here, so the tour can't start.",
+    startFailed: "The tour didn't start. Try again.",
+    tryAgain: "Try again",
+    toCourses: "All courses",
+    invite: {
+      title: "New here? Let me show you how I teach.",
+      body: "It's a real lesson on a sample course. You do each thing once, and you can skip any part.",
+      start: "Show me",
+      later: "Not now",
+    },
+    next: {
+      task: "I teach in small steps. Press {→} for my next one, or click my words.",
+      hint: "{→} is the arrow key on the right of your keyboard. Clicking the box with my words does the same.",
+      teachingOff: "My teaching is switched off, so there are no steps to go through.",
+      switchOn: "Switch it on",
+      done: "That's how you go on. {←} takes you back a step.",
+    },
+    ask: {
+      task: "You can stop me any time. Press {/} and ask me anything about this slide.",
+      hint: "Not sure what to ask? Try \"why does this matter?\" You can also hold {V} and say it.",
+      waiting: "I'm working on your answer. It comes on the slide, in steps like the lesson.",
+      failed: "Your question didn't come through. Ask it again.",
+      done: "That's my answer, next to the lesson. {→} goes through it.",
+    },
+    resume: {
+      task: "When you've read my answer, press Resume next to me to get back to the lesson.",
+      hint: "Resume is the round button with a curved arrow, right beside me.",
+      done: "We're back where we stopped. Everything we said is in the chat too: press {C}.",
+    },
+    drop: {
+      task: "Grab me and drop me on anything on the slide. I'll guess what you want to know about it.",
+      hint: "Press on me, keep the mouse button down, move me onto a picture or a line, and let go.",
+      waiting: "Let me look at what you put me on.",
+      done: "Pick one of my guesses, or ask your own.",
+    },
+    make: {
+      task: "I can make you a quiz too. Hold {V} and say \"quiz me on this slide\", or type it after {/}.",
+      hint: "No microphone? Press {/} and type: quiz me on this slide.",
+      waiting: "I'm making your quiz. It takes a little while, so keep reading if you like.",
+      ready: "Your quiz is ready. Open it from my bubble.",
+      done: "Every slide I make for you goes on the course map. Press {T} to see it.",
+    },
+    import: {
+      task: "That's how I work. Now try it with your own slides: I can teach PowerPoint and HTML.",
+      add: "Add my slides",
+      finishHere: "Finish here",
+      home: "Give your course a name, then press Create course.",
+      elsewhere: "Your slides go in a new course, which you make on the home page.",
+      goHome: "Go to the home page",
+      course: "Drop your .pptx or .html files here, or click to pick them.",
+      done: "I'm reading your slides now. When they're ready, press Start studying.",
+    },
+  },
 } as const;
