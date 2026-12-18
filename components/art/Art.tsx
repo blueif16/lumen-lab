@@ -38,6 +38,8 @@ export function Art({ look, focus, calmRef, onPick, className }: {
 
     const measure = () => {
       const r = el.getBoundingClientRect();
+      // Leaving the page shrinks the canvas to nothing before it goes: keep the last size, there is nothing to draw.
+      if (r.width < 2 || r.height < 2) return;
       dpr = Math.min(2, window.devicePixelRatio || 1);
       scene.w = r.width; scene.h = r.height; scene.phone = r.width < 640;
       el.width = Math.round(r.width * dpr); el.height = Math.round(r.height * dpr);

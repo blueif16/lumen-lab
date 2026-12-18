@@ -9,7 +9,7 @@ import { copy } from "@/lib/copy";
 import { gateMs, IMPORT_PAGE, type TourState } from "@/lib/tour/steps";
 import { tourStore, useTour } from "@/lib/tour/store";
 import type { MascotLook } from "@/lib/types";
-import { Card, goButton, plainButton, Said, textButton } from "./Card";
+import { Card, Said, textButton } from "./Card";
 import { Ring } from "./Ring";
 
 const words = copy.tour;
@@ -19,6 +19,9 @@ const DROP_ZONE = 'label:has(> input[type="file"])';
 const ELSEWHERE = /^\/(learn|tour|design|dev)(\/|$)/;
 
 const neverAsked = () => true;
+/** The outside pages' buttons: gold leaf for going on, a hairline for the other answer. */
+const goButton = "leaf h-10 cursor-pointer rounded-full px-5 font-semibold text-night";
+const plainButton = "h-10 cursor-pointer rounded-full border border-bone/30 px-5 text-bone hover:border-gold hover:text-gold-pale";
 
 export function TourOnPages() {
   const path = usePathname();
@@ -43,7 +46,7 @@ export function TourOnPages() {
   if (!content) return null;
   return (
     <MascotStyle look={look}>
-      <div className="pointer-events-none fixed bottom-5 right-5 z-50">{content}</div>
+      <div className="tour-outside pointer-events-none fixed bottom-5 right-5 z-50">{content}</div>
     </MascotStyle>
   );
 }
@@ -57,8 +60,8 @@ function Invite() {
           <button type="button" onClick={() => tourStore.answered("no")} className={plainButton}>{words.invite.later}</button>
         </>
       )}>
-      <span className="block font-semibold">{words.invite.title}</span>
-      <span className="mt-1 block text-[15px] text-ink-dim">{words.invite.body}</span>
+      <span className="block font-display text-[22px] leading-snug">{words.invite.title}</span>
+      <span className="mt-1.5 block text-[15px] text-ink-dim">{words.invite.body}</span>
     </Card>
   );
 }

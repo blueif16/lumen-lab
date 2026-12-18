@@ -57,8 +57,8 @@ export function firmament(): Look {
     sky = Array.from({ length: n }, () => ({ x: rand(), y: rand(), r: 0.5 + Math.pow(rand(), 3) * 4.2, ph: rand() * TAU, sp: 0.4 + rand() * 1.1, d: 0.3 + rand() * 0.7 }));
     // The ground, drawn once: lapis that lightens towards the middle, and a fine grain like pigment on plaster.
     bg = document.createElement("canvas");
-    bg.width = Math.ceil(s.w);
-    bg.height = Math.ceil(s.h);
+    bg.width = Math.max(1, Math.ceil(s.w));
+    bg.height = Math.max(1, Math.ceil(s.h));
     const g = bg.getContext("2d")!;
     const grad = g.createRadialGradient(s.w / 2, s.h * 0.45, 0, s.w / 2, s.h * 0.45, Math.max(s.w, s.h) * 0.75);
     grad.addColorStop(0, "#1c2b7e");

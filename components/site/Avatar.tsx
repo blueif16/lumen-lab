@@ -1,6 +1,7 @@
 "use client";
 // The person, in the top right corner: a colour with their initial (preset pictures come later), and a panel to sign in,
 // sign up, choose a colour or sign out. Everyone is someone: a guest until they sign up (lib/account/types.ts).
+import Link from "next/link";
 import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import type { Me } from "@/lib/account/types";
 import { copy } from "@/lib/copy";
@@ -95,6 +96,12 @@ function Panel({ id, me, onChange }: { id: string; me: Me; onChange: (me: Me) =>
           {me.email && <p className="truncate text-[14px] text-bone-dim">{me.email}</p>}
         </div>
       </div>
+      {/* On a phone the corner has room for the avatar only, so the pages are reached from here. */}
+      <nav aria-label={copy.site.nav.label} className="mt-5 flex flex-col gap-1 border-b border-bone/10 pb-4 sm:hidden">
+        {([["/", copy.site.nav.search], ["/courses", copy.site.nav.library], ["/explore", copy.site.nav.explore], ["/about", copy.site.nav.about]] as const).map(([href, label]) => (
+          <Link key={href} href={href} className="py-1.5 font-display text-[21px] leading-tight text-bone hover:text-gold-pale">{label}</Link>
+        ))}
+      </nav>
       <fieldset className="mt-5">
         <legend className="text-[14px] text-bone-dim">{words.color}</legend>
         <div className="mt-2 flex gap-2.5">
