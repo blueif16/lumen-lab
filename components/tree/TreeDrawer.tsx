@@ -102,6 +102,7 @@ export function TreeDrawer({ nodes, currentId, course, open, onClose, onJump }: 
   return (
     <aside
       inert={!open}
+      data-overlay={open ? "" : undefined}
       onKeyDown={onKeyDown}
       // Between the rail and the dock, with the canvas showing around it. Closed, it slides out past the window's edge.
       className={`tile absolute bottom-2 left-3.5 top-0.5 z-40 flex w-[min(380px,calc(100%-28px))] flex-col overflow-hidden text-ink transition-[translate] duration-200 ease-out ${open ? "translate-x-0" : "-translate-x-[calc(100%+40px)]"}`}

@@ -38,7 +38,7 @@ export function Settings({ prefs, onChange, onFresh, onClose }: Props) {
     return () => { gone = true; };
   }, []);
   return (
-    <section aria-label={words.settings} className="tile card-in absolute bottom-3 right-3 z-30 flex max-h-[calc(100%-24px)] w-[min(340px,calc(100%-24px))] flex-col overflow-hidden text-ink">
+    <section aria-label={words.settings} data-overlay className="tile card-in absolute bottom-3 right-3 z-30 flex max-h-[calc(100%-24px)] w-[min(340px,calc(100%-24px))] flex-col overflow-hidden text-ink">
       <header className="flex items-center justify-between border-b-[1.5px] border-ink/15 py-1.5 pl-5 pr-2">
         <h2 className="text-[15px] font-semibold">{words.settings}</h2>
         <TourAgain />

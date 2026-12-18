@@ -79,6 +79,8 @@ function aimNow(loop: LoopState): Aim {
 const aimAt = (bbox: BBox): Aim => ({ move: "point", at: { n: -1, kind: "box", text: "", bbox }, to: null });
 
 export function Guide({ store, stage, node, nodes, talk, voice, lines, covered, drawing, home, onNews, onBox, onAsk, onOver }: Props) {
+  // A panel opened over the stage moves him and his bubble out from under it (openPanels).
+  const panelsOpen = useStore(store, (s) => `${s.settingsOpen} ${s.treeOpen}`);
   const loop = useStore(store, (s) => s.loop);
   const popover = useStore(store, (s) => s.popover);
   const draft = useStore(store, (s) => s.draft.popover);
@@ -188,8 +190,9 @@ export function Guide({ store, stage, node, nodes, talk, voice, lines, covered, 
       // Grown where it was, it may not reach over what he's talking about. Then it finds a new place.
       const talked = [aim.at, aim.to].flatMap((t) => (t ? [onStage(t.bbox, fitCanvas(stage))] : [])).concat(things.filter((r) => r.w > 0));
       const grown = kept && shape && kept.w === shape.w ? growBubble(keep!, shape.h, stage) : null;
-      const at = (grown && !talked.some((r) => overlap(grown.bubble!, r) > 0) && grown)
-        || placeGuide({ stage, ...aim, drawn: { things: others, words: labels }, targets: targets ?? [], print, bubble: shape ? [shape] : [], beside, card: over, was: from, room: isTyping ? BOX_GROWS : 0 });
+      const panels = openPanels(home.current);
+      const at = (grown && ![...talked, ...panels].some((r) => overlap(grown.bubble!, r) > 0) && grown)
+        || placeGuide({ stage, ...aim, drawn: { things: others, words: labels }, targets: targets ?? [], print, bubble: shape ? [shape] : [], beside, card: over, was: from, room: isTyping ? BOX_GROWS : 0, panels });
       // Where many things are marked, he may find no place that hides none of the words. Then they make room for him.
       const his = [at.body, at.beside, at.bubble].filter((r) => r !== null);
       if (labels.some((l) => his.some((r) => overlap(l, r) > 0))) labels = placeLabels(wanted, things, stage, print, his);
@@ -204,7 +207,7 @@ export function Guide({ store, stage, node, nodes, talk, voice, lines, covered, 
     observer.observe(el);
     if (card) observer.observe(card);
     return () => observer.disconnect();
-  }, [stage, about, aim, drawn, targets, print, hasBubble, covered, width, heard, isTyping, isAsked, track.canResume]);
+  }, [stage, about, aim, drawn, targets, print, hasBubble, covered, width, heard, isTyping, isAsked, track.canResume, panelsOpen, home]);
 
   /* a step longer than the bubble: pages, cut where its sentences end */
 
@@ -499,4 +502,24 @@ function useCursor(now: { about: string; at: GuidePlace } | null, carried: Point
     for (const e of both) e.animate(...way);
   }, [now, carried, aim, stage, size]);
   return [ref, behind] as const;
+}
+
+/**
+ * The panels the student has open over the stage (data-overlay: settings, the course map), in the stage's own coordinates.
+ * Measured by layout, not on screen, so a panel still sliding in counts where it will stop.
+ */
+function openPanels(home: HTMLElement | null): Rect[] {
+  if (!home) return [];
+  const origin = laidOut(home);
+  return [...document.querySelectorAll<HTMLElement>("[data-overlay]")].map((el) => {
+    const at = laidOut(el);
+    return { x: at.x - origin.x, y: at.y - origin.y, w: el.offsetWidth, h: el.offsetHeight };
+  });
+}
+
+/** Where an element sits on the page by layout alone, before any transform. */
+function laidOut(el: HTMLElement) {
+  let x = 0, y = 0;
+  for (let e: HTMLElement | null = el; e; e = e.offsetParent as HTMLElement | null) { x += e.offsetLeft; y += e.offsetTop; }
+  return { x, y };
 }

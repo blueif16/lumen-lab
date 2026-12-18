@@ -28,6 +28,8 @@ export interface GuideInput {
   was?: GuidePlace | null;
   /** How much higher the bubble can get while the student types or speaks. It starts where there's room for that. */
   room?: number;
+  /** Panels the student opened over the stage (settings, the course map). He and his bubble keep out from under them. */
+  panels?: Rect[];
 }
 export interface GuidePlace {
   tip: Point;
@@ -201,7 +203,7 @@ function along(lo: number, hi: number, exact: number[]): number[] {
   return [...out, hi];
 }
 
-export function placeGuide({ stage, move, at, to, targets, print, bubble, beside = null, card = null, drawn = NOTHING, was = null, room = 0 }: GuideInput): GuidePlace {
+export function placeGuide({ stage, move, at, to, targets, print, bubble, beside = null, card = null, drawn = NOTHING, was = null, room = 0, panels = [] }: GuideInput): GuidePlace {
   const slide = fitCanvas(stage);
   const size = mascotSize(stage);
   const aims = card ? [] : [at, to].flatMap((t) => (t ? [onStage(t.bbox, slide)] : []));
@@ -242,7 +244,7 @@ export function placeGuide({ stage, move, at, to, targets, print, bubble, beside
     : marked.length ? marked.flatMap((r) => spotsOn(r, stage, size, beside)) : spotsAtRest(stage, size, beside)).map((s) => ({
     ...s,
     // The tip touches what it points at. Its outline may graze the edge around it, and no more.
-    cost: s.cost + covered(s.all) + hides(s.all, drawn.words) + moved(s.tip, was?.tip) + blocks(s.all, card ? [] : talked, (BLOCKS + 3) * size),
+    cost: s.cost + covered(s.all) + hides(s.all, drawn.words) + moved(s.tip, was?.tip) + blocks(s.all, card ? [] : talked, (BLOCKS + 3) * size) + blocks(s.all, panels),
   })).sort((a, b) => a.cost - b.cost);
   const placed = ({ tip, side, body, beside: button }: Spot, found: Rect | null): GuidePlace => ({ tip, side, body, beside: button, bubble: found });
   if (!bubble.length) return placed(spots[0], null);
@@ -267,7 +269,7 @@ export function placeGuide({ stage, move, at, to, targets, print, bubble, beside
       if (room) cost += Math.max(0, isAbove(r, body) ? EDGE + room - y : y + h + room - stage.h + EDGE) * NO_ROOM;
       cost += moved(r, was?.bubble);
       if (best && cost >= best.cost) continue;
-      cost += blocks(r, talked) + hides(r, drawn.words);
+      cost += blocks(r, talked) + blocks(r, panels) + hides(r, drawn.words);
       for (const p of onLine) if (p.x > x - 4 && p.x < x + w + 4 && p.y > y - 4 && p.y < y + h + 4) cost += 60;
       if (best && cost >= best.cost) continue;
       cost += printed(r);

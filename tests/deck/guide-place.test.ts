@@ -257,6 +257,32 @@ describe("where the companion goes", () => {
     }
   });
 
+  it("an open panel (settings on the right, the course map on the left): he and his bubble keep out from under it", () => {
+    for (const stage of STAGES) {
+      const slide = fitCanvas(stage);
+      const size = mascotSize(stage);
+      const settings = { x: stage.w - 352, y: 12, w: 340, h: Math.min(stage.h - 24, 640) };
+      const map = { x: 14, y: 2, w: 380, h: stage.h - 10 };
+      for (const panel of [settings, map]) {
+        // At rest, with nothing to point at.
+        const rest = placeGuide({ stage, move: "none", at: null, to: null, targets: [], bubble: [bubble], panels: [panel] });
+        expect(hits(rest.bubble!, panel), `bubble at rest ${JSON.stringify(stage)}`).toBe(0);
+        expect(hits(rest.body, panel), `body at rest ${JSON.stringify(stage)}`).toBe(0);
+        // Pointing at things well clear of the panel.
+        for (let x = 0; x <= 0.9; x += 0.15) for (let y = 0; y <= 0.9; y += 0.15) {
+          const at = thing(1, [x, y, x + 0.1, y + 0.06]);
+          const r = onStage(at.bbox, slide);
+          const clear = { x: panel.x - size * 2, y: panel.y, w: panel.w + size * 4, h: panel.h };
+          if (hits(r, clear)) continue;
+          const p = placeGuide({ stage, move: "point", at, to: null, targets: [at], bubble: [bubble], panels: [panel] });
+          const where = `${JSON.stringify(stage)} ${JSON.stringify(at.bbox)} panel at ${panel.x}`;
+          expect(hits(p.bubble!, panel), `bubble ${where}`).toBe(0);
+          expect(hits(p.body, panel), `body ${where}`).toBe(0);
+        }
+      }
+    }
+  });
+
   it("a bubble bigger than the stage still stays on it", () => {
     const p = placeGuide({ stage: { w: 300, h: 200 }, move: "none", at: null, to: null, targets: [], bubble: [{ w: 500, h: 400 }] });
     expect(inside(p.bubble!, 300, 200)).toBe(true);
