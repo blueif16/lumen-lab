@@ -1,3 +1,4 @@
+import "./setup";
 import { describe, expect, it } from "vitest";
 import { CATALOG } from "../../lib/catalog";
 import { editDistance, rank, similarity, stem, words, type Doc } from "../../lib/roadmap/search";
