@@ -25,8 +25,16 @@ function useNear() {
   return [ref, near] as const;
 }
 
+/**
+ * Once a lesson's slide has been shown in this tab, the page carries a policy that no frame may load by address
+ * (forbidFrameNavigation in components/frame/SlideFrame.tsx), and it can't be lifted. Arriving here from a lesson without a
+ * reload, the sample can't load in its frame, so the scene and the button to open it take its place, as on a phone.
+ */
+const framesForbidden = () => typeof document !== "undefined" && !!document.head.querySelector("meta[data-slide-frame]");
+
 export function LiveFrame() {
-  const wide = useWide();
+  const [forbidden] = useState(framesForbidden);
+  const wide = useWide() && !forbidden;
   const [ref, near] = useNear();
   const l = copy.landing;
   const keys: ReactNode = (

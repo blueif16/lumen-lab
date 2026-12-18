@@ -382,7 +382,7 @@ export const copy = {
       task: "That's how I work. Now try it with your own slides: I can teach PowerPoint and HTML.",
       add: "Add my slides",
       finishHere: "Finish here",
-      home: "Give your course a name, then press Create course.",
+      home: "Drop your PowerPoint or HTML files on this box, or click it to choose them. Then press Create course.",
       elsewhere: "Your slides go in a new course, which you make on the home page.",
       goHome: "Go to the home page",
       course: "Drop your .pptx or .html files on the Add slides box, or click it to pick them.",
