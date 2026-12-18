@@ -8,6 +8,7 @@ import { DEFAULT_LOOK, type Prefs } from "@/lib/types";
 import { MascotPicker } from "./MascotPicker";
 import { Wishes } from "./Wishes";
 import { words } from "./words";
+import { TourAgain } from "@/components/tour/TourAgain";
 
 /** The companion adds to the notes on the server, so what this page knows of them can be old. */
 async function notesNow(): Promise<string | null> {
@@ -36,6 +37,7 @@ export function Settings({ prefs, onChange, onFresh, onClose }: Props) {
     <section aria-label={words.settings} className="card-in absolute bottom-3 right-3 z-30 flex max-h-[calc(100%-24px)] w-[min(330px,calc(100%-24px))] flex-col overflow-hidden rounded-card bg-card text-ink shadow-card">
       <header className="flex items-center justify-between border-b border-line py-1.5 pl-5 pr-2">
         <h2 className="text-[15px] font-semibold">{words.settings}</h2>
+        <TourAgain />
         <CloseButton label={words.closeSettings} onClick={onClose} />
       </header>
       <div className="min-h-0 overflow-y-auto px-3 py-3">

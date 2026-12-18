@@ -8,22 +8,22 @@ export interface Rect { x: number; y: number; w: number; h: number }
 
 /** Where the first visible element for this selector is on screen, every frame. null while there is none. */
 export function useTracked(selector: string | null): Rect | null {
-  const [rect, setRect] = useState<Rect | null>(null);
+  const [seen, setSeen] = useState<{ selector: string; rect: Rect | null } | null>(null);
   useEffect(() => {
-    if (!selector) { setRect(null); return; }
+    if (!selector) return;
     let frame = 0;
-    let last = "";
+    let last = "-";
     const tick = () => {
       const found = [...document.querySelectorAll(selector)].map((el) => el.getBoundingClientRect()).find((r) => r.width > 0 && r.height > 0);
       const next = found ? { x: found.left, y: found.top, w: found.width, h: found.height } : null;
       const key = next ? `${Math.round(next.x)},${Math.round(next.y)},${Math.round(next.w)},${Math.round(next.h)}` : "";
-      if (key !== last) { last = key; setRect(next); }
+      if (key !== last) { last = key; setSeen({ selector, rect: next }); }
       frame = requestAnimationFrame(tick);
     };
-    tick();
+    frame = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(frame);
   }, [selector]);
-  return rect;
+  return selector && seen?.selector === selector ? seen.rect : null;
 }
 
 const PAD = 6;

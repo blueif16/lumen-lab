@@ -8,7 +8,7 @@ import { useStore, type SessionState, type SessionStore } from "@/lib/client/ses
 import { copy } from "@/lib/copy";
 import { cornerBox, pickCorner, type Corner, type Thing } from "@/lib/tour/corner";
 import { eventsBetween, snapshot, talkedAbout, type Snap } from "@/lib/tour/snapshot";
-import { gateMs, needsHint, shownIn, type TourState } from "@/lib/tour/steps";
+import { gateMs, HINT_MS, needsHint, shownIn, type TourState } from "@/lib/tour/steps";
 import { tourStore, useTour } from "@/lib/tour/store";
 import { Card, goButton, plainButton, Said } from "./Card";
 import { Ghost } from "./Ghost";
@@ -68,7 +68,6 @@ function Running({ store, home, tour, onClosed }: { store: SessionStore; home: R
   const [read] = useState(reader);
   const snap = useStore(store, read);
   const popover = useStore(store, (s) => !!s.popover);
-  const [, tick] = useState(0);
 
   // What happened in the session, applied to the tour as it happens.
   useEffect(() => {
@@ -96,12 +95,14 @@ function Running({ store, home, tour, onClosed }: { store: SessionStore; home: R
   }, [doneLine, tour.since, store, read, onClosed]);
 
   // A harder hint when nothing has happened for a while.
-  const hinted = needsHint(tour, Date.now());
+  const task = `${tour.step} ${tour.phase} ${tour.since}`;
+  const [hintFor, setHintFor] = useState<string | null>(null);
+  const hinted = hintFor === task;
   useEffect(() => {
-    if (tour.phase !== "doing" || hinted) return;
-    const timer = setTimeout(() => tick((n) => n + 1), 25_000 - (Date.now() - tour.since) + 50);
+    if (tour.phase !== "doing") return;
+    const timer = setTimeout(() => { if (needsHint(tourStore.get() ?? tour, Date.now())) setHintFor(task); }, HINT_MS - (Date.now() - tour.since) + 50);
     return () => clearTimeout(timer);
-  }, [tour.phase, tour.since, hinted]);
+  }, [task, tour]);
 
   const apply = (input: Parameters<typeof tourStore.apply>[0]) => {
     const after = tourStore.apply(input, read(store.getState()));
@@ -115,6 +116,8 @@ function Running({ store, home, tour, onClosed }: { store: SessionStore; home: R
   const cardRef = useRef<HTMLDivElement>(null);
   const corner = useRef<Corner | null>(null);
   const [box, setBox] = useState<{ x: number; y: number; corner: Corner } | null>(null);
+  /** Where the ghost of him goes for "drop me": what he's talking about, or the middle of the slide a little to the left. */
+  const [target, setTarget] = useState<Rect | null>(null);
   const ringSelector = view.ring?.selector ?? null;
   useEffect(() => {
     const measure = () => {
@@ -134,7 +137,11 @@ function Running({ store, home, tour, onClosed }: { store: SessionStore; home: R
       }
       const s = store.getState();
       const slide = fitCanvas(stage);
-      for (const b of talkedAbout(s.loop)) things.push({ ...onStage(b, slide), aim: true });
+      const about = talkedAbout(s.loop);
+      for (const b of about) things.push({ ...onStage(b, slide), aim: true });
+      const spot = about[0] ? onStage(about[0], slide) : { x: slide.x + slide.w * 0.3, y: slide.y + slide.h * 0.45, w: 0, h: 0 };
+      const aim = { x: Math.round(origin.left + spot.x), y: Math.round(origin.top + spot.y), w: Math.round(spot.w), h: Math.round(spot.h) };
+      setTarget((old) => (old && old.x === aim.x && old.y === aim.y && old.w === aim.w && old.h === aim.h ? old : aim));
       if (s.popover?.selection.bbox) things.push(onStage(s.popover.selection.bbox, slide));
       const c = pickCorner(stage, size, things, corner.current);
       corner.current = c;
@@ -145,19 +152,6 @@ function Running({ store, home, tour, onClosed }: { store: SessionStore; home: R
     const timer = setInterval(measure, 250);
     return () => clearInterval(timer);
   }, [home, store, ringSelector]);
-
-  /* where the ghost of him goes: the middle of the slide, a little to the left, where there's always something */
-  const [target, setTarget] = useState<Rect | null>(null);
-  useEffect(() => {
-    if (!view.ghost) { setTarget(null); return; }
-    const el = home.current;
-    if (!el) return;
-    const r = el.getBoundingClientRect();
-    const slide = fitCanvas({ w: r.width, h: r.height });
-    const aim = talkedAbout(store.getState().loop)[0];
-    const spot = aim ? onStage(aim, slide) : { x: slide.x + slide.w * 0.3, y: slide.y + slide.h * 0.45, w: 0, h: 0 };
-    setTarget({ x: r.left + spot.x, y: r.top + spot.y, w: spot.w, h: spot.h });
-  }, [view.ghost, home, store, snap.stepId]);
 
   const done = tour.phase === "done";
   return (
