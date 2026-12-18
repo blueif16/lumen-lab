@@ -9,14 +9,24 @@ import * as schema from "./schema";
 /** Everything local lives here. Tests set LEARNEASE_DATA_DIR to a temp folder. */
 export const DATA_DIR = path.resolve(/* turbopackIgnore: true */ process.env.LEARNEASE_DATA_DIR ?? "data");
 
+/**
+ * Run once, right after a table is made, to carry over what the database had before it. The shelf: catalog courses added
+ * before accounts are the install's own collection (docs/design/accounts.md, "The data that was there before").
+ */
+const FILL: Record<string, string> = {
+  shelf: `INSERT INTO "shelf" ("user_id", "course_id", "added_at") SELECT NULL, "id", "created_at" FROM "courses" WHERE "catalog" IS NOT NULL`,
+};
+
 function open() {
   fs.mkdirSync(DATA_DIR, { recursive: true });
   const sqlite = new Database(path.join(DATA_DIR, "learnease.db"));
   sqlite.pragma("journal_mode = WAL");
-  // Prototype setup: create missing tables and columns from schema.ts, no migration files.
+  // Prototype setup: create missing tables, columns and indexes from schema.ts, no migration files.
   for (const table of Object.values(schema) as SQLiteTable[]) {
     const name = getTableName(table);
-    const pk = getTableConfig(table).primaryKeys[0]?.columns.map((c) => `"${c.name}"`);
+    const config = getTableConfig(table);
+    const isNew = !sqlite.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(name);
+    const pk = config.primaryKeys[0]?.columns.map((c) => `"${c.name}"`);
     const cols = Object.values(getTableColumns(table));
     const def = (c: (typeof cols)[number]) => {
       const d = c.default as unknown;
@@ -27,6 +37,11 @@ function open() {
     sqlite.exec(`CREATE TABLE IF NOT EXISTS "${name}" (${[...cols.map(def), ...(pk ? [`PRIMARY KEY (${pk.join(", ")})`] : [])].join(", ")})`);
     const have = new Set((sqlite.pragma(`table_info("${name}")`) as { name: string }[]).map((r) => r.name));
     for (const c of cols) if (!have.has(c.name)) sqlite.exec(`ALTER TABLE "${name}" ADD COLUMN ${def(c)}`);
+    for (const { config: ix } of config.indexes) {
+      const on = ix.columns.map((c) => `"${(c as (typeof cols)[number]).name}"`).join(", ");
+      sqlite.exec(`CREATE ${ix.unique ? "UNIQUE " : ""}INDEX IF NOT EXISTS "${ix.name}" ON "${name}" (${on})`);
+    }
+    if (isNew && FILL[name]) sqlite.exec(FILL[name]);
   }
   return drizzle(sqlite, { schema });
 }

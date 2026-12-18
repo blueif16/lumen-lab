@@ -1,32 +1,54 @@
 // Adding a course from the catalog (lib/catalog.ts): its files under samples/ go through the same reading as an upload.
+// Each entry becomes one course, shared by everyone; adding it puts it on the person's shelf, and their study sessions in
+// it are their own (docs/design/accounts.md, "Catalog courses").
 import fs from "node:fs/promises";
 import path from "node:path";
+import { and, asc, eq, isNotNull, isNull } from "drizzle-orm";
+import { visibleTo, type OwnerId } from "../account/owner";
+import { shelve } from "../account/shelf";
 import { CATALOG, findEntry, hasSlides } from "../catalog";
-import { courses, db } from "../db";
+import { courses, db, shelf } from "../db";
 import { createCourse } from "./courses";
 import { addUploads } from "./pipeline";
 
 const SAMPLES = path.resolve(/* turbopackIgnore: true */ process.cwd(), "samples");
 
-/** The course each catalog entry became, by slug. An entry is added once; adding it again opens the same course. */
-export function addedFromCatalog(): Record<string, string> {
-  const rows = db.select({ id: courses.id, catalog: courses.catalog }).from(courses).all();
-  return Object.fromEntries(rows.filter((r) => r.catalog).map((r) => [r.catalog!, r.id]));
+/** The catalog courses in `who`'s collection, by slug. */
+export function addedFromCatalog(who: OwnerId = null): Record<string, string> {
+  const rows = db.select({ id: courses.id, catalog: courses.catalog }).from(shelf).innerJoin(courses, eq(courses.id, shelf.courseId))
+    .where(and(visibleTo(shelf.userId, who), isNotNull(courses.catalog))).orderBy(asc(shelf.addedAt)).all();
+  return Object.fromEntries(rows.map((r) => [r.catalog!, r.id]));
 }
+
+/** The one course this entry became, if it has been added by anyone. */
+const sharedCourse = (slug: string) =>
+  db.select({ id: courses.id }).from(courses).where(and(eq(courses.catalog, slug), isNull(courses.ownerId))).orderBy(asc(courses.createdAt)).get()?.id;
 
 export type AddResult = { id: string; added: boolean } | { error: "unknown" | "noSlides" };
 
-export async function addFromCatalog(slug: string): Promise<AddResult> {
+// While an entry's files are being read, everyone who adds it waits for the same course.
+const making = ((globalThis as unknown as { __learneaseCatalog?: Map<string, Promise<string>> }).__learneaseCatalog ??= new Map<string, Promise<string>>());
+
+async function make(slug: string, title: string, files: string[]): Promise<string> {
+  // Read first, so a missing file leaves no empty course behind.
+  const read = await Promise.all(files.map(async (name) => ({ name, data: await fs.readFile(path.join(SAMPLES, path.basename(name))) })));
+  const course = createCourse(title, slug);
+  await addUploads(course.id, read);
+  return course.id;
+}
+
+/** `added`: it wasn't in `who`'s collection before. The course itself is made only the first time anyone adds the entry. */
+export async function addFromCatalog(slug: string, who: OwnerId = null): Promise<AddResult> {
   const entry = findEntry(slug);
   if (!entry) return { error: "unknown" };
   if (!hasSlides(entry)) return { error: "noSlides" };
-  const before = addedFromCatalog()[slug];
-  if (before) return { id: before, added: false };
-  // Read first, so a missing file leaves no empty course behind.
-  const files = await Promise.all(entry.files!.map(async (name) => ({ name, data: await fs.readFile(path.join(SAMPLES, path.basename(name))) })));
-  const course = createCourse(entry.title, slug);
-  await addUploads(course.id, files);
-  return { id: course.id, added: true };
+  let id = sharedCourse(slug);
+  if (!id) {
+    const pending = making.get(slug) ?? make(slug, entry.title, entry.files!).finally(() => making.delete(slug));
+    making.set(slug, pending);
+    id = await pending;
+  }
+  return { id, added: shelve(id, who) };
 }
 
 /** For the tests: every entry with files names files that exist. */

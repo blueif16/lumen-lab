@@ -1,24 +1,42 @@
 // The student's switches: teaching on or off, and the formats they don't want. Also how their companion looks, and how they
-// want to be taught in their own words. One set for this computer, because there are no accounts.
-import { eq } from "drizzle-orm";
-import { db, prefs } from "./db";
+// want to be taught in their own words, with what he remembered about them. One set for each person (docs/design/accounts.md).
+//
+// `owner` is the person's id. null is the install's own set from before accounts, which is also what everyone has until the
+// first account signs up and takes it; scripts and tests use it too.
+import { asc, eq, isNull } from "drizzle-orm";
+import { hasAccounts, type OwnerId } from "./account/owner";
+import { db, prefs, sessions } from "./db";
 import { DEFAULT_PREFS, FORMATS, mascotLookSchema, prefsSchema, type Prefs } from "./types";
 
-const ROW = 1;
+type Row = typeof prefs.$inferSelect;
+
+const ownRow = (owner: string) => db.select().from(prefs).where(eq(prefs.ownerId, owner)).get();
+const installRow = () => db.select().from(prefs).where(isNull(prefs.ownerId)).orderBy(asc(prefs.id)).get();
+
+/** Their own; before anyone has signed up, the install's own when they have none, as it was before accounts. */
+const rowOf = (owner: OwnerId): Row | undefined => (owner ? ownRow(owner) ?? (hasAccounts() ? undefined : installRow()) : installRow());
 
 /** A format or a look that was taken out since then is left out: the page sends its prefs back, and they have to pass the check. */
-export function getPrefs(): Prefs {
-  const row = db.select().from(prefs).where(eq(prefs.id, ROW)).get();
+function read(row: Row | undefined): Prefs {
   if (!row) return DEFAULT_PREFS;
   const look = mascotLookSchema.safeParse(row.look).data;
   return { teaching: row.teaching, off: FORMATS.filter((f) => row.off.includes(f)), ...(look && { look }), ...(row.wishes && { wishes: row.wishes }) };
 }
 
+export const getPrefs = (owner: OwnerId = null): Prefs => read(rowOf(owner));
+
+/** Whose settings count in a study session: its owner's. */
+export const ownerOfSession = (sessionId: string): OwnerId =>
+  db.select({ owner: sessions.ownerId }).from(sessions).where(eq(sessions.id, sessionId)).get()?.owner ?? null;
+
 /** Without `wishes`, they stay as they are: a page that only flips a switch must not lose what was remembered. "" clears them. */
-export function savePrefs({ teaching, off, look, wishes = getPrefs().wishes }: Prefs): Prefs {
+export function savePrefs(next: Prefs, owner: OwnerId = null): Prefs {
+  const { teaching, off, look, wishes = getPrefs(owner).wishes } = next;
   const set = { teaching, off, look: look ?? null, wishes: wishes?.trim() || null };
-  db.insert(prefs).values({ id: ROW, ...set }).onConflictDoUpdate({ target: prefs.id, set }).run();
-  return getPrefs();
+  const row = rowOf(owner);
+  if (row) db.update(prefs).set(set).where(eq(prefs.id, row.id)).run();
+  else db.insert(prefs).values({ ...set, ownerId: owner }).run();
+  return getPrefs(owner);
 }
 
 // COPY: how a line begins that the companion added to what the student wrote.
@@ -26,20 +44,49 @@ const REMEMBERED = "Remembered: ";
 const MAX_WISHES = prefsSchema.shape.wishes.unwrap().maxLength!;
 const remembered = (text: string) => REMEMBERED + text.replace(/\s+/g, " ").trim();
 
-/** Adds a line. When there's no room, the oldest remembered ones go, and never a line the student wrote. */
-export function remember(text: string) {
-  const prefs = getPrefs(), line = remembered(text);
-  const lines = [...(prefs.wishes?.split("\n") ?? []).filter((l) => l !== line), line];
-  while (lines.join("\n").length > MAX_WISHES) {
-    const oldest = lines.findIndex((l) => l.startsWith(REMEMBERED));
-    lines.splice(oldest, 1);
-    if (oldest === lines.length) return; // that was the new one: there's no room beside the student's own words
+/** Adds lines at the end. When there's no room, the oldest remembered ones go, and never a line the student wrote. */
+function withLines(wishes: string | undefined, added: string[]): string {
+  let lines = wishes?.split("\n") ?? [];
+  for (const line of added) {
+    const next = [...lines.filter((l) => l !== line), line];
+    while (next.join("\n").length > MAX_WISHES) {
+      const oldest = next.findIndex((l) => l.startsWith(REMEMBERED));
+      next.splice(oldest, 1);
+      if (oldest === next.length || oldest < 0) break; // that was the new one: there's no room beside the student's own words
+    }
+    if (next.includes(line) && next.join("\n").length <= MAX_WISHES) lines = next;
   }
-  savePrefs({ ...prefs, wishes: lines.join("\n") });
+  return lines.join("\n");
 }
 
-export function unremember(text: string) {
-  const prefs = getPrefs(), line = remembered(text);
+/** Adds a line. When there's no room, the oldest remembered ones go, and never a line the student wrote. */
+export function remember(text: string, owner: OwnerId = null) {
+  const prefs = getPrefs(owner), wishes = withLines(prefs.wishes, [remembered(text)]);
+  if (wishes !== (prefs.wishes ?? "")) savePrefs({ ...prefs, wishes }, owner);
+}
+
+export function unremember(text: string, owner: OwnerId = null) {
+  const prefs = getPrefs(owner), line = remembered(text);
   const lines = prefs.wishes?.split("\n") ?? [];
-  if (lines.includes(line)) savePrefs({ ...prefs, wishes: lines.filter((l) => l !== line).join("\n") });
+  if (lines.includes(line)) savePrefs({ ...prefs, wishes: lines.filter((l) => l !== line).join("\n") }, owner);
+}
+
+/**
+ * When a guest signs in, or the first account takes the install's own settings. If `to` has none, `from`'s become theirs.
+ * If both have some, `to`'s switches and look stay, and the lines of `from`'s wishes that `to` doesn't have are added where
+ * there's room. Says what happened.
+ */
+export function movePrefs(from: OwnerId, to: string): "none" | "moved" | "merged" {
+  const source = from ? ownRow(from) : installRow();
+  if (!source) return "none";
+  const target = ownRow(to);
+  if (!target) {
+    db.update(prefs).set({ ownerId: to }).where(eq(prefs.id, source.id)).run();
+    return "moved";
+  }
+  const have = new Set(target.wishes?.split("\n") ?? []);
+  const wishes = withLines(target.wishes ?? undefined, (source.wishes?.split("\n") ?? []).filter((l) => l.trim() && !have.has(l)));
+  db.update(prefs).set({ wishes: wishes.trim() || null }).where(eq(prefs.id, target.id)).run();
+  db.delete(prefs).where(eq(prefs.id, source.id)).run();
+  return "merged";
 }

@@ -1,6 +1,8 @@
 // Study sessions: the branch tree in SQLite, and the session path (P2) that goes into prompts.
 import { copy } from "./copy";
 import { and, asc, desc, eq, sql } from "drizzle-orm";
+import { canSee, visibleTo, type OwnerId } from "./account/owner";
+import { shelve } from "./account/shelf";
 import { currentLessons, placesIn } from "./agents/lesson-store";
 import { answers, courses, db, events, lessons, nodes, sessions, slides } from "./db";
 import { callModel } from "./fireworks";
@@ -88,6 +90,13 @@ export function getSession(id: string): SessionRow {
   recoverInterrupted();
   const row = db.select().from(sessions).where(eq(sessions.id, id)).get();
   if (!row) throw new HttpError(404, "This study session doesn't exist.");
+  return row;
+}
+
+/** A study session `who` may open: their own, or the install's own. Anyone else's is as if it didn't exist. */
+export function ownSession(id: string, who: OwnerId): SessionRow {
+  const row = getSession(id);
+  if (!canSee(row.ownerId, who)) throw new HttpError(404, "This study session doesn't exist.");
   return row;
 }
 
@@ -233,14 +242,15 @@ function warmUp(session: SessionRow) {
 /** For tests: settles when the warm-up is over. */
 export const warmedUp = (sessionId: string) => state.warm.get(sessionId)?.done;
 
-export function createSession(courseId: string): SessionView {
+/** The session is `who`'s. Studying a catalog course also puts it in their collection. */
+export function createSession(courseId: string, who: OwnerId = null): SessionView {
   recoverInterrupted();
-  if (!db.select({ id: courses.id }).from(courses).where(eq(courses.id, courseId)).get()) {
-    throw new HttpError(404, "This course doesn't exist.");
-  }
+  const course = db.select({ ownerId: courses.ownerId, catalog: courses.catalog }).from(courses).where(eq(courses.id, courseId)).get();
+  if (!course || !canSee(course.ownerId, who)) throw new HttpError(404, "This course doesn't exist.");
   const pack = packFor(courseId);
   const session = db.insert(sessions)
-    .values({ id: newId("s"), courseId, packVersion: pack.version, p2: "", createdAt: Date.now() }).returning().get();
+    .values({ id: newId("s"), courseId, packVersion: pack.version, p2: "", createdAt: Date.now(), ownerId: who }).returning().get();
+  if (course.catalog && who) shelve(courseId, who);
   addTrunk(session.id, courseId);
   warmUp(session);
   return sessionView(session.id);
@@ -257,9 +267,10 @@ export function refreshSession(id: string): SessionView {
   return sessionView(id);
 }
 
-export function listSessions(courseId: string) {
+/** `who`'s study sessions in this course, newest first. */
+export function listSessions(courseId: string, who: OwnerId = null) {
   return db.select({ id: sessions.id, createdAt: sessions.createdAt }).from(sessions)
-    .where(eq(sessions.courseId, courseId)).orderBy(desc(sessions.createdAt), desc(sql`rowid`)).all();
+    .where(and(eq(sessions.courseId, courseId), visibleTo(sessions.ownerId, who))).orderBy(desc(sessions.createdAt), desc(sql`rowid`)).all();
 }
 
 function savedAsks(sessionId: string): SavedAsk[] {
@@ -303,6 +314,6 @@ export function sessionView(id: string): SessionView {
     tokens: pack.json.style,
     nodes: [...rows.filter((n) => n.kind === "trunk"), ...rows.filter((n) => n.kind === "branch")]
       .map((n) => ({ ...toTreeNode(n, byNode.get(n.id)), ...(n.slideId && { html: html.get(n.slideId) ?? "" }) })),
-    asks: savedAsks(id), lessons: currentLessons(id), places: placesIn(id), prefs: getPrefs(),
+    asks: savedAsks(id), lessons: currentLessons(id), places: placesIn(id), prefs: getPrefs(session.ownerId),
   };
 }

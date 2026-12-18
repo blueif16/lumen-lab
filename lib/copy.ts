@@ -252,6 +252,20 @@ export const copy = {
     uploadEmpty: "There were no files in this upload.",
     noCatalog: "That course isn't in the library.",
     catalogNoSlides: "That course has no slides yet.",
+    catalogShared: "This course comes from the library and everyone shares it, so you can't add slides to it. Make a course of your own for your slides.",
+  },
+  /** Signing up and in, and the person's name and avatar (docs/design/accounts.md). */
+  account: {
+    needName: "Write your name, up to 60 characters.",
+    badEmail: "That doesn't look like an email address. Check it and try again.",
+    shortPassword: (min: number) => `Your password needs at least ${min} characters.`,
+    longPassword: (max: number) => `That password is too long. Use up to ${max} characters.`,
+    taken: "That email is already signed up. Sign in with it instead.",
+    wrong: "That email and password don't match an account. Check them and try again.",
+    tooMany: "There were too many tries with this email. Wait ten minutes, then try again.",
+    elsewhere: "Signing in only works from this app.",
+    badName: "A name can be up to 60 characters long.",
+    badAvatar: "That avatar isn't one you can pick.",
   },
   tree: {
     title: "Course map",

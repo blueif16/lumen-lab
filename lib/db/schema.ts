@@ -1,4 +1,5 @@
-import { integer, primaryKey, real, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import { index, integer, primaryKey, real, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
+import type { Avatar } from "../account/types";
 import type {
   AskEvent, CallRole, Digest, Format, Lesson, LessonStep, MascotLook, PackJson, Plan, Preset, Selection, Shape, SlideStatus, SourceKind, TemplateName,
   EventTimings, TrailEvent,
@@ -11,6 +12,11 @@ export const courses = sqliteTable("courses", {
   createdAt: integer("created_at").notNull(),
   /** The slug in lib/catalog.ts when the course was added from there. */
   catalog: text("catalog"),
+  /**
+   * Whose course it is (users.id). null for a catalog course, which is one course for everyone (the shelf says whose
+   * collection it is in), and for the install's own courses from before accounts, which the first account takes.
+   */
+  ownerId: text("owner_id"),
 });
 
 export const slides = sqliteTable("slides", {
@@ -50,6 +56,8 @@ export const sessions = sqliteTable("sessions", {
   /** Which of its cache keys this session uses: the one that answered fastest. See warmUp in lib/sessions.ts. */
   cacheKey: integer("cache_key").notNull().default(0),
   createdAt: integer("created_at").notNull(),
+  /** Whose study session it is (users.id). null: the install's own, from before accounts, which the first account takes. */
+  ownerId: text("owner_id"),
 });
 
 export const nodes = sqliteTable("nodes", {
@@ -139,14 +147,68 @@ export const trail = sqliteTable("trail", {
   event: text("event", { mode: "json" }).$type<TrailEvent>().notNull(),
 });
 
-/** One row, with id 1. */
-export const prefs = sqliteTable("prefs", {
-  id: integer("id").primaryKey(),
-  teaching: integer("teaching", { mode: "boolean" }).notNull().default(true),
-  off: text("off", { mode: "json" }).$type<Format[]>().notNull().default([]),
-  look: text("look", { mode: "json" }).$type<MascotLook>(),
-  wishes: text("wishes"),
-});
+/** One row for each person who changed something (lib/prefs.ts). */
+export const prefs = sqliteTable(
+  "prefs",
+  {
+    id: integer("id").primaryKey(),
+    teaching: integer("teaching", { mode: "boolean" }).notNull().default(true),
+    off: text("off", { mode: "json" }).$type<Format[]>().notNull().default([]),
+    look: text("look", { mode: "json" }).$type<MascotLook>(),
+    wishes: text("wishes"),
+    /** Whose settings (users.id). null: the install's own, from before accounts (id 1), which the first account takes. */
+    ownerId: text("owner_id"),
+  },
+  (t) => [uniqueIndex("prefs_owner").on(t.ownerId)],
+);
+
+/* ---------- people (lib/account, docs/design/accounts.md) ---------- */
+
+/** Everyone who uses LearnEase: a guest is made on the first visit, and signing up turns that guest into an account. */
+export const users = sqliteTable(
+  "users",
+  {
+    id: text("id").primaryKey(),
+    name: text("name"),
+    /** Trimmed and lower case. null for a guest. */
+    email: text("email"),
+    /** scrypt with its own salt and settings (lib/account/password.ts). null for a guest. */
+    passwordHash: text("password_hash"),
+    avatar: text("avatar", { mode: "json" }).$type<Avatar>().notNull(),
+    guest: integer("guest", { mode: "boolean" }).notNull().default(true),
+    createdAt: integer("created_at").notNull(),
+  },
+  (t) => [uniqueIndex("users_email").on(t.email)],
+);
+
+/** Who is signed in where: one row per browser. Its cookie holds a random token, and only the token's SHA-256 is kept here. */
+export const logins = sqliteTable(
+  "logins",
+  {
+    tokenHash: text("token_hash").primaryKey(),
+    userId: text("user_id").notNull(),
+    createdAt: integer("created_at").notNull(),
+    /** Moved on at most once a day. An account's sign-in ends when it hasn't been used for a while (lib/account/people.ts). */
+    seenAt: integer("seen_at").notNull(),
+  },
+  (t) => [index("logins_user").on(t.userId)],
+);
+
+/**
+ * The catalog courses in each person's collection. A catalog course is one course for everyone, and each person's sessions
+ * in it are their own. A row without a person is the install's own collection from before accounts (lib/db/index.ts fills
+ * it in once), which the first account takes.
+ */
+export const shelf = sqliteTable(
+  "shelf",
+  {
+    id: integer("id").primaryKey(),
+    userId: text("user_id"),
+    courseId: text("course_id").notNull(),
+    addedAt: integer("added_at").notNull(),
+  },
+  (t) => [index("shelf_user").on(t.userId)],
+);
 
 export const calls = sqliteTable("calls", {
   id: text("id").primaryKey(),
