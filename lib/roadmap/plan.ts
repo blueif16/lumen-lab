@@ -1,0 +1,153 @@
+// Planning a course map: what the student asked for -> a brief -> material -> units. The model's replies are parsed and
+// checked here, and a reply that doesn't hold is asked for once more with what was wrong with it.
+import { z } from "zod";
+import { copy } from "../copy";
+import { callModel } from "../fireworks";
+import { BRIEF_SYSTEM, briefUser, MAP_TEMPLATES, PLAN_SYSTEM, planUser } from "../prompts/maps";
+import type { Article, MapBrief, Section } from "./records";
+
+/** Says what went wrong in words the student can read (lib/copy.ts), and what for the log. */
+export class MapError extends Error {
+  constructor(readonly student: string, detail: string) {
+    super(detail);
+  }
+}
+
+const json = (text: string) => JSON.parse(text.trim().replace(/^```(?:json)?\s*|\s*```$/g, ""));
+
+/**
+ * One model call whose reply must be JSON that passes `check`. `check` returns the reply's problems, if any. The call
+ * is made once more with them; a second bad reply throws.
+ */
+export async function askJson<T>(opts: { system: string; user: string; schema: z.ZodType<T>; check?: (value: T) => string[]; affinityKey: string; nodeKey: string; signal?: AbortSignal }): Promise<T> {
+  let user = opts.user;
+  let problems: string[] = [];
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const { text, record } = await callModel({
+      role: "map_plan", system: opts.system, user, affinityKey: opts.affinityKey, nodeKey: opts.nodeKey, signal: opts.signal,
+      schema: z.toJSONSchema(opts.schema) as Record<string, unknown>,
+    });
+    let value: T | null = null;
+    try {
+      const parsed = opts.schema.safeParse(json(text));
+      if (parsed.success) value = parsed.data;
+      else problems = parsed.error.issues.slice(0, 8).map((i) => `${i.path.join(".") || "the reply"}: ${i.message}`);
+    } catch {
+      problems = [record.status === "truncated" ? "The reply ran out of room before the JSON was complete. Write less." : "The reply wasn't JSON in the required form."];
+    }
+    if (value !== null) {
+      problems = opts.check?.(value) ?? [];
+      if (!problems.length) return value;
+    }
+    user = `${opts.user}\n\nYour last reply had these problems. Reply again with the whole JSON object, with them fixed:\n${problems.map((p) => `- ${p}`).join("\n")}`;
+  }
+  throw new MapError(copy.maps.error.planFailed, `the reply didn't hold after a second try: ${problems.join("; ")}`);
+}
+
+/* ---------- the brief ---------- */
+
+const briefSchema = z.object({
+  teachable: z.boolean(),
+  title: z.string(),
+  audience: z.string(),
+  language: z.string(),
+  searches: z.array(z.string()),
+});
+
+const clean = (s: string) => s.replace(/\s+/g, " ").trim();
+
+export function checkBrief(b: z.infer<typeof briefSchema>): string[] {
+  if (!b.teachable) return [];
+  const out: string[] = [];
+  if (!clean(b.title) || clean(b.title).length > 80) out.push("title: write a title of up to 60 characters.");
+  if (!/^[a-z]{2,3}(-[a-z]+)?$/i.test(clean(b.language))) out.push("language: a two-letter code, such as \"en\".");
+  if (!b.searches.some((s) => clean(s))) out.push("searches: write at least one search.");
+  return out;
+}
+
+/** null: what was typed isn't something a course can teach. */
+export async function readBrief(topic: string, affinityKey: string, signal?: AbortSignal): Promise<MapBrief | null> {
+  const b = await askJson({ system: BRIEF_SYSTEM, user: briefUser(topic), schema: briefSchema, check: checkBrief, affinityKey, nodeKey: "brief", signal });
+  if (!b.teachable) return null;
+  return {
+    title: clean(b.title).slice(0, 80), audience: clean(b.audience).slice(0, 120) || "adults new to the topic", language: clean(b.language).toLowerCase(),
+    searches: [...new Set(b.searches.map(clean).filter(Boolean))].slice(0, 3).map((s) => s.slice(0, 120)),
+  };
+}
+
+/* ---------- the plan ---------- */
+
+export const MIN_UNITS = 2;
+export const MAX_UNITS = 8;
+export const MIN_SECTIONS = 2;
+export const MAX_SECTIONS = 6;
+
+const planSchema = z.object({
+  units: z.array(z.object({
+    title: z.string(),
+    about: z.string(),
+    sections: z.array(z.object({ title: z.string(), point: z.string(), template: z.string() })),
+  })),
+  used: z.array(z.number()),
+});
+export type RawPlan = z.infer<typeof planSchema>;
+
+export interface PlannedUnit {
+  title: string;
+  about: string;
+  sections: Section[];
+}
+export interface Plan {
+  units: PlannedUnit[];
+  /** The articles it was planned from, in the order found. */
+  used: Article[];
+}
+
+const key = (s: string) => clean(s).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+const words = (s: string) => clean(s).split(" ").filter(Boolean).length;
+
+/** What is wrong with a plan, for the model to fix. `firstUnit`: the titles unit 1 must have. */
+export function checkPlan(p: RawPlan, articles: number, firstUnit: string[] | null = null): string[] {
+  const out: string[] = [];
+  if (p.units.length < MIN_UNITS || p.units.length > MAX_UNITS) out.push(`units: plan 3 to ${MAX_UNITS} units, not ${p.units.length}.`);
+  const seen = new Map<string, string>();
+  p.units.forEach((u, i) => {
+    const where = `units[${i}]`;
+    if (!clean(u.title) || clean(u.title).length > 70) out.push(`${where}.title: up to 50 characters.`);
+    if (!clean(u.about) || words(u.about) > 50) out.push(`${where}.about: one or two sentences, up to 35 words.`);
+    if (u.sections.length < MIN_SECTIONS || u.sections.length > MAX_SECTIONS) out.push(`${where}.sections: 3 to ${MAX_SECTIONS} slides, not ${u.sections.length}.`);
+    u.sections.forEach((s, j) => {
+      const at = `${where}.sections[${j}]`;
+      if (!clean(s.title) || clean(s.title).length > 90) out.push(`${at}.title: up to 60 characters.`);
+      else if (seen.has(key(s.title))) out.push(`${at}.title: "${clean(s.title)}" is already the title of ${seen.get(key(s.title))}. Each title is different.`);
+      else seen.set(key(s.title), at);
+      if (!clean(s.point) || words(s.point) > 60) out.push(`${at}.point: up to 40 words.`);
+      if (!(MAP_TEMPLATES as readonly string[]).includes(s.template)) out.push(`${at}.template: one of ${MAP_TEMPLATES.join(", ")}.`);
+      if (s.template === "check_question" && j !== u.sections.length - 1) out.push(`${at}.template: a check_question can only be the last slide of a unit.`);
+    });
+  });
+  if (firstUnit && p.units[0]) {
+    const got = p.units[0].sections.map((s) => key(s.title));
+    if (got.length !== firstUnit.length || firstUnit.some((t, i) => key(t) !== got[i])) out.push(`units[0].sections: their titles must be exactly these, in this order: ${firstUnit.map((t) => `"${t}"`).join(", ")}.`);
+  }
+  for (const n of p.used) if (!Number.isInteger(n) || n < 1 || n > articles) out.push(`used: ${n} isn't the number of an article. They go from 1 to ${articles}.`);
+  return out;
+}
+
+export function toPlan(p: RawPlan, articles: Article[]): Plan {
+  return {
+    units: p.units.slice(0, MAX_UNITS).map((u) => ({
+      title: clean(u.title), about: clean(u.about),
+      sections: u.sections.slice(0, MAX_SECTIONS).map((s) => ({ title: clean(s.title), point: clean(s.point), template: s.template as Section["template"] })),
+    })),
+    used: articles.filter((_, i) => p.used.includes(i + 1)),
+  };
+}
+
+export async function makePlan(opts: { topic: string; brief: MapBrief; articles: Article[]; firstUnit: string[] | null; affinityKey: string; signal?: AbortSignal }): Promise<Plan> {
+  const raw = await askJson({
+    system: PLAN_SYSTEM, user: planUser(opts.topic, opts.brief, opts.articles, opts.firstUnit), schema: planSchema,
+    check: (p) => checkPlan(p, opts.articles.length, opts.firstUnit), affinityKey: opts.affinityKey, nodeKey: "plan", signal: opts.signal,
+  });
+  return toPlan(raw, opts.articles);
+}

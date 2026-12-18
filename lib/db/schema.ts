@@ -4,6 +4,7 @@ import type {
   AskEvent, CallRole, Digest, Format, Lesson, LessonStep, MascotLook, PackJson, Plan, Preset, Selection, Shape, SlideStatus, SourceKind, TemplateName,
   EventTimings, TrailEvent,
 } from "../types";
+import type { Article, MapBrief, MapPhase, Progress, Section, UnitPhase } from "../roadmap/records";
 
 export const courses = sqliteTable("courses", {
   id: text("id").primaryKey(),
@@ -232,3 +233,44 @@ export const calls = sqliteTable("calls", {
   status: text("status").$type<"ok" | "error" | "timeout" | "truncated">().notNull(),
   error: text("error"),
 });
+
+/** A course made from a topic (lib/roadmap). One row per course; the course itself is in `courses`. */
+export const maps = sqliteTable("maps", {
+  courseId: text("course_id").primaryKey(),
+  /** What the student typed, as they typed it. */
+  topic: text("topic").notNull(),
+  /** Who started it, for the daily limit: see whoIsAsking in lib/roadmap/visitor.ts. */
+  owner: text("owner").notNull(),
+  status: text("status").$type<MapPhase>().notNull(),
+  /** Filled in step by step while planning, so a restart goes on from the last step done. */
+  brief: text("brief", { mode: "json" }).$type<MapBrief | null>(),
+  material: text("material", { mode: "json" }).$type<Article[] | null>(),
+  progress: text("progress", { mode: "json" }).$type<Progress | null>(),
+  error: text("error"),
+  /** How often planning was picked up again after a restart. */
+  resumed: integer("resumed").notNull().default(0),
+  /** The catalog entry it was made for, if any. */
+  catalog: text("catalog"),
+  createdAt: integer("created_at").notNull(),
+});
+
+export const mapUnits = sqliteTable(
+  "map_units",
+  {
+    courseId: text("course_id").notNull(),
+    n: integer("n").notNull(),
+    title: text("title").notNull(),
+    about: text("about").notNull(),
+    sections: text("sections", { mode: "json" }).$type<Section[]>().notNull(),
+    phase: text("phase").$type<UnitPhase>().notNull().default("planned"),
+    /** When making it was started: the next unit opens a day later. */
+    startedAt: integer("started_at"),
+    /** The course's slide order its slides start at, set before they are handed to the import. */
+    fromOrder: integer("from_order"),
+    slideIds: text("slide_ids", { mode: "json" }).$type<string[]>().notNull().default([]),
+    progress: text("progress", { mode: "json" }).$type<Progress | null>(),
+    error: text("error"),
+    resumed: integer("resumed").notNull().default(0),
+  },
+  (t) => [primaryKey({ columns: [t.courseId, t.n] })],
+);

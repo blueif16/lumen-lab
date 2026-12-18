@@ -334,7 +334,8 @@ export async function splitHtml(
 ): Promise<void> {
   const problems: string[] = [];
   const html = await inlineScripts(original, problems);
-  if (/\b(src|href)\s*=\s*["'](?!https?:|\/\/|data:|#|mailto:|javascript:|blob:|about:)[^"'\s]+\.(png|jpe?g|gif|svg|webp|css|js|woff2?|mp4)\b/i.test(html))
+  // The kit under /slide-frame/ is served to every frame, so a slide may link it (a course map's slides do).
+  if (/\b(src|href)\s*=\s*["'](?!https?:|\/\/|data:|#|mailto:|javascript:|blob:|about:|\/slide-frame\/)[^"'\s]+\.(png|jpe?g|gif|svg|webp|css|js|woff2?|mp4)\b/i.test(html))
     problems.push("refers to files next to it that weren't uploaded");
 
   const n = found.elements.length;

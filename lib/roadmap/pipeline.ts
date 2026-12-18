@@ -1,0 +1,195 @@
+// The course-map pipeline: plan a map in the background, then make its units one at a time. Every step is written to the
+// database before the next begins, so after a restart `resumeMaps` goes on from the last step done. Like the import, what
+// was cut off is picked up once; if that stops the server too, it fails with a message the student can read.
+import { shelve } from "../account/shelf";
+import { ownerOf } from "./visitor";
+import { and, asc, eq, gte, inArray, max } from "drizzle-orm";
+import fs from "node:fs";
+import { findEntry, hasSlides } from "../catalog";
+import { copy } from "../copy";
+import { db, maps, mapUnits, slides } from "../db";
+import { withBrowser } from "../ingest/browser";
+import { addUploads, resumeIngestion } from "../ingest/pipeline";
+import { findMaterial } from "./material";
+import { MapError, makePlan, readBrief } from "./plan";
+import { makeUnitSlides, unitDir } from "./slides";
+import { createMap, getMapRow, getUnitRows, mapOfCatalog, readMap, setCourseTitle, setMap, setUnit, type UnitRow } from "./store";
+
+/* ---------- what is running, across module reloads ---------- */
+
+interface State { running: Map<string, Promise<void>>; resumed: boolean }
+const g = globalThis as unknown as { __learneaseMaps?: State };
+const state: State = (g.__learneaseMaps ??= { running: new Map(), resumed: false });
+
+function run(key: string, work: () => Promise<void>) {
+  if (state.running.has(key)) return;
+  const job = work().catch((e) => console.error(`[maps] ${key}:`, e)).finally(() => state.running.delete(key));
+  state.running.set(key, job);
+}
+const planKey = (courseId: string) => `plan:${courseId}`;
+const unitKey = (courseId: string, n: number) => `unit:${courseId}:${n}`;
+
+/** For scripts and tests: waits until nothing is running for this course. */
+export async function mapDone(courseId: string) {
+  for (;;) {
+    const jobs = [...state.running].filter(([k]) => k.includes(courseId)).map(([, p]) => p);
+    if (!jobs.length) return;
+    await Promise.all(jobs);
+  }
+}
+
+/** What the student reads when something failed. */
+const readable = (e: unknown, otherwise: string) => (e instanceof MapError ? e.student : (e as { status?: number })?.status !== undefined || /fetch|network|timed out|ECONN|abort/i.test(String((e as Error)?.message)) ? copy.maps.error.modelDown : otherwise);
+
+/* ---------- starting ---------- */
+
+export type Started = { courseId: string; created: boolean } | { error: "unknown" | "hasSlides" };
+
+/** Makes the course at once and plans it in the background. The daily limit is the caller's to check first. */
+export function startMap(opts: { topic: string; owner: string } | { catalog: string; owner: string }): Started {
+  resumeMaps();
+  if ("catalog" in opts) {
+    const entry = findEntry(opts.catalog);
+    if (!entry) return { error: "unknown" };
+    if (hasSlides(entry)) return { error: "hasSlides" };
+    // A catalog course is one course for everyone; making it puts it in the asker's collection (lib/account/shelf.ts).
+    const before = mapOfCatalog(entry.slug);
+    if (before) {
+      shelve(before, ownerOf(opts.owner));
+      return { courseId: before, created: false };
+    }
+    const courseId = createMap({ topic: entry.title, title: entry.title, owner: opts.owner, catalog: entry.slug });
+    shelve(courseId, ownerOf(opts.owner));
+    run(planKey(courseId), () => planMap(courseId));
+    return { courseId, created: true };
+  }
+  const topic = opts.topic.replace(/\s+/g, " ").trim();
+  const courseId = createMap({ topic, title: topic, owner: opts.owner, catalog: null });
+  run(planKey(courseId), () => planMap(courseId));
+  return { courseId, created: true };
+}
+
+/* ---------- planning ---------- */
+
+async function planMap(courseId: string) {
+  const map = getMapRow(courseId);
+  if (!map || map.status !== "planning") return;
+  const entry = map.catalog ? findEntry(map.catalog) : null;
+  const key = `${courseId}:map`;
+  const started = performance.now();
+  try {
+    let brief = map.brief;
+    if (!brief) {
+      setMap(courseId, { progress: { done: 0.05, note: copy.maps.notes.brief } });
+      const asked = entry ? `${entry.title}. ${entry.about} For: ${entry.audience}.` : map.topic;
+      const read = await readBrief(asked, key);
+      if (!read) throw new MapError(copy.maps.error.notTeachable, "not something a course can teach");
+      brief = entry ? { ...read, title: entry.title, audience: entry.audience } : read;
+      setMap(courseId, { brief });
+      if (!entry) setCourseTitle(courseId, brief.title);
+    }
+    let material = map.material;
+    if (!material) {
+      setMap(courseId, { progress: { done: 0.25, note: copy.maps.notes.reading(brief.title) } });
+      material = await findMaterial(brief.searches, brief.language);
+      setMap(courseId, { material });
+    }
+    setMap(courseId, { progress: { done: 0.5, note: copy.maps.notes.planning } });
+    const plan = await makePlan({ topic: map.topic, brief, articles: material, firstUnit: entry?.topics ?? null, affinityKey: key });
+    const now = Date.now();
+    // Unit 1 starts in the same step, so a restart can't leave a plan with nothing being made.
+    db.transaction((tx) => {
+      plan.units.forEach((u, i) => tx.insert(mapUnits).values({
+        courseId, n: i + 1, title: u.title, about: u.about, sections: u.sections,
+        ...(i === 0 && { phase: "making" as const, startedAt: now, progress: { done: 0, note: copy.maps.notes.writing(1, u.sections.length, u.sections[0].title) } }),
+      }).run());
+      tx.update(maps).set({ status: "ready", material: plan.used.length ? plan.used : material, progress: null, error: null }).where(eq(maps.courseId, courseId)).run();
+    });
+    console.log(`[maps] ${courseId}: planned ${plan.units.length} units from ${material.length} articles in ${((performance.now() - started) / 1000).toFixed(1)} s`);
+  } catch (e) {
+    console.error(`[maps] ${courseId}: planning failed:`, (e as Error).message);
+    setMap(courseId, { status: "failed", progress: null, error: readable(e, copy.maps.error.planFailed) });
+    return;
+  }
+  run(unitKey(courseId, 1), () => makeUnit(courseId, 1));
+}
+
+/* ---------- units ---------- */
+
+/** Starts making unit `n`. The daily rule and the order are the caller's to check first (mayMake). */
+export function startUnit(courseId: string, n: number) {
+  const unit = getUnitRows(courseId).find((u) => u.n === n);
+  if (!unit || state.running.has(unitKey(courseId, n))) return;
+  // A unit that failed on the way keeps what it made and goes on from there. One whose slides all failed in the import
+  // starts again from nothing.
+  const fresh = unit.phase === "imported";
+  if (fresh) retire(courseId, unit);
+  setUnit(courseId, n, {
+    phase: "making", startedAt: Date.now(), error: null, resumed: 0, ...(fresh && { slideIds: [], fromOrder: null }),
+    progress: { done: 0, note: copy.maps.notes.writing(1, unit.sections.length, unit.sections[0]?.title ?? "") },
+  });
+  run(unitKey(courseId, n), () => makeUnit(courseId, n));
+}
+
+/** Before a unit is made again from nothing: its earlier slides go, those on disk and the ones in the course. */
+function retire(courseId: string, unit: UnitRow) {
+  fs.rmSync(unitDir(courseId, unit.n), { recursive: true, force: true });
+  if (unit.slideIds.length) db.delete(slides).where(and(inArray(slides.id, unit.slideIds), eq(slides.status, "failed"))).run();
+}
+
+async function makeUnit(courseId: string, n: number) {
+  const map = getMapRow(courseId);
+  const rows = getUnitRows(courseId);
+  const unit = rows.find((u) => u.n === n);
+  if (!map?.brief || !unit || (unit.phase !== "making" && unit.phase !== "importing")) return;
+  const started = performance.now();
+  try {
+    const ctx = { courseId, brief: map.brief, articles: map.material ?? [], units: rows.map(({ n, title, about, sections }) => ({ n, title, about, sections })) };
+    const total = unit.sections.length;
+    const files = await withBrowser((browser) => makeUnitSlides(browser, ctx, unit, (done, _, next) => {
+      setUnit(courseId, n, { progress: { done: (0.7 * done) / total, note: next ? copy.maps.notes.writing(done + 1, total, next.title) : copy.maps.notes.importing } });
+    }));
+    const made = performance.now();
+    // The slides this unit already has in the course, when a restart cut the hand-over short: each file is one slide.
+    let fromOrder = getUnitRows(courseId).find((u) => u.n === n)!.fromOrder;
+    if (fromOrder === null) {
+      fromOrder = (db.select({ n: max(slides.order) }).from(slides).where(eq(slides.courseId, courseId)).get()?.n ?? 0) + 1;
+      setUnit(courseId, n, { phase: "importing", fromOrder, progress: { done: 0.7, note: copy.maps.notes.importing } });
+    }
+    const already = db.select({ id: slides.id }).from(slides).where(and(eq(slides.courseId, courseId), gte(slides.order, fromOrder))).orderBy(asc(slides.order)).all().map((s) => s.id);
+    const result = await addUploads(courseId, files.slice(already.length).map((data, i) => ({ name: `unit-${n}-${already.length + i + 1}.html`, data })));
+    if (result.skipped.length) console.warn(`[maps] ${courseId} unit ${n}: the import skipped ${result.skipped.join(", ")}`);
+    setUnit(courseId, n, { phase: "imported", slideIds: [...already, ...result.slideIds], progress: null });
+    console.log(`[maps] ${courseId} unit ${n}: ${total} slides made in ${((made - started) / 1000).toFixed(1)} s, handed to the import after ${((performance.now() - started) / 1000).toFixed(1)} s`);
+  } catch (e) {
+    console.error(`[maps] ${courseId} unit ${n} failed:`, (e as Error).message);
+    setUnit(courseId, n, { phase: "failed", progress: null, error: readable(e, copy.maps.error.unitFailed) });
+  }
+}
+
+/* ---------- after a restart ---------- */
+
+/** Picks up what was cut off by a restart, once. Runs on the first request that looks at a course map. */
+export function resumeMaps() {
+  if (state.resumed) return;
+  state.resumed = true;
+  resumeIngestion();
+  for (const map of db.select().from(maps).where(eq(maps.status, "planning")).all()) {
+    if (state.running.has(planKey(map.courseId))) continue;
+    if (map.resumed > 0) { setMap(map.courseId, { status: "failed", progress: null, error: copy.maps.error.stopped }); continue; }
+    setMap(map.courseId, { resumed: map.resumed + 1 });
+    run(planKey(map.courseId), () => planMap(map.courseId));
+  }
+  for (const unit of db.select().from(mapUnits).where(inArray(mapUnits.phase, ["making", "importing"])).all()) {
+    if (state.running.has(unitKey(unit.courseId, unit.n))) continue;
+    if (unit.resumed > 0) { setUnit(unit.courseId, unit.n, { phase: "failed", progress: null, error: copy.maps.error.stopped }); continue; }
+    setUnit(unit.courseId, unit.n, { resumed: unit.resumed + 1 });
+    run(unitKey(unit.courseId, unit.n), () => makeUnit(unit.courseId, unit.n));
+  }
+}
+
+/** The map, after picking up anything a restart cut off. */
+export function getCourseMap(courseId: string) {
+  resumeMaps();
+  return readMap(courseId);
+}

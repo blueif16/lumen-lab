@@ -599,7 +599,11 @@ export type CallRole = "router" | "answer" | "slide_builder" | "repair" | "diges
   /** Writes a slide's lesson, or changes the steps still to come. */
   | "lesson" | "lesson_change"
   /** Answers whatever the student asks, in steps. */
-  | "live";
+  | "live"
+  /** Course maps: reads what the student asked for and plans the units (lib/roadmap). */
+  | "map_plan"
+  /** Course maps: one slide of a unit's deck. */
+  | "map_slide";
 export interface CallRecord {
   id: string;
   createdAt: number;

@@ -5,7 +5,8 @@
 // guest moves what the guest made to the account. Both give the browser a new token.
 import { createHash, randomInt } from "node:crypto";
 import { and, eq, isNull } from "drizzle-orm";
-import { courses, db, logins, sessions, shelf, users } from "../db";
+import { courses, db, logins, maps, sessions, shelf, users } from "../db";
+import { INSTALL } from "../roadmap/visitor";
 import { newId } from "../ids";
 import { movePrefs } from "../prefs";
 import { checkPassword, hashPassword } from "./password";
@@ -93,6 +94,8 @@ function moveAll(from: OwnerId, to: string): Moved {
     shelf: 0,
     prefs: movePrefs(from, to),
   };
+  // Their course maps, so the daily limits and the maps follow them.
+  db.update(maps).set({ owner: to }).where(eq(maps.owner, from ?? INSTALL)).run();
   const have = new Set(db.select({ courseId: shelf.courseId }).from(shelf).where(eq(shelf.userId, to)).all().map((r) => r.courseId));
   for (const row of db.select().from(shelf).where(from ? eq(shelf.userId, from) : isNull(shelf.userId)).all()) {
     if (have.has(row.courseId)) db.delete(shelf).where(eq(shelf.id, row.id)).run();
