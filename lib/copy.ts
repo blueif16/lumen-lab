@@ -60,7 +60,7 @@ export const copy = {
       tooSoon: (n: number, wait: string) => `Unit ${n} opens a day after the unit before it was made, so you can make it ${wait}.`,
       planning: "This course is still being planned. Its units can be made once the plan is ready.",
       failedMap: "This course couldn't be planned, so it has no units to make.",
-      noUnit: (n: number) => `This course has no unit ${n}.`,
+      noUnit: (n: number | string) => `This course has no unit ${n}.`,
       making: (n: number) => `Unit ${n} is being made right now.`,
       made: (n: number) => `Unit ${n} is already made.`,
       before: (n: number, m: number) => `Unit ${n} comes after unit ${m}, which isn't ready yet.`,

@@ -64,6 +64,7 @@ How to plan:
 - The size of the course follows the size of the topic: 3 or 4 units for a small topic or a young child, up to 8 for a whole field. Each unit has 3 to 6 slides, about ten minutes with the companion.
 - Unit 1 is where a newcomer starts, and for many students it's the only unit they see today. It goes straight to the heart of the topic, gives them something real they can explain or do after ten minutes, and makes them want the next unit. Not a history of the field and not a list of definitions.
 - Every unit builds on the ones before it, and no two cover the same ground. Start each unit from a concrete case before the general rule.
+- Inside a unit, each slide adds something the slides before it don't have: a new part, a cause, a case, a consequence. No two slides make the same point, and no two would draw the same picture.
 - Facts come from the articles. A unit may go beyond them where any good course on the topic would, but nothing in a "point" may claim a number, a date, a name or a quotation the articles don't have.
 - Write every word in the course's language.
 
@@ -94,7 +95,7 @@ A student goes through slides full screen. A companion, drawn as a cursor with a
 
 **One idea.** The title names it and everything on the slide serves it. The plan gives the point and the case; if they hold more than fits, teach what the title names and leave the rest out.
 
-**Build on the slides before it.** Use the names, symbols and cases the earlier slides of the course introduced, and don't repeat what they said. The plan below lists them.
+**Build on the slides before it.** Use the names, symbols and cases the earlier slides of the course introduced, and don't repeat what they said. The plan below lists them, and the user message says what the slides around this one in its unit cover: leave their ground to them, and don't draw what they draw.
 
 **Facts.** Facts, dates, quotations, measurements and names come from the articles. What any good course on the topic would say may come from general knowledge, but never make up a source, a quotation, a date or a measurement. A made-up case is welcome when the slide says it is made up ("Say a farmer has 12 sheep"). What comes from the articles stays a fact, also when you draw it or simplify it.
 
@@ -156,6 +157,6 @@ export function slideUser(unit: { n: number; title: string; sections: Section[] 
   const s = unit.sections[i];
   return `ROLE: map_slide\n${JSON.stringify({
     unit: `Unit ${unit.n}: ${unit.title}`, slide: `${i + 1} of ${unit.sections.length}`, title: s.title, point: s.point, template: s.template,
-    before: unit.sections.slice(0, i).map((x) => x.title), after: unit.sections.slice(i + 1).map((x) => x.title),
+    before: unit.sections.slice(0, i).map((x) => `${x.title}: ${x.point}`), after: unit.sections.slice(i + 1).map((x) => `${x.title}: ${x.point}`),
   }, null, 1)}\n\nWrite every word in the course's language ("${language}").`;
 }

@@ -12,7 +12,7 @@ export async function POST(request: Request, { params }: RouteContext<"/api/cour
   const n = Number(raw);
   const map = getCourseMap(id);
   if (!map) return Response.json({ error: copy.maps.error.noMap } satisfies ApiError, { status: 404 });
-  if (!Number.isInteger(n) || n < 1) return Response.json({ error: copy.maps.error.noUnit(n) } satisfies ApiError, { status: 404 });
+  if (!Number.isInteger(n) || n < 1) return Response.json({ error: copy.maps.error.noUnit(raw) } satisfies ApiError, { status: 404 });
   const rows = new Map(getUnitRows(id).map((r) => [r.n, r]));
   const units = map.units.map((u) => ({ n: u.n, status: u.status, phase: rows.get(u.n)!.phase, startedAt: rows.get(u.n)!.startedAt }));
   const verdict = mayMake(map, units, n, Date.now());
