@@ -77,6 +77,9 @@ describe("ranking", () => {
     const r = top("science");
     expect(r.hits.length).toBeLessThanOrEqual(8);
     for (const [a, b] of r.hits.slice(1).map((h, i) => [r.hits[i], h])) expect(a.score).toBeGreaterThanOrEqual(b.score);
-    for (const h of r.hits) expect(h.score).toBeGreaterThan(0), expect(h.score).toBeLessThanOrEqual(1);
+    for (const h of r.hits) {
+      expect(h.score).toBeGreaterThan(0);
+      expect(h.score).toBeLessThanOrEqual(1);
+    }
   });
 });
