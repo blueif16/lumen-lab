@@ -59,6 +59,8 @@ function isPossible(step: StepId, snap: Snap | undefined): boolean {
 function enter(t: TourState, step: StepId | undefined, now: number, snap: Snap | undefined): TourState {
   if (!step) return { ...t, status: "finished", phase: "done", since: now };
   const fresh = { ...t, step, phase: "doing" as const, since: now, failed: false, made: null };
+  // Done already: they pressed Resume while the line about their answer was still up.
+  if (t.done.includes(step)) return enter(fresh, STEPS[STEPS.indexOf(step) + 1], now, snap);
   if (isPossible(step, snap)) return fresh;
   return enter({ ...fresh, skipped: [...fresh.skipped, step] }, STEPS[STEPS.indexOf(step) + 1], now, snap);
 }
@@ -75,17 +77,22 @@ export function advance(t: TourState, input: TourInput, now: number, snap?: Snap
     case "skip": return t.phase === "done" ? enter(t, following(t), now, snap) : enter({ ...t, skipped: [...t.skipped, t.step] }, following(t), now, snap);
     case "continue": return t.phase === "done" ? enter(t, following(t), now, snap) : t;
   }
-  if (t.phase === "done") return t;
+  if (t.phase === "done") {
+    // Resume before its task came up still counts as doing it.
+    if (input.type === "resumed" && following(t) === "resume" && !t.done.includes("resume")) return { ...t, done: [...t.done, "resume"] };
+    return t;
+  }
   switch (t.step) {
     case "next":
       return input.type === "forward" ? finish(t, now) : t;
     case "ask":
     case "drop": {
-      // Typed, spoken or a button around him counts as asking. A guessed question or a drop is something else.
+      // Their own words count, typed or spoken (a preset button in the ask box too). His offered questions and a drop are something else.
       const isTheirs = input.type === "asked" && (t.step === "drop" ? input.source === "drop" : input.source !== "drop" && input.source !== "option");
       if (isTheirs) return phase(t, "waiting", now);
       if (t.phase !== "waiting") return t;
-      if (input.type === "answered") return finish(t, now);
+      // His answer is on the slide, or it came as a slide of its own.
+      if (input.type === "answered" || input.type === "made") return finish(t, now);
       if (input.type === "askFailed") return phase(t, "doing", now, { failed: true });
       return t;
     }
