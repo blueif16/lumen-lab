@@ -20,6 +20,8 @@ const LIMITS: Record<CallRole, { maxTokens: number; timeoutMs: number; temperatu
   lesson: { maxTokens: 1_600, timeoutMs: 15_000, temperature: 0.4 },
   lesson_change: { maxTokens: 900, timeoutMs: 12_000, temperature: 0.3 },
   warmup: { maxTokens: 1, timeoutMs: 15_000, temperature: 0 },
+  map_plan: { maxTokens: 4_000, timeoutMs: 45_000, temperature: 0.3 },
+  map_slide: { maxTokens: 5_000, timeoutMs: 30_000, temperature: 0.4 },
 };
 
 let client: OpenAI | undefined;
