@@ -7,7 +7,7 @@
 
 .outside { background: var(--color-night); color: var(--color-bone); }
 .outside ::selection { background: var(--color-gold); color: var(--color-night); }
-.outside :focus-visible { outline: 2px solid var(--color-gold); outline-offset: 3px; }
+.outside :focus-visible:not(input[type="search"]) { outline: 2px solid var(--color-gold); outline-offset: 3px; }
 .font-display { font-family: var(--font-display); }
 
 /* Lapis with a little grain, as pigment on plaster rather than a flat screen colour. */
@@ -77,3 +77,11 @@
 .outside:has([data-ground="light"]) > div > nav { color: var(--color-night); }
 [data-ground="light"] .search-box { background: #fff; box-shadow: 0 0 0 1px rgb(21 24 58 / 0.14), 0 24px 60px rgb(21 24 58 / 0.16); }
 [data-ground="light"] .search-box:focus-within { box-shadow: 0 0 0 4px rgb(226 182 92 / 0.55), 0 24px 60px rgb(21 24 58 / 0.18); }
+
+@keyframes out-grow { from { transform: scaleX(0); } }
+@keyframes line-making { 0% { background-position: 100% 0; } 100% { background-position: -100% 0; } }
+.line-making { background-image: linear-gradient(90deg, transparent, var(--color-gold-pale), transparent); background-size: 200% 100%; animation: line-making 1.6s linear infinite !important; }
+@keyframes road-draw { from { transform: scaleY(0); } }
+.road-line { transform-origin: top; animation: road-draw 1.4s cubic-bezier(0.2, 0.7, 0.1, 1) both; }
+/* The box shows its own focus; globals.css's outline is unlayered, so it's overridden here, also unlayered. */
+.search-box input:focus-visible { outline: none; }

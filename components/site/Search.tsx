@@ -90,7 +90,7 @@ export function Search({ query, onQuery, className, size = "big" }: {
           role="combobox" aria-expanded={showPanel} aria-controls={`${ids}-list`} aria-autocomplete="list" aria-activedescendant={active >= 0 ? `${ids}-${active}` : undefined}
           onChange={(e) => { onQuery(e.target.value); setOpen(true); }} onFocus={() => setOpen(true)} onKeyDown={key}
           onBlur={(e) => { if (!wrap.current?.contains(e.relatedTarget as Node)) setTimeout(() => setOpen(false), 150); }}
-          className={cx("h-full min-w-0 flex-1 bg-transparent pl-4 text-night outline-none placeholder:text-night/45 [&::-webkit-search-cancel-button]:hidden", big ? "text-[20px]" : "text-[17px]")} />
+          className={cx("h-full min-w-0 flex-1 bg-transparent pl-4 text-night outline-none focus-visible:outline-none placeholder:text-night/45 [&::-webkit-search-cancel-button]:hidden", big ? "text-[20px]" : "text-[17px]")} />
         <button type="button" aria-label={words.label} onClick={() => { if (q.length >= 2) { setOpen(true); input.current?.focus(); } else input.current?.focus(); }}
           className={cx("leaf grid shrink-0 cursor-pointer place-items-center rounded-full text-night", big ? "size-[3.25rem]" : "size-11")}>
           <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M5 12 H19 M13 6 L19 12 L13 18" /></svg>

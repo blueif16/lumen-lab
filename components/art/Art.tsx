@@ -60,6 +60,9 @@ export function Art({ look, focus, calmRef, onPick, className }: {
       last = now;
       t += dt;
       scene.focus = focusRef.current;
+      // The box moves (it rises while they type), so the quiet place behind it follows it.
+      const c = calmRef.current?.getBoundingClientRect(), r = el.getBoundingClientRect();
+      if (c) scene.calm = { x: c.left - r.left + c.width / 2, y: c.top - r.top + c.height / 2, rx: c.width / 2, ry: c.height / 2 };
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       art.draw(ctx, scene, t, dt);
       // What's under the pointer, now that everything has moved.

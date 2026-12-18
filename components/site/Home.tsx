@@ -23,6 +23,7 @@ export function Home({ children }: { children?: ReactNode }) {
   const look = useSyncExternalStore(subscribe, readLook, () => "firmament" as LookName);
   const [query, setQuery] = useState("");
   const [focus, setFocus] = useState<Subject | null>(null);
+  const typing = query.trim().length >= 2;
   const calm = useRef<HTMLDivElement>(null);
   const light = GROUND[look] === "light";
   // The page is only the art until the fonts are in, so nothing jumps.
@@ -33,9 +34,10 @@ export function Home({ children }: { children?: ReactNode }) {
     <>
       <section data-ground={GROUND[look]} className={cx("relative isolate h-[100svh] min-h-[38rem] overflow-hidden", light ? "bg-[#f2f1ec] text-night" : "bg-night text-bone")}>
         <Art look={look} focus={focus} calmRef={calm} onPick={(p) => setQuery(p.topic)} className="absolute inset-0" />
-        <div className="pointer-events-none relative z-10 flex h-full flex-col items-center justify-center px-5 pb-[6vh]">
-          <div ref={calm} className={cx("pointer-events-auto w-full max-w-[44rem] text-center", ready && "out-rise")} style={{ animationDuration: "1200ms" }}>
-            <h1 className="font-display text-[clamp(2.5rem,6.2vw,5.4rem)] leading-[1.02] font-normal tracking-[-0.012em] text-balance">{copy.search.heading}</h1>
+        <div className="pointer-events-none relative z-20 flex h-full flex-col items-center justify-center px-5 pb-[6vh]">
+          {/* While they type, the heading steps back and the box rises, so the results have the room below it. */}
+          <div ref={calm} className={cx("pointer-events-auto w-full max-w-[44rem] text-center transition-transform duration-700 ease-[cubic-bezier(0.2,0.7,0.1,1)]", ready && "out-rise", typing && "-translate-y-[min(24vh,13rem)]")} style={{ animationDuration: "1200ms" }}>
+            <h1 className={cx("font-display text-[clamp(2.5rem,6.2vw,5.4rem)] leading-[1.02] font-normal tracking-[-0.012em] text-balance transition-[opacity,transform] duration-700 ease-[cubic-bezier(0.2,0.7,0.1,1)]", typing && "scale-[0.78] opacity-70")}>{copy.search.heading}</h1>
             <Search query={query} onQuery={setQuery} className="mx-auto mt-8 max-w-[40rem] sm:mt-10" />
             <div role="group" aria-label={copy.search.subjects} className="mt-6 flex flex-wrap justify-center gap-x-6 gap-y-1 text-[15px] sm:gap-x-8">
               {SUBJECTS.map((s) => (

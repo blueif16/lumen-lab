@@ -22,9 +22,13 @@ export function SlideStill({ id, title, n, className, done = false, here = false
   const [state, setState] = useState<"loading" | "shown" | "none">(id ? "loading" : "none");
   return (
     <span className={cx("relative block aspect-video overflow-hidden rounded-[6px] bg-bone text-night", className)}>
-      <span className={cx("absolute inset-0 flex flex-col justify-between p-[7%] transition-opacity duration-500", state === "shown" && "opacity-0")}>
-        <span className="line-clamp-3 font-display text-[clamp(13px,1.35vw,19px)] leading-[1.18] [overflow-wrap:anywhere]">{title}</span>
-        {n !== undefined && <span className="self-end font-display text-[13px] text-night/55 italic">{n}</span>}
+      <span className={cx("absolute inset-0 flex flex-col p-[7%] transition-opacity duration-500", state === "shown" && "opacity-0")}>
+        <span className="line-clamp-2 font-display text-[clamp(13px,1.25vw,18px)] leading-[1.18] [overflow-wrap:anywhere]">{title}</span>
+        {/* The body of the slide, as faint lines, until its picture is here. */}
+        <span aria-hidden className="mt-[6%] flex flex-col gap-[6%]">
+          {lines(id ?? title).map((w, i) => <span key={i} className="h-[3px] rounded-full bg-night/12" style={{ width: `${w}%` }} />)}
+        </span>
+        {n !== undefined && <span className="mt-auto self-end font-display text-[13px] text-night/55 italic">{n}</span>}
       </span>
       {id && state !== "none" && (
         // eslint-disable-next-line @next/next/no-img-element -- a picture made on request, at whatever size the slide has
@@ -35,6 +39,13 @@ export function SlideStill({ id, title, n, className, done = false, here = false
       {here && <span aria-hidden className="absolute top-2 left-2 text-gold drop-shadow-[0_1px_3px_rgb(0_0_0/0.5)]"><Star size={20} /></span>}
     </span>
   );
+}
+
+/** Three or four line lengths, the same every time for the same slide. */
+function lines(key: string) {
+  let h = 0;
+  for (const c of key) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  return Array.from({ length: 3 + (h % 2) }, (_, i) => 45 + ((h >>> (i * 5)) % 45));
 }
 
 function Tick() {
