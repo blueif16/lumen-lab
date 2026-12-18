@@ -18,14 +18,23 @@ import { checkSlide } from "../validate";
 import type { Section } from "./records";
 
 /**
- * How a course map's slides look: the app's own colours (app/globals.css) and its typeface, Lexend. Lexend comes with the
- * slide as a data: URL, so the slide fits the same on every computer, which matters because it is fitted only once, here.
+ * How a course map's slides look: the app's own colours (app/globals.css) and its typeface, Lexend. Lexend goes into the
+ * slide itself as a data: URL. A link to the kit's lexend.css would also draw it, but the import couldn't read a linked
+ * font from inside the slide's sandbox, so the course's style guide, and every slide made later in a session, would lose it.
+ * And the slide is fitted only once, here, so it has to have the same typeface on every computer.
  */
-export const MAP_TOKENS: StyleTokens = {
-  ...DEFAULT_TOKENS,
-  colors: { bg: "#fbfcfe", surface: "#ffffff", text: "#1d2350", muted: "#565e8a", primary: "#1667a8", accent: "#1f7a43", border: "#d3deec" },
-  fonts: { heading: "Lexend, system-ui, sans-serif", body: "Lexend, system-ui, sans-serif", mono: "ui-monospace, monospace" },
-};
+let tokens: StyleTokens | undefined;
+export function mapTokens(): StyleTokens {
+  if (tokens) return tokens;
+  const css = fs.readFileSync(path.join(/* turbopackIgnore: true */ process.cwd(), "public", "slide-frame", "lexend.css"), "utf8");
+  const src = /src:url\((data:font\/woff2;base64,[A-Za-z0-9+/]+=*)\)/.exec(css)?.[1];
+  return (tokens = {
+    ...DEFAULT_TOKENS,
+    colors: { bg: "#fbfcfe", surface: "#ffffff", text: "#1d2350", muted: "#565e8a", primary: "#1667a8", accent: "#1f7a43", border: "#d3deec" },
+    fonts: { heading: "Lexend, system-ui, sans-serif", body: "Lexend, system-ui, sans-serif", mono: "ui-monospace, monospace" },
+    ...(src && { fontFaces: [{ family: "Lexend", weight: "100 900", style: "normal", src }] }),
+  });
+}
 
 /* ---------- where they are kept until the import has them ---------- */
 
@@ -63,8 +72,7 @@ export async function renderSlide(browser: Browser, fragment: string, title: str
   try {
     await page.goto(FAKE_ORIGIN);
     const token = randomUUID();
-    // The typeface goes in front of the slide. The slide itself can't link anything: checkSlide forbids it.
-    const doc = buildSrcdoc({ html: `<link rel="stylesheet" href="${FAKE_ORIGIN}/slide-frame/lexend.css">${fragment}`, title, tokens: MAP_TOKENS }, { token, origin: FAKE_ORIGIN, source: "generated", interactive: false });
+    const doc = buildSrcdoc({ html: fragment, title, tokens: mapTokens() }, { token, origin: FAKE_ORIGIN, source: "generated", interactive: false });
     return await within(page.evaluate(({ doc, token }) => new Promise<{ issues: FrameIssue[]; html: string | null }>((done) => {
       const frame = document.createElement("iframe");
       let issues: FrameIssue[] | null = null;
