@@ -3,9 +3,9 @@
 // around it. A drag pushes the current; a click on the water sends a ripple through it.
 import type { Subject } from "@/lib/catalog";
 import { copy } from "@/lib/copy";
+import { palette, solid } from "./palette";
 import { clamp, focusLevels, hush, paintGround, seeded, type Look, type Piece, type Scene, type Spot } from "./types";
 
-const GOLD = "226,182,92", PALE = "244,220,156", BONE = "243,240,232";
 const FORMULA: Subject[] = ["maths", "science"];
 
 type Token = { text: string; line: number; w: number; at: number } | { gap: true; w: number; at: number };
@@ -22,7 +22,7 @@ export function conversation(): Look {
   const stone = { x: NaN, y: NaN, r: 0 };
 
   function resize(s: Scene) {
-    bg = paintGround(s.w, s.h, [[0, "#17205e"], [0.55, "#0c1442"], [1, "#05081f"]], 12, 11, [0.5, 0.5]);
+    bg = paintGround(s.w, s.h, [[0, solid("paperLight")], [0.55, solid("paper")], [1, solid("paperDeep")]], 9, 11, [0.5, 0.5]);
     const rand = seeded(1952);
     const n = Math.max(8, Math.round(s.h / (s.phone ? 64 : 76)));
     rows = Array.from({ length: n }, (_, i) => {
@@ -109,7 +109,7 @@ export function conversation(): Look {
           const under = clamp((ex * ex + ey * ey - 0.62) / 0.55, 0, 1);
           if (under <= 0) continue;
           if ("gap" in tk) {
-            ctx.fillStyle = `rgba(${GOLD},${((0.22 + r.z * 0.45) * under).toFixed(3)})`;
+            ctx.fillStyle = `rgba(${palette.red},${((0.22 + r.z * 0.45) * under).toFixed(3)})`;
             diamond(ctx, cx, y, r.size * 0.13);
             continue;
           }
@@ -118,7 +118,7 @@ export function conversation(): Look {
           const L = levels.of(line.subject);
           const formula = FORMULA.includes(line.subject) && /[=²→∇]/.test(line.text);
           const a = clamp((0.1 + r.z * 0.62) * L * (lit ? 2.4 : 1), 0, 1) * under;
-          ctx.fillStyle = `rgba(${lit ? PALE : formula ? GOLD : BONE},${a.toFixed(3)})`;
+          ctx.fillStyle = `rgba(${palette[lit ? "red" : formula ? "blue" : "ink"]},${a.toFixed(3)})`;
           ctx.save();
           ctx.translate(x0, y);
           ctx.rotate(Math.atan(slope) * 0.8);
@@ -128,11 +128,10 @@ export function conversation(): Look {
         }
       }
     }
-    hush(ctx, s, "8,13,46", 0.5);
+    hush(ctx, s, palette.paper, 0.5);
   }
 
   return {
-    ground: "dark",
     resize,
     draw,
     spots: () => spots,

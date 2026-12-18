@@ -32,17 +32,17 @@ export function Corners({ at }: { at: Place }) {
   );
 }
 
-/** night: the outside look. day: the landing page's light ground, until it's redone (the user: "we will fix a lot about it later"). */
-export function Shell({ at, children, className, tone = "night" }: { at: Place; children: ReactNode; className?: string; tone?: "night" | "day" }) {
+/** Every outside page, in Construction's colourway (app/globals.css; light everywhere, the user's decision of Dec 17). */
+export function Shell({ at, children, className }: { at: Place; children: ReactNode; className?: string }) {
   return (
-    <div className={cx("outside relative flex min-h-full flex-col", tone === "day" && "day", className)}>
+    <div className={cx("outside relative flex min-h-full flex-col", className)}>
       <Corners at={at} />
       <div className="flex-1">{children}</div>
-      <footer className="bg-night">
+      <footer className="bg-paper-deep">
         <div className="mx-auto grid max-w-[90rem] gap-8 px-5 pt-16 pb-12 sm:grid-cols-[1fr_auto] sm:items-end sm:px-10">
           <div>
             <Wordmark size={22} />
-            <p className="mt-4 max-w-md font-display text-[17px] leading-relaxed text-bone-dim">{copy.site.footer}</p>
+            <p className="mt-4 max-w-md font-display text-[17px] leading-relaxed text-navy-soft">{copy.site.footer}</p>
           </div>
           <div className="flex flex-wrap gap-x-7 gap-y-2 text-[15px]">
             <Link href="/" className="corner-link">{copy.site.nav.search}</Link>

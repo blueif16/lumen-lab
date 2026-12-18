@@ -28,7 +28,7 @@ export default async function Main() {
     <Shell at="home">
       <main>
         <Home>
-          <div className="bg-night">
+          <div className="bg-paper">
             {items.length > 0 && (
               <section aria-labelledby="yours" className="mx-auto max-w-[84rem] px-5 pt-24 pb-8 sm:px-10">
                 <div className="flex flex-wrap items-baseline justify-between gap-4">
@@ -47,7 +47,7 @@ export default async function Main() {
               <div className="flex flex-wrap items-end justify-between gap-4">
                 <div>
                   <h2 id="library" className="font-display text-[clamp(2.2rem,4vw,3.2rem)] leading-tight">{words.library}</h2>
-                  <p className="mt-2 max-w-xl text-[17px] leading-relaxed text-bone/70">{words.libraryBody}</p>
+                  <p className="mt-2 max-w-xl text-[17px] leading-relaxed text-navy/70">{words.libraryBody}</p>
                 </div>
                 <Link href="/explore" className="corner-link text-[16px]">{copy.library.exploreAll}</Link>
               </div>

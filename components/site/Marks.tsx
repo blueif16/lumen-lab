@@ -1,4 +1,4 @@
-// Small drawn things of the outside pages. The star is Giotto's: eight points, gold, as on the ceiling in Padua.
+// Small drawn things of the outside pages. The star is Giotto's: eight points, as on the ceiling in Padua.
 
 /** An eight-pointed star. `fill` defaults to the current colour. */
 export function Star({ size = 18, className, title }: { size?: number; className?: string; title?: string }) {
@@ -19,7 +19,7 @@ export function Star({ size = 18, className, title }: { size?: number; className
 export function Wordmark({ size = 26 }: { size?: number }) {
   return (
     <span className="inline-flex items-center gap-2.5 font-display leading-none tracking-[0.01em]" style={{ fontSize: size }}>
-      <Star size={size * 0.62} className="text-gold" />
+      <Star size={size * 0.62} className="text-byrne-red" />
       <span className="font-medium">LearnEase</span>
     </span>
   );

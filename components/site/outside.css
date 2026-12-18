@@ -1,42 +1,51 @@
-/* The outside pages (docs/design/explore.md): lapis and gold, Garamond for what's read, Lexend for what's operated.
+/* The outside pages (docs/design/explore.md): Construction's colourway (paper, navy ink, Byrne's red, yellow and blue; the
+   tokens are in app/globals.css), Garamond for what's read, Lexend for what's operated.
    No bar across the top and no dot grid: the corners of the page carry the way around. */
 
 @font-face { font-family: "LE Art Han"; src: url("/fonts/art-han.woff2") format("woff2"); font-weight: 400 800; font-display: swap; }
 @font-face { font-family: "LE Art Arabic"; src: url("/fonts/art-arabic.woff2") format("woff2"); font-weight: 400 800; font-display: swap; }
 @font-face { font-family: "LE Art Deva"; src: url("/fonts/art-deva.woff2") format("woff2"); font-weight: 400 800; font-display: swap; }
 
-.outside { background: var(--color-night); color: var(--color-bone); }
-.outside ::selection { background: var(--color-gold); color: var(--color-night); }
-.outside :focus-visible:not(input[type="search"]) { outline: 2px solid var(--color-gold); outline-offset: 3px; }
+.outside { background: var(--color-paper); color: var(--color-navy); }
+.outside ::selection { background: var(--color-byrne-yellow); color: var(--color-navy); }
+.outside :focus-visible:not(input[type="search"]) { outline: 2px solid var(--color-byrne-blue); outline-offset: 3px; }
 .font-display { font-family: var(--font-display); }
 
-/* Lapis with a little grain, as pigment on plaster rather than a flat screen colour. */
-.lapis-ground {
+/* Paper, lit in the middle and deeper at its edges, as Construction paints its ground: for a page's header or body. */
+.paper-ground {
   background:
-    radial-gradient(120% 90% at 50% 0%, rgb(36 52 140 / 0.55), transparent 60%),
-    radial-gradient(80% 60% at 100% 100%, rgb(8 13 46 / 0.9), transparent 70%),
-    var(--color-lapis);
+    radial-gradient(120% 90% at 50% 0%, var(--color-paper-light), transparent 60%),
+    radial-gradient(80% 60% at 100% 100%, var(--color-paper-deep), transparent 70%),
+    var(--color-paper);
+}
+/* A plate for a drawing (a course's cover, a subject, a search result): the deeper paper, so it stands off the page. */
+.plate {
+  background:
+    radial-gradient(90% 80% at 50% 40%, var(--color-paper-light), transparent 75%),
+    var(--color-paper-deep);
 }
 .grain { position: relative; isolation: isolate; }
 .grain::after {
-  content: ""; position: absolute; inset: 0; pointer-events: none; z-index: 0; opacity: 0.22; mix-blend-mode: overlay;
-  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='180' height='180'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 0.55 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+  content: ""; position: absolute; inset: 0; pointer-events: none; z-index: 0; opacity: 0.1; mix-blend-mode: multiply;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='180' height='180'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0.08  0 0 0 0 0.09  0 0 0 0 0.23  0 0 0 0.55 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
 }
 /* Layered, so a child's own position utility (absolute, fixed) still wins over this. */
 @layer components { .grain > * { position: relative; z-index: 1; } }
 
-/* A link in the corners: a gold line draws itself under it on hover, from the left. */
-.corner-link { position: relative; padding: 0.35rem 0; color: var(--color-bone); transition: color 200ms ease; }
+/* A link in the corners: a red line draws itself under it on hover, from the left. */
+.corner-link { position: relative; padding: 0.35rem 0; color: var(--color-navy); transition: color 200ms ease; }
 .corner-link::after {
-  content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 1.5px; background: var(--color-gold);
+  content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 1.5px; background: var(--color-byrne-red);
   transform: scaleX(0); transform-origin: left; transition: transform 380ms cubic-bezier(0.2, 0.7, 0.1, 1);
 }
 .corner-link:hover::after, .corner-link[aria-current="page"]::after { transform: scaleX(1); }
-.corner-link:hover { color: var(--color-gold-pale); }
+.corner-link:hover { color: var(--color-byrne-blue); }
 
-/* Gold leaf: a flat gold with a slow band of light across it, for the few things that are gold on purpose. */
+/* The main buttons: Byrne's yellow with a slow band of light across it on hover. Words on it are navy. */
 .leaf {
-  background: linear-gradient(100deg, var(--color-gold-deep) 0%, var(--color-gold) 35%, var(--color-gold-pale) 50%, var(--color-gold) 65%, var(--color-gold-deep) 100%);
+  --leaf-deep: color-mix(in srgb, var(--color-byrne-yellow), var(--color-navy) 10%);
+  --leaf-pale: color-mix(in srgb, var(--color-byrne-yellow), white 55%);
+  background: linear-gradient(100deg, var(--leaf-deep) 0%, var(--color-byrne-yellow) 35%, var(--leaf-pale) 50%, var(--color-byrne-yellow) 65%, var(--leaf-deep) 100%);
   background-size: 300% 100%; background-position: 100% 0;
   transition: background-position 900ms cubic-bezier(0.2, 0.7, 0.1, 1);
 }
@@ -47,13 +56,6 @@
 @keyframes out-draw { from { stroke-dashoffset: var(--len, 1000); } }
 .out-rise { animation: out-rise 900ms cubic-bezier(0.2, 0.7, 0.1, 1) both; }
 .out-fade { animation: out-fade 700ms ease-out both; }
-
-/* The landing page keeps its light ground for now. */
-.outside.day { background: var(--color-ground); color: var(--color-ink); }
-.outside.day .corner-link { color: var(--color-ink); }
-.outside.day .corner-link:hover { color: var(--color-ink); }
-.outside.day ::selection { background: var(--color-you); color: var(--color-ink); }
-.outside.day :focus-visible { outline-color: var(--color-ink); }
 
 /* Covers come alive when pointed at (or when a page says so with data-alive), and rest where they are otherwise. */
 @keyframes art-turn { to { transform: rotate(360deg); } }
@@ -73,15 +75,10 @@
 /* A cover at rest shows its whole drawing: the drawing's clock starts where it's complete. */
 .art-draw { animation-delay: -1.8s; }
 
-/* A light look behind the main page: the corners turn to ink. */
-.outside:has([data-ground="light"]) > div > nav .corner-link { color: var(--color-night); }
-.outside:has([data-ground="light"]) > div > nav { color: var(--color-night); }
-[data-ground="light"] .search-box { background: #fff; box-shadow: 0 0 0 1px rgb(21 24 58 / 0.14), 0 24px 60px rgb(21 24 58 / 0.16); }
-[data-ground="light"] .search-box:focus-within { box-shadow: 0 0 0 4px rgb(226 182 92 / 0.55), 0 24px 60px rgb(21 24 58 / 0.18); }
 
 @keyframes out-grow { from { transform: scaleX(0); } }
 @keyframes line-making { 0% { background-position: 100% 0; } 100% { background-position: -100% 0; } }
-.line-making { background-image: linear-gradient(90deg, transparent, var(--color-gold-pale), transparent); background-size: 200% 100%; animation: line-making 1.6s linear infinite !important; }
+.line-making { background-image: linear-gradient(90deg, transparent, var(--color-byrne-blue), transparent); background-size: 200% 100%; animation: line-making 1.6s linear infinite !important; }
 @keyframes road-draw { from { transform: scaleY(0); } }
 .road-line { transform-origin: top; animation: road-draw 1.4s cubic-bezier(0.2, 0.7, 0.1, 1) both; }
 /* The box shows its own focus; globals.css's outline is unlayered, so it's overridden here, also unlayered. */

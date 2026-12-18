@@ -19,10 +19,10 @@ export function AddButton({ slug }: { slug: string }) {
   };
   return (
     <div>
-      <button type="button" onClick={add} disabled={state === "adding"} className="leaf inline-flex h-12 cursor-pointer items-center rounded-full px-7 text-[16px] font-semibold text-night disabled:cursor-default">
+      <button type="button" onClick={add} disabled={state === "adding"} className="leaf inline-flex h-12 cursor-pointer items-center rounded-full px-7 text-[16px] font-semibold text-navy disabled:cursor-default">
         {state === "adding" ? copy.explore.adding : copy.explore.add}
       </button>
-      {state === "failed" && <p role="alert" className="mt-3 text-[15px] text-vermilion">{copy.explore.addFailed}</p>}
+      {state === "failed" && <p role="alert" className="mt-3 text-[15px] text-byrne-red-ink">{copy.explore.addFailed}</p>}
     </div>
   );
 }

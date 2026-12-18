@@ -29,12 +29,12 @@ export function ExploreBrowser({ added, start = null }: { added: Record<string, 
           return (
             <button key={s} type="button" aria-pressed={on} onClick={() => setSubject(on ? null : s)}
               className="group w-44 shrink-0 cursor-pointer snap-start text-left sm:w-auto">
-              <span data-alive={on || undefined} className={cx("lapis-ground relative block aspect-[4/3] overflow-hidden rounded-[18px] ring-1 transition-[box-shadow,transform] duration-500 ease-[cubic-bezier(0.2,0.7,0.1,1)] group-hover:-translate-y-1",
-                on ? "ring-2 ring-gold shadow-[0_24px_60px_-24px_rgb(226_182_92/0.55)]" : "ring-gold/15 group-hover:ring-gold/45")}>
+              <span data-alive={on || undefined} className={cx("plate relative block aspect-[4/3] overflow-hidden rounded-[18px] ring-1 transition-[box-shadow,transform] duration-500 ease-[cubic-bezier(0.2,0.7,0.1,1)] group-hover:-translate-y-1",
+                on ? "ring-2 ring-byrne-blue shadow-[0_24px_60px_-24px_rgb(36_89_168/0.3)]" : "ring-navy/10 group-hover:ring-navy/25")}>
                 <SubjectArt subject={s} seed={i} className="absolute inset-0 h-full w-full" />
               </span>
-              <span className={cx("mt-3 flex items-center gap-2 font-display text-[22px] transition-colors", on ? "text-gold-pale" : "text-bone group-hover:text-gold-pale")}>
-                {on && <Star size={14} className="text-gold" />}
+              <span className={cx("mt-3 flex items-center gap-2 font-display text-[22px] transition-colors", on ? "text-byrne-blue" : "text-navy group-hover:text-byrne-blue")}>
+                {on && <Star size={14} className="text-byrne-blue" />}
                 {copy.explore.subjects[s]}
               </span>
             </button>
@@ -43,17 +43,17 @@ export function ExploreBrowser({ added, start = null }: { added: Record<string, 
       </div>
 
       <div className="mt-10 flex flex-wrap items-center gap-x-8 gap-y-4">
-        <label className="search-box flex h-14 w-full max-w-lg items-center gap-3 rounded-full bg-bone px-5 text-night shadow-[0_18px_50px_-20px_rgb(0_0_0/0.7)]">
-          <Star size={17} className="shrink-0 text-gold-deep" />
+        <label className="search-box flex h-14 w-full max-w-lg items-center gap-3 rounded-full bg-paper-raised px-5 text-navy shadow-[0_0_0_1px_rgb(21_24_58/0.14),0_18px_50px_-20px_rgb(21_24_58/0.28)]">
+          <Star size={17} className="shrink-0 text-byrne-red" />
           <span className="sr-only">{copy.explore.search}</span>
           <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder={copy.explore.searchHint}
-            className="h-full min-w-0 flex-1 bg-transparent text-[17px] text-night outline-none placeholder:text-night/45" />
+            className="h-full min-w-0 flex-1 bg-transparent text-[17px] text-navy outline-none placeholder:text-navy/45" />
         </label>
         {subject && <button type="button" onClick={() => setSubject(null)} className="corner-link cursor-pointer text-[16px]">{copy.explore.all}</button>}
       </div>
 
       <div aria-live="polite" className="mt-16">
-        {found.length === 0 && <p className="max-w-xl font-display text-[21px] leading-snug text-bone/75">{copy.explore.none(query.trim())}</p>}
+        {found.length === 0 && <p className="max-w-xl font-display text-[21px] leading-snug text-navy/75">{copy.explore.none(query.trim())}</p>}
         {found.length > 0 && (q || subject ? grid(found) : SUBJECTS.map((s) => (
           <section key={s} aria-labelledby={`shelf-${s}`} className="mb-24 last:mb-0">
             <h2 id={`shelf-${s}`} className="mb-10 font-display text-[clamp(2rem,3.4vw,2.8rem)] leading-tight">{copy.explore.subjects[s]}</h2>

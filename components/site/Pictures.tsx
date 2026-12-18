@@ -21,22 +21,22 @@ export function SlideStill({ id, title, n, className, done = false, here = false
 }) {
   const [state, setState] = useState<"loading" | "shown" | "none">(id ? "loading" : "none");
   return (
-    <span className={cx("relative block aspect-video overflow-hidden rounded-[6px] bg-bone text-night", className)}>
+    <span className={cx("relative block aspect-video overflow-hidden rounded-[6px] bg-paper-raised text-navy", className)}>
       <span className={cx("absolute inset-0 flex flex-col p-[7%] transition-opacity duration-500", state === "shown" && "opacity-0")}>
         <span className="line-clamp-2 font-display text-[clamp(13px,1.25vw,18px)] leading-[1.18] [overflow-wrap:anywhere]">{title}</span>
         {/* The body of the slide, as faint lines, until its picture is here. */}
         <span aria-hidden className="mt-[7%] flex flex-col gap-[7px]">
-          {lines(id ?? title).map((w, i) => <span key={i} className="h-[3px] rounded-full bg-night/12" style={{ width: `${w}%` }} />)}
+          {lines(id ?? title).map((w, i) => <span key={i} className="h-[3px] rounded-full bg-navy/12" style={{ width: `${w}%` }} />)}
         </span>
-        {n !== undefined && <span className="mt-auto self-end font-display text-[13px] text-night/55 italic">{n}</span>}
+        {n !== undefined && <span className="mt-auto self-end font-display text-[13px] text-navy/55 italic">{n}</span>}
       </span>
       {id && state !== "none" && (
         // eslint-disable-next-line @next/next/no-img-element -- a picture made on request, at whatever size the slide has
         <img src={`/api/slides/${id}/still`} alt="" loading="lazy" decoding="async" onLoad={() => setState("shown")} onError={() => setState("none")}
           className={cx("absolute inset-0 h-full w-full object-cover transition-opacity duration-500", state === "shown" ? "opacity-100" : "opacity-0")} />
       )}
-      {done && <span aria-hidden className="absolute right-2 bottom-2 grid size-6 place-items-center rounded-full bg-gold text-night shadow-[0_2px_8px_rgb(0_0_0/0.3)]"><Tick /></span>}
-      {here && <span aria-hidden className="absolute top-2 left-2 text-gold drop-shadow-[0_1px_3px_rgb(0_0_0/0.5)]"><Star size={20} /></span>}
+      {done && <span aria-hidden className="absolute right-2 bottom-2 grid size-6 place-items-center rounded-full bg-byrne-yellow text-navy shadow-[0_2px_8px_rgb(21_24_58/0.15)]"><Tick /></span>}
+      {here && <span aria-hidden className="absolute top-2 left-2 text-byrne-red drop-shadow-[0_1px_3px_rgb(21_24_58/0.3)]"><Star size={20} /></span>}
     </span>
   );
 }
@@ -52,9 +52,10 @@ function Tick() {
   return <svg viewBox="0 0 16 16" width="12" height="12"><path d="M3 8.5 L6.5 12 L13 4.5" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" /></svg>;
 }
 
-const G = "var(--color-gold)", P = "var(--color-gold-pale)", V = "var(--color-vermilion)", B = "var(--color-bone)";
+/** Construction's colourway (app/globals.css): navy lines and letters, yellow fills, blue for what stands out, red for one mark. */
+const G = "var(--color-navy)", Y = "var(--color-byrne-yellow)", P = "var(--color-byrne-blue)", V = "var(--color-byrne-red)", B = "var(--color-navy)";
 
-/** The art of a subject, in gold on lapis. `alive` plays its movement; covers set it on hover through the `group` class. */
+/** The art of a subject, in Byrne's ink and colours on paper. `alive` plays its movement; covers set it on hover through the `group` class. */
 export function SubjectArt({ subject, className, seed = 0 }: { subject: Subject | null; className?: string; seed?: number }) {
   const line = { fill: "none", stroke: G, strokeWidth: 1.3, strokeLinecap: "round", strokeLinejoin: "round", vectorEffect: "non-scaling-stroke" } as const;
   // Two covers of one subject side by side shouldn't be twins: every other one is mirrored (never one with letters in it).
@@ -75,9 +76,9 @@ export function SubjectArt({ subject, className, seed = 0 }: { subject: Subject 
         {[38, 66, 100, 140].map((r) => <circle key={r} {...line} cx={200} cy={100} r={r} opacity={0.55} />)}
         <g className="art-orbit" style={{ transformOrigin: "200px 100px", ["--dur" as string]: "7s" }}><circle cx={238} cy={100} r={4} fill={P} /></g>
         <g className="art-orbit" style={{ transformOrigin: "200px 100px", ["--dur" as string]: "13s" }}><circle cx={134} cy={100} r={6} fill={V} /></g>
-        <g className="art-orbit" style={{ transformOrigin: "200px 100px", ["--dur" as string]: "24s" }}><circle cx={200} cy={240} r={9} fill={G} /></g>
+        <g className="art-orbit" style={{ transformOrigin: "200px 100px", ["--dur" as string]: "24s" }}><circle cx={200} cy={240} r={9} fill={Y} /></g>
       </g>
-      <circle cx={200} cy={100} r={11} fill={G} opacity={0.9} />
+      <circle cx={200} cy={100} r={11} fill={Y} opacity={0.9} />
     </>,
     computing: <>
       {[[90, 60, 160, 40], [90, 60, 160, 100], [90, 140, 160, 100], [90, 140, 160, 160], [160, 40, 240, 70], [160, 100, 240, 70], [160, 100, 240, 130], [160, 160, 240, 130], [240, 70, 310, 100], [240, 130, 310, 100]].map(([a, b, c, d], i) => (
@@ -112,7 +113,7 @@ export function SubjectArt({ subject, className, seed = 0 }: { subject: Subject 
       return <>
         {sky.stars.map(([x, y, r], i) => (
           <g key={i} className="art-twinkle" style={{ animationDelay: `${i * 0.4}s`, transformOrigin: `${x}px ${y}px` }}>
-            <path d={starPath(x, y, r)} fill={i % 2 ? G : P} />
+            <path d={starPath(x, y, r)} fill={i % 2 ? Y : P} />
           </g>
         ))}
         <path {...line} opacity={0.35} d={sky.path} />
@@ -144,10 +145,10 @@ function starPath(x: number, y: number, r: number) {
   return `M${p.join(" L")} Z`;
 }
 
-/** A subject's cover: its art on lapis. Put it inside an element with the `group` class to bring it alive on hover. */
+/** A subject's cover: its art on a plate of deeper paper. Put it inside an element with the `group` class to bring it alive on hover. */
 export function Cover({ subject, className, seed }: { subject: Subject | null; className?: string; seed?: number }) {
   return (
-    <span className={cx("lapis-ground grain relative block overflow-hidden", className)}>
+    <span className={cx("plate grain relative block overflow-hidden", className)}>
       <SubjectArt subject={subject} seed={seed} className="absolute inset-0 h-full w-full" />
     </span>
   );

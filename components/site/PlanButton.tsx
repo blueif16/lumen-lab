@@ -24,12 +24,12 @@ export function PlanButton({ topic, className }: { topic: string; className?: st
   return (
     <div className={className}>
       <button type="button" onClick={go} disabled={state.s === "working"}
-        className="leaf inline-flex h-12 cursor-pointer items-center gap-2.5 rounded-full px-6 text-[16px] font-semibold text-night disabled:cursor-default">
+        className="leaf inline-flex h-12 cursor-pointer items-center gap-2.5 rounded-full px-6 text-[16px] font-semibold text-navy disabled:cursor-default">
         <Star size={15} className={state.s === "working" ? "animate-spin [animation-duration:2s]" : undefined} />
         {state.s === "working" ? copy.search.making : copy.search.make(topic)}
       </button>
-      {state.s === "failed" && <p role="alert" className="mt-3 text-[15px] text-vermilion">{copy.search.failed}</p>}
-      {state.s === "later" && <p role="alert" className="mt-3 text-[15px] text-gold-pale">{copy.search.notToday(whenText(state.opensAt))}</p>}
+      {state.s === "failed" && <p role="alert" className="mt-3 text-[15px] text-byrne-red-ink">{copy.search.failed}</p>}
+      {state.s === "later" && <p role="alert" className="mt-3 text-[15px] text-byrne-blue">{copy.search.notToday(whenText(state.opensAt))}</p>}
     </div>
   );
 }

@@ -19,9 +19,9 @@ const DROP_ZONE = 'label:has(> input[type="file"])';
 const ELSEWHERE = /^\/(learn|tour|design|dev)(\/|$)/;
 
 const neverAsked = () => true;
-/** The outside pages' buttons: gold leaf for going on, a hairline for the other answer. */
-const goButton = "leaf h-10 cursor-pointer rounded-full px-5 font-semibold text-night";
-const plainButton = "h-10 cursor-pointer rounded-full border border-bone/30 px-5 text-bone hover:border-gold hover:text-gold-pale";
+/** The outside pages' buttons: the yellow leaf for going on, a hairline for the other answer. */
+const goButton = "leaf h-10 cursor-pointer rounded-full px-5 font-semibold text-navy";
+const plainButton = "h-10 cursor-pointer rounded-full border border-navy/30 px-5 text-navy hover:border-byrne-blue hover:text-byrne-blue";
 
 export function TourOnPages() {
   const path = usePathname();

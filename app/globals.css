@@ -17,19 +17,27 @@
   --color-failed: #ff8270;
   --color-failed-ink: #c23a25;
   --color-companion: #a98ff5;
+}
 
-  /* Outside the lesson only (docs/design/explore.md): the search page, course pages, Explore and the landing. Lapis and gold
-     after Giotto's ceiling in Padua; the meaning colours above stay inside the lesson. */
-  --color-night: #080d2e;
-  --color-lapis: #0f1a52;
-  --color-lapis-lift: #1a2768;  /* a raised surface on lapis */
-  --color-gold: #e2b65c;
-  --color-gold-deep: #b98a34;
-  --color-gold-pale: #f4dc9c;
-  --color-vermilion: #e5533a;
-  --color-bone: #f3f0e8;
-  --color-bone-dim: #b9b8cc;
+/* Outside the lesson only (docs/design/explore.md): the main page, My courses, course pages, Explore, About. The colourway
+   of the main page's Construction look, after Oliver Byrne's Euclid (1847): light paper, dark navy ink, and Byrne's red,
+   yellow and blue. Light everywhere (user, Dec 17, 2026). Change a colour here and every outside page and the art
+   behind the main page follow (the art reads these through components/art/palette.ts). "static": always on :root, so
+   the canvas can read them. The meaning colours above stay inside the lesson. */
+@theme static {
+  --color-paper: #f2f1ec;        /* the ground of every outside page */
+  --color-paper-light: #f6f5f1;  /* the lit middle of the paper, where the art's ground is brightest */
+  --color-paper-deep: #e7e5dd;   /* the paper's edge: a plate behind a drawing, the footer */
+  --color-paper-raised: #fdfcf9; /* a sheet lifted off the paper: the search box, panels, the tour card */
+  --color-navy: #15183a;         /* Byrne's ink: words and lines */
+  --color-navy-soft: #50536c;    /* quieter words: notes, hints, meta */
+  --color-byrne-red: #d9412b;    /* marks: the star where you stopped, the wordmark's star, underlines */
+  --color-byrne-red-ink: #b8321f; /* the same red, dark enough to read as words: errors */
+  --color-byrne-yellow: #f0b42a; /* fills: the main buttons, what's finished, a made unit */
+  --color-byrne-blue: #2459a8;   /* lines and accents: progress, links pointed at, labels */
+}
 
+@theme {
   --font-sans: var(--font-ui), system-ui, sans-serif;
   --font-display: var(--font-garamond), "LE Art Han", "LE Art Arabic", "LE Art Deva", Georgia, serif;
   --font-mono: var(--font-code), ui-monospace, monospace; /* code in an answer */

@@ -1,13 +1,15 @@
-// A drawing for each course in the library, of what that course is about, in the same gold line on lapis as the subject
-// art. One part of each moves when the course is pointed at (outside.css, "art-*"). A course with no drawing here gets its
+// A drawing for each course in the library, of what that course is about, in the same navy line and Byrne colours on
+// paper as the subject art. One part of each moves when the course is pointed at (outside.css, "art-*"). A course with no drawing here gets its
 // subject's art.
 import type { ReactNode } from "react";
 import type { Subject } from "@/lib/catalog";
 import { SubjectArt } from "./Pictures";
 
-const G = "var(--color-gold)";
-const P = "var(--color-gold-pale)";
-const V = "var(--color-vermilion)";
+/** Construction's colourway (app/globals.css): navy lines, yellow fills, blue for what stands out, red for the moving mark. */
+const G = "var(--color-navy)";
+const Y = "var(--color-byrne-yellow)";
+const P = "var(--color-byrne-blue)";
+const V = "var(--color-byrne-red)";
 const L = { fill: "none", stroke: G, strokeWidth: 1.3, strokeLinecap: "round", strokeLinejoin: "round", vectorEffect: "non-scaling-stroke" } as const;
 /** Two decimals, so the server's markup and the browser's match. */
 const f = (n: number) => n.toFixed(2);
@@ -23,7 +25,7 @@ const DRAWINGS: Record<string, ReactNode> = {
   fractions: <>
     {Array.from({ length: 8 }, (_, i) => {
       const a0 = -Math.PI / 2 + (i * Math.PI) / 4, a1 = a0 + Math.PI / 4;
-      return <path key={i} {...L} d={sector(150, 92, 58, a0, a1)} fill={i < 3 ? G : "none"} fillOpacity={i < 3 ? 0.28 : 0} opacity={i < 3 ? 1 : 0.6} />;
+      return <path key={i} {...L} d={sector(150, 92, 58, a0, a1)} fill={i < 3 ? Y : "none"} fillOpacity={i < 3 ? 0.28 : 0} opacity={i < 3 ? 1 : 0.6} />;
     })}
     <path {...L} d="M228 150 H332" opacity={0.7} />
     {[0, 1, 2, 3, 4, 5, 6, 7, 8].map((i) => <path key={i} {...L} d={`M${228 + i * 13} ${i % 4 ? 146 : 142} V${i % 4 ? 154 : 158}`} opacity={0.7} />)}
@@ -47,7 +49,7 @@ const DRAWINGS: Record<string, ReactNode> = {
   // Two dice, and how often each total comes up: seven most, two and twelve least.
   chance: <>
     {[1, 2, 3, 4, 5, 6, 5, 4, 3, 2, 1].map((h, i) => (
-      <rect key={i} {...L} x={176 + i * 15} y={168 - h * 20} width={11} height={h * 20} rx={1.5} fill={i === 5 ? G : "none"} fillOpacity={0.3} opacity={i === 5 ? 1 : 0.65} />
+      <rect key={i} {...L} x={176 + i * 15} y={168 - h * 20} width={11} height={h * 20} rx={1.5} fill={i === 5 ? Y : "none"} fillOpacity={0.3} opacity={i === 5 ? 1 : 0.65} />
     ))}
     <text x={258} y={186} fontSize={12} fill={P} textAnchor="middle" style={serif}>7</text>
     <g className="art-float"><g transform="rotate(-12 100 78)">
@@ -62,15 +64,15 @@ const DRAWINGS: Record<string, ReactNode> = {
 
   // The Earth with its two bulges of sea, one toward the Moon and one away, and the Moon going round.
   tides: <>
-    <ellipse {...L} cx={200} cy={100} rx={62} ry={44} fill={G} fillOpacity={0.12} stroke={P} />
-    <circle {...L} cx={200} cy={100} r={38} fill="var(--color-lapis)" />
+    <ellipse {...L} cx={200} cy={100} rx={62} ry={44} fill={Y} fillOpacity={0.12} stroke={P} />
+    <circle {...L} cx={200} cy={100} r={38} fill="var(--color-paper-deep)" />
     <path {...L} d="M172 82 q10 -8 22 -2 t18 4 M180 112 q14 6 30 -4" opacity={0.7} />
     <circle {...L} cx={200} cy={100} r={92} strokeDasharray="2 6" opacity={0.5} />
     <g className="art-orbit" style={{ transformOrigin: "200px 100px", ["--dur" as string]: "16s" }}>
       <circle cx={292} cy={100} r={9} fill={P} />
     </g>
     {[-1, 0, 1].map((k) => <path key={k} {...L} d={`M62 ${100 + k * 22} H96`} opacity={0.5} />)}
-    <circle cx={50} cy={100} r={11} fill={G} opacity={0.9} />
+    <circle cx={50} cy={100} r={11} fill={Y} opacity={0.9} />
   </>,
 
   // A cell: its membrane, the nucleus with its nucleolus, and mitochondria.
@@ -78,8 +80,8 @@ const DRAWINGS: Record<string, ReactNode> = {
     <path {...L} d="M80 100 C 80 40, 170 22, 230 30 S 330 60, 326 108 S 270 178, 190 174 S 80 160, 80 100 Z" stroke={P} strokeWidth={1.6} />
     <path {...L} d="M88 100 C 88 48, 170 32, 230 38 S 318 64, 316 108 S 266 168, 190 166 S 88 152, 88 100 Z" opacity={0.4} />
     <g className="art-spin-slow" style={{ transformOrigin: "190px 98px" }}>
-      <circle {...L} cx={190} cy={98} r={34} fill={G} fillOpacity={0.12} />
-      <circle cx={202} cy={90} r={9} fill={G} opacity={0.8} />
+      <circle {...L} cx={190} cy={98} r={34} fill={Y} fillOpacity={0.12} />
+      <circle cx={202} cy={90} r={9} fill={Y} opacity={0.8} />
       <path {...L} d="M168 104 q8 -10 16 0 t16 0" opacity={0.6} />
     </g>
     {[[118, 70, -20], [268, 132, 18], [262, 66, 30]].map(([x, y, r], i) => (
@@ -95,7 +97,7 @@ const DRAWINGS: Record<string, ReactNode> = {
   greenhouse: <>
     <path {...L} d="M40 190 Q 200 120, 360 190" stroke={P} strokeWidth={1.6} />
     <path {...L} d="M30 150 Q 200 60, 370 150" strokeDasharray="3 5" opacity={0.6} />
-    <circle cx={70} cy={36} r={16} fill={G} />
+    <circle cx={70} cy={36} r={16} fill={Y} />
     {[0, 1, 2, 3, 4, 5, 6, 7].map((i) => <path key={i} {...L} d={`M${polar(70, 36, 22, (i * Math.PI) / 4)} L${polar(70, 36, 30, (i * Math.PI) / 4)}`} />)}
     {[0, 1].map((k) => <path key={k} {...L} d={`M${100 + k * 26} ${52 + k * 6} L${168 + k * 26} ${148 - k * 4}`} />)}
     {[0, 1, 2].map((k) => (
@@ -109,9 +111,9 @@ const DRAWINGS: Record<string, ReactNode> = {
   vlas: <>
     <rect {...L} x={64} y={52} width={76} height={58} rx={4} stroke={P} />
     <path {...L} d="M70 102 L92 78 L106 92 L118 80 L134 102" opacity={0.8} />
-    <circle cx={122} cy={66} r={5} fill={G} />
+    <circle cx={122} cy={66} r={5} fill={Y} />
     {Array.from({ length: 8 }, (_, i) => (
-      <rect key={i} {...L} x={160 + (i % 4) * 15} y={64 + Math.floor(i / 4) * 15} width={11} height={11} rx={2} fill={i === 2 || i === 5 ? G : "none"} fillOpacity={0.5} opacity={0.85} />
+      <rect key={i} {...L} x={160 + (i % 4) * 15} y={64 + Math.floor(i / 4) * 15} width={11} height={11} rx={2} fill={i === 2 || i === 5 ? Y : "none"} fillOpacity={0.5} opacity={0.85} />
     ))}
     <path {...L} d="M146 81 H154 M226 81 H236" opacity={0.6} />
     <path {...L} d="M252 170 H322 M287 170 V150" stroke={P} />
@@ -128,7 +130,7 @@ const DRAWINGS: Record<string, ReactNode> = {
     {[0, 1, 2, 3, 4].map((k) => <ellipse key={k} {...L} cx={232} cy={104} rx={30 + k * 28} ry={14 + k * 15} transform="rotate(-14 232 104)" opacity={0.25 + k * 0.1} />)}
     <path {...L} className="art-draw" pathLength={1} d="M100 54 L156 92 L178 62 L208 98 L216 84 L230 104" stroke={V} strokeWidth={1.6} />
     {[[100, 54], [156, 92], [178, 62], [208, 98], [216, 84]].map(([x, y], i) => <circle key={i} cx={x} cy={y} r={3.5} fill={P} />)}
-    <g className="art-twinkle" style={{ transformOrigin: "232px 104px" }}><circle cx={232} cy={104} r={5} fill={G} /></g>
+    <g className="art-twinkle" style={{ transformOrigin: "232px 104px" }}><circle cx={232} cy={104} r={5} fill={Y} /></g>
   </>,
 
   // A square inside a square inside a square: the same step, smaller each time.

@@ -31,24 +31,24 @@ export default async function Entry({ params }: PageProps<"/explore/[slug]">) {
 
   return (
     <Shell at="explore">
-      <header className="lapis-ground grain relative overflow-hidden">
+      <header className="paper-ground grain relative overflow-hidden">
         <div className="relative mx-auto grid max-w-[84rem] items-center gap-10 px-5 pt-32 pb-20 sm:px-10 sm:pt-40 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
           <div>
-            <nav aria-label="Breadcrumb" className="flex gap-2 text-[15px] text-bone/70">
+            <nav aria-label="Breadcrumb" className="flex gap-2 text-[15px] text-navy/70">
               <Link href="/explore" className="corner-link">{copy.explore.back}</Link>
               <span aria-hidden>/</span>
               <Link href={`/explore?subject=${entry.subject}`} className="corner-link">{subject}</Link>
             </nav>
             <h1 className="out-rise mt-6 font-display text-[clamp(2.6rem,5.4vw,4.6rem)] leading-[1.02] font-normal tracking-[-0.01em] text-balance">{entry.title}</h1>
-            <p className="mt-5 max-w-xl font-display text-[21px] leading-snug text-bone/80">{entry.about}</p>
-            <p className="mt-5 max-w-xl text-[15px] text-bone/65"><span className="text-gold-pale">{copy.explore.audience}.</span> {entry.audience}</p>
+            <p className="mt-5 max-w-xl font-display text-[21px] leading-snug text-navy/80">{entry.about}</p>
+            <p className="mt-5 max-w-xl text-[15px] text-navy/65"><span className="text-byrne-blue">{copy.explore.audience}.</span> {entry.audience}</p>
             <div className="mt-9">
               {mine
-                ? <Link href={`/courses/${mine}`} className="leaf inline-flex h-12 items-center rounded-full px-7 text-[16px] font-semibold text-night">{copy.explore.open}</Link>
+                ? <Link href={`/courses/${mine}`} className="leaf inline-flex h-12 items-center rounded-full px-7 text-[16px] font-semibold text-navy">{copy.explore.open}</Link>
                 : ready
                   ? <AddButton slug={entry.slug} />
                   : <>
-                      <p className="max-w-lg text-[16px] leading-relaxed text-bone/70">{copy.explore.notYetBody}</p>
+                      <p className="max-w-lg text-[16px] leading-relaxed text-navy/70">{copy.explore.notYetBody}</p>
                       <div className="mt-5 flex flex-wrap items-center gap-x-7 gap-y-4">
                         <PlanButton topic={entry.title} />
                         <Link href="/courses#import" className="corner-link text-[16px]">{copy.explore.importOwn}</Link>
@@ -62,7 +62,7 @@ export default async function Entry({ params }: PageProps<"/explore/[slug]">) {
         </div>
       </header>
 
-      <main className="bg-night">
+      <main className="bg-paper">
         <div className="mx-auto max-w-[84rem] px-5 py-20 sm:px-10">
           <section aria-labelledby="slides">
             <h2 id="slides" className="font-display text-[34px] leading-tight">{ready ? copy.explore.itsSlides : copy.explore.plan}</h2>
@@ -70,10 +70,10 @@ export default async function Entry({ params }: PageProps<"/explore/[slug]">) {
               {entry.topics.map((t, i) => (
                 <li key={i}>
                   {ready
-                    ? <SlideStill id={null} title={t} n={i + 1} className="rounded-[10px] shadow-[0_24px_50px_-24px_rgb(0_0_0/0.8)]" />
-                    : <span className="flex aspect-video flex-col justify-between rounded-[10px] border border-dashed border-bone/20 p-4 font-display text-[17px] leading-snug text-bone/60">
+                    ? <SlideStill id={null} title={t} n={i + 1} className="rounded-[10px] shadow-[0_24px_50px_-24px_rgb(21_24_58/0.3)]" />
+                    : <span className="flex aspect-video flex-col justify-between rounded-[10px] border border-dashed border-navy/20 p-4 font-display text-[17px] leading-snug text-navy/65">
                         <span className="line-clamp-3">{t}</span>
-                        <span className="self-end text-[13px] italic text-bone/40">{i + 1}</span>
+                        <span className="self-end text-[13px] italic text-navy/65">{i + 1}</span>
                       </span>}
                 </li>
               ))}

@@ -87,48 +87,48 @@ export function Search({ query: given, onQuery, className, size = "big" }: {
   const big = size === "big";
   return (
     <div ref={wrap} className={cx("relative", className)}>
-      <div className={cx("search-box group/box relative flex items-center rounded-full bg-bone text-night shadow-[0_24px_70px_rgb(0_0_0/0.45)] transition-shadow duration-300 focus-within:shadow-[0_0_0_4px_rgb(226_182_92/0.45),0_24px_70px_rgb(0_0_0/0.5)]",
+      <div className={cx("search-box group/box relative flex items-center rounded-full bg-paper-raised text-navy shadow-[0_0_0_1px_rgb(21_24_58/0.14),0_24px_60px_rgb(21_24_58/0.16)] transition-shadow duration-300 focus-within:shadow-[0_0_0_4px_rgb(36_89_168/0.35),0_24px_60px_rgb(21_24_58/0.18)]",
         big ? "h-[4.25rem] pr-2 pl-6" : "h-14 pr-1.5 pl-5")}>
-        <Star size={big ? 20 : 17} className={cx("shrink-0 text-gold-deep transition-transform duration-700", looking && "animate-spin [animation-duration:2.4s]")} />
+        <Star size={big ? 20 : 17} className={cx("shrink-0 text-byrne-red transition-transform duration-700", looking && "animate-spin [animation-duration:2.4s]")} />
         <label htmlFor={`${ids}-q`} className="sr-only">{words.label}</label>
         <input ref={input} id={`${ids}-q`} type="search" autoComplete="off" spellCheck={false} value={query} placeholder={words.placeholder}
           role="combobox" aria-expanded={showPanel} aria-controls={`${ids}-list`} aria-autocomplete="list" aria-activedescendant={active >= 0 ? `${ids}-${active}` : undefined}
           onChange={(e) => { setQuery(e.target.value); setOpen(true); }} onFocus={() => setOpen(true)} onKeyDown={key}
           onBlur={(e) => { if (!wrap.current?.contains(e.relatedTarget as Node)) setTimeout(() => setOpen(false), 150); }}
-          className={cx("h-full min-w-0 flex-1 bg-transparent pl-4 text-night outline-none focus-visible:outline-none placeholder:text-night/45 [&::-webkit-search-cancel-button]:hidden", big ? "text-[20px]" : "text-[17px]")} />
+          className={cx("h-full min-w-0 flex-1 bg-transparent pl-4 text-navy outline-none focus-visible:outline-none placeholder:text-navy/45 [&::-webkit-search-cancel-button]:hidden", big ? "text-[20px]" : "text-[17px]")} />
         <button type="button" aria-label={words.label} onClick={() => { if (q.length >= 2) { setOpen(true); input.current?.focus(); } else input.current?.focus(); }}
-          className={cx("leaf grid shrink-0 cursor-pointer place-items-center rounded-full text-night", big ? "size-[3.25rem]" : "size-11")}>
+          className={cx("leaf grid shrink-0 cursor-pointer place-items-center rounded-full text-navy", big ? "size-[3.25rem]" : "size-11")}>
           <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M5 12 H19 M13 6 L19 12 L13 18" /></svg>
         </button>
       </div>
 
       {showPanel && (
         <div id={`${ids}-list`} role="listbox" aria-label={words.label}
-          className="out-rise absolute inset-x-0 top-[calc(100%+14px)] z-20 max-h-[min(34rem,62vh)] overflow-y-auto rounded-[22px] border border-gold/25 bg-night/[0.97] p-2.5 text-left text-bone shadow-[0_40px_90px_rgb(0_0_0/0.6)] backdrop-blur-md"
+          className="out-rise absolute inset-x-0 top-[calc(100%+14px)] z-20 max-h-[min(34rem,62vh)] overflow-y-auto rounded-[22px] border border-navy/15 bg-paper-raised/[0.97] p-2.5 text-left text-navy shadow-[0_40px_90px_rgb(21_24_58/0.22)] backdrop-blur-md"
           style={{ animationDuration: "380ms" }}>
           {!close && (
             <div className="px-4 pt-4 pb-5">
               <p className="font-display text-[27px] leading-tight">{words.nothing(q)}</p>
-              <p className="mt-2 max-w-[36rem] text-[15px] leading-relaxed text-bone/80">{words.offer}</p>
+              <p className="mt-2 max-w-[36rem] text-[15px] leading-relaxed text-navy/80">{words.offer}</p>
               <button type="button" onClick={make} disabled={plan.state === "working"}
-                className="leaf mt-5 inline-flex min-h-12 max-w-full cursor-pointer items-center gap-2.5 rounded-[26px] px-6 py-3 text-left text-[15.5px] leading-snug font-semibold text-night disabled:cursor-wait">
+                className="leaf mt-5 inline-flex min-h-12 max-w-full cursor-pointer items-center gap-2.5 rounded-[26px] px-6 py-3 text-left text-[15.5px] leading-snug font-semibold text-navy disabled:cursor-wait">
                 <Star size={15} className={cx("shrink-0", plan.state === "working" && "animate-spin [animation-duration:2s]")} />
                 <span className="line-clamp-2 [overflow-wrap:anywhere]">{plan.state === "working" ? words.making : words.make(q)}</span>
               </button>
-              {plan.state === "failed" && <p role="alert" className="mt-3 text-[14px] text-vermilion">{words.failed}</p>}
-              {plan.state === "later" && <p role="alert" className="mt-3 text-[14px] text-gold-pale">{words.notToday(whenText(plan.opensAt))}</p>}
+              {plan.state === "failed" && <p role="alert" className="mt-3 text-[14px] text-byrne-red-ink">{words.failed}</p>}
+              {plan.state === "later" && <p role="alert" className="mt-3 text-[14px] text-byrne-blue">{words.notToday(whenText(plan.opensAt))}</p>}
             </div>
           )}
           {hits.length > 0 && (
             <>
-              {!close && <p className="px-4 pt-2 pb-2 text-[13px] text-bone-dim">{words.closest}</p>}
+              {!close && <p className="px-4 pt-2 pb-2 text-[13px] text-navy-soft">{words.closest}</p>}
               <ul>
                 {hits.map((h, i) => <Row key={`${h.kind}-${h.id}`} id={`${ids}-${i}`} hit={h} active={i === active} seed={i} />)}
               </ul>
             </>
           )}
           {close && (
-            <button type="button" onClick={make} disabled={plan.state === "working"} className="mt-1 mb-1 ml-4 cursor-pointer py-2 text-[14px] text-bone-dim hover:text-gold-pale">
+            <button type="button" onClick={make} disabled={plan.state === "working"} className="mt-1 mb-1 ml-4 cursor-pointer py-2 text-[14px] text-navy-soft hover:text-byrne-blue">
               {plan.state === "working" ? words.making : words.alsoMake(q)}
             </button>
           )}
@@ -142,16 +142,16 @@ function Row({ hit, active, id, seed }: { hit: SearchHit; active: boolean; id: s
   const meta = hit.kind === "course" ? words.yours : hit.slides > 0 ? words.slides(hit.slides) : words.plan;
   return (
     <li id={id} role="option" aria-selected={active}>
-      <Link href={hit.href} className={cx("group flex items-center gap-4 rounded-[14px] p-2.5 transition-colors duration-200 hover:bg-lapis-lift", active && "bg-lapis-lift")}>
-        <span className="lapis-ground relative block h-[4.1rem] w-[6.6rem] shrink-0 overflow-hidden rounded-[9px]">
+      <Link href={hit.href} className={cx("group flex items-center gap-4 rounded-[14px] p-2.5 transition-colors duration-200 hover:bg-paper-deep", active && "bg-paper-deep")}>
+        <span className="plate relative block h-[4.1rem] w-[6.6rem] shrink-0 overflow-hidden rounded-[9px]">
           <EntryArt slug={hit.href.startsWith("/explore/") ? hit.href.slice(9) : null} subject={asSubject(hit.subject)} seed={seed} className="absolute inset-0 h-full w-full" />
         </span>
         <span className="min-w-0 flex-1">
-          <span className="block truncate font-display text-[20px] leading-tight text-bone">{hit.title}</span>
-          <span className="mt-1 block truncate text-[14px] text-bone/70">{hit.about}</span>
-          <span className="mt-1 flex items-center gap-2 text-[13px] text-gold">
+          <span className="block truncate font-display text-[20px] leading-tight text-navy">{hit.title}</span>
+          <span className="mt-1 block truncate text-[14px] text-navy/70">{hit.about}</span>
+          <span className="mt-1 flex items-center gap-2 text-[13px] text-byrne-blue">
             {asSubject(hit.subject) && <span>{copy.explore.subjects[asSubject(hit.subject)!]}</span>}
-            {asSubject(hit.subject) && <span aria-hidden className="size-1 rounded-full bg-gold/60" />}
+            {asSubject(hit.subject) && <span aria-hidden className="size-1 rounded-full bg-byrne-blue/60" />}
             <span>{meta}</span>
           </span>
         </span>

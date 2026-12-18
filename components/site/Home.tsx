@@ -9,30 +9,29 @@ import { Search } from "./Search";
 
 const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(" ");
 const LOOK_KEY = "learnease.look";
-const GROUND: Record<LookName, "dark" | "light"> = { firmament: "dark", conversation: "dark", construction: "light" };
+const DEFAULT_LOOK: LookName = "construction";
 
 // The look being compared, kept on this computer until the user picks one and the switch goes.
 const lookListeners = new Set<() => void>();
 const readLook = (): LookName => {
-  try { const v = localStorage.getItem(LOOK_KEY); return (LOOKS as readonly string[]).includes(v ?? "") ? (v as LookName) : "firmament"; } catch { return "firmament"; }
+  try { const v = localStorage.getItem(LOOK_KEY); return (LOOKS as readonly string[]).includes(v ?? "") ? (v as LookName) : DEFAULT_LOOK; } catch { return DEFAULT_LOOK; }
 };
 const setLook = (l: LookName) => { try { localStorage.setItem(LOOK_KEY, l); } catch { /* private mode */ } for (const f of lookListeners) f(); };
 const subscribe = (f: () => void) => { lookListeners.add(f); return () => { lookListeners.delete(f); }; };
 
 export function Home({ children }: { children?: ReactNode }) {
-  const look = useSyncExternalStore(subscribe, readLook, () => "firmament" as LookName);
+  const look = useSyncExternalStore(subscribe, readLook, () => DEFAULT_LOOK);
   const [query, setQuery] = useState("");
   const [focus, setFocus] = useState<Subject | null>(null);
   const typing = query.trim().length >= 2;
   const calm = useRef<HTMLDivElement>(null);
-  const light = GROUND[look] === "light";
   // The page is only the art until the fonts are in, so nothing jumps.
   const [ready, setReady] = useState(false);
   useEffect(() => { const id = requestAnimationFrame(() => setReady(true)); return () => cancelAnimationFrame(id); }, []);
 
   return (
     <>
-      <section data-ground={GROUND[look]} className={cx("relative isolate h-[100svh] min-h-[38rem] overflow-hidden", light ? "bg-[#f2f1ec] text-night" : "bg-night text-bone")}>
+      <section className="relative isolate h-[100svh] min-h-[38rem] overflow-hidden bg-paper text-navy">
         <Art look={look} focus={focus} calmRef={calm} onPick={(p) => setQuery(p.topic)} className="absolute inset-0" />
         <div className="pointer-events-none relative z-20 flex h-full flex-col items-center justify-center px-5 pb-[6vh]">
           {/* While they type, the heading steps back and the box rises, so the results have the room below it. */}
@@ -43,24 +42,23 @@ export function Home({ children }: { children?: ReactNode }) {
               {SUBJECTS.map((s) => (
                 <button key={s} type="button" onPointerEnter={() => setFocus(s)} onPointerLeave={() => setFocus(null)} onFocus={() => setFocus(s)} onBlur={() => setFocus(null)}
                   onClick={() => setQuery(copy.explore.subjects[s])}
-                  className={cx("corner-link cursor-pointer", light ? "!text-night/75 hover:!text-night" : "!text-bone/75 hover:!text-gold-pale")}>
+                  className="corner-link cursor-pointer !text-navy/75 hover:!text-navy">
                   {copy.explore.subjects[s]}
                 </button>
               ))}
             </div>
           </div>
         </div>
-        {/* The sky goes down into the night of the page below it, without a line between them. */}
-        {!light && <div aria-hidden className="pointer-events-none absolute inset-x-0 bottom-0 z-[5] h-40 bg-gradient-to-b from-transparent to-night" />}
+        {/* The art goes down into the paper of the page below it, without a line between them. */}
+        <div aria-hidden className="pointer-events-none absolute inset-x-0 bottom-0 z-[5] h-40 bg-gradient-to-b from-transparent to-paper" />
         <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 px-5 pb-5 sm:px-10 sm:pb-7">
-          <div className={cx("pointer-events-auto relative max-w-[27rem] before:absolute before:-inset-x-16 before:-inset-y-10 before:-z-10 before:rounded-full before:blur-2xl",
-            light ? "before:bg-[#f2f1ec]/85" : "before:bg-night/80")}>
-            <p className={cx("font-display text-[15px] leading-snug italic", light ? "text-night/70" : "text-bone/70")}>{copy.art.captions[look]}</p>
+          <div className="pointer-events-auto relative max-w-[27rem] before:absolute before:-inset-x-16 before:-inset-y-10 before:-z-10 before:rounded-full before:bg-paper/85 before:blur-2xl">
+            <p className="font-display text-[15px] leading-snug text-navy/75 italic">{copy.art.captions[look]}</p>
             <div role="radiogroup" aria-label={copy.art.switchLabel} className="mt-3 flex gap-5 text-[13.5px]">
               {LOOKS.map((l) => (
                 <button key={l} type="button" role="radio" aria-checked={look === l} onClick={() => setLook(l)}
                   aria-current={look === l ? "page" : undefined}
-                  className={cx("corner-link cursor-pointer", light ? "!text-night/80" : "!text-bone/80")}>
+                  className="corner-link cursor-pointer !text-navy/80">
                   {copy.art.looks[l]}
                 </button>
               ))}

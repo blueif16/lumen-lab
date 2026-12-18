@@ -47,7 +47,7 @@ export default async function Landing() {
   await connection(); // your courses, and which catalog courses are already yours, are read for each visit
   const added = addedFromCatalog(await viewerId());
   return (
-    <Shell at="about" tone="day">
+    <Shell at="about">
       <main>
         {/* The hero: what it is, then the thing itself. */}
         <section data-ground="light" className="relative pt-28 pb-20 sm:pt-36 sm:pb-28">
@@ -135,7 +135,7 @@ export default async function Landing() {
             </div>
             <div className="relative">
               <span aria-hidden className="absolute -top-9 right-10 z-10"><Mascot face="pleased" side="left" size={44} /></span>
-              <div className="deck-stack mr-[18px] mb-[18px]"><NewCourse tone="day" /></div>
+              <div className="deck-stack mr-[18px] mb-[18px]"><NewCourse tone="board" /></div>
             </div>
           </div>
         </Part>

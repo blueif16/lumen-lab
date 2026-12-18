@@ -7,6 +7,7 @@ import type { Subject } from "@/lib/catalog";
 import { construction } from "./construction";
 import { conversation } from "./conversation";
 import { firmament } from "./firmament";
+import { readPalette } from "./palette";
 import type { Look, LookName, Piece, Scene } from "./types";
 
 const MAKE: Record<LookName, () => Look> = { firmament, conversation, construction };
@@ -31,6 +32,7 @@ export function Art({ look, focus, calmRef, onPick, className }: {
     if (!el) return;
     const ctx = el.getContext("2d");
     if (!ctx) return;
+    readPalette(); // the colours are the outside tokens in app/globals.css
     const art = MAKE[look]();
     const serif = getComputedStyle(document.documentElement).getPropertyValue("--font-display").trim() || "Georgia, serif";
     const scene: Scene = { w: 1, h: 1, px: NaN, py: NaN, focus: null, hovered: null, calm: { x: 0, y: 0, rx: 1, ry: 1 }, phone: false, serif };
@@ -156,9 +158,9 @@ export function Art({ look, focus, calmRef, onPick, className }: {
       <canvas ref={canvas} aria-hidden className="absolute inset-0 h-full w-full touch-pan-y select-none" style={{ cursor: "grab" }} />
       <div ref={label} aria-hidden className="pointer-events-none absolute top-0 left-0 z-10 w-[17rem]" style={{ opacity: shown ? 1 : 0, transition: "opacity 220ms ease" }}>
         {shown && (
-          <div key={shown.id} className="out-fade rounded-xl border border-gold/30 bg-night/85 px-4 py-3 shadow-[0_18px_50px_rgb(0_0_0/0.45)] backdrop-blur-sm" style={{ animationDuration: "260ms" }}>
-            <p className="font-display text-[19px] leading-snug text-gold-pale">{shown.title}</p>
-            <p className="mt-1 text-[13.5px] leading-relaxed text-bone/85">{shown.note}</p>
+          <div key={shown.id} className="out-fade rounded-xl border border-navy/15 bg-paper-raised/90 px-4 py-3 shadow-[0_18px_50px_rgb(21_24_58/0.18)] backdrop-blur-sm" style={{ animationDuration: "260ms" }}>
+            <p className="font-display text-[19px] leading-snug text-navy">{shown.title}</p>
+            <p className="mt-1 text-[13.5px] leading-relaxed text-navy-soft">{shown.note}</p>
           </div>
         )}
       </div>

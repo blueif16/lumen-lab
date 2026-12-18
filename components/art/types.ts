@@ -28,8 +28,6 @@ export interface Scene {
 }
 
 export interface Look {
-  /** Light or dark ground: the page's words take the other. */
-  ground: "dark" | "light";
   resize(s: Scene): void;
   /** t counts up in seconds and stops while the art is hidden, so nothing jumps when it comes back. */
   draw(ctx: CanvasRenderingContext2D, s: Scene, t: number, dt: number): void;

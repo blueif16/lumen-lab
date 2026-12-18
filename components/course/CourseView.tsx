@@ -65,12 +65,12 @@ export function CourseView({ initial, progress, subject, catalog = null }: { ini
 
   return (
     <div>
-      <header className="lapis-ground grain relative overflow-hidden">
+      <header className="paper-ground grain relative overflow-hidden">
         <div className="relative mx-auto grid max-w-[90rem] lg:min-h-[min(40rem,78svh)] items-center gap-10 px-5 pt-28 pb-16 sm:px-10 lg:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)]">
           <div className="out-rise" style={{ animationDuration: "900ms" }}>
-            <Link href="/courses" className="corner-link text-[15px] text-bone/80">{words.back}</Link>
+            <Link href="/courses" className="corner-link text-[15px] text-navy/80">{words.back}</Link>
             <h1 className="mt-6 font-display text-[clamp(2.6rem,5.4vw,4.8rem)] leading-[1.02] tracking-[-0.01em] text-balance [overflow-wrap:anywhere]">{course.title}</h1>
-            <p className="mt-5 max-w-xl font-display text-[21px] leading-snug text-bone/80">
+            <p className="mt-5 max-w-xl font-display text-[21px] leading-snug text-navy/80">
               {isMap ? (map.status === "planning" ? map.progress?.note ?? words.planning : map.status === "failed" ? map.error ?? words.planFailed : words.planned(map.units.length, map.sources.length)) : slides.length ? words.finished(progress.done.length, slides.length) : ""}
             </p>
             {!isMap && slides.length > 0 && <Line items={slides.map((s) => ({ key: s.id, state: done.has(s.id) ? "done" : progress.started.includes(s.id) ? "started" : "todo", here: progress.at?.slideId === s.id }))} />}
@@ -78,12 +78,12 @@ export function CourseView({ initial, progress, subject, catalog = null }: { ini
             {!isMap && map !== undefined && slides.length > 0 && (
               <div className="mt-9 flex flex-wrap items-center gap-x-7 gap-y-3">
                 <button type="button" disabled={!ready || start === "starting"} onClick={() => study()}
-                  className="leaf h-[3.25rem] cursor-pointer rounded-full px-7 text-[16px] font-semibold text-night disabled:cursor-default disabled:opacity-50">
+                  className="leaf h-[3.25rem] cursor-pointer rounded-full px-7 text-[16px] font-semibold text-navy disabled:cursor-default disabled:opacity-50">
                   {start === "starting" ? words.starting : lastSession ? words.keepStudying : words.start}
                 </button>
                 {lastSession && ready && <button type="button" onClick={() => study(true)} className="corner-link cursor-pointer text-[15px]">{words.startNew}</button>}
-                {!ready && <p className="text-[15px] text-bone/70">{words.notReady}</p>}
-                {start === "failed" && <p role="alert" className="w-full text-[15px] text-vermilion">{words.startFailed}</p>}
+                {!ready && <p className="text-[15px] text-navy/70">{words.notReady}</p>}
+                {start === "failed" && <p role="alert" className="w-full text-[15px] text-byrne-red-ink">{words.startFailed}</p>}
               </div>
             )}
           </div>
@@ -120,13 +120,13 @@ function Gallery({ detail, progress, onAdded }: { detail: CourseDetail; progress
             <li key={s.id} className="out-rise" style={{ animationDelay: `${Math.min(i, 12) * 45}ms`, animationDuration: "700ms" }}>
               <div className={cx("relative transition-transform duration-500 hover:-translate-y-1", s.status === "failed" && "opacity-60")}>
                 <SlideStill id={s.status === "ready" ? s.id : null} title={s.title || copy.home.status[s.status]} done={done.has(s.id)} here={here}
-                  className={cx("shadow-[0_18px_40px_rgb(0_0_0/0.35)]", s.status !== "ready" && "!bg-bone/80")} />
-                {s.status !== "ready" && s.status !== "failed" && <span aria-hidden className={cx("absolute bottom-0 left-0 h-[3px] rounded-full bg-gold transition-[width] duration-700", STATUS_LINE[s.status])} />}
+                  className={cx("shadow-[0_18px_40px_rgb(21_24_58/0.16)]", s.status !== "ready" && "!bg-paper-raised/80")} />
+                {s.status !== "ready" && s.status !== "failed" && <span aria-hidden className={cx("absolute bottom-0 left-0 h-[3px] rounded-full bg-byrne-blue transition-[width] duration-700", STATUS_LINE[s.status])} />}
               </div>
               <p className="mt-3 flex items-baseline gap-3 text-[15px]">
-                <span className="font-display text-[17px] text-gold italic">{s.order}</span>
-                <span className="min-w-0 flex-1 truncate text-bone/85">{s.status === "ready" ? s.title : copy.home.status[s.status]}</span>
-                {here && <span className="shrink-0 text-[13px] text-gold-pale">{words.stoppedHere}</span>}
+                <span className="font-display text-[17px] text-byrne-blue italic">{s.order}</span>
+                <span className="min-w-0 flex-1 truncate text-navy/85">{s.status === "ready" ? s.title : copy.home.status[s.status]}</span>
+                {here && <span className="shrink-0 text-[13px] text-byrne-blue">{words.stoppedHere}</span>}
               </p>
             </li>
           );
@@ -162,14 +162,14 @@ function AddSlides({ courseId, big, onAdded }: { courseId: string; big: boolean;
       <label onDragEnter={(e) => { if (has(e)) { e.preventDefault(); depth.current++; setOver(true); } }} onDragOver={(e) => { if (has(e)) e.preventDefault(); }}
         onDragLeave={(e) => { if (has(e) && --depth.current <= 0) { depth.current = 0; setOver(false); } }}
         onDrop={(e) => { if (!has(e)) return; e.preventDefault(); depth.current = 0; setOver(false); void add([...e.dataTransfer.files]); }}
-        className={cx("flex aspect-video cursor-pointer flex-col justify-center gap-2 rounded-[8px] border-[1.5px] border-dashed p-6 transition-colors duration-300 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-gold",
-          over ? "border-gold bg-gold/10" : "border-bone/25 hover:border-gold/70", big && "p-10")}>
+        className={cx("flex aspect-video cursor-pointer flex-col justify-center gap-2 rounded-[8px] border-[1.5px] border-dashed p-6 transition-colors duration-300 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-byrne-blue",
+          over ? "border-byrne-blue bg-byrne-yellow/15" : "border-navy/25 hover:border-byrne-blue/70", big && "p-10")}>
         <span className={cx("font-display", big ? "text-[30px]" : "text-[22px]")}>{state.busy ? words.uploading : words.addSlides}</span>
-        <span className="text-[14px] leading-snug text-bone/65">{words.dropHint}</span>
+        <span className="text-[14px] leading-snug text-navy/65">{words.dropHint}</span>
         <input type="file" multiple accept=".pptx,.html,.htm" disabled={state.busy} className="sr-only"
           onChange={(e) => { const files = [...(e.target.files ?? [])]; e.target.value = ""; void add(files); }} />
       </label>
-      <div role="alert" className="mt-3 space-y-1 text-[14px] text-vermilion empty:hidden">
+      <div role="alert" className="mt-3 space-y-1 text-[14px] text-byrne-red-ink empty:hidden">
         {state.failed && <p>{copy.home.uploadFailed}</p>}
         {state.skipped.map((n, i) => <p key={i} className="[overflow-wrap:anywhere]">{copy.home.badFile(n)}</p>)}
       </div>
@@ -177,7 +177,7 @@ function AddSlides({ courseId, big, onAdded }: { courseId: string; big: boolean;
   );
 }
 
-/** A course map: its units in order down a gold line, the first made, the rest opening a day apart. */
+/** A course map: its units in order down a blue line, the first made, the rest opening a day apart. */
 function Roadmap({ map, titleOf, done, onStudy, onChanged, starting }: {
   map: CourseMap; titleOf: Map<string, string>; done: Set<string>; onStudy: () => void; onChanged: () => void; starting: boolean;
 }) {
@@ -188,7 +188,7 @@ function Roadmap({ map, titleOf, done, onStudy, onChanged, starting }: {
   return (
     <div className="grid gap-14 lg:grid-cols-[minmax(0,1fr)_20rem]">
       <ol className="relative">
-        <span aria-hidden className="road-line absolute top-3 bottom-10 left-[15px] w-px bg-gradient-to-b from-gold via-gold/50 to-gold/10" />
+        <span aria-hidden className="road-line absolute top-3 bottom-10 left-[15px] w-px bg-gradient-to-b from-byrne-blue via-byrne-blue/50 to-byrne-blue/10" />
         {units.map((u, i) => <UnitRow key={u?.n ?? `p${i}`} unit={u} index={i} map={map} now={now} titleOf={titleOf} done={done} onStudy={onStudy} onChanged={onChanged} starting={starting} />)}
       </ol>
       <aside className="lg:sticky lg:top-10 lg:self-start">
@@ -199,8 +199,8 @@ function Roadmap({ map, titleOf, done, onStudy, onChanged, starting }: {
               <li key={s.url}><a href={s.url} target="_blank" rel="noreferrer" className="corner-link text-[15px] [overflow-wrap:anywhere]">{s.title}</a></li>
             ))}
           </ul>
-        ) : <p className="mt-3 text-[15px] leading-relaxed text-bone/65">{map.status === "failed" ? map.error ?? words.planFailed : words.sourcesNone}</p>}
-        <p className="mt-8 font-display text-[17px] leading-snug text-bone/70 italic">{words.asked(map.topic)}</p>
+        ) : <p className="mt-3 text-[15px] leading-relaxed text-navy/65">{map.status === "failed" ? map.error ?? words.planFailed : words.sourcesNone}</p>}
+        <p className="mt-8 font-display text-[17px] leading-snug text-navy/70 italic">{words.asked(map.topic)}</p>
       </aside>
     </div>
   );
@@ -215,10 +215,10 @@ function UnitRow({ unit, index, map, now, titleOf, done, onStudy, onChanged, sta
     // Planning: the shape of a unit, waiting for its words.
     return (
       <li className="out-rise relative pb-14 pl-14" style={delay}>
-        <span aria-hidden className="absolute top-1 left-0 grid size-8 place-items-center rounded-full border border-gold/50 bg-night"><span className="size-2 animate-pulse rounded-full bg-gold/70" /></span>
-        <span className="block h-4 w-20 animate-pulse rounded bg-bone/10" />
-        <span className="mt-3 block h-8 w-[min(28rem,80%)] animate-pulse rounded bg-bone/10" />
-        <span className="mt-6 flex gap-3">{[0, 1, 2, 3].map((k) => <span key={k} className="aspect-video w-36 rounded-[6px] border border-dashed border-bone/15" />)}</span>
+        <span aria-hidden className="absolute top-1 left-0 grid size-8 place-items-center rounded-full border border-byrne-blue/50 bg-paper"><span className="size-2 animate-pulse rounded-full bg-byrne-blue/70" /></span>
+        <span className="block h-4 w-20 animate-pulse rounded bg-navy/10" />
+        <span className="mt-3 block h-8 w-[min(28rem,80%)] animate-pulse rounded bg-navy/10" />
+        <span className="mt-6 flex gap-3">{[0, 1, 2, 3].map((k) => <span key={k} className="aspect-video w-36 rounded-[6px] border border-dashed border-navy/15" />)}</span>
       </li>
     );
   }
@@ -234,24 +234,24 @@ function UnitRow({ unit, index, map, now, titleOf, done, onStudy, onChanged, sta
   return (
     <li className="out-rise relative pb-16 pl-14" style={delay}>
       <span aria-hidden className={cx("absolute top-0.5 left-0 grid size-8 place-items-center rounded-full",
-        unit.status === "ready" ? "bg-gold text-night" : unit.status === "making" ? "border border-gold bg-night text-gold" : unit.status === "failed" ? "border border-vermilion bg-night text-vermilion" : "border border-bone/25 bg-night text-bone/50")}>
+        unit.status === "ready" ? "bg-byrne-yellow text-navy" : unit.status === "making" ? "border border-byrne-blue bg-paper text-byrne-blue" : unit.status === "failed" ? "border border-byrne-red bg-paper text-byrne-red-ink" : "border border-navy/25 bg-paper text-navy/65")}>
         {unit.status === "making" ? <Star size={15} className="animate-spin [animation-duration:3s]" /> : unit.status === "ready" ? <Star size={15} /> : locked ? <Lock /> : <span className="text-[13px]">{unit.n}</span>}
       </span>
-      <p className={cx("text-[14px]", unit.status === "ready" ? "text-gold" : "text-bone/60")}>
+      <p className={cx("text-[14px]", unit.status === "ready" ? "text-byrne-blue" : "text-navy/65")}>
         {words.unit(unit.n)}
-        {unit.status === "making" && <span className="ml-3 text-gold">{words.making}</span>}
+        {unit.status === "making" && <span className="ml-3 text-byrne-blue">{words.making}</span>}
       </p>
-      <h3 className={cx("mt-1 font-display text-[clamp(1.6rem,2.6vw,2.2rem)] leading-tight", locked ? "text-bone/60" : "text-bone")}>{unit.title}</h3>
-      <p className={cx("mt-2 max-w-2xl text-[16px] leading-relaxed", locked ? "text-bone/45" : "text-bone/75")}>{unit.about}</p>
+      <h3 className={cx("mt-1 font-display text-[clamp(1.6rem,2.6vw,2.2rem)] leading-tight", locked ? "text-navy/65" : "text-navy")}>{unit.title}</h3>
+      <p className={cx("mt-2 max-w-2xl text-[16px] leading-relaxed", locked ? "text-navy/65" : "text-navy/75")}>{unit.about}</p>
 
       {locked ? (
         // A unit that isn't made yet: what it will cover, quietly.
         <ol className="mt-5 flex max-w-3xl flex-wrap gap-2">
-          {unit.sections.map((sec, i) => <li key={i} className="rounded-full border border-bone/12 px-3 py-1 text-[13.5px] text-bone/50">{sec}</li>)}
+          {unit.sections.map((sec, i) => <li key={i} className="rounded-full border border-navy/12 px-3 py-1 text-[13.5px] text-navy/65">{sec}</li>)}
         </ol>
       ) : unit.status === "ready" && unit.slideIds.length > 0 ? (
         <ul className="mt-6 grid max-w-4xl grid-cols-[repeat(auto-fill,minmax(min(100%,11rem),1fr))] gap-4">
-          {unit.slideIds.map((id, i) => <li key={id}><SlideStill id={id} title={titleOf.get(id) ?? unit.sections[i] ?? ""} n={i + 1} done={done.has(id)} className="shadow-[0_14px_34px_rgb(0_0_0/0.35)]" /></li>)}
+          {unit.slideIds.map((id, i) => <li key={id}><SlideStill id={id} title={titleOf.get(id) ?? unit.sections[i] ?? ""} n={i + 1} done={done.has(id)} className="shadow-[0_14px_34px_rgb(21_24_58/0.16)]" /></li>)}
         </ul>
       ) : (
         <ul className="mt-6 grid max-w-4xl grid-cols-[repeat(auto-fill,minmax(min(100%,8.75rem),1fr))] gap-3">
@@ -259,7 +259,7 @@ function UnitRow({ unit, index, map, now, titleOf, done, onStudy, onChanged, sta
             const filled = unit.status === "ready" || (unit.status === "making" && i < Math.floor((unit.progress?.done ?? 0) * unit.sections.length));
             return (
               <li key={i} className={cx("flex aspect-video flex-col justify-between rounded-[6px] p-3 text-[13px] leading-snug transition-colors duration-700",
-                filled ? "bg-bone text-night" : unit.status === "making" ? "border border-dashed border-gold/45 text-bone/75" : "border border-dashed border-bone/15 text-bone/45")}>
+                filled ? "bg-paper-raised text-navy" : unit.status === "making" ? "border border-dashed border-byrne-blue/45 text-navy/75" : "border border-dashed border-navy/15 text-navy/65")}>
                 <span className="line-clamp-3 font-display text-[15px]">{sec}</span>
                 <span className="self-end text-[12px] italic opacity-60">{i + 1}</span>
               </li>
@@ -271,25 +271,25 @@ function UnitRow({ unit, index, map, now, titleOf, done, onStudy, onChanged, sta
       <div className="mt-6 flex flex-wrap items-center gap-x-6 gap-y-2 text-[15px]">
         {unit.status === "making" && unit.progress && (
           <div className="w-full max-w-md">
-            <p className="text-bone/80">{unit.progress.note}</p>
-            <span className="mt-2 block h-[3px] overflow-hidden rounded-full bg-bone/10"><span className="block h-full rounded-full bg-gold transition-[width] duration-1000" style={{ width: `${Math.round(unit.progress.done * 100)}%` }} /></span>
+            <p className="text-navy/80">{unit.progress.note}</p>
+            <span className="mt-2 block h-[3px] overflow-hidden rounded-full bg-navy/10"><span className="block h-full rounded-full bg-byrne-blue transition-[width] duration-1000" style={{ width: `${Math.round(unit.progress.done * 100)}%` }} /></span>
           </div>
         )}
         {unit.status === "ready" && (
           <>
-            <button type="button" onClick={onStudy} disabled={starting} className="leaf h-12 cursor-pointer rounded-full px-6 text-[15.5px] font-semibold text-night disabled:opacity-60">{starting ? words.starting : words.study(unit.n)}</button>
-            {unit.slideIds.length > 0 && <span className="text-bone/65">{words.unitDone(made, unit.slideIds.length)}</span>}
+            <button type="button" onClick={onStudy} disabled={starting} className="leaf h-12 cursor-pointer rounded-full px-6 text-[15.5px] font-semibold text-navy disabled:opacity-60">{starting ? words.starting : words.study(unit.n)}</button>
+            {unit.slideIds.length > 0 && <span className="text-navy/65">{words.unitDone(made, unit.slideIds.length)}</span>}
           </>
         )}
-        {canMake && <button type="button" onClick={make} disabled={busy === "working"} className="leaf h-12 cursor-pointer rounded-full px-6 text-[15.5px] font-semibold text-night disabled:opacity-60">{busy === "working" ? words.makingNow : words.make(unit.n)}</button>}
-        {locked && <span className="flex items-center gap-2 text-bone/60">{unit.opensAt ? words.opens(whenText(unit.opensAt, now)) : words.after(unit.n - 1)}</span>}
+        {canMake && <button type="button" onClick={make} disabled={busy === "working"} className="leaf h-12 cursor-pointer rounded-full px-6 text-[15.5px] font-semibold text-navy disabled:opacity-60">{busy === "working" ? words.makingNow : words.make(unit.n)}</button>}
+        {locked && <span className="flex items-center gap-2 text-navy/65">{unit.opensAt ? words.opens(whenText(unit.opensAt, now)) : words.after(unit.n - 1)}</span>}
         {unit.status === "failed" && (
           <>
-            <span className="text-vermilion">{unit.error ?? words.failed}</span>
+            <span className="text-byrne-red-ink">{unit.error ?? words.failed}</span>
             <button type="button" onClick={make} className="corner-link cursor-pointer">{words.tryAgain}</button>
           </>
         )}
-        {typeof busy === "object" && <span role="alert" className="text-vermilion">{busy.opensAt ? words.opens(whenText(busy.opensAt, now)) : busy.error}</span>}
+        {typeof busy === "object" && <span role="alert" className="text-byrne-red-ink">{busy.opensAt ? words.opens(whenText(busy.opensAt, now)) : busy.error}</span>}
       </div>
     </li>
   );
