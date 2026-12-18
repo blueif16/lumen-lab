@@ -1,5 +1,6 @@
 "use client";
 // Drawing on the slide. The pen works on a layer above it, so nothing in the slide moves or reacts meanwhile.
+import "@/components/decor/decor.css";
 import { useEffect, useEffectEvent, useRef, useState, type PointerEvent } from "react";
 import { copy } from "@/lib/copy";
 import { inkPath, tidyStroke } from "@/lib/ink";
@@ -75,7 +76,7 @@ export function Pen({ stage, strokes, onStroke, onPause, onUndo, onDone }: Props
         onMouseDown={(e) => e.preventDefault()}
         onPointerMove={(e) => { if (drawing) add(e); }}
         onPointerUp={end} onPointerCancel={end} />
-      <div className="card-in absolute bottom-3 left-1/2 z-20 flex h-11 -translate-x-1/2 items-center gap-1 whitespace-nowrap rounded-card bg-card pl-4 pr-1.5 text-sm text-ink shadow-card">
+      <div className="tile card-in absolute bottom-3 left-1/2 z-20 flex h-11 -translate-x-1/2 items-center gap-1 whitespace-nowrap pl-4 pr-1.5 text-sm text-ink">
         {strokes.length
           ? <button type="button" onClick={onUndo} className="-ml-2 flex h-8 cursor-pointer items-center gap-2 rounded-md px-2.5 font-medium hover:bg-soft"><Icon name="undo" size={16} />{copy.pen.undo}</button>
           : <p className="pr-2">{copy.pen.hint}</p>}

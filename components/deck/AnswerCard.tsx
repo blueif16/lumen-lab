@@ -5,13 +5,13 @@ import { AnotherWay } from "@/components/guide/AnotherWay";
 import { resultOf } from "@/components/guide/ways";
 import { smallButton, words } from "@/components/guide/words";
 import { copy } from "@/lib/copy";
-import { outcome, useStore, type Exchange, type SessionStore } from "@/lib/client/session-store";
+import { outcome, useStore, type Exchange, type Outcome, type SessionStore } from "@/lib/client/session-store";
 import type { Answer } from "@/lib/types";
 import { Beside } from "./Beside";
 import { followEnd } from "./follow";
 import { Markdown } from "./Markdown";
 import { isWorking, SlideCards, StatusLine } from "./PlanStatus";
-import { OutputIcon } from "./OutputIcon";
+import { OutputIcon, TONE } from "./OutputIcon";
 import type { Size } from "./place";
 import { Button, CloseButton, cx, IconButton, Question } from "./ui";
 
@@ -99,6 +99,10 @@ interface CardProps {
   onClose: () => void;
 }
 
+const EDGE: Record<Outcome["state"], string> = {
+  working: "bg-you", building: "bg-you", answerReady: TONE.text.fill, shown: TONE.show.fill, slidesReady: TONE.slide.fill, failed: "bg-failed",
+};
+
 /** Beside the selection. The question, the slides and the last line stay put; only the answer scrolls. */
 export function AnswerCard({ store, stage, x, onOpen, onClose }: CardProps) {
   const spot = x.ask.selection;
@@ -113,6 +117,8 @@ export function AnswerCard({ store, stage, x, onOpen, onClose }: CardProps) {
   return (
     <Beside data-card stage={stage} bbox={x.ask.selection.bbox} width={412} reserve={300} role="region"
       aria-label={[x.ask.preset && copy.presets[x.ask.preset], x.ask.question].filter(Boolean).join(" ")}>
+      {/* Its top edge has the colour of what came back, like the tab in the margin: yellow while it's still their question. */}
+      <span aria-hidden className={cx("h-[5px] shrink-0 border-b-[1.5px] border-ink transition-colors", EDGE[outcome(x).state])} />
       <div className="flex items-start gap-2 py-2 pl-4 pr-2">
         <Question ask={x.ask} className="flex-1 py-1.5 text-ink-dim" />
         {spot.bbox && (
@@ -126,7 +132,7 @@ export function AnswerCard({ store, stage, x, onOpen, onClose }: CardProps) {
         </div>
       )}
       <SlideCards x={x} onOpen={onOpen} className="px-4 pb-3" />
-      <div className="border-t border-line px-4 py-2 empty:hidden">
+      <div className="border-t-[1.5px] border-dashed border-ink/20 px-4 py-2 empty:hidden">
         <ExchangeFooter store={store} x={x} onOpen={onOpen} />
       </div>
     </Beside>

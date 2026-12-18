@@ -1,5 +1,7 @@
 "use client";
-// A paper card laid next to what the student pointed at, with a short marker line joining the two.
+// A card laid next to what the student pointed at, with a short marker line joining the two. It's a tile on the canvas: an
+// ink edge and a flat thickness under it.
+import "@/components/decor/decor.css";
 import { useLayoutEffect, useRef, useState, type ComponentProps } from "react";
 import type { BBox } from "@/lib/types";
 import { fitCanvas, onStage, placeCard, type Placement, type Size } from "./place";
@@ -51,7 +53,7 @@ export function Beside({ stage, bbox, width, reserve, className, children, ...pr
     <>
       {place?.clear && bbox && <Tether stage={stage} bbox={bbox} place={place} width={w} />}
       <div {...props} ref={ref}
-        className={cx("absolute z-20 flex flex-col overflow-hidden rounded-card bg-card text-ink shadow-card", className)}
+        className={cx("tile absolute z-20 flex flex-col overflow-hidden text-ink", className)}
         // Not visibility: a hidden text box can't take the focus.
         style={{ width: w, left: place?.x ?? 0, top: place?.y ?? 0, maxHeight: place?.maxHeight, opacity: place ? undefined : 0 }}>
         {children}

@@ -2,14 +2,16 @@
 // Everything asked on this slide so far. Opens from the tray; picking one puts its card back beside the selection.
 import { copy } from "@/lib/copy";
 import { outputKinds, type Exchange } from "@/lib/client/session-store";
+import "@/components/decor/decor.css";
 import { OutputIcon, TONE } from "./OutputIcon";
 import { aboutWhat, Question } from "./ui";
 
 export function Answers({ list, onPick }: { list: Exchange[]; onPick: (key: string) => void }) {
   return (
     <div role="region" aria-label={copy.tree.answers(list.length)}
-      className="card-in absolute bottom-3 right-3 z-20 max-h-[calc(100%-24px)] w-[min(340px,calc(100%-24px))] overflow-y-auto rounded-card bg-card p-1.5 text-ink shadow-card">
-      <ul>
+      className="tile card-in absolute bottom-3 right-3 z-20 max-h-[calc(100%-24px)] w-[min(340px,calc(100%-24px))] overflow-y-auto p-1.5 text-ink">
+      {/* Split by his dashed path, like the chat. */}
+      <ul className="divide-y-[1.5px] divide-dashed divide-ink/15">
         {list.map((x) => {
           const about = aboutWhat(x.ask.selection);
           return (

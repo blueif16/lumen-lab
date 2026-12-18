@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { copy } from "@/lib/copy";
 import type { CallBar, SessionSpeed, Spread } from "@/lib/speed";
+import "@/components/decor/decor.css";
 import { CloseButton, cx } from "./ui";
 
 const REFRESH_MS = 1000;
@@ -37,7 +38,7 @@ export function SpeedOverlay({ sessionId, onClose }: { sessionId: string; onClos
   }, [sessionId]);
 
   return (
-    <aside aria-label={t.title} className="absolute bottom-0 left-0 z-30 w-[min(100%,36rem)] rounded-card bg-card p-4 text-sm shadow-card">
+    <aside aria-label={t.title} className="tile absolute bottom-1 left-1 z-30 w-[min(calc(100%-8px),36rem)] p-4 text-sm">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <h2 className="font-semibold">{t.question}</h2>
