@@ -1,0 +1,68 @@
+/* The pages around the slides. Decoration is drawn from the product's own world (paper, slides, his paths, keys) in ink at a
+   low opacity, so the five meaning colours keep their meaning. docs/design/landing.md says where this goes past earlier rules. */
+
+/* Paper: the dot grid a slide sits on. */
+.paper {
+  background-color: var(--color-ground);
+  background-image: radial-gradient(rgb(29 35 80 / 0.14) 1.1px, transparent 1.4px);
+  background-size: 22px 22px;
+}
+.paper-on-colour {
+  background-image: radial-gradient(rgb(29 35 80 / 0.16) 1.1px, transparent 1.4px);
+  background-size: 14px 14px;
+}
+/* Ruled: the lines of a notebook page, very faint. */
+.ruled {
+  background-color: var(--color-card);
+  background-image: repeating-linear-gradient(to bottom, transparent 0 31px, rgb(29 35 80 / 0.05) 31px 32px);
+}
+/* Not made yet: thin diagonal hatching, always inside a dashed outline. */
+.hatch { background-image: repeating-linear-gradient(135deg, rgb(29 35 80 / 0.09) 0 1px, transparent 1px 7px); }
+.hatch-light { background-image: repeating-linear-gradient(135deg, rgb(255 255 255 / 0.55) 0 1.2px, transparent 1.2px 6px); }
+
+/* A key on a keyboard. */
+.keycap {
+  display: inline-grid; place-items: center; min-width: 2rem; height: 2rem; padding: 0 0.55rem;
+  border: 1.5px solid var(--color-ink); border-bottom-width: 4px; border-radius: 7px;
+  background: var(--color-card); font-weight: 600; font-size: 15px; line-height: 1; color: var(--color-ink);
+}
+
+/* The live deck: a stack of slides, the top one framed in ink. */
+.deck-stack { position: relative; }
+.deck-stack::before, .deck-stack::after {
+  content: ""; position: absolute; inset: 0; border: 2px solid var(--color-ink); border-radius: 14px; background: var(--color-card);
+}
+.deck-stack::before { transform: translate(18px, 18px); opacity: 0.35; }
+.deck-stack::after { transform: translate(9px, 9px); opacity: 0.7; }
+.deck-stack > * { position: relative; z-index: 1; }
+
+/* A scene plays while it's on screen (data-play is set by the page) and waits where it is otherwise. */
+.scene:not([data-play]) * { animation-play-state: paused !important; }
+
+@keyframes site-fade { from { opacity: 0; } }
+@keyframes site-draw { from { stroke-dashoffset: 1; } }
+.site-draw { stroke-dasharray: 1; animation: site-draw 500ms ease-out both; }
+.site-fade { animation: site-fade 300ms ease-out both; }
+
+/* Words appear line by line, as in his bubble. */
+@property --site-shown { syntax: "<percentage>"; inherits: false; initial-value: 100%; }
+@keyframes site-reveal { from { --site-shown: 0%; } }
+.site-words { mask-image: linear-gradient(to bottom, #000 var(--site-shown), transparent calc(var(--site-shown) + 1.4em)); animation: site-reveal 700ms linear both; }
+
+/* Typing, a character at a time. */
+@keyframes site-type { from { width: 0; } }
+.site-type { display: inline-block; overflow: hidden; white-space: nowrap; vertical-align: bottom; animation: site-type var(--type, 1.6s) steps(var(--chars, 30)) both; }
+
+/* The import: each slide outline fills in after the one before. */
+@keyframes site-fill { 0%, 8% { background: transparent; border-style: dashed; } 30%, 100% { background: var(--color-card); border-style: solid; } }
+@keyframes site-bar { 0% { width: 0; opacity: 1; } 28% { width: 100%; opacity: 1; } 32%, 100% { width: 100%; opacity: 0; } }
+.site-fill { animation: site-fill 5.6s ease-out infinite; animation-delay: calc(var(--i) * 420ms); }
+.site-bar { animation: site-bar 5.6s ease-out infinite; animation-delay: calc(var(--i) * 420ms); }
+@keyframes site-drop { 0% { transform: translateY(-36px); opacity: 0; } 12%, 70% { transform: none; opacity: 1; } 85%, 100% { transform: translateY(8px); opacity: 0; } }
+.site-drop { animation: site-drop 5.6s ease-out infinite; }
+
+/* Listening: three bars that rise and fall. */
+@keyframes site-wave { 0%, 100% { transform: scaleY(0.35); } 50% { transform: scaleY(1); } }
+.site-wave > span { transform-origin: 50% 50%; animation: site-wave 900ms ease-in-out infinite; }
+.site-wave > span:nth-child(2) { animation-delay: 150ms; }
+.site-wave > span:nth-child(3) { animation-delay: 300ms; }

@@ -9,6 +9,10 @@ export interface CourseListItem extends Course {
   slideCount: number;
   /** See CourseDetail.ready. */
   ready: boolean;
+  /** The catalog entry it came from, if any. */
+  catalog: string | null;
+  /** Slide titles, for drawing the cover. */
+  titles: string[];
 }
 
 const asCourse = ({ id, title, latestPackVersion }: typeof courses.$inferSelect): Course => ({ id, title, latestPackVersion });
@@ -17,15 +21,15 @@ const isReady = (course: Course, all: { status: string }[]) =>
 
 export function listCourses(): CourseListItem[] {
   resumeIngestion();
-  const rows = db.select({ courseId: slides.courseId, status: slides.status }).from(slides).all();
+  const rows = db.select({ courseId: slides.courseId, status: slides.status, title: slides.title }).from(slides).orderBy(asc(slides.order)).all();
   return db.select().from(courses).orderBy(desc(courses.createdAt)).all().map((row) => {
     const own = rows.filter((s) => s.courseId === row.id);
-    return { ...asCourse(row), slideCount: own.length, ready: isReady(asCourse(row), own) };
+    return { ...asCourse(row), slideCount: own.length, ready: isReady(asCourse(row), own), catalog: row.catalog ?? null, titles: own.map((s) => s.title) };
   });
 }
 
-export function createCourse(title: string): Course {
-  const row = { id: newId("c"), title, latestPackVersion: 0, createdAt: Date.now() };
+export function createCourse(title: string, catalog: string | null = null): Course {
+  const row = { id: newId("c"), title, latestPackVersion: 0, createdAt: Date.now(), catalog };
   db.insert(courses).values(row).run();
   return asCourse(row);
 }
