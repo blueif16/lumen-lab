@@ -43,7 +43,7 @@ export function Deck({ sessionId }: { sessionId: string }) {
   // The canvas and a sheet that isn't there yet, the size the slide will have.
   return (
     <main className="decor-dots grid h-dvh place-items-center p-10" aria-busy={!failed}>
-      <PendingSheet edge={failed ? "outline-2 outline-failed-ink/70" : undefined}
+      <PendingSheet edge={failed ? "border-2 border-failed" : undefined}
         className="aspect-video w-[min(100%,calc((100dvh-80px)*16/9),1100px)]">
         <div className="grid size-full place-content-center justify-items-center gap-5 px-8 text-center">
           {failed ? (

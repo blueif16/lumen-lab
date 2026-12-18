@@ -4,7 +4,7 @@ import { CropMarks } from "./CropMarks";
 import "./decor.css";
 
 interface Props {
-  /** Classes for its outline when it says something, like a coral one for a slide that didn't work. */
+  /** Classes for an edge drawn over it when it says something, like a coral border for a slide that didn't work. */
   edge?: string;
   className?: string;
   style?: CSSProperties;
@@ -16,7 +16,9 @@ export function PendingSheet({ edge, className, style, children }: Props) {
   return (
     <div className={`relative ${className ?? ""}`} style={style}>
       <CropMarks targets />
-      <div className={`decor-hatch sheet absolute inset-0 rounded-[3px] bg-card ${edge ?? ""}`} />
+      <div className="decor-hatch sheet absolute inset-0 rounded-[3px] bg-card" />
+      {/* Its own layer: the sheet's hairline would win over an outline on the sheet itself. */}
+      {edge && <div aria-hidden className={`pointer-events-none absolute inset-0 rounded-[3px] ${edge}`} />}
       <div className="relative size-full">{children}</div>
     </div>
   );
