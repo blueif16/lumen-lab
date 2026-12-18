@@ -1,11 +1,8 @@
 /* The colour of what it's saying now: its own in the lesson, blue in an answer or away from the lesson. */
 .guide { --color-track: var(--color-companion); }
 .guide[data-aside] { --color-track: var(--color-answer); }
-/*
- * These are measured right after they've been changed. With movement switched off, globals.css gives every change a moment that
- * is too short to see, and then the first look still finds the old size.
- */
-.guide [data-bubble], .guide [data-label] { transition-property: none; }
+/* These are measured right after they've been changed, so nothing about their size may take time. */
+.guide [data-label] { transition-property: none; }
 /* The marks are drawn in one go, just after the cursor has set off. Several come one after the other: --i is which one. */
 @keyframes guide-draw { from { stroke-dashoffset: 1; } }
 .guide-line { stroke-dasharray: 1; animation: guide-draw 400ms ease-out calc(180ms + var(--i, 0) * 260ms) backwards; }
@@ -13,7 +10,11 @@
 .guide-trace { animation: guide-draw 650ms ease-in-out 350ms backwards; }
 @keyframes guide-fade { from { opacity: 0; } }
 .guide-dim { animation: guide-fade 300ms ease-out; }
-.guide-words { animation: guide-fade 200ms ease-out; }
+/* Words come line by line, top to bottom, and what the step does comes after them. */
+@property --shown { syntax: "<percentage>"; inherits: false; initial-value: 100%; }
+@keyframes guide-reveal { from { --shown: 0%; } }
+.guide-words { mask-image: linear-gradient(to bottom, #000 var(--shown), transparent calc(var(--shown) + 1.6em)); animation: guide-reveal var(--reveal, 600ms) linear; }
+.guide-after { animation: guide-fade 250ms ease-out var(--reveal, 600ms) backwards; }
+.guide-trail { animation: guide-fade 250ms ease-out 300ms backwards; }
 .guide-label { animation: guide-fade 200ms ease-out calc(380ms + var(--i, 0) * 260ms) backwards; }
-.guide-words .md { font-size: inherit; line-height: 1.45; }
-@media (prefers-reduced-motion: reduce) { .guide-line, .guide-trace, .guide-dim, .guide-words, .guide-label { animation: none; } }
+.guide-step .md { font-size: inherit; line-height: 1.45; }

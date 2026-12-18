@@ -1,7 +1,7 @@
 "use client";
 // One step of any stream: what it says, what it does, and the way on. The lesson, an answer and a slide made for the student
 // all come through here.
-import type { ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import { Markdown } from "@/components/deck/Markdown";
 import { cx, Icon } from "@/components/deck/ui";
 import type { LessonStep } from "@/lib/types";
@@ -9,7 +9,10 @@ import { Arrows } from "./Around";
 import { words } from "./words";
 
 interface Props {
+  /** What it says on this page. A step longer than the bubble is cut at the ends of its sentences. */
   say: string;
+  /** The last page, which has everything else the step does. The others keep it too, hidden, so it can be measured. */
+  isLast?: boolean;
   step: LessonStep | null;
   /** What came of their tap or their pick. */
   reply: { text: string; right: boolean } | null;
@@ -18,20 +21,25 @@ interface Props {
   act: ReactNode;
 }
 
+/** How long the words take to appear, line by line. */
+export const revealMs = (say: string) => Math.round(Math.min(1600, Math.max(450, say.split(/\s+/).length * 40)));
+
 /** From top to bottom, and what comes later is always further down, so nothing that's being read moves away. */
-export function StepView({ say, step, reply, isAsking, act }: Props) {
+export function StepView({ say, isLast = true, step, reply, isAsking, act }: Props) {
   return (
-    <div className="guide-words grid gap-2 px-3.5 pt-2.5">
-      <Markdown text={say} streaming={false} />
-      {step?.added && <p data-added className="-mt-1 text-[0.82em] leading-snug text-ink-dim">{words.notInSlides(step.added)}</p>}
-      {act && <div className="text-[0.95em]">{act}</div>}
-      {isAsking && !reply && <p data-tap className="flex items-center gap-1.5 text-[0.88em] text-ink-dim"><Icon name="pointer" size={16} />{words.tapIt}</p>}
-      {reply && (
-        <div data-reply={reply.right ? "right" : "wrong"} className={cx("flex items-start gap-2 rounded-md px-2.5 py-1.5", reply.right ? "bg-slide/20" : "bg-failed/20")}>
-          <span className="mt-[0.2em]"><Icon name={reply.right ? "check" : "close"} size={17} /></span>
-          <div className="min-w-0 flex-1"><Markdown text={reply.text} streaming={false} /></div>
-        </div>
-      )}
+    <div className="guide-step grid content-start gap-2 px-3.5 pt-2.5" style={{ "--reveal": `${revealMs(say)}ms` } as CSSProperties}>
+      <div key={say} data-say className="guide-words"><Markdown text={say} streaming={false} /></div>
+      <div data-act hidden={!isLast} className="guide-after grid gap-2 empty:hidden">
+        {step?.added && <p data-added className="-mt-1 text-[0.82em] leading-snug text-ink-dim">{words.notInSlides(step.added)}</p>}
+        {act && <div className="text-[0.95em]">{act}</div>}
+        {isAsking && !reply && <p data-tap className="flex items-center gap-1.5 text-[0.88em] text-ink-dim"><Icon name="pointer" size={16} />{words.tapIt}</p>}
+        {reply && (
+          <div data-reply={reply.right ? "right" : "wrong"} className={cx("flex items-start gap-2 rounded-md px-2.5 py-1.5", reply.right ? "bg-slide/20" : "bg-failed/20")}>
+            <span className="mt-[0.2em]"><Icon name={reply.right ? "check" : "close"} size={17} /></span>
+            <div className="min-w-0 flex-1"><Markdown text={reply.text} streaming={false} /></div>
+          </div>
+        )}
+      </div>
     </div>
   );
 }

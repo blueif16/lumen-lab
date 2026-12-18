@@ -28,5 +28,6 @@ html, body { height: 100%; }
 body { background: var(--color-ground); color: var(--color-ink); font-family: var(--font-sans); }
 :focus-visible { outline: 2px solid var(--color-ink); outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+  /* Not the companion: its movement shows where to look and what comes next, so it moves for everyone. */
+  :not(.guide, .guide *), :not(.guide *)::before, :not(.guide *)::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
 }

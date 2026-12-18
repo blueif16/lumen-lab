@@ -1,7 +1,7 @@
 "use client";
 // The companion on the stage: a cursor that moves over the slide, its marks, and a bubble with everything there is to read,
 // to choose and to type. Where it stands comes from lib/lesson/loop.ts, where it fits from place.ts.
-import { useLayoutEffect, useEffect, useMemo, useRef, useState, type MouseEvent, type RefObject } from "react";
+import { Fragment, useLayoutEffect, useEffect, useMemo, useRef, useState, type MouseEvent, type RefObject } from "react";
 import { Markdown } from "@/components/deck/Markdown";
 import { fitCanvas, onStage, type Rect, type Size } from "@/components/deck/place";
 import { OutputIcon } from "@/components/deck/OutputIcon";
@@ -10,7 +10,7 @@ import { cx, Icon, Question } from "@/components/deck/ui";
 import { copy } from "@/lib/copy";
 import { isGame } from "@/lib/formats";
 import type { Talk } from "@/lib/client/talk";
-import { useStore, WHOLE_SLIDE, type Exchange, type News, type NewsLine, type SessionStore } from "@/lib/client/session-store";
+import { useStore, WHOLE_SLIDE, type Exchange, type News, type NewsLine, type Pager, type SessionStore } from "@/lib/client/session-store";
 import { aimOf, currentStep, findTarget, isAsking, replyTo, standing, stepsAt, streamOf, trackOf, upcoming, type Aim, type LoopState } from "@/lib/lesson/loop";
 import type { BBox, Face, FrameSelection, FrameTarget, Preset, TreeNode } from "@/lib/types";
 import { Act } from "./Act";
@@ -24,7 +24,9 @@ import { Dots, Rings, useTalk, You } from "./Listening";
 import { Marks, marksOf, placeOf, type Mark } from "./Marks";
 import { Mascot, tipOf } from "./Mascot";
 import { around, growBubble, mascotSize, overlap, placeGuide, placeLabels, thingAt, traceOf, type GuidePlace, type Point } from "./place";
+import { pagesOf, sentencesOf } from "./pages";
 import { StepView, Way } from "./StepView";
+import { Trail, type TrailMark } from "./Trail";
 import { ACT_LOOK, ACTION, textButton, words, wordsFor } from "./words";
 
 /** Long enough to read and decide. After that only the dot on the chat button stays, and the same words are in the chat. */
@@ -33,8 +35,11 @@ const MOVE_MS = 400;
 const TRACE_MS = { there: 350, along: 650 };
 const NOWHERE: Aim = { move: "none", at: null, to: null };
 const NO_MARKS: Mark[] = [];
-/** The box with its chips in two columns. */
+/** The box with its chips in two columns, and the most the bubble is wide. */
 const BOX_WIDTH = 436;
+/** The bubble's own size never changes while it's being read: this many lines of words, and room for buttons and the way on. */
+const LINES = 5;
+const GLIDE = "left 400ms cubic-bezier(0.3, 0, 0.2, 1), top 400ms cubic-bezier(0.3, 0, 0.2, 1)";
 /** From one line to the most it shows: the text field in AskBox, and about the same for spoken words. */
 const BOX_GROWS = 108;
 
@@ -98,6 +103,9 @@ export function Guide({ store, stage, node, nodes, talk, voice, lines, covered, 
   const flight = loop.asking ? talk.findLast((x) => x.nodeId === node.id && isWorking(x)) : undefined;
   const spotAsked = asked && asked.at === (step?.id ?? null) ? flight?.ask.selection : undefined;
   const at = spot ?? spotAsked;
+  // What it's answering stays in view, in a box of its own, from the moment they ask until Resume or their next question.
+  const answering = stream?.aside ? talk.find((x) => x.run?.eventId === stream.aside!.eventId || x.key === stream.aside!.eventId) : undefined;
+  const question = flight ?? answering;
 
   /* what it says */
 
@@ -115,7 +123,7 @@ export function Guide({ store, stage, node, nodes, talk, voice, lines, covered, 
   const [readProblem, setReadProblem] = useState(false);
   if (readProblem && listening) setReadProblem(false);
   // Heard words stay in view between letting go of the key and the question being sent, so they don't blink out.
-  const hasYou = listening || heard || (!!problem && !readProblem) || !!flight;
+  const hasYou = listening || heard || (!!problem && !readProblem) || !!question;
 
   // It waits: the buttons that come up around it are simply there.
   const noHover = useNoHover();
@@ -134,7 +142,7 @@ export function Guide({ store, stage, node, nodes, talk, voice, lines, covered, 
   const root = useRef<HTMLDivElement>(null);
   const bubble = useRef<HTMLDivElement>(null);
   const resume = useRef<HTMLButtonElement>(null);
-  const [place, setPlace] = useState<{ about: string; stage: Size; at: GuidePlace; labels: Rect[] } | null>(null);
+  const [place, setPlace] = useState<{ about: string; stage: Size; at: GuidePlace; labels: Rect[]; glide?: boolean } | null>(null);
   const placed = useRef(place);
   const [x0, y0, x1, y1] = at?.bbox ?? [];
   const drawn = useMemo(() => (says && step ? marksOf(step, loop.targets[node.id], loop.told[node.id]) : NO_MARKS), [says, step, loop.targets, loop.told, node.id]);
@@ -147,13 +155,14 @@ export function Guide({ store, stage, node, nodes, talk, voice, lines, covered, 
   const about = `${node.id} ${at?.kind === "drawing" ? "drawing" : at?.bbox ? String(at.bbox) : `${step?.id} ${aim.at?.n}`}`;
   const sentence = `${node.id} ${step?.id} ${loop.reply} ${says !== null}`;
   const slide = fitCanvas(stage);
-  // The small buttons stay on one line.
-  const usual = Math.max(bar ? 364 : 260, Math.min(460, slide.w * 0.27));
+  // One width for everything, wider only for the box with its chips. Its height doesn't change from step to step either.
+  const fontSize = Math.max(15, Math.min(20, slide.w * 0.0132));
+  const width = Math.min(stage.w - 16, spot ? BOX_WIDTH : Math.round(Math.max(340, Math.min(BOX_WIDTH, slide.w * 0.3))));
+  const height = Math.round(fontSize * 1.45 * LINES + 100);
   // It has asked for their own words. The box stays until they've answered or gone on.
   const isReply = !!says && step?.act?.type === "reply" && !spot && !loop.asking;
-  const fixed = spot ? BOX_WIDTH : isReply ? Math.max(340, usual) : null;
-  const isTyping = fixed !== null || heard;
-  const isAsked = !!flight && !!says;
+  const isTyping = !!spot || isReply || heard;
+  const isAsked = !!question && !!says;
   useLayoutEffect(() => {
     const el = bubble.current;
     const card = covered && el?.parentElement?.parentElement?.querySelector<HTMLElement>("[data-card]");
@@ -170,18 +179,19 @@ export function Guide({ store, stage, node, nodes, talk, voice, lines, covered, 
       const wanted = drawn.flatMap((m, i) => (m.text ? [things[i]] : [])).slice(0, words.length).map((at, i) => ({ at, size: words[i] }));
       let labels = placeLabels(wanted, things, stage, print);
       const others = things.filter((_, i) => drawn[i].at!.n !== aim.at?.n);
-      // Something more in the bubble, their own words, or their question under what he said: the bubble stays where it is, as wide as
-      // it was, and only gets higher or lower. Unless it was too narrow for more.
+      // Something more in the bubble, their own words, or their question above what he says: the bubble stays where it is, as wide
+      // as it was, and only gets higher or lower. Unless it was too narrow for more.
       const kept = (more || isTyping || isAsked) && was?.stage === stage && !!keep?.beside === !!beside ? keep?.bubble : null;
-      const width = fixed ?? (kept && kept.w >= usual * 0.78 - 1 ? kept.w : heard ? usual : null);
-      const shapes = el ? shapesOf(el, usual, width, stage) : [];
-      const at = (kept && kept.w === shapes[0]?.w && growBubble(keep!, shapes[0].h, stage))
-        || placeGuide({ stage, ...aim, drawn: { things: others, words: labels }, targets: targets ?? [], print, bubble: shapes, beside, card: over, was: keep, room: isTyping ? BOX_GROWS : 0 });
+      const shape = el && sizeOf(el, width, stage);
+      // From the step before, too: the next place is near the last one, so it glides a little instead of jumping across.
+      const from = keep ?? (was?.stage === stage ? was.at : null);
+      const at = (kept && shape && kept.w === shape.w && growBubble(keep!, shape.h, stage))
+        || placeGuide({ stage, ...aim, drawn: { things: others, words: labels }, targets: targets ?? [], print, bubble: shape ? [shape] : [], beside, card: over, was: from, room: isTyping ? BOX_GROWS : 0 });
       // Where many things are marked, he may find no place that hides none of the words. Then they make room for him.
       const his = [at.body, at.beside, at.bubble].filter((r) => r !== null);
       if (labels.some((l) => his.some((r) => overlap(l, r) > 0))) labels = placeLabels(wanted, things, stage, print, his);
       if (was && keep && JSON.stringify([at, labels]) === JSON.stringify([was.at, was.labels])) return;
-      placed.current = { about, stage, at, labels };
+      placed.current = { about, stage, at, labels, glide: !!was && was.about !== about && was.stage === stage };
       setPlace(placed.current);
     };
     // Straight away, and again when something is added to the bubble. Always before the page is painted.
@@ -191,7 +201,37 @@ export function Guide({ store, stage, node, nodes, talk, voice, lines, covered, 
     observer.observe(el);
     if (card) observer.observe(card);
     return () => observer.disconnect();
-  }, [stage, about, aim, drawn, targets, print, hasBubble, covered, usual, fixed, heard, isTyping, isAsked, track.canResume]);
+  }, [stage, about, aim, drawn, targets, print, hasBubble, covered, width, heard, isTyping, isAsked, track.canResume]);
+
+  /* a step longer than the bubble: pages, cut where its sentences end */
+
+  const card = useRef<HTMLDivElement>(null);
+  const region = useRef<HTMLDivElement>(null);
+  const parts = useMemo(() => (says ? sentencesOf(says) : []), [says]);
+  const pageKey = `${node.id} ${step?.id} ${says} ${width} ${height}`;
+  const [paging, setPaging] = useState<{ key: string; ends: number[]; at: number } | null>(null);
+  const pages = paging?.key === pageKey ? paging : { key: pageKey, ends: [] as number[], at: 0 };
+  const pageFrom = pages.at ? pages.ends[pages.at - 1] : 0;
+  const pageTo = pages.ends[pages.at] ?? parts.length;
+  const page = says && pages.ends.length > 1 ? says.slice(parts[pageFrom][0], parts[pageTo - 1][1]).trim() : says;
+  const morePages = pages.at < pages.ends.length - 1;
+  useLayoutEffect(() => {
+    const box = card.current, el = region.current;
+    if (!box || !el || !says || paging?.key === pageKey) return;
+    setPaging({ key: pageKey, ends: parts.length > 1 ? pagesOf(box, el, says, parts, height) : [parts.length], at: 0 });
+  }, [pageKey, paging?.key, says, parts, height]);
+  // Every way of going on or back turns the page first: the arrows, the keys, a click on the words, and their voice.
+  const turn = useRef<Pager>({ next: () => false, back: () => false });
+  useLayoutEffect(() => {
+    turn.current = {
+      next: () => { if (!morePages) return false; setPaging({ ...pages, at: pages.at + 1 }); return true; },
+      back: () => { if (!pages.at) return false; setPaging({ ...pages, at: pages.at - 1 }); return true; },
+    };
+  });
+  useEffect(() => {
+    store.setPager({ next: () => turn.current.next(), back: () => turn.current.back() });
+    return () => store.setPager(null);
+  }, [store]);
 
   /* carrying it */
 
@@ -241,11 +281,27 @@ export function Guide({ store, stage, node, nodes, talk, voice, lines, covered, 
   };
   const steps = stream ? stepsAt(loop, node.id).filter((x) => stream.steps.includes(x)) : [];
   // An answer that is over has no way forward. What's left is the way back to the lesson.
-  const canNext = !loop.ended && (!stream?.aside || (track.more && !!upcoming(loop)));
+  const canNext = morePages || (!loop.ended && (!stream?.aside || (track.more && !!upcoming(loop))));
   const isWriting = !!stream?.aside && stream.status === "writing" && !upcoming(loop);
 
   const openNotes = () => store.dispatch({ type: "panel", panel: "settings", open: true });
-  const fontSize = Math.max(15, Math.min(20, slide.w * 0.0132));
+
+  /* what stays on the slide while it answers */
+
+  const askedAt = question && !spot && !carried ? question.ask.selection.bbox : null;
+  const trail: TrailMark[] = [];
+  // Every step of the answer so far leaves its number on what it was about, so the slide shows where the answer has been.
+  if (stream?.aside && step && targets && !spot && !carried) {
+    steps.slice(0, steps.indexOf(step) + 1).forEach((x, i) => {
+      const thing = aimOf(x, targets, loop.told[node.id]).at;
+      if (!thing) return;
+      const mark = trail.find((m) => String(m.bbox) === String(thing.bbox));
+      if (mark) mark.numbers.push(i + 1);
+      else trail.push({ bbox: thing.bbox, numbers: [i + 1], isNow: false });
+      if (x === step) (mark ?? trail.at(-1)!).isNow = true;
+    });
+  }
+  const box = cx("rounded-card border-2 bg-card text-ink shadow-card", !carried && "pointer-events-auto");
 
   const tip = tipOf(place?.at.side);
   const body = carried ? { x: carried.x - tip.x * size, y: carried.y - tip.y * size } : place?.at.body;
@@ -292,38 +348,54 @@ export function Guide({ store, stage, node, nodes, talk, voice, lines, covered, 
         {lines.map((l) => <p key={l.items.map((n) => n.id).join()}>{wordsFor(l, { talk, nodes })}</p>)}
         {doing && doing !== "done" && <p key={doing}>{words.doing[doing]}</p>}
       </div>
+      {(askedAt || trail.length > 0) && <Trail marks={trail} asked={askedAt} stage={stage} />}
       {hasBubble && (
-        <div ref={bubble} role="group" aria-label={copy.companion.name} data-bubble onClick={onBubble} {...hold}
-          className={cx("absolute overflow-y-auto overscroll-contain rounded-card border-2 border-(--color-track) bg-card text-ink shadow-card", carried ? "opacity-0" : "pointer-events-auto", isPlain && "cursor-pointer")}
+        // Their question, his words, his news and his buttons: each in a box of its own, together in one place.
+        <div ref={bubble} role="group" aria-label={copy.companion.name} data-bubble {...hold} className={cx("absolute grid content-start gap-1.5", carried && "opacity-0")}
           style={{
-            left: place?.at.bubble?.x ?? 0, top: place?.at.bubble?.y ?? 0, width: place?.at.bubble?.w, opacity: place?.at.bubble ? undefined : 0,
-            maxHeight: stage.h - 16, fontSize,
+            left: place?.at.bubble?.x ?? 0, top: place?.at.bubble?.y ?? 0, width: place?.at.bubble?.w, opacity: place?.at.bubble ? undefined : 0, fontSize,
+            transition: place?.glide ? GLIDE : undefined,
           }}>
-          {says && (
-            <div key={sentence.replace(String(loop.reply), "")}>
-              <StepView say={says} step={loop.ended ? null : step} isAsking={asksTap && !spot}
-                reply={reply && loop.reply ? { text: reply, right: loop.reply === "right" } : null}
-                act={loop.resumes && !step ? <button type="button" onClick={goOn} className="h-9 cursor-pointer rounded-md bg-slide px-3.5 font-semibold hover:bg-slide/70">{words.goOn}</button>
-                  : act && !spot ? <Act act={act} nodes={nodes} picked={loop.picked} onChoose={(option) => store.teach({ type: "choose", option })} onOffer={store.pick} onOpen={open} onGo={goOn} onRetry={store.retry} onNotes={openNotes} /> : null} />
-              {isReply && (
-                <div className="mt-2 border-t border-line text-base">
-                  <AskBox selection={null} draft={draft} voice={voice} home={home} onDraft={(text) => store.dispatch({ type: "draft", where: "popover", text })}
-                    onAsk={(_, question) => store.ask({ nodeId: node.id, selection: WHOLE_SLIDE, preset: null, question, source: "popover" })} onArrow={(to) => (to === "next" ? goOn() : goBack())} />
-                </div>
-              )}
-              {!spot && (
-                <Way at={step ? steps.indexOf(step) : -1} steps={steps.length} isWriting={isWriting} canBack={track.canBack} onBack={goBack} onNext={canNext && !loop.resumes ? goOn : undefined} />
-              )}
+          {hasYou && (
+            <div className={cx(box, "border-line")}>
+              <You talk={voice} asked={question && (question.ask.source === "drop" ? words.droppedOn : <Question ask={question.ask} className="inline! text-[length:inherit]!" />)}
+                isThinking={!!flight || (!!answering && isWriting)} onClose={() => setReadProblem(true)} under={false} />
             </div>
           )}
-          {spot && (
-            // While a drawing grows, the box stays the same one and keeps what's typed in it.
-            <div key={spot.kind === "drawing" ? "drawing" : String(spot.bbox)} className={cx("text-base", says && "mt-2.5 border-t border-line")}>
-              <AskBox selection={spot} draft={draft} voice={voice} off={off} home={home} onDraft={(text) => store.dispatch({ type: "draft", where: "popover", text })} onAsk={onAsk} />
+          {(says || spot) && (
+            <div ref={card} data-says onClick={onBubble} className={cx(box, "flex flex-col overflow-hidden border-(--color-track)", isPlain && "cursor-pointer")}
+              style={{ minHeight: says && !spot ? height : undefined }}>
+              {says && page !== null && (
+                <Fragment key={sentence.replace(String(loop.reply), "")}>
+                  <div ref={region} className="min-h-0 flex-1 overflow-hidden">
+                    <StepView say={page} isLast={pageTo >= parts.length} step={loop.ended ? null : step} isAsking={asksTap && !spot}
+                      reply={reply && loop.reply ? { text: reply, right: loop.reply === "right" } : null}
+                      act={loop.resumes && !step ? <button type="button" onClick={goOn} className="h-9 cursor-pointer rounded-md bg-slide px-3.5 font-semibold hover:bg-slide/70">{words.goOn}</button>
+                        : act && !spot ? <Act act={act} nodes={nodes} picked={loop.picked} onChoose={(option) => store.teach({ type: "choose", option })} onOffer={store.pick} onOpen={open} onGo={goOn} onRetry={store.retry} onNotes={openNotes} /> : null} />
+                  </div>
+                  {isReply && pageTo >= parts.length && (
+                    <div className="mt-2 shrink-0 border-t border-line text-base">
+                      <AskBox selection={null} draft={draft} voice={voice} home={home} onDraft={(text) => store.dispatch({ type: "draft", where: "popover", text })}
+                        onAsk={(_, question) => store.ask({ nodeId: node.id, selection: WHOLE_SLIDE, preset: null, question, source: "popover" })} onArrow={(to) => (to === "next" ? goOn() : goBack())} />
+                    </div>
+                  )}
+                  {!spot && (
+                    <div className="shrink-0">
+                      <Way at={step ? steps.indexOf(step) : -1} steps={steps.length} isWriting={isWriting} canBack={track.canBack || pages.at > 0} onBack={goBack} onNext={canNext && !loop.resumes ? goOn : undefined} />
+                    </div>
+                  )}
+                </Fragment>
+              )}
+              {spot && (
+                // While a drawing grows, the box stays the same one and keeps what's typed in it.
+                <div key={spot.kind === "drawing" ? "drawing" : String(spot.bbox)} className={cx("text-base", says && "mt-2.5 border-t border-line")}>
+                  <AskBox selection={spot} draft={draft} voice={voice} off={off} home={home} onDraft={(text) => store.dispatch({ type: "draft", where: "popover", text })} onAsk={onAsk} />
+                </div>
+              )}
             </div>
           )}
           {lines.length > 0 && (
-            <div className={cx("text-[14.5px]", says && "border-t border-line")}>
+            <div className={cx(box, "border-(--color-track) text-[14.5px]")}>
               {lines.map((l) => (
                 <div key={l.kind} data-news={l.kind} className="flex items-center justify-between gap-2 py-1.5 pl-3.5 pr-1.5">
                   <p className="min-w-0 leading-snug [overflow-wrap:anywhere]">{wordsFor(l, { talk, nodes })}</p>
@@ -336,14 +408,10 @@ export function Guide({ store, stage, node, nodes, talk, voice, lines, covered, 
             </div>
           )}
           {bar && (
-            <div role="group" aria-label={words.around} className={cx("flex flex-wrap items-center gap-0.5 p-1", (says || lines.length > 0) && "border-t border-line")}>
+            <div role="group" aria-label={words.around} className={cx(box, "flex flex-wrap items-center gap-0.5 border-(--color-track) p-1")}>
               {!says && teaching && <Arrows canBack={track.canBack} onBack={goBack} onNext={goOn} />}
               <AroundButtons context={context} />
             </div>
-          )}
-          {hasYou && (
-            <You talk={voice} asked={flight && (flight.ask.source === "drop" ? words.droppedOn : <Question ask={flight.ask} className="inline! text-[length:inherit]!" />)} isThinking={!!flight}
-              onClose={() => setReadProblem(true)} under={!!says || !!spot || lines.length > 0 || bar} />
           )}
         </div>
       )}
@@ -354,18 +422,13 @@ export function Guide({ store, stage, node, nodes, talk, voice, lines, covered, 
 /** A thing on the slide, as if they had selected it. */
 const selectionOf = ({ kind, bbox, text }: FrameTarget): FrameSelection => ({ kind: "region", bbox, text, ...((kind === "figure" || kind === "arrow" || !text) && { visual: true }) });
 
-/** How large the bubble gets when its words run as usual, wide or narrow. It's measured, because only the browser knows. */
-function shapesOf(el: HTMLElement, usual: number, fixed: number | null, stage: Size): Size[] {
-  const { width, maxWidth } = el.style;
-  const all = (fixed ? [fixed] : [usual, usual * 1.6, usual * 0.78]).map((wide) => {
-    const most = Math.min(stage.w - 16, Math.round(wide));
-    el.style.width = fixed ? `${most}px` : "max-content";
-    el.style.maxWidth = `${most}px`;
-    const r = el.getBoundingClientRect();
-    return { w: Math.ceil(r.width), h: Math.ceil(r.height) };
-  });
-  Object.assign(el.style, { width, maxWidth });
-  return all.filter((a, i) => !all.slice(0, i).some((b) => Math.abs(a.w - b.w) < 8));
+/** How high everything in it is at this width. It's measured, because only the browser knows. */
+function sizeOf(el: HTMLElement, width: number, stage: Size): Size {
+  const was = el.style.width;
+  el.style.width = `${width}px`;
+  const r = el.getBoundingClientRect();
+  el.style.width = was;
+  return { w: Math.min(stage.w - 16, width), h: Math.ceil(r.height) };
 }
 
 /** News goes away by itself, but not while someone is reading it, and time only counts while the page is in front of them. */
@@ -406,7 +469,8 @@ function useCursor(now: { about: string; at: GuidePlace } | null, carried: Point
     const both = [el, behind.current!];
     const isRunning = el.getAnimations().length > 0;
     const halt = () => { for (const e of both) for (const a of e.getAnimations()) a.cancel(); };
-    if (carried || was?.stage !== stage || matchMedia("(prefers-reduced-motion: reduce)").matches) return halt();
+    // Also with movement switched off: where he goes shows what he's talking about.
+    if (carried || was?.stage !== stage) return halt();
     const traces = aim.move === "trace" && was.about !== about;
     let from = was.at.tip;
     if (from.x === place.tip.x && from.y === place.tip.y && !traces) return;

@@ -938,15 +938,21 @@ export interface SessionStore {
   retry(nodeId: string): void;
   promote(answerId: string): void;
   refresh(): void;
-  /** Something for the teaching loop: a press, a tap, a move in a game. */
+  /** Something for the teaching loop: a press, a tap, a move in a game. "next" and "back" turn the pages of a long step first. */
   teach(what: LoopAction): void;
+  /** The bubble has a step that's longer than it, cut into pages. null: it hasn't. */
+  setPager(pager: Pager | null): void;
   /** The frame of a slide, as soon as there is one, also a hidden one. null when it goes. */
   attach(nodeId: string, frame: FrameHandle | null): void;
   setPrefs(changes: Partial<Prefs>): void;
 }
 
+/** Turns a page of the step in the bubble. false: there's no page that way, so it's the step that changes. */
+export interface Pager { next(): boolean; back(): boolean }
+
 export function createSessionStore(sessionId: string): SessionStore {
   let state = initialState;
+  let pager: Pager | null = null;
   const listeners = new Set<() => void>();
   const path = `/api/sessions/${encodeURIComponent(sessionId)}`;
   let stopped = false;
@@ -1265,7 +1271,11 @@ export function createSessionStore(sessionId: string): SessionStore {
       };
     },
     load, report, look, setPrefs,
-    teach: (what) => dispatch({ type: "teach", what }),
+    teach(what) {
+      if ((what.type === "next" && pager?.next()) || (what.type === "back" && pager?.back())) return;
+      dispatch({ type: "teach", what });
+    },
+    setPager: (next) => { pager = next; },
     attach: teaching.attach,
     frame: teaching.frame,
     ask, pick, drop,
