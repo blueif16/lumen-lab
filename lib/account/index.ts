@@ -25,6 +25,9 @@ export async function currentUser(request?: Request): Promise<Me | null> {
   return token ? toMe(personFor(token)) : null;
 }
 
+/** For a server page: the id of whoever is looking, for what they may see. */
+export const viewerId = async (): Promise<OwnerId> => (await currentUser())?.id ?? null;
+
 /** The id of whoever is asking, for ownership: what they make is theirs, and lists show theirs. */
 export function askerId(request: Request): OwnerId {
   const token = tokenFrom(request);

@@ -2,6 +2,7 @@ import Link from "next/link";
 import { connection } from "next/server";
 import type { ReactNode } from "react";
 import { NewCourse } from "@/components/course/NewCourse";
+import { viewerId } from "@/lib/account";
 import { Mascot } from "@/components/guide/Mascot";
 import { EntryCard, lookOf } from "@/components/site/Cards";
 import { Keycap, Segments, SUBJECT_BG, SubjectMark } from "@/components/site/Decor";
@@ -44,8 +45,9 @@ function Part({ at, className, children, id }: { at: number; className?: string;
 
 export default async function Landing() {
   await connection(); // your courses, and which catalog courses are already yours, are read for each visit
-  const added = addedFromCatalog();
-  const courses = listCourses();
+  const who = await viewerId();
+  const added = addedFromCatalog(who);
+  const courses = listCourses(who);
   const mine = courses.slice(0, 3);
   return (
     <Shell at="home">

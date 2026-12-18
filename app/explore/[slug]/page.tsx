@@ -6,6 +6,7 @@ import { AddButton } from "@/components/site/AddButton";
 import { EntryCard } from "@/components/site/Cards";
 import { SUBJECT_BG, SubjectMark } from "@/components/site/Decor";
 import { Shell } from "@/components/site/Shell";
+import { viewerId } from "@/lib/account";
 import { bySubject, findEntry, hasSlides } from "@/lib/catalog";
 import { copy } from "@/lib/copy";
 import { addedFromCatalog } from "@/lib/ingest/catalog";
@@ -21,7 +22,7 @@ export default async function Entry({ params }: PageProps<"/explore/[slug]">) {
   await connection(); // whether it's already yours is read for each visit
   const entry = findEntry((await params).slug);
   if (!entry) notFound();
-  const added = addedFromCatalog();
+  const added = addedFromCatalog(await viewerId());
   const mine = added[entry.slug];
   const ready = hasSlides(entry);
   const others = bySubject(entry.subject).filter((e) => e.slug !== entry.slug);

@@ -3,6 +3,7 @@ import { connection } from "next/server";
 import { Banner } from "@/components/site/Banner";
 import { ExploreBrowser } from "@/components/site/ExploreBrowser";
 import { Shell } from "@/components/site/Shell";
+import { viewerId } from "@/lib/account";
 import { SUBJECTS } from "@/lib/catalog";
 import { copy } from "@/lib/copy";
 import { addedFromCatalog } from "@/lib/ingest/catalog";
@@ -23,7 +24,7 @@ export default async function Explore({ searchParams }: PageProps<"/explore">) {
           </div>
           <Banner />
         </div>
-        <ExploreBrowser added={addedFromCatalog()} start={start} />
+        <ExploreBrowser added={addedFromCatalog(await viewerId())} start={start} />
       </main>
     </Shell>
   );

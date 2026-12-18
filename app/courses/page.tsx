@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { connection } from "next/server";
 import { NewCourse } from "@/components/course/NewCourse";
+import { viewerId } from "@/lib/account";
 import { CourseCard, EntryCard, lookOf } from "@/components/site/Cards";
 import { SubjectMark } from "@/components/site/Decor";
 import { Shell } from "@/components/site/Shell";
@@ -14,8 +15,9 @@ export const metadata: Metadata = { title: `${copy.library.heading} · ${copy.ap
 
 export default async function Library() {
   await connection(); // read the database for each visit, not once at build time
-  const courses = listCourses();
-  const added = addedFromCatalog();
+  const who = await viewerId();
+  const courses = listCourses(who);
+  const added = addedFromCatalog(who);
   return (
     <Shell at="library">
       <main className="mx-auto max-w-[76rem] px-5 pt-10 pb-20 sm:px-8 sm:pt-14">
