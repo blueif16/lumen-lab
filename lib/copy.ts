@@ -591,6 +591,7 @@ export const copy = {
     finished: "That's the tour. You can take it again from the settings.",
     again: "Take the tour again",
     starting: "Opening a fresh copy of the sample course for the tour.",
+    preparing: "Getting the sample course ready for you. This only happens the first time.",
     noSample: "The sample course isn't here, so the tour can't start.",
     startFailed: "The tour didn't start. Try again.",
     tryAgain: "Try again",

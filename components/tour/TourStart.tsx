@@ -23,9 +23,21 @@ async function sampleCourse(): Promise<string | null> {
   return res.ok ? ((await res.json()) as { id: string }).id : null;
 }
 
-async function begin(): Promise<string | "noSample"> {
+/** A course added from the library has its slides read first; a lesson can start once they're done (CourseDetail.ready). */
+async function untilReady(id: string, waiting: () => void) {
+  for (let tries = 0; tries < 160; tries++) {
+    const res = await fetch(`/api/courses/${id}`, { cache: "no-store" });
+    if (res.ok && ((await res.json()) as { ready: boolean }).ready) return;
+    if (tries === 0) waiting();
+    await new Promise((r) => setTimeout(r, 1500));
+  }
+  throw new Error("the sample course never got ready");
+}
+
+async function begin(waiting: () => void): Promise<string | "noSample"> {
   const sampleId = await sampleCourse();
   if (!sampleId) return "noSample";
+  await untilReady(sampleId, waiting);
   const sample = { id: sampleId };
   const res = await fetch("/api/sessions", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ courseId: sample.id }) });
   if (!res.ok) throw new Error(String(res.status));
@@ -38,10 +50,11 @@ async function begin(): Promise<string | "noSample"> {
 export function TourStart() {
   const router = useRouter();
   const [problem, setProblem] = useState<string | null>(null);
+  const [preparing, setPreparing] = useState(false);
   const started = useRef(false);
   const go = () => {
     setProblem(null);
-    begin().then(
+    begin(() => setPreparing(true)).then(
       (id) => (id === "noSample" ? setProblem(words.noSample) : router.replace(`/learn/${id}`)),
       () => setProblem(words.startFailed),
     );
@@ -54,7 +67,7 @@ export function TourStart() {
   });
   return (
     <main className="grid h-dvh place-content-center justify-items-center gap-5 px-6 text-center">
-      <p className="text-lg" role="status">{problem ?? words.starting}</p>
+      <p className="text-lg" role="status">{problem ?? (preparing ? words.preparing : words.starting)}</p>
       {problem && (
         <div className="flex gap-3">
           {problem === words.startFailed && <button type="button" onClick={go} className={plainButton}>{words.tryAgain}</button>}
