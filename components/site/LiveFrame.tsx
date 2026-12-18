@@ -1,0 +1,61 @@
+"use client";
+// The top of the landing page: LearnEase itself in a frame, with sample answers in place of the model (/showcase). On a
+// phone the deck would be too small to use there, so the phone gets the scene of him teaching and a way to open the sample.
+import Link from "next/link";
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { copy } from "@/lib/copy";
+import { Keycap } from "./Decor";
+import { TeachScene } from "./Scenes";
+
+const WIDE = "(min-width: 768px)";
+const watch = (on: () => void) => { const m = matchMedia(WIDE); m.addEventListener("change", on); return () => m.removeEventListener("change", on); };
+const useWide = () => useSyncExternalStore(watch, () => matchMedia(WIDE).matches, () => true);
+
+/** Starts the sample once the frame is close to the screen, so the page's own pictures come first. */
+function useNear() {
+  const ref = useRef<HTMLDivElement>(null);
+  const [near, setNear] = useState(false);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || near) return;
+    const io = new IntersectionObserver(([e]) => e.isIntersecting && setNear(true), { rootMargin: "200px" });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [near]);
+  return [ref, near] as const;
+}
+
+export function LiveFrame() {
+  const wide = useWide();
+  const [ref, near] = useNear();
+  const l = copy.landing;
+  const keys: ReactNode = (
+    <ul className="flex flex-wrap items-center gap-x-5 gap-y-3 text-[15px] text-ink-dim">
+      {l.keys.map(([key, what]) => <li key={key} className="flex items-center gap-2"><Keycap>{key}</Keycap>{what}</li>)}
+      <li>{l.drag}</li>
+    </ul>
+  );
+  return (
+    <div>
+      <div ref={ref} className="deck-stack mr-[18px] mb-[18px]">
+        {wide
+          ? (
+            <div className="relative aspect-[16/9.6] overflow-hidden rounded-[14px] border-[3px] border-ink bg-ground">
+              {near && <iframe src="/showcase" title={l.sampleTitle} className="absolute inset-0 h-full w-full" />}
+            </div>
+          )
+          : <TeachScene className="max-w-none! rounded-[14px] border-[3px]" />}
+      </div>
+      <div className="mt-6 grid gap-4 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-start">
+        <div className="grid gap-3">
+          <p className="max-w-2xl text-[16px] leading-relaxed">{wide ? l.frame : l.framePhone}</p>
+          {wide && keys}
+        </div>
+        <Link href="/showcase" target={wide ? "_blank" : undefined}
+          className="inline-flex h-11 items-center justify-self-start rounded-md border-2 border-ink bg-card px-4 text-[15px] font-semibold hover:bg-ink hover:text-card">
+          {l.openSample}
+        </Link>
+      </div>
+    </div>
+  );
+}

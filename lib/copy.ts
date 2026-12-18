@@ -46,6 +46,7 @@ export const copy = {
     frame: "This is LearnEase itself, with sample answers in place of the model. Click the slide, then press → to go on.",
     keys: [["→", "next step"], ["/", "ask about the slide"], ["V", "hold and talk"]] as [string, string][],
     drag: "or drag him onto anything",
+    framePhone: "Here he goes through a slide one step at a time. Open the sample to try LearnEase itself, with sample answers in place of the model.",
     openSample: "Open the sample full screen",
     sampleTitle: "LearnEase sample",
     meet: {
@@ -96,6 +97,7 @@ export const copy = {
     import: {
       heading: "Bring the slides from your class",
       body: "Import a PowerPoint file or an HTML page, or several at once. Your slides keep the look your teacher gave them. Each one fills in as it's read, and you can start as soon as they're all ready.",
+      files: ["Week 3 vanishing gradients.pptx", "Lab notes.html"],
     },
     catalog: {
       heading: "Courses to start with",
