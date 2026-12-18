@@ -50,7 +50,7 @@ export function Home({ children }: { children?: ReactNode }) {
         </div>
         <div className="pointer-events-none absolute inset-x-0 bottom-0 z-10 px-5 pb-5 sm:px-10 sm:pb-7">
           <div className={cx("pointer-events-auto relative max-w-[27rem] before:absolute before:-inset-x-16 before:-inset-y-10 before:-z-10 before:rounded-full before:blur-2xl",
-            light ? "before:bg-[#f2f1ec]/70" : "before:bg-night/55")}>
+            light ? "before:bg-[#f2f1ec]/85" : "before:bg-night/80")}>
             <p className={cx("font-display text-[15px] leading-snug italic", light ? "text-night/70" : "text-bone/70")}>{copy.art.captions[look]}</p>
             <div role="radiogroup" aria-label={copy.art.switchLabel} className="mt-3 flex gap-5 text-[13.5px]">
               {LOOKS.map((l) => (

@@ -207,6 +207,37 @@ export const copy = {
         { title: "A tree of calls", note: "A function that calls itself, drawn as a tree: each call waits for the ones below it.", topic: "Recursion" },
       ],
     },
+    /**
+     * Lines people wrote, as they wrote them. `text` is drawn in the stream; a part between ^ marks is raised, one between
+     * _ marks lowered. `title` says
+     * who and when, `note` what it means.
+     */
+    conversation: [
+      { text: "知之为知之，不知为不知，是知也", subject: "history", title: "Confucius, the Analects", note: "To know what you know, and to say so when you don't: that is knowing.", topic: "Confucius and the Analects" },
+      { text: "γνῶθι σεαυτόν", subject: "history", title: "Carved at the temple of Apollo at Delphi", note: "Know yourself.", topic: "Ancient Greek philosophy" },
+      { text: "a² + b² = c²", subject: "maths", title: "Pythagoras' theorem", note: "The square on the longest side of a right triangle equals the squares on the other two sides together.", topic: "Pythagoras' theorem" },
+      { text: "e^iπ^ + 1 = 0", subject: "maths", title: "Euler's identity", note: "Five of the most important numbers in one line. It follows from a formula Leonhard Euler published in 1748.", topic: "Euler's identity" },
+      { text: "E = mc²", subject: "science", title: "Albert Einstein, 1905", note: "Mass and energy are two forms of the same thing.", topic: "Special relativity" },
+      { text: "الجبر", subject: "maths", title: "al-Khwarizmi, Baghdad, about 820", note: "Al-jabr means restoring. It was in the title of his book on solving equations, and gave algebra its name.", topic: "Algebra" },
+      { text: "शून्य", subject: "maths", title: "Brahmagupta, 628", note: "Śūnya means empty. Brahmagupta wrote down the rules for calculating with zero.", topic: "The history of zero" },
+      { text: "Je pense, donc je suis", subject: "history", title: "René Descartes, 1637", note: "I think, therefore I am.", topic: "Descartes" },
+      { text: "∇ · E = ρ / ε_0_", subject: "science", title: "James Clerk Maxwell, 1865", note: "One of the four equations of electricity and magnetism, in the notation used today.", topic: "Maxwell's equations" },
+      { text: "Sapere aude", subject: "history", title: "Horace, taken up by Kant in 1784", note: "Dare to know. Kant made it the motto of the Enlightenment.", topic: "The Enlightenment" },
+      { text: "the Analytical Engine weaves algebraical patterns just as the Jacquard-loom weaves flowers and leaves", subject: "computing", title: "Ada Lovelace, 1843", note: "From her notes on Charles Babbage's engine, which include what is often called the first computer program.", topic: "Ada Lovelace" },
+      { text: "I propose to consider the question, \u201cCan machines think?\u201d", subject: "computing", title: "Alan Turing, 1950", note: "The first line of his paper on whether a machine could think.", topic: "The Turing test" },
+      { text: "1, 1, 2, 3, 5, 8, 13, 21, 34", subject: "maths", title: "Fibonacci, 1202", note: "Each number is the sum of the two before it. Fibonacci used it in a puzzle about rabbits.", topic: "The Fibonacci sequence" },
+      { text: "Eppur si muove", subject: "science", title: "Said to be Galileo's, 1633", note: "And yet it moves. The story goes that he said it after he was made to deny that the Earth moves.", topic: "Galileo" },
+      { text: "2H_2_ + O_2_ → 2H_2_O", subject: "science", title: "Antoine Lavoisier, 1783", note: "He showed that water is made of hydrogen and oxygen.", topic: "Chemical reactions" },
+      { text: "Veni, vidi, vici", subject: "history", title: "Julius Caesar, 47 BC", note: "I came, I saw, I conquered: his report of a quick victory at Zela.", topic: "Julius Caesar" },
+      { text: "Liberté, égalité, fraternité", subject: "history", title: "The French Revolution", note: "Liberty, equality, brotherhood: the motto of the Revolution, and of France today.", topic: "The French Revolution" },
+      { text: "Периодический закон", subject: "science", title: "Dmitri Mendeleev, 1869", note: "The periodic law: put the elements in order, and their properties come back at regular steps.", topic: "The periodic table" },
+      { text: "πάντα ῥεῖ", subject: "history", title: "Heraclitus, as later writers summed him up", note: "Everything flows.", topic: "Heraclitus" },
+      { text: "hello, world", subject: "computing", title: "Brian Kernighan, 1978", note: "The first program in his and Dennis Ritchie's book on C. People still write it first in a new language.", topic: "Learning to program" },
+      { text: "To be, or not to be, that is the question", subject: "languages", title: "William Shakespeare, Hamlet, about 1600", note: "Hamlet asks himself whether it is better to live or to die.", topic: "Hamlet" },
+      { text: "En un lugar de la Mancha, de cuyo nombre no quiero acordarme", subject: "languages", title: "Miguel de Cervantes, Don Quixote, 1605", note: "Somewhere in La Mancha, a place whose name I'd rather not remember: the first line of the book.", topic: "Don Quixote" },
+      { text: "Die Grenzen meiner Sprache bedeuten die Grenzen meiner Welt", subject: "languages", title: "Ludwig Wittgenstein, 1921", note: "The limits of my language mean the limits of my world.", topic: "Wittgenstein" },
+      { text: "学而时习之，不亦说乎", subject: "languages", title: "Confucius, the first line of the Analects", note: "Isn't it a pleasure to learn something and practise it often?", topic: "Confucius and the Analects" },
+    ] as { text: string; subject: "maths" | "science" | "computing" | "languages" | "history"; title: string; note: string; topic: string }[],
   },
   library: {
     heading: "My courses",

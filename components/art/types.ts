@@ -82,3 +82,40 @@ export function star(ctx: CanvasRenderingContext2D, x: number, y: number, r: num
 
 export const ease = (x: number) => (x <= 0 ? 0 : x >= 1 ? 1 : x * x * (3 - 2 * x));
 export const clamp = (x: number, a: number, b: number) => Math.max(a, Math.min(b, x));
+
+/** The ground, painted once per size: a radial gradient and a fine grain, like pigment on plaster. */
+export function paintGround(w: number, h: number, stops: [number, string][], grain = 14, seed = 7, centre: [number, number] = [0.5, 0.45]) {
+  const c = document.createElement("canvas");
+  c.width = Math.max(1, Math.ceil(w));
+  c.height = Math.max(1, Math.ceil(h));
+  const g = c.getContext("2d")!;
+  const grad = g.createRadialGradient(w * centre[0], h * centre[1], 0, w * centre[0], h * centre[1], Math.max(w, h) * 0.75);
+  for (const [at, colour] of stops) grad.addColorStop(at, colour);
+  g.fillStyle = grad;
+  g.fillRect(0, 0, w, h);
+  const img = g.getImageData(0, 0, c.width, c.height);
+  const rand = seeded(seed);
+  for (let i = 0; i < img.data.length; i += 4) {
+    const v = (rand() - 0.5) * grain;
+    img.data[i] += v; img.data[i + 1] += v; img.data[i + 2] += v;
+  }
+  g.putImageData(img, 0, 0);
+  return c;
+}
+
+/** Quiet behind the heading and the box: an ellipse of the ground's own colour that fades out. */
+export function hush(ctx: CanvasRenderingContext2D, s: Scene, rgb: string, strength = 0.82) {
+  const { x, y, rx, ry } = s.calm;
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(1, ry / rx);
+  const g = ctx.createRadialGradient(0, 0, 0, 0, 0, rx * 1.25);
+  g.addColorStop(0, `rgba(${rgb},${strength})`);
+  g.addColorStop(0.55, `rgba(${rgb},${strength * 0.66})`);
+  g.addColorStop(1, `rgba(${rgb},0)`);
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.arc(0, 0, rx * 1.25, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
