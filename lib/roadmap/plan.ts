@@ -1,6 +1,7 @@
 // Planning a course map: what the student asked for -> a brief -> material -> units. The model's replies are parsed and
 // checked here, and a reply that doesn't hold is asked for once more with what was wrong with it.
 import { z } from "zod";
+import { copy } from "../copy";
 import { callModel } from "../fireworks";
 import { BRIEF_SYSTEM, briefUser, MAP_TEMPLATES, PLAN_SYSTEM, planUser } from "../prompts/maps";
 import type { Article, MapBrief, Section } from "./records";
@@ -40,7 +41,7 @@ export async function askJson<T>(opts: { system: string; user: string; schema: z
     }
     user = `${opts.user}\n\nYour last reply had these problems. Reply again with the whole JSON object, with them fixed:\n${problems.map((p) => `- ${p}`).join("\n")}`;
   }
-  throw new Error(`the reply didn't hold after a second try: ${problems.join("; ")}`);
+  throw new MapError(copy.maps.error.planFailed, `the reply didn't hold after a second try: ${problems.join("; ")}`);
 }
 
 /* ---------- the brief ---------- */

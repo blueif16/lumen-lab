@@ -31,6 +31,42 @@ export const copy = {
     startFailed: "The study session didn't start. Try again.",
     createFailed: "The course wasn't created. Try again.",
   },
+  /** Course maps (lib/roadmap): what is said while one is made, and why one can't be made. */
+  maps: {
+    notes: {
+      brief: "Working out what the course should cover",
+      reading: (title: string) => `Reading about ${title}`,
+      planning: "Splitting the course into units",
+      writing: (n: number, total: number, title: string) => `Making slide ${n} of ${total}: ${title}`,
+      importing: "Getting the slides ready for the instructor",
+    },
+    /** How long until something opens, from now. */
+    wait: (ms: number) => {
+      const minutes = Math.ceil(ms / 60_000);
+      if (minutes <= 10) return "in a few minutes";
+      if (minutes <= 75) return "in about an hour";
+      return `in ${Math.round(minutes / 60)} hours`;
+    },
+    error: {
+      topic: "Type what you'd like to learn, in up to 200 characters.",
+      notTeachable: "We couldn't tell what to teach from that. Try a subject or a question, such as \"how volcanoes work\".",
+      planFailed: "The plan for this course didn't come together. Try again, perhaps with a few more words about what you'd like to learn.",
+      modelDown: "The model that writes the course couldn't be reached. Try again in a minute.",
+      unitFailed: "This unit's slides couldn't be made. Try again.",
+      noSlides: "None of this unit's slides could be read, so the unit is empty. Try making it again.",
+      stopped: "The server stopped twice while this was being made. Try again.",
+      noMap: "This course wasn't made from a course map.",
+      tooMany: (count: number, wait: string) => `You've started ${count} new courses in the last 24 hours, and that's the most for one day. You can start another ${wait}.`,
+      tooSoon: (n: number, wait: string) => `Unit ${n} opens a day after the unit before it was made, so you can make it ${wait}.`,
+      planning: "This course is still being planned. Its units can be made once the plan is ready.",
+      failedMap: "This course couldn't be planned, so it has no units to make.",
+      noUnit: (n: number) => `This course has no unit ${n}.`,
+      making: (n: number) => `Unit ${n} is being made right now.`,
+      made: (n: number) => `Unit ${n} is already made.`,
+      before: (n: number, m: number) => `Unit ${n} comes after unit ${m}, which isn't ready yet.`,
+      catalogHasSlides: "This course already has its slides, so add it from the library.",
+    },
+  },
   /** The pages around the slides: the landing page, My courses, Explore and the import box. */
   site: {
     nav: { home: "LearnEase home", explore: "Explore", library: "My courses", import: "Import slides" },

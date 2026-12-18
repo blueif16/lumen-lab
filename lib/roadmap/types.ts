@@ -65,6 +65,8 @@ export interface CourseMap {
   /** The material it was planned from. */
   sources: { title: string; url: string }[];
   createdAt: number;
+  /** While planning: how far along (0..1) and a few words on what is happening now. */
+  progress?: { done: number; note: string };
   error?: string;
 }
 
