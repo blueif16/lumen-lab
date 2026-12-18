@@ -238,6 +238,16 @@ export const copy = {
       { text: "Die Grenzen meiner Sprache bedeuten die Grenzen meiner Welt", subject: "languages", title: "Ludwig Wittgenstein, 1921", note: "The limits of my language mean the limits of my world.", topic: "Wittgenstein" },
       { text: "学而时习之，不亦说乎", subject: "languages", title: "Confucius, the first line of the Analects", note: "Isn't it a pleasure to learn something and practise it often?", topic: "Confucius and the Analects" },
     ] as { text: string; subject: "maths" | "science" | "computing" | "languages" | "history"; title: string; note: string; topic: string }[],
+    /** The figures that construct themselves in the Construction look, after Oliver Byrne's Euclid. */
+    construction: {
+      euclid: { title: "Euclid, Book I, Proposition 1", note: "How to build a triangle with three equal sides on a line, with only a compass and a straight edge.", topic: "Euclid's Elements" },
+      pythagoras: { title: "Book I, Proposition 47", note: "Pythagoras' theorem: the two smaller squares together are as big as the largest one.", topic: "Pythagoras' theorem" },
+      golden: { title: "The golden rectangle", note: "Cut a square off it, and what's left has the same shape. The spiral through the squares grows by the golden ratio.", topic: "The golden ratio" },
+      kepler: { title: "Kepler's second law", note: "A planet sweeps out equal areas in equal times, so it moves fastest when it's closest to the sun. Johannes Kepler, 1609.", topic: "Kepler's laws of planetary motion" },
+      letter: { title: "A letter built with compass and ruler", note: "Renaissance writers such as Luca Pacioli drew the Roman capitals from squares and circles.", topic: "The history of the alphabet" },
+      llull: { title: "Ramon Llull's wheels", note: "Around 1300 Llull turned wheels of letters against each other to list every combination of ideas. Leibniz later took up the idea of reasoning by calculation.", topic: "The history of computing" },
+      gears: { title: "The Antikythera mechanism", note: "Bronze gears made in Greece more than two thousand years ago and recovered from a shipwreck in 1901. They worked out where the sun and the moon would be.", topic: "The Antikythera mechanism" },
+    },
   },
   library: {
     heading: "My courses",

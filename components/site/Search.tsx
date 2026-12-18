@@ -82,7 +82,7 @@ export function Search({ query, onQuery, className, size = "big" }: {
   const big = size === "big";
   return (
     <div ref={wrap} className={cx("relative", className)}>
-      <div className={cx("group/box relative flex items-center rounded-full bg-bone text-night shadow-[0_24px_70px_rgb(0_0_0/0.45)] transition-shadow duration-300 focus-within:shadow-[0_0_0_4px_rgb(226_182_92/0.45),0_24px_70px_rgb(0_0_0/0.5)]",
+      <div className={cx("search-box group/box relative flex items-center rounded-full bg-bone text-night shadow-[0_24px_70px_rgb(0_0_0/0.45)] transition-shadow duration-300 focus-within:shadow-[0_0_0_4px_rgb(226_182_92/0.45),0_24px_70px_rgb(0_0_0/0.5)]",
         big ? "h-[4.25rem] pr-2 pl-6" : "h-14 pr-1.5 pl-5")}>
         <Star size={big ? 20 : 17} className={cx("shrink-0 text-gold-deep transition-transform duration-700", looking && "animate-spin [animation-duration:2.4s]")} />
         <label htmlFor={`${ids}-q`} className="sr-only">{words.label}</label>

@@ -75,3 +75,5 @@
 /* A light look behind the main page: the corners turn to ink. */
 .outside:has([data-ground="light"]) > div > nav .corner-link { color: var(--color-night); }
 .outside:has([data-ground="light"]) > div > nav { color: var(--color-night); }
+[data-ground="light"] .search-box { background: #fff; box-shadow: 0 0 0 1px rgb(21 24 58 / 0.14), 0 24px 60px rgb(21 24 58 / 0.16); }
+[data-ground="light"] .search-box:focus-within { box-shadow: 0 0 0 4px rgb(226 182 92 / 0.55), 0 24px 60px rgb(21 24 58 / 0.18); }
