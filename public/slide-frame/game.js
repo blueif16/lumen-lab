@@ -22,11 +22,10 @@
     return el;
   };
   const textOf = (el) => el.textContent.replace(/\s+/g, " ").trim();
-  const calm = matchMedia("(prefers-reduced-motion: reduce)");
-  // The page that shows the slide can ask for movement, whatever the computer is set to.
+  // Games always move, whatever the computer's own setting for movement (user, Dec 17, 2026).
   const { moving } = document.currentScript.dataset;
   if (moving !== undefined) document.documentElement.dataset.moving = "";
-  const isStill = () => moving === undefined && calm.matches;
+  const isStill = () => false;
 
   /** The order on screen follows from the words, so the same slide always looks the same. Never the order it's written in. */
   function shuffled(list) {

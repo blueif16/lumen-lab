@@ -75,4 +75,4 @@ export function You({ talk, asked, isThinking, onClose, under }: YouProps) {
 }
 
 /** It's thinking about it. */
-export const Dots = ({ className = "ml-2" }: { className?: string }) => <span aria-hidden className={cx("inline-flex gap-1 align-middle motion-safe:animate-pulse", className)}>{[0, 1, 2].map((i) => <span key={i} className="size-1.5 rounded-full bg-ink-dim" />)}</span>;
+export const Dots = ({ className = "ml-2" }: { className?: string }) => <span aria-hidden className={cx("inline-flex gap-1 align-middle animate-pulse", className)}>{[0, 1, 2].map((i) => <span key={i} className="size-1.5 rounded-full bg-ink-dim" />)}</span>;

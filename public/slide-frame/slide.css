@@ -429,7 +429,6 @@ section[data-slide] > .body:has(> .board) { grid-template: minmax(0, 1fr) auto /
 .body .next svg { width: 34px; }
 .next path { fill: none; stroke: currentColor; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
 
-@media (prefers-reduced-motion: reduce) { html:not([data-moving]) :is(.card, .place, .link, .count > i) { transition: none !important; } }
 
 /* ---------- maths ---------- */
 

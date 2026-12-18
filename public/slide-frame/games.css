@@ -104,7 +104,3 @@ section[data-slide].game_sort > .source { position: relative; margin: 0; }
 .game_sort .count > i { width: 34px; height: 34px; border-radius: 11px; background: #fff; box-shadow: inset 0 0 0 4px var(--line); }
 .game_sort .count > i.on { background: var(--tone); box-shadow: inset 0 0 0 4px var(--line); }
 
-@media (prefers-reduced-motion: reduce) {
-  html:not([data-moving]) .game_sort :is(.card, .card.in, .place.tray, .cloth > h3, .count > i) { transition: none; }
-  html:not([data-moving]) .game_sort .foot::before { transition: none; }
-}

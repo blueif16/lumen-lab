@@ -22,7 +22,7 @@ export function AnswerText({ store, answer }: { store: SessionStore; answer: Ans
   return (
     <div aria-busy={streaming}>
       {/* On the first line, where a list would have its bullet. The words start there and flow on under it. */}
-      <OutputIcon kind="text" className={cx("float-left mr-2.5 mt-[6px] text-answer-ink", streaming && !text && "motion-safe:animate-pulse")} />
+      <OutputIcon kind="text" className={cx("float-left mr-2.5 mt-[6px] text-answer-ink", streaming && !text && "animate-pulse")} />
       <Markdown text={text} streaming={streaming} />
     </div>
   );

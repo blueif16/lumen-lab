@@ -4,4 +4,3 @@
 /* Looks at the student first, then at the thing. */
 @keyframes mascot-glance { from, 70% { transform: translate(2.6px, 3px); } }
 .mascot-glance { animation: mascot-glance 1.6s ease-in-out; }
-@media (prefers-reduced-motion: reduce) { .mascot-look, .mascot-glance { animation: none; } }

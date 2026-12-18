@@ -12,7 +12,7 @@ export function StatusLine({ x }: { x: Exchange }) {
   const kinds = outputKinds(x);
   return (
     <p role="status" className="flex min-h-9 items-center gap-2.5 text-sm text-ink-dim">
-      <span className="flex shrink-0 motion-safe:animate-pulse items-center gap-2 text-ink-dim">
+      <span className="flex shrink-0 animate-pulse items-center gap-2 text-ink-dim">
         {kinds.length ? kinds.map((k) => <OutputIcon key={k} kind={k} className={TONE[k].text} />) : <span aria-hidden className="size-2 rounded-full bg-current" />}
       </span>
       {words.doing[x.cards.length ? "making" : x.shown || x.answer ? "answering" : "thinking"]}

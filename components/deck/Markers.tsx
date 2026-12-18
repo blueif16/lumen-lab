@@ -79,13 +79,13 @@ export function Markers({ list, stage, margin, openKey, onPick }: Props) {
               style={{ left: place.x, top: place.y, width: place.w, height: place.h }}
               className={cx("on-tab card-in pointer-events-auto absolute flex cursor-pointer overflow-hidden rounded-[5px] text-ink shadow-[0_1px_4px_rgb(29_35_80/0.35)] ring-1 ring-card hover:brightness-95",
                 failed ? "bg-failed" : "bg-you")}>
-              {!kinds.length && <span className="grid h-full flex-1 place-items-center">{failed ? <Icon name="close" size={14} /> : <span className="size-2 rounded-full bg-current motion-safe:animate-pulse" />}</span>}
+              {!kinds.length && <span className="grid h-full flex-1 place-items-center">{failed ? <Icon name="close" size={14} /> : <span className="size-2 rounded-full bg-current animate-pulse" />}</span>}
               {kinds.map((k) => {
                 const state = iconState(x, k, failed);
                 // Yellow while it's the student's question, then the colour of what came back.
                 return (
                   <span key={k} className={cx("flex h-full flex-1 items-center justify-center gap-1", state === "ready" && TONE[k].fill, state === "failed" && "bg-failed")}>
-                    <OutputIcon kind={k} state={state} size={ICON} className={k === "text" && state === "pending" ? "motion-safe:animate-pulse" : undefined} />
+                    <OutputIcon kind={k} state={state} size={ICON} className={k === "text" && state === "pending" ? "animate-pulse" : undefined} />
                     {k === "slide" && count && <span className="text-[12px] font-semibold leading-none">{count}</span>}
                   </span>
                 );
@@ -97,11 +97,11 @@ export function Markers({ list, stage, margin, openKey, onPick }: Props) {
               <svg aria-hidden data-spot viewBox={`0 0 ${CANVAS.width} ${CANVAS.height}`} fill="none" strokeLinecap="round" strokeLinejoin="round"
                 style={{ left: slide.x, top: slide.y, width: slide.w, height: slide.h }} className="spot-ink absolute">
                 <path d={inkPath(x.ask.selection.strokes)} vectorEffect="non-scaling-stroke" strokeWidth={3} pointerEvents="stroke" onClick={() => onPick(x.key)}
-                  className={cx("cursor-pointer", result ? TONE[result].line : failed ? "stroke-failed" : "stroke-you motion-safe:animate-pulse")} />
+                  className={cx("cursor-pointer", result ? TONE[result].line : failed ? "stroke-failed" : "stroke-you animate-pulse")} />
               </svg>
             ) : <><span aria-hidden data-spot onClick={() => onPick(x.key)} style={{ left: anchor.x, top: anchor.y + anchor.h - 2, width: anchor.w }}
               className="spot pointer-events-auto absolute h-[7px] cursor-pointer">
-              <span className={cx("block h-[2.5px] rounded-full", result ? TONE[result].fill : failed ? "bg-failed" : "bg-you motion-safe:animate-pulse")} />
+              <span className={cx("block h-[2.5px] rounded-full", result ? TONE[result].fill : failed ? "bg-failed" : "bg-you animate-pulse")} />
             </span>
             <span aria-hidden className="spot-box" style={{ left: anchor.x - 4, top: anchor.y - 3, width: anchor.w + 8, height: anchor.h + 6 }} /></>}
           </Fragment>

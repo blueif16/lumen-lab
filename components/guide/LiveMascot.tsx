@@ -147,26 +147,18 @@ export function LiveMascot({ face, speaking = false, side = "right", size = 44, 
   const { d, shift, face: [cx, cy], apart } = BODY[shape];
   const svg = useRef<SVGSVGElement>(null);
   const alive = useRef<ReturnType<typeof animate> | null>(null);
-  // The first face stays in the markup, and the frames take over from there. Without movement the markup changes instead.
+  // The first face stays in the markup, and the frames take over from there. It moves whatever the computer's own setting for
+  // movement (user, Dec 17, 2026).
   const [first] = useState(face);
-  const [calm, setCalm] = useState(false);
-  const a = draw(still(calm ? face : first), apart);
+  const a = draw(still(first), apart);
 
   useEffect(() => {
-    const query = matchMedia("(prefers-reduced-motion: reduce)");
-    const set = () => setCalm(query.matches);
-    set();
-    query.addEventListener("change", set);
-    return () => query.removeEventListener("change", set);
-  }, []);
-  useEffect(() => {
-    if (calm || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     const all = <T extends SVGElement>(part: string) => [...svg.current!.querySelectorAll<T>(`[data-part="${part}"]`)];
     const it = animate({ turn: all<SVGGElement>("turn")[0], look: all<SVGGElement>("look")[0], eyes: all("eye"), brows: all("brow"), mouth: all<SVGPathElement>("mouth")[0] }, apart, first, side === "right" ? -1 : 1);
     alive.current = it;
     return () => { it.stop(); alive.current = null; };
-  }, [apart, first, side, calm]);
-  useEffect(() => { alive.current?.show(face); }, [face, side, calm, apart]);
+  }, [apart, first, side]);
+  useEffect(() => { alive.current?.show(face); }, [face, side, apart]);
   useEffect(() => { if (speaking && face !== "thinking") alive.current?.say(); }, [speaking, sentence, face]);
 
   return (

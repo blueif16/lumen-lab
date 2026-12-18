@@ -175,7 +175,7 @@ function Stop({ node, depth, asked }: { node: TreeNode; depth: number; asked: bo
       </span>
     );
   }
-  const look = { ready: "bg-slide", pending: "bg-card ring-2 ring-inset ring-slide motion-safe:animate-pulse", failed: "bg-failed" }[node.status];
+  const look = { ready: "bg-slide", pending: "bg-card ring-2 ring-inset ring-slide animate-pulse", failed: "bg-failed" }[node.status];
   return <span aria-hidden className={`absolute size-2.5 -translate-x-1/2 -translate-y-1/2 rounded-[3px] ${look}`} style={{ left: lineX(depth), top: MIDDLE }} />;
 }
 

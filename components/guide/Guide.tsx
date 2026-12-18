@@ -328,7 +328,7 @@ export function Guide({ store, stage, node, nodes, talk, voice, lines, covered, 
           {!carried && ((doing === "making" && !making) || (doing === "thinking" && !hasYou)) && (
             <span data-doing={doing} title={words.doing[doing]}
               className="pointer-events-none absolute left-1/2 top-[86%] grid h-5 min-w-7 -translate-x-1/2 place-items-center rounded-full bg-card px-1.5 shadow-card">
-              {doing === "making" ? <OutputIcon kind="slide" state="pending" size={18} className="text-slide-ink motion-safe:animate-pulse" /> : <Dots className="" />}
+              {doing === "making" ? <OutputIcon kind="slide" state="pending" size={18} className="text-slide-ink animate-pulse" /> : <Dots className="" />}
             </span>
           )}
           {track.canResume && (

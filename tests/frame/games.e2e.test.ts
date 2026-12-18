@@ -344,30 +344,27 @@ describe("more about cards", () => {
     expect(selections).toEqual([]);
     await touch.close();
   });
-  it("with reduced motion nothing glides", async () => {
+  // The computer's own setting for less movement changes nothing: the games move as designed (user, Dec 17, 2026).
+  it("with the computer set to reduce movement, a card still glides", async () => {
     const calm = await open({ reducedMotion: "reduce" });
     const hand = player(() => calm);
     await show(GAMES.game_order, {}, calm);
     const [{ card }] = solutionOf(GAMES.game_order);
-    const home = await hand.find(card);
     await hand.place(card, 2);
-    expect(await hand.find(card)).toEqual(home);
-    await hand.place(card, 0);
-    expect(await hand.find(card)).toEqual(await hand.find(0));
-    expect(await frameOf(calm).evaluate(() => document.getAnimations().length)).toBe(0);
+    expect(await frameOf(calm).evaluate(() => document.getAnimations().length)).toBeGreaterThan(0);
     await calm.close();
   });
-  it("the sort game lies still with reduced motion, unless the page asks for movement", async () => {
+  it("with the computer set to reduce movement, the sort game still moves, asked for or not", async () => {
     const calm = await open({ reducedMotion: "reduce" });
     const hand = player(() => calm);
     const running = () => frameOf(calm).evaluate(() => document.getAnimations().length);
     for (const moving of [false, true]) {
       await show(GAMES.game_sort, { moving }, calm);
       await hand.place("Cork", 1);
-      expect((await running()) > 0, `wrong, moving: ${moving}`).toBe(moving);
+      expect((await running()) > 0, `wrong, moving: ${moving}`).toBe(true);
       await hand.rest();
       for (const { card, place } of solutionOf(GAMES.game_sort)) await hand.place(card, place);
-      expect((await running()) > 0, `done, moving: ${moving}`).toBe(moving);
+      expect((await running()) > 0, `done, moving: ${moving}`).toBe(true);
     }
     await calm.close();
   });
