@@ -24,8 +24,9 @@ function Switch({ name, on, onFlip, note }: { name: string; on: boolean; onFlip?
       className={cx("flex w-full items-center gap-3 rounded-md px-2 py-1.5 text-left text-sm", onFlip ? "cursor-pointer hover:bg-soft" : "cursor-default")}>
       <span className="min-w-0 flex-1">{name}</span>
       {note ? <span className="text-xs text-ink-dim">{note}</span> : (
-        <span aria-hidden className={cx("relative h-5 w-9 shrink-0 rounded-full transition-colors", on ? "bg-ink" : "bg-line")}>
-          <span className={cx("absolute left-0.5 top-0.5 size-4 rounded-full bg-card transition-transform", on && "translate-x-4")} />
+        // Drawn in ink like the keys: filled when on, hollow when off.
+        <span aria-hidden className={cx("relative h-[22px] w-10 shrink-0 rounded-full border-[1.5px] border-ink transition-colors", on ? "bg-ink" : "bg-card")}>
+          <span className={cx("absolute left-[2px] top-[2px] size-[15px] rounded-full transition-[translate,background-color]", on ? "translate-x-[18px] bg-card" : "bg-ink/35")} />
         </span>
       )}
     </button>
@@ -48,7 +49,7 @@ export function FormatSwitches({ value, onChange }: { value: Prefs; onChange: (p
   return (
     <section aria-label={SWITCHES_TITLE} className="space-y-3 text-ink">
       <Switch name={text.teaching} on={value.teaching} onFlip={() => onChange({ ...value, teaching: !value.teaching })} />
-      <div className="border-t border-line px-2 pt-3">
+      <div className="border-t-[1.5px] border-dashed border-ink/20 px-2 pt-3">
         <h2 className="text-sm font-semibold">{SWITCHES_TITLE}</h2>
         <p className="text-xs text-ink-dim">{text.about}</p>
       </div>

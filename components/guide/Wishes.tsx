@@ -40,7 +40,8 @@ export function Wishes({ value, onChange }: { value: string; onChange: (wishes: 
         </div>
       )}
       <textarea id={id} value={text} maxLength={LONGEST} placeholder={words.wishesHint} onChange={(e) => setText(e.target.value)} onBlur={() => save.current()}
-        className="mt-2 block field-sizing-content max-h-52 min-h-20 w-full resize-none rounded-md border border-line bg-card px-2.5 py-2 text-sm leading-relaxed text-ink placeholder:text-ink-dim focus-visible:outline-ink!" />
+        // Ruled like a note on paper: these are their own words, and his notes about them.
+        className="decor-ruled mt-2 block field-sizing-content max-h-52 min-h-[88px] w-full resize-none rounded-[8px] border-[1.5px] border-ink/25 bg-card px-2.5 py-[7px] text-sm leading-[22px] text-ink placeholder:text-ink-dim focus-visible:outline-ink!" />
       <p className="mt-1.5 text-xs leading-snug text-ink-dim">{words.wishesAbout}</p>
     </div>
   );

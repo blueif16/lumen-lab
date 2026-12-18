@@ -72,3 +72,13 @@
 /* His path: dashes that are drawn along once, the way he moves. */
 @keyframes decor-path { from { stroke-dashoffset: 120; } }
 .decor-path { stroke-dasharray: 5 6; animation: decor-path 1.6s ease-out; }
+
+/* A key that holds a choice (a radio inside it) is pressed in while it's the one chosen. */
+.key:has(:checked) { translate: 0 2px; box-shadow: 0 0.5px 0 var(--color-ink); }
+
+/* A note in the student's own words: ruled like paper, one line every 22 px. Pair it with leading-[22px]. */
+.decor-ruled {
+  background-image: repeating-linear-gradient(to bottom, transparent 0 21px, rgb(29 35 80 / 0.09) 21px 22px);
+  background-position: 0 9px;
+  background-attachment: local;
+}
