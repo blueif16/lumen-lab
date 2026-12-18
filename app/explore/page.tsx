@@ -1,6 +1,5 @@
 import type { Metadata } from "next";
 import { connection } from "next/server";
-import { Banner } from "@/components/site/Banner";
 import { ExploreBrowser } from "@/components/site/ExploreBrowser";
 import { Shell } from "@/components/site/Shell";
 import { SUBJECTS } from "@/lib/catalog";
@@ -15,15 +14,12 @@ export default async function Explore({ searchParams }: PageProps<"/explore">) {
   const start = SUBJECTS.find((s) => s === subject) ?? null;
   return (
     <Shell at="explore">
-      <main className="mx-auto max-w-[76rem] px-5 pt-10 pb-24 sm:px-8 sm:pt-14">
-        <div className="grid items-center gap-8 lg:grid-cols-[minmax(0,1fr)_26rem]">
-          <div>
-            <h1 className="text-4xl font-semibold tracking-tight sm:text-5xl">{copy.explore.heading}</h1>
-            <p className="mt-4 max-w-2xl text-lg leading-relaxed text-ink-dim">{copy.explore.lede}</p>
-          </div>
-          <Banner />
+      <main className="lapis-ground grain relative">
+        <div className="mx-auto max-w-[84rem] px-5 pt-32 pb-28 sm:px-10 sm:pt-40">
+          <h1 className="out-rise font-display text-[clamp(3rem,7vw,6rem)] leading-[0.98] font-normal tracking-[-0.015em]">{copy.explore.heading}</h1>
+          <p className="out-rise mt-5 max-w-2xl font-display text-[21px] leading-snug text-bone/75" style={{ animationDelay: "120ms" }}>{copy.explore.lede}</p>
+          <ExploreBrowser added={addedFromCatalog()} start={start} />
         </div>
-        <ExploreBrowser added={addedFromCatalog()} start={start} />
       </main>
     </Shell>
   );

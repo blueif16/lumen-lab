@@ -349,6 +349,7 @@ export const copy = {
     open: "Open in my courses",
     addFailed: "The course wasn't added. Try again.",
     noSlides: "Its slides aren't made yet. If you have your own slides on this, import them, and he'll teach you from those.",
+    notYetBody: "Its slides aren't made yet. He can plan it as a course for you now and make the first unit today, or you can bring your own slides on it.",
     importOwn: "Import your own slides",
     more: (subject: string) => `More in ${subject}`,
   },

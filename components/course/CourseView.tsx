@@ -5,7 +5,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, type DragEvent } from "react";
 import { Star } from "@/components/site/Marks";
-import { SlideStill, SubjectArt } from "@/components/site/Pictures";
+import { EntryArt } from "@/components/site/EntryArt";
+import { SlideStill } from "@/components/site/Pictures";
 import { Constellation, Fan, Line } from "./Figures";
 import * as site from "@/components/site/api";
 import type { Subject } from "@/lib/catalog";
@@ -23,7 +24,7 @@ type SlideItem = CourseDetail["slides"][number];
 type PlanningMap = CourseMap & { progress?: { done: number; note: string } };
 const settled = (s: SlideItem) => s.status === "ready" || s.status === "failed";
 
-export function CourseView({ initial, progress, subject }: { initial: CourseDetail; progress: CourseProgress; subject: Subject | null }) {
+export function CourseView({ initial, progress, subject, catalog = null }: { initial: CourseDetail; progress: CourseProgress; subject: Subject | null; catalog?: string | null }) {
   const router = useRouter();
   const [detail, setDetail] = useState(initial);
   const [map, setMap] = useState<CourseMap | null | undefined>(undefined);
@@ -91,7 +92,7 @@ export function CourseView({ initial, progress, subject }: { initial: CourseDeta
           <div className="relative hidden h-full min-h-[22rem] lg:block" data-alive>
             {!isMap && slides.length > 0 ? <Fan slides={slides.slice(0, 3)} />
               : isMap && map.units.length > 0 ? <Constellation units={map.units} seed={course.id} />
-              : <SubjectArt subject={subject} className="absolute inset-0 h-full w-full" />}
+              : <EntryArt slug={catalog} subject={subject} className="absolute inset-0 h-full w-full" />}
           </div>
         </div>
       </header>

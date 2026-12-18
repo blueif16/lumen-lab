@@ -48,7 +48,7 @@ export function Constellation({ units, seed = "" }: { units: Unit[]; seed?: stri
   const phase = ((h % 13) / 13) * Math.PI, amp = 80 + (h % 41), flip = h & 1 ? 1 : -1;
   const pts = units.map((_, i) => {
     const t = n > 1 ? i / (n - 1) : 0.5;
-    return [60 + t * 380, 190 - flip * Math.sin(t * Math.PI * 1.15 + phase) * amp + (((h >>> (i + 3)) & 1) ? 26 : -18)] as const;
+    return [Math.round(60 + t * 380), Math.round(190 - flip * Math.sin(t * Math.PI * 1.15 + phase) * amp + (((h >>> (i + 3)) & 1) ? 26 : -18))] as const;
   });
   return (
     <svg viewBox="0 0 500 360" aria-hidden className="absolute inset-0 h-full w-full overflow-visible">

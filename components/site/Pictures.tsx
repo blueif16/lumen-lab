@@ -99,10 +99,10 @@ export function SubjectArt({ subject, className, seed = 0 }: { subject: Subject 
         <circle {...line} cx={200} cy={210} r={150} opacity={0.6} />
         {Array.from({ length: 72 }, (_, i) => {
           const a = (i / 72) * Math.PI * 2, r1 = 150, r2 = i % 6 === 0 ? 162 : 155;
-          return <path key={i} {...line} opacity={0.6} d={`M${200 + Math.cos(a) * r1} ${210 + Math.sin(a) * r1} L${200 + Math.cos(a) * r2} ${210 + Math.sin(a) * r2}`} />;
+          return <path key={i} {...line} opacity={0.6} d={`M${f(200 + Math.cos(a) * r1)} ${f(210 + Math.sin(a) * r1)} L${f(200 + Math.cos(a) * r2)} ${f(210 + Math.sin(a) * r2)}`} />;
         })}
         {[["1440", -1.95], ["1687", -1.45], ["1859", -1.0], ["300 BC", -2.45]].map(([y, a]) => (
-          <text key={y} x={200 + Math.cos(+a) * 182} y={210 + Math.sin(+a) * 182} fontSize={15} textAnchor="middle" fill={P} className="font-display">{y}</text>
+          <text key={y} x={f(200 + Math.cos(+a) * 182)} y={f(210 + Math.sin(+a) * 182)} fontSize={15} textAnchor="middle" fill={P} className="font-display">{y}</text>
         ))}
       </g>
     </>,
@@ -131,6 +131,9 @@ const NONE_SKIES = [
   { stars: [[70, 130, 6], [135, 62, 8], [200, 112, 6], [268, 48, 9], [330, 122, 5]], path: "M70 130 L135 62 L200 112 L268 48 L330 122" },
   { stars: [[62, 72, 5], [122, 92, 6], [182, 80, 7], [236, 112, 6], [246, 166, 8], [326, 172, 6], [330, 118, 5]], path: "M62 72 L122 92 L182 80 L236 112 L246 166 L326 172 L330 118 L236 112" },
 ];
+
+/** Two decimals: the server's and the browser's trigonometry can differ in the last digits, and the markup must match. */
+const f = (n: number) => n.toFixed(2);
 
 function starPath(x: number, y: number, r: number) {
   const p: string[] = [];

@@ -10,7 +10,7 @@ import { copy } from "@/lib/copy";
 import type { CourseMap } from "@/lib/roadmap/types";
 import * as api from "./api";
 import { Star } from "./Marks";
-import { SubjectArt } from "./Pictures";
+import { EntryArt } from "./EntryArt";
 
 const words = copy.collection;
 const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(" ");
@@ -62,7 +62,7 @@ export function CourseTile({ item, index = 0, wide = false }: { item: Collection
       <Link href={href} aria-hidden tabIndex={-1} data-ground="dark" className={cx("lapis-ground grain relative block overflow-hidden rounded-[22px] ring-1 ring-gold/15 transition-[box-shadow,transform] duration-700 ease-[cubic-bezier(0.2,0.7,0.1,1)] group-hover:-translate-y-1 group-hover:shadow-[0_40px_80px_-30px_rgb(0_0_0/0.8)] group-hover:ring-gold/40", wide ? "aspect-[16/9.5]" : "aspect-[16/10.5]")}>
         {item.slides.length > 0 ? <Fan slides={item.slides.slice(0, 3)} className="[&>div]:w-[56%]" />
           : map && map.units.length > 0 ? <span className="absolute inset-[8%_10%_14%]"><Constellation units={map.units} seed={item.id} /></span>
-          : <SubjectArt subject={item.subject} seed={index} className="absolute inset-0 h-full w-full" />}
+          : <EntryArt slug={item.catalog} subject={item.subject} seed={index} className="absolute inset-0 h-full w-full" />}
         {/* What's in it: rises over the picture when they point at the course. */}
         {shown.length > 0 && (
           <span className="pointer-events-none absolute inset-x-0 bottom-0 translate-y-full bg-gradient-to-t from-night via-night/92 to-transparent px-6 pt-16 pb-5 opacity-0 transition-[transform,opacity] duration-500 ease-[cubic-bezier(0.2,0.7,0.1,1)] group-hover:translate-y-0 group-hover:opacity-100 group-focus-within:translate-y-0 group-focus-within:opacity-100">
@@ -96,7 +96,7 @@ export function EntryTile({ entry, added, index = 0 }: { entry: CatalogEntry; ad
   return (
     <Link href={`/explore/${entry.slug}`} className="group block rounded-[22px] outline-offset-4">
       <span data-ground="dark" className="lapis-ground grain relative block aspect-[16/10.5] overflow-hidden rounded-[22px] ring-1 ring-gold/15 transition-[box-shadow,transform] duration-700 ease-[cubic-bezier(0.2,0.7,0.1,1)] group-hover:-translate-y-1 group-hover:shadow-[0_40px_80px_-30px_rgb(0_0_0/0.8)] group-hover:ring-gold/40">
-        <SubjectArt subject={entry.subject} seed={index} className="absolute inset-0 h-full w-full" />
+        <EntryArt slug={entry.slug} subject={entry.subject} seed={index} className="absolute inset-[5%_4%] h-[90%] w-[92%]" />
         <span className="pointer-events-none absolute inset-x-0 bottom-0 translate-y-full bg-gradient-to-t from-night via-night/92 to-transparent px-6 pt-16 pb-5 opacity-0 transition-[transform,opacity] duration-500 ease-[cubic-bezier(0.2,0.7,0.1,1)] group-hover:translate-y-0 group-hover:opacity-100 group-focus-visible:translate-y-0 group-focus-visible:opacity-100">
           <span className="block text-[13px] text-gold-pale/80">{ready ? copy.explore.itsSlides : copy.explore.plan}</span>
           <ol className="mt-1.5 font-display text-[16px] leading-snug text-bone">

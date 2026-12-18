@@ -22,7 +22,7 @@ export default async function CoursePage({ params }: PageProps<"/courses/[id]">)
   const slug = Object.entries(addedFromCatalog()).find(([, courseId]) => courseId === id)?.[0];
   return (
     <Shell at="library">
-      <CourseView initial={detail} progress={progressOf(id)} subject={slug ? findEntry(slug)?.subject ?? null : null} />
+      <CourseView initial={detail} progress={progressOf(id)} subject={slug ? findEntry(slug)?.subject ?? null : null} catalog={slug ?? null} />
     </Shell>
   );
 }
