@@ -68,7 +68,7 @@ export default async function Landing() {
         <Part at={1} className="ruled border-y-2 border-ink">
           <div className="max-w-2xl">
             <h2 className="text-4xl font-semibold tracking-tight sm:text-5xl">
-              <span className="relative">{l.meet.heading}<span aria-hidden className="absolute left-full top-[-0.35em] ml-1"><Mascot face="curious" size={52} /></span></span>
+              <span className="relative">{l.meet.heading}<span aria-hidden className="absolute left-full top-[-0.35em] ml-1 hidden sm:block"><Mascot face="curious" size={52} /></span></span>
             </h2>
             <p className="mt-4 text-lg leading-relaxed text-ink-dim">{l.meet.lede}</p>
           </div>
@@ -117,8 +117,8 @@ export default async function Landing() {
               </li>
             ))}
           </ul>
-          <ul className="mt-8 grid grid-cols-[repeat(auto-fill,minmax(min(100%,13.5rem),1fr))] gap-5">
-            {shelf().map((e) => <li key={e.slug}><EntryCard entry={e} added={!!added[e.slug]} /></li>)}
+          <ul className="-mx-5 mt-8 flex snap-x snap-mandatory gap-4 overflow-x-auto px-5 pb-3 sm:mx-0 sm:grid sm:grid-cols-[repeat(auto-fill,minmax(13.5rem,1fr))] sm:gap-5 sm:overflow-visible sm:px-0 sm:pb-0">
+            {shelf().map((e) => <li key={e.slug} className="w-[15.5rem] shrink-0 snap-start sm:w-auto"><EntryCard entry={e} added={!!added[e.slug]} /></li>)}
           </ul>
         </Part>
 

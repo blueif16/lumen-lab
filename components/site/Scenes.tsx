@@ -90,7 +90,10 @@ function MiniSlide({ lines, children, className }: { lines: RefObject<(HTMLEleme
   );
 }
 
-const frame = "guide scene relative h-[22rem] w-full max-w-[34rem] overflow-hidden rounded-[14px] border-2 border-ink bg-ground sm:h-[24rem]";
+const frame = "guide scene relative w-full max-w-[34rem] overflow-hidden rounded-[14px] border-2 border-ink bg-ground";
+const tall = "h-[22rem] sm:h-[24rem]";
+/** The scenes with more in them get more room on a phone, where their lines wrap. */
+const taller = "h-[27rem] sm:h-[24rem]";
 const dotsBg = "paper absolute inset-0 bg-transparent";
 
 /** A ring or a line under the words, drawn as he arrives. */
@@ -119,7 +122,7 @@ export function TeachScene({ className }: { className?: string }) {
   const at = tick % 3;
   const kind = at === 1 ? "ring" : "underline";
   return (
-    <div ref={ref} data-play className={cx(frame, className)}>
+    <div ref={ref} data-play className={cx(frame, tall, className)}>
       <span aria-hidden className={dotsBg} />
       <MiniSlide lines={lines} className="left-5 right-10 top-5 h-[62%]" />
       <Mark key={`m${tick}`} spot={spots[at]} kind={kind} />
@@ -141,14 +144,16 @@ export function AskScene({ className }: { className?: string }) {
   const phase = tick % 4;
   const way = Math.floor(tick / 4) % 4;
   const target = spots[1];
-  const pointed = way >= 2;
-  const rest = spots[2] ? { x: spots[2].x + 40, y: spots[2].y + spots[2].h + 26 } : null;
+  // Pointing marks the words at once; dropping him marks them where he lands.
+  const pointed = way === 2 || (way === 3 && phase >= 1);
+  // Where he was when you stopped him: at the first line.
+  const rest = endOf(spots[0]);
   const him = way === 3 ? (phase === 0 ? rest : endOf(target)) : phase >= 2 ? endOf(target) : rest;
   return (
-    <div ref={ref} data-play className={cx(frame, className)}>
+    <div ref={ref} data-play className={cx(frame, taller, className)}>
       <span aria-hidden className={dotsBg} />
-      <MiniSlide lines={lines} className="left-5 right-10 top-14 h-[56%]" />
-      <ul aria-hidden className="absolute left-5 right-5 top-3.5 z-20 flex flex-wrap gap-1.5">
+      <MiniSlide lines={lines} className="left-5 right-10 top-[5.5rem] h-[56%] sm:top-14" />
+      <ul aria-hidden className="absolute left-5 right-5 top-3.5 z-20 flex flex-wrap gap-1.5 sm:right-10">
         {w.ways.map((name, i) => (
           <li key={name} className={cx("rounded-full border-[1.5px] px-2.5 py-0.5 text-[13px] font-semibold transition-colors duration-300",
             i === way ? "border-ink bg-you" : "border-ink/20 bg-card text-ink-dim")}>{name}</li>
@@ -192,7 +197,7 @@ export function MakeScene({ className }: { className?: string }) {
   const [ref, tick] = useTicks(1700);
   const placed = Math.min(3, tick % 5);
   return (
-    <div ref={ref} data-play className={cx(frame, className)}>
+    <div ref={ref} data-play className={cx(frame, taller, className)}>
       <span aria-hidden className={dotsBg} />
       {/* The slide he made: green, with its label under the one it came from. */}
       <div className="absolute left-5 top-5 w-[56%] rounded-[8px] border-[1.5px] border-ink/20 bg-card p-4 shadow-[0_2px_0_rgb(29_35_80/0.12)]">
@@ -239,7 +244,7 @@ export function WishScene({ className }: { className?: string }) {
   const [ref, tick] = useTicks(2600);
   const phase = tick % 4;
   return (
-    <div ref={ref} data-play className={cx(frame, className)}>
+    <div ref={ref} data-play className={cx(frame, tall, className)}>
       <span aria-hidden className={dotsBg} />
       <div className="absolute left-5 right-5 top-5 rounded-[10px] border-[1.5px] border-ink/20 bg-card p-4">
         <p className="text-[15px] font-semibold">{w.wishLabel}</p>
