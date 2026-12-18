@@ -1,10 +1,13 @@
 "use client";
 import Link from "next/link";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { CropMarks } from "@/components/decor/CropMarks";
+import "@/components/decor/decor.css";
+import { PendingSheet } from "@/components/decor/Sheet";
 import { Guide } from "@/components/guide/Guide";
+import { Dots } from "@/components/guide/Listening";
 import { MascotStyle } from "@/components/guide/Mascot";
 import { Settings } from "@/components/guide/Settings";
-import { Breadcrumbs } from "@/components/tree/Breadcrumbs";
 import { BranchEndBar } from "@/components/tree/BranchEndBar";
 import { TreeDrawer } from "@/components/tree/TreeDrawer";
 import { combine, createSessionStore, exchanges, shownNodes, speaking, useStore, WHOLE_SLIDE, type News, type SessionStore } from "@/lib/client/session-store";
@@ -22,13 +25,12 @@ import { canRepeat, commandFor, isPressed, isTyping, type Command } from "./keys
 import { Markers, MarkerVoice } from "./Markers";
 import { NodeState } from "./NodeState";
 import { Ink, Pen } from "./Pen";
-import { Progress } from "./Progress";
-import type { Size } from "./place";
+import { fitCanvas, type Size } from "./place";
+import { Rail } from "./Rail";
 import { SlideStack } from "./SlideStack";
 import { SpeedOverlay } from "./SpeedOverlay";
 import { Toolbar } from "./Toolbar";
 import { useNoted } from "./transcript";
-import { cx } from "./ui";
 
 export function Deck({ sessionId }: { sessionId: string }) {
   const [store] = useState(() => createSessionStore(sessionId));
@@ -37,21 +39,30 @@ export function Deck({ sessionId }: { sessionId: string }) {
   const look = useStore(store, (s) => s.prefs.look);
 
   if (status === "ready") return <MascotStyle look={look}><Study store={store} /></MascotStyle>;
+  const failed = status === "failed";
+  // The canvas and a sheet that isn't there yet, the size the slide will have.
   return (
-    <main className="grid h-dvh place-content-center justify-items-center gap-5 px-6 text-center" aria-busy={status === "loading"}>
-      {status === "failed" && (
-        <>
-          <p className="text-lg">{copy.deck.loadFailed}</p>
-          <div className="flex gap-3">
-            <button type="button" onClick={() => void store.load()} className="h-10 cursor-pointer rounded-md bg-you px-4 font-semibold text-ink hover:bg-you/75">
-              {copy.ask.retry}
-            </button>
-            <Link href="/" className="grid h-10 place-items-center rounded-md px-4 text-ink-dim hover:bg-soft hover:text-ink">
-              {copy.deck.backToCourses}
-            </Link>
-          </div>
-        </>
-      )}
+    <main className="decor-dots grid h-dvh place-items-center p-10" aria-busy={!failed}>
+      <PendingSheet edge={failed ? "outline-2 outline-failed-ink/70" : undefined}
+        className="aspect-video w-[min(100%,calc((100dvh-80px)*16/9),1100px)]">
+        <div className="grid size-full place-content-center justify-items-center gap-5 px-8 text-center">
+          {failed ? (
+            <>
+              <p role="alert" className="text-lg">{copy.deck.loadFailed}</p>
+              <div className="flex gap-3">
+                <button type="button" onClick={() => void store.load()} className="key h-10 cursor-pointer rounded-[10px] bg-you px-4 font-semibold text-ink">
+                  {copy.ask.retry}
+                </button>
+                <Link href="/" className="grid h-10 place-items-center rounded-[10px] px-4 text-ink-dim hover:bg-soft hover:text-ink">
+                  {copy.deck.backToCourses}
+                </Link>
+              </div>
+            </>
+          ) : (
+            <p role="status" className="if-slow rounded-full bg-card px-4 py-1.5 text-[15px] text-ink-dim">{copy.around.opening}<Dots /></p>
+          )}
+        </div>
+      </PendingSheet>
     </main>
   );
 }
@@ -234,7 +245,8 @@ function Study({ store }: { store: SessionStore }) {
   const highlight: BBox | null = over ?? (marked?.kind === "drawing" ? null : marked?.bbox ?? null);
 
   return (
-    <div className="flex h-dvh flex-col overflow-hidden">
+    <div className="decor-dots flex h-dvh flex-col overflow-hidden">
+      <Rail course={info.courseTitle} nodes={nodes} currentId={current.id} onJump={jump} />
       <div className="relative flex min-h-0 flex-1">
         <TreeDrawer nodes={nodes} currentId={current.id} open={treeOpen}
           onClose={() => dispatch({ type: "panel", panel: "tree", open: false })}
@@ -250,7 +262,9 @@ function Study({ store }: { store: SessionStore }) {
               </button>
             </div>
           )}
-          <div ref={stageRef} tabIndex={-1} className={cx("quiet-focus relative min-h-0 flex-1", !fullscreen && "m-3")}>
+          {/* Room on every side for the sheet's crop marks and its shadow. */}
+          <div ref={stageRef} tabIndex={-1} className="quiet-focus relative mx-5 my-3.5 min-h-0 flex-1">
+            {stage && <Sheet stage={stage} />}
             <SlideStack store={store} nodes={saved} checking={checking} currentId={current.id} show={ready} tokens={info.tokens}
               highlight={highlight} onKey={onKey} onTap={teaching ? onTap : null} />
             {stage && (
@@ -292,15 +306,23 @@ function Study({ store }: { store: SessionStore }) {
         )}
       </div>
 
-      <Progress nodes={nodes} currentId={current.id} onJump={jump} />
       <Toolbar run={run} teaching={teaching}
         canPrevious={!!(teaching ? slideBefore : prevId)(nodes, current.id)} canNext={!!(teaching ? slideAfter : nextId)(nodes, current.id)} canAsk={ready}
-        path={<Breadcrumbs nodes={nodes} currentId={current.id} onJump={jump} />}
         middle={exit ? <BranchEndBar nodes={nodes} currentId={current.id} onJump={jump} />
-          : atEnd && <p className="px-2 text-sm text-ink-dim">{copy.deck.endOfCourse}</p>}
+          : atEnd && <p className="px-2 text-sm whitespace-nowrap text-ink-dim">{copy.deck.endOfCourse}</p>}
         answers={answered.length} open={{ tree: treeOpen, chat: chatOpen, ask: !!popover && !pen, pen: !!pen, answers: answersOpen, settings: settingsOpen }}
         onAnswers={() => dispatch({ type: "panel", panel: "answers", open: !answersOpen })} fullscreen={fullscreen}
         onSettings={() => dispatch({ type: "panel", panel: "settings", open: !settingsOpen })} unread={news.some((n) => n.state !== "read")} />
+    </div>
+  );
+}
+
+/** The teacher's slide, laid on the canvas: its edge, its shadow and its crop marks, behind it. */
+function Sheet({ stage }: { stage: Size }) {
+  const { x, y, w, h } = fitCanvas(stage);
+  return (
+    <div aria-hidden className="sheet pointer-events-none absolute rounded-[2px] bg-card" style={{ left: x, top: y, width: w, height: h }}>
+      <CropMarks />
     </div>
   );
 }

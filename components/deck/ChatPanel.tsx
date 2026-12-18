@@ -2,6 +2,8 @@
 // Everything that was said and asked, in order, with everything that can be done with it. The companion says it on the slide
 // first; here it stays.
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, type ReactNode, type RefObject } from "react";
+import { PathToRing, StepNumber } from "@/components/decor/Doodles";
+import "@/components/decor/decor.css";
 import { Act } from "@/components/guide/Act";
 import { useDoing } from "@/components/guide/doing";
 import { Dots, useTalk, You } from "@/components/guide/Listening";
@@ -66,6 +68,9 @@ export function ChatPanel({ store, list, noted, voice, news, nodes, current, onO
   }, [focused]);
 
   const now = currentStep(loop);
+  /** Its number: in the lesson, or in the answer, which is the number he left on the slide. */
+  const numberOf = (step: LessonStep, nodeId: string, x?: Exchange) =>
+    (x ? (items.find((i) => i.type === "asked" && i.x.key === x.key)?.steps ?? []) : (loop.lessons[nodeId]?.steps ?? [])).indexOf(step) + 1;
   /** The same words and buttons as in the bubble. `x`: the question it's the answer to. */
   const said = (step: LessonStep, nodeId: string, x?: Exchange) => {
     const isNow = step.id === now?.id;
@@ -77,9 +82,12 @@ export function ChatPanel({ store, list, noted, voice, news, nodes, current, onO
     const onOffer = (o: OfferOption) => store.ask({
       nodeId, selection: x?.ask.selection ?? WHOLE_SLIDE, preset: null, question: o.question ?? o.label, source: "option", ...(o.format && { format: o.format }),
     });
+    const n = numberOf(step, nodeId, x);
     return (
-      // A line beside what the companion is saying right now, so it's clear that the two belong together.
-      <div key={step.id} data-said={step.id} data-now={isNow || undefined} className={cx("-ml-3 border-l-2 pl-2.5", isNow ? (x ? "border-answer" : "border-companion") : "border-transparent")}>
+      // What he's saying right now has its number filled in his colour, or in an answer's blue, as on the slide.
+      <div key={step.id} data-said={step.id} data-now={isNow || undefined} className="grid grid-cols-[20px_minmax(0,1fr)] gap-x-2.5">
+        {n > 0 ? <StepNumber n={n} className={cx("mt-[3px]", isNow ? cx("border-ink text-ink", x ? "bg-answer" : "bg-companion") : "text-ink/40")} /> : <span />}
+        <div className="min-w-0">
         <Markdown text={step.say} streaming={false} />
         {step.added && <p className="mt-0.5 text-[13px] leading-snug text-ink-dim">{words.notInSlides(step.added)}</p>}
         {act && !isListed && (
@@ -89,23 +97,28 @@ export function ChatPanel({ store, list, noted, voice, news, nodes, current, onO
           </div>
         )}
         {reply && <div className="mt-2 text-ink-dim"><Markdown text={reply} streaming={false} /></div>}
+        </div>
       </div>
     );
   };
   const where = (nodeId: string, how?: ReactNode) => {
     const on = nodes.find((n) => n.id === nodeId);
     return on && (
-      <p className="text-[13px] text-ink-dim">
-        <button type="button" onClick={() => onJump(on.id)} className={cx("cursor-pointer hover:underline", on.id === current.id && "font-semibold")}>{copy.chat.onSlide(on.label)}</button>
-        {how && <span data-how> · {how}</span>}
+      <p className="flex items-center text-[13px] text-ink-dim">
+        {/* A small sheet with its label, the way the slide sits on the canvas. */}
+        <button type="button" onClick={() => onJump(on.id)} className={cx("flex cursor-pointer items-center gap-1.5 rounded-[5px] hover:text-ink hover:underline", on.id === current.id && "font-semibold text-ink")}>
+          <span aria-hidden className="h-[11px] w-[18px] rounded-[2px] border-[1.5px] border-current opacity-60" />
+          {copy.chat.onSlide(on.label)}
+        </button>
+        {how && <span data-how>&nbsp;· {how}</span>}
       </p>
     );
   };
 
   return (
     <aside ref={panel} aria-label={copy.chat.title}
-      className="absolute inset-y-0 right-0 z-30 flex w-[min(380px,100%)] shrink-0 flex-col border-l border-line bg-card text-ink max-lg:shadow-card lg:relative lg:inset-auto">
-      <header className="flex items-center justify-between border-b border-line py-2 pl-5 pr-2">
+      className="tile absolute inset-y-1 right-3.5 z-30 flex w-[min(390px,calc(100%-28px))] shrink-0 flex-col overflow-hidden text-ink lg:relative lg:inset-auto lg:my-1 lg:ml-1 lg:mr-3.5">
+      <header className="decor-dots-light flex items-center justify-between border-b-[1.5px] border-ink/15 py-2 pl-4 pr-2">
         <h2 className="text-[15px] font-semibold">{copy.chat.title}</h2>
         {/* The same as on the slide. It's read out there, so not here as well. */}
         <p data-doing={doing ?? "nothing"} className={cx("ml-auto mr-1.5 flex items-center gap-2 rounded-full py-0.5 pl-3 pr-1.5 text-sm", doing === "listening" ? "bg-you" : "text-ink-dim")}>
@@ -117,11 +130,16 @@ export function ChatPanel({ store, list, noted, voice, news, nodes, current, onO
 
       <div ref={log} role="log" tabIndex={0} onKeyDown={keepScrollKeys} className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
         <div>
-          {!items.length && <p className="px-5 py-6 text-[15px] leading-relaxed text-ink-dim">{copy.chat.empty}</p>}
+          {!items.length && (
+            <div className="grid justify-items-center gap-4 px-8 pb-6 pt-10 text-center">
+              <PathToRing />
+              <p className="text-[15px] leading-relaxed text-ink-dim">{copy.chat.empty}</p>
+            </div>
+          )}
           {items.map((item, i) => {
             if (item.type === "said") {
               return (
-                <div key={`${item.nodeId} ${item.steps[0].id}`} className={cx("space-y-2.5 px-5 py-4", i < items.length - 1 && "border-b border-line")}>
+                <div key={`${item.nodeId} ${item.steps[0].id}`} className={cx("space-y-2.5 px-4 py-4", i < items.length - 1 && "border-b border-dashed border-ink/20")}>
                   {where(item.nodeId)}
                   {item.steps.map((step) => said(step, item.nodeId))}
                 </div>
@@ -132,10 +150,13 @@ export function ChatPanel({ store, list, noted, voice, news, nodes, current, onO
             const isSilent = !x.ask.question && !x.ask.preset;
             return (
               <Fragment key={x.key}>
-                <article id={`exchange-${x.key}`} className="border-b border-line px-5 py-4">
+                <article id={`exchange-${x.key}`} className="border-b border-dashed border-ink/20 px-4 py-4">
                   {where(x.nodeId, x.ask.source in words.asked && words.asked[x.ask.source as keyof typeof words.asked])}
-                  {isSilent ? <p className="mt-0.5 text-[15px] font-medium leading-snug">{words.droppedOn}</p> : <Question ask={x.ask} className="mt-0.5 font-medium" />}
-                  {quote && <p className="mt-1.5 line-clamp-2 border-l-2 border-you pl-2.5 text-[13.5px] leading-snug text-ink-dim">{quote}</p>}
+                  {/* Their question, with the yellow edge of asking. */}
+                  <div className="mt-1.5 rounded-r-[8px] border-l-[3px] border-you bg-you/12 py-2 pl-3 pr-2.5">
+                    {isSilent ? <p className="text-[15px] font-medium leading-snug">{words.droppedOn}</p> : <Question ask={x.ask} className="font-medium" />}
+                    {quote && <p className="mt-1 line-clamp-2 text-[13.5px] leading-snug text-ink-dim">{quote}</p>}
+                  </div>
                   {steps.length > 0 ? (
                     <div className="mt-3 space-y-2.5">
                       {steps.map((step) => said(step, x.nodeId, x))}
@@ -145,7 +166,7 @@ export function ChatPanel({ store, list, noted, voice, news, nodes, current, onO
                   <div className="mt-3 empty:hidden"><ExchangeFooter store={store} x={x} onOpen={onOpen} /></div>
                 </article>
                 {news.filter((n) => n.by === "companion" && n.after === x.key).map((n) => (
-                  <div key={n.id} data-news={n.kind} className="flex items-center gap-2.5 border-b border-line bg-soft py-2 pl-4 pr-3">
+                  <div key={n.id} data-news={n.kind} className="flex items-center gap-2.5 border-b border-dashed border-ink/20 bg-soft py-2 pl-3.5 pr-3">
                     <Mascot face="attentive" size={28} />
                     <p className="min-w-0 flex-1 text-sm leading-snug [overflow-wrap:anywhere]">{wordsFor(combine([n])[0], { talk: list, nodes })}</p>
                     <button type="button" onClick={() => onNews(n)} className={textButton}>{ACTION[n.kind]}</button>
@@ -158,12 +179,12 @@ export function ChatPanel({ store, list, noted, voice, news, nodes, current, onO
         </div>
       </div>
 
-      <form onSubmit={(e) => { e.preventDefault(); send(); }} className="border-t border-line p-2.5 pl-5">
+      <form onSubmit={(e) => { e.preventDefault(); send(); }} className="border-t-[1.5px] border-ink/15 p-2.5 pl-4">
         <p className="pb-0.5 pt-1 text-[13px] leading-5 text-ink-dim">{copy.chat.onSlide(current.label)}</p>
         <div className="flex items-end gap-2">
           <TextBox ref={input} value={draft} placeholder={copy.ask.placeholderSlide} onEnter={send}
             onChange={(text) => store.dispatch({ type: "draft", where: "chat", text })} />
-          <Button type="submit" look="ask" disabled={!canSend}>{copy.chat.send}</Button>
+          <Button type="submit" look="ask" disabled={!canSend} className="key rounded-[9px] disabled:border-ink/25 disabled:shadow-none">{copy.chat.send}</Button>
         </div>
       </form>
     </aside>

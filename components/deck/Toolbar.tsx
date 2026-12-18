@@ -1,41 +1,49 @@
 "use client";
-// The tray under the board: where you are on the left, moving in the middle, tools on the right.
-import Link from "next/link";
+// The dock: one tray floating at the foot of the canvas. The slide arrows on its left, the tools on its right, and in the
+// corner the two keys that change the page itself. Where the student is lives in the rail at the top.
 import type { ReactElement, ReactNode } from "react";
+import { Keycap } from "@/components/decor/Keycap";
+import "@/components/decor/decor.css";
 import { words } from "@/components/guide/words";
 import { copy } from "@/lib/copy";
 import type { Command } from "./keys";
 import { OutputIcon } from "./OutputIcon";
 import { cx, Icon } from "./ui";
 
-/** Asking is the one thing this page wants the student to do, so it's the one tool with a colour. */
-const ASK = "bg-you font-semibold text-ink hover:bg-you/75 disabled:hover:bg-you";
-const tool = "flex h-9 shrink-0 cursor-pointer whitespace-nowrap items-center gap-2 rounded-md px-2.5 text-sm disabled:cursor-default disabled:opacity-35";
-const plain = "text-ink-dim hover:bg-soft hover:text-ink disabled:hover:bg-transparent";
+const tool = "flex h-10 shrink-0 cursor-pointer items-center gap-2 whitespace-nowrap rounded-[10px] px-2.5 text-sm disabled:cursor-default disabled:opacity-35";
+/** At rest the tools are quiet. One whose panel is open is pressed in. */
+const plain = "text-ink-dim hover:bg-soft hover:text-ink disabled:hover:bg-transparent aria-pressed:bg-soft aria-pressed:text-ink aria-pressed:shadow-[inset_0_2px_0_rgb(29_35_80/0.13)]";
+/** Asking is the one thing this page wants the student to do, so it's the one tool with a colour, and it stands up. */
+const ASK = "key bg-you font-semibold text-ink hover:brightness-[1.04] disabled:opacity-45 disabled:shadow-none";
 
 interface ToolProps { /** Something is in there that they haven't seen. */ dot?: boolean; icon: Parameters<typeof Icon>[0]["name"] | ReactElement; label: string; shortcut?: string; on?: boolean; bare?: boolean; disabled?: boolean; look?: string; onClick: () => void }
 function Tool({ icon, label, shortcut, on, bare, disabled, look, dot, onClick }: ToolProps) {
   return (
     <button type="button" onClick={onClick} disabled={disabled} aria-pressed={on} aria-keyshortcuts={shortcut}
-      aria-label={label} title={bare ? label : undefined} className={cx(tool, look ?? (on ? "bg-line text-ink" : plain))}>
+      aria-label={label} title={bare ? label : undefined} className={cx(tool, look ?? plain, bare && "w-10 justify-center px-0")}>
       <span className="relative">
         {typeof icon === "string" ? <Icon name={icon} /> : icon}
-        {dot && <span aria-hidden data-unread className="absolute -right-1.5 -top-1.5 size-2.5 rounded-full bg-you ring-2 ring-card" />}
+        {/* News from him, so it has his colour. */}
+        {dot && <span aria-hidden data-unread className="absolute -right-1.5 -top-1.5 size-2.5 rounded-full border-[1.5px] border-ink bg-companion" />}
       </span>
       {!bare && <span className="max-md:hidden">{label}</span>}
-      {!bare && shortcut && (
-        <kbd aria-hidden className="grid h-5 min-w-5 place-items-center rounded border border-current/30 px-1 text-[11px] max-xl:hidden">
-          {shortcut}
-        </kbd>
-      )}
+      {!bare && shortcut && <Keycap k={shortcut} className="max-xl:hidden" />}
+    </button>
+  );
+}
+
+/** Round, in the corner: these change the page, not the lesson. */
+function CornerKey({ icon, label, shortcut, on, onClick }: { icon: Parameters<typeof Icon>[0]["name"]; label: string; shortcut?: string; on?: boolean; onClick: () => void }) {
+  return (
+    <button type="button" onClick={onClick} aria-pressed={on} aria-keyshortcuts={shortcut} aria-label={label} title={shortcut ? `${label} (${shortcut})` : label}
+      className="key grid size-10 cursor-pointer place-items-center rounded-full bg-card text-ink hover:bg-soft">
+      <Icon name={icon} />
     </button>
   );
 }
 
 interface Props {
   run: (c: Command) => void;
-  /** Breadcrumbs. */
-  path: ReactNode;
   /** What goes between the arrows: the way out of a branch, or nothing. */
   middle: ReactNode;
   canPrevious: boolean;
@@ -52,26 +60,24 @@ interface Props {
   teaching: boolean;
 }
 
-export function Toolbar({ run, path, middle, canPrevious, canNext, canAsk, answers, open, onAnswers, onSettings, unread, fullscreen, teaching }: Props) {
+export function Toolbar({ run, middle, canPrevious, canNext, canAsk, answers, open, onAnswers, onSettings, unread, fullscreen, teaching }: Props) {
   return (
-    <footer className="relative z-30 grid h-[52px] shrink-0 grid-cols-[minmax(0,1fr)_auto_minmax(min-content,1fr)] items-center gap-3 bg-card px-2">
-      <div className="flex min-w-0 items-center gap-1">
-        <Link href="/" aria-label={copy.deck.backToCourses} title={copy.deck.backToCourses} className={cx(tool, plain)}><Icon name="courses" /></Link>
-        <div className="min-w-0 flex-1">{path}</div>
-      </div>
-      <div className="flex items-center gap-1">
+    <footer className="relative z-30 grid h-[72px] shrink-0 grid-cols-[minmax(0,1fr)_auto_minmax(max-content,1fr)] items-center gap-3 px-3.5 pb-2">
+      <span />
+      <div className="tile flex h-[54px] items-center gap-1 px-1.5">
         <Tool bare icon="previous" label={copy.deck.previous} shortcut={teaching ? "ArrowUp" : "ArrowLeft"} disabled={!canPrevious} onClick={() => run("previous")} />
         {middle}
         <Tool bare icon="next" label={copy.deck.next} shortcut={teaching ? "ArrowDown" : "ArrowRight"} disabled={!canNext} onClick={() => run("next")} />
-      </div>
-      <div className="flex items-center justify-end gap-1">
+        <span aria-hidden className="mx-1.5 h-7 w-[1.5px] rounded-full bg-ink/15" />
         {answers > 0 && <Tool icon={<OutputIcon kind="text" />} label={copy.tree.answers(answers)} on={open.answers} onClick={onAnswers} />}
-        <Tool icon="ask" label={copy.deck.question} shortcut="/" look={ASK} on={open.ask} disabled={!canAsk} onClick={() => run("ask")} />
+        <Tool icon="ask" label={copy.deck.question} shortcut="/" look={cx(ASK, "mx-1")} on={open.ask} disabled={!canAsk} onClick={() => run("ask")} />
         <Tool icon="pen" label={copy.deck.draw} shortcut="D" on={open.pen} disabled={!canAsk} onClick={() => run("draw")} />
         <Tool icon="chat" label={copy.deck.chat} shortcut="C" dot={unread} on={open.chat} onClick={() => run("chat")} />
         <Tool icon="tree" label={copy.deck.tree} shortcut="T" on={open.tree} onClick={() => run("tree")} />
-        <Tool bare icon={fullscreen ? "window" : "fullscreen"} label={fullscreen ? copy.deck.leaveFullScreen : copy.deck.fullScreen} shortcut="F" onClick={() => run("fullscreen")} />
-        <Tool bare icon="settings" label={words.settings} on={open.settings} onClick={onSettings} />
+      </div>
+      <div className="flex items-center justify-end gap-2.5">
+        <CornerKey icon={fullscreen ? "window" : "fullscreen"} label={fullscreen ? copy.deck.leaveFullScreen : copy.deck.fullScreen} shortcut="F" onClick={() => run("fullscreen")} />
+        <CornerKey icon="settings" label={words.settings} on={open.settings} onClick={onSettings} />
       </div>
     </footer>
   );

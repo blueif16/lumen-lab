@@ -1,12 +1,13 @@
 "use client";
-// How far along the course the student is: a thin line of segments, one for each of the teacher's slides. Colour says it all.
+// How far along the course the student is: a thin line of segments, one for each of the teacher's slides, and the count
+// beside it. Colour says the rest: yellow where they are, green where something grew, ink where they've been.
 import { useMemo } from "react";
 import { pathTo } from "@/lib/client/tree";
 import { copy } from "@/lib/copy";
 import type { TreeNode } from "@/lib/types";
 import { cx } from "./ui";
 
-export function Progress({ nodes, currentId, onJump }: { nodes: TreeNode[]; currentId: string; onJump: (nodeId: string) => void }) {
+export function Progress({ nodes, currentId, onJump, className }: { nodes: TreeNode[]; currentId: string; onJump: (nodeId: string) => void; className?: string }) {
   const { slides, at } = useMemo(() => {
     const grown = new Map<string, number>();
     for (const n of nodes) {
@@ -20,22 +21,29 @@ export function Progress({ nodes, currentId, onJump }: { nodes: TreeNode[]; curr
   }, [nodes, currentId]);
 
   return (
-    <nav aria-label={copy.tree.slides} className="relative z-20 bg-card px-3 pt-1">
-      <ol className="flex gap-[3px]">
+    <nav aria-label={copy.tree.slides} className={cx("flex min-w-0 items-center gap-3", className)}>
+      <ol className="flex min-w-0 flex-1 items-center gap-[3px]">
         {slides.map((n, i) => {
           const name = [`${n.label}. ${n.title}`, n.grown > 0 && copy.tree.grown(n.grown)].filter(Boolean).join(", ");
+          const here = i === at;
           return (
-            <li key={n.id} className="min-w-0 flex-1">
+            <li key={n.id} className="min-w-[5px] flex-1">
               {/* The line is thin, the place to click is not. */}
-              <button type="button" tabIndex={-1} title={name} aria-label={name} aria-current={i === at ? "step" : undefined} onClick={() => onJump(n.id)}
-                className="group block w-full cursor-pointer py-1.5">
-                <span className={cx("block h-[5px] rounded-[2px] group-hover:brightness-90",
-                  i === at ? "bg-you" : n.grown ? "bg-slide" : i < at ? "bg-ink-dim/45" : "bg-line")} />
+              <button type="button" tabIndex={-1} title={name} aria-label={name} aria-current={here ? "step" : undefined} onClick={() => onJump(n.id)}
+                className="group flex h-6 w-full cursor-pointer items-center">
+                <span className={cx("block w-full rounded-[3px] group-hover:brightness-90",
+                  here ? "h-[9px] border-[1.5px] border-ink bg-you" : "h-[5px]",
+                  !here && (n.grown ? "bg-slide" : i < at ? "bg-ink/40" : "bg-card shadow-[inset_0_0_0_1px_rgb(29_35_80/0.22)]"))} />
               </button>
             </li>
           );
         })}
       </ol>
+      {at >= 0 && (
+        <p aria-label={copy.around.positionLong(at + 1, slides.length)} className="shrink-0 whitespace-nowrap text-[13px] tabular-nums text-ink-dim">
+          <span aria-hidden><span className="font-semibold text-ink">{at + 1}</span> {copy.around.of(slides.length)}</span>
+        </p>
+      )}
     </nav>
   );
 }

@@ -1,0 +1,74 @@
+/*
+ * Decoration from LearnEase's own world: the slides are sheets laid on a canvas, and the instructor is a cursor on it.
+ * Everything here is ink and neutrals. A meaning colour (yellow, blue, green, coral, purple) is never used to decorate.
+ * docs/design/around.md has the table of pieces and what each one means.
+ */
+
+/* The canvas he moves on. Fixed to the box, so the dots don't swim when something inside it scrolls. */
+.decor-dots {
+  background-color: var(--color-ground);
+  background-image: radial-gradient(circle at 1px 1px, rgb(29 35 80 / 0.17) 1.1px, transparent 1.4px);
+  background-size: 22px 22px;
+}
+/* The same dots, for a white box. */
+.decor-dots-light {
+  background-image: radial-gradient(circle at 1px 1px, rgb(29 35 80 / 0.13) 1px, transparent 1.3px);
+  background-size: 18px 18px;
+}
+
+/* Not there yet: a slide that's being made, a course that's opening. */
+.decor-hatch {
+  background-image: repeating-linear-gradient(135deg, rgb(29 35 80 / 0.075) 0 1.5px, transparent 1.5px 10px);
+}
+
+/* An object on the canvas that can be used: white, an ink edge, and a flat thickness under it. */
+.tile {
+  background: var(--color-card);
+  border: 1.5px solid var(--color-ink);
+  border-radius: 14px;
+  box-shadow: 0 3px 0 var(--color-ink);
+}
+/* A quieter one, for things inside a panel. */
+.tile-soft {
+  background: var(--color-card);
+  border: 1.5px solid rgb(29 35 80 / 0.22);
+  border-radius: 10px;
+  box-shadow: 0 2px 0 rgb(29 35 80 / 0.14);
+}
+
+/* A key you can press. It stands up at rest and sinks in when pressed or on. */
+.key {
+  border: 1.5px solid var(--color-ink);
+  box-shadow: 0 2.5px 0 var(--color-ink);
+  translate: 0 0;
+  transition: translate 80ms ease-out, box-shadow 80ms ease-out;
+}
+.key:active:not(:disabled), .key[aria-pressed="true"] { translate: 0 2px; box-shadow: 0 0.5px 0 var(--color-ink); }
+
+/* A shortcut, drawn as the key on the keyboard. */
+.keycap {
+  display: inline-grid;
+  place-items: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px 1px;
+  border: 1px solid rgb(29 35 80 / 0.32);
+  border-bottom-width: 2.5px;
+  border-radius: 5px;
+  background: var(--color-card);
+  color: var(--color-ink-dim);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1;
+}
+[aria-pressed="true"] .keycap, .keycap-flat { border-bottom-width: 1px; translate: 0 1px; }
+
+/* The teacher's slide, laid on the canvas: a hairline edge and a flat offset shadow. */
+.sheet {
+  outline: 1px solid rgb(29 35 80 / 0.3);
+  box-shadow: 7px 7px 0 rgb(29 35 80 / 0.09);
+}
+
+/* His path: dashes that are drawn along once, the way he moves. */
+@keyframes decor-path { from { stroke-dashoffset: 120; } }
+.decor-path { stroke-dasharray: 5 6; animation: decor-path 1.6s ease-out; }

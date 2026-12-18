@@ -62,13 +62,13 @@ export const copy = {
     title: "Chat",
     open: "Open chat",
     close: "Close chat",
-    empty: "Ask anything about the slide you're on. New slides show up in the tree.",
+    empty: "Ask anything about the slide you're on. Your questions and the companion's answers stay here, and new slides show up on the course map.",
     onSlide: (label: string) => `On slide ${label}`,
     send: "Send",
     builtSlides: (n: number) => (n === 1 ? "Built 1 slide" : `Built ${n} slides`),
   },
   deck: {
-    tree: "Tree", chat: "Chat", question: "Ask", draw: "Draw",
+    tree: "Map", chat: "Chat", question: "Ask", draw: "Draw",
     fullScreen: "Full screen", leaveFullScreen: "Leave full screen",
     previous: "Previous slide", next: "Next slide",
     backTo: (label: string) => `Back to slide ${label}`,
@@ -139,6 +139,21 @@ export const copy = {
     pending: "Building",
     failed: "Didn't work",
     answers: (n: number) => (n === 1 ? "1 answer" : `${n} answers`),
+  },
+  /** Around the slide: the rail at the top, the dock at the bottom, and the page while it opens. */
+  around: {
+    /** Beside the progress line, after the number of the slide they're on. */
+    of: (n: number) => `of ${n}`,
+    positionLong: (at: number, of: number) => `Slide ${at} of ${of}`,
+    opening: "Opening your slides",
+    /** On the course map, beside the slide they're on. */
+    here: "You're here",
+    teacherSlides: (n: number) => (n === 1 ? "1 slide from your course" : `${n} slides from your course`),
+    madeForYou: (n: number) => (n === 1 ? "1 made for you" : `${n} made for you`),
+    shape: "Shape",
+    colour: "Colour",
+    shapes: { drop: "Drop", arrow: "Arrow", glance: "Glance" },
+    colours: { purple: "Purple", pink: "Pink", slate: "Slate", sand: "Sand" },
   },
   speed: {
     title: "Speed",
