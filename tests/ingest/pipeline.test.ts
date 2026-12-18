@@ -195,7 +195,7 @@ describe("the routes", () => {
     expect((await post(JSON.stringify({ title: "  " }))).status).toBe(400);
     const made = await (await post(JSON.stringify({ title: " New one " }))).json();
     expect(made).toMatchObject({ title: "New one", latestPackVersion: 0 });
-    expect((await (await GET()).json()).some((c: { id: string }) => c.id === made.id)).toBe(true);
+    expect((await (await GET(new Request("http://x/"))).json()).some((c: { id: string }) => c.id === made.id)).toBe(true);
     const one = await import("../../app/api/courses/[id]/route");
     expect((await one.GET(new Request("http://x/"), { params: Promise.resolve({ id: "c_none" }) })).status).toBe(404);
     expect(db.select().from(courses).where(eq(courses.id, made.id)).get()).toBeTruthy();

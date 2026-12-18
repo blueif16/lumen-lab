@@ -1,6 +1,7 @@
 import { z } from "zod";
+import { askerId } from "@/lib/account";
 import { repairNode } from "@/lib/orchestrator";
-import { HttpError, respond } from "@/lib/sessions";
+import { getNode, HttpError, ownSession, respond } from "@/lib/sessions";
 
 const body = z.object({
   reason: z.enum(["check", "retry"]),
@@ -10,5 +11,7 @@ const body = z.object({
 export const POST = (req: Request, { params }: { params: Promise<{ id: string }> }) => respond(async () => {
   const parsed = body.safeParse(await req.json().catch(() => null));
   if (!parsed.success) throw new HttpError(400, "A repair needs {reason, issues}.");
-  return repairNode((await params).id, parsed.data);
+  const { id, sessionId } = getNode((await params).id);
+  ownSession(sessionId, askerId(req));
+  return repairNode(id, parsed.data);
 });

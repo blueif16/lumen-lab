@@ -1,5 +1,6 @@
+import { askerId } from "@/lib/account";
 import { copy } from "@/lib/copy";
-import { getCourse } from "../../../../../lib/ingest/courses";
+import { canAddSlides, courseOpenTo } from "../../../../../lib/ingest/courses";
 import { addUploads, UPLOAD_LIMITS } from "../../../../../lib/ingest/pipeline";
 import type { ApiError } from "../../../../../lib/types";
 
@@ -11,7 +12,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   const site = request.headers.get("sec-fetch-site");
   if (site && site !== "same-origin" && site !== "none") return refuse(403, copy.error.uploadElsewhere);
   const { id } = await params;
-  if (!getCourse(id)) return refuse(404, copy.error.noCourse);
+  const course = courseOpenTo(id, askerId(request));
+  if (!course) return refuse(404, copy.error.noCourse);
+  if (!canAddSlides(course)) return refuse(403, copy.error.catalogShared);
   const length = Number(request.headers.get("content-length"));
   if (!length) return refuse(411, copy.error.uploadNoSize);
   if (length > UPLOAD_LIMITS.request) return refuse(413, copy.error.uploadTooBig);

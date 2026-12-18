@@ -1,4 +1,5 @@
-import { respond, sessionView } from "@/lib/sessions";
+import { askerId } from "@/lib/account";
+import { ownSession, respond, sessionView } from "@/lib/sessions";
 
-export const GET = (_req: Request, { params }: { params: Promise<{ id: string }> }) =>
-  respond(async () => sessionView((await params).id));
+export const GET = (req: Request, { params }: { params: Promise<{ id: string }> }) =>
+  respond(async () => sessionView(ownSession((await params).id, askerId(req)).id));

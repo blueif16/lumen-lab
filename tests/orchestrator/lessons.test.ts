@@ -291,9 +291,9 @@ describe("the trail", () => {
 describe("prefs", () => {
   const put = (body: unknown) => route.prefs.PUT(new Request("http://x", { method: "PUT", body: JSON.stringify(body) }));
   it("are kept, and come with every session", async () => {
-    expect(await (await route.prefs.GET()).json()).toEqual({ teaching: true, off: [] });
+    expect(await (await route.prefs.GET(new Request("http://x"))).json()).toEqual({ teaching: true, off: [] });
     expect(await (await put({ teaching: false, off: ["gap", "show"] })).json()).toEqual({ teaching: false, off: ["show", "gap"] });
-    expect(await (await route.prefs.GET()).json()).toEqual({ teaching: false, off: ["show", "gap"] });
+    expect(await (await route.prefs.GET(new Request("http://x"))).json()).toEqual({ teaching: false, off: ["show", "gap"] });
     expect(view().prefs).toEqual({ teaching: false, off: ["show", "gap"] });
   });
   it("keep how the companion looks", async () => {

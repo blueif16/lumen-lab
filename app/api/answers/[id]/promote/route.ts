@@ -1,5 +1,9 @@
+import { askerId } from "@/lib/account";
 import { promoteAnswer } from "@/lib/orchestrator";
-import { respond } from "@/lib/sessions";
+import { getAnswer, ownSession, respond } from "@/lib/sessions";
 
-export const POST = (_req: Request, { params }: { params: Promise<{ id: string }> }) =>
-  respond(async () => promoteAnswer((await params).id));
+export const POST = (req: Request, { params }: { params: Promise<{ id: string }> }) => respond(async () => {
+  const { id, sessionId } = getAnswer((await params).id);
+  ownSession(sessionId, askerId(req));
+  return promoteAnswer(id);
+});
