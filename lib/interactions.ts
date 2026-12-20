@@ -30,7 +30,7 @@ export function nearestOn(format: Format, isOn: (f: Format) => boolean): Format 
 export const FORMAT_NAMES: Record<Format, string> = {
   answer: "Written answer", show: "Show it on the slide", points: "Key points", comparison: "Side by side", drawing: "Drawing",
   worked_example: "Worked example", question: "One question", pop_quiz: "Short quiz", order: "Put in order", sort: "Sort into groups",
-  match: "Match pairs", gap: "Fill in the gaps", label: "Label a drawing",
+  match: "Match pairs", gap: "Fill in the gaps", label: "Label a drawing", board: "Teach me on a board",
 };
 // COPY: the heading of the switches. An answer about a format that's off says to look here.
 export const SWITCHES_TITLE = "Formats";

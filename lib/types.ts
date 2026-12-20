@@ -131,6 +131,8 @@ export type TemplateName = (typeof TEMPLATES)[number] | GameTemplate;
 export const FORMATS = [
   "answer", "show", "points", "comparison", "drawing", "worked_example",
   "question", "pop_quiz", "order", "sort", "match", "gap", "label",
+  /** Not a slide: he opens a board and teaches it there, live (docs/design/board.md). */
+  "board",
 ] as const;
 export type Format = (typeof FORMATS)[number];
 
@@ -349,6 +351,8 @@ const label = z.string().trim().min(1).max(80);
  * reply:  asks for the student's own words, typed or spoken. What they say is a question like any other, about this step.
  * draw:   several marks at once, each with a word or a number if it needs one: the parts of a figure, or 1, 2, 3 along the way.
  * remember: something about this student for all later lessons and answers. It's added to `Prefs.wishes`.
+ * board:  opens a board, new or one that's there already, where he goes on teaching live (docs/design/board.md). `topic` is what
+ *         it's for, and is the board's first turn. The page opens it when the step plays.
  * Tapping the right thing on the slide isn't in here: that's the pace "click" with a `check`.
  */
 export const stepActSchema = z.discriminatedUnion("type", [
@@ -360,6 +364,7 @@ export const stepActSchema = z.discriminatedUnion("type", [
   /** at and to are numbers of things on the slide, and are in the step's `anchors` like any other. to: only for "trace". */
   z.object({ type: z.literal("draw"), marks: z.array(z.object({ move: z.enum(["ring", "underline", "trace", "point"]), at: z.number().int(), to: z.number().int().nullable(), text: z.string().trim().max(40).nullable() })).min(1).max(8) }),
   z.object({ type: z.literal("remember"), text: z.string().trim().min(1).max(300) }),
+  z.object({ type: z.literal("board"), boardId: z.string().max(60), layout: z.enum(["full", "half"]), topic: z.string().trim().min(1).max(300) }),
 ]);
 export type StepAct = z.infer<typeof stepActSchema>;
 export type OfferOption = Extract<StepAct, { type: "offer" }>["options"][number];
@@ -603,7 +608,9 @@ export type CallRole = "router" | "answer" | "slide_builder" | "repair" | "diges
   /** Course maps: reads what the student asked for and plans the units (lib/roadmap). */
   | "map_plan"
   /** Course maps: one slide of a unit's deck. */
-  | "map_slide";
+  | "map_slide"
+  /** One turn on a board: what he says and writes there (docs/design/board.md). */
+  | "board";
 export interface CallRecord {
   id: string;
   createdAt: number;

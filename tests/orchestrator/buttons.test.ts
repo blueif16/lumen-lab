@@ -11,7 +11,7 @@ describe("a chosen format", () => {
   const made = (format: Format, isOn: (f: Format) => boolean = on, question: string | null = "How?") => slideBy({ question, preset: null, format }, "Osmosis", isOn);
 
   it("starts its slide, also with typed words, and what takes words goes to the model", () => {
-    expect(FORMATS.filter((f) => !made(f))).toEqual(["answer", "show"]);
+    expect(FORMATS.filter((f) => !made(f))).toEqual(["answer", "show", "board"]);
     for (const f of FORMATS) expect(made(f)?.format ?? f).toBe(f);
     const drawing = made("drawing")!;
     expect(drawing.say).not.toContain("undefined");

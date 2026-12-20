@@ -31,6 +31,7 @@ const FORMAT_BRIEF: Record<Format, string> = {
   match: "The student wants to practise. Make pairs out of this, such as a term and what it does, to be matched.",
   gap: "The student wants to practise. Write sentences about this, with the words that carry the idea left out.",
   label: "The student wants to practise. Draw what this is about, with the names taken out, to be put back.",
+  board: "The student wants to be taught this live, step by step, on a board. Open one with the act board, and say in a sentence what you'll do there.",
 };
 // COPY: what the companion says when a button or a chosen format starts a slide.
 const GO_ON = "Go on here, and I'll tell you when it's ready.";

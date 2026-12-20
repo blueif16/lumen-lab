@@ -543,7 +543,7 @@ export const copy = {
     roles: {
       router: "Plan", answer: "Answer", slide_builder: "Slide", repair: "Fix", warmup: "Warm-up", digest: "Read a slide", course_summary: "Sum up the course",
       lesson: "Write a lesson", lesson_change: "Change a lesson", live: "Answer in steps",
-      map_plan: "Plan a course map", map_slide: "Make a slide for a course map",
+      map_plan: "Plan a course map", map_slide: "Make a slide for a course map", board: "A turn on a board",
     } satisfies Record<CallRole, string>,
     waiting: "Waiting for the first word",
     writing: "Writing",

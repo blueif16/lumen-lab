@@ -5,6 +5,7 @@ import type {
   EventTimings, TrailEvent,
 } from "../types";
 import type { Article, MapBrief, MapPhase, Progress, Section, UnitPhase } from "../roadmap/records";
+import type { BoardLayout, Rect, Thing, WidgetSpec } from "../board/types";
 
 export const courses = sqliteTable("courses", {
   id: text("id").primaryKey(),
@@ -273,4 +274,74 @@ export const mapUnits = sqliteTable(
     resumed: integer("resumed").notNull().default(0),
   },
   (t) => [primaryKey({ columns: [t.courseId, t.n] })],
+);
+
+/* ---------- boards: see docs/design/board.md ---------- */
+
+export const boards = sqliteTable(
+  "boards",
+  {
+    id: text("id").primaryKey(),
+    sessionId: text("session_id").notNull(),
+    /** The slide it was opened from. null: it started empty. */
+    nodeId: text("node_id"),
+    title: text("title").notNull(),
+    layout: text("layout").$type<BoardLayout>().notNull().default("full"),
+    turns: integer("turns").notNull().default(0),
+    /** What happened on it, for his prompt. It only ever grows at the end, so the cache keeps working. */
+    log: text("log").notNull().default(""),
+    createdAt: integer("created_at").notNull(),
+    updatedAt: integer("updated_at").notNull(),
+  },
+  (t) => [index("boards_session").on(t.sessionId, t.nodeId)],
+);
+
+/** The things on a board as they are now, and every line he said on it. */
+export const boardThings = sqliteTable(
+  "board_things",
+  {
+    boardId: text("board_id").notNull(),
+    id: text("id").notNull(),
+    item: text("item", { mode: "json" }).$type<Thing>().notNull(),
+    rect: text("rect", { mode: "json" }).$type<Rect | null>(),
+    status: text("status").$type<"building" | "ready" | "failed">().notNull(),
+    error: text("error"),
+    turn: integer("turn").notNull(),
+    removed: integer("removed").notNull().default(0),
+    updatedAt: integer("updated_at").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.boardId, t.id] })],
+);
+
+export const boardSaid = sqliteTable(
+  "board_said",
+  {
+    boardId: text("board_id").notNull(),
+    /** "t3.2": the second line of turn 3. */
+    sayId: text("say_id").notNull(),
+    turn: integer("turn").notNull(),
+    text: text("text").notNull(),
+    at: text("at"),
+    /** Words they heard; -1: all of it; null: not known yet. */
+    heard: integer("heard"),
+  },
+  (t) => [primaryKey({ columns: [t.boardId, t.sayId] })],
+);
+
+/** What a person saved for later: for now, widgets. */
+export const library = sqliteTable(
+  "library",
+  {
+    id: text("id").primaryKey(),
+    /** The person, as lib/account names them. */
+    ownerId: text("owner_id").notNull(),
+    kind: text("kind").$type<"widget">().notNull(),
+    title: text("title").notNull(),
+    widget: text("widget", { mode: "json" }).$type<WidgetSpec>().notNull(),
+    /** Where it came from. */
+    boardId: text("board_id"),
+    thingId: text("thing_id"),
+    createdAt: integer("created_at").notNull(),
+  },
+  (t) => [index("library_owner").on(t.ownerId)],
 );
