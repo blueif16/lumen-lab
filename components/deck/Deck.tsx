@@ -347,7 +347,7 @@ function Study({ store }: { store: SessionStore }) {
 
       {board && (
         <BoardStage key={`${board.boardId} ${board.stepId}`} session={store} open={board} sessionId={info.id}
-          node={nodes.find((n) => n.id === board.nodeId) ?? null} tokens={info.tokens} speed={SPEED[play.speed]} />
+          node={nodes.find((n) => n.id === board.nodeId) ?? null} tokens={info.tokens} speed={SPEED[play.speed]} voice={play.voice} />
       )}
 
       <Toolbar run={run} teaching={teaching} playing={playing} onPlay={playOrPause}

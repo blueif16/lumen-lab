@@ -4,12 +4,14 @@ import { askerId } from "@/lib/account";
 import { ownBoard } from "@/lib/board/store";
 import { boardSaid, db, nodes } from "@/lib/db";
 import { HttpError, respond } from "@/lib/sessions";
-import { languageOf, speak } from "@/lib/speech";
+import { DEFAULT_VOICE, languageOf, speak, VOICE_IDS, voiceIdOf } from "@/lib/speech";
 
-const voiceRequestSchema = z.object({ sayId: z.string().trim().min(1).max(20) });
+/** voice: the one the student chose in Play (lib/voices.ts); one we don't know is the default one. */
+const voiceRequestSchema = z.object({ sayId: z.string().trim().min(1).max(20), voice: z.enum(VOICE_IDS).catch(DEFAULT_VOICE).optional() });
 
 /**
- * His voice for one line he said on a board, with the time of each word: the same answer as play mode's speech route. The
+ * His voice for one line he said on a board, in the voice the student chose, with the time of each word: the same answer as
+ * play mode's speech route. The
  * words are read from `board_said` here, so nobody can have any other words spoken with our key.
  */
 export const POST = (req: Request, { params }: { params: Promise<{ id: string }> }) => respond(async () => {
@@ -22,7 +24,7 @@ export const POST = (req: Request, { params }: { params: Promise<{ id: string }>
   const html = board.nodeId ? db.select({ html: nodes.html }).from(nodes).where(eq(nodes.id, board.nodeId)).get()?.html ?? "" : "";
   const slideLang = html.match(/<section\b[^>]*\slang=["']?([\w-]+)/i)?.[1] ?? null;
   try {
-    return await speak(line.text, languageOf(line.text, slideLang));
+    return await speak(line.text, languageOf(line.text, slideLang), voiceIdOf(parsed.data.voice));
   } catch (e) {
     console.error("board voice:", e instanceof Error ? e.message : e);
     throw new HttpError(502, "His voice couldn't be made just now.");

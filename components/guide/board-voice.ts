@@ -8,6 +8,7 @@ import type { Line, PlayerVoice } from "@/lib/client/board-player";
 import type { Speech, SpeechState } from "@/lib/client/speech";
 import { tokensOf, wordAt, type Timed } from "@/lib/lesson/timing";
 import type { Spoken, SpeechRequest } from "@/lib/types";
+import { DEFAULT_VOICE, type VoiceId } from "@/lib/voices";
 
 interface Clip { url: string | null; from: number; words: Timed[]; duration: number }
 interface Voice { clips: Clip[] }
@@ -47,10 +48,10 @@ function voiceOf(spoken: Spoken, text: string): Voice {
   };
 }
 
-function requestOf(line: Line): { url: string; body: unknown } {
+function requestOf(line: Line, voice: VoiceId): { url: string; body: unknown } {
   const s = line.source;
-  if ("board" in s) return { url: `/api/boards/${encodeURIComponent(s.board)}/voice`, body: { sayId: s.sayId } };
-  const body: SpeechRequest = { lessonId: s.lessonId, stepId: s.stepId, part: "say" };
+  if ("board" in s) return { url: `/api/boards/${encodeURIComponent(s.board)}/voice`, body: { sayId: s.sayId, voice } };
+  const body: SpeechRequest = { lessonId: s.lessonId, stepId: s.stepId, part: "say", voice };
   return { url: `/api/sessions/${encodeURIComponent(s.session)}/speech`, body };
 }
 
@@ -58,12 +59,19 @@ function requestOf(line: Line): { url: string; body: unknown } {
 export interface VoiceTiming { key: string; asked: number; came: number | null; started: number | null; silent: boolean }
 
 export type BoardVoice = PlayerVoice & Speech & { timings(): VoiceTiming[];
+  /** As Play's setVoice: from the next line he says on, and what was asked for ahead is asked for again in the new voice. */
+  setVoice(voice: VoiceId): void;
   /** For checks in the browser: the sound he's making now, as the audio element has it. */
   sound(): { key: string; clip: number; src: string | null; paused: boolean; at: number; ready: number; network: number; error: number | null } | null; dispose(): void };
 
-type Entry = { line: Line; state: "queued" | "loading" | "ready"; promise: Promise<Voice>; resolve: (v: Voice) => void; voice?: Voice; timing: VoiceTiming };
+type Entry = {
+  line: Line; speaker: VoiceId; state: "queued" | "loading" | "ready"; promise: Promise<Voice>; resolve: (v: Voice) => void; voice?: Voice;
+  abort: AbortController; said: boolean; timing: VoiceTiming;
+};
 interface Playing {
   line: Line;
+  /** The entry its voice comes from. */
+  entry: Entry;
   voice: Voice | null;
   clip: number;
   audio: HTMLAudioElement | null;
@@ -75,9 +83,10 @@ interface Playing {
   told: number;
 }
 
-export function createBoardVoice(initialRate = 1): BoardVoice {
+export function createBoardVoice(initialRate = 1, initialVoice: VoiceId = DEFAULT_VOICE): BoardVoice {
   let state: SpeechState = { key: null, word: -1, speaking: false };
   let rate = initialRate;
+  let speaker = initialVoice;
   let now: Playing | null = null;
   let last: { text: string; at: number } | null = null;
   const listeners = new Set<() => void>();
@@ -95,11 +104,15 @@ export function createBoardVoice(initialRate = 1): BoardVoice {
   let running = 0;
   let disposed = false;
 
+  // One entry a line: the voice it's in now. A line asked for in another voice is asked for again.
   function entryOf(line: Line): Entry {
     const had = entries.get(line.key);
-    if (had) return had;
+    if (had && (had.speaker === speaker || had === now?.entry)) return had;
     const { promise, resolve } = Promise.withResolvers<Voice>();
-    const entry: Entry = { line, state: "queued", promise, resolve, timing: { key: line.key, asked: performance.now(), came: null, started: null, silent: false } };
+    const entry: Entry = {
+      line, speaker, state: "queued", promise, resolve, abort: new AbortController(), said: false,
+      timing: { key: line.key, asked: performance.now(), came: null, started: null, silent: false },
+    };
     entries.set(line.key, entry);
     return entry;
   }
@@ -108,10 +121,11 @@ export function createBoardVoice(initialRate = 1): BoardVoice {
     entry.state = "loading";
     entry.timing.asked = performance.now();
     running++;
-    const { url, body } = requestOf(entry.line);
+    const { url, body } = requestOf(entry.line, entry.speaker);
+    const { signal } = entry.abort;
     let voice: Voice | null = null;
-    for (let tries = 0; tries < 2 && !voice && !disposed; tries++) {
-      const res = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }).catch(() => null);
+    for (let tries = 0; tries < 2 && !voice && !disposed && !signal.aborted; tries++) {
+      const res = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal }).catch(() => null);
       if (res?.ok) voice = voiceOf(await res.json() as Spoken, entry.line.text);
       else if (res?.status === 404 && !tries) await new Promise((next) => setTimeout(next, 800));
       else break;
@@ -187,6 +201,7 @@ export function createBoardVoice(initialRate = 1): BoardVoice {
     for (const audio of [p.audio, p.ahead]) if (audio) release(audio);
     p.audio = p.ahead = null;
     now = null;
+    p.entry.said = true;
     last = { text: p.line.text, at: performance.now() };
     set({ key: p.line.key, word: tokensOf(p.line.text).length, speaking: false });
     p.on.end();
@@ -218,7 +233,7 @@ export function createBoardVoice(initialRate = 1): BoardVoice {
         queue = queue.filter((e) => e !== entry);
         void load(entry);
       }
-      const p: Playing = { line, voice: null, clip: -1, audio: null, ahead: null, began: 0, offset: 0, timer: null, on, told: from - 1 };
+      const p: Playing = { line, entry, voice: null, clip: -1, audio: null, ahead: null, began: 0, offset: 0, timer: null, on, told: from - 1 };
       now = p;
       set({ key: line.key, word: from - 1, speaking: false });
       void Promise.race([entry.promise, new Promise<Voice>((done) => setTimeout(() => done(silentVoice(line.text)), WAIT_MS))]).then((voice) => {
@@ -248,6 +263,22 @@ export function createBoardVoice(initialRate = 1): BoardVoice {
       return () => listeners.delete(listener);
     },
     start: () => () => {},
+    setVoice(next) {
+      if (next === speaker) return;
+      speaker = next;
+      // The line he's in goes on in the voice it began in. The lines he hasn't said yet are asked for again, in their order, and
+      // what's on its way in the old voice is called off so the new requests don't wait behind it.
+      const again: Line[] = [];
+      for (const [key, entry] of entries) {
+        if (entry.speaker === next || entry === now?.entry || entry.said) continue;
+        entries.delete(key);
+        if (entry.state === "loading") entry.abort.abort();
+        for (const c of entry.voice?.clips ?? []) if (c.url) URL.revokeObjectURL(c.url);
+        again.push(entry.line);
+      }
+      queue = [];
+      for (const line of again) this.want(line);
+    },
     setSpeed(next) {
       const p = now;
       if (p && !p.audio && p.voice) {

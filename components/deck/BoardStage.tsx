@@ -17,6 +17,7 @@ import { copy } from "@/lib/copy";
 import { initialLoop, type OpenBoard } from "@/lib/lesson/loop";
 import type { Board, BoardEvent, BoardLayout } from "@/lib/board/types";
 import type { StyleTokens, TreeNode } from "@/lib/types";
+import type { VoiceId } from "@/lib/voices";
 import { isPressed, isTyping } from "./keys";
 import { IconButton } from "./ui";
 
@@ -31,8 +32,9 @@ interface Props {
   /** The slide it was opened from, beside the board in the half layout. */
   node: TreeNode | null;
   tokens: StyleTokens;
-  /** How fast he talks, as in Play. */
+  /** How fast he talks, and in whose voice, as in Play. */
   speed: number;
+  voice: VoiceId;
 }
 
 interface Live { store: BoardStore; voice: BoardVoice; talk: Talk }
@@ -62,16 +64,18 @@ function boardTalk(session: SessionStore, store: BoardStore, voice: BoardVoice):
   return createTalk(talkStore, undefined, () => voice.saying());
 }
 
-export function BoardStage({ session, open, sessionId, node, tokens, speed }: Props) {
+export function BoardStage({ session, open, sessionId, node, tokens, speed, voice: speaker }: Props) {
   const [live, setLive] = useState<Live | null>(null);
   const [rects, setRects] = useState<Record<string, DOMRect>>({});
   const speedRef = useRef(speed);
   useEffect(() => { speedRef.current = speed; live?.voice.setSpeed(speed); }, [speed, live]);
+  const speakerRef = useRef(speaker);
+  useEffect(() => { speakerRef.current = speaker; live?.voice.setVoice(speaker); }, [speaker, live]);
 
   useEffect(() => {
     const check: Check = { marks: [], voice: () => [], sound: () => null, doing: () => "" };
     const mark = (what: string, turn: number | null) => check.marks.push({ what, turn, at: Math.round(performance.now()) });
-    const voice = createBoardVoice(speedRef.current);
+    const voice = createBoardVoice(speedRef.current, speakerRef.current);
     const store = createBoardStore(open.boardId, { voice, onTiming: mark });
     const talk = boardTalk(session, store, voice);
     check.voice = () => voice.timings();

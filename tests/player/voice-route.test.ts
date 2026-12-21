@@ -9,11 +9,11 @@ import { biology } from "../orchestrator/courses";
 
 process.env.LEARNEASE_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "learnease-board-voice-"));
 vi.mock("../../lib/fireworks", () => import("../orchestrator/fake-model"));
-const spoken: { text: string; lang: string }[] = [];
+const spoken: { text: string; lang: string; voice?: string }[] = [];
 vi.mock("../../lib/speech", async (real) => ({
   ...(await real<typeof import("../../lib/speech")>()),
-  speak: async (text: string, lang: string): Promise<Spoken> => {
-    spoken.push({ text, lang });
+  speak: async (text: string, lang: string, voice?: string): Promise<Spoken> => {
+    spoken.push(voice ? { text, lang, voice } : { text, lang });
     return { lang, voice: "test-voice", clips: [{ audio: "", from: 0, words: [{ start: 0, end: 0.3 }], duration: 0.4 }], made: [] };
   },
 }));
@@ -53,7 +53,13 @@ describe("POST /api/boards/:id/voice", () => {
     const body = (await res.json()) as Spoken;
     expect(body.voice).toBe("test-voice");
     expect(body.clips).toHaveLength(1);
-    expect(spoken).toEqual([{ text: "A cell is the smallest living thing.", lang: "en" }]);
+    expect(spoken).toEqual([{ text: "A cell is the smallest living thing.", lang: "en", voice: "hermes" }]);
+  });
+
+  it("speaks in the voice they chose, and in the default one for a voice it doesn't know", async () => {
+    expect((await route.POST(ann.req({ sayId: "t1.1", voice: "selene" }), params(BOARD))).status).toBe(200);
+    expect((await route.POST(ann.req({ sayId: "t1.1", voice: "nobody" }), params(BOARD))).status).toBe(200);
+    expect(spoken.map((s) => s.voice)).toEqual(["selene", "hermes"]);
   });
 
   it("never speaks words the page sends", async () => {
