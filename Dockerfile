@@ -39,4 +39,5 @@ USER node
 EXPOSE 8080
 # tini reaps the processes Chromium leaves behind.
 ENTRYPOINT ["/usr/bin/tini", "--"]
-CMD ["sh", "-c", "exec node node_modules/next/dist/bin/next start -p \"$PORT\" -H 0.0.0.0"]
+# A first start on an empty volume takes the data the deploy brought along in seed/ (scripts/deploy-fly.sh), if any.
+CMD ["sh", "-c", "if [ -d /app/seed ] && [ ! -f \"$LEARNEASE_DATA_DIR/learnease.db\" ]; then cp -a /app/seed/. \"$LEARNEASE_DATA_DIR\"/; fi; exec node node_modules/next/dist/bin/next start -p \"$PORT\" -H 0.0.0.0"]
