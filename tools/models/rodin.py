@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 """Image to 3D with Hyper3D Rodin Gen-2.5: submit, poll, download, and keep the task record.
 
-  python3 -I tools/models/rodin.py OUT_DIR --image concept.png [--tier Gen-2.5-High] [--faces 200000]
+  python3 -I tools/models/rodin.py OUT_DIR --image concept.png [--tier Gen-2.5-Low] [--faces 200000]
+
+Our plan has Basic API access: only Gen-2.5-Low and Gen-2.5-Extreme-Low (and rigging). Every other tier, and leaving the
+tier out, answers API_NO_ACTIVE_SUBSCRIPTION; they need Full access (Business or Unlimited). docs.hyper3d.ai Quick Start.
   python3 -I tools/models/rodin.py OUT_DIR --resume            # poll and download a task already in OUT_DIR/task.json
   python3 -I tools/models/rodin.py --balance
 
@@ -58,7 +61,7 @@ def main() -> int:
     ap.add_argument("out", nargs="?")
     ap.add_argument("--image", action="append", default=[], help="up to 5; the first sets the material")
     ap.add_argument("--label", action="append", default=[], help="view of each image: F, B, L, R, FL, ... or ?")
-    ap.add_argument("--tier", default="Gen-2.5-High")
+    ap.add_argument("--tier", default="Gen-2.5-Low")
     ap.add_argument("--mesh-mode", default="Raw", choices=["Raw", "Quad"])
     ap.add_argument("--faces", type=int, default=200000, help="quality_override, target face count")
     ap.add_argument("--material", default="PBR", choices=["PBR", "Shaded", "All", "Hybrid", "None"])

@@ -22,7 +22,7 @@ The picture goes to an image-to-3D service, which returns a textured GLB. **Not 
 
 | Service | Status |
 |---|---|
-| Hyper3D Rodin (`rodin.py`) | Key has 22.5 credits, but every submit returns `API_NO_ACTIVE_SUBSCRIPTION`: the plan has no API access. |
+| Hyper3D Rodin (`rodin.py`) | Works at `Gen-2.5-Low` and `Gen-2.5-Extreme-Low` only: the plan has Basic API access (Quick Start, "Prerequisites"). Every other tier, or no tier, answers `API_NO_ACTIVE_SUBSCRIPTION`; those need Full access (Business or Unlimited). 0.5 credits a model. |
 | Meshy | 402, "Task creation on the free plan is no longer supported". |
 | Tripo | Balance 0. |
 | Hunyuan3D on Hugging Face | Blocked by our permission check; not tried. |
