@@ -202,7 +202,7 @@
   const partsOut = P.throttle(() => send("parts", { parts }), STATE_MS, clock);
 
   /** The marks of the spec, and the kind's own (a quiz's "done"), which the spec can replace by using the same id. */
-  function useMarks(list) {
+  function addMarks(list) {
     const ids = new Set(marks.map((m) => m.id));
     marks = [...marks, ...list.filter((m) => m && typeof m.id === "string" && !ids.has(m.id))];
     watch = P.markWatch(marks, MARK_QUIET_MS);
@@ -317,7 +317,7 @@
     /** fn(values) when he sets values (`set`): the kind moves its controls as if the student did. */
     onSet: (f) => setters.push(f),
     /** The kind's own marks, such as a quiz's "done". A mark of the spec with the same id is used instead. */
-    marks: (list) => useMarks(Array.isArray(list) ? list : []),
+    marks: (list) => addMarks(Array.isArray(list) ? list : []),
     /** The state now, for the kind to read back. */
     values: () => ({ ...values }),
     /** The size of the type, in the frame's own pixels. */
@@ -338,7 +338,7 @@
       return fail("The widget's data couldn't be read.");
     }
     block.remove();
-    useMarks(Array.isArray(spec?.marks) ? spec.marks : []);
+    addMarks(Array.isArray(spec?.marks) ? spec.marks : []);
     fitType();
     const build = Object.hasOwn(kinds, spec?.kind) ? kinds[spec.kind] : null;
     if (!build) return fail(`There is no widget of the kind "${spec?.kind}".`);
