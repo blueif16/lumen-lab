@@ -270,9 +270,8 @@
       /** A state of the script's own, such as report('landed', true): he reads it, and a mark can watch it. */
       report: (name, value) => {
         if (typeof name !== "string") throw new TypeError("report() needs a name and a value: report('range', 12.5).");
-        if (controls.has(name) || [...readouts.values()].some((r) => r.state === name)) {
-          throw new Error(`report("${name}"): "${name}" is a control or a readout, whose state is reported by itself. Give it another name.`);
-        }
+        // A control or a readout is a state by itself, with the value the student sees: reporting it again changes nothing.
+        if (controls.has(name) || readouts.has(name)) return;
         host.state({ [name]: value });
       },
       /** A moment worth a word to him: one of the spec's marks, by id. */

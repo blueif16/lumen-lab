@@ -159,9 +159,12 @@
     return line.length > 300 ? line.slice(0, 299) + "…" : line;
   }
 
-  /** The line of the lab's script where an error came from, if its stack says so. */
+  /**
+   * The line of the lab's script where an error came from, if its stack says so. The script's frames are "lab.js:12" (its
+   * sourceURL); the kit's own file is ".../widget-frame/lab.js:274", which is never the script's line.
+   */
   function lineOf(error) {
-    const m = /lab\.js:(\d+):\d+/.exec(String(error?.stack ?? ""));
+    const m = /(?:^|[^\w/.-])lab\.js:(\d+):\d+/m.exec(String(error?.stack ?? ""));
     return m ? Number(m[1]) : null;
   }
 
