@@ -3,6 +3,7 @@
 // in ./srcdoc.ts and the frame itself in public/widget-frame/.
 import type { z } from "zod";
 import { widgetSpecSchema, type WidgetSpec } from "../board/types";
+import { checkImageData } from "../images/schema";
 import { offersOf } from "./offers";
 import { DATA_SCHEMAS } from "./schemas";
 
@@ -53,6 +54,11 @@ export function checkWidget(value: unknown): WidgetCheck {
   try {
     const parsed = widgetSpecSchema.safeParse(value);
     if (!parsed.success) return { ok: false, issues: parsed.error.issues.slice(0, MAX_ISSUES).map((i) => describe(i)) };
+    // A picture has no script and no frame: its data is what to make (a prompt or a search), or what was made (lib/images).
+    if (parsed.data.kind === "image") {
+      const image = checkImageData(parsed.data.data);
+      return image.ok ? { ok: true, spec: { ...parsed.data, data: image.data as Record<string, unknown> } } : { ok: false, issues: image.issues.slice(0, MAX_ISSUES) };
+    }
     const data = DATA_SCHEMAS[parsed.data.kind].safeParse(parsed.data.data);
     if (!data.success) return { ok: false, issues: data.error.issues.slice(0, MAX_ISSUES).map((i) => describe(i, ["data"])) };
     const spec = { ...parsed.data, data: data.data as Record<string, unknown> };

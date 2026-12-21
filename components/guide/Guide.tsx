@@ -1,7 +1,7 @@
 "use client";
 // The companion on the stage: a cursor that moves over the slide, its marks, and a bubble with everything there is to read,
 // to choose and to type. Where it stands comes from lib/lesson/loop.ts, where it fits from place.ts.
-import { Fragment, useLayoutEffect, useEffect, useMemo, useRef, useState, type MouseEvent, type RefObject } from "react";
+import { Fragment, useCallback, useLayoutEffect, useEffect, useMemo, useRef, useState, type MouseEvent, type RefObject } from "react";
 import { Markdown } from "@/components/deck/Markdown";
 import { fitCanvas, onStage, type Rect, type Size } from "@/components/deck/place";
 import { OutputIcon } from "@/components/deck/OutputIcon";
@@ -236,6 +236,11 @@ export function Guide({ store, stage, node, nodes, talk, voice, speech, onPlay, 
   const wanted = voiceNow(loop);
   const following = !!sayKey && !!wanted && lineKey(wanted.line) === sayKey;
   const spokenWord = useSpeech(speech, (v) => (following && v.key === sayKey ? v.word : null));
+  // In Play he talks exactly while his voice sounds, and each word is a beat (components/guide/alive.ts).
+  const voiceOn = useSpeech(speech, (v) => v.speaking);
+  const voiceWord = useSpeech(speech, (v) => v.word);
+  // How loud he is, read every frame: his mouth and the rings follow the real recording.
+  const voiceLevel = useCallback(() => speech.level?.(), [speech]);
   const pageOf = (word: number) => Math.max(0, pageWords.findLastIndex((first) => first <= word));
   // Where he goes on after a cut is the start of its sentence, so that page shows while he waits and while he starts again.
   const followed = spokenWord === null ? null : Math.max(spokenWord, typeof sayVoiced === "number" && says ? sentenceStart(says, sayVoiced) : 0);
@@ -350,7 +355,7 @@ export function Guide({ store, stage, node, nodes, talk, voice, speech, onPlay, 
           {/* A click or a drag leaves the keyboard where it is. Otherwise he'd have a ring around him after every question. */}
           <button type="button" data-guide={now} {...carry} onMouseDown={(e) => e.preventDefault()} onClick={() => { if (isClick()) onBox(); }} aria-label={words.handle} title={carried ? undefined : words.handle}
             className={cx("relative block touch-none rounded-full", !drawing && "pointer-events-auto", carried ? "cursor-grabbing" : "cursor-pointer")}>
-            <Mascot face={carried ? "curious" : face} speaking={!!says} sentence={sentence} side={place.at.side} size={size} />
+            <Mascot face={carried ? "curious" : face} speaking={!!says} sentence={sentence} side={place.at.side} size={size} talking={loop.play ? voiceOn : undefined} word={loop.play ? voiceWord : undefined} level={loop.play ? voiceLevel : undefined} />
           </button>
           {/* What it's busy with, where nothing else says so: the slide it's making, or that it's thinking without a bubble. */}
           {!carried && ((doing === "making" && !making) || (doing === "thinking" && !hasYou)) && (

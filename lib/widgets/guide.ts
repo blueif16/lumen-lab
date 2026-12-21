@@ -49,7 +49,7 @@ The kit, inside the script:
 - \`v.speed\`: the control with id speed, now. A slider gives its number, a toggle true or false, a handle \`{x, y}\`, a button how often it was pressed.
 - \`draw((v, t) => { … })\`: draws everything there is, from nothing. It runs at the start, whenever a control changes, and every frame while a loop runs. Draw shapes only in here, or once at the top for what never changes. The rest of the script runs once, at the start, so work out anything that depends on a control inside draw, where \`v\` is always now.
 - \`loop((dt, t) => { … })\`: anything that moves. It runs 60 times a second with dt = 1/60 s and t the seconds so far, and pauses when the lab is out of sight. Only change numbers here. \`loop()\` alone keeps t running for draw.
-- \`on("go", (value) => { … })\`: when that control changes; for a button, when it's pressed. \`show("time", 2.5)\` sets a readout. \`set("speed", 3)\` moves a control.
+- \`on("go", (value) => { … })\`: when that control changes; for a button, when it's pressed. \`value\` is that one control's own value, never all of them: read any other control as \`v.other\`. \`show("time", 2.5)\` sets a readout. \`set("speed", 3)\` moves a control.
 - Every control and readout is a state by itself, so a mark can watch it as it is. \`report('landed', true)\` keeps a state of the script's own besides them (a number, true or false, or a short text), for you to read and a mark to watch. \`mark('id')\` fires a mark whose \`when\` is null. Every button is an action you can press with \`call\`, and \`action('reset', () => { … })\` adds one.
 - Shapes, in the view's units. Wherever x, y go, a point \`[x, y]\` or a handle's \`v.aim\` also works.
   - \`line(x1, y1, x2, y2, o)\`, \`arrow(x1, y1, x2, y2, o)\`
