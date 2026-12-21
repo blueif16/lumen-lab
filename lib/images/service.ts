@@ -32,7 +32,7 @@ export class ImageError extends Error {
   }
 }
 
-/** What the service and Commons calls go through, so tests can replace them. */
+/** What the image service calls go through, so tests can replace them. */
 export const imageDeps = {
   fetch: (input: string, init?: RequestInit) => globalThis.fetch(input, init),
   sleep: (ms: number) => new Promise<void>((r) => setTimeout(r, ms)),

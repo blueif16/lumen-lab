@@ -8,7 +8,9 @@ import { DEV_BOARD, DEV_SESSION, ensureDevSession, SHOWN } from "./specs";
 export const metadata: Metadata = { title: "Pictures on the board" };
 
 /** Each picture in the place the guide gives it, in columns and rows (lib/images/guide.ts). */
-const PLACES: { w: number; h: number }[] = [{ w: 8, h: 14 }, { w: 4, h: 12 }, { w: 4, h: 14 }, { w: 4, h: 14 }];
+const PLACES: { w: number; h: number }[] = [{ w: 8, h: 14 }, { w: 4, h: 12 }];
+/** A web picture's shape isn't known: the guide's w 4, h 14. */
+const WEB_PLACE = { w: 4, h: 14 };
 
 /** Makes or finds it, and says how long that took on this load. */
 async function make(spec: WidgetSpec): Promise<{ spec: WidgetSpec; note: string; failed?: boolean }> {
@@ -27,9 +29,9 @@ async function Made({ spec, place }: { spec: WidgetSpec; place: { w: number; h: 
 }
 
 /**
- * Two generated pictures and two from the web, through resolveImage and shown in ImageWidget. Asking again for a picture the
- * session has is free, so after the first load (or tests/images/real-run.ts) this costs nothing. Not in production: a page
- * anyone can open must not spend credits.
+ * Two generated pictures and the web ones (searched, and by address), through resolveImage and shown in ImageWidget. Asking
+ * again for a generated picture the session has is free, so after the first load (or tests/images/real-run.ts) that costs
+ * nothing. Not in production: a page anyone can open must not spend credits.
  */
 export default function ImagesPage() {
   if (process.env.NODE_ENV === "production") return <main className="p-8">Only on a dev server.</main>;
@@ -40,8 +42,8 @@ export default function ImagesPage() {
       <p className="mb-4 text-sm text-[#5c6b63]">Each in a box of the size the guide gives it, at 100 px a column and 40 px a row.</p>
       <div className="flex max-w-[1240px] flex-wrap items-start gap-5">
         {SHOWN.map((spec, i) => (
-          <Suspense key={spec.title} fallback={<DevImage spec={spec} place={PLACES[i]} note="making…" />}>
-            <Made spec={spec} place={PLACES[i]} />
+          <Suspense key={spec.title} fallback={<DevImage spec={spec} place={PLACES[i] ?? WEB_PLACE} note="making…" />}>
+            <Made spec={spec} place={PLACES[i] ?? WEB_PLACE} />
           </Suspense>
         ))}
       </div>

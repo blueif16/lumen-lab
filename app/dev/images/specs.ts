@@ -1,5 +1,6 @@
 // The pictures the dev page and the real run (tests/images/real-run.ts) make, in one dev study session. Asking again for the
-// same picture in the same session is free (lib/images/resolve.ts), so the page shows what the run made without paying again.
+// same generated picture in the same session is free (lib/images/resolve.ts), so the page shows what the run made without
+// paying again. A web search runs again once per server process (about a cent).
 import type { WidgetSpec } from "@/lib/board/types";
 import { db, sessions } from "@/lib/db";
 
@@ -34,14 +35,31 @@ export const GENERATED: WidgetSpec[] = [
   }),
 ];
 
-export const WEB: WidgetSpec[] = [
-  image("Marie Curie", { source: "web", query: "Marie Curie portrait", alt: "A photograph of Marie Curie." }),
-  image("The Hubble Space Telescope", {
-    source: "web", query: "Hubble Space Telescope in orbit", alt: "The Hubble Space Telescope above the Earth.",
-    caption: "Hubble orbits about 540 km up, above the air that blurs telescopes on the ground.",
-  }),
-  image("A mitochondrion", { source: "web", query: "mitochondrion electron micrograph", alt: "An electron micrograph of a mitochondrion, with its folded inner membrane." }),
+/** Searches on board topics: the server finds each picture's address. */
+export const SEARCHED: WidgetSpec[] = [
+  image("A robot arm's gripper", { source: "web", query: "robot arm gripper", alt: "The two-finger gripper at the end of a robot arm." }),
+  image("Inside a VLA model", { source: "web", query: "vision language action model architecture", alt: "A diagram of a vision-language-action model: camera image and instruction in, robot actions out." }),
+  image("The heart's valves", { source: "web", query: "heart valves diagram", alt: "A diagram of the heart with its four valves labelled." }),
+  image("A street in Pompeii", { source: "web", query: "Pompeii street stepping stones", alt: "A paved Roman street in Pompeii with stepping stones across it." }),
+  image("Mitochondria", { source: "web", query: "mitochondria electron micrograph", alt: "An electron micrograph of mitochondria, with their folded inner membranes." }),
+  image("A Hubble photo", { source: "web", query: "Hubble Space Telescope photo", alt: "A photograph taken by the Hubble Space Telescope." }),
 ];
 
-/** What the dev page shows: two of each. */
-export const SHOWN = [GENERATED[0], GENERATED[1], WEB[0], WEB[1]];
+/** Addresses he found while researching. */
+export const ADDRESSED: WidgetSpec[] = [
+  image("OpenVLA", {
+    source: "web", url: "https://openvla.github.io/static/images/openvla_model.jpg", link: "https://openvla.github.io/",
+    alt: "OpenVLA's architecture: DinoV2 and SigLIP read the camera image, Llama 2 7B reads the instruction, and an action de-tokenizer gives the robot's 7D action.",
+    caption: "The picture and the words go into one language model, and its last tokens are turned back into arm movements.",
+  }),
+  image("The Hubble Space Telescope", {
+    source: "web", url: "https://upload.wikimedia.org/wikipedia/commons/3/3f/HST-SM4.jpeg",
+    alt: "The Hubble Space Telescope above the Earth, seen from the Space Shuttle in 2009.",
+    caption: "Hubble orbits about 540 km up, above the air that blurs telescopes on the ground.",
+  }),
+];
+
+export const WEB = [...SEARCHED, ...ADDRESSED];
+
+/** What the dev page shows: two generated, then every web one. */
+export const SHOWN = [GENERATED[0], GENERATED[1], ...WEB];
