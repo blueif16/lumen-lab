@@ -47,10 +47,10 @@ The kit, inside the script:
   - \`line(x1, y1, x2, y2, o)\`, \`arrow(x1, y1, x2, y2, o)\`
   - \`circle(x, y, r, o)\` with r in x units; \`rect(x, y, w, h, o)\` from its lower left corner
   - \`path([[x, y], …], o)\` through the points; \`points([[x, y], …], o)\` and \`point(x, y, o)\`: dots that keep their size
-  - \`plot((x) => …, o)\`: a function across the view, or from \`o.from\` to \`o.to\`
+  - \`plot((x) => …, o)\`: a function across the view, or from \`o.from\` to \`o.to\`; \`o.label\` names it where it leaves the drawing
   - \`text(x, y, 'words', o)\`, centred on y, with KaTeX inside $…$
   - \`axes({x: 'time (s)', y: 'speed (m/s)', grid: true})\`: lines with numbers, crossing at 0 when 0 is in view
-- \`o\` is optional: \`color\` ('primary', 'accent', 'ink' or 'muted'), \`width\` (of a line, 2.5), \`dash: true\`, \`fill\` (a colour: for circle, rect, path, and under a plot), \`opacity\`, \`size\` (of dots and text, 1 is normal), \`label\` (a point's name), \`align\` ('left', 'center', 'right') and \`dx\`, \`dy\` (to move text, in letter heights).
+- \`o\` is optional: \`color\` ('primary', 'accent', 'ink' or 'muted'), \`width\` (of a line, 2.5), \`dash: true\`, \`fill\` (a colour: for circle, rect, path, and under a plot), \`opacity\`, \`size\` (of dots and text, 1 is normal), \`label\` (the name of a point or a plot, placed by the kit), \`align\` ('left', 'center', 'right') and \`dx\`, \`dy\` (to move text, in letter heights).
 - \`deg(radians)\`, \`rad(degrees)\`, \`clamp(x, lo, hi)\`, \`lerp(a, b, k)\`, and all of \`Math\`.
 - There is no setTimeout, requestAnimationFrame, fetch or HTML: the kit runs the page. If the script throws or draws nothing, they see that the lab failed, and you are told the error.
 

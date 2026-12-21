@@ -39,11 +39,15 @@
       return el;
     };
     const svg = svgEl("svg", { class: "drawing", role: "img", "aria-label": spec.title });
+    // Two edges for shapes: shapes may stick out a little (a ball resting on the ground), curves stop at the axes.
     const clipRect = svgEl("rect");
     const clip = svgEl("clipPath", { id: "kit-area" });
     clip.append(clipRect);
+    const curveRect = svgEl("rect");
+    const curveClip = svgEl("clipPath", { id: "kit-curves" });
+    curveClip.append(curveRect);
     const defs = svgEl("defs");
-    defs.append(clip);
+    defs.append(clip, curveClip);
     const scene = svgEl("g", { class: "scene" });
     const handleLayer = svgEl("g", { class: "handles" });
     svg.append(defs, scene, handleLayer);
@@ -178,6 +182,8 @@
       // Shapes stay inside the lab's area, with a little room for a ball resting on its edge.
       const pad = 0.8 * rem;
       apply(clipRect, { x: r2(box.left - pad), y: r2(box.top - pad), width: r2(box.width + 2 * pad), height: r2(box.height + 2 * pad) });
+      const edge = 0.15 * rem; // half a thick line, so a curve along an edge isn't cut in half
+      apply(curveRect, { x: r2(box.left - edge), y: r2(box.top - edge), width: r2(box.width + 2 * edge), height: r2(box.height + 2 * edge) });
       scale = P.makeScale(view, box);
     }
 
@@ -216,6 +222,7 @@
       return { nums: nums.slice(0, n), rest: args.slice(i) };
     }
     const options = (o) => (o && typeof o === "object" && !Array.isArray(o) ? o : {});
+    const named = (o) => o.label !== undefined && o.label !== null && o.label !== "";
     const list = (name, pts) => {
       if (!Array.isArray(pts)) throw new TypeError(`${name} needs a list of points, such as [[0, 0], [1, 2]].`);
       return pts.map((p, i) => take(`${name}, point ${i + 1},`, [p], 2).nums);
@@ -254,10 +261,8 @@
         const { nums, rest } = take("point()", a, 2);
         const o = options(rest[0]);
         record("point", { at: nums, o });
-        // Its name, above and to the right of it, where a line through the dot is least likely to run.
-        if (o.label !== undefined && o.label !== null && o.label !== "") {
-          record("text", { at: nums, words: String(o.label), o: { size: 0.85, color: "ink" }, beside: sizeOf(o.size) });
-        }
+        // Its name goes beside it, in a corner no other name has taken.
+        if (named(o)) record("text", { at: nums, words: String(o.label), o: { size: 0.85, color: "ink" }, beside: sizeOf(o.size) });
       },
       points: (pts, o) => record("points", { pts: list("points()", pts), o: options(o) }),
       text: (...a) => {
@@ -270,7 +275,10 @@
       axes: (o) => record("axes", { o: options(o) }),
       plot: (f, o) => {
         if (typeof f !== "function") throw new TypeError("plot() needs a function of x: plot(x => x * x).");
-        record("plot", { f, o: options(o) });
+        const opts = options(o);
+        record("plot", { f, o: opts });
+        // Its name goes at the last place the curve is still in the drawing, in its colour, so it is named wherever it ends.
+        if (named(opts)) record("text", { curve: f, o: { size: 0.85, color: opts.color ?? "primary", from: opts.from, to: opts.to }, words: String(opts.label), beside: 0 });
       },
       deg: (radians) => (radians * 180) / Math.PI,
       rad: (degrees) => (degrees * Math.PI) / 180,
@@ -382,10 +390,14 @@
           // Filled: the area between the curve and y = 0, or the bottom edge if 0 isn't in view.
           const base = P.clamp(0, view.y[0], view.y[1]);
           const d = parts.map((p) => (fill === "none" ? through(p) : `${through([[p[0][0], base], ...p, [p.at(-1)[0], base]])}Z`)).join("");
-          return { tag: "path", attrs: { d, ...stroke(o, "primary", 3), fill, "fill-opacity": fill === "none" ? null : 0.22, ...clipped } };
+          return { tag: "path", attrs: { d, ...stroke(o, "primary", 3), fill, "fill-opacity": fill === "none" ? null : 0.22, "clip-path": "url(#kit-curves)" } };
         }
         case "text":
-          return s.beside ? besideDot(s) : textOf(s.at, s.words, o);
+          if (s.curve) {
+            const end = endOfCurve(s.curve, o.from, o.to);
+            return end ? besideDot({ ...s, at: end }) : null;
+          }
+          return s.beside !== undefined ? besideDot(s) : textOf(s.at, s.words, o);
         case "axes":
           return { tag: "g", axes: o };
         default:
@@ -438,6 +450,18 @@
      * A point's name goes in the first corner around its dot where it covers no other name and stays in the drawing:
      * above right, below right, above left, below left. Two points close together then don't write over each other.
      */
+    /** The last point, going back from the right, where the function has a value inside the view. */
+    function endOfCurve(f, from = view.x[0], to = view.x[1]) {
+      const [lo, hi] = [typeof from === "number" ? from : view.x[0], typeof to === "number" ? to : view.x[1]];
+      const n = Math.max(24, Math.round(Math.abs(scale.px(hi) - scale.px(lo)) / 4));
+      for (let i = n; i >= 0; i--) {
+        const x = lo + ((hi - lo) * i) / n;
+        const y = f(x);
+        if (typeof y === "number" && Number.isFinite(y) && y >= view.y[0] && y <= view.y[1]) return [x, y];
+      }
+      return null;
+    }
+
     let taken = [];
     function besideDot(s) {
       const [x, y] = s.at;

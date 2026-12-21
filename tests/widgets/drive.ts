@@ -195,9 +195,21 @@ async function main() {
       const changed = s1 !== (await scene(frame));
       check(`${name}: its first slider changes the drawing`, changed || moving, `${moving ? "it moves by itself" : "it stands still until touched"}`);
     } else console.log(`     ${name}: no slider, ${moving ? "it moves by itself" : "it stands still until touched"}`);
+    const button = frame.locator("aside.panel button").first();
+    if (await button.count()) {
+      const before = await scene(frame);
+      await button.click();
+      await page.waitForTimeout(700);
+      console.log(`     ${name}: after "${await button.textContent()}" the drawing ${before !== (await scene(frame)) ? "changed" : "stayed the same"}`);
+    }
     const status = await statusOf(page, name);
     check(`${name}: still working after it was played with`, status === "ready", (await saidOf(page, name)) ?? "");
     await item.screenshot({ path: `${shots}/${name}.png` }).catch(() => {});
+  }
+
+  // Every fixture as it looks now, after it was played with.
+  for (const name of names.filter((n) => !n.startsWith("model-"))) {
+    await page.locator(`[data-fixture="${name}"]`).screenshot({ path: `${shots}/fixture-${name}.png` }).catch(() => {});
   }
 
   // Saved to the library through the real route, and opened alone in the whole window.

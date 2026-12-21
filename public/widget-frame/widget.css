@@ -138,7 +138,7 @@ main.lab.side { grid-template-rows: minmax(0, 1fr); grid-template-columns: minma
 .drawing { display: block; overflow: visible; font-family: var(--font-body); user-select: none; -webkit-user-select: none; }
 .drawing .label { display: inline-block; white-space: nowrap; line-height: 1.15; }
 .panel { display: flex; flex-wrap: wrap; align-items: end; align-content: start; gap: 0.55rem 1.3rem; min-width: 0; }
-.side .panel { flex-direction: column; flex-wrap: nowrap; align-items: stretch; justify-content: center; overflow-y: auto; }
+.side .panel { flex-direction: column; flex-wrap: nowrap; align-items: stretch; justify-content: center; overflow-y: auto; padding: 4px; } /* room for the focus ring, which the scrolling would cut */
 
 .control.slider { display: grid; flex: 1 1 10rem; gap: 0.05rem; min-width: 9rem; max-width: 22rem; }
 .side .control.slider { max-width: none; flex: none; }
@@ -186,3 +186,5 @@ main.lab.side { grid-template-rows: minmax(0, 1fr); grid-template-columns: minma
 .handle.held .area, .handle:focus-visible .area { opacity: 0.55; }
 .handle:focus-visible .ring { stroke: var(--text); }
 .handle-label { fill: var(--accent-ink); font-weight: 600; pointer-events: none; }
+/* Words in a drawing keep a rim of the background, so a line running behind them doesn't cross them out. */
+.drawing text { paint-order: stroke; stroke: var(--bg); stroke-width: 0.25em; stroke-linejoin: round; }
