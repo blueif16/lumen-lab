@@ -4,7 +4,7 @@
 import { eq, sql } from "drizzle-orm";
 import { boards, db } from "../db";
 import { oneLine } from "../prompts/build";
-import type { BoardEvent, BoardLayout, BoardTurn, Place, Rect, SaidLine, StreamItem, WidgetSpec } from "./types";
+import type { BoardEvent, BoardLayout, BoardTurn, Place, Rect, SaidLine, StreamItem, TextSize, WidgetSpec } from "./types";
 
 /** SQLite does the joining, so lines written at the same moment both get in, in the order they were written. */
 export function appendLog(boardId: string, ...lines: (string | null)[]) {
@@ -51,6 +51,8 @@ export function inputLine(turn: number, { source, text, cut }: BoardTurn["input"
   return `- Turn ${turn}. The student ${did}${cut ? ", cutting you off while you were still talking" : ""}.\n`;
 }
 
+const SIZE_TEXT: Record<TextSize, string> = { s: "small", m: "its own size", l: "large", xl: "extra large" };
+
 /** What he did. */
 export function itemLine(item: StreamItem): string {
   switch (item.type) {
@@ -62,6 +64,8 @@ export function itemLine(item: StreamItem): string {
       return `- You put up ${item.id}, ${placeText(item.place)}: ${widgetText(item.widget)}\n`;
     case "move":
       return `- You moved ${item.id}: ${placeText(item.place)}.\n`;
+    case "size":
+      return `- You made the type in ${item.id} ${SIZE_TEXT[item.size]}.\n`;
     case "remove":
       return `- You took ${item.id} off the board.\n`;
     case "layout":
@@ -80,6 +84,51 @@ export function itemLine(item: StreamItem): string {
       return `- You pressed "${oneLine(item.action, 40)}" in ${item.id}.\n`;
   }
 }
+
+/* ---------- jobs ---------- */
+
+const joinAnd = (parts: string[]) => (parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}` : parts[0] ?? "");
+const listOf = (data: Record<string, unknown>, key: string) =>
+  (Array.isArray(data[key]) ? (data[key] as unknown[]) : []).filter((x): x is Record<string, unknown> => !!x && typeof x === "object");
+const str = (v: unknown, max: number) => (typeof v === "string" && v.trim() ? oneLine(v, max) : null);
+
+/**
+ * What a widget offers, for him to talk about and point at: a lab's controls (each by its id, which is also the name of its
+ * value) and readouts, a quiz's questions, the fronts of the cards, and its marks. A kind whose data reads otherwise is
+ * quoted, cut short.
+ */
+export function offersText(w: WidgetSpec): string {
+  const named = `a ${w.kind} "${oneLine(w.title, 80)}"`;
+  const d = w.data;
+  const parts: string[] = [];
+  if (w.kind === "lab") {
+    const controls = listOf(d, "controls").map((c) => `${str(c.type, 20) ?? "a control"} "${str(c.label, 40) ?? ""}" (${str(c.id, 24) ?? "?"})`);
+    const readouts = listOf(d, "readouts").map((r) => `"${str(r.label, 40) ?? str(r.id, 24) ?? ""}"`);
+    if (controls.length) parts.push(`controls: ${joinAnd(controls)}`);
+    if (readouts.length) parts.push(`it shows ${joinAnd(readouts)}`);
+  } else if (w.kind === "quiz") {
+    const questions = listOf(d, "questions").map((q) => `"${str(q.question, 80) ?? ""}"`);
+    if (questions.length) parts.push(`${questions.length} question${questions.length > 1 ? "s" : ""}: ${questions.join(", ")}`);
+  } else if (w.kind === "flashcards") {
+    const cards = listOf(d, "cards").map((c) => `"${str(c.front, 40) ?? ""}"`);
+    if (cards.length) parts.push(`${cards.length} cards: ${cards.join(", ")}`);
+  }
+  if (w.marks?.length) parts.push(`marks: ${joinAnd(w.marks.map((m) => m.id))}`);
+  return parts.length ? `${named}; ${parts.join("; ")}` : widgetText(w);
+}
+
+/** A job is done: its widget is written and checked, and goes up on the board. */
+export const jobDoneLine = (id: string, w: WidgetSpec) => `- ${id} is done: ${oneLine(offersText(w), 600)}.\n`;
+
+/** A job couldn't write a widget that passes the check, in two tries. */
+export const jobFailedLine = (id: string, why: string) => `- The job for ${id} failed: ${oneLine(why, 300)}\n`;
+
+/** A widget he wrote himself couldn't be made (finishWidget, such as a picture that couldn't be found). */
+export const notMadeLine = (id: string, why: string) => `- ${id} couldn't be made: ${oneLine(why, 300)}\n`;
+
+/** The frame reported the job's widget failed, and its one rewrite didn't help. */
+export const repairFailedLine = (id: string, error: string, rewrite: string | null) =>
+  `- ${id} failed on the page (${oneLine(error, 200)}), and ${rewrite ? `its rewrite didn't work either: ${oneLine(rewrite, 200)}` : "so did its rewrite"}.\n`;
 
 /** Something he wrote that couldn't be used. Nothing else changed because of it. */
 export const rejectedLine = (reason: string) => `- Not carried out: ${oneLine(reason, 300)}\n`;
@@ -111,6 +160,8 @@ export function eventLine(e: Exclude<BoardEvent, { type: "heard" }>): string {
       return `- ${e.id} landed at ${rectText(e.rect)}.\n`;
     case "moved":
       return `- The student moved ${e.id} to ${rectText(e.rect)}.\n`;
+    case "sized":
+      return `- The student made the type in ${e.id} ${SIZE_TEXT[e.size]}.\n`;
     case "selected":
       return e.id ? `- The student selected ${e.id}${e.text?.trim() ? `: ${quote(e.text, 200)}` : ""}.\n` : "- The student selected nothing any more.\n";
     case "widget":

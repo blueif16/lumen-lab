@@ -5,7 +5,8 @@ import type {
   EventTimings, TrailEvent,
 } from "../types";
 import type { Article, MapBrief, MapPhase, Progress, Section, UnitPhase } from "../roadmap/records";
-import type { BoardLayout, Rect, Thing, WidgetSpec } from "../board/types";
+import type { BoardLayout, JobProgress, JobState, Place, Rect, Thing, WidgetKind, WidgetSpec } from "../board/types";
+import type { Credit } from "../images/schema";
 
 export const courses = sqliteTable("courses", {
   id: text("id").primaryKey(),
@@ -344,4 +345,87 @@ export const library = sqliteTable(
     createdAt: integer("created_at").notNull(),
   },
   (t) => [index("library_owner").on(t.ownerId)],
+);
+
+/**
+ * Step 2: the job threads that write his widgets (lib/agents/board-job.ts). One row per widget a job writes, by his id for
+ * it, which is also the thing's id on the board. A job's system prompt is the board turn's as it was when the job started;
+ * the lengths below rebuild it byte for byte, so a repair or a change goes on from the cached prefix.
+ */
+export const boardJobs = sqliteTable(
+  "board_jobs",
+  {
+    boardId: text("board_id").notNull(),
+    id: text("id").notNull(),
+    kind: text("kind").$type<WidgetKind>().notNull(),
+    title: text("title").notNull(),
+    /** The brief of his latest job item. */
+    brief: text("brief").notNull(),
+    place: text("place", { mode: "json" }).$type<Place>().notNull(),
+    /** The turn of his latest job item. */
+    turn: integer("turn").notNull(),
+    state: text("state").$type<JobState>().notNull(),
+    stage: text("stage").$type<JobProgress["stage"]>(),
+    /** Calls in the run going on now or last: 2 is its one retry. */
+    attempts: integer("attempts").notNull().default(0),
+    /** Calls in all. */
+    calls: integer("calls").notNull().default(0),
+    /** Rewrites of the widget it has now after the frame reported it failed: at most one. */
+    repairs: integer("repairs").notNull().default(0),
+    /** The brief the widget it has now was written from. null: none yet. */
+    written: text("written"),
+    /** The messages after the system prompt, oldest first. */
+    thread: text("thread", { mode: "json" }).$type<{ role: "user" | "assistant"; content: string }[]>().notNull().default([]),
+    /** What its system prompt was built from when it started: the pack, how long the session path and the log were, and its hash. */
+    packVersion: integer("pack_version"),
+    pathLength: integer("path_length"),
+    logLength: integer("log_length"),
+    systemHash: text("system_hash"),
+    error: text("error"),
+    /** The request working on it now, and when it started waiting for a place among the board's jobs. */
+    runner: text("runner"),
+    queuedAt: integer("queued_at"),
+    createdAt: integer("created_at").notNull(),
+    /** Also the runner's heartbeat: a run that hasn't touched it for a while is gone. */
+    updatedAt: integer("updated_at").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.boardId, t.id] }), index("board_jobs_state").on(t.boardId, t.state)],
+);
+
+/**
+ * Pictures on boards (lib/images, docs/design/widgets.md "Images"): made by our image service or found on Wikimedia Commons.
+ * The bytes are under DATA_DIR/images/<id>.webp. Whose a picture is follows its study session, as for boards.
+ */
+export const images = sqliteTable(
+  "images",
+  {
+    id: text("id").primaryKey(),
+    sessionId: text("session_id").notNull(),
+    boardId: text("board_id"),
+    source: text("source").$type<"generated" | "web">().notNull(),
+    /** The prompt, or the search. */
+    request: text("request").notNull(),
+    /** Generated only: the shape asked for, "16:9". */
+    aspect: text("aspect"),
+    /** A hash of source, request and aspect: the same picture asked for again in the session is this one. */
+    key: text("key").notNull(),
+    status: text("status").$type<"making" | "ready" | "failed">().notNull(),
+    error: text("error"),
+    /** gpt-image-2.6, or "commons". */
+    model: text("model").notNull(),
+    /** The image service's task, to pick it up again after a restart. */
+    requestId: text("request_id"),
+    /** Relative to DATA_DIR. */
+    file: text("file"),
+    bytes: integer("bytes"),
+    width: integer("width"),
+    height: integer("height"),
+    credit: text("credit", { mode: "json" }).$type<Credit | null>(),
+    /** Web only: what the search returned and why each was kept or dropped. */
+    candidates: text("candidates", { mode: "json" }).$type<unknown[] | null>(),
+    /** How long it took to make or find, ms. */
+    ms: integer("ms"),
+    createdAt: integer("created_at").notNull(),
+  },
+  (t) => [index("images_session").on(t.sessionId, t.key), index("images_board").on(t.boardId)],
 );

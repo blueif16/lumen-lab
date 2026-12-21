@@ -10,8 +10,8 @@ export const words = {
   half: "Side by side",
   newest: "New on the board",
   grip: "Drag to move. With the keyboard: select it, then use the arrow keys.",
-  kind: { lab: "Lab", quiz: "Quiz", flashcards: "Cards" } satisfies Record<WidgetKind, string>,
-  building: { lab: "Building the lab", quiz: "Writing the questions", flashcards: "Writing the cards" } satisfies Record<WidgetKind, string>,
+  kind: { lab: "Lab", quiz: "Quiz", flashcards: "Cards", image: "Picture" } satisfies Record<WidgetKind, string>,
+  building: { lab: "Building the lab", quiz: "Writing the questions", flashcards: "Writing the cards", image: "Making the picture" } satisfies Record<WidgetKind, string>,
   failed: "This one didn't come out right.",
   slide: "The slide",
   /** What a screen reader calls each thing on the board. */

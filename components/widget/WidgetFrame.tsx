@@ -8,6 +8,7 @@ import { tokenVars } from "@/lib/slide-kit/tokens";
 import type { StyleTokens } from "@/lib/types";
 import { parseWidgetMessage, type WidgetFrameMessage } from "@/lib/widgets/messages";
 import { buildWidgetDoc } from "@/lib/widgets/srcdoc";
+import { ImageWidget } from "./ImageWidget";
 
 export interface WidgetFrameProps {
   spec: WidgetSpec;
@@ -59,6 +60,12 @@ type Status = { state: "building" } | { state: "ready" } | { state: "failed"; er
 
 /** Fills its parent. */
 export function WidgetFrame(props: WidgetFrameProps) {
+  // A picture runs no script, so it needs no sandboxed frame: same props, same outside (components/widget/ImageWidget.tsx).
+  if (props.spec.kind === "image") return <ImageWidget {...props} />;
+  return <Script {...props} />;
+}
+
+function Script(props: WidgetFrameProps) {
   // The frame needs the page's address for its policy, so it's only drawn in the browser.
   const origin = useSyncExternalStore<string | null>(never, readOrigin, noOrigin);
   // Another widget, or the same one written again, is a new frame: its script starts from the beginning.

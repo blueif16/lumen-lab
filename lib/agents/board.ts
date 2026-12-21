@@ -23,7 +23,7 @@ export const TOO_MANY_TURNS = "At most 12 questions a minute on a board. Wait a 
 /* ---------- what the model is held to ---------- */
 
 /** Only the shape: the limits are checked when each item closes, so a long text is never cut off in the middle of a word. */
-function shapeOnly(schema: unknown): unknown {
+export function shapeOnly(schema: unknown): unknown {
   if (Array.isArray(schema)) return schema.map(shapeOnly);
   if (!schema || typeof schema !== "object") return schema;
   const LIMITS = new Set(["minLength", "maxLength", "pattern", "minimum", "maximum", "minItems", "maxItems", "propertyNames", "format"]);
@@ -47,7 +47,7 @@ export function readItem(raw: unknown, boardId: string): { item: WrittenItem; ch
   };
   const parsed = boardItemSchema.safeParse(raw);
   if (!parsed.success) return `${name(raw)}: ${parsed.error.issues.map((i) => `${i.path.join(".") || "it"} ${i.message}`).join("; ")}`;
-  if (!BOARD_ITEMS.includes(parsed.data.type)) return `${name(raw)}: there is no item "${parsed.data.type}" yet`;
+  if (!BOARD_ITEMS.includes(parsed.data.type)) return `${name(raw)}: "${parsed.data.type}" isn't an item you can write`;
   let item = parsed.data;
   const changed: string[] = [];
   const there = (id: string) => thingOn(boardId, id);
@@ -65,17 +65,23 @@ export function readItem(raw: unknown, boardId: string): { item: WrittenItem; ch
       break;
     }
     case "move":
+    case "size":
     case "remove":
-    case "save":
-      if (!there(item.id)) return `${item.type} ${item.id}: there is no ${item.id} on the board`;
-      if (item.type === "save" && there(item.id)!.item.type !== "widget") return `save ${item.id}: only a widget can be saved`;
+    case "save": {
+      const thing = there(item.id);
+      if (!thing) return `${item.type} ${item.id}: there is no ${item.id} on the board`;
+      if (item.type === "save" && thing.item.type !== "widget") return `save ${item.id}: only a widget can be saved`;
+      if (item.type === "save" && thing.item.type === "widget" && thing.job && !Object.keys(thing.item.widget.data).length) {
+        return `save ${item.id}: its job hasn't written it yet`;
+      }
       break;
+    }
     case "focus":
       if (item.id && !there(item.id)) return `focus ${item.id}: there is no ${item.id} on the board`;
       break;
   }
-  if (item.type === "write" || item.type === "widget" || item.type === "move") {
-    const fixed = fixPlace(item.place, item.id, item.type === "widget", there);
+  if (item.type === "write" || item.type === "widget" || item.type === "job" || item.type === "move") {
+    const fixed = fixPlace(item.place, item.id, item.type === "widget" || item.type === "job", there);
     if (fixed.why) changed.push(`${item.id}: ${fixed.why}`);
     item = { ...item, place: fixed.place };
   }
@@ -178,11 +184,15 @@ async function runTurn(boardId: string, turn: number, input: BoardTurn["input"],
   });
   appendLog(boardId, inputLine(turn, input));
 
-  let seq = 0, says = 0, whole = false;
+  let seq = 0, says = 0, whole = false, written = 0;
+  // A mark is his to take up or not: a whole reply with nothing in it is his choice then, and not a reply that failed.
+  const quiet = () => input.source === "mark" && whole && !written;
   // A reply without a single usable item is asked for once more, because nobody has seen anything of it yet.
-  for (let attempt = 0; attempt < 2 && !seq; attempt++) {
+  for (let attempt = 0; attempt < 2 && !seq && !quiet(); attempt++) {
     const problems: string[] = [];
+    written = 0;
     const take = (raw: unknown) => {
+      written++;
       const read = readItem(raw, boardId);
       if (typeof read === "string") {
         appendLog(boardId, rejectedLine(read));
@@ -214,5 +224,5 @@ async function runTurn(boardId: string, turn: number, input: BoardTurn["input"],
     if (problems.length) console.error(`board ${boardId} turn ${turn}:`, problems.join(" | "));
   }
   if (!whole) appendLog(boardId, brokeOffLine(turn, seq > 0));
-  if (!seq) emit({ type: "error", message: TURN_FAILED });
+  if (!seq && !quiet()) emit({ type: "error", message: TURN_FAILED });
 }

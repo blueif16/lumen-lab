@@ -8,7 +8,7 @@ import type { BoardStreamEvent, BoardTurn, WrittenItem } from "../../lib/board/t
 import type { CallOptions } from "../../lib/fireworks";
 import { biology } from "../orchestrator/courses";
 import { fake, tick } from "../orchestrator/fake-model";
-import { below, cell, next, reply, say, widget, write } from "./items";
+import { below, cell, job, next, reply, say, widget, write } from "./items";
 
 process.env.LEARNEASE_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "learnease-board-turn-"));
 vi.mock("../../lib/fireworks", () => import("../orchestrator/fake-model"));
@@ -161,7 +161,7 @@ describe("the prompt", () => {
     const [one, two, three] = fake.of("board");
     const session = lib.systemFor(lib.getSession(sessionId));
     expect(one.system.startsWith(`${session}\n\n# Board\n\n`)).toBe(true);
-    expect(one.system).toMatch(/## Widget kit\n\n\(kinds\)\n\n## On the board so far\n\n$/);
+    expect(one.system).toMatch(/## Widget kit\n\n\(kinds\)\n\n### image: a picture\n[^]*\n\n## On the board so far\n\n$/);
     expect(two.system.startsWith(one.system)).toBe(true);
     expect(three.system.startsWith(two.system)).toBe(true);
     expect(two.system.slice(one.system.length)).toBe([
@@ -266,5 +266,9 @@ describe("readItem", () => {
     expect(readItem("just words", boardId)).toMatch(/^an item: /);
     const item = readItem(widget("w2", "Cards"), boardId) as { item: WrittenItem };
     expect(item.item).toMatchObject({ type: "widget", widget: { kind: "flashcards", title: "Cards" } });
+    // Step 2: a lab he hands to a job; it gets a height like any widget.
+    const asked = readItem(job("w3", "Chunks", "lab", "A slider.", next(6, null)), boardId) as { item: WrittenItem; changed: string[] };
+    expect(asked.item).toMatchObject({ type: "job", kind: "lab", title: "Chunks", place: next(6, 8) });
+    expect(asked.changed).toEqual(["w3: a widget needs a height, so it got 8 rows."]);
   });
 });
