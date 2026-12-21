@@ -34,7 +34,7 @@ export function shapeOnly(schema: unknown): unknown {
  * while promising out loud to tell the student when something happened (seen live, 3 of 7 runs, Dec 20). The page and the
  * checks still take a widget without marks.
  */
-function marksAsked(schema: unknown): unknown {
+export function marksAsked(schema: unknown): unknown {
   if (Array.isArray(schema)) return schema.map(marksAsked);
   if (!schema || typeof schema !== "object") return schema;
   const o = Object.fromEntries(Object.entries(schema).map(([k, v]) => [k, marksAsked(v)])) as Record<string, unknown>;

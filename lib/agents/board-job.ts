@@ -15,7 +15,7 @@ import { oneLine } from "../prompts/build";
 import { boardSystem, jobBroken, jobChange, jobCheck, jobFirst, jobRepair, jobUser, type JobMessage } from "../prompts/board";
 import { affinityKey, getSession, HttpError, systemFor, type SessionRow } from "../sessions";
 import { checkWidget } from "../widgets";
-import { shapeOnly, timing } from "./board";
+import { marksAsked, shapeOnly, timing } from "./board";
 import { JsonStream } from "./json-stream";
 import { runImageJob } from "../images/job";
 import { needsImage } from "../images/schema";
@@ -46,7 +46,8 @@ type RunAsk = { brief: string; error?: undefined } | { error: string; brief?: un
  */
 export const jobSchema = (kind: WidgetKind, repair = false) => {
   const widget = widgetSpecSchema.extend({ kind: z.enum([kind]) });
-  return shapeOnly(z.toJSONSchema(repair ? z.object({ cause: z.string(), widget }) : widget)) as Record<string, unknown>;
+  // Its marks are asked for as in a board turn (marksAsked): optional, they were left out.
+  return marksAsked(shapeOnly(z.toJSONSchema(repair ? z.object({ cause: z.string(), widget }) : widget))) as Record<string, unknown>;
 };
 
 const hash = (s: string) => createHash("sha256").update(s).digest("hex");
