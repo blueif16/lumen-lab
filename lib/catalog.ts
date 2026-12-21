@@ -51,6 +51,16 @@ export const CATALOG: CatalogEntry[] = [
     topics: ["The smallest living thing", "The nucleus keeps the instructions", "Where the energy comes from", "Plant cells and their walls", "One cell becomes two"],
   },
   {
+    slug: "heart", subject: "science", title: "The heart and circulation",
+    about: "Why your heart is really two pumps side by side, the trip one drop of blood takes through your lungs and your body, and how William Harvey showed in 1628 that blood goes round.",
+    audience: "Secondary school biology",
+    topics: [
+      "The heart and circulation", "Four chambers", "Two loops", "Valves and heart sounds", "Heart rate and exercise", "Cardiac output",
+      "How we know blood goes round", "Sources and credits",
+    ],
+    files: ["heart-deck.html"],
+  },
+  {
     slug: "greenhouse", subject: "science", title: "How the greenhouse effect works",
     about: "Why some gases keep heat in, where the extra carbon dioxide comes from, and how we measure what it does.",
     audience: "Secondary school and adults",
