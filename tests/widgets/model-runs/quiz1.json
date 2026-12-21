@@ -1,0 +1,441 @@
+[
+  {
+    "topic": "How the length of a pendulum sets how long one swing takes",
+    "raw": "{\"kind\":\"quiz\",\"title\":\"Pendulum length and swing time\",\"data\":{\"questions\":[{\"question\":\"You double the length of a simple pendulum. What happens to the time for one full swing (the period)?\",\"options\":[{\"text\":\"It stays the same, because gravity is unchanged\",\"right\":false,\"why\":\"Gravity sets the strength of the pull, but the period also depends on how far the bob has to travel, so length matters.\"},{\"text\":\"It doubles, because the path is twice as long\",\"right\":false,\"why\":\"The path is longer, but the bob also speeds up on the longer arc, so the period grows by less than double.\"},{\"text\":\"It grows by a factor of about 1.4\",\"right\":true,\"why\":\"Yes. $T = 2\\\\pi\\\\sqrt{L/g}$, so doubling $L$ multiplies $T$ by $\\\\sqrt{2} \\\\approx 1.4$.\"},{\"text\":\"It halves, because the bob swings faster\",\"right\":false,\"why\":\"A longer pendulum actually swings more slowly; the period increases, not decreases.\"}]},{\"question\":\"Which formula gives the period of a small-angle simple pendulum?\",\"options\":[{\"text\":\"$T = 2\\\\pi\\\\sqrt{L/g}$\",\"right\":true,\"why\":\"Correct: the period depends on length and gravity, and not on the mass of the bob.\"},{\"text\":\"$T = 2\\\\pi\\\\sqrt{g/L}$\",\"right\":false,\"why\":\"That is upside down; it would make a longer pendulum swing faster, which is the opposite of what happens.\"},{\"text\":\"$T = 2\\\\pi\\\\sqrt{m/k}$\",\"right\":false,\"why\":\"That is the period of a mass on a spring, where mass matters; a pendulum's period does not depend on its mass.\"},{\"text\":\"$T = 2\\\\pi L/g$\",\"right\":false,\"why\":\"The units do not work out to seconds, and the square root is missing.\"}]},{\"question\":\"A pendulum clock runs slow. To make it keep correct time, what should you do to its pendulum?\",\"options\":[{\"text\":\"Shorten it slightly\",\"right\":true,\"why\":\"Yes. A shorter length gives a shorter period, so the clock ticks faster and catches up.\"},{\"text\":\"Lengthen it slightly\",\"right\":false,\"why\":\"A longer pendulum has a longer period, so the clock would run even slower.\"},{\"text\":\"Add mass to the bob\",\"right\":false,\"why\":\"The period of a pendulum is independent of the bob's mass, so this changes nothing.\"},{\"text\":\"Move it to a place with weaker gravity\",\"right\":false,\"why\":\"Weaker gravity makes the period longer, so the clock would slow down further.\"}]},{\"question\":\"Two pendulums have the same length, but one bob is twice as heavy as the other. How do their periods compare?\",\"options\":[{\"text\":\"The heavier one has a longer period\",\"right\":false,\"why\":\"More mass means more inertia but also more gravitational pull; the two effects cancel.\"},{\"text\":\"The heavier one has a shorter period\",\"right\":false,\"why\":\"The mass cancels out of the pendulum equation, so the period is unchanged.\"},{\"text\":\"They have the same period\",\"right\":true,\"why\":\"Yes. $T = 2\\\\pi\\\\sqrt{L/g}$ contains no mass term, so equal lengths give equal periods.\"},{\"text\":\"It depends on the amplitude of the swing\",\"right\":false,\"why\":\"For small swings the period is nearly independent of amplitude; mass never enters the formula.\"}]},{\"question\":\"Why does the pendulum formula only work well for small swings?\",\"options\":[{\"text\":\"Because gravity changes during a large swing\",\"right\":false,\"why\":\"Gravity is essentially constant over the small height of a pendulum swing.\"},{\"text\":\"Because the restoring force is only proportional to displacement for small angles\",\"right\":true,\"why\":\"Yes. For small angles $\\\\sin\\\\theta \\\\approx \\\\theta$, which makes the motion simple harmonic; large angles break that approximation.\"},{\"text\":\"Because the string stretches more at large angles\",\"right\":false,\"why\":\"String stretch is negligible for a simple pendulum; the issue is the geometry of the restoring force.\"},{\"text\":\"Because air resistance grows with angle\",\"right\":false,\"why\":\"Air resistance damps the swing but is not the reason the small-angle formula fails.\"}]}]}}",
+    "widget": {
+      "kind": "quiz",
+      "title": "Pendulum length and swing time",
+      "data": {
+        "questions": [
+          {
+            "question": "You double the length of a simple pendulum. What happens to the time for one full swing (the period)?",
+            "options": [
+              {
+                "text": "It stays the same, because gravity is unchanged",
+                "right": false,
+                "why": "Gravity sets the strength of the pull, but the period also depends on how far the bob has to travel, so length matters."
+              },
+              {
+                "text": "It doubles, because the path is twice as long",
+                "right": false,
+                "why": "The path is longer, but the bob also speeds up on the longer arc, so the period grows by less than double."
+              },
+              {
+                "text": "It grows by a factor of about 1.4",
+                "right": true,
+                "why": "Yes. $T = 2\\pi\\sqrt{L/g}$, so doubling $L$ multiplies $T$ by $\\sqrt{2} \\approx 1.4$."
+              },
+              {
+                "text": "It halves, because the bob swings faster",
+                "right": false,
+                "why": "A longer pendulum actually swings more slowly; the period increases, not decreases."
+              }
+            ]
+          },
+          {
+            "question": "Which formula gives the period of a small-angle simple pendulum?",
+            "options": [
+              {
+                "text": "$T = 2\\pi\\sqrt{L/g}$",
+                "right": true,
+                "why": "Correct: the period depends on length and gravity, and not on the mass of the bob."
+              },
+              {
+                "text": "$T = 2\\pi\\sqrt{g/L}$",
+                "right": false,
+                "why": "That is upside down; it would make a longer pendulum swing faster, which is the opposite of what happens."
+              },
+              {
+                "text": "$T = 2\\pi\\sqrt{m/k}$",
+                "right": false,
+                "why": "That is the period of a mass on a spring, where mass matters; a pendulum's period does not depend on its mass."
+              },
+              {
+                "text": "$T = 2\\pi L/g$",
+                "right": false,
+                "why": "The units do not work out to seconds, and the square root is missing."
+              }
+            ]
+          },
+          {
+            "question": "A pendulum clock runs slow. To make it keep correct time, what should you do to its pendulum?",
+            "options": [
+              {
+                "text": "Shorten it slightly",
+                "right": true,
+                "why": "Yes. A shorter length gives a shorter period, so the clock ticks faster and catches up."
+              },
+              {
+                "text": "Lengthen it slightly",
+                "right": false,
+                "why": "A longer pendulum has a longer period, so the clock would run even slower."
+              },
+              {
+                "text": "Add mass to the bob",
+                "right": false,
+                "why": "The period of a pendulum is independent of the bob's mass, so this changes nothing."
+              },
+              {
+                "text": "Move it to a place with weaker gravity",
+                "right": false,
+                "why": "Weaker gravity makes the period longer, so the clock would slow down further."
+              }
+            ]
+          },
+          {
+            "question": "Two pendulums have the same length, but one bob is twice as heavy as the other. How do their periods compare?",
+            "options": [
+              {
+                "text": "The heavier one has a longer period",
+                "right": false,
+                "why": "More mass means more inertia but also more gravitational pull; the two effects cancel."
+              },
+              {
+                "text": "The heavier one has a shorter period",
+                "right": false,
+                "why": "The mass cancels out of the pendulum equation, so the period is unchanged."
+              },
+              {
+                "text": "They have the same period",
+                "right": true,
+                "why": "Yes. $T = 2\\pi\\sqrt{L/g}$ contains no mass term, so equal lengths give equal periods."
+              },
+              {
+                "text": "It depends on the amplitude of the swing",
+                "right": false,
+                "why": "For small swings the period is nearly independent of amplitude; mass never enters the formula."
+              }
+            ]
+          },
+          {
+            "question": "Why does the pendulum formula only work well for small swings?",
+            "options": [
+              {
+                "text": "Because gravity changes during a large swing",
+                "right": false,
+                "why": "Gravity is essentially constant over the small height of a pendulum swing."
+              },
+              {
+                "text": "Because the restoring force is only proportional to displacement for small angles",
+                "right": true,
+                "why": "Yes. For small angles $\\sin\\theta \\approx \\theta$, which makes the motion simple harmonic; large angles break that approximation."
+              },
+              {
+                "text": "Because the string stretches more at large angles",
+                "right": false,
+                "why": "String stretch is negligible for a simple pendulum; the issue is the geometry of the restoring force."
+              },
+              {
+                "text": "Because air resistance grows with angle",
+                "right": false,
+                "why": "Air resistance damps the swing but is not the reason the small-angle formula fails."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "issues": null,
+    "ms": 1666,
+    "tokens": 927,
+    "model": "deepseek-v4p1-flash-1214-ultrafast"
+  },
+  {
+    "topic": "What the wavelength of a wave is",
+    "raw": "{\"kind\": \"quiz\", \"title\": \"What the wavelength of a wave is\", \"data\": {\"questions\": [{\"question\": \"A wave's wavelength is the distance between which two points?\", \"options\": [{\"text\": \"Two neighbouring crests\", \"right\": true, \"why\": \"Yes. Wavelength is the distance from one crest to the next (or any point to the matching point one cycle later).\"}, {\"text\": \"A crest and the trough beside it\", \"why\": \"That is only half a wavelength: crest to trough is half a cycle.\"}, {\"text\": \"The top and the bottom of the wave\", \"why\": \"That vertical distance is the amplitude, not the wavelength.\"}]}, {\"question\": \"A wave has frequency $f$ and wavelength $\\\\lambda$. What is its speed?\", \"options\": [{\"text\": \"$v = f\\\\lambda$\", \"right\": true, \"why\": \"Yes. Each second $f$ waves pass, each $\\\\lambda$ long, so the wave moves $f\\\\lambda$ metres per second.\"}, {\"text\": \"$v = f/\\\\lambda$\", \"why\": \"Dividing by wavelength gives the wrong units; speed is frequency times wavelength.\"}, {\"text\": \"$v = \\\\lambda/f$\", \"why\": \"That would make a higher frequency mean a slower wave, which is backwards.\"}]}, {\"question\": \"Two waves travel at the same speed. One has twice the frequency of the other. Its wavelength is…\", \"options\": [{\"text\": \"Half as long\", \"right\": true, \"why\": \"Yes. Since $v = f\\\\lambda$ is fixed, doubling $f$ halves $\\\\lambda$.\"}, {\"text\": \"Twice as long\", \"why\": \"That would make $f\\\\lambda$ four times bigger, so the speed would change.\"}, {\"text\": \"The same\", \"why\": \"Same speed does not mean same wavelength; it depends on frequency too.\"}]}, {\"question\": \"On a graph of a wave, wavelength is measured along which axis?\", \"options\": [{\"text\": \"The distance axis\", \"right\": true, \"why\": \"Yes. Wavelength is a length, so it is read along the direction the wave travels.\"}, {\"text\": \"The displacement axis\", \"why\": \"That axis shows how far the wave moves up and down: its amplitude.\"}, {\"text\": \"Either axis, it is the same\", \"why\": \"The two axes have different units (metres and metres of displacement), so they are not interchangeable.\"}]}]}}",
+    "widget": {
+      "kind": "quiz",
+      "title": "What the wavelength of a wave is",
+      "data": {
+        "questions": [
+          {
+            "question": "A wave's wavelength is the distance between which two points?",
+            "options": [
+              {
+                "text": "Two neighbouring crests",
+                "right": true,
+                "why": "Yes. Wavelength is the distance from one crest to the next (or any point to the matching point one cycle later)."
+              },
+              {
+                "text": "A crest and the trough beside it",
+                "why": "That is only half a wavelength: crest to trough is half a cycle."
+              },
+              {
+                "text": "The top and the bottom of the wave",
+                "why": "That vertical distance is the amplitude, not the wavelength."
+              }
+            ]
+          },
+          {
+            "question": "A wave has frequency $f$ and wavelength $\\lambda$. What is its speed?",
+            "options": [
+              {
+                "text": "$v = f\\lambda$",
+                "right": true,
+                "why": "Yes. Each second $f$ waves pass, each $\\lambda$ long, so the wave moves $f\\lambda$ metres per second."
+              },
+              {
+                "text": "$v = f/\\lambda$",
+                "why": "Dividing by wavelength gives the wrong units; speed is frequency times wavelength."
+              },
+              {
+                "text": "$v = \\lambda/f$",
+                "why": "That would make a higher frequency mean a slower wave, which is backwards."
+              }
+            ]
+          },
+          {
+            "question": "Two waves travel at the same speed. One has twice the frequency of the other. Its wavelength is…",
+            "options": [
+              {
+                "text": "Half as long",
+                "right": true,
+                "why": "Yes. Since $v = f\\lambda$ is fixed, doubling $f$ halves $\\lambda$."
+              },
+              {
+                "text": "Twice as long",
+                "why": "That would make $f\\lambda$ four times bigger, so the speed would change."
+              },
+              {
+                "text": "The same",
+                "why": "Same speed does not mean same wavelength; it depends on frequency too."
+              }
+            ]
+          },
+          {
+            "question": "On a graph of a wave, wavelength is measured along which axis?",
+            "options": [
+              {
+                "text": "The distance axis",
+                "right": true,
+                "why": "Yes. Wavelength is a length, so it is read along the direction the wave travels."
+              },
+              {
+                "text": "The displacement axis",
+                "why": "That axis shows how far the wave moves up and down: its amplitude."
+              },
+              {
+                "text": "Either axis, it is the same",
+                "why": "The two axes have different units (metres and metres of displacement), so they are not interchangeable."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "issues": null,
+    "ms": 1545,
+    "tokens": 549,
+    "model": "deepseek-v4p1-flash-1214-ultrafast"
+  },
+  {
+    "topic": "How the angle you throw a ball at changes how far it goes",
+    "raw": "{\"kind\": \"quiz\", \"title\": \"How the throw angle changes how far a ball goes\", \"data\": {\"questions\": [{\"question\": \"You throw a ball at speed $v$ at angle $\\\\theta$ above the ground. Which formula gives the horizontal distance it travels before landing back at the same height?\", \"options\": [{\"text\": \"$R = \\\\frac{v^2 \\\\sin(2\\\\theta)}{g}$\", \"right\": true, \"why\": \"Yes. The range depends on $\\\\sin(2\\\\theta)$, which is why the angle matters so much.\"}, {\"text\": \"$R = \\\\frac{v^2 \\\\sin(\\\\theta)}{g}$\", \"why\": \"That uses only the vertical part of the speed; the horizontal part $v\\\\cos\\\\theta$ also matters, and together they give $\\\\sin(2\\\\theta)$.\"}, {\"text\": \"$R = \\\\frac{v^2 \\\\cos(2\\\\theta)}{g}$\", \"why\": \"Cosine would make the range shrink as the angle grows from zero, but a flat throw goes nowhere and a 45° throw goes farthest.\"}, {\"text\": \"$R = \\\\frac{v \\\\sin(2\\\\theta)}{g}$\", \"why\": \"The speed is squared here: doubling the throw speed quadruples the range, not doubles it.\"}]}, {\"question\": \"Ignoring air resistance, at what angle does a ball thrown from level ground travel farthest?\", \"options\": [{\"text\": \"$45^\\\\circ$\", \"right\": true, \"why\": \"Yes. $\\\\sin(2\\\\theta)$ is largest when $2\\\\theta = 90^\\\\circ$, so $\\\\theta = 45^\\\\circ$.\"}, {\"text\": \"$30^\\\\circ$\", \"why\": \"That is a common guess, but at 30° the ball is in the air for less time than at 45° and the range is shorter.\"}, {\"text\": \"$60^\\\\circ$\", \"why\": \"A 60° throw stays up longer but moves sideways more slowly; it lands at the same distance as 30°, short of 45°.\"}, {\"text\": \"$90^\\\\circ$\", \"why\": \"Straight up, the ball comes back to your feet: the horizontal distance is zero.\"}]}, {\"question\": \"A ball thrown at $30^\\\\circ$ and one thrown at $60^\\\\circ$ with the same speed land at the same distance. Why?\", \"options\": [{\"text\": \"Because $\\\\sin(2\\\\theta)$ is the same for both: $\\\\sin 60^\\\\circ = \\\\sin 120^\\\\circ$\", \"right\": true, \"why\": \"Yes. The two angles are complementary, and $\\\\sin(2\\\\theta)$ gives the same value for them.\"}, {\"text\": \"Because the vertical and horizontal speeds simply swap over\", \"why\": \"They do swap, but that alone doesn't prove equal range; the equal range follows from $\\\\sin(2\\\\theta)$ being equal.\"}, {\"text\": \"Because air resistance slows both throws equally\", \"why\": \"The result holds with no air resistance at all; air resistance would actually break the tie.\"}, {\"text\": \"It doesn't: the 60° throw always goes farther\", \"why\": \"Check the formula: $\\\\sin 120^\\\\circ = \\\\sin 60^\\\\circ$, so the ranges match.\"}]}, {\"question\": \"You throw from the top of a cliff, so the ball lands below where it started. Compared with level ground, the angle that gives the farthest throw is now…\", \"options\": [{\"text\": \"Less than $45^\\\\circ$\", \"right\": true, \"why\": \"Yes. The extra fall time rewards a flatter, faster horizontal throw, so the best angle drops below 45°.\"}, {\"text\": \"Still exactly $45^\\\\circ$\", \"why\": \"45° is the best angle only when the ball lands at the height it was thrown from; a drop changes the balance.\"}, {\"text\": \"More than $45^\\\\circ$\", \"why\": \"A steeper throw spends more of its speed going up and less going sideways, which hurts when the ball already has extra time to fall.\"}, {\"text\": \"It doesn't matter at all\", \"why\": \"The angle still controls the split between horizontal speed and time in the air, so it matters.\"}]}]}}",
+    "widget": {
+      "kind": "quiz",
+      "title": "How the throw angle changes how far a ball goes",
+      "data": {
+        "questions": [
+          {
+            "question": "You throw a ball at speed $v$ at angle $\\theta$ above the ground. Which formula gives the horizontal distance it travels before landing back at the same height?",
+            "options": [
+              {
+                "text": "$R = \\frac{v^2 \\sin(2\\theta)}{g}$",
+                "right": true,
+                "why": "Yes. The range depends on $\\sin(2\\theta)$, which is why the angle matters so much."
+              },
+              {
+                "text": "$R = \\frac{v^2 \\sin(\\theta)}{g}$",
+                "why": "That uses only the vertical part of the speed; the horizontal part $v\\cos\\theta$ also matters, and together they give $\\sin(2\\theta)$."
+              },
+              {
+                "text": "$R = \\frac{v^2 \\cos(2\\theta)}{g}$",
+                "why": "Cosine would make the range shrink as the angle grows from zero, but a flat throw goes nowhere and a 45° throw goes farthest."
+              },
+              {
+                "text": "$R = \\frac{v \\sin(2\\theta)}{g}$",
+                "why": "The speed is squared here: doubling the throw speed quadruples the range, not doubles it."
+              }
+            ]
+          },
+          {
+            "question": "Ignoring air resistance, at what angle does a ball thrown from level ground travel farthest?",
+            "options": [
+              {
+                "text": "$45^\\circ$",
+                "right": true,
+                "why": "Yes. $\\sin(2\\theta)$ is largest when $2\\theta = 90^\\circ$, so $\\theta = 45^\\circ$."
+              },
+              {
+                "text": "$30^\\circ$",
+                "why": "That is a common guess, but at 30° the ball is in the air for less time than at 45° and the range is shorter."
+              },
+              {
+                "text": "$60^\\circ$",
+                "why": "A 60° throw stays up longer but moves sideways more slowly; it lands at the same distance as 30°, short of 45°."
+              },
+              {
+                "text": "$90^\\circ$",
+                "why": "Straight up, the ball comes back to your feet: the horizontal distance is zero."
+              }
+            ]
+          },
+          {
+            "question": "A ball thrown at $30^\\circ$ and one thrown at $60^\\circ$ with the same speed land at the same distance. Why?",
+            "options": [
+              {
+                "text": "Because $\\sin(2\\theta)$ is the same for both: $\\sin 60^\\circ = \\sin 120^\\circ$",
+                "right": true,
+                "why": "Yes. The two angles are complementary, and $\\sin(2\\theta)$ gives the same value for them."
+              },
+              {
+                "text": "Because the vertical and horizontal speeds simply swap over",
+                "why": "They do swap, but that alone doesn't prove equal range; the equal range follows from $\\sin(2\\theta)$ being equal."
+              },
+              {
+                "text": "Because air resistance slows both throws equally",
+                "why": "The result holds with no air resistance at all; air resistance would actually break the tie."
+              },
+              {
+                "text": "It doesn't: the 60° throw always goes farther",
+                "why": "Check the formula: $\\sin 120^\\circ = \\sin 60^\\circ$, so the ranges match."
+              }
+            ]
+          },
+          {
+            "question": "You throw from the top of a cliff, so the ball lands below where it started. Compared with level ground, the angle that gives the farthest throw is now…",
+            "options": [
+              {
+                "text": "Less than $45^\\circ$",
+                "right": true,
+                "why": "Yes. The extra fall time rewards a flatter, faster horizontal throw, so the best angle drops below 45°."
+              },
+              {
+                "text": "Still exactly $45^\\circ$",
+                "why": "45° is the best angle only when the ball lands at the height it was thrown from; a drop changes the balance."
+              },
+              {
+                "text": "More than $45^\\circ$",
+                "why": "A steeper throw spends more of its speed going up and less going sideways, which hurts when the ball already has extra time to fall."
+              },
+              {
+                "text": "It doesn't matter at all",
+                "why": "The angle still controls the split between horizontal speed and time in the air, so it matters."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "issues": null,
+    "ms": 1881,
+    "tokens": 951,
+    "model": "deepseek-v4p1-flash-1214-ultrafast"
+  },
+  {
+    "topic": "Supply and demand: where the price settles, and what happens when demand rises",
+    "raw": "{\"kind\": \"quiz\", \"title\": \"Supply and demand: where price settles\", \"data\": {\"questions\": [{\"question\": \"A market is in equilibrium. What does that mean?\", \"options\": [{\"text\": \"The quantity buyers want equals the quantity sellers offer\", \"right\": true, \"why\": \"Yes. At the equilibrium price, quantity demanded equals quantity supplied, so there is no shortage or surplus pushing the price.\"}, {\"text\": \"Every buyer gets the good at the lowest possible price\", \"why\": \"Equilibrium is not the lowest price; it is the price where the two sides of the market agree on quantity.\"}, {\"text\": \"Sellers can charge whatever they like\", \"why\": \"If they charge above equilibrium, buyers want less than sellers offer, and the surplus pushes the price back down.\"}]}, {\"question\": \"The price is above equilibrium. What happens next?\", \"options\": [{\"text\": \"A surplus: quantity supplied exceeds quantity demanded, pushing price down\", \"right\": true, \"why\": \"Yes. Unsold stock builds up, so sellers cut prices until the surplus clears.\"}, {\"text\": \"A shortage: buyers compete and push price up further\", \"why\": \"A shortage happens below equilibrium, not above it.\"}, {\"text\": \"Nothing; the price stays where it is\", \"why\": \"Above equilibrium, unsold goods give sellers a reason to lower the price.\"}]}, {\"question\": \"Demand rises (the demand curve shifts right) while supply stays the same. What happens to equilibrium price and quantity?\", \"options\": [{\"text\": \"Both price and quantity rise\", \"right\": true, \"why\": \"Yes. At the old price there is now a shortage, so price rises; along the supply curve, higher price brings more quantity supplied.\"}, {\"text\": \"Price rises but quantity falls\", \"why\": \"A higher price along an unchanged supply curve means sellers offer more, not less.\"}, {\"text\": \"Price falls and quantity rises\", \"why\": \"That is what a rise in supply would do, not a rise in demand.\"}]}, {\"question\": \"Why does the demand curve slope downward?\", \"options\": [{\"text\": \"At a lower price, buyers want more of the good\", \"right\": true, \"why\": \"Yes. A lower price makes the good cheaper relative to alternatives, so quantity demanded is larger.\"}, {\"text\": \"Sellers offer less when the price is low\", \"why\": \"That describes the supply curve, which slopes upward.\"}, {\"text\": \"Buyers always want the same amount at any price\", \"why\": \"If quantity demanded did not respond to price, the demand curve would be vertical.\"}]}, {\"question\": \"A new technology lowers the cost of producing a good. What happens in that market?\", \"options\": [{\"text\": \"Supply shifts right, so price falls and quantity rises\", \"right\": true, \"why\": \"Yes. Cheaper production means more is offered at every price; the extra supply pushes price down and quantity up.\"}, {\"text\": \"Demand shifts right, so price and quantity rise\", \"why\": \"A cost change affects sellers, so it shifts supply, not demand.\"}, {\"text\": \"Supply shifts left, so price rises and quantity falls\", \"why\": \"Lower costs increase supply; a leftward shift would mean higher costs.\"}]}]}}",
+    "widget": {
+      "kind": "quiz",
+      "title": "Supply and demand: where price settles",
+      "data": {
+        "questions": [
+          {
+            "question": "A market is in equilibrium. What does that mean?",
+            "options": [
+              {
+                "text": "The quantity buyers want equals the quantity sellers offer",
+                "right": true,
+                "why": "Yes. At the equilibrium price, quantity demanded equals quantity supplied, so there is no shortage or surplus pushing the price."
+              },
+              {
+                "text": "Every buyer gets the good at the lowest possible price",
+                "why": "Equilibrium is not the lowest price; it is the price where the two sides of the market agree on quantity."
+              },
+              {
+                "text": "Sellers can charge whatever they like",
+                "why": "If they charge above equilibrium, buyers want less than sellers offer, and the surplus pushes the price back down."
+              }
+            ]
+          },
+          {
+            "question": "The price is above equilibrium. What happens next?",
+            "options": [
+              {
+                "text": "A surplus: quantity supplied exceeds quantity demanded, pushing price down",
+                "right": true,
+                "why": "Yes. Unsold stock builds up, so sellers cut prices until the surplus clears."
+              },
+              {
+                "text": "A shortage: buyers compete and push price up further",
+                "why": "A shortage happens below equilibrium, not above it."
+              },
+              {
+                "text": "Nothing; the price stays where it is",
+                "why": "Above equilibrium, unsold goods give sellers a reason to lower the price."
+              }
+            ]
+          },
+          {
+            "question": "Demand rises (the demand curve shifts right) while supply stays the same. What happens to equilibrium price and quantity?",
+            "options": [
+              {
+                "text": "Both price and quantity rise",
+                "right": true,
+                "why": "Yes. At the old price there is now a shortage, so price rises; along the supply curve, higher price brings more quantity supplied."
+              },
+              {
+                "text": "Price rises but quantity falls",
+                "why": "A higher price along an unchanged supply curve means sellers offer more, not less."
+              },
+              {
+                "text": "Price falls and quantity rises",
+                "why": "That is what a rise in supply would do, not a rise in demand."
+              }
+            ]
+          },
+          {
+            "question": "Why does the demand curve slope downward?",
+            "options": [
+              {
+                "text": "At a lower price, buyers want more of the good",
+                "right": true,
+                "why": "Yes. A lower price makes the good cheaper relative to alternatives, so quantity demanded is larger."
+              },
+              {
+                "text": "Sellers offer less when the price is low",
+                "why": "That describes the supply curve, which slopes upward."
+              },
+              {
+                "text": "Buyers always want the same amount at any price",
+                "why": "If quantity demanded did not respond to price, the demand curve would be vertical."
+              }
+            ]
+          },
+          {
+            "question": "A new technology lowers the cost of producing a good. What happens in that market?",
+            "options": [
+              {
+                "text": "Supply shifts right, so price falls and quantity rises",
+                "right": true,
+                "why": "Yes. Cheaper production means more is offered at every price; the extra supply pushes price down and quantity up."
+              },
+              {
+                "text": "Demand shifts right, so price and quantity rise",
+                "why": "A cost change affects sellers, so it shifts supply, not demand."
+              },
+              {
+                "text": "Supply shifts left, so price rises and quantity falls",
+                "why": "Lower costs increase supply; a leftward shift would mean higher costs."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "issues": null,
+    "ms": 1757,
+    "tokens": 715,
+    "model": "deepseek-v4p1-flash-1214-ultrafast"
+  }
+]

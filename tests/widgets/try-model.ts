@@ -2,7 +2,9 @@
 // line of task as the system prompt and nothing about the topic beyond its name, then checks each with checkWidget and
 // saves them for /dev/widgets, where tests/widgets/drive.ts tries them in a browser.
 //
-//   LEARNEASE_DATA_DIR=<your data dir> pnpm tsx --env-file=.env.local tests/widgets/try-model.ts [name of the run]
+//   LEARNEASE_DATA_DIR=<your data dir> pnpm tsx --env-file=.env.local tests/widgets/try-model.ts [name of the run] [kind]
+//
+// The kind is "lab" unless named: "quiz" and "flashcards" try the guide's other two parts on the same topics.
 //
 // Calls Fireworks (role board), so it is a script, never a test.
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -18,7 +20,8 @@ const TOPICS = [
   "How the angle you throw a ball at changes how far it goes",
   "Supply and demand: where the price settles, and what happens when demand rises",
 ];
-const SYSTEM = `${WIDGET_KIT_MD}\nWrite one widget of the kind "lab" about what the student names, as JSON: {"kind", "title", "data"}.`;
+const KIND = z.enum(["lab", "quiz", "flashcards"]).parse(process.argv[3] ?? "lab");
+const SYSTEM = `${WIDGET_KIT_MD}\nWrite one widget of the kind "${KIND}" about what the student names, as JSON: {"kind", "title", "data"}.`;
 const OUT = path.join(import.meta.dirname, "model-runs");
 
 async function one(topic: string) {
