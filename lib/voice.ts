@@ -1,10 +1,12 @@
-// The only place that talks to Deepgram, which turns speech into words. Server-side only.
+// The only place that knows our Deepgram key for listening. Server-side only.
 //
-// The browser sends its sound here in small pieces and gets the words back as events. It never talks to Deepgram itself,
-// because our key may not hand out short-lived passes, and the key must not reach the browser.
+// The browser talks to Deepgram itself (lib/client/voice.ts). The key must not reach it, so for each connection it gets a
+// pass from here: it lasts 30 seconds, is only needed to connect (the connection then stays open as long as it's used), and
+// can't do anything with our account. Deepgram makes passes only with a key that has the Member role or higher.
 // Flux is made for conversation: it says when a sentence has begun, when it's probably over, and when it's surely over.
-import type { VoiceEvent } from "./types";
+import type { VoicePass } from "./types";
 
+const GRANT = "https://api.deepgram.com/v1/auth/grant";
 const URL_BASE = "wss://api.deepgram.com/v2/listen";
 export const SAMPLE_RATE = 16_000;
 /** English, Spanish, French, German, Hindi, Russian, Portuguese, Japanese, Italian and Dutch, and it hears which. */
@@ -14,78 +16,44 @@ const SURE = { maybe: 0.5, done: 0.7 };
 /** After this much silence it's over in any case. Else a "next" that comes later would count as the rest of the sentence. */
 const SILENCE_MS = 1500;
 const MAX_TERMS = 60;
-/** After this, and between two sentences, the browser has to connect again. */
-const LONGEST_MS = 10 * 60_000;
-/** The browser sends all the time while it listens, silence too. Nothing for this long means it's gone. */
-const GONE_MS = 10_000;
+/** Deepgram's own default, and its advice: as short as it can be. The browser connects right away. */
+const PASS_SECONDS = 30;
 
-interface Ear { socket: WebSocket; heard: number; /** Someone is in the middle of a sentence. */ speaking: boolean; /** Of that one: it's probably over. */ over: boolean }
-// Route bundles and hot reloads can load this module more than once.
-const ears: Map<string, Ear> = ((globalThis as unknown as { __learneaseEars?: Map<string, Ear> }).__learneaseEars ??= new Map());
-
-/** Listens until the browser stops or goes away. `terms`: words of the course that are hard to hear right. */
-export function listen({ terms, signal, send }: { terms: string[]; signal: AbortSignal; send: (e: VoiceEvent) => void }): Promise<void> {
-  const key = process.env.DEEPGRAM_API_KEY;
-  if (!key) throw new Error("DEEPGRAM_API_KEY is not set (see .env.example)");
+/** Where the browser connects, and what it asks for there. `terms`: words of the course that are hard to hear right. */
+export function listenUrl(terms: string[]): string {
   const query = new URLSearchParams({
     model: MODEL, encoding: "linear16", sample_rate: String(SAMPLE_RATE), eager_eot_threshold: String(SURE.maybe), eot_threshold: String(SURE.done), eot_timeout_ms: String(SILENCE_MS),
   });
   for (const term of terms.slice(0, MAX_TERMS)) query.append("keyterm", term);
+  return `${URL_BASE}?${query}`;
+}
 
-  return new Promise((resolve) => {
-    const id = crypto.randomUUID();
-    const socket = new WebSocket(`${URL_BASE}?${query}`, ["token", key]);
-    const ear: Ear = { socket, heard: Date.now(), speaking: false, over: false };
-    ears.set(id, ear);
-    const tell = (e: VoiceEvent) => { try { send(e); } catch { socket.close(); } };
-    const started = Date.now();
-    const watch = setInterval(() => {
-      if (Date.now() - ear.heard > GONE_MS || (Date.now() - started > LONGEST_MS && !ear.speaking)) hush(id);
-    }, 1000);
-    const leave = () => socket.close();
-    signal.addEventListener("abort", leave);
-
-    socket.onopen = () => tell({ type: "open", id });
-    socket.onmessage = ({ data }) => {
-      const m = JSON.parse(String(data)) as { type: string; event?: string; transcript?: string; code?: string; description?: string };
-      if (m.type === "TurnInfo") {
-        const done = m.event === "EndOfTurn";
-        ear.speaking = !done && (ear.speaking || m.event === "StartOfTurn");
-        // More updates come after "probably over". Only "TurnResumed" takes that back.
-        ear.over = ear.speaking && (m.event === "EagerEndOfTurn" || (ear.over && m.event === "Update"));
-        // Before a sentence has begun, its guesses come and go.
-        if (m.transcript && (ear.speaking || done)) tell({ type: "words", text: m.transcript, stage: done ? "done" : ear.over ? "maybe" : "hearing" });
-      } else if (m.type === "Error") {
-        console.error("deepgram:", m.code, m.description);
-        tell({ type: "failed" });
-      }
-    };
-    let opened = false;
-    socket.addEventListener("open", () => { opened = true; });
-    socket.onclose = () => {
-      if (!opened) tell({ type: "failed" });
-      clearInterval(watch);
-      signal.removeEventListener("abort", leave);
-      ears.delete(id);
-      resolve();
-    };
+/** A pass for one connection. Throws when Deepgram won't give one. */
+export async function voicePass(terms: string[]): Promise<VoicePass> {
+  const key = process.env.DEEPGRAM_API_KEY;
+  if (!key) throw new Error("DEEPGRAM_API_KEY is not set (see .env.example)");
+  const res = await fetch(GRANT, {
+    method: "POST",
+    headers: { Authorization: `Token ${key}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ ttl_seconds: PASS_SECONDS }),
+    signal: AbortSignal.timeout(5000),
   });
+  if (res.status === 403) throw new Error("Deepgram makes no passes with DEEPGRAM_API_KEY (403): that needs a key with the Member role or higher (console.deepgram.com, API Keys).");
+  if (!res.ok) throw new Error(`Deepgram answered ${res.status} when asked for a pass`);
+  const { access_token: token, expires_in: expiresIn } = await res.json() as { access_token: string; expires_in?: number };
+  return { url: listenUrl(terms), token, expiresIn: expiresIn ?? PASS_SECONDS };
 }
 
-/** Sound from the browser: 16-bit samples, one channel. False when nobody is listening under this id. */
-export function hear(id: string, sound: ArrayBuffer): boolean {
-  const ear = ears.get(id);
-  if (!ear || ear.socket.readyState !== WebSocket.OPEN) return false;
-  ear.heard = Date.now();
-  ear.socket.send(sound);
-  return true;
-}
+// Passes in the last minute for each person, across route bundles and hot reloads. A press of V takes one, and so does
+// connecting again.
+const passes = ((globalThis as unknown as { __learneasePasses?: Map<string, number[]> }).__learneasePasses ??= new Map<string, number[]>());
+const PASSES_PER_MINUTE = 20;
 
-/** Ends the sentence now, lets the last words come, and closes. */
-export function hush(id: string) {
-  const ear = ears.get(id);
-  if (ear?.socket.readyState !== WebSocket.OPEN) return;
-  // Also when we know of no sentence: it may be in the sound that Deepgram hasn't got to yet. Without one, this does nothing.
-  ear.socket.send(JSON.stringify({ type: "ForceEndTurn" }));
-  ear.socket.send(JSON.stringify({ type: "CloseStream" }));
+/** Counts a pass, or says this person has had too many in the last minute. */
+export function takePass(who: string, now = Date.now()): boolean {
+  const recent = (passes.get(who) ?? []).filter((t) => now - t < 60_000);
+  const free = recent.length < PASSES_PER_MINUTE;
+  if (free) recent.push(now);
+  passes.set(who, recent);
+  return free;
 }

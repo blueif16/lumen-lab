@@ -1,11 +1,43 @@
-// The way from the microphone to the server when something on it breaks. The microphone and the server are pretend ones.
+// The way from the microphone to Deepgram, and what comes back, also when something on it breaks. The microphone, our server
+// that hands out passes, and Deepgram are pretend ones.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { startVoice, type Voice } from "../../lib/client/voice";
-import type { VoiceEvent } from "../../lib/types";
+import { startVoice, wordsIn, type Ear, type Voice } from "../../lib/client/voice";
 
-interface Line { send: (e: VoiceEvent) => void; close: () => void; got: number[]; hushed: boolean; ok: boolean }
-let lines: Line[];
+/** A pretend Deepgram connection. It opens at once, and closes when it's asked for the last words, as the real one does. */
+class Deepgram {
+  static OPEN = 1;
+  readyState = 0;
+  bufferedAmount = 0;
+  /** The sound it got, numbered as it was said. */
+  got: number[] = [];
+  /** What it was asked for besides sound. */
+  asked: string[] = [];
+  onopen = () => {};
+  onclose = () => {};
+  onmessage: (m: { data: unknown }) => void = () => {};
+  constructor(readonly url: string, readonly protocols: string[]) {
+    lines.push(this);
+    setTimeout(() => this.open(), 0);
+  }
+  open() { if (this.readyState === 0) { this.readyState = 1; this.onopen(); } }
+  send(data: string | ArrayBuffer) {
+    if (typeof data !== "string") return void this.got.push(...new Int16Array(data));
+    const { type } = JSON.parse(data) as { type: string };
+    this.asked.push(type);
+    if (type === "CloseStream") setTimeout(() => this.close(), 0);
+  }
+  says(event: string, transcript = "") { this.onmessage({ data: JSON.stringify({ type: "TurnInfo", event, transcript }) }); }
+  close() {
+    if (this.readyState === 3) return;
+    this.readyState = 3;
+    this.onclose();
+  }
+}
+
+let lines: Deepgram[];
+/** Our server can be reached, and gives passes. */
 let up: boolean;
+let passes: { courseId: string | null }[];
 let hears: string[];
 let end: string | null;
 let late: boolean[];
@@ -14,28 +46,13 @@ let voice: Voice;
 
 beforeEach(() => {
   vi.useFakeTimers();
-  [lines, up, hears, end, late] = [[], true, [], null, []];
+  [lines, up, passes, hears, end, late] = [[], true, [], [], null, []];
+  vi.stubGlobal("WebSocket", Deepgram);
   vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
     if (!up) throw new TypeError("refused");
-    const id = /voice\/(\d+)/.exec(url)?.[1];
-    if (id) {
-      const line = lines[Number(id)];
-      if (init.method === "DELETE") { line.hushed = true; line.close(); return new Response(null, { status: 204 }); }
-      if (!line.ok) return new Response("{}", { status: 410 });
-      line.got.push(...new Int16Array(init.body as ArrayBuffer));
-      return new Response(null, { status: 204 });
-    }
-    const line: Line = { send: () => {}, close: () => {}, got: [], hushed: false, ok: true };
-    const body = new ReadableStream<Uint8Array>({
-      start(c) {
-        line.send = (e) => c.enqueue(new TextEncoder().encode(`data: ${JSON.stringify(e)}\n\n`));
-        line.close = () => { line.ok = false; try { c.close(); } catch { /* closed already */ } };
-        init.signal!.addEventListener("abort", () => { line.ok = false; try { c.error(new DOMException("aborted", "AbortError")); } catch { /* closed already */ } });
-      },
-    });
-    lines.push(line);
-    line.send({ type: "open", id: String(lines.length - 1) });
-    return new Response(body);
+    expect([url, init.method]).toEqual(["/api/voice/token", "POST"]);
+    passes.push(JSON.parse(String(init.body)));
+    return Response.json({ url: "wss://api.deepgram.com/v2/listen?model=flux-general-multi", token: `pass${passes.length}`, expiresIn: 30 });
   });
 });
 afterEach(() => {
@@ -46,7 +63,7 @@ afterEach(() => {
 const ms = (n: number) => vi.advanceTimersByTimeAsync(n);
 async function start(microphone?: () => Promise<() => void>) {
   voice = startVoice({
-    courseId: null, onLevel: () => {}, onLate: (is) => late.push(is), onEnd: (why) => { end = why; },
+    courseId: "c1", onLevel: () => {}, onLate: (is) => late.push(is), onEnd: (why) => { end = why; },
     onWords: ({ text, stage }) => hears.push(`${text} (${stage})`),
   }, microphone ?? (async (onPiece, onGone) => {
     mic = { piece: (n) => { if (mic.open) onPiece(new Int16Array([n]).buffer); }, gone: onGone, open: true };
@@ -59,22 +76,50 @@ let n = 0;
 async function talk(pieces: number) { for (let i = 0; i < pieces; i++) { mic.piece(++n); await ms(100); } }
 beforeEach(() => { n = 0; });
 const upTo = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => from + i);
+const got = () => lines.flatMap((l) => l.got);
+
+describe("what Deepgram says", () => {
+  it("a sentence stays probably over until it's taken back or surely over", () => {
+    const ear: Ear = { speaking: false, over: false };
+    const said = [
+      ["Update", "What"], // a guess, before anyone has begun
+      ["StartOfTurn", "What"], ["Update", "What is it"], ["EagerEndOfTurn", "What is it?"], ["Update", "What is it?"],
+      ["TurnResumed", "What is it?"], ["Update", "What is it for"], ["EagerEndOfTurn", "What is it for?"], ["EndOfTurn", "What is it for?"],
+    ].flatMap(([event, transcript]) => {
+      const words = wordsIn(ear, { type: "TurnInfo", event, transcript });
+      return words ? [`${words.text} (${words.stage})`] : [];
+    });
+    expect(said).toEqual(["What (hearing)", "What is it (hearing)", "What is it? (maybe)", "What is it? (maybe)", "What is it? (hearing)", "What is it for (hearing)", "What is it for? (maybe)", "What is it for? (done)"]);
+    expect(wordsIn(ear, { type: "Connected" })).toBe(null);
+  });
+});
 
 describe("the sound", () => {
-  it("arrives whole and in order, and the last of it before the end", async () => {
+  it("goes to Deepgram with a pass for the course, whole and in order, and the last of it before the end", async () => {
     await start();
+    expect([passes, lines[0].url, lines[0].protocols]).toEqual([[{ courseId: "c1" }], "wss://api.deepgram.com/v2/listen?model=flux-general-multi", ["bearer", "pass1"]]);
     await talk(5);
     voice.stop();
     await talk(3);
     expect(lines[0].got).toEqual([1, 2, 3, 4, 5, 6, 7]); // people let go of the key on their last word
-    expect([lines[0].hushed, mic.open, end]).toEqual([true, false, "stopped"]);
+    // The end of the sentence is asked for, also when no word of it has come yet.
+    expect([lines[0].asked, mic.open, end]).toEqual([["ForceEndTurn", "CloseStream"], false, "stopped"]);
   });
 
-  it("goes on by itself when the server restarts, and nothing said meanwhile is lost", async () => {
+  it("the last words come before the end", async () => {
+    await start();
+    await talk(5);
+    lines[0].says("StartOfTurn", "Why");
+    voice.stop();
+    lines[0].says("EndOfTurn", "Why not?");
+    await talk(3);
+    expect([hears, end]).toEqual([["Why (hearing)", "Why not? (done)"], "stopped"]);
+  });
+
+  it("goes on by itself when the connection breaks, and nothing said meanwhile is lost", async () => {
     await start();
     await talk(3);
-    lines[0].send({ type: "words", text: "What is", stage: "hearing" });
-    await ms(0);
+    lines[0].says("StartOfTurn", "What is");
     up = false;
     lines[0].close();
     await talk(30);
@@ -82,17 +127,32 @@ describe("the sound", () => {
     expect(late).toEqual([true]); // and it says so
     up = true;
     await talk(20);
-    expect(lines[0].got.concat(lines[1].got)).toEqual(upTo(1, 53));
-    expect([end, late]).toEqual([null, [true, false]]);
+    expect(got()).toEqual(upTo(1, 53));
+    expect([end, late, lines[1].protocols]).toEqual([null, [true, false], ["bearer", "pass2"]]);
   });
 
-  it("goes on when only the server's ear is gone, as after ten minutes", async () => {
+  it("goes on when only Deepgram closed it", async () => {
     await start();
     await talk(3);
-    lines[0].ok = false;
+    lines[0].close();
     await talk(20);
-    expect(lines[0].got.concat(lines[1].got)).toEqual(upTo(1, 23));
+    expect(got()).toEqual(upTo(1, 23));
     expect(late).toEqual([]); // making it again is too quick to mention
+  });
+
+  it("connects again after ten minutes, but only between two sentences", async () => {
+    await start();
+    await talk(2900);
+    lines[0].says("EndOfTurn", "One.");
+    await talk(2900);
+    lines[0].says("EndOfTurn", "Two.");
+    lines[0].says("StartOfTurn", "And");
+    await talk(400); // past ten minutes, in the middle of a sentence
+    expect([lines[0].asked, lines.length]).toEqual([[], 1]);
+    lines[0].says("EndOfTurn", "And why?");
+    await talk(20);
+    expect([lines[0].asked, lines.length, end]).toEqual([["ForceEndTurn", "CloseStream"], 2, null]);
+    expect(got()).toEqual(upTo(1, 6220));
   });
 
   it("says so when the connection doesn't come back, or never came", async () => {
@@ -109,6 +169,12 @@ describe("the sound", () => {
     await start();
     expect([end, mic.open]).toEqual(["failed", false]);
   });
+
+  it("says so when our server gives no pass", async () => {
+    vi.stubGlobal("fetch", async () => Response.json({ error: "Listening isn't available right now." }, { status: 503 }));
+    await start();
+    expect([end, mic.open, lines.length]).toEqual(["failed", false, 0]);
+  });
 });
 
 describe("the microphone", () => {
@@ -119,8 +185,7 @@ describe("the microphone", () => {
     end = null;
     await start();
     await talk(2);
-    lines.at(-1)!.send({ type: "words", text: "Why is", stage: "hearing" });
-    await ms(0);
+    lines.at(-1)!.says("StartOfTurn", "Why is");
     mic.gone();
     expect([end, hears.at(-1)]).toEqual(["noMicrophone", "Why is (done)"]);
 
@@ -135,7 +200,7 @@ describe("the microphone", () => {
     let allow = () => {};
     await start(() => new Promise((yes) => { allow = () => yes(() => { mic = { ...mic, open: false }; }); }));
     await ms(10_000);
-    lines[0].close(); // the server has heard nothing for a while
+    lines[0].close(); // Deepgram has heard nothing for a while
     await ms(60_000);
     expect([end, lines.length]).toEqual([null, 1]);
     allow();
@@ -146,7 +211,7 @@ describe("the microphone", () => {
   it("closes after five minutes without a word", async () => {
     await start();
     await talk(2900);
-    lines[0].send({ type: "words", text: "Next.", stage: "done" });
+    lines[0].says("EndOfTurn", "Next.");
     await talk(2900);
     expect(end).toBe(null);
     await talk(150);
