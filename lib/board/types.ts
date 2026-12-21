@@ -7,11 +7,13 @@ import { FACES } from "../types";
 
 /**
  * The board is a page 12 columns wide that grows downwards. Places are given in columns and rows, never in pixels, and the
- * code turns them into pixels: at full width a column is 160 px and a row 40 px of a 1920 px wide board, scaled to the screen.
+ * code turns them into pixels: a column is 100 px and a row 40 px of a 1200 px wide board, scaled to fit the screen and never
+ * enlarged. 1200 and not 1920 so that text stays readable in the half layout: body text is 28 board pixels, which came out at
+ * 12.5 px on screen in half on a 1920 screen and 9 px on a 1440 one with a 1920 board (measured, lane board, Dec 20).
  * A line of text is about one row.
  */
 export const BOARD_COLUMNS = 12;
-export const BOARD_WIDTH_PX = 1920;
+export const BOARD_WIDTH_PX = 1200;
 export const COLUMN_PX = BOARD_WIDTH_PX / BOARD_COLUMNS;
 export const ROW_PX = 40;
 export const MAX_ROWS = 400;

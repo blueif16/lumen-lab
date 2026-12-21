@@ -7,7 +7,7 @@ import { strict as assert } from "node:assert";
 import { mkdirSync } from "node:fs";
 import { chromium, type Page } from "playwright";
 import { rowsFor, settle as settleRect } from "@/lib/board/place";
-import type { BoardEvent, BoardThing, Rect } from "@/lib/board/types";
+import { BOARD_WIDTH_PX, COLUMN_PX, type BoardEvent, type BoardThing, type Rect } from "@/lib/board/types";
 import { TURNS } from "@/app/dev/board/script";
 
 const [base = "http://localhost:3122", out = "/tmp/board-shots"] = process.argv.slice(2);
@@ -25,15 +25,15 @@ async function settle(page: Page) {
   await page.waitForTimeout(150);
 }
 const shot = async (page: Page, name: string) => { await settle(page); await page.screenshot({ path: `${out}/${name}.png` }); };
-/** Board pixels to screen pixels: the canvas is 1920 board pixels wide. */
-const scaleOf = (page: Page) => page.locator(".bd-canvas").evaluate((el) => el.getBoundingClientRect().width / 1920);
+/** Board pixels to screen pixels: the canvas is BOARD_WIDTH_PX board pixels wide. */
+const scaleOf = (page: Page) => page.locator(".bd-canvas").evaluate((el, w) => el.getBoundingClientRect().width / w, BOARD_WIDTH_PX);
 const box = async (page: Page, id: string) => (await page.locator(`[data-thing="${id}"]`).boundingBox())!;
 const newEvents = async (page: Page, from: number) => (await state(page)).events.slice(from);
 
 async function main() {
   const browser = await chromium.launch();
   // Wide and not very tall, so the board grows past the bottom of the view during the second turn.
-  const context = await browser.newContext({ viewport: { width: 1920, height: 700 } });
+  const context = await browser.newContext({ viewport: { width: 1920, height: 1000 } });
   const page = await context.newPage();
   const problems: string[] = [];
   page.on("pageerror", (e) => problems.push(e.message));
@@ -117,8 +117,8 @@ async function main() {
   ok(`selecting words reports them (${JSON.stringify(picked[0])})`);
 
   from = (await state(page)).events.length;
-  const sheet = (await page.locator(".bd-sheet").boundingBox())!;
-  await page.mouse.click(sheet.x + sheet.width - 60, t1.y + t1.height + 30);
+  const board = (await page.locator(".bd-canvas").boundingBox())!;
+  await page.mouse.click(board.x + board.width - 30, t1.y + t1.height + 30);
   await page.waitForTimeout(100);
   assert.deepEqual(await newEvents(page, from), [{ type: "selected", id: null, text: null }]);
   ok("a click on the empty board selects nothing");
@@ -133,7 +133,7 @@ async function main() {
   await page.locator('[data-thing="f1"]').hover();
   const grip = (await page.locator('[data-thing="f1"] .bd-grip').boundingBox())!;
   const gx = grip.x + grip.width / 2, gy = grip.y + grip.height / 2;
-  const dx = (target.col - f1.col) * 160 * scale, dy = (target.row - f1.row) * 40 * scale;
+  const dx = (target.col - f1.col) * COLUMN_PX * scale, dy = (target.row - f1.row) * 40 * scale;
   await page.mouse.move(gx, gy);
   await page.mouse.down();
   for (let i = 1; i <= 12; i++) await page.mouse.move(gx + (dx * i) / 12, gy + (dy * i) / 12);
@@ -146,7 +146,7 @@ async function main() {
   assert.deepEqual(moved, [{ type: "moved", id: "f1", rect: { ...f1, ...target } }], JSON.stringify(moved));
   await settle(page);
   const f1Box = await box(page, "f1"), canvas = (await page.locator(".bd-canvas").boundingBox())!;
-  assert.ok(Math.abs((f1Box.x - canvas.x) / scale - (target.col - 1) * 160) < 2 && Math.abs((f1Box.y - canvas.y) / scale - (target.row - 1) * 40) < 2, "drawn where it was dropped");
+  assert.ok(Math.abs((f1Box.x - canvas.x) / scale - (target.col - 1) * COLUMN_PX) < 2 && Math.abs((f1Box.y - canvas.y) / scale - (target.row - 1) * 40) < 2, "drawn where it was dropped");
   await shot(page, "5-dropped");
   ok(`dragging by the handle snaps to the grid and reports moved (${JSON.stringify(moved[0])})`);
 
@@ -160,14 +160,17 @@ async function main() {
   const nx = ngrip.x + ngrip.width / 2, ny = ngrip.y + ngrip.height / 2;
   await page.mouse.move(nx, ny);
   await page.mouse.down();
-  const ldx = (lab.col - n1.col) * 160 * scale, ldy = (lab.row + 1 - n1.row) * 40 * scale;
+  const ldx = (lab.col - n1.col) * COLUMN_PX * scale, ldy = (lab.row + 1 - n1.row) * 40 * scale;
   for (let i = 1; i <= 10; i++) await page.mouse.move(nx + (ldx * i) / 10, ny + (ldy * i) / 10);
   await page.mouse.up();
   await page.waitForTimeout(100);
   const onTop = await newEvents(page, from);
   assert.equal(onTop.length, 1);
   const landed = onTop[0].type === "moved" ? onTop[0].rect : null;
-  assert.ok(landed && landed.row === lab.row + lab.h, `dropped on the lab, it went below it: ${JSON.stringify(onTop)}`);
+  // Below the lab, and moved further down if that would overlap something else (the resolver's rule).
+  const besides = (await state(page)).things.filter((t) => t.id !== "n1" && t.rect).map((t) => t.rect!);
+  const clear = (r: Rect) => besides.every((o) => r.col + r.w <= o.col || o.col + o.w <= r.col || r.row + r.h <= o.row || o.row + o.h <= r.row);
+  assert.ok(landed && landed.row >= lab.row + lab.h && clear(landed), `dropped on the lab, it went below it: ${JSON.stringify(onTop)}`);
   ok(`a thing dropped on another goes below it (${JSON.stringify(landed)})`);
 
   /* ---------- the keyboard ---------- */

@@ -96,7 +96,7 @@ export function resolvePlace(place: Place, placed: readonly Placed[], measure?: 
   return settle(start, placed);
 }
 
-/* ---------- pixels: the board's own, 1920 wide, before it is scaled to the screen ---------- */
+/* ---------- pixels: the board's own (BOARD_WIDTH_PX wide), before it is scaled to the screen ---------- */
 
 /** A rect in board pixels. */
 export const rectPx = (r: Rect) => ({ left: (r.col - 1) * COLUMN_PX, top: (r.row - 1) * ROW_PX, width: r.w * COLUMN_PX, height: r.h * ROW_PX });

@@ -15,7 +15,7 @@ import {
 } from "react";
 import { boardRows, bottom, rectPx, resolvePlace, rowsFor, settle, snap, type Placed } from "@/lib/board/place";
 import {
-  BOARD_COLUMNS, BOARD_WIDTH_PX, ROW_PX,
+  BOARD_COLUMNS, BOARD_WIDTH_PX, COLUMN_PX, ROW_PX,
   type Board, type BoardEvent, type BoardLayout, type BoardThing, type Rect, type Thing, type WidgetEvent, type WidgetSpec,
 } from "@/lib/board/types";
 import type { StyleTokens } from "@/lib/types";
@@ -95,7 +95,8 @@ const placedOf = (things: readonly BoardThing[], own: OwnMap, except?: string): 
     const rect = t.id === except ? null : rectNow(t, own);
     return rect ? [{ id: t.id, rect }] : [];
   });
-const scaleFor = (width: number) => Math.max(0.05, (width - 2 * GUTTER) / (BOARD_WIDTH_PX + 2 * PAD.x));
+/** Fitted to the pane, and never above 1: on a wide screen the sheet stays its own size, in the middle. */
+const scaleFor = (width: number) => Math.min(1, Math.max(0.05, (width - 2 * GUTTER) / (BOARD_WIDTH_PX + 2 * PAD.x)));
 const thingOf = (target: EventTarget | null) => (target instanceof Element ? target.closest<HTMLElement>("[data-thing]") : null);
 const ARROWS: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
 const SCROLL_KEYS = new Set(["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "]);
@@ -339,6 +340,8 @@ export function BoardView(props: BoardViewProps) {
       blur: (id) => { if (L.drag?.id === id && L.drag.via === "keys") drop(id); },
       widget: (id, e: WidgetEvent) => {
         if (e.type === "touch") { L.props.onTouch?.(id); return; }
+        // state, mark and parts are step 2's (lane interface): the player takes them from the frame, not the board.
+        if (e.type !== "ready" && e.type !== "failed") return;
         const t = L.things.find((x) => x.id === id);
         if (t?.item.type !== "widget") return;
         const spec = t.item.widget;
@@ -502,7 +505,7 @@ export function BoardView(props: BoardViewProps) {
           {scale > 0 && (
             <div ref={sheet} className="bd-sheet" style={{ width: (BOARD_WIDTH_PX + 2 * PAD.x) * scale, height: (PAD.top + rows * ROW_PX + PAD.bottom) * scale }}>
               <div className="bd-canvas" data-dragging={drag ? "" : undefined}
-                style={{ height: rows * ROW_PX, transform: `translate(${PAD.x * scale}px, ${PAD.top * scale}px) scale(${scale})`, ["--s" as string]: scale }}
+                style={{ width: BOARD_WIDTH_PX, height: rows * ROW_PX, ["--col" as string]: `${COLUMN_PX}px`, transform: `translate(${PAD.x * scale}px, ${PAD.top * scale}px) scale(${scale})`, ["--s" as string]: scale }}
                 onPointerDown={api.touch} onPointerUp={api.released}>
                 <div className="bd-columns" aria-hidden />
                 {ghost && <div className="bd-ghost" aria-hidden style={{ transform: `translate(${ghost.left}px, ${ghost.top}px)`, width: ghost.width, height: ghost.height }} />}
