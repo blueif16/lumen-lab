@@ -701,10 +701,9 @@ export const copy = {
       done: "{→} and {←} move through my steps, {↓} and {↑} through the slides. Press {P} if you'd rather go at your own pace.",
     },
     ask: {
-      task: "You can stop me whenever you like. Hold {V} and ask, or press {/} and type. Try this one: \"Why is the left on the right?\"",
-      /** The card's button asks it for them. */
-      question: "Why is the left on the right?",
-      askIt: "Ask it for me",
+      task: "Stop me whenever you like: press {/} and type, hold {V} and talk, or grab me with the mouse and drop me on the drawing. I'll explain the part you drop me on.",
+      /** The card's button drops him on the drawing for them. */
+      drop: "Drop me on the drawing",
       /** Still on slide 1: the question to try is about the drawing on slide 2. */
       before: "Next I'll show you how to stop me. Let's do it on slide 2, where the drawing of the heart is.",
       toSlide: "Take me to slide 2",
@@ -714,17 +713,6 @@ export const copy = {
       done: "I stop as soon as you start, answer you right here, and then go back to where I was by myself.",
       /** In Step mode the answer waits for Resume. */
       doneStep: "I stop as soon as you start and answer you right here. When you've read it, press Resume next to me and I'll go back to where I was.",
-    },
-    point: {
-      task: "You can also point at what you mean. Grab me with the mouse and drop me on any part of the drawing, and I'll explain that part.",
-      /** Not on slide 2, where the drawing is. */
-      elsewhere: "Next you'll point at something with me. Let's do it on slide 2, where the drawing of the heart is.",
-      toSlide: "Take me to slide 2",
-      drop: "Drop me on the drawing",
-      hint: "Press on me, hold the button down, move me onto the heart and let go. Or press the button below.",
-      waiting: "I'm looking at the part you dropped me on.",
-      failed: "That didn't come through. Drop me again, or press the button.",
-      done: "Drop me on anything you don't get, a word, a label or a picture, and I'll explain that bit.",
     },
     board: {
       task: "This slide has a board of its own, a canvas where I can put things for you. Ask me to open it: hold {V} and say \"open my board\", press {/} and type it, or press the button.",

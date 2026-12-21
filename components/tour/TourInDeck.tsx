@@ -300,17 +300,8 @@ function viewOf(t: TourState, snap: Snap, { popover, hinted, store, apply }: Con
       const go = snap.slide !== null && snap.slide < ASK_SLIDE && !t.failed ? toSlide(store, ASK_SLIDE, words.ask.toSlide) : null;
       if (go) return { text: words.ask.before, actions: go, canSkip: true };
       return {
-        text: words.ask.task, hint: hinted ? words.ask.hint : null, failed: t.failed ? words.ask.failed : null, ring: askRing, canSkip: true,
-        actions: <button type="button" className={goButton} onClick={() => askFor(store, ASK_SLIDE, words.ask.question)}>{words.ask.askIt}</button>,
-      };
-    }
-    case "point": {
-      if (t.phase === "waiting") return { text: words.point.waiting, canSkip: true };
-      const go = snap.slide !== ASK_SLIDE && !t.failed ? toSlide(store, ASK_SLIDE, words.point.toSlide) : null;
-      if (go) return { text: words.point.elsewhere, actions: go, canSkip: true };
-      return {
-        text: words.point.task, hint: hinted ? words.point.hint : null, failed: t.failed ? words.point.failed : null, ghost: true, canSkip: true,
-        actions: <button type="button" className={goButton} onClick={() => void dropOnDrawing(store)}>{words.point.drop}</button>,
+        text: words.ask.task, hint: hinted ? words.ask.hint : null, failed: t.failed ? words.ask.failed : null, ring: askRing, ghost: !popover, canSkip: true,
+        actions: <button type="button" className={goButton} onClick={() => void dropOnDrawing(store)}>{words.ask.drop}</button>,
       };
     }
     case "board": {
