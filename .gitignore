@@ -19,3 +19,7 @@ coverage/
 # local data
 data/
 next-env.d.ts
+
+# coding agents: never in the repo
+CLAUDE.md
+.claude/
