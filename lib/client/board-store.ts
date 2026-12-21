@@ -191,7 +191,13 @@ export function createBoardStore(boardId: string, deps: BoardStoreDeps): BoardSt
       case "widget":
         // Built ahead: it's there already, and only now gets its place.
         if (state.early.includes(item.id)) return set({ early: state.early.filter((id) => id !== item.id) });
-        return upsert(item.id, () => ({ id: item.id, item: thingOf(item), rect: null, status: "building", error: null, turn: item.turn }));
+        return upsert(item.id, () => {
+          // The same widget written again (asked for what is already there): its frame is kept and never says ready a second
+          // time, so it keeps the state it has. Marked "building", it stayed so for good.
+          const there = thingAt(item.id);
+          const same = there?.item.type === "widget" && JSON.stringify(there.item.widget) === JSON.stringify(item.widget);
+          return { id: item.id, item: thingOf(item), rect: null, status: same ? there.status : "building", error: same ? there.error : null, turn: item.turn };
+        });
       case "write":
         // Written again: it's placed again, where it is now said to go.
         return upsert(item.id, () => ({ id: item.id, item: thingOf(item), rect: null, status: "ready", error: null, turn: item.turn }));
