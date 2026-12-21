@@ -118,13 +118,11 @@ export const copy = {
       /** What he says at each stop of the round, and when the pointer arrives on that thing later. */
       help: {
         demo: "This is me teaching a real slide. Click it and press → for my next step.",
-        expand: "Open it full screen if you want more room.",
-        tutorial: "Or let me walk you through a whole lesson, one step at a time.",
+        tutorial: "This opens it full screen, and I'll walk you through a whole lesson, one step at a time.",
         video: "Or watch the demo video first.",
         videoSoon: "The demo video is coming soon. The tutorial works now.",
       },
     },
-    expand: "Full screen",
     tutorial: "Enter the tutorial",
     video: "Watch the demo video",
     videoTitle: "The LearnEase demo",

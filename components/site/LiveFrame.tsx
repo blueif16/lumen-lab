@@ -49,7 +49,7 @@ export function LiveFrame({ bare = false }: { bare?: boolean } = {}) {
         {wide
           ? (
             <div className="relative aspect-[16/9.6] overflow-hidden rounded-[14px] border-[3px] border-ink bg-ground">
-              {near && <iframe src="/showcase" title={l.sampleTitle} className="absolute inset-0 h-full w-full" />}
+              {near && <iframe src={bare ? "/showcase?embed=1" : "/showcase"} title={l.sampleTitle} className="absolute inset-0 h-full w-full" />}
             </div>
           )
           : <TeachScene className="max-w-none! rounded-[14px] border-[3px]" />}

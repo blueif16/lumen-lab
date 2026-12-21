@@ -13,7 +13,7 @@ interface Props { course: string; nodes: TreeNode[]; currentId: string; onJump: 
 
 export function Rail({ course, nodes, currentId, onJump }: Props) {
   return (
-    <header className="relative z-20 flex h-12 shrink-0 items-center gap-3 pl-3.5 pr-4 pt-1">
+    <header data-rail className="relative z-20 flex h-12 shrink-0 items-center gap-3 pl-3.5 pr-4 pt-1">
       <Link href="/courses" aria-label={copy.deck.backToCourses} title={copy.deck.backToCourses}
         className="key grid size-8 shrink-0 place-items-center rounded-[9px] bg-card text-ink hover:bg-soft">
         <Icon name="courses" size={16} />

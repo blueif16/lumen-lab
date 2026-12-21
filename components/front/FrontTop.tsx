@@ -1,8 +1,8 @@
 "use client";
 // The front page's first screen (docs/design/front.md, Dec 20, second redo). There's only one of him outside the demo: he's
 // the logo, beside the name. Moving the mouse onto him (or a tap) starts him. He says hello in his bubble, as in the app,
-// leaves the logo (a dotted outline keeps his place) and shows the visitor round: the demo, full screen, the tutorial and the
-// video, one at a time. Then he's their cursor: he follows the pointer from just behind it, so his tip points at what they
+// leaves the logo (a dotted outline keeps his place) and shows the visitor round: the demo, the tutorial (which opens it full
+// screen) and the video, one at a time. Then he's their cursor: he follows the pointer from just behind it, so his tip points at what they
 // point at, and says what a button does when the pointer arrives on it. He never takes a click. In the demo there's a him
 // already, so when the pointer goes in, he goes in too and only that one shows.
 //
@@ -10,6 +10,7 @@
 // Every element keeps data-front="<name>" for the GSAP step.
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Mascot, tipOf } from "@/components/guide/Mascot";
+import { Shapes } from "./Shapes";
 import { copy } from "@/lib/copy";
 import type { Face } from "@/lib/types";
 import "./front.css";
@@ -27,8 +28,7 @@ const BEHIND = { x: 10, y: 12 };
 /** The guide's stops, in order: what he points at, and how long he stays. */
 const STOPS: { help: Help; ms: number }[] = [
   { help: "demo", ms: 3600 },
-  { help: "expand", ms: 2600 },
-  { help: "tutorial", ms: 3000 },
+  { help: "tutorial", ms: 3400 },
   { help: "video", ms: 2600 },
 ];
 
@@ -157,6 +157,7 @@ export function FrontTop({ children, video }: { children: ReactNode; video: bool
 
   return (
     <div ref={stage} className="f-stage" data-phase={phase} data-inside={inside || undefined}>
+      <Shapes />
       <header className="f-hero" data-front="hero">
         <h1 className="f-name" data-front="name">
           {/* His place as the logo. When he's out, a dotted outline keeps it. */}

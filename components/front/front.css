@@ -12,7 +12,7 @@
 .front .f-hero { display: grid; place-items: center; padding: clamp(1.5rem, 4vh, 2.75rem) 1.25rem clamp(1.25rem, 3vh, 2rem); }
 .front .f-name {
   display: flex; align-items: center; gap: 0.18em;
-  font-size: clamp(2.6rem, 5vw, 4.6rem);
+  font-size: clamp(3rem, 8.4vw, 8rem);
   line-height: 1; letter-spacing: -0.035em; font-weight: 500;
   font-variation-settings: "ROND" 40, "opsz" 144;
   color: var(--color-navy);
@@ -23,7 +23,7 @@
 
 /* ---------- the demo, in a soft glow of our colours ---------- */
 
-.front .f-demo { position: relative; isolation: isolate; width: min(100%, calc((100svh - 17rem) * 16 / 9.6 + 18px)); margin-inline: auto; }
+.front .f-demo { position: relative; isolation: isolate; width: min(100%, 58rem, calc((100svh - 22rem) * 16 / 9.6 + 18px)); margin-inline: auto; }
 .front .f-glow {
   position: absolute; inset: -6% -3% -4%; z-index: -1; pointer-events: none;
   background:
@@ -66,24 +66,39 @@
 .front .f-word { display: inline-block; animation: f-word 420ms var(--ease) both; white-space: pre; }
 @keyframes f-word { from { opacity: 0; transform: translateY(5px); } }
 
-/* ---------- the two ways in: gradient pills ---------- */
+/* ---------- the two ways in: plain colours ---------- */
 
 .front .f-go {
   display: inline-flex; align-items: center; gap: 12px;
-  height: 54px; padding: 0 26px; border-radius: 99px;
+  height: 56px; padding: 0 28px; border-radius: 99px;
   font-size: 18px; font-weight: 600; letter-spacing: -0.01em;
   color: var(--color-navy);
-  background-size: 200% 100%;
-  transition: transform 300ms var(--ease), background-position 700ms var(--ease);
+  transition: transform 300ms var(--ease), background-color 200ms ease, border-color 200ms ease;
 }
-.front .f-go:hover { transform: translateY(-2px); background-position: 100% 0; }
-/* Going on is green (docs/UI.md), running into yellow, the student. */
-.front .f-go-on { background-image: linear-gradient(90deg in oklab, var(--color-slide), var(--color-you) 50%, var(--color-slide)); }
-/* Watching: him, running into a written answer. */
-.front .f-go-plain { background-image: linear-gradient(90deg in oklab, color-mix(in oklab, var(--color-companion), white 45%), color-mix(in oklab, var(--color-answer), white 45%) 50%, color-mix(in oklab, var(--color-companion), white 45%)); }
-.front .f-go-line { border: 1.5px solid color-mix(in srgb, var(--color-navy) 28%, transparent); background: var(--color-paper-raised); }
-.front .f-go-line:hover { border-color: var(--color-navy); }
+.front .f-go:hover { transform: translateY(-2px); }
+/* Going on is green (docs/UI.md). */
+.front .f-go-on { background: var(--color-slide); }
+.front .f-go-on:hover { background: color-mix(in oklab, var(--color-slide), var(--color-navy) 12%); }
+.front .f-go-plain { background: var(--color-paper-raised); border: 1.5px solid color-mix(in srgb, var(--color-navy) 28%, transparent); }
+.front .f-go-plain:hover { border-color: var(--color-navy); }
 .front .f-play { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 99px; background: var(--color-navy); color: var(--color-paper); }
 
 .front .f-dialog { margin: auto; border: 0; padding: 0; background: transparent; max-width: min(72rem, calc(100vw - 2rem)); width: 100%; }
 .front .f-dialog::backdrop { background: rgb(21 24 58 / 0.6); }
+
+/* ---------- the simple shapes in the margins (Shapes.tsx; GSAP moves them) ---------- */
+
+.front .f-prims { position: absolute; inset: 0; z-index: 0; pointer-events: none; overflow: hidden; }
+.front .f-prim-at { position: absolute; }
+.front .f-pop, .front .f-prim { width: 100%; height: 100%; }
+.front .f-prim-body { display: block; width: 100%; height: 100%; }
+.front .f-prim-body[data-kind="circle"] { border-radius: 50%; }
+.front .f-prim-body[data-kind="pill"] { border-radius: 999px; }
+.front .f-prim-body[data-kind="half"] { border-radius: 999px 999px 0 0; }
+.front .f-prim-body[data-kind="square"] { border-radius: 22%; }
+.front .f-prim-body[data-kind="ring"] { border-radius: 50%; border: 11px solid; background: none; }
+/* Only where the sides have room: the demo is at most 58rem wide. */
+@media (width < 75rem) { .front .f-prim-at:not([data-narrow]) { display: none; } }
+@media (width < 48rem) { .front .f-prims { display: none; } }
+/* The name, the demo and the buttons always sit above them. */
+.front .f-hero, .front .f-demo, .front [data-front="choices"] { position: relative; z-index: 1; }

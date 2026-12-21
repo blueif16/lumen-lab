@@ -13,8 +13,10 @@ export const metadata: Metadata = { title: copy.landing.sampleTitle, robots: { i
  * screen". It runs against the pretend server of tests/deck/mock-api.js, as /dev/stream does, so it plays the same way for
  * every visitor and costs nothing. Slide 3.a is a game.
  */
-export default async function Showcase() {
+export default async function Showcase({ searchParams }: PageProps<"/showcase">) {
   await connection();
+  // Embedded on the front page, only the slide and its toolbar show: the course's name and the slide list are left out.
+  const embed = (await searchParams).embed === "1";
   const sample = games.games.find((g) => g.template === "game_sort");
   const mock = await readFile(path.join(process.cwd(), "tests/deck/mock-api.js"), "utf8");
   const options = { teaching: true, pace: 1, game: sample && { title: sample.title, template: sample.template, html: sample.html } };
@@ -23,6 +25,7 @@ export default async function Showcase() {
   return (
     <>
       <script dangerouslySetInnerHTML={{ __html: setup }} />
+      {embed && <style>{"[data-rail]{display:none}"}</style>}
       <Deck sessionId="demo" />
     </>
   );
