@@ -136,7 +136,10 @@ describe("a job", () => {
     expect(call.user).toContain("write the widget lab1 now, the lab your brief below asks for");
     expect(call.user).toContain("It gets 7 columns by 9 rows of the board: about 700 by 360 board pixels");
     expect(call.user).toContain('Its title was "Chunks".');
-    expect(call.user.endsWith("The brief: A slider for the chunk length.")).toBe(true);
+    expect(call.user).toContain("The brief: A slider for the chunk length.");
+    // A lab's job is told how to make it 3D, and which assets this student can use: the brief decides.
+    expect(call.user).toContain("### lab, 3D");
+    expect(call.user).toMatch(/Assets you can use \(name them in `assets`\):\n- `\w/);
     expect(call.system).not.toContain("A slider for the chunk length.\n- Turn"); // nothing after the log
   });
 
@@ -256,7 +259,7 @@ describe("{}: make what is there", () => {
     await runTurn(turn("show me"));
     const seen = await runJob("lab1", {});
     expect(seen.at(-2)).toMatchObject({ type: "widget" });
-    expect(jobCalls()[0].user.endsWith("The brief: A slider.")).toBe(true);
+    expect(jobCalls()[0].user).toContain("The brief: A slider.\n\n### lab, 3D");
     expect(await runJob("lab1", {})).toEqual([{ type: "widget", id: "lab1", widget: spec(lab()) }, { type: "done", id: "lab1" }]);
     expect(jobCalls()).toHaveLength(1);
   });
