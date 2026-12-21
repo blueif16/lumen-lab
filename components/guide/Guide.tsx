@@ -23,7 +23,7 @@ import { Caption, Countdown } from "./Caption";
 import { useCarry } from "./carry";
 import { useDoing } from "./doing";
 import "./guide.css";
-import { Dots, Rings, useTalk, You } from "./Listening";
+import { Dots, useHeard, useTalk, You } from "./Listening";
 import { Marks, marksOf, placeOf, type Mark } from "./Marks";
 import { Mascot, tipOf } from "./Mascot";
 import { around, growBubble, mascotSize, overlap, placeGuide, placeLabels, thingAt, traceOf, type GuidePlace, type Point } from "./place";
@@ -290,7 +290,8 @@ export function Guide({ store, stage, node, nodes, talk, voice, speech, onPlay, 
       if (thing) store.drop(selectionOf(thing));
     },
   });
-  const [cursor, behind] = useCursor(place, carried, aim, stage, size);
+  const cursor = useCursor(place, carried, aim, stage, size);
+  const heardLevel = useHeard(voice);
   const { near, handlers: nearHandlers } = useNear(!!spot || drawing || !!carried);
 
   /* what can be done */
@@ -348,14 +349,12 @@ export function Guide({ store, stage, node, nodes, talk, voice, speech, onPlay, 
       {says && !carried && <Marks key={sentence} marks={marks} stage={stage} labels={place?.about === about ? place.labels : []} fontSize={fontSize} />}
       {/* Over the slide while it's carried, so that nothing in there reacts. */}
       {carried && <div className="pointer-events-auto absolute inset-0 cursor-grabbing" />}
-      {/* Under the bubble, so that a loud voice doesn't hide the words. */}
-      {place && body && <div ref={behind} className="absolute left-0 top-0" style={{ transform: `translate(${body.x}px, ${body.y}px)`, width: size, height: size }}><Rings talk={voice} side={place.at.side} /></div>}
       {place && body && (
         <div ref={cursor} className="absolute left-0 top-0 z-10" style={{ transform: `translate(${body.x}px, ${body.y}px)` }} {...nearHandlers}>
           {/* A click or a drag leaves the keyboard where it is. Otherwise he'd have a ring around him after every question. */}
           <button type="button" data-guide={now} {...carry} onMouseDown={(e) => e.preventDefault()} onClick={() => { if (isClick()) onBox(); }} aria-label={words.handle} title={carried ? undefined : words.handle}
             className={cx("relative block touch-none rounded-full", !drawing && "pointer-events-auto", carried ? "cursor-grabbing" : "cursor-pointer")}>
-            <Mascot face={carried ? "curious" : face} speaking={!!says} sentence={sentence} side={place.at.side} size={size} talking={loop.play ? voiceOn : undefined} word={loop.play ? voiceWord : undefined} level={loop.play ? voiceLevel : undefined} />
+            <Mascot face={carried ? "curious" : face} speaking={!!says} sentence={sentence} side={place.at.side} size={size} talking={loop.play ? voiceOn : undefined} word={loop.play ? voiceWord : undefined} level={loop.play ? voiceLevel : undefined} heard={heardLevel} />
           </button>
           {/* What it's busy with, where nothing else says so: the slide it's making, or that it's thinking without a bubble. */}
           {!carried && ((doing === "making" && !making) || (doing === "thinking" && !hasYou)) && (
@@ -498,11 +497,10 @@ function useQuiet(said: string, items: number, onQuiet: () => void) {
 
 /**
  * Moves the cursor from where its tip is now to its new place, along the line when it traces one. Never when the window changes
- * size. What's drawn behind it goes the same way: that's the second element.
+ * size.
  */
 function useCursor(now: { about: string; at: GuidePlace } | null, carried: Point | null, aim: Aim, stage: Size, size: number) {
   const ref = useRef<HTMLDivElement>(null);
-  const behind = useRef<HTMLDivElement>(null);
   const last = useRef<{ stage: Size; about: string; at: GuidePlace } | null>(null);
   useLayoutEffect(() => {
     const el = ref.current;
@@ -511,9 +509,8 @@ function useCursor(now: { about: string; at: GuidePlace } | null, carried: Point
     const { about, at: place } = now;
     // In the student's hand it's where they hold it. Let go, it sets off from there.
     last.current = { stage, about: carried ? "carried" : about, at: carried ? { ...place, tip: carried } : place };
-    const both = [el, behind.current!];
     const isRunning = el.getAnimations().length > 0;
-    const halt = () => { for (const e of both) for (const a of e.getAnimations()) a.cancel(); };
+    const halt = () => { for (const a of el.getAnimations()) a.cancel(); };
     // Also with movement switched off: where he goes shows what he's talking about.
     if (carried || was?.stage !== stage) return halt();
     const traces = aim.move === "trace" && was.about !== about;
@@ -538,9 +535,9 @@ function useCursor(now: { about: string; at: GuidePlace } | null, carried: Point
         { transform: to(line.to), offset: (TRACE_MS.there + TRACE_MS.along) / whole, easing: "ease-out" }, { transform: to(place.tip) },
       ], { duration: whole }];
     }
-    for (const e of both) e.animate(...way);
+    el.animate(...way);
   }, [now, carried, aim, stage, size]);
-  return [ref, behind] as const;
+  return ref;
 }
 
 /**

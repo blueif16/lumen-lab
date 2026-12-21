@@ -4,7 +4,6 @@
 // How he moves, and how he looks while he talks, is in alive.ts.
 import { createContext, use, type CSSProperties, type ReactNode } from "react";
 import { DEFAULT_LOOK, type Face, type MascotLook } from "@/lib/types";
-import { BODIES } from "./alive";
 import { LiveMascot } from "./LiveMascot";
 
 export interface MascotProps {
@@ -22,6 +21,8 @@ export interface MascotProps {
   word?: number;
   /** How loud his voice is right now, 0 to 1. Read every frame, so it costs no renders. Without it the beats come from `word`. */
   level?: () => number | undefined;
+  /** How loud the student is while they talk to him, 0 to 1, read every frame; undefined while they don't. He swells with it. */
+  heard?: () => number | undefined;
   /** Which side of its tip the body is on. The face stays upright on both. */
   side?: "right" | "left";
   size?: number;
@@ -37,12 +38,6 @@ export const MASCOT_COLOR: Record<MascotLook["color"], string> = { purple: "#a98
 
 const Shape = createContext<MascotLook["shape"]>(DEFAULT_LOOK.shape);
 
-/** His round part in his box, as fractions of its size, for what goes around him while he listens (Rings). */
-export function useRoundPart(side: "right" | "left" = "right") {
-  const [x, y, r] = BODIES[use(Shape)].voice;
-  return { x: (side === "right" ? x : 64 - x) / 64, y: y / 64, r: r / 64 };
-}
-
 /** Gives everything inside it the student's companion. Its marks on the slide use --color-companion too, so they match. */
 export function MascotStyle({ look = DEFAULT_LOOK, children }: { look?: MascotLook; children: ReactNode }) {
   return (
@@ -52,9 +47,9 @@ export function MascotStyle({ look = DEFAULT_LOOK, children }: { look?: MascotLo
   );
 }
 
-export function Mascot({ face, speaking = false, side = "right", size = 44, shape, sentence, talking, word, level }: MascotProps) {
+export function Mascot({ face, speaking = false, side = "right", size = 44, shape, sentence, talking, word, level, heard }: MascotProps) {
   const chosen = use(Shape);
   // Nothing is said while it thinks.
   const says = face !== "thinking";
-  return <LiveMascot face={face} speaking={speaking && says} talking={talking === undefined ? undefined : talking && says} word={word} level={level} side={side} size={size} shape={shape ?? chosen} sentence={sentence} />;
+  return <LiveMascot face={face} speaking={speaking && says} talking={talking === undefined ? undefined : talking && says} word={word} level={level} heard={heard} side={side} size={size} shape={shape ?? chosen} sentence={sentence} />;
 }

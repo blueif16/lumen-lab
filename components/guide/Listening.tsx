@@ -1,10 +1,9 @@
 "use client";
-// How it looks while it listens: rings that follow the voice, and the student's own words in its bubble.
-import { useSyncExternalStore, type ReactNode } from "react";
+// How it looks while it listens: the student's own words in its bubble. He swells with their voice (alive.ts).
+import { useCallback, useSyncExternalStore, type ReactNode } from "react";
 import { cx, Icon, IconButton } from "@/components/deck/ui";
 import { copy } from "@/lib/copy";
 import { SILENT, type Talk, type TalkState } from "@/lib/client/talk";
-import { useRoundPart } from "./Mascot";
 import { words } from "./words";
 
 /** One thing about the listening. The loudness changes many times a second, so only what needs it should ask for it. */
@@ -12,30 +11,15 @@ export function useTalk<T extends string | number | boolean | null>(talk: Talk, 
   return useSyncExternalStore(talk.subscribe, () => read(talk.getState()), () => read(SILENT));
 }
 
+/** How loud the student is, read every frame by the companion; undefined while they aren't talking. */
+export function useHeard(talk: Talk) {
+  return useCallback(() => { const s = talk.getState(); return s.on ? s.level : undefined; }, [talk]);
+}
+
 /** For a button: the key goes down and comes up at once, so it goes on listening until the next press. */
 export function pressTalk(talk: Talk) {
   talk.down();
   talk.up();
-}
-
-/**
- * Behind the companion while they talk: Freefall's listening rings, exactly (~/freefall, BuddyViews.swift). Two thin circles in
- * his colour around his round part, 11/9 of it (Freefall's 9 pt round part, 22 pt rings), nothing filled. The inner one grows
- * by 0.9 with their voice and is 0.55 opaque, the outer starts at 1.3 and grows by 1.3, 0.22 opaque; lines of 1.6 and 1.2 pt
- * that widen as the circles grow. Their size is the loudness itself, so they also work with movement switched off.
- */
-export function Rings({ talk, side }: { talk: Talk; side: "right" | "left" }) {
-  const level = useTalk(talk, (s) => (s.on ? s.level : null));
-  const round = useRoundPart(side);
-  if (level === null) return null;
-  const r = (11 / 9) * round.r * 64;
-  return (
-    <svg aria-hidden data-rings viewBox="0 0 64 64" fill="none" className="pointer-events-none absolute inset-0 size-full overflow-visible text-companion">
-      {([[1 + 0.9 * level, 1.6, 0.55], [1.3 + 1.3 * level, 1.2, 0.22]] as const).map(([grow, line, opacity], i) => (
-        <circle key={i} cx={round.x * 64} cy={round.y * 64} r={r * grow} stroke="currentColor" strokeWidth={(line / 9) * round.r * 64 * grow} opacity={opacity} />
-      ))}
-    </svg>
-  );
 }
 
 interface YouProps {

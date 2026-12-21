@@ -3,11 +3,12 @@
 // - One face flows into the next, and no state stands still: he breathes, sways, blinks and looks around.
 // - Small expressions come and go by themselves on a slow cycle (a smile, a raised brow, a "hmm", a nod), never because of the
 //   pointer (user, Dec 20: "it just needs to keep on moving").
-// - While he talks nothing is drawn around him, as in Freefall's own app (~/freefall, BuddyViews.swift): its rings only ever
-//   show the student's voice while it listens (here: Rings, behind him, while they talk), never its own. (User, Dec 20: "I
-//   don't want ring. I don't want ripple. I want the exact same animation freefall's native codex has.") His mouth, brows and
-//   head go with the beat of his real voice. It starts and stops with his voice when the page gives it (talking, word,
-//   level), and otherwise for a moment each time he says something new.
+// - His body moves as the original Codex look of our Freefall widget does (C:\Users\ran\freefall-demo\widget\previous-art,
+//   paint.rs `flower`): it breathes while it listens and swells with the student's voice, pulses in a speech rhythm while he
+//   talks, pulses a little faster while he thinks, and a soft glow in his colour lies around him, brighter with either voice.
+//   No rings and no ripples (user, Dec 20). The widget's flower also turns; his body can't, because his tip points at things.
+//   His mouth, brows and head go with the beat of his real voice. It starts and stops with his voice when the page gives it
+//   (talking, word, level), and otherwise for a moment each time he says something new.
 //
 // Everything turns around the tip, which never moves because it points at things. All the companions on a page share one
 // animation frame, and one that is out of sight doesn't move at all.
@@ -24,14 +25,12 @@ export interface Body {
   /** Drop and Arrow: the middle of the face, and how far each eye is from it. */
   face: readonly [number, number];
   apart: number;
-  /** The round part of him his voice goes around: its centre and radius. */
-  voice: readonly [number, number, number];
 }
 
 export const BODIES: Record<BodyShape, Body> = {
-  drop: { d: "M5 5 39.5 11.3A25 25 0 1 1 11.3 39.5Z", shift: [0.4, 0.4], face: [36.5, 35.5], apart: 8.5, voice: [36.4, 36.4, 25] },
-  arrow: { d: "M6 6 60 28 45 45 28 60Z", shift: [-0.6, -0.6], face: [32, 33], apart: 6.5, voice: [33, 33, 22] },
-  glance: { d: "M7 5V52L19 42 27 59 37 54.5 29.5 38.5H47Z", shift: [-1.6, 0.6], face: [34, 26], apart: 9, voice: [29, 31, 23] },
+  drop: { d: "M5 5 39.5 11.3A25 25 0 1 1 11.3 39.5Z", shift: [0.4, 0.4], face: [36.5, 35.5], apart: 8.5 },
+  arrow: { d: "M6 6 60 28 45 45 28 60Z", shift: [-0.6, -0.6], face: [32, 33], apart: 6.5 },
+  glance: { d: "M7 5V52L19 42 27 59 37 54.5 29.5 38.5H47Z", shift: [-1.6, 0.6], face: [34, 26], apart: 9 },
 };
 
 /* ---------- small helpers ---------- */
@@ -206,7 +205,8 @@ export interface Parts {
   turn: SVGGElement;
   look: SVGGElement | null; eyes: SVGPathElement[]; brows: SVGPathElement[]; mouth: SVGPathElement | null;
   pupils: SVGCircleElement[]; arches: SVGPathElement[]; lids: SVGRectElement[]; lows: SVGRectElement[];
-  
+  /** The glow around him: his outline drawn a few times, wide and faint. */
+  glow: SVGPathElement[];
 }
 
 export interface Alive {
@@ -221,6 +221,8 @@ export interface Alive {
   word(): void;
   /** How loud his voice is, 0 to 1, read every frame. */
   level(get: (() => number | undefined) | undefined): void;
+  /** How loud the student is while they talk to him, 0 to 1, read every frame; undefined while they don't. */
+  heard(get: (() => number | undefined) | undefined): void;
   /** Out of sight: no frames until it's back. */
   pause(off: boolean): void;
   stop(): void;
@@ -232,6 +234,20 @@ const TALK = 1.5;
 const CHANGE = 0.3, BLINK = 0.17;
 /** After its last word his voice may still be heard this long. */
 const WORD_TAIL = 0.42;
+
+/**
+ * The original Codex look's flower (previous-art/paint.rs `flower`), on him. Its size in each state, divided by its resting 0.95
+ * so that he keeps his own size: listening breathes and grows with the student's voice, talking pulses in two rhythms like
+ * speech, thinking pulses a little faster. Times are in seconds, as there.
+ */
+const SIZE = {
+  listen: (t: number, heard: number) => (0.95 + 0.025 * Math.sin(t * 1.8) + 0.16 * heard) / 0.95,
+  speak: (t: number) => (0.98 + 0.05 * Math.sin(t * 7) + 0.03 * Math.sin(t * 11.3)) / 0.95,
+  think: (t: number) => (0.95 + 0.03 * Math.sin(t * 3.2)) / 0.95,
+};
+/** Its glow: the outline drawn four times, each this much wider than his white edge, each this opaque (more with a voice). */
+export const GLOW_WIDTHS = [8.2, 5.8, 3.4, 1];
+const glowOf = (level: number) => 0.07 + 0.08 * level;
 
 export function animate(parts: Parts, shape: BodyShape, first: Face, side: "right" | "left"): Alive {
   const round = shape === "glance";
@@ -256,7 +272,9 @@ export function animate(parts: Parts, shape: BodyShape, first: Face, side: "righ
   // The moods that come and go.
   let nextSpell = between(2.5, 5), spellEnd = -9, nods: number[] = [], spellEyes = false;
   // His voice.
-  let voiceOn: boolean | undefined, getLevel: (() => number | undefined) | undefined;
+  let voiceOn: boolean | undefined, getLevel: (() => number | undefined) | undefined, getHeard: (() => number | undefined) | undefined;
+  let heardEnv = 0;
+  const thinkW = new Glide(first === "thinking" ? 1 : 0, 9);
   let burstUntil = -9, wordUntil = -9, pageWords = -9, nextBeat = 0, wasTalking = false, raw = 0, env = 0;
   let syl = { from: -9, len: 0.15, peak: 0 };
 
@@ -299,7 +317,7 @@ export function animate(parts: Parts, shape: BodyShape, first: Face, side: "righ
   const frame = (now: number) => {
     if (paused || stopped) return;
     // Nothing quick is going on: every second frame is enough for breathing and the slow moods.
-    const busy = wasTalking || presence.at > 0.003 || t - lids.from < 0.9 || t > nextBlink || nods.length > 0;
+    const busy = wasTalking || presence.at > 0.003 || heardEnv > 0.003 || face === "thinking" || t - lids.from < 0.9 || t > nextBlink || nods.length > 0;
     if (!busy && !skipped) { skipped = true; return; }
     skipped = false;
     const passed = Math.min(0.05, (now - (last || now)) / 1000);
@@ -336,18 +354,26 @@ export function animate(parts: Parts, shape: BodyShape, first: Face, side: "righ
     } else raw = 0;
     // Freefall's envelope: it rises in 40 ms and falls in 180 ms.
     env += (raw - env) * (1 - Math.exp(-passed / (raw > env ? 0.04 : 0.18)));
-    // The liquid around him moves faster when he's louder.
+    // The student's voice, with the same envelope.
+    const heard = clamp01(getHeard?.() ?? 0);
+    heardEnv += (heard - heardEnv) * (1 - Math.exp(-passed / (heard > heardEnv ? 0.04 : 0.18)));
     presence.to = isTalking ? 1 : 0;
+    thinkW.to = face === "thinking" ? 1 : 0;
     jaw.to = raw * 5.2;
     wasTalking = isTalking;
 
     // Short steps keep the glides steady after a slow frame.
     const steps = Math.max(1, Math.ceil(passed / 0.012));
-    for (let i = 0; i < steps; i++) for (const g of all) g.step(passed / steps);
+    for (let i = 0; i < steps; i++) { for (const g of all) g.step(passed / steps); thinkW.step(passed / steps); }
 
     const m: Mood = { smile: mood.smile.at, lift: mood.lift.at, doubt: mood.doubt.at, tilt: mood.tilt.at };
     const lean = pose.lean.at + 0.9 * Math.sin(t * 1.15) + 0.4 * Math.sin(t * 0.47);
-    const breath = 1 + 0.016 * Math.sin(t * 1.5) + 0.018 * env * presence.at;
+    // The Codex flower's size: listening, then thinking over it, then talking over both, each easing in.
+    const listen = SIZE.listen(t, heardEnv);
+    const thought = listen + (SIZE.think(t) - listen) * clamp01(thinkW.at);
+    const breath = thought + (SIZE.speak(t) - thought) * clamp01(presence.at);
+    const glow = glowOf(Math.max(env * clamp01(presence.at), heardEnv)).toFixed(3);
+    for (const g of parts.glow) g.setAttribute("stroke-opacity", glow);
 
     if (round) {
       const at = Object.fromEntries(ROUND_KEYS.map((k) => [k, eyes[k].at])) as unknown as Round;
@@ -396,6 +422,7 @@ export function animate(parts: Parts, shape: BodyShape, first: Face, side: "righ
     voice(on) { voiceOn = on; },
     word() { wordUntil = t + WORD_TAIL; pageWords = t; if (wasTalking) beat(); },
     level(get) { getLevel = get; },
+    heard(get) { getHeard = get; },
     pause(off) {
       if (off === paused) return;
       paused = off;

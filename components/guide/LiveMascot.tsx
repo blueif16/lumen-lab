@@ -2,18 +2,19 @@
 // Drop, Arrow and Glance, drawn so that alive.ts can move them. The first frame is in the markup, so he's there before any
 // script runs, and the frames take over from there. Use <Mascot>, which knows the student's choice.
 import { useEffect, useId, useRef, useState } from "react";
-import { animate, BODIES, drawLines, drawRound, stillLines, stillRound, type Alive, type BodyShape } from "./alive";
+import { animate, BODIES, drawLines, drawRound, GLOW_WIDTHS, stillLines, stillRound, type Alive, type BodyShape } from "./alive";
 import type { MascotProps } from "./Mascot";
 
 const INK = "var(--color-ink)";
 const BODY = "var(--color-companion)";
-/** His voice in his own colour, a little deeper so it shows on a white slide too. */
+/** His white edge: the glow starts beyond it. */
+const EDGE = 8;
 
 export interface LiveMascotProps extends Omit<MascotProps, "shape"> {
   shape: BodyShape;
 }
 
-export function LiveMascot({ face, speaking = false, side = "right", size = 44, shape, sentence, talking, word, level }: LiveMascotProps) {
+export function LiveMascot({ face, speaking = false, side = "right", size = 44, shape, sentence, talking, word, level, heard }: LiveMascotProps) {
   const { d, shift, face: [cx, cy], apart } = BODIES[shape];
   const id = useId();
   const svg = useRef<SVGSVGElement>(null);
@@ -32,7 +33,7 @@ export function LiveMascot({ face, speaking = false, side = "right", size = 44, 
     const all = <T extends SVGElement>(part: string) => [...el.querySelectorAll<T>(`[data-part="${part}"]`)];
     const it = animate({
       turn: all<SVGGElement>("turn")[0], look: all<SVGGElement>("look")[0] ?? null, eyes: all("eye"), brows: all("brow"), mouth: all<SVGPathElement>("mouth")[0] ?? null,
-      pupils: all("pupil"), arches: all("arch"), lids: all("lid"), lows: all("low"),
+      pupils: all("pupil"), arches: all("arch"), lids: all("lid"), lows: all("low"), glow: all<SVGPathElement>("glow"),
     }, shape, first, firstSide);
     alive.current = it;
     // One that is out of sight doesn't move: a long chat has one in many of its rows.
@@ -44,6 +45,7 @@ export function LiveMascot({ face, speaking = false, side = "right", size = 44, 
   useEffect(() => { alive.current?.show(face); }, [face, shape]);
   useEffect(() => { alive.current?.voice(talking); }, [talking, shape]);
   useEffect(() => { alive.current?.level(level); }, [level, shape]);
+  useEffect(() => { alive.current?.heard(heard); }, [heard, shape]);
   useEffect(() => { if (word !== undefined) alive.current?.word(); }, [word]);
   useEffect(() => { if (speaking && face !== "thinking") alive.current?.say(); }, [speaking, sentence, face]);
 
@@ -52,7 +54,8 @@ export function LiveMascot({ face, speaking = false, side = "right", size = 44, 
       <g transform={side === "left" ? "matrix(-1 0 0 1 64 0)" : undefined}>
         <g data-part="turn" transform={shape === "glance" ? round.turn : lines.turn}>
           <g transform={`translate(${shift[0]} ${shift[1]})`} strokeLinejoin="round">
-            <path d={d} fill="none" stroke="#fff" strokeWidth={8} />
+            {GLOW_WIDTHS.map((w) => <path key={w} data-part="glow" d={d} fill="none" stroke={BODY} strokeOpacity={0.07} strokeWidth={EDGE + w * 2} />)}
+            <path d={d} fill="none" stroke="#fff" strokeWidth={EDGE} />
             <path d={d} fill={BODY} stroke={INK} strokeWidth={4} />
             {shape === "glance" ? (
               // Round eyes with lids in his colour. Drawn mirrored on the left, so the pupils look towards the tip on both sides.

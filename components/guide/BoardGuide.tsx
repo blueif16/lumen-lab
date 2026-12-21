@@ -11,7 +11,7 @@ import { copy } from "@/lib/copy";
 import type { Face } from "@/lib/types";
 import type { BoardVoice } from "./board-voice";
 import { Caption } from "./Caption";
-import { Dots, pressTalk, Rings, useTalk, You } from "./Listening";
+import { Dots, pressTalk, useHeard, useTalk, You } from "./Listening";
 import { Mascot, tipOf } from "./Mascot";
 import { words } from "./words";
 
@@ -58,6 +58,7 @@ export function BoardGuide({ store, voice, talk, rects, onTyping, onDropped, not
   const sounding = useSyncExternalStore(voice.subscribe, () => voice.getState().speaking, () => false);
   const listening = useTalk(talk, (s) => s.on);
   const heard = useTalk(talk, (s) => s.words !== "");
+  const heardLevel = useHeard(talk);
   const [text, setText] = useState("");
   /** They've begun to type since the last thing they sent. */
   const typing = useRef(false);
@@ -84,13 +85,12 @@ export function BoardGuide({ store, voice, talk, rects, onTyping, onDropped, not
       {target && (
         <div aria-hidden className="pointer-events-none fixed z-[70] transition-[left,top] duration-500 ease-out"
           style={{ left: target.left - SIZE * tip.x - 4, top: target.top + Math.min(target.height / 2, 24) - SIZE * tip.y }}>
-          <Mascot face={face} speaking={sounding} sentence={line?.key} size={SIZE} side="left" />
+          <Mascot face={face} speaking={sounding} sentence={line?.key} heard={heardLevel} size={SIZE} side="left" />
         </div>
       )}
       <div data-board-guide className="flex min-h-[112px] shrink-0 items-start gap-4 border-t border-line bg-card px-6 py-3.5">
         <div className="relative mt-1 shrink-0" style={{ width: SIZE, height: SIZE }}>
-          <Rings talk={talk} side="right" />
-          {!target && <Mascot face={face} speaking={sounding} sentence={line?.key} size={SIZE} />}
+          {!target && <Mascot face={face} speaking={sounding} sentence={line?.key} heard={heardLevel} size={SIZE} />}
         </div>
         <div className="min-w-0 flex-1 space-y-2">
           {(listening || heard || asked) && (
