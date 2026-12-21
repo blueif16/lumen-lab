@@ -9,19 +9,13 @@ import path from "node:path";
 import { DATA_DIR } from "./db";
 import { alignWords, partsOf, speakable, tokensOf, type Heard } from "./lesson/timing";
 import type { Spoken, SpokenClip } from "./types";
+import { DEFAULT_VOICE, SPOKEN, voiceFor, type VoiceId } from "./voices";
 
-/**
- * One voice for each language, a calm and clear man's voice where there is one, because he's "he" everywhere else. Aura-2 has
- * seven languages and is about twice as fast as Flux, which has the others (developers.deepgram.com/docs/tts-models,
- * /docs/flux-tts/voices). A language that isn't here has no voice: the page then shows his words at reading pace.
- */
-export const VOICES: Record<string, string> = {
-  en: "aura-2-arcas-en", es: "aura-2-nestor-es", de: "aura-2-fabian-de", fr: "aura-2-hector-fr", it: "aura-2-cesare-it",
-  nl: "aura-2-sander-nl", ja: "aura-2-fujin-ja",
-  zh: "flux-haoran-zh", ko: "flux-sungmin-ko", pt: "flux-leandro-pt", ru: "flux-kirill-ru", hi: "flux-nikhil-hi",
-  pl: "flux-konrad-pl", tr: "flux-emre-tr", vi: "flux-minh-vi",
-};
-/** What hears the recording back. It knows all the languages above. */
+// Which voice: the student's choice (Settings → Play), one of ours in every language (lib/voices.ts). A language that isn't
+// there has no voice: the page then shows his words at reading pace.
+export { DEFAULT_VOICE, VOICE_IDS, VOICES, voiceFor, voiceIdOf, type VoiceId } from "./voices";
+
+/** What hears the recording back. It knows all the languages that have a voice. */
 const LISTEN_MODEL = "nova-3";
 const API = "https://api.deepgram.com";
 /** One request to the voice holds at most this much text. Our sentences are far shorter. */
@@ -60,7 +54,7 @@ export function languageOf(text: string, slideLang: string | null): string {
   const counts = Object.entries(COMMON).map(([lang, list]) => [lang, words.filter((w) => list.includes(w)).length] as const).sort((a, b) => b[1] - a[1]);
   const [best, second] = counts;
   if (best[1] >= 2 && best[1] > second[1]) return best[0];
-  if (slide && slide in VOICES) return slide;
+  if (slide && (SPOKEN as readonly string[]).includes(slide)) return slide;
   return best[1] > second[1] ? best[0] : slide ?? "en";
 }
 
@@ -138,10 +132,11 @@ function sentence(text: string, voice: string, lang: string): Promise<{ audio: B
 
 /**
  * A line he says, recorded one sentence at a time and all of them at once, so a long step takes as long as its longest
- * sentence. Each of our words gets the time it's said, counted in its own sentence's recording.
+ * sentence. Each of our words gets the time it's said, counted in its own sentence's recording. choice: the student's voice;
+ * anything that isn't one of ours is the default, so nothing is ever said in a voice we didn't choose.
  */
-export async function speak(text: string, lang: string): Promise<Spoken> {
-  const voice = VOICES[lang] ?? null;
+export async function speak(text: string, lang: string, choice: VoiceId = DEFAULT_VOICE): Promise<Spoken> {
+  const voice = voiceFor(lang, choice);
   if (!voice) return { lang, voice: null, clips: [], made: [] };
   const tokens = tokensOf(text);
   const parts = partsOf(text);

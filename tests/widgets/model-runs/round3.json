@@ -1,0 +1,273 @@
+[
+  {
+    "topic": "How the length of a pendulum sets how long one swing takes",
+    "raw": "{\"kind\":\"lab\",\"title\":\"Pendulum: length sets the swing time\",\"data\":{\"view\":{\"x\":[-1.5,1.5],\"y\":[-1.6,0.4]},\"controls\":[{\"type\":\"slider\",\"id\":\"length\",\"label\":\"Pendulum length\",\"min\":0.2,\"max\":1.2,\"step\":0.05,\"value\":0.8,\"unit\":\"m\"},{\"type\":\"slider\",\"id\":\"angle\",\"label\":\"Release angle\",\"min\":5,\"max\":40,\"step\":1,\"value\":20,\"unit\":\"°\"},{\"type\":\"button\",\"id\":\"go\",\"label\":\"Release\"}],\"readouts\":[{\"id\":\"period\",\"label\":\"Period (one full swing)\",\"unit\":\"s\",\"digits\":2},{\"id\":\"swings\",\"label\":\"Swings so far\",\"digits\":1}],\"script\":\"const g = 9.81;\\nlet th = 0, om = 0, running = false, swings = 0, lastSign = 1;\\nconst pivotY = 0.3;\\non('go', () => { th = rad(v.angle); om = 0; running = true; swings = 0; lastSign = 1; });\\non('length', () => { running = false; th = rad(v.angle); om = 0; swings = 0; });\\non('angle', () => { running = false; th = rad(v.angle); om = 0; swings = 0; });\\nloop((dt) => {\\n  if (!running) return;\\n  const L = v.length;\\n  const acc = -(g / L) * Math.sin(th);\\n  om += acc * dt;\\n  th += om * dt;\\n  const s = Math.sign(om);\\n  if (s !== 0 && s !== lastSign) { swings += 0.5; lastSign = s; }\\n});\\ndraw((v) => {\\n  const L = v.length;\\n  const bx = L * Math.sin(th), by = pivotY - L * Math.cos(th);\\n  const T = 2 * Math.PI * Math.sqrt(L / g);\\n  show('period', T);\\n  show('swings', swings);\\n  line(-1.5, pivotY, 1.5, pivotY, { color: 'muted', width: 2 });\\n  line(0, pivotY, bx, by, { color: 'ink', width: 2 });\\n  circle(bx, by, 0.09, { fill: 'accent' });\\n  point(0, pivotY, { size: 1.2, color: 'muted' });\\n  const arc = [];\\n  for (let a = -rad(v.angle); a <= rad(v.angle) + 1e-6; a += rad(1)) arc.push([L * Math.sin(a), pivotY - L * Math.cos(a)]);\\n  path(arc, { color: 'primary', dash: true, opacity: 0.5 });\\n  text(0, -1.45, 'T = 2π√(L/g) = ' + T.toFixed(2) + ' s', { color: 'muted', size: 0.9 });\\n});\"}}",
+    "widget": {
+      "kind": "lab",
+      "title": "Pendulum: length sets the swing time",
+      "data": {
+        "view": {
+          "x": [
+            -1.5,
+            1.5
+          ],
+          "y": [
+            -1.6,
+            0.4
+          ]
+        },
+        "controls": [
+          {
+            "type": "slider",
+            "id": "length",
+            "label": "Pendulum length",
+            "min": 0.2,
+            "max": 1.2,
+            "step": 0.05,
+            "value": 0.8,
+            "unit": "m"
+          },
+          {
+            "type": "slider",
+            "id": "angle",
+            "label": "Release angle",
+            "min": 5,
+            "max": 40,
+            "step": 1,
+            "value": 20,
+            "unit": "°"
+          },
+          {
+            "type": "button",
+            "id": "go",
+            "label": "Release"
+          }
+        ],
+        "readouts": [
+          {
+            "id": "period",
+            "label": "Period (one full swing)",
+            "unit": "s",
+            "digits": 2
+          },
+          {
+            "id": "swings",
+            "label": "Swings so far",
+            "digits": 1
+          }
+        ],
+        "script": "const g = 9.81;\nlet th = 0, om = 0, running = false, swings = 0, lastSign = 1;\nconst pivotY = 0.3;\non('go', () => { th = rad(v.angle); om = 0; running = true; swings = 0; lastSign = 1; });\non('length', () => { running = false; th = rad(v.angle); om = 0; swings = 0; });\non('angle', () => { running = false; th = rad(v.angle); om = 0; swings = 0; });\nloop((dt) => {\n  if (!running) return;\n  const L = v.length;\n  const acc = -(g / L) * Math.sin(th);\n  om += acc * dt;\n  th += om * dt;\n  const s = Math.sign(om);\n  if (s !== 0 && s !== lastSign) { swings += 0.5; lastSign = s; }\n});\ndraw((v) => {\n  const L = v.length;\n  const bx = L * Math.sin(th), by = pivotY - L * Math.cos(th);\n  const T = 2 * Math.PI * Math.sqrt(L / g);\n  show('period', T);\n  show('swings', swings);\n  line(-1.5, pivotY, 1.5, pivotY, { color: 'muted', width: 2 });\n  line(0, pivotY, bx, by, { color: 'ink', width: 2 });\n  circle(bx, by, 0.09, { fill: 'accent' });\n  point(0, pivotY, { size: 1.2, color: 'muted' });\n  const arc = [];\n  for (let a = -rad(v.angle); a <= rad(v.angle) + 1e-6; a += rad(1)) arc.push([L * Math.sin(a), pivotY - L * Math.cos(a)]);\n  path(arc, { color: 'primary', dash: true, opacity: 0.5 });\n  text(0, -1.45, 'T = 2π√(L/g) = ' + T.toFixed(2) + ' s', { color: 'muted', size: 0.9 });\n});"
+      }
+    },
+    "issues": null,
+    "ms": 1349,
+    "tokens": 753,
+    "model": "deepseek-v4p1-flash-1214-ultrafast"
+  },
+  {
+    "topic": "What the wavelength of a wave is",
+    "raw": "{\"kind\":\"lab\",\"title\":\"What the wavelength of a wave is\",\"data\":{\"view\":{\"x\":[0,12],\"y\":[-2.2,2.2]},\"controls\":[{\"type\":\"slider\",\"id\":\"wavelength\",\"label\":\"Wavelength λ\",\"min\":0.5,\"max\":4,\"step\":0.1,\"value\":2,\"unit\":\"m\"},{\"type\":\"slider\",\"id\":\"amplitude\",\"label\":\"Amplitude A\",\"min\":0.2,\"max\":1.8,\"step\":0.1,\"value\":1,\"unit\":\"m\"},{\"type\":\"toggle\",\"id\":\"show\",\"label\":\"Show wavelength marker\",\"value\":true}],\"readouts\":[{\"id\":\"lambda\",\"label\":\"Wavelength\",\"unit\":\"m\",\"digits\":2},{\"id\":\"freq\",\"label\":\"Frequency (at 2 m/s)\",\"unit\":\"Hz\",\"digits\":2}],\"script\":\"const speed = 2; // m/s\\nlet t = 0;\\nloop((dt) => { t += dt; });\\ndraw((v) => {\\n  const L = v.wavelength, A = v.amplitude;\\n  const k = 2 * Math.PI / L;\\n  const y = (x) => A * Math.sin(k * (x - speed * t));\\n  axes({ x: 'distance (m)', y: 'height (m)', grid: true });\\n  plot(y, { color: 'primary', width: 3 });\\n  show('lambda', L);\\n  show('freq', speed / L);\\n  if (!v.show) return;\\n  const x0 = 1;\\n  const x1 = x0 + L;\\n  line(x0, -2.1, x1, -2.1, { color: 'accent', width: 2 });\\n  line(x0, -2.1, x0, -1.7, { color: 'accent', width: 2 });\\n  line(x1, -2.1, x1, -1.7, { color: 'accent', width: 2 });\\n  text((x0 + x1) / 2, -2.0, '$\\\\\\\\lambda$', { color: 'accent', size: 1.2 });\\n  point(x0, y(x0), { color: 'accent', size: 1.2 });\\n  point(x1, y(x1), { color: 'accent', size: 1.2 });\\n});\"}}",
+    "widget": {
+      "kind": "lab",
+      "title": "What the wavelength of a wave is",
+      "data": {
+        "view": {
+          "x": [
+            0,
+            12
+          ],
+          "y": [
+            -2.2,
+            2.2
+          ]
+        },
+        "controls": [
+          {
+            "type": "slider",
+            "id": "wavelength",
+            "label": "Wavelength λ",
+            "min": 0.5,
+            "max": 4,
+            "step": 0.1,
+            "value": 2,
+            "unit": "m"
+          },
+          {
+            "type": "slider",
+            "id": "amplitude",
+            "label": "Amplitude A",
+            "min": 0.2,
+            "max": 1.8,
+            "step": 0.1,
+            "value": 1,
+            "unit": "m"
+          },
+          {
+            "type": "toggle",
+            "id": "show",
+            "label": "Show wavelength marker",
+            "value": true
+          }
+        ],
+        "readouts": [
+          {
+            "id": "lambda",
+            "label": "Wavelength",
+            "unit": "m",
+            "digits": 2
+          },
+          {
+            "id": "freq",
+            "label": "Frequency (at 2 m/s)",
+            "unit": "Hz",
+            "digits": 2
+          }
+        ],
+        "script": "const speed = 2; // m/s\nlet t = 0;\nloop((dt) => { t += dt; });\ndraw((v) => {\n  const L = v.wavelength, A = v.amplitude;\n  const k = 2 * Math.PI / L;\n  const y = (x) => A * Math.sin(k * (x - speed * t));\n  axes({ x: 'distance (m)', y: 'height (m)', grid: true });\n  plot(y, { color: 'primary', width: 3 });\n  show('lambda', L);\n  show('freq', speed / L);\n  if (!v.show) return;\n  const x0 = 1;\n  const x1 = x0 + L;\n  line(x0, -2.1, x1, -2.1, { color: 'accent', width: 2 });\n  line(x0, -2.1, x0, -1.7, { color: 'accent', width: 2 });\n  line(x1, -2.1, x1, -1.7, { color: 'accent', width: 2 });\n  text((x0 + x1) / 2, -2.0, '$\\\\lambda$', { color: 'accent', size: 1.2 });\n  point(x0, y(x0), { color: 'accent', size: 1.2 });\n  point(x1, y(x1), { color: 'accent', size: 1.2 });\n});"
+      }
+    },
+    "issues": null,
+    "ms": 1100,
+    "tokens": 572,
+    "model": "deepseek-v4p1-flash-1214-ultrafast"
+  },
+  {
+    "topic": "How the angle you throw a ball at changes how far it goes",
+    "raw": "{\"kind\":\"lab\",\"title\":\"Projectile range vs launch angle\",\"data\":{\"view\":{\"x\":[0,100],\"y\":[0,50]},\"controls\":[{\"type\":\"slider\",\"id\":\"angle\",\"label\":\"Launch angle\",\"min\":5,\"max\":85,\"step\":1,\"value\":45,\"unit\":\"°\"},{\"type\":\"slider\",\"id\":\"speed\",\"label\":\"Launch speed\",\"min\":5,\"max\":30,\"step\":1,\"value\":20,\"unit\":\"m/s\"},{\"type\":\"button\",\"id\":\"go\",\"label\":\"Throw\"}],\"readouts\":[{\"id\":\"range\",\"label\":\"Range\",\"unit\":\"m\",\"digits\":1},{\"id\":\"height\",\"label\":\"Max height\",\"unit\":\"m\",\"digits\":1},{\"id\":\"time\",\"label\":\"Flight time\",\"unit\":\"s\",\"digits\":2}],\"script\":\"const g = 9.8;\\nlet flight = null;\\n\\non('go', () => { flight = { t: 0 }; });\\nloop((dt) => { if (flight) flight.t += dt; });\\n\\ndraw((v) => {\\n  const th = rad(v.angle);\\n  const vx = v.speed * Math.cos(th);\\n  const vy = v.speed * Math.sin(th);\\n  const T = 2 * vy / g;\\n  const R = vx * T;\\n  const H = vy * vy / (2 * g);\\n  show('range', R);\\n  show('height', H);\\n  show('time', T);\\n\\n  axes({ x: 'distance (m)', y: 'height (m)', grid: true });\\n\\n  // full trajectory, dashed\\n  plot((x) => vy * (x / vx) - 0.5 * g * (x / vx) * (x / vx), { from: 0, to: R, color: 'muted', dash: true });\\n\\n  // 45 degree reference range\\n  const R45 = v.speed * v.speed / g;\\n  line(R45, 0, R45, 2, { color: 'muted', dash: true });\\n  text(R45, 3, '45° range', { color: 'muted', size: 0.8 });\\n\\n  // launch arrow\\n  arrow(0, 0, 8 * Math.cos(th), 8 * Math.sin(th), { color: 'accent', width: 3 });\\n\\n  if (!flight) return;\\n  const t = Math.min(flight.t, T);\\n  const x = vx * t;\\n  const y = vy * t - 0.5 * g * t * t;\\n  point(x, Math.max(y, 0), { size: 1.6, color: 'primary', label: 'ball' });\\n});\"}}",
+    "widget": {
+      "kind": "lab",
+      "title": "Projectile range vs launch angle",
+      "data": {
+        "view": {
+          "x": [
+            0,
+            100
+          ],
+          "y": [
+            0,
+            50
+          ]
+        },
+        "controls": [
+          {
+            "type": "slider",
+            "id": "angle",
+            "label": "Launch angle",
+            "min": 5,
+            "max": 85,
+            "step": 1,
+            "value": 45,
+            "unit": "°"
+          },
+          {
+            "type": "slider",
+            "id": "speed",
+            "label": "Launch speed",
+            "min": 5,
+            "max": 30,
+            "step": 1,
+            "value": 20,
+            "unit": "m/s"
+          },
+          {
+            "type": "button",
+            "id": "go",
+            "label": "Throw"
+          }
+        ],
+        "readouts": [
+          {
+            "id": "range",
+            "label": "Range",
+            "unit": "m",
+            "digits": 1
+          },
+          {
+            "id": "height",
+            "label": "Max height",
+            "unit": "m",
+            "digits": 1
+          },
+          {
+            "id": "time",
+            "label": "Flight time",
+            "unit": "s",
+            "digits": 2
+          }
+        ],
+        "script": "const g = 9.8;\nlet flight = null;\n\non('go', () => { flight = { t: 0 }; });\nloop((dt) => { if (flight) flight.t += dt; });\n\ndraw((v) => {\n  const th = rad(v.angle);\n  const vx = v.speed * Math.cos(th);\n  const vy = v.speed * Math.sin(th);\n  const T = 2 * vy / g;\n  const R = vx * T;\n  const H = vy * vy / (2 * g);\n  show('range', R);\n  show('height', H);\n  show('time', T);\n\n  axes({ x: 'distance (m)', y: 'height (m)', grid: true });\n\n  // full trajectory, dashed\n  plot((x) => vy * (x / vx) - 0.5 * g * (x / vx) * (x / vx), { from: 0, to: R, color: 'muted', dash: true });\n\n  // 45 degree reference range\n  const R45 = v.speed * v.speed / g;\n  line(R45, 0, R45, 2, { color: 'muted', dash: true });\n  text(R45, 3, '45° range', { color: 'muted', size: 0.8 });\n\n  // launch arrow\n  arrow(0, 0, 8 * Math.cos(th), 8 * Math.sin(th), { color: 'accent', width: 3 });\n\n  if (!flight) return;\n  const t = Math.min(flight.t, T);\n  const x = vx * t;\n  const y = vy * t - 0.5 * g * t * t;\n  point(x, Math.max(y, 0), { size: 1.6, color: 'primary', label: 'ball' });\n});"
+      }
+    },
+    "issues": null,
+    "ms": 1270,
+    "tokens": 652,
+    "model": "deepseek-v4p1-flash-1214-ultrafast"
+  },
+  {
+    "topic": "Supply and demand: where the price settles, and what happens when demand rises",
+    "raw": "{\"kind\": \"lab\", \"title\": \"Supply and demand: where the price settles\", \"data\": {\"view\": {\"x\": [0, 100], \"y\": [0, 100]}, \"controls\": [{\"type\": \"slider\", \"id\": \"demand\", \"label\": \"Demand (willingness to pay)\", \"min\": 20, \"max\": 80, \"step\": 1, \"value\": 50, \"unit\": \"$\"}, {\"type\": \"slider\", \"id\": \"supply\", \"label\": \"Supply (cost of making)\", \"min\": 10, \"max\": 70, \"step\": 1, \"value\": 30, \"unit\": \"$\"}, {\"type\": \"toggle\", \"id\": \"show\", \"label\": \"Show the price line\", \"value\": true}], \"readouts\": [{\"id\": \"price\", \"label\": \"Equilibrium price\", \"unit\": \"$\", \"digits\": 1}, {\"id\": \"qty\", \"label\": \"Quantity traded\", \"unit\": \"units\", \"digits\": 0}], \"script\": \"const slope = 1.2;\\nfunction demandAt(q, d) { return d - slope * q; }\\nfunction supplyAt(q, s) { return s + slope * q; }\\nfunction solve(d, s) {\\n  const q = (d - s) / (2 * slope);\\n  return { q: clamp(q, 0, 100), p: clamp(d - slope * q, 0, 100) };\\n}\\ndraw((v) => {\\n  axes({ x: 'quantity', y: 'price ($)', grid: true });\\n  const d = v.demand, s = v.supply;\\n  plot((q) => demandAt(q, d), { color: 'accent', width: 3 });\\n  plot((q) => supplyAt(q, s), { color: 'primary', width: 3 });\\n  text(78, demandAt(78, d) + 5, 'Demand', { color: 'accent', align: 'left' });\\n  text(78, supplyAt(78, s) + 5, 'Supply', { color: 'primary', align: 'left' });\\n  const eq = solve(d, s);\\n  show('price', eq.p);\\n  show('qty', eq.q);\\n  if (v.show) {\\n    line(0, eq.p, eq.q, eq.p, { color: 'muted', dash: true });\\n    line(eq.q, 0, eq.q, eq.p, { color: 'muted', dash: true });\\n  }\\n  point(eq.q, eq.p, { size: 1.8, color: 'ink', label: 'equilibrium' });\\n});\"}}",
+    "widget": {
+      "kind": "lab",
+      "title": "Supply and demand: where the price settles",
+      "data": {
+        "view": {
+          "x": [
+            0,
+            100
+          ],
+          "y": [
+            0,
+            100
+          ]
+        },
+        "controls": [
+          {
+            "type": "slider",
+            "id": "demand",
+            "label": "Demand (willingness to pay)",
+            "min": 20,
+            "max": 80,
+            "step": 1,
+            "value": 50,
+            "unit": "$"
+          },
+          {
+            "type": "slider",
+            "id": "supply",
+            "label": "Supply (cost of making)",
+            "min": 10,
+            "max": 70,
+            "step": 1,
+            "value": 30,
+            "unit": "$"
+          },
+          {
+            "type": "toggle",
+            "id": "show",
+            "label": "Show the price line",
+            "value": true
+          }
+        ],
+        "readouts": [
+          {
+            "id": "price",
+            "label": "Equilibrium price",
+            "unit": "$",
+            "digits": 1
+          },
+          {
+            "id": "qty",
+            "label": "Quantity traded",
+            "unit": "units",
+            "digits": 0
+          }
+        ],
+        "script": "const slope = 1.2;\nfunction demandAt(q, d) { return d - slope * q; }\nfunction supplyAt(q, s) { return s + slope * q; }\nfunction solve(d, s) {\n  const q = (d - s) / (2 * slope);\n  return { q: clamp(q, 0, 100), p: clamp(d - slope * q, 0, 100) };\n}\ndraw((v) => {\n  axes({ x: 'quantity', y: 'price ($)', grid: true });\n  const d = v.demand, s = v.supply;\n  plot((q) => demandAt(q, d), { color: 'accent', width: 3 });\n  plot((q) => supplyAt(q, s), { color: 'primary', width: 3 });\n  text(78, demandAt(78, d) + 5, 'Demand', { color: 'accent', align: 'left' });\n  text(78, supplyAt(78, s) + 5, 'Supply', { color: 'primary', align: 'left' });\n  const eq = solve(d, s);\n  show('price', eq.p);\n  show('qty', eq.q);\n  if (v.show) {\n    line(0, eq.p, eq.q, eq.p, { color: 'muted', dash: true });\n    line(eq.q, 0, eq.q, eq.p, { color: 'muted', dash: true });\n  }\n  point(eq.q, eq.p, { size: 1.8, color: 'ink', label: 'equilibrium' });\n});"
+      }
+    },
+    "issues": null,
+    "ms": 1529,
+    "tokens": 652,
+    "model": "deepseek-v4p1-flash-1214-ultrafast"
+  }
+]

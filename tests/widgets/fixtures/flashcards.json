@@ -1,0 +1,28 @@
+{
+  "kind": "flashcards",
+  "title": "Five formulas to know",
+  "data": {
+    "cards": [
+      {
+        "front": "Area of a circle",
+        "back": "$A = \\pi r^2$"
+      },
+      {
+        "front": "Speed",
+        "back": "$v = \\dfrac{d}{t}$: distance over time"
+      },
+      {
+        "front": "Density",
+        "back": "$\\rho = \\dfrac{m}{V}$: mass over volume"
+      },
+      {
+        "front": "The sides of a right triangle",
+        "back": "$a^2 + b^2 = c^2$, where $c$ is the longest side"
+      },
+      {
+        "front": "Ohm's law",
+        "back": "$V = IR$: voltage is current times resistance"
+      }
+    ]
+  }
+}

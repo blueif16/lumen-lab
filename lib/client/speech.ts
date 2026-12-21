@@ -6,16 +6,18 @@ import { useSyncExternalStore } from "react";
 import { lineKey, linesAhead, voiceNow, type Line } from "../lesson/loop";
 import { tokensOf, wordAt, type Timed } from "../lesson/timing";
 import type { Spoken, SpeechRequest } from "../types";
+import { DEFAULT_VOICE, voiceIdOf, type VoiceId } from "../voices";
 import { shownNodes, type SessionStore } from "./session-store";
 
 /* ---------- the student's choices, kept in this browser ---------- */
 
 export type Pause = "short" | "normal" | "long";
 export type Speed = "slower" | "normal" | "faster";
-export interface PlayPrefs { play: boolean; pause: Pause; speed: Speed }
+/** voice: whose voice he speaks in (lib/voices.ts). */
+export interface PlayPrefs { play: boolean; pause: Pause; speed: Speed; voice: VoiceId }
 export const PAUSE_MS: Record<Pause, number> = { short: 500, normal: 1500, long: 3000 };
 export const SPEED: Record<Speed, number> = { slower: 0.85, normal: 1, faster: 1.2 };
-export const DEFAULT_PLAY: PlayPrefs = { play: false, pause: "normal", speed: "normal" };
+export const DEFAULT_PLAY: PlayPrefs = { play: false, pause: "normal", speed: "normal", voice: DEFAULT_VOICE };
 
 const PLAY_KEY = "learnease:play";
 export function readPlay(): PlayPrefs {
@@ -25,6 +27,7 @@ export function readPlay(): PlayPrefs {
       play: kept?.play === true,
       pause: kept?.pause && kept.pause in PAUSE_MS ? kept.pause : DEFAULT_PLAY.pause,
       speed: kept?.speed && kept.speed in SPEED ? kept.speed : DEFAULT_PLAY.speed,
+      voice: voiceIdOf(kept?.voice),
     };
   } catch {
     return DEFAULT_PLAY;
@@ -109,9 +112,17 @@ export interface Speech {
   saying(): string | null;
 }
 
+/** Play mode's own voice, which also takes the student's choice of voice. */
+export interface PlaySpeech extends Speech {
+  /** From the next line he says on. What was asked for ahead in the voice before is dropped and asked for again. */
+  setVoice(voice: VoiceId): void;
+}
+
 interface Playing {
   key: string;
   line: Line;
+  /** The entry its voice comes from. */
+  entry: Entry | null;
   from: number;
   voice: Voice | null;
   clip: number;
@@ -124,12 +135,17 @@ interface Playing {
   timer: ReturnType<typeof setInterval> | null;
 }
 
-type Entry = { line: Line; state: "queued" | "loading" | "ready"; promise: Promise<Voice>; resolve: (v: Voice) => void; voice?: Voice };
+/** One line's voice, in one of the voices they can choose. */
+type Entry = {
+  key: string; line: Line; speaker: VoiceId; state: "queued" | "loading" | "ready"; promise: Promise<Voice>; resolve: (v: Voice) => void;
+  voice?: Voice; abort: AbortController;
+};
 
-export function createSpeech(store: SessionStore, sessionId: string, initialSpeed = 1): Speech {
+export function createSpeech(store: SessionStore, sessionId: string, initialSpeed = 1, initialVoice: VoiceId = DEFAULT_VOICE): PlaySpeech {
   const path = `/api/sessions/${encodeURIComponent(sessionId)}/speech`;
   let state = QUIET;
   let rate = initialSpeed;
+  let speaker = initialVoice;
   let stopped = true;
   let now: Playing | null = null;
   let last: { text: string; at: number } | null = null;
@@ -149,9 +165,11 @@ export function createSpeech(store: SessionStore, sessionId: string, initialSpee
   let queue: Entry[] = [];
   let running = 0;
 
+  const revoke = (entry: Entry) => { for (const c of entry.voice?.clips ?? []) if (c.url) URL.revokeObjectURL(c.url); };
+
   function entryOf(line: Line): Entry {
-    // With its words: a lesson that was rewritten may say something else under the same step.
-    const key = `${lineKey(line)}\n${line.text}`;
+    // With its words, since a lesson that was rewritten may say something else under the same step, and the voice it's in.
+    const key = `${speaker}\n${lineKey(line)}\n${line.text}`;
     const had = entries.get(key);
     if (had) {
       // The most recently wanted ones are kept longest.
@@ -160,13 +178,13 @@ export function createSpeech(store: SessionStore, sessionId: string, initialSpee
       return had;
     }
     const { promise, resolve } = Promise.withResolvers<Voice>();
-    const entry: Entry = { line, state: "queued", promise, resolve };
+    const entry: Entry = { key, line, speaker, state: "queued", promise, resolve, abort: new AbortController() };
     entries.set(key, entry);
     for (const [k, old] of entries) {
       if (entries.size <= MOST_KEPT) break;
-      if (old.state !== "ready" || (now && k === `${now.key}\n${now.line.text}`)) continue;
+      if (old.state !== "ready" || old === now?.entry) continue;
       entries.delete(k);
-      for (const c of old.voice!.clips) if (c.url) URL.revokeObjectURL(c.url);
+      revoke(old);
     }
     return entry;
   }
@@ -175,11 +193,12 @@ export function createSpeech(store: SessionStore, sessionId: string, initialSpee
     entry.state = "loading";
     running++;
     const { lessonId, stepId, part } = entry.line;
-    const body: SpeechRequest = { lessonId, stepId, part };
+    const body: SpeechRequest = { lessonId, stepId, part, voice: entry.speaker };
+    const { signal } = entry.abort;
     let voice: Voice | null = null;
-    for (let tries = 0; tries < 2 && !voice; tries++) {
-      const res = await fetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }).catch(() => null);
-      if (res?.ok) voice = voiceOf(await res.json() as Spoken, entry.line.text);
+    for (let tries = 0; tries < 2 && !voice && !signal.aborted; tries++) {
+      const res = await fetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal }).catch(() => null);
+      if (res?.ok) voice = await res.json().then((spoken: Spoken) => voiceOf(spoken, entry.line.text), () => null);
       // A step that has only just been written may not be on the server's disk yet.
       else if (res?.status === 404 && !tries) await new Promise((next) => setTimeout(next, 800));
       else break;
@@ -187,6 +206,8 @@ export function createSpeech(store: SessionStore, sessionId: string, initialSpee
     entry.voice = voice ?? silentVoice(entry.line.text);
     entry.state = "ready";
     entry.resolve(entry.voice);
+    // Dropped while it was on its way (another voice was chosen), and nobody is saying it.
+    if (entries.get(entry.key) !== entry && entry !== now?.entry) revoke(entry);
     running--;
     pump();
   }
@@ -204,13 +225,13 @@ export function createSpeech(store: SessionStore, sessionId: string, initialSpee
     pump();
   }
   /** This one is needed now. */
-  function urgent(line: Line): Promise<Voice> {
+  function urgent(line: Line): Entry {
     const entry = entryOf(line);
     if (entry.state === "queued") {
       queue = queue.filter((e) => e !== entry);
       void load(entry);
     }
-    return entry.promise;
+    return entry;
   }
 
   /* playing */
@@ -256,10 +277,11 @@ export function createSpeech(store: SessionStore, sessionId: string, initialSpee
 
   async function begin(line: Line, from: number) {
     const key = lineKey(line);
-    const p: Playing = { key, line, from, voice: null, clip: -1, audio: null, ahead: null, began: 0, offset: 0, timer: null };
+    const p: Playing = { key, line, entry: null, from, voice: null, clip: -1, audio: null, ahead: null, began: 0, offset: 0, timer: null };
     now = p;
     set({ key, word: from - 1, speaking: false });
-    const voice = await Promise.race([urgent(line), new Promise<Voice>((done) => setTimeout(() => done(silentVoice(line.text)), WAIT_MS))]);
+    p.entry = urgent(line);
+    const voice = await Promise.race([p.entry.promise, new Promise<Voice>((done) => setTimeout(() => done(silentVoice(line.text)), WAIT_MS))]);
     if (now !== p) return;
     p.voice = voice;
     p.timer = setInterval(() => update(p), TICK_MS);
@@ -269,11 +291,18 @@ export function createSpeech(store: SessionStore, sessionId: string, initialSpee
     playClip(p, i);
   }
 
+  /** A line said in a voice they no longer want: its sounds go once nothing plays them. */
+  function letGo(p: Playing) {
+    const entry = p.entry;
+    if (entry && entries.get(entry.key) !== entry && entry.state === "ready") setTimeout(() => revoke(entry), FADE_MS * 2);
+  }
+
   function finish(p: Playing) {
     if (p.timer) clearInterval(p.timer);
     for (const audio of [p.audio, p.ahead]) if (audio) release(audio);
     p.audio = p.ahead = null;
     now = null;
+    letGo(p);
     last = { text: p.line.text, at: performance.now() };
     set({ key: p.key, word: tokensOf(p.line.text).length, speaking: false });
     tell(p.key, "done");
@@ -301,6 +330,7 @@ export function createSpeech(store: SessionStore, sessionId: string, initialSpee
     if (p.timer) clearInterval(p.timer);
     if (p.audio) fade(p.audio);
     if (p.ahead) release(p.ahead);
+    letGo(p);
     if (p.audio || p.voice) last = { text: p.line.text, at: performance.now() };
     set({ speaking: false });
     if (why === "cut" && p.voice && p.clip >= 0) tell(p.key, p.voice.clips[p.clip].from);
@@ -346,6 +376,20 @@ export function createSpeech(store: SessionStore, sessionId: string, initialSpee
       }
       rate = next;
       if (p?.audio) p.audio.playbackRate = next;
+    },
+    setVoice(next) {
+      if (next === speaker) return;
+      speaker = next;
+      // The line he's saying goes on in the voice it began in. Everything else asked for in the old voice is let go: what's on
+      // its way is called off, so the new voice's requests don't wait behind it.
+      for (const [k, entry] of entries) {
+        if (entry.speaker === next || entry === now?.entry) continue;
+        entries.delete(k);
+        if (entry.state === "loading") entry.abort.abort();
+        else if (entry.state === "ready") revoke(entry);
+      }
+      queue = [];
+      sync();
     },
     saying() {
       if (now?.voice && state.speaking) return now.line.text;

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { boardRows, overlaps, placeWidth, readingOrder, rectPx, resolvePlace, rowsFor, settle, snap, type Placed } from "@/lib/board/place";
-import { placeSchema, type Place, type Rect } from "@/lib/board/types";
+import { COLUMN_PX, placeSchema, type Place, type Rect } from "@/lib/board/types";
 
 const place = (p: Partial<Place> & Pick<Place, "where">): Place => ({ of: null, col: null, row: null, w: 12, h: null, ...p });
 const at = (id: string, col: number, row: number, w: number, h: number): Placed => ({ id, rect: { col, row, w, h } });
@@ -155,10 +155,10 @@ describe("heights", () => {
 describe("helpers", () => {
   it("snaps a dragged corner to the nearest cell and keeps the thing on the board", () => {
     expect(snap(0, 0, 4)).toEqual({ col: 1, row: 1 });
-    expect(snap(170, 61, 4)).toEqual({ col: 2, row: 3 });
-    expect(snap(79, 19, 4)).toEqual({ col: 1, row: 1 });
-    expect(snap(81, 21, 4)).toEqual({ col: 2, row: 2 });
-    expect(snap(5000, 400, 4)).toEqual({ col: 9, row: 11 });
+    expect(snap(1.06 * COLUMN_PX, 61, 4)).toEqual({ col: 2, row: 3 });
+    expect(snap(0.49 * COLUMN_PX, 19, 4)).toEqual({ col: 1, row: 1 });
+    expect(snap(0.51 * COLUMN_PX, 21, 4)).toEqual({ col: 2, row: 2 });
+    expect(snap(50 * COLUMN_PX, 400, 4)).toEqual({ col: 9, row: 11 });
     expect(snap(-300, -90, 12)).toEqual({ col: 1, row: 1 });
   });
 
@@ -171,7 +171,7 @@ describe("helpers", () => {
     expect(rowsFor(40.4)).toBe(1);
     expect(rowsFor(41)).toBe(2);
     expect(rowsFor(0)).toBe(1);
-    expect(rectPx({ col: 2, row: 3, w: 4, h: 2 })).toEqual({ left: 160, top: 80, width: 640, height: 80 });
+    expect(rectPx({ col: 2, row: 3, w: 4, h: 2 })).toEqual({ left: COLUMN_PX, top: 80, width: 4 * COLUMN_PX, height: 80 });
   });
 
   it("counts the board's rows and reads in order", () => {

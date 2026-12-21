@@ -1,0 +1,49 @@
+{
+  "kind": "lab",
+  "title": "Where the price of coffee settles",
+  "data": {
+    "view": {
+      "x": [
+        0,
+        100
+      ],
+      "y": [
+        0,
+        100
+      ],
+      "aspect": 1.6
+    },
+    "controls": [
+      {
+        "type": "slider",
+        "id": "want",
+        "label": "How much people want it",
+        "min": 40,
+        "max": 100,
+        "step": 1,
+        "value": 70
+      },
+      {
+        "type": "toggle",
+        "id": "guides",
+        "label": "Show price and amount",
+        "value": true
+      }
+    ],
+    "readouts": [
+      {
+        "id": "price",
+        "label": "Price",
+        "unit": "cents",
+        "digits": 0
+      },
+      {
+        "id": "cups",
+        "label": "Sold",
+        "unit": "cups",
+        "digits": 0
+      }
+    ],
+    "script": "draw((v) => {\n  const demand = (q) => v.want - 0.8 * q;\n  const supply = (q) => 10 + 0.6 * q;\n  axes({ x: 'cups a day', y: 'price (cents)', grid: true });\n  plot(demand, { color: 'accent', label: 'demand' });\n  plot(supply, { color: 'primary', label: 'supply' });\n  const q = (v.want - 10) / 1.4;\n  const p = supply(q);\n  if (v.guides) {\n    line(q, 0, q, p, { color: 'muted', dash: true });\n    line(0, p, q, p, { color: 'muted', dash: true });\n  }\n  point(q, p, { color: 'ink', label: 'they meet' });\n  show('price', p);\n  show('cups', q);\n});"
+  }
+}
