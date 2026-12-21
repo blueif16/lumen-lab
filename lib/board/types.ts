@@ -24,6 +24,10 @@ export type BoardLayout = (typeof LAYOUTS)[number];
 
 const itemId = z.string().trim().min(1).max(40).regex(/^[\w-]+$/);
 
+/** Text sizes on the board, for every kind of text: s, m (the kind's own), l, xl. */
+export const TEXT_SIZES = ["s", "m", "l", "xl"] as const;
+export type TextSize = (typeof TEXT_SIZES)[number];
+
 /**
  * Where a thing goes, as the companion writes it.
  * next:  after the last thing on the board, the way a reader goes (to the right if it fits on that row, else below).
@@ -124,6 +128,8 @@ const write = z.object({
   kind: z.enum(["heading", "text", "formula", "note"]),
   /** Plain text with **bold**, and maths in KaTeX: $…$ in a line, or the whole of a "formula". */
   text: z.string().trim().min(1).max(600),
+  /** How big the text is, from small to extra large; left out: the kind's own size. The student can change it too. */
+  size: z.enum(TEXT_SIZES).optional(),
 });
 const widget = z.object({ type: z.literal("widget"), id: itemId, place: placeSchema, widget: widgetSpecSchema });
 const move = z.object({ type: z.literal("move"), id: itemId, place: placeSchema });
@@ -156,10 +162,9 @@ export type WrittenItem = z.infer<typeof boardItemSchema>;
 export type ItemType = WrittenItem["type"];
 
 /**
- * The items he may write: the model's schema is built from these only. There is no mode or switch (user, Dec 20): when the
- * job threads work, `job` takes the place of `widget` here and in the instructions, and dispatching is how every widget is
- * made. Widgets still exist on the board: a finished job becomes one. `set` and `call` join once widgets have state (lane
- * `interface`).
+ * The items he may write: the model's schema is built from these only. There is no mode or switch (user, Dec 20): `widget`
+ * and `job` are both offered once jobs work, and his instructions say which to use (code-heavy widgets go to a job; the rest
+ * he makes himself). `set` and `call` join once widgets have state (lane `interface`).
  */
 export const BOARD_ITEMS: readonly ItemType[] = ["say", "write", "widget", "move", "remove", "layout", "return", "save", "focus"];
 /** The things that stay on the board. */
