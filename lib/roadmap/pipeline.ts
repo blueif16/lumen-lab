@@ -4,7 +4,6 @@
 import { shelve } from "../account/shelf";
 import { ownerOf } from "./visitor";
 import { and, asc, eq, gte, inArray, max } from "drizzle-orm";
-import fs from "node:fs";
 import { findEntry, hasSlides } from "../catalog";
 import { copy } from "../copy";
 import { db, first, maps, mapUnits, slides } from "../db";
@@ -15,6 +14,7 @@ import { courseLearning } from "../prefs";
 import { readDocumentBrief } from "./document";
 import { findMaterial } from "./material";
 import { MapError, makePlan, readBrief } from "./plan";
+import { storage } from "../storage";
 import { makeUnitSlides, unitDir } from "./slides";
 import { documentOf } from "./source";
 import { createMap, getMapRow, getUnitRows, mapOfCatalog, readMap, setCourseTitle, setMap, setUnit, type UnitRow } from "./store";
@@ -145,7 +145,7 @@ export async function startUnit(courseId: string, n: number) {
 
 /** Before a unit is made again from nothing: its earlier slides go, those on disk and the ones in the course. */
 async function retire(courseId: string, unit: UnitRow) {
-  fs.rmSync(unitDir(courseId, unit.n), { recursive: true, force: true });
+  await storage().removeFolder(unitDir(courseId, unit.n));
   if (unit.slideIds.length) await db.delete(slides).where(and(inArray(slides.id, unit.slideIds), eq(slides.status, "failed")));
 }
 

@@ -7,12 +7,12 @@ import fs from "node:fs";
 import path from "node:path";
 import type { Browser } from "playwright";
 import { plainSlide, type SlideJob } from "../agents/slide-builder";
-import { DATA_DIR } from "../db";
 import { callModel } from "../fireworks";
 import { FAKE_ORIGIN, openPage, within } from "../ingest/browser";
 import { repairUser } from "../prompts/build";
 import { slideSystem, slideUser, type UnitContext } from "../prompts/maps";
 import { buildSrcdoc } from "../slide-kit/srcdoc";
+import { storage } from "../storage";
 import { DEFAULT_TOKENS, type FrameIssue, type StyleTokens } from "../types";
 import { checkSlide } from "../validate";
 import { keepPictures, pictureIssues, showPictures } from "./pictures";
@@ -41,22 +41,15 @@ export function mapTokens(): StyleTokens {
 /* ---------- where they are kept until the import has them ---------- */
 
 const ID = /^c_[0-9a-z]{6,40}$/;
+/** The unit's folder in our storage (lib/storage): maps/<courseId>/unit-<n>/<slide>.html. */
 export function unitDir(courseId: string, n: number): string {
   if (!ID.test(courseId) || !Number.isInteger(n) || n < 1) throw new Error("bad unit");
-  return path.join(DATA_DIR, "maps", courseId, `unit-${n}`);
+  return `maps/${courseId}/unit-${n}`;
 }
-const slideFile = (courseId: string, n: number, i: number) => path.join(unitDir(courseId, n), `${i + 1}.html`);
+export const unitSlideKey = (courseId: string, n: number, i: number) => `${unitDir(courseId, n)}/${i + 1}.html`;
 
-export function readMade(courseId: string, n: number, i: number): Buffer | null {
-  try { return fs.readFileSync(slideFile(courseId, n, i)); } catch { return null; }
-}
-function saveMade(courseId: string, n: number, i: number, html: string) {
-  const file = slideFile(courseId, n, i);
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  const tmp = `${file}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, html);
-  fs.renameSync(tmp, file);
-}
+export const readMade = (courseId: string, n: number, i: number): Promise<Buffer | null> => storage().get(unitSlideKey(courseId, n, i));
+const saveMade = (courseId: string, n: number, i: number, html: string) => storage().put(unitSlideKey(courseId, n, i), html, { type: "text/html; charset=utf-8" });
 
 /* ---------- rendering, as the app does ---------- */
 
@@ -189,7 +182,8 @@ export async function makeUnitSlides(
   onSlide: (done: number, total: number, next: Section | null) => void, signal?: AbortSignal,
 ): Promise<Buffer[]> {
   const total = unit.sections.length;
-  const todo = unit.sections.map((_, i) => i).filter((i) => !readMade(ctx.courseId, unit.n, i));
+  const kept = await Promise.all(unit.sections.map((_, i) => readMade(ctx.courseId, unit.n, i)));
+  const todo = unit.sections.map((_, i) => i).filter((i) => !kept[i]);
   let done = total - todo.length;
   onSlide(done, total, unit.sections[todo[0]] ?? null);
   let next = 0;
@@ -198,11 +192,11 @@ export async function makeUnitSlides(
       if (signal?.aborted) throw new Error("stopped");
       const i = todo[k];
       const made = await makeSlide(browser, ctx, unit, i, signal);
-      saveMade(ctx.courseId, unit.n, i, made.html);
+      await saveMade(ctx.courseId, unit.n, i, made.html);
       done++;
       onSlide(done, total, unit.sections[todo[next]] ?? null);
     }
   };
   await Promise.all(Array.from({ length: Math.min(AT_ONCE, todo.length) }, worker));
-  return unit.sections.map((_, i) => readMade(ctx.courseId, unit.n, i)!);
+  return Promise.all(unit.sections.map(async (_, i) => kept[i] ?? (await readMade(ctx.courseId, unit.n, i))!));
 }

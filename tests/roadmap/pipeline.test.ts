@@ -1,6 +1,4 @@
 import { dir } from "./setup";
-import fs from "node:fs";
-import path from "node:path";
 import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -39,7 +37,8 @@ const { db, maps, mapUnits, courses, slides } = await import("../../lib/db");
 const { startMap, mapDone, resumeMaps, startUnit } = await import("../../lib/roadmap/pipeline");
 const { readMap, startsOf, createMap, setMap, setUnit } = await import("../../lib/roadmap/store");
 const { addUploads, ingestionDone } = await import("../../lib/ingest/pipeline");
-const { unitDir } = await import("../../lib/roadmap/slides");
+const { unitSlideKey } = await import("../../lib/roadmap/slides");
+const { storage } = await import("../../lib/storage");
 const { addedFromCatalog } = await import("../../lib/ingest/catalog");
 
 const restart = async () => { (globalThis as unknown as { __learneaseMaps: { resumed: boolean } }).__learneaseMaps.resumed = false; await resumeMaps(); };
@@ -125,8 +124,7 @@ describe("after a restart", () => {
     });
     // Cut off after the first of its three files was stored.
     const files = ["Water goes round", "The sun lifts it", "Clouds let it go"].map((t) => Buffer.from(`<!doctype html><section data-slide><h1>${t}</h1><p>Words.</p></section>`));
-    fs.mkdirSync(unitDir(courseId, 1), { recursive: true });
-    files.forEach((f, i) => fs.writeFileSync(path.join(unitDir(courseId, 1), `${i + 1}.html`), f));
+    await Promise.all(files.map((f, i) => storage().put(unitSlideKey(courseId, 1, i), f)));
     await setUnit(courseId, 1, { phase: "importing", startedAt: Date.now(), fromOrder: 1 });
     await addUploads(courseId, [{ name: "1.html", data: files[0] }]);
     await restart();
