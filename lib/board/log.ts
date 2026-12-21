@@ -85,6 +85,17 @@ export function itemLine(item: StreamItem): string {
   }
 }
 
+/** What a widget that's ready offers him: what he can read in it, set, press with call, and hear about. Nothing: no line. */
+export function offersLine(id: string, o: { state: string[]; settable: Record<string, unknown>; actions: string[]; marks: string[] }): string | null {
+  const parts = [
+    o.state.length ? `you can read ${o.state.join(", ")}` : "",
+    Object.keys(o.settable).length ? `set ${Object.keys(o.settable).join(", ")}` : "",
+    o.actions.length ? `call ${o.actions.join(", ")}` : "",
+    o.marks.length ? `and you hear when ${o.marks.join(", ")} fires` : "",
+  ].filter(Boolean);
+  return parts.length ? `- In ${id} ${parts.join("; ")}.\n` : null;
+}
+
 /** Something he wrote that couldn't be used. Nothing else changed because of it. */
 export const rejectedLine = (reason: string) => `- Not carried out: ${oneLine(reason, 300)}\n`;
 

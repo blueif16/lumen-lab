@@ -74,7 +74,7 @@ export function buildWidgetDoc(spec: WidgetSpec, tokens: StyleTokens, config: Wi
     `<script src="${kit}/runtime.js" data-config="${attr(JSON.stringify(config))}"></script>`,
     `<script src="${kit}/${KIND_SCRIPT[spec.kind]}"></script>`,
     maths ? `<script defer src="${base}/${KATEX[0]}"></script>` : "",
-    `<body><script type="application/json" id="widget">${scriptJson({ kind: spec.kind, title: spec.title, data })}</script></body>`,
+    `<body><script type="application/json" id="widget">${scriptJson({ kind: spec.kind, title: spec.title, data, ...(spec.marks?.length && { marks: spec.marks }) })}</script></body>`,
     "</html>",
   ].filter(Boolean).join("\n");
 }

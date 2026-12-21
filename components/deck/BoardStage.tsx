@@ -207,7 +207,7 @@ function Board({ live, open, node, tokens, rects, onRects, note }: {
       <div className="min-h-0 flex-1">
         <BoardView board={board} things={things} layout={layout} tokens={tokens} speaking={at} pointing={at}
           slide={node && <SlideFrame html={node.html} source={node.kind === "trunk" ? "upload" : "generated"} tokens={tokens} title={node.title} interactive={false} />}
-          onEvent={onEvent} onRects={onRects}
+          onEvent={onEvent} onRects={onRects} widgets={store.widgets}
           onReturn={() => store.close()}
           onLayout={(l: BoardLayout) => store.setLayout(l)}
           onTouch={() => store.player.hold()} />

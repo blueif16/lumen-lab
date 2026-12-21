@@ -8,6 +8,7 @@ import { createBoardPlayer, type BoardPlayer, type Line, type PlayerVoice } from
 import type {
   Board, BoardEvent, BoardLayout, BoardStreamEvent, BoardThing, BoardTurn, BoardView, SaidLine, StreamItem, Thing,
 } from "../board/types";
+import { createMarkTurns, createWidgetHub, markText, type WidgetHub } from "../widgets/live";
 
 export interface BoardState {
   status: "loading" | "ready" | "failed";
@@ -32,6 +33,8 @@ export interface BoardStore {
   getState(): BoardState;
   subscribe(listener: () => void): () => void;
   readonly player: BoardPlayer;
+  /** Step 2: the widgets' state, his set and call, and their marks (lib/widgets/live.ts). Give it to BoardView. */
+  readonly widgets: WidgetHub;
   /** Loads what's on it and sends the turn that opens it. `intro`: the step's sentence, said first. */
   open(topic: string, intro?: Line): void;
   /** The student said, typed or picked something: the next turn. */
@@ -158,6 +161,10 @@ export function createBoardStore(boardId: string, deps: BoardStoreDeps): BoardSt
         return deps.onSave?.(item.id);
       case "focus":
         return set({ focus: item.id && state.things.some((t) => t.id === item.id) ? item.id : null });
+      case "set":
+      case "call":
+        // When his voice reaches them, as everything else: "watch what happens at 45 degrees".
+        return widgets.command(item);
     }
   }
 
@@ -167,6 +174,22 @@ export function createBoardStore(boardId: string, deps: BoardStoreDeps): BoardSt
     isSettled: (id) => state.things.find((t) => t.id === id)?.status !== "building",
     setTimeout: deps.setTimeout, clearTimeout: deps.clearTimeout,
   });
+
+  /* the widgets: what's happening inside them, and the marks that start a turn of their own */
+
+  const widgets = createWidgetHub();
+  const onBoard = () => state.things.filter((t) => t.item.type === "widget").map((t) => t.id);
+  const marks = createMarkTurns({
+    busy: () => running > 0 || player.isBusy() || state.closed,
+    start: (fired) => {
+      // A tap on the widget held him, though he had nothing left to say: his answer to the mark plays.
+      player.goOn();
+      void turn({ source: "mark", text: markText(fired) });
+    },
+    setTimeout: deps.setTimeout, clearTimeout: deps.clearTimeout,
+  });
+  widgets.onMark((m) => marks.push(m));
+  player.subscribe(() => marks.poke());
 
   /* turns */
 
@@ -212,7 +235,9 @@ export function createBoardStore(boardId: string, deps: BoardStoreDeps): BoardSt
     let n: number | null = null;
     deps.onTiming?.(`sent ${input.source}`, null);
     try {
-      const res = await http(`${path}/turn`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ input, events } satisfies BoardTurn) });
+      const snapshot = widgets.snapshot(onBoard());
+      const body: BoardTurn = { input, events, ...(snapshot && { state: snapshot }) };
+      const res = await http(`${path}/turn`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
       if (!res.ok || !res.body) {
         const body = (await res.json().catch(() => null)) as { error?: { message?: string }; message?: string } | null;
         throw new Error(body?.error?.message ?? body?.message ?? `The board answered ${res.status}`);
@@ -259,12 +284,14 @@ export function createBoardStore(boardId: string, deps: BoardStoreDeps): BoardSt
       if (!disposed) {
         set({ writing: running > 0 });
         showLoaded();
+        marks.poke();
       }
     }
   }
 
   function close() {
     if (state.closed) return;
+    marks.dispose();
     player.stop();
     flush(true);
     set({ closed: true, focus: null });
@@ -277,6 +304,7 @@ export function createBoardStore(boardId: string, deps: BoardStoreDeps): BoardSt
       return () => listeners.delete(listener);
     },
     player,
+    widgets,
     open(topic, intro) {
       if (intro) player.intro(intro);
       void turn({ source: "open", text: topic });
@@ -288,6 +316,8 @@ export function createBoardStore(boardId: string, deps: BoardStoreDeps): BoardSt
       // An empty message isn't worth a turn.
       if (!text && input.source !== "open") return;
       const cut = player.interrupt();
+      // Marks still waiting for his turn to end go with theirs, as lines of the log: theirs comes first.
+      for (const m of marks.take()) queue = coalesce(queue, { type: "mark", id: m.id, mark: m.mark, note: m.note });
       set({ asked: text });
       void turn({ ...input, text, ...(cut && { cut: true }) });
     },
@@ -313,6 +343,7 @@ export function createBoardStore(boardId: string, deps: BoardStoreDeps): BoardSt
     close,
     dispose() {
       if (!state.closed) close();
+      marks.dispose();
       disposed = true;
       if (timer !== null) cancel(timer);
     },

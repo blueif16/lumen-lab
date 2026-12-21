@@ -7,13 +7,13 @@ import { appendLog, brokeOffLine, changedLine, inputLine, readLog, rejectedLine 
 import {
   applyEvents, getBoard, nextTurn, saveItem, selectionOn, thingOn, thingsOn, unheardBefore,
 } from "../board/store";
-import { boardItemSchema, BOARD_COLUMNS, BOARD_ITEMS, type BoardStreamEvent, type BoardTurn, type Place, type StreamItem, type WrittenItem } from "../board/types";
+import { boardItemSchema, BOARD_COLUMNS, BOARD_ITEMS, type BoardStreamEvent, type BoardTurn, type Place, type StateValue, type StreamItem, type WrittenItem } from "../board/types";
 import { db, nodes } from "../db";
 import { callModel } from "../fireworks";
 import { getPrefs, ownerOfSession } from "../prefs";
 import { boardSystem, boardUser } from "../prompts/board";
 import { affinityKey, getSession, systemFor } from "../sessions";
-import { checkWidget } from "../widgets";
+import { checkWidget, offersOf } from "../widgets";
 import { JsonStream } from "./json-stream";
 
 // COPY: what the student is told when a turn on the board brought nothing, and when they've asked too much at once.
@@ -74,6 +74,14 @@ export function readItem(raw: unknown, boardId: string): { item: WrittenItem; ch
     case "focus":
       if (item.id && !there(item.id)) return `focus ${item.id}: there is no ${item.id} on the board`;
       break;
+    case "set":
+    case "call": {
+      const read = readTool(item, there(item.id));
+      if (typeof read === "string") return read;
+      item = read.item;
+      changed.push(...read.changed);
+      break;
+    }
   }
   if (item.type === "write" || item.type === "widget" || item.type === "move") {
     const fixed = fixPlace(item.place, item.id, item.type === "widget", there);
@@ -81,6 +89,42 @@ export function readItem(raw: unknown, boardId: string): { item: WrittenItem; ch
     item = { ...item, place: fixed.place };
   }
   return { item, changed };
+}
+
+/** His set and call: the widget is there and works, and has that control or action. A number outside its range is put inside it. */
+function readTool(item: Extract<WrittenItem, { type: "set" | "call" }>, thing: ReturnType<typeof thingOn>): { item: WrittenItem; changed: string[] } | string {
+  const { id } = item;
+  if (!thing) return `${item.type} ${id}: there is no ${id} on the board`;
+  if (thing.item.type !== "widget") return `${item.type} ${id}: ${id} is text, not a widget`;
+  if (thing.status === "failed") return `${item.type} ${id}: ${id} failed, so there is nothing to ${item.type === "set" ? "set" : "press"} in it`;
+  const offers = offersOf(thing.item.widget);
+  const kind = thing.item.widget.kind;
+  if (item.type === "call") {
+    if (!offers.actions.includes(item.action)) {
+      return `call ${id}: ${id} has no action "${item.action}"; ${offers.actions.length ? `it has ${offers.actions.join(", ")}` : `a ${kind} has none`}`;
+    }
+    return { item, changed: [] };
+  }
+  const names = Object.keys(offers.settable);
+  if (!names.length) return `set ${id}: a ${kind} has nothing to set`;
+  const entries = Object.entries(item.values);
+  if (!entries.length) return `set ${id}: values is empty`;
+  const values: Record<string, StateValue> = {};
+  const changed: string[] = [];
+  for (const [name, value] of entries) {
+    const takes = offers.settable[name];
+    if (!takes) return `set ${id}: ${id} has no control "${name}"; it has ${names.join(", ")}`;
+    if (takes.type === "boolean") {
+      if (typeof value !== "boolean") return `set ${id}: ${name} is a toggle and takes true or false`;
+      values[name] = value;
+      continue;
+    }
+    if (typeof value !== "number") return `set ${id}: ${name} takes a number`;
+    const inside = Math.min(takes.max, Math.max(takes.min, value));
+    if (inside !== value) changed.push(`${id}: ${name} goes from ${takes.min} to ${takes.max}, so it was set to ${inside}, not ${value}.`);
+    values[name] = inside;
+  }
+  return { item: { ...item, values }, changed };
 }
 
 /** A place the page can carry out as it is. Whatever had to change is said, so he can do it right the next time. */
@@ -135,7 +179,7 @@ export function takeTurnSlot(boardId: string, now = Date.now()): boolean {
  * the one before it on this board, which the student may have just talked over: its items still land, and this turn's prompt
  * has to see them. Throws an HttpError before anything starts.
  */
-export function startTurn(boardId: string, { input, events }: BoardTurn, emit: (e: BoardStreamEvent) => void): TurnRun {
+export function startTurn(boardId: string, { input, events, state: widgets }: BoardTurn, emit: (e: BoardStreamEvent) => void): TurnRun {
   getBoard(boardId);
   applyEvents(boardId, events);
   const turn = nextTurn(boardId);
@@ -145,7 +189,7 @@ export function startTurn(boardId: string, { input, events }: BoardTurn, emit: (
   safeEmit({ type: "accepted", turn });
   const before = state.queue.get(boardId) ?? Promise.resolve();
   const finished = before
-    .then(() => runTurn(boardId, turn, input, safeEmit))
+    .then(() => runTurn(boardId, turn, input, safeEmit, widgets))
     .catch((e) => {
       console.error(`board ${boardId} turn ${turn} failed:`, e);
       safeEmit({ type: "error", message: TURN_FAILED });
@@ -166,7 +210,7 @@ export const timing = { firstWordMs: 8_000 };
 
 const langOf = (html: string) => html.match(/<section\b[^>]*\slang=["']?([\w-]+)/i)?.[1] ?? null;
 
-async function runTurn(boardId: string, turn: number, input: BoardTurn["input"], emit: (e: BoardStreamEvent) => void) {
+async function runTurn(boardId: string, turn: number, input: BoardTurn["input"], emit: (e: BoardStreamEvent) => void, widgets?: BoardTurn["state"]) {
   if (input.cut) unheardBefore(boardId, turn);
   const board = getBoard(boardId);
   const session = getSession(board.sessionId);
@@ -176,6 +220,7 @@ async function runTurn(boardId: string, turn: number, input: BoardTurn["input"],
   const user = boardUser({
     turn, title: board.title, slide: node?.label ?? null, lang: node ? langOf(node.html) : null, layout: board.layout, input,
     selection: selectionOn(boardId), things: thingsOn(boardId), wishes: getPrefs(ownerOfSession(session.id)).wishes ?? null,
+    state: widgets ?? null,
   });
   appendLog(boardId, inputLine(turn, input));
 

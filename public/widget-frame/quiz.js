@@ -2,6 +2,8 @@
 // same), the reason for each pick, another try after a wrong one, and a row of squares that fill in. Nothing moves or
 // changes size while they play: all questions lie on top of each other and take the room of the biggest, and so do the
 // options and the reasons.
+// Step 2: its state is the question they're on, how many are answered and how many were right at the first try, and its
+// own mark "done" fires when all are answered.
 (() => {
   "use strict";
   const P = window.widgetPure;
@@ -13,8 +15,12 @@
     progress: (got, total) => `${got} of ${total} answered`,
   };
 
+  /** Its own mark, which the spec can replace with one of the same id. The note is his, never the student's. */
+  const DONE = { id: "done", when: null, note: "They answered all {questions} questions, {right} of them right at the first try." };
+
   function build(host, spec) {
     const { make, tex } = host;
+    host.marks([DONE]);
     const questions = spec.data.questions.map((q, n) => ({
       n,
       el: make("p", "question"),
@@ -47,7 +53,10 @@
 
     let now = 0;
     let got = 0; // questions answered right
+    let first = 0; // of those, right at the first try
     let said = null;
+
+    const tell = () => host.state({ question: now + 1, questions: questions.length, answered: got, right: first, done: got === questions.length });
 
     function refresh() {
       questions.forEach((q, i) => {
@@ -77,12 +86,18 @@
     function choose(o) {
       const q = questions[now];
       if (got > now || o.tried) return;
+      const firstTry = !q.options.some((x) => x.tried);
       o.tried = true;
       o.el.classList.add(o.right ? "got" : "missed");
       o.why.classList.toggle("good", o.right);
       said = o.why;
-      if (o.right) got++;
+      if (o.right) {
+        got++;
+        if (firstTry) first++;
+      }
       refresh();
+      tell();
+      if (got === questions.length) host.mark("done");
       if (o.right) next.focus({ preventScroll: true });
       else q.options.find((x) => !x.tried)?.el.focus({ preventScroll: true });
     }
@@ -94,6 +109,7 @@
         // From the start, as if it had just been put on the board.
         now = 0;
         got = 0;
+        first = 0;
         for (const q of questions) for (const o of q.options) {
           o.tried = false;
           o.el.classList.remove("got", "missed");
@@ -101,10 +117,12 @@
       } else now++;
       said = null;
       refresh();
+      tell();
       questions[now].options[0].el.focus({ preventScroll: true });
     });
 
     refresh();
+    tell();
     host.ready();
   }
 

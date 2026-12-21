@@ -1,6 +1,8 @@
 // Flashcards: one card at a time, turned over by a tap, then "knew it" (it's done) or "again" (it comes back two cards
 // later). Only this frame keeps count, and it starts over when the frame does. The card is as big as the biggest side of
 // any card, so nothing changes size from one card to the next.
+// Step 2: its state is how many cards they knew and how many are still to do again, and its own mark "done" fires when they
+// know them all.
 (() => {
   "use strict";
 
@@ -17,9 +19,13 @@
   /** How many cards later one marked "again" comes back. */
   const GAP = 2;
 
+  /** Its own mark, which the spec can replace with one of the same id. The note is his, never the student's. */
+  const DONE = { id: "done", when: null, note: "They know all {cards} cards now; {missed} of them needed another go." };
+
   function build(host, spec) {
     const { make, tex } = host;
     const cards = spec.data.cards;
+    host.marks([DONE]);
     const side = (text, className) => {
       const el = make("span", className);
       tex(el, text);
@@ -52,7 +58,13 @@
 
     let queue = [];
     let known = new Set();
+    let missed = new Set(); // cards they said "again" to at least once
     let flipped = false;
+
+    const tell = () => host.state({
+      card: Math.min(known.size + 1, cards.length), cards: cards.length, known: known.size,
+      again: [...missed].filter((i) => !known.has(i)).length, missed: missed.size, done: queue.length === 0,
+    });
 
     function show() {
       const at = queue[0];
@@ -76,8 +88,10 @@
     function start() {
       queue = cards.map((_, i) => i);
       known = new Set();
+      missed = new Set();
       flipped = false;
       show();
+      tell();
     }
 
     /** The next card comes up front first, without turning over in front of them. */
@@ -99,12 +113,16 @@
       if (!flipped) return;
       known.add(queue.shift());
       nextCard();
+      tell();
+      if (!queue.length) host.mark("done");
     });
     again.addEventListener("click", () => {
       if (!flipped) return;
       const at = queue.shift();
       queue.splice(Math.min(GAP, queue.length), 0, at);
+      missed.add(at);
       nextCard();
+      tell();
     });
     restart.addEventListener("click", () => {
       start();

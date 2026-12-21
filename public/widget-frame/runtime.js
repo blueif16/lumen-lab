@@ -1,6 +1,8 @@
 // Runs inside every widget frame, right after pure.js and before the kind's own script (quiz.js, cards.js or lab.js). It is
 // the only part that knows the token. It catches every error, guards loops, keeps the clock for itself, sizes the type, and
 // tells components/widget/WidgetFrame.tsx `ready`, `failed`, `touch` and the keys the widget doesn't use itself.
+// Step 2: it is also every kind's way to the page and to him, the same for a quiz, a 2D lab and a 3D one (the host API below:
+// state, marks, actions, set and parts; docs/design/widgets.md).
 //
 // A lab's script shares this page, so as on slides: the token leaves the page before anything else runs, messages go only to
 // the parent, and only real input counts (isTrusted). What a script can still do is break its own widget, and that is reported.
@@ -131,6 +133,11 @@
       scale = value;
       fitType();
     }
+    // His tools, as the page passes them on: only with the token, and only once the widget is there to take them.
+    if ((type === "set" || type === "call") && e.data.token === token && isReady && !isFailed) {
+      if (type === "set" && e.data.values && typeof e.data.values === "object") take(e.data.values);
+      if (type === "call" && typeof e.data.action === "string") press(e.data.action);
+    }
   }, true);
 
   /* ---------- what the student does ---------- */
@@ -175,6 +182,109 @@
     }));
   }
 
+  /* ---------- state, marks, actions and parts (step 2) ---------- */
+
+  /** At most this often a state or parts message: about 10 a second. */
+  const STATE_MS = 100;
+  /** The same mark again within this time is folded into the first (docs/design/board.md). */
+  const MARK_QUIET_MS = 10000;
+  const MAX_STATES = 40;
+  const MAX_ACTIONS = 20;
+  const clock = { now: () => performance.now(), later: (f, ms) => later(f, ms) };
+  const values = Object.create(null);
+  const names = [];
+  const actions = new Map();
+  const setters = [];
+  let marks = [];
+  let watch = P.markWatch([], MARK_QUIET_MS);
+  let parts = null;
+  const stateOut = P.throttle(() => send("state", { values: { ...values } }), STATE_MS, clock);
+  const partsOut = P.throttle(() => send("parts", { parts }), STATE_MS, clock);
+
+  /** The marks of the spec, and the kind's own (a quiz's "done"), which the spec can replace by using the same id. */
+  function useMarks(list) {
+    const ids = new Set(marks.map((m) => m.id));
+    marks = [...marks, ...list.filter((m) => m && typeof m.id === "string" && !ids.has(m.id))];
+    watch = P.markWatch(marks, MARK_QUIET_MS);
+  }
+
+  function fireMark(id) {
+    const m = marks.find((x) => x.id === id);
+    if (!m) return;
+    // The page gets the state the note speaks of before the note.
+    stateOut.flush();
+    send("mark", { mark: id, note: P.fillNote(m.note, values) });
+  }
+
+  /** Merges values into the state. Every kind calls it for each value it has; a lab's script through report(). */
+  function state(changes) {
+    if (!changes || typeof changes !== "object") throw new TypeError("state() takes an object of names and values, such as {angle: 45}.");
+    let changed = false;
+    for (const [name, raw] of Object.entries(changes)) {
+      if (!P.STATE_NAME.test(name)) throw new TypeError(`"${String(name).slice(0, 60)}" can't be the name of a state: use letters, digits, _ and . (up to 40).`);
+      const value = P.stateValue(raw);
+      if (value === undefined) {
+        // A number that isn't one yet (0 / 0) is skipped: the next real one goes.
+        if (typeof raw === "number") continue;
+        throw new TypeError(`The state "${name}" can be a number, true or false, or a short text, not ${raw === null ? "null" : typeof raw}.`);
+      }
+      if (!(name in values)) {
+        if (names.length >= MAX_STATES) throw new Error(`A widget can keep at most ${MAX_STATES} states.`);
+        names.push(name);
+      }
+      if (values[name] === value) continue;
+      values[name] = value;
+      changed = true;
+    }
+    if (!changed || !isReady || isFailed) return;
+    stateOut.poke();
+    for (const id of watch.see(values, clock.now())) fireMark(id);
+  }
+
+  /** A moment worth a word to him, which the widget fires itself. Only a mark the spec (or the kind) has. */
+  function mark(id) {
+    if (!watch.has(id)) {
+      const known = marks.map((m) => m.id);
+      throw new Error(`mark("${String(id).slice(0, 40)}"): there is no mark "${String(id).slice(0, 40)}". ${known.length ? `The marks are: ${known.join(", ")}.` : "Its spec has no marks."}`);
+    }
+    if (isReady && !isFailed && watch.fire(id, clock.now())) fireMark(id);
+  }
+
+  function action(name, fn) {
+    if (!P.STATE_NAME.test(String(name))) throw new TypeError(`action(): "${String(name).slice(0, 60)}" can't be the name of an action: use letters, digits and _.`);
+    if (typeof fn !== "function") throw new TypeError(`action("${name}", …) needs a function.`);
+    if (!actions.has(name) && actions.size >= MAX_ACTIONS) throw new Error(`A widget can have at most ${MAX_ACTIONS} actions.`);
+    actions.set(name, fn);
+  }
+
+  function take(changes) {
+    const clean = Object.create(null);
+    for (const [name, raw] of Object.entries(changes).slice(0, MAX_STATES)) {
+      const value = P.stateValue(raw);
+      if (P.STATE_NAME.test(name) && value !== undefined) clean[name] = value;
+    }
+    for (const f of setters) {
+      try { f(clean); } catch (e) { fail(describe(e)); }
+    }
+  }
+  function press(name) {
+    const fn = actions.get(name);
+    if (!fn) return;
+    try { fn(); } catch (e) { fail(describe(e)); }
+  }
+
+  /** Where its named parts are, in the frame's CSS pixels. Sent when they change, at most 10 times a second. */
+  function setParts(rects) {
+    const next = Object.create(null);
+    for (const [name, r] of Object.entries(rects ?? {}).slice(0, MAX_STATES)) {
+      if (!P.STATE_NAME.test(name) || !r || ![r.x, r.y, r.w, r.h].every(Number.isFinite)) continue;
+      next[name] = { x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.w), h: Math.round(r.h) };
+    }
+    if (parts && JSON.stringify(parts) === JSON.stringify(next)) return;
+    parts = next;
+    if (isReady && !isFailed) partsOut.poke();
+  }
+
   /* ---------- ready ---------- */
 
   /**
@@ -186,7 +296,10 @@
     later(() => {
       if (isReady || isFailed) return;
       isReady = true;
-      send("ready", {});
+      send("ready", { offers: { state: [...names], actions: [...actions.keys()], marks: marks.map((m) => m.id) } });
+      watch.prime(values);
+      if (names.length) send("state", { values: { ...values } });
+      if (parts) send("parts", { parts });
     });
   }
 
@@ -199,6 +312,14 @@
     onVisible: (f) => hooks.visible.push(f),
     onInteractive: (f) => hooks.interactive.push(f),
     ready, fail, describe, tex, make, frame, unframe, lockTimers,
+    /** Step 2, the same for every kind: */
+    state, mark, action, parts: setParts,
+    /** fn(values) when he sets values (`set`): the kind moves its controls as if the student did. */
+    onSet: (f) => setters.push(f),
+    /** The kind's own marks, such as a quiz's "done". A mark of the spec with the same id is used instead. */
+    marks: (list) => useMarks(Array.isArray(list) ? list : []),
+    /** The state now, for the kind to read back. */
+    values: () => ({ ...values }),
     /** The size of the type, in the frame's own pixels. */
     rem: () => parseFloat(root.style.fontSize) || 16,
   };
@@ -217,6 +338,7 @@
       return fail("The widget's data couldn't be read.");
     }
     block.remove();
+    useMarks(Array.isArray(spec?.marks) ? spec.marks : []);
     fitType();
     const build = Object.hasOwn(kinds, spec?.kind) ? kinds[spec.kind] : null;
     if (!build) return fail(`There is no widget of the kind "${spec?.kind}".`);

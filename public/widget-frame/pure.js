@@ -172,5 +172,155 @@
     return [[x2, y2], back(0.45), back(-0.45)];
   }
 
-  globalThis.widgetPure = { shuffled, clamp, niceTicks, decimalsOf, fmt, snap, makeScale, inside, sample, stepper, splitText, oneLine, lineOf, arrowHead };
+  /* ---------- state and marks (step 2: docs/design/widgets.md) ---------- */
+
+  /** A state's name: what the page, the log and his `set` use. "aim.x" for a coordinate of a handle. */
+  const STATE_NAME = /^[\w.-]{1,40}$/;
+
+  /** A value the page can keep: a finite number, true or false, or a text of up to 200 characters. Anything else: undefined. */
+  function stateValue(value) {
+    if (typeof value === "number") return Number.isFinite(value) ? value : undefined;
+    if (typeof value === "boolean") return value;
+    if (typeof value === "string") return value.length > 200 ? value.slice(0, 199) + "…" : value;
+    return undefined;
+  }
+
+  /** A mark's note with {name} filled in from the state: numbers as fmt writes them. A name the state doesn't have stays. */
+  function fillNote(note, values) {
+    return oneLine(String(note).replace(/\{([\w.-]+)\}/g, (all, name) => {
+      if (!Object.hasOwn(values, name)) return all;
+      return typeof values[name] === "number" ? fmt(values[name]) : String(values[name]);
+    }));
+  }
+
+  /** How far a value has to go back past a threshold before its mark can fire again: 2% of the threshold. */
+  const bandOf = (t) => Math.max(Math.abs(t) * 0.02, 1e-9);
+
+  /**
+   * Watches the marks that have a threshold (`when`). `prime(values)` takes the state when the widget is ready, which fires
+   * nothing: nobody has done anything yet. After that `see(values, now)` takes the whole state after each change and gives
+   * back the ids of the marks that fire. Each fires once per crossing: after it fired, the value has to go back past the
+   * threshold by a band (bandOf) before it can fire again, so a value that wobbles around the threshold fires once. And the
+   * same mark never fires twice within `quietMs`: a repeat inside that time is folded into the first, and dropped.
+   * A state that first appears after the start (a script's report) counts as coming from nothing, so it can fire at once.
+   * above, below and cross compare numbers; for a value that isn't a number, every op means reach (becomes equal to it).
+   */
+  function markWatch(marks, quietMs = 10000) {
+    const watched = (Array.isArray(marks) ? marks : []).filter((m) => m && m.when && typeof m.id === "string");
+    const ids = new Set((Array.isArray(marks) ? marks : []).map((m) => m && m.id));
+    /** Per mark: whether it can fire (up and down for cross), and the last value seen. */
+    const st = new Map();
+    const fired = new Map();
+    let primed = false;
+
+    function quiet(id, now) {
+      const at = fired.get(id);
+      if (at !== undefined && now - at < quietMs) return false;
+      fired.set(id, now);
+      return true;
+    }
+
+    /** Whether this value fires the mark, and how the mark is armed afterwards. `s` is undefined the first time. */
+    function judge(m, v, s, fromNothing) {
+      const { op, value: t } = m.when;
+      const numeric = typeof t === "number" && typeof v === "number";
+      if (!numeric) {
+        const at = v === t;
+        const armed = s ? s.armed : fromNothing || !at;
+        return { fire: armed && at, next: { armed: !at, last: v } };
+      }
+      const band = bandOf(t);
+      if (op === "above" || op === "below") {
+        const past = op === "above" ? v > t : v < t;
+        const back = op === "above" ? v <= t - band : v >= t + band;
+        const armed = s ? s.armed : fromNothing || !past;
+        if (armed && past) return { fire: true, next: { armed: false, last: v } };
+        return { fire: false, next: { armed: armed || back, last: v } };
+      }
+      if (op === "cross") {
+        // Two triggers, one each way: up fires when it goes above t, down when it goes below.
+        let up = s ? s.up : fromNothing ? false : v <= t;
+        let down = s ? s.down : fromNothing ? false : v >= t;
+        let fire = false;
+        if (up && v > t) { fire = true; up = false; }
+        else if (down && v < t) { fire = true; down = false; }
+        if (!up && v <= t - band) up = true;
+        if (!down && v >= t + band) down = true;
+        return { fire, next: { up, down, last: v } };
+      }
+      // reach: it gets to t, or passes it on the way.
+      const eps = 1e-9 * Math.max(1, Math.abs(t));
+      const at = Math.abs(v - t) <= eps;
+      const passed = !!s && typeof s.last === "number" && Math.sign(s.last - t) * Math.sign(v - t) < 0;
+      const armed = s ? s.armed : fromNothing || !at;
+      if (armed && (at || passed)) return { fire: true, next: { armed: false, last: v } };
+      return { fire: false, next: { armed: armed || Math.abs(v - t) > band, last: v } };
+    }
+
+    return {
+      has: (id) => ids.has(id),
+      prime(values) {
+        primed = true;
+        for (const m of watched) {
+          if (!Object.hasOwn(values, m.when.state)) continue;
+          st.set(m.id, judge(m, values[m.when.state], undefined, false).next);
+        }
+      },
+      see(values, now) {
+        if (!primed) return [];
+        const out = [];
+        for (const m of watched) {
+          if (!Object.hasOwn(values, m.when.state)) continue;
+          const v = values[m.when.state];
+          const s = st.get(m.id);
+          if (s && s.last === v) continue;
+          const { fire, next } = judge(m, v, s, !s);
+          st.set(m.id, next);
+          if (fire && quiet(m.id, now)) out.push(m.id);
+        }
+        return out;
+      },
+      /** A moment the widget fires itself (a mark without `when`, or any mark): false when it's folded into the last one. */
+      fire: (id, now) => ids.has(id) && quiet(id, now),
+    };
+  }
+
+  /**
+   * Sends at most once every `ms`: the first change at once, and the changes after it together at the end of the wait, so the
+   * last state always goes. `clock` is {now(), later(f, ms)}. flush() sends what's waiting now (before a mark, say).
+   */
+  function throttle(send, ms, clock) {
+    let last = -Infinity;
+    let waiting = false;
+    let timer = false;
+    const go = () => {
+      timer = false;
+      if (!waiting) return;
+      waiting = false;
+      last = clock.now();
+      send();
+    };
+    return {
+      poke() {
+        waiting = true;
+        if (timer) return;
+        const wait = last + ms - clock.now();
+        if (wait <= 0) return go();
+        timer = true;
+        clock.later(go, wait);
+      },
+      flush() {
+        if (waiting) {
+          waiting = false;
+          last = clock.now();
+          send();
+        }
+      },
+    };
+  }
+
+  globalThis.widgetPure = {
+    shuffled, clamp, niceTicks, decimalsOf, fmt, snap, makeScale, inside, sample, stepper, splitText, oneLine, lineOf, arrowHead,
+    STATE_NAME, stateValue, fillNote, markWatch, throttle,
+  };
 })();

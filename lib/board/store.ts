@@ -6,7 +6,8 @@ import { canSee, type OwnerId } from "../account/owner";
 import { boards, boardSaid, boardThings, db, nodes, sessions } from "../db";
 import { oneLine } from "../prompts/build";
 import { appendPath, HttpError } from "../sessions";
-import { appendLog, closedLine, eventLine, heardLine, itemLine, lastClosed, wordsOf } from "./log";
+import { offersOf } from "../widgets/offers";
+import { appendLog, closedLine, eventLine, heardLine, itemLine, lastClosed, offersLine, wordsOf } from "./log";
 import type { Board, BoardEvent, BoardLayout, BoardThing, BoardView, SaidLine, StreamItem, Thing } from "./types";
 
 // COPY: what the student is told when a board isn't there, or isn't theirs.
@@ -191,9 +192,14 @@ export function applyEvents(boardId: string, events: BoardEvent[]) {
         if (there?.item.type !== "widget" || there.status === e.state) continue;
         db.update(boardThings).set({ status: e.state, error: e.state === "failed" ? e.error?.slice(0, 300) || null : null, updatedAt: now })
           .where(and(eq(boardThings.boardId, boardId), eq(boardThings.id, e.id))).run();
-        appendLog(boardId, eventLine(e));
+        appendLog(boardId, eventLine(e), e.state === "ready" ? offersLine(e.id, offersOf(there.item.widget)) : null);
         break;
       }
+      case "mark":
+        // A mark that fired while the student's own turn was coming: it goes in with theirs.
+        if (thingOn(boardId, e.id)?.item.type !== "widget") continue;
+        appendLog(boardId, eventLine(e));
+        break;
       case "heard":
         heard(boardId, e.sayId, e.words);
         break;

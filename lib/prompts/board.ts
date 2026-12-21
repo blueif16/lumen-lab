@@ -5,7 +5,8 @@ import fs from "node:fs";
 import path from "node:path";
 import { rectText, placeText } from "../board/log";
 import type { BoardLayout, BoardThing, BoardTurn } from "../board/types";
-import { WIDGET_KIT_MD } from "../widgets";
+import { offersOf, valueText, WIDGET_KIT_MD } from "../widgets";
+import { SNAPSHOT_LIMITS } from "../widgets/live";
 import { oneLine, wishesNote } from "./build";
 
 let md: string | undefined;
@@ -29,6 +30,8 @@ export interface BoardAsk {
   things: BoardThing[];
   /** How this student wants it, from Prefs. */
   wishes: string | null;
+  /** Step 2: what's happening inside the widgets right now, as the page sent it with this turn (BoardTurn.state). */
+  state?: BoardTurn["state"] | null;
 }
 
 const HOW: Record<BoardTurn["input"]["source"], string> = {
@@ -49,12 +52,26 @@ const NOTHING: Record<BoardTurn["input"]["source"], string> = {
   mark: "Something you asked to hear about happened in a widget.",
 };
 
-/** One line for each thing on the board now: what it is, where it is, and how it's doing. */
-function thingLine({ id, item, rect, status, error }: BoardThing): string {
+/**
+ * One line for each thing on the board now: what it is, where it is, and how it's doing. A widget that works also says what's
+ * happening inside it right now (`now`, from the page) and what his set and call can do with it.
+ */
+function thingLine({ id, item, rect, status, error }: BoardThing, now?: Record<string, unknown>): string {
   const where = rect ? rectText(rect) : `${placeText(item.place)} (not placed yet)`;
   if (item.type === "write") return `- ${id}, ${item.kind}, ${where}: "${oneLine(item.text, 120)}"`;
   const state = status === "failed" ? `failed: ${oneLine(error ?? "", 160)}` : status === "building" ? "still building" : "ready";
-  return `- ${id}, ${item.widget.kind} "${oneLine(item.widget.title, 60)}", ${where}, ${state}`;
+  const line = `- ${id}, ${item.widget.kind} "${oneLine(item.widget.title, 60)}", ${where}, ${state}`;
+  if (status === "failed") return line;
+  const offers = offersOf(item.widget);
+  const values = Object.entries(now ?? {})
+    .filter(([name, v]) => name.length <= 40 && (typeof v === "number" || typeof v === "boolean" || typeof v === "string"))
+    .slice(0, SNAPSHOT_LIMITS.values)
+    .map(([name, v]) => `${name} = ${valueText(typeof v === "string" ? oneLine(v, SNAPSHOT_LIMITS.text) : (v as number | boolean), offers.units[name])}`);
+  const can = [
+    Object.keys(offers.settable).length ? `set ${Object.keys(offers.settable).join(", ")}` : "",
+    offers.actions.length ? `call ${offers.actions.join(", ")}` : "",
+  ].filter(Boolean);
+  return `${line}${values.length ? `. Now: ${values.join(", ")}` : ""}${can.length ? `. You can ${can.join("; ")}` : ""}`;
 }
 
 export function boardUser(a: BoardAsk): string {
@@ -66,7 +83,10 @@ export function boardUser(a: BoardAsk): string {
   const selected = a.selection
     ? `${a.selection.id}${a.selection.text ? `, the words "${oneLine(a.selection.text, 400)}"` : ""}`
     : "nothing";
-  const things = a.things.length ? a.things.map(thingLine).join("\n") : "(nothing yet)";
+  // Only for widgets on the board, and only as many as the page may send: the page's word is checked, not trusted.
+  const now = a.state ?? {};
+  const shown = new Set(a.things.filter((t) => t.item.type === "widget" && Object.hasOwn(now, t.id)).map((t) => t.id).slice(0, SNAPSHOT_LIMITS.widgets));
+  const things = a.things.length ? a.things.map((t) => thingLine(t, shown.has(t.id) ? now[t.id] : undefined)).join("\n") : "(nothing yet)";
   const slideLang = a.slide ? `slide ${a.slide}${a.lang ? ` ("${a.lang}")` : ""}` : "this board so far";
   const lang = input.text
     ? `the language of ${input.source === "open" ? "what the board is for" : "the student's words"}, also when the course is in another one`
