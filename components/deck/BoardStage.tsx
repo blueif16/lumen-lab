@@ -117,6 +117,9 @@ export function BoardStage({ session, open, sessionId, node, tokens, speed, voic
     };
     const store = createBoardStore(open.boardId, { voice, onTiming: mark, onSave: (id) => void save(id) });
     const talk = boardTalk(session, store, voice);
+    // The tour card's buttons ask the open board for something, as if they had typed it (components/tour/TourInDeck.tsx).
+    const askBoard = (e: Event) => { const text = (e as CustomEvent<string>).detail; if (text) store.send({ source: "typed", text }); };
+    window.addEventListener("learnease:board-ask", askBoard);
     check.voice = () => voice.timings();
     check.sound = () => voice.sound();
     check.doing = () => JSON.stringify(store.player.getState());
@@ -143,6 +146,7 @@ export function BoardStage({ session, open, sessionId, node, tokens, speed, voic
       clearTimeout(noteTimer);
       closed();
       talk.stop();
+      window.removeEventListener("learnease:board-ask", askBoard);
       store.dispose();
       voice.dispose();
     };

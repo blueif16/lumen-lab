@@ -14,8 +14,8 @@ const asked = (source: "popover" | "voice" | "chat" | "option" | "drop"): TourIn
 const skips = (n: number): TourInput[] => Array(n).fill({ type: "skip" });
 
 describe("one task a step, proved by the session", () => {
-  it("the steps, in order: listen, ask, their board, back to the slide, a game, their own slides", () => {
-    expect(STEPS).toEqual(["listen", "ask", "board", "return", "game", "import"]);
+  it("the steps, in order: listen, ask, their board, ask the board for things, back to the slide, a game, their own slides", () => {
+    expect(STEPS).toEqual(["listen", "ask", "board", "make", "return", "game", "import"]);
     expect(at(start())).toBe("listen doing");
   });
 
@@ -75,14 +75,30 @@ describe("one task a step, proved by the session", () => {
     expect(at(run(start(), [...skips(2), { type: "boardOpened", boardId: "b_1" }]))).toBe("board done");
   });
 
-  it("return: done when the board closes, back to the slide", () => {
+  it("make: a picture alone asks for the 3D heart next; the 3D heart on the board ends it", () => {
     let t = run(start(), [...skips(2), { type: "boardOpened", boardId: "b_1" }, { type: "continue" }]);
+    expect(at(t)).toBe("make doing");
+    t = run(t, [{ type: "boardHas", lab: false, picture: true }]);
+    expect(at(t)).toBe("make ready");
+    t = run(t, [{ type: "boardHas", lab: true, picture: true }]);
+    expect(at(t)).toBe("make done");
+    expect(at(run(t, [{ type: "continue" }]))).toBe("return doing");
+  });
+
+  it("make: closing the board before the 3D heart skips it and back to the slide", () => {
+    const t = run(start(), [...skips(2), { type: "boardOpened", boardId: "b_1" }, { type: "continue" }, { type: "boardClosed" }]);
+    expect(at(t)).toBe("game doing");
+    expect(t.skipped).toEqual(["listen", "ask", "make", "return"]);
+  });
+
+  it("return: done when the board closes, back to the slide", () => {
+    let t = run(start(), [...skips(2), { type: "boardOpened", boardId: "b_1" }, { type: "continue" }, { type: "boardHas", lab: true, picture: false }, { type: "continue" }]);
     expect(at(t)).toBe("return doing");
     t = run(t, [{ type: "boardOpened", boardId: "b_2" }]);
     expect(at(t)).toBe("return doing");
     t = run(t, [{ type: "boardClosed" }]);
     expect(at(t)).toBe("return done");
-    expect(t.done).toEqual(["board", "return"]);
+    expect(t.done).toEqual(["board", "make", "return"]);
     expect(at(run(t, [{ type: "continue" }]))).toBe("game doing");
   });
 
@@ -143,8 +159,8 @@ describe("skipping, leaving, finishing", () => {
   it("skipping every step reaches the end", () => {
     const t = run(start(), skips(5));
     expect(t.status).toBe("finished");
-    // With no board opened there is none to go back from, so "return" goes with "board".
-    expect(t.skipped).toEqual(["listen", "ask", "board", "return", "game", "import"]);
+    // With no board opened there is nothing to ask it for and none to go back from, so "make" and "return" go with "board".
+    expect(t.skipped).toEqual(["listen", "ask", "board", "make", "return", "game", "import"]);
     expect(t.done).toEqual([]);
   });
 

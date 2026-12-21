@@ -13,7 +13,7 @@ const { SLIDE_TEMPLATES_MD } = await import("../../lib/slide-kit/templates");
 const lib = await import("../../lib/sessions");
 const store = await import("../../lib/board/store");
 const { checkWidget } = await import("../../lib/widgets");
-const { BOARD_ITEMS, BOARD_SLIDE, BOARD_TITLE, tourBoard } = await import("../../lib/tour/board");
+const { BOARD_SLIDE, BOARD_TITLE, LAB_ITEMS, PICTURE_ITEMS, preparedTurn, tourBoard } = await import("../../lib/tour/board");
 
 beforeAll(() => { seedCourse("bio", biology, SLIDE_TEMPLATES_MD); });
 
@@ -25,13 +25,22 @@ describe("the tour's board", () => {
     expect(board.title).toBe(BOARD_TITLE);
     expect(board.nodeId).toBe(slide.id);
     expect(store.boardsOn(s.id, slide.id).map((b) => b.id)).toEqual([board.id]);
-    expect(store.thingsOn(board.id).map((t) => t.id)).toEqual(["hh", "heart", "hn"]);
+    expect(store.thingsOn(board.id).map((t) => t.id)).toEqual(["hh", "hn"]);
     expect(tourBoard(s.id)!.id).toBe(board.id);
     expect(store.boardsOn(s.id, slide.id)).toHaveLength(1);
   });
 
-  it("holds the 3D heart lab as a widget that passes the widget check", () => {
-    const heart = BOARD_ITEMS.find((i) => i.type === "widget")!;
+  it("has the 3D heart lab and the picture ready, both passing the widget check", () => {
+    const heart = LAB_ITEMS.find((i) => i.type === "widget")!;
     expect(heart.type === "widget" && checkWidget(heart.widget).ok).toBe(true);
+    expect(checkWidget(PICTURE_ITEMS[0].widget).ok).toBe(true);
+  });
+
+  it("answers the 3D and picture asks at once on its own board only", () => {
+    expect(preparedTurn(BOARD_TITLE, "Show me the heart in 3D")?.map((i) => i.type)).toEqual(["say", "widget", "write"]);
+    expect(preparedTurn(BOARD_TITLE, "can I see a 3d model")?.[1]).toMatchObject({ id: "heart" });
+    expect(preparedTurn(BOARD_TITLE, "Show me a picture of the heart")?.[1]).toMatchObject({ id: "pic" });
+    expect(preparedTurn(BOARD_TITLE, "why does the left side pump harder?")).toBeNull();
+    expect(preparedTurn("Another board", "Show me the heart in 3D")).toBeNull();
   });
 });

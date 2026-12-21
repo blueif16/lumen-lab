@@ -8,7 +8,7 @@ import type { TourEvent } from "./snapshot";
  * components/tour/TourInDeck.tsx. "board" and "return" are the design's "Your board" and "Back to the slide"; its "A brand-new
  * board" is still to come (docs/design/tour.md).
  */
-export const STEPS = ["listen", "ask", "board", "return", "game", "import"] as const;
+export const STEPS = ["listen", "ask", "board", "make", "return", "game", "import"] as const;
 /** Where the last step sends them: the import box on My courses (docs/design/tour.md, "The last step"). */
 export const IMPORT_PAGE = "/courses#import";
 export type StepId = (typeof STEPS)[number];
@@ -61,7 +61,9 @@ export type TourInput =
   /** "import": that course has this many slides now. */
   | { type: "slides"; id: string; slides: number }
   /** "import": the courses that exist as they set off for their own slides. */
-  | { type: "known"; ids: string[] };
+  | { type: "known"; ids: string[] }
+  /** "make": the open board shows these kinds of widget. */
+  | { type: "boardHas"; lab: boolean; picture: boolean };
 
 export function startTour(sessionId: string, courseId: string, now: number): TourState {
   return { v: VERSION, status: "on", sessionId, courseId, step: STEPS[0], phase: "doing", since: now, failed: false, made: null, course: null, done: [], skipped: [] };
@@ -70,7 +72,7 @@ export function startTour(sessionId: string, courseId: string, now: number): Tou
 function enter(t: TourState, step: StepId | undefined, now: number): TourState {
   if (!step) return { ...t, status: "finished", phase: "done", since: now };
   // There is no board to go back from when they skipped opening it.
-  if (step === "return" && t.skipped.includes("board")) return enter({ ...t, skipped: [...t.skipped, step] }, STEPS[STEPS.indexOf(step) + 1], now);
+  if ((step === "return" || step === "make") && t.skipped.includes("board")) return enter({ ...t, skipped: [...t.skipped, step] }, STEPS[STEPS.indexOf(step) + 1], now);
   return { ...t, step, phase: "doing", since: now, failed: false, made: null };
 }
 const following = (t: TourState) => STEPS[STEPS.indexOf(t.step) + 1];
@@ -107,6 +109,13 @@ export function advance(t: TourState, input: TourInput, now: number): TourState 
       if (input.type === "askFailed") return phase(t, "doing", now, { failed: true });
       // He answered without opening it: the task is on the card again.
       if (input.type === "resumed" && t.phase === "waiting") return phase(t, "doing", now);
+      return t;
+    case "make":
+      // The 3D heart is on the board: asked by voice, typed or the card's button. A picture alone moves the card on to "ready".
+      if (input.type === "boardHas" && input.lab) return finish(t, now);
+      if (input.type === "boardHas" && input.picture && t.phase === "doing") return phase(t, "ready", now);
+      // They went back to the slide first: nothing to ask the board for, and nothing to go back from.
+      if (input.type === "boardClosed") return enter({ ...t, skipped: [...t.skipped, "make", "return"] }, "game", now);
       return t;
     case "return":
       // The board's "Back to the slide", or his own Return, closed it.

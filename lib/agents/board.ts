@@ -1,6 +1,7 @@
 // One turn on a board (docs/design/board.md, "One turn"): one model call writes {"items": [...]}, and each item is checked,
 // saved and sent on the moment it closes. Plain server code, like the orchestrator: nothing here depends on the client still
 // listening, so a turn whose page has gone is still finished and saved.
+import { preparedTurn } from "../tour/board";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { appendLog, brokeOffLine, changedLine, inputLine, readLog, rejectedLine } from "../board/log";
@@ -260,6 +261,17 @@ async function runTurn(boardId: string, turn: number, input: BoardTurn["input"],
     state: widgets ?? null,
   });
   appendLog(boardId, inputLine(turn, input));
+
+  // The tour's board answers its two prepared asks at once (lib/tour/board.ts).
+  const ready = preparedTurn(board.title, input.text);
+  if (ready) {
+    ready.forEach((raw, i) => {
+      const item: StreamItem = { ...raw, turn, seq: i + 1, ...(raw.type === "say" && { sayId: `t${turn}.${i + 1}` }) };
+      saveItem(boardId, item);
+      emit({ type: "item", item });
+    });
+    return;
+  }
 
   let seq = 0, says = 0, whole = false, written = 0;
   // A mark is his to take up or not: a whole reply with nothing in it is his choice then, and not a reply that failed.

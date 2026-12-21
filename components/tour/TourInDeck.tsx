@@ -112,6 +112,19 @@ function Running({ store, home, tour, onClosed }: { store: SessionStore; home: R
     if (tour.step === "board" && snap.board) tourStore.apply({ type: "boardOpened", boardId: snap.board });
     if (tour.step === "return" && !snap.board) tourStore.apply({ type: "boardClosed" });
   }, [tour.step, tour.phase, snap.board]);
+  // "make": the board's widgets are its own, so the card looks for the 3D heart and the picture on the open board.
+  useEffect(() => {
+    if (tour.step !== "make" || tour.phase === "done" || !snap.board) return;
+    let had = "";
+    const look = () => {
+      const lab = !!document.querySelector('[data-board-stage] [data-thing="heart"]');
+      const picture = !!document.querySelector('[data-board-stage] [data-thing="pic"]');
+      if (`${lab}${picture}` !== had) { had = `${lab}${picture}`; tourStore.apply({ type: "boardHas", lab, picture }); }
+    };
+    look();
+    const every = setInterval(look, 400);
+    return () => clearInterval(every);
+  }, [tour.step, tour.phase, snap.board]);
 
   // The green line stays as long as one of his own steps would, then the next task comes. In Play the line about his answer
   // stays while he answers, so they see him go back to the lesson by himself, as it says. Not when his answer ends on a
@@ -245,6 +258,9 @@ function askFor(store: SessionStore, order: number, question: string) {
   if (slide) store.ask({ nodeId: slide.id, selection: WHOLE_SLIDE, preset: null, question, source: "popover" });
 }
 
+/** Asks the open board for something, as if they had typed it (components/deck/BoardStage.tsx listens). */
+const askBoard = (text: string) => window.dispatchEvent(new CustomEvent("learnease:board-ask", { detail: text }));
+
 /** What the card says and rings for each step and phase. */
 function viewOf(t: TourState, snap: Snap, { popover, hinted, store, apply }: Context): View {
   const askRing = popover ? { selector: ASK_BOX } : { selector: ASK_BUTTON, key: "/" };
@@ -273,6 +289,14 @@ function viewOf(t: TourState, snap: Snap, { popover, hinted, store, apply }: Con
       return {
         text: words.board.task, hint: hinted ? words.board.hint : null, failed: t.failed ? words.board.failed : null, ring: askRing, canSkip: true,
         actions: <button type="button" className={goButton} onClick={() => askFor(store, BOARD_SLIDE, words.board.ask)}>{words.board.open}</button>,
+      };
+    }
+    case "make": {
+      const threeD = <button type="button" className={goButton} onClick={() => askBoard(words.make.askThreeD)}>{words.make.threeD}</button>;
+      if (t.phase === "ready") return { text: words.make.after, actions: threeD, canSkip: true };
+      return {
+        text: words.make.task, hint: hinted ? words.make.hint : null, canSkip: true,
+        actions: <>{threeD}<button type="button" className={plainButton} onClick={() => askBoard(words.make.askPicture)}>{words.make.picture}</button></>,
       };
     }
     case "return":

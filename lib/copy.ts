@@ -697,7 +697,7 @@ export const copy = {
       doneStep: "I stop as soon as you start and answer you right here. When you've read it, press Resume next to me and I'll go back to where I was.",
     },
     board: {
-      task: "This slide has a board of its own, with a 3D heart on it. Ask me to open it: hold {V} and say \"open my board\", press {/} and type it, or press the button.",
+      task: "This slide has a board of its own, a canvas where I can put things for you. Ask me to open it: hold {V} and say \"open my board\", press {/} and type it, or press the button.",
       /** Not on slide 2, where the board is. */
       elsewhere: "Your board is on slide 2, the one with the four chambers.",
       toSlide: "Take me to slide 2",
@@ -708,6 +708,17 @@ export const copy = {
       waiting: "I'm opening your board.",
       failed: "That didn't come through. Ask me again, or press the button.",
       done: "That's your board for this slide. It stays here, and I'll open it again whenever you ask.",
+    },
+    make: {
+      task: "On the board you can ask me for things. Hold {V} and say \"show me the heart in 3D\" or \"show me a picture of it\", or press a button.",
+      threeD: "Show it in 3D",
+      askThreeD: "Show me the heart in 3D",
+      picture: "Show me a picture",
+      askPicture: "Show me a picture of the heart",
+      /** They asked for the picture first: the 3D heart is what the next step uses. */
+      after: "That's a picture on your board. Now ask me for the heart in 3D.",
+      hint: "No microphone? Press Show it in 3D and I'll take it as if you'd asked me.",
+      done: "That's a 3D lab. It's live: you can turn it, cut it and tap it.",
     },
     return: {
       task: "Turn the heart round and cut it open with the slider. When you're done, press Back to the slide at the top.",
