@@ -32,7 +32,8 @@ function useNear() {
  */
 const framesForbidden = () => typeof document !== "undefined" && !!document.head.querySelector("meta[data-slide-frame]");
 
-export function LiveFrame() {
+/** `bare`: only the frame, for a page that puts its own words and buttons under it (the front page). */
+export function LiveFrame({ bare = false }: { bare?: boolean } = {}) {
   const [forbidden] = useState(framesForbidden);
   const wide = useWide() && !forbidden;
   const [ref, near] = useNear();
@@ -43,8 +44,7 @@ export function LiveFrame() {
       <li>{l.drag}</li>
     </ul>
   );
-  return (
-    <div>
+  const frame = (
       <div ref={ref} className="deck-stack mr-[18px] mb-[18px]">
         {wide
           ? (
@@ -54,6 +54,11 @@ export function LiveFrame() {
           )
           : <TeachScene className="max-w-none! rounded-[14px] border-[3px]" />}
       </div>
+  );
+  if (bare) return frame;
+  return (
+    <div>
+      {frame}
       <div className="mt-6 grid gap-4 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-start">
         <div className="grid gap-3">
           <p className="max-w-2xl text-[16px] leading-relaxed">{wide ? l.frame : l.framePhone}</p>
