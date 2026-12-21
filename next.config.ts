@@ -28,8 +28,9 @@ const READ_AT_RUN_TIME = [
 ];
 
 /** Routes that start the headless browser. Its Chromium is downloaded at run time (lib/ingest/browser.ts), but the fonts
- *  it falls back to (lib/ingest/fonts.ts, 48 MB) are carried, by these functions only. */
-const DRAWS = ["/api/courses/*/uploads", "/api/catalog/*", "/api/maps", "/api/courses/*/units/*", "/api/slides/*/still", "/api/sessions/*/pictures"];
+ *  it falls back to (lib/ingest/fonts.ts, 48 MB) are carried, by these functions only. The Workflow route runs the import's
+ *  and the course maps' steps (lib/ingest/flow.ts, lib/roadmap/flow.ts), which draw slides. */
+const DRAWS = ["/api/courses/*/uploads", "/api/catalog/*", "/api/maps", "/api/courses/*/units/*", "/api/slides/*/still", "/api/sessions/*/pictures", "/.well-known/workflow/v1/flow"];
 
 const nextConfig: NextConfig = {
   devIndicators: false, // the badge sits on top of our toolbar
@@ -37,7 +38,7 @@ const nextConfig: NextConfig = {
   outputFileTracingIncludes: {
     "/**": READ_AT_RUN_TIME,
     "/api/**": ["./public/lab-assets/**/*"], // our shared 3D models and their parts files (lib/assets/store.ts)
-    // The route the World runs workflow steps through (lib/jobs/run.ts): a board job lists the 3D models too.
+    // The route the World runs Workflow steps through (lib/jobs/run.ts): a board job lists the 3D models too.
     "/.well-known/workflow/**": ["./public/lab-assets/**/*"],
     "/showcase": ["./tests/deck/mock-api.js"],
     ...Object.fromEntries(DRAWS.map((route) => [route, fallbackFontFiles()])),

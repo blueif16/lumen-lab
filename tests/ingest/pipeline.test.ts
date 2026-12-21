@@ -20,7 +20,7 @@ const { courses, db, slides } = await import("../../lib/db");
 const { STALE_MS } = await import("../../lib/ingest/busy");
 const { findAsset, readUpload, saveAsset, saveUpload } = await import("../../lib/ingest/files");
 const { createCourse, getCourse, listCourses } = await import("../../lib/ingest/courses");
-const { addUploads, ingestionDone, resumeIngestion } = await import("../../lib/ingest/pipeline");
+const { addUploads, ingestFailed, ingestionDone, ingestTurn, isIngesting, resumeIngestion } = await import("../../lib/ingest/pipeline");
 const { getPack } = await import("../../lib/ingest/pack");
 
 const good = ({ role, user }: { role: string; user: string }) => JSON.stringify(role === "digest"
@@ -144,6 +144,38 @@ describe("after a restart", () => {
     await restart();
     await ingestionDone(id);
     expect((await getPack(id))!.json.records).toHaveLength(1);
+  });
+});
+
+describe("its run", () => {
+  /** A course with a deck of `n` slides stored and its rows made, and no run started yet. */
+  const waiting = async (n: number) => {
+    const { id } = await createCourse("Long");
+    const titles = Array.from({ length: n }, (_, i) => `S${i + 1}`);
+    const src = await saveUpload(id, "sl_long00000000", "pptx", await deck(...titles));
+    for (const [i] of titles.entries()) await db.insert(slides).values({ id: `sl_${id.slice(2)}${String(i).padStart(2, "0")}`, courseId: id, order: i + 1, sourceKind: "pptx", srcPath: `${src}#${i + 1}` });
+    return id;
+  };
+
+  it("reads a long deck a few slides a step, then writes the pack and lets go of the course", async () => {
+    const id = await waiting(12);
+    expect(await ingestTurn(id, "h1")).toBe("more");
+    expect((await getCourse(id))!.slides.map((s) => s.status)).toEqual([...Array(10).fill("ready"), "pending", "pending"]);
+    expect(await isIngesting(id)).toBe(true);
+    expect(await getPack(id)).toBeNull();
+    // Another run can't take the course while this one holds it.
+    expect(await ingestTurn(id, "h2")).toBe("lost");
+    expect(await ingestTurn(id, "h1")).toBe("done");
+    expect(await isIngesting(id)).toBe(false);
+    expect((await getCourse(id))!).toMatchObject({ ready: true, course: { latestPackVersion: 1 } });
+    expect((await getPack(id))!.json.records).toHaveLength(12);
+  }, 60_000);
+
+  it("that broke down for good leaves the slides it hadn't read failed, and the course free", async () => {
+    const id = await waiting(2);
+    await ingestFailed(id, "h1", "the database was gone");
+    expect((await getCourse(id))!.slides.map((s) => [s.status, s.error])).toEqual([["failed", "the import stopped: the database was gone"], ["failed", "the import stopped: the database was gone"]]);
+    expect(await isIngesting(id)).toBe(false);
   });
 });
 

@@ -175,21 +175,24 @@ const AT_ONCE = 3;
 
 /**
  * Makes every slide of the unit that isn't on disk yet, three at a time, and keeps each as soon as it's done, so a restart
- * goes on from there. Returns the files in order.
+ * goes on from there. Returns the files in order; null when it stopped starting new slides at `until` with some still to
+ * make (a Workflow step has 300 s: the next step makes the rest).
  */
 export async function makeUnitSlides(
   browser: Browser, ctx: UnitContext & { courseId: string }, unit: { n: number; title: string; sections: Section[] },
-  onSlide: (done: number, total: number, next: Section | null) => void, signal?: AbortSignal,
-): Promise<Buffer[]> {
+  onSlide: (done: number, total: number, next: Section | null) => void, signal?: AbortSignal, until = Infinity,
+): Promise<Buffer[] | null> {
   const total = unit.sections.length;
   const kept = await Promise.all(unit.sections.map((_, i) => readMade(ctx.courseId, unit.n, i)));
   const todo = unit.sections.map((_, i) => i).filter((i) => !kept[i]);
   let done = total - todo.length;
   onSlide(done, total, unit.sections[todo[0]] ?? null);
   let next = 0;
+  let left = false;
   const worker = async () => {
     for (let k = next++; k < todo.length; k = next++) {
       if (signal?.aborted) throw new Error("stopped");
+      if (Date.now() > until) { left = true; return; }
       const i = todo[k];
       const made = await makeSlide(browser, ctx, unit, i, signal);
       await saveMade(ctx.courseId, unit.n, i, made.html);
@@ -198,5 +201,6 @@ export async function makeUnitSlides(
     }
   };
   await Promise.all(Array.from({ length: Math.min(AT_ONCE, todo.length) }, worker));
+  if (left) return null;
   return Promise.all(unit.sections.map(async (_, i) => kept[i] ?? (await readMade(ctx.courseId, unit.n, i))!));
 }

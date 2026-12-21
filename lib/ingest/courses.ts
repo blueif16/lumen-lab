@@ -5,7 +5,7 @@ import { canSee, visibleTo, type OwnerId } from "../account/owner";
 import { courses, db, first, shelf, slides, type Executor } from "../db";
 import { newId } from "../ids";
 import type { Course, CourseDetail } from "../types";
-import { isIngesting, resumeIngestion } from "./pipeline";
+import { ingestingOf, isIngesting, resumeIngestion } from "./pipeline";
 
 export interface CourseListItem extends Course {
   slideCount: number;
@@ -18,8 +18,9 @@ export interface CourseListItem extends Course {
 }
 
 const asCourse = ({ id, title, latestPackVersion }: typeof courses.$inferSelect): Course => ({ id, title, latestPackVersion });
-const isReady = (course: Course, all: { status: string }[]) =>
-  course.latestPackVersion > 0 && !isIngesting(course.id) && all.some((s) => s.status === "ready") && all.every((s) => s.status === "ready" || s.status === "failed");
+/** `ingesting`: a run is reading its slides or writing its pack now (lib/ingest/pipeline.ts). */
+const isReady = (course: Course, all: { status: string }[], ingesting: boolean) =>
+  course.latestPackVersion > 0 && !ingesting && all.some((s) => s.status === "ready") && all.every((s) => s.status === "ready" || s.status === "failed");
 
 /** The courses in `who`'s collection, newest first. */
 export async function listCourses(who: OwnerId = null): Promise<CourseListItem[]> {
@@ -30,9 +31,10 @@ export async function listCourses(who: OwnerId = null): Promise<CourseListItem[]
     .orderBy(desc(courses.createdAt));
   const rows = await db.select({ courseId: slides.courseId, status: slides.status, title: slides.title }).from(slides)
     .where(inArray(slides.courseId, mine.map((c) => c.id))).orderBy(asc(slides.order));
+  const ingesting = await ingestingOf(mine.map((c) => c.id));
   return mine.map((row) => {
     const own = rows.filter((s) => s.courseId === row.id);
-    return { ...asCourse(row), slideCount: own.length, ready: isReady(asCourse(row), own), catalog: row.catalog ?? null, titles: own.map((s) => s.title) };
+    return { ...asCourse(row), slideCount: own.length, ready: isReady(asCourse(row), own, ingesting.has(row.id)), catalog: row.catalog ?? null, titles: own.map((s) => s.title) };
   });
 }
 
@@ -64,5 +66,5 @@ export async function getCourse(id: string, who: OwnerId = null): Promise<Course
     id: slides.id, courseId: slides.courseId, order: slides.order, sourceKind: slides.sourceKind, srcPath: slides.srcPath,
     status: slides.status, error: slides.error, title: slides.title, digest: slides.digest,
   }).from(slides).where(eq(slides.courseId, id)).orderBy(asc(slides.order));
-  return { course: asCourse(row), slides: list, ready: isReady(asCourse(row), list) };
+  return { course: asCourse(row), slides: list, ready: isReady(asCourse(row), list, await isIngesting(id)) };
 }

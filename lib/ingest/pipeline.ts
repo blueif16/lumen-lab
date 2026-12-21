@@ -1,11 +1,17 @@
-// From an upload to a course that can be studied. An upload is stored and gets its slide rows at once; the rest runs in
-// the background. Each course has one queue, so its files are handled strictly in the order they came.
-import { and, asc, eq, gt, inArray, isNull, lt, max, or } from "drizzle-orm";
-import { courses, db, first, maps, mapUnits, slides } from "../db";
+// From an upload to a course that can be studied. An upload is stored and gets its slide rows at once; the rest is a
+// Workflow run of the course (./flow.ts, lib/jobs/run.ts): one run per course at a time, which reads its slides in order, a
+// few in each step (each slide drawn in the headless browser, then its digest), and then writes the course's pack. Slides
+// added while it runs are read by that same run. The run holds a lease on the course while it works (`ingest:<course>`).
+import { and, asc, eq, gt, inArray, isNull, lt, max, or, sql } from "drizzle-orm";
+import { customAlphabet } from "nanoid";
+import { courses, db, first, leases, maps, mapUnits, slides } from "../db";
+import { dropLease, isLeased, takeLease } from "../db/shared";
 import { newId } from "../ids";
+import { launch, runsSettled } from "../jobs/run";
 import type { Digest } from "../types";
 import { withBrowser } from "./browser";
 import { busyWith, markBusy, nothingLeft, STALE_MS, takeOver } from "./busy";
+import { ingestRun } from "./flow";
 import { digestSlide, summarizeCourse } from "./digest";
 import { parseSrcPath, readStyleSample, readUpload, readUploadInfo, saveAsset, saveStyleSample, saveUpload, saveUploadInfo } from "./files";
 import { decodeHtml, findHtmlSlides, splitHtml, type Found } from "./html";
@@ -25,9 +31,6 @@ const STYLE_CANDIDATES = 6;
 /* ---------- state that outlives a module reload ---------- */
 
 interface State {
-  /** The end of each course's queue, and how much is in it. */
-  queues: Map<string, Promise<void>>;
-  waiting: Map<string, number>;
   uploads: Map<string, Promise<unknown>>;
   digests: number;
   line: (() => void)[];
@@ -35,29 +38,89 @@ interface State {
   resumedAt: number;
 }
 const g = globalThis as unknown as { __learneaseIngest?: State };
-const state: State = (g.__learneaseIngest ??= { queues: new Map(), waiting: new Map(), uploads: new Map(), digests: 0, line: [], resumedAt: 0 });
+const state: State = (g.__learneaseIngest ??= { uploads: new Map(), digests: 0, line: [], resumedAt: 0 });
 
-/**
- * Runs `work` after everything already queued for this course. When nothing else is waiting, the pack is brought up to date.
- * Meanwhile this server says it is busy with the course (lib/ingest/busy.ts).
- */
-function enqueue(courseId: string, work: () => Promise<void>) {
-  state.waiting.set(courseId, (state.waiting.get(courseId) ?? 0) + 1);
-  const run = (state.queues.get(courseId) ?? Promise.resolve()).then(() => busyWith(courseId, async () => {
-    try { await work(); } catch (e) { console.error(`[ingest] ${courseId}:`, e); }
-    const left = state.waiting.get(courseId)! - 1;
-    state.waiting.set(courseId, left);
-    if (left > 0) return;
-    try { await updatePack(courseId); } catch (e) { console.error(`[ingest] ${courseId}: the pack couldn't be updated:`, e); }
-    if (state.waiting.get(courseId) === 0) { state.waiting.delete(courseId); state.queues.delete(courseId); }
-  })).catch((e: unknown) => console.error(`[ingest] ${courseId}:`, e));
-  state.queues.set(courseId, run);
+/* ---------- the course's run ---------- */
+
+/** The lease a course's run holds while it works, renewed by its steps: a run that died lets go within RUN_LEASE_MS. */
+const runKey = (courseId: string) => `ingest:${courseId}`;
+const RUN_LEASE_MS = 60_000;
+/** One step reads at most this many slides, and starts no new file after TURN_MS. It writes the pack too when it has time. */
+const TURN_SLIDES = 10;
+const TURN_MS = 120_000;
+const newHolder = customAlphabet("0123456789abcdefghijkmnpqrstuvwxyz", 16);
+
+/** Starts the course's run, unless one is on it: that one reads the new slides too, before it lets go of the course. */
+export async function startIngest(courseId: string): Promise<void> {
+  const holder = newHolder();
+  if (!(await takeLease(runKey(courseId), RUN_LEASE_MS, holder))) return;
+  try {
+    await launch(ingestRun, [courseId, holder]);
+  } catch (e) {
+    // Left to resumeIngestion, which looks again once the course has been quiet for a while.
+    console.error(`[ingest] ${courseId}: its run couldn't be started:`, e);
+    await dropLease(runKey(courseId), holder);
+  }
 }
 
-export const isIngesting = (courseId: string) => state.waiting.has(courseId);
+/** Whether a run is reading the course's slides or writing its pack now: the course isn't ready until it's done. */
+export const isIngesting = (courseId: string) => isLeased(runKey(courseId));
+/** The same for several courses at once: those of `ids` that are being read. */
+export async function ingestingOf(ids: string[]): Promise<Set<string>> {
+  if (!ids.length) return new Set();
+  const held = await db.select({ key: leases.key }).from(leases)
+    .where(and(inArray(leases.key, ids.map(runKey)), sql`${leases.until} >= ${Date.now()}`));
+  return new Set(held.map((l) => l.key.slice("ingest:".length)));
+}
+
 /** For scripts and tests: waits until a course has nothing left to do. */
 export async function ingestionDone(courseId: string) {
-  while (state.queues.has(courseId)) await state.queues.get(courseId);
+  for (;;) {
+    await runsSettled();
+    if (!(await isIngesting(courseId))) return;
+    await new Promise((r) => setTimeout(r, 200));
+  }
+}
+
+const TO_DO = ["pending", "extracting", "digesting"] as const;
+const toDo = async (courseId: string) =>
+  !!(await first(db.select({ id: slides.id }).from(slides).where(and(eq(slides.courseId, courseId), inArray(slides.status, [...TO_DO]))).limit(1)));
+
+/**
+ * One step of the course's run: reads the next slides, and when none are left writes the pack and lets go of the course.
+ * "more": call it again. "lost": another run has the course (this one's lease ran out). A step tried again after a crash
+ * goes on from the slides' rows.
+ */
+export async function ingestTurn(courseId: string, holder: string): Promise<"more" | "done" | "lost"> {
+  const key = runKey(courseId);
+  if (!(await takeLease(key, RUN_LEASE_MS, holder))) return "lost";
+  const renew = setInterval(() => takeLease(key, RUN_LEASE_MS, holder).catch((e: unknown) => console.error(`[lease] ${key}:`, e)), RUN_LEASE_MS / 4);
+  renew.unref?.();
+  const work = await busyWith(courseId, async (): Promise<"more" | "pack"> => {
+    const started = Date.now();
+    try {
+      await readSome(courseId, started + TURN_MS);
+      if (await toDo(courseId)) return "more";
+      if (Date.now() - started > TURN_MS) return "more"; // the pack in a step of its own
+      try { await updatePack(courseId); } catch (e) { console.error(`[ingest] ${courseId}: the pack couldn't be updated:`, e); }
+      return "pack";
+    } finally {
+      clearInterval(renew);
+    }
+  });
+  if (work === "more") return "more";
+  await dropLease(key, holder);
+  // Slides added while it let go are read by the run that takes the course next: this one, unless another took it.
+  if (await toDo(courseId) && await takeLease(key, RUN_LEASE_MS, holder)) return "more";
+  return "done";
+}
+
+/** The course's run broke down for good: the slides it hadn't read say so, and the course is free for the next upload. */
+export async function ingestFailed(courseId: string, holder: string, reason: string) {
+  console.error(`[ingest] ${courseId}: the run stopped: ${reason}`);
+  await db.update(slides).set({ status: "failed", error: `the import stopped: ${reason}`.slice(0, 300) })
+    .where(and(eq(slides.courseId, courseId), inArray(slides.status, [...TO_DO])));
+  await dropLease(runKey(courseId), holder);
 }
 
 async function digestTurn<T>(work: () => Promise<T>): Promise<T> {
@@ -99,6 +162,12 @@ export function addUploads(courseId: string, files: UploadFile[]): Promise<Uploa
 }
 
 async function store(courseId: string, files: UploadFile[]): Promise<UploadResult> {
+  const result = await storeAll(courseId, files);
+  if (result.slideIds.length) await startIngest(courseId);
+  return result;
+}
+
+async function storeAll(courseId: string, files: UploadFile[]): Promise<UploadResult> {
   const result: UploadResult = { slideIds: [], skipped: [] };
   for (const { name, data, staged } of files) {
     try {
@@ -136,11 +205,10 @@ async function addSlides(courseId: string, kind: "pptx" | "html", data: Buffer, 
   // The course's row is held while its new slides take the next places, so two uploads at once don't share any.
   await db.transaction(async (tx) => {
     await tx.select({ id: courses.id }).from(courses).where(eq(courses.id, courseId)).for("update");
-    await markBusy(courseId, tx); // the new slides are this server's to read from the start
+    await markBusy(courseId, tx); // the new slides have someone to read them from the start: the run startIngest starts
     const last = (await first(tx.select({ n: max(slides.order) }).from(slides).where(eq(slides.courseId, courseId))))?.n ?? 0;
     await tx.insert(slides).values(parts.map(({ part, notes }, i) => ({ id: ids[i], courseId, order: last + i + 1, sourceKind: kind, srcPath: `${file}#${part}`, notes })));
   });
-  enqueue(courseId, () => readFile(courseId, file, ids));
   return ids;
 }
 
@@ -216,6 +284,7 @@ async function readHtml(_courseId: string, file: string, rows: SlideRow[], done:
   const deck = found.elements.length > 1;
   const byPart = new Map(rows.map((r) => [parseSrcPath(r.srcPath).slide, r]));
   for (const row of rows) await update(row.id, { status: "extracting" });
+  const only = new Set(rows.map((r) => parseSrcPath(r.srcPath).slide - 1));
   await withBrowser((browser) => splitHtml(browser, html, found, async (i, slide) => {
     const row = byPart.get(i + 1);
     if (!row) return;
@@ -227,7 +296,7 @@ async function readHtml(_courseId: string, file: string, rows: SlideRow[], done:
     } catch (e) {
       await fail(row, e);
     }
-  }));
+  }, undefined, only));
 }
 
 /* ---------- digests ---------- */
@@ -267,23 +336,53 @@ async function updatePack(courseId: string) {
   console.log(`[ingest] pack v${pack.version}: ${records.length} slides, about ${pack.tokenEstimate} tokens, ${((performance.now() - started) / 1000).toFixed(1)} s`);
 }
 
-/* ---------- work that was cut off ---------- */
+/* ---------- the slides a step reads ---------- */
 
 const RESUMED = "picked up again after a restart";
-const RESUME_EVERY_MS = 60_000;
-const DAY_MS = 24 * 3600_000;
-const STUCK = ["pending", "extracting", "digesting"] as const;
 
 /**
- * Slides whose reading was cut off (lib/ingest/busy.ts) are picked up again, once. If that is cut off too, they are marked
- * failed, so that one slide can't keep bringing a server down. A course whose work ended before its pack was written gets it
- * written. Each server looks at most once a minute, on a request that looks at a course. A course with a map being made is
- * left to resumeMaps (lib/roadmap/pipeline.ts), which picks up its slides too.
+ * Reads the course's next slides that aren't done, in order, a file at a time, up to TURN_SLIDES and starting no new file
+ * after `until`. A slide that is still being read or digested when a step starts was cut off (a step of a run, tried again
+ * after its function stopped, or a run that died): it is read again, once. If that is cut off too, it is marked failed, so
+ * that one slide can't keep bringing a server down.
+ */
+async function readSome(courseId: string, until: number) {
+  const rows = await db.select().from(slides).where(and(eq(slides.courseId, courseId), inArray(slides.status, [...TO_DO]))).orderBy(asc(slides.order));
+  const byFile = new Map<string, SlideRow[]>();
+  let taken = 0;
+  for (const row of rows) {
+    if (taken >= TURN_SLIDES) break;
+    if (row.status !== "pending") {
+      if (row.error === RESUMED) { await fail(row, "stopped twice while this slide was being read"); continue; }
+      await update(row.id, { error: RESUMED });
+    }
+    const { file } = parseSrcPath(row.srcPath);
+    byFile.set(file, [...(byFile.get(file) ?? []), row]);
+    taken++;
+  }
+  for (const [file, part] of byFile) {
+    if (Date.now() > until) return;
+    const [read, unread] = [part.filter((r) => r.status === "digesting" && r.html), part.filter((r) => !(r.status === "digesting" && r.html))];
+    if (unread.length) await readFile(courseId, file, unread.map((r) => r.id));
+    await Promise.all(read.map((r) => digest(r.id)));
+  }
+}
+
+/* ---------- work that was cut off ---------- */
+
+const RESUME_EVERY_MS = 60_000;
+const DAY_MS = 24 * 3600_000;
+
+/**
+ * The safety net under the runs: a course with slides not done, or whose work ended before its pack was written, that
+ * nobody has said they are busy with for STALE_MS (lib/ingest/busy.ts) and no run holds, gets a new run. Each server looks
+ * at most once a minute, on a request that looks at a course. A course with a map being made is left to resumeMaps
+ * (lib/roadmap/pipeline.ts), which picks up its slides too.
  */
 export async function resumeIngestion(now = Date.now()) {
   if (now - state.resumedAt < RESUME_EVERY_MS) return;
   state.resumedAt = now;
-  const stuck = await db.selectDistinct({ id: slides.courseId }).from(slides).where(inArray(slides.status, [...STUCK]));
+  const stuck = await db.selectDistinct({ id: slides.courseId }).from(slides).where(inArray(slides.status, [...TO_DO]));
   // Courses whose work ended (or was cut off) in the last day, and those from before anyone said: their pack may be missing.
   const quiet = await db.select({ id: courses.id }).from(courses)
     .where(or(isNull(courses.busyAt), and(gt(courses.busyAt, now - DAY_MS), lt(courses.busyAt, now - STALE_MS))));
@@ -292,32 +391,17 @@ export async function resumeIngestion(now = Date.now()) {
     ...(await db.selectDistinct({ id: mapUnits.courseId }).from(mapUnits).where(inArray(mapUnits.phase, ["making", "importing"]))).map((u) => u.id),
   ]);
   for (const id of new Set([...stuck, ...quiet].map((c) => c.id))) {
-    if (mapped.has(id) || isIngesting(id) || !(await takeOver(id, now))) continue;
+    if (mapped.has(id) || await isIngesting(id) || !(await takeOver(id, now))) continue;
     if (!(await resumeCourse(id))) await nothingLeft(id);
   }
 }
 
-/** Picks up a course's slides that were cut off, and its pack. Call it holding the course (takeOver). Says whether there was anything. */
+/** Starts a run for a course with slides not done, or ready slides its pack doesn't have yet. Says whether there was anything. */
 export async function resumeCourse(courseId: string): Promise<boolean> {
-  const stuck = await db.select().from(slides).where(and(eq(slides.courseId, courseId), inArray(slides.status, [...STUCK]))).orderBy(asc(slides.order));
-  const byFile = new Map<string, SlideRow[]>();
-  for (const row of stuck) {
-    if (row.error === RESUMED && row.status !== "pending") { await fail(row, "stopped twice while this slide was being read"); continue; }
-    await update(row.id, { error: RESUMED });
-    const { file } = parseSrcPath(row.srcPath);
-    byFile.set(file, [...(byFile.get(file) ?? []), row]);
+  if (!(await toDo(courseId))) {
+    const last = (await getPack(courseId))?.json.records.at(-1)?.order ?? 0;
+    if (!(await readySlides(courseId)).some((s) => s.order > last)) return false;
   }
-  for (const [file, rows] of byFile) {
-    const [read, unread] = [rows.filter((r) => r.status === "digesting" && r.html), rows.filter((r) => !(r.status === "digesting" && r.html))];
-    enqueue(courseId, async () => {
-      if (unread.length) await readFile(courseId, file, unread.map((r) => r.id));
-      await Promise.all(read.map((r) => digest(r.id)));
-    });
-  }
-  if (byFile.size) return true;
-  // Stopped after the last slide but before the pack was written.
-  const last = (await getPack(courseId))?.json.records.at(-1)?.order ?? 0;
-  if (!(await readySlides(courseId)).some((s) => s.order > last)) return false;
-  enqueue(courseId, async () => {});
+  await startIngest(courseId);
   return true;
 }

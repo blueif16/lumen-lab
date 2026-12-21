@@ -133,6 +133,8 @@ describe("after a restart", () => {
     await Promise.all(files.map((f, i) => storage().put(unitSlideKey(courseId, 1, i), f)));
     await setUnit(courseId, 1, { phase: "importing", startedAt: Date.now(), fromOrder: 1 });
     await addUploads(courseId, [{ name: "1.html", data: files[0] }]);
+    // Its import is a run of its own, which says the course is busy while it reads: the restart comes after it.
+    await ingestionDone(courseId);
     await restart();
     await finished(courseId);
     const unit = (await readMap(courseId))!.units[0];

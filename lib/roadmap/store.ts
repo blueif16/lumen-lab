@@ -138,5 +138,5 @@ export async function readMap(courseId: string): Promise<CourseMap | null> {
   if (!map) return null;
   const rows = await getUnitRows(courseId);
   const own = new Map((await db.select({ id: slides.id, status: slides.status }).from(slides).where(eq(slides.courseId, courseId))).map((s) => [s.id, s.status]));
-  return viewMap(map, rows, own, isIngesting(courseId));
+  return viewMap(map, rows, own, await isIngesting(courseId));
 }

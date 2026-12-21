@@ -331,6 +331,8 @@ async function fitToCanvas(browser: Browser, html: string, k: number | null): Pr
 /** `onSlide` is called for each slide as soon as it is done, in any order. A slide that can't be made is reported, not thrown. */
 export async function splitHtml(
   browser: Browser, original: string, found: Found, onSlide: (index: number, result: HtmlSlide | Error) => void | Promise<void>, parallel = 4,
+  /** The slides to make, by index: an import reads a long deck a few slides at a time (lib/ingest/pipeline.ts). All when left out. */
+  only?: ReadonlySet<number>,
 ): Promise<void> {
   const problems: string[] = [];
   const html = await inlineScripts(original, problems);
@@ -348,9 +350,11 @@ export async function splitHtml(
   }
 
   const walk = await walkDeck(browser, html, found);
+  const wanted = Array.from({ length: n }, (_, i) => i).filter((i) => !only || only.has(i));
   let next = 0;
   const worker = async () => {
-    for (let i = next++; i < n; i = next++) {
+    for (let k = next++; k < wanted.length; k = next++) {
+      const i = wanted[k];
       try {
         await onSlide(i, await makeSlide(browser, html, found, walk, i + 1, problems));
       } catch (e) {
@@ -358,7 +362,7 @@ export async function splitHtml(
       }
     }
   };
-  await Promise.all(Array.from({ length: Math.min(parallel, n) }, worker));
+  await Promise.all(Array.from({ length: Math.min(parallel, wanted.length) }, worker));
 }
 
 async function makeSlide(browser: Browser, html: string, found: Found, walk: Walk, k: number, shared: string[]): Promise<HtmlSlide> {
