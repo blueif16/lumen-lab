@@ -2,6 +2,7 @@ import { realpathSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import type { NextConfig } from "next";
+import { withWorkflow } from "workflow/next";
 import { fallbackFontFiles } from "./lib/ingest/fonts";
 
 /** A package's file by its real path, from the project root: pnpm keeps packages in node_modules/.pnpm, and a package that
@@ -36,6 +37,8 @@ const nextConfig: NextConfig = {
   outputFileTracingIncludes: {
     "/**": READ_AT_RUN_TIME,
     "/api/**": ["./public/lab-assets/**/*"], // our shared 3D models and their parts files (lib/assets/store.ts)
+    // The route the World runs workflow steps through (lib/jobs/run.ts): a board job lists the 3D models too.
+    "/.well-known/workflow/**": ["./public/lab-assets/**/*"],
     "/showcase": ["./tests/deck/mock-api.js"],
     ...Object.fromEntries(DRAWS.map((route) => [route, fallbackFontFiles()])),
   },
@@ -49,4 +52,6 @@ const nextConfig: NextConfig = {
   },
 };
 
-export default nextConfig;
+// withWorkflow compiles "use workflow" and "use step" (lib/jobs/run.ts) and adds the route the World runs them through,
+// /.well-known/workflow/v1/flow (generated under app/.well-known/, with its own .gitignore).
+export default withWorkflow(nextConfig);

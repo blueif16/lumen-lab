@@ -23,3 +23,7 @@ next-env.d.ts
 # coding agents: never in the repo
 CLAUDE.md
 .claude/
+
+# Workflow: the Local World's runs when a script runs one outside next dev (next dev keeps them in .next/workflow-data)
+.workflow-data/
+/.swc

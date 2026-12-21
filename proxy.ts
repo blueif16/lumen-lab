@@ -21,8 +21,9 @@ export function proxy(request: NextRequest) {
 export const config = {
   matcher: [
     // Not: Next's own files, files with an extension (public/, telemetry exports), the pictures inside slides (asked for by a
-    // frame with no origin of its own, so without our cookie), and sign-in, which sets the cookie itself.
-    "/((?!_next/static|_next/image|api/assets/|api/account/|.*\\.[A-Za-z0-9]+$).*)",
+    // frame with no origin of its own, so without our cookie), sign-in, which sets the cookie itself, and the route the
+    // Workflow World calls to run steps (lib/jobs/run.ts), which the proxy would break.
+    "/((?!_next/static|_next/image|api/assets/|api/account/|\\.well-known/workflow/|.*\\.[A-Za-z0-9]+$).*)",
     // They end like a file, so the line above leaves them out.
     "/api/telemetry.csv",
     "/api/telemetry.jsonl",

@@ -16,11 +16,13 @@ describe("the serverless Chromium", () => {
     expect(CHROMIUM_PACK_URL).toContain(`/v${version}/chromium-v${version}-pack.`);
   });
 
-  it("has every fallback font it names, and the routes that draw carry them", () => {
+  it("has every fallback font it names, and the routes that draw carry them", async () => {
     for (const { dir, files } of FALLBACK_FONTS) for (const f of files) {
       expect(fs.globSync(path.join(root, "node_modules", dir, f)), `${dir}/${f}`).not.toHaveLength(0);
     }
-    const includes = nextConfig.outputFileTracingIncludes ?? {};
+    // withWorkflow wraps the config in a function of Next's phase; as `next start` asks for it, it builds nothing.
+    const config = typeof nextConfig === "function" ? await nextConfig("phase-production-server", { defaultConfig: {} }) : nextConfig;
+    const includes = config.outputFileTracingIncludes ?? {};
     for (const route of ["/api/courses/*/uploads", "/api/slides/*/still", "/api/sessions/*/pictures", "/api/courses/*/units/*", "/api/maps"]) {
       expect(includes[route], route).toEqual(expect.arrayContaining(fallbackFontFiles()));
     }

@@ -425,9 +425,13 @@ export const boardJobs = lumen.table(
     logLength: integer("log_length"),
     systemHash: text("system_hash"),
     error: text("error"),
-    /** The request working on it now, and when it started waiting for a place among the board's jobs. */
+    /** The run working on it now, and when it started waiting for a place among the board's jobs. */
     runner: text("runner"),
     queuedAt: ms("queued_at"),
+    /** That run's Workflow run id (lib/jobs/run.ts), to ask the World whether it is still going. */
+    runId: text("run_id"),
+    /** What the call has written so far, for the page's card: the title, and a lab's controls (or questions, or cards). */
+    parts: json("parts").$type<{ title?: string; controls?: string[] }>(),
     createdAt: ms("created_at").notNull(),
     /** Also the runner's heartbeat: a run that hasn't touched it for a while is gone. */
     updatedAt: ms("updated_at").notNull(),

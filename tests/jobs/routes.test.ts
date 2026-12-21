@@ -1,5 +1,6 @@
 // POST /api/boards/:id/jobs/:jobId through its real handler, as the page uses it: the owner's only, {brief} or {error},
-// and an SSE of JobStreamEvent that ends with done.
+// and an SSE of JobStreamEvent that ends with done. The job's run (lib/agents/board-job-flow.ts) runs here in-process, as a
+// workflow does where the directives aren't compiled (lib/jobs/run.ts), and the stream follows its row.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -70,7 +71,8 @@ describe("their own board", () => {
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toMatch(/^text\/event-stream/);
     const seen = await sse(res);
-    expect(seen.map((e) => (e.type === "progress" ? `progress ${e.job.state} ${e.job.stage}` : e.type))).toEqual([
+    // The stream follows the job's row, which says "waiting" until its run has a place.
+    expect(seen.map((e) => (e.type === "progress" ? `progress ${e.job.state} ${e.job.stage}` : e.type)).filter((e) => e !== "progress waiting null")).toEqual([
       "progress writing null", "progress writing title", "progress writing controls", "progress writing controls", "progress writing drawing", "widget", "done",
     ]);
     expect(seen.at(-2)).toEqual({ type: "widget", id: "lab1", widget: spec(lab()) });

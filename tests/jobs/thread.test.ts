@@ -34,7 +34,8 @@ const store = await import("../../lib/board/store");
 const { readLog } = await import("../../lib/board/log");
 const { db, boardJobs } = await import("../../lib/db");
 const { startTurn, BOARD_SCHEMA } = await import("../../lib/agents/board");
-const { finishing, finishWidget, startJob, jobSchema, jobTiming, NO_JOB, NOT_A_JOB, NOTHING_TO_REPAIR } = await import("../../lib/agents/board-job");
+const { finishing, finishWidget, startJob, jobSchema, jobTiming, writeRound, JOB_FAILED, NO_JOB, NOT_A_JOB, NOTHING_TO_REPAIR } = await import("../../lib/agents/board-job");
+const { runsSettled } = await import("../../lib/jobs/run");
 const { runImageJob } = await import("../../lib/images/job");
 const { boardSystem, getBoardMd } = await import("../../lib/prompts/board");
 const { BOARD_ITEMS } = await import("../../lib/board/types");
@@ -112,7 +113,8 @@ describe("a job", () => {
 
   it("writes the widget in one call, with its progress as it comes: the title, the controls, then drawing", async () => {
     const seen = await runJob("lab1", { brief: await briefOf("lab1") });
-    const progress = seen.flatMap((e) => (e.type === "progress" ? [[e.job.state, e.job.stage, e.title ?? null, e.controls ?? null]] : []));
+    // The page follows the job's row, which says "waiting" until the run has its place.
+    const progress = seen.flatMap((e) => (e.type === "progress" && e.job.state === "writing" ? [[e.job.state, e.job.stage, e.title ?? null, e.controls ?? null]] : []));
     expect(progress).toEqual([
       ["writing", null, null, null],
       ["writing", "title", "Chunks and the arm", null],
@@ -163,7 +165,7 @@ describe("a job", () => {
     expect(calls).toHaveLength(2);
     expect(calls[1].user.startsWith(calls[0].user)).toBe(true);
     expect(calls[1].user.slice(calls[0].user.length)).toBe(`\n\nYour reply was:\n${lab("Broken", { broken: true })}\n\nIt didn't pass the check: data.broken: no such field\n\nWrite the whole widget again with these fixed.`);
-    expect(seen.filter((e) => e.type === "progress" && e.job.stage === null).map((e) => (e as { job: { attempts: number } }).job.attempts)).toEqual([1, 2]);
+    expect(seen.filter((e) => e.type === "progress" && e.job.state === "writing" && e.job.stage === null).map((e) => (e as { job: { attempts: number } }).job.attempts)).toEqual([1, 2]);
     expect(seen.slice(-2)).toEqual([
       { type: "failed", id: "lab1", error: "it couldn't write the widget in two tries: data.broken: no such field" },
       { type: "done", id: "lab1" },
@@ -190,6 +192,8 @@ describe("a job", () => {
 
   it("is finished and saved when the page has gone", async () => {
     await (await startJob(boardId, "lab1", { brief: await briefOf("lab1") }))(() => { throw new Error("closed"); });
+    // The page stopped following at once; the run goes on without it.
+    await runsSettled();
     expect(await store.thingOn(boardId, "lab1")).toMatchObject({ item: { widget: { title: "Chunks and the arm" } }, job: { state: "ready" } });
   });
 
@@ -230,7 +234,7 @@ describe("between the check and the page", () => {
     };
     try {
       const seen = await runJob("lab1", { brief: "A slider." });
-      expect(seen.slice(-3)).toEqual([
+      expect(seen.slice(-3)).toMatchObject([
         { type: "progress", id: "lab1", job: { state: "writing", stage: "drawing", attempts: 1 } },
         { type: "widget", id: "lab1", widget: { ...spec(lab()), title: "Made" } },
         { type: "done", id: "lab1" },
@@ -501,7 +505,7 @@ describe("jobs on one board", () => {
     gates.get("b")!.open();
     await until(() => jobCalls().length === 4);
     expect(jobCalls().map(jobOf)).toContain("d");
-    expect(seen.get("d")!.at(-1)).toMatchObject({ type: "progress", job: { state: "writing" } });
+    await until(() => (seen.get("d")!.at(-1) as { job?: { state: string } }).job?.state === "writing");
     for (const g of gates.values()) g.open();
     await Promise.all(runs);
     expect([...seen.values()].map((s) => s.at(-1))).toEqual(["a", "b", "c", "d"].map((id) => ({ type: "done", id })));
@@ -528,6 +532,80 @@ describe("jobs on one board", () => {
     const [a, b] = await Promise.all([first, second]);
     expect(jobCalls()).toHaveLength(1);
     expect(b.slice(-2)).toEqual(a.slice(-2));
+  });
+});
+
+describe("its run", () => {
+  const brief = "A slider for the chunk length.";
+  const at = () => and(eq(boardJobs.boardId, boardId), eq(boardJobs.id, "lab1"));
+  beforeEach(async () => {
+    fake.script.board = both(() => reply(say("A lab."), job("lab1", "Chunks", "lab", brief)), () => lab());
+    await runTurn(turn("show me"));
+  });
+
+  it("is a round tried again after a crash with the same thread, not the run's message twice", async () => {
+    silent();
+    await db.update(boardJobs).set({ runner: "r1", state: "waiting", written: brief, queuedAt: Date.now(), updatedAt: Date.now() }).where(at());
+    const r = { boardId, id: "lab1", runner: "r1" };
+    // The model is busy after the run's message was saved: the step throws, for the World to try it again.
+    fake.script.board = () => Object.assign(new Error("busy"), { status: 503 });
+    await expect(writeRound(r, { brief }, 1, 0)).rejects.toThrow("the model answered 503");
+    expect((await store.jobOn(boardId, "lab1"))!.thread).toHaveLength(1);
+    fake.script.board = () => lab();
+    expect(await writeRound(r, { brief }, 1, 0)).toEqual({ next: "end" });
+    const [first, again] = jobCalls();
+    expect(again.user).toBe(first.user);
+    expect((await store.jobOn(boardId, "lab1"))!.thread.map((m) => m.role)).toEqual(["user", "assistant"]);
+    expect(await store.jobOn(boardId, "lab1")).toMatchObject({ state: "ready", runner: null, calls: 2 });
+  });
+
+  it("that breaks down for good leaves the job failed, and he hears it stopped", async () => {
+    silent();
+    fake.script.board = (o) => (isJob(o) ? Object.assign(new Error("busy"), { status: 503 }) : reply(say("x")));
+    const seen = await runJob("lab1", { brief });
+    expect(seen.slice(-2)).toEqual([{ type: "failed", id: "lab1", error: JOB_FAILED }, { type: "done", id: "lab1" }]);
+    expect(await store.jobOn(boardId, "lab1")).toMatchObject({ state: "failed", runner: null, error: JOB_FAILED });
+    expect(await readLog(boardId)).toMatch(/- The job for lab1 failed: it stopped before it was done\n$/);
+  });
+
+  it("that is over without touching the job again is found by the page that follows it, which marks the job failed", async () => {
+    silent();
+    // A run that holds the job and is gone: the World knows no such run any more.
+    await db.update(boardJobs).set({ runner: "dead", runId: "inline_dead", state: "writing", written: brief, updatedAt: Date.now() }).where(at());
+    const before = { ...store.jobLeases }, checkMs = jobTiming.checkMs;
+    store.jobLeases.writingMs = 50;
+    jobTiming.checkMs = 0;
+    try {
+      const seen = await runJob("lab1", { brief });
+      expect(seen.slice(-2)).toEqual([{ type: "failed", id: "lab1", error: JOB_FAILED }, { type: "done", id: "lab1" }]);
+      expect(jobCalls()).toHaveLength(0);
+      expect(await store.jobOn(boardId, "lab1")).toMatchObject({ state: "failed", runner: null });
+      expect(await readLog(boardId)).toMatch(/- The job for lab1 failed: it stopped before it was done\n$/);
+      // Asked again, a new run writes it.
+      expect((await runJob("lab1", { brief })).at(-2)).toMatchObject({ type: "widget" });
+    } finally {
+      Object.assign(store.jobLeases, before);
+      jobTiming.checkMs = checkMs;
+    }
+  });
+
+  it("is followed for followMs at most, and then the stream ends without done, for the page to ask again", async () => {
+    const held = gate();
+    fake.script.board = both(() => reply(say("x")), async () => { await held.opened; return lab(); });
+    const followMs = jobTiming.followMs;
+    jobTiming.followMs = 50;
+    try {
+      const first = await runJob("lab1", { brief });
+      expect(first.map((e) => e.type)).not.toContain("done");
+      jobTiming.followMs = followMs;
+      const again = runJob("lab1", {});
+      held.open();
+      expect((await again).slice(-2)).toEqual([{ type: "widget", id: "lab1", widget: spec(lab()) }, { type: "done", id: "lab1" }]);
+      expect(jobCalls()).toHaveLength(1);
+    } finally {
+      jobTiming.followMs = followMs;
+      held.open();
+    }
   });
 });
 

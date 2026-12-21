@@ -3,7 +3,7 @@
 import { and, asc, eq, gt, isNull, sql } from "drizzle-orm";
 import { customAlphabet } from "nanoid";
 import { canSee, type OwnerId } from "../account/owner";
-import { boardJobs, boards, boardSaid, boardThings, db, first, nodes, sessions } from "../db";
+import { boardJobs, boards, boardSaid, boardThings, db, first, nodes, sessions, type Executor } from "../db";
 import { oneLine } from "../prompts/build";
 import { appendPath, HttpError } from "../sessions";
 import { offersOf } from "../widgets/offers";
@@ -208,8 +208,12 @@ async function jobThing(boardId: string, item: Extract<StreamItem, { type: "job"
   return { type: "widget", id: item.id, place: item.place, widget: { kind: item.kind, title: item.title, data: {} } };
 }
 
-/** How long a run may go without touching its job before it counts as gone: while waiting for a place, and while writing. */
-export const jobLeases = { waitingMs: 6_000, writingMs: 20_000 };
+/**
+ * How long a run may go without touching its job before it counts as gone: while waiting for a place, and while writing. A
+ * job's run is a Workflow run (lib/agents/board-job-flow.ts) whose steps touch it while they work; between the page's request
+ * and its first step, and between two steps, the World's queue hands it on, which can take a few seconds on Vercel.
+ */
+export const jobLeases = { waitingMs: 30_000, writingMs: 30_000 };
 
 /** Whether a request is working on this job now. */
 export function isActive(job: Pick<JobRow, "runner" | "state" | "updatedAt">, now = Date.now()): boolean {
@@ -219,12 +223,15 @@ export function isActive(job: Pick<JobRow, "runner" | "state" | "updatedAt">, no
   return false;
 }
 
-/** A widget is written and checked, or made: it takes the place of what was there, and the frame says when it's ready. */
-export async function putWidget(boardId: string, id: string, widget: WidgetSpec): Promise<boolean> {
-  const there = await thingOn(boardId, id);
+/**
+ * A widget is written and checked, or made: it takes the place of what was there, and the frame says when it's ready.
+ * `ex`: a transaction it is part of, which then holds the thing's row until it ends.
+ */
+export async function putWidget(boardId: string, id: string, widget: WidgetSpec, ex: Executor = db): Promise<boolean> {
+  const at = and(eq(boardThings.boardId, boardId), eq(boardThings.id, id), eq(boardThings.removed, 0));
+  const [there] = await ex.select({ item: boardThings.item }).from(boardThings).where(at).limit(1).for("update");
   if (there?.item.type !== "widget") return false;
-  await db.update(boardThings).set({ item: { ...there.item, widget }, status: "building", error: null, updatedAt: Date.now() })
-    .where(and(eq(boardThings.boardId, boardId), eq(boardThings.id, id)));
+  await ex.update(boardThings).set({ item: { ...there.item, widget }, status: "building", error: null, updatedAt: Date.now() }).where(at);
   return true;
 }
 
