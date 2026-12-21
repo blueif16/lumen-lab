@@ -7,7 +7,7 @@ import { appendLog, brokeOffLine, changedLine, inputLine, readLog, rejectedLine 
 import {
   applyEvents, getBoard, nextTurn, saveItem, selectionOn, thingOn, thingsOn, unheardBefore,
 } from "../board/store";
-import { boardItemSchema, BOARD_COLUMNS, type BoardStreamEvent, type BoardTurn, type Place, type StreamItem, type WrittenItem } from "../board/types";
+import { boardItemSchema, BOARD_COLUMNS, BOARD_ITEMS, type BoardStreamEvent, type BoardTurn, type Place, type StreamItem, type WrittenItem } from "../board/types";
 import { db, nodes } from "../db";
 import { callModel } from "../fireworks";
 import { getPrefs, ownerOfSession } from "../prefs";
@@ -29,7 +29,11 @@ function shapeOnly(schema: unknown): unknown {
   const LIMITS = new Set(["minLength", "maxLength", "pattern", "minimum", "maximum", "minItems", "maxItems", "propertyNames", "format"]);
   return Object.fromEntries(Object.entries(schema).filter(([k]) => !LIMITS.has(k)).map(([k, v]) => [k === "oneOf" ? "anyOf" : k, shapeOnly(v)]));
 }
-export const BOARD_SCHEMA = shapeOnly(z.toJSONSchema(z.object({ items: z.array(boardItemSchema) }))) as Record<string, unknown>;
+/** Only the items he may write now (BOARD_ITEMS): the others are in the contract for step 2 and not offered yet. */
+const offered = boardItemSchema.options.filter((o) => BOARD_ITEMS.includes(o.shape.type.value));
+export const BOARD_SCHEMA = shapeOnly(
+  z.toJSONSchema(z.object({ items: z.array(z.union(offered as unknown as [z.ZodType, ...z.ZodType[]])) })),
+) as Record<string, unknown>;
 
 /* ---------- checking an item ---------- */
 
@@ -43,6 +47,7 @@ export function readItem(raw: unknown, boardId: string): { item: WrittenItem; ch
   };
   const parsed = boardItemSchema.safeParse(raw);
   if (!parsed.success) return `${name(raw)}: ${parsed.error.issues.map((i) => `${i.path.join(".") || "it"} ${i.message}`).join("; ")}`;
+  if (!BOARD_ITEMS.includes(parsed.data.type)) return `${name(raw)}: there is no item "${parsed.data.type}" yet`;
   let item = parsed.data;
   const changed: string[] = [];
   const there = (id: string) => thingOn(boardId, id);
