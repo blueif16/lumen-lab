@@ -17,11 +17,15 @@ const FILL: Record<string, string> = {
   shelf: `INSERT INTO "shelf" ("user_id", "course_id", "added_at") SELECT NULL, "id", "created_at" FROM "courses" WHERE "catalog" IS NOT NULL`,
 };
 
-function open() {
+function connect() {
   fs.mkdirSync(DATA_DIR, { recursive: true });
   const sqlite = new Database(path.join(DATA_DIR, "learnease.db"));
   sqlite.pragma("journal_mode = WAL");
-  // Prototype setup: create missing tables, columns and indexes from schema.ts, no migration files.
+  return sqlite;
+}
+
+/** Prototype setup: create missing tables, columns and indexes from schema.ts, no migration files. */
+function shape(sqlite: Database.Database) {
   for (const table of Object.values(schema) as SQLiteTable[]) {
     const name = getTableName(table);
     const config = getTableConfig(table);
@@ -43,10 +47,13 @@ function open() {
     }
     if (isNew && FILL[name]) sqlite.exec(FILL[name]);
   }
-  return drizzle(sqlite, { schema });
 }
 
-// One connection across Next.js hot reloads.
-const g = globalThis as unknown as { __learneaseDb?: ReturnType<typeof open> };
-export const db = (g.__learneaseDb ??= open());
+// One connection across Next.js hot reloads, but its shape is checked on every load: a reload after schema.ts changed (a
+// merge that adds a table or a column) makes them on the open database, which before kept its old shape until the server
+// restarted (Dec 20: /library answered 500, "no such table: library"). With nothing missing it changes nothing.
+const g = globalThis as unknown as { __learneaseSqlite?: Database.Database };
+const sqlite = (g.__learneaseSqlite ??= connect());
+shape(sqlite);
+export const db = drizzle(sqlite, { schema });
 export * from "./schema";
