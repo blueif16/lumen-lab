@@ -7,7 +7,7 @@ export const cell = (col: number, row: number, w = 12, h: number | null = null):
 
 export const say = (text: string, at: string | null = null) => ({ type: "say", text, at, face: "attentive" });
 export const write = (id: string, text: string, place: Place = next(), kind = "text") => ({ type: "write", id, place, kind, text });
-export const widget = (id: string, title: string, data: Record<string, unknown> = { cards: [{ front: "a", back: "b" }] }, place: Place = next(6, 8)) =>
+export const widget = (id: string, title: string, data: Record<string, unknown> = { cards: [{ front: "a", back: "b" }, { front: "c", back: "d" }] }, place: Place = next(6, 8)) =>
   ({ type: "widget", id, place, widget: { kind: "flashcards", title, data } });
 
 export const reply = (...items: unknown[]) => JSON.stringify({ items });

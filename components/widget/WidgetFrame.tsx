@@ -118,6 +118,11 @@ function Frame({ spec, tokens, interactive, origin, hidden, onEvent }: {
       if (interactive) onEvent(m);
       return;
     }
+    // Step 2 (lane interface): state, mark and parts go straight to the page and don't change ready or failed.
+    if (m.type !== "ready" && m.type !== "failed") {
+      onEvent(m);
+      return;
+    }
     // Ready once, failed once, and nothing after failed: a widget that broke while they played with it stays broken.
     if (said.current === "failed" || (m.type === "ready" && said.current === "ready")) return;
     said.current = m.type;
