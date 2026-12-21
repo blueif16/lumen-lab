@@ -103,7 +103,7 @@
   let size = 1;
   let sized = false;
   const wholes = [];
-  const parts = [];
+  const scrollers = [];
   const overflows = (els) => els.some((el) => el.isConnected && (el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1));
   const setPx = (px) => { root.style.fontSize = `${px}px`; };
   /**
@@ -129,7 +129,7 @@
   function bestPx() {
     const own = P.clamp(Math.min((innerWidth * scale) / 40, (innerHeight * scale) / 24), 15, 19) / scale;
     if (!wholes.length || !innerWidth || !innerHeight) return own * size;
-    const want = largest([...wholes, ...parts], own) * size;
+    const want = largest([...wholes, ...scrollers], own) * size;
     return size > 1 ? largest(wholes, want) : want;
   }
   const GLIDE_MS = 300;
@@ -391,7 +391,7 @@
      */
     fit: (whole, ...more) => {
       wholes.push(...[whole].flat().filter((el) => el instanceof Element));
-      parts.push(...more.filter((el) => el instanceof Element));
+      scrollers.push(...more.filter((el) => el instanceof Element));
       fitType();
     },
   };
