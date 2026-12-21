@@ -154,10 +154,12 @@ describe("the limits", () => {
 describe("a web picture", () => {
   const ctx = { sessionId: "s_web", boardId: "b_w" };
   const web = (data: Record<string, unknown>): WidgetSpec => ({ kind: "image", title: "Heart valves", data: { source: "web", alt: "The heart's four valves.", ...data } });
-  /** Exa, answering every search with the same pages. */
+  /** Exa, answering every search with the same pages, and every picture's address. */
   const fakeExa = (results: unknown[]) => {
     const asked: string[] = [];
-    vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+    vi.stubGlobal("fetch", async (url: string | URL, init: RequestInit) => {
+      // The pictures it found answer as pictures.
+      if (url.toString() !== "https://api.exa.ai/search") return new Response(null, { headers: { "content-type": "image/jpeg" } });
       asked.push(`${url} ${JSON.parse(String(init.body)).query}`);
       return Response.json({ results });
     });
@@ -168,7 +170,7 @@ describe("a web picture", () => {
   afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 
   it("gets the address of what a search found, and its page, and keeps no copy", async () => {
-    const asked = fakeExa([{ title: "Heart valves", url: "https://medline.example/9380.htm", image: "https://medline.example/share_ency_3.jpg",
+    const asked = fakeExa([{ title: "Heart valves: MedlinePlus Medical Encyclopedia Image", url: "https://medline.example/9380.htm", image: "https://medline.example/share_ency_3.jpg",
       extras: { richImageLinks: [{ url: "https://medline.example/fullsize/9380.jpg", alt: "Heart valves" }] } }]);
     const rows = db.select().from(images).all().length;
     const stages: string[] = [];

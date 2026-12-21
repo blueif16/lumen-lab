@@ -1,6 +1,7 @@
-// Web search and the web picture pick, with no network: what is sent to Exa, what comes back, and which picture is taken.
+// Web search and the web picture pick, with no network: what is sent to Exa, what comes back, which picture is taken, and
+// that it is one that loads.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { altMatches, pickPicture, usable } from "@/lib/images/web";
+import { altMatches, findOnWeb, loads, rankPictures, usable } from "@/lib/images/web";
 import { webSearch, WebSearchError, type WebResult } from "@/lib/web/search";
 
 beforeEach(() => { vi.stubEnv("EXA_API_KEY", "exa-test-key"); });
@@ -55,6 +56,7 @@ describe("webSearch", () => {
   });
 });
 
+const pickPicture = (query: string, results: WebResult[]) => rankPictures(query, results)[0] ?? null;
 const page = (url: string, image: string | null, images: { url: string; alt: string }[] = [], title = "A page"): WebResult =>
   ({ title, url, image, images, highlights: [] });
 
@@ -75,6 +77,16 @@ describe("the pick", () => {
     expect(altMatches("the of", "the of")).toBe(false);
   });
 
+  it("doesn't count an alt that only repeats the page's title", () => {
+    const pick = pickPicture("robot arm gripper", [
+      page("https://ur.example/blog", null, [
+        { url: "https://ur.example/hero-45.jpg", alt: "Robot Grippers Explained" },
+        { url: "https://ur.example/cobot.jpg", alt: "Two robot arms with servo-electric grippers" },
+      ], "Robot Grippers Explained"),
+    ]);
+    expect(pick?.url).toBe("https://ur.example/cobot.jpg");
+  });
+
   it("uses the file name when the page gives no alt", () => {
     const pick = pickPicture("robot gripper", [page("https://a.example/1", null, [{ url: "https://cdn.a.example/x/robot-gripper-2f.jpg", alt: "" }])]);
     expect(pick?.why).toMatch(/file name/);
@@ -93,7 +105,7 @@ describe("the pick", () => {
       "https://x.example/static/logo.png", "https://x.example/favicon.ico", "https://x.example/a/diagram.svg", "https://x.example/img/icons/heart.png",
       "https://www.mayoclinic.org/images/socialmedia-metadata/mc_opengraph_600x315.jpg", "https://medlineplus.gov/images/share_ency_3.jpg",
       "https://upload.wikimedia.org/wikipedia/commons/thumb/a/ab/Heart.jpg/120px-Heart.jpg", "https://x.example/wp-content/heart-150x150.jpg",
-      "https://x.example/tmcd_3btn_130x235_v7.gif", "https://x.example/heart.jpg?w=100", "http://x.example/heart.jpg", "not a url",
+      "https://x.example/tmcd_3btn_130x235_v7.gif", "https://ieeexplore.ieee.org/mediastore/IEEE/content/media/1/2/3/kawah1-3609980-small.gif", "https://x.example/heart.jpg?w=100", "http://x.example/heart.jpg", "not a url",
     ]) expect(usable(url), url).toBe(false);
     for (const url of [
       "https://upload.wikimedia.org/wikipedia/commons/thumb/a/ab/Heart.jpg/1280px-Heart.jpg", "https://x.example/heart-1024x768.jpg",
@@ -103,5 +115,45 @@ describe("the pick", () => {
 
   it("is nothing when nothing is usable", () => {
     expect(pickPicture("heart", [page("https://a.example/1", "https://a.example/logo.png")])).toBeNull();
+  });
+});
+
+describe("only a picture that loads", () => {
+  const picture = () => new Response(null, { headers: { "content-type": "image/jpeg" } });
+
+  it("is one that answers with a picture, following redirects that stay public", async () => {
+    const asked: string[] = [];
+    vi.stubGlobal("fetch", async (u: URL, init: RequestInit) => {
+      asked.push(u.toString());
+      expect(init.redirect).toBe("manual");
+      if (u.hostname === "a.example") return new Response(null, { status: 302, headers: { location: "https://cdn.example/a.jpg" } });
+      if (u.hostname === "b.example") return new Response(null, { status: 302, headers: { location: "https://127.0.0.1/a.jpg" } });
+      if (u.hostname === "page.example") return new Response("<html>", { headers: { "content-type": "text/html" } });
+      if (u.hostname === "gone.example") return new Response(null, { status: 404 });
+      return picture();
+    });
+    expect(await loads("https://a.example/a.jpg")).toBe(true);
+    expect(await loads("https://b.example/a.jpg")).toBe(false);
+    expect(await loads("https://page.example/a")).toBe(false);
+    expect(await loads("https://gone.example/a.jpg")).toBe(false);
+    for (const url of ["http://c.example/a.jpg", "https://localhost/a.jpg", "https://10.0.0.1/a.jpg", "https://[::1]/a.jpg", "https://metadata.internal/a.jpg"]) {
+      expect(await loads(url), url).toBe(false);
+    }
+    expect(asked.some((u) => /127\.0\.0\.1|localhost|10\.0\.0\.1|::1|internal|c\.example/.test(u))).toBe(false);
+  });
+
+  it("takes the next best when the best doesn't load", async () => {
+    vi.stubGlobal("fetch", async (u: string | URL) => {
+      const url = u.toString();
+      if (url === "https://api.exa.ai/search") return Response.json({ results: [{
+        title: "Heart valves: MedlinePlus Medical Encyclopedia Image", url: "https://mirror.example/9380.htm", image: null,
+        extras: { richImageLinks: [{ url: "https://mirror.example/9380.jpg", alt: "Heart valves" }] },
+      }, { title: "Heart", url: "https://b.example/heart", image: "https://b.example/heart-valves.jpg" }] });
+      if (url.startsWith("https://mirror.example/")) throw new TypeError("fetch failed");
+      return picture();
+    });
+    const found = await findOnWeb("heart valves");
+    expect(found).toMatchObject({ url: "https://b.example/heart-valves.jpg", link: "https://b.example/heart" });
+    expect(found.tried.map((t) => t.loads)).toEqual([false, true]);
   });
 });

@@ -29,7 +29,8 @@ async function one(spec: WidgetSpec): Promise<string[]> {
         out.push(`    ${i + 1}. ${r.title.slice(0, 70)}  ${r.url}`);
         out.push(`       og: ${r.image ?? "-"}  pictures: ${r.images.length} (${r.images.filter((p) => p.alt).length} with alt)`);
       }
-      out.push(`  picked: ${found.url}\n    from ${found.link}\n    because: ${found.why}`);
+      for (const t of found.tried) out.push(`    ${t.loads ? "loads " : "FAILS "} ${t.url.slice(0, 110)}  (${t.why})`);
+      out.push(`  picked (${Date.now() - start} ms with the checks): ${found.url}\n    from ${found.link}\n    because: ${found.why}`);
     }
     const s2 = Date.now();
     const made = await resolveImage(spec, { sessionId, boardId: DEV_BOARD });

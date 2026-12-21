@@ -10,7 +10,14 @@ const [base = "http://localhost:3127", out = "/tmp/image-shots"] = process.argv.
 mkdirSync(out, { recursive: true });
 const browser = await chromium.launch();
 try {
-  const page = await browser.newPage({ viewport: { width: 1320, height: 1000 } });
+  // As a person's Chrome: some picture hosts (Mayo Clinic's Akamai, Dec 20) refuse a browser that says it is headless, in
+  // its user agent or its client hints, and answer a person's Chrome. Seen: the same picture fails with ERR_BLOCKED_BY_ORB
+  // headless and loads at 632x734 with these two.
+  const page = await browser.newPage({
+    viewport: { width: 1320, height: 1000 },
+    userAgent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+    extraHTTPHeaders: { "sec-ch-ua": '"Google Chrome";v="131", "Chromium";v="131", "Not_A Brand";v="24"' },
+  });
   await page.goto(`${base}/dev/images`, { waitUntil: "networkidle", timeout: 300_000 });
   await page.waitForFunction(() => [...document.querySelectorAll("[data-dev-image]")].every((el) => /ready|failed/.test(el.querySelector("[data-events]")?.textContent ?? "")),
     null, { timeout: 120_000 });
