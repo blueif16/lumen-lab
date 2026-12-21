@@ -1,0 +1,862 @@
+[
+  {
+    "round": 1,
+    "topic": "For a course on vision-language-action models: a robot arm with a base that turns, a shoulder, an elbow and a wrist, and a two-finger gripper. A slider per joint and one that opens the gripper, a target cube on the table, and readouts of the joint angles and how far the gripper is from the cube.",
+    "raw": "{\"kind\":\"lab\",\"title\":\"Robot arm: joints, gripper and distance to the target\",\"data\":{\"stage\":\"3d\",\"controls\":[{\"type\":\"slider\",\"id\":\"base\",\"label\":\"Base turn\",\"min\":-180,\"max\":180,\"step\":1,\"value\":0,\"unit\":\"°\"},{\"type\":\"slider\",\"id\":\"shoulder\",\"label\":\"Shoulder\",\"min\":-90,\"max\":90,\"step\":1,\"value\":35,\"unit\":\"°\"},{\"type\":\"slider\",\"id\":\"elbow\",\"label\":\"Elbow\",\"min\":-120,\"max\":120,\"step\":1,\"value\":-55,\"unit\":\"°\"},{\"type\":\"slider\",\"id\":\"wrist\",\"label\":\"Wrist\",\"min\":-90,\"max\":90,\"step\":1,\"value\":20,\"unit\":\"°\"},{\"type\":\"slider\",\"id\":\"grip\",\"label\":\"Gripper opening\",\"min\":0,\"max\":100,\"step\":1,\"value\":45,\"unit\":\"%\"},{\"type\":\"button\",\"id\":\"home\",\"label\":\"Home pose\"}],\"readouts\":[{\"id\":\"base\",\"label\":\"Base angle\",\"unit\":\"°\",\"digits\":0},{\"id\":\"shoulder\",\"label\":\"Shoulder angle\",\"unit\":\"°\",\"digits\":0},{\"id\":\"elbow\",\"label\":\"Elbow angle\",\"unit\":\"°\",\"digits\":0},{\"id\":\"wrist\",\"label\":\"Wrist angle\",\"unit\":\"°\",\"digits\":0},{\"id\":\"grip\",\"label\":\"Gripper opening\",\"unit\":\"%\",\"digits\":0},{\"id\":\"dist\",\"label\":\"Gripper to cube\",\"unit\":\"m\",\"digits\":2}],\"script\":\"const table = box([2.4, 0.08, 1.8], { at: [0, -0.04, 0], round: 0.02, color: 'muted' });\\nconst base = group({ at: [0, 0, 0] });\\nconst pedestal = rod(0.16, 0.28, { parent: base, at: [0, 0, 0] });\\nconst turret = group({ parent: base, at: [0, 0.28, 0] });\\nball(0.17, { parent: turret, at: [0, 0, 0], color: 'primary' });\\nconst shoulder = group({ parent: turret, at: [0, 0.12, 0] });\\nrod(0.055, 0.62, { parent: shoulder });\\nconst elbow = group({ parent: shoulder, at: [0, 0.62, 0] });\\nrod(0.045, 0.52, { parent: elbow });\\nconst wrist = group({ parent: elbow, at: [0, 0.52, 0] });\\nrod(0.035, 0.16, { parent: wrist });\\nconst palm = box([0.22, 0.06, 0.12], { parent: wrist, at: [0, 0.19, 0], round: 0.02, color: 'primary' });\\nconst fingerL = box([0.035, 0.16, 0.07], { parent: wrist, at: [-0.09, 0.29, 0], round: 0.01, color: 'accent' });\\nconst fingerR = box([0.035, 0.16, 0.07], { parent: wrist, at: [0.09, 0.29, 0], round: 0.01, color: 'accent' });\\nconst cube = box([0.16, 0.16, 0.16], { at: [0.72, 0.08, 0.42], round: 0.015, color: 'accent' });\\nconst marker = ball(0.035, { at: [0.72, 0.08, 0.42], color: 'accent', material: 'glow' });\\nconst tip = group({ parent: wrist, at: [0, 0.38, 0] });\\npart('base', base);\\npart('shoulder', shoulder);\\npart('elbow', elbow);\\npart('wrist', wrist);\\npart('gripper', tip);\\npart('target', cube);\\nlabel(tip, 'gripper', { size: 'small' });\\nlabel(cube, 'target', { size: 'small' });\\nlet picked = null;\\ntap((p) => {\\n  if (picked) picked.glow(false);\\n  picked = p;\\n  p.glow(true);\\n});\\non('home', () => {\\n  set('base', 0);\\n  set('shoulder', 35);\\n  set('elbow', -55);\\n  set('wrist', 20);\\n  set('grip', 45);\\n});\\ndraw((v) => {\\n  base.rotation.y = rad(v.base);\\n  shoulder.rotation.z = rad(v.shoulder);\\n  elbow.rotation.z = rad(v.elbow);\\n  wrist.rotation.z = rad(v.wrist);\\n  const open = v.grip / 100;\\n  fingerL.position.x = -0.045 - 0.055 * open;\\n  fingerR.position.x = 0.045 + 0.055 * open;\\n  const p = tip.getWorldPosition(vec());\\n  const d = p.distanceTo(vec(0.72, 0.08, 0.42));\\n  show('base', v.base);\\n  show('shoulder', v.shoulder);\\n  show('elbow', v.elbow);\\n  show('wrist', v.wrist);\\n  show('grip', v.grip);\\n  show('dist', d);\\n});\\nview('three-quarter');\"}}",
+    "widget": {
+      "kind": "lab",
+      "title": "Robot arm: joints, gripper and distance to the target",
+      "data": {
+        "stage": "3d",
+        "controls": [
+          {
+            "type": "slider",
+            "id": "base",
+            "label": "Base turn",
+            "min": -180,
+            "max": 180,
+            "step": 1,
+            "value": 0,
+            "unit": "°"
+          },
+          {
+            "type": "slider",
+            "id": "shoulder",
+            "label": "Shoulder",
+            "min": -90,
+            "max": 90,
+            "step": 1,
+            "value": 35,
+            "unit": "°"
+          },
+          {
+            "type": "slider",
+            "id": "elbow",
+            "label": "Elbow",
+            "min": -120,
+            "max": 120,
+            "step": 1,
+            "value": -55,
+            "unit": "°"
+          },
+          {
+            "type": "slider",
+            "id": "wrist",
+            "label": "Wrist",
+            "min": -90,
+            "max": 90,
+            "step": 1,
+            "value": 20,
+            "unit": "°"
+          },
+          {
+            "type": "slider",
+            "id": "grip",
+            "label": "Gripper opening",
+            "min": 0,
+            "max": 100,
+            "step": 1,
+            "value": 45,
+            "unit": "%"
+          },
+          {
+            "type": "button",
+            "id": "home",
+            "label": "Home pose"
+          }
+        ],
+        "readouts": [
+          {
+            "id": "base",
+            "label": "Base angle",
+            "unit": "°",
+            "digits": 0
+          },
+          {
+            "id": "shoulder",
+            "label": "Shoulder angle",
+            "unit": "°",
+            "digits": 0
+          },
+          {
+            "id": "elbow",
+            "label": "Elbow angle",
+            "unit": "°",
+            "digits": 0
+          },
+          {
+            "id": "wrist",
+            "label": "Wrist angle",
+            "unit": "°",
+            "digits": 0
+          },
+          {
+            "id": "grip",
+            "label": "Gripper opening",
+            "unit": "%",
+            "digits": 0
+          },
+          {
+            "id": "dist",
+            "label": "Gripper to cube",
+            "unit": "m",
+            "digits": 2
+          }
+        ],
+        "script": "const table = box([2.4, 0.08, 1.8], { at: [0, -0.04, 0], round: 0.02, color: 'muted' });\nconst base = group({ at: [0, 0, 0] });\nconst pedestal = rod(0.16, 0.28, { parent: base, at: [0, 0, 0] });\nconst turret = group({ parent: base, at: [0, 0.28, 0] });\nball(0.17, { parent: turret, at: [0, 0, 0], color: 'primary' });\nconst shoulder = group({ parent: turret, at: [0, 0.12, 0] });\nrod(0.055, 0.62, { parent: shoulder });\nconst elbow = group({ parent: shoulder, at: [0, 0.62, 0] });\nrod(0.045, 0.52, { parent: elbow });\nconst wrist = group({ parent: elbow, at: [0, 0.52, 0] });\nrod(0.035, 0.16, { parent: wrist });\nconst palm = box([0.22, 0.06, 0.12], { parent: wrist, at: [0, 0.19, 0], round: 0.02, color: 'primary' });\nconst fingerL = box([0.035, 0.16, 0.07], { parent: wrist, at: [-0.09, 0.29, 0], round: 0.01, color: 'accent' });\nconst fingerR = box([0.035, 0.16, 0.07], { parent: wrist, at: [0.09, 0.29, 0], round: 0.01, color: 'accent' });\nconst cube = box([0.16, 0.16, 0.16], { at: [0.72, 0.08, 0.42], round: 0.015, color: 'accent' });\nconst marker = ball(0.035, { at: [0.72, 0.08, 0.42], color: 'accent', material: 'glow' });\nconst tip = group({ parent: wrist, at: [0, 0.38, 0] });\npart('base', base);\npart('shoulder', shoulder);\npart('elbow', elbow);\npart('wrist', wrist);\npart('gripper', tip);\npart('target', cube);\nlabel(tip, 'gripper', { size: 'small' });\nlabel(cube, 'target', { size: 'small' });\nlet picked = null;\ntap((p) => {\n  if (picked) picked.glow(false);\n  picked = p;\n  p.glow(true);\n});\non('home', () => {\n  set('base', 0);\n  set('shoulder', 35);\n  set('elbow', -55);\n  set('wrist', 20);\n  set('grip', 45);\n});\ndraw((v) => {\n  base.rotation.y = rad(v.base);\n  shoulder.rotation.z = rad(v.shoulder);\n  elbow.rotation.z = rad(v.elbow);\n  wrist.rotation.z = rad(v.wrist);\n  const open = v.grip / 100;\n  fingerL.position.x = -0.045 - 0.055 * open;\n  fingerR.position.x = 0.045 + 0.055 * open;\n  const p = tip.getWorldPosition(vec());\n  const d = p.distanceTo(vec(0.72, 0.08, 0.42));\n  show('base', v.base);\n  show('shoulder', v.shoulder);\n  show('elbow', v.elbow);\n  show('wrist', v.wrist);\n  show('grip', v.grip);\n  show('dist', d);\n});\nview('three-quarter');"
+      }
+    },
+    "issues": null,
+    "ms": 1827,
+    "tokens": 1366,
+    "model": "deepseek-v4p1-flash-1214-ultrafast"
+  },
+  {
+    "round": 1,
+    "topic": "The human skull, using our skull model: its main bones and openings labelled, a cut that opens it to show the cranial cavity, and tapping a part says what it is. Tapping the skull also plays the heartbeat, which is the sound you hear inside your head when it is quiet.",
+    "raw": "{\"kind\":\"lab\",\"title\":\"The human skull, opened\",\"data\":{\"stage\":\"3d\",\"assets\":[\"skull\",\"heartbeat\"],\"controls\":[{\"type\":\"slider\",\"id\":\"open\",\"label\":\"Cut away the skull\",\"min\":0,\"max\":100,\"step\":1,\"value\":0,\"unit\":\"%\"},{\"type\":\"toggle\",\"id\":\"labels\",\"label\":\"Show bone labels\",\"value\":true},{\"type\":\"button\",\"id\":\"front\",\"label\":\"Front view\"},{\"type\":\"button\",\"id\":\"side\",\"label\":\"Side view\"}],\"readouts\":[{\"id\":\"picked\",\"label\":\"Tapped\"}],\"script\":\"const skull = model('skull', { size: 2.6 });\\nconst slice = cut(skull, { normal: 'z' });\\nconst beat = sound('heartbeat');\\nconst names = ['frontal_bone', 'parietal_bone', 'occipital_bone', 'temporal_bone', 'ear_canal', 'right_orbit', 'left_orbit', 'nasal_cavity', 'zygomatic_bone', 'maxilla', 'mandible', 'jaw_angle', 'cranial_cavity'];\\nconst labels = {};\\nfor (const name of names) {\\n  labels[name] = label(name, part(name).label, { size: 'small' });\\n}\\nlet picked = null;\\ntap((p) => {\\n  if (picked) picked.glow(false);\\n  picked = p;\\n  p.glow(true);\\n  show('picked', p.label);\\n  beat.play({ from: 0, length: 2.5 });\\n});\\non('front', () => view('front'));\\non('side', () => view('right'));\\ndraw((v) => {\\n  slice.depth = v.open / 100;\\n  for (const name of names) labels[name].show(v.labels);\\n});\\nview('three-quarter');\"}}",
+    "widget": {
+      "kind": "lab",
+      "title": "The human skull, opened",
+      "data": {
+        "stage": "3d",
+        "assets": [
+          "skull",
+          "heartbeat"
+        ],
+        "controls": [
+          {
+            "type": "slider",
+            "id": "open",
+            "label": "Cut away the skull",
+            "min": 0,
+            "max": 100,
+            "step": 1,
+            "value": 0,
+            "unit": "%"
+          },
+          {
+            "type": "toggle",
+            "id": "labels",
+            "label": "Show bone labels",
+            "value": true
+          },
+          {
+            "type": "button",
+            "id": "front",
+            "label": "Front view"
+          },
+          {
+            "type": "button",
+            "id": "side",
+            "label": "Side view"
+          }
+        ],
+        "readouts": [
+          {
+            "id": "picked",
+            "label": "Tapped"
+          }
+        ],
+        "script": "const skull = model('skull', { size: 2.6 });\nconst slice = cut(skull, { normal: 'z' });\nconst beat = sound('heartbeat');\nconst names = ['frontal_bone', 'parietal_bone', 'occipital_bone', 'temporal_bone', 'ear_canal', 'right_orbit', 'left_orbit', 'nasal_cavity', 'zygomatic_bone', 'maxilla', 'mandible', 'jaw_angle', 'cranial_cavity'];\nconst labels = {};\nfor (const name of names) {\n  labels[name] = label(name, part(name).label, { size: 'small' });\n}\nlet picked = null;\ntap((p) => {\n  if (picked) picked.glow(false);\n  picked = p;\n  p.glow(true);\n  show('picked', p.label);\n  beat.play({ from: 0, length: 2.5 });\n});\non('front', () => view('front'));\non('side', () => view('right'));\ndraw((v) => {\n  slice.depth = v.open / 100;\n  for (const name of names) labels[name].show(v.labels);\n});\nview('three-quarter');"
+      }
+    },
+    "issues": null,
+    "ms": 1452,
+    "tokens": 442,
+    "model": "deepseek-v4p1-flash-1214-ultrafast"
+  },
+  {
+    "round": 1,
+    "topic": "Why there are seasons: the Earth going round the Sun with its axis tilted, a slider for the day of the year, and a readout of how high the noon Sun stands at 50° north.",
+    "raw": "{\"kind\":\"lab\",\"title\":\"Why there are seasons: Earth's tilted axis and the noon Sun at 50°N\",\"data\":{\"stage\":\"3d\",\"controls\":[{\"type\":\"slider\",\"id\":\"day\",\"label\":\"Day of the year\",\"min\":0,\"max\":365,\"step\":1,\"value\":172,\"unit\":\"day\"},{\"type\":\"toggle\",\"id\":\"axis\",\"label\":\"Show Earth's axis\",\"value\":true},{\"type\":\"button\",\"id\":\"view\",\"label\":\"Turn the view\"}],\"readouts\":[{\"id\":\"noon\",\"label\":\"Noon Sun altitude at 50°N\",\"unit\":\"°\",\"digits\":1},{\"id\":\"decl\",\"label\":\"Sun's declination\",\"unit\":\"°\",\"digits\":1},{\"id\":\"season\",\"label\":\"Season in the north\"}],\"script\":\"const R = 3.2;\\nconst sun = ball(0.55, { at: [0, 0, 0], color: 'accent', material: 'glow' });\\nlabel([0, 0.9, 0], 'Sun', { size: 'small', color: 'accent' });\\nconst earth = group({ at: [R, 0, 0] });\\nball(0.62, { parent: earth, color: 'primary' });\\nconst tilt = group({ parent: earth });\\nconst axis = rod(0.018, 1.5, { parent: tilt, at: [0, -0.75, 0], color: 'ink' });\\nconst north = ball(0.06, { parent: tilt, at: [0, 0.75, 0], color: 'accent', material: 'glow' });\\nlabel([0, 0.95, 0], 'N', { parent: tilt, size: 'small', color: 'accent' });\\nconst orbit = path([[R, 0, 0], [0, 0, R], [-R, 0, 0], [0, 0, -R]], { closed: true });\\nconst ring = orbit.line({ color: 'muted', width: 0.012, dash: true });\\nconst marker = ball(0.09, { at: [R, 0, 0], color: 'primary', material: 'glow' });\\nconst ray = arrow([0, 0, 0], [R, 0, 0], { color: 'accent', width: 0.012 });\\nconst lat = 50;\\nconst latDot = ball(0.055, { parent: earth, color: 'ink', material: 'glow' });\\nconst latLabel = label([R, 0, 0], '50°N', { size: 'small' });\\nlet turn = 0;\\nfunction declination(day) {\\n  return 23.44 * Math.sin(2 * Math.PI * (day - 80) / 365.24);\\n}\\nfunction seasonName(day) {\\n  const d = ((day % 365) + 365) % 365;\\n  if (d < 80 || d >= 355) return 'Winter';\\n  if (d < 172) return 'Spring';\\n  if (d < 266) return 'Summer';\\n  return 'Autumn';\\n}\\nfunction placeEarth(day) {\\n  const a = 2 * Math.PI * (day - 172) / 365.24;\\n  const x = R * Math.cos(a), z = R * Math.sin(a);\\n  earth.position.set(x, 0, z);\\n  marker.position.set(x, 0, z);\\n  ray.set([0, 0, 0], [x, 0, z]);\\n  const phi = rad(lat);\\n  const p = vec(0, 0.62 * Math.sin(phi), 0.62 * Math.cos(phi));\\n  p.applyMatrix4(tilt.matrixWorld);\\n  latDot.position.copy(p);\\n  latLabel.text('50°N');\\n}\\non('view', (n) => view(n % 2 ? 'top' : 'three-quarter'));\\ndraw((v) => {\\n  const day = v.day;\\n  const dec = declination(day);\\n  const noon = 90 - lat + dec;\\n  show('noon', noon);\\n  show('decl', dec);\\n  show('season', seasonName(day));\\n  tilt.rotation.z = rad(-23.44);\\n  tilt.rotation.x = 0;\\n  axis.visible = v.axis;\\n  north.visible = v.axis;\\n  placeEarth(day);\\n  earth.rotation.y = turn;\\n});\\nloop((dt) => { turn += dt * 0.25; });\\nview('three-quarter');\"}}",
+    "widget": {
+      "kind": "lab",
+      "title": "Why there are seasons: Earth's tilted axis and the noon Sun at 50°N",
+      "data": {
+        "stage": "3d",
+        "controls": [
+          {
+            "type": "slider",
+            "id": "day",
+            "label": "Day of the year",
+            "min": 0,
+            "max": 365,
+            "step": 1,
+            "value": 172,
+            "unit": "day"
+          },
+          {
+            "type": "toggle",
+            "id": "axis",
+            "label": "Show Earth's axis",
+            "value": true
+          },
+          {
+            "type": "button",
+            "id": "view",
+            "label": "Turn the view"
+          }
+        ],
+        "readouts": [
+          {
+            "id": "noon",
+            "label": "Noon Sun altitude at 50°N",
+            "unit": "°",
+            "digits": 1
+          },
+          {
+            "id": "decl",
+            "label": "Sun's declination",
+            "unit": "°",
+            "digits": 1
+          },
+          {
+            "id": "season",
+            "label": "Season in the north"
+          }
+        ],
+        "script": "const R = 3.2;\nconst sun = ball(0.55, { at: [0, 0, 0], color: 'accent', material: 'glow' });\nlabel([0, 0.9, 0], 'Sun', { size: 'small', color: 'accent' });\nconst earth = group({ at: [R, 0, 0] });\nball(0.62, { parent: earth, color: 'primary' });\nconst tilt = group({ parent: earth });\nconst axis = rod(0.018, 1.5, { parent: tilt, at: [0, -0.75, 0], color: 'ink' });\nconst north = ball(0.06, { parent: tilt, at: [0, 0.75, 0], color: 'accent', material: 'glow' });\nlabel([0, 0.95, 0], 'N', { parent: tilt, size: 'small', color: 'accent' });\nconst orbit = path([[R, 0, 0], [0, 0, R], [-R, 0, 0], [0, 0, -R]], { closed: true });\nconst ring = orbit.line({ color: 'muted', width: 0.012, dash: true });\nconst marker = ball(0.09, { at: [R, 0, 0], color: 'primary', material: 'glow' });\nconst ray = arrow([0, 0, 0], [R, 0, 0], { color: 'accent', width: 0.012 });\nconst lat = 50;\nconst latDot = ball(0.055, { parent: earth, color: 'ink', material: 'glow' });\nconst latLabel = label([R, 0, 0], '50°N', { size: 'small' });\nlet turn = 0;\nfunction declination(day) {\n  return 23.44 * Math.sin(2 * Math.PI * (day - 80) / 365.24);\n}\nfunction seasonName(day) {\n  const d = ((day % 365) + 365) % 365;\n  if (d < 80 || d >= 355) return 'Winter';\n  if (d < 172) return 'Spring';\n  if (d < 266) return 'Summer';\n  return 'Autumn';\n}\nfunction placeEarth(day) {\n  const a = 2 * Math.PI * (day - 172) / 365.24;\n  const x = R * Math.cos(a), z = R * Math.sin(a);\n  earth.position.set(x, 0, z);\n  marker.position.set(x, 0, z);\n  ray.set([0, 0, 0], [x, 0, z]);\n  const phi = rad(lat);\n  const p = vec(0, 0.62 * Math.sin(phi), 0.62 * Math.cos(phi));\n  p.applyMatrix4(tilt.matrixWorld);\n  latDot.position.copy(p);\n  latLabel.text('50°N');\n}\non('view', (n) => view(n % 2 ? 'top' : 'three-quarter'));\ndraw((v) => {\n  const day = v.day;\n  const dec = declination(day);\n  const noon = 90 - lat + dec;\n  show('noon', noon);\n  show('decl', dec);\n  show('season', seasonName(day));\n  tilt.rotation.z = rad(-23.44);\n  tilt.rotation.x = 0;\n  axis.visible = v.axis;\n  north.visible = v.axis;\n  placeEarth(day);\n  earth.rotation.y = turn;\n});\nloop((dt) => { turn += dt * 0.25; });\nview('three-quarter');"
+      }
+    },
+    "issues": null,
+    "ms": 2030,
+    "tokens": 1121,
+    "model": "deepseek-v4p1-flash-1214-ultrafast"
+  },
+  {
+    "round": 1,
+    "topic": "Two gears in mesh: a small one driving a big one. Sliders for the teeth on each, a button to run them, and readouts of the gear ratio and the big gear's speed.",
+    "raw": "{\"kind\":\"lab\",\"title\":\"Two gears in mesh: small driving big\",\"data\":{\"stage\":\"3d\",\"controls\":[{\"type\":\"slider\",\"id\":\"smallTeeth\",\"label\":\"Teeth on small gear\",\"min\":8,\"max\":24,\"step\":1,\"value\":12},{\"type\":\"slider\",\"id\":\"bigTeeth\",\"label\":\"Teeth on big gear\",\"min\":16,\"max\":48,\"step\":1,\"value\":36},{\"type\":\"slider\",\"id\":\"driverSpeed\",\"label\":\"Small gear speed\",\"min\":0,\"max\":120,\"step\":1,\"value\":60,\"unit\":\"rpm\"},{\"type\":\"toggle\",\"id\":\"run\",\"label\":\"Run gears\",\"value\":true},{\"type\":\"button\",\"id\":\"reset\",\"label\":\"Reset position\"}],\"readouts\":[{\"id\":\"ratio\",\"label\":\"Gear ratio (big : small)\",\"digits\":2},{\"id\":\"bigSpeed\",\"label\":\"Big gear speed\",\"unit\":\"rpm\",\"digits\":1}],\"script\":\"const pitch = 0.16;\\nconst smallGroup = group({ at: [-0.95, 0, 0] });\\nconst bigGroup = group({ at: [0.95, 0, 0] });\\nlet smallGear = null;\\nlet bigGear = null;\\nlet smallTeeth = 12;\\nlet bigTeeth = 36;\\nlet angle = 0;\\n\\nfunction buildGear(parent, teeth, radius, color) {\\n  const g = group({ parent });\\n  const body = box([radius * 1.65, radius * 1.65, 0.18], { parent: g, round: 0.04, color });\\n  body.rotation.z = rad(45);\\n  const hub = rod(radius * 0.22, 0.28, { parent: g, at: [0, -0.14, 0], color: 'muted' });\\n  const toothW = radius * 0.22;\\n  const toothH = radius * 0.28;\\n  for (let i = 0; i < teeth; i++) {\\n    const a = (i / teeth) * Math.PI * 2;\\n    const tooth = box([toothW, toothH, 0.16], {\\n      parent: g,\\n      at: [Math.cos(a) * (radius + toothH * 0.42), Math.sin(a) * (radius + toothH * 0.42), 0],\\n      turn: [0, 0, deg(a) - 90],\\n      round: 0.015,\\n      color\\n    });\\n  }\\n  return g;\\n}\\n\\nfunction rebuild() {\\n  if (smallGear) smallGear.visible = false;\\n  if (bigGear) bigGear.visible = false;\\n  const rSmall = smallTeeth * pitch * 0.5;\\n  const rBig = bigTeeth * pitch * 0.5;\\n  const gap = rSmall + rBig;\\n  smallGroup.position.x = -gap * 0.5;\\n  bigGroup.position.x = gap * 0.5;\\n  smallGear = buildGear(smallGroup, smallTeeth, rSmall, 'primary');\\n  bigGear = buildGear(bigGroup, bigTeeth, rBig, 'accent');\\n}\\n\\nrebuild();\\n\\non('smallTeeth', (n) => { smallTeeth = Math.round(n); rebuild(); });\\non('bigTeeth', (n) => { bigTeeth = Math.round(n); rebuild(); });\\non('reset', () => { angle = 0; });\\n\\nloop((dt) => {\\n  if (v.run) angle += (v.driverSpeed / 60) * Math.PI * 2 * dt;\\n});\\n\\ndraw((v) => {\\n  const ratio = bigTeeth / smallTeeth;\\n  show('ratio', ratio);\\n  show('bigSpeed', v.driverSpeed / ratio);\\n  smallGroup.rotation.z = angle;\\n  bigGroup.rotation.z = -angle / ratio;\\n});\\n\\nview('front');\"}}",
+    "widget": {
+      "kind": "lab",
+      "title": "Two gears in mesh: small driving big",
+      "data": {
+        "stage": "3d",
+        "controls": [
+          {
+            "type": "slider",
+            "id": "smallTeeth",
+            "label": "Teeth on small gear",
+            "min": 8,
+            "max": 24,
+            "step": 1,
+            "value": 12
+          },
+          {
+            "type": "slider",
+            "id": "bigTeeth",
+            "label": "Teeth on big gear",
+            "min": 16,
+            "max": 48,
+            "step": 1,
+            "value": 36
+          },
+          {
+            "type": "slider",
+            "id": "driverSpeed",
+            "label": "Small gear speed",
+            "min": 0,
+            "max": 120,
+            "step": 1,
+            "value": 60,
+            "unit": "rpm"
+          },
+          {
+            "type": "toggle",
+            "id": "run",
+            "label": "Run gears",
+            "value": true
+          },
+          {
+            "type": "button",
+            "id": "reset",
+            "label": "Reset position"
+          }
+        ],
+        "readouts": [
+          {
+            "id": "ratio",
+            "label": "Gear ratio (big : small)",
+            "digits": 2
+          },
+          {
+            "id": "bigSpeed",
+            "label": "Big gear speed",
+            "unit": "rpm",
+            "digits": 1
+          }
+        ],
+        "script": "const pitch = 0.16;\nconst smallGroup = group({ at: [-0.95, 0, 0] });\nconst bigGroup = group({ at: [0.95, 0, 0] });\nlet smallGear = null;\nlet bigGear = null;\nlet smallTeeth = 12;\nlet bigTeeth = 36;\nlet angle = 0;\n\nfunction buildGear(parent, teeth, radius, color) {\n  const g = group({ parent });\n  const body = box([radius * 1.65, radius * 1.65, 0.18], { parent: g, round: 0.04, color });\n  body.rotation.z = rad(45);\n  const hub = rod(radius * 0.22, 0.28, { parent: g, at: [0, -0.14, 0], color: 'muted' });\n  const toothW = radius * 0.22;\n  const toothH = radius * 0.28;\n  for (let i = 0; i < teeth; i++) {\n    const a = (i / teeth) * Math.PI * 2;\n    const tooth = box([toothW, toothH, 0.16], {\n      parent: g,\n      at: [Math.cos(a) * (radius + toothH * 0.42), Math.sin(a) * (radius + toothH * 0.42), 0],\n      turn: [0, 0, deg(a) - 90],\n      round: 0.015,\n      color\n    });\n  }\n  return g;\n}\n\nfunction rebuild() {\n  if (smallGear) smallGear.visible = false;\n  if (bigGear) bigGear.visible = false;\n  const rSmall = smallTeeth * pitch * 0.5;\n  const rBig = bigTeeth * pitch * 0.5;\n  const gap = rSmall + rBig;\n  smallGroup.position.x = -gap * 0.5;\n  bigGroup.position.x = gap * 0.5;\n  smallGear = buildGear(smallGroup, smallTeeth, rSmall, 'primary');\n  bigGear = buildGear(bigGroup, bigTeeth, rBig, 'accent');\n}\n\nrebuild();\n\non('smallTeeth', (n) => { smallTeeth = Math.round(n); rebuild(); });\non('bigTeeth', (n) => { bigTeeth = Math.round(n); rebuild(); });\non('reset', () => { angle = 0; });\n\nloop((dt) => {\n  if (v.run) angle += (v.driverSpeed / 60) * Math.PI * 2 * dt;\n});\n\ndraw((v) => {\n  const ratio = bigTeeth / smallTeeth;\n  show('ratio', ratio);\n  show('bigSpeed', v.driverSpeed / ratio);\n  smallGroup.rotation.z = angle;\n  bigGroup.rotation.z = -angle / ratio;\n});\n\nview('front');"
+      }
+    },
+    "issues": null,
+    "ms": 1993,
+    "tokens": 961,
+    "model": "deepseek-v4p1-flash-1214-ultrafast"
+  },
+  {
+    "round": 2,
+    "topic": "For a course on vision-language-action models: a robot arm with a base that turns, a shoulder, an elbow and a wrist, and a two-finger gripper. A slider per joint and one that opens the gripper, a target cube on the table, and readouts of the joint angles and how far the gripper is from the cube.",
+    "raw": "{\"kind\":\"lab\",\"title\":\"Robot arm: joints, gripper and reach\",\"data\":{\"stage\":\"3d\",\"controls\":[{\"type\":\"slider\",\"id\":\"base\",\"label\":\"Base turn\",\"min\":-180,\"max\":180,\"step\":1,\"value\":0,\"unit\":\"°\"},{\"type\":\"slider\",\"id\":\"shoulder\",\"label\":\"Shoulder\",\"min\":-90,\"max\":90,\"step\":1,\"value\":35,\"unit\":\"°\"},{\"type\":\"slider\",\"id\":\"elbow\",\"label\":\"Elbow\",\"min\":-120,\"max\":120,\"step\":1,\"value\":-55,\"unit\":\"°\"},{\"type\":\"slider\",\"id\":\"wrist\",\"label\":\"Wrist\",\"min\":-120,\"max\":120,\"step\":1,\"value\":20,\"unit\":\"°\"},{\"type\":\"slider\",\"id\":\"grip\",\"label\":\"Gripper opening\",\"min\":0,\"max\":100,\"step\":1,\"value\":45,\"unit\":\"%\"}],\"readouts\":[{\"id\":\"base_angle\",\"label\":\"Base angle\",\"unit\":\"°\",\"digits\":0},{\"id\":\"shoulder_angle\",\"label\":\"Shoulder angle\",\"unit\":\"°\",\"digits\":0},{\"id\":\"elbow_angle\",\"label\":\"Elbow angle\",\"unit\":\"°\",\"digits\":0},{\"id\":\"wrist_angle\",\"label\":\"Wrist angle\",\"unit\":\"°\",\"digits\":0},{\"id\":\"distance\",\"label\":\"Gripper to cube\",\"unit\":\"m\",\"digits\":2}],\"script\":\"const table = box([3.2, 0.08, 2.2], { at: [0, -0.04, 0], color: 'muted' });\\nconst cube = box([0.22, 0.22, 0.22], { at: [0.95, 0.11, 0.35], color: 'accent', round: 0.02 });\\nlabel([0.95, 0.34, 0.35], 'target cube', { size: 'small', color: 'accent' });\\n\\nconst base = group({ at: [0, 0, 0] });\\nbox([0.55, 0.12, 0.55], { parent: base, at: [0, 0.06, 0], round: 0.03 });\\nrod(0.13, 0.18, { parent: base, at: [0, 0.12, 0] });\\n\\nconst shoulder = group({ parent: base, at: [0, 0.3, 0] });\\nball(0.11, { parent: shoulder, color: 'primary' });\\nrod(0.065, 0.75, { parent: shoulder, at: [0, 0, 0] });\\n\\nconst elbow = group({ parent: shoulder, at: [0, 0.75, 0] });\\nball(0.095, { parent: elbow, color: 'primary' });\\nrod(0.055, 0.62, { parent: elbow, at: [0, 0, 0] });\\n\\nconst wrist = group({ parent: elbow, at: [0, 0.62, 0] });\\nball(0.075, { parent: wrist, color: 'primary' });\\nrod(0.045, 0.16, { parent: wrist, at: [0, 0, 0] });\\n\\nconst gripper = group({ parent: wrist, at: [0, 0.16, 0] });\\nbox([0.26, 0.07, 0.12], { parent: gripper, at: [0, 0.035, 0], round: 0.015 });\\nconst fingerL = box([0.055, 0.26, 0.09], { parent: gripper, at: [-0.1, 0.2, 0], round: 0.012, color: 'primary' });\\nconst fingerR = box([0.055, 0.26, 0.09], { parent: gripper, at: [0.1, 0.2, 0], round: 0.012, color: 'primary' });\\n\\nconst tip = group({ parent: gripper, at: [0, 0.33, 0] });\\nball(0.035, { parent: tip, color: 'accent' });\\nlabel(tip, 'gripper', { size: 'small' });\\n\\nconst cubePos = vec(0.95, 0.11, 0.35);\\n\\ndraw((v) => {\\n  base.rotation.y = rad(v.base);\\n  shoulder.rotation.z = rad(v.shoulder);\\n  elbow.rotation.z = rad(v.elbow);\\n  wrist.rotation.z = rad(v.wrist);\\n  const gap = 0.04 + (v.grip / 100) * 0.16;\\n  fingerL.position.x = -gap;\\n  fingerR.position.x = gap;\\n  show('base_angle', v.base);\\n  show('shoulder_angle', v.shoulder);\\n  show('elbow_angle', v.elbow);\\n  show('wrist_angle', v.wrist);\\n  const p = tip.getWorldPosition(vec());\\n  show('distance', p.distanceTo(cubePos));\\n});\\n\\nview('three-quarter');\"}}",
+    "widget": {
+      "kind": "lab",
+      "title": "Robot arm: joints, gripper and reach",
+      "data": {
+        "stage": "3d",
+        "controls": [
+          {
+            "type": "slider",
+            "id": "base",
+            "label": "Base turn",
+            "min": -180,
+            "max": 180,
+            "step": 1,
+            "value": 0,
+            "unit": "°"
+          },
+          {
+            "type": "slider",
+            "id": "shoulder",
+            "label": "Shoulder",
+            "min": -90,
+            "max": 90,
+            "step": 1,
+            "value": 35,
+            "unit": "°"
+          },
+          {
+            "type": "slider",
+            "id": "elbow",
+            "label": "Elbow",
+            "min": -120,
+            "max": 120,
+            "step": 1,
+            "value": -55,
+            "unit": "°"
+          },
+          {
+            "type": "slider",
+            "id": "wrist",
+            "label": "Wrist",
+            "min": -120,
+            "max": 120,
+            "step": 1,
+            "value": 20,
+            "unit": "°"
+          },
+          {
+            "type": "slider",
+            "id": "grip",
+            "label": "Gripper opening",
+            "min": 0,
+            "max": 100,
+            "step": 1,
+            "value": 45,
+            "unit": "%"
+          }
+        ],
+        "readouts": [
+          {
+            "id": "base_angle",
+            "label": "Base angle",
+            "unit": "°",
+            "digits": 0
+          },
+          {
+            "id": "shoulder_angle",
+            "label": "Shoulder angle",
+            "unit": "°",
+            "digits": 0
+          },
+          {
+            "id": "elbow_angle",
+            "label": "Elbow angle",
+            "unit": "°",
+            "digits": 0
+          },
+          {
+            "id": "wrist_angle",
+            "label": "Wrist angle",
+            "unit": "°",
+            "digits": 0
+          },
+          {
+            "id": "distance",
+            "label": "Gripper to cube",
+            "unit": "m",
+            "digits": 2
+          }
+        ],
+        "script": "const table = box([3.2, 0.08, 2.2], { at: [0, -0.04, 0], color: 'muted' });\nconst cube = box([0.22, 0.22, 0.22], { at: [0.95, 0.11, 0.35], color: 'accent', round: 0.02 });\nlabel([0.95, 0.34, 0.35], 'target cube', { size: 'small', color: 'accent' });\n\nconst base = group({ at: [0, 0, 0] });\nbox([0.55, 0.12, 0.55], { parent: base, at: [0, 0.06, 0], round: 0.03 });\nrod(0.13, 0.18, { parent: base, at: [0, 0.12, 0] });\n\nconst shoulder = group({ parent: base, at: [0, 0.3, 0] });\nball(0.11, { parent: shoulder, color: 'primary' });\nrod(0.065, 0.75, { parent: shoulder, at: [0, 0, 0] });\n\nconst elbow = group({ parent: shoulder, at: [0, 0.75, 0] });\nball(0.095, { parent: elbow, color: 'primary' });\nrod(0.055, 0.62, { parent: elbow, at: [0, 0, 0] });\n\nconst wrist = group({ parent: elbow, at: [0, 0.62, 0] });\nball(0.075, { parent: wrist, color: 'primary' });\nrod(0.045, 0.16, { parent: wrist, at: [0, 0, 0] });\n\nconst gripper = group({ parent: wrist, at: [0, 0.16, 0] });\nbox([0.26, 0.07, 0.12], { parent: gripper, at: [0, 0.035, 0], round: 0.015 });\nconst fingerL = box([0.055, 0.26, 0.09], { parent: gripper, at: [-0.1, 0.2, 0], round: 0.012, color: 'primary' });\nconst fingerR = box([0.055, 0.26, 0.09], { parent: gripper, at: [0.1, 0.2, 0], round: 0.012, color: 'primary' });\n\nconst tip = group({ parent: gripper, at: [0, 0.33, 0] });\nball(0.035, { parent: tip, color: 'accent' });\nlabel(tip, 'gripper', { size: 'small' });\n\nconst cubePos = vec(0.95, 0.11, 0.35);\n\ndraw((v) => {\n  base.rotation.y = rad(v.base);\n  shoulder.rotation.z = rad(v.shoulder);\n  elbow.rotation.z = rad(v.elbow);\n  wrist.rotation.z = rad(v.wrist);\n  const gap = 0.04 + (v.grip / 100) * 0.16;\n  fingerL.position.x = -gap;\n  fingerR.position.x = gap;\n  show('base_angle', v.base);\n  show('shoulder_angle', v.shoulder);\n  show('elbow_angle', v.elbow);\n  show('wrist_angle', v.wrist);\n  const p = tip.getWorldPosition(vec());\n  show('distance', p.distanceTo(cubePos));\n});\n\nview('three-quarter');"
+      }
+    },
+    "issues": null,
+    "ms": 1674,
+    "tokens": 1265,
+    "model": "deepseek-v4p1-flash-1214-ultrafast"
+  },
+  {
+    "round": 2,
+    "topic": "The human skull, using our skull model: its main bones and openings labelled, a cut that opens it to show the cranial cavity, and tapping a part says what it is. Tapping the skull also plays the heartbeat, which is the sound you hear inside your head when it is quiet.",
+    "raw": "{\"kind\": \"lab\", \"title\": \"The human skull: bones, openings and the cranial cavity\", \"data\": {\"stage\": \"3d\", \"assets\": [\"skull\", \"heartbeat\"], \"controls\": [{\"type\": \"slider\", \"id\": \"open\", \"label\": \"Cut away the skull\", \"min\": 0, \"max\": 100, \"step\": 1, \"value\": 0, \"unit\": \"%\"}, {\"type\": \"toggle\", \"id\": \"labels\", \"label\": \"Show labels\", \"value\": true}, {\"type\": \"button\", \"id\": \"front\", \"label\": \"Front view\"}, {\"type\": \"button\", \"id\": \"side\", \"label\": \"Side view\"}, {\"type\": \"button\", \"id\": \"top\", \"label\": \"Top view\"}], \"readouts\": [{\"id\": \"picked\", \"label\": \"Tapped\"}], \"script\": \"const skull = model('skull', { size: 2.4 });\\nconst slice = cut(skull, { normal: 'z' });\\nconst beat = sound('heartbeat');\\nconst tags = [];\\nfor (const name of skull.points) {\\n  tags.push(label(name, part(name).label, { size: 'small' }));\\n}\\nlet picked = null;\\ntap((p) => {\\n  if (picked) picked.glow(false);\\n  picked = p;\\n  p.glow(true);\\n  show('picked', p.label);\\n  beat.play({ from: 0, length: 1.2 });\\n});\\non('front', () => view('front'));\\non('side', () => view('right'));\\non('top', () => view('top'));\\ndraw((v) => {\\n  slice.depth = v.open / 100;\\n  for (const t of tags) t.show(v.labels);\\n});\\nview('three-quarter');\"}}",
+    "widget": {
+      "kind": "lab",
+      "title": "The human skull: bones, openings and the cranial cavity",
+      "data": {
+        "stage": "3d",
+        "assets": [
+          "skull",
+          "heartbeat"
+        ],
+        "controls": [
+          {
+            "type": "slider",
+            "id": "open",
+            "label": "Cut away the skull",
+            "min": 0,
+            "max": 100,
+            "step": 1,
+            "value": 0,
+            "unit": "%"
+          },
+          {
+            "type": "toggle",
+            "id": "labels",
+            "label": "Show labels",
+            "value": true
+          },
+          {
+            "type": "button",
+            "id": "front",
+            "label": "Front view"
+          },
+          {
+            "type": "button",
+            "id": "side",
+            "label": "Side view"
+          },
+          {
+            "type": "button",
+            "id": "top",
+            "label": "Top view"
+          }
+        ],
+        "readouts": [
+          {
+            "id": "picked",
+            "label": "Tapped"
+          }
+        ],
+        "script": "const skull = model('skull', { size: 2.4 });\nconst slice = cut(skull, { normal: 'z' });\nconst beat = sound('heartbeat');\nconst tags = [];\nfor (const name of skull.points) {\n  tags.push(label(name, part(name).label, { size: 'small' }));\n}\nlet picked = null;\ntap((p) => {\n  if (picked) picked.glow(false);\n  picked = p;\n  p.glow(true);\n  show('picked', p.label);\n  beat.play({ from: 0, length: 1.2 });\n});\non('front', () => view('front'));\non('side', () => view('right'));\non('top', () => view('top'));\ndraw((v) => {\n  slice.depth = v.open / 100;\n  for (const t of tags) t.show(v.labels);\n});\nview('three-quarter');"
+      }
+    },
+    "issues": null,
+    "ms": 980,
+    "tokens": 447,
+    "model": "deepseek-v4p1-flash-1214-ultrafast"
+  },
+  {
+    "round": 2,
+    "topic": "Why there are seasons: the Earth going round the Sun with its axis tilted, a slider for the day of the year, and a readout of how high the noon Sun stands at 50° north.",
+    "raw": "{\"kind\":\"lab\",\"title\":\"Why there are seasons: Earth's tilted axis and the noon Sun\",\"data\":{\"stage\":\"3d\",\"controls\":[{\"type\":\"slider\",\"id\":\"day\",\"label\":\"Day of the year\",\"min\":0,\"max\":365,\"step\":1,\"value\":172,\"unit\":\"day\"},{\"type\":\"toggle\",\"id\":\"tilt\",\"label\":\"Show the tilt\",\"value\":true},{\"type\":\"button\",\"id\":\"spin\",\"label\":\"Look from above\"}],\"readouts\":[{\"id\":\"season\",\"label\":\"Season at 50° N\",\"digits\":0},{\"id\":\"noon\",\"label\":\"Noon Sun altitude at 50° N\",\"unit\":\"°\",\"digits\":1},{\"id\":\"decl\",\"label\":\"Sun's declination\",\"unit\":\"°\",\"digits\":1}],\"script\":\"const R = 1.6; // Earth's orbit radius, scene units\\nconst earthR = 0.22;\\nconst tilt = rad(23.44);\\n\\n// The Sun at the centre\\nball(0.42, { color: 'accent', material: 'glow' });\\nlabel([0, 0.55, 0], 'Sun', { size: 'small' });\\n\\n// Orbit ring\\nconst ring = [];\\nfor (let i = 0; i <= 96; i++) {\\n  const a = (i / 96) * Math.PI * 2;\\n  ring.push([R * Math.cos(a), 0, R * Math.sin(a)]);\\n}\\nline(ring, { color: 'muted', width: 0.008 });\\n\\n// Earth: a group that carries the tilted axis and the globe\\nconst earth = group({});\\nconst globe = ball(earthR, { parent: earth, color: 'primary' });\\n\\n// Axis through the Earth, tilted in the x-y plane (towards +x)\\nconst axis = group({ parent: earth });\\naxis.rotation.z = -tilt;\\nrod(0.012, earthR * 2.6, { parent: axis, at: [0, -earthR * 1.3, 0], color: 'ink' });\\nball(0.035, { parent: axis, at: [0, earthR * 1.3, 0], color: 'accent', material: 'glow' });\\n\\n// A marker for 50° N on the globe\\nconst lat = rad(50);\\nconst marker = ball(0.03, { parent: earth, at: [0, earthR * Math.sin(lat), earthR * Math.cos(lat)], color: 'accent', material: 'glow' });\\n\\n// The Sun's rays, drawn as an arrow from the Sun to the Earth\\nconst ray = arrow([0, 0, 0], [R, 0, 0], { color: 'accent', width: 0.012 });\\n\\n// Season names by day of year (northern hemisphere)\\nfunction seasonName(d) {\\n  if (d < 80 || d >= 355) return 'Winter';\\n  if (d < 172) return 'Spring';\\n  if (d < 266) return 'Summer';\\n  return 'Autumn';\\n}\\n\\n// Solar declination: +23.44° at day 172 (June solstice), -23.44° at day 355\\nfunction declination(d) {\\n  return 23.44 * Math.sin((2 * Math.PI * (d - 80)) / 365.25);\\n}\\n\\n// Noon Sun altitude at latitude 50° N: 90 - |lat - decl|\\nfunction noonAltitude(d) {\\n  return 90 - Math.abs(50 - declination(d));\\n}\\n\\ndraw((v) => {\\n  const d = v.day;\\n  const a = (2 * Math.PI * (d - 80)) / 365.25; // day 80 = March equinox\\n  const ex = R * Math.cos(a);\\n  const ez = R * Math.sin(a);\\n  earth.position.set(ex, 0, ez);\\n  ray.set([0, 0, 0], [ex, 0, ez]);\\n  axis.visible = v.tilt;\\n  marker.visible = v.tilt;\\n  show('season', seasonName(d));\\n  show('decl', declination(d));\\n  show('noon', noonAltitude(d));\\n});\\n\\non('spin', () => view('top'));\\nview('three-quarter');\\n\"}}",
+    "widget": {
+      "kind": "lab",
+      "title": "Why there are seasons: Earth's tilted axis and the noon Sun",
+      "data": {
+        "stage": "3d",
+        "controls": [
+          {
+            "type": "slider",
+            "id": "day",
+            "label": "Day of the year",
+            "min": 0,
+            "max": 365,
+            "step": 1,
+            "value": 172,
+            "unit": "day"
+          },
+          {
+            "type": "toggle",
+            "id": "tilt",
+            "label": "Show the tilt",
+            "value": true
+          },
+          {
+            "type": "button",
+            "id": "spin",
+            "label": "Look from above"
+          }
+        ],
+        "readouts": [
+          {
+            "id": "season",
+            "label": "Season at 50° N",
+            "digits": 0
+          },
+          {
+            "id": "noon",
+            "label": "Noon Sun altitude at 50° N",
+            "unit": "°",
+            "digits": 1
+          },
+          {
+            "id": "decl",
+            "label": "Sun's declination",
+            "unit": "°",
+            "digits": 1
+          }
+        ],
+        "script": "const R = 1.6; // Earth's orbit radius, scene units\nconst earthR = 0.22;\nconst tilt = rad(23.44);\n\n// The Sun at the centre\nball(0.42, { color: 'accent', material: 'glow' });\nlabel([0, 0.55, 0], 'Sun', { size: 'small' });\n\n// Orbit ring\nconst ring = [];\nfor (let i = 0; i <= 96; i++) {\n  const a = (i / 96) * Math.PI * 2;\n  ring.push([R * Math.cos(a), 0, R * Math.sin(a)]);\n}\nline(ring, { color: 'muted', width: 0.008 });\n\n// Earth: a group that carries the tilted axis and the globe\nconst earth = group({});\nconst globe = ball(earthR, { parent: earth, color: 'primary' });\n\n// Axis through the Earth, tilted in the x-y plane (towards +x)\nconst axis = group({ parent: earth });\naxis.rotation.z = -tilt;\nrod(0.012, earthR * 2.6, { parent: axis, at: [0, -earthR * 1.3, 0], color: 'ink' });\nball(0.035, { parent: axis, at: [0, earthR * 1.3, 0], color: 'accent', material: 'glow' });\n\n// A marker for 50° N on the globe\nconst lat = rad(50);\nconst marker = ball(0.03, { parent: earth, at: [0, earthR * Math.sin(lat), earthR * Math.cos(lat)], color: 'accent', material: 'glow' });\n\n// The Sun's rays, drawn as an arrow from the Sun to the Earth\nconst ray = arrow([0, 0, 0], [R, 0, 0], { color: 'accent', width: 0.012 });\n\n// Season names by day of year (northern hemisphere)\nfunction seasonName(d) {\n  if (d < 80 || d >= 355) return 'Winter';\n  if (d < 172) return 'Spring';\n  if (d < 266) return 'Summer';\n  return 'Autumn';\n}\n\n// Solar declination: +23.44° at day 172 (June solstice), -23.44° at day 355\nfunction declination(d) {\n  return 23.44 * Math.sin((2 * Math.PI * (d - 80)) / 365.25);\n}\n\n// Noon Sun altitude at latitude 50° N: 90 - |lat - decl|\nfunction noonAltitude(d) {\n  return 90 - Math.abs(50 - declination(d));\n}\n\ndraw((v) => {\n  const d = v.day;\n  const a = (2 * Math.PI * (d - 80)) / 365.25; // day 80 = March equinox\n  const ex = R * Math.cos(a);\n  const ez = R * Math.sin(a);\n  earth.position.set(ex, 0, ez);\n  ray.set([0, 0, 0], [ex, 0, ez]);\n  axis.visible = v.tilt;\n  marker.visible = v.tilt;\n  show('season', seasonName(d));\n  show('decl', declination(d));\n  show('noon', noonAltitude(d));\n});\n\non('spin', () => view('top'));\nview('three-quarter');\n"
+      }
+    },
+    "issues": null,
+    "ms": 2664,
+    "tokens": 1046,
+    "model": "deepseek-v4p1-flash-1214-ultrafast"
+  },
+  {
+    "round": 2,
+    "topic": "Two gears in mesh: a small one driving a big one. Sliders for the teeth on each, a button to run them, and readouts of the gear ratio and the big gear's speed.",
+    "raw": "{\"kind\":\"lab\",\"title\":\"Two gears in mesh: teeth, ratio and speed\",\"data\":{\"stage\":\"3d\",\"controls\":[{\"type\":\"slider\",\"id\":\"teethA\",\"label\":\"Teeth on small gear\",\"min\":8,\"max\":24,\"step\":1,\"value\":12},{\"type\":\"slider\",\"id\":\"teethB\",\"label\":\"Teeth on big gear\",\"min\":24,\"max\":60,\"step\":1,\"value\":36},{\"type\":\"slider\",\"id\":\"speedA\",\"label\":\"Small gear speed\",\"min\":0,\"max\":120,\"step\":1,\"value\":60,\"unit\":\"rpm\"},{\"type\":\"button\",\"id\":\"run\",\"label\":\"Run / pause\"}],\"readouts\":[{\"id\":\"ratio\",\"label\":\"Gear ratio (B : A)\",\"digits\":2},{\"id\":\"speedB\",\"label\":\"Big gear speed\",\"unit\":\"rpm\",\"digits\":1}],\"script\":\"const mod = 0.055;\\nconst face = 0.22;\\nconst base = box([3.6, 0.08, 1.1], { at: [0, -0.04, 0], round: 0.02, color: 'muted' });\\nconst gearA = group({ at: [-0.72, 0.18, 0] });\\nconst gearB = group({ at: [0.72, 0.18, 0] });\\nconst hubA = rod(0.08, 0.34, { parent: gearA, at: [0, -0.17, 0], color: 'muted' });\\nconst hubB = rod(0.08, 0.34, { parent: gearB, at: [0, -0.17, 0], color: 'muted' });\\nlet teethA = 12, teethB = 36;\\nlet running = false;\\nlet angleA = 0;\\nlet angleB = 0;\\nlet speedA = 60;\\nlet speedB = 0;\\nlet ratio = 3;\\nfunction clearGear(g) {\\n  while (g.children.length) g.remove(g.children[0]);\\n}\\nfunction buildGear(g, teeth, color) {\\n  clearGear(g);\\n  const r = teeth * mod / 2;\\n  const root = r - mod * 0.55;\\n  const tip = r + mod * 0.55;\\n  const body = rod(root, face, { parent: g, at: [0, -face / 2, 0], color });\\n  const hub = rod(0.08, face + 0.06, { parent: g, at: [0, -face / 2 - 0.03, 0], color: 'muted' });\\n  for (let i = 0; i < teeth; i++) {\\n    const a = i * Math.PI * 2 / teeth;\\n    const tooth = box([mod * 0.9, face, mod * 0.55], { parent: g, at: [Math.cos(a) * (root + tip) / 2, 0, Math.sin(a) * (root + tip) / 2], turn: [0, -deg(a), 0], color });\\n  }\\n}\\nfunction rebuild() {\\n  teethA = Math.round(v.teethA);\\n  teethB = Math.round(v.teethB);\\n  ratio = teethB / teethA;\\n  const rA = teethA * mod / 2;\\n  const rB = teethB * mod / 2;\\n  gearA.position.x = -(rA + 0.04);\\n  gearB.position.x = rB + 0.04;\\n  buildGear(gearA, teethA, 'primary');\\n  buildGear(gearB, teethB, 'accent');\\n  show('ratio', ratio);\\n}\\non('run', () => { running = !running; });\\nloop((dt) => {\\n  if (!running) return;\\n  speedA = v.speedA;\\n  speedB = speedA / ratio;\\n  angleA += speedA * Math.PI * 2 / 60 * dt;\\n  angleB -= speedB * Math.PI * 2 / 60 * dt;\\n});\\ndraw((v) => {\\n  if (Math.round(v.teethA) !== teethA || Math.round(v.teethB) !== teethB) rebuild();\\n  speedA = v.speedA;\\n  speedB = speedA / ratio;\\n  show('speedB', speedB);\\n  gearA.rotation.y = angleA;\\n  gearB.rotation.y = angleB;\\n});\\nrebuild();\\nview('front');\"}}",
+    "widget": {
+      "kind": "lab",
+      "title": "Two gears in mesh: teeth, ratio and speed",
+      "data": {
+        "stage": "3d",
+        "controls": [
+          {
+            "type": "slider",
+            "id": "teethA",
+            "label": "Teeth on small gear",
+            "min": 8,
+            "max": 24,
+            "step": 1,
+            "value": 12
+          },
+          {
+            "type": "slider",
+            "id": "teethB",
+            "label": "Teeth on big gear",
+            "min": 24,
+            "max": 60,
+            "step": 1,
+            "value": 36
+          },
+          {
+            "type": "slider",
+            "id": "speedA",
+            "label": "Small gear speed",
+            "min": 0,
+            "max": 120,
+            "step": 1,
+            "value": 60,
+            "unit": "rpm"
+          },
+          {
+            "type": "button",
+            "id": "run",
+            "label": "Run / pause"
+          }
+        ],
+        "readouts": [
+          {
+            "id": "ratio",
+            "label": "Gear ratio (B : A)",
+            "digits": 2
+          },
+          {
+            "id": "speedB",
+            "label": "Big gear speed",
+            "unit": "rpm",
+            "digits": 1
+          }
+        ],
+        "script": "const mod = 0.055;\nconst face = 0.22;\nconst base = box([3.6, 0.08, 1.1], { at: [0, -0.04, 0], round: 0.02, color: 'muted' });\nconst gearA = group({ at: [-0.72, 0.18, 0] });\nconst gearB = group({ at: [0.72, 0.18, 0] });\nconst hubA = rod(0.08, 0.34, { parent: gearA, at: [0, -0.17, 0], color: 'muted' });\nconst hubB = rod(0.08, 0.34, { parent: gearB, at: [0, -0.17, 0], color: 'muted' });\nlet teethA = 12, teethB = 36;\nlet running = false;\nlet angleA = 0;\nlet angleB = 0;\nlet speedA = 60;\nlet speedB = 0;\nlet ratio = 3;\nfunction clearGear(g) {\n  while (g.children.length) g.remove(g.children[0]);\n}\nfunction buildGear(g, teeth, color) {\n  clearGear(g);\n  const r = teeth * mod / 2;\n  const root = r - mod * 0.55;\n  const tip = r + mod * 0.55;\n  const body = rod(root, face, { parent: g, at: [0, -face / 2, 0], color });\n  const hub = rod(0.08, face + 0.06, { parent: g, at: [0, -face / 2 - 0.03, 0], color: 'muted' });\n  for (let i = 0; i < teeth; i++) {\n    const a = i * Math.PI * 2 / teeth;\n    const tooth = box([mod * 0.9, face, mod * 0.55], { parent: g, at: [Math.cos(a) * (root + tip) / 2, 0, Math.sin(a) * (root + tip) / 2], turn: [0, -deg(a), 0], color });\n  }\n}\nfunction rebuild() {\n  teethA = Math.round(v.teethA);\n  teethB = Math.round(v.teethB);\n  ratio = teethB / teethA;\n  const rA = teethA * mod / 2;\n  const rB = teethB * mod / 2;\n  gearA.position.x = -(rA + 0.04);\n  gearB.position.x = rB + 0.04;\n  buildGear(gearA, teethA, 'primary');\n  buildGear(gearB, teethB, 'accent');\n  show('ratio', ratio);\n}\non('run', () => { running = !running; });\nloop((dt) => {\n  if (!running) return;\n  speedA = v.speedA;\n  speedB = speedA / ratio;\n  angleA += speedA * Math.PI * 2 / 60 * dt;\n  angleB -= speedB * Math.PI * 2 / 60 * dt;\n});\ndraw((v) => {\n  if (Math.round(v.teethA) !== teethA || Math.round(v.teethB) !== teethB) rebuild();\n  speedA = v.speedA;\n  speedB = speedA / ratio;\n  show('speedB', speedB);\n  gearA.rotation.y = angleA;\n  gearB.rotation.y = angleB;\n});\nrebuild();\nview('front');"
+      }
+    },
+    "issues": null,
+    "ms": 1928,
+    "tokens": 1092,
+    "model": "deepseek-v4p1-flash-1214-ultrafast"
+  },
+  {
+    "round": 3,
+    "topic": "For a course on vision-language-action models: a robot arm with a base that turns, a shoulder, an elbow and a wrist, and a two-finger gripper. A slider per joint and one that opens the gripper, a target cube on the table, and readouts of the joint angles and how far the gripper is from the cube.",
+    "raw": "{\"kind\":\"lab\",\"title\":\"Robot arm: joints, gripper and distance to the target\",\"data\":{\"stage\":\"3d\",\"controls\":[{\"type\":\"slider\",\"id\":\"base\",\"label\":\"Base turn\",\"min\":-180,\"max\":180,\"step\":1,\"value\":0,\"unit\":\"°\"},{\"type\":\"slider\",\"id\":\"shoulder\",\"label\":\"Shoulder\",\"min\":-80,\"max\":80,\"step\":1,\"value\":25,\"unit\":\"°\"},{\"type\":\"slider\",\"id\":\"elbow\",\"label\":\"Elbow\",\"min\":-120,\"max\":120,\"step\":1,\"value\":-35,\"unit\":\"°\"},{\"type\":\"slider\",\"id\":\"wrist\",\"label\":\"Wrist\",\"min\":-90,\"max\":90,\"step\":1,\"value\":20,\"unit\":\"°\"},{\"type\":\"slider\",\"id\":\"grip\",\"label\":\"Gripper opening\",\"min\":0,\"max\":100,\"step\":1,\"value\":60,\"unit\":\"%\"},{\"type\":\"button\",\"id\":\"reset\",\"label\":\"Reset pose\"}],\"readouts\":[{\"id\":\"base\",\"label\":\"Base\",\"unit\":\"°\",\"digits\":0},{\"id\":\"shoulder\",\"label\":\"Shoulder\",\"unit\":\"°\",\"digits\":0},{\"id\":\"elbow\",\"label\":\"Elbow\",\"unit\":\"°\",\"digits\":0},{\"id\":\"wrist\",\"label\":\"Wrist\",\"unit\":\"°\",\"digits\":0},{\"id\":\"grip\",\"label\":\"Gripper\",\"unit\":\"%\",\"digits\":0},{\"id\":\"dist\",\"label\":\"Gripper to cube\",\"unit\":\"m\",\"digits\":2}],\"script\":\"const table = box([2.6, 0.08, 1.8], { at: [0, -0.04, 0], round: 0.02, color: 'muted' });\\nconst cube = box([0.22, 0.22, 0.22], { at: [0.85, 0.11, 0.35], color: 'accent', round: 0.02 });\\npart('target', cube);\\nconst base = group({ at: [0, 0, 0] });\\nbox([0.55, 0.12, 0.55], { at: [0, 0.06, 0], parent: base, round: 0.02 });\\nconst turret = group({ parent: base, at: [0, 0.12, 0] });\\nrod(0.14, 0.28, { parent: turret });\\nconst shoulder = group({ parent: turret, at: [0, 0.28, 0] });\\nrod(0.075, 0.75, { parent: shoulder });\\nconst elbow = group({ parent: shoulder, at: [0, 0.75, 0] });\\nrod(0.06, 0.62, { parent: elbow });\\nconst wrist = group({ parent: elbow, at: [0, 0.62, 0] });\\nrod(0.045, 0.18, { parent: wrist });\\nconst gripper = group({ parent: wrist, at: [0, 0.18, 0] });\\nconst fingerL = box([0.035, 0.16, 0.06], { parent: gripper, at: [-0.07, 0.08, 0], round: 0.01 });\\nconst fingerR = box([0.035, 0.16, 0.06], { parent: gripper, at: [0.07, 0.08, 0], round: 0.01 });\\nconst tip = group({ parent: gripper, at: [0, 0.16, 0] });\\npart('gripper', tip);\\nlabel('gripper', 'Gripper', { size: 'small' });\\nlabel('target', 'Target cube', { size: 'small' });\\nconst home = { base: 0, shoulder: 25, elbow: -35, wrist: 20, grip: 60 };\\non('reset', () => { for (const k in home) set(k, home[k]); });\\ndraw((v) => {\\n  turret.rotation.y = rad(v.base);\\n  shoulder.rotation.z = rad(v.shoulder);\\n  elbow.rotation.z = rad(v.elbow);\\n  wrist.rotation.z = rad(v.wrist);\\n  const gap = 0.02 + 0.11 * v.grip / 100;\\n  fingerL.position.x = -gap;\\n  fingerR.position.x = gap;\\n  show('base', v.base);\\n  show('shoulder', v.shoulder);\\n  show('elbow', v.elbow);\\n  show('wrist', v.wrist);\\n  show('grip', v.grip);\\n  const p = tip.getWorldPosition(vec());\\n  const c = cube.getWorldPosition(vec());\\n  show('dist', p.distanceTo(c));\\n});\\nview('three-quarter');\"}}",
+    "widget": {
+      "kind": "lab",
+      "title": "Robot arm: joints, gripper and distance to the target",
+      "data": {
+        "stage": "3d",
+        "controls": [
+          {
+            "type": "slider",
+            "id": "base",
+            "label": "Base turn",
+            "min": -180,
+            "max": 180,
+            "step": 1,
+            "value": 0,
+            "unit": "°"
+          },
+          {
+            "type": "slider",
+            "id": "shoulder",
+            "label": "Shoulder",
+            "min": -80,
+            "max": 80,
+            "step": 1,
+            "value": 25,
+            "unit": "°"
+          },
+          {
+            "type": "slider",
+            "id": "elbow",
+            "label": "Elbow",
+            "min": -120,
+            "max": 120,
+            "step": 1,
+            "value": -35,
+            "unit": "°"
+          },
+          {
+            "type": "slider",
+            "id": "wrist",
+            "label": "Wrist",
+            "min": -90,
+            "max": 90,
+            "step": 1,
+            "value": 20,
+            "unit": "°"
+          },
+          {
+            "type": "slider",
+            "id": "grip",
+            "label": "Gripper opening",
+            "min": 0,
+            "max": 100,
+            "step": 1,
+            "value": 60,
+            "unit": "%"
+          },
+          {
+            "type": "button",
+            "id": "reset",
+            "label": "Reset pose"
+          }
+        ],
+        "readouts": [
+          {
+            "id": "base",
+            "label": "Base",
+            "unit": "°",
+            "digits": 0
+          },
+          {
+            "id": "shoulder",
+            "label": "Shoulder",
+            "unit": "°",
+            "digits": 0
+          },
+          {
+            "id": "elbow",
+            "label": "Elbow",
+            "unit": "°",
+            "digits": 0
+          },
+          {
+            "id": "wrist",
+            "label": "Wrist",
+            "unit": "°",
+            "digits": 0
+          },
+          {
+            "id": "grip",
+            "label": "Gripper",
+            "unit": "%",
+            "digits": 0
+          },
+          {
+            "id": "dist",
+            "label": "Gripper to cube",
+            "unit": "m",
+            "digits": 2
+          }
+        ],
+        "script": "const table = box([2.6, 0.08, 1.8], { at: [0, -0.04, 0], round: 0.02, color: 'muted' });\nconst cube = box([0.22, 0.22, 0.22], { at: [0.85, 0.11, 0.35], color: 'accent', round: 0.02 });\npart('target', cube);\nconst base = group({ at: [0, 0, 0] });\nbox([0.55, 0.12, 0.55], { at: [0, 0.06, 0], parent: base, round: 0.02 });\nconst turret = group({ parent: base, at: [0, 0.12, 0] });\nrod(0.14, 0.28, { parent: turret });\nconst shoulder = group({ parent: turret, at: [0, 0.28, 0] });\nrod(0.075, 0.75, { parent: shoulder });\nconst elbow = group({ parent: shoulder, at: [0, 0.75, 0] });\nrod(0.06, 0.62, { parent: elbow });\nconst wrist = group({ parent: elbow, at: [0, 0.62, 0] });\nrod(0.045, 0.18, { parent: wrist });\nconst gripper = group({ parent: wrist, at: [0, 0.18, 0] });\nconst fingerL = box([0.035, 0.16, 0.06], { parent: gripper, at: [-0.07, 0.08, 0], round: 0.01 });\nconst fingerR = box([0.035, 0.16, 0.06], { parent: gripper, at: [0.07, 0.08, 0], round: 0.01 });\nconst tip = group({ parent: gripper, at: [0, 0.16, 0] });\npart('gripper', tip);\nlabel('gripper', 'Gripper', { size: 'small' });\nlabel('target', 'Target cube', { size: 'small' });\nconst home = { base: 0, shoulder: 25, elbow: -35, wrist: 20, grip: 60 };\non('reset', () => { for (const k in home) set(k, home[k]); });\ndraw((v) => {\n  turret.rotation.y = rad(v.base);\n  shoulder.rotation.z = rad(v.shoulder);\n  elbow.rotation.z = rad(v.elbow);\n  wrist.rotation.z = rad(v.wrist);\n  const gap = 0.02 + 0.11 * v.grip / 100;\n  fingerL.position.x = -gap;\n  fingerR.position.x = gap;\n  show('base', v.base);\n  show('shoulder', v.shoulder);\n  show('elbow', v.elbow);\n  show('wrist', v.wrist);\n  show('grip', v.grip);\n  const p = tip.getWorldPosition(vec());\n  const c = cube.getWorldPosition(vec());\n  show('dist', p.distanceTo(c));\n});\nview('three-quarter');"
+      }
+    },
+    "issues": null,
+    "ms": 1743,
+    "tokens": 1174,
+    "model": "deepseek-v4p1-flash-1214-ultrafast"
+  },
+  {
+    "round": 3,
+    "topic": "The human skull, using our skull model: its main bones and openings labelled, a cut that opens it to show the cranial cavity, and tapping a part says what it is. Tapping the skull also plays the heartbeat, which is the sound you hear inside your head when it is quiet.",
+    "raw": "{\"kind\":\"lab\",\"title\":\"Inside the human skull\",\"data\":{\"stage\":\"3d\",\"assets\":[\"skull\",\"heartbeat\"],\"controls\":[{\"type\":\"slider\",\"id\":\"open\",\"label\":\"Cut the skull open\",\"min\":0,\"max\":100,\"step\":1,\"value\":0,\"unit\":\"%\"},{\"type\":\"toggle\",\"id\":\"labels\",\"label\":\"Show labels\",\"value\":true},{\"type\":\"button\",\"id\":\"front\",\"label\":\"Front view\"},{\"type\":\"button\",\"id\":\"side\",\"label\":\"Side view\"}],\"readouts\":[{\"id\":\"picked\",\"label\":\"Tapped\"}],\"script\":\"const skull = model('skull', { size: 2.4 });\\nconst names = ['frontal_bone', 'parietal_bone', 'occipital_bone', 'temporal_bone', 'ear_canal', 'right_orbit', 'left_orbit', 'nasal_cavity', 'zygomatic_bone', 'maxilla', 'mandible', 'jaw_angle', 'cranial_cavity'];\\nconst labels = [];\\nfor (const n of names) {\\n  const p = part(n);\\n  if (p) labels.push(label(p, p.label, { size: 'small' }));\\n}\\nconst slice = cut(skull, { normal: 'z' });\\nlet picked = null;\\nconst beat = sound('heartbeat');\\ntap((p) => {\\n  if (picked) picked.glow(false);\\n  picked = p;\\n  p.glow(true);\\n  show('picked', p.label);\\n  beat.play();\\n});\\non('front', () => view('front'));\\non('side', () => view('right'));\\ndraw((v) => {\\n  slice.depth = v.open / 100;\\n  for (const l of labels) l.show(v.labels);\\n});\\nview('three-quarter');\"}}",
+    "widget": {
+      "kind": "lab",
+      "title": "Inside the human skull",
+      "data": {
+        "stage": "3d",
+        "assets": [
+          "skull",
+          "heartbeat"
+        ],
+        "controls": [
+          {
+            "type": "slider",
+            "id": "open",
+            "label": "Cut the skull open",
+            "min": 0,
+            "max": 100,
+            "step": 1,
+            "value": 0,
+            "unit": "%"
+          },
+          {
+            "type": "toggle",
+            "id": "labels",
+            "label": "Show labels",
+            "value": true
+          },
+          {
+            "type": "button",
+            "id": "front",
+            "label": "Front view"
+          },
+          {
+            "type": "button",
+            "id": "side",
+            "label": "Side view"
+          }
+        ],
+        "readouts": [
+          {
+            "id": "picked",
+            "label": "Tapped"
+          }
+        ],
+        "script": "const skull = model('skull', { size: 2.4 });\nconst names = ['frontal_bone', 'parietal_bone', 'occipital_bone', 'temporal_bone', 'ear_canal', 'right_orbit', 'left_orbit', 'nasal_cavity', 'zygomatic_bone', 'maxilla', 'mandible', 'jaw_angle', 'cranial_cavity'];\nconst labels = [];\nfor (const n of names) {\n  const p = part(n);\n  if (p) labels.push(label(p, p.label, { size: 'small' }));\n}\nconst slice = cut(skull, { normal: 'z' });\nlet picked = null;\nconst beat = sound('heartbeat');\ntap((p) => {\n  if (picked) picked.glow(false);\n  picked = p;\n  p.glow(true);\n  show('picked', p.label);\n  beat.play();\n});\non('front', () => view('front'));\non('side', () => view('right'));\ndraw((v) => {\n  slice.depth = v.open / 100;\n  for (const l of labels) l.show(v.labels);\n});\nview('three-quarter');"
+      }
+    },
+    "issues": null,
+    "ms": 1429,
+    "tokens": 435,
+    "model": "deepseek-v4p1-flash-1214-ultrafast"
+  },
+  {
+    "round": 3,
+    "topic": "Why there are seasons: the Earth going round the Sun with its axis tilted, a slider for the day of the year, and a readout of how high the noon Sun stands at 50° north.",
+    "raw": "{\"kind\":\"lab\",\"title\":\"Why there are seasons: Earth's tilted axis and the noon Sun\",\"data\":{\"stage\":\"3d\",\"controls\":[{\"type\":\"slider\",\"id\":\"day\",\"label\":\"Day of the year\",\"min\":0,\"max\":365,\"step\":1,\"value\":172,\"unit\":\"d\"},{\"type\":\"toggle\",\"id\":\"tilt\",\"label\":\"Show Earth's axis\",\"value\":true}],\"readouts\":[{\"id\":\"sunheight\",\"label\":\"Noon Sun height at 50° N\",\"unit\":\"°\",\"digits\":1},{\"id\":\"season\",\"label\":\"Season (northern half)\"}],\"script\":\"const R = 2.2;\\nconst sun = ball(0.55, { at: [0, 0, 0], color: 'accent', material: 'glow' });\\nconst earth = group({ at: [R, 0, 0] });\\nball(0.34, { parent: earth, color: 'primary' });\\nconst axis = rod(0.012, 0.95, { parent: earth, at: [0, -0.475, 0], color: 'ink' });\\nconst north = ball(0.035, { parent: earth, at: [0, 0.475, 0], color: 'ink' });\\nconst orbit = path([[R, 0, 0], [0, 0, R], [-R, 0, 0], [0, 0, -R]], { closed: true });\\nconst ring = orbit.line({ color: 'muted', width: 0.008 });\\nconst ray = arrow([0, 0, 0], [R, 0, 0], { color: 'accent', width: 0.012 });\\nconst lat = 50;\\nconst latRad = rad(lat);\\nconst marker = ball(0.045, { parent: earth, at: [0.34 * Math.cos(latRad), 0.34 * Math.sin(latRad), 0], color: 'accent', material: 'glow' });\\nconst tilt = rad(23.44);\\nconst axisDir = vec(0, Math.cos(tilt), Math.sin(tilt));\\nconst sunDir = vec(1, 0, 0);\\nconst noon = Math.asin(Math.sin(latRad) * Math.sin(tilt) + Math.cos(latRad) * Math.cos(tilt) * Math.cos(0));\\ndraw((v, t) => {\\n  const a = (v.day / 365) * Math.PI * 2;\\n  earth.position.set(R * Math.cos(a), 0, R * Math.sin(a));\\n  earth.rotation.set(0, 0, 0);\\n  earth.quaternion.setFromUnitVectors(vec(0, 1, 0), axisDir);\\n  axis.visible = v.tilt;\\n  north.visible = v.tilt;\\n  ray.set([0, 0, 0], earth.position);\\n  const h = Math.asin(Math.sin(latRad) * Math.sin(tilt) + Math.cos(latRad) * Math.cos(tilt) * Math.cos(0));\\n  show('sunheight', deg(h));\\n  const d = v.day;\\n  show('season', d < 80 || d > 355 ? 'Winter' : d < 172 ? 'Spring' : d < 266 ? 'Summer' : 'Autumn');\\n});\\nview('three-quarter');\"}}",
+    "widget": {
+      "kind": "lab",
+      "title": "Why there are seasons: Earth's tilted axis and the noon Sun",
+      "data": {
+        "stage": "3d",
+        "controls": [
+          {
+            "type": "slider",
+            "id": "day",
+            "label": "Day of the year",
+            "min": 0,
+            "max": 365,
+            "step": 1,
+            "value": 172,
+            "unit": "d"
+          },
+          {
+            "type": "toggle",
+            "id": "tilt",
+            "label": "Show Earth's axis",
+            "value": true
+          }
+        ],
+        "readouts": [
+          {
+            "id": "sunheight",
+            "label": "Noon Sun height at 50° N",
+            "unit": "°",
+            "digits": 1
+          },
+          {
+            "id": "season",
+            "label": "Season (northern half)"
+          }
+        ],
+        "script": "const R = 2.2;\nconst sun = ball(0.55, { at: [0, 0, 0], color: 'accent', material: 'glow' });\nconst earth = group({ at: [R, 0, 0] });\nball(0.34, { parent: earth, color: 'primary' });\nconst axis = rod(0.012, 0.95, { parent: earth, at: [0, -0.475, 0], color: 'ink' });\nconst north = ball(0.035, { parent: earth, at: [0, 0.475, 0], color: 'ink' });\nconst orbit = path([[R, 0, 0], [0, 0, R], [-R, 0, 0], [0, 0, -R]], { closed: true });\nconst ring = orbit.line({ color: 'muted', width: 0.008 });\nconst ray = arrow([0, 0, 0], [R, 0, 0], { color: 'accent', width: 0.012 });\nconst lat = 50;\nconst latRad = rad(lat);\nconst marker = ball(0.045, { parent: earth, at: [0.34 * Math.cos(latRad), 0.34 * Math.sin(latRad), 0], color: 'accent', material: 'glow' });\nconst tilt = rad(23.44);\nconst axisDir = vec(0, Math.cos(tilt), Math.sin(tilt));\nconst sunDir = vec(1, 0, 0);\nconst noon = Math.asin(Math.sin(latRad) * Math.sin(tilt) + Math.cos(latRad) * Math.cos(tilt) * Math.cos(0));\ndraw((v, t) => {\n  const a = (v.day / 365) * Math.PI * 2;\n  earth.position.set(R * Math.cos(a), 0, R * Math.sin(a));\n  earth.rotation.set(0, 0, 0);\n  earth.quaternion.setFromUnitVectors(vec(0, 1, 0), axisDir);\n  axis.visible = v.tilt;\n  north.visible = v.tilt;\n  ray.set([0, 0, 0], earth.position);\n  const h = Math.asin(Math.sin(latRad) * Math.sin(tilt) + Math.cos(latRad) * Math.cos(tilt) * Math.cos(0));\n  show('sunheight', deg(h));\n  const d = v.day;\n  show('season', d < 80 || d > 355 ? 'Winter' : d < 172 ? 'Spring' : d < 266 ? 'Summer' : 'Autumn');\n});\nview('three-quarter');"
+      }
+    },
+    "issues": null,
+    "ms": 1784,
+    "tokens": 807,
+    "model": "deepseek-v4p1-flash-1214-ultrafast"
+  },
+  {
+    "round": 3,
+    "topic": "Two gears in mesh: a small one driving a big one. Sliders for the teeth on each, a button to run them, and readouts of the gear ratio and the big gear's speed.",
+    "raw": "{\"kind\":\"lab\",\"title\":\"Two gears in mesh: small driving big\",\"data\":{\"stage\":\"3d\",\"controls\":[{\"type\":\"slider\",\"id\":\"teethA\",\"label\":\"Teeth on small gear\",\"min\":8,\"max\":24,\"step\":1,\"value\":12},{\"type\":\"slider\",\"id\":\"teethB\",\"label\":\"Teeth on big gear\",\"min\":24,\"max\":60,\"step\":1,\"value\":36},{\"type\":\"slider\",\"id\":\"speedA\",\"label\":\"Small gear speed\",\"min\":0,\"max\":120,\"step\":1,\"value\":30,\"unit\":\"rpm\"},{\"type\":\"button\",\"id\":\"run\",\"label\":\"Run / pause\"}],\"readouts\":[{\"id\":\"ratio\",\"label\":\"Gear ratio (big : small)\",\"digits\":2},{\"id\":\"speedB\",\"label\":\"Big gear speed\",\"unit\":\"rpm\",\"digits\":1}],\"script\":\"const moduleSize = 0.06;\\nconst gearA = group({ at: [-1.05, 0, 0] });\\nconst gearB = group({ at: [1.05, 0, 0] });\\nconst hubA = rod(0.12, 0.34, { at: [0, -0.17, 0], parent: gearA, color: 'muted' });\\nconst hubB = rod(0.12, 0.34, { at: [0, -0.17, 0], parent: gearB, color: 'muted' });\\nconst bodyA = group({ parent: gearA });\\nconst bodyB = group({ parent: gearB });\\nlet teethA = 0, teethB = 0;\\nlet angleA = 0, angleB = 0;\\nlet running = false;\\nlet last = 0;\\n\\nfunction buildGear(parent, n, radius) {\\n  while (parent.children.length) parent.remove(parent.children[0]);\\n  const disc = rod(radius, 0.18, { at: [0, -0.09, 0], parent, color: 'primary' });\\n  disc.material = material('plate', { color: 'primary' });\\n  const toothH = 0.16;\\n  const toothW = Math.max(0.06, (2 * Math.PI * radius / n) * 0.55);\\n  for (let i = 0; i < n; i++) {\\n    const a = (i / n) * Math.PI * 2;\\n    const r = radius + toothH * 0.5;\\n    const tooth = box([toothW, 0.18, toothH], {\\n      at: [Math.cos(a) * r, 0, Math.sin(a) * r],\\n      turn: [0, -deg(a), 0],\\n      parent,\\n      color: 'accent'\\n    });\\n    tooth.material = material('plate', { color: 'accent' });\\n  }\\n  const hub = rod(radius * 0.22, 0.26, { at: [0, -0.13, 0], parent, color: 'muted' });\\n  hub.material = material('plate', { color: 'muted' });\\n}\\n\\nfunction rebuild() {\\n  const nA = Math.round(v.teethA);\\n  const nB = Math.round(v.teethB);\\n  if (nA === teethA && nB === teethB) return;\\n  teethA = nA; teethB = nB;\\n  const rA = nA * moduleSize / 2;\\n  const rB = nB * moduleSize / 2;\\n  gearA.position.x = -(rA + rB);\\n  gearB.position.x = (rA + rB);\\n  buildGear(bodyA, nA, rA);\\n  buildGear(bodyB, nB, rB);\\n}\\n\\non('run', () => { running = !running; });\\n\\nloop((dt, t) => {\\n  if (!running) { last = t; return; }\\n  const d = Math.min(dt, 0.05);\\n  const wA = v.speedA * Math.PI * 2 / 60;\\n  angleA += wA * d;\\n  angleB -= wA * d * (teethA / teethB);\\n});\\n\\ndraw((v) => {\\n  rebuild();\\n  bodyA.rotation.y = angleA;\\n  bodyB.rotation.y = angleB;\\n  show('ratio', teethB / teethA);\\n  show('speedB', v.speedA * teethA / teethB);\\n});\\n\\nview('front');\\nview({ from: [0, 2.2, 4.2], to: [0, 0, 0] });\\n\"}}",
+    "widget": {
+      "kind": "lab",
+      "title": "Two gears in mesh: small driving big",
+      "data": {
+        "stage": "3d",
+        "controls": [
+          {
+            "type": "slider",
+            "id": "teethA",
+            "label": "Teeth on small gear",
+            "min": 8,
+            "max": 24,
+            "step": 1,
+            "value": 12
+          },
+          {
+            "type": "slider",
+            "id": "teethB",
+            "label": "Teeth on big gear",
+            "min": 24,
+            "max": 60,
+            "step": 1,
+            "value": 36
+          },
+          {
+            "type": "slider",
+            "id": "speedA",
+            "label": "Small gear speed",
+            "min": 0,
+            "max": 120,
+            "step": 1,
+            "value": 30,
+            "unit": "rpm"
+          },
+          {
+            "type": "button",
+            "id": "run",
+            "label": "Run / pause"
+          }
+        ],
+        "readouts": [
+          {
+            "id": "ratio",
+            "label": "Gear ratio (big : small)",
+            "digits": 2
+          },
+          {
+            "id": "speedB",
+            "label": "Big gear speed",
+            "unit": "rpm",
+            "digits": 1
+          }
+        ],
+        "script": "const moduleSize = 0.06;\nconst gearA = group({ at: [-1.05, 0, 0] });\nconst gearB = group({ at: [1.05, 0, 0] });\nconst hubA = rod(0.12, 0.34, { at: [0, -0.17, 0], parent: gearA, color: 'muted' });\nconst hubB = rod(0.12, 0.34, { at: [0, -0.17, 0], parent: gearB, color: 'muted' });\nconst bodyA = group({ parent: gearA });\nconst bodyB = group({ parent: gearB });\nlet teethA = 0, teethB = 0;\nlet angleA = 0, angleB = 0;\nlet running = false;\nlet last = 0;\n\nfunction buildGear(parent, n, radius) {\n  while (parent.children.length) parent.remove(parent.children[0]);\n  const disc = rod(radius, 0.18, { at: [0, -0.09, 0], parent, color: 'primary' });\n  disc.material = material('plate', { color: 'primary' });\n  const toothH = 0.16;\n  const toothW = Math.max(0.06, (2 * Math.PI * radius / n) * 0.55);\n  for (let i = 0; i < n; i++) {\n    const a = (i / n) * Math.PI * 2;\n    const r = radius + toothH * 0.5;\n    const tooth = box([toothW, 0.18, toothH], {\n      at: [Math.cos(a) * r, 0, Math.sin(a) * r],\n      turn: [0, -deg(a), 0],\n      parent,\n      color: 'accent'\n    });\n    tooth.material = material('plate', { color: 'accent' });\n  }\n  const hub = rod(radius * 0.22, 0.26, { at: [0, -0.13, 0], parent, color: 'muted' });\n  hub.material = material('plate', { color: 'muted' });\n}\n\nfunction rebuild() {\n  const nA = Math.round(v.teethA);\n  const nB = Math.round(v.teethB);\n  if (nA === teethA && nB === teethB) return;\n  teethA = nA; teethB = nB;\n  const rA = nA * moduleSize / 2;\n  const rB = nB * moduleSize / 2;\n  gearA.position.x = -(rA + rB);\n  gearB.position.x = (rA + rB);\n  buildGear(bodyA, nA, rA);\n  buildGear(bodyB, nB, rB);\n}\n\non('run', () => { running = !running; });\n\nloop((dt, t) => {\n  if (!running) { last = t; return; }\n  const d = Math.min(dt, 0.05);\n  const wA = v.speedA * Math.PI * 2 / 60;\n  angleA += wA * d;\n  angleB -= wA * d * (teethA / teethB);\n});\n\ndraw((v) => {\n  rebuild();\n  bodyA.rotation.y = angleA;\n  bodyB.rotation.y = angleB;\n  show('ratio', teethB / teethA);\n  show('speedB', v.speedA * teethA / teethB);\n});\n\nview('front');\nview({ from: [0, 2.2, 4.2], to: [0, 0, 0] });\n"
+      }
+    },
+    "issues": null,
+    "ms": 2058,
+    "tokens": 1133,
+    "model": "deepseek-v4p1-flash-1214-ultrafast"
+  }
+]

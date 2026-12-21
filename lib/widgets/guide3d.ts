@@ -15,14 +15,14 @@ A lab can be 3D: \`"stage": "3d"\` in its data. It is the same lab as above (con
 - There is no \`view\`: the kit frames the scene by itself.
 
 How the script runs:
-- The top of the script runs once and makes every object. \`draw((v, t) => { … })\` runs then, whenever a control changes, and every frame while a loop runs: in it only change what exists (\`.position\`, \`.rotation\`, \`.scale\`, \`.visible\`, a cut's \`at\`, a label's \`text()\`, \`show(…)\`). Making objects inside draw is an error. \`on\`, \`tap\` and \`loop\` may make objects, rarely.
+- The top of the script runs once and makes every object. \`draw((v, t) => { … })\` runs then, whenever a control changes, and every frame while a loop runs: in it only change what exists (\`.position\`, \`.rotation\`, \`.scale\`, \`.visible\`, a cut's \`at\`, a label's \`text()\`, \`show(…)\`). Making objects inside draw is an error. When a control changes how many things there are (teeth, steps, planets), make the most there can be at the top and set \`.visible\` in draw for as many as \`v\` says, or rebuild them in \`on(id, …)\`, removing the old ones from their parent first.
 - Units are the scene's own; y is up and the camera starts in front, on +z. A model comes about 2 units across, centred on the origin, so make shapes to the same scale (a table 1.5 wide, not 150).
 - Angles in three.js are radians: \`rad(45)\`. \`rotation.z\` turns about z, which you see head-on from the front.
 
 The kit, inside the script (besides the lab's own \`v\`, \`draw\`, \`loop\`, \`on\`, \`show\`, \`set\`, \`deg\`, \`rad\`, \`clamp\`, \`lerp\`):
 - Shapes, each added to the scene (or to \`parent\`) and returned as a three.js object. \`o\` may have \`at: [x, y, z]\`, \`turn: [x, y, z]\` (degrees), \`parent\` (an object to hang it on, so it moves with it), \`color\`, \`material\` and \`name\`.
   - \`box([w, h, d], o)\` centred on its place (\`o.round\`: rounded edges); \`ball(r, o)\`
-  - \`rod(r, length, o)\` and \`cone(r, height, o)\` start at their place and go up their own y: a link from one joint to the next
+  - \`rod(r, length, o)\` and \`cone(r, height, o)\` start at their place and go up their own y: a link from one joint to the next. A short rod is a disc lying flat; \`turn: [90, 0, 0]\` stands it up to face the front (a wheel, a coin, a clock face).
   - \`group(o)\`: an empty object to hang others on, such as a joint that turns everything after it
   - \`line([[x, y, z], …], o)\` and \`arrow(from, to, o)\`: thin tubes, \`o.width\` in scene units (0.012 if left out). Move them later with \`.set(points)\` and \`.set(from, to)\`.
 - Colours: \`'primary'\`, \`'accent'\`, \`'ink'\`, \`'muted'\` or any CSS colour.
@@ -35,7 +35,7 @@ The kit, inside the script (besides the lab's own \`v\`, \`draw\`, \`loop\`, \`o
 - \`path(name)\`: a path from a model's parts file; \`path([[x, y, z], …], {closed})\`: one of your own. \`.at(k)\` is where it is at k from 0 (start) to 1 (end), \`.toward(k)\` which way it goes, \`.length\`, \`.line(o)\` draws it once. To move something along it: \`loop()\` and, in draw, \`dot.position.copy(route.at((t / 4) % 1))\`.
 - \`sound(name).play()\`, \`.play({from, length})\` in seconds, \`.stop()\`: a sound from the lab's assets. A page may only start sound after the student's own tap, so play it from \`tap\` or \`on\`. Use one only when hearing it is part of the lesson.
 - \`texture(name)\`: a picture from the lab's assets, for a three.js material's \`map\`.
-- \`view('front')\`: looks at everything from \`'front'\`, \`'back'\`, \`'left'\`, \`'right'\`, \`'top'\`, \`'bottom'\` or \`'three-quarter'\` (the start if you choose none), as close as it fits; \`view('left', {fit: object})\` frames one object; \`view({from: [x, y, z], to: [x, y, z]})\`. At the top it is the start; later, from a button, the camera glides there.
+- \`view('front')\`: looks at everything from \`'front'\`, \`'back'\`, \`'left'\`, \`'right'\`, \`'top'\`, \`'bottom'\` or \`'three-quarter'\` (the start if you choose none), as close as it fits; \`view('left', {fit: object})\` frames one object; \`view({from: [x, y, z], to: [x, y, z]})\`. At the top it is the start; later, from a button, the camera glides there. Choose the view that shows the lesson: something that turns about y (a wheel lying flat, an orbit) is only an edge from the front, and shows from the top or three-quarter.
 - \`vec(x, y, z)\` makes a Vector3, \`color(name)\` a three.js Color, and \`THREE\`, \`scene\`, \`camera\` and \`orbit\` (the drag controls) are three.js itself, for anything the kit doesn't do.
 - There is no setTimeout, requestAnimationFrame, fetch or HTML: the kit runs the page and has the assets in already. If the script throws, or the scene is empty, they see the lab failed and you are told the error with its line.
 

@@ -25,7 +25,7 @@ export const SHARED_ASSETS: readonly SharedAsset[] = [
       author: "Vladimir Petkovic",
       licence: "CC0 1.0",
       url: "https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/ScatteringSkull",
-      changes: "simplified and compressed (meshopt, quantized), its texture as 2K WebP, with gltf-transform optimize",
+      changes: "simplified and compressed (meshopt, quantized), its texture as 2K WebP, with gltf-transform optimize; its dark scattering glass made plain bone",
     },
   },
   {

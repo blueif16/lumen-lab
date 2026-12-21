@@ -12,3 +12,5 @@
 .label3d .words { display: block; max-width: 14rem; padding: 0.12rem 0.45rem; border-radius: 0.35rem; background: color-mix(in srgb, var(--bg, #fff) 88%, transparent); border: 1px solid color-mix(in srgb, var(--pin) 45%, transparent); color: var(--text, #222); font-size: 0.82rem; font-weight: 600; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .label3d.small .words { font-size: 0.7rem; font-weight: 500; }
 .label3d.far { opacity: 0.35; }
+/* Covered by a label that reads first (stage3d.js, uncrowd): just the pin, until a turn pulls them apart. */
+.label3d.crowded .words { visibility: hidden; }

@@ -167,7 +167,8 @@ main.lab.side { grid-template-rows: minmax(0, 1fr); grid-template-columns: minma
 .side .control.button { align-self: flex-start; }
 
 .readouts { display: grid; gap: 0.2rem; margin: 0; font-size: 0.9rem; }
-.lab:not(.side) .readouts { grid-auto-flow: column; gap: 0.2rem 1.3rem; }
+/* Under the drawing, the readouts run in a row and wrap when there are more than fit, rather than run off the edge. */
+.lab:not(.side) .readouts { display: flex; flex-wrap: wrap; gap: 0.2rem 1.3rem; }
 .readouts div { display: flex; align-items: baseline; justify-content: space-between; gap: 0.75rem; }
 .readouts dt { color: var(--muted); }
 .readouts dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }

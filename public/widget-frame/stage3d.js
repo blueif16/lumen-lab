@@ -659,12 +659,13 @@
       obj.center.set(0.5, 1);
       if (owner?.path) obj.position.copy(owner.path.object.worldToLocal(owner.path.at(0.5)));
       parent.add(obj);
-      const l = { obj, el, wanted: true, owner };
+      const l = { obj, el, wanted: true, owner, size: null };
       labels.push(l);
       return {
         el,
         text: (s) => {
           tex(words, String(s ?? ""));
+          l.size = null;
           return l;
         },
         show: (on = true) => {
@@ -1026,6 +1027,7 @@
     }
     function placeLabels() {
       const centres = new Map();
+      const shownNow = [];
       for (const l of labels) {
         const p = l.obj.getWorldPosition(new THREE.Vector3());
         const away = l.owner?.model ? cutAway(l.owner.anchor, p) : false;
@@ -1036,8 +1038,43 @@
         if (m && !centres.has(m)) centres.set(m, boundsOf([m]).getBoundingSphere(new THREE.Sphere()));
         const c = m ? centres.get(m) : null;
         // Far: well behind the middle of its model, as seen from the camera.
-        l.el.classList.toggle("far", !!c && p.clone().sub(c.center).dot(camera.position.clone().sub(c.center).normalize()) < -0.2 * c.radius);
+        const far = !!c && p.clone().sub(c.center).dot(camera.position.clone().sub(c.center).normalize()) < -0.2 * c.radius;
+        l.el.classList.toggle("far", far);
+        shownNow.push({ l, p, far, lit: !!l.owner && glowing.has(l.owner.name), depth: p.distanceTo(camera.position) });
       }
+      return uncrowd(shownNow);
+    }
+    /**
+     * Where labels would cover each other, only the first keeps its words and the rest show just their pin, until a turn or
+     * a zoom pulls them apart: a lit part's first, then the near side's, then the nearest. A script can label every point
+     * of a model and the student still reads each word that shows.
+     */
+    function uncrowd(list) {
+      const { width, height } = renderer.domElement.getBoundingClientRect();
+      list.sort((a, b) => b.lit - a.lit || a.far - b.far || a.depth - b.depth);
+      const kept = [];
+      let unmeasured = false;
+      for (const s of list) {
+        // Measured once its words are on the page (the label renderer puts them there on its first pass), and again when
+        // they change.
+        if (!s.l.size) {
+          if (!s.l.el.isConnected) {
+            unmeasured = true;
+            continue;
+          }
+          s.l.size = { w: s.l.el.firstChild.offsetWidth, h: s.l.el.firstChild.offsetHeight, all: s.l.el.offsetHeight };
+        }
+        const q = s.p.clone().project(camera);
+        const x = (q.x + 1) / 2 * width, y = (1 - q.y) / 2 * height;
+        const pad = 3;
+        // The words sit above the pin, centred on it (center 0.5, 1 and the pin's room below them).
+        const { w, h, all } = s.l.size;
+        const box = { l: x - w / 2 - pad, r: x + w / 2 + pad, t: y - all - pad, b: y - (all - h) + pad };
+        const crowded = kept.some((k) => box.l < k.r && box.r > k.l && box.t < k.b && box.b > k.t);
+        s.l.el.classList.toggle("crowded", crowded);
+        if (!crowded) kept.push(box);
+      }
+      return unmeasured;
     }
     let lastTime = null;
     function render(time) {
@@ -1056,10 +1093,10 @@
       const moved = orbit.update();
       followLights();
       renderer.render(scene, camera);
-      placeLabels();
+      const unmeasured = placeLabels();
       labelRenderer.render(scene, camera);
       canvas.dataset.frames = String(++frames);
-      if (moved || tween) lab.redraw();
+      if (moved || tween || unmeasured) lab.redraw();
     }
     host.onVisible((seen) => {
       if (seen && stale) lab.redraw();

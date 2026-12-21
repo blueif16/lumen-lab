@@ -7,7 +7,7 @@ const page = await browser.newPage({ viewport: { width: 1500, height: 1100 } });
 page.on("console", (m) => console.log(`[${m.type()}] ${m.text().slice(0, 300)}`));
 page.on("pageerror", (e) => console.log(`[pageerror] ${e.message}`));
 const t0 = Date.now();
-await page.goto(url, { waitUntil: "networkidle" });
+await page.goto(url, { waitUntil: "load", timeout: 60_000 });
 await page.waitForTimeout(Number(process.argv[4] ?? 6000));
 for (const el of await page.locator("[data-fixture]").all()) {
   const name = await el.getAttribute("data-fixture");
