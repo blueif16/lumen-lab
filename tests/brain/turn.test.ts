@@ -81,18 +81,22 @@ describe("a turn", () => {
       say("Last."),
     );
     const { seen, items } = await run(turn("go on"));
-    expect(items.map((i) => i.seq)).toEqual([1, 2, 3]);
-    expect(items.map((i) => i.type)).toEqual(["say", "write", "say"]);
+    expect(items.map((i) => i.seq)).toEqual([1, 2, 3, 4]);
+    // The widget the check refused isn't dropped: a job writes it again, from what he wrote and what was wrong.
+    expect(items.map((i) => i.type)).toEqual(["say", "job", "write", "say"]);
+    const job = items[1] as Extract<WrittenItem, { type: "job" }>;
+    expect(job).toMatchObject({ id: "w1", kind: "flashcards", title: "Broken" });
+    expect(job.brief).toMatch(/^He wrote this himself and the check refused it: data\.broken: no such field\./);
+    expect(readLog(boardId)).toContain("w1: it couldn't be used as you wrote it (data.broken: no such field), so a job is writing it again");
     const rejected = seen.flatMap((e) => (e.type === "item.rejected" ? [e.reason] : []));
-    expect(rejected).toHaveLength(6);
+    expect(rejected).toHaveLength(5);
     expect(rejected[0]).toMatch(/^write f1: text /);
     expect(rejected[1]).toMatch(/^write f2: place /);
-    expect(rejected[2]).toBe("widget w1: data.broken: no such field");
-    expect(rejected[3]).toBe("move nothere: there is no nothere on the board");
-    expect(rejected[4]).toBe("save f3: there is no f3 on the board");
-    expect(rejected[5]).toBe("save f3: only a widget can be saved");
+    expect(rejected[2]).toBe("move nothere: there is no nothere on the board");
+    expect(rejected[3]).toBe("save f3: there is no f3 on the board");
+    expect(rejected[4]).toBe("save f3: only a widget can be saved");
     expect(seen.every((e) => e.type !== "item.rejected" || e.turn === 1)).toBe(true);
-    expect(readLog(boardId).match(/^- Not carried out: /gm)).toHaveLength(6);
+    expect(readLog(boardId).match(/^- Not carried out: /gm)).toHaveLength(5);
   });
 
   it("makes a place the page can carry out, and tells him what changed", async () => {

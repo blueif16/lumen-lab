@@ -60,8 +60,16 @@ export function readItem(raw: unknown, boardId: string): { item: WrittenItem; ch
     }
     case "widget": {
       const check = checkWidget(item.widget);
-      if (!check.ok) return `widget ${item.id}: ${check.issues.join("; ")}`;
-      item = { ...item, widget: check.spec };
+      if (check.ok) {
+        item = { ...item, widget: check.spec };
+        break;
+      }
+      // A picture is only words to make it from; there is nothing a job could write better.
+      if (item.widget.kind === "image") return `widget ${item.id}: ${check.issues.join("; ")}`;
+      // Otherwise the turn has already said it's coming, so it mustn't simply vanish: a job writes it again, from what he
+      // wrote and what was wrong with it (in the real runs, 1 quiz of his in 4 was refused and nothing came up).
+      changed.push(`${item.id}: it couldn't be used as you wrote it (${check.issues.join("; ")}), so a job is writing it again from what you wrote`);
+      item = { type: "job", id: item.id, place: item.place, kind: item.widget.kind, title: item.widget.title, brief: rewriteBrief(item.widget.data, check.issues) };
       break;
     }
     case "move":
@@ -86,6 +94,14 @@ export function readItem(raw: unknown, boardId: string): { item: WrittenItem; ch
     item = { ...item, place: fixed.place };
   }
   return { item, changed };
+}
+
+/** The brief for a job that writes again a widget of his the check refused: what was wrong, then as much of it as fits. */
+export function rewriteBrief(data: unknown, issues: string[]): string {
+  const MAX = 800;
+  const head = `He wrote this himself and the check refused it: ${issues.join("; ")}. Keep what he wrote and fix only that. What he wrote: `.slice(0, MAX - 40);
+  const body = JSON.stringify(data) ?? "";
+  return head + (head.length + body.length <= MAX ? body : `${body.slice(0, MAX - head.length - 1)}…`);
 }
 
 /** A place the page can carry out as it is. Whatever had to change is said, so he can do it right the next time. */
