@@ -138,7 +138,8 @@ class Run {
       if (!told) this.progress({ state: "waiting", stage: null, attempts: 0 });
       told = true;
       await sleep(jobTiming.pollMs);
-      if (!this.set({})) return this.gone();
+      // The heartbeat keeps its place in the queue; this only notices that the job was taken off or replaced meanwhile.
+      if (this.row()?.runner !== this.me) return this.gone();
     }
     return this.row() ?? this.gone();
   }
