@@ -69,7 +69,12 @@ function memoryOf(pid: number): number {
   const within = new Set([pid]);
   for (let grew = true; grew;) {
     grew = false;
-    for (const [p, pp] of tree) if (within.has(pp) && !within.has(p)) (within.add(p), (grew = true));
+    for (const [p, pp] of tree) {
+      if (within.has(pp) && !within.has(p)) {
+        within.add(p);
+        grew = true;
+      }
+    }
   }
   return Math.round(tree.filter(([p]) => within.has(p)).reduce((s, [, , rss]) => s + rss, 0) / 1024);
 }
@@ -211,10 +216,10 @@ async function run(n: number) {
   const idle = memoryOf(pid);
   await empty.close();
   const two = await context.newPage();
-  const t0 = Date.now();
+  const t0 = performance.now(); // monotonic: WSL's wall clock can step
   await two.goto(`${base}/dev/lab3d?only=turntable,lantern-sound`, { waitUntil: "load" });
   await settle(two, ["turntable", "lantern-sound"]);
-  const settled = Date.now() - t0;
+  const settled = Math.round(performance.now() - t0);
   for (const name of ["turntable", "lantern-sound"]) {
     const ms = /ready (\d+) ms/.exec(await saidOf(two, name));
     if (ms) measure(`two on a page: time to ready, ${name} (ms)`, Number(ms[1]));
@@ -222,10 +227,13 @@ async function run(n: number) {
   measure("two on a page: from opening the page to both ready (ms)", settled);
   const spin2 = await frameOf(two, "turntable");
   await two.waitForTimeout(2000); // past the first frames, which compile the shaders
-  const f0 = await frames(spin2), ft0 = Date.now();
+  const still = await frameOf(two, "lantern-sound");
+  const f0 = await frames(spin2), ft0 = Date.now(), q0 = await frames(still);
   await two.waitForTimeout(3000);
   const fps = ((await frames(spin2)) - f0) / ((Date.now() - ft0) / 1000);
   measure("two on a page: frame rate of the turning one (fps)", Math.round(fps));
+  // A lab with no loop draws once and then only when something changes (its cut moves in draw, which must not ask again).
+  check("the lab beside it, with nothing moving, draws nothing", (await frames(still)) === q0, `${(await frames(still)) - q0} frames in 3 s`);
   const heap = await Promise.all(["turntable", "lantern-sound"].map(async (x) => (await frameOf(two, x)).evaluate("performance.memory?.usedJSHeapSize ?? 0") as Promise<number>));
   heap.forEach((h, i) => measure(`two on a page: JS heap of ${["turntable", "lantern-sound"][i]} (MB)`, Math.round(h / 1024 / 1024)));
   measure("two on a page: memory of the whole browser over an empty page (MB)", memoryOf(pid) - idle);

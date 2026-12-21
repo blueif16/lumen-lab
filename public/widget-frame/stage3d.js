@@ -195,6 +195,13 @@
     /* ---------- numbers and things ---------- */
 
     const clamp01 = (k) => Math.min(1, Math.max(0, k));
+    /**
+     * The script changed something of the scene. Inside draw nothing more is needed, since the scene is drawn right after it;
+     * asking for another pass from there would draw it again every frame, for ever, as a cut moved in draw did.
+     */
+    const changed = () => {
+      if (lab.phase() !== "pass") lab.redraw();
+    };
     const opts = (o) => (o && typeof o === "object" && !Array.isArray(o) && !(o instanceof THREE.Object3D) ? o : {});
     const isPart = (x) => x && typeof x === "object" && x.kitPart === true;
     function need(object, what) {
@@ -607,7 +614,7 @@
         was();
         glowing.delete(p.name);
       }
-      if (!on) return lab.redraw();
+      if (!on) return changed();
       const c = color(opts(o).color, "accent");
       const target = p.path || p.object.userData.kitAnchor ? null : p.object;
       const meshes = [];
@@ -629,7 +636,7 @@
         if (!p.path) dot.scale.setScalar(1 / Math.max(1e-9, p.anchor.getWorldScale(new THREE.Vector3()).x));
         glowing.set(p.name, () => dot.removeFromParent());
       }
-      lab.redraw();
+      changed();
     }
 
     /* ---------- labels ---------- */
@@ -673,7 +680,7 @@
         },
         show: (on = true) => {
           l.wanted = !!on;
-          lab.redraw();
+          changed();
         },
         remove: () => {
           obj.removeFromParent();
@@ -731,7 +738,7 @@
           if (typeof x !== "number" || !Number.isFinite(x)) throw new TypeError(`cut.at is a number, and got ${describe(x)}.`);
           at = x;
           if (on) plane.constant = at;
-          lab.redraw();
+          changed();
         },
         get depth() {
           const [lo, hi] = span();
@@ -744,7 +751,7 @@
         set on(x) {
           on = !!x;
           plane.constant = on ? at : Infinity;
-          lab.redraw();
+          changed();
         },
       };
       cuts.push(c);
@@ -910,7 +917,7 @@
       } else tween = { from: camera.position.clone(), to: from, aimFrom: orbit.target.clone(), aimTo: to, start: performance.now() };
       firstView = true;
       home ??= { from: from.clone(), to: to.clone() };
-      lab.redraw();
+      changed();
     }
     function stepTween() {
       if (!tween) return;
