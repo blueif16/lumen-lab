@@ -62,9 +62,11 @@ export function LiveFrame({ bare = false }: { bare?: boolean } = {}) {
           ? (
             <div ref={box} className="relative aspect-[16/9.6] overflow-hidden rounded-[14px] border-[3px] border-ink bg-ground">
               {near && (bare
-                // Laid out as on a desktop screen (ZOOM wide), then scaled down to the box, so the app inside looks as it
-                // does full size and nothing in it is cut off.
-                ? <iframe src="/showcase?embed=1" title={l.sampleTitle} className="absolute top-0 left-0 origin-top-left"
+                // The real tutorial (/tour: the heart lesson with him, step by step), laid out as on a desktop screen (ZOOM
+                // wide) and scaled down to the box, so the app inside looks as it does full size and nothing in it is cut off.
+                // data-embed tells the app it sits in the front page's box (components/tour/tour.css).
+                ? <iframe src="/tour" title={l.sampleTitle} className="absolute top-0 left-0 origin-top-left"
+                    onLoad={(e) => e.currentTarget.contentDocument?.documentElement.setAttribute("data-embed", "")}
                     style={{ width: ZOOM, height: (ZOOM * 9.6) / 16, transform: `scale(${scale})` }} />
                 : <iframe src="/showcase" title={l.sampleTitle} className="absolute inset-0 h-full w-full" />)}
             </div>

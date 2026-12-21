@@ -78,3 +78,10 @@
 .tour-outside .tour-card ol li.bg-slide { background: var(--color-byrne-blue); border-color: var(--color-byrne-blue); }
 .tour-outside .tour-card ol li.bg-companion { background: transparent; }
 .tour-outside .tour-card ol li.bg-card { background: var(--color-navy); }
+
+/* The tutorial inside the front page's demo box (components/site/LiveFrame.tsx sets data-embed on this document): no rail and
+   no full-screen button, and his bubble shows only while he is in the box, so there is one of him on the screen (the front
+   page sets data-him-in while he is inside). */
+html[data-embed] [data-rail], html[data-embed] button[aria-keyshortcuts=F] { display: none; }
+html[data-embed] .guide { transition: opacity 0.25s ease; }
+html[data-embed]:not([data-him-in]) .guide { opacity: 0; visibility: hidden; }
