@@ -16,7 +16,7 @@ import os from "node:os";
 import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import Database from "better-sqlite3";
-import { getTableColumns, getTableName, is, sql, type Column } from "drizzle-orm";
+import { getTableColumns, getTableName, is, sql } from "drizzle-orm";
 import { drizzle as drizzleSqlite } from "drizzle-orm/better-sqlite3";
 import { PgTable, getTableConfig as pgTableConfig } from "drizzle-orm/pg-core";
 import { drizzle as drizzlePg } from "drizzle-orm/node-postgres";
@@ -37,8 +37,6 @@ const MAX_BYTES = 8 * 1024 * 1024;
 
 type Row = Record<string, unknown>;
 type Pair = { name: string; lite: SQLiteTable; pg: PgTable; hasSeq: boolean };
-
-const mode = (c: Column) => (c as unknown as { mode?: string }).mode;
 
 function pairs(): Pair[] {
   const liteTables = new Map<string, SQLiteTable>(Object.values(lite).filter((t) => is(t, SQLiteTable)).map((t) => [getTableName(t), t as SQLiteTable]));
@@ -72,7 +70,7 @@ function rawRows(sqlite: Database.Database, p: Pair): { columns: string[]; rows:
     const out: Row = {};
     for (const c of cols) {
       const v = r[c.name];
-      out[c.name] = v === null || v === undefined ? null : mode(c) === "boolean" ? v === 1 || v === true : v;
+      out[c.name] = v === null || v === undefined ? null : c.dataType === "boolean" ? v === 1 || v === true : v;
     }
     if (p.hasSeq) out.seq = r.__rowid;
     return out;
@@ -151,7 +149,7 @@ async function main() {
     const liteDb = drizzleSqlite(sqlite);
     const pgDb = drizzlePg(client);
     const report: string[] = [];
-    let bad = 0;
+    let bad = 0, jsonSame = 0;
     console.log(`${"table".padEnd(14)} ${"sqlite".padStart(7)} ${"postgres".padStart(9)}  rows the same`);
     for (const p of tables) {
       const want = liteDb.select({ ...getTableColumns(p.lite), __rowid: sql<number>`rowid` }).from(p.lite).all() as Row[];
@@ -174,14 +172,14 @@ async function main() {
         else if (report.length < 10) report.push(`${p.name} ${key.byProp(expected)}: differs`);
       }
       // JSON is kept as written, byte for byte.
-      const jsonCols = Object.values(getTableColumns(p.lite)).filter((c) => mode(c) === "json").map((c) => c.name);
+      const jsonCols = Object.values(getTableColumns(p.lite)).filter((c) => c.dataType === "json").map((c) => c.name);
       if (jsonCols.length) {
         const cols = [...key.pk.map((c) => `"${c.name}"`), ...jsonCols.map((n) => `"${n}"::text AS "${n}"`)].join(", ");
         const texts = new Map((await client.query<Row>(`SELECT ${cols} FROM "${SCHEMA}"."${p.name}"`)).rows.map((r) => [key.byName(r), r]));
         for (const r of data.get(p.name)!.rows) {
           const there = texts.get(key.byName(r));
           for (const n of jsonCols) {
-            if ((there?.[n] ?? null) === r[n]) continue;
+            if ((there?.[n] ?? null) === r[n]) { jsonSame++; continue; }
             bad++;
             if (report.length < 10) report.push(`${p.name}.${n} ${key.byName(r)}: JSON text changed`);
           }
@@ -192,7 +190,7 @@ async function main() {
       console.log(`${p.name.padEnd(14)} ${String(want.length).padStart(7)} ${String(have.length).padStart(9)}  ${ok ? "yes" : `NO (${same} of ${want.length})`}${rounded ? `, ${rounded} REAL values back at 15 digits` : ""}`);
     }
     if (report.length) console.log(`\n${report.join("\n")}`);
-    console.log(bad ? `\n${bad} problem(s)` : "\nevery row is the same on both sides");
+    console.log(bad ? `\n${bad} problem(s)` : `\nevery row is the same on both sides; ${jsonSame} JSON values the same byte for byte`);
     if (bad) process.exitCode = 1;
   } finally {
     await client.end();
