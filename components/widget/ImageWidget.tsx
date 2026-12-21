@@ -1,7 +1,7 @@
 "use client";
 // A picture on the board (docs/design/widgets.md, "Images"). The same props and chrome as WidgetFrame, but no sandboxed frame:
-// there is no script in it, only our own <img> from GET /api/images/:id. It says ready when the picture has loaded, failed if
-// it can't, and a web picture always shows its author and licence with a link to its page.
+// there is no script in it, only an <img>: a generated picture from our own GET /api/images/:id, a web one straight from its
+// address. It says ready when the picture has loaded, failed if it can't, and a web picture shows where it came from as a link.
 import { useEffect, useRef, useState } from "react";
 import type { WidgetFrameProps } from "./WidgetFrame";
 import { checkImageData, isMade, type ImageData } from "@/lib/images/schema";
@@ -14,8 +14,11 @@ const words = {
   save: "Save to my library",
   open: "Open alone",
   generated: "Generated picture",
-  commons: "Wikimedia Commons",
+  source: "Source",
 };
+
+/** The page a web picture came from, as its host: "en.wikipedia.org". */
+const hostOf = (url: string) => { try { return new URL(url).hostname.replace(/^www\./, ""); } catch { return url; } };
 
 const offers = { state: [], actions: [], marks: [] };
 
@@ -34,9 +37,11 @@ export function ImageWidget({ spec, id, tokens, interactive, chrome = true, onEv
   const checked = checkImageData(spec.data);
   const data: ImageData | null = checked.ok ? checked.data : null;
   const made = data && isMade(data) ? data : null;
-  // What its picture did, by asset: a new asset starts again from "building".
+  // What its picture did, by what it shows: a new asset or address starts again from "building".
   const [result, setResult] = useState<{ asset: string; state: "ready" | "failed" } | null>(null);
-  const state = !checked.ok ? "failed" : made && result?.asset === made.asset ? result.state : "building";
+  // What it shows, as a key: our asset, or a web picture's address.
+  const shown = made ? (made.source === "web" ? made.url : made.asset) : null;
+  const state = !checked.ok ? "failed" : shown && result?.asset === shown ? result.state : "building";
   const img = useRef<HTMLImageElement>(null);
   const told = useRef<string | null>(null);
   const events = useRef(onEvent);
@@ -60,16 +65,15 @@ export function ImageWidget({ spec, id, tokens, interactive, chrome = true, onEv
   }, [issues]);
 
   // A picture already in the browser's cache can finish loading before React is listening.
-  const asset = made?.asset;
   useEffect(() => {
     const el = img.current;
-    if (asset && el?.complete) loaded(asset, el.naturalWidth > 0);
+    if (shown && el?.complete) loaded(shown, el.naturalWidth > 0);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [asset]);
+  }, [shown]);
 
   const { colors, fonts } = tokens;
   const waiting = !made && state !== "failed";
-  const credit = made?.source === "web" ? made.credit : null;
+  const from = made?.source === "web" ? (made.link ?? made.url) : null;
 
   return (
     <figure data-widget={id} className="m-0 flex h-full w-full min-h-0 flex-col overflow-hidden"
@@ -93,12 +97,13 @@ export function ImageWidget({ spec, id, tokens, interactive, chrome = true, onEv
         </header>
       )}
       <div className="relative min-h-0 flex-1">
-        {made && state !== "failed" && (
-          // Our own picture, from our own route: next/image would only add a second copy of what we already sized.
+        {made && shown && state !== "failed" && (
+          // Our own picture from our own route, or a web one from its address: next/image would only add a copy.
           // eslint-disable-next-line @next/next/no-img-element
-          <img ref={img} src={`/api/images/${made.asset}`} alt={made.alt} width={made.width} height={made.height} draggable={false}
+          <img ref={img} src={made.source === "web" ? made.url : `/api/images/${made.asset}`} alt={made.alt} draggable={false}
+            {...(made.source === "generated" ? { width: made.width, height: made.height } : { referrerPolicy: "no-referrer" as const })}
             className="absolute inset-0 h-full w-full object-contain" style={{ opacity: state === "ready" ? 1 : 0, transition: "opacity 200ms" }}
-            onLoad={() => loaded(made.asset, true)} onError={() => loaded(made.asset, false)} />
+            onLoad={() => loaded(shown, true)} onError={() => loaded(shown, false)} />
         )}
         {(waiting || (made && state === "building")) && (
           <div role="status" className="absolute inset-0 flex items-center justify-center text-[15px]" style={{ color: colors.muted }}>
@@ -111,16 +116,13 @@ export function ImageWidget({ spec, id, tokens, interactive, chrome = true, onEv
           </div>
         )}
       </div>
-      {made && state !== "failed" && (made.caption || credit || made.source === "generated") && (
+      {made && state !== "failed" && (made.caption || from || made.source === "generated") && (
         <figcaption className="shrink-0 px-3 py-1.5 text-[13px] leading-snug" style={{ color: colors.muted, borderTop: `1px solid ${colors.border}` }}>
           {made.caption && <span className="block text-[14px]" style={{ color: colors.text }}>{made.caption}</span>}
-          {credit && (
-            <span className="block truncate" title={`${credit.file}: ${credit.author}, ${credit.licence}`}>
-              {credit.author}
-              {" · "}
-              {credit.licenceUrl ? <a href={credit.licenceUrl} target="_blank" rel="noreferrer noopener" className="underline">{credit.licence}</a> : credit.licence}
-              {" · "}
-              <a href={credit.page} target="_blank" rel="noreferrer noopener" className="underline">{words.commons}</a>
+          {from && (
+            <span className="block truncate">
+              {words.source}{": "}
+              <a href={from} target="_blank" rel="noreferrer noopener" className="underline" title={from}>{hostOf(from)}</a>
             </span>
           )}
           {made.source === "generated" && <span className="block">{words.generated}</span>}

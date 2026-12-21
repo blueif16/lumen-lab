@@ -4,7 +4,7 @@ import { checkImageData, imageMadeSchema, imageWrittenSchema, isMade, LIMITS } f
 
 const generated = { source: "generated", prompt: "A real photograph of a red mangrove's prop roots at low tide.", alt: "Mangrove roots in shallow water.", aspect: "16:9" };
 const web = { source: "web", query: "Marie Curie portrait", alt: "A photograph of Marie Curie." };
-const credit = { author: "Unknown author", licence: "Public domain", licenceUrl: null, page: "https://commons.wikimedia.org/wiki/File:Mariecurie.jpg", file: "Mariecurie.jpg" };
+const byAddress = { source: "web", url: "https://upload.wikimedia.org/wikipedia/commons/3/3f/HST-SM4.jpeg", link: "https://en.wikipedia.org/wiki/Hubble_Space_Telescope", alt: "Hubble above the Earth." };
 
 describe("as he writes it", () => {
   it("takes both sources", () => {
@@ -33,11 +33,22 @@ describe("as he writes it", () => {
     expect(imageWrittenSchema.safeParse({ ...generated, aspect: undefined }).success).toBe(false);
   });
 
-  it("never takes a link: he writes a search, and the server fetches only from Commons", () => {
+  it("takes a web picture by its address or by a search, never a link as the search", () => {
     for (const query of ["https://example.com/a.jpg", "see www.example.com", "ftp://x/y.png"]) {
       expect(imageWrittenSchema.safeParse({ ...web, query }).success).toBe(false);
     }
-    expect(imageWrittenSchema.safeParse({ ...web, url: "https://example.com/a.jpg" }).success).toBe(false);
+    expect(imageWrittenSchema.safeParse(byAddress).success).toBe(true);
+    expect(imageWrittenSchema.safeParse({ ...web, url: "https://example.com/a.jpg" }).success).toBe(true);
+    const neither = checkImageData({ source: "web", alt: "A picture." });
+    expect(neither.ok).toBe(false);
+    if (!neither.ok) expect(neither.issues).toEqual(["data.url: A url, or a query to search for one."]);
+  });
+
+  it("takes only http(s) addresses", () => {
+    for (const url of ["javascript:alert(1)", "data:image/png;base64,AAAA", "file:///etc/passwd", "ftp://x.example/a.jpg", "not a url"]) {
+      expect(imageWrittenSchema.safeParse({ ...byAddress, url }).success, url).toBe(false);
+    }
+    expect(imageWrittenSchema.safeParse({ ...byAddress, link: "javascript:alert(1)" }).success).toBe(false);
   });
 
   it("can't carry an asset of his own making", () => {
@@ -48,12 +59,13 @@ describe("as he writes it", () => {
 describe("once made", () => {
   const made = { asset: "img_abcdefghjk12", width: 1536, height: 864 };
 
-  it("has its asset and size, and a web picture its credit", () => {
+  it("has its asset and size; a web picture has its address", () => {
     expect(imageMadeSchema.safeParse({ ...generated, ...made }).success).toBe(true);
-    expect(imageMadeSchema.safeParse({ ...web, ...made, credit }).success).toBe(true);
-    expect(imageMadeSchema.safeParse({ ...web, ...made }).success).toBe(false);
     expect(isMade({ ...generated, ...made })).toBe(true);
     expect(isMade(generated)).toBe(false);
+    expect(isMade(byAddress)).toBe(true);
+    expect(isMade({ ...web, url: "https://a.example/x.jpg" })).toBe(true);
+    expect(isMade(web)).toBe(false);
   });
 
   it("takes only our own ids", () => {
@@ -61,15 +73,16 @@ describe("once made", () => {
     expect(imageMadeSchema.safeParse({ ...generated, ...made, asset: "img_ABC" }).success).toBe(false);
   });
 
-  it("wants a page link in the credit", () => {
-    expect(imageMadeSchema.safeParse({ ...web, ...made, credit: { ...credit, page: "not a link" } }).success).toBe(false);
+  it("a web picture carries no asset", () => {
+    expect(imageMadeSchema.safeParse({ ...byAddress, ...made }).success).toBe(false);
   });
 });
 
 describe("checkImageData, for checkWidget", () => {
   it("passes both forms", () => {
     expect(checkImageData(generated).ok).toBe(true);
-    expect(checkImageData({ ...web, asset: "img_abcdefghjk12", width: 10, height: 10, credit }).ok).toBe(true);
+    expect(checkImageData(byAddress).ok).toBe(true);
+    expect(checkImageData(web).ok).toBe(true);
   });
 
   it("says what is wrong in the branch he chose", () => {

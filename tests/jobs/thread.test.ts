@@ -288,8 +288,8 @@ describe("{}: make what is there", () => {
 
 describe("a picture", () => {
   const web = { kind: "image", title: "Marie Curie", data: { source: "web", query: "Marie Curie portrait", alt: "Marie Curie at her desk in her laboratory." } };
-  const made = { ...web, data: { ...web.data, asset: "img_abcdefghijkm", width: 800, height: 1000,
-    credit: { author: "Unknown", licence: "Public domain", licenceUrl: null, page: "https://commons.wikimedia.org/wiki/File:Curie.jpg", file: "Curie.jpg" } } };
+  // A web picture is made once it has the address it's shown from (lib/images/schema: no copy of ours, no licence).
+  const made = { ...web, data: { ...web.data, url: "https://upload.wikimedia.org/wikipedia/commons/Curie.jpg", link: "https://commons.wikimedia.org/wiki/File:Curie.jpg" } };
   const asked: string[] = [];
   beforeEach(async () => {
     asked.length = 0;
@@ -323,13 +323,13 @@ describe("a picture", () => {
   it("that can't be made says why, to the page and in his log", async () => {
     finishing.image = async (id, _spec, _ctx, send) => {
       send({ type: "progress", id, job: { state: "writing", stage: "drawing", attempts: 1 } });
-      send({ type: "failed", id, error: "No openly licensed picture matched \"Marie Curie portrait\"." });
+      send({ type: "failed", id, error: "No picture on the web matched \"Marie Curie portrait\"." });
       send({ type: "done", id });
       return null;
     };
     const seen = await runJob("img1", {});
-    expect(seen.slice(-2)).toEqual([{ type: "failed", id: "img1", error: 'No openly licensed picture matched "Marie Curie portrait".' }, { type: "done", id: "img1" }]);
-    expect(readLog(boardId)).toMatch(/- img1 couldn't be made: No openly licensed picture matched "Marie Curie portrait"\.\n$/);
+    expect(seen.slice(-2)).toEqual([{ type: "failed", id: "img1", error: 'No picture on the web matched "Marie Curie portrait".' }, { type: "done", id: "img1" }]);
+    expect(readLog(boardId)).toMatch(/- img1 couldn't be made: No picture on the web matched "Marie Curie portrait"\.\n$/);
     expect(store.thingOn(boardId, "img1")).toMatchObject({ status: "failed" });
   });
 });

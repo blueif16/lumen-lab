@@ -6,7 +6,6 @@ import type {
 } from "../types";
 import type { Article, MapBrief, MapPhase, Progress, Section, UnitPhase } from "../roadmap/records";
 import type { BoardLayout, JobProgress, JobState, Place, Rect, Thing, WidgetKind, WidgetSpec } from "../board/types";
-import type { Credit } from "../images/schema";
 
 export const courses = sqliteTable("courses", {
   id: text("id").primaryKey(),
@@ -348,6 +347,7 @@ export const library = sqliteTable(
 );
 
 /**
+<<<<<<< HEAD
  * Step 2: the job threads that write his widgets (lib/agents/board-job.ts). One row per widget a job writes, by his id for
  * it, which is also the thing's id on the board. A job's system prompt is the board turn's as it was when the job started;
  * the lengths below rebuild it byte for byte, so a repair or a change goes on from the cached prefix.
@@ -394,6 +394,9 @@ export const boardJobs = sqliteTable(
 
 /**
  * Pictures on boards (lib/images, docs/design/widgets.md "Images"): made by our image service or found on Wikimedia Commons.
+=======
+ * Pictures on boards (lib/images, docs/design/widgets.md "Images"): made by our image service (web pictures, from Dec 20, are only their address and have no row).
+>>>>>>> board-webimg
  * The bytes are under DATA_DIR/images/<id>.webp. Whose a picture is follows its study session, as for boards.
  */
 export const images = sqliteTable(
@@ -411,7 +414,7 @@ export const images = sqliteTable(
     key: text("key").notNull(),
     status: text("status").$type<"making" | "ready" | "failed">().notNull(),
     error: text("error"),
-    /** gpt-image-2.6, or "commons". */
+    /** gpt-image-2.6 ("commons" for web pictures before Dec 20). */
     model: text("model").notNull(),
     /** The image service's task, to pick it up again after a restart. */
     requestId: text("request_id"),
@@ -420,7 +423,7 @@ export const images = sqliteTable(
     bytes: integer("bytes"),
     width: integer("width"),
     height: integer("height"),
-    credit: text("credit", { mode: "json" }).$type<Credit | null>(),
+    credit: text("credit", { mode: "json" }).$type<unknown>(), // web pictures before Dec 20; none now
     /** Web only: what the search returned and why each was kept or dropped. */
     candidates: text("candidates", { mode: "json" }).$type<unknown[] | null>(),
     /** How long it took to make or find, ms. */

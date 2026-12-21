@@ -1,5 +1,5 @@
 // The pictures we keep: one row each in `images`, the bytes under DATA_DIR/images/<id>.webp. Whose a picture is follows its
-// study session, as for boards (lib/board/store.ts).
+// study session, as for boards (lib/board/store.ts). Since Dec 20 only generated pictures are kept: a web one is its address.
 import fs from "node:fs";
 import path from "node:path";
 import { and, eq, inArray, sql } from "drizzle-orm";
@@ -39,7 +39,6 @@ export function usage(sessionId: string, boardId: string | null) {
   return {
     generatedOnBoard: boardId ? counted(and(eq(images.boardId, boardId), eq(images.source, "generated"))) : 0,
     generatedInSession: counted(and(eq(images.sessionId, sessionId), eq(images.source, "generated"))),
-    webOnBoard: boardId ? counted(and(eq(images.boardId, boardId), eq(images.source, "web"))) : 0,
   };
 }
 
@@ -54,8 +53,6 @@ export function startImage(row: Pick<ImageRow, "sessionId" | "boardId" | "source
     throw new ImageError("limit", `This board already has ${L.generatedPerBoard} generated pictures, the most it can have. Use one of them, a web picture, or words.`);
   if (row.source === "generated" && u.generatedInSession >= L.generatedPerSession)
     throw new ImageError("limit", `This study session already has ${L.generatedPerSession} generated pictures, the most it can have. Use a web picture or words.`);
-  if (row.source === "web" && u.webOnBoard >= L.webPerBoard)
-    throw new ImageError("limit", `This board already has ${L.webPerBoard} web pictures, the most it can have.`);
   const full: ImageRow = {
     ...row, id: newImageId(), status: "making", error: null, requestId: null, file: null, bytes: null, width: null, height: null,
     credit: null, candidates: null, ms: null, createdAt: Date.now(),
@@ -66,7 +63,7 @@ export function startImage(row: Pick<ImageRow, "sessionId" | "boardId" | "source
 
 export const setImage = (id: string, patch: Partial<Omit<ImageRow, "id">>) => db.update(images).set(patch).where(eq(images.id, id)).run();
 
-/** Longest side we keep. A generated picture is already its size; a web one is at most Commons' 1600 px thumbnail. */
+/** Longest side we keep. A generated picture is already its size. */
 const MAX_SIDE = 1600;
 
 const encode = (input: Buffer) => sharp(input, { limitInputPixels: 80_000_000 }).rotate()
