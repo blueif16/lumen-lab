@@ -3,6 +3,7 @@
 import { copy } from "./copy";
 import { and, eq, isNotNull, ne } from "drizzle-orm";
 import { playable, type Doing } from "./agents/acts";
+import { boardsOn, opensBoard } from "./board/store";
 import { openAside } from "./agents/aside";
 import { makeGate, type AgentContext } from "./agents/context";
 import { writeSteps, type Ahead } from "./agents/lesson";
@@ -238,15 +239,16 @@ async function answer({ session, node, ask, selectionText, targets, eventId, sig
     first.firstActionMs = first.firstAnswerMs = first.firstVisibleMs = since();
   } else {
     const playing = isGame(node.template) && !lastRound(session.id, node.id);
+    const board = opensBoard(session.id, node.id);
     ahead = await gate(() => writeSteps(ctx.call, {
       role: "live", label: node.label, max: MAX_STEPS, rules: { targets, playing },
       user: liveUser({
         ...aboutSlide(node), ask, selectionText, wants: wantedBy(asked, seen), pictured, targets, playing, soFar: where, off,
-        formats: FORMATS.filter((f) => isOn(f) && FORMAT_INFO[f].template),
+        formats: FORMATS.filter((f) => isOn(f) && FORMAT_INFO[f].template), boards: boardsOn(session.id, node.id),
       }),
     }, (step) => {
       if (signal.aborted) return;
-      aside.add(playable(step, { isOn, make, go, remember: (text) => remember(text, session.ownerId) }));
+      aside.add(playable(step, { isOn, make, go, remember: (text) => remember(text, session.ownerId), board }));
       first.firstAnswerMs ??= since();
       first.firstVisibleMs ??= since();
       if (step.act) first.firstActionMs ??= since();

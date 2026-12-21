@@ -1,6 +1,7 @@
 // The agent that writes steps: a slide's lesson, or the answer to a question. One call writes them all, and each one is handed
 // over the moment it closes.
 import { z } from "zod";
+import { LAYOUTS } from "../board/types";
 import { callModel } from "../fireworks";
 import { NO_WORDS } from "../prompts/build";
 import { FORMATS, stepActSchema, writtenStepSchema, type LessonStep, type StepAct, type Target } from "../types";
@@ -17,6 +18,8 @@ const writtenActSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("make"), format: z.enum(FORMATS), title: words, brief: words }),
   z.object({ type: z.literal("go"), slide: words }),
   z.object({ type: z.literal("draw"), marks: z.array(mark.extend({ at: ref, to: ref.nullable() })).min(1).max(8) }),
+  /** board: "new", or the id of a board this session has. acts.ts settles which. */
+  z.object({ type: z.literal("board"), board: words, layout: z.enum(LAYOUTS), topic: words }),
 ]);
 /** The same with the marks on things that are there. What a slide becomes is settled in acts.ts. */
 export type WrittenAct = Exclude<z.infer<typeof writtenActSchema>, { type: "draw" }> | Extract<StepAct, { type: "draw" }>;
@@ -120,12 +123,14 @@ const wireAct = {
   make: z.object({ type: z.literal("make"), material: z.string().nullable(), format: z.enum(FORMATS), title: z.string(), brief: z.string() }),
   go: z.object({ type: z.literal("go"), slide: z.string() }),
   remember: z.object({ type: z.literal("remember"), text: z.string() }),
+  board: z.object({ type: z.literal("board"), board: z.string(), layout: z.enum(LAYOUTS), topic: z.string() }),
 };
 const wireStep = z.object({
   at: thing, move: shape.move, to: thing, say: z.string(), added: z.string().nullable(), face: shape.face, pace: shape.pace,
   check: z.object({ at: z.string(), right: z.string(), wrong: z.string() }).nullable(),
 });
-// A lesson is written before anyone has said a word, so it makes no slides, goes nowhere and has nothing to remember.
+// A lesson is written before anyone has said a word, so it makes no slides, goes nowhere, opens no board and has nothing to
+// remember.
 const lessonStep = wireStep.extend({ act: z.union([wireAct.choose, wireAct.reply, wireAct.offer, wireAct.draw]).nullable() });
 const liveStep = wireStep.extend({ act: z.union(Object.values(wireAct)).nullable() });
 // The notes the model writes to itself first are here because the steps follow them closely: a question to the student that

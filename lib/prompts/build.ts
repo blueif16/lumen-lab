@@ -118,8 +118,9 @@ export interface LessonSlide {
 }
 
 /** It comes near the end, where it's read last. It changes from student to student, so it isn't part of the cached prompt. */
-const wishing = ({ wishes }: LessonSlide) =>
+export const wishesNote = (wishes: string | null) =>
   wishes ? `\n\nWhat this student wishes. It counts more than our default and everything else about how you do this, also for which kinds of slide you pick:\n${wishes}` : "";
+const wishing = ({ wishes }: LessonSlide) => wishesNote(wishes);
 
 /** Stands for a thing without words, such as a picture nobody described. */
 export const NO_WORDS = "(no words)";
@@ -147,7 +148,8 @@ function asks({ act, check, anchors, did }: SeenStep): string {
     : act?.type === "offer" ? `it offers: ${list(act.options.map((o) => o.question ?? o.label))}`
     : act?.type === "make" ? "it makes them a slide"
     : act?.type === "reply" ? "it asks for their own words"
-    : act?.type === "draw" ? `it draws on: ${list(act.marks.map((m) => oneLine(anchors.find((a) => a.n === m.at)?.text ?? "", 40)))}` : null;
+    : act?.type === "draw" ? `it draws on: ${list(act.marks.map((m) => oneLine(anchors.find((a) => a.n === m.at)?.text ?? "", 40)))}`
+    : act?.type === "board" ? `it opens a board for "${oneLine(act.topic, 120)}"` : null;
   return what ? ` [${what}${did ? `. Then ${did}` : ""}]` : "";
 }
 /** Steps that are written already, with what the cursor was on. */
@@ -183,6 +185,8 @@ export interface LiveInput extends LessonSlide {
   formats: Format[];
   /** What the student has switched off. */
   off: Format[];
+  /** The boards already opened from this slide. */
+  boards?: { id: string; title: string }[];
 }
 
 export const liveUser = (r: LiveInput) =>
@@ -191,6 +195,7 @@ export const liveUser = (r: LiveInput) =>
     selection: { kind: r.ask.selection.kind, text: r.selectionText },
     student: r.ask.question || r.ask.source === "drop" ? HOW[r.ask.source] : "pressed a button",
     question: r.ask.question ?? undefined, wants: r.wants ?? undefined, interrupted: r.ask.cut || undefined, formats: r.formats,
+    boards: r.boards?.length ? r.boards.map(({ id, title }) => ({ id, title })) : undefined,
   })}${pictureNote(r.pictured)}${r.off.length
     ? `\n\nThe student has switched off: ${r.off.map((f) => `${f} ("${FORMAT_NAMES[f]}")`).join(", ")}. If they ask for one of these by name, say that it's off and that they can switch it on under "${SWITCHES_TITLE}", and help in words meanwhile.`
     : ""}\n\nOn the slide:\n${numbered(r.targets)}\n\nWhat you've said on this slide, oldest first:\n${
