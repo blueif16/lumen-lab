@@ -10,6 +10,7 @@ process.env.LEARNEASE_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "learneas
 const { boardSystem, boardUser, getBoardMd } = await import("../../lib/prompts/board");
 const { getP0 } = await import("../../lib/prompts/build");
 const { WIDGET_KIT_MD } = await import("../../lib/widgets");
+const { IMAGE_GUIDE_MD } = await import("../../lib/images/guide");
 const { inputLine, itemLine } = await import("../../lib/board/log");
 
 const session = "# LearnEase\n\n(P0)\n\n# Course pack\n\n(P1)\n\n# Session path\n\n- a line\n";
@@ -18,7 +19,7 @@ describe("the board's system prompt", () => {
   it("is the session's prompt untouched, then the board's part, byte for byte the same each time", () => {
     const bytes = (s: string) => Buffer.from(s).toString("hex");
     expect(bytes(boardSystem(session, ""))).toBe(bytes(boardSystem(session, "")));
-    expect(boardSystem(session, "").startsWith(`${session}\n\n# Board\n\n${getBoardMd()}\n\n${WIDGET_KIT_MD.trim()}\n\n## On the board so far\n\n`)).toBe(true);
+    expect(boardSystem(session, "").startsWith(`${session}\n\n# Board\n\n${getBoardMd()}\n\n${WIDGET_KIT_MD.trim()}\n\n${IMAGE_GUIDE_MD.trim()}\n\n## On the board so far\n\n`)).toBe(true);
   });
 
   it("keeps everything before the log when the log grows", () => {

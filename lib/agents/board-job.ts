@@ -17,6 +17,8 @@ import { affinityKey, getSession, HttpError, systemFor, type SessionRow } from "
 import { checkWidget } from "../widgets";
 import { shapeOnly, timing } from "./board";
 import { JsonStream } from "./json-stream";
+import { runImageJob } from "../images/job";
+import { needsImage } from "../images/schema";
 
 // COPY: what the page is told when a job can't be found, has nothing to repair, or broke down.
 export const NO_JOB = "There is no such widget on this board.";
@@ -92,21 +94,26 @@ const PARTS: Partial<Record<WidgetKind, { list: string; label: string }>> = {
 
 /**
  * What a checked spec becomes before it goes on the board: the one step between "it passed checkWidget" and "the page gets
- * it". For the kinds we have it is the spec itself. A kind whose widget needs more work first, such as a picture that has to
- * be found or made (lib/images, tens of seconds), does it here; `drawing` reports that it's under way. A throw is a widget
- * that couldn't be made, which he hears of like one that couldn't be written.
+ * it", for a job's widget and for one he wrote himself. A picture with no asset yet is made or found here (lib/images: a
+ * generated one takes 15 to 20 s, a web one a second or two), and `drawing` reports that it's under way; every other widget
+ * is the spec itself. A throw is a widget that couldn't be made, with the words he is told.
  */
-export async function finishWidget(spec: WidgetSpec, ctx: { sessionId: string; boardId: string }, drawing: () => void): Promise<WidgetSpec> {
-  void ctx;
-  void drawing;
-  return spec;
+export async function finishWidget(id: string, spec: WidgetSpec, ctx: { sessionId: string; boardId: string }, drawing: () => void): Promise<WidgetSpec> {
+  if (!needsImage(spec)) return spec;
+  let why = "The picture couldn't be made.";
+  const made = await finishing.image(id, spec, ctx, (e) => {
+    if (e.type === "progress") drawing();
+    if (e.type === "failed") why = e.error;
+  });
+  if (!made) throw new Error(why);
+  return made;
 }
-/** Called through here, so a test can stand in for a kind that takes time or fails. */
-export const finishing = { widget: finishWidget };
+/** Called through here, so a test can stand in for a kind that takes time or fails, and for the image service. */
+export const finishing = { widget: finishWidget, image: runImageJob };
 
 /**
- * A widget he wrote himself has no thread: making it is finishing it, which for the kinds we have is nothing. It keeps no
- * state of its own yet, so a page that asks twice gets it made twice.
+ * A widget he wrote himself has no thread: making it is finishing it, which only a picture needs. It keeps no state of its
+ * own: a page that asks again while a picture is being made gets the same one (lib/images makes it once).
  */
 async function makeOwn(boardId: string, id: string, emit: (e: JobStreamEvent) => void) {
   const board = getBoard(boardId);
@@ -115,8 +122,8 @@ async function makeOwn(boardId: string, id: string, emit: (e: JobStreamEvent) =>
   const spec = thing.item.widget;
   let widget: WidgetSpec;
   try {
-    widget = await finishing.widget(spec, { sessionId: board.sessionId, boardId }, () =>
-      emit({ type: "progress", id, job: { state: "writing", stage: "drawing", attempts: 1 } }));
+    widget = await finishing.widget(id, spec, { sessionId: board.sessionId, boardId }, () =>
+      emit({ type: "progress", id, job: { state: "writing", stage: "drawing", attempts: 1 }, title: spec.title }));
   } catch (e) {
     const why = oneLine((e as Error).message || String(e), 200);
     failWidget(boardId, id, why);
@@ -387,7 +394,7 @@ class Run {
     this.set({ thread });
     let widget: WidgetSpec;
     try {
-      widget = await finishing.widget(spec, { sessionId, boardId: this.boardId }, () => {
+      widget = await finishing.widget(this.id, spec, { sessionId, boardId: this.boardId }, () => {
         this.set({ stage: "drawing" });
         this.progress({ state: "writing", stage: "drawing", attempts: attempt });
       });

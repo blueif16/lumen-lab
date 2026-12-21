@@ -5,7 +5,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { and, eq } from "drizzle-orm";
-import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { BoardTurn, JobStreamEvent, StreamItem } from "../../lib/board/types";
 import { biology } from "../orchestrator/courses";
 import { fake, tick } from "../orchestrator/fake-model";
@@ -35,6 +35,7 @@ const { readLog } = await import("../../lib/board/log");
 const { db, boardJobs } = await import("../../lib/db");
 const { startTurn, BOARD_SCHEMA } = await import("../../lib/agents/board");
 const { finishing, finishWidget, startJob, jobSchema, jobTiming, NO_JOB, NOT_A_JOB, NOTHING_TO_REPAIR } = await import("../../lib/agents/board-job");
+const { runImageJob } = await import("../../lib/images/job");
 const { boardSystem, getBoardMd } = await import("../../lib/prompts/board");
 const { BOARD_ITEMS } = await import("../../lib/board/types");
 
@@ -217,8 +218,8 @@ describe("between the check and the page", () => {
   });
 
   it("is one step that may take time, says it's drawing, and gives the widget the page gets", async () => {
-    finishing.widget = async (spec, ctx, drawing) => {
-      expect(ctx).toEqual({ sessionId, boardId });
+    finishing.widget = async (id, spec, ctx, drawing) => {
+      expect([id, ctx]).toEqual(["lab1", { sessionId, boardId }]);
       drawing();
       await tick(5);
       return { ...spec, title: "Made" };
@@ -268,10 +269,11 @@ describe("{}: make what is there", () => {
     expect(() => startJob(boardId, "q1", { brief: "Harder." })).toThrow(NOT_A_JOB);
     expect(() => startJob(boardId, "q1", { error: "x" })).toThrow(NOT_A_JOB);
 
-    finishing.widget = async (spec, ctx, drawing) => { drawing(); return { ...spec, title: "Made" }; };
+    finishing.widget = async (_id, spec, _ctx, drawing) => { drawing(); return { ...spec, title: "Made" }; };
     try {
       const seen = await runJob("q1", {});
       expect(seen.map((e) => e.type)).toEqual(["progress", "widget", "done"]);
+      expect(seen[0]).toMatchObject({ job: { stage: "drawing" }, title: "Check yourself" });
       expect(store.thingOn(boardId, "q1")!.item).toMatchObject({ widget: { title: "Made" } });
       finishing.widget = async () => { throw new Error("nothing found"); };
       expect((await runJob("q1", {})).slice(-2)).toEqual([{ type: "failed", id: "q1", error: "nothing found" }, { type: "done", id: "q1" }]);
@@ -281,6 +283,54 @@ describe("{}: make what is there", () => {
       finishing.widget = finishWidget;
     }
     expect(jobCalls()).toHaveLength(0);
+  });
+});
+
+describe("a picture", () => {
+  const web = { kind: "image", title: "Marie Curie", data: { source: "web", query: "Marie Curie portrait", alt: "Marie Curie at her desk in her laboratory." } };
+  const made = { ...web, data: { ...web.data, asset: "img_abcdefghijkm", width: 800, height: 1000,
+    credit: { author: "Unknown", licence: "Public domain", licenceUrl: null, page: "https://commons.wikimedia.org/wiki/File:Curie.jpg", file: "Curie.jpg" } } };
+  const asked: string[] = [];
+  beforeEach(async () => {
+    asked.length = 0;
+    fake.script.board = () => reply(say("Here she is."), { type: "widget", id: "img1", place: next(4, 14), widget: web });
+    await runTurn(turn("who was she?"));
+  });
+  afterEach(() => { finishing.image = runImageJob; });
+
+  it("he wrote himself is made through the route, with the image job's progress, and saved before the page gets it", async () => {
+    finishing.image = async (id, spec, ctx, send) => {
+      asked.push(id);
+      expect(ctx).toEqual({ sessionId, boardId });
+      send({ type: "progress", id, job: { state: "writing", stage: "drawing", attempts: 1 }, title: spec.title });
+      send({ type: "widget", id, widget: made as never });
+      send({ type: "done", id });
+      return made as never;
+    };
+    const seen = await runJob("img1", {});
+    expect(seen).toEqual([
+      { type: "progress", id: "img1", job: { state: "writing", stage: "drawing", attempts: 1 }, title: "Marie Curie" },
+      { type: "widget", id: "img1", widget: made },
+      { type: "done", id: "img1" },
+    ]);
+    expect(store.thingOn(boardId, "img1")).toMatchObject({ status: "building", item: { widget: made } });
+    // Made once: asked again, it is what's there.
+    expect(await runJob("img1", {})).toEqual([{ type: "widget", id: "img1", widget: made }, { type: "done", id: "img1" }]);
+    expect(asked).toEqual(["img1"]);
+    expect(jobCalls()).toHaveLength(0);
+  });
+
+  it("that can't be made says why, to the page and in his log", async () => {
+    finishing.image = async (id, _spec, _ctx, send) => {
+      send({ type: "progress", id, job: { state: "writing", stage: "drawing", attempts: 1 } });
+      send({ type: "failed", id, error: "No openly licensed picture matched \"Marie Curie portrait\"." });
+      send({ type: "done", id });
+      return null;
+    };
+    const seen = await runJob("img1", {});
+    expect(seen.slice(-2)).toEqual([{ type: "failed", id: "img1", error: 'No openly licensed picture matched "Marie Curie portrait".' }, { type: "done", id: "img1" }]);
+    expect(readLog(boardId)).toMatch(/- img1 couldn't be made: No openly licensed picture matched "Marie Curie portrait"\.\n$/);
+    expect(store.thingOn(boardId, "img1")).toMatchObject({ status: "failed" });
   });
 });
 

@@ -5,6 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { rectText, placeText } from "../board/log";
 import { COLUMN_PX, ROW_PX, type BoardLayout, type BoardThing, type BoardTurn, type Place, type WidgetKind } from "../board/types";
+import { IMAGE_GUIDE_MD } from "../images/guide";
 import { WIDGET_KIT_MD } from "../widgets";
 import { oneLine, wishesNote } from "./build";
 
@@ -14,7 +15,7 @@ export const getBoardMd = () =>
 
 /** `session` is systemFor(session), untouched. Pure, so tests can build it twice and compare. */
 export const boardSystem = (session: string, log: string) =>
-  `${session}\n\n# Board\n\n${getBoardMd()}\n\n${WIDGET_KIT_MD.trim()}\n\n## On the board so far\n\n${log}`;
+  `${session}\n\n# Board\n\n${getBoardMd()}\n\n${WIDGET_KIT_MD.trim()}\n\n${IMAGE_GUIDE_MD.trim()}\n\n## On the board so far\n\n${log}`;
 
 export interface BoardAsk {
   turn: number;

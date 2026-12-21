@@ -161,7 +161,7 @@ describe("the prompt", () => {
     const [one, two, three] = fake.of("board");
     const session = lib.systemFor(lib.getSession(sessionId));
     expect(one.system.startsWith(`${session}\n\n# Board\n\n`)).toBe(true);
-    expect(one.system).toMatch(/## Widget kit\n\n\(kinds\)\n\n## On the board so far\n\n$/);
+    expect(one.system).toMatch(/## Widget kit\n\n\(kinds\)\n\n### image: a picture\n[^]*\n\n## On the board so far\n\n$/);
     expect(two.system.startsWith(one.system)).toBe(true);
     expect(three.system.startsWith(two.system)).toBe(true);
     expect(two.system.slice(one.system.length)).toBe([
