@@ -653,6 +653,8 @@ export const copy = {
       elsewhere: "I can turn any slide into a game. Let's try it on slide 3, the one with the two loops.",
       toSlide: "Take me to slide 3",
       hint: "No microphone? Press {/} and type: let me practise the order.",
+      /** He asked before making it: the game is one of the offers in his bubble. */
+      pick: "Pick the game in my bubble and I'll make it for you.",
       waiting: "I'm making your game. It takes a little while, so keep listening if you like.",
       ready: "Your game is ready. Open it from my bubble.",
       playing: "Put the cards in the right order. If one goes in the wrong place, you'll see why.",

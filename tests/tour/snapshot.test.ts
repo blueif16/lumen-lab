@@ -118,6 +118,13 @@ describe("Play, and what the tour needs from it", () => {
     expect(snapshot(state(me)).waits).toBe(true);
     const plain = student(trunk, own()).do({ type: "targets", nodeId: "n1", targets: [] }, play(true), { type: "voiced", key: "n1 s1 say", word: "done" });
     expect(snapshot(state(plain)).waits).toBe(false);
+    expect(snapshot(state(me)).offersSlide).toBe(false);
+  });
+
+  it("an offer to make a slide, when one of his offers has a format", () => {
+    const game = step("s1", { act: { type: "offer", options: [{ label: "Make the order game", question: null, format: "order" }, { label: "Just continue", question: null, format: null }] } } as Partial<LessonStep>);
+    const me = student(trunk, [lesson("n1", [game])]).do({ type: "targets", nodeId: "n1", targets: [] });
+    expect(snapshot(state(me)).offersSlide).toBe(true);
   });
 
   it("a line said out loud to its end: said, once", () => {

@@ -28,6 +28,8 @@ export interface Snap {
   paused: boolean;
   /** In Play: he has said the step on screen and now waits for them, for an answer to his question or a pick from his offers. */
   waits: boolean;
+  /** The step on screen offers to make a slide (a game, a quiz): he asks before he makes it. */
+  offersSlide: boolean;
   /** The lines he has said to the end, out loud (lineKey). */
   said: string[];
   asks: AskSeen[];
@@ -40,7 +42,7 @@ export interface Snap {
 }
 
 export const EMPTY: Snap = {
-  nodeId: null, stepId: null, at: -1, row: 0, aside: false, answer: null, teaching: true, play: false, paused: false, waits: false, said: [], asks: [], made: [],
+  nodeId: null, stepId: null, at: -1, row: 0, aside: false, answer: null, teaching: true, play: false, paused: false, waits: false, offersSlide: false, said: [], asks: [], made: [],
   finished: [], slide: null,
 };
 
@@ -72,6 +74,7 @@ export function snapshot(s: Pick<SessionState, "loop" | "nodes" | "checking" | "
     play: loop.play,
     paused: loop.paused,
     waits: waitsForThem(loop),
+    offersSlide: step?.act?.type === "offer" && step.act.options.some((o) => !!o.format),
     said: saidOf(loop.voiced),
     asks: s.asks.map((r) => ({ key: r.key, source: r.event.source, failed: r.phase === "failed" })),
     made: nodes.filter((n) => n.kind === "branch").map((n) => ({ id: n.id, ready: n.status === "ready" })),

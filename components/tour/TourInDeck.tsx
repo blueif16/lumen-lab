@@ -7,6 +7,7 @@ import { fitCanvas, onStage } from "@/components/deck/place";
 import { useStore, type SessionState, type SessionStore } from "@/lib/client/session-store";
 import { childrenOf } from "@/lib/client/tree";
 import { copy } from "@/lib/copy";
+import { isGame } from "@/lib/formats";
 import { cornerBox, pickCorner, type Corner, type Thing } from "@/lib/tour/corner";
 import { eventsBetween, snapshot, talkedAbout, type Snap } from "@/lib/tour/snapshot";
 import { gateMs, HINT_MS, IMPORT_PAGE, needsHint, shownIn, type TourState } from "@/lib/tour/steps";
@@ -21,6 +22,8 @@ const words = copy.tour;
 const ASK_BOX = "[data-bubble] textarea";
 const ASK_BUTTON = 'button[aria-label="Ask"]';
 const OPEN_MADE = ':is([data-bubble] [data-slide-card="ready"], [data-news="slides"] button)';
+/** One of his offers in the bubble that makes a slide. */
+const OFFERED_SLIDE = '[data-bubble] [data-offer="slide"]';
 /** The play button beside his words, which Space presses too, and P in the toolbar, which switches between Play and Step. */
 const PLAY_BUTTON = "[data-bubble] [data-play]";
 const PLAY_SWITCH = 'button[aria-keyshortcuts="P"]';
@@ -160,6 +163,13 @@ function Running({ store, home, tour, onClosed }: { store: SessionStore; home: R
       const aim = { x: Math.round(origin.left + spot.x), y: Math.round(origin.top + spot.y), w: Math.round(spot.w), h: Math.round(spot.h) };
       setTarget((old) => (old && old.x === aim.x && old.y === aim.y && old.w === aim.w && old.h === aim.h ? old : aim));
       if (s.popover?.selection.bbox) things.push(onStage(s.popover.selection.bbox, slide));
+      // What they press on the slide itself: its buttons and options, and in a game or quiz its cards and the places they go.
+      // A card on top of them would take the click (seen: a tap on a game card left the tour through the card's ×).
+      const nodeId = s.loop.nodeId;
+      const playing = isGame(s.nodes.find((n) => n.id === nodeId)?.template ?? null);
+      for (const t of (nodeId && s.loop.targets[nodeId]) || []) {
+        if (t.kind === "card" || t.kind === "option" || t.kind === "control" || (playing && t.kind === "box")) things.push(onStage(t.bbox, slide));
+      }
       const c = pickCorner(stage, size, things, corner.current);
       corner.current = c;
       const at = cornerBox(c, stage, size);
@@ -224,6 +234,8 @@ function viewOf(t: TourState, snap: Snap, { popover, hinted, store, apply }: Con
       if (t.phase === "waiting") return { text: words.game.waiting, canSkip: true };
       if (t.phase === "ready") return { text: words.game.ready, ring: { selector: OPEN_MADE }, canSkip: true };
       if (t.phase === "playing") return { text: words.game.playing, canSkip: true };
+      // He asks before he makes it: the game is one of his offers.
+      if (snap.offersSlide) return { text: words.game.pick, ring: { selector: OFFERED_SLIDE }, canSkip: true };
       const go = snap.slide !== GAME_SLIDE && !t.failed ? toSlide(store, GAME_SLIDE, words.game.toSlide) : null;
       if (go) return { text: words.game.elsewhere, actions: go, canSkip: true };
       return { text: words.game.task, hint: hinted ? words.game.hint : null, failed: t.failed ? words.ask.failed : null, ring: askRing, canSkip: true };
