@@ -70,6 +70,17 @@ export const copy = {
       noSlide: "There's no picture of this slide, because the slide doesn't exist or isn't read yet.",
     },
   },
+  /** Courses made from the student's own material: a PDF or text they pasted (lib/roadmap/document.ts). */
+  documents: {
+    empty: "Add a PDF, or paste some text to learn from.",
+    tooShort: (min: number) => `That's too little to make a course from. Paste at least ${min} characters, or search for the subject instead.`,
+    tooLong: (max: number) => `That's more than ${max.toLocaleString("en")} characters, which is the most one course can take. Paste the part you want to learn first.`,
+    pdfTooBig: "That PDF is larger than 50 MB, which is more than we can read.",
+    notPdf: "That file isn't a PDF we can open. Check that it opens on your computer, then try again.",
+    locked: "That PDF is locked with a password. Save a copy without one and try again.",
+    scanned: "That PDF is made of pictures of pages, so it has no text for us to read. A PDF where you can select the text works.",
+    notTeachable: "We couldn't find anything to teach in that. Try notes, an article or a chapter: text that explains something.",
+  },
   /** The pages around the slides: the landing page, My courses, Explore and the import box. */
   site: {
     nav: { label: "Lumen Lab", home: "Lumen Lab home", search: "Search", explore: "Explore", library: "My courses", about: "About", import: "Import slides" },
@@ -265,6 +276,7 @@ export const copy = {
     uploading: "Uploading your files",
     // A course map.
     asked: (topic: string) => `You asked to learn about \u201c${topic}\u201d.`,
+    madeFrom: (kind: "pdf" | "text", name: string) => (kind === "pdf" ? `Made from your PDF \u201c${name}\u201d.` : "Made from the text you pasted."),
     planned: (units: number, sources: number) => `${units} units, planned from ${sources === 1 ? "1 source" : `${sources} sources`}. A new unit can be made each day.`,
     planning: "He's reading up on the topic and splitting it into units.",
     planFailed: "The plan couldn't be made.",
@@ -438,16 +450,23 @@ export const copy = {
   },
   importer: {
     heading: "Import slides",
-    choose: "Drop PowerPoint (.pptx) or HTML files here, or click to choose them",
-    hint: "A whole deck in one file is fine, and so are several files at once.",
+    choose: "Drop PowerPoint (.pptx), HTML or PDF files here, or click to choose them",
+    hint: "A whole deck in one file is fine, and so are several files at once. From a PDF, we write the slides for you.",
     dropNow: "Drop them to import",
     chosen: (n: number) => (n === 1 ? "1 file" : `${n} files`),
     other: "Choose other files",
     name: "Course name",
     create: "Create course",
     sending: "Uploading your files",
-    skipped: (names: string) => `Left out, because they aren't .pptx or .html files: ${names}`,
-    noneLeft: "None of these are .pptx or .html files. Choose others.",
+    skipped: (names: string) => `Left out, because they aren't .pptx, .html or .pdf files: ${names}`,
+    noneLeft: "None of these are .pptx, .html or .pdf files. Choose others.",
+    pdfAlone: (names: string) => `A PDF becomes a course of its own, so these were left out: ${names}. Import them on their own.`,
+    reading: "Reading it",
+    paste: "Paste text instead",
+    files: "Choose files instead",
+    pasteLabel: "Text to learn from",
+    pasteHint: "Notes, an article, a chapter: anything you want to learn. We write the slides from it.",
+    count: (n: number, max: number) => `${n.toLocaleString("en")} of ${max.toLocaleString("en")} characters`,
   },
   explore: {
     heading: "Explore courses",

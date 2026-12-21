@@ -3,8 +3,10 @@
 import { z } from "zod";
 import { copy } from "../copy";
 import { callModel } from "../fireworks";
+import { docPlanSystem, docPlanUser } from "../prompts/documents";
 import { BRIEF_SYSTEM, briefUser, MAP_TEMPLATES, planSystem, planUser } from "../prompts/maps";
 import type { Article, MapBrief, Section } from "./records";
+import { documentOf } from "./source";
 
 /** Says what went wrong in words the student can read (lib/copy.ts), and what for the log. */
 export class MapError extends Error {
@@ -146,8 +148,11 @@ export function toPlan(p: RawPlan, articles: Article[]): Plan {
 
 /** `learning`: how the student likes to learn, when the course is theirs alone (courseLearning in lib/prefs.ts). */
 export async function makePlan(opts: { topic: string; brief: MapBrief; articles: Article[]; firstUnit: string[] | null; affinityKey: string; learning?: string; signal?: AbortSignal }): Promise<Plan> {
+  // A course from the student's own material is planned from it (lib/prompts/documents.ts).
+  const doc = documentOf(opts.articles);
   const raw = await askJson({
-    system: planSystem(opts.learning), user: planUser(opts.topic, opts.brief, opts.articles, opts.firstUnit), schema: planSchema,
+    system: doc ? docPlanSystem(opts.learning) : planSystem(opts.learning),
+    user: doc ? docPlanUser(opts.brief, doc) : planUser(opts.topic, opts.brief, opts.articles, opts.firstUnit), schema: planSchema,
     check: (p) => checkPlan(p, opts.articles.length, opts.firstUnit), affinityKey: opts.affinityKey, nodeKey: "plan", signal: opts.signal,
   });
   return toPlan(raw, opts.articles);

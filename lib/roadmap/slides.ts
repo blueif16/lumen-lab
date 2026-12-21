@@ -15,7 +15,9 @@ import { slideSystem, slideUser, type UnitContext } from "../prompts/maps";
 import { buildSrcdoc } from "../slide-kit/srcdoc";
 import { DEFAULT_TOKENS, type FrameIssue, type StyleTokens } from "../types";
 import { checkSlide } from "../validate";
+import { keepPictures, pictureIssues, showPictures } from "./pictures";
 import type { Section } from "./records";
+import { documentOf } from "./source";
 
 /**
  * How a course map's slides look: the app's own colours (app/globals.css) and its typeface, Lexend. Lexend goes into the
@@ -117,15 +119,26 @@ export async function makeSlide(browser: Browser, ctx: UnitContext & { courseId:
   const section = unit.sections[i];
   const j = job(section, unit.n, i);
   const call = { system: slideSystem(ctx), affinityKey: `${ctx.courseId}:map`, nodeKey: j.label, signal };
+  // The material's own pictures, in a map made from the student's PDF: asked for by number, put in for the render, and
+  // kept by their address (lib/roadmap/pictures.ts).
+  const pictures = documentOf(ctx.articles)?.document.pictures ?? [];
+  const check = (reply: string, truncated: boolean) => {
+    const c = checkSlide(reply, { title: section.title, template: section.template, truncated });
+    return { ...c, issues: [...c.issues, ...pictureIssues(c.html, pictures)] };
+  };
+  const render = async (html: string) => {
+    const shown = await renderSlide(browser, showPictures(html, pictures), section.title);
+    return { ...shown, html: shown.html && keepPictures(shown.html, pictures) };
+  };
   const { text, record } = await callModel({ ...call, role: "map_slide", user: slideUser(unit, i, ctx.brief.language) });
-  let checked = checkSlide(text, { title: section.title, template: section.template, truncated: record.status === "truncated" });
+  let checked = check(text, record.status === "truncated");
   let repairs = 0;
 
   const repair = async (html: string, issues: FrameIssue[]) => {
     repairs++;
     try {
       const fixed = await callModel({ ...call, role: "repair", user: repairUser({ title: section.title, html, issues }) });
-      return checkSlide(fixed.text, { title: section.title, template: section.template, truncated: fixed.record.status === "truncated" });
+      return check(fixed.text, fixed.record.status === "truncated");
     } catch (e) {
       console.error(`[maps] slide ${j.label}: repair failed:`, (e as Error).message);
       return null;
@@ -133,7 +146,7 @@ export async function makeSlide(browser: Browser, ctx: UnitContext & { courseId:
   };
   const plain = async (broken: string): Promise<MadeSlide> => {
     const p = plainSlide(j, broken);
-    const shown = await renderSlide(browser, p.html, section.title);
+    const shown = await render(p.html);
     if (!shown.html) throw new Error(`slide ${j.label}: even the plain slide didn't render`);
     return { html: shown.html, title: section.title, repairs, fallback: true };
   };
@@ -146,11 +159,11 @@ export async function makeSlide(browser: Browser, ctx: UnitContext & { courseId:
     }
     checked = fixed;
   }
-  const shown = await renderSlide(browser, checked.html, section.title);
+  const shown = await render(checked.html);
   if (shown.issues.length && repairs === 0) {
     const fixed = await repair(checked.html, shown.issues);
     if (fixed && !fixed.issues.length) {
-      const again = await renderSlide(browser, fixed.html, section.title);
+      const again = await render(fixed.html);
       if (!again.issues.length && again.html) return { html: again.html, title: section.title, repairs, fallback: false };
       console.error(`[maps] slide ${j.label}: the render still finds:`, again.issues.map((x) => x.message).join(" | "));
       return plain(fixed.html);

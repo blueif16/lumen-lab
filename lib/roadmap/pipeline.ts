@@ -11,9 +11,11 @@ import { db, maps, mapUnits, slides } from "../db";
 import { withBrowser } from "../ingest/browser";
 import { addUploads, resumeIngestion } from "../ingest/pipeline";
 import { courseLearning } from "../prefs";
+import { readDocumentBrief } from "./document";
 import { findMaterial } from "./material";
 import { MapError, makePlan, readBrief } from "./plan";
 import { makeUnitSlides, unitDir } from "./slides";
+import { documentOf } from "./source";
 import { createMap, getMapRow, getUnitRows, mapOfCatalog, readMap, setCourseTitle, setMap, setUnit, type UnitRow } from "./store";
 
 /* ---------- what is running, across module reloads ---------- */
@@ -70,6 +72,12 @@ export function startMap(opts: { topic: string; owner: string } | { catalog: str
   return { courseId, created: true };
 }
 
+/** Plans a map whose rows are made already: one of the student's own material (app/api/maps/document). */
+export function planInBackground(courseId: string) {
+  resumeMaps();
+  run(planKey(courseId), () => planMap(courseId));
+}
+
 /* ---------- planning ---------- */
 
 async function planMap(courseId: string) {
@@ -80,14 +88,16 @@ async function planMap(courseId: string) {
   const started = performance.now();
   try {
     let brief = map.brief;
+    // A map of the student's own material has it from the start, and its brief is read from it (lib/roadmap/document.ts).
+    const doc = documentOf(map.material);
     if (!brief) {
       setMap(courseId, { progress: { done: 0.05, note: copy.maps.notes.brief } });
       const asked = entry ? `${entry.title}. ${entry.about} For: ${entry.audience}.` : map.topic;
-      const read = await readBrief(asked, key);
-      if (!read) throw new MapError(copy.maps.error.notTeachable, "not something a course can teach");
+      const read = doc ? await readDocumentBrief(doc, key) : await readBrief(asked, key);
+      if (!read) throw new MapError(doc ? copy.documents.notTeachable : copy.maps.error.notTeachable, "not something a course can teach");
       brief = entry ? { ...read, title: entry.title, audience: entry.audience } : read;
       setMap(courseId, { brief });
-      if (!entry) setCourseTitle(courseId, brief.title);
+      if (!entry && !doc?.document.named) setCourseTitle(courseId, brief.title);
     }
     let material = map.material;
     if (!material) {

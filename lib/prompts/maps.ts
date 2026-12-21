@@ -8,6 +8,8 @@ import { SLIDE_TEMPLATES_MD } from "../slide-kit/templates";
 import type { TemplateName } from "../types";
 import type { Article, MapBrief, Section } from "../roadmap/records";
 import { getP0 } from "./build";
+import { documentOf } from "../roadmap/source";
+import { docSlideWords, type SourceWords } from "./documents";
 
 /** The templates a map slide can use. Games need the page that runs them, and a map slide is kept as a still. */
 export const MAP_TEMPLATES = ["concept_bullets", "concept_diagram", "worked_example", "comparison", "check_question"] as const satisfies readonly TemplateName[];
@@ -92,11 +94,23 @@ export interface UnitContext {
   learning?: string;
 }
 
+/** Where a map's facts come from, for its slides: Wikipedia articles. A map of the student's own material has its own (docSlideWords). */
+const articleWords = (c: UnitContext): SourceWords => ({
+  intro: "The student asked for a course, and it was planned as a map of units, each a short deck of its own. You write the slides of these units, one slide in each call, from the articles below. They are the course's own slides: the companion later teaches from them and from nothing else, so each one has to carry its idea by itself.",
+  facts: "**Facts.** Facts, dates, quotations, measurements and names come from the articles. What any good course on the topic would say may come from general knowledge, but never make up a source, a quotation, a date or a measurement. A made-up case is welcome when the slide says it is made up (\"Say a farmer has 12 sheep\"). What comes from the articles stays a fact, also when you draw it or simplify it.",
+  source: "**Source.** The source line names the articles the slide's facts come from, in the slide's language, such as \"Source: Wikipedia, “Volcano”\". Leave it out when the slide uses none.",
+  pictures: "",
+  never: "- Never use: external URLs, `<link>`, `<iframe>`, `<form>`, `<base>`, `<meta>`, `<object>`, `<embed>`, `fetch`, or image files.",
+  material: `# The articles\n\n${material(c.articles)}`,
+});
+
 /** The same for every slide of a map, so the model's prompt cache serves all of them. */
 export function slideSystem(c: UnitContext): string {
+  const doc = documentOf(c.articles);
+  const w = doc ? docSlideWords(doc) : articleWords(c);
   return `# LearnEase: the slides of a new course
 
-A student goes through slides full screen. A companion, drawn as a cursor with a face, teaches each slide step by step: he points at one thing after another, says a sentence or two about each, and answers questions right on the slide. The student asked for a course, and it was planned as a map of units, each a short deck of its own. You write the slides of these units, one slide in each call, from the articles below. They are the course's own slides: the companion later teaches from them and from nothing else, so each one has to carry its idea by itself.
+A student goes through slides full screen. A companion, drawn as a cursor with a face, teaches each slide step by step: he points at one thing after another, says a sentence or two about each, and answers questions right on the slide. ${w.intro}
 
 ## What a good slide is here
 
@@ -104,7 +118,7 @@ A student goes through slides full screen. A companion, drawn as a cursor with a
 
 **Build on the slides before it.** Use the names, symbols and cases the earlier slides of the course introduced, and don't repeat what they said. The plan below lists them, and the user message says what the slides around this one in its unit cover: leave their ground to them, and don't draw what they draw.
 
-**Facts.** Facts, dates, quotations, measurements and names come from the articles. What any good course on the topic would say may come from general knowledge, but never make up a source, a quotation, a date or a measurement. A made-up case is welcome when the slide says it is made up ("Say a farmer has 12 sheep"). What comes from the articles stays a fact, also when you draw it or simplify it.
+${w.facts}
 
 **Room.** The slide doesn't scroll, and a student should be able to read it in under a minute. The template's counts are the most that fits. Three good points beat five, and one short sentence beats two.
 
@@ -114,7 +128,7 @@ A student goes through slides full screen. A companion, drawn as a cursor with a
 
 **A still.** Once made, the slide is kept as a picture of itself in its first state. A script may draw marks from numbers, because it runs once when the slide is made, but nothing the student operates: no slider, no button.
 
-**Source.** The source line names the articles the slide's facts come from, in the slide's language, such as "Source: Wikipedia, “Volcano”". Leave it out when the slide uses none.
+${w.pictures && `${w.pictures}\n\n`}${w.source}
 
 ${p0Part("How slides and lessons read")}
 
@@ -141,7 +155,7 @@ Reply with the slide's HTML and nothing before or after it, in this form:
 - A step of a \`worked_example\` has a \`.work\` line only when something is worked out there.
 - A \`check_question\` has no \`<p class="lead">\`. The first option you write is a wrong one and the second is the right one, the only one with \`class="right"\`. The order is shuffled afterwards. Each wrong option is a mistake a student could really make, and nothing on the slide gives the answer away before the student picks.
 - When positions or sizes in a drawing stand for numbers, as in a chart or a timeline to scale, put the numbers in an array in a script and let it compute and draw the marks.
-- Never use: external URLs, \`<link>\`, \`<iframe>\`, \`<form>\`, \`<base>\`, \`<meta>\`, \`<object>\`, \`<embed>\`, \`fetch\`, or image files.
+${w.never}
 
 ## ROLE: repair
 
@@ -155,9 +169,7 @@ ${JSON.stringify({ title: c.brief.title, audience: c.brief.audience, language: c
 
 ${c.units.map((u) => `### Unit ${u.n}: ${u.title}\n${u.about}\n${u.sections.map((s, i) => `${i + 1}. ${s.title}`).join("\n")}`).join("\n\n")}
 
-# The articles
-
-${material(c.articles)}`;
+${w.material}`;
 }
 
 export function slideUser(unit: { n: number; title: string; sections: Section[] }, i: number, language: string): string {

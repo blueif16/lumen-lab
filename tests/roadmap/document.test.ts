@@ -1,0 +1,257 @@
+import { dir } from "./setup";
+import fs from "node:fs";
+import path from "node:path";
+import { eq } from "drizzle-orm";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { makePdf, TIDES } from "../fixtures/make-pdf";
+
+// Stands in for the model. Wikipedia must never be asked for a course of the student's own material. The import is the
+// real one, and so is the render of the slide that shows a picture.
+process.env.LEARNEASE_MAPS_PER_DAY = "100";
+const briefReply = { teachable: true, title: "How the tides work", audience: "adults new to the topic", language: "en" };
+const section = (title: string, template = "concept_bullets") => ({ title, point: `About ${title}.`, template });
+const planReply = {
+  units: [{ title: "Two bulges", about: "You can explain why there are two tides a day.", sections: [section("The Moon pulls hardest on the near side"), section("Why the far side bulges too", "concept_diagram")] },
+    { title: "Big and small tides", about: "You can tell spring tides from neap tides.", sections: [section("When the Sun and Moon line up"), section("When they pull at right angles")] }],
+  used: [1],
+};
+const calls: { role: string; nodeKey?: string; system: string; user: string }[] = [];
+let slideReply = "";
+vi.mock("../../lib/fireworks", () => ({
+  callModel: async (o: { role: string; nodeKey?: string; system: string; user: string }) => {
+    calls.push(o);
+    const text = o.role === "map_plan" ? JSON.stringify(o.nodeKey === "brief" ? briefReply : planReply)
+      : o.role === "map_slide" || o.role === "repair" ? slideReply
+      : o.role === "digest" ? JSON.stringify({ title: "From the model", keyPoints: ["k"], concepts: ["c"], prerequisites: [], likelyConfusions: [], summary: "About it." })
+      : JSON.stringify({ goal: "Goal.", conceptMap: [{ text: "A", level: 0 }], misconceptions: [], tone: "Plain." });
+    return { text, record: { status: "ok" } };
+  },
+}));
+vi.mock("../../lib/roadmap/material", () => ({ findMaterial: async () => { throw new Error("Wikipedia was asked"); } }));
+const made: string[] = [];
+vi.mock("../../lib/roadmap/slides", async (real) => ({
+  ...(await real<typeof import("../../lib/roadmap/slides")>()),
+  makeUnitSlides: async (_b: unknown, _ctx: unknown, unit: { sections: { title: string }[] }) => {
+    made.push(...unit.sections.map((s) => s.title));
+    return unit.sections.map((s) => Buffer.from(`<!doctype html><section data-slide><h1>${s.title}</h1><p>Some words about ${s.title}.</p></section>`));
+  },
+}));
+
+const { db, maps, courses } = await import("../../lib/db");
+const { copy } = await import("../../lib/copy");
+const { findAsset } = await import("../../lib/ingest/files");
+const { readPdf } = await import("../../lib/ingest/pdf");
+const doc = await import("../../lib/roadmap/document");
+const { documentOf } = await import("../../lib/roadmap/source");
+const { pictureIssues, showPictures, keepPictures } = await import("../../lib/roadmap/pictures");
+const { slideSystem } = await import("../../lib/prompts/maps");
+const { DOC_PLAN_SYSTEM } = await import("../../lib/prompts/documents");
+const { mapDone, resumeMaps } = await import("../../lib/roadmap/pipeline");
+const { readMap } = await import("../../lib/roadmap/store");
+const { ingestionDone } = await import("../../lib/ingest/pipeline");
+const { withBrowser } = await import("../../lib/ingest/browser");
+const { makeSlide } = await import("../../lib/roadmap/slides");
+const route = await import("../../app/api/maps/document/route");
+
+const finished = async (courseId: string) => { await mapDone(courseId); await ingestionDone(courseId); };
+const restart = () => { (globalThis as unknown as { __learneaseMaps: { resumed: boolean } }).__learneaseMaps.resumed = false; resumeMaps(); };
+const post = (body: BodyInit, json = false) => route.POST(new Request("http://localhost/api/maps/document", { method: "POST", body, ...(json && { headers: { "content-type": "application/json" } }) }));
+const pdfForm = (bytes: Buffer, name = "week-4 tides.pdf", title?: string) => {
+  const form = new FormData();
+  form.append("file", new File([bytes], name, { type: "application/pdf" }));
+  if (title) form.append("title", title);
+  return form;
+};
+const mapRow = async (courseId: string) => (await db.select().from(maps).where(eq(maps.courseId, courseId)))[0];
+const courseRow = async (courseId: string) => (await db.select().from(courses).where(eq(courses.id, courseId)))[0];
+
+const NOTES = `Why we have seasons
+
+The Earth's axis is tilted by about 23.5 degrees. As the Earth goes round the Sun, first one half and then the other leans towards the Sun.
+
+The half that leans towards the Sun gets its light more directly and for more hours a day, so it has summer. The other half has winter.`;
+
+beforeEach(() => {
+  calls.length = 0;
+  made.length = 0;
+  slideReply = "";
+  for (const m of ["log", "warn", "error"] as const) vi.spyOn(console, m).mockImplementation(() => {});
+});
+
+describe("the material", () => {
+  it("cleans pasted text and keeps all of it when it fits", () => {
+    expect(doc.cleanText("A\r\nB\u0000\u200b  \n\n\n\nC\u00a0D  ")).toBe("A\nB\n\nC D");
+    const a = doc.textArticle(NOTES, "Seasons");
+    expect(a).toMatchObject({ title: "Seasons", url: "", text: doc.cleanText(NOTES), document: { kind: "text", pages: null, pictures: [], chars: doc.cleanText(NOTES).length } });
+    expect(a.document.kept).toBe(a.document.chars);
+  });
+
+  it("drops reference lists and thanks, with what is under them", () => {
+    const text = "## 1 Tides\n\nThe Moon pulls.\n\n## 7. References\n\nSmith, J. (2001).\n\n### Further\n\nJones.\n\n## Acknowledgements\n\nThanks to all.\n\n## 8 Appendix\n\nA table.";
+    expect(doc.dropNotContent(text)).toBe("## 1 Tides\n\nThe Moon pulls.\n\n## 8 Appendix\n\nA table.");
+  });
+
+  it("cuts a long material so that every section keeps its beginning, within the limit", () => {
+    const part = (n: number, len: number) => `## Part ${n}\n\n${Array.from({ length: len }, (_, i) => `Sentence ${i} of part ${n} says something.`).join(" ")}\n\nA second paragraph of part ${n}.`;
+    const text = [part(1, 400), part(2, 40), part(3, 400)].join("\n\n");
+    const fitted = doc.fitMaterial(text, 6_000);
+    expect(fitted.length).toBeLessThanOrEqual(6_000);
+    for (const n of [1, 2, 3]) expect(fitted).toContain(`## Part ${n}\n\nSentence 0 of part ${n}`);
+    expect(fitted).toContain("[…]");
+    expect(doc.fitMaterial("short", 6_000)).toBe("short");
+  });
+
+  it("writes a PDF with its pages, headings and pictures by number, and leaves out a picture that couldn't be saved", async () => {
+    const pdf = await readPdf(makePdf(TIDES));
+    const a = doc.pdfArticle(pdf, pdf.title!, ["/api/assets/c_aaaaaaaa/a.webp", null]);
+    expect(a.document).toMatchObject({ kind: "pdf", pages: 2, read: 2, pictures: [{ n: 1, url: "/api/assets/c_aaaaaaaa/a.webp", page: 1, width: 480, height: 320, caption: expect.stringMatching(/^Figure 1/) }] });
+    expect(a.text.split("\n\n").map((p) => p.slice(0, 40))).toEqual([
+      "[Page 1]", "These notes explain why the sea rises an", "## 1 The pull of the Moon", "The Moon pulls on the whole Earth, but i",
+      "[Picture 1, page 1: Figure 1: The two bu", "### 1.1 Why the times move", "The Moon goes round the Earth in the sam",
+      "[Page 2]", "## 2 Spring and neap tides", "The Sun pulls on the oceans too, with a ", "When the Sun and the Moon pull at right ", "### 2.1 A worked case", "Say a harbour has a range of 4 metres at",
+    ]);
+  });
+});
+
+describe("the prompts", () => {
+  const units = [{ n: 1, title: "Two bulges", about: "About.", sections: [{ title: "S", point: "P", template: "concept_bullets" as const }] }];
+  const brief = { ...briefReply, searches: [] };
+
+  it("tells the slide writer the facts and pictures come from the student's PDF, with its pages for the source line", async () => {
+    const pdf = await readPdf(makePdf(TIDES));
+    const withPictures = slideSystem({ brief, units, articles: [doc.pdfArticle(pdf, "How the tides work", ["/api/assets/c_aaaaaaaa/a.webp", "/api/assets/c_aaaaaaaa/b.webp"])] });
+    expect(withPictures).toContain("The student brought their own material, a PDF, to learn from");
+    expect(withPictures).toContain("Source: “How the tides work”, p. 4");
+    expect(withPictures).toContain('<img data-picture="2" alt="what it shows">');
+    expect(withPictures).toContain("# The material\n\n## How the tides work\n\n[Page 1]");
+    expect(withPictures).not.toContain("Wikipedia");
+    const text = slideSystem({ brief, units, articles: [doc.textArticle(NOTES, "Seasons")] });
+    expect(text).toContain("Leave the source line out");
+    expect(text).not.toContain("data-picture");
+    expect(text).toContain("or image files.\n");
+  });
+
+  it("knows a map of a topic from one of the student's material", () => {
+    expect(documentOf([{ title: "Tide", url: "https://w", text: "…" }])).toBeNull();
+    expect(documentOf([doc.textArticle(NOTES, "Seasons")])?.document.kind).toBe("text");
+    expect(documentOf(null)).toBeNull();
+  });
+});
+
+describe("the material's pictures on a slide", () => {
+  const pictures = [{ n: 1, url: "", width: 480, height: 320, page: 1, caption: "" }, { n: 2, url: "", width: 400, height: 260, page: 2, caption: "" }];
+
+  it("says what is wrong with the pictures a slide asks for", () => {
+    expect(pictureIssues('<figure><img data-picture="2" alt="x"></figure>', pictures)).toEqual([]);
+    expect(pictureIssues("<p>No pictures.</p>", [])).toEqual([]);
+    expect(pictureIssues('<img data-picture="5" alt="x">', pictures).map((i) => i.message)).toEqual(["Picture 5 isn't one of the material's pictures. The material's pictures are numbered 1 to 2."]);
+    expect(pictureIssues('<img alt="x">', []).map((i) => i.message)[0]).toMatch(/has no pictures, so draw instead/);
+    expect(pictureIssues('<img data-picture="1"><img data-picture="2">', pictures).map((i) => i.message)).toEqual(["The slide shows more than one picture. Keep the one that shows its idea best."]);
+  });
+
+  it("puts a picture in as a data: URL for the render, and back by its address for the slide that is kept", async () => {
+    const { saveAsset } = await import("../../lib/ingest/files");
+    const pdf = await readPdf(makePdf(TIDES));
+    const url = saveAsset("c_pictures01", pdf.pictures[0].webp, "image/webp")!;
+    const own = [{ ...pictures[0], url }];
+    const shown = showPictures('<figure><img alt="Two bulges" data-picture="1" src="x.png"></figure>', own);
+    expect(shown).toMatch(/^<figure><img src="data:image\/webp;base64,[A-Za-z0-9+/=]{100,}" width="480" height="320" alt="Two bulges" data-picture="1"><\/figure>$/);
+    expect(keepPictures(shown, own)).toBe(`<figure><img src="${url}" width="480" height="320" alt="Two bulges" data-picture="1"></figure>`);
+    expect(showPictures('<img data-picture="9">', own)).toBe('<img data-picture="9">');
+  });
+});
+
+describe("a course from pasted text", () => {
+  it("makes the course at once, reads its brief and plan from the text, never Wikipedia, and makes unit 1 through the import", async () => {
+    const res = await post(JSON.stringify({ text: NOTES, title: "Seasons, week 2" }), true);
+    expect(res.status).toBe(201);
+    const { courseId } = await res.json();
+    expect(documentOf((await mapRow(courseId)).material)).toMatchObject({ title: "Seasons, week 2", document: { kind: "text", named: true } });
+    await finished(courseId);
+    const map = await readMap(courseId);
+    expect(map).toMatchObject({ status: "ready", topic: "Seasons, week 2", sources: [{ title: "Seasons, week 2", url: "" }] });
+    expect(map!.units.map((u) => [u.n, u.status, u.slideIds.length])).toEqual([[1, "ready", 2], [2, "planned", 0]]);
+    // The name they gave stays; the brief's title is for the prompts.
+    expect((await courseRow(courseId)).title).toBe("Seasons, week 2");
+    const brief = calls.find((c) => c.nodeKey === "brief")!;
+    expect(brief.user).toContain("The student brought a text they pasted");
+    expect(brief.user).toContain("tilted by about 23.5 degrees");
+    const plan = calls.find((c) => c.nodeKey === "plan")!;
+    expect(plan.system.startsWith(DOC_PLAN_SYSTEM)).toBe(true);
+    expect(plan.user).toContain("tilted by about 23.5 degrees");
+    expect(made).toEqual(["The Moon pulls hardest on the near side", "Why the far side bulges too"]);
+  }, 60_000);
+
+  it("takes the brief's title when no name was given", async () => {
+    const { courseId } = await (await post(JSON.stringify({ text: NOTES }), true)).json();
+    expect(documentOf((await mapRow(courseId)).material)).toMatchObject({ title: "Why we have seasons", document: { named: false } });
+    await finished(courseId);
+    expect((await courseRow(courseId)).title).toBe("How the tides work");
+  }, 60_000);
+
+  it("refuses too little or too much text, with words the student can read", async () => {
+    expect(await (await post(JSON.stringify({ text: "photosynthesis" }), true)).json()).toEqual({ error: copy.documents.tooShort(doc.TEXT_LIMITS.min) });
+    const long = await post(JSON.stringify({ text: "word ".repeat(13_000) }), true);
+    expect(long.status).toBe(413);
+    expect(await (await post(JSON.stringify({}), true)).json()).toEqual({ error: copy.documents.empty });
+  });
+});
+
+describe("a course from a PDF", () => {
+  it("reads the PDF before it answers, keeps its pictures with the course's files, and plans it like any map", async () => {
+    const res = await post(pdfForm(makePdf(TIDES)));
+    expect(res.status).toBe(201);
+    const { courseId } = await res.json();
+    const a = documentOf((await mapRow(courseId)).material)!;
+    expect(a).toMatchObject({ title: "How the tides work", document: { kind: "pdf", pages: 2, named: false } });
+    expect(a.text).toContain("[Picture 1, page 1: Figure 1:");
+    expect(a.document.pictures.map((p) => p.url)).toEqual([expect.stringMatching(new RegExp(`^/api/assets/${courseId}/[0-9a-f]{24}\\.webp$`)), expect.anything()]);
+    for (const p of a.document.pictures) expect(findAsset(courseId, p.url.split("/").pop()!)).not.toBeNull();
+    expect((await courseRow(courseId)).title).toBe("How the tides work");
+    await finished(courseId);
+    expect(await readMap(courseId)).toMatchObject({ status: "ready", topic: "week-4 tides.pdf", units: [{ status: "ready" }, { status: "planned" }] });
+    expect(calls.find((c) => c.nodeKey === "brief")!.user).toContain("The student brought a PDF of 2 pages");
+  }, 60_000);
+
+  it("refuses a file that isn't a PDF, and says so when a PDF is only pictures of pages", async () => {
+    const bad = await post(pdfForm(Buffer.from("<html>no</html>"), "notes.pdf"));
+    expect([bad.status, (await bad.json()).error]).toEqual([415, copy.documents.notPdf]);
+    const scan = makePdf({ pages: [[{ kind: "picture", px: [300, 400], pt: 560 }]] });
+    const scanned = await post(pdfForm(scan, "scan.pdf"));
+    expect([scanned.status, (await scanned.json()).error]).toEqual([422, copy.documents.scanned]);
+  });
+
+  it("after a restart, reads its brief from the material again, not from Wikipedia", async () => {
+    const courseId = await doc.createDocumentMap({ owner: "v_test0000000000z", title: "Seasons", named: true, topic: "Seasons", article: () => doc.textArticle(NOTES, "Seasons") });
+    restart();
+    await finished(courseId);
+    expect(calls.find((c) => c.nodeKey === "brief")!.user).toContain("tilted by about 23.5 degrees");
+    expect((await readMap(courseId))!.status).toBe("ready");
+  }, 60_000);
+});
+
+describe("a slide that shows one of the PDF's pictures", () => {
+  it("is checked, rendered with the picture in it, and kept with the picture's own address", async () => {
+    const pdf = await readPdf(makePdf(TIDES));
+    const { saveAsset } = await import("../../lib/ingest/files");
+    const courseId = "c_render0001";
+    const article = doc.pdfArticle(pdf, "How the tides work", pdf.pictures.map((p) => saveAsset(courseId, p.webp, "image/webp")));
+    slideReply = `<section data-slide class="concept_diagram" lang="en">
+<h1>Why the far side bulges too</h1>
+<div class="body">
+<figure><img data-picture="1" alt="The two bulges of water around the Earth"><figcaption>Picture 1 of the notes.</figcaption></figure>
+<ul class="points"><li><h3>Near side</h3><p>The Moon pulls the water towards it.</p></li><li><h3>Far side</h3><p>The Earth is pulled away from the water.</p></li></ul>
+</div>
+<p class="source">Source: “How the tides work”, p. 1</p>
+<!-- summary: The two bulges, one under the Moon and one on the far side. -->
+</section>`;
+    const unit = { n: 1, title: "Two bulges", sections: [section("Why the far side bulges too", "concept_diagram")] as never };
+    const ctx = { courseId, brief: { ...briefReply, searches: [] }, articles: [article], units: [{ ...unit, about: "About." }] };
+    const madeSlide = await withBrowser((browser) => makeSlide(browser, ctx, unit, 0));
+    expect(madeSlide).toMatchObject({ fallback: false, repairs: 0 });
+    expect(madeSlide.html).toContain(`src="${article.document.pictures[0].url}"`);
+    expect(madeSlide.html).not.toContain("data:image/webp");
+    expect(calls.filter((c) => c.role === "repair")).toEqual([]);
+    expect(fs.existsSync(path.join(dir, "courses", courseId, "assets"))).toBe(true);
+  }, 60_000);
+});
