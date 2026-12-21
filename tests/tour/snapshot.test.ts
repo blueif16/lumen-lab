@@ -165,3 +165,11 @@ describe("what he's talking about", () => {
     expect(talkedAbout(student(trunk, []).s)).toEqual([]);
   });
 });
+
+describe("the board", () => {
+  it("opening a board over the deck and closing it are events", () => {
+    expect(eventsBetween(EMPTY, { ...EMPTY, board: "b_1" })).toEqual([{ type: "boardOpened", boardId: "b_1" }]);
+    expect(eventsBetween({ ...EMPTY, board: "b_1" }, EMPTY)).toEqual([{ type: "boardClosed" }]);
+    expect(eventsBetween({ ...EMPTY, board: "b_1" }, { ...EMPTY, board: "b_1" })).toEqual([]);
+  });
+});

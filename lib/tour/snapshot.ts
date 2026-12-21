@@ -39,11 +39,13 @@ export interface Snap {
   finished: string[];
   /** The number of the course's slide they're on: 3 also on a slide made from slide 3. null before one is open. */
   slide: number | null;
+  /** The board open over the deck: its id. null on the slide. */
+  board: string | null;
 }
 
 export const EMPTY: Snap = {
   nodeId: null, stepId: null, at: -1, row: 0, aside: false, answer: null, teaching: true, play: false, paused: false, waits: false, offersSlide: false, said: [], asks: [], made: [],
-  finished: [], slide: null,
+  finished: [], slide: null, board: null,
 };
 
 /** The lines said to the end. */
@@ -80,6 +82,7 @@ export function snapshot(s: Pick<SessionState, "loop" | "nodes" | "checking" | "
     made: nodes.filter((n) => n.kind === "branch").map((n) => ({ id: n.id, ready: n.status === "ready" })),
     finished: loop.finished,
     slide: nodeId ? pathTo(nodes, nodeId)[0]?.order ?? null : null,
+    board: loop.board?.boardId ?? null,
   };
 }
 
@@ -99,7 +102,10 @@ export type TourEvent =
   /** He has said a line out loud to its end. */
   | { type: "said" }
   /** A game or quiz was played to the end. */
-  | { type: "played"; nodeId: string };
+  | { type: "played"; nodeId: string }
+  /** A board opened over the deck, and closed again: back to the slide. */
+  | { type: "boardOpened"; boardId: string }
+  | { type: "boardClosed" };
 
 /** What happened between two readings, in the order it happened. */
 export function eventsBetween(prev: Snap, next: Snap): TourEvent[] {
@@ -126,6 +132,8 @@ export function eventsBetween(prev: Snap, next: Snap): TourEvent[] {
   const said = new Set(prev.said);
   if (next.said.some((k) => !said.has(k))) events.push({ type: "said" });
   for (const id of next.finished) if (!prev.finished.includes(id)) events.push({ type: "played", nodeId: id });
+  if (prev.board && prev.board !== next.board) events.push({ type: "boardClosed" });
+  if (next.board && next.board !== prev.board) events.push({ type: "boardOpened", boardId: next.board });
   return events;
 }
 

@@ -669,6 +669,24 @@ export const copy = {
       /** In Step mode the answer waits for Resume. */
       doneStep: "I stop as soon as you start and answer you right here. When you've read it, press Resume next to me and I'll go back to where I was.",
     },
+    board: {
+      task: "This slide has a board of its own, with a 3D heart on it. Ask me to open it: hold {V} and say \"open my board\", press {/} and type it, or press the button.",
+      /** Not on slide 2, where the board is. */
+      elsewhere: "Your board is on slide 2, the one with the four chambers.",
+      toSlide: "Take me to slide 2",
+      /** The button asks him for them, in these words. */
+      open: "Open my board",
+      ask: "Open my board",
+      hint: "No microphone? Press Open my board below and I'll take it as if you'd asked me.",
+      waiting: "I'm opening your board.",
+      failed: "That didn't come through. Ask me again, or press the button.",
+      done: "That's your board for this slide. It stays here, and I'll open it again whenever you ask.",
+    },
+    return: {
+      task: "Turn the heart round and cut it open with the slider. When you're done, press Back to the slide at the top.",
+      hint: "Back to the slide is the button at the top right of the board.",
+      done: "We're back on the slide, and I go on from where I stopped.",
+    },
     game: {
       task: "I can turn any slide into a game. Hold {V} and say \"let me practise the order\", or press {/} and type it.",
       elsewhere: "I can turn any slide into a game. Let's try it on slide 3, the one with the two loops.",

@@ -3,8 +3,9 @@
 // did the thing, and shows the card in a free corner of the stage with a ring on the control to use (docs/design/tour.md).
 import Link from "next/link";
 import { useEffect, useRef, useState, type RefObject } from "react";
+import { createPortal } from "react-dom";
 import { fitCanvas, onStage } from "@/components/deck/place";
-import { useStore, type SessionState, type SessionStore } from "@/lib/client/session-store";
+import { useStore, WHOLE_SLIDE, type SessionState, type SessionStore } from "@/lib/client/session-store";
 import { childrenOf } from "@/lib/client/tree";
 import { copy } from "@/lib/copy";
 import { isGame } from "@/lib/formats";
@@ -31,6 +32,10 @@ const PLAY_SWITCH = 'button[aria-keyshortcuts="P"]';
 const ASK_SLIDE = 2;
 /** The heart course's "Two loops": one drop's trip in seven stops, which makes a good order game. */
 const GAME_SLIDE = 3;
+/** The heart course's "Four chambers", where every tour session has a board ready (lib/tour/board.ts). */
+const BOARD_SLIDE = 2;
+/** The board's own "Back to the slide". */
+const BACK_TO_SLIDE = "[data-board-stage] .bd-return";
 /** In Play, the line about his answer stays until he's back in the lesson by himself, but never longer than this. */
 const LONGEST_LINE_MS = 90_000;
 
@@ -92,6 +97,9 @@ function Running({ store, home, tour, onClosed }: { store: SessionStore; home: R
     // Their game got ready, or was played to the end, while the page was being reloaded.
     if (t?.step === "game" && t.made && t.phase === "waiting" && prev.made.some((m) => m.id === t.made && m.ready)) tourStore.apply({ type: "ready", nodeId: t.made });
     if (t?.step === "game" && t.made && prev.finished.includes(t.made)) tourStore.apply({ type: "played", nodeId: t.made });
+    // The board was opened before its step came, or closed before "return" came: the session already shows it.
+    if (t?.step === "board" && t.phase !== "done" && prev.board) tourStore.apply({ type: "boardOpened", boardId: prev.board });
+    if (t?.step === "return" && t.phase === "doing" && !prev.board) tourStore.apply({ type: "boardClosed" });
     return store.subscribe(() => {
       const next = read(store.getState());
       if (next === prev) return;
@@ -99,6 +107,11 @@ function Running({ store, home, tour, onClosed }: { store: SessionStore; home: R
       prev = next;
     });
   }, [store, read]);
+  useEffect(() => {
+    if (tour.phase === "done") return;
+    if (tour.step === "board" && snap.board) tourStore.apply({ type: "boardOpened", boardId: snap.board });
+    if (tour.step === "return" && !snap.board) tourStore.apply({ type: "boardClosed" });
+  }, [tour.step, tour.phase, snap.board]);
 
   // The green line stays as long as one of his own steps would, then the next task comes. In Play the line about his answer
   // stays while he answers, so they see him go back to the lesson by himself, as it says. Not when his answer ends on a
@@ -181,6 +194,22 @@ function Running({ store, home, tour, onClosed }: { store: SessionStore; home: R
   }, [home, store, ringSelector]);
 
   const done = tour.phase === "done";
+  const ring = !done && view.ring && <Ring selector={view.ring.selector} keyLabel={view.ring.key} round={view.ring.round} />;
+  // The board covers the whole deck, so over it the card sits in the bottom left corner of the window, above the board.
+  if (snap.board) {
+    return createPortal(
+      <>
+        <div className="pointer-events-none fixed bottom-4 left-4 z-[70]" data-tour-corner="board">
+          <Card cardRef={cardRef} tour={tour} done={done} hint={done ? null : view.hint} failed={done ? null : view.failed} actions={done ? null : view.actions}
+            taskKey={`${tour.step}-${tour.phase}`} onSkip={view.canSkip ? () => apply({ type: "skip" }) : undefined} onLeave={() => apply({ type: "leave" })}>
+            <Said text={done ? doneLine(tour, snap) : view.text} />
+          </Card>
+        </div>
+        {ring}
+      </>,
+      document.body,
+    );
+  }
   return (
     <>
       <div className="pointer-events-none absolute left-0 top-0 z-30" data-tour-corner={box?.corner}
@@ -190,7 +219,7 @@ function Running({ store, home, tour, onClosed }: { store: SessionStore; home: R
           <Said text={done ? doneLine(tour, snap) : view.text} />
         </Card>
       </div>
-      {!done && view.ring && <Ring selector={view.ring.selector} keyLabel={view.ring.key} round={view.ring.round} />}
+      {ring}
       {!done && view.ghost && <Ghost to={target} />}
     </>
   );
@@ -208,6 +237,12 @@ function toSlide(store: SessionStore, order: number, label: string) {
   const slide = childrenOf(store.getState().nodes, null).find((n) => n.order === order);
   if (!slide) return null;
   return <button type="button" className={goButton} onClick={() => store.dispatch({ type: "goto", nodeId: slide.id, teach: true })}>{label}</button>;
+}
+
+/** Asks him for them, in the words on the button, as if they had typed it, about the course's slide `order`. */
+function askFor(store: SessionStore, order: number, question: string) {
+  const slide = childrenOf(store.getState().nodes, null).find((n) => n.order === order);
+  if (slide) store.ask({ nodeId: slide.id, selection: WHOLE_SLIDE, preset: null, question, source: "popover" });
 }
 
 /** What the card says and rings for each step and phase. */
@@ -230,6 +265,18 @@ function viewOf(t: TourState, snap: Snap, { popover, hinted, store, apply }: Con
       if (go) return { text: words.ask.before, actions: go, canSkip: true };
       return { text: words.ask.task, hint: hinted ? words.ask.hint : null, failed: t.failed ? words.ask.failed : null, ring: askRing, ghost: !popover, canSkip: true };
     }
+    case "board": {
+      if (t.phase === "waiting") return { text: words.board.waiting, canSkip: true };
+      const here = childrenOf(store.getState().nodes, null).find((n) => n.order === BOARD_SLIDE)?.id === snap.nodeId;
+      const go = here ? null : toSlide(store, BOARD_SLIDE, words.board.toSlide);
+      if (go) return { text: words.board.elsewhere, actions: go, canSkip: true };
+      return {
+        text: words.board.task, hint: hinted ? words.board.hint : null, failed: t.failed ? words.board.failed : null, ring: askRing, canSkip: true,
+        actions: <button type="button" className={goButton} onClick={() => askFor(store, BOARD_SLIDE, words.board.ask)}>{words.board.open}</button>,
+      };
+    }
+    case "return":
+      return { text: words.return.task, hint: hinted ? words.return.hint : null, ring: { selector: BACK_TO_SLIDE }, canSkip: true };
     case "game": {
       if (t.phase === "waiting") return { text: words.game.waiting, canSkip: true };
       if (t.phase === "ready") return { text: words.game.ready, ring: { selector: OPEN_MADE }, canSkip: true };

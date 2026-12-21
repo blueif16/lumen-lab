@@ -4,11 +4,11 @@ import { readingMs } from "../lesson/loop";
 import type { TourEvent } from "./snapshot";
 
 /**
- * In order. The board steps of the design (open my board, Return, a brand-new board) come in here once the board is ready
- * (docs/design/tour.md, "Left out until the board is ready"): a new id, its row in `advance`, its words in lib/copy.ts and
- * its card in components/tour/TourInDeck.tsx.
+ * In order. A new step is a new id here, its row in `advance`, its words in lib/copy.ts and its card in
+ * components/tour/TourInDeck.tsx. "board" and "return" are the design's "Your board" and "Back to the slide"; its "A brand-new
+ * board" is still to come (docs/design/tour.md).
  */
-export const STEPS = ["listen", "ask", "game", "import"] as const;
+export const STEPS = ["listen", "ask", "board", "return", "game", "import"] as const;
 /** Where the last step sends them: the import box on My courses (docs/design/tour.md, "The last step"). */
 export const IMPORT_PAGE = "/courses#import";
 export type StepId = (typeof STEPS)[number];
@@ -69,6 +69,8 @@ export function startTour(sessionId: string, courseId: string, now: number): Tou
 
 function enter(t: TourState, step: StepId | undefined, now: number): TourState {
   if (!step) return { ...t, status: "finished", phase: "done", since: now };
+  // There is no board to go back from when they skipped opening it.
+  if (step === "return" && t.skipped.includes("board")) return enter({ ...t, skipped: [...t.skipped, step] }, STEPS[STEPS.indexOf(step) + 1], now);
   return { ...t, step, phase: "doing", since: now, failed: false, made: null };
 }
 const following = (t: TourState) => STEPS[STEPS.indexOf(t.step) + 1];
@@ -98,6 +100,17 @@ export function advance(t: TourState, input: TourInput, now: number): TourState 
       if (input.type === "askFailed") return phase(t, "doing", now, { failed: true });
       return t;
     }
+    case "board":
+      // They asked him for it, by voice, typing or the card's button. His answer opens it over the deck.
+      if (input.type === "asked" && t.phase === "doing") return phase(t, "waiting", now);
+      if (input.type === "boardOpened") return finish(t, now);
+      if (input.type === "askFailed") return phase(t, "doing", now, { failed: true });
+      // He answered without opening it: the task is on the card again.
+      if (input.type === "resumed" && t.phase === "waiting") return phase(t, "doing", now);
+      return t;
+    case "return":
+      // The board's "Back to the slide", or his own Return, closed it.
+      return input.type === "boardClosed" ? finish(t, now) : t;
     case "game":
       if (input.type === "made" && !t.made) return phase(t, "waiting", now, { made: input.nodeId });
       if (input.type === "ready" && input.nodeId === t.made && t.phase === "waiting") return phase(t, "ready", now, { made: t.made });
