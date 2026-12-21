@@ -57,7 +57,9 @@ function requestOf(line: Line): { url: string; body: unknown } {
 /** When each line's voice was asked for and came, for the measurements of the board's checks. */
 export interface VoiceTiming { key: string; asked: number; came: number | null; started: number | null; silent: boolean }
 
-export type BoardVoice = PlayerVoice & Speech & { timings(): VoiceTiming[]; dispose(): void };
+export type BoardVoice = PlayerVoice & Speech & { timings(): VoiceTiming[];
+  /** For checks in the browser: the sound he's making now, as the audio element has it. */
+  sound(): { key: string; clip: number; src: string | null; paused: boolean; at: number; ready: number; network: number; error: number | null } | null; dispose(): void };
 
 type Entry = { line: Line; state: "queued" | "loading" | "ready"; promise: Promise<Voice>; resolve: (v: Voice) => void; voice?: Voice; timing: VoiceTiming };
 interface Playing {
@@ -260,6 +262,12 @@ export function createBoardVoice(initialRate = 1): BoardVoice {
       return last && performance.now() - last.at < ECHO_MS ? last.text : null;
     },
     timings: () => [...entries.values()].map((e) => e.timing),
+    sound() {
+      const p = now;
+      if (!p) return null;
+      const a = p.audio;
+      return { key: p.line.key, clip: p.clip, src: a?.src ?? null, paused: a ? a.paused : true, at: a ? a.currentTime : -1, ready: a ? a.readyState : -1, network: a ? a.networkState : -1, error: a?.error?.code ?? null };
+    },
     dispose() {
       this.stop();
       disposed = true;

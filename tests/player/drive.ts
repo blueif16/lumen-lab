@@ -1,0 +1,182 @@
+// Drives the board in the real app, in headless Chromium, the way a student meets it in Play. Run it by hand against a dev
+// server whose data folder has the sample course:
+//   pnpm tsx tests/player/drive.ts http://localhost:3124 [courseId] [folder for screenshots]
+//   CASES=early,mid ROUNDS=3 (the defaults)
+// Each round opens a new session, lets the lesson talk, and asks him to teach it on a board:
+//   early: while the lesson's first line is asked for and not playing yet (its answer is held back for a moment here, so the
+//          moment comes every time and the line's sound arrives after the board has taken over);
+//   mid:   in the middle of a sentence of the lesson's voice.
+// Checks: the board opens, his voice starts and goes on past his first line, things are written, only one voice sounds at a
+// time and once the board is open it's the board's, typing stops him at once, his answer comes with `cut` and plays, and
+// Return brings the lesson back and its voice goes on.
+//
+// The browser plays through Chromium's own pretend sound output, not this machine's. Under WSL, sound goes through WSLg's
+// PulseAudio to Windows, and that path now and then freezes every stream that is open at that moment for minutes: a page
+// with nothing but a looping mp3 froze with them (2026-12-20, 17:02:21 onwards, while three board runs froze in the same
+// minute with their audio loaded, unpaused and not moving). That is the machine, not what's tested here.
+import { strict as assert } from "node:assert";
+import { mkdirSync } from "node:fs";
+import { chromium, type Page } from "playwright";
+
+const [base = "http://localhost:3124", course = "c_c78ejs2amrtx", out = "/tmp/board-player-shots"] = process.argv.slice(2);
+const CASES = (process.env.CASES ?? "early,mid").split(",") as ("early" | "mid")[];
+const ROUNDS = Number(process.env.ROUNDS ?? 3);
+const ASK = "Teach me this on a board, step by step.";
+const HOLD_MS = 2500;
+mkdirSync(out, { recursive: true });
+
+interface Heard { t: number; n: number; e: string; src: string; at: number; sounding: number; board: boolean; boards: boolean }
+interface W {
+  __ev: Heard[];
+  __boardCheck?: {
+    marks: { what: string; turn: number | null; at: number }[];
+    voice: () => { key: string; asked: number; came: number | null; started: number | null; silent: boolean }[];
+    sound: () => { src: string | null; paused: boolean; at: number } | null;
+  };
+}
+
+/** Every audio element the page makes, what each one does, how many sound at once, and whether it's the board's. */
+const WATCH = `(() => {
+  try { localStorage.setItem("learnease:play", JSON.stringify({ play: true, pause: "normal", speed: "normal" })); } catch {}
+  const all = [], ev = window.__ev = [];
+  const watch = (el) => {
+    if (el.__n !== undefined) return;
+    el.__n = all.length; all.push(el);
+    for (const e of ["play", "playing", "pause", "ended", "error"]) el.addEventListener(e, () => {
+      const sounding = all.filter((a) => !a.paused && !a.ended && a.volume > 0.5).length;
+      const open = !!document.querySelector("[data-board-stage]");
+      const mine = window.__boardCheck?.sound()?.src === el.src;
+      ev.push({ t: performance.now(), n: el.__n, e, src: (el.src || "").slice(-6), at: el.currentTime, sounding, board: open, boards: mine });
+    });
+  };
+  const A = window.Audio;
+  window.Audio = function (src) { const el = new A(src); watch(el); return el; };
+  window.Audio.prototype = A.prototype;
+  const play = HTMLMediaElement.prototype.play;
+  HTMLMediaElement.prototype.play = function () { watch(this); return play.call(this); };
+})();`;
+
+const ms = (x: number | null | undefined, from: number) => (x == null ? "-" : `${Math.round(x - from)}`);
+
+async function round(kind: "early" | "mid", n: number): Promise<string> {
+  const browser = await chromium.launch({
+    args: ["--autoplay-policy=no-user-gesture-required"],
+    env: { ...process.env, PULSE_SERVER: "unix:/nonexistent" },
+  });
+  const page: Page = await (await browser.newContext({ viewport: { width: 1440, height: 810 } })).newPage();
+  const tag = `${kind}-${n}`;
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  try {
+    await page.addInitScript({ content: WATCH });
+    // The lesson's voice, held back before they ask: so they ask while it's asked for and not playing yet.
+    let asked = false;
+    let lessonAsked = false;
+    if (kind === "early") {
+      await page.route("**/api/sessions/*/speech", async (route) => {
+        if (!asked) {
+          lessonAsked = true;
+          await new Promise((r) => setTimeout(r, HOLD_MS));
+        }
+        await route.continue().catch(() => {});
+      });
+    }
+    const turns: string[] = [];
+    page.on("request", (r) => { if (r.url().endsWith("/turn")) turns.push(r.postData() ?? ""); });
+
+    const session = await (await page.request.post(`${base}/api/sessions`, { data: { courseId: course } })).json() as { id: string };
+    await page.goto(`${base}/learn/${session.id}`);
+    await page.waitForSelector("[data-says]", { timeout: 120_000 });
+    const ev = () => page.evaluate(() => (window as unknown as W).__ev);
+    const lessonText = () => page.evaluate(() => (document.querySelector("[data-says] [data-say]") as HTMLElement | null)?.innerText ?? "");
+    const said = () => page.evaluate(() => document.querySelectorAll("[data-says] [data-say] [data-word=said]").length);
+
+    if (kind === "early") {
+      for (let i = 0; i < 100 && !lessonAsked; i++) await page.waitForTimeout(50);
+      assert(lessonAsked, "the lesson never asked for its voice");
+      assert(!(await ev()).some((x) => x.e === "playing"), "the lesson's voice was already playing");
+    } else {
+      // In the middle of a sentence: past its second word and not at its end.
+      await page.waitForFunction(() => (window as unknown as W).__ev.some((x) => x.e === "playing"), null, { timeout: 40_000 });
+      await page.waitForFunction(() => {
+        const say = document.querySelector("[data-says] [data-say]");
+        const lit = say?.querySelectorAll("[data-word=said]").length ?? 0;
+        return lit >= 2 && lit < (say?.querySelectorAll("span").length ?? 0) - 2;
+      }, null, { timeout: 30_000, polling: 50 });
+    }
+    const before = { text: await lessonText(), said: await said() };
+    await page.keyboard.press("/");
+    await page.waitForSelector("textarea", { timeout: 5000 });
+    await page.keyboard.insertText(ASK);
+    const askedAt = await page.evaluate(() => performance.now());
+    asked = true;
+    await page.keyboard.press("Enter");
+
+    /* the board opens and his voice goes on past his first line */
+    await page.waitForSelector("[data-board-stage]", { timeout: 30_000 });
+    const openedAt = await page.evaluate(() => performance.now());
+    await page.waitForFunction(() => (window as unknown as W).__boardCheck?.voice().some((v) => v.started), null, { timeout: 30_000 });
+    await page.waitForFunction(() => document.querySelectorAll(".bd-thing").length > 0, null, { timeout: 45_000 })
+      .catch(async (e) => { await page.screenshot({ path: `${out}/${tag}-nothing-written.png` }); throw e; });
+    const check = await page.evaluate(() => { const c = (window as unknown as W).__boardCheck!; return { marks: c.marks, voice: c.voice() }; });
+    const firstSound = Math.min(...check.voice.filter((v) => v.started).map((v) => v.started!));
+    const firstWrite = check.marks.find((m) => m.what.startsWith("carried write"))?.at;
+    await page.screenshot({ path: `${out}/${tag}-written.png` });
+
+    /* one voice at a time, and the board's once it's open */
+    const heard = (await ev()).filter((x) => x.t >= openedAt);
+    const two = heard.find((x) => x.e === "playing" && x.sounding > 1);
+    assert(!two, `two voices at once after the board opened (element ${two?.n})`);
+    const other = heard.find((x) => x.e === "playing" && !x.boards);
+    assert(!other, `a voice that isn't the board's played over it (element ${other?.n} at ${ms(other?.t, askedAt)} ms)`);
+
+    /* typing in the middle of a line stops him, and he answers on the board */
+    await page.waitForFunction(() => {
+      const s = (window as unknown as W).__boardCheck?.sound();
+      return !!s && !s.paused && s.at > 0.6;
+    }, null, { timeout: 40_000, polling: 50 });
+    await page.click("[data-board-input]");
+    const typedAt = await page.evaluate(() => performance.now());
+    await page.keyboard.type("W");
+    // The sound itself: its element paused (after a fade of a few dozen ms).
+    await page.waitForFunction((t) => (window as unknown as W).__ev.some((x) => x.e === "pause" && x.t >= t), typedAt, { timeout: 1000, polling: 10 });
+    const stoppedAt = (await ev()).find((x) => x.e === "pause" && x.t >= typedAt)!.t;
+    await page.keyboard.type("hy does that matter for the robot?");
+    const sentAt = await page.evaluate(() => performance.now());
+    await page.keyboard.press("Enter");
+    await page.waitForFunction((t) => (window as unknown as W).__ev.some((x) => x.e === "playing" && x.t > t), sentAt, { timeout: 40_000 });
+    const answered = (await ev()).find((x) => x.e === "playing" && x.t > sentAt)!.t;
+    const cut = JSON.parse(turns.at(-1) ?? "{}") as { input?: { cut?: boolean; source?: string } };
+    assert.equal(cut.input?.source, "typed");
+    assert.equal(cut.input?.cut, true, "the turn after talking over him isn't marked cut");
+    await page.waitForTimeout(1500);
+    await page.screenshot({ path: `${out}/${tag}-answer.png` });
+
+    /* Return: the lesson comes back, and its voice goes on in the step they left */
+    const returnAt = await page.evaluate(() => performance.now());
+    await page.click(".bd-return");
+    await page.waitForSelector("[data-board-stage]", { state: "detached", timeout: 5000 });
+    await page.waitForFunction((t) => (window as unknown as W).__ev.some((x) => x.e === "playing" && x.t > t), returnAt, { timeout: 20_000 });
+    await page.waitForTimeout(300);
+    const after = await lessonText();
+    assert.equal(after, before.text, "the lesson came back at another step");
+    assert.equal(errors.length, 0, `page errors: ${errors.join(" | ")}`);
+    return `ok  ${tag}: lesson ${kind === "early" ? "asked for, not playing" : `${before.said} words in`}; from asking: board ${ms(openedAt, askedAt)} ms, first sound ${ms(firstSound, askedAt)}, first write ${ms(firstWrite, askedAt)}; typing stopped him in ${ms(stoppedAt, typedAt)} ms; answer sound ${ms(answered, sentAt)} ms after sending; lesson voice back ${ms((await ev()).find((x) => x.e === "playing" && x.t > returnAt)!.t, returnAt)} ms after Return`;
+  } catch (e) {
+    await page.screenshot({ path: `${out}/${tag}-failed.png` }).catch(() => {});
+    return `FAIL ${tag}: ${e instanceof Error ? e.message.split("\n")[0] : String(e)}`;
+  } finally {
+    await browser.close();
+  }
+}
+
+let failed = 0;
+for (const kind of CASES) {
+  for (let n = 1; n <= ROUNDS; n++) {
+    const line = await round(kind, n);
+    console.log(line);
+    if (line.startsWith("FAIL")) failed++;
+  }
+}
+console.log(failed ? `${failed} of ${CASES.length * ROUNDS} rounds failed` : `all ${CASES.length * ROUNDS} rounds passed`);
+process.exit(failed ? 1 : 0);

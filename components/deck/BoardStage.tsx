@@ -21,7 +21,7 @@ import { isPressed, isTyping } from "./keys";
 import { IconButton } from "./ui";
 
 /** What the checks in the browser read: when each part of a turn came, in performance.now() of the page. */
-interface Check { marks: { what: string; turn: number | null; at: number }[]; voice: () => ReturnType<BoardVoice["timings"]> }
+interface Check { marks: { what: string; turn: number | null; at: number }[]; voice: () => ReturnType<BoardVoice["timings"]>; sound: () => ReturnType<BoardVoice["sound"]>; doing: () => string }
 declare global { interface Window { __boardCheck?: Check } }
 
 interface Props {
@@ -69,12 +69,14 @@ export function BoardStage({ session, open, sessionId, node, tokens, speed }: Pr
   useEffect(() => { speedRef.current = speed; live?.voice.setSpeed(speed); }, [speed, live]);
 
   useEffect(() => {
-    const check: Check = { marks: [], voice: () => [] };
+    const check: Check = { marks: [], voice: () => [], sound: () => null, doing: () => "" };
     const mark = (what: string, turn: number | null) => check.marks.push({ what, turn, at: Math.round(performance.now()) });
     const voice = createBoardVoice(speedRef.current);
     const store = createBoardStore(open.boardId, { voice, onTiming: mark });
     const talk = boardTalk(session, store, voice);
     check.voice = () => voice.timings();
+    check.sound = () => voice.sound();
+    check.doing = () => JSON.stringify(store.player.getState());
     window.__boardCheck = check;
     setLive({ store, voice, talk });
     const intro: Line = {
@@ -170,7 +172,7 @@ function Board({ live, open, node, tokens, rects, onRects }: { live: Live; open:
           slide={node && <SlideFrame html={node.html} source={node.kind === "trunk" ? "upload" : "generated"} tokens={tokens} title={node.title} interactive={false} />}
           onEvent={onEvent} onRects={onRects}
           onReturn={() => store.close()}
-          onLayout={(l: BoardLayout) => { store.player.hold(); store.setLayout(l); }}
+          onLayout={(l: BoardLayout) => store.setLayout(l)}
           onTouch={() => store.player.hold()} />
       </div>
       <BoardGuide store={store} voice={voice} talk={talk} rects={rects} onTyping={() => store.player.hold()} onDropped={() => store.player.goOn()} />
