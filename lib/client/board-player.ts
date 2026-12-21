@@ -111,7 +111,7 @@ const TYPE_PX = { heading: 44, text: 28, note: 24, formula: 34 } as const;
 const FADE_S = 0.45;
 
 /** The things put up while he says the line before them. Everything else waits until he has said it. */
-const PUT_UP: ReadonlySet<StreamItem["type"]> = new Set(["write", "widget", "move", "remove"]);
+const PUT_UP: ReadonlySet<StreamItem["type"]> = new Set(["write", "widget", "job", "move", "size", "remove"]);
 
 /** About how long the board takes to put this up, in seconds. */
 export function putUpSeconds(item: StreamItem): number {

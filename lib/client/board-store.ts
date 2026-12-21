@@ -2,12 +2,20 @@
 // student did on it since the last turn. Things change only when the player says so, which is when his voice reaches them
 // (board-player.ts), so this store carries out his items and keeps the board's events until they go to the server: with the
 // next turn, or on their own (POST /api/boards/:id/events) once nothing has happened for a moment.
+//
+// Jobs (docs/design/board.md, "Jobs"): a widget he asks a job for, and a picture he puts up, are made in a request of their
+// own (POST /api/boards/:id/jobs/:jobId), started the moment their item comes. A job's place shows its card, with what the job
+// has written so far, until its widget is in. A job's widget that fails in its frame goes back to its job, which rewrites it
+// once. When a job's widget says ready, or a job or a picture couldn't be made, he gets a turn of his own (source "job") once
+// he has finished what he was saying; several of those go as one.
 import { useSyncExternalStore } from "react";
 import { createSseParser } from "./ask-stream";
 import { createBoardPlayer, type BoardPlayer, type Line, type PlayerVoice } from "./board-player";
 import type {
-  Board, BoardEvent, BoardLayout, BoardStreamEvent, BoardThing, BoardTurn, BoardView, SaidLine, StreamItem, Thing,
+  Board, BoardEvent, BoardLayout, BoardStreamEvent, BoardThing, BoardTurn, BoardView, JobStreamEvent, SaidLine, StreamItem, Thing,
+  WidgetSpec,
 } from "../board/types";
+import { needsImage } from "../images/schema";
 
 export interface BoardState {
   status: "loading" | "ready" | "failed";
@@ -31,6 +39,10 @@ export interface BoardState {
    * voice reaches them. Then they leave this list, get their place and show.
    */
   early: string[];
+  /** Widgets a job is still writing: their place shows the card only, with no frame, until the widget is in. */
+  making: string[];
+  /** What a job has written so far of each widget it's writing: its controls, questions or cards, by their labels. */
+  parts: Record<string, string[]>;
 }
 
 export interface BoardStore {
@@ -67,15 +79,30 @@ export const FLUSH_MS = 1500;
 const MAX_EVENTS = 200; // of one request
 
 const STREAM_TYPES: Record<BoardStreamEvent["type"], true> = { accepted: true, item: true, "item.rejected": true, error: true, done: true };
+const JOB_TYPES: Record<JobStreamEvent["type"], true> = { progress: true, widget: true, failed: true, error: true, done: true };
+/** A job's stream that broke off before it said how it ended is asked again with {} this many times, after this long. */
+const JOB_RETRIES = 1;
+const JOB_RETRY_MS = 1000;
+// COPY: what he is told in his own turn about a job or a picture that couldn't be made (the log says why).
+const NOT_MADE = "couldn't be made";
+// COPY: a job's request that broke off, twice.
+const JOB_LOST = "The connection to it broke.";
 
-function parseEvent(data: string): BoardStreamEvent | null {
-  try {
-    const value = JSON.parse(data) as { type?: unknown };
-    return typeof value?.type === "string" && Object.hasOwn(STREAM_TYPES, value.type) ? (value as BoardStreamEvent) : null;
-  } catch {
-    return null;
-  }
+function parseOf<T extends { type: string }>(types: Record<T["type"], true>) {
+  return (data: string): T | null => {
+    try {
+      const value = JSON.parse(data) as { type?: unknown };
+      return typeof value?.type === "string" && Object.hasOwn(types, value.type) ? (value as T) : null;
+    } catch {
+      return null;
+    }
+  };
 }
+const parseEvent = parseOf<BoardStreamEvent>(STREAM_TYPES);
+const parseJobEvent = parseOf<JobStreamEvent>(JOB_TYPES);
+/** The widget a job item reserves the place of, until the job's widget is in. */
+const placeholderOf = (item: Extract<StreamItem, { type: "job" }>): Extract<Thing, { type: "widget" }> =>
+  ({ type: "widget", id: item.id, place: item.place, widget: { kind: item.kind, title: item.title, data: {} } });
 
 /** The item as it stays on the board, without its place in the turn. */
 function thingOf(item: Extract<StreamItem, { type: "write" | "widget" }>): Thing {
@@ -97,7 +124,7 @@ export function createBoardStore(boardId: string, deps: BoardStoreDeps): BoardSt
   const later = deps.setTimeout ?? ((f, ms) => setTimeout(f, ms));
   const cancel = deps.clearTimeout ?? ((t) => clearTimeout(t as ReturnType<typeof setTimeout>));
   const path = `/api/boards/${encodeURIComponent(boardId)}`;
-  let state: BoardState = { status: "loading", board: null, things: [], said: [], layout: "full", writing: false, problem: null, focus: null, closed: false, asked: null, early: [] };
+  let state: BoardState = { status: "loading", board: null, things: [], said: [], layout: "full", writing: false, problem: null, focus: null, closed: false, asked: null, early: [], making: [], parts: {} };
   const listeners = new Set<() => void>();
   const set = (changes: Partial<BoardState>) => {
     state = { ...state, ...changes };
@@ -165,8 +192,12 @@ export function createBoardStore(boardId: string, deps: BoardStoreDeps): BoardSt
       case "write":
         // Written again: it's placed again, where it is now said to go.
         return upsert(item.id, () => ({ id: item.id, item: thingOf(item), rect: null, status: "ready", error: null, turn: item.turn }));
+      case "job":
+        return carryJob(item);
       case "move":
         return upsert(item.id, (old) => (old ? { ...old, item: { ...old.item, place: item.place }, rect: null } : null));
+      case "size":
+        return upsert(item.id, (old) => (old ? { ...old, item: { ...old.item, size: item.size } } : null));
       case "remove":
         return upsert(item.id, () => null);
       case "layout":
@@ -180,12 +211,189 @@ export function createBoardStore(boardId: string, deps: BoardStoreDeps): BoardSt
     }
   }
 
+  /* jobs: widgets and pictures made in a request of their own */
+
+  /** The request on its way for each widget, and whether it is a job's or a picture he put up himself. */
+  const asking = new Map<string, { ctl: AbortController; job: boolean }>();
+  /** A job's widget that came before its item was carried, when something else still had its id. */
+  const waitingWidget = new Map<string, WidgetSpec>();
+  /** A job's widget that came on this page: when its frame says ready, he hears of it. */
+  const fromJob = new Set<string>();
+  /** What his next turn of his own says: the ids of jobs' widgets that are ready, and of what couldn't be made. */
+  let toTell: string[] = [];
+
+  const thingAt = (id: string) => state.things.find((t) => t.id === id);
+  const update = (id: string, change: (t: BoardThing) => BoardThing) =>
+    set({ things: state.things.map((t) => (t.id === id ? change(t) : t)) });
+  const setMaking = (id: string, on: boolean) => {
+    if (on !== state.making.includes(id)) set({ making: on ? [...state.making, id] : state.making.filter((x) => x !== id) });
+  };
+
+  /** A job item came: its request starts now. A new id is on the board at once, unplaced and unseen like a widget built ahead. */
+  function arriveJob(item: Extract<StreamItem, { type: "job" }>) {
+    if (!thingAt(item.id)) {
+      deps.onTiming?.(`building ${item.id}`, item.turn);
+      set({
+        things: [...state.things, { id: item.id, item: placeholderOf(item), rect: null, status: "building", error: null, turn: item.turn, job: { state: "waiting", stage: null, attempts: 0 } }],
+        early: [...state.early, item.id],
+        making: [...state.making, item.id],
+      });
+    }
+    ask(item.id, { brief: item.brief }, true);
+  }
+
+  /** His voice reached the job item. */
+  function carryJob(item: Extract<StreamItem, { type: "job" }>) {
+    if (state.early.includes(item.id)) return set({ early: state.early.filter((id) => id !== item.id) });
+    const there = thingAt(item.id);
+    // The same job with a new brief: its widget stays until the new one is in, in the place he now gives.
+    if (there?.job && there.item.type === "widget" && there.item.widget.kind === item.kind) {
+      if (JSON.stringify(there.item.place) !== JSON.stringify(item.place)) update(item.id, (t) => ({ ...t, item: { ...t.item, place: item.place }, rect: null }));
+      return;
+    }
+    // Anything else under its id makes way for the job's widget, or for its card until that's in.
+    const came = waitingWidget.get(item.id);
+    waitingWidget.delete(item.id);
+    upsert(item.id, () => ({
+      id: item.id, item: came ? { ...placeholderOf(item), widget: came } : placeholderOf(item), rect: null, status: "building", error: null, turn: item.turn,
+      job: { state: came ? "ready" : "waiting", stage: null, attempts: 0 },
+    }));
+    if (came) fromJob.add(item.id);
+    setMaking(item.id, !came);
+  }
+
+  /** Asks for a widget to be written ({brief}), repaired ({error}) or made ({}), and follows its request to the end. */
+  function ask(id: string, body: { brief: string } | { error: string } | Record<string, never>, job: boolean, tries = 0) {
+    asking.get(id)?.ctl.abort();
+    const mine = { ctl: new AbortController(), job };
+    asking.set(id, mine);
+    deps.onTiming?.(`job ${id} asked`, null);
+    void (async () => {
+      let ended = false;
+      const current = () => asking.get(id) === mine && !disposed;
+      try {
+        const res = await http(`${path}/jobs/${encodeURIComponent(id)}`, {
+          method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal: mine.ctl.signal,
+        });
+        if (!res.ok || !res.body) {
+          const answer = (await res.json().catch(() => null)) as { error?: { message?: string } } | null;
+          ended = true;
+          if (current()) notMade(id, answer?.error?.message ?? `The job answered ${res.status}`);
+          return;
+        }
+        const parser = createSseParser((m) => {
+          const e = parseJobEvent(m.data);
+          if (!e || !current()) return;
+          if (e.type === "progress") return progress(id, e);
+          if (e.type === "widget") { ended = true; return widgetCame(id, e.widget, job); }
+          if (e.type === "failed") { ended = true; return notMade(id, e.error); }
+          if (e.type === "error") { ended = true; return notMade(id, e.message); }
+        });
+        const reader = res.body.getReader();
+        for (;;) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          parser.push(value);
+        }
+        parser.end();
+      } catch {
+        // Broken off: below.
+      } finally {
+        if (asking.get(id) === mine) asking.delete(id);
+        // The work goes on on the server whatever the page does: a stream that broke off asks for what is there.
+        if (!ended && !mine.ctl.signal.aborted && !disposed && thingAt(id)) {
+          if (tries < JOB_RETRIES) later(() => { if (!disposed && !asking.has(id)) ask(id, {}, job, tries + 1); }, JOB_RETRY_MS);
+          else notMade(id, JOB_LOST);
+        }
+      }
+    })();
+  }
+
+  function progress(id: string, e: Extract<JobStreamEvent, { type: "progress" }>) {
+    deps.onTiming?.(`job ${id} ${e.job.state}${e.job.stage ? ` ${e.job.stage}` : ""}`, null);
+    const making = state.making.includes(id);
+    update(id, (t) => ({
+      ...t, ...(t.job && { job: e.job }),
+      // Only a card shows the title as it's written; a widget in view keeps its own until the new one is in.
+      ...(making && e.title && t.item.type === "widget" && { item: { ...t.item, widget: { ...t.item.widget, title: e.title } } }),
+    }));
+    if (e.controls) set({ parts: { ...state.parts, [id]: e.controls } });
+  }
+
+  function widgetCame(id: string, widget: WidgetSpec, job: boolean) {
+    deps.onTiming?.(`job ${id} widget`, null);
+    const there = thingAt(id);
+    if (!there || there.item.type !== "widget") return;
+    if (job && !there.job) return void waitingWidget.set(id, widget);
+    const { [id]: _, ...parts } = state.parts;
+    void _;
+    set({ parts });
+    setMaking(id, false);
+    // Not yet ready in its frame (new, or being repaired): he hears of it when it is. The frame comes back with the card gone.
+    if (job && there.status !== "ready") fromJob.add(id);
+    // The same widget again (asked for what is there, or a rewrite that came out the same): nothing else changes.
+    if (JSON.stringify(there.item.widget) === JSON.stringify(widget)) return;
+    update(id, (t) => ({
+      ...t, item: { ...(t.item as Extract<Thing, { type: "widget" }>), widget }, status: "building", error: null,
+      ...(t.job && { job: { ...t.job, state: "ready" as const, stage: null } }),
+    }));
+  }
+
+  function notMade(id: string, error: string) {
+    deps.onTiming?.(`job ${id} failed`, null);
+    if (!thingAt(id)) return;
+    setMaking(id, false);
+    fromJob.delete(id);
+    update(id, (t) => ({ ...t, status: "failed", error, ...(t.job && { job: { ...t.job, state: "failed" as const, stage: null } }) }));
+    player.settled(id);
+    tell(`${id} ${NOT_MADE}`);
+  }
+
+  /** The frame of a widget said how it went. A job's widget that failed goes back to its job, which rewrites it once. */
+  function framed(id: string, ready: boolean, error: string | null): boolean {
+    const there = thingAt(id);
+    if (ready && fromJob.delete(id)) tell(id);
+    if (!ready && there?.job && there.job.state === "ready") {
+      fromJob.delete(id);
+      update(id, (t) => ({ ...t, status: "building", error: null, job: { ...t.job!, state: "writing", stage: null } }));
+      setMaking(id, true);
+      ask(id, { error: error?.trim().slice(0, 300) || "It failed in its frame." }, true);
+      return true;
+    }
+    return false;
+  }
+
+  /** He hears of it in a turn of his own, once he has finished what he's saying. */
+  function tell(what: string) {
+    if (!toTell.includes(what)) toTell = [...toTell, what];
+    tellIfFree();
+  }
+  function tellIfFree() {
+    if (!toTell.length || disposed || state.closed || running || player.isBusy()) return;
+    const text = toTell.join(", ");
+    toTell = [];
+    void turn({ source: "job", text });
+  }
+
+  /** What was on the board before this page still being made: its requests are taken up again. */
+  function askAgain(things: BoardThing[]) {
+    for (const t of things) {
+      if (t.item.type !== "widget" || asking.has(t.id)) continue;
+      if (t.job && (t.job.state === "waiting" || t.job.state === "writing")) {
+        if (!Object.keys(t.item.widget.data).length) setMaking(t.id, true);
+        ask(t.id, {}, true);
+      } else if (!t.job && t.status !== "failed" && needsImage(t.item.widget)) ask(t.id, {}, false);
+    }
+  }
+
   const player = createBoardPlayer(boardId, {
     voice: deps.voice, carry,
     heard: (sayId, words) => event({ type: "heard", sayId, words }),
     isSettled: (id) => state.things.find((t) => t.id === id)?.status !== "building",
     setTimeout: deps.setTimeout, clearTimeout: deps.clearTimeout,
   });
+  // He has finished what he was saying: what he is to hear of jobs can go now.
+  player.subscribe(() => tellIfFree());
 
   /* turns */
 
@@ -200,12 +408,14 @@ export function createBoardStore(boardId: string, deps: BoardStoreDeps): BoardSt
     const view = loaded;
     loaded = null;
     const mine = new Set(state.things.map((t) => t.id));
+    const from = view.things.filter((t) => before(t.turn) && !mine.has(t.id));
     set({
       status: "ready", board: view.board,
-      things: [...view.things.filter((t) => before(t.turn) && !mine.has(t.id)), ...state.things],
+      things: [...from, ...state.things],
       said: [...view.said.filter((s) => before(s.turn)), ...state.said],
       layout: firstTurn === null ? view.board.layout : state.layout,
     });
+    askAgain(from);
   }
 
   async function load() {
@@ -251,6 +461,8 @@ export function createBoardStore(boardId: string, deps: BoardStoreDeps): BoardSt
             deps.onTiming?.(`item ${e.item.type}`, e.item.turn);
             if (e.item.type === "say") set({ said: [...state.said.filter((s) => s.sayId !== e.item.sayId), { sayId: e.item.sayId!, turn: e.item.turn, text: e.item.text, at: e.item.at, heard: null }] });
             if (e.item.type === "widget") buildAhead(e.item);
+            if (e.item.type === "job") arriveJob(e.item);
+            if (e.item.type === "widget" && needsImage(e.item.widget)) ask(e.item.id, {}, false);
             player.item(e.item);
             return;
           case "item.rejected":
@@ -279,6 +491,7 @@ export function createBoardStore(boardId: string, deps: BoardStoreDeps): BoardSt
       if (!disposed) {
         set({ writing: running > 0 });
         showLoaded();
+        tellIfFree();
       }
     }
   }
@@ -308,6 +521,8 @@ export function createBoardStore(boardId: string, deps: BoardStoreDeps): BoardSt
       // An empty message isn't worth a turn.
       if (!text && input.source !== "open") return;
       const cut = player.interrupt();
+      // What he was to hear of jobs goes with this turn: its events say which widgets are ready, and the log what failed.
+      toTell = [];
       set({ asked: text });
       void turn({ ...input, text, ...(cut && { cut: true }) });
     },
@@ -317,9 +532,11 @@ export function createBoardStore(boardId: string, deps: BoardStoreDeps): BoardSt
         if (thing) set({ things: state.things.map((t) => (t.id === e.id ? { ...t, rect: e.rect } : t)) });
       }
       if (e.type === "widget") {
-        set({ things: state.things.map((t) => (t.id === e.id ? { ...t, status: e.state, error: e.error } : t)) });
+        const repairing = framed(e.id, e.state === "ready", e.error);
+        if (!repairing) set({ things: state.things.map((t) => (t.id === e.id ? { ...t, status: e.state, error: e.error } : t)) });
         player.settled(e.id);
       }
+      if (e.type === "sized") update(e.id, (t) => ({ ...t, item: { ...t.item, size: e.size } }));
       if (e.type === "pressed" && e.button === "save" && e.id) deps.onSave?.(e.id);
       if (e.type === "pressed" && e.button === "focus") set({ focus: e.id });
       event(e);
@@ -335,6 +552,9 @@ export function createBoardStore(boardId: string, deps: BoardStoreDeps): BoardSt
       if (!state.closed) close();
       disposed = true;
       if (timer !== null) cancel(timer);
+      // The server finishes them anyway; the page that comes back asks for what is there.
+      for (const { ctl } of asking.values()) ctl.abort();
+      asking.clear();
     },
   };
 }

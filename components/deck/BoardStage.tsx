@@ -21,8 +21,15 @@ import type { VoiceId } from "@/lib/voices";
 import { isPressed, isTyping } from "./keys";
 import { IconButton } from "./ui";
 
-/** What the checks in the browser read: when each part of a turn came, in performance.now() of the page. */
-interface Check { marks: { what: string; turn: number | null; at: number }[]; voice: () => ReturnType<BoardVoice["timings"]>; sound: () => ReturnType<BoardVoice["sound"]>; doing: () => string }
+/**
+ * What the checks in the browser read: when each part of a turn came, in performance.now() of the page, and what's on the
+ * board. fail: a widget's frame says it failed, as a broken one would, to check that its job rewrites it.
+ */
+interface Check {
+  marks: { what: string; turn: number | null; at: number }[]; voice: () => ReturnType<BoardVoice["timings"]>; sound: () => ReturnType<BoardVoice["sound"]>; doing: () => string;
+  things: () => { id: string; kind: string; status: string; job: string | null }[]; said: () => { sayId: string; text: string }[];
+  fail: (id: string, error: string) => void;
+}
 declare global { interface Window { __boardCheck?: Check } }
 
 interface Props {
@@ -80,7 +87,7 @@ export function BoardStage({ session, open, sessionId, node, tokens, speed, voic
   useEffect(() => { speakerRef.current = speaker; live?.voice.setVoice(speaker); }, [speaker, live]);
 
   useEffect(() => {
-    const check: Check = { marks: [], voice: () => [], sound: () => null, doing: () => "" };
+    const check: Check = { marks: [], voice: () => [], sound: () => null, doing: () => "", things: () => [], said: () => [], fail: () => {} };
     const mark = (what: string, turn: number | null) => check.marks.push({ what, turn, at: Math.round(performance.now()) });
     const voice = createBoardVoice(speedRef.current, speakerRef.current);
     // Saving a widget, his `save` or their button: once for each thing as it is, and again only once he has written it anew.
@@ -111,6 +118,11 @@ export function BoardStage({ session, open, sessionId, node, tokens, speed, voic
     check.voice = () => voice.timings();
     check.sound = () => voice.sound();
     check.doing = () => JSON.stringify(store.player.getState());
+    check.things = () => store.getState().things.map((t) => ({
+      id: t.id, kind: t.item.type === "widget" ? t.item.widget.kind : t.item.kind, status: t.status, job: t.job?.state ?? null,
+    }));
+    check.said = () => store.getState().said.map(({ sayId, text }) => ({ sayId, text }));
+    check.fail = (id, error) => store.event({ type: "widget", id, state: "failed", error });
     window.__boardCheck = check;
     setLive({ store, voice, talk });
     const intro: Line = {
@@ -146,6 +158,7 @@ function Board({ live, open, node, tokens, rects, onRects, note }: {
   const layout = useBoard(store, (s) => s.layout);
   const focus = useBoard(store, (s) => s.focus);
   const early = useBoard(store, (s) => s.early);
+  const making = useBoard(store, (s) => s.making);
   const line = useSyncPlayerLine(store);
   // Until the board has come from the server, it is what the step said it would be.
   const board: Board = useMemo(() => loaded ?? {
@@ -206,7 +219,7 @@ function Board({ live, open, node, tokens, rects, onRects, note }: {
   return (
     <div data-board-stage className="fixed inset-0 z-[60] flex flex-col bg-ground">
       <div className="min-h-0 flex-1">
-        <BoardView board={board} things={things} layout={layout} tokens={tokens} speaking={at} pointing={at} early={early}
+        <BoardView board={board} things={things} layout={layout} tokens={tokens} speaking={at} pointing={at} early={early} arriving={making}
           slide={node && <SlideFrame html={node.html} source={node.kind === "trunk" ? "upload" : "generated"} tokens={tokens} title={node.title} interactive={false} />}
           onEvent={onEvent} onRects={onRects}
           onReturn={() => store.close()}

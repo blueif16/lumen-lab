@@ -23,7 +23,7 @@ import { mkdirSync } from "node:fs";
 import { chromium, type Page } from "playwright";
 
 const [base = "http://localhost:3124", course = "c_c78ejs2amrtx", out = "/tmp/board-player-shots"] = process.argv.slice(2);
-const CASES = (process.env.CASES ?? "early,mid").split(",") as ("early" | "mid" | "widget" | "stall")[];
+const CASES = (process.env.CASES ?? "early,mid").split(",") as ("early" | "mid" | "widget" | "stall" | "jobs")[];
 const ROUNDS = Number(process.env.ROUNDS ?? 3);
 const ASK = "Teach me this on a board, step by step.";
 const HOLD_MS = 2500;
@@ -35,6 +35,10 @@ interface W {
   __boardCheck?: {
     marks: { what: string; turn: number | null; at: number }[];
     voice: () => { key: string; asked: number; came: number | null; started: number | null; ended: number | null; stalled: number | null; silent: boolean }[];
+    things: () => { id: string; kind: string; status: string; job: string | null }[];
+    said: () => { sayId: string; text: string }[];
+    fail: (id: string, error: string) => void;
+    doing: () => string;
     sound: () => { src: string | null; paused: boolean; at: number } | null;
   };
 }
@@ -238,6 +242,122 @@ async function stallRound(n: number): Promise<string> {
   }
 }
 
+// jobs: on an open board they ask for a lab (a job writes it while he talks; when it's ready he gets a turn of his own and
+// tells them to try it), its frame is made to fail (its job rewrites it), and they ask for a generated picture and a web one.
+// Each is timed from sending to being in view: placed, its card gone, its frame showing (and a picture loaded).
+const LAB_ASK = "Build me a lab here where I can change the chunk size H and watch how the arm's path changes.";
+const MADE_ASK = "Show me a picture you make of a robot arm putting a cup on a shelf.";
+const WEB_ASK = "Find me a real photo from the web of an industrial robot arm.";
+const FORCED = "The check marked this widget failed on purpose, to test the rewrite; nothing is known to be wrong with it.";
+
+async function jobsRound(n: number): Promise<string> {
+  const browser = await chromium.launch({ args: ["--autoplay-policy=no-user-gesture-required"], env: { ...process.env, PULSE_SERVER: "unix:/nonexistent" } });
+  const page: Page = await (await browser.newContext({ viewport: { width: 1440, height: 810 } })).newPage();
+  const tag = `jobs-${n}`;
+  const errors: string[] = [];
+  const parts: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  const check = () => (window as unknown as W).__boardCheck!;
+  const now = () => page.evaluate(() => performance.now());
+  const markAfter = (what: RegExp, t: number) => page.evaluate(([w, from]) => (window as unknown as W).__boardCheck!.marks.find((m) => new RegExp(w as string).test(m.what) && m.at >= (from as number))?.at ?? null, [what.source, t] as const);
+  const waitMark = (what: RegExp, t: number, timeout: number) =>
+    page.waitForFunction(([w, from]) => (window as unknown as W).__boardCheck!.marks.some((m) => new RegExp(w as string).test(m.what) && m.at >= (from as number)), [what.source, t] as const, { timeout, polling: 100 });
+  /** A thing of this kind that wasn't on the board before. */
+  const newThing = async (kind: string, before: Set<string>, timeout: number) => {
+    const h = await page.waitForFunction(([k, ids]) => (window as unknown as W).__boardCheck!.things().find((t) => t.kind === k && !(ids as string[]).includes(t.id)) ?? null,
+      [kind, [...before]] as const, { timeout, polling: 100 });
+    return (await h.jsonValue()) as { id: string; kind: string; status: string; job: string | null };
+  };
+  /** Placed, its card gone and its frame showing; a picture has loaded. When, and whether it's on the screen. */
+  const inView = async (id: string, after: number, timeout: number) => {
+    const h = await page.waitForFunction(([i, t]) => {
+      if (performance.now() < (t as number)) return null;
+      const el = document.querySelector(`[data-thing="${CSS.escape(i as string)}"]`);
+      if (!el || el.hasAttribute("data-measuring")) return null;
+      const f = el.querySelector(".bd-frame:not([data-hidden])");
+      if (!f || !el.querySelector(".bd-wait[data-gone]")) return null;
+      const img = f.querySelector("img");
+      if (img && !(img.complete && img.naturalWidth > 0)) return null;
+      const r = f.getBoundingClientRect();
+      if (!r.width || !r.height) return null;
+      return { at: performance.now(), onScreen: r.bottom > 0 && r.top < innerHeight, size: `${Math.round(r.width)}x${Math.round(r.height)}` };
+    }, [id, after] as const, { timeout, polling: 100 });
+    return (await h.jsonValue()) as { at: number; onScreen: boolean; size: string };
+  };
+  const type = async (text: string) => {
+    await page.click("[data-board-input]");
+    await page.keyboard.insertText(text);
+    const at = await now();
+    await page.keyboard.press("Enter");
+    return at;
+  };
+  const ids = async () => new Set((await page.evaluate(() => (window as unknown as W).__boardCheck!.things().map((t) => t.id))));
+  try {
+    await page.addInitScript({ content: WATCH });
+    const session = await (await page.request.post(`${base}/api/sessions`, { data: { courseId: course } })).json() as { id: string };
+    await page.goto(`${base}/learn/${session.id}`);
+    await page.waitForSelector("[data-says]", { timeout: 120_000 });
+    await page.keyboard.press("/");
+    await page.waitForSelector("textarea", { timeout: 5000 });
+    await page.keyboard.insertText(ASK);
+    await page.keyboard.press("Enter");
+    await page.waitForSelector("[data-board-stage]", { timeout: 30_000 });
+    await page.waitForFunction(() => (window as unknown as W).__boardCheck?.voice().some((v) => v.started), null, { timeout: 30_000 });
+    void check;
+
+    /* a lab: written by a job while he talks, then his own turn about it */
+    let before = await ids();
+    const labAt = await type(LAB_ASK);
+    const lab = await newThing("lab", before, 90_000);
+    const labSeen = await inView(lab.id, labAt, 180_000);
+    const t = {
+      item: await markAfter(new RegExp(`^(building|job) ${lab.id}`), labAt), carried: await markAfter(new RegExp(`^carried (job|widget) ${lab.id}$`), labAt),
+      widget: await markAfter(new RegExp(`^job ${lab.id} widget$`), labAt), ready: await markAfter(new RegExp(`^widget ready ${lab.id}$`), labAt),
+    };
+    await page.screenshot({ path: `${out}/${tag}-lab.png` });
+    parts.push(`lab ${lab.id} (${lab.job ? "a job" : "written by him"}): from sending, item ${ms(t.item, labAt)} ms, his voice reached it ${ms(t.carried, labAt)}, widget in ${ms(t.widget, labAt)}, frame ready ${ms(t.ready, labAt)}, in view ${ms(labSeen.at, labAt)} (${labSeen.size}${labSeen.onScreen ? "" : ", off screen"})`);
+    if (lab.job) {
+      await waitMark(/^sent job$/, labAt, 120_000);
+      const sentJob = (await markAfter(/^sent job$/, labAt))!;
+      const turnSaid = await page.waitForFunction(([from]) => {
+        const c = (window as unknown as W).__boardCheck!;
+        const v = c.voice().find((x) => x.key.startsWith("board ") && x.started && x.started > (from as number));
+        return v ? { at: v.started, said: c.said().filter((s) => `board ${s.sayId}` === v.key || v.key.endsWith(s.sayId)).map((s) => s.text) } : null;
+      }, [sentJob] as const, { timeout: 60_000, polling: 100 }).then((h) => h.jsonValue() as Promise<{ at: number; said: string[] }>);
+      parts.push(`his own turn sent ${ms(sentJob, labAt)} ms, he spoke ${ms(turnSaid.at, sentJob)} ms later: "${turnSaid.said[0] ?? "?"}"`);
+      await page.waitForFunction(() => JSON.parse((window as unknown as W).__boardCheck!.doing()).doing === "idle", null, { timeout: 90_000 });
+
+      /* its frame fails: the job rewrites it */
+      const failAt = await now();
+      await page.evaluate(([i, e]) => (window as unknown as W).__boardCheck!.fail(i, e), [lab.id, FORCED] as const);
+      await waitMark(new RegExp(`^job ${lab.id} (widget|failed)$`), failAt, 150_000);
+      const failed = await markAfter(new RegExp(`^job ${lab.id} failed$`), failAt);
+      assert(failed === null, "the rewrite failed");
+      const again = await inView(lab.id, failAt, 30_000);
+      await page.screenshot({ path: `${out}/${tag}-rewritten.png` });
+      parts.push(`rewrite in view ${ms(again.at, failAt)} ms after its frame failed`);
+    }
+
+    /* pictures: one made, one from the web */
+    for (const [what, text] of [["made", MADE_ASK], ["web", WEB_ASK]] as const) {
+      await page.waitForFunction(() => JSON.parse((window as unknown as W).__boardCheck!.doing()).doing === "idle", null, { timeout: 90_000 }).catch(() => {});
+      before = await ids();
+      const at = await type(text);
+      const pic = await newThing("image", before, 90_000);
+      const seen = await inView(pic.id, at, 120_000);
+      await page.screenshot({ path: `${out}/${tag}-${what}.png` });
+      parts.push(`${what} picture ${pic.id} in view ${ms(seen.at, at)} ms after sending (${seen.size})`);
+    }
+    assert.equal(errors.length, 0, `page errors: ${errors.join(" | ")}`);
+    return `ok  ${tag}: ${parts.join("; ")}`;
+  } catch (e) {
+    await page.screenshot({ path: `${out}/${tag}-failed.png` }).catch(() => {});
+    return `FAIL ${tag}: ${e instanceof Error ? e.message.split("\n")[0] : String(e)}${parts.length ? ` (so far: ${parts.join("; ")})` : ""}`;
+  } finally {
+    await browser.close();
+  }
+}
+
 async function widgetRound(n: number): Promise<string> {
   const browser = await chromium.launch({ args: ["--autoplay-policy=no-user-gesture-required"], env: { ...process.env, PULSE_SERVER: "unix:/nonexistent" } });
   const page: Page = await (await browser.newContext({ viewport: { width: 1440, height: 810 } })).newPage();
@@ -302,7 +422,7 @@ async function widgetRound(n: number): Promise<string> {
 let failed = 0;
 for (const kind of CASES) {
   for (let n = 1; n <= ROUNDS; n++) {
-    const line = kind === "widget" ? await widgetRound(n) : kind === "stall" ? await stallRound(n) : await round(kind, n);
+    const line = kind === "widget" ? await widgetRound(n) : kind === "stall" ? await stallRound(n) : kind === "jobs" ? await jobsRound(n) : await round(kind, n);
     console.log(line);
     if (line.startsWith("FAIL")) failed++;
   }
