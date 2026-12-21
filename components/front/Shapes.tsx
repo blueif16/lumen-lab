@@ -14,14 +14,14 @@
 import { useEffect, useRef } from "react";
 import Matter from "matter-js";
 
-type Kind = "circle" | "pill" | "stand" | "square" | "ring" | "dome" | "clover";
+export type Kind = "circle" | "pill" | "stand" | "square" | "ring" | "dome" | "clover";
 type Where = "left" | "right" | "mid";
 /** Sizes are in units of u. */
-interface Piece { kind: Kind; w: number; h?: number; fill: string; where: Where }
+export interface Piece { kind: Kind; w: number; h?: number; fill: string; where: Where }
 
 const you = "var(--color-you)", him = "var(--color-companion)", answer = "var(--color-answer)", slide = "var(--color-slide)";
 const COLOURS = [you, him, answer, slide];
-const grad = (a: string, b: string) => `linear-gradient(90deg in oklab, ${a}, ${b})`;
+export const grad = (a: string, b: string) => `linear-gradient(90deg in oklab, ${a}, ${b})`;
 
 /** A small seeded random, so the pile is the same on every visit. */
 function seeded(seed: number) {
@@ -98,7 +98,7 @@ const FILL = 0.58;
 
 const flat = (fill: string) => fill.match(/var\(--[a-z-]+\)/)?.[0] ?? fill;
 
-function Look({ p }: { p: Piece }) {
+export function Look({ p }: { p: Piece }) {
   if (p.kind === "clover") {
     return (
       // An SVG fill takes one colour, so a clover given a gradient takes its first colour.

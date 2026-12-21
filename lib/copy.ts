@@ -128,6 +128,33 @@ export const copy = {
     videoTitle: "The LearnEase demo",
     videoSoon: "The demo video is coming soon.",
     close: "Close",
+    /** Under the first view: the three things, then the way in (components/front/Rest.tsx). */
+    rest: {
+      teach: {
+        title: "He teaches right on your slide",
+        body: "He talks you through each slide a few lines at a time. As he speaks, his cursor moves to the part he means and underlines it, so you always know where to look.",
+        slide: "Why gradients vanish",
+        lines: ["Each layer multiplies the gradient by its slope", "A sigmoid's slope is never above 0.25", "Ten layers: at most 0.25¹⁰, about a millionth"],
+        voice: "And this number is small. For a sigmoid it's 0.25 at most.",
+      },
+      lead: {
+        title: "You can take over any time",
+        body: "Press → when you're ready for his next step. Type a question, or hold V and just say it. Ask for a new slide, open the board to work something out, or get a quiz you can play.",
+        keys: [["→", "Next step"], ["/", "Type a question"], ["", "A new slide"], ["V", "Hold and talk"], ["", "The board"], ["", "A quiz or a game"]] as [string, string][],
+      },
+      know: {
+        title: "He gets to know how you learn",
+        body: "Tell him in your own words how you like to learn. He remembers it, and what you ask along the way, and plans the next steps from that.",
+        wish: "Go slowly, and show me an example with numbers before the rule.",
+        reply: "All right. Smaller steps, and the numbers first.",
+        remembered: "Remembered: wants small steps, numbers first",
+        plan: ["An example with numbers", "Then the rule", "Your turn to try one"],
+      },
+      end: {
+        title: "See him teach a whole lesson",
+        body: "The tutorial opens full screen, and he walks you through a lesson one step at a time.",
+      },
+    },
   },
   landing: {
     heading: "Study your slides with someone who explains them",

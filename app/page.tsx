@@ -5,13 +5,11 @@ import { Google_Sans_Flex } from "next/font/google";
 import { connection } from "next/server";
 import { Choices } from "@/components/front/Choices";
 import { FrontTop } from "@/components/front/FrontTop";
+import { Rest } from "@/components/front/Rest";
 import { Shapes } from "@/components/front/Shapes";
-import { AboutSections } from "@/components/site/AboutSections";
 import { LiveFrame } from "@/components/site/LiveFrame";
 import { Shell } from "@/components/site/Shell";
 import { copy } from "@/lib/copy";
-import { addedFromCatalog } from "@/lib/ingest/catalog";
-import { viewerId } from "@/lib/account";
 
 /**
  * The front page's own type: Google Sans Flex, under the SIL Open Font License 1.1 (google/fonts, ofl/googlesansflex,
@@ -24,13 +22,13 @@ export const metadata: Metadata = { title: copy.front.title };
 /** The demo video, once it's there. */
 const VIDEO = "/video/demo.mp4";
 
-/** The front page: him as the logo beside the name; the live demo, which he leads them to; then the tutorial or the video (docs/design/front.md). */
+/** The front page: him as the logo beside the name; the live demo, which he leads them to; then the tutorial or the video;
+ *  then the three things he does, and the way in again. No footer: the page ends on its own pile (docs/design/front.md). */
 export default async function Front() {
-  await connection(); // which catalog courses are already yours is read for each visit, and the video may arrive at any time
-  const added = addedFromCatalog(await viewerId());
+  await connection(); // the video may arrive at any time
   const video = existsSync(path.join(process.cwd(), "public", VIDEO)) ? VIDEO : null;
   return (
-    <Shell at={null} corners={false} className={`front ${front.variable}`}>
+    <Shell at={null} corners={false} footer={false} className={`front ${front.variable}`}>
       <main>
         <FrontTop video={video !== null}>
           <section className="f-first px-5 sm:px-10 lg:px-14">
@@ -43,7 +41,7 @@ export default async function Front() {
             <div className="mt-5"><Choices video={video} /></div>
           </section>
         </FrontTop>
-        <AboutSections added={added} />
+        <Rest />
       </main>
     </Shell>
   );

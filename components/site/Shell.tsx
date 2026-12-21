@@ -35,13 +35,14 @@ export function Corners({ at }: { at: Place }) {
 /**
  * Every outside page, in Construction's colourway (app/globals.css; light everywhere, the user's decision of Dec 17).
  * `corners={false}`: nothing in the corners, for the front page, which has no way around at its top (docs/design/front.md).
+ * `footer={false}`: no footer, for the front page, which ends with its own last section (no star, no links; user, Dec 20).
  */
-export function Shell({ at, children, className, corners = true }: { at: Place; children: ReactNode; className?: string; corners?: boolean }) {
+export function Shell({ at, children, className, corners = true, footer = true }: { at: Place; children: ReactNode; className?: string; corners?: boolean; footer?: boolean }) {
   return (
     <div className={cx("outside relative flex min-h-full flex-col", className)}>
       {corners && <Corners at={at} />}
       <div className="flex-1">{children}</div>
-      <footer className="bg-paper-deep">
+      {footer && <footer className="bg-paper-deep">
         <div className="mx-auto grid max-w-[90rem] gap-8 px-5 pt-16 pb-12 sm:grid-cols-[1fr_auto] sm:items-end sm:px-10">
           <div>
             <Wordmark size={22} />
@@ -54,7 +55,7 @@ export function Shell({ at, children, className, corners = true }: { at: Place; 
             <Link href="/about" className="corner-link">{copy.site.nav.about}</Link>
           </div>
         </div>
-      </footer>
+      </footer>}
     </div>
   );
 }
