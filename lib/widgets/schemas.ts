@@ -106,7 +106,8 @@ const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n
 const onStep = (value: number, min: number, step: number, max: number) =>
   clamp(Number((min + Math.round((value - min) / step) * step).toPrecision(12)), min, max);
 
-/** What the script calls the kit by. Words it may not use for its own controls, or they'd hide the kit's. */
+/** What the script calls the kit by (public/widget-frame/lab.js). Controls and readouts don't clash with these: they are
+ * reached through v.id and show("id"), never by their bare names. */
 const KIT_NAMES = ["v", "draw", "loop", "on", "show", "set", "line", "arrow", "circle", "rect", "path", "point", "points", "text", "axes", "plot", "deg", "rad", "clamp", "lerp"];
 
 export const labDataSchema = z
@@ -139,12 +140,14 @@ export const labDataSchema = z
         });
       }
     }
-    const ids = new Set<string>();
-    [...lab.controls.map((c, i) => ["controls", i, c.id] as const), ...lab.readouts.map((r, i) => ["readouts", i, r.id] as const)].forEach(([list, i, id]) => {
-      if (ids.has(id)) ctx.addIssue({ code: "custom", path: [list, i, "id"], message: `"${id}" is used twice; every control and readout needs its own id` });
-      if (KIT_NAMES.includes(id) && list === "controls") ctx.addIssue({ code: "custom", path: [list, i, "id"], message: `"${id}" is the name of a kit function; call it something else` });
-      ids.add(id);
-    });
+    // Controls and readouts are apart (v.speed, show("speed")), so a readout may share its control's id.
+    for (const list of ["controls", "readouts"] as const) {
+      const ids = new Set<string>();
+      lab[list].forEach(({ id }, i) => {
+        if (ids.has(id)) ctx.addIssue({ code: "custom", path: [list, i, "id"], message: `"${id}" is used twice among the ${list}` });
+        ids.add(id);
+      });
+    }
     lab.controls.forEach((c, i) => {
       if (c.type === "slider") {
         if (!(c.max > c.min)) ctx.addIssue({ code: "custom", path: ["controls", i, "max"], message: "max must be above min" });

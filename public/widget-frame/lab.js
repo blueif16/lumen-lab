@@ -19,8 +19,9 @@
   const MARGIN = { left: 2.9, right: 1.3, top: 1.9, bottom: 3.1 };
   const LINE = { primary: "var(--primary-line)", accent: "var(--accent-line)", ink: "var(--text)", text: "var(--text)", muted: "var(--muted)" };
   const FILL = { primary: "var(--primary)", accent: "var(--accent)", ink: "var(--text)", text: "var(--text)", muted: "var(--muted)" };
-  /** Units that go straight after the number: 45°, 30%. */
+  /** Units that go straight after the number: 45°, 30%. Money goes before it: $12. */
   const TIGHT = /^(°|%|′|″|'|")/;
+  const MONEY = /^[$€£¥₹₩]$/;
   /** Things a page asks of any object, which aren't a missing control. */
   const ASKED = new Set(["toJSON", "then", "constructor", "valueOf", "toString", "inspect", "nodeType", "$$typeof", "length"]);
 
@@ -56,7 +57,7 @@
     const controls = new Map();
     const listeners = new Map();
     const known = (map, what) => (map.size ? `The ${what} are: ${[...map.keys()].join(", ")}.` : `This lab has no ${what}.`);
-    const withUnit = (text, unit) => (unit ? (TIGHT.test(unit) ? text + unit : `${text} ${unit}`) : text);
+    const withUnit = (text, unit) => (!unit ? text : MONEY.test(unit) ? (text.startsWith("-") ? `-${unit}${text.slice(1)}` : unit + text) : TIGHT.test(unit) ? text + unit : `${text} ${unit}`);
 
     for (const c of data.controls) {
       const name = make("span", "name");
@@ -125,7 +126,8 @@
         const name = make("dt");
         tex(name, r.label);
         const value = make("span", "value", "–");
-        list.append(make("div", null, name, make("dd", null, value, r.unit ? make("span", TIGHT.test(r.unit) ? "unit tight" : "unit", r.unit) : null)));
+        const unit = r.unit ? make("span", MONEY.test(r.unit) ? "unit money" : TIGHT.test(r.unit) ? "unit tight" : "unit", r.unit) : null;
+        list.append(make("div", null, name, MONEY.test(r.unit ?? "") ? make("dd", null, unit, value) : make("dd", null, value, unit)));
         readouts.set(r.id, { r, el: value, last: "–" });
       }
       panel.append(list);
@@ -254,7 +256,7 @@
         record("point", { at: nums, o });
         // Its name, above and to the right of it, where a line through the dot is least likely to run.
         if (o.label !== undefined && o.label !== null && o.label !== "") {
-          record("text", { at: nums, words: String(o.label), o: { size: 0.85, dx: 0.55 * sizeOf(o.size), dy: 0.75 * sizeOf(o.size), color: "ink" } });
+          record("text", { at: nums, words: String(o.label), o: { size: 0.85, color: "ink" }, beside: sizeOf(o.size) });
         }
       },
       points: (pts, o) => record("points", { pts: list("points()", pts), o: options(o) }),
@@ -383,7 +385,7 @@
           return { tag: "path", attrs: { d, ...stroke(o, "primary", 3), fill, "fill-opacity": fill === "none" ? null : 0.22, ...clipped } };
         }
         case "text":
-          return textOf(s.at, s.words, o);
+          return s.beside ? besideDot(s) : textOf(s.at, s.words, o);
         case "axes":
           return { tag: "g", axes: o };
         default:
@@ -432,7 +434,33 @@
       apply(el, { x: r2(left), y: r2(py - h / 2), width: w, height: h });
     }
 
+    /**
+     * A point's name goes in the first corner around its dot where it covers no other name and stays in the drawing:
+     * above right, below right, above left, below left. Two points close together then don't write over each other.
+     */
+    let taken = [];
+    function besideDot(s) {
+      const [x, y] = s.at;
+      if (!ok(x, y)) return null;
+      const fontSize = rem * sizeOf(s.o.size);
+      const w = s.words.length * fontSize * 0.56;
+      const h = fontSize * 1.2;
+      const off = 0.36 * rem * s.beside + 0.3 * rem;
+      const [px, py] = [X(x), Y(y)];
+      const spots = [[1, -1], [1, 1], [-1, -1], [-1, 1]].map(([sx, sy]) => {
+        const left = sx > 0 ? px + off : px - off - w;
+        const top = sy < 0 ? py - off - h : py + off;
+        return { sx, at: [sx > 0 ? px + off : px - off, top + h / 2], box: [left, top, left + w, top + h] };
+      });
+      const free = (b) => b[0] >= 0 && b[1] >= 0 && b[2] <= size.width && b[3] <= size.height &&
+        taken.every((n) => b[2] <= n[0] || b[0] >= n[2] || b[3] <= n[1] || b[1] >= n[3]);
+      const spot = spots.find((p) => free(p.box)) ?? spots[0];
+      taken.push(spot.box);
+      return textOf(s.at, s.words, { ...s.o, align: spot.sx > 0 ? "left" : "right" }, [r2(spot.at[0]), r2(spot.at[1])]);
+    }
+
     function render(list) {
+      taken = [];
       let i = 0;
       for (const s of list) {
         const p = paint(s);

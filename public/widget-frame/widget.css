@@ -174,7 +174,8 @@ main.lab.side { grid-template-rows: minmax(0, 1fr); grid-template-columns: minma
 /* Room for a number of a few figures from the start, so the panel doesn't move while the numbers change. */
 .readouts .value { display: inline-block; min-width: 3.2ch; text-align: right; }
 .readouts .unit { margin-left: 0.25em; font-weight: 400; }
-.readouts .unit.tight { margin-left: 0; }
+.readouts .unit.tight, .readouts .unit.money { margin-left: 0; }
+.readouts .unit.money + .value { min-width: 0; }
 
 .handle { cursor: grab; outline: none; touch-action: none; }
 .handle.held { cursor: grabbing; }

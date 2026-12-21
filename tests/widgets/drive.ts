@@ -6,7 +6,7 @@
 //
 // A dev server has to be running (see docs/design/board.md for the port). Nothing here calls a model.
 import { mkdirSync } from "node:fs";
-import { chromium, type Frame, type Page } from "playwright";
+import { chromium, type Browser, type Frame, type Page } from "playwright";
 
 const base = process.argv[2] ?? "http://localhost:3121";
 const shots = process.argv[3] ?? "/tmp/claude-1000/s/701177536258/scratchpad/board-widgets";
@@ -58,6 +58,9 @@ async function main() {
   check("the broken lab names the error and its line", /TypeError/.test(broken) && /line 4 of the script/.test(broken), broken);
 
   await page.screenshot({ path: `${shots}/gallery.png`, fullPage: true });
+  // Marks the cards' frame, so that a miss later can tell whether it is still the same frame, and what reached it.
+  await (await frameOf(page, "flashcards")).evaluate(`(() => { window.__driveMark = 1; window.__driveLog = [];
+    for (const t of ["pointerdown", "click"]) window.addEventListener(t, (e) => window.__driveLog.push(t + ":" + (e.target.className || e.target.tagName)), true); })()`);
 
   // The wave moves by itself, but only while it can be seen.
   const wave = await frameOf(page, "lab-wave");
@@ -137,7 +140,10 @@ async function main() {
   const cards = await frameOf(page, "flashcards");
   await cards.locator(".card").click();
   const turned = await cards.locator(".card.flipped").waitFor({ timeout: 1500 }).then(() => true, () => false);
-  check("a card turns over", turned, turned ? undefined : `card: ${await cards.locator(".card").getAttribute("class")}, ${await cards.locator(".count").textContent()}`);
+  const story = turned ? undefined : `card: ${await cards.locator(".card").getAttribute("class")}, ${await cards.locator(".count").textContent()}, ` +
+    `same frame as at the start: ${await cards.evaluate("window.__driveMark === 1").catch(() => "gone")}, events: ${await cards.evaluate("JSON.stringify(window.__driveLog)").catch(() => "?")}`;
+  check("a card turns over", turned, story);
+  if (!turned) return finish(browser, errors);
   await page.waitForTimeout(500);
   await page.locator('[data-fixture="flashcards"]').screenshot({ path: `${shots}/flashcards-back.png` });
   await cards.getByRole("button", { name: "Knew it" }).click();
@@ -165,10 +171,37 @@ async function main() {
   await decay.locator('input[type="range"]').first().press("v");
   check("V pressed in a widget reaches the page", await keyHeard);
 
+  // What the model wrote: it shows, a slider changes the drawing, and whether it moves by itself (only noted).
   for (const name of names.filter((n) => n.startsWith("model-"))) {
-    await page.locator(`[data-fixture="${name}"]`).screenshot({ path: `${shots}/${name}.png` }).catch(() => {});
+    const item = page.locator(`[data-fixture="${name}"]`);
+    await item.scrollIntoViewIfNeeded();
+    if ((await statusOf(page, name)) !== "ready") {
+      await item.screenshot({ path: `${shots}/${name}.png` }).catch(() => {});
+      continue;
+    }
+    const frame = await frameOf(page, name);
+    await page.waitForTimeout(300);
+    const a = await scene(frame);
+    await page.waitForTimeout(400);
+    const moving = a !== (await scene(frame));
+    const sliders = frame.locator('input[type="range"]');
+    if (await sliders.count()) {
+      const s1 = await scene(frame);
+      await sliders.first().focus();
+      for (let i = 0; i < 8; i++) await sliders.first().press("ArrowRight");
+      await page.waitForTimeout(150);
+      const changed = s1 !== (await scene(frame));
+      check(`${name}: its first slider changes the drawing`, changed || moving, `${moving ? "it moves by itself" : "it stands still until touched"}`);
+    } else console.log(`     ${name}: no slider, ${moving ? "it moves by itself" : "it stands still until touched"}`);
+    const status = await statusOf(page, name);
+    check(`${name}: still working after it was played with`, status === "ready", (await saidOf(page, name)) ?? "");
+    await item.screenshot({ path: `${shots}/${name}.png` }).catch(() => {});
   }
 
+  await finish(browser, errors);
+}
+
+async function finish(browser: Browser, errors: string[]) {
   check("no errors on the page", errors.length === 0, errors.join(" | "));
   await browser.close();
   const failed = results.filter((r) => !r.ok);
