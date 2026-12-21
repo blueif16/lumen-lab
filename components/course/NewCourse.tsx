@@ -3,6 +3,7 @@
 // A PDF, or text pasted here, becomes a course whose slides are written for it (POST /api/maps/document, lib/roadmap/document.ts).
 import { useRouter } from "next/navigation";
 import { useId, useRef, useState, type DragEvent, type FormEvent } from "react";
+import { sendCourseFiles } from "@/lib/client/uploads";
 import { copy } from "@/lib/copy";
 import { TEXT_LIMITS } from "@/lib/roadmap/source";
 import type { Course } from "@/lib/types";
@@ -87,9 +88,7 @@ export function NewCourse({ id, tone = "paper" }: { id?: string; tone?: "paper" 
     }
     try {
       const course = await api<Course>("/api/courses", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ title }) });
-      const form = new FormData();
-      for (const f of files) form.append("files", f);
-      const res = await fetch(`/api/courses/${course.id}/uploads`, { method: "POST", body: form });
+      const res = await sendCourseFiles(course.id, files);
       const body = (await res.json().catch(() => null)) as { skipped?: string[] } | null;
       if (body?.skipped?.length) sessionStorage.setItem(skippedKey(course.id), JSON.stringify(body.skipped));
       // The course exists either way. Its page says what happened to each file and takes them again.

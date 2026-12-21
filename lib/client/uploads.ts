@@ -1,0 +1,35 @@
+// Sending a course's files: as a form to our uploads route, or, when the server keeps files in the bucket, each file
+// straight to the bucket and then their places to the route (Vercel takes request bodies up to 4.5 MB, a deck may be
+// 150 MB). The server says which (POST /api/courses/:id/uploads/sign). Browser only.
+import type { SignedUploads } from "@/app/api/courses/[id]/uploads/sign/route";
+
+/**
+ * Sends the files, in this order, and answers as POST /api/courses/:id/uploads does: `{slideIds, skipped}`, or an ApiError.
+ * A file the bucket didn't take comes back among the skipped.
+ */
+export async function sendCourseFiles(courseId: string, files: File[]): Promise<Response> {
+  const route = `/api/courses/${courseId}/uploads`;
+  const sign = await fetch(`${route}/sign`, {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ files: files.map((f) => ({ name: f.name, size: f.size })) }),
+  });
+  if (!sign.ok) return sign;
+  const { uploads, skipped } = (await sign.json()) as SignedUploads;
+  if (!uploads) {
+    const form = new FormData();
+    for (const f of files) form.append("files", f);
+    return fetch(route, { method: "POST", body: form });
+  }
+  const sent = await Promise.all(uploads.map(async (u) => {
+    const file = files[u.i];
+    const put = await fetch(u.url, { method: "PUT", body: file, headers: { "content-type": file.type || "application/octet-stream" } }).catch(() => null);
+    return put?.ok ? u : null;
+  }));
+  const went = sent.filter((u) => u !== null);
+  const lost = [...skipped, ...uploads.filter((_, i) => !sent[i]).map((u) => u.name)];
+  if (!went.length) return Response.json({ slideIds: [], skipped: lost }, { status: 415 });
+  const res = await fetch(route, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ staged: went.map(({ name, path }) => ({ name, path })) }) });
+  const body = (await res.json().catch(() => null)) as { slideIds?: string[]; skipped?: string[] } | null;
+  if (!body?.skipped) return Response.json(body, { status: res.status });
+  return Response.json({ ...body, skipped: [...lost, ...body.skipped] }, { status: res.status });
+}

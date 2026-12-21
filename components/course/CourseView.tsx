@@ -10,6 +10,7 @@ import { SlideStill } from "@/components/site/Pictures";
 import { Constellation, Fan, Line } from "./Figures";
 import * as site from "@/components/site/api";
 import type { Subject } from "@/lib/catalog";
+import { sendCourseFiles } from "@/lib/client/uploads";
 import { copy } from "@/lib/copy";
 import type { CourseProgress } from "@/lib/progress";
 import type { CourseMap, Unit } from "@/lib/roadmap/types";
@@ -144,10 +145,8 @@ function AddSlides({ courseId, big, onAdded }: { courseId: string; big: boolean;
   const add = async (files: File[]) => {
     if (!files.length || state.busy) return;
     setState({ busy: true, failed: false, skipped: [] });
-    const form = new FormData();
-    for (const f of [...files].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }))) form.append("files", f);
     try {
-      const res = await fetch(`/api/courses/${courseId}/uploads`, { method: "POST", body: form });
+      const res = await sendCourseFiles(courseId, [...files].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true })));
       const body = (await res.json().catch(() => null)) as { skipped?: string[] } | null;
       if (!res.ok && !body?.skipped) throw new Error();
       setState({ busy: false, failed: false, skipped: body?.skipped ?? [] });

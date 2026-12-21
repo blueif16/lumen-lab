@@ -103,6 +103,14 @@ export function resetStorage() {
   g.__learneaseStorage = undefined;
 }
 
+/**
+ * The largest file the place takes. The bucket's: Supabase's Free plan takes at most 50 MB a file and can't be raised (Pro
+ * goes to 500 GB); STORAGE_MAX_FILE_MB says otherwise once the project is on Pro.
+ */
+export function maxFileBytes(): number {
+  return storage().kind === "supabase" ? (Number(process.env.STORAGE_MAX_FILE_MB) || 50) * 1024 * 1024 : Infinity;
+}
+
 /* ---------- small helpers every caller wants ---------- */
 
 export async function getText(key: string): Promise<string | null> {
