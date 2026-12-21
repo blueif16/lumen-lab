@@ -153,7 +153,11 @@ for (const where of PAGES) {
       });
       let extra = "";
       if (where.startsWith("/learn/")) {
-        await page.waitForSelector("[data-says]", { timeout: 120_000 });
+        await page.waitForSelector("[data-says]", { timeout: 120_000 }).catch(async () => {
+          await page.screenshot({ path: path.join(folder, "page-learn-failed.png") });
+          const shown = (await page.evaluate(() => document.body.innerText)).replace(/\s+/g, " ").slice(0, 160);
+          throw new Error(`his first line didn't show in 120 s${bad.length ? ` (${bad.slice(0, 3).join(", ")})` : ""}; the page says: ${shown}`);
+        });
         extra = `, his first line shown ${s1(await page.evaluate(() => performance.now() / 1000))}`;
       }
       await page.waitForTimeout(500);
