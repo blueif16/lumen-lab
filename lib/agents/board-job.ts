@@ -63,12 +63,29 @@ export function startJob(boardId: string, jobId: string, ask: JobAsk): (emit: (e
   };
 }
 
-/** The labels of what a kind is made of, as its parts close: a lab's controls, a quiz's questions, the fronts of cards. */
-const PARTS: Record<WidgetKind, { list: string; label: string }> = {
+/**
+ * The labels of what a kind is made of, as its parts close: a lab's controls, a quiz's questions, the fronts of cards. A kind
+ * that isn't here shows its title and then nothing until it's done.
+ */
+const PARTS: Partial<Record<WidgetKind, { list: string; label: string }>> = {
   lab: { list: "data.controls", label: "label" },
   quiz: { list: "data.questions", label: "question" },
   flashcards: { list: "data.cards", label: "front" },
 };
+
+/**
+ * What a checked spec becomes before it goes on the board: the one step between "it passed checkWidget" and "the page gets
+ * it". For the kinds we have it is the spec itself. A kind whose widget needs more work first, such as a picture that has to
+ * be found or made (lib/images, tens of seconds), does it here; `drawing` reports that it's under way. A throw is a widget
+ * that couldn't be made, which he hears of like one that couldn't be written.
+ */
+export async function finishWidget(spec: WidgetSpec, ctx: { sessionId: string; boardId: string }, drawing: () => void): Promise<WidgetSpec> {
+  void ctx;
+  void drawing;
+  return spec;
+}
+/** Called through here, so a test can stand in for a kind that takes time or fails. */
+export const finishing = { widget: finishWidget };
 
 /** One request's work on a job. */
 class Run {
@@ -220,7 +237,7 @@ class Run {
       const out = await this.call(job.kind, system, thread, session, `${this.boardId}/${this.id}#${calls}`, attempt);
       if ("spec" in out) {
         thread.push({ role: "assistant", content: out.text });
-        return this.done(out.spec, thread);
+        return this.done(out.spec, thread, session.id, attempt);
       }
       why = out.issues.join("; ");
       if (out.text !== null) thread.push({ role: "assistant", content: out.text }, { role: "user", content: jobCheck(out.issues) });
@@ -267,11 +284,13 @@ class Run {
         title = oneLine(v, 80);
         show("title");
       },
-      [part.list]: (v) => {
-        const label = (v as Record<string, unknown>)?.[part.label];
-        controls.push(typeof label === "string" ? oneLine(label, 60) : String(controls.length + 1));
-        if (stage !== "drawing") show("controls");
-      },
+      ...(part && {
+        [part.list]: (v: unknown) => {
+          const label = (v as Record<string, unknown>)?.[part.label];
+          controls.push(typeof label === "string" ? oneLine(label, 60) : String(controls.length + 1));
+          if (stage !== "drawing") show("controls");
+        },
+      }),
     }, () => {});
     // A lab's script comes after its controls and takes the longest: "drawing" is when it starts.
     let text = "", scanned = 0;
@@ -310,12 +329,26 @@ class Run {
     return { spec: checked.spec, text: json };
   }
 
-  /** The widget goes on the board, and one line into the log says what it has (not for a repair: he hears of those only when they fail). */
-  private done(spec: WidgetSpec, thread: JobMessage[]): null {
-    if (!this.set({ state: "ready", stage: null, error: null, thread })) return this.gone();
-    if (!putJobWidget(this.boardId, this.id, spec)) return this.gone();
-    if (this.ask.brief !== undefined) appendLog(this.boardId, jobDoneLine(this.id, spec));
-    this.end({ type: "widget", id: this.id, widget: spec });
+  /**
+   * The checked spec is finished (finishWidget), goes on the board, and one line into the log says what it has (not for a
+   * repair: he hears of those only when they fail). The thread keeps the spec as it was written, for a change to go on from.
+   */
+  private async done(spec: WidgetSpec, thread: JobMessage[], sessionId: string, attempt: number): Promise<null> {
+    this.set({ thread });
+    let widget: WidgetSpec;
+    try {
+      widget = await finishing.widget(spec, { sessionId, boardId: this.boardId }, () => {
+        this.set({ stage: "drawing" });
+        this.progress({ state: "writing", stage: "drawing", attempts: attempt });
+      });
+    } catch (e) {
+      const why = oneLine((e as Error).message || String(e), 200);
+      return this.giveUp(`it couldn't be made: ${why}`, why);
+    }
+    if (!this.set({ state: "ready", stage: null, error: null })) return this.gone();
+    if (!putJobWidget(this.boardId, this.id, widget)) return this.gone();
+    if (this.ask.brief !== undefined) appendLog(this.boardId, jobDoneLine(this.id, widget));
+    this.end({ type: "widget", id: this.id, widget });
     return null;
   }
 }

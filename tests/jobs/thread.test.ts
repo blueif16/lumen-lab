@@ -34,7 +34,7 @@ const store = await import("../../lib/board/store");
 const { readLog } = await import("../../lib/board/log");
 const { db, boardJobs } = await import("../../lib/db");
 const { startTurn, BOARD_SCHEMA } = await import("../../lib/agents/board");
-const { startJob, jobSchema, jobTiming, NO_JOB, NOTHING_TO_REPAIR } = await import("../../lib/agents/board-job");
+const { finishing, finishWidget, startJob, jobSchema, jobTiming, NO_JOB, NOTHING_TO_REPAIR } = await import("../../lib/agents/board-job");
 const { boardSystem, getBoardMd } = await import("../../lib/prompts/board");
 const { BOARD_ITEMS } = await import("../../lib/board/types");
 
@@ -207,6 +207,45 @@ describe("a job", () => {
     expect(seen.slice(-2)).toEqual([{ type: "failed", id: "lab1", error: "lab1 is no longer on the board" }, { type: "done", id: "lab1" }]);
     expect(store.thingOn(boardId, "lab1")).toBeUndefined();
     expect(readLog(boardId)).not.toContain("lab1 is done");
+  });
+});
+
+describe("between the check and the page", () => {
+  beforeEach(async () => {
+    fake.script.board = both(() => reply(say("A lab."), job("lab1", "Chunks", "lab", "A slider.")), () => lab());
+    await runTurn(turn("show me"));
+  });
+
+  it("is one step that may take time, says it's drawing, and gives the widget the page gets", async () => {
+    finishing.widget = async (spec, ctx, drawing) => {
+      expect(ctx).toEqual({ sessionId, boardId });
+      drawing();
+      await tick(5);
+      return { ...spec, title: "Made" };
+    };
+    try {
+      const seen = await runJob("lab1", { brief: "A slider." });
+      expect(seen.slice(-3)).toEqual([
+        { type: "progress", id: "lab1", job: { state: "writing", stage: "drawing", attempts: 1 } },
+        { type: "widget", id: "lab1", widget: { ...JSON.parse(lab()), title: "Made" } },
+        { type: "done", id: "lab1" },
+      ]);
+      expect(store.thingOn(boardId, "lab1")!.item).toMatchObject({ widget: { title: "Made" } });
+      expect(store.jobOn(boardId, "lab1")!.thread.at(-1)).toEqual({ role: "assistant", content: lab() });
+    } finally {
+      finishing.widget = finishWidget;
+    }
+  });
+
+  it("that fails is a widget that couldn't be made, and he hears why", async () => {
+    finishing.widget = async () => { throw new Error("no picture found"); };
+    try {
+      const seen = await runJob("lab1", { brief: "A slider." });
+      expect(seen.slice(-2)).toEqual([{ type: "failed", id: "lab1", error: "it couldn't be made: no picture found" }, { type: "done", id: "lab1" }]);
+      expect(readLog(boardId)).toMatch(/- The job for lab1 failed: it couldn't be made: no picture found\n$/);
+    } finally {
+      finishing.widget = finishWidget;
+    }
   });
 });
 
