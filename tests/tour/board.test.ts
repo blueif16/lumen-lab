@@ -37,9 +37,9 @@ describe("the tour's board", () => {
   });
 
   it("answers the 3D and picture asks at once on its own board only", () => {
-    expect(preparedTurn(BOARD_TITLE, "Show me the heart in 3D")?.map((i) => i.type)).toEqual(["say", "widget", "write"]);
-    expect(preparedTurn(BOARD_TITLE, "can I see a 3d model")?.[1]).toMatchObject({ id: "heart" });
-    expect(preparedTurn(BOARD_TITLE, "Show me a picture of the heart")?.[1]).toMatchObject({ id: "pic" });
+    expect(preparedTurn(BOARD_TITLE, "Show me the heart in 3D")?.map((i) => i.type)).toEqual(["widget", "write", "say"]);
+    expect(preparedTurn(BOARD_TITLE, "can I see a 3d model")?.[0]).toMatchObject({ id: "heart" });
+    expect(preparedTurn(BOARD_TITLE, "Show me a picture of the heart")?.[0]).toMatchObject({ id: "pic" });
     expect(preparedTurn(BOARD_TITLE, "why does the left side pump harder?")).toBeNull();
     expect(preparedTurn("Another board", "Show me the heart in 3D")).toBeNull();
   });

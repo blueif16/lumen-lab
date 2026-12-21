@@ -125,8 +125,9 @@ function Running({ store, home, tour, onClosed }: { store: SessionStore; home: R
     if (tour.step !== "make" || tour.phase === "done" || !snap.board) return;
     let had = "";
     const look = () => {
-      const lab = !!document.querySelector('[data-board-stage] [data-thing="heart"]');
-      const picture = !!document.querySelector('[data-board-stage] [data-thing="pic"]');
+      // Placed and on screen, not still being measured.
+      const lab = !!document.querySelector('[data-board-stage] [data-thing="heart"]:not([data-measuring])');
+      const picture = !!document.querySelector('[data-board-stage] [data-thing="pic"]:not([data-measuring])');
       if (`${lab}${picture}` !== had) { had = `${lab}${picture}`; tourStore.apply({ type: "boardHas", lab, picture }); }
     };
     look();

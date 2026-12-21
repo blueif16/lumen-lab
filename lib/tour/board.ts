@@ -53,9 +53,10 @@ const say = (text: string, at: string | null): Said => ({ type: "say", text, at,
 export function preparedTurn(title: string, text: string | null): StreamItem[] | null {
   if (title !== BOARD_TITLE || !text) return null;
   if (/\b3\s?-?d\b|three[- ]d|\bmodel\b|\blab\b/i.test(text)) {
-    return [say("Here's the heart in 3D. Turn it round, then drag Cut open to look inside.", null), ...LAB_ITEMS];
+    // What he places comes first, so it is there at once; he talks about it after (the board shows items in order).
+    return [...LAB_ITEMS, say("Here's the heart in 3D. Turn it round, then drag Cut open to look inside.", "heart")];
   }
-  if (/picture|image|photo|drawing|diagram/i.test(text)) return [say("Here's a drawing of it, with the four chambers labelled.", null), ...PICTURE_ITEMS];
+  if (/picture|image|photo|drawing|diagram/i.test(text)) return [...PICTURE_ITEMS, say("Here's a drawing of it, with the four chambers labelled.", "pic")];
   return null;
 }
 
