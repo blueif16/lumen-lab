@@ -1,0 +1,30 @@
+import { askerId } from "@/lib/account";
+import { stepIn } from "@/lib/agents/lesson-store";
+import { getNode, HttpError, ownSession, respond } from "@/lib/sessions";
+import { languageOf, speak } from "@/lib/speech";
+import { speechRequestSchema, type LessonStep, type SpeechRequest } from "@/lib/types";
+
+/** The words of one line, as the server has them. Nobody can have any other words spoken with our key. */
+function textOf(step: LessonStep, part: SpeechRequest["part"]): string | null {
+  if (part === "say") return step.say;
+  if (typeof part === "number") return step.act?.type === "choose" ? step.act.options[part]?.reply ?? null : null;
+  return step.check?.[part] ?? null;
+}
+
+/** His voice for one line of a lesson or an answer, with the time of each word. */
+export const POST = (req: Request, { params }: { params: Promise<{ id: string }> }) => respond(async () => {
+  const { id } = ownSession((await params).id, askerId(req));
+  const parsed = speechRequestSchema.safeParse(await req.json().catch(() => null));
+  if (!parsed.success) throw new HttpError(400, "A line needs {lessonId, stepId, part}.");
+  const { lessonId, stepId, part } = parsed.data;
+  const found = stepIn(id, lessonId, stepId);
+  const text = found && textOf(found.step, part);
+  if (!found || !text) throw new HttpError(404, "This step isn't part of this study session.");
+  const slideLang = getNode(found.nodeId).html.match(/<section\b[^>]*\slang=["']?([\w-]+)/i)?.[1] ?? null;
+  try {
+    return await speak(text, languageOf(text, slideLang));
+  } catch (e) {
+    console.error("speech:", e instanceof Error ? e.message : e);
+    throw new HttpError(502, "His voice couldn't be made just now.");
+  }
+});

@@ -17,6 +17,16 @@ export function currentLesson(nodeId: string): Lesson | null {
 const asidesOn = (nodeId: string): Lesson[] =>
   db.select().from(lessons).where(and(eq(lessons.nodeId, nodeId), isNotNull(lessons.aside))).orderBy(asc(sql`rowid`)).all().map(toLesson);
 
+/** A step of one of this session's lessons or answers, from the newest version that has it. A step never changes under its id. */
+export function stepIn(sessionId: string, lessonId: string, stepId: string): { nodeId: string; step: LessonStep } | null {
+  const rows = db.select().from(lessons).where(and(eq(lessons.id, lessonId), eq(lessons.sessionId, sessionId))).orderBy(desc(lessons.version)).all();
+  for (const row of rows) {
+    const step = row.steps.find((x) => x.id === stepId);
+    if (step) return { nodeId: row.nodeId, step };
+  }
+  return null;
+}
+
 /** Each slide's own lesson, and every aside. */
 export function currentLessons(sessionId: string): Lesson[] {
   const rows = db.select().from(lessons).where(eq(lessons.sessionId, sessionId)).orderBy(asc(sql`rowid`)).all();
