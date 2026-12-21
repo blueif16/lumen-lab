@@ -1,49 +1,73 @@
-// Our side of Deepgram: the pass the browser listens with, and how many each person gets. Deepgram is a pretend one.
+// Our side of Deepgram, against a pretend one.
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { listenUrl, takePass, voicePass } from "../../lib/voice";
+import type { VoiceEvent } from "../../lib/types";
+import { hear, hush, listen } from "../../lib/voice";
 
-let asked: { url: string; init: RequestInit }[];
-let answer: () => Response;
+class Deepgram extends EventTarget {
+  static OPEN = 1;
+  static last: Deepgram;
+  readyState = 0;
+  sent: unknown[] = [];
+  onopen = () => {}; onclose = () => {}; onmessage: (m: { data: string }) => void = () => {};
+  constructor(readonly url: string) { super(); Deepgram.last = this; }
+  open() { this.readyState = 1; this.onopen(); this.dispatchEvent(new Event("open")); }
+  send(data: unknown) { this.sent.push(typeof data === "string" ? JSON.parse(data).type : data); }
+  says(event: string, transcript = "") { this.onmessage({ data: JSON.stringify({ type: "TurnInfo", event, transcript }) }); }
+  close() { this.readyState = 3; this.onclose(); }
+}
+
+let told: VoiceEvent[];
+let leave: AbortController;
+const start = () => {
+  void listen({ terms: ["VLA"], signal: leave.signal, send: (e) => told.push(e) });
+  Deepgram.last.open();
+  return (told[0] as Extract<VoiceEvent, { type: "open" }>).id;
+};
+const words = () => told.flatMap((e) => (e.type === "words" ? [`${e.text} (${e.stage})`] : []));
 
 beforeEach(() => {
-  asked = [];
-  answer = () => Response.json({ access_token: "jwt", expires_in: 30 });
-  vi.stubEnv("DEEPGRAM_API_KEY", "key");
-  vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
-    asked.push({ url, init });
-    return answer();
-  });
+  vi.useFakeTimers();
+  vi.stubGlobal("WebSocket", Deepgram);
+  vi.stubEnv("DEEPGRAM_API_KEY", "x");
+  [told, leave] = [[], new AbortController()];
 });
 afterEach(() => {
+  Deepgram.last.close();
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
 });
 
-it("a pass is asked for with our key, for 30 seconds, and comes with where to listen", async () => {
-  const terms = Array.from({ length: 70 }, (_, i) => `term ${i}`);
-  const pass = await voicePass(terms);
-  expect(asked.map(({ url, init }) => [url, init.method, (init.headers as Record<string, string>).Authorization, JSON.parse(String(init.body))]))
-    .toEqual([["https://api.deepgram.com/v1/auth/grant", "POST", "Token key", { ttl_seconds: 30 }]]);
-  expect([pass.token, pass.expiresIn, pass.url]).toEqual(["jwt", 30, listenUrl(terms)]);
-  const url = new URL(pass.url);
-  expect([url.origin, url.pathname]).toEqual(["wss://api.deepgram.com", "/v2/listen"]);
-  expect(Object.fromEntries([...url.searchParams].filter(([k]) => k !== "keyterm"))).toEqual({
-    model: "flux-general-multi", encoding: "linear16", sample_rate: "16000", eager_eot_threshold: "0.5", eot_threshold: "0.7", eot_timeout_ms: "1500",
-  });
-  expect(url.searchParams.getAll("keyterm")).toEqual(terms.slice(0, 60));
+it("a sentence stays probably over until it's taken back or surely over", () => {
+  start();
+  const { last: d } = Deepgram;
+  d.says("Update", "What"); // a guess, before anyone has begun
+  d.says("StartOfTurn", "What"); d.says("Update", "What is it"); d.says("EagerEndOfTurn", "What is it?"); d.says("Update", "What is it?");
+  d.says("TurnResumed", "What is it?"); d.says("Update", "What is it for"); d.says("EagerEndOfTurn", "What is it for?"); d.says("EndOfTurn", "What is it for?");
+  expect(words()).toEqual(["What (hearing)", "What is it (hearing)", "What is it? (maybe)", "What is it? (maybe)", "What is it? (hearing)", "What is it for (hearing)", "What is it for? (maybe)", "What is it for? (done)"]);
 });
 
-it("a key that can't make passes says what it needs", async () => {
-  answer = () => Response.json({ err_code: "FORBIDDEN", err_msg: "Insufficient permissions." }, { status: 403 });
-  await expect(voicePass([])).rejects.toThrow(/Member role/);
-  vi.stubEnv("DEEPGRAM_API_KEY", "");
-  await expect(voicePass([])).rejects.toThrow(/not set/);
+it("the end of the sentence is asked for, also when no word of it has come yet", () => {
+  hush(start());
+  expect(Deepgram.last.sent).toEqual(["ForceEndTurn", "CloseStream"]);
 });
 
-it("twenty passes a minute for each person", () => {
-  const at = 1_000_000;
-  const took = Array.from({ length: 21 }, (_, i) => takePass("p1", at + i));
-  expect([took.filter(Boolean).length, took.at(-1)]).toEqual([20, false]);
-  expect(takePass("p2", at)).toBe(true);
-  expect(takePass("p1", at + 60_001)).toBe(true);
+it("ten minutes end between two sentences, and silence from the browser ends at once", async () => {
+  const id = start();
+  const { last: d } = Deepgram;
+  const sound = async (seconds: number) => { for (let i = 0; i < seconds; i++) { hear(id, new ArrayBuffer(2)); await vi.advanceTimersByTimeAsync(1000); } };
+  const isOver = () => d.sent.includes("CloseStream");
+  await sound(595);
+  d.says("StartOfTurn", "And");
+  await sound(20);
+  expect(isOver()).toBe(false);
+  d.says("EndOfTurn", "And why?");
+  await sound(2);
+  expect(isOver()).toBe(true);
+  d.close();
+
+  told = [];
+  start();
+  await vi.advanceTimersByTimeAsync(12_000);
+  expect(Deepgram.last.sent).toContain("CloseStream");
 });

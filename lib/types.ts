@@ -576,16 +576,12 @@ export interface SlideFrameProps {
 
 /* ---------- voice ---------- */
 
-/** What the browser hears back while the student talks: the whole sentence so far. maybe: it's probably over. done: it's over, and the next one starts from nothing. */
-export type VoiceEvent = { type: "words"; text: string; stage: "hearing" | "maybe" | "done" };
-
-/** What POST /api/voice/token gives the browser: where to listen at Deepgram, and the pass that lets it connect there once. */
-export interface VoicePass {
-  url: string;
-  token: string;
-  /** Seconds in which it can connect with it. The connection then stays open. */
-  expiresIn: number;
-}
+/** What POST /api/voice streams while the student talks. Their sound goes to POST /api/voice/:id. */
+export type VoiceEvent =
+  | { type: "open"; id: string }
+  /** The whole sentence so far. maybe: it's probably over. done: it's over, and the next one starts from nothing. */
+  | { type: "words"; text: string; stage: "hearing" | "maybe" | "done" }
+  | { type: "failed" };
 
 /* ---------- JSON API ---------- */
 
