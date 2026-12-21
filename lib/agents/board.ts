@@ -29,11 +29,27 @@ function shapeOnly(schema: unknown): unknown {
   const LIMITS = new Set(["minLength", "maxLength", "pattern", "minimum", "maximum", "minItems", "maxItems", "propertyNames", "format"]);
   return Object.fromEntries(Object.entries(schema).filter(([k]) => !LIMITS.has(k)).map(([k, v]) => [k === "oneOf" ? "anyOf" : k, shapeOnly(v)]));
 }
+/**
+ * Every widget he writes says its marks, as it says its title: `[]` when there are none. Optional, the model skipped them
+ * while promising out loud to tell the student when something happened (seen live, 3 of 7 runs, Dec 20). The page and the
+ * checks still take a widget without marks.
+ */
+function marksAsked(schema: unknown): unknown {
+  if (Array.isArray(schema)) return schema.map(marksAsked);
+  if (!schema || typeof schema !== "object") return schema;
+  const o = Object.fromEntries(Object.entries(schema).map(([k, v]) => [k, marksAsked(v)])) as Record<string, unknown>;
+  const props = o.properties as Record<string, unknown> | undefined;
+  if (props && "kind" in props && "data" in props && "marks" in props && Array.isArray(o.required) && !o.required.includes("marks")) {
+    o.required = [...o.required, "marks"];
+  }
+  return o;
+}
+
 /** Only the items he may write now (BOARD_ITEMS): the others are in the contract for step 2 and not offered yet. */
 const offered = boardItemSchema.options.filter((o) => BOARD_ITEMS.includes(o.shape.type.value));
-export const BOARD_SCHEMA = shapeOnly(
+export const BOARD_SCHEMA = marksAsked(shapeOnly(
   z.toJSONSchema(z.object({ items: z.array(z.union(offered as unknown as [z.ZodType, ...z.ZodType[]])) })),
-) as Record<string, unknown>;
+)) as Record<string, unknown>;
 
 /* ---------- checking an item ---------- */
 

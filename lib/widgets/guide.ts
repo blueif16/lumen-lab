@@ -2,7 +2,7 @@
 // its place. The schemas are in ./schemas.ts and the lab kit in public/widget-frame/lab.js: change the three together.
 // The examples come from everyday subjects on purpose, so that nothing in them leaks into a course.
 
-export const WIDGET_KIT_MD = `A widget is \`{"kind", "title", "data"}\`, and \`"marks"\` if you want them (below): the kind, a title of up to 80 characters that says what it's for, and the data below. The page draws it, lays it out, shuffles and judges, and puts "Save to my library" and "Open alone" on it.
+export const WIDGET_KIT_MD = `A widget is \`{"kind", "title", "data", "marks"}\`: the kind, a title of up to 80 characters that says what it's for, the data below, and its marks (\`[]\` for none). The page draws it, lays it out, shuffles and judges, and puts "Save to my library" and "Open alone" on it.
 
 Every widget has a state, named values that say what's happening in it now: you read them in "On the board now".
 - quiz: \`question\` (the one they're on), \`questions\`, \`answered\`, \`right\` (at the first try) and \`done\`.
@@ -21,7 +21,7 @@ Text in a widget may use **bold** and KaTeX between dollars: \`$v = d/t$\`. In J
   {"question": "What makes the holes in a loaf of bread?", "options": [
     {"text": "Gas from the yeast", "right": true, "why": "Yes. Yeast eats sugar and gives off gas, which blows up bubbles in the dough."},
     {"text": "Air beaten in while kneading", "why": "Kneading traps a little air, but the bubbles grow because the yeast keeps adding gas."},
-    {"text": "Water turning to steam", "why": "Steam helps in the first minutes in the oven, but the holes are there before it goes in."}]}]}}
+    {"text": "Water turning to steam", "why": "Steam helps in the first minutes in the oven, but the holes are there before it goes in."}]}]}, "marks": []}
 \`\`\`
 
 ### flashcards
@@ -30,7 +30,7 @@ Text in a widget may use **bold** and KaTeX between dollars: \`$v = d/t$\`. In J
 \`\`\`json
 {"kind": "flashcards", "title": "Kitchen measures", "data": {"cards": [
   {"front": "1 cup", "back": "About 240 ml"},
-  {"front": "1 tablespoon", "back": "3 teaspoons, about 15 ml"}]}}
+  {"front": "1 tablespoon", "back": "3 teaspoons, about 15 ml"}]}, "marks": []}
 \`\`\`
 
 ### lab

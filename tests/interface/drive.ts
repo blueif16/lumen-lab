@@ -128,7 +128,9 @@ async function round(n: number): Promise<string> {
     const threshold = mark.when!.value as number;
     const down = mark.when!.op === "below" || (mark.when!.op === "cross" && startValue > threshold);
     const movedAt = await now();
-    await range.focus();
+    // As a student does it: a press on the slider (which tells the page they took hold of it, and holds his voice), then
+    // all the way to the end.
+    await range.click();
     await page.keyboard.press(down ? "Home" : "End");
     const moved = await valueNow();
     await page.waitForFunction((t) => (window as unknown as W).__boardCheck?.marks.some((m) => m.what === "sent mark" && m.at > t), movedAt, { timeout: 20_000 });
