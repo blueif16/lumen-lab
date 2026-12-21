@@ -352,7 +352,6 @@ export const library = sqliteTable(
 );
 
 /**
-<<<<<<< HEAD
  * Step 2: the job threads that write his widgets (lib/agents/board-job.ts). One row per widget a job writes, by his id for
  * it, which is also the thing's id on the board. A job's system prompt is the board turn's as it was when the job started;
  * the lengths below rebuild it byte for byte, so a repair or a change goes on from the cached prefix.
@@ -398,10 +397,8 @@ export const boardJobs = sqliteTable(
 );
 
 /**
- * Pictures on boards (lib/images, docs/design/widgets.md "Images"): made by our image service or found on Wikimedia Commons.
-=======
- * Pictures on boards (lib/images, docs/design/widgets.md "Images"): made by our image service (web pictures, from Dec 20, are only their address and have no row).
->>>>>>> board-webimg
+ * Pictures on boards (lib/images, docs/design/widgets.md "Images"): made by our image service, or found on the web. A web
+ * picture (from Dec 20) is kept only as its address and shown from there; a made one's bytes are stored.
  * The bytes are under DATA_DIR/images/<id>.webp. Whose a picture is follows its study session, as for boards.
  */
 export const images = sqliteTable(
