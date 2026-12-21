@@ -476,9 +476,15 @@
         const top = sy < 0 ? py - off - h : py + off;
         return { sx, at: [sx > 0 ? px + off : px - off, top + h / 2], box: [left, top, left + w, top + h] };
       });
-      const free = (b) => b[0] >= 0 && b[1] >= 0 && b[2] <= size.width && b[3] <= size.height &&
-        taken.every((n) => b[2] <= n[0] || b[0] >= n[2] || b[3] <= n[1] || b[1] >= n[3]);
-      const spot = spots.find((p) => free(p.box)) ?? spots[0];
+      // The first corner that is in the drawing and covers no other name; failing that, the one in the drawing that
+      // covers the least; failing that, the one with most of itself in the drawing.
+      const across = (a, b) => Math.max(0, Math.min(a[2], b[2]) - Math.max(a[0], b[0])) * Math.max(0, Math.min(a[3], b[3]) - Math.max(a[1], b[1]));
+      const drawing = [0, 0, size.width, size.height];
+      const cost = (b) => {
+        const outside = w * h - across(b, drawing);
+        return (outside > 0.5 ? 1e9 + outside : 0) + taken.reduce((sum, n) => sum + across(b, n), 0);
+      };
+      const spot = spots.reduce((best, p) => (cost(p.box) < cost(best.box) ? p : best));
       taken.push(spot.box);
       return textOf(s.at, s.words, { ...s.o, align: spot.sx > 0 ? "left" : "right" }, [r2(spot.at[0]), r2(spot.at[1])]);
     }

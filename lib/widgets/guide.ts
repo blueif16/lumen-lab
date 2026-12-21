@@ -40,14 +40,14 @@ A small experiment: controls, a drawing, readouts, and a script that says what t
 
 The kit, inside the script:
 - \`v.speed\`: the control with id speed, now. A slider gives its number, a toggle true or false, a handle \`{x, y}\`, a button how often it was pressed.
-- \`draw((v, t) => { … })\`: draws everything there is, from nothing. It runs at the start, whenever a control changes, and every frame while a loop runs. Draw shapes only in here, or once at the top for what never changes.
+- \`draw((v, t) => { … })\`: draws everything there is, from nothing. It runs at the start, whenever a control changes, and every frame while a loop runs. Draw shapes only in here, or once at the top for what never changes. The rest of the script runs once, at the start, so work out anything that depends on a control inside draw, where \`v\` is always now.
 - \`loop((dt, t) => { … })\`: anything that moves. It runs 60 times a second with dt = 1/60 s and t the seconds so far, and pauses when the lab is out of sight. Only change numbers here. \`loop()\` alone keeps t running for draw.
 - \`on("go", (value) => { … })\`: when that control changes; for a button, when it's pressed. \`show("time", 2.5)\` sets a readout. \`set("speed", 3)\` moves a control.
 - Shapes, in the view's units. Wherever x, y go, a point \`[x, y]\` or a handle's \`v.aim\` also works.
   - \`line(x1, y1, x2, y2, o)\`, \`arrow(x1, y1, x2, y2, o)\`
   - \`circle(x, y, r, o)\` with r in x units; \`rect(x, y, w, h, o)\` from its lower left corner
   - \`path([[x, y], …], o)\` through the points; \`points([[x, y], …], o)\` and \`point(x, y, o)\`: dots that keep their size
-  - \`plot((x) => …, o)\`: a function across the view, or from \`o.from\` to \`o.to\`; \`o.label\` names it where it leaves the drawing
+  - \`plot((x) => y, o)\`: y as a function of x (turn a formula round first if it gives x), across the view or from \`o.from\` to \`o.to\`; \`o.label\` names it where it leaves the drawing
   - \`text(x, y, 'words', o)\`, centred on y, with KaTeX inside $…$
   - \`axes({x: 'time (s)', y: 'speed (m/s)', grid: true})\`: lines with numbers, crossing at 0 when 0 is in view
 - \`o\` is optional: \`color\` ('primary', 'accent', 'ink' or 'muted'), \`width\` (of a line, 2.5), \`dash: true\`, \`fill\` (a colour: for circle, rect, path, and under a plot), \`opacity\`, \`size\` (of dots and text, 1 is normal), \`label\` (the name of a point or a plot, placed by the kit), \`align\` ('left', 'center', 'right') and \`dx\`, \`dy\` (to move text, in letter heights).
