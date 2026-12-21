@@ -5,7 +5,7 @@ import type { VoiceId } from "./voices";
 
 export const copy = {
   app: {
-    name: "LearnEase",
+    name: "Lumen Lab",
     description: "Open your course slides, point at the part you don't get, and see it explained on a new slide.",
   },
   home: {
@@ -72,7 +72,7 @@ export const copy = {
   },
   /** The pages around the slides: the landing page, My courses, Explore and the import box. */
   site: {
-    nav: { label: "LearnEase", home: "LearnEase home", search: "Search", explore: "Explore", library: "My courses", about: "About", import: "Import slides" },
+    nav: { label: "Lumen Lab", home: "Lumen Lab home", search: "Search", explore: "Explore", library: "My courses", about: "About", import: "Import slides" },
     keepStudying: "Keep studying",
     allYours: "All your courses",
     footer: "Ask for anything you want to learn. An instructor goes through it with you, one slide at a time, and you can stop him to ask.",
@@ -110,7 +110,7 @@ export const copy = {
   },
   /** The front page (/): the name, the shapes, him, the live demo and the two ways in (docs/design/front.md). */
   front: {
-    title: "LearnEase",
+    title: "Lumen Lab",
     him: {
       label: "The instructor. Point at him and he'll show you round.",
       hello: "Hi, I'm your instructor. Let me show you around.",
@@ -125,7 +125,7 @@ export const copy = {
     },
     tutorial: "Enter the tutorial",
     video: "Watch the demo video",
-    videoTitle: "The LearnEase demo",
+    videoTitle: "The Lumen Lab demo",
     videoSoon: "The demo video is coming soon.",
     close: "Close",
     /** Under the first view: the three things, then the way in (components/front/Rest.tsx). */

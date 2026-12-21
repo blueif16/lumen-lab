@@ -175,7 +175,7 @@ export function FrontTop({ children, video }: { children: ReactNode; video: bool
         <h1 className="f-name" data-front="name">
           {/* His place as the logo. When he's out, a dotted outline keeps it. */}
           <span ref={logo} className="f-logo" data-front="logo" data-away={away || undefined} aria-hidden />
-          <span data-front="wordmark">LearnEase</span>
+          <span data-front="wordmark">Lumen Lab</span>
         </h1>
       </header>
 

@@ -20,7 +20,7 @@ export function Wordmark({ size = 26 }: { size?: number }) {
   return (
     <span className="inline-flex items-center gap-2.5 font-display leading-none tracking-[0.01em]" style={{ fontSize: size }}>
       <Star size={size * 0.62} className="text-byrne-red" />
-      <span className="font-medium">LearnEase</span>
+      <span className="font-medium">Lumen Lab</span>
     </span>
   );
 }
