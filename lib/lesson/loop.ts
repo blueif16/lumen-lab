@@ -4,6 +4,7 @@
 import { nextId, parentId, pathTo, prevId } from "../client/tree";
 import { isGame } from "../formats";
 import { sentenceStart } from "./timing";
+import type { BoardLayout } from "../board/types";
 import type {
   FrameTarget, Lesson, LessonPlace, LessonStep, Move, Play, StepAct, TrailEvent, TrailRequest, TreeNode,
 } from "../types";
@@ -31,6 +32,12 @@ export type Wants = "start" | "auto" | "show" | "go" | "press";
 
 /** stepId: null when the lesson hadn't begun there. */
 export interface Home { nodeId: string; stepId: string | null }
+
+/**
+ * A board he opened with a step's act `board` (docs/design/board.md, "Opening and closing"). While it's open the lesson
+ * waits at the sentence it was on: no voice, no clock. Closing it goes back there.
+ */
+export interface OpenBoard { boardId: string; layout: BoardLayout; topic: string; nodeId: string; lessonId: string; stepId: string; say: string }
 
 export interface LoopState {
   /** The student's switch. Without it only answers are played. */
@@ -95,13 +102,15 @@ export interface LoopState {
   voiced: Record<string, number | "done">;
   /** Steps whose question they got right ("<slide> <step>"). Coming back to one in Play, he doesn't wait for it again. */
   solved: string[];
+  /** The board that is open, if one is. */
+  board: OpenBoard | null;
 }
 
 export const initialLoop: LoopState = {
   teaching: true, nodeId: null, lessons: {}, asides: {}, closed: [], asking: false, home: null, seen: {}, places: {}, targets: {}, told: {},
   playing: false, wants: null, reply: null, picked: null, row: 0, paused: false, handsOn: false,
   boxed: false, away: false, stayed: false, late: false, finished: [], behind: {}, resumes: false, ended: false, outbox: [],
-  play: false, gap: 1500, voiced: {}, solved: [],
+  play: false, gap: 1500, voiced: {}, solved: [], board: null,
 };
 
 /** Kept in the browser: the moves the server doesn't have yet, and what it doesn't say. Memory from before has only the first two. */
@@ -166,7 +175,10 @@ export type LoopAction =
   /** In Play: they pause him, or let him go on. */
   | { type: "hold"; on: boolean }
   /** How far his voice got in a line: the word where it stopped, or all of it. */
-  | { type: "voiced"; key: string; word: number | "done" };
+  | { type: "voiced"; key: string; word: number | "done" }
+  /* boards: a step with the act "board" opens one when it's shown */
+  /** The board goes back to the slide: his `return`, or the button. The lesson goes on where it stopped. */
+  | { type: "boardClosed" };
 
 export interface LoopContext {
   /** As the student sees them: a slide still in its render check is pending. */
@@ -367,7 +379,7 @@ const WAITS: StepAct["type"][] = ["choose", "offer", "go", "reply"];
 /** How long until the current step goes on by itself. null: it waits for the student. */
 export function stayMs(s: LoopState): number | null {
   const step = currentStep(s);
-  if (!step || !s.nodeId || s.wants || s.asking || s.paused || s.boxed || s.away) return null;
+  if (!step || !s.nodeId || s.wants || s.asking || s.paused || s.boxed || s.away || s.board) return null;
   if (s.play) return playClock(s)?.ms ?? null;
   // Nothing after it in its own stream: a step never leaves the slide by itself, and an answer never runs on into the lesson.
   const stream = streamOf(s, s.nodeId, step.id)!;
@@ -405,7 +417,7 @@ export function lineNow(s: LoopState): Line | null {
 
 /** In Play: the line to say now, and the word to start at. After he was cut off, that's the start of the sentence he was in. */
 export function voiceNow(s: LoopState): { line: Line; from: number } | null {
-  if (!s.play || s.paused || s.away || s.asking || s.wants === "show") return null;
+  if (!s.play || s.paused || s.away || s.asking || s.wants === "show" || s.board) return null;
   const line = lineNow(s);
   const at = line ? s.voiced[lineKey(line)] : undefined;
   if (!line || at === "done") return null;
@@ -422,7 +434,7 @@ const isAnsweredFrom = (s: LoopState, nodeId: string, step: LessonStep) =>
  */
 export function playClock(s: LoopState): { ms: number; then: "next" | "home" } | null {
   const step = currentStep(s);
-  if (!s.play || !step || !s.nodeId || s.wants || s.asking || s.paused || s.boxed || s.away) return null;
+  if (!s.play || !step || !s.nodeId || s.wants || s.asking || s.paused || s.boxed || s.away || s.board) return null;
   const line = lineNow(s);
   if (line && s.voiced[lineKey(line)] !== "done") return null;
   if (s.reply === "wrong") return null; // they try again
@@ -440,7 +452,7 @@ export const isCountingDown = (s: LoopState) => playClock(s)?.then === "home";
 
 /** In Play: what he'll say soon, the most urgent first, so its voice can be made before it's needed. */
 export function linesAhead(s: LoopState, c: LoopContext): Line[] {
-  if (!s.play || !s.nodeId) return [];
+  if (!s.play || !s.nodeId || s.board) return [];
   const nodeId = s.nodeId;
   const step = currentStep(s);
   const say = (id: string, x: LessonStep) => lineOf(s, id, x);
@@ -759,6 +771,10 @@ function show(s: LoopState, step: LessonStep, by: Extract<TrailEvent, { type: "s
     handsOn: false,
     // He says it from the beginning, unless they come back to where he was cut off.
     voiced: by === "resume" ? s.voiced : unsaid(s.voiced, nodeId, step.id),
+    // The step that opens a board opens it as it's shown, also when they come back to it.
+    board: step.act?.type === "board"
+      ? { boardId: step.act.boardId, layout: step.act.layout, topic: step.act.topic, nodeId, lessonId, stepId: step.id, say: step.say }
+      : s.board,
   };
   const target = aimOf(step, s.targets[nodeId], s.told[nodeId]).at?.bbox ?? null;
   return emit(next, [{ type: "step", nodeId, lessonId, stepId: step.id, at: c.now, by, target }], place);
@@ -1065,7 +1081,22 @@ function act(s: LoopState, a: LoopAction, c: LoopContext): LoopState {
       return s.paused ? settle({ ...s, paused: false }, c) : s;
     case "voiced":
       return s.voiced[a.key] === a.word ? s : { ...s, voiced: { ...s.voiced, [a.key]: a.word } };
+    case "boardClosed":
+      return closeBoard(s, c);
   }
+}
+
+/**
+ * The board goes back to the slide. Its step's sentence was said on the board, so it isn't said again. An answer that opened a
+ * board is over with it: the lesson goes on at the sentence it was on.
+ */
+function closeBoard(s: LoopState, c: LoopContext): LoopState {
+  const open = s.board;
+  if (!open) return s;
+  const closed: LoopState = { ...s, board: null, voiced: { ...s.voiced, [lineKey({ nodeId: open.nodeId, stepId: open.stepId, part: "say" })]: "done" } };
+  const isHere = s.nodeId === open.nodeId && currentStep(s)?.id === open.stepId;
+  if (isHere && streamOf(s, open.nodeId, open.stepId)?.aside) return goHome(present(closed), c);
+  return closed;
 }
 
 /** Switched off in the middle of an answer, he still finishes that. Switched on, the lesson starts where they are. */
