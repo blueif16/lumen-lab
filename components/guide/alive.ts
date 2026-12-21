@@ -5,7 +5,7 @@
 //   pointer (user, Dec 20: "it just needs to keep on moving").
 // - While he talks, his voice is around him, after Freefall's buddy (~/freefall, BuddyViews.swift: two rings around its round
 //   part that follow the voice, with 40 ms attack and 180 ms release, and a soft glow in its colour), baked around the
-//   cursor: the rings and the glow swell with each syllable, a ripple leaves him on each word, and his mouth, brows and head
+//   cursor: the rings and the glow swell with his voice (nothing else around him: no ripples), and his mouth, brows and head
 //   go with the beat. It starts and stops with his voice when the page gives it (talking, word, level), and otherwise for a
 //   moment each time he says something new.
 //
@@ -206,7 +206,7 @@ export interface Parts {
   turn: SVGGElement;
   look: SVGGElement | null; eyes: SVGPathElement[]; brows: SVGPathElement[]; mouth: SVGPathElement | null;
   pupils: SVGCircleElement[]; arches: SVGPathElement[]; lids: SVGRectElement[]; lows: SVGRectElement[];
-  voice: SVGGElement; glow: SVGCircleElement; rings: SVGCircleElement[]; ripples: SVGCircleElement[];
+  voice: SVGGElement; glow: SVGCircleElement; rings: SVGCircleElement[];
 }
 
 export interface Alive {
@@ -220,7 +220,7 @@ export interface Alive {
   /** His voice reached the next word. */
   word(): void;
   /** How loud his voice is, 0 to 1, read every frame. */
-  level(get: (() => number) | undefined): void;
+  level(get: (() => number | undefined) | undefined): void;
   /** Out of sight: no frames until it's back. */
   pause(off: boolean): void;
   stop(): void;
@@ -230,8 +230,6 @@ export interface Alive {
 const TALK = 1.5;
 /** A face that changes closes its eyes for this long, and a blink takes this long. */
 const CHANGE = 0.3, BLINK = 0.17;
-/** A ripple's life, and the shortest time between two. */
-const RIPPLE = 0.7, RIPPLE_GAP = 0.28;
 /** After its last word his voice may still be heard this long. */
 const WORD_TAIL = 0.42;
 
@@ -258,10 +256,9 @@ export function animate(parts: Parts, shape: BodyShape, first: Face, side: "righ
   // The moods that come and go.
   let nextSpell = between(2.5, 5), spellEnd = -9, nods: number[] = [], spellEyes = false;
   // His voice.
-  let voiceOn: boolean | undefined, getLevel: (() => number) | undefined;
-  let burstUntil = -9, wordUntil = -9, pageWords = -9, nextBeat = 0, wasTalking = false, raw = 0, env = 0, lastRipple = -9;
+  let voiceOn: boolean | undefined, getLevel: (() => number | undefined) | undefined;
+  let burstUntil = -9, wordUntil = -9, pageWords = -9, nextBeat = 0, wasTalking = false, raw = 0, env = 0;
   let syl = { from: -9, len: 0.15, peak: 0 };
-  const ripples: number[] = [];
   let voiceShown = false;
 
   const lookAt = (x: number, y: number, hold: number) => { gazeX.to = x; gazeY.to = y; nextLook = t + hold; };
@@ -273,18 +270,11 @@ export function animate(parts: Parts, shape: BodyShape, first: Face, side: "righ
     const r = Math.random();
     syl = { from: t, len: between(0.11, 0.2), peak: stressed ? between(0.8, 1) : r < 0.12 ? between(0.1, 0.25) : between(0.45, 0.9) };
   };
-  const ripple = () => {
-    if (t - lastRipple < RIPPLE_GAP) return;
-    ripples.push(t);
-    lastRipple = t;
-    if (ripples.length > parts.ripples.length) ripples.shift();
-  };
-  /** A word starts: a stressed syllable, a ripple, and now and then the brows and the head go with it. */
+  /** A word starts: a stressed syllable, and now and then the brows and the head go with it. */
   const beat = () => {
     syllable(true);
     // While the page tells the words, a long word gets more syllables but no made-up word in the middle.
     nextBeat = t + (t - pageWords < 1 ? 0.8 : between(0.26, 0.46));
-    if (!getLevel) ripple();
     pose.lean.v += between(6, 14) * (Math.random() < 0.7 ? 1 : -1);
     if (Math.random() < 0.3) mood.lift.v += 8;
   };
@@ -310,7 +300,7 @@ export function animate(parts: Parts, shape: BodyShape, first: Face, side: "righ
   const frame = (now: number) => {
     if (paused || stopped) return;
     // Nothing quick is going on: every second frame is enough for breathing and the slow moods.
-    const busy = wasTalking || presence.at > 0.003 || ripples.length > 0 || t - lids.from < 0.9 || t > nextBlink || nods.length > 0;
+    const busy = wasTalking || presence.at > 0.003 || t - lids.from < 0.9 || t > nextBlink || nods.length > 0;
     if (!busy && !skipped) { skipped = true; return; }
     skipped = false;
     const passed = Math.min(0.05, (now - (last || now)) / 1000);
@@ -343,8 +333,6 @@ export function animate(parts: Parts, shape: BodyShape, first: Face, side: "righ
       else if (t - syl.from > syl.len) syllable(false);
       const level = getLevel?.();
       raw = level !== undefined ? clamp01(level) : syl.peak * Math.sin(Math.PI * clamp01((t - syl.from) / syl.len));
-      // With the real loudness, a ripple leaves him where the voice jumps up.
-      if (level !== undefined && raw - env > 0.2) ripple();
       if (voiceOn === undefined && t < burstUntil && t >= wordUntil) raw *= smooth((burstUntil - t) / 0.3);
     } else raw = 0;
     // Freefall's envelope: it rises in 40 ms and falls in 180 ms.
@@ -380,10 +368,10 @@ export function animate(parts: Parts, shape: BodyShape, first: Face, side: "righ
       parts.mouth?.setAttribute("d", a.mouth);
     }
 
-    /* the voice around him: the glow and two rings that swell with it, and a ripple on each word */
-    while (ripples.length && t - ripples[0] > RIPPLE) ripples.shift();
+    /* the voice around him: Freefall's glow and two rings that swell with it, and nothing else (user, Dec 20: "I don't want
+       more ripples, Just copy the more wave format from the freefall style") */
     const p = presence.at;
-    const show = p > 0.003 || ripples.length > 0;
+    const show = p > 0.003;
     if (show !== voiceShown) { parts.voice.setAttribute("display", show ? "inline" : "none"); voiceShown = show; }
     if (show) {
       // Freefall's sizes: the rings start at 1.22 times the round part, the inner one grows by 0.9 of that with the voice and
@@ -395,14 +383,6 @@ export function animate(parts: Parts, shape: BodyShape, first: Face, side: "righ
       parts.rings[0].setAttribute("opacity", n(p * 0.55));
       parts.rings[1].setAttribute("r", n(ring * (1.3 + 1.3 * env)));
       parts.rings[1].setAttribute("opacity", n(p * 0.22));
-      parts.ripples.forEach((c, i) => {
-        const from = ripples[i];
-        if (from === undefined) { c.setAttribute("opacity", "0"); return; }
-        const k = (t - from) / RIPPLE;
-        c.setAttribute("r", n(ring * (1 + 1.5 * smooth(k * 1.15))));
-        c.setAttribute("stroke-width", n(3.4 * (1 - 0.5 * k)));
-        c.setAttribute("opacity", n(0.42 * (1 - k) * (1 - k) * Math.max(p, 0.3)));
-      });
     }
   };
   join(frame);

@@ -34,7 +34,7 @@ export function LiveMascot({ face, speaking = false, side = "right", size = 44, 
     const it = animate({
       turn: all<SVGGElement>("turn")[0], look: all<SVGGElement>("look")[0] ?? null, eyes: all("eye"), brows: all("brow"), mouth: all<SVGPathElement>("mouth")[0] ?? null,
       pupils: all("pupil"), arches: all("arch"), lids: all("lid"), lows: all("low"),
-      voice: all<SVGGElement>("voice")[0], glow: all<SVGCircleElement>("glow")[0], rings: all("ring"), ripples: all("ripple"),
+      voice: all<SVGGElement>("voice")[0], glow: all<SVGCircleElement>("glow")[0], rings: all("ring"),
     }, shape, first, firstSide);
     alive.current = it;
     // One that is out of sight doesn't move: a long chat has one in many of its rows.
@@ -66,7 +66,6 @@ export function LiveMascot({ face, speaking = false, side = "right", size = 44, 
               {/* Freefall's line widths, for the size of his round part. */}
               <circle data-part="ring" cx={vx} cy={vy} r={R} strokeWidth={0.18 * R} opacity={0} />
               <circle data-part="ring" cx={vx} cy={vy} r={R} strokeWidth={0.13 * R} opacity={0} />
-              {[0, 1, 2].map((i) => <circle key={i} data-part="ripple" cx={vx} cy={vy} r={R} strokeWidth={3.4} opacity={0} />)}
             </g>
             <path d={d} fill="none" stroke="#fff" strokeWidth={8} />
             <path d={d} fill={BODY} stroke={INK} strokeWidth={4} />

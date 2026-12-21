@@ -17,10 +17,10 @@ export interface MascotProps {
    * `speaking` no longer starts him. Leave it out where there's no voice.
    */
   talking?: boolean;
-  /** Play: the word his voice is on (or the caption, at reading pace). Each new word is a beat: a wider mouth and a ripple. */
+  /** Play: the word his voice is on (or the caption, at reading pace). Each new word is a beat: a wider mouth. */
   word?: number;
   /** How loud his voice is right now, 0 to 1. Read every frame, so it costs no renders. Without it the beats come from `word`. */
-  level?: () => number;
+  level?: () => number | undefined;
   /** Which side of its tip the body is on. The face stays upright on both. */
   side?: "right" | "left";
   size?: number;
