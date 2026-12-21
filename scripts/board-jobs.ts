@@ -9,12 +9,14 @@
 // The page isn't here, so between turns the script stands in for it: it places things roughly, says every line was heard,
 // and reports each widget as its frame did.
 import fs from "node:fs";
-import { like } from "drizzle-orm";
+import { eq, like } from "drizzle-orm";
+import path from "node:path";
 import type { BoardEvent, BoardTurn, JobStreamEvent, Rect, StreamItem, WidgetSpec } from "../lib/board/types";
 import { openFrames, type FrameResult } from "./board-frame";
 import { liveCourse } from "./live-courses";
 
 const { db, calls, DATA_DIR } = await import("../lib/db");
+const { images } = await import("../lib/db/schema");
 const lib = await import("../lib/sessions");
 const store = await import("../lib/board/store");
 const { startTurn } = await import("../lib/agents/board");
@@ -103,7 +105,18 @@ async function ask(id: string, body: object): Promise<Ask> {
   return run;
 }
 
+/** A picture has no frame: it works when its asset was made and its file is there (the page shows it with ImageWidget). */
+function pictureOf(id: string, widget: WidgetSpec, ms: number | null): FrameResult {
+  const asset = (widget.data as { asset?: string }).asset;
+  const row = asset ? db.select().from(images).where(eq(images.id, asset)).get() : undefined;
+  const file = row?.file ? path.join(DATA_DIR, row.file) : null;
+  const ok = row?.status === "ready" && !!file && fs.existsSync(file) && fs.statSync(file).size > 0;
+  console.log(`      picture ${id}: ${ok ? "READY" : "FAILED"}: ${row?.source} by ${row?.model}, ${row?.width}×${row?.height}, ${row?.bytes} bytes, made in ${row?.ms} ms (${JSON.stringify(row?.request)})`);
+  return { state: ok ? "ready" : "failed", error: ok ? null : `picture ${row?.status ?? "missing"}`, ms: ms ?? 0, shot: file, after: null };
+}
+
 async function frameOf(id: string, widget: WidgetSpec, place: { w: number; h: number | null }) {
+  if (widget.kind === "image") return pictureOf(id, widget, null);
   const f = await frames.run(id, widget, place);
   console.log(`      frame ${id}: ${f.state.toUpperCase()} in ${f.ms} ms${f.error ? `: ${f.error}` : ""}`);
   return f;
@@ -117,7 +130,7 @@ async function runJob(item: Extract<StreamItem, { type: "job" }> | Extract<Strea
     ...first, id: item.id, kind: own ? item.widget.kind : item.kind, turn, own, place: { w: item.place.w, h: item.place.h },
     firstTry: false, why: [], frame: null, repair: null, gaveUp: null, calls: [],
   };
-  if (run.widget) run.frame = await frameOf(item.id, run.widget, run.place);
+  if (run.widget) run.frame = run.widget.kind === "image" ? pictureOf(item.id, run.widget, run.endMs) : await frameOf(item.id, run.widget, run.place);
   if (!own && run.frame?.state === "failed") {
     const repair = await ask(item.id, { error: run.frame.error });
     run.repair = { ...repair, frame: repair.widget ? await frameOf(item.id, repair.widget, run.place) : null };
@@ -244,6 +257,7 @@ const step = async (input: BoardTurn["input"]) => {
 await step({ source: "open", text: "How a VLA turns camera images, the arm's state and an instruction into joint targets" });
 await step({ source: "typed", text: "show me with a lab" });
 await step({ source: "typed", text: "quiz me on this" });
+await step({ source: "typed", text: "show me a photo of a real industrial robot arm, and a picture of what a robot's camera sees when it's told to put the dishes in the sink" });
 await step({ source: "typed", text: "give me flashcards for the terms so far, and a lab where I can try how long a chunk should be" });
 store.applyEvents(boardId, pageAfter(runs.at(-1)!.items, runs.at(-1)!.jobs));
 const firstBoard = boardId;
@@ -284,6 +298,14 @@ ok("the lab turn hands a lab to a job", !!turnOf("show me with a lab")?.items.so
 ok("the quiz turn writes the quiz itself", !!turnOf("quiz me on this")?.items.some((i) => i.type === "widget" && i.widget.kind === "quiz"));
 ok("the last turn writes the flashcards itself and hands the lab to a job", !!turnOf("give me flashcards")?.items.some((i) => i.type === "widget" && i.widget.kind === "flashcards") && !!turnOf("give me flashcards")?.items.some((i) => i.type === "job" && i.kind === "lab"));
 ok("every job ends with a widget", jobs.every((j) => j.result === "widget"));
+const pictureTurn = turnOf("show me a photo");
+const pictures = allJobs.filter((j) => j.kind === "image");
+for (const j of pictures) {
+  const data = j.widget?.data as { source?: string } | undefined;
+  console.log(`picture ${j.id}: ${data?.source ?? "?"}, item at ${s(pictureTurn?.jobItemMs[pictures.indexOf(j)])} into the turn, which ended at ${s(pictureTurn?.totalMs)}; made ${s(j.endMs)} after its item; ${finalFrame(j)?.state}`);
+}
+ok("the picture turn puts up a web picture and a generated one", ["web", "generated"].every((src) => pictures.some((j) => (j.widget?.data as { source?: string } | undefined)?.source === src)));
+ok("both pictures are made", pictures.length >= 2 && pictures.every((j) => finalFrame(j)?.state === "ready"));
 ok("every widget works in its frame, after at most one repair", allJobs.every((j) => finalFrame(j)?.state === "ready"));
 if (out) {
   fs.writeFileSync(out, JSON.stringify({ boardId: firstBoard, runs, log: firstLog }, null, 2));
