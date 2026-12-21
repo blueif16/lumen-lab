@@ -181,3 +181,11 @@ describe("the frame's messages", () => {
     expect(parseWidgetMessage({ type: "mark", mark: "m", note: "n" }, t)).toBeNull();
   });
 });
+
+describe("a mark turn in the log", () => {
+  it("says what happened, as one sentence", async () => {
+    const { inputLine } = await import("../../lib/board/log");
+    expect(inputLine(6, { source: "mark", text: "lab1: The ball landed 35.3 m away." }))
+      .toBe("- Turn 6. Something you asked to hear about happened: lab1: The ball landed 35.3 m away.\n");
+  });
+});

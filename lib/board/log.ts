@@ -45,8 +45,10 @@ const HOW: Record<Exclude<BoardTurn["input"]["source"], "open" | "job" | "mark">
 export function inputLine(turn: number, { source, text, cut }: BoardTurn["input"]): string {
   if (source === "open") return `- Turn ${turn}. The board was opened${text ? ` for ${quote(text, 300)}` : ""}.\n`;
   // Step 2: these start a turn without the student saying anything.
-  if (source === "job") return `- Turn ${turn}. A widget you asked for is done${text ? `: ${oneLine(text, 300)}` : ""}.\n`;
-  if (source === "mark") return `- Turn ${turn}. Something you asked to hear about happened${text ? `: ${oneLine(text, 300)}` : ""}.\n`;
+  // Their text is a line of ours that ends a sentence already.
+  const own = (t: string) => oneLine(t, 300).replace(/[.!?]$/, "");
+  if (source === "job") return `- Turn ${turn}. A widget you asked for is done${text ? `: ${own(text)}` : ""}.\n`;
+  if (source === "mark") return `- Turn ${turn}. Something you asked to hear about happened${text ? `: ${own(text)}` : ""}.\n`;
   const did = text ? `${HOW[source]}: ${quote(text, 300)}` : source === "voice" ? "said something that couldn't be written down" : source === "option" ? "pressed a button" : "sent nothing";
   return `- Turn ${turn}. The student ${did}${cut ? ", cutting you off while you were still talking" : ""}.\n`;
 }
