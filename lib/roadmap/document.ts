@@ -144,7 +144,7 @@ export async function createDocumentMap(opts: {
   owner: string; title: string; named: boolean; topic: string; pictures?: Uint8Array[]; article: (urls: (string | null)[]) => DocumentArticle;
 }): Promise<string> {
   const course = await createCourse(opts.title, null, ownerOf(opts.owner));
-  const urls = (opts.pictures ?? []).map((p) => saveAsset(course.id, p, "image/webp"));
+  const urls = await Promise.all((opts.pictures ?? []).map((p) => saveAsset(course.id, p, "image/webp")));
   const article = opts.article(urls);
   article.document.named = opts.named;
   await db.insert(maps).values({

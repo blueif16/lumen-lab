@@ -127,7 +127,7 @@ export async function makeSlide(browser: Browser, ctx: UnitContext & { courseId:
     return { ...c, issues: [...c.issues, ...pictureIssues(c.html, pictures)] };
   };
   const render = async (html: string) => {
-    const shown = await renderSlide(browser, showPictures(html, pictures), section.title);
+    const shown = await renderSlide(browser, await showPictures(html, pictures), section.title);
     return { ...shown, html: shown.html && keepPictures(shown.html, pictures) };
   };
   const { text, record } = await callModel({ ...call, role: "map_slide", user: slideUser(unit, i, ctx.brief.language) });

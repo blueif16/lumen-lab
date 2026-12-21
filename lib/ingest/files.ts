@@ -1,9 +1,8 @@
-// Where uploads and extracted files live: DATA_DIR/courses/<courseId>/{uploads,assets,style}.
-// No name from an upload ever becomes part of a path: files are named by our own ids or by the hash of their bytes.
+// Where uploads and extracted files live: courses/<courseId>/{uploads,assets,style,incoming} in our storage (lib/storage:
+// DATA_DIR on disk locally, the bucket on Vercel). No name from an upload ever becomes part of a key: files are named by
+// our own ids or by the hash of their bytes.
 import { createHash } from "node:crypto";
-import fs from "node:fs";
-import path from "node:path";
-import { DATA_DIR } from "../db";
+import { getJson, putJson, storage } from "../storage";
 
 const ID = /^[a-z]{1,4}_[0-9a-z]{6,40}$/;
 
@@ -17,36 +16,30 @@ const EXTENSIONS: Record<string, string> = {
   ...Object.fromEntries(Object.entries(TYPES).map(([ext, type]) => [type, ext])), "audio/mp4": "mp4",
 };
 
-function courseDir(courseId: string, kind: "uploads" | "assets" | "style"): string {
+function courseDir(courseId: string, kind: "uploads" | "assets" | "style" | "incoming"): string {
   if (!ID.test(courseId)) throw new Error("bad course id");
-  return path.join(DATA_DIR, "courses", courseId, kind);
-}
-
-function write(file: string, data: Uint8Array | string) {
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  // Written aside and renamed, so a crash can't leave half a file under the final name.
-  const tmp = `${file}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, data);
-  fs.renameSync(tmp, file);
+  return `courses/${courseId}/${kind}`;
 }
 
 /* ---------- originals ---------- */
 
-/** `srcPath` is relative to DATA_DIR. For a deck it also says which slide: `…/sl_abc.pptx#3`. */
-export function saveUpload(courseId: string, fileId: string, ext: "pptx" | "html", data: Uint8Array): string {
+/**
+ * `srcPath` is the key. For a deck it also says which slide: `…/sl_abc.pptx#3`. `staged`: the same bytes, already in
+ * storage under `incoming/` (sent straight there by the browser); they are moved instead of written again.
+ */
+export async function saveUpload(courseId: string, fileId: string, ext: "pptx" | "html", data: Uint8Array, staged?: string): Promise<string> {
   if (!ID.test(fileId)) throw new Error("bad file id");
-  const file = path.join(courseDir(courseId, "uploads"), `${fileId}.${ext}`);
-  write(file, data);
-  return path.relative(DATA_DIR, file);
+  const key = `${courseDir(courseId, "uploads")}/${fileId}.${ext}`;
+  if (staged && isStaged(courseId, staged)) await storage().move(staged, key);
+  else await storage().put(key, data);
+  return key;
 }
 
 /** What we learned about an upload before its slides were made, kept beside it: `…/sl_abc.html` → `…/sl_abc.html.json`. */
-export function saveUploadInfo(file: string, info: unknown) {
-  write(`${uploadPath(file)}.json`, JSON.stringify(info));
+export async function saveUploadInfo(file: string, info: unknown) {
+  await putJson(`${uploadPath(file)}.json`, info);
 }
-export function readUploadInfo<T>(file: string): T | null {
-  try { return JSON.parse(fs.readFileSync(`${uploadPath(file)}.json`, "utf8")) as T; } catch { return null; }
-}
+export const readUploadInfo = async <T>(file: string): Promise<T | null> => getJson<T>(`${uploadPath(file)}.json`);
 
 export function parseSrcPath(srcPath: string): { file: string; slide: number } {
   const [file, slide = "1"] = srcPath.split("#");
@@ -54,45 +47,70 @@ export function parseSrcPath(srcPath: string): { file: string; slide: number } {
 }
 
 function uploadPath(file: string): string {
-  const full = path.resolve(DATA_DIR, file);
-  if (!full.startsWith(path.join(DATA_DIR, "courses") + path.sep)) throw new Error("bad upload path");
-  return full;
+  if (!/^courses\/[a-z]{1,4}_[0-9a-z]{6,40}\/uploads\/[a-z]{1,4}_[0-9a-z]{6,40}\.(pptx|html)$/.test(file)) throw new Error("bad upload path");
+  return file;
 }
-export const readUpload = (file: string): Buffer => fs.readFileSync(uploadPath(file));
+export async function readUpload(file: string): Promise<Buffer> {
+  const data = await storage().get(uploadPath(file));
+  if (!data) throw new Error("the upload is gone");
+  return data;
+}
+
+/* ---------- uploads the browser sent straight to storage ---------- */
+
+const STAGED = /^courses\/([a-z]{1,4}_[0-9a-z]{6,40})\/incoming\/[0-9a-v]{16}\.(pptx|html)$/;
+
+/** Where the browser may put one file for this course: a new name each time, with the file's kind as its ending. */
+export function stagedKey(courseId: string, ext: "pptx" | "html"): string {
+  const name = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => "0123456789abcdefghijklmnopqrstuv"[b & 31]).join("");
+  return `${courseDir(courseId, "incoming")}/${name}.${ext}`;
+}
+/** A key stagedKey made for this course, and no other. */
+export const isStaged = (courseId: string, key: string) => STAGED.exec(key)?.[1] === courseId;
 
 /* ---------- extracted files ---------- */
 
 /** Saves the bytes once per course and returns the URL slides use, or null for a type we don't serve. */
-export function saveAsset(courseId: string, data: Uint8Array, contentType: string): string | null {
+export async function saveAsset(courseId: string, data: Uint8Array, contentType: string): Promise<string | null> {
   const ext = EXTENSIONS[contentType.split(";")[0].trim().toLowerCase()];
   if (!ext) return null;
   const name = `${createHash("sha256").update(data).digest("hex").slice(0, 24)}.${ext}`;
-  const file = path.join(courseDir(courseId, "assets"), name);
-  if (!fs.existsSync(file)) write(file, data);
+  await storage().put(`${courseDir(courseId, "assets")}/${name}`, data, { type: TYPES[ext], ifAbsent: true });
   return `/api/assets/${courseId}/${name}`;
 }
 
-/** The file behind /api/assets/<courseId>/<name>, or null when the name isn't exactly one of ours. */
-export function findAsset(courseId: string, name: string): { file: string; contentType: string; size: number } | null {
+/**
+ * The key behind /api/assets/<courseId>/<name>, or null when the name isn't exactly one of ours. Whether the file is there
+ * is the reader's to find out (one call to the bucket instead of two).
+ */
+export function assetKey(courseId: string, name: string): { key: string; contentType: string } | null {
   const ext = /^[0-9a-f]{24}\.([a-z0-9]{2,5})$/.exec(name)?.[1];
   if (!ext || !Object.hasOwn(TYPES, ext) || !ID.test(courseId)) return null;
-  const file = path.join(courseDir(courseId, "assets"), name);
-  const stat = fs.statSync(file, { throwIfNoEntry: false });
-  return stat?.isFile() ? { file, contentType: TYPES[ext], size: stat.size } : null;
+  return { key: `${courseDir(courseId, "assets")}/${name}`, contentType: TYPES[ext] };
+}
+
+/** The file behind /api/assets/<courseId>/<name> with its size, or null when it isn't one of ours or isn't there. */
+export async function findAsset(courseId: string, name: string): Promise<{ key: string; contentType: string; size: number } | null> {
+  const asset = assetKey(courseId, name);
+  const info = asset && await storage().stat(asset.key);
+  return asset && info ? { ...asset, size: info.size } : null;
+}
+
+/** The bytes behind an /api/assets/… URL, or null. */
+export async function assetBytes(url: string): Promise<Buffer | null> {
+  const [, courseId, name] = /^\/api\/assets\/([^/]+)\/([^/]+)$/.exec(url) ?? [];
+  const asset = name ? assetKey(courseId, name) : null;
+  return asset ? storage().get(asset.key) : null;
 }
 
 /* ---------- style samples: what each slide looks like, kept until the style guide is frozen ---------- */
 
-export function saveStyleSample(courseId: string, slideId: string, sample: unknown) {
+export async function saveStyleSample(courseId: string, slideId: string, sample: unknown) {
   if (!ID.test(slideId)) throw new Error("bad slide id");
-  write(path.join(courseDir(courseId, "style"), `${slideId}.json`), JSON.stringify(sample));
+  await putJson(`${courseDir(courseId, "style")}/${slideId}.json`, sample);
 }
 
-export function readStyleSample<T>(courseId: string, slideId: string): T | null {
-  if (!ID.test(slideId)) return null;
-  try {
-    return JSON.parse(fs.readFileSync(path.join(courseDir(courseId, "style"), `${slideId}.json`), "utf8")) as T;
-  } catch {
-    return null;
-  }
+export async function readStyleSample<T>(courseId: string, slideId: string): Promise<T | null> {
+  if (!ID.test(slideId) || !ID.test(courseId)) return null;
+  return getJson<T>(`${courseDir(courseId, "style")}/${slideId}.json`);
 }

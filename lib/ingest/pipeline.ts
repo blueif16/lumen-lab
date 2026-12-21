@@ -73,6 +73,8 @@ export interface UploadFile {
   /** As the browser sent it. Only its ending is used, and it never becomes part of a path. */
   name: string;
   data: Buffer;
+  /** The same bytes, already in storage: the browser sent them there (files.ts, stagedKey). Moved, not written again. */
+  staged?: string;
 }
 export interface UploadResult {
   slideIds: string[];
@@ -93,9 +95,9 @@ export function addUploads(courseId: string, files: UploadFile[]): Promise<Uploa
 
 async function store(courseId: string, files: UploadFile[]): Promise<UploadResult> {
   const result: UploadResult = { slideIds: [], skipped: [] };
-  for (const { name, data } of files) {
+  for (const { name, data, staged } of files) {
     try {
-      const ids = /\.pptx$/i.test(name) ? await storePptx(courseId, data) : /\.html?$/i.test(name) ? await storeHtml(courseId, data) : null;
+      const ids = /\.pptx$/i.test(name) ? await storePptx(courseId, data, staged) : /\.html?$/i.test(name) ? await storeHtml(courseId, data, staged) : null;
       if (ids) result.slideIds.push(...ids);
       else result.skipped.push(name);
     } catch (e) {
@@ -106,26 +108,26 @@ async function store(courseId: string, files: UploadFile[]): Promise<UploadResul
   return result;
 }
 
-async function storePptx(courseId: string, data: Buffer): Promise<string[]> {
+async function storePptx(courseId: string, data: Buffer, staged?: string): Promise<string[]> {
   if (data.length > UPLOAD_LIMITS.pptx) throw new BadFile("too large");
   const deck = await readDeck(data);
   if (deck.hidden) console.warn(`[ingest] left out ${deck.hidden} hidden slides`);
   if (deck.slides.length > MAX_SLIDES) console.warn(`[ingest] ${deck.slides.length} slides in one file, kept the first ${MAX_SLIDES}`);
-  return addSlides(courseId, "pptx", data, deck.slides.slice(0, MAX_SLIDES).map((s) => ({ part: s.index + 1, notes: s.notes })));
+  return addSlides(courseId, "pptx", data, deck.slides.slice(0, MAX_SLIDES).map((s) => ({ part: s.index + 1, notes: s.notes })), undefined, staged);
 }
 
-async function storeHtml(courseId: string, data: Buffer): Promise<string[]> {
+async function storeHtml(courseId: string, data: Buffer, staged?: string): Promise<string[]> {
   if (data.length > UPLOAD_LIMITS.html) throw new BadFile("too large");
   if (!looksLikeHtml(data)) throw new BadFile("not an HTML page");
   // Looking takes well under a second, and then every slide has its place in the course from the start.
   const found = await withBrowser((browser) => findHtmlSlides(browser, decodeHtml(data)));
-  return addSlides(courseId, "html", data, Array.from({ length: Math.max(1, found.elements.length) }, (_, i) => ({ part: i + 1, notes: "" })), found);
+  return addSlides(courseId, "html", data, Array.from({ length: Math.max(1, found.elements.length) }, (_, i) => ({ part: i + 1, notes: "" })), found, staged);
 }
 
-async function addSlides(courseId: string, kind: "pptx" | "html", data: Buffer, parts: { part: number; notes: string }[], info?: Found): Promise<string[]> {
+async function addSlides(courseId: string, kind: "pptx" | "html", data: Buffer, parts: { part: number; notes: string }[], info?: Found, staged?: string): Promise<string[]> {
   const ids = parts.map(() => newId("sl"));
-  const file = saveUpload(courseId, ids[0], kind, data);
-  if (info) saveUploadInfo(file, info);
+  const file = await saveUpload(courseId, ids[0], kind, data, staged);
+  if (info) await saveUploadInfo(file, info);
   db.transaction((tx) => {
     const last = tx.select({ n: max(slides.order) }).from(slides).where(eq(slides.courseId, courseId)).get()?.n ?? 0;
     for (const [i, { part, notes }] of parts.entries())
@@ -151,7 +153,7 @@ async function readFile(courseId: string, file: string, ids: string[]) {
   const started = performance.now();
   const digests: Promise<void>[] = [];
   const done = async (row: SlideRow, html: string, m: Measured, theme?: StyleSample["theme"]) => {
-    if (m.style) saveStyleSample(courseId, row.id, { ...m.style, ...(theme && { theme }) } satisfies StyleSample);
+    if (m.style) await saveStyleSample(courseId, row.id, { ...m.style, ...(theme && { theme }) } satisfies StyleSample);
     await update(row.id, { html, shapes: m.shapes, text: m.text, title: m.title, status: "digesting", error: null });
     digests.push(digest(row.id));
   };
@@ -171,7 +173,7 @@ async function readFile(courseId: string, file: string, ids: string[]) {
 type Done = (row: SlideRow, html: string, m: Measured, theme?: StyleSample["theme"]) => Promise<void>;
 
 async function readPptx(courseId: string, file: string, rows: SlideRow[], done: Done, wantsStyle: (row: SlideRow) => boolean) {
-  const data = readUpload(file);
+  const data = await readUpload(file);
   const save = (bytes: Uint8Array, type: string) => saveAsset(courseId, bytes, type);
   await withBrowser(async (browser) => {
     let deck: DeckPage | null = null;
@@ -202,8 +204,8 @@ async function readPptx(courseId: string, file: string, rows: SlideRow[], done: 
 }
 
 async function readHtml(_courseId: string, file: string, rows: SlideRow[], done: Done, wantsStyle: (row: SlideRow) => boolean) {
-  const html = decodeHtml(readUpload(file));
-  const found = readUploadInfo<Found>(file) ?? { elements: [] };
+  const html = decodeHtml(await readUpload(file));
+  const found = (await readUploadInfo<Found>(file)) ?? { elements: [] };
   const deck = found.elements.length > 1;
   const byPart = new Map(rows.map((r) => [parseSrcPath(r.srcPath).slide, r]));
   for (const row of rows) await update(row.id, { status: "extracting" });
@@ -253,7 +255,7 @@ async function updatePack(courseId: string) {
   const started = performance.now();
   const records = extendRecords(prev?.records ?? [], fresh.map((s) => ({ order: s.order, digest: s.digest as Digest, text: s.text })));
   const { summary, tone } = await summarizeCourse(courseId, course.title, records);
-  const samples = ready.filter((s) => s.order <= STYLE_CANDIDATES).map((s) => readStyleSample<StyleSample>(courseId, s.id)).filter((s) => s !== null);
+  const samples = (await Promise.all(ready.filter((s) => s.order <= STYLE_CANDIDATES).map((s) => readStyleSample<StyleSample>(courseId, s.id)))).filter((s) => s !== null);
   const pack = await savePack(courseId, assemblePack({ courseTitle: course.title, ...nextStyle(prev, samples, tone), records, summary }));
   console.log(`[ingest] pack v${pack.version}: ${records.length} slides, about ${pack.tokenEstimate} tokens, ${((performance.now() - started) / 1000).toFixed(1)} s`);
 }

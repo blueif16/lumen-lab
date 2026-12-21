@@ -159,12 +159,12 @@ describe("the material's pictures on a slide", () => {
   it("puts a picture in as a data: URL for the render, and back by its address for the slide that is kept", async () => {
     const { saveAsset } = await import("../../lib/ingest/files");
     const pdf = await readPdf(makePdf(TIDES));
-    const url = saveAsset("c_pictures01", pdf.pictures[0].webp, "image/webp")!;
+    const url = (await saveAsset("c_pictures01", pdf.pictures[0].webp, "image/webp"))!;
     const own = [{ ...pictures[0], url }];
-    const shown = showPictures('<figure><img alt="Two bulges" data-picture="1" src="x.png"></figure>', own);
+    const shown = await showPictures('<figure><img alt="Two bulges" data-picture="1" src="x.png"></figure>', own);
     expect(shown).toMatch(/^<figure><img src="data:image\/webp;base64,[A-Za-z0-9+/=]{100,}" width="480" height="320" alt="Two bulges" data-picture="1"><\/figure>$/);
     expect(keepPictures(shown, own)).toBe(`<figure><img src="${url}" width="480" height="320" alt="Two bulges" data-picture="1"></figure>`);
-    expect(showPictures('<img data-picture="9">', own)).toBe('<img data-picture="9">');
+    expect(await showPictures('<img data-picture="9">', own)).toBe('<img data-picture="9">');
   });
 });
 
@@ -214,7 +214,7 @@ describe("a course from a PDF", () => {
     expect(a).toMatchObject({ title: "How the tides work", document: { kind: "pdf", pages: 2, named: false } });
     expect(a.text).toContain("[Picture 1, page 1: Figure 1:");
     expect(a.document.pictures.map((p) => p.url)).toEqual([expect.stringMatching(new RegExp(`^/api/assets/${courseId}/[0-9a-f]{24}\\.webp$`)), expect.anything()]);
-    for (const p of a.document.pictures) expect(findAsset(courseId, p.url.split("/").pop()!)).not.toBeNull();
+    for (const p of a.document.pictures) expect(await findAsset(courseId, p.url.split("/").pop()!)).not.toBeNull();
     expect((await courseRow(courseId)).title).toBe("How the tides work");
     await finished(courseId);
     expect(await readMap(courseId)).toMatchObject({ status: "ready", topic: "week-4 tides.pdf", from: "pdf", units: [{ status: "ready" }, { status: "planned" }] });
@@ -243,7 +243,7 @@ describe("a slide that shows one of the PDF's pictures", () => {
     const pdf = await readPdf(makePdf(TIDES));
     const { saveAsset } = await import("../../lib/ingest/files");
     const courseId = "c_render0001";
-    const article = doc.pdfArticle(pdf, "How the tides work", pdf.pictures.map((p) => saveAsset(courseId, p.webp, "image/webp")));
+    const article = doc.pdfArticle(pdf, "How the tides work", await Promise.all(pdf.pictures.map((p) => saveAsset(courseId, p.webp, "image/webp"))));
     slideReply = `<section data-slide class="concept_diagram" lang="en">
 <h1>Why the far side bulges too</h1>
 <div class="body">

@@ -103,7 +103,7 @@ describe("after a restart", () => {
   const restart = async () => { (globalThis as unknown as { __learneaseIngest: { resumed: boolean } }).__learneaseIngest.resumed = false; await resumeIngestion(); };
   const stuck = async (status: "pending" | "extracting" | "digesting", set: Partial<typeof slides.$inferInsert> = {}) => {
     const { id } = await createCourse("Stopped");
-    const src = saveUpload(id, "sl_stuck0000000", "pptx", await deck("One", "Two"));
+    const src = await saveUpload(id, "sl_stuck0000000", "pptx", await deck("One", "Two"));
     for (const n of [1, 2]) await db.insert(slides).values({ id: `sl_${id.slice(2)}${n}`, courseId: id, order: n, sourceKind: "pptx", srcPath: `${src}#${n}`, status: n === 1 ? status : "pending", ...(n === 1 ? set : {}) });
     return id;
   };
@@ -142,26 +142,26 @@ describe("after a restart", () => {
 });
 
 describe("paths", () => {
-  it("serves only names we made ourselves", () => {
-    const url = saveAsset("c_paths0", Buffer.from("x"), "image/png")!;
+  it("serves only names we made ourselves", async () => {
+    const url = (await saveAsset("c_paths0", Buffer.from("x"), "image/png"))!;
     const name = url.split("/").pop()!;
-    expect(findAsset("c_paths0", name)).toMatchObject({ contentType: "image/png", size: 1 });
-    for (const bad of ["../uploads/a.html", "..%2f..%2flearnease.db", "learnease.db", `${name}/..`, `./${name}`, name.toUpperCase(), `${name}\0.png`, "", "a".repeat(24) + ".html"]) expect(findAsset("c_paths0", bad), bad).toBeNull();
-    for (const bad of ["..", "../c_paths0", "c_paths0/..", "", "C_PATHS0"]) expect(findAsset(bad, name), bad).toBeNull();
-    expect(saveAsset("c_paths0", Buffer.from("x"), "text/html")).toBeNull();
+    expect(await findAsset("c_paths0", name)).toMatchObject({ contentType: "image/png", size: 1 });
+    for (const bad of ["../uploads/a.html", "..%2f..%2flearnease.db", "learnease.db", `${name}/..`, `./${name}`, name.toUpperCase(), `${name}\0.png`, "", "a".repeat(24) + ".html"]) expect(await findAsset("c_paths0", bad), bad).toBeNull();
+    for (const bad of ["..", "../c_paths0", "c_paths0/..", "", "C_PATHS0"]) expect(await findAsset(bad, name), bad).toBeNull();
+    expect(await saveAsset("c_paths0", Buffer.from("x"), "text/html")).toBeNull();
   });
-  it("refuses to read or write outside the course's folder", () => {
-    expect(() => readUpload("../../etc/passwd")).toThrow();
-    expect(() => readUpload("learnease.db")).toThrow();
-    expect(() => saveUpload("../x", "sl_abcdefgh", "html", Buffer.from(""))).toThrow();
-    expect(() => saveUpload("c_abcdefgh", "../../x", "html", Buffer.from(""))).toThrow();
+  it("refuses to read or write outside the course's folder", async () => {
+    await expect(readUpload("../../etc/passwd")).rejects.toThrow();
+    await expect(readUpload("learnease.db")).rejects.toThrow();
+    await expect(saveUpload("../x", "sl_abcdefgh", "html", Buffer.from(""))).rejects.toThrow();
+    await expect(saveUpload("c_abcdefgh", "../../x", "html", Buffer.from(""))).rejects.toThrow();
   });
 });
 
 describe("the routes", () => {
   it("serves an asset so that an SVG can't run anything as us", async () => {
     const { GET } = await import("../../app/api/assets/[courseId]/[file]/route");
-    const name = saveAsset("c_routes", Buffer.from("<svg xmlns='http://www.w3.org/2000/svg'><script>alert(1)</script></svg>"), "image/svg+xml")!.split("/").pop()!;
+    const name = (await saveAsset("c_routes", Buffer.from("<svg xmlns='http://www.w3.org/2000/svg'><script>alert(1)</script></svg>"), "image/svg+xml"))!.split("/").pop()!;
     const res = await GET(new Request("http://x/"), { params: Promise.resolve({ courseId: "c_routes", file: name }) });
     expect(res.status).toBe(200);
     expect(await res.text()).toContain("<svg");

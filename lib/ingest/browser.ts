@@ -10,7 +10,8 @@ import path from "node:path";
 // playwright-core and not playwright: the same API without the test runner, so a function on Vercel doesn't carry it.
 import { chromium, type Browser, type BrowserContext, type Frame, type Page, type Route } from "playwright-core";
 import { framePolicy } from "../slide-kit/srcdoc";
-import { findAsset } from "./files";
+import { storage } from "../storage";
+import { assetKey } from "./files";
 import { fallbackFontDirs, METRIC_TWINS } from "./fonts";
 
 /** Never resolves. Pages think they live here; nothing is ever sent to it. */
@@ -143,7 +144,7 @@ async function serve(route: Route, { served, web }: PageOptions) {
   const request = route.request();
   const url = new URL(request.url());
   if (url.origin === FAKE_ORIGIN) {
-    const hit: Served[string] | null = Object.hasOwn(served, url.pathname) ? served[url.pathname] : fromDisk(url.pathname);
+    const hit: Served[string] | null = Object.hasOwn(served, url.pathname) ? served[url.pathname] : await ours(url.pathname);
     if (!hit) return route.fulfill({ status: 404, body: "" });
     const headers = { "access-control-allow-origin": "*", "content-type": hit.contentType, ...(hit.policy && { "content-security-policy": hit.policy }) };
     return route.fulfill("path" in hit ? { path: hit.path, headers } : { body: hit.body, headers });
@@ -153,10 +154,14 @@ async function serve(route: Route, { served, web }: PageOptions) {
   return route.fulfill({ body, headers: { "access-control-allow-origin": "*", "content-type": contentType } });
 }
 
-function fromDisk(pathname: string): { path: string; contentType: string } | null {
+/** A course's extracted files (from our storage) and the slide kit (shipped with the app). */
+async function ours(pathname: string): Promise<{ path: string; contentType: string } | { body: Buffer; contentType: string } | null> {
   const [, courseId, name] = /^\/api\/assets\/([^/]+)\/([^/]+)$/.exec(pathname) ?? [];
-  const asset = name ? findAsset(courseId, name) : null;
-  if (asset) return { path: asset.file, contentType: asset.contentType };
+  const asset = name ? assetKey(courseId, name) : null;
+  if (asset) {
+    const body = await storage().get(asset.key);
+    return body && { body, contentType: asset.contentType };
+  }
   const kit = /^\/slide-frame\/([a-z0-9-]+\.(css|js))$/.exec(pathname);
   const file = kit && path.join(process.cwd(), "public", "slide-frame", kit[1]);
   return file && fs.existsSync(/*turbopackIgnore: true*/ file) ? { path: file, contentType: kit[2] === "css" ? "text/css" : "text/javascript" } : null;

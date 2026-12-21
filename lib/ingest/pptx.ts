@@ -128,8 +128,10 @@ const modules = path.join(process.cwd(), "node_modules");
 const SHELL = `<!doctype html><meta charset="utf-8"><body><script src="/echarts.js"></script><script type="module">
 import * as deck from "/renderer.js"; globalThis.deckLib = deck;</script>`;
 
-/** `save` stores an extracted file and returns the URL for it, or null if it isn't a type we keep. */
-export async function openDeck(browser: Browser, data: Buffer, save: (bytes: Uint8Array, type: string) => string | null): Promise<DeckPage> {
+/** Stores an extracted file and returns the URL for it, or null if it isn't a type we keep. */
+export type SaveFile = (bytes: Uint8Array, type: string) => Promise<string | null> | string | null;
+
+export async function openDeck(browser: Browser, data: Buffer, save: SaveFile): Promise<DeckPage> {
   const { page, context } = await openPage(browser, {
     served: {
       "/": { body: SHELL, contentType: "text/html; charset=utf-8" },
@@ -155,12 +157,12 @@ export async function openDeck(browser: Browser, data: Buffer, save: (bytes: Uin
 
 type Drawn = Awaited<ReturnType<typeof drawSlide>>;
 
-async function finish(drawn: Drawn, page: Page, save: (bytes: Uint8Array, type: string) => string | null): Promise<ConvertedSlide> {
+async function finish(drawn: Drawn, page: Page, save: SaveFile): Promise<ConvertedSlide> {
   let body = drawn.body;
   const problems = [...drawn.problems];
   for (const blob of drawn.blobs) {
     const file = await within(page.evaluate(readBlob, blob), 30_000, "Copying a picture");
-    const url = file && save(Buffer.from(file.data, "base64"), file.type);
+    const url = file && await save(Buffer.from(file.data, "base64"), file.type);
     if (!url) problems.push(`left out a file of type ${file?.type || "unknown"}`);
     body = body.replaceAll(blob, url || "data:,");
   }
@@ -168,7 +170,7 @@ async function finish(drawn: Drawn, page: Page, save: (bytes: Uint8Array, type: 
   for (const f of drawn.fonts) {
     const bytes = Buffer.from(f.data, "base64");
     const magic = bytes.toString("latin1", 0, 4);
-    const url = save(bytes, magic === "OTTO" ? "font/otf" : magic === "wOFF" ? "font/woff" : magic === "wOF2" ? "font/woff2" : "font/ttf");
+    const url = await save(bytes, magic === "OTTO" ? "font/otf" : magic === "wOFF" ? "font/woff" : magic === "wOF2" ? "font/woff2" : "font/ttf");
     if (url) faces += `@font-face{font-family:${JSON.stringify(f.family)};src:url(${url});font-weight:${f.weight};font-style:${f.style}}\n`;
   }
   const scale = Math.min(CANVAS.width / drawn.width, CANVAS.height / drawn.height);
