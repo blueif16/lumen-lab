@@ -1,6 +1,8 @@
 // Our image service (magic·art, OpenAI-compatible), as /home/ran/3d_director/qingming/tools/shyfai_image.py calls it:
 // POST /images/generations with one Idempotency-Key across retries, so a retry after a timeout, 429, 488 (too many at once)
-// or 5xx picks up the same task instead of paying for a new one; 400 (bad input, content policy), 401 and 499 are not retried.
+// or 5xx picks up the same task instead of paying for a new one; 401, 499 and a content-policy 400 are not retried. Any other
+// 400 is asked once more under a new key: the service sometimes answers 400 with a chat reply in words instead of making the
+// picture, and the same prompt sent again makes it (seen Dec 20, two out of two). A truly bad request fails again at once.
 // A task that is still running is polled at /images/tasks/{id}. Result URLs need no key and expire, so they are downloaded at
 // once. The key never leaves the server: not in a log, a file, an error or a response.
 import fs from "node:fs";
@@ -106,8 +108,9 @@ export async function generate(req: GenerateRequest, onTask?: (requestId: string
     model: IMAGE_MODEL, prompt: req.prompt, n: 1, size: `${req.width}x${req.height}`, quality: "auto",
     response_format: "url", output_format: "png", client_reference: req.reference,
   };
-  const idem = crypto.randomUUID();
+  let idem = crypto.randomUUID();
   let last = "";
+  let askedAgain = false;
   for (let i = 0; i < ATTEMPTS && imageDeps.now() < until; i++) {
     const { code, task } = await call("POST", "/images/generations", body, { "idempotency-key": idem },
       Math.max(1_000, Math.min(POST_TIMEOUT_MS, until - imageDeps.now())));
@@ -121,6 +124,12 @@ export async function generate(req: GenerateRequest, onTask?: (requestId: string
     last = `${code || "no answer"} ${errText(task)}`.trim();
     if (code === 400 && /policy|safety|moderation/i.test(JSON.stringify(task.error ?? ""))) {
       throw new ImageError("policy", `The image service refused this prompt: ${errText(task)}`);
+    }
+    if (code === 400 && !askedAgain) {
+      // Under the same key it would hand back the same answer.
+      askedAgain = true;
+      idem = crypto.randomUUID();
+      continue;
     }
     if (code && !RETRY.has(code)) throw new ImageError("service", `The image service answered ${last}`);
     if (i + 1 < ATTEMPTS) await imageDeps.sleep(5_000 * 2 ** i);
