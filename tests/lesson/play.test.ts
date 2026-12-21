@@ -50,6 +50,14 @@ describe("Play: he says it and goes on", () => {
     expect(saying(me)).toBe("n1 s1 say@0");
   });
 
+  it("a new session opened in Play: its first lesson comes after Play was set, and it still waits for them", () => {
+    const me = student(trunk, []).do(play(false));
+    me.do({ type: "targets", nodeId: "n1", targets: [] }, { type: "lesson", lesson: lesson("n1", ["s1", "s2"]) });
+    expect([me.at, saying(me), stayMs(me.s)]).toEqual(["n1 s1", null, null]);
+    me.do({ type: "hold", on: false });
+    expect(saying(me)).toBe("n1 s1 say@0");
+  });
+
   it("Step mode is as it was: a press step waits for them, and nothing is said", () => {
     const me = student(trunk, own()).do({ type: "targets", nodeId: "n1", targets: [] });
     expect([saying(me), stayMs(me.s)]).toEqual([null, null]);
