@@ -45,7 +45,8 @@ export const kindOf = (thing: SavedThing): ThingKind => (thing.type === "write" 
 export function titleOf(thing: SavedThing): string {
   if (thing.type === "widget") return thing.widget.title;
   const plain = thing.text.replace(/\*\*/g, "").replace(/\s+/g, " ").trim();
-  return plain.length > 80 ? `${plain.slice(0, 79).trimEnd()}…` : plain;
+  // Cut after the last whole word that fits, and without the comma or stop it may end on.
+  return plain.length > 80 ? `${plain.slice(0, 81).replace(/\s+\S*$/, "").replace(/[,;:.]$/, "")}…` : plain;
 }
 
 /**

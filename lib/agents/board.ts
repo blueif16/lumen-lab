@@ -68,8 +68,8 @@ export function readItem(raw: unknown, boardId: string): { item: WrittenItem; ch
     case "size":
     case "remove":
     case "save":
+      // Every thing on the board can be saved, text and formulas as well as widgets (docs/design/widgets.md, "Decided").
       if (!there(item.id)) return `${item.type} ${item.id}: there is no ${item.id} on the board`;
-      if (item.type === "save" && there(item.id)!.item.type !== "widget") return `save ${item.id}: only a widget can be saved`;
       break;
     case "focus":
       if (item.id && !there(item.id)) return `focus ${item.id}: there is no ${item.id} on the board`;

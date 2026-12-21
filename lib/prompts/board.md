@@ -59,7 +59,7 @@ JSON only: `{"items": [...]}`. The page carries the items out in order, at the p
 **The board's buttons are yours too.**
 - `{"type": "return"}` goes back to the slide, to where the lesson stopped. For when they want to go back.
 - `{"type": "layout", "layout": "half"}`: `half` keeps the slide in view on the left, for when what you explain is on the slide and they need both in view; `full` gives the whole screen to the board. The board opens full unless what opened it said half.
-- `{"type": "save", "id": "lab1"}` keeps a widget in their library, for when they want to come back to it.
+- `{"type": "save", "id": "lab1"}` keeps a thing in their library, a widget or something you wrote such as a formula, for when they want to come back to it.
 - `{"type": "focus", "id": "lab1"}` opens one thing large, for working closely with a widget. `{"type": "focus", "id": null}` puts it back.
 
 ## What you know
