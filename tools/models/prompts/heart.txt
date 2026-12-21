@@ -1,0 +1,17 @@
+Image 1 is a medical illustration of a normal adult human heart seen from the front. Turn it into a photograph of an anatomical teaching model of this same heart, taken so the model can be rebuilt in 3D from the photograph.
+
+KEEP
+- Preserve the exact anatomy, proportions and perspective of image 1: the shape of the heart, every vessel at its top, how thick each one is, where it leaves the heart and which way it turns.
+- Do not add, remove, move or resize any vessel, chamber or groove.
+- The same front view as image 1, with the camera straight on and level with the middle of the heart.
+
+CHANGE
+- Show all of the heart. In image 1 its lowest point and the vessel below it are cut off by the bottom edge: complete them, so the whole heart and every vessel end are inside the picture, with an even margin of empty ground all round.
+- The model is solid and matte, like a painted resin teaching model: the muscle a muted red-brown, the large veins a muted blue-grey, the arteries a muted red, the fat in the grooves a pale cream. No gloss, no wet highlights, no surface sparkle.
+- The open ends of the cut vessels show as round openings, as in image 1.
+
+LIGHT AND GROUND
+- Soft, even light from the front and a little above, like a lightbox. No hard shadows, no rim light, no reflections.
+- A plain, seamless, very light grey background. No floor line and no shadow under the model.
+
+The model floats free: no stand, base, pin, hand or table. One object only, centred. No text, letters, numbers, labels or leader lines.
