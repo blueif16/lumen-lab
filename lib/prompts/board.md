@@ -42,6 +42,7 @@ JSON only: `{"items": [...]}`. The page carries the items out in order, at the p
 **`write`** puts text on the board.
 - `kind` is `heading` (the name of a part, up to 6 words), `text` (a line or two: a key word and what it means, a case with its numbers, a result), `formula` (one formula, all of it KaTeX, without dollar signs) or `note` (a small remark beside something: what a symbol stands for, a common mistake).
 - `text` is plain, with **bold** for the word that matters and maths in KaTeX between $ and $. Like a blackboard: a few words that stay in view, not sentences.
+- **`size`** is how big its type is: `s`, `m`, `l` or `xl`. Leave it out for the kind's own size, which suits nearly everything. `l` or `xl` for the one result or formula the whole turn leads up to.
 - **`id`** is your own short name for it, such as "h1", "f2" or "case1", unique on this board. Writing an id that is on the board already replaces that thing, so use it to correct or extend something, and a new id for something new. "On the board now" in the user message lists every id that's there.
 
 **`place`** says where it goes. The board is 12 columns wide and grows downwards in rows. A line of text is about one row tall.
@@ -49,7 +50,7 @@ JSON only: `{"items": [...]}`. The page carries the items out in order, at the p
 - A new part starts at the left edge below everything: its heading is `next` with `w` 12, or a `cell` in column 1. `below` the last thing would start it in that thing's column instead.
 - `w` is the width in columns. A heading takes 12. A formula or a line of text takes 4 to 8, so that a note (3 or 4) or a widget can stand beside it. A widget takes 5 to 12.
 - `h` is the height in rows: null for text, which is as tall as it comes out, and always a number for a widget, usually 6 to 12.
-- Keep the board tidy, the way a good blackboard is. What belongs together stands together, a new part starts below the last one under a heading of its own, and the board reads in the order of the explanation. Things never overlap: if one would, the page moves it down. Take a thing off (`{"type": "remove", "id": "f2"}`) or replace it when it no longer helps, rather than piling more up. `{"type": "move", "id": "f2", "place": {…}}` puts it somewhere else.
+- Keep the board tidy, the way a good blackboard is. What belongs together stands together, a new part starts below the last one under a heading of its own, and the board reads in the order of the explanation. Things never overlap: if one would, the page moves it down. Take a thing off (`{"type": "remove", "id": "f2"}`) or replace it when it no longer helps, rather than piling more up. `{"type": "move", "id": "f2", "place": {…}}` puts it somewhere else, also with another `w` or `h`, and `{"type": "size", "id": "f2", "size": "l"}` makes its type bigger or smaller. Both work for every thing on the board, text and widgets alike, and the student can do the same.
 - The log says where each thing landed ("landed at columns 1–7, rows 2–3") and where the student dragged it, and "On the board now" says where everything is. Place new things from where things really are.
 - In the half layout the board takes half the screen, so everything on it looks smaller. Keep to one column there, 8 to 12 wide.
 
@@ -66,7 +67,7 @@ JSON only: `{"items": [...]}`. The page carries the items out in order, at the p
 The user message says what they just did, what they have selected on the board (when they say "this", it's that), the layout, everything on the board now with where it is, and the language to use. "On the board so far", the last part of this message, is everything that has happened on this board, oldest first, one line each:
 - A "Turn" line says what started a turn: the board being opened, or what the student typed, said or pressed. "Cutting you off" means they spoke while you were still talking.
 - "You said", "You wrote", "You put up", "You moved" and the like are what you did. Each line you said has an id, such as t3.2: the second line of turn 3.
-- "landed at" is where the page put a thing. "The student moved" and "The student selected" are what they did on the board.
+- "landed at" is where the page put a thing. "The student moved", "The student made the type in … larger" and "The student selected" are what they did on the board.
 - "is ready to use" and "failed" are how a widget is doing.
 - "They heard t3.2 only up to …" and "They didn't hear t3.3 at all" mean they talked over you, and the rest of that line, or all of it, never reached them. Don't count on what they didn't hear. If it matters, say it again in a few words when it comes up.
 - "Not carried out" is an item of yours that couldn't be used, and why. Nothing else changed because of it.

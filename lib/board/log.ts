@@ -4,7 +4,7 @@
 import { eq, sql } from "drizzle-orm";
 import { boards, db } from "../db";
 import { oneLine } from "../prompts/build";
-import type { BoardEvent, BoardLayout, BoardTurn, Place, Rect, SaidLine, StreamItem, WidgetSpec } from "./types";
+import type { BoardEvent, BoardLayout, BoardTurn, Place, Rect, SaidLine, StreamItem, TextSize, WidgetSpec } from "./types";
 
 /** SQLite does the joining, so lines written at the same moment both get in, in the order they were written. */
 export function appendLog(boardId: string, ...lines: (string | null)[]) {
@@ -51,6 +51,8 @@ export function inputLine(turn: number, { source, text, cut }: BoardTurn["input"
   return `- Turn ${turn}. The student ${did}${cut ? ", cutting you off while you were still talking" : ""}.\n`;
 }
 
+const SIZE_TEXT: Record<TextSize, string> = { s: "small", m: "its own size", l: "large", xl: "extra large" };
+
 /** What he did. */
 export function itemLine(item: StreamItem): string {
   switch (item.type) {
@@ -62,6 +64,8 @@ export function itemLine(item: StreamItem): string {
       return `- You put up ${item.id}, ${placeText(item.place)}: ${widgetText(item.widget)}\n`;
     case "move":
       return `- You moved ${item.id}: ${placeText(item.place)}.\n`;
+    case "size":
+      return `- You made the type in ${item.id} ${SIZE_TEXT[item.size]}.\n`;
     case "remove":
       return `- You took ${item.id} off the board.\n`;
     case "layout":
@@ -111,6 +115,8 @@ export function eventLine(e: Exclude<BoardEvent, { type: "heard" }>): string {
       return `- ${e.id} landed at ${rectText(e.rect)}.\n`;
     case "moved":
       return `- The student moved ${e.id} to ${rectText(e.rect)}.\n`;
+    case "sized":
+      return `- The student made the type in ${e.id} ${SIZE_TEXT[e.size]}.\n`;
     case "selected":
       return e.id ? `- The student selected ${e.id}${e.text?.trim() ? `: ${quote(e.text, 200)}` : ""}.\n` : "- The student selected nothing any more.\n";
     case "widget":

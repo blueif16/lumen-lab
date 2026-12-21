@@ -136,6 +136,11 @@ export function saveItem(boardId: string, item: StreamItem) {
       if (there) db.update(boardThings).set({ item: { ...there.item, place: item.place }, rect: null, updatedAt: now }).where(thing(item.id)).run();
       break;
     }
+    case "size": {
+      const there = thingOn(boardId, item.id);
+      if (there) db.update(boardThings).set({ item: { ...there.item, size: item.size }, updatedAt: now }).where(thing(item.id)).run();
+      break;
+    }
     case "remove":
       db.update(boardThings).set({ removed: 1, updatedAt: now }).where(thing(item.id)).run();
       break;
@@ -166,6 +171,13 @@ export function applyEvents(boardId: string, events: BoardEvent[]) {
       case "moved": {
         if (!thingOn(boardId, e.id)) continue;
         db.update(boardThings).set({ rect: e.rect, updatedAt: now }).where(and(eq(boardThings.boardId, boardId), eq(boardThings.id, e.id))).run();
+        appendLog(boardId, eventLine(e));
+        break;
+      }
+      case "sized": {
+        const there = thingOn(boardId, e.id);
+        if (!there) continue;
+        db.update(boardThings).set({ item: { ...there.item, size: e.size }, updatedAt: now }).where(and(eq(boardThings.boardId, boardId), eq(boardThings.id, e.id))).run();
         appendLog(boardId, eventLine(e));
         break;
       }

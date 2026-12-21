@@ -131,8 +131,14 @@ const write = z.object({
   /** How big the text is, from small to extra large; left out: the kind's own size. The student can change it too. */
   size: z.enum(TEXT_SIZES).optional(),
 });
-const widget = z.object({ type: z.literal("widget"), id: itemId, place: placeSchema, widget: widgetSpecSchema });
+const widget = z.object({
+  type: z.literal("widget"), id: itemId, place: placeSchema, widget: widgetSpecSchema,
+  /** The size of the type inside it, as for text; left out: the widget's own. */
+  size: z.enum(TEXT_SIZES).optional(),
+});
 const move = z.object({ type: z.literal("move"), id: itemId, place: placeSchema });
+/** Every thing has one outside: a place (move), and a size of its type (this), for text and widgets alike. */
+const size = z.object({ type: z.literal("size"), id: itemId, size: z.enum(TEXT_SIZES) });
 const remove = z.object({ type: z.literal("remove"), id: itemId });
 /** The same as the student's buttons. */
 const layout = z.object({ type: z.literal("layout"), layout: z.enum(LAYOUTS) });
@@ -157,7 +163,7 @@ const job = z.object({
 const set = z.object({ type: z.literal("set"), id: itemId, values: z.record(z.string(), stateValueSchema) });
 const call = z.object({ type: z.literal("call"), id: itemId, action: z.string().trim().min(1).max(40) });
 
-export const boardItemSchema = z.discriminatedUnion("type", [say, write, widget, move, remove, layout, returnItem, save, focus, job, set, call]);
+export const boardItemSchema = z.discriminatedUnion("type", [say, write, widget, move, size, remove, layout, returnItem, save, focus, job, set, call]);
 export type WrittenItem = z.infer<typeof boardItemSchema>;
 export type ItemType = WrittenItem["type"];
 
@@ -166,7 +172,7 @@ export type ItemType = WrittenItem["type"];
  * and `job` are both offered once jobs work, and his instructions say which to use (code-heavy widgets go to a job; the rest
  * he makes himself). `set` and `call` join once widgets have state (lane `interface`).
  */
-export const BOARD_ITEMS: readonly ItemType[] = ["say", "write", "widget", "move", "remove", "layout", "return", "save", "focus"];
+export const BOARD_ITEMS: readonly ItemType[] = ["say", "write", "widget", "move", "size", "remove", "layout", "return", "save", "focus"];
 /** The things that stay on the board. */
 export type Thing = Extract<WrittenItem, { type: "write" | "widget" }>;
 
@@ -222,6 +228,8 @@ export const boardEventSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("moved"), id: itemId, rect: z.object({ col: z.number().int(), row: z.number().int(), w: z.number().int(), h: z.number().int() }) }),
   /** What they selected: a thing, and the words if they selected text. null: nothing any more. */
   z.object({ type: z.literal("selected"), id: itemId.nullable(), text: z.string().max(2000).nullable() }),
+  /** They made a thing's type bigger or smaller. */
+  z.object({ type: z.literal("sized"), id: itemId, size: z.enum(TEXT_SIZES) }),
   z.object({ type: z.literal("widget"), id: itemId, state: z.enum(["ready", "failed"]), error: z.string().max(300).nullable() }),
   /** How much of a spoken line they heard before it ended or was cut. */
   z.object({ type: z.literal("heard"), sayId: z.string().max(20), words: z.union([z.number().int().min(0), z.literal("all")]) }),
