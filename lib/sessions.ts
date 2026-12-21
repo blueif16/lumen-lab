@@ -9,7 +9,7 @@ import { callModel } from "./fireworks";
 import { newId } from "./ids";
 import { getPack, latestPack } from "./ingest/pack";
 import { childLabel } from "./labels";
-import { getPrefs } from "./prefs";
+import { getPrefs, learningOf } from "./prefs";
 import { buildSystem } from "./prompts/build";
 import type { Answer, ApiError, SavedAsk, SessionView, TemplateName, TreeNode } from "./types";
 
@@ -148,8 +148,12 @@ export function updateNode(id: string, set: Partial<NodeRow>): TreeNode {
 }
 
 export const affinityKey = (s: SessionRow, n = s.cacheKey) => `${s.courseId}:${s.id}${n ? `:${n}` : ""}`;
+/**
+ * Every role's system prompt in a session: the lesson, answers, slides, boards and their jobs. Built again for every call, so
+ * a change in how the owner likes to learn counts from the next one.
+ */
 export const systemFor = (s: SessionRow) =>
-  buildSystem({ sessionId: s.id, courseId: s.courseId, packVersion: s.packVersion, p2: s.p2 });
+  buildSystem({ sessionId: s.id, courseId: s.courseId, packVersion: s.packVersion, p2: s.p2, learning: learningOf(s.ownerId) });
 
 /** SQLite does the joining, so two agents that finish together both get their line in. */
 export function appendPath(sessionId: string, line: string) {

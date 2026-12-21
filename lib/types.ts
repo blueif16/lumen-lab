@@ -1,6 +1,7 @@
 // The shared contract. Every module imports its shapes from here.
 // Change this file only by agreement: ingestion, orchestrator, deck and frame all depend on it.
 import { z } from "zod";
+import type { Learning } from "./learning";
 import { DEFAULT_VOICE, VOICE_IDS } from "./voices";
 
 /* ---------- geometry ---------- */
@@ -507,7 +508,13 @@ export const prefsSchema = z.object({
    */
   wishes: z.string().max(4000).optional(),
 });
-export type Prefs = z.infer<typeof prefsSchema>;
+export type Prefs = z.infer<typeof prefsSchema> & {
+  /**
+   * How they like to learn: the pace, pictures or not, and the kinds of thing they like (lib/learning.ts, which also has the
+   * schema PUT /api/prefs checks it with). Missing until they set it: then it's DEFAULT_LEARNING.
+   */
+  learning?: Learning;
+};
 export const DEFAULT_PREFS: Prefs = { teaching: true, off: [] };
 
 /* ---------- slide frame (iframe) ---------- */

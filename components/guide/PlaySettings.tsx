@@ -9,8 +9,8 @@ import { VOICE_IDS, voiceIdOf, type VoiceId } from "@/lib/voices";
 
 const text = copy.play;
 
-/** One of a few, side by side. The one chosen is filled in ink, like a switch that's on. */
-function Choice<T extends string>({ label, shown = true, value, options, names, onPick }: { label: string; shown?: boolean; value: T; options: T[]; names: Record<T, string>; onPick: (v: T) => void }) {
+/** One of a few, side by side. The one chosen is filled in ink, like a switch that's on. Learning.tsx uses it too. */
+export function Choice<T extends string>({ label, shown = true, value, options, names, onPick }: { label: string; shown?: boolean; value: T; options: T[]; names: Record<T, string>; onPick: (v: T) => void }) {
   const id = useId();
   return (
     <div role="radiogroup" aria-labelledby={id} className="grid gap-1 px-2">

@@ -57,6 +57,21 @@ export const words = {
   wishes: "How I should teach you",
   wishesHint: "For example: go slowly, use more games, or just talk to me.",
   wishesAbout: "I read this before every lesson and every answer. My own notes about you go here too, and you can change them.",
+  /** Also in the settings: how they like to learn (lib/learning.ts). */
+  learning: "What helps you learn",
+  learningAbout: "I lean towards what you pick here, and I'll still do anything you ask for.",
+  paceLabel: "How fast we go",
+  paces: { slower: "Slower", normal: "Normal", faster: "Faster" },
+  paceAbout: { slower: "Smaller steps, and I check more often that you're with me.", normal: "", faster: "Bigger steps, and fewer checks." },
+  visualLabel: "Do pictures help you most?",
+  visual: { yes: "Yes", no: "No" },
+  visualAbout: "Then I draw more, and put up more pictures and labs.",
+  kindsLabel: "What you like to learn with",
+  kindsAbout: "I pick from the ticked ones first.",
+  /** The group of the widgets, beside the formats' groups. */
+  onBoard: "On a board",
+  /** On a kind that can't be made because its format is switched off. */
+  kindOff: (switches: string) => `Switched off under ${switches}`,
   /** Beside copy.kind, copy.marker and copy.companion. */
   kindShow: "Shown on the slide",
   markerShown: "The companion can show you",

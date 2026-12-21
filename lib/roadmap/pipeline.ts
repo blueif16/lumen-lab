@@ -10,6 +10,7 @@ import { copy } from "../copy";
 import { db, maps, mapUnits, slides } from "../db";
 import { withBrowser } from "../ingest/browser";
 import { addUploads, resumeIngestion } from "../ingest/pipeline";
+import { courseLearning } from "../prefs";
 import { findMaterial } from "./material";
 import { MapError, makePlan, readBrief } from "./plan";
 import { makeUnitSlides, unitDir } from "./slides";
@@ -95,7 +96,7 @@ async function planMap(courseId: string) {
       setMap(courseId, { material });
     }
     setMap(courseId, { progress: { done: 0.5, note: copy.maps.notes.planning } });
-    const plan = await makePlan({ topic: map.topic, brief, articles: material, firstUnit: entry?.topics ?? null, affinityKey: key });
+    const plan = await makePlan({ topic: map.topic, brief, articles: material, firstUnit: entry?.topics ?? null, affinityKey: key, learning: courseLearning(courseId) });
     const now = Date.now();
     // Unit 1 starts in the same step, so a restart can't leave a plan with nothing being made.
     db.transaction((tx) => {
@@ -144,7 +145,11 @@ async function makeUnit(courseId: string, n: number) {
   if (!map?.brief || !unit || (unit.phase !== "making" && unit.phase !== "importing")) return;
   const started = performance.now();
   try {
-    const ctx = { courseId, brief: map.brief, articles: map.material ?? [], units: rows.map(({ n, title, about, sections }) => ({ n, title, about, sections })) };
+    const ctx = {
+      courseId, brief: map.brief, articles: map.material ?? [], units: rows.map(({ n, title, about, sections }) => ({ n, title, about, sections })),
+      // As they are when this unit is made: a unit made later follows what they've set by then.
+      learning: courseLearning(courseId),
+    };
     const total = unit.sections.length;
     const files = await withBrowser((browser) => makeUnitSlides(browser, ctx, unit, (done, _, next) => {
       setUnit(courseId, n, { progress: { done: (0.7 * done) / total, note: next ? copy.maps.notes.writing(done + 1, total, next.title) : copy.maps.notes.importing } });
