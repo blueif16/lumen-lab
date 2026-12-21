@@ -1,13 +1,12 @@
-// The pictures we keep: one row each in `images`, the bytes under DATA_DIR/images/<id>.webp. Whose a picture is follows its
+// The pictures we keep: one row each in `images`, the bytes in our storage at images/<id>.webp. Whose a picture is follows its
 // study session, as for boards (lib/board/store.ts). Since Dec 20 only generated pictures are kept: a web one is its address.
-import fs from "node:fs";
-import path from "node:path";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { customAlphabet } from "nanoid";
 import sharp from "sharp";
 import { canSee, type OwnerId } from "../account/owner";
-import { DATA_DIR, db, first, images, sessions } from "../db";
+import { db, first, images, sessions } from "../db";
 import { HttpError } from "../sessions";
+import { storage } from "../storage";
 import { IMAGE_LIMITS } from "./schema";
 import { ImageError } from "./service";
 
@@ -19,8 +18,9 @@ export type ImageRow = typeof images.$inferSelect;
 const make = customAlphabet("0123456789abcdefghijkmnpqrstuvwxyz", 12);
 export const newImageId = () => `img_${make()}`;
 
-const FOLDER = () => path.join(DATA_DIR, "images");
-export const fileOf = (id: string) => path.join(FOLDER(), `${id}.webp`);
+/** Where a picture's bytes are kept (lib/storage), as its row's `file` says. */
+export const imageKey = (id: string) => `images/${id}.webp`;
+const KEY = /^images\/img_[0-9a-z]{12}\.webp$/;
 
 export const findImage = async (id: string): Promise<ImageRow | undefined> => first(db.select().from(images).where(eq(images.id, id)).limit(1));
 
@@ -79,22 +79,21 @@ export async function savePicture(id: string, input: Buffer): Promise<{ file: st
   } catch {
     throw new ImageError("fetch", "What came back wasn't a picture we can read.");
   }
-  const full = fileOf(id);
-  fs.mkdirSync(path.dirname(full), { recursive: true });
-  const tmp = `${full}.${process.pid}.tmp`;
-  fs.writeFileSync(tmp, out.data);
-  fs.renameSync(tmp, full);
-  return { file: path.relative(DATA_DIR, full), bytes: out.info.size, width: out.info.width, height: out.info.height };
+  const key = imageKey(id);
+  await storage().put(key, out.data, { type: "image/webp" });
+  return { file: key, bytes: out.info.size, width: out.info.width, height: out.info.height };
 }
 
 const NO_IMAGE = "This picture doesn't exist.";
 
-/** A ready picture `who` may see: its study session is theirs. Anything else is a 404, as for boards. */
-export async function ownImage(id: string, who: OwnerId): Promise<{ row: ImageRow; file: string }> {
+/**
+ * A ready picture `who` may see: its study session is theirs. Anything else is a 404, as for boards. `key` is where its bytes
+ * are kept; whether they are still there is the reader's to find out.
+ */
+export async function ownImage(id: string, who: OwnerId): Promise<{ row: ImageRow; key: string }> {
   const row = /^img_[0-9a-z]{12}$/.test(id) ? await findImage(id) : undefined;
   const session = row && await first(db.select({ ownerId: sessions.ownerId }).from(sessions).where(eq(sessions.id, row.sessionId)).limit(1));
   if (!row || !session || !canSee(session.ownerId, who) || row.status !== "ready" || !row.file) throw new HttpError(404, NO_IMAGE);
-  const file = path.resolve(DATA_DIR, row.file);
-  if (!file.startsWith(FOLDER() + path.sep) || !fs.existsSync(file)) throw new HttpError(404, NO_IMAGE);
-  return { row, file };
+  if (!KEY.test(row.file)) throw new HttpError(404, NO_IMAGE);
+  return { row, key: row.file };
 }

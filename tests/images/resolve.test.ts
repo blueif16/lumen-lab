@@ -13,7 +13,8 @@ process.env.SHYFAI_API_KEY = "test-key-never-shown";
 const { db, images, sessions } = await import("@/lib/db");
 const { resolveImage, ImageError } = await import("@/lib/images/resolve");
 const { imageDeps } = await import("@/lib/images/service");
-const { IMAGE_LIMITS, fileOf } = await import("@/lib/images/store");
+const { IMAGE_LIMITS, imageKey } = await import("@/lib/images/store");
+const { storage } = await import("@/lib/storage");
 const { COOKIE, newToken } = await import("@/lib/account/cookie");
 const { personFor } = await import("@/lib/account/people");
 const route = await import("@/app/api/images/[id]/route");
@@ -60,7 +61,7 @@ describe("a generated picture", () => {
     const data = out.data as { asset: string; width: number; height: number; prompt: string };
     expect(data.asset).toMatch(/^img_[0-9a-z]{12}$/);
     expect([data.width, data.height]).toEqual([160, 90]);
-    expect(fs.existsSync(fileOf(data.asset))).toBe(true);
+    expect(await storage().stat(imageKey(data.asset))).not.toBeNull();
     expect(stages).toEqual(["generating", "saving"]);
     const [post] = posts(calls);
     expect(post.url).toBe("https://agent3.shyfai.cn/v1/images/generations");

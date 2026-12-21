@@ -7,7 +7,7 @@ import { DEV_BOARD, DEV_SESSION, ensureDevSession, GENERATED, WEB } from "../../
 import type { WidgetSpec } from "../../lib/board/types";
 import { db, images } from "../../lib/db";
 import { resolveImage } from "../../lib/images/resolve";
-import { fileOf } from "../../lib/images/store";
+import { imageKey } from "../../lib/images/store";
 import { findOnWeb } from "../../lib/images/web";
 
 const only = process.argv[2] || "web";
@@ -38,7 +38,7 @@ async function one(spec: WidgetSpec): Promise<string[]> {
     if (d.source === "web") out.push(`  resolveImage ${Date.now() - s2} ms -> url ${d.url}  link ${d.link ?? "-"}`);
     else {
       const row = (await db.select().from(images).where(eq(images.id, d.asset!)).limit(1))[0]!;
-      out.push(`  ${row.id} ${row.model} made in ${(row.ms ?? 0) / 1000}s, ${row.width}x${row.height}, ${Math.round((row.bytes ?? 0) / 1024)} KB, ${fileOf(row.id)}`);
+      out.push(`  ${row.id} ${row.model} made in ${(row.ms ?? 0) / 1000}s, ${row.width}x${row.height}, ${Math.round((row.bytes ?? 0) / 1024)} KB, ${imageKey(row.id)}`);
     }
   } catch (e) {
     out.push(`  FAILED after ${Date.now() - start} ms: ${(e as Error).message}`);
