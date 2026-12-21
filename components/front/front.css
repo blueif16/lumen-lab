@@ -98,6 +98,8 @@
 .front .f-prim-body { display: block; width: 100%; height: 100%; }
 .front .f-prim-body[data-kind="circle"] { border-radius: 50%; }
 .front .f-prim-body[data-kind="pill"] { border-radius: 999px; }
+.front .f-prim-body[data-kind="stand"] { border-radius: 999px; }
+.front .f-prim-body[data-kind="dome"] { border-radius: 999px 999px 0 0; }
 .front .f-prim-body[data-kind="square"] { border-radius: 24%; }
 .front .f-prim-body[data-kind="ring"] { border-radius: 50%; }
 /* Only where the sides have room. */
