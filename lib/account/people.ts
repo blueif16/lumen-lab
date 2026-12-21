@@ -2,7 +2,8 @@
 //
 // Every browser has a token in its cookie (lib/account/cookie.ts). The first time a token is seen, a guest is made for it,
 // so there is always someone. Signing up turns that guest into an account and keeps everything it made. Signing in from a
-// guest moves what the guest made to the account. Both give the browser a new token.
+// guest moves what the guest made to the account. Both give the browser a new token. Signing in with Google does whichever
+// of the two fits (signInWithGoogle, at the end).
 import { createHash, randomInt } from "node:crypto";
 import { and, eq, isNull } from "drizzle-orm";
 import { courses, db, logins, maps, sessions, shelf, users } from "../db";
@@ -11,6 +12,7 @@ import { newId } from "../ids";
 import { movePrefs } from "../prefs";
 import { checkPassword, hashPassword } from "./password";
 import { newToken } from "./cookie";
+import type { GoogleProfile } from "./google";
 import type { OwnerId } from "./owner";
 import type { Avatar, Me } from "./types";
 
@@ -113,6 +115,46 @@ function moveAll(from: OwnerId, to: string): Moved {
 export type SignUp = { name: string; email: string; password: string };
 export type Outcome = { person: Person; token: string; moved?: Moved; claimed?: Moved };
 
+/** What makes a person an account. `picture` goes into the avatar. */
+type AccountFields = { name: string | null; email: string | null; passwordHash: string | null; googleSub?: string; picture?: string | null };
+
+/**
+ * The guest on this browser becomes an account and keeps everything it made; someone signed in to an account gets a new,
+ * empty one. The first account on this install also takes the install's own rows (see `moveAll`). Call it inside a
+ * transaction.
+ */
+function become({ picture, ...fields }: AccountFields, token: string | null, now: number): Outcome {
+  const isFirst = !db.select({ id: users.id }).from(users).where(eq(users.guest, false)).limit(1).get();
+  const current = token ? findPerson(token, now) : null;
+  const account = { ...fields, guest: false };
+  let person: Person;
+  if (current?.guest) {
+    person = db.update(users).set({ ...account, ...(picture && { avatar: { ...current.avatar, picture } }) }).where(eq(users.id, current.id)).returning().get();
+  } else {
+    const avatar: Avatar = { color: AVATAR_COLORS[randomInt(AVATAR_COLORS.length)], preset: null, ...(picture && { picture }) };
+    person = db.insert(users).values({ id: newId("u"), avatar, createdAt: now, ...account }).returning().get();
+  }
+  if (token) db.delete(logins).where(eq(logins.tokenHash, hashOf(token))).run();
+  const claimed = isFirst ? moveAll(null, person.id) : undefined;
+  return { person, token: addLogin(person.id, now), ...(claimed && { claimed }) };
+}
+
+/**
+ * Signs this browser in to `found`. A guest that was here gives it everything it made, and goes. Someone signed in to
+ * another account just switches; nothing moves between two accounts. Call it inside a transaction.
+ */
+function enter(found: Person, token: string | null, now: number): Outcome {
+  const current = token ? findPerson(token, now) : null;
+  let moved: Moved | undefined;
+  if (current?.guest && current.id !== found.id) {
+    moved = moveAll(current.id, found.id);
+    db.delete(logins).where(eq(logins.userId, current.id)).run();
+    db.delete(users).where(eq(users.id, current.id)).run();
+  }
+  if (token) db.delete(logins).where(eq(logins.tokenHash, hashOf(token))).run();
+  return { person: found, token: addLogin(found.id, now), ...(moved && { moved }) };
+}
+
 /**
  * Turns the guest on this browser into an account, keeping everything it made. Someone already signed in to an account
  * gets a new, empty one. The first account on this install also takes the install's own rows (see `moveAll`).
@@ -122,19 +164,7 @@ export async function signUp({ name, email, password }: SignUp, token: string | 
   const address = normalEmail(email);
   return db.transaction(() => {
     if (db.select({ id: users.id }).from(users).where(eq(users.email, address)).get()) return "taken" as const;
-    const first = !db.select({ id: users.id }).from(users).where(eq(users.guest, false)).limit(1).get();
-    const current = token ? findPerson(token, now) : null;
-    const account = { name: name.trim(), email: address, passwordHash, guest: false };
-    let person: Person;
-    if (current?.guest) {
-      person = db.update(users).set(account).where(eq(users.id, current.id)).returning().get();
-    } else {
-      const avatar: Avatar = { color: AVATAR_COLORS[randomInt(AVATAR_COLORS.length)], preset: null };
-      person = db.insert(users).values({ id: newId("u"), avatar, createdAt: now, ...account }).returning().get();
-    }
-    if (token) db.delete(logins).where(eq(logins.tokenHash, hashOf(token))).run();
-    const claimed = first ? moveAll(null, person.id) : undefined;
-    return { person, token: addLogin(person.id, now), ...(claimed && { claimed }) };
+    return become({ name: name.trim(), email: address, passwordHash }, token, now);
   }, { behavior: "immediate" });
 }
 
@@ -161,17 +191,7 @@ export async function signIn(email: string, password: string, token: string | nu
   const found = db.select().from(users).where(and(eq(users.email, address), eq(users.guest, false))).get();
   if (!(await checkPassword(password, found?.passwordHash ?? null)) || !found) return "wrong";
   tries.delete(address);
-  return db.transaction(() => {
-    const current = token ? findPerson(token, now) : null;
-    let moved: Moved | undefined;
-    if (current?.guest && current.id !== found.id) {
-      moved = moveAll(current.id, found.id);
-      db.delete(logins).where(eq(logins.userId, current.id)).run();
-      db.delete(users).where(eq(users.id, current.id)).run();
-    }
-    if (token) db.delete(logins).where(eq(logins.tokenHash, hashOf(token))).run();
-    return { person: found, token: addLogin(found.id, now), ...(moved && { moved }) };
-  }, { behavior: "immediate" });
+  return db.transaction(() => enter(found, token, now), { behavior: "immediate" });
 }
 
 /**
@@ -186,7 +206,37 @@ export function signOut(token: string | null, now = Date.now()): { person: Perso
 }
 
 export function updatePerson(id: string, change: { name?: string | null; avatar?: Avatar }): Person {
-  const set = { ...(change.name !== undefined && { name: change.name?.trim() || null }), ...(change.avatar && { avatar: change.avatar }) };
+  // A new colour keeps their Google picture: the pages can't set or drop one (http.ts lets only colour and preset through).
+  const picture = change.avatar && db.select({ avatar: users.avatar }).from(users).where(eq(users.id, id)).get()?.avatar.picture;
+  const avatar = change.avatar && { ...change.avatar, ...(picture && { picture }) };
+  const set = { ...(change.name !== undefined && { name: change.name?.trim() || null }), ...(avatar && { avatar }) };
   if (!Object.keys(set).length) return db.select().from(users).where(eq(users.id, id)).get()!;
   return db.update(users).set(set).where(eq(users.id, id)).returning().get();
+}
+
+/* ---------- signing in with Google (./google.ts) ---------- */
+
+/**
+ * Signs this browser in with what a checked Google ID token says. The account with their Google id is signed in to; failing
+ * that, the account with the same email, if Google has verified it, which is linked to their Google id from now on. Either
+ * way a guest on this browser gives the account what it made, as signIn does. With no such account, the guest here becomes
+ * one, named from Google with their Google picture, and keeps what it made, as signUp does. "conflict": the email's account
+ * is linked to another Google account already.
+ *
+ * Linking by email ends the account's password. Nobody checked the address when the password was set, so someone else may
+ * have signed up with it to wait for its owner; Google's verified email shows that this is the owner.
+ */
+export async function signInWithGoogle(g: GoogleProfile, token: string | null, now = Date.now()): Promise<Outcome | "conflict"> {
+  const email = g.email && g.emailVerified ? normalEmail(g.email) : null;
+  return db.transaction(() => {
+    const linked = db.select().from(users).where(eq(users.googleSub, g.sub)).get();
+    if (linked) return enter(linked, token, now);
+    const sameEmail = email ? db.select().from(users).where(and(eq(users.email, email), eq(users.guest, false))).get() : undefined;
+    if (sameEmail?.googleSub) return "conflict" as const;
+    if (sameEmail) {
+      const avatar = sameEmail.avatar.picture || !g.picture ? sameEmail.avatar : { ...sameEmail.avatar, picture: g.picture };
+      return enter(db.update(users).set({ googleSub: g.sub, passwordHash: null, avatar }).where(eq(users.id, sameEmail.id)).returning().get(), token, now);
+    }
+    return become({ name: g.name ?? email?.split("@")[0] ?? null, email, passwordHash: null, googleSub: g.sub, picture: g.picture }, token, now);
+  }, { behavior: "immediate" });
 }

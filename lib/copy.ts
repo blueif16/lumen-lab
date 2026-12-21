@@ -86,6 +86,10 @@ export const copy = {
     signUp: "Sign up",
     signIn: "Sign in",
     signOut: "Sign out",
+    google: "Continue with Google",
+    /** Between the Google button and the email form. */
+    or: "or with your email",
+    googleFailed: "Signing in with Google didn't work. Try again.",
     haveAccount: "I have an account",
     newHere: "I'm new here",
     name: "Your name",

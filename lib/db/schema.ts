@@ -182,8 +182,10 @@ export const users = sqliteTable(
     avatar: text("avatar", { mode: "json" }).$type<Avatar>().notNull(),
     guest: integer("guest", { mode: "boolean" }).notNull().default(true),
     createdAt: integer("created_at").notNull(),
+    /** Google's id for them (the ID token's `sub`) once they have signed in with Google (lib/account/google.ts). */
+    googleSub: text("google_sub"),
   },
-  (t) => [uniqueIndex("users_email").on(t.email)],
+  (t) => [uniqueIndex("users_email").on(t.email), uniqueIndex("users_google_sub").on(t.googleSub)],
 );
 
 /** Who is signed in where: one row per browser. Its cookie holds a random token, and only the token's SHA-256 is kept here. */

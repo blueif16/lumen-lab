@@ -5,6 +5,7 @@
 //   POST  /api/account/signup { name, email, password } → Me | 400 or 409 ApiError
 //   POST  /api/account/signin { email, password }       → Me | 401 ApiError
 //   POST  /api/account/signout                          → 204 (a new guest after)
+//   GET   /api/account/google?back=/path                → to Google, then back to /path signed in (or ?signin=failed)
 //   PATCH /api/me { name?, avatar? }                    → Me
 
 export interface Avatar {
@@ -12,6 +13,11 @@ export interface Avatar {
   color: string;
   /** A preset picture, later: there will be a few to choose from. null: the colour with their initial. */
   preset: string | null;
+  /**
+   * Their Google picture (an https address), when they signed in with Google. Shown in place of the colour and initial,
+   * which stay underneath for when it doesn't load. Set only from Google, never through PATCH /api/me.
+   */
+  picture?: string | null;
 }
 
 export interface Me {

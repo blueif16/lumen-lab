@@ -185,8 +185,9 @@ export const users = lumen.table(
     avatar: json("avatar").$type<Avatar>().notNull(),
     guest: boolean("guest").notNull().default(true),
     createdAt: ms("created_at").notNull(),
+    googleSub: text("google_sub"),
   },
-  (t) => [uniqueIndex("users_email").on(t.email)],
+  (t) => [uniqueIndex("users_email").on(t.email), uniqueIndex("users_google_sub").on(t.googleSub)],
 );
 
 export const logins = lumen.table(
