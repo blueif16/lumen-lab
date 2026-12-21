@@ -23,7 +23,7 @@ export const TOO_MANY_TURNS = "At most 12 questions a minute on a board. Wait a 
 /* ---------- what the model is held to ---------- */
 
 /** Only the shape: the limits are checked when each item closes, so a long text is never cut off in the middle of a word. */
-function shapeOnly(schema: unknown): unknown {
+export function shapeOnly(schema: unknown): unknown {
   if (Array.isArray(schema)) return schema.map(shapeOnly);
   if (!schema || typeof schema !== "object") return schema;
   const LIMITS = new Set(["minLength", "maxLength", "pattern", "minimum", "maximum", "minItems", "maxItems", "propertyNames", "format"]);
@@ -47,7 +47,7 @@ export function readItem(raw: unknown, boardId: string): { item: WrittenItem; ch
   };
   const parsed = boardItemSchema.safeParse(raw);
   if (!parsed.success) return `${name(raw)}: ${parsed.error.issues.map((i) => `${i.path.join(".") || "it"} ${i.message}`).join("; ")}`;
-  if (!BOARD_ITEMS.includes(parsed.data.type)) return `${name(raw)}: there is no item "${parsed.data.type}" yet`;
+  if (!BOARD_ITEMS.includes(parsed.data.type)) return `${name(raw)}: "${parsed.data.type}" isn't an item you can write`;
   let item = parsed.data;
   const changed: string[] = [];
   const there = (id: string) => thingOn(boardId, id);
@@ -60,27 +60,48 @@ export function readItem(raw: unknown, boardId: string): { item: WrittenItem; ch
     }
     case "widget": {
       const check = checkWidget(item.widget);
-      if (!check.ok) return `widget ${item.id}: ${check.issues.join("; ")}`;
-      item = { ...item, widget: check.spec };
+      if (check.ok) {
+        item = { ...item, widget: check.spec };
+        break;
+      }
+      // A picture is only words to make it from; there is nothing a job could write better.
+      if (item.widget.kind === "image") return `widget ${item.id}: ${check.issues.join("; ")}`;
+      // Otherwise the turn has already said it's coming, so it mustn't simply vanish: a job writes it again, from what he
+      // wrote and what was wrong with it (in the real runs, 1 quiz of his in 4 was refused and nothing came up).
+      changed.push(`${item.id}: it couldn't be used as you wrote it (${check.issues.join("; ")}), so a job is writing it again from what you wrote`);
+      item = { type: "job", id: item.id, place: item.place, kind: item.widget.kind, title: item.widget.title, brief: rewriteBrief(item.widget.data, check.issues) };
       break;
     }
     case "move":
     case "size":
     case "remove":
-    case "save":
+    case "save": {
       // Every thing on the board can be saved, text and formulas as well as widgets (docs/design/widgets.md, "Decided").
-      if (!there(item.id)) return `${item.type} ${item.id}: there is no ${item.id} on the board`;
+      const thing = there(item.id);
+      if (!thing) return `${item.type} ${item.id}: there is no ${item.id} on the board`;
+      if (item.type === "save" && thing.item.type === "widget" && thing.job && !Object.keys(thing.item.widget.data).length) {
+        return `save ${item.id}: its job hasn't written it yet`;
+      }
       break;
+    }
     case "focus":
       if (item.id && !there(item.id)) return `focus ${item.id}: there is no ${item.id} on the board`;
       break;
   }
-  if (item.type === "write" || item.type === "widget" || item.type === "move") {
-    const fixed = fixPlace(item.place, item.id, item.type === "widget", there);
+  if (item.type === "write" || item.type === "widget" || item.type === "job" || item.type === "move") {
+    const fixed = fixPlace(item.place, item.id, item.type === "widget" || item.type === "job", there);
     if (fixed.why) changed.push(`${item.id}: ${fixed.why}`);
     item = { ...item, place: fixed.place };
   }
   return { item, changed };
+}
+
+/** The brief for a job that writes again a widget of his the check refused: what was wrong, then as much of it as fits. */
+export function rewriteBrief(data: unknown, issues: string[]): string {
+  const MAX = 800;
+  const head = `He wrote this himself and the check refused it: ${issues.join("; ")}. Keep what he wrote and fix only that. What he wrote: `.slice(0, MAX - 40);
+  const body = JSON.stringify(data) ?? "";
+  return head + (head.length + body.length <= MAX ? body : `${body.slice(0, MAX - head.length - 1)}…`);
 }
 
 /** A place the page can carry out as it is. Whatever had to change is said, so he can do it right the next time. */
@@ -179,11 +200,15 @@ async function runTurn(boardId: string, turn: number, input: BoardTurn["input"],
   });
   appendLog(boardId, inputLine(turn, input));
 
-  let seq = 0, says = 0, whole = false;
+  let seq = 0, says = 0, whole = false, written = 0;
+  // A mark is his to take up or not: a whole reply with nothing in it is his choice then, and not a reply that failed.
+  const quiet = () => input.source === "mark" && whole && !written;
   // A reply without a single usable item is asked for once more, because nobody has seen anything of it yet.
-  for (let attempt = 0; attempt < 2 && !seq; attempt++) {
+  for (let attempt = 0; attempt < 2 && !seq && !quiet(); attempt++) {
     const problems: string[] = [];
+    written = 0;
     const take = (raw: unknown) => {
+      written++;
       const read = readItem(raw, boardId);
       if (typeof read === "string") {
         appendLog(boardId, rejectedLine(read));
@@ -215,5 +240,5 @@ async function runTurn(boardId: string, turn: number, input: BoardTurn["input"],
     if (problems.length) console.error(`board ${boardId} turn ${turn}:`, problems.join(" | "));
   }
   if (!whole) appendLog(boardId, brokeOffLine(turn, seq > 0));
-  if (!seq) emit({ type: "error", message: TURN_FAILED });
+  if (!seq && !quiet()) emit({ type: "error", message: TURN_FAILED });
 }

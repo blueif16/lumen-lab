@@ -8,6 +8,7 @@ import { tokensOf, wordAt, type Timed } from "../lesson/timing";
 import type { Spoken, SpeechRequest } from "../types";
 import { DEFAULT_VOICE, voiceIdOf, type VoiceId } from "../voices";
 import { shownNodes, type SessionStore } from "./session-store";
+import { watchStall, type StallWatch } from "./stall";
 
 /* ---------- the student's choices, kept in this browser ---------- */
 
@@ -17,14 +18,15 @@ export type Speed = "slower" | "normal" | "faster";
 export interface PlayPrefs { play: boolean; pause: Pause; speed: Speed; voice: VoiceId }
 export const PAUSE_MS: Record<Pause, number> = { short: 500, normal: 1500, long: 3000 };
 export const SPEED: Record<Speed, number> = { slower: 0.85, normal: 1, faster: 1.2 };
-export const DEFAULT_PLAY: PlayPrefs = { play: false, pause: "normal", speed: "normal", voice: DEFAULT_VOICE };
+/** Play is on unless they turned it off: he talks, and he answers out loud (user, Dec 20: "The default should be him talking back to me"). */
+export const DEFAULT_PLAY: PlayPrefs = { play: true, pause: "normal", speed: "normal", voice: DEFAULT_VOICE };
 
 const PLAY_KEY = "learnease:play";
 export function readPlay(): PlayPrefs {
   try {
     const kept = JSON.parse(localStorage.getItem(PLAY_KEY) ?? "null") as Partial<PlayPrefs> | null;
     return {
-      play: kept?.play === true,
+      play: kept?.play !== false,
       pause: kept?.pause && kept.pause in PAUSE_MS ? kept.pause : DEFAULT_PLAY.pause,
       speed: kept?.speed && kept.speed in SPEED ? kept.speed : DEFAULT_PLAY.speed,
       voice: voiceIdOf(kept?.voice),
@@ -40,7 +42,35 @@ export function savePlay(prefs: PlayPrefs) {
 /* ---------- the voice of a line ---------- */
 
 /** One sentence of a line. url null: there's no recording, so its words come at reading pace. */
-interface Clip { url: string | null; from: number; words: Timed[]; duration: number }
+interface Clip {
+  url: string | null; from: number; words: Timed[]; duration: number;
+  /** How loud the recording is, 0 to 1, in steps of 1/LOUD_RATE s, once it has been read. The companion moves with it. */
+  loud?: Float32Array;
+}
+
+/** Steps per second of a clip's loudness. */
+const LOUD_RATE = 100;
+let reader: OfflineAudioContext | null = null;
+/**
+ * The loudness of a recording, read from its own bytes, so his mouth and the rings around him follow the real voice without
+ * routing the sound through Web Audio. Decibels map to 0–1 as (dB + 48) / 34, as in Freefall's buddy.
+ */
+async function loudnessOf(bytes: Uint8Array): Promise<Float32Array | undefined> {
+  if (typeof OfflineAudioContext === "undefined") return undefined;
+  reader ??= new OfflineAudioContext(1, 1, 44100);
+  const sound = await reader.decodeAudioData(bytes.slice().buffer);
+  const samples = sound.getChannelData(0);
+  const step = Math.max(1, Math.round(sound.sampleRate / LOUD_RATE));
+  const loud = new Float32Array(Math.ceil(samples.length / step));
+  for (let i = 0; i < loud.length; i++) {
+    let sum = 0;
+    const end = Math.min(samples.length, (i + 1) * step);
+    for (let j = i * step; j < end; j++) sum += samples[j] * samples[j];
+    const db = 20 * Math.log10(Math.sqrt(sum / Math.max(1, end - i * step)) || 1e-6);
+    loud[i] = Math.min(1, Math.max(0, (db + 48) / 34));
+  }
+  return loud;
+}
 interface Voice { clips: Clip[] }
 
 /** Stopping takes this long, so it doesn't click. */
@@ -77,6 +107,18 @@ function silentVoice(text: string): Voice {
   return { clips: [{ url: null, from: 0, words, duration: tokens.length * READ_S + TAIL_S }] };
 }
 
+/** The same sentences in words only, at reading pace: for a sound that froze, so where each sentence starts stays known. */
+function silentLike(voice: Voice): Voice {
+  const last = voice.clips.length - 1;
+  return {
+    clips: voice.clips.map((c, i) => ({
+      url: null, from: c.from,
+      words: c.words.map((_, k) => ({ start: k * READ_S, end: (k + 1) * READ_S })),
+      duration: c.words.length * READ_S + (i === last ? TAIL_S : 0),
+    })),
+  };
+}
+
 function voiceOf(spoken: Spoken, text: string): Voice {
   const total = tokensOf(text).length;
   const words = spoken.clips.reduce((n, c) => n + c.words.length, 0);
@@ -85,7 +127,10 @@ function voiceOf(spoken: Spoken, text: string): Voice {
   return {
     clips: spoken.clips.map((c) => {
       const bytes = Uint8Array.from(atob(c.audio), (ch) => ch.charCodeAt(0));
-      return { url: URL.createObjectURL(new Blob([bytes], { type: "audio/mpeg" })), from: c.from, words: c.words, duration: c.duration };
+      const clip: Clip = { url: URL.createObjectURL(new Blob([bytes], { type: "audio/mpeg" })), from: c.from, words: c.words, duration: c.duration };
+      // Until it's read, he moves with the beat of the words as before.
+      loudnessOf(bytes).then((loud) => { clip.loud = loud; }, () => {});
+      return clip;
     }),
   };
 }
@@ -110,6 +155,8 @@ export interface Speech {
   setSpeed(rate: number): void;
   /** What he's saying, or said a moment ago: a microphone may still hear it from the speakers. */
   saying(): string | null;
+  /** How loud his voice is right now, 0 to 1; undefined when it isn't known (no sound, or not read yet). */
+  level?(): number | undefined;
 }
 
 /** Play mode's own voice, which also takes the student's choice of voice. */
@@ -133,6 +180,8 @@ interface Playing {
   began: number;
   offset: number;
   timer: ReturnType<typeof setInterval> | null;
+  /** Notices a sound that says it plays while its clock stands still (lib/client/stall.ts). */
+  stall: StallWatch;
 }
 
 /** One line's voice, in one of the voices they can choose. */
@@ -236,8 +285,21 @@ export function createSpeech(store: SessionStore, sessionId: string, initialSpee
 
   /* playing */
 
+  /** The sound froze: the rest of the line in words only, from the next word, as for a voice that never came. */
+  function goQuiet(p: Playing) {
+    if (p.audio) release(p.audio);
+    if (p.ahead) release(p.ahead);
+    p.audio = p.ahead = null;
+    const from = p.voice!.clips[p.clip].from;
+    p.voice = silentLike(p.voice!);
+    p.began = performance.now();
+    p.offset = Math.max(0, state.word + 1 - from) * READ_S;
+    set({ speaking: false });
+  }
+
   function update(p: Playing) {
     if (now !== p || !p.voice) return;
+    if (p.audio && !p.audio.paused && p.stall.stalled(p.audio.currentTime, performance.now())) goQuiet(p);
     const clip = p.voice.clips[p.clip];
     const t = p.audio ? p.audio.currentTime : ((performance.now() - p.began) / 1000) * rate + p.offset;
     const at = wordAt(clip.words, t);
@@ -254,6 +316,7 @@ export function createSpeech(store: SessionStore, sessionId: string, initialSpee
     p.clip = i;
     p.began = performance.now();
     p.offset = 0;
+    p.stall = watchStall();
     const ready = p.ahead;
     if (clip.url && ready?.src === clip.url) p.audio = ready;
     else {
@@ -277,7 +340,7 @@ export function createSpeech(store: SessionStore, sessionId: string, initialSpee
 
   async function begin(line: Line, from: number) {
     const key = lineKey(line);
-    const p: Playing = { key, line, entry: null, from, voice: null, clip: -1, audio: null, ahead: null, began: 0, offset: 0, timer: null };
+    const p: Playing = { key, line, entry: null, from, voice: null, clip: -1, audio: null, ahead: null, began: 0, offset: 0, timer: null, stall: watchStall() };
     now = p;
     set({ key, word: from - 1, speaking: false });
     p.entry = urgent(line);
@@ -394,6 +457,12 @@ export function createSpeech(store: SessionStore, sessionId: string, initialSpee
     saying() {
       if (now?.voice && state.speaking) return now.line.text;
       return last && performance.now() - last.at < ECHO_MS ? last.text : null;
+    },
+    level() {
+      const audio = now?.audio;
+      if (!audio || audio.paused || !state.speaking) return 0;
+      const loud = now?.voice?.clips[now.clip]?.loud;
+      return loud ? loud[Math.min(loud.length - 1, Math.floor(audio.currentTime * LOUD_RATE))] : undefined;
     },
   };
 }

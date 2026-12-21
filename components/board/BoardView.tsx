@@ -13,6 +13,8 @@
 //   bigger or smaller (`sized`): apply both to the thing, as for `moved`. Until you do, the board shows them itself.
 // - His `size` is carried out by giving the thing's item the new size. Pass `focus` (his `focus`, or the student's "Open
 //   alone", which the board reports as `pressed` focus) and the board shows that thing alone, over itself.
+// - Things in `early` (widgets built ahead of his voice) are on the board unplaced: drawn unseen, as anything is while it is
+//   measured, in nobody's way, with their frame already running. Once they leave `early` they are placed like anything new.
 import {
   useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState,
   type KeyboardEvent, type PointerEvent, type ReactNode, type Ref,
@@ -56,6 +58,8 @@ export interface BoardViewProps {
   arriving?: readonly string[];
   /** The thing open alone, over the board (his `focus`, or the student's "Open alone"). Closing it reports `pressed` focus null. */
   focus?: string | null;
+  /** Widgets built ahead of his voice: not placed, so unseen and in nobody's way, until they leave this list. */
+  early?: readonly string[];
   onEvent: (e: BoardEvent) => void;
   onReturn: () => void;
   onLayout: (layout: BoardLayout) => void;
@@ -120,7 +124,7 @@ const ARROWS: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRigh
 const SCROLL_KEYS = new Set(["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "]);
 
 export function BoardView(props: BoardViewProps) {
-  const { board, things, layout, slide, speaking = null, pointing = null, tokens, arriving, focus = null, ref } = props;
+  const { board, things, layout, slide, speaking = null, pointing = null, tokens, arriving, focus = null, early, ref } = props;
   const scroller = useRef<HTMLDivElement>(null);
   const sheet = useRef<HTMLDivElement>(null);
   const [scale, setScale] = useState(0);
@@ -521,7 +525,7 @@ export function BoardView(props: BoardViewProps) {
   // the next one is placed below the real height of the one before.
   useLayoutEffect(() => {
     const L = live.current;
-    const todo = things.filter((t) => !rectNow(t, L.own));
+    const todo = things.filter((t) => !rectNow(t, L.own) && !early?.includes(t.id));
     if (!todo.length) return;
     const placed = placedOf(things, L.own);
     const next = new Map(L.own);
@@ -537,7 +541,7 @@ export function BoardView(props: BoardViewProps) {
     api.putOwn(next);
     events.forEach((e) => L.props.onEvent(e));
     api.followSoon(todo[todo.length - 1].id);
-  }, [things, own, api]);
+  }, [things, own, api, early]);
 
   // When a thing's type size changes, his or the student's: for a moment, its text growing is that change (see regrow).
   useLayoutEffect(() => {

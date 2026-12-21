@@ -1,10 +1,10 @@
-// resolveImage and GET /api/images/:id with a real database in a temp folder and no network: our image service and Commons
-// are fakes. The retries and the Idempotency-Key, the limits, asking twice, and who may see a picture.
+// resolveImage and GET /api/images/:id with a real database in a temp folder and no network: our image service and the web
+// search are fakes. The retries and the Idempotency-Key, the limits, asking twice, and who may see a picture.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import sharp from "sharp";
-import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { WidgetSpec } from "@/lib/board/types";
 
 process.env.LEARNEASE_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "learnease-images-"));
@@ -152,26 +152,56 @@ describe("the limits", () => {
 });
 
 describe("a web picture", () => {
-  it("keeps its credit with it", async () => {
-    session("s_web");
-    imageDeps.fetch = async (url) => {
-      if (url.startsWith("https://commons.wikimedia.org/")) {
-        return Response.json({ query: { pages: [{
-          title: "File:Marie Curie 1903.jpg", index: 1,
-          imageinfo: [{
-            url: "https://upload.wikimedia.org/a/b/Marie_Curie_1903.jpg", descriptionurl: "https://commons.wikimedia.org/wiki/File:Marie_Curie_1903.jpg",
-            mime: "image/jpeg", width: 1358, height: 1683,
-            extmetadata: { License: { value: "pd" }, LicenseShortName: { value: "Public domain" }, Artist: { value: "Nobel foundation" } },
-          }],
-        }] } });
-      }
-      return new Response(new Uint8Array(png), { headers: { "content-type": "image/png" } });
-    };
-    const out = await resolveImage({ kind: "image", title: "Marie Curie", data: { source: "web", query: "Marie Curie", alt: "Marie Curie in 1903." } }, { sessionId: "s_web", boardId: "b_w" });
-    expect(out.data).toMatchObject({
-      source: "web", query: "Marie Curie",
-      credit: { author: "Nobel foundation", licence: "Public domain", page: "https://commons.wikimedia.org/wiki/File:Marie_Curie_1903.jpg", file: "Marie Curie 1903.jpg" },
+  const ctx = { sessionId: "s_web", boardId: "b_w" };
+  const web = (data: Record<string, unknown>): WidgetSpec => ({ kind: "image", title: "Heart valves", data: { source: "web", alt: "The heart's four valves.", ...data } });
+  /** Exa, answering every search with the same pages, and every picture's address. */
+  const fakeExa = (results: unknown[]) => {
+    const asked: string[] = [];
+    vi.stubGlobal("fetch", async (url: string | URL, init: RequestInit) => {
+      // The pictures it found answer as pictures.
+      if (url.toString() !== "https://api.exa.ai/search") return new Response(null, { headers: { "content-type": "image/jpeg" } });
+      asked.push(`${url} ${JSON.parse(String(init.body)).query}`);
+      return Response.json({ results });
     });
+    return asked;
+  };
+  beforeAll(() => session("s_web"));
+  beforeEach(() => { vi.stubEnv("EXA_API_KEY", "exa-test-key"); });
+  afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
+
+  it("gets the address of what a search found, and its page, and keeps no copy", async () => {
+    const asked = fakeExa([{ title: "Heart valves: MedlinePlus Medical Encyclopedia Image", url: "https://medline.example/9380.htm", image: "https://medline.example/share_ency_3.jpg",
+      extras: { richImageLinks: [{ url: "https://medline.example/fullsize/9380.jpg", alt: "Heart valves" }] } }]);
+    const rows = db.select().from(images).all().length;
+    const stages: string[] = [];
+    const out = await resolveImage(web({ query: "heart valves" }), ctx, (p) => stages.push(`${p.source}:${p.stage}`));
+    expect(out.data).toEqual({ source: "web", query: "heart valves", alt: "The heart's four valves.", url: "https://medline.example/fullsize/9380.jpg", link: "https://medline.example/9380.htm" });
+    expect(stages).toEqual(["web:searching"]);
+    expect(asked).toEqual(["https://api.exa.ai/search heart valves"]);
+    expect(db.select().from(images).all().length).toBe(rows);
+    // The same words again: the same picture, with no search.
+    expect((await resolveImage(web({ query: "Heart Valves" }), ctx)).data).toMatchObject({ url: "https://medline.example/fullsize/9380.jpg" });
+    expect(asked).toHaveLength(1);
+  });
+
+  it("is ready as it is when he gives the address", async () => {
+    const asked = fakeExa([]);
+    const spec = web({ url: "https://openvla.github.io/static/images/openvla_model.jpg", link: "https://openvla.github.io/" });
+    expect(await resolveImage(spec, ctx)).toBe(spec);
+    expect(asked).toHaveLength(0);
+  });
+
+  it("says what to do when nothing fits, or when there is no key", async () => {
+    fakeExa([{ title: "A page", url: "https://a.example/", image: "https://a.example/logo.png" }]);
+    await expect(resolveImage(web({ query: "nothing usable here" }), ctx)).rejects.toMatchObject({ code: "no_match", message: expect.stringMatching(/Try other words/) });
+    vi.stubEnv("EXA_API_KEY", "");
+    await expect(resolveImage(web({ query: "no key on this server" }), ctx)).rejects.toMatchObject({ code: "config" });
+  });
+
+  it("searches again for a web picture saved before Dec 20, with its Commons credit", async () => {
+    fakeExa([{ title: "Marie Curie", url: "https://a.example/curie", image: "https://a.example/curie-1903.jpg" }]);
+    const old = web({ query: "Marie Curie portrait", asset: "img_abcdefghjk12", width: 10, height: 10, credit: { author: "x" } });
+    expect((await resolveImage(old, ctx)).data).toMatchObject({ url: "https://a.example/curie-1903.jpg", link: "https://a.example/curie" });
   });
 });
 

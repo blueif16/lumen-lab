@@ -40,9 +40,9 @@ export default async function Library() {
                     <Link href={`/library/${s.id}`} className="group block">
                       <span className="plate relative block aspect-[16/10] overflow-hidden rounded-[18px] ring-1 ring-navy/10 transition-[box-shadow,transform] duration-500 ease-[cubic-bezier(0.2,0.7,0.1,1)] group-hover:-translate-y-0.5 group-hover:shadow-[0_30px_60px_-30px_rgb(21_24_58/0.3)] group-hover:ring-navy/25">
                         {picture ? (
-                          // Our own picture, from our own route.
+                          // A generated picture from our own route; a web picture from its own address, as on the board.
                           // eslint-disable-next-line @next/next/no-img-element
-                          <img src={`/api/images/${picture.asset}`} alt={picture.alt} className="absolute inset-0 h-full w-full object-cover" />
+                          <img src={picture.source === "generated" ? `/api/images/${picture.asset}` : picture.url} alt={picture.alt} referrerPolicy="no-referrer" className="absolute inset-0 h-full w-full object-cover" />
                         ) : s.thing.type === "write" ? (
                           <span className="absolute inset-0 overflow-hidden bg-paper-raised px-6 py-5"><Preview thing={s.thing} /></span>
                         ) : (

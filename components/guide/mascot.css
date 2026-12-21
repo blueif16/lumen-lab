@@ -1,6 +1,0 @@
-/* Glance. Drop and Arrow move by themselves, in LiveMascot.tsx. */
-@keyframes mascot-look { 0%, 40% { transform: translateX(0); } 50%, 90% { transform: translateX(2.5px); } }
-.mascot-look { animation: mascot-look 2.6s ease-in-out infinite; }
-/* Looks at the student first, then at the thing. */
-@keyframes mascot-glance { from, 70% { transform: translate(2.6px, 3px); } }
-.mascot-glance { animation: mascot-glance 1.6s ease-in-out; }

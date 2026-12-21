@@ -1,5 +1,6 @@
-// A picture on the board (docs/design/widgets.md, "Images"): `{kind: "image", title, data}`. He writes what it must show; the
-// server makes it or finds it (lib/images/resolve.ts) and adds the asset. Both forms are checked here.
+// A picture on the board (docs/design/widgets.md, "Images"): `{kind: "image", title, data}`. A generated one: he writes what it
+// must show, the server makes it (lib/images/resolve.ts) and adds the asset. A web one: he gives its address, or a search the
+// server turns into an address; the browser shows it straight from there. Both forms are checked here.
 import { z } from "zod";
 
 /** The shapes a generated picture can have, and the size we ask the image service for. All fit the board at about 1 to 1.5k. */
@@ -22,10 +23,10 @@ export const LIMITS = {
 
 /**
  * Generated pictures are made sparingly (user, Dec 20: "Don't use it too much"). Each takes tens of seconds and costs a
- * credit; a board is one idea, so three is plenty, and ten over a whole study session. Web pictures cost nothing but
- * Commons' goodwill, so only a high ceiling against loops. Asking again for a picture the session already has is free.
+ * credit; a board is one idea, so three is plenty, and ten over a whole study session. Asking again for a picture the session
+ * already has is free. Web pictures are only an address, so they have no limit.
  */
-export const IMAGE_LIMITS = { generatedPerBoard: 3, generatedPerSession: 10, webPerBoard: 12 } as const;
+export const IMAGE_LIMITS = { generatedPerBoard: 3, generatedPerSession: 10 } as const;
 
 /** The id of a picture we keep: `img_` and 12 characters, as lib/images/store.ts makes them. */
 export const ASSET_ID = /^img_[0-9a-z]{12}$/;
@@ -42,38 +43,33 @@ export const generatedWrittenSchema = z.strictObject({
   aspect: z.enum(ASPECT_NAMES),
 });
 
-/** As he writes it: found on Wikimedia Commons by a search. He never gives a URL. */
-export const webWrittenSchema = z.strictObject({
+const webAddress = z.url({ protocol: /^https?$/, error: "An http(s) address." }).max(2000);
+const webFields = {
   source: z.literal("web"),
-  query: z.string().trim().min(LIMITS.query.min).max(LIMITS.query.max).refine((q) => !/[a-z][a-z0-9+.-]*:\/\/|www\./i.test(q), "A search, not a link."),
+  /** The picture's own address: one he found while researching, or what a search found. */
+  url: webAddress.optional(),
+  /** The page the picture is on, shown under it as its source. */
+  link: webAddress.optional(),
+  /** Words to search the web with, when he has no address. */
+  query: z.string().trim().min(LIMITS.query.min).max(LIMITS.query.max).refine((q) => !/[a-z][a-z0-9+.-]*:\/\/|www\./i.test(q), "A search, not a link. Give an address as url.").optional(),
   alt,
   caption,
-});
+};
+
+/** As he writes it: a picture on the web, by its address or by a search. */
+export const webWrittenSchema = z.strictObject(webFields).refine((w) => !!w.url || !!w.query, { message: "A url, or a query to search for one.", path: ["url"] });
 
 export const imageWrittenSchema = z.discriminatedUnion("source", [generatedWrittenSchema, webWrittenSchema]);
 export type ImageWritten = z.infer<typeof imageWrittenSchema>;
 
-/** Who made a web picture and under which licence: always shown with it, with a link to its page. */
-export const creditSchema = z.strictObject({
-  author: z.string().min(1).max(200),
-  /** As Commons names it: "CC BY-SA 4.0", "Public domain", "CC0". */
-  licence: z.string().min(1).max(60),
-  licenceUrl: z.url().max(300).nullable(),
-  /** The file's page on Commons, where the full credit is. */
-  page: z.url().max(400),
-  /** The file's name on Commons, without "File:". */
-  file: z.string().min(1).max(240),
-});
-export type Credit = z.infer<typeof creditSchema>;
-
-const made = {
+/** A generated picture once made: our own asset. */
+export const generatedMadeSchema = generatedWrittenSchema.extend({
   asset: z.string().regex(ASSET_ID),
   width: z.number().int().min(1).max(8192),
   height: z.number().int().min(1).max(8192),
-};
-
-export const generatedMadeSchema = generatedWrittenSchema.extend(made);
-export const webMadeSchema = webWrittenSchema.extend({ ...made, credit: creditSchema });
+});
+/** A web picture once it has its address: the browser loads it from there. */
+export const webMadeSchema = z.strictObject({ ...webFields, url: webAddress });
 export const imageMadeSchema = z.discriminatedUnion("source", [generatedMadeSchema, webMadeSchema]);
 export type ImageMade = z.infer<typeof imageMadeSchema>;
 
@@ -97,7 +93,7 @@ export function checkImageData(data: unknown): ImageDataCheck {
   return { ok: false, issues: source === "generated" || source === "web" ? issues : ['data.source: "generated" or "web"'] };
 }
 
-/** Whether a picture's data already has its asset. */
+/** Whether a picture's data is ready to show: a generated one has its asset, a web one its address. */
 export const isMade = (data: unknown): data is ImageMade => imageMadeSchema.safeParse(data).success;
 
 /** For the page: an image widget that still has to be made or found (it goes to the board's job route). */
