@@ -1,19 +1,19 @@
 [
   {
     "topic": "How the length of a pendulum sets how long one swing takes",
-    "raw": "{\"kind\":\"lab\",\"title\":\"How a pendulum's length sets its swing time\",\"data\":{\"view\":{\"x\":[-10,10],\"y\":[-12,4]},\"controls\":[{\"type\":\"slider\",\"id\":\"length\",\"label\":\"Pendulum length\",\"min\":0.5,\"max\":4,\"step\":0.1,\"value\":2,\"unit\":\"m\"},{\"type\":\"slider\",\"id\":\"angle\",\"label\":\"Release angle\",\"min\":5,\"max\":60,\"step\":1,\"value\":20,\"unit\":\"°\"},{\"type\":\"toggle\",\"id\":\"show\",\"label\":\"Show period formula\",\"value\":true}],\"readouts\":[{\"id\":\"period\",\"label\":\"Period (one full swing)\",\"unit\":\"s\",\"digits\":2},{\"id\":\"half\",\"label\":\"Time for one way\",\"unit\":\"s\",\"digits\":2}],\"script\":\"const g = 9.81;\\nlet t = 0;\\nloop((dt) => { t += dt; });\\ndraw((v) => {\\n  const L = v.length;\\n  const a0 = rad(v.angle);\\n  const T = 2 * Math.PI * Math.sqrt(L / g);\\n  show('period', T);\\n  show('half', T / 2);\\n  const pivotY = 3;\\n  const bobY = pivotY - L;\\n  line(-10, pivotY, 10, pivotY, { color: 'muted', width: 1 });\\n  rect(-10, pivotY - 0.15, 20, 0.3, { fill: 'muted', opacity: 0.25 });\\n  const theta = a0 * Math.cos(2 * Math.PI * t / T);\\n  const bx = L * Math.sin(theta);\\n  const by = pivotY - L * Math.cos(theta);\\n  line(0, pivotY, bx, by, { color: 'ink', width: 2 });\\n  circle(0, pivotY, 0.18, { fill: 'ink' });\\n  circle(bx, by, 0.55, { fill: 'primary', opacity: 0.85 });\\n  const x0 = L * Math.sin(a0), y0 = pivotY - L * Math.cos(a0);\\n  const x1 = -L * Math.sin(a0), y1 = y0;\\n  path([[x0, y0], [0, pivotY - L], [x1, y1]], { color: 'accent', dash: true, width: 1.5 });\\n  if (v.show) {\\n    text(-9.5, -10.5, '$T = 2\\\\\\\\pi\\\\\\\\sqrt{L/g}$', { align: 'left', size: 1.1 });\\n    text(-9.5, -11.6, 'L = ' + L.toFixed(1) + ' m  →  T = ' + T.toFixed(2) + ' s', { align: 'left', size: 0.9, color: 'muted' });\\n  }\\n});\"}}",
+    "raw": "{\"kind\":\"lab\",\"title\":\"Pendulum: length sets the swing time\",\"data\":{\"view\":{\"x\":[-1.2,1.2],\"y\":[-1.25,0.35]},\"controls\":[{\"type\":\"slider\",\"id\":\"length\",\"label\":\"Pendulum length\",\"min\":0.2,\"max\":1,\"step\":0.01,\"value\":0.8,\"unit\":\"m\"},{\"type\":\"slider\",\"id\":\"angle\",\"label\":\"Release angle\",\"min\":5,\"max\":45,\"step\":1,\"value\":20,\"unit\":\"°\"},{\"type\":\"toggle\",\"id\":\"run\",\"label\":\"Swing\",\"value\":true},{\"type\":\"button\",\"id\":\"reset\",\"label\":\"Restart\"}],\"readouts\":[{\"id\":\"period\",\"label\":\"Period (one full swing)\",\"unit\":\"s\",\"digits\":2},{\"id\":\"small\",\"label\":\"Small-angle estimate $2\\\\pi\\\\sqrt{L/g}$\",\"unit\":\"s\",\"digits\":2},{\"id\":\"swings\",\"label\":\"Swings counted\",\"unit\":\"\",\"digits\":0}],\"script\":\"const g = 9.81;\\nlet theta = 0, omega = 0, t = 0, swings = 0, lastSign = 1;\\nconst startAngle = () => rad(v.angle);\\nfunction restart() {\\n  theta = startAngle(); omega = 0; t = 0; swings = 0; lastSign = 1;\\n}\\non('reset', restart);\\non('angle', () => { if (!v.run) restart(); });\\non('length', () => { if (!v.run) restart(); });\\nloop((dt) => {\\n  if (!v.run) return;\\n  const L = v.length;\\n  const steps = 8, h = dt / steps;\\n  for (let i = 0; i < steps; i++) {\\n    omega += -(g / L) * Math.sin(theta) * h;\\n    theta += omega * h;\\n  }\\n  t += dt;\\n  const s = Math.sign(theta);\\n  if (s !== 0 && s !== lastSign) { swings += 1; lastSign = s; }\\n});\\ndraw((v) => {\\n  const L = v.length;\\n  const px = 0, py = 0;\\n  const bx = L * Math.sin(theta), by = -L * Math.cos(theta);\\n  line(-0.45, 0, 0.45, 0, { color: 'ink', width: 3 });\\n  line(px, py, bx, by, { color: 'muted', width: 2 });\\n  circle(bx, by, 0.07, { fill: 'primary', color: 'primary' });\\n  const a0 = startAngle();\\n  const ex = L * Math.sin(a0), ey = -L * Math.cos(a0);\\n  point(ex, ey, { color: 'accent', size: 1.2, label: 'release' });\\n  const T = 2 * Math.PI * Math.sqrt(L / g);\\n  show('period', T);\\n  show('small', T);\\n  show('swings', swings);\\n  text(0, -1.15, 'Period depends on length, not on the release angle (for small angles)', { size: 0.85, color: 'muted' });\\n});\"}}",
     "widget": {
       "kind": "lab",
-      "title": "How a pendulum's length sets its swing time",
+      "title": "Pendulum: length sets the swing time",
       "data": {
         "view": {
           "x": [
-            -10,
-            10
+            -1.2,
+            1.2
           ],
           "y": [
-            -12,
-            4
+            -1.25,
+            0.35
           ]
         },
         "controls": [
@@ -21,10 +21,10 @@
             "type": "slider",
             "id": "length",
             "label": "Pendulum length",
-            "min": 0.5,
-            "max": 4,
-            "step": 0.1,
-            "value": 2,
+            "min": 0.2,
+            "max": 1,
+            "step": 0.01,
+            "value": 0.8,
             "unit": "m"
           },
           {
@@ -32,16 +32,21 @@
             "id": "angle",
             "label": "Release angle",
             "min": 5,
-            "max": 60,
+            "max": 45,
             "step": 1,
             "value": 20,
             "unit": "°"
           },
           {
             "type": "toggle",
-            "id": "show",
-            "label": "Show period formula",
+            "id": "run",
+            "label": "Swing",
             "value": true
+          },
+          {
+            "type": "button",
+            "id": "reset",
+            "label": "Restart"
           }
         ],
         "readouts": [
@@ -52,23 +57,29 @@
             "digits": 2
           },
           {
-            "id": "half",
-            "label": "Time for one way",
+            "id": "small",
+            "label": "Small-angle estimate $2\\pi\\sqrt{L/g}$",
             "unit": "s",
             "digits": 2
+          },
+          {
+            "id": "swings",
+            "label": "Swings counted",
+            "unit": "",
+            "digits": 0
           }
         ],
-        "script": "const g = 9.81;\nlet t = 0;\nloop((dt) => { t += dt; });\ndraw((v) => {\n  const L = v.length;\n  const a0 = rad(v.angle);\n  const T = 2 * Math.PI * Math.sqrt(L / g);\n  show('period', T);\n  show('half', T / 2);\n  const pivotY = 3;\n  const bobY = pivotY - L;\n  line(-10, pivotY, 10, pivotY, { color: 'muted', width: 1 });\n  rect(-10, pivotY - 0.15, 20, 0.3, { fill: 'muted', opacity: 0.25 });\n  const theta = a0 * Math.cos(2 * Math.PI * t / T);\n  const bx = L * Math.sin(theta);\n  const by = pivotY - L * Math.cos(theta);\n  line(0, pivotY, bx, by, { color: 'ink', width: 2 });\n  circle(0, pivotY, 0.18, { fill: 'ink' });\n  circle(bx, by, 0.55, { fill: 'primary', opacity: 0.85 });\n  const x0 = L * Math.sin(a0), y0 = pivotY - L * Math.cos(a0);\n  const x1 = -L * Math.sin(a0), y1 = y0;\n  path([[x0, y0], [0, pivotY - L], [x1, y1]], { color: 'accent', dash: true, width: 1.5 });\n  if (v.show) {\n    text(-9.5, -10.5, '$T = 2\\\\pi\\\\sqrt{L/g}$', { align: 'left', size: 1.1 });\n    text(-9.5, -11.6, 'L = ' + L.toFixed(1) + ' m  →  T = ' + T.toFixed(2) + ' s', { align: 'left', size: 0.9, color: 'muted' });\n  }\n});"
+        "script": "const g = 9.81;\nlet theta = 0, omega = 0, t = 0, swings = 0, lastSign = 1;\nconst startAngle = () => rad(v.angle);\nfunction restart() {\n  theta = startAngle(); omega = 0; t = 0; swings = 0; lastSign = 1;\n}\non('reset', restart);\non('angle', () => { if (!v.run) restart(); });\non('length', () => { if (!v.run) restart(); });\nloop((dt) => {\n  if (!v.run) return;\n  const L = v.length;\n  const steps = 8, h = dt / steps;\n  for (let i = 0; i < steps; i++) {\n    omega += -(g / L) * Math.sin(theta) * h;\n    theta += omega * h;\n  }\n  t += dt;\n  const s = Math.sign(theta);\n  if (s !== 0 && s !== lastSign) { swings += 1; lastSign = s; }\n});\ndraw((v) => {\n  const L = v.length;\n  const px = 0, py = 0;\n  const bx = L * Math.sin(theta), by = -L * Math.cos(theta);\n  line(-0.45, 0, 0.45, 0, { color: 'ink', width: 3 });\n  line(px, py, bx, by, { color: 'muted', width: 2 });\n  circle(bx, by, 0.07, { fill: 'primary', color: 'primary' });\n  const a0 = startAngle();\n  const ex = L * Math.sin(a0), ey = -L * Math.cos(a0);\n  point(ex, ey, { color: 'accent', size: 1.2, label: 'release' });\n  const T = 2 * Math.PI * Math.sqrt(L / g);\n  show('period', T);\n  show('small', T);\n  show('swings', swings);\n  text(0, -1.15, 'Period depends on length, not on the release angle (for small angles)', { size: 0.85, color: 'muted' });\n});"
       }
     },
     "issues": null,
-    "ms": 1451,
-    "tokens": 707,
+    "ms": 1350,
+    "tokens": 777,
     "model": "deepseek-v4p1-flash-1214-ultrafast"
   },
   {
     "topic": "What the wavelength of a wave is",
-    "raw": "{\"kind\":\"lab\",\"title\":\"What the wavelength of a wave is\",\"data\":{\"view\":{\"x\":[0,12],\"y\":[-2,2]},\"controls\":[{\"type\":\"slider\",\"id\":\"wavelength\",\"label\":\"Wavelength\",\"min\":1,\"max\":6,\"step\":0.1,\"value\":3,\"unit\":\"m\"},{\"type\":\"slider\",\"id\":\"amplitude\",\"label\":\"Amplitude\",\"min\":0.2,\"max\":1.5,\"step\":0.1,\"value\":1,\"unit\":\"m\"},{\"type\":\"toggle\",\"id\":\"marks\",\"label\":\"Show wavelength markers\",\"value\":true}],\"readouts\":[{\"id\":\"lambda\",\"label\":\"Wavelength\",\"unit\":\"m\",\"digits\":1},{\"id\":\"k\",\"label\":\"Wave number\",\"unit\":\"rad/m\",\"digits\":2}],\"script\":\"const k = 2 * Math.PI / v.wavelength;\\nshow('lambda', v.wavelength);\\nshow('k', k);\\ndraw((v) => {\\n  axes({x: 'distance (m)', y: 'height (m)', grid: true});\\n  const A = v.amplitude, L = v.wavelength;\\n  plot((x) => A * Math.sin(k * x), {color: 'primary', width: 3});\\n  if (!v.marks) return;\\n  for (let n = 0; n * L <= 12; n++) {\\n    const x = n * L;\\n    line(x, -2, x, 2, {color: 'muted', dash: true, width: 1});\\n    point(x, 0, {color: 'accent', size: 1.2});\\n  }\\n  const x1 = L, x2 = 2 * L;\\n  if (x2 <= 12) {\\n    arrow(x1, 1.6, x2, 1.6, {color: 'accent', width: 2});\\n    arrow(x2, 1.6, x1, 1.6, {color: 'accent', width: 2});\\n    text((x1 + x2) / 2, 1.85, '$\\\\\\\\lambda = ' + L.toFixed(1) + '$ m', {color: 'accent', size: 1.1});\\n  }\\n});\"}}",
+    "raw": "{\"kind\":\"lab\",\"title\":\"What the wavelength of a wave is\",\"data\":{\"view\":{\"x\":[0,12],\"y\":[-2.2,2.2]},\"controls\":[{\"type\":\"slider\",\"id\":\"lambda\",\"label\":\"Wavelength λ\",\"min\":1,\"max\":6,\"step\":0.1,\"value\":3,\"unit\":\"m\"},{\"type\":\"slider\",\"id\":\"amp\",\"label\":\"Amplitude\",\"min\":0.2,\"max\":1.8,\"step\":0.1,\"value\":1,\"unit\":\"m\"},{\"type\":\"handle\",\"id\":\"probe\",\"label\":\"Probe position\",\"x\":4,\"y\":0,\"area\":{\"x\":[0,12],\"y\":[0,0]}},{\"type\":\"toggle\",\"id\":\"freeze\",\"label\":\"Freeze the wave\",\"value\":false}],\"readouts\":[{\"id\":\"lam\",\"label\":\"Wavelength\",\"unit\":\"m\",\"digits\":1},{\"id\":\"k\",\"label\":\"Wave number k = 2π/λ\",\"unit\":\"rad/m\",\"digits\":2},{\"id\":\"y\",\"label\":\"Height at probe\",\"unit\":\"m\",\"digits\":2}],\"script\":\"const speed = 1.5; // m/s\\nlet t = 0;\\nloop((dt) => { if (!v.freeze) t += dt; });\\ndraw((v) => {\\n  const k = 2 * Math.PI / v.lambda;\\n  const yAt = (x) => v.amp * Math.sin(k * (x - speed * t));\\n  axes({ x: 'position (m)', y: 'height (m)', grid: true });\\n  plot(yAt, { color: 'primary', width: 3 });\\n  // one full wavelength, marked from a crest to the next crest\\n  const x0 = 0.5;\\n  const x1 = x0 + v.lambda;\\n  line(x0, v.amp, x1, v.amp, { color: 'accent', width: 2, dash: true });\\n  line(x0, v.amp, x0, -v.amp, { color: 'accent', width: 1, dash: true });\\n  line(x1, v.amp, x1, -v.amp, { color: 'accent', width: 1, dash: true });\\n  text((x0 + x1) / 2, v.amp + 0.35, 'λ = ' + v.lambda.toFixed(1) + ' m', { color: 'accent', size: 1.1 });\\n  // the probe: a vertical line and a dot riding the wave\\n  const px = v.probe.x;\\n  line(px, -2.2, px, 2.2, { color: 'muted', width: 1, dash: true });\\n  point(px, yAt(px), { color: 'accent', size: 1.8, label: 'probe' });\\n  show('lam', v.lambda);\\n  show('k', k);\\n  show('y', yAt(px));\\n});\"}}",
     "widget": {
       "kind": "lab",
       "title": "What the wavelength of a wave is",
@@ -79,15 +90,15 @@
             12
           ],
           "y": [
-            -2,
-            2
+            -2.2,
+            2.2
           ]
         },
         "controls": [
           {
             "type": "slider",
-            "id": "wavelength",
-            "label": "Wavelength",
+            "id": "lambda",
+            "label": "Wavelength λ",
             "min": 1,
             "max": 6,
             "step": 0.1,
@@ -96,46 +107,69 @@
           },
           {
             "type": "slider",
-            "id": "amplitude",
+            "id": "amp",
             "label": "Amplitude",
             "min": 0.2,
-            "max": 1.5,
+            "max": 1.8,
             "step": 0.1,
             "value": 1,
             "unit": "m"
           },
           {
+            "type": "handle",
+            "id": "probe",
+            "label": "Probe position",
+            "x": 4,
+            "y": 0,
+            "area": {
+              "x": [
+                0,
+                12
+              ],
+              "y": [
+                0,
+                0
+              ]
+            }
+          },
+          {
             "type": "toggle",
-            "id": "marks",
-            "label": "Show wavelength markers",
-            "value": true
+            "id": "freeze",
+            "label": "Freeze the wave",
+            "value": false
           }
         ],
         "readouts": [
           {
-            "id": "lambda",
+            "id": "lam",
             "label": "Wavelength",
             "unit": "m",
             "digits": 1
           },
           {
             "id": "k",
-            "label": "Wave number",
+            "label": "Wave number k = 2π/λ",
             "unit": "rad/m",
+            "digits": 2
+          },
+          {
+            "id": "y",
+            "label": "Height at probe",
+            "unit": "m",
             "digits": 2
           }
         ],
-        "script": "const k = 2 * Math.PI / v.wavelength;\nshow('lambda', v.wavelength);\nshow('k', k);\ndraw((v) => {\n  axes({x: 'distance (m)', y: 'height (m)', grid: true});\n  const A = v.amplitude, L = v.wavelength;\n  plot((x) => A * Math.sin(k * x), {color: 'primary', width: 3});\n  if (!v.marks) return;\n  for (let n = 0; n * L <= 12; n++) {\n    const x = n * L;\n    line(x, -2, x, 2, {color: 'muted', dash: true, width: 1});\n    point(x, 0, {color: 'accent', size: 1.2});\n  }\n  const x1 = L, x2 = 2 * L;\n  if (x2 <= 12) {\n    arrow(x1, 1.6, x2, 1.6, {color: 'accent', width: 2});\n    arrow(x2, 1.6, x1, 1.6, {color: 'accent', width: 2});\n    text((x1 + x2) / 2, 1.85, '$\\\\lambda = ' + L.toFixed(1) + '$ m', {color: 'accent', size: 1.1});\n  }\n});"
+        "script": "const speed = 1.5; // m/s\nlet t = 0;\nloop((dt) => { if (!v.freeze) t += dt; });\ndraw((v) => {\n  const k = 2 * Math.PI / v.lambda;\n  const yAt = (x) => v.amp * Math.sin(k * (x - speed * t));\n  axes({ x: 'position (m)', y: 'height (m)', grid: true });\n  plot(yAt, { color: 'primary', width: 3 });\n  // one full wavelength, marked from a crest to the next crest\n  const x0 = 0.5;\n  const x1 = x0 + v.lambda;\n  line(x0, v.amp, x1, v.amp, { color: 'accent', width: 2, dash: true });\n  line(x0, v.amp, x0, -v.amp, { color: 'accent', width: 1, dash: true });\n  line(x1, v.amp, x1, -v.amp, { color: 'accent', width: 1, dash: true });\n  text((x0 + x1) / 2, v.amp + 0.35, 'λ = ' + v.lambda.toFixed(1) + ' m', { color: 'accent', size: 1.1 });\n  // the probe: a vertical line and a dot riding the wave\n  const px = v.probe.x;\n  line(px, -2.2, px, 2.2, { color: 'muted', width: 1, dash: true });\n  point(px, yAt(px), { color: 'accent', size: 1.8, label: 'probe' });\n  show('lam', v.lambda);\n  show('k', k);\n  show('y', yAt(px));\n});"
       }
     },
     "issues": null,
-    "ms": 1124,
-    "tokens": 529,
+    "ms": 1265,
+    "tokens": 714,
     "model": "deepseek-v4p1-flash-1214-ultrafast"
   },
   {
     "topic": "How the angle you throw a ball at changes how far it goes",
-    "raw": "{\"kind\":\"lab\",\"title\":\"How the launch angle changes how far a ball goes\",\"data\":{\"view\":{\"x\":[0,100],\"y\":[0,50]},\"controls\":[{\"type\":\"slider\",\"id\":\"angle\",\"label\":\"Launch angle\",\"min\":5,\"max\":85,\"step\":1,\"value\":45,\"unit\":\"°\"},{\"type\":\"slider\",\"id\":\"speed\",\"label\":\"Launch speed\",\"min\":5,\"max\":30,\"step\":1,\"value\":20,\"unit\":\"m/s\"},{\"type\":\"toggle\",\"id\":\"show45\",\"label\":\"Show the 45° path\",\"value\":true},{\"type\":\"button\",\"id\":\"throw\",\"label\":\"Throw\"}],\"readouts\":[{\"id\":\"range\",\"label\":\"Range\",\"unit\":\"m\",\"digits\":1},{\"id\":\"peak\",\"label\":\"Peak height\",\"unit\":\"m\",\"digits\":1},{\"id\":\"time\",\"label\":\"Time in air\",\"unit\":\"s\",\"digits\":2}],\"script\":\"const g = 9.8;\\nlet flight = null;\\n\\non('throw', () => { flight = { t: 0 }; });\\nloop((dt) => { if (flight) flight.t += dt; });\\n\\nfunction rangeOf(a, s) { return s * s * Math.sin(2 * a) / g; }\\nfunction peakOf(a, s) { return s * s * Math.sin(a) * Math.sin(a) / (2 * g); }\\nfunction timeOf(a, s) { return 2 * s * Math.sin(a) / g; }\\n\\ndraw((v) => {\\n  const a = rad(v.angle);\\n  const s = v.speed;\\n  const R = rangeOf(a, s);\\n  const H = peakOf(a, s);\\n  const T = timeOf(a, s);\\n  show('range', R);\\n  show('peak', H);\\n  show('time', T);\\n\\n  axes({ x: 'distance (m)', y: 'height (m)', grid: true });\\n\\n  // the 45 degree reference path\\n  if (v.show45) {\\n    const a45 = rad(45);\\n    const R45 = rangeOf(a45, s);\\n    plot((x) => x * Math.tan(a45) - g * x * x / (2 * s * s * Math.cos(a45) * Math.cos(a45)),\\n      { from: 0, to: R45, color: 'muted', dash: true, label: '45°' });\\n  }\\n\\n  // the chosen path\\n  plot((x) => x * Math.tan(a) - g * x * x / (2 * s * s * Math.cos(a) * Math.cos(a)),\\n    { from: 0, to: R, color: 'primary', width: 3 });\\n\\n  // launch arrow\\n  arrow(0, 0, 8 * Math.cos(a), 8 * Math.sin(a), { color: 'accent', width: 3 });\\n\\n  // peak marker and range marker\\n  point(R / 2, H, { color: 'accent', size: 1.4, label: 'peak' });\\n  point(R, 0, { color: 'primary', size: 1.4, label: 'landing' });\\n\\n  // the ball in flight\\n  if (flight) {\\n    const t = Math.min(flight.t, T);\\n    const x = s * Math.cos(a) * t;\\n    const y = s * Math.sin(a) * t - 0.5 * g * t * t;\\n    point(x, Math.max(y, 0), { color: 'accent', size: 1.8, label: 'ball' });\\n  }\\n});\"}}",
+    "raw": "{\"kind\":\"lab\",\"title\":\"How the launch angle changes how far a ball goes\",\"data\":{\"view\":{\"x\":[0,100],\"y\":[0,50]},\"controls\":[{\"type\":\"slider\",\"id\":\"angle\",\"label\":\"Launch angle\",\"min\":5,\"max\":85,\"step\":1,\"value\":45,\"unit\":\"°\"},{\"type\":\"slider\",\"id\":\"speed\",\"label\":\"Launch speed\",\"min\":5,\"max\":25,\"step\":1,\"value\":20,\"unit\":\"m/s\"},{\"type\":\"button\",\"id\":\"go\",\"label\":\"Throw\"}],\"readouts\":[{\"id\":\"range\",\"label\":\"Range\",\"unit\":\"m\",\"digits\":1},{\"id\":\"apex\",\"label\":\"Peak height\",\"unit\":\"m\",\"digits\":1},{\"id\":\"time\",\"label\":\"Time in the air\",\"unit\":\"s\",\"digits\":2}],\"script\":\"const g = 9.8;\\nlet flight = null;\\n\\non('go', () => { flight = { t: 0 }; });\\n\\nloop((dt) => {\\n  if (flight) {\\n    flight.t += dt;\\n    const a = rad(v.angle), u = v.speed;\\n    const total = 2 * u * Math.sin(a) / g;\\n    if (flight.t > total) flight = null;\\n  }\\n});\\n\\ndraw((v) => {\\n  const a = rad(v.angle), u = v.speed;\\n  const vx = u * Math.cos(a), vy = u * Math.sin(a);\\n  const total = 2 * vy / g;\\n  const range = vx * total;\\n  const apex = vy * vy / (2 * g);\\n  show('range', range);\\n  show('apex', apex);\\n  show('time', total);\\n\\n  // ground and axes\\n  line(0, 0, 100, 0, { color: 'muted', width: 2 });\\n  axes({ x: 'distance (m)', y: 'height (m)', grid: true });\\n\\n  // the full trajectory for this angle\\n  const pts = [];\\n  for (let i = 0; i <= 60; i++) {\\n    const t = total * i / 60;\\n    pts.push([vx * t, vy * t - 0.5 * g * t * t]);\\n  }\\n  path(pts, { color: 'primary', dash: true, width: 2 });\\n\\n  // the ball in flight\\n  if (flight) {\\n    const t = Math.min(flight.t, total);\\n    const x = vx * t, y = vy * t - 0.5 * g * t * t;\\n    point(x, y, { color: 'accent', size: 1.8, label: 'ball' });\\n  }\\n\\n  // launch arrow\\n  arrow(0, 0, 8 * Math.cos(a), 8 * Math.sin(a), { color: 'accent', width: 3 });\\n  text(4, 44, '$\\\\\\\\theta = ' + v.angle + '^\\\\\\\\circ$', { align: 'left' });\\n});\"}}",
     "widget": {
       "kind": "lab",
       "title": "How the launch angle changes how far a ball goes",
@@ -166,20 +200,14 @@
             "id": "speed",
             "label": "Launch speed",
             "min": 5,
-            "max": 30,
+            "max": 25,
             "step": 1,
             "value": 20,
             "unit": "m/s"
           },
           {
-            "type": "toggle",
-            "id": "show45",
-            "label": "Show the 45° path",
-            "value": true
-          },
-          {
             "type": "button",
-            "id": "throw",
+            "id": "go",
             "label": "Throw"
           }
         ],
@@ -191,29 +219,29 @@
             "digits": 1
           },
           {
-            "id": "peak",
+            "id": "apex",
             "label": "Peak height",
             "unit": "m",
             "digits": 1
           },
           {
             "id": "time",
-            "label": "Time in air",
+            "label": "Time in the air",
             "unit": "s",
             "digits": 2
           }
         ],
-        "script": "const g = 9.8;\nlet flight = null;\n\non('throw', () => { flight = { t: 0 }; });\nloop((dt) => { if (flight) flight.t += dt; });\n\nfunction rangeOf(a, s) { return s * s * Math.sin(2 * a) / g; }\nfunction peakOf(a, s) { return s * s * Math.sin(a) * Math.sin(a) / (2 * g); }\nfunction timeOf(a, s) { return 2 * s * Math.sin(a) / g; }\n\ndraw((v) => {\n  const a = rad(v.angle);\n  const s = v.speed;\n  const R = rangeOf(a, s);\n  const H = peakOf(a, s);\n  const T = timeOf(a, s);\n  show('range', R);\n  show('peak', H);\n  show('time', T);\n\n  axes({ x: 'distance (m)', y: 'height (m)', grid: true });\n\n  // the 45 degree reference path\n  if (v.show45) {\n    const a45 = rad(45);\n    const R45 = rangeOf(a45, s);\n    plot((x) => x * Math.tan(a45) - g * x * x / (2 * s * s * Math.cos(a45) * Math.cos(a45)),\n      { from: 0, to: R45, color: 'muted', dash: true, label: '45°' });\n  }\n\n  // the chosen path\n  plot((x) => x * Math.tan(a) - g * x * x / (2 * s * s * Math.cos(a) * Math.cos(a)),\n    { from: 0, to: R, color: 'primary', width: 3 });\n\n  // launch arrow\n  arrow(0, 0, 8 * Math.cos(a), 8 * Math.sin(a), { color: 'accent', width: 3 });\n\n  // peak marker and range marker\n  point(R / 2, H, { color: 'accent', size: 1.4, label: 'peak' });\n  point(R, 0, { color: 'primary', size: 1.4, label: 'landing' });\n\n  // the ball in flight\n  if (flight) {\n    const t = Math.min(flight.t, T);\n    const x = s * Math.cos(a) * t;\n    const y = s * Math.sin(a) * t - 0.5 * g * t * t;\n    point(x, Math.max(y, 0), { color: 'accent', size: 1.8, label: 'ball' });\n  }\n});"
+        "script": "const g = 9.8;\nlet flight = null;\n\non('go', () => { flight = { t: 0 }; });\n\nloop((dt) => {\n  if (flight) {\n    flight.t += dt;\n    const a = rad(v.angle), u = v.speed;\n    const total = 2 * u * Math.sin(a) / g;\n    if (flight.t > total) flight = null;\n  }\n});\n\ndraw((v) => {\n  const a = rad(v.angle), u = v.speed;\n  const vx = u * Math.cos(a), vy = u * Math.sin(a);\n  const total = 2 * vy / g;\n  const range = vx * total;\n  const apex = vy * vy / (2 * g);\n  show('range', range);\n  show('apex', apex);\n  show('time', total);\n\n  // ground and axes\n  line(0, 0, 100, 0, { color: 'muted', width: 2 });\n  axes({ x: 'distance (m)', y: 'height (m)', grid: true });\n\n  // the full trajectory for this angle\n  const pts = [];\n  for (let i = 0; i <= 60; i++) {\n    const t = total * i / 60;\n    pts.push([vx * t, vy * t - 0.5 * g * t * t]);\n  }\n  path(pts, { color: 'primary', dash: true, width: 2 });\n\n  // the ball in flight\n  if (flight) {\n    const t = Math.min(flight.t, total);\n    const x = vx * t, y = vy * t - 0.5 * g * t * t;\n    point(x, y, { color: 'accent', size: 1.8, label: 'ball' });\n  }\n\n  // launch arrow\n  arrow(0, 0, 8 * Math.cos(a), 8 * Math.sin(a), { color: 'accent', width: 3 });\n  text(4, 44, '$\\\\theta = ' + v.angle + '^\\\\circ$', { align: 'left' });\n});"
       }
     },
     "issues": null,
-    "ms": 1798,
-    "tokens": 868,
+    "ms": 1362,
+    "tokens": 735,
     "model": "deepseek-v4p1-flash-1214-ultrafast"
   },
   {
     "topic": "Supply and demand: where the price settles, and what happens when demand rises",
-    "raw": "{\"kind\": \"lab\", \"title\": \"Supply and demand: where the price settles\", \"data\": {\"view\": {\"x\": [0, 100], \"y\": [0, 100]}, \"aspect\": 1.6, \"controls\": [{\"type\": \"slider\", \"id\": \"demand\", \"label\": \"Demand (willingness to pay)\", \"min\": 0, \"max\": 60, \"step\": 1, \"value\": 30, \"unit\": \"€\"}, {\"type\": \"slider\", \"id\": \"supply\", \"label\": \"Supply (cost of making one more)\", \"min\": 0, \"max\": 60, \"step\": 1, \"value\": 20, \"unit\": \"€\"}, {\"type\": \"toggle\", \"id\": \"show\", \"label\": \"Show surplus and shortage\", \"value\": true}], \"readouts\": [{\"id\": \"price\", \"label\": \"Settled price\", \"unit\": \"€\", \"digits\": 1}, {\"id\": \"qty\", \"label\": \"Quantity traded\", \"unit\": \"units\", \"digits\": 0}, {\"id\": \"gap\", \"label\": \"Gap at the old price\", \"unit\": \"units\", \"digits\": 0}], \"script\": \"const QMAX = 100, PMAX = 100;\\nconst oldPrice = 40; // the price before demand moved\\n\\n// Demand: Q = 100 - (P - d)  ->  P = d + 100 - Q\\n// Supply: Q = 100 - (s - P)  ->  P = s - 100 + Q  (only where P > s)\\nconst demandAt = (P, d) => clamp(QMAX - (P - d), 0, QMAX);\\nconst supplyAt = (P, s) => clamp(QMAX - (s - P), 0, QMAX);\\n\\n// where the two lines cross: d + 100 - Q = s - 100 + Q\\nconst settle = (d, s) => {\\n  const Q = clamp((d - s + 200) / 2, 0, QMAX);\\n  return { Q, P: d + 100 - Q };\\n};\\n\\ndraw((v) => {\\n  axes({ x: 'quantity (units)', y: 'price (€)', grid: true });\\n  const d = v.demand, s = v.supply;\\n  const eq = settle(d, s);\\n  show('price', eq.P);\\n  show('qty', eq.Q);\\n  show('gap', demandAt(oldPrice, d) - supplyAt(oldPrice, s));\\n\\n  // demand line: P = d + 100 - Q, drawn only where it is in view\\n  plot((Q) => d + 100 - Q, { color: 'accent', width: 3, from: 0, to: QMAX, label: 'demand' });\\n  // supply line: P = s - 100 + Q, only the part above the cost floor s\\n  plot((Q) => s - 100 + Q, { color: 'primary', width: 3, from: 0, to: QMAX, label: 'supply' });\\n\\n  if (v.show) {\\n    // at the old price, the horizontal gap between the curves\\n    const qd = demandAt(oldPrice, d), qs = supplyAt(oldPrice, s);\\n    if (Math.abs(qd - qs) > 0.5) {\\n      line(qs, oldPrice, qd, oldPrice, { color: 'muted', width: 2, dash: true });\\n      text((qs + qd) / 2, oldPrice + 5, qd > qs ? 'shortage' : 'surplus', { color: 'muted', size: 0.9 });\\n    }\\n  }\\n\\n  // the settled point\\n  point(eq.Q, eq.P, { color: 'ink', size: 1.8, label: 'settled' });\\n  line(eq.Q, 0, eq.Q, eq.P, { color: 'ink', width: 1.5, dash: true });\\n  line(0, eq.P, eq.Q, eq.P, { color: 'ink', width: 1.5, dash: true });\\n});\"}}",
+    "raw": "{\"kind\": \"lab\", \"title\": \"Supply and demand: where the price settles\", \"data\": {\"view\": {\"x\": [0, 10], \"y\": [0, 10]}, \"aspect\": 1.4, \"controls\": [{\"type\": \"slider\", \"id\": \"demand\", \"label\": \"Demand (buyers' willingness to pay)\", \"min\": 2 ,\"max\": 9, \"step\": 0.1, \"value\": 5}, {\"type\": \"slider\", \"id\": \"supply\", \"label\": \"Supply (sellers' cost)\", \"min\": 1, \"max\": 8, \"step\": 0.1, \"value\": 3}, {\"type\": \"toggle\", \"id\": \"show\", \"label\": \"Show surplus and shortage\", \"value\": true}], \"readouts\": [{\"id\": \"price\", \"label\": \"Equilibrium price\", \"unit\": \"$\", \"digits\": 2}, {\"id\": \"qty\", \"label\": \"Equilibrium quantity\", \"unit\": \"units\", \"digits\": 1}, {\"id\": \"gap\", \"label\": \"Gap at $5\", \"unit\": \"units\", \"digits\": 1}], \"script\": \"const P = 5; // reference price for the gap readout\\nconst Qd = (p, d) => Math.max(0, d - 0.5 * p);\\nconst Qs = (p, s) => Math.max(0, 0.5 * p - s + 1);\\ndraw((v) => {\\n  axes({ x: 'quantity (units)', y: 'price ($)', grid: true });\\n  const d = v.demand, s = v.supply;\\n  // demand curve: p = 2(d - q)\\n  plot((q) => 2 * (d - q), { color: 'primary', width: 3, from: 0, to: d, label: 'Demand' });\\n  // supply curve: p = 2(q + s - 1)\\n  plot((q) => 2 * (q + s - 1), { color: 'accent', width: 3, from: 0, to: 10, label: 'Supply' });\\n  // equilibrium: d - 0.5p = 0.5p - s + 1  =>  p = d + s - 1\\n  const pEq = d + s - 1;\\n  const qEq = Math.max(0, d - 0.5 * pEq);\\n  show('price', pEq);\\n  show('qty', qEq);\\n  show('gap', Qd(P, d) - Qs(P, s));\\n  if (pEq > 0 && pEq < 10) {\\n    point(qEq, pEq, { size: 1.8, color: 'ink', label: 'equilibrium' });\\n    line(0, pEq, qEq, pEq, { color: 'muted', dash: true });\\n    line(qEq, 0, qEq, pEq, { color: 'muted', dash: true });\\n  }\\n  if (v.show) {\\n    const qd = Qd(P, d), qs = Qs(P, s);\\n    if (qd > qs) {\\n      line(qs, P, qd, P, { color: 'accent', width: 4 });\\n      text((qs + qd) / 2, P + 0.35, 'shortage', { color: 'accent', size: 0.9 });\\n    } else if (qs > qd) {\\n      line(qd, P, qs, P, { color: 'primary', width: 4 });\\n      text((qd + qs) / 2, P + 0.35, 'surplus', { color: 'primary', size: 0.9 });\\n    }\\n  }\\n});\"}}",
     "widget": {
       "kind": "lab",
       "title": "Supply and demand: where the price settles",
@@ -221,34 +249,32 @@
         "view": {
           "x": [
             0,
-            100
+            10
           ],
           "y": [
             0,
-            100
+            10
           ]
         },
-        "aspect": 1.6,
+        "aspect": 1.4,
         "controls": [
           {
             "type": "slider",
             "id": "demand",
-            "label": "Demand (willingness to pay)",
-            "min": 0,
-            "max": 60,
-            "step": 1,
-            "value": 30,
-            "unit": "€"
+            "label": "Demand (buyers' willingness to pay)",
+            "min": 2,
+            "max": 9,
+            "step": 0.1,
+            "value": 5
           },
           {
             "type": "slider",
             "id": "supply",
-            "label": "Supply (cost of making one more)",
-            "min": 0,
-            "max": 60,
-            "step": 1,
-            "value": 20,
-            "unit": "€"
+            "label": "Supply (sellers' cost)",
+            "min": 1,
+            "max": 8,
+            "step": 0.1,
+            "value": 3
           },
           {
             "type": "toggle",
@@ -260,29 +286,29 @@
         "readouts": [
           {
             "id": "price",
-            "label": "Settled price",
-            "unit": "€",
-            "digits": 1
+            "label": "Equilibrium price",
+            "unit": "$",
+            "digits": 2
           },
           {
             "id": "qty",
-            "label": "Quantity traded",
+            "label": "Equilibrium quantity",
             "unit": "units",
-            "digits": 0
+            "digits": 1
           },
           {
             "id": "gap",
-            "label": "Gap at the old price",
+            "label": "Gap at $5",
             "unit": "units",
-            "digits": 0
+            "digits": 1
           }
         ],
-        "script": "const QMAX = 100, PMAX = 100;\nconst oldPrice = 40; // the price before demand moved\n\n// Demand: Q = 100 - (P - d)  ->  P = d + 100 - Q\n// Supply: Q = 100 - (s - P)  ->  P = s - 100 + Q  (only where P > s)\nconst demandAt = (P, d) => clamp(QMAX - (P - d), 0, QMAX);\nconst supplyAt = (P, s) => clamp(QMAX - (s - P), 0, QMAX);\n\n// where the two lines cross: d + 100 - Q = s - 100 + Q\nconst settle = (d, s) => {\n  const Q = clamp((d - s + 200) / 2, 0, QMAX);\n  return { Q, P: d + 100 - Q };\n};\n\ndraw((v) => {\n  axes({ x: 'quantity (units)', y: 'price (€)', grid: true });\n  const d = v.demand, s = v.supply;\n  const eq = settle(d, s);\n  show('price', eq.P);\n  show('qty', eq.Q);\n  show('gap', demandAt(oldPrice, d) - supplyAt(oldPrice, s));\n\n  // demand line: P = d + 100 - Q, drawn only where it is in view\n  plot((Q) => d + 100 - Q, { color: 'accent', width: 3, from: 0, to: QMAX, label: 'demand' });\n  // supply line: P = s - 100 + Q, only the part above the cost floor s\n  plot((Q) => s - 100 + Q, { color: 'primary', width: 3, from: 0, to: QMAX, label: 'supply' });\n\n  if (v.show) {\n    // at the old price, the horizontal gap between the curves\n    const qd = demandAt(oldPrice, d), qs = supplyAt(oldPrice, s);\n    if (Math.abs(qd - qs) > 0.5) {\n      line(qs, oldPrice, qd, oldPrice, { color: 'muted', width: 2, dash: true });\n      text((qs + qd) / 2, oldPrice + 5, qd > qs ? 'shortage' : 'surplus', { color: 'muted', size: 0.9 });\n    }\n  }\n\n  // the settled point\n  point(eq.Q, eq.P, { color: 'ink', size: 1.8, label: 'settled' });\n  line(eq.Q, 0, eq.Q, eq.P, { color: 'ink', width: 1.5, dash: true });\n  line(0, eq.P, eq.Q, eq.P, { color: 'ink', width: 1.5, dash: true });\n});"
+        "script": "const P = 5; // reference price for the gap readout\nconst Qd = (p, d) => Math.max(0, d - 0.5 * p);\nconst Qs = (p, s) => Math.max(0, 0.5 * p - s + 1);\ndraw((v) => {\n  axes({ x: 'quantity (units)', y: 'price ($)', grid: true });\n  const d = v.demand, s = v.supply;\n  // demand curve: p = 2(d - q)\n  plot((q) => 2 * (d - q), { color: 'primary', width: 3, from: 0, to: d, label: 'Demand' });\n  // supply curve: p = 2(q + s - 1)\n  plot((q) => 2 * (q + s - 1), { color: 'accent', width: 3, from: 0, to: 10, label: 'Supply' });\n  // equilibrium: d - 0.5p = 0.5p - s + 1  =>  p = d + s - 1\n  const pEq = d + s - 1;\n  const qEq = Math.max(0, d - 0.5 * pEq);\n  show('price', pEq);\n  show('qty', qEq);\n  show('gap', Qd(P, d) - Qs(P, s));\n  if (pEq > 0 && pEq < 10) {\n    point(qEq, pEq, { size: 1.8, color: 'ink', label: 'equilibrium' });\n    line(0, pEq, qEq, pEq, { color: 'muted', dash: true });\n    line(qEq, 0, qEq, pEq, { color: 'muted', dash: true });\n  }\n  if (v.show) {\n    const qd = Qd(P, d), qs = Qs(P, s);\n    if (qd > qs) {\n      line(qs, P, qd, P, { color: 'accent', width: 4 });\n      text((qs + qd) / 2, P + 0.35, 'shortage', { color: 'accent', size: 0.9 });\n    } else if (qs > qd) {\n      line(qd, P, qs, P, { color: 'primary', width: 4 });\n      text((qd + qs) / 2, P + 0.35, 'surplus', { color: 'primary', size: 0.9 });\n    }\n  }\n});"
       }
     },
     "issues": null,
-    "ms": 1474,
-    "tokens": 1014,
+    "ms": 1653,
+    "tokens": 931,
     "model": "deepseek-v4p1-flash-1214-ultrafast"
   }
 ]

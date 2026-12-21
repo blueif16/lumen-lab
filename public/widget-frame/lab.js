@@ -441,15 +441,12 @@
         }
       }
       const { w, h } = measured.get(key);
-      const left = anchor === "middle" ? px - w / 2 : anchor === "end" ? px - w : px;
+      const room = 0.2 * rem;
+      const left = P.clamp(anchor === "middle" ? px - w / 2 : anchor === "end" ? px - w : px, room, Math.max(room, size.width - room - w));
       inner.style.color = fill;
       apply(el, { x: r2(left), y: r2(py - h / 2), width: w, height: h });
     }
 
-    /**
-     * A point's name goes in the first corner around its dot where it covers no other name and stays in the drawing:
-     * above right, below right, above left, below left. Two points close together then don't write over each other.
-     */
     /** The last point, going back from the right, where the function has a value inside the view. */
     function endOfCurve(f, from = view.x[0], to = view.x[1]) {
       const [lo, hi] = [typeof from === "number" ? from : view.x[0], typeof to === "number" ? to : view.x[1]];
@@ -462,6 +459,10 @@
       return null;
     }
 
+    /**
+     * A point's name goes in the first corner around its dot where it covers no other name and stays in the drawing:
+     * above right, below right, above left, below left. Two points close together then don't write over each other.
+     */
     let taken = [];
     function besideDot(s) {
       const [x, y] = s.at;
@@ -489,6 +490,26 @@
       return textOf(s.at, s.words, { ...s.o, align: spot.sx > 0 ? "left" : "right" }, [r2(spot.at[0]), r2(spot.at[1])]);
     }
 
+    /**
+     * Words that would run off the side of the drawing move in until they fit, and a line too long for the drawing gets
+     * smaller, down to three quarters of its size; past that its start shows. Widths are measured once per text and size.
+     */
+    const widths = new Map();
+    function keepInside(el, attrs) {
+      const key = `${attrs["font-size"]}|${attrs["font-weight"] ?? ""}|${el.textContent}`;
+      const measured = widths.get(key) ?? el.getComputedTextLength();
+      if (!measured) return; // not laid out yet
+      widths.set(key, measured);
+      const room = 0.2 * rem;
+      const width = size.width - 2 * room;
+      const k = measured > width ? Math.max(0.75, width / measured) : 1;
+      const w = measured * k;
+      const left = attrs["text-anchor"] === "middle" ? attrs.x - w / 2 : attrs["text-anchor"] === "end" ? attrs.x - w : attrs.x;
+      const fits = P.clamp(left, room, Math.max(room, size.width - room - w));
+      if (k < 1) apply(el, { "font-size": r2(attrs["font-size"] * k) });
+      if (fits !== left) apply(el, { x: r2(attrs.x + fits - left) });
+    }
+
     function render(list) {
       taken = [];
       let i = 0;
@@ -507,6 +528,7 @@
         else {
           apply(el, p.attrs);
           if (p.text !== undefined && el.textContent !== p.text) el.textContent = p.text;
+          if (p.tag === "text") keepInside(el, p.attrs);
         }
         i++;
       }
