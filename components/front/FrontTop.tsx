@@ -64,6 +64,8 @@ export function FrontTop({ children, video }: { children: ReactNode; video: bool
 
   // The page opens with him as the logo. Then he floats out, down to the demo, and introduces it.
   useLayoutEffect(() => {
+    // His place as the logo is measured from the page before its first paint, which is what a layout effect is for.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setSpot(logoSpot());
     const out = setTimeout(() => { setPhase("out"); const d = demoSpot(); if (d) setSpot(d); setFace("pleased"); }, 1300);
     const hello = setTimeout(() => { setFace("attentive"); say("intro-0", w.him.intro[0], 0, 6000); }, 2500);
