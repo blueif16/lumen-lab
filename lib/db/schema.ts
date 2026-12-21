@@ -213,6 +213,13 @@ export const users = lumen.table(
     createdAt: ms("created_at").notNull(),
     /** Google's id for them (the ID token's `sub`) once they have signed in with Google (lib/account/google.ts). */
     googleSub: text("google_sub"),
+    /**
+     * The run label of the check that made this guest, when one did (lib/account/check.ts): scripts/check-deployed.ts or a
+     * drive under tests/. null for a real person. Only a label, to count them apart (scripts/guests.ts).
+     */
+    checkRun: text("check_run"),
+    /** Made before check_run was kept (Dec 21, 2026 here, the next deploy on Supabase): whether a check made it isn't known. */
+    beforeMark: boolean("before_mark").notNull().default(false),
   },
   (t) => [uniqueIndex("users_email").on(t.email), uniqueIndex("users_google_sub").on(t.googleSub)],
 );

@@ -13,7 +13,7 @@
 import { strict as assert } from "node:assert";
 import { mkdirSync } from "node:fs";
 import { chromium, request, type Page } from "playwright";
-import { bypassHeaders, newPage } from "../remote";
+import { newPage, siteHeaders } from "../remote";
 
 const [base = "http://localhost:3127", out = "/tmp/image-shots", how, course = "c_c78ejs2amrtx"] = process.argv.slice(2);
 mkdirSync(out, { recursive: true });
@@ -30,7 +30,7 @@ const IMMUTABLE = "private, max-age=31536000, immutable";
 /** dev where /dev/images is served for real: production answers 404, or the page that says it's only on a dev server. */
 async function pick(): Promise<"dev" | "board"> {
   if (how === "dev" || how === "board") return how;
-  const res = await fetch(`${base}/dev/images`).catch(() => null);
+  const res = await fetch(`${base}/dev/images`, { headers: siteHeaders() }).catch(() => null);
   if (!res?.ok || !res.body) return "board";
   // Only the page's first part: on a dev server the rest waits for the pictures.
   const reader = res.body.getReader();
@@ -47,7 +47,7 @@ async function pick(): Promise<"dev" | "board"> {
 async function dev() {
   const browser = await chromium.launch();
   try {
-    const page = await browser.newPage({ viewport: { width: 1320, height: 1000 }, ...PERSON });
+    const page = await newPage(browser, base, { viewport: { width: 1320, height: 1000 }, ...PERSON });
     await page.goto(`${base}/dev/images`, { waitUntil: "networkidle", timeout: 300_000 });
     await page.waitForFunction(() => [...document.querySelectorAll("[data-dev-image]")].every((el) => /ready|failed/.test(el.querySelector("[data-events]")?.textContent ?? "")),
       null, { timeout: 120_000 });
@@ -178,7 +178,7 @@ async function board() {
     const bytes = (await res.body()).length;
     assert(res.status() === 200 && res.headers()["cache-control"] === IMMUTABLE && /^image\//.test(res.headers()["content-type"] ?? ""),
       `the picture route answered ${res.status()} ${res.headers()["content-type"]} ${res.headers()["cache-control"]}`);
-    const stranger = await request.newContext({ extraHTTPHeaders: bypassHeaders() });
+    const stranger = await request.newContext({ extraHTTPHeaders: siteHeaders() });
     const theirs = await stranger.get(`${base}${mine.src}`);
     await stranger.dispose();
     assert.equal(theirs.status(), 404, "someone else can see the made picture");

@@ -11,6 +11,7 @@ import { execSync } from "node:child_process";
 import { mkdirSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { chromium, type Frame, type Page } from "playwright";
+import { letIn } from "../remote";
 
 const base = process.argv[2] ?? "http://localhost:3129";
 const shots = process.argv[3] ?? "/tmp/claude-1000/s/701177536258/scratchpad/lab3d";
@@ -88,6 +89,7 @@ async function run(n: number) {
   const server = await chromium.launchServer({ args: ARGS });
   const browser = await chromium.connect(server.wsEndpoint());
   const context = await browser.newContext({ viewport: { width: 1500, height: 1100 } });
+  await letIn(context, base);
   await context.addInitScript(INIT);
   const page = await context.newPage();
 

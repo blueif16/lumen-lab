@@ -3,6 +3,7 @@
 import { strict as assert } from "node:assert";
 import { mkdirSync, readFileSync } from "node:fs";
 import { chromium, type Browser, type Page } from "playwright";
+import { letIn } from "../remote";
 
 const [base = "http://localhost:3000", out = "/tmp/deck-shots", only, sizes] = process.argv.slice(2);
 mkdirSync(out, { recursive: true });
@@ -15,6 +16,7 @@ interface Options { teaching?: boolean; dense?: boolean; marks?: [number[], "ans
 async function open(browser: Browser, size: SizeName, { reduced, ...options }: Options = {}) {
   const [width, height] = SIZES[size];
   const context = await browser.newContext({ viewport: { width, height }, reducedMotion: reduced ? "reduce" : "no-preference" });
+  await letIn(context, base);
   const page = await context.newPage();
   const problems: string[] = [];
   page.on("pageerror", (e) => problems.push(e.message));

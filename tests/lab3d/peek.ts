@@ -1,9 +1,10 @@
 // Opens /dev/lab3d (or a query), waits, prints each fixture's status and the console, and screenshots.
 import { chromium } from "playwright";
+import { newPage } from "../remote";
 const url = process.argv[2] ?? "http://localhost:3129/dev/lab3d";
 const out = process.argv[3] ?? "/tmp/claude-1000/s/701177536258/scratchpad/lab3d/peek.png";
 const browser = await chromium.launch({ args: ["--site-per-process", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
-const page = await browser.newPage({ viewport: { width: 1500, height: 1100 } });
+const page = await newPage(browser, new URL(url).origin, { viewport: { width: 1500, height: 1100 } });
 page.on("console", (m) => console.log(`[${m.type()}] ${m.text().slice(0, 300)}`));
 page.on("pageerror", (e) => console.log(`[pageerror] ${e.message}`));
 const t0 = Date.now();

@@ -3,11 +3,12 @@
 //
 //   pnpm tsx tests/lab3d/probe.ts <probe fixture> '<json: [[side presses, fx, fy, name], …]>' [base]
 import { chromium } from "playwright";
+import { newPage } from "../remote";
 
 const [fixture, list, base = "http://localhost:3129"] = process.argv.slice(2);
 const taps = JSON.parse(list) as [number, number, number, string][];
 const browser = await chromium.launch({ args: ["--site-per-process", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
-const page = await browser.newPage({ viewport: { width: 1500, height: 1100 } });
+const page = await newPage(browser, base, { viewport: { width: 1500, height: 1100 } });
 await page.goto(`${base}/dev/lab3d?only=${fixture}`, { waitUntil: "networkidle" });
 await page.waitForSelector(`[data-fixture="${fixture}"] [data-widget-status="ready"]`, { timeout: 20000 });
 const frame = (await (await page.locator(`[data-fixture="${fixture}"] iframe`).elementHandle())!.contentFrame())!;

@@ -7,6 +7,7 @@
 // A dev server has to be running (see docs/design/board.md for the port). Nothing here calls a model.
 import { mkdirSync } from "node:fs";
 import { chromium, type Browser, type Frame, type Page } from "playwright";
+import { letIn } from "../remote";
 
 const base = process.argv[2] ?? "http://localhost:3121";
 const shots = process.argv[3] ?? "/tmp/claude-1000/s/701177536258/scratchpad/board-widgets";
@@ -34,6 +35,7 @@ async function main() {
   const browser = await chromium.launch({ args: ["--site-per-process"] });
   // One context, so that a second page has the same cookie: the same person, who can open what they saved.
   const context = await browser.newContext({ viewport: { width: 1500, height: 1100 } });
+  await letIn(context, base);
   const page = await context.newPage();
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));

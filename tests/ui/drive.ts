@@ -7,6 +7,7 @@
 import { strict as assert } from "node:assert";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { chromium, type Frame, type Page } from "playwright";
+import { letIn } from "../remote";
 import { overlaps } from "@/lib/board/place";
 import { TYPE_SCALE } from "@/lib/board/sizes";
 import { BOARD_WIDTH_PX, COLUMN_PX, ROW_PX, type BoardEvent, type BoardThing, type Rect } from "@/lib/board/types";
@@ -116,6 +117,7 @@ async function inside(page: Page, id: string) {
 async function main() {
   const browser = await chromium.launch();
   const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
+  await letIn(context, base);
   const page = await context.newPage();
   const problems: string[] = [];
   page.on("pageerror", (e) => problems.push(e.message));

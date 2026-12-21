@@ -6,6 +6,7 @@
 import { strict as assert } from "node:assert";
 import { mkdirSync } from "node:fs";
 import { chromium, type Page } from "playwright";
+import { letIn } from "../remote";
 import { rowsFor, settle as settleRect } from "@/lib/board/place";
 import { BOARD_WIDTH_PX, COLUMN_PX, type BoardEvent, type BoardThing, type Rect } from "@/lib/board/types";
 import { TURNS } from "@/app/dev/board/script";
@@ -34,6 +35,7 @@ async function main() {
   const browser = await chromium.launch();
   // Wide and not very tall, so the board grows past the bottom of the view during the second turn.
   const context = await browser.newContext({ viewport: { width: 1920, height: 1000 } });
+  await letIn(context, base);
   const page = await context.newPage();
   const problems: string[] = [];
   page.on("pageerror", (e) => problems.push(e.message));

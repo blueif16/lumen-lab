@@ -11,6 +11,7 @@ import { clearTries, lock, takeTry as takeLimited } from "../db/shared";
 import { INSTALL } from "../roadmap/visitor";
 import { newId } from "../ids";
 import { movePrefs } from "../prefs";
+import { checkLabel, checkRunOfRequest } from "./check";
 import { checkPassword, hashPassword } from "./password";
 import { newToken } from "./cookie";
 import type { GoogleProfile } from "./google";
@@ -40,11 +41,15 @@ async function addLogin(userId: string, now: number, ex: Executor): Promise<stri
   return token;
 }
 
-async function insertGuest(now: number, ex: Executor): Promise<Person> {
+/** `checkRun`: the label of the check making it (./check.ts), null for a real person. */
+async function insertGuest(now: number, checkRun: string | null, ex: Executor): Promise<Person> {
   const avatar: Avatar = { color: AVATAR_COLORS[randomInt(AVATAR_COLORS.length)], preset: null };
-  const [guest] = await ex.insert(users).values({ id: newId("u"), name: null, email: null, passwordHash: null, avatar, guest: true, createdAt: now }).returning();
+  const [guest] = await ex.insert(users).values({ id: newId("u"), name: null, email: null, passwordHash: null, avatar, guest: true, createdAt: now, checkRun }).returning();
   return guest;
 }
+
+/** The label a new guest gets: the one given, or else the one on the request being handled (none outside a request). */
+const markOf = async (checkRun: string | null | undefined) => (checkRun === undefined ? checkRunOfRequest() : checkLabel(checkRun));
 
 /** Whose this token is, without making anyone. Ends an account's sign-in that has been idle too long. */
 export async function findPerson(token: string, now = Date.now(), ex: Executor = db): Promise<Person | null> {
@@ -62,25 +67,28 @@ export async function findPerson(token: string, now = Date.now(), ex: Executor =
 
 /**
  * Whose this token is. A token seen for the first time gets a new guest: that is how a first visit makes one (proxy.ts sets
- * the cookie). Requests with the same token take turns, so two at once can't both make one.
+ * the cookie). Requests with the same token take turns, so two at once can't both make one. A new guest made for one of our
+ * checks keeps its run label (`checkRun`, or the request's x-lumen-check header when left out; ./check.ts).
  */
-export async function personFor(token: string, now = Date.now()): Promise<Person> {
+export async function personFor(token: string, now = Date.now(), checkRun?: string | null): Promise<Person> {
   const known = await findPerson(token, now);
   if (known) return known;
+  const mark = await markOf(checkRun);
   return db.transaction(async (tx) => {
     await lock(tx, `login:${hashOf(token)}`);
     const there = await findPerson(token, now, tx);
     if (there) return there;
-    const guest = await insertGuest(now, tx);
+    const guest = await insertGuest(now, mark, tx);
     await tx.insert(logins).values({ tokenHash: hashOf(token), userId: guest.id, createdAt: now, seenAt: now });
     return guest;
   });
 }
 
-/** A new guest with a new token: after signing out, or for a request that came without a cookie. */
-export async function makeGuest(now = Date.now()): Promise<{ person: Person; token: string }> {
+/** A new guest with a new token: after signing out, or for a request that came without a cookie. `checkRun` as in personFor. */
+export async function makeGuest(now = Date.now(), checkRun?: string | null): Promise<{ person: Person; token: string }> {
+  const mark = await markOf(checkRun);
   return db.transaction(async (tx) => {
-    const person = await insertGuest(now, tx);
+    const person = await insertGuest(now, mark, tx);
     return { person, token: await addLogin(person.id, now, tx) };
   });
 }
