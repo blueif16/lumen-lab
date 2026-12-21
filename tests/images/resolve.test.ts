@@ -211,3 +211,26 @@ describe("GET /api/images/:id", () => {
     for (const id of ["img_000000000000", "../learnease.db", "img_x"]) expect((await get(who.req(), id)).status).toBe(404);
   });
 });
+
+describe("runImageJob, for the board's job route", () => {
+  it("sends progress, the widget and done", async () => {
+    const { runImageJob } = await import("@/lib/images/job");
+    session("s_job");
+    fakeService([]);
+    const sent: { type: string }[] = [];
+    const out = await runImageJob("w1", gen("A picture made through the job route."), { sessionId: "s_job", boardId: "b_job" }, (e) => sent.push(e));
+    expect(sent.map((e) => e.type)).toEqual(["progress", "widget", "done"]);
+    expect((out?.data as { asset: string }).asset).toMatch(/^img_/);
+  });
+
+  it("sends failed with his line, never throws", async () => {
+    const { runImageJob } = await import("@/lib/images/job");
+    fakeService([{ status: 401, body: { error: { message: "bad key" } } }]);
+    const sent: { type: string; error?: string }[] = [];
+    const out = await runImageJob("w2", gen("A picture the service won't make for us."), { sessionId: "s_job", boardId: "b_job" }, (e) => sent.push(e as { type: string; error?: string }));
+    expect(out).toBeNull();
+    expect(sent.map((e) => e.type)).toEqual(["progress", "failed", "done"]);
+    expect(sent[1].error).toMatch(/answered 401/);
+    expect(sent[1].error).not.toMatch(/test-key/);
+  });
+});

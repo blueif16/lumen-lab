@@ -99,3 +99,6 @@ export function checkImageData(data: unknown): ImageDataCheck {
 
 /** Whether a picture's data already has its asset. */
 export const isMade = (data: unknown): data is ImageMade => imageMadeSchema.safeParse(data).success;
+
+/** For the page: an image widget that still has to be made or found (it goes to the board's job route). */
+export const needsImage = (spec: { kind: string; data: unknown }) => spec.kind === "image" && !isMade(spec.data);
