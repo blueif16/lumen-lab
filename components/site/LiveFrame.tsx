@@ -33,8 +33,20 @@ function useNear() {
 const framesForbidden = () => typeof document !== "undefined" && !!document.head.querySelector("meta[data-slide-frame]");
 
 /** `bare`: only the frame, for a page that puts its own words and buttons under it (the front page). */
+/** How wide the app inside the front page's demo thinks the screen is. */
+const ZOOM = 1440;
+
 export function LiveFrame({ bare = false }: { bare?: boolean } = {}) {
   const [forbidden] = useState(framesForbidden);
+  const box = useRef<HTMLDivElement>(null);
+  const [scale, setScale] = useState(0.6);
+  useEffect(() => {
+    const el = box.current;
+    if (!el || !bare) return;
+    const ro = new ResizeObserver(([e]) => setScale(e.contentRect.width / ZOOM));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [bare]);
   const wide = useWide() && !forbidden;
   const [ref, near] = useNear();
   const l = copy.landing;
@@ -48,8 +60,13 @@ export function LiveFrame({ bare = false }: { bare?: boolean } = {}) {
       <div ref={ref} className="deck-stack mr-[18px] mb-[18px]">
         {wide
           ? (
-            <div className="relative aspect-[16/9.6] overflow-hidden rounded-[14px] border-[3px] border-ink bg-ground">
-              {near && <iframe src={bare ? "/showcase?embed=1" : "/showcase"} title={l.sampleTitle} className="absolute inset-0 h-full w-full" />}
+            <div ref={box} className="relative aspect-[16/9.6] overflow-hidden rounded-[14px] border-[3px] border-ink bg-ground">
+              {near && (bare
+                // Laid out as on a desktop screen (ZOOM wide), then scaled down to the box, so the app inside looks as it
+                // does full size and nothing in it is cut off.
+                ? <iframe src="/showcase?embed=1" title={l.sampleTitle} className="absolute top-0 left-0 origin-top-left"
+                    style={{ width: ZOOM, height: (ZOOM * 9.6) / 16, transform: `scale(${scale})` }} />
+                : <iframe src="/showcase" title={l.sampleTitle} className="absolute inset-0 h-full w-full" />)}
             </div>
           )
           : <TeachScene className="max-w-none! rounded-[14px] border-[3px]" />}

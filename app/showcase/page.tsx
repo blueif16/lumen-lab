@@ -27,7 +27,7 @@ export default async function Showcase({ searchParams }: PageProps<"/showcase">)
   return (
     <>
       <script dangerouslySetInnerHTML={{ __html: setup }} />
-      {embed && <style>{"[data-rail]{display:none} .guide{transition:opacity .25s ease} html:not([data-him-in]) .guide{opacity:0;visibility:hidden}"}</style>}
+      {embed && <style>{"[data-rail]{display:none} button[aria-keyshortcuts=F]{display:none} .guide{transition:opacity .25s ease} html:not([data-him-in]) .guide{opacity:0;visibility:hidden}"}</style>}
       <Deck sessionId="demo" />
     </>
   );

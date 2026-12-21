@@ -5,7 +5,9 @@
 
 .front { --ease: cubic-bezier(0.2, 0.7, 0.1, 1); }
 .front .f-stage, .front [data-front="choices"] { font-family: var(--font-front), var(--font-sans); }
-.front .f-stage { position: relative; }
+/* The first view is one screen tall and ends with the two buttons; the sections start below it. */
+.front .f-stage { position: relative; min-height: 100svh; display: flex; flex-direction: column; }
+.front .f-first { flex: 1; display: flex; flex-direction: column; justify-content: center; padding-bottom: clamp(1.5rem, 4vh, 2.5rem); }
 
 /* ---------- the name, with him as the logo ---------- */
 
