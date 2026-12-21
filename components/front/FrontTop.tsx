@@ -103,12 +103,27 @@ export function FrontTop({ children, video }: { children: ReactNode; video: bool
     say("hello", w.him.hello, 2200);
     let t = 1700;
     STOPS.forEach(({ help, ms }) => {
-      later(t, () => { setPhase("guide"); setFace("attentive"); const s = at(help); if (s) setSpot(s); later(650, () => say(`stop-${help}`, lineFor(help), ms)); });
+      later(t, () => {
+        setPhase("guide"); setFace("attentive"); setInside(false);
+        const s = at(help); if (s) setSpot(s);
+        // At the demo he goes in: there he's the him inside it, and this one isn't shown.
+        later(650, () => (help === "demo" ? setInside(true) : say(`stop-${help}`, lineFor(help), ms)));
+      });
       t += ms + 650;
     });
     later(t, () => { setFace("pleased"); if (!toCursor()) return; say("cursor", w.him.cursor, 4200); });
   };
   useEffect(() => () => clear(), []);
+
+  // One of him per screen: the demo's own him shows only while this one is inside it.
+  useEffect(() => {
+    const frame = stage.current?.querySelector<HTMLIFrameElement>('[data-help="demo"] iframe');
+    if (!frame) return;
+    const tell = () => frame.contentDocument?.documentElement.toggleAttribute("data-him-in", inside);
+    tell();
+    frame.addEventListener("load", tell);
+    return () => frame.removeEventListener("load", tell);
+  }, [inside]);
 
   // Any click while he's showing them round: he stops and becomes their cursor at once.
   useEffect(() => {

@@ -16,6 +16,8 @@ export const metadata: Metadata = { title: copy.landing.sampleTitle, robots: { i
 export default async function Showcase({ searchParams }: PageProps<"/showcase">) {
   await connection();
   // Embedded on the front page, only the slide and its toolbar show: the course's name and the slide list are left out.
+  // And there's one of him per screen: his layer here shows only while the front page's him is inside the demo, which the
+  // front page says by setting data-him-in on this frame's <html> (components/front/FrontTop.tsx).
   const embed = (await searchParams).embed === "1";
   const sample = games.games.find((g) => g.template === "game_sort");
   const mock = await readFile(path.join(process.cwd(), "tests/deck/mock-api.js"), "utf8");
@@ -25,7 +27,7 @@ export default async function Showcase({ searchParams }: PageProps<"/showcase">)
   return (
     <>
       <script dangerouslySetInnerHTML={{ __html: setup }} />
-      {embed && <style>{"[data-rail]{display:none}"}</style>}
+      {embed && <style>{"[data-rail]{display:none} .guide{transition:opacity .25s ease} html:not([data-him-in]) .guide{opacity:0;visibility:hidden}"}</style>}
       <Deck sessionId="demo" />
     </>
   );

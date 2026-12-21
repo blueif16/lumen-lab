@@ -96,7 +96,7 @@
 .front .f-prim-body[data-kind="pill"] { border-radius: 999px; }
 .front .f-prim-body[data-kind="half"] { border-radius: 999px 999px 0 0; }
 .front .f-prim-body[data-kind="square"] { border-radius: 22%; }
-.front .f-prim-body[data-kind="ring"] { border-radius: 50%; border: 11px solid; background: none; }
+.front .f-prim-body[data-kind="ring"] { border-radius: 50%; border-style: solid; background: none; }
 /* Only where the sides have room: the demo is at most 58rem wide. */
 @media (width < 75rem) { .front .f-prim-at:not([data-narrow]) { display: none; } }
 @media (width < 48rem) { .front .f-prims { display: none; } }

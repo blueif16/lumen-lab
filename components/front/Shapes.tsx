@@ -35,16 +35,16 @@ const you = "var(--color-you)", him = "var(--color-companion)", answer = "var(--
 const grad = (a: string, b: string) => `linear-gradient(90deg in oklab, ${a}, ${b})`;
 
 const PRIMS: Prim[] = [
-  { kind: "pill", w: 150, h: 56, fill: grad(you, him), at: { left: "5%", top: "7%" }, turn: -8, narrow: true },
-  { kind: "circle", w: 44, h: 44, fill: him, at: { left: "11%", top: "25%" } },
-  { kind: "half", w: 112, h: 56, fill: answer, at: { left: "4%", top: "42%" } },
-  { kind: "square", w: 70, h: 70, fill: slide, at: { left: "11%", top: "60%" }, turn: 14 },
-  { kind: "ring", w: 56, h: 56, fill: you, at: { left: "5%", top: "79%" } },
-  { kind: "circle", w: 62, h: 62, fill: you, at: { right: "9%", top: "6%" }, narrow: true },
-  { kind: "pill", w: 168, h: 58, fill: grad(answer, slide), at: { right: "4%", top: "22%" }, turn: 10, narrow: true },
-  { kind: "clover", w: 68, h: 68, fill: him, at: { right: "12%", top: "45%" } },
-  { kind: "pill", w: 92, h: 34, fill: grad(him, answer), at: { right: "5%", top: "65%" }, turn: -14 },
-  { kind: "half", w: 96, h: 48, fill: slide, at: { right: "12%", top: "82%" }, turn: 180 },
+  { kind: "pill", w: 280, h: 100, fill: grad(you, him), at: { left: "-40px", top: "6%" }, turn: -8, narrow: true },
+  { kind: "circle", w: 90, h: 90, fill: him, at: { left: "8%", top: "27%" } },
+  { kind: "half", w: 220, h: 110, fill: answer, at: { left: "-30px", top: "44%" } },
+  { kind: "square", w: 140, h: 140, fill: slide, at: { left: "6%", top: "62%" }, turn: 14 },
+  { kind: "ring", w: 110, h: 110, fill: you, at: { left: "1%", top: "84%" } },
+  { kind: "circle", w: 120, h: 120, fill: you, at: { right: "6%", top: "3%" }, narrow: true },
+  { kind: "pill", w: 300, h: 104, fill: grad(answer, slide), at: { right: "-50px", top: "22%" }, turn: 10, narrow: true },
+  { kind: "clover", w: 130, h: 130, fill: him, at: { right: "7%", top: "46%" } },
+  { kind: "pill", w: 180, h: 64, fill: grad(him, answer), at: { right: "1%", top: "69%" }, turn: -14 },
+  { kind: "half", w: 190, h: 95, fill: slide, at: { right: "8%", top: "86%" }, turn: 180 },
 ];
 
 function Body({ p }: { p: Prim }) {
@@ -55,7 +55,7 @@ function Body({ p }: { p: Prim }) {
       </svg>
     );
   }
-  return <span className="f-prim-body" data-kind={p.kind} style={{ background: p.kind === "ring" ? undefined : p.fill, borderColor: p.kind === "ring" ? p.fill : undefined }} />;
+  return <span className="f-prim-body" data-kind={p.kind} style={{ background: p.kind === "ring" ? undefined : p.fill, borderColor: p.kind === "ring" ? p.fill : undefined, borderWidth: p.kind === "ring" ? Math.round(p.w * 0.19) : undefined }} />;
 }
 
 export function Shapes() {
