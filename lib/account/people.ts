@@ -6,7 +6,7 @@
 // of the two fits (signInWithGoogle, at the end).
 import { createHash, randomInt } from "node:crypto";
 import { and, eq, isNull } from "drizzle-orm";
-import { courses, db, logins, maps, sessions, shelf, users } from "../db";
+import { courses, db, first, logins, maps, sessions, shelf, users } from "../db";
 import { INSTALL } from "../roadmap/visitor";
 import { newId } from "../ids";
 import { movePrefs } from "../prefs";
@@ -31,6 +31,9 @@ export const toMe = ({ id, name, email, avatar, guest }: Person): Me => ({ id, n
 const hashOf = (token: string) => createHash("sha256").update(token).digest("hex");
 export const normalEmail = (email: string) => email.trim().toLowerCase();
 
+// What runs inside this file's transactions stays synchronous (addLogin, insertGuest, findPersonSync, moveAll): better-sqlite3's
+// transactions can't wait. The Postgres swap gives them the transaction instead.
+
 function addLogin(userId: string, now: number): string {
   const token = newToken();
   db.insert(logins).values({ tokenHash: hashOf(token), userId, createdAt: now, seenAt: now }).run();
@@ -42,8 +45,7 @@ function insertGuest(now: number): Person {
   return db.insert(users).values({ id: newId("u"), name: null, email: null, passwordHash: null, avatar, guest: true, createdAt: now }).returning().get();
 }
 
-/** Whose this token is, without making anyone. Ends an account's sign-in that has been idle too long. */
-export function findPerson(token: string, now = Date.now()): Person | null {
+function findPersonSync(token: string, now = Date.now()): Person | null {
   const tokenHash = hashOf(token);
   const login = db.select().from(logins).where(eq(logins.tokenHash, tokenHash)).get();
   if (!login) return null;
@@ -56,13 +58,16 @@ export function findPerson(token: string, now = Date.now()): Person | null {
   return person;
 }
 
+/** Whose this token is, without making anyone. Ends an account's sign-in that has been idle too long. */
+export const findPerson = async (token: string, now = Date.now()): Promise<Person | null> => findPersonSync(token, now);
+
 /**
  * Whose this token is. A token seen for the first time gets a new guest: that is how a first visit makes one (proxy.ts sets
  * the cookie). better-sqlite3 is synchronous, so two requests with the same new token can't both make one.
  */
-export function personFor(token: string, now = Date.now()): Person {
+export async function personFor(token: string, now = Date.now()): Promise<Person> {
   return db.transaction(() => {
-    const known = findPerson(token, now);
+    const known = findPersonSync(token, now);
     if (known) return known;
     const guest = insertGuest(now);
     db.insert(logins).values({ tokenHash: hashOf(token), userId: guest.id, createdAt: now, seenAt: now }).run();
@@ -71,7 +76,7 @@ export function personFor(token: string, now = Date.now()): Person {
 }
 
 /** A new guest with a new token: after signing out, or for a request that came without a cookie. */
-export function makeGuest(now = Date.now()): { person: Person; token: string } {
+export async function makeGuest(now = Date.now()): Promise<{ person: Person; token: string }> {
   return db.transaction(() => {
     const person = insertGuest(now);
     return { person, token: addLogin(person.id, now) };
@@ -125,7 +130,7 @@ type AccountFields = { name: string | null; email: string | null; passwordHash: 
  */
 function become({ picture, ...fields }: AccountFields, token: string | null, now: number): Outcome {
   const isFirst = !db.select({ id: users.id }).from(users).where(eq(users.guest, false)).limit(1).get();
-  const current = token ? findPerson(token, now) : null;
+  const current = token ? findPersonSync(token, now) : null;
   const account = { ...fields, guest: false };
   let person: Person;
   if (current?.guest) {
@@ -144,7 +149,7 @@ function become({ picture, ...fields }: AccountFields, token: string | null, now
  * another account just switches; nothing moves between two accounts. Call it inside a transaction.
  */
 function enter(found: Person, token: string | null, now: number): Outcome {
-  const current = token ? findPerson(token, now) : null;
+  const current = token ? findPersonSync(token, now) : null;
   let moved: Moved | undefined;
   if (current?.guest && current.id !== found.id) {
     moved = moveAll(current.id, found.id);
@@ -188,7 +193,7 @@ export function takeTry(email: string, now = Date.now()): boolean {
 export async function signIn(email: string, password: string, token: string | null, now = Date.now()): Promise<Outcome | "wrong" | "tooMany"> {
   const address = normalEmail(email);
   if (!takeTry(address, now)) return "tooMany";
-  const found = db.select().from(users).where(and(eq(users.email, address), eq(users.guest, false))).get();
+  const found = await first(db.select().from(users).where(and(eq(users.email, address), eq(users.guest, false))).limit(1));
   if (!(await checkPassword(password, found?.passwordHash ?? null)) || !found) return "wrong";
   tries.delete(address);
   return db.transaction(() => enter(found, token, now), { behavior: "immediate" });
@@ -198,20 +203,20 @@ export async function signIn(email: string, password: string, token: string | nu
  * Ends this browser's sign-in, and a new guest takes over. A guest can't sign out (it would lose what it made), so a guest
  * stays as it is and null comes back.
  */
-export function signOut(token: string | null, now = Date.now()): { person: Person; token: string } | null {
-  const current = token ? findPerson(token, now) : null;
+export async function signOut(token: string | null, now = Date.now()): Promise<{ person: Person; token: string } | null> {
+  const current = token ? await findPerson(token, now) : null;
   if (current?.guest) return null;
-  if (token) db.delete(logins).where(eq(logins.tokenHash, hashOf(token))).run();
+  if (token) await db.delete(logins).where(eq(logins.tokenHash, hashOf(token)));
   return makeGuest(now);
 }
 
-export function updatePerson(id: string, change: { name?: string | null; avatar?: Avatar }): Person {
+export async function updatePerson(id: string, change: { name?: string | null; avatar?: Avatar }): Promise<Person> {
   // A new colour keeps their Google picture: the pages can't set or drop one (http.ts lets only colour and preset through).
-  const picture = change.avatar && db.select({ avatar: users.avatar }).from(users).where(eq(users.id, id)).get()?.avatar.picture;
+  const picture = change.avatar && (await first(db.select({ avatar: users.avatar }).from(users).where(eq(users.id, id)).limit(1)))?.avatar.picture;
   const avatar = change.avatar && { ...change.avatar, ...(picture && { picture }) };
   const set = { ...(change.name !== undefined && { name: change.name?.trim() || null }), ...(avatar && { avatar }) };
-  if (!Object.keys(set).length) return db.select().from(users).where(eq(users.id, id)).get()!;
-  return db.update(users).set(set).where(eq(users.id, id)).returning().get();
+  if (!Object.keys(set).length) return (await first(db.select().from(users).where(eq(users.id, id)).limit(1)))!;
+  return (await db.update(users).set(set).where(eq(users.id, id)).returning())[0];
 }
 
 /* ---------- signing in with Google (./google.ts) ---------- */
