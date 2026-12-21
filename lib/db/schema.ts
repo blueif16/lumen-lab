@@ -5,7 +5,7 @@ import type {
   EventTimings, TrailEvent,
 } from "../types";
 import type { Article, MapBrief, MapPhase, Progress, Section, UnitPhase } from "../roadmap/records";
-import type { BoardLayout, Rect, Thing, WidgetSpec } from "../board/types";
+import type { BoardLayout, JobProgress, JobState, Place, Rect, Thing, WidgetKind, WidgetSpec } from "../board/types";
 
 export const courses = sqliteTable("courses", {
   id: text("id").primaryKey(),
@@ -344,4 +344,49 @@ export const library = sqliteTable(
     createdAt: integer("created_at").notNull(),
   },
   (t) => [index("library_owner").on(t.ownerId)],
+);
+
+/**
+ * Step 2: the job threads that write his widgets (lib/agents/board-job.ts). One row per widget a job writes, by his id for
+ * it, which is also the thing's id on the board. A job's system prompt is the board turn's as it was when the job started;
+ * the lengths below rebuild it byte for byte, so a repair or a change goes on from the cached prefix.
+ */
+export const boardJobs = sqliteTable(
+  "board_jobs",
+  {
+    boardId: text("board_id").notNull(),
+    id: text("id").notNull(),
+    kind: text("kind").$type<WidgetKind>().notNull(),
+    title: text("title").notNull(),
+    /** The brief of his latest job item. */
+    brief: text("brief").notNull(),
+    place: text("place", { mode: "json" }).$type<Place>().notNull(),
+    /** The turn of his latest job item. */
+    turn: integer("turn").notNull(),
+    state: text("state").$type<JobState>().notNull(),
+    stage: text("stage").$type<JobProgress["stage"]>(),
+    /** Calls in the run going on now or last: 2 is its one retry. */
+    attempts: integer("attempts").notNull().default(0),
+    /** Calls in all. */
+    calls: integer("calls").notNull().default(0),
+    /** Rewrites of the widget it has now after the frame reported it failed: at most one. */
+    repairs: integer("repairs").notNull().default(0),
+    /** The brief the widget it has now was written from. null: none yet. */
+    written: text("written"),
+    /** The messages after the system prompt, oldest first. */
+    thread: text("thread", { mode: "json" }).$type<{ role: "user" | "assistant"; content: string }[]>().notNull().default([]),
+    /** What its system prompt was built from when it started: the pack, how long the session path and the log were, and its hash. */
+    packVersion: integer("pack_version"),
+    pathLength: integer("path_length"),
+    logLength: integer("log_length"),
+    systemHash: text("system_hash"),
+    error: text("error"),
+    /** The request working on it now, and when it started waiting for a place among the board's jobs. */
+    runner: text("runner"),
+    queuedAt: integer("queued_at"),
+    createdAt: integer("created_at").notNull(),
+    /** Also the runner's heartbeat: a run that hasn't touched it for a while is gone. */
+    updatedAt: integer("updated_at").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.boardId, t.id] }), index("board_jobs_state").on(t.boardId, t.state)],
 );

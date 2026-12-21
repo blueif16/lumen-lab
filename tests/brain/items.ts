@@ -10,4 +10,8 @@ export const write = (id: string, text: string, place: Place = next(), kind = "t
 export const widget = (id: string, title: string, data: Record<string, unknown> = { cards: [{ front: "a", back: "b" }] }, place: Place = next(6, 8)) =>
   ({ type: "widget", id, place, widget: { kind: "flashcards", title, data } });
 
+/** Step 2: he asks a job for a widget instead of writing it. */
+export const job = (id: string, title: string, kind = "flashcards", brief = `Cards for ${title}.`, place: Place = next(6, 8)) =>
+  ({ type: "job", id, place, kind, title, brief });
+
 export const reply = (...items: unknown[]) => JSON.stringify({ items });

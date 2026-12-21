@@ -3,11 +3,11 @@
 import { and, asc, eq, gt, isNull, sql } from "drizzle-orm";
 import { customAlphabet } from "nanoid";
 import { canSee, type OwnerId } from "../account/owner";
-import { boards, boardSaid, boardThings, db, nodes, sessions } from "../db";
+import { boardJobs, boards, boardSaid, boardThings, db, nodes, sessions } from "../db";
 import { oneLine } from "../prompts/build";
 import { appendPath, HttpError } from "../sessions";
 import { appendLog, closedLine, eventLine, heardLine, itemLine, lastClosed, wordsOf } from "./log";
-import type { Board, BoardEvent, BoardLayout, BoardThing, BoardView, SaidLine, StreamItem, Thing } from "./types";
+import type { Board, BoardEvent, BoardLayout, BoardThing, BoardView, JobProgress, SaidLine, StreamItem, Thing, WidgetSpec } from "./types";
 
 // COPY: what the student is told when a board isn't there, or isn't theirs.
 export const NO_BOARD = "This board doesn't exist.";
@@ -84,18 +84,31 @@ export function opensBoard(sessionId: string, nodeId: string) {
 /* ---------- what's on it ---------- */
 
 type ThingRow = typeof boardThings.$inferSelect;
-const toThing = ({ id, item, rect, status, error, turn }: ThingRow): BoardThing => ({ id, item, rect, status, error, turn });
+export type JobRow = typeof boardJobs.$inferSelect;
+/** A widget a job writes carries how far its job is. Things he wrote himself have no job. */
+const toThing = ({ id, item, rect, status, error, turn }: ThingRow, job: JobRow | null): BoardThing => ({
+  id, item, rect, status, error, turn, ...(job && item.type === "widget" && { job: progressOf(job) }),
+});
+export const progressOf = ({ state, stage, attempts }: JobRow): JobProgress => ({ state, stage: stage ?? null, attempts });
 type SaidRow = typeof boardSaid.$inferSelect;
 const toSaid = ({ sayId, turn, text, at, heard }: SaidRow): SaidLine => ({ sayId, turn, text, at, heard: heard === -1 ? "all" : heard });
 
+const withJobs = () => db.select().from(boardThings)
+  .leftJoin(boardJobs, and(eq(boardJobs.boardId, boardThings.boardId), eq(boardJobs.id, boardThings.id)));
+
 /** What is on the board now, in the order it was first written. */
 export const thingsOn = (boardId: string): BoardThing[] =>
-  db.select().from(boardThings).where(and(eq(boardThings.boardId, boardId), eq(boardThings.removed, 0))).orderBy(asc(sql`rowid`)).all().map(toThing);
+  withJobs().where(and(eq(boardThings.boardId, boardId), eq(boardThings.removed, 0))).orderBy(asc(sql`${boardThings}.rowid`)).all()
+    .map((r) => toThing(r.board_things, r.board_jobs));
 
 export const thingOn = (boardId: string, id: string): BoardThing | undefined => {
-  const row = db.select().from(boardThings).where(and(eq(boardThings.boardId, boardId), eq(boardThings.id, id), eq(boardThings.removed, 0))).get();
-  return row && toThing(row);
+  const row = withJobs().where(and(eq(boardThings.boardId, boardId), eq(boardThings.id, id), eq(boardThings.removed, 0))).get();
+  return row && toThing(row.board_things, row.board_jobs);
 };
+
+/** The job that writes the widget `id`, if a job writes it. */
+export const jobOn = (boardId: string, id: string): JobRow | undefined =>
+  db.select().from(boardJobs).where(and(eq(boardJobs.boardId, boardId), eq(boardJobs.id, id))).get();
 
 export const saidOn = (boardId: string): SaidLine[] =>
   db.select().from(boardSaid).where(eq(boardSaid.boardId, boardId)).orderBy(asc(boardSaid.turn), asc(sql`rowid`)).all().map(toSaid);
@@ -121,14 +134,16 @@ export function saveItem(boardId: string, item: StreamItem) {
         .onConflictDoUpdate({ target: [boardSaid.boardId, boardSaid.sayId], set: { text: item.text, at: item.at, heard: null } }).run();
       break;
     case "write":
-    case "widget": {
-      const row = {
-        item: without(item) as Thing, rect: null, status: item.type === "widget" ? "building" as const : "ready" as const, error: null,
-        turn: item.turn, removed: 0, updatedAt: now,
-      };
+    case "widget":
+    case "job": {
       // A thing that comes back after it was taken off goes to the end, where it is new.
       db.delete(boardThings).where(and(thing(item.id), eq(boardThings.removed, 1))).run();
+      const there = thingOn(boardId, item.id);
+      const thingItem: Thing = item.type === "job" ? jobThing(boardId, item, there) : without(item) as Thing;
+      const row = { item: thingItem, rect: null, status: item.type === "write" ? "ready" as const : "building" as const, error: null, turn: item.turn, removed: 0, updatedAt: now };
       db.insert(boardThings).values({ boardId, id: item.id, ...row }).onConflictDoUpdate({ target: [boardThings.boardId, boardThings.id], set: row }).run();
+      // What he writes himself over a job's widget ends that job.
+      if (item.type !== "job") db.delete(boardJobs).where(and(eq(boardJobs.boardId, boardId), eq(boardJobs.id, item.id))).run();
       break;
     }
     case "move": {
@@ -147,6 +162,55 @@ export function saveItem(boardId: string, item: StreamItem) {
   }
   appendLog(boardId, itemLine(item));
   if (item.type === "return") closeBoard(boardId);
+}
+
+/* ---------- jobs: widgets written in a thread of their own ---------- */
+
+/**
+ * What a job item puts on the board: a widget that is building, in the place he gave. The same id again, with a widget of
+ * the same kind that a job wrote, is a change in that job's thread, and the widget stays as it is until the new one is in.
+ * Anything else there (text, another kind, nothing) starts a new job.
+ */
+function jobThing(boardId: string, item: Extract<StreamItem, { type: "job" }>, there: BoardThing | undefined): Thing {
+  const now = Date.now();
+  const job = jobOn(boardId, item.id);
+  const change = !!job && !!there?.job && there.item.type === "widget" && job.kind === item.kind;
+  const fields = { kind: item.kind, title: item.title, brief: item.brief, place: item.place, turn: item.turn, updatedAt: now };
+  const at = and(eq(boardJobs.boardId, boardId), eq(boardJobs.id, item.id));
+  if (change) {
+    // A run that is on it now keeps its state; the page's request for the change waits for it.
+    db.update(boardJobs).set({ ...fields, ...(!isActive(job, now) && { state: "waiting" as const, stage: null, attempts: 0, runner: null }) }).where(at).run();
+    return { ...(there.item as Extract<Thing, { type: "widget" }>), place: item.place };
+  }
+  db.delete(boardJobs).where(at).run();
+  db.insert(boardJobs).values({ boardId, id: item.id, ...fields, state: "waiting", createdAt: now }).run();
+  return { type: "widget", id: item.id, place: item.place, widget: { kind: item.kind, title: item.title, data: {} } };
+}
+
+/** How long a run may go without touching its job before it counts as gone: while waiting for a place, and while writing. */
+export const jobLeases = { waitingMs: 6_000, writingMs: 20_000 };
+
+/** Whether a request is working on this job now. */
+export function isActive(job: Pick<JobRow, "runner" | "state" | "updatedAt">, now = Date.now()): boolean {
+  if (!job.runner) return false;
+  if (job.state === "writing") return job.updatedAt > now - jobLeases.writingMs;
+  if (job.state === "waiting") return job.updatedAt > now - jobLeases.waitingMs;
+  return false;
+}
+
+/** The job's widget is written and checked: it takes the place of what was there, and the frame says when it's ready. */
+export function putJobWidget(boardId: string, id: string, widget: WidgetSpec): boolean {
+  const there = thingOn(boardId, id);
+  if (there?.item.type !== "widget") return false;
+  db.update(boardThings).set({ item: { ...there.item, widget }, status: "building", error: null, updatedAt: Date.now() })
+    .where(and(eq(boardThings.boardId, boardId), eq(boardThings.id, id))).run();
+  return true;
+}
+
+/** The job couldn't give it a widget that works. */
+export function failJobWidget(boardId: string, id: string, error: string) {
+  db.update(boardThings).set({ status: "failed", error: error.slice(0, 300), updatedAt: Date.now() })
+    .where(and(eq(boardThings.boardId, boardId), eq(boardThings.id, id), eq(boardThings.removed, 0))).run();
 }
 
 /* ---------- what the page tells us ---------- */
@@ -179,7 +243,8 @@ export function applyEvents(boardId: string, events: BoardEvent[]) {
         if (there?.item.type !== "widget" || there.status === e.state) continue;
         db.update(boardThings).set({ status: e.state, error: e.state === "failed" ? e.error?.slice(0, 300) || null : null, updatedAt: now })
           .where(and(eq(boardThings.boardId, boardId), eq(boardThings.id, e.id))).run();
-        appendLog(boardId, eventLine(e));
+        // A job's widget that failed goes back to its job, which rewrites it once; he hears of it from the job if that fails too.
+        if (!(there.job && e.state === "failed")) appendLog(boardId, eventLine(e));
         break;
       }
       case "heard":

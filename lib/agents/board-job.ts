@@ -1,0 +1,320 @@
+// A job thread (docs/design/board.md, "Jobs"): one call writes one widget he asked for, while he goes on talking. Its system
+// prompt is the board turn's at the moment it starts, byte for byte, so it comes from the cache; what it is to write goes
+// in its own message. Every job is its own request, and whatever two requests must agree on (who works on a job, how many
+// jobs a board writes at once) is in the database, so it holds when requests land on different servers.
+import { createHash } from "node:crypto";
+import { and, eq, sql } from "drizzle-orm";
+import { customAlphabet } from "nanoid";
+import { z } from "zod";
+import { appendLog, jobDoneLine, jobFailedLine, readLog, repairFailedLine } from "../board/log";
+import { failJobWidget, getBoard, isActive, jobLeases, jobOn, progressOf, putJobWidget, thingOn, type JobRow } from "../board/store";
+import { widgetSpecSchema, type JobProgress, type JobStreamEvent, type WidgetKind, type WidgetSpec } from "../board/types";
+import { boardJobs, db } from "../db";
+import { callModel } from "../fireworks";
+import { oneLine } from "../prompts/build";
+import { boardSystem, jobBroken, jobChange, jobCheck, jobFirst, jobRepair, jobUser, type JobMessage } from "../prompts/board";
+import { affinityKey, getSession, HttpError, systemFor, type SessionRow } from "../sessions";
+import { checkWidget } from "../widgets";
+import { shapeOnly, timing } from "./board";
+import { JsonStream } from "./json-stream";
+
+// COPY: what the page is told when a job can't be found, has nothing to repair, or broke down.
+export const NO_JOB = "There is no such widget on this board.";
+export const NOTHING_TO_REPAIR = "This widget hasn't been written yet, so there is nothing to repair.";
+export const JOB_FAILED = "Something went wrong while writing this widget.";
+
+/** At most this many jobs write at once on one board, so his own turns always have room. */
+export const MAX_WRITING = 3;
+/** How often a waiting run looks again, and how often a run tells the others it is still there. Tests shorten these. */
+export const jobTiming = { pollMs: 200, beatMs: 2_000 };
+
+/** What the page asks of a job: write or change it from a brief, or repair it after its frame reported an error. */
+export type JobAsk = { brief: string; error?: undefined } | { error: string; brief?: undefined };
+
+/** What the job writes: a widget of its kind, in the shape the board turn's widget item had. */
+export const jobSchema = (kind: WidgetKind) =>
+  shapeOnly(z.toJSONSchema(widgetSpecSchema.extend({ kind: z.enum([kind]) }))) as Record<string, unknown>;
+
+const hash = (s: string) => createHash("sha256").update(s).digest("hex");
+const newRunner = customAlphabet("0123456789abcdefghijkmnpqrstuvwxyz", 16);
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * Checks what can be checked before anything is sent, and throws an HttpError: the board and the job must be there, and a
+ * repair needs a widget. The function it gives back does the work, emits JobStreamEvents and never rejects. The work is
+ * finished and saved also when the page has gone.
+ */
+export function startJob(boardId: string, jobId: string, ask: JobAsk): (emit: (e: JobStreamEvent) => void) => Promise<void> {
+  getBoard(boardId);
+  const job = jobOn(boardId, jobId);
+  if (!job || !thingOn(boardId, jobId)?.job) throw new HttpError(404, NO_JOB);
+  if (ask.error !== undefined && job.written === null) throw new HttpError(409, NOTHING_TO_REPAIR);
+  return async (emit) => {
+    const safeEmit = (e: JobStreamEvent) => {
+      try { emit(e); } catch { /* the page is gone; the work goes on */ }
+    };
+    try {
+      await new Run(boardId, jobId, ask, safeEmit).go();
+    } catch (e) {
+      console.error(`board ${boardId} job ${jobId} failed:`, e);
+      safeEmit({ type: "error", message: JOB_FAILED });
+      safeEmit({ type: "done", id: jobId });
+    }
+  };
+}
+
+/** The labels of what a kind is made of, as its parts close: a lab's controls, a quiz's questions, the fronts of cards. */
+const PARTS: Record<WidgetKind, { list: string; label: string }> = {
+  lab: { list: "data.controls", label: "label" },
+  quiz: { list: "data.questions", label: "question" },
+  flashcards: { list: "data.cards", label: "front" },
+};
+
+/** One request's work on a job. */
+class Run {
+  private readonly me = newRunner();
+  private queuedAt = 0;
+  private readonly at;
+  private readonly mine;
+  private beat: NodeJS.Timeout | undefined;
+
+  constructor(private boardId: string, private id: string, private ask: JobAsk, private emit: (e: JobStreamEvent) => void) {
+    this.at = and(eq(boardJobs.boardId, boardId), eq(boardJobs.id, id));
+    this.mine = and(this.at, eq(boardJobs.runner, this.me));
+  }
+
+  private row = () => jobOn(this.boardId, this.id);
+  /** Changes the job only while this run is still the one working on it. */
+  private set = (values: Partial<JobRow>) => db.update(boardJobs).set({ ...values, updatedAt: Date.now() }).where(this.mine).run().changes === 1;
+  private progress(job: JobProgress, more: { title?: string; controls?: string[] } = {}) {
+    this.emit({ type: "progress", id: this.id, job, ...more });
+  }
+  private end(e: JobStreamEvent) {
+    this.emit(e);
+    this.emit({ type: "done", id: this.id });
+  }
+
+  async go() {
+    try {
+      const job = await this.take();
+      if (!job) return;
+      await this.write(job);
+    } finally {
+      clearInterval(this.beat);
+      // Whatever happened, a run that is over leaves the job to the next.
+      db.update(boardJobs).set({ runner: null, queuedAt: null }).where(this.mine).run();
+    }
+  }
+
+  /** The job for this run alone, once it has a place among the board's jobs. null: there was nothing (more) to write. */
+  private async take(): Promise<JobRow | null> {
+    for (;;) {
+      let job: JobRow | null | undefined = this.row();
+      if (!job || !thingOn(this.boardId, this.id)?.job) return this.gone();
+      if (isActive(job)) {
+        // Another request is on it. The same brief, or a repair of what it is writing, is answered by what it writes.
+        const same = this.ask.error !== undefined || this.ask.brief === job.written;
+        this.progress(progressOf(job));
+        job = await this.until((j) => !isActive(j));
+        if (!job) return this.gone();
+        if (same && this.answerFrom(job)) return null;
+        continue;
+      }
+      // Nothing new to write: the widget it has came from this very brief.
+      if (this.ask.brief !== undefined && job.state === "ready" && job.written === this.ask.brief && this.answerFrom(job)) return null;
+      if (this.ask.error !== undefined && job.repairs >= 1) return this.giveUp(this.ask.error, null);
+      const now = (this.queuedAt = Date.now());
+      const took = db.update(boardJobs).set({
+        runner: this.me, state: "waiting", stage: null, attempts: 0, queuedAt: now, updatedAt: now,
+        // A brief makes a new widget, which may be repaired once again.
+        ...(this.ask.brief !== undefined ? { written: this.ask.brief, repairs: 0 } : { repairs: job.repairs + 1 }),
+      }).where(and(this.at, sql`NOT (${boardJobs.runner} IS NOT NULL AND ((${boardJobs.state} = 'writing' AND ${boardJobs.updatedAt} > ${now - jobLeases.writingMs}) OR (${boardJobs.state} = 'waiting' AND ${boardJobs.updatedAt} > ${now - jobLeases.waitingMs})))`)).run();
+      if (took.changes === 1) break;
+    }
+    this.beat = setInterval(() => this.set({}), jobTiming.beatMs);
+    this.beat.unref?.();
+    let told = false;
+    while (!this.claim()) {
+      if (!told) this.progress({ state: "waiting", stage: null, attempts: 0 });
+      told = true;
+      await sleep(jobTiming.pollMs);
+      if (!this.set({})) return this.gone();
+    }
+    return this.row() ?? this.gone();
+  }
+
+  /**
+   * One statement, so two runs can't both take the third place: fewer than MAX_WRITING other jobs of this board are writing,
+   * and no job that started waiting before this one is still waiting. Runs that stopped touching their job don't count.
+   */
+  private claim(): boolean {
+    const now = Date.now();
+    const o = sql.raw('"o"');
+    const writing = sql`(SELECT count(*) FROM ${boardJobs} AS ${o} WHERE ${o}."board_id" = ${this.boardId} AND ${o}."id" != ${this.id}
+      AND ${o}."state" = 'writing' AND ${o}."runner" IS NOT NULL AND ${o}."updated_at" > ${now - jobLeases.writingMs})`;
+    const ahead = sql`EXISTS (SELECT 1 FROM ${boardJobs} AS ${o} WHERE ${o}."board_id" = ${this.boardId} AND ${o}."id" != ${this.id}
+      AND ${o}."state" = 'waiting' AND ${o}."runner" IS NOT NULL AND ${o}."updated_at" > ${now - jobLeases.waitingMs}
+      AND (${o}."queued_at" < ${this.queuedAt} OR (${o}."queued_at" = ${this.queuedAt} AND ${o}."id" < ${this.id})))`;
+    return db.update(boardJobs).set({ state: "writing", updatedAt: now })
+      .where(and(this.mine, sql`${writing} < ${MAX_WRITING}`, sql`NOT ${ahead}`)).run().changes === 1;
+  }
+
+  /** Waits until `done` holds for the job, or it's gone (null). */
+  private async until(done: (job: JobRow) => boolean): Promise<JobRow | null> {
+    for (;;) {
+      const job = this.row();
+      if (!job) return null;
+      if (done(job)) return job;
+      await sleep(jobTiming.pollMs);
+    }
+  }
+
+  /** Answers with what the job has now, when it's finished. false: it isn't. */
+  private answerFrom(job: JobRow): boolean {
+    const thing = thingOn(this.boardId, this.id);
+    if (job.state === "ready" && thing?.item.type === "widget" && Object.keys(thing.item.widget.data).length) {
+      this.end({ type: "widget", id: this.id, widget: thing.item.widget });
+      return true;
+    }
+    if (job.state === "failed") {
+      this.end({ type: "failed", id: this.id, error: job.error ?? JOB_FAILED });
+      return true;
+    }
+    return false;
+  }
+
+  /** The thing was taken off, or replaced by something that isn't this job's: what it would write has nowhere to go. */
+  private gone(): null {
+    this.end({ type: "failed", id: this.id, error: `${this.id} is no longer on the board` });
+    return null;
+  }
+
+  /** It can't give the widget that works: the thing says so, and so does the log. */
+  private giveUp(error: string, rewrite: string | null): null {
+    const line = this.ask.error !== undefined ? repairFailedLine(this.id, this.ask.error, rewrite) : jobFailedLine(this.id, error);
+    db.update(boardJobs).set({ state: "failed", stage: null, error, updatedAt: Date.now() }).where(this.at).run();
+    failJobWidget(this.boardId, this.id, this.ask.error !== undefined ? `${this.ask.error} (and again after a rewrite)` : error);
+    appendLog(this.boardId, line);
+    this.end({ type: "failed", id: this.id, error });
+    return null;
+  }
+
+  /** The thread's next message, the calls (one retry with what the check found), and the result. */
+  private async write(job: JobRow) {
+    const board = getBoard(this.boardId);
+    const session = getSession(board.sessionId);
+    const system = this.system(job, session);
+    const order = { id: this.id, kind: job.kind, title: job.title, brief: this.ask.brief ?? job.brief, place: job.place };
+    const message = this.ask.error !== undefined ? jobRepair(this.id, this.ask.error)
+      : job.thread.length ? jobChange(this.id, order.brief) : jobFirst(order);
+    const thread: JobMessage[] = [...job.thread, { role: "user", content: message }];
+    this.set({ thread });
+
+    let calls = job.calls;
+    let why = "";
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      calls++;
+      if (!this.set({ attempts: attempt, calls, stage: null })) return this.gone();
+      this.progress({ state: "writing", stage: null, attempts: attempt });
+      const out = await this.call(job.kind, system, thread, session, `${this.boardId}/${this.id}#${calls}`, attempt);
+      if ("spec" in out) {
+        thread.push({ role: "assistant", content: out.text });
+        return this.done(out.spec, thread);
+      }
+      why = out.issues.join("; ");
+      if (out.text !== null) thread.push({ role: "assistant", content: out.text }, { role: "user", content: jobCheck(out.issues) });
+      else if (out.broken) thread.push({ role: "user", content: jobBroken(out.broken) });
+      this.set({ thread, error: oneLine(why, 300) });
+    }
+    return this.giveUp(`it couldn't write the widget in two tries: ${why}`, why);
+  }
+
+  /**
+   * The board turn's system prompt when the job started. A later call (a repair, a change) rebuilds it from what it was made
+   * of, which only ever grew at the end; if the session path was changed in its middle since, it starts again from the
+   * board's prompt now, which costs the cache and nothing else.
+   */
+  private system(job: JobRow, session: SessionRow): string {
+    if (job.logLength !== null && job.pathLength !== null && job.packVersion !== null) {
+      const rebuilt = boardSystem(
+        systemFor({ ...session, packVersion: job.packVersion, p2: session.p2.slice(0, job.pathLength) }),
+        readLog(this.boardId).slice(0, job.logLength),
+      );
+      if (hash(rebuilt) === job.systemHash) return rebuilt;
+    }
+    const log = readLog(this.boardId);
+    const system = boardSystem(systemFor(session), log);
+    this.set({ packVersion: session.packVersion, pathLength: session.p2.length, logLength: log.length, systemHash: hash(system) });
+    return system;
+  }
+
+  /** One call, with its progress as the spec is written: its title, then its controls (or questions, or cards), then "drawing". */
+  private async call(kind: WidgetKind, system: string, thread: JobMessage[], session: SessionRow, nodeKey: string, attempt: number):
+    Promise<{ spec: WidgetSpec; text: string } | { issues: string[]; text: string | null; broken?: string }> {
+    let stage: JobProgress["stage"] = null;
+    let title: string | undefined;
+    const controls: string[] = [];
+    const show = (next: Exclude<JobProgress["stage"], null>) => {
+      stage = next;
+      this.set({ stage });
+      this.progress({ state: "writing", stage, attempts: attempt }, { ...(title !== undefined && { title }), ...(controls.length && { controls: [...controls] }) });
+    };
+    const part = PARTS[kind];
+    const stream = new JsonStream({
+      title: (v) => {
+        if (typeof v !== "string" || title !== undefined) return;
+        title = oneLine(v, 80);
+        show("title");
+      },
+      [part.list]: (v) => {
+        const label = (v as Record<string, unknown>)?.[part.label];
+        controls.push(typeof label === "string" ? oneLine(label, 60) : String(controls.length + 1));
+        if (stage !== "drawing") show("controls");
+      },
+    }, () => {});
+    // A lab's script comes after its controls and takes the longest: "drawing" is when it starts.
+    let text = "", scanned = 0;
+    const hung = new AbortController();
+    const watch = setTimeout(() => hung.abort(), timing.firstWordMs);
+    try {
+      const { record } = await callModel({
+        role: "board", system, user: jobUser(thread), schema: jobSchema(kind), affinityKey: affinityKey(session),
+        packVersion: session.packVersion, nodeKey, signal: hung.signal,
+        onDelta: (t) => {
+          clearTimeout(watch);
+          text += t;
+          stream.push(t);
+          if (kind === "lab" && stage !== "drawing" && /"script"\s*:/.test(text.slice(Math.max(0, scanned - 12)))) show("drawing");
+          scanned = text.length;
+        },
+      });
+      if (record.status === "truncated") return { issues: ["it broke off: it was too long"], text: null, broken: "it was too long" };
+    } catch (e) {
+      const why = hung.signal.aborted ? `no first word after ${timing.firstWordMs} ms` : (e as Error).message;
+      console.error(`board ${this.boardId} job ${this.id}:`, why);
+      return { issues: [why], text: null };
+    } finally {
+      clearTimeout(watch);
+    }
+    const json = text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1);
+    let value: unknown;
+    try {
+      value = JSON.parse(json);
+    } catch (e) {
+      return { issues: [`it isn't whole JSON (${(e as Error).message})`], text: null, broken: "it isn't whole JSON" };
+    }
+    const checked = checkWidget(value);
+    if (!checked.ok) return { issues: checked.issues, text: json };
+    if (checked.spec.kind !== kind) return { issues: [`kind: it must be a ${kind}`], text: json };
+    return { spec: checked.spec, text: json };
+  }
+
+  /** The widget goes on the board, and one line into the log says what it has (not for a repair: he hears of those only when they fail). */
+  private done(spec: WidgetSpec, thread: JobMessage[]): null {
+    if (!this.set({ state: "ready", stage: null, error: null, thread })) return this.gone();
+    if (!putJobWidget(this.boardId, this.id, spec)) return this.gone();
+    if (this.ask.brief !== undefined) appendLog(this.boardId, jobDoneLine(this.id, spec));
+    this.end({ type: "widget", id: this.id, widget: spec });
+    return null;
+  }
+}
