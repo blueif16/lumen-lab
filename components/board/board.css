@@ -24,8 +24,8 @@
 .bd-return:hover { box-shadow: 0 0 0 1.5px var(--color-ink), 0 1px 2px rgb(29 35 80 / 0.06); }
 
 .bd-scroll { position: relative; flex: 1; min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; padding: 0 24px; scrollbar-gutter: stable; }
-/* Not plain white: a breath of his purple (user, Dec 20: "another default color other than white, just a little bit"). */
-.bd-sheet { position: relative; margin: 0 auto 24px; border-radius: var(--radius-card); background: color-mix(in srgb, var(--color-companion) 5%, var(--color-card)); box-shadow: 0 0 0 1px rgb(29 35 80 / 0.07), 0 2px 10px rgb(29 35 80 / 0.06); }
+/* Room below the sheet to scroll the last things clear of his caption at the bottom of the screen. Not plain white: a breath of his purple (user, Dec 20: "another default color other than white, just a little bit"). */
+.bd-sheet { position: relative; margin: 0 auto 120px; border-radius: var(--radius-card); background: color-mix(in srgb, var(--color-companion) 5%, var(--color-card)); box-shadow: 0 0 0 1px rgb(29 35 80 / 0.07), 0 2px 10px rgb(29 35 80 / 0.06); }
 /* The paper, laid from the canvas's own corner so that its lines and dots fall on the board's rows: dots half a row apart, a
    grid of whole rows, ruled lines a row apart, or none. */
 .bd-sheet[data-paper="dots"] { background-image: radial-gradient(circle, rgb(29 35 80 / 0.2) 1px, transparent 1.6px);
@@ -82,6 +82,9 @@
 .bd-tools { position: absolute; right: 0; bottom: 100%; z-index: 2; padding-bottom: calc(5 * var(--px)); opacity: 0; pointer-events: none; transition: opacity 0.2s; }
 .bd-thing[data-top] .bd-tools { top: calc(6 * var(--px)); right: calc(6 * var(--px)); bottom: auto; padding: 0; }
 .bd-thing:hover .bd-tools, .bd-thing:focus-within .bd-tools, .bd-thing[data-selected] .bd-tools { opacity: 1; pointer-events: auto; }
+/* Its tools sit just above its top edge, over whatever is written right above it: the thing in use comes to the front, or a
+   thing placed under another could never be saved, sized or opened alone (seen Dec 20: a quiz under a heading). */
+.bd-thing:hover, .bd-thing:focus-within, .bd-thing[data-selected] { z-index: 4; }
 .bd-thing[data-dragging] .bd-tools, .bd-thing[data-measuring] .bd-tools { opacity: 0; pointer-events: none; }
 .bd-tools-bar { display: flex; align-items: center; gap: calc(1 * var(--px)); padding: calc(2 * var(--px)); border-radius: calc(8 * var(--px)); background: var(--color-card);
   box-shadow: 0 0 0 calc(1 * var(--px)) var(--color-line), 0 calc(2 * var(--px)) calc(6 * var(--px)) rgb(29 35 80 / 0.08); }

@@ -399,14 +399,18 @@ async function widgetRound(n: number): Promise<string> {
     const box = (await frame.boundingBox())!;
 
     /* saving it: in their library, and the board says so */
-    await page.getByRole("button", { name: "Save to my library" }).first().click();
+    // The widget's own save: every thing on the board has one now, shown while it's hovered, so it's this one's, as a student
+    // would press it, with the pointer on the widget.
+    await frame.hover();
+    await page.locator(".bd-thing", { has: frame }).getByRole("button", { name: "Save to my library" }).click();
     await page.waitForSelector("[data-board-note] a", { timeout: 10_000 });
     const href = await page.getAttribute("[data-board-note] a", "href");
     const library = await (await page.request.get(`${base}/api/library`)).json() as { widgets: { id: string }[] };
     assert(href && library.widgets.some((w) => href.endsWith(w.id)), "the saved widget isn't in their library");
 
     /* opening it alone, and Escape closes it */
-    await page.getByRole("button", { name: "Open alone" }).first().click();
+    await frame.hover();
+    await page.locator(".bd-thing", { has: frame }).getByRole("button", { name: "Open alone" }).click();
     await page.waitForSelector("[data-board-focus] iframe", { timeout: 5000 });
     await page.waitForTimeout(1200);
     await page.screenshot({ path: `${out}/${tag}-alone.png` });
