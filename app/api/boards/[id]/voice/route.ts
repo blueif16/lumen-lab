@@ -15,7 +15,7 @@ const voiceRequestSchema = z.object({ sayId: z.string().trim().min(1).max(20), v
  * words are read from `board_said` here, so nobody can have any other words spoken with our key.
  */
 export const POST = (req: Request, { params }: { params: Promise<{ id: string }> }) => respond(async () => {
-  const board = ownBoard((await params).id, askerId(req));
+  const board = ownBoard((await params).id, await askerId(req));
   const parsed = voiceRequestSchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) throw new HttpError(400, "A line needs {sayId}.");
   const line = db.select({ text: boardSaid.text }).from(boardSaid)

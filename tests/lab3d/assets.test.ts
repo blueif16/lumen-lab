@@ -46,7 +46,7 @@ function browser() {
     return r.list.POST(new Request(URL_, { method: "POST", headers, body }));
   };
   return {
-    id: () => personFor(token).id,
+    id: async () => (await personFor(token)).id,
     send,
     list: (q = "") => r.list.GET(new Request(`${URL_}${q}`, { headers })),
     get: (name: string, extra: Record<string, string> = {}) => r.one.GET(new Request(`${URL_}/${name}`, { headers: { ...headers, ...extra } }), params(name)),
@@ -134,8 +134,8 @@ describe("a person's own, through the routes", () => {
     expect((await bob.get("arm")).status).toBe(404);
     expect((await (await bob.list("?names=arm,skull")).json())).toMatchObject({ missing: ["arm"], assets: [{ name: "skull" }] });
     expect((await bob.remove("arm")).status).toBe(404);
-    expect(labAssetIssues(["arm"], bob.id())).toEqual(['there is no asset "arm"']);
-    expect(labAssetIssues(["arm", "skull"], ann.id())).toEqual([]);
+    expect(labAssetIssues(["arm"], (await bob.id()))).toEqual(['there is no asset "arm"']);
+    expect(labAssetIssues(["arm", "skull"], (await ann.id()))).toEqual([]);
   });
 
   it("serves ours to anyone, cached, and answers a matching etag with 304", async () => {

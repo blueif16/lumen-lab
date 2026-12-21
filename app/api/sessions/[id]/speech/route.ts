@@ -13,7 +13,7 @@ function textOf(step: LessonStep, part: SpeechRequest["part"]): string | null {
 
 /** His voice for one line of a lesson or an answer, in the voice the student chose, with the time of each word. */
 export const POST = (req: Request, { params }: { params: Promise<{ id: string }> }) => respond(async () => {
-  const { id } = ownSession((await params).id, askerId(req));
+  const { id } = ownSession((await params).id, await askerId(req));
   const parsed = speechRequestSchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) throw new HttpError(400, "A line needs {lessonId, stepId, part}.");
   const { lessonId, stepId, part, voice } = parsed.data;

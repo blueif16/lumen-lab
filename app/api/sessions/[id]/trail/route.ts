@@ -4,7 +4,7 @@ import { HttpError, isInSession, ownSession, respond } from "@/lib/sessions";
 import { trailRequestSchema } from "@/lib/types";
 
 export const POST = (req: Request, { params }: { params: Promise<{ id: string }> }) => respond(async () => {
-  const { id } = ownSession((await params).id, askerId(req));
+  const { id } = ownSession((await params).id, await askerId(req));
   const parsed = trailRequestSchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) throw new HttpError(400, "The trail needs {events, place}.");
   recordTrail(id, (nodeId) => isInSession(id, nodeId), parsed.data);

@@ -11,7 +11,7 @@ const { createSession, warmedUp } = await import("../lib/sessions");
 const { values: args, positionals } = parseArgs({
   args: process.argv.slice(2).filter((x) => x !== "--"), allowPositionals: true, options: { only: { type: "string" }, wishes: { type: "string", default: "" } },
 });
-savePrefs({ ...getPrefs(), wishes: args.wishes });
+await savePrefs({ ...(await getPrefs()), wishes: args.wishes });
 
 const sessions = new Map<CourseName, { courseId: string; view: ReturnType<typeof createSession> }>();
 const first: (number | null)[] = [];

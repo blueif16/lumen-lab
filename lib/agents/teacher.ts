@@ -3,7 +3,7 @@ import { and, eq } from "drizzle-orm";
 import { db, events, nodes } from "../db";
 import { isGame } from "../formats";
 import { newId } from "../ids";
-import { getPrefs, ownerOfSession } from "../prefs";
+import { getPrefsSync, ownerOfSessionSync } from "../prefs";
 import { lessonUser, reviewUser, type LessonSlide } from "../prompts/build";
 import { affinityKey, getSession, readyNode, systemFor, type NodeRow, type SessionRow } from "../sessions";
 import type { Lesson, LessonRequest, LessonStep, LessonStreamEvent, Target } from "../types";
@@ -95,7 +95,7 @@ function write(
   const all: Tell = (e) => [...writer.listeners].forEach((l) => l(e));
   const isNew = start.version === 1;
   const nextId = stepIds(start.id);
-  const { off } = getPrefs(session.ownerId); // a lesson can ask and offer, but only a question starts a slide or leads to another one
+  const { off } = getPrefsSync(session.ownerId); // a lesson can ask and offer, but only a question starts a slide or leads to another one
   const set = (lesson: Lesson) => {
     const first = !writer.lesson;
     writer.lesson = lesson;
@@ -149,7 +149,7 @@ export function aboutSlide(node: NodeRow): LessonSlide {
   return {
     label: node.label, title: node.title, next: whatComesNext(node),
     madeFor: ask ? { question: ask.question, preset: ask.preset, format: ask.format } : null,
-    lang: node.html.match(/<section\b[^>]*\slang=["']?([\w-]+)/i)?.[1] ?? null, wishes: getPrefs(ownerOfSession(node.sessionId)).wishes ?? null,
+    lang: node.html.match(/<section\b[^>]*\slang=["']?([\w-]+)/i)?.[1] ?? null, wishes: getPrefsSync(ownerOfSessionSync(node.sessionId)).wishes ?? null,
   };
 }
 

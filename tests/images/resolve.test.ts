@@ -225,14 +225,14 @@ describe("a web picture", () => {
 });
 
 describe("GET /api/images/:id", () => {
-  const browser = () => {
+  const browser = async () => {
     const token = newToken();
-    return { token, id: personFor(token).id, req: () => new Request("http://localhost/api/images/x", { headers: { cookie: `${COOKIE}=${token}` } }) };
+    return { token, id: (await personFor(token)).id, req: () => new Request("http://localhost/api/images/x", { headers: { cookie: `${COOKIE}=${token}` } }) };
   };
   const get = (req: Request, id: string) => route.GET(req, { params: Promise.resolve({ id }) });
 
   it("gives the picture to its session's owner only, and keeps it cached", async () => {
-    const ann = browser(), bob = browser();
+    const ann = await browser(), bob = await browser();
     session("s_ann", ann.id);
     fakeService([]);
     const out = await resolveImage(gen("Ann's own picture, made on her board."), { sessionId: "s_ann", boardId: "b_ann" });
@@ -252,11 +252,11 @@ describe("GET /api/images/:id", () => {
     session("s_install", null);
     fakeService([]);
     const out = await resolveImage(gen("A picture in a session with no owner."), { sessionId: "s_install", boardId: null });
-    expect((await get(browser().req(), (out.data as { asset: string }).asset)).status).toBe(200);
+    expect((await get((await browser()).req(), (out.data as { asset: string }).asset)).status).toBe(200);
   });
 
   it("is a 404 for anything that isn't a ready picture of ours", async () => {
-    const who = browser();
+    const who = await browser();
     for (const id of ["img_000000000000", "../learnease.db", "img_x"]) expect((await get(who.req(), id)).status).toBe(404);
   });
 });

@@ -257,7 +257,7 @@ async function runTurn(boardId: string, turn: number, input: BoardTurn["input"],
   const system = boardSystem(systemFor(session), readLog(boardId));
   const user = boardUser({
     turn, title: board.title, slide: node?.label ?? null, lang: node ? langOf(node.html) : null, layout: board.layout, input,
-    selection: selectionOn(boardId), things: thingsOn(boardId), wishes: getPrefs(ownerOfSession(session.id)).wishes ?? null,
+    selection: selectionOn(boardId), things: thingsOn(boardId), wishes: (await getPrefs(await ownerOfSession(session.id))).wishes ?? null,
     state: widgets ?? null,
   });
   appendLog(boardId, inputLine(turn, input));

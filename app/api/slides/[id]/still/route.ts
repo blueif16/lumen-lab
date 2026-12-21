@@ -11,7 +11,7 @@ export async function GET(request: Request, { params }: RouteContext<"/api/slide
   const { id } = await params;
   // Only for someone who may open the slide's course.
   const course = (await first(db.select({ courseId: slides.courseId }).from(slides).where(eq(slides.id, id)).limit(1)))?.courseId;
-  const still = course && courseOpenTo(course, askerId(request)) ? await slideStill(id) : null;
+  const still = course && courseOpenTo(course, await askerId(request)) ? await slideStill(id) : null;
   if (still === null) return Response.json({ error: copy.maps.error.noSlide } satisfies ApiError, { status: 404, headers: { "cache-control": "no-store" } });
   if (still === "failed") return Response.json({ error: copy.error.unexpected } satisfies ApiError, { status: 503, headers: { "cache-control": "no-store" } });
   return new Response(new Uint8Array(still), { headers: { "content-type": "image/webp", "cache-control": "private, max-age=86400" } });

@@ -40,7 +40,7 @@ function browser() {
   const req = (method = "GET", body?: unknown) => new Request("http://localhost:3126/x", {
     method, headers: { cookie: `${COOKIE}=${token}`, "content-type": "application/json" }, ...(body !== undefined && { body: JSON.stringify(body) }),
   });
-  return { req, id: () => personFor(token).id };
+  return { req, id: async () => (await personFor(token)).id };
 }
 const params = <T extends object>(p: T) => ({ params: Promise.resolve(p) });
 
@@ -89,7 +89,7 @@ describe("through the app, with each person's own cookie", () => {
   beforeAll(async () => {
     for (const [who, id] of [[ann, "c_ann"], [bob, "c_bob"]] as const) {
       seedCourse(id, biology, SLIDE_TEMPLATES_MD);
-      db.update(courses).set({ ownerId: who.id() }).where(eq(courses.id, id)).run();
+      db.update(courses).set({ ownerId: (await who.id()) }).where(eq(courses.id, id)).run();
     }
     annSession = (await (await r.sessions.POST(ann.req("POST", { courseId: "c_ann" }))).json()).id;
     bobSession = (await (await r.sessions.POST(bob.req("POST", { courseId: "c_bob" }))).json()).id;
@@ -162,16 +162,16 @@ describe("in the prompts that make a course", () => {
     expect(withIt.indexOf(LEARNING_HEADING)).toBeGreaterThan(withIt.indexOf("## ROLE: repair"));
   });
 
-  it("is the owner's only for a course that is theirs alone, never for one from the library or the install's own", () => {
-    const who = browser().id();
-    savePrefs({ teaching: true, off: [], learning: mine }, who);
+  it("is the owner's only for a course that is theirs alone, never for one from the library or the install's own", async () => {
+    const who = (await browser().id());
+    await savePrefs({ teaching: true, off: [], learning: mine }, who);
     for (const [id, ownerId, catalog] of [["c_own", who, null], ["c_lib", null, "vlas"], ["c_install", null, null]] as const) {
       db.insert(courses).values({ id, title: id, latestPackVersion: 0, createdAt: 1, ownerId, catalog }).run();
     }
-    expect(courseLearning("c_own")).toBe(learningBlock({ learning: mine, off: [] }, "course"));
-    expect(courseLearning("c_own")).toContain("The student this course is for");
-    expect(courseLearning("c_lib")).toBe("");
-    expect(courseLearning("c_install")).toBe("");
-    expect(courseLearning("c_nowhere")).toBe("");
+    expect(await courseLearning("c_own")).toBe(learningBlock({ learning: mine, off: [] }, "course"));
+    expect(await courseLearning("c_own")).toContain("The student this course is for");
+    expect(await courseLearning("c_lib")).toBe("");
+    expect(await courseLearning("c_install")).toBe("");
+    expect(await courseLearning("c_nowhere")).toBe("");
   });
 });

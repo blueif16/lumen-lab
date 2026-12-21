@@ -9,7 +9,7 @@ import { callModel } from "./fireworks";
 import { newId } from "./ids";
 import { getPack, latestPack } from "./ingest/pack";
 import { childLabel } from "./labels";
-import { getPrefs, learningOf } from "./prefs";
+import { getPrefsSync, learningOfSync } from "./prefs";
 import { buildSystem } from "./prompts/build";
 import type { Answer, ApiError, SavedAsk, SessionView, TemplateName, TreeNode } from "./types";
 
@@ -153,7 +153,7 @@ export const affinityKey = (s: SessionRow, n = s.cacheKey) => `${s.courseId}:${s
  * a change in how the owner likes to learn counts from the next one.
  */
 export const systemFor = (s: SessionRow) =>
-  buildSystem({ sessionId: s.id, courseId: s.courseId, packVersion: s.packVersion, p2: s.p2, learning: learningOf(s.ownerId) });
+  buildSystem({ sessionId: s.id, courseId: s.courseId, packVersion: s.packVersion, p2: s.p2, learning: learningOfSync(s.ownerId) });
 
 /** SQLite does the joining, so two agents that finish together both get their line in. */
 export function appendPath(sessionId: string, line: string) {
@@ -318,6 +318,6 @@ export function sessionView(id: string): SessionView {
     tokens: pack.json.style,
     nodes: [...rows.filter((n) => n.kind === "trunk"), ...rows.filter((n) => n.kind === "branch")]
       .map((n) => ({ ...toTreeNode(n, byNode.get(n.id)), ...(n.slideId && { html: html.get(n.slideId) ?? "" }) })),
-    asks: savedAsks(id), lessons: currentLessons(id), places: placesIn(id), prefs: getPrefs(session.ownerId),
+    asks: savedAsks(id), lessons: currentLessons(id), places: placesIn(id), prefs: getPrefsSync(session.ownerId),
   };
 }

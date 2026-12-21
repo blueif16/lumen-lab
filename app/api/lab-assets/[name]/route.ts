@@ -9,7 +9,7 @@ import { HttpError, respond } from "@/lib/sessions";
  * 404, as for boards). The page fetches it; nothing inside a frame does.
  */
 export const GET = (req: Request, ctx: RouteContext<"/api/lab-assets/[name]">) => respond(async () => {
-  const found = findAsset((await ctx.params).name, askerId(req));
+  const found = findAsset((await ctx.params).name, await askerId(req));
   if (!found) throw new HttpError(404, "There's no asset by that name.");
   const headers = {
     "Content-Type": found.info.type,
@@ -28,6 +28,6 @@ export const GET = (req: Request, ctx: RouteContext<"/api/lab-assets/[name]">) =
 
 /** Removes one of the asker's own. */
 export const DELETE = (req: Request, ctx: RouteContext<"/api/lab-assets/[name]">) => respond(async () => {
-  deleteAsset(askerId(req), (await ctx.params).name);
+  deleteAsset(await askerId(req), (await ctx.params).name);
   return { ok: true };
 });

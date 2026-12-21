@@ -7,8 +7,8 @@ import { copy } from "@/lib/copy";
 /** Who this browser is. There is always someone: without our cookie, a guest is made here and the cookie comes back with it. */
 export async function GET(request: Request) {
   const token = tokenFrom(request);
-  if (token) return answerWith(personFor(token), request);
-  const guest = makeGuest();
+  if (token) return answerWith(await personFor(token), request);
+  const guest = await makeGuest();
   return answerWith(guest.person, request, guest.token);
 }
 
@@ -19,5 +19,5 @@ export async function PATCH(request: Request) {
   if (!parsed.success) return refuse(400, firstProblem(parsed.error, copy.account.badName));
   const me = await currentUser(request);
   if (!me) return refuse(401, copy.error.unexpected);
-  return answerWith(updatePerson(me.id, parsed.data), request);
+  return answerWith(await updatePerson(me.id, parsed.data), request);
 }

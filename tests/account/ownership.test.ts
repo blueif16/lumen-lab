@@ -55,7 +55,7 @@ function browser() {
     if (set) token = set;
     return res;
   };
-  return { req, take, get token() { return token; }, id: () => personFor(token).id };
+  return { req, take, get token() { return token; }, id: async () => (await personFor(token)).id };
 }
 const params = <T extends object>(p: T) => ({ params: Promise.resolve(p) });
 const json = async (res: Response | Promise<Response>) => (await res).json();
@@ -67,7 +67,7 @@ beforeAll(async () => {
   // A course of each person's own, the way an import leaves it, and a study session in each.
   for (const [who, id] of [[ann, "c_ann"], [bob, "c_bob"]] as const) {
     seedCourse(id, biology, SLIDE_TEMPLATES_MD);
-    db.update(courses).set({ ownerId: who.id() }).where(eq(courses.id, id)).run();
+    db.update(courses).set({ ownerId: (await who.id()) }).where(eq(courses.id, id)).run();
   }
   [annCourse, bobCourse] = ["c_ann", "c_bob"];
   annSession = (await json(r.sessions.POST(ann.req("POST", { courseId: annCourse })))).id;
@@ -78,7 +78,7 @@ beforeAll(async () => {
 describe("courses", () => {
   it("are listed only for their owner", async () => {
     const made = await json(r.courses.POST(ann.req("POST", { title: "Ann's new one" })));
-    expect(db.select().from(courses).where(eq(courses.id, made.id)).get()!.ownerId).toBe(ann.id());
+    expect(db.select().from(courses).where(eq(courses.id, made.id)).get()!.ownerId).toBe((await ann.id()));
     expect((await json(r.courses.GET(ann.req()))).map((c: { id: string }) => c.id).sort()).toEqual([annCourse, made.id].sort());
     expect((await json(r.courses.GET(bob.req()))).map((c: { id: string }) => c.id)).toEqual([bobCourse]);
   });

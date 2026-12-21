@@ -11,8 +11,8 @@ export interface Asker {
   fresh: boolean;
 }
 
-export function whoIsAsking(request: Request): Asker {
-  return { id: askerId(request) ?? INSTALL, fresh: false };
+export async function whoIsAsking(request: Request): Promise<Asker> {
+  return { id: await askerId(request) ?? INSTALL, fresh: false };
 }
 
 /** The course's owner for an asker: the install's own courses have none. */

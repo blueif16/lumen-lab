@@ -4,4 +4,4 @@ import { respond } from "@/lib/sessions";
 
 /** The board as it is now: BoardView. */
 export const GET = (req: Request, { params }: { params: Promise<{ id: string }> }) => respond(async () =>
-  boardView(ownBoard((await params).id, askerId(req)).id));
+  boardView(ownBoard((await params).id, await askerId(req)).id));

@@ -7,8 +7,8 @@ import { HttpError, respond } from "@/lib/sessions";
  * The lab assets the asker may use (lib/assets): ours and their own, `{assets: AssetInfo[]}`. With `?names=a,b` only those,
  * and `missing` names the ones that aren't there for them.
  */
-export const GET = (req: Request) => respond(() => {
-  const who = askerId(req);
+export const GET = (req: Request) => respond(async () => {
+  const who = await askerId(req);
   const asked = new URL(req.url).searchParams.get("names");
   if (asked === null) return { assets: listAssets(who) };
   const names = [...new Set(asked.split(",").map((n) => n.trim()).filter(Boolean))];
@@ -29,7 +29,7 @@ export const POST = (req: Request) => respond(async () => {
     const declared = new DataView(bytes.buffer, bytes.byteOffset).getUint32(8, true);
     if (declared !== bytes.byteLength) throw new HttpError(400, `The model arrived with ${bytes.byteLength} of its ${declared} bytes.`);
   }
-  return saveAsset(askerId(req), {
+  return saveAsset(await askerId(req), {
     name: String(form.get("name") ?? ""),
     bytes,
     title: typeof form.get("title") === "string" ? String(form.get("title")) : null,

@@ -12,7 +12,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   const site = request.headers.get("sec-fetch-site");
   if (site && site !== "same-origin" && site !== "none") return refuse(403, copy.error.uploadElsewhere);
   const { id } = await params;
-  const course = courseOpenTo(id, askerId(request));
+  const course = courseOpenTo(id, await askerId(request));
   if (!course) return refuse(404, copy.error.noCourse);
   if (!canAddSlides(course)) return refuse(403, copy.error.catalogShared);
   const length = Number(request.headers.get("content-length"));

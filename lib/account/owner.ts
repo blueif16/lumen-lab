@@ -6,7 +6,7 @@
 // everyone, and the shelf says whose collection they are in.
 import { eq, isNull, or, type SQL } from "drizzle-orm";
 import type { SQLiteColumn } from "drizzle-orm/sqlite-core";
-import { db, users } from "../db";
+import { db, first, users } from "../db";
 
 /** A person's id, or null for whoever asks without a cookie: only scripts and tests, because the proxy gives every browser one. */
 export type OwnerId = string | null;
@@ -17,5 +17,9 @@ export const visibleTo = (column: SQLiteColumn, who: OwnerId): SQL => (who ? or(
 /** Whether a row with this owner is open to `who`. */
 export const canSee = (owner: OwnerId, who: OwnerId) => owner === null || owner === who;
 
+const accountRow = () => db.select({ id: users.id }).from(users).where(eq(users.guest, false)).limit(1);
+
 /** At least one person has signed up on this install. Until then the install's own settings are everyone's. */
-export const hasAccounts = () => !!db.select({ id: users.id }).from(users).where(eq(users.guest, false)).limit(1).get();
+export const hasAccounts = async () => !!(await first(accountRow()));
+/** The same, for inside a transaction (lib/prefs.ts): better-sqlite3's are synchronous and can't wait. */
+export const hasAccountsSync = () => !!accountRow().get();

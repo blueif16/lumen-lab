@@ -9,7 +9,7 @@ import { respond } from "@/lib/sessions";
  * 404. An id's bytes never change, so the browser keeps it for good, privately.
  */
 export const GET = (req: Request, { params }: { params: Promise<{ id: string }> }) => respond(async () => {
-  const { row, file } = await ownImage((await params).id, askerId(req));
+  const { row, file } = await ownImage((await params).id, await askerId(req));
   return new Response(Readable.toWeb(fs.createReadStream(file)) as ReadableStream, {
     headers: {
       "Content-Type": "image/webp",

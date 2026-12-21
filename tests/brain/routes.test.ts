@@ -28,7 +28,7 @@ const browser = (token = newToken()) => ({
     method, headers: { cookie: `${COOKIE}=${token}`, "content-type": "application/json" },
     ...(body !== undefined && { body: typeof body === "string" ? body : JSON.stringify(body) }),
   }),
-  id: () => personFor(token).id,
+  id: async () => (await personFor(token)).id,
 });
 const anonymous = (method = "GET", body?: unknown) =>
   new Request("http://localhost/x", { method, headers: { "content-type": "application/json" }, ...(body !== undefined && { body: JSON.stringify(body) }) });
@@ -45,7 +45,7 @@ const aTurn = { input: { source: "typed", text: "go on" }, events: [] };
 
 beforeAll(async () => {
   seedCourse("bio", biology, SLIDE_TEMPLATES_MD);
-  const session = lib.createSession("bio", ann.id());
+  const session = lib.createSession("bio", (await ann.id()));
   await lib.warmedUp(session.id);
   annBoard = store.createBoard({ sessionId: session.id, nodeId: session.nodes[0].id, title: "Ann's board" }).id;
 });
@@ -98,7 +98,7 @@ describe("their own board", () => {
   });
 
   it("takes at most 12 turns a minute", async () => {
-    const session = lib.createSession("bio", ann.id());
+    const session = lib.createSession("bio", (await ann.id()));
     const board = store.createBoard({ sessionId: session.id, nodeId: session.nodes[0].id, title: "Busy" }).id;
     const statuses: number[] = [];
     for (let i = 0; i < 13; i++) {

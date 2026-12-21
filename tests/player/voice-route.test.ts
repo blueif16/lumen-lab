@@ -31,7 +31,7 @@ const browser = (token = newToken()) => ({
   req: (body: unknown) => new Request("http://localhost/x", {
     method: "POST", headers: { cookie: `${COOKIE}=${token}`, "content-type": "application/json" }, body: JSON.stringify(body),
   }),
-  id: () => personFor(token).id,
+  id: async () => (await personFor(token)).id,
 });
 const params = (id: string) => ({ params: Promise.resolve({ id }) });
 const ann = browser(), bob = browser();
@@ -39,7 +39,7 @@ let BOARD = "";
 
 beforeAll(async () => {
   seedCourse("bio", biology, SLIDE_TEMPLATES_MD);
-  const session = lib.createSession("bio", ann.id());
+  const session = lib.createSession("bio", (await ann.id()));
   await lib.warmedUp(session.id);
   BOARD = createBoard({ sessionId: session.id, nodeId: session.nodes[0].id, title: "Cells" }).id;
   db.insert(boardSaid).values({ boardId: BOARD, sayId: "t1.1", turn: 1, text: "A cell is the smallest living thing.", at: null, heard: null }).run();

@@ -1,6 +1,6 @@
 // One way to ask who it is, for route handlers and server pages (docs/design/accounts.md).
 //
-//   Route handler:  const who = askerId(request)        // the id to own and filter by
+//   Route handler:  const who = await askerId(request)  // the id to own and filter by
 //                   const me = await currentUser(request)
 //   Server page:    const me = await currentUser()       // reads the cookie with next/headers
 //
@@ -22,14 +22,14 @@ async function tokenOfPage(): Promise<string | null> {
 /** Who is asking: the person for this request's cookie, made as a guest the first time the cookie is seen. */
 export async function currentUser(request?: Request): Promise<Me | null> {
   const token = request ? tokenFrom(request) : await tokenOfPage();
-  return token ? toMe(personFor(token)) : null;
+  return token ? toMe(await personFor(token)) : null;
 }
 
 /** For a server page: the id of whoever is looking, for what they may see. */
 export const viewerId = async (): Promise<OwnerId> => (await currentUser())?.id ?? null;
 
 /** The id of whoever is asking, for ownership: what they make is theirs, and lists show theirs. */
-export function askerId(request: Request): OwnerId {
+export async function askerId(request: Request): Promise<OwnerId> {
   const token = tokenFrom(request);
-  return token ? personFor(token).id : null;
+  return token ? (await personFor(token)).id : null;
 }

@@ -27,7 +27,7 @@ function browser() {
     method, headers: { cookie: `${COOKIE}=${token}`, "content-type": "application/json" },
     ...(body !== undefined && { body: typeof body === "string" ? body : JSON.stringify(body) }),
   });
-  return { req, id: () => personFor(token).id };
+  return { req, id: async () => (await personFor(token)).id };
 }
 const ann = browser(), bob = browser();
 const noCookie = (method = "GET", body?: unknown) =>
@@ -35,14 +35,14 @@ const noCookie = (method = "GET", body?: unknown) =>
 
 const annLook = { ...DEFAULT_TOKENS, colors: { ...DEFAULT_TOKENS.colors, primary: "#7a3cff" } };
 
-beforeAll(() => {
+beforeAll(async () => {
   // Ann's course with a look of its own, a study session of hers in it, and a board in that session.
-  db.insert(courses).values({ id: "c_ann", title: "Waves", latestPackVersion: 1, createdAt: 1, ownerId: ann.id() }).run();
+  db.insert(courses).values({ id: "c_ann", title: "Waves", latestPackVersion: 1, createdAt: 1, ownerId: (await ann.id()) }).run();
   db.insert(packs).values({
     courseId: "c_ann", version: 1, markdown: "", tokenEstimate: 0,
     json: { courseTitle: "Waves", style: annLook, styleFrozen: true, templates: "", rules: "", records: [], summary: { goal: "", outline: "", misconceptions: [] } } as never,
   }).run();
-  db.insert(sessions).values({ id: "s_ann", courseId: "c_ann", packVersion: 1, createdAt: 1, ownerId: ann.id() }).run();
+  db.insert(sessions).values({ id: "s_ann", courseId: "c_ann", packVersion: 1, createdAt: 1, ownerId: (await ann.id()) }).run();
   db.insert(boards).values({ id: "b_ann", sessionId: "s_ann", title: "Waves on a string", createdAt: 1, updatedAt: 1 }).run();
 });
 
@@ -154,7 +154,7 @@ describe("saving what he wrote", () => {
 
   it("still reads a widget saved before the library kept every thing", async () => {
     const { library } = await import("../../lib/db");
-    db.insert(library).values({ id: "w_older0000000", ownerId: bob.id(), kind: "widget", title: "Older", widget: fixture("quiz"), boardId: null, thingId: null, createdAt: 5 }).run();
+    db.insert(library).values({ id: "w_older0000000", ownerId: (await bob.id()), kind: "widget", title: "Older", widget: fixture("quiz"), boardId: null, thingId: null, createdAt: 5 }).run();
     const one = await (await r.one.GET(bob.req(), params("w_older0000000"))).json();
     expect(one).toMatchObject({ kind: "quiz", thing: { type: "widget", widget: { title: fixture("quiz").title } } });
   });

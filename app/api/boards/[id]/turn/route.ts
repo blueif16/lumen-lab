@@ -9,7 +9,7 @@ export const POST = (req: Request, { params }: { params: Promise<{ id: string }>
   const { id } = await params;
   const turn = boardTurnSchema.safeParse(await req.json().catch(() => null));
   if (!turn.success) throw new HttpError(400, turn.error.issues[0]?.message ?? "A turn needs {input, events}.");
-  ownBoard(id, askerId(req));
+  ownBoard(id, await askerId(req));
   if (!takeTurnSlot(id)) throw new HttpError(429, TOO_MANY_TURNS);
   return eventStream<BoardStreamEvent>((send) => startTurn(id, turn.data, send).finished);
 });

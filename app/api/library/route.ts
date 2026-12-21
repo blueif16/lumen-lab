@@ -17,7 +17,7 @@ export const POST = (req: Request) => respond(async () => {
   const parsed = saveSchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) throw new HttpError(400, "This needs {thing, boardId?, thingId?}.");
   try {
-    return await saveThing(parsed.data, askerId(req));
+    return await saveThing(parsed.data, await askerId(req));
   } catch (e) {
     throw e instanceof LibraryError ? new HttpError(e.status, e.message) : e;
   }
@@ -27,4 +27,4 @@ export const POST = (req: Request) => respond(async () => {
  * What the asker has saved, newest first: `{widgets: SavedItem[]}`. Everything on a board is a widget with one outside
  * (docs/design/widgets.md), so text he wrote is listed here too, with its own kind (heading, text, formula, note).
  */
-export const GET = (req: Request) => respond(async () => ({ widgets: await listSaved(askerId(req)) }));
+export const GET = (req: Request) => respond(async () => ({ widgets: await listSaved(await askerId(req)) }));

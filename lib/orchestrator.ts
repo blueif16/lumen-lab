@@ -15,7 +15,7 @@ import { answers, db, events, lessons, nodes, slides } from "./db";
 import { FORMAT_INFO, isGame } from "./formats";
 import { newId } from "./ids";
 import { readPicture } from "./picture";
-import { getPrefs, ownerOfSession, remember, unremember } from "./prefs";
+import { getPrefs, ownerOfSessionSync, rememberSync, unrememberSync } from "./prefs";
 import { answerLine, liveUser, oneLine, slideLine, type AskedFor, type Pictured } from "./prompts/build";
 import {
   addBranch, affinityKey, appendPath, getAnswer, getNode, getSession, HttpError, readyNode, systemFor, takeFromPath, treeNode, updateNode,
@@ -111,7 +111,7 @@ function forget(sessionId: string, eventId: string) {
     if (answer) takeFromPath(sessionId, pathLine(getNode(event.nodeId), event.ask, answer.text));
     tx.delete(answers).where(eq(answers.eventId, eventId)).run();
     const steps = tx.select().from(lessons).where(and(eq(lessons.eventId, eventId), isNotNull(lessons.aside))).get()?.steps ?? [];
-    for (const { act } of steps) if (act?.type === "remember") unremember(act.text, ownerOfSession(sessionId));
+    for (const { act } of steps) if (act?.type === "remember") unrememberSync(act.text, ownerOfSessionSync(sessionId));
     tx.delete(lessons).where(and(eq(lessons.eventId, eventId), isNotNull(lessons.aside))).run();
     tx.delete(nodes).where(and(eq(nodes.eventId, eventId), ne(nodes.status, "ready"))).run();
     tx.delete(events).where(eq(events.id, eventId)).run();
@@ -182,7 +182,7 @@ async function answer({ session, node, ask, selectionText, targets, eventId, sig
   const asked = askedFor(ask);
   const pictured = picturedAs(ask, picture);
   const where = soFar(session.id, node.id, ask.lesson);
-  const { off } = getPrefs(session.ownerId); // the session's owner is who asks: nobody else can open it
+  const { off } = await getPrefs(session.ownerId); // the session's owner is who asks: nobody else can open it
   const isOn = (f: Format) => !off.includes(f);
 
   /* the slides built on the side */
@@ -248,7 +248,7 @@ async function answer({ session, node, ask, selectionText, targets, eventId, sig
       }),
     }, (step) => {
       if (signal.aborted) return;
-      aside.add(playable(step, { isOn, make, go, remember: (text) => remember(text, session.ownerId), board }));
+      aside.add(playable(step, { isOn, make, go, remember: (text) => rememberSync(text, session.ownerId), board }));
       first.firstAnswerMs ??= since();
       first.firstVisibleMs ??= since();
       if (step.act) first.firstActionMs ??= since();

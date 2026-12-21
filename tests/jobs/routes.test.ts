@@ -29,7 +29,7 @@ const browser = (token = newToken()) => ({
     method: "POST", headers: { cookie: `${COOKIE}=${token}`, "content-type": "application/json" },
     body: typeof body === "string" ? body : JSON.stringify(body),
   }),
-  id: () => personFor(token).id,
+  id: async () => (await personFor(token)).id,
 });
 const anonymous = (body: unknown) => new Request("http://localhost/x", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
 const params = (id: string, jobId: string) => ({ params: Promise.resolve({ id, jobId }) });
@@ -47,7 +47,7 @@ beforeAll(() => {
 });
 beforeEach(async () => {
   fake.reset();
-  const session = lib.createSession("bio", ann.id());
+  const session = lib.createSession("bio", (await ann.id()));
   await lib.warmedUp(session.id);
   boardId = store.createBoard({ sessionId: session.id, nodeId: session.nodes[0].id, title: "Ann's board" }).id;
   await asked(job("lab1", "Chunks", "lab", "A slider."));

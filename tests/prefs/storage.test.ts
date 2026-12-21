@@ -25,34 +25,34 @@ const mine = only(["flashcards", "lab"], { pace: "slower", visual: true });
 const guest = () => people.personFor(newToken());
 
 describe("kept with their settings", () => {
-  it("isn't there until they set it, so the settings read as they did before", () => {
-    const who = guest().id;
-    expect(getPrefs(who)).toEqual({ teaching: true, off: [] });
-    savePrefs({ teaching: true, off: [] }, who);
-    expect(getPrefs(who)).toEqual({ teaching: true, off: [] });
+  it("isn't there until they set it, so the settings read as they did before", async () => {
+    const who = (await guest()).id;
+    expect(await getPrefs(who)).toEqual({ teaching: true, off: [] });
+    await savePrefs({ teaching: true, off: [] }, who);
+    expect(await getPrefs(who)).toEqual({ teaching: true, off: [] });
   });
 
-  it("is saved and read back, for a guest as for an account, each their own", () => {
-    const a = guest().id, b = guest().id;
-    savePrefs({ teaching: true, off: [], learning: mine }, a);
-    expect(getPrefs(a).learning).toEqual(mine);
-    expect(getPrefs(b).learning).toBeUndefined();
+  it("is saved and read back, for a guest as for an account, each their own", async () => {
+    const a = (await guest()).id, b = (await guest()).id;
+    await savePrefs({ teaching: true, off: [], learning: mine }, a);
+    expect((await getPrefs(a)).learning).toEqual(mine);
+    expect((await getPrefs(b)).learning).toBeUndefined();
     expect(db.select().from(prefs).all()).toHaveLength(1);
   });
 
-  it("stays when a page saves the other settings without it, and when he remembers something", () => {
-    const who = guest().id;
-    savePrefs({ teaching: true, off: [], learning: mine, wishes: "Numbers first." }, who);
-    savePrefs({ teaching: false, off: ["gap"] }, who);
-    remember("Has an exam on Friday.", who);
-    expect(getPrefs(who)).toEqual({ teaching: false, off: ["gap"], learning: mine, wishes: "Numbers first.\nRemembered: Has an exam on Friday." });
+  it("stays when a page saves the other settings without it, and when he remembers something", async () => {
+    const who = (await guest()).id;
+    await savePrefs({ teaching: true, off: [], learning: mine, wishes: "Numbers first." }, who);
+    await savePrefs({ teaching: false, off: ["gap"] }, who);
+    await remember("Has an exam on Friday.", who);
+    expect(await getPrefs(who)).toEqual({ teaching: false, off: ["gap"], learning: mine, wishes: "Numbers first.\nRemembered: Has an exam on Friday." });
   });
 
-  it("changes when they change it", () => {
-    const who = guest().id;
-    savePrefs({ teaching: true, off: [], learning: mine }, who);
-    savePrefs({ teaching: true, off: [], learning: { ...mine, pace: "faster" } }, who);
-    expect(getPrefs(who).learning?.pace).toBe("faster");
+  it("changes when they change it", async () => {
+    const who = (await guest()).id;
+    await savePrefs({ teaching: true, off: [], learning: mine }, who);
+    await savePrefs({ teaching: true, off: [], learning: { ...mine, pace: "faster" } }, who);
+    expect((await getPrefs(who)).learning?.pace).toBe("faster");
   });
 });
 
@@ -63,30 +63,30 @@ describe("signing in", () => {
     return out.person.id;
   };
   /** A guest on a browser of its own, with how it likes to learn set. */
-  const guestWith = (learning: Learning) => {
+  const guestWith = async (learning: Learning) => {
     const token = newToken();
-    savePrefs({ teaching: true, off: [], learning }, people.personFor(token).id);
+    await savePrefs({ teaching: true, off: [], learning }, (await people.personFor(token)).id);
     return token;
   };
 
   it("brings a guest's along to an account that never set it", async () => {
     const acct = await account("ann@x.io");
-    savePrefs({ teaching: true, off: [] }, acct);
-    await people.signIn("ann@x.io", "long enough", guestWith(mine));
-    expect(getPrefs(acct).learning).toEqual(mine);
+    await savePrefs({ teaching: true, off: [] }, acct);
+    await people.signIn("ann@x.io", "long enough", await guestWith(mine));
+    expect((await getPrefs(acct)).learning).toEqual(mine);
   });
 
   it("keeps the account's own when it has one, as it keeps its switches", async () => {
     const acct = await account("bob@x.io");
     const own = { ...DEFAULT_LEARNING, pace: "faster" as const };
-    savePrefs({ teaching: true, off: [], learning: own }, acct);
-    await people.signIn("bob@x.io", "long enough", guestWith(mine));
-    expect(getPrefs(acct).learning).toEqual(own);
+    await savePrefs({ teaching: true, off: [], learning: own }, acct);
+    await people.signIn("bob@x.io", "long enough", await guestWith(mine));
+    expect((await getPrefs(acct)).learning).toEqual(own);
   });
 
   it("is the guest's as it was when the account had no settings at all", async () => {
     const acct = await account("cy@x.io");
-    await people.signIn("cy@x.io", "long enough", guestWith(mine));
-    expect(getPrefs(acct).learning).toEqual(mine);
+    await people.signIn("cy@x.io", "long enough", await guestWith(mine));
+    expect((await getPrefs(acct)).learning).toEqual(mine);
   });
 });

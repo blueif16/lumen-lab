@@ -311,16 +311,16 @@ describe("prefs", () => {
   it("add what the companion remembers, and make room without touching the student's own words", async () => {
     const own = "x".repeat(3800);
     await put({ teaching: true, off: [], wishes: own });
-    for (const t of ["Likes drawings.", "Likes drawings.", "Has an\n exam."]) remember(t);
-    expect(getPrefs().wishes).toBe(`${own}\nRemembered: Likes drawings.\nRemembered: Has an exam.`);
-    remember("y".repeat(140));
-    expect(getPrefs().wishes!.split("\n")).toEqual([own, "Remembered: Has an exam.", `Remembered: ${"y".repeat(140)}`]);
-    unremember("Has an exam.");
-    expect(getPrefs().wishes).not.toContain("exam");
+    for (const t of ["Likes drawings.", "Likes drawings.", "Has an\n exam."]) await remember(t);
+    expect((await getPrefs()).wishes).toBe(`${own}\nRemembered: Likes drawings.\nRemembered: Has an exam.`);
+    await remember("y".repeat(140));
+    expect((await getPrefs()).wishes!.split("\n")).toEqual([own, "Remembered: Has an exam.", `Remembered: ${"y".repeat(140)}`]);
+    await unremember("Has an exam.");
+    expect((await getPrefs()).wishes).not.toContain("exam");
     const full = "x".repeat(4000);
     await put({ teaching: true, off: [], wishes: full });
-    remember("No room.");
-    expect(getPrefs().wishes).toBe(full);
+    await remember("No room.");
+    expect((await getPrefs()).wishes).toBe(full);
     await put({ teaching: true, off: [], wishes: "" });
   });
   it("can't switch written answers off", async () => {
@@ -402,7 +402,7 @@ describe("a question during a lesson", () => {
     expect(fake.of("live")[1].user).toContain("- How was that? [it asks for their own words]");
     fake.script.live = () => liveJson([say("Hm.")]);
     await askOn(null, "", { replaces: eventId });
-    expect(getPrefs().wishes).toBeUndefined();
+    expect((await getPrefs()).wishes).toBeUndefined();
   });
 
   it("takes out steps that became needless, but none they have seen and never the ending", async () => {

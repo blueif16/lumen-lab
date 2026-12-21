@@ -23,26 +23,26 @@ const session = (courseId: string, ownerId: string | null) =>
 const ownerOf = (id: string) => db.select().from(courses).where(eq(courses.id, id)).get()!.ownerId;
 
 describe("guests", () => {
-  it("are made the first time a token is seen, once", () => {
+  it("are made the first time a token is seen, once", async () => {
     const token = newToken();
-    const a = people.personFor(token);
+    const a = await people.personFor(token);
     expect(a).toMatchObject({ guest: true, name: null, email: null, passwordHash: null });
     expect(a.avatar).toEqual({ color: expect.stringMatching(/^#[0-9a-f]{6}$/), preset: null });
-    expect(people.personFor(token).id).toBe(a.id);
-    expect(people.personFor(newToken()).id).not.toBe(a.id);
+    expect((await people.personFor(token)).id).toBe(a.id);
+    expect((await people.personFor(newToken())).id).not.toBe(a.id);
     expect(db.select().from(users).all()).toHaveLength(2);
   });
 
-  it("keep only a hash of the token", () => {
+  it("keep only a hash of the token", async () => {
     const token = newToken();
-    people.personFor(token);
+    await people.personFor(token);
     const row = db.select().from(logins).get()!;
     expect(row.tokenHash).toMatch(/^[0-9a-f]{64}$/);
     expect(JSON.stringify(db.select().from(logins).all())).not.toContain(token);
   });
 
-  it("show what they are to the pages, and nothing more", () => {
-    const me = people.toMe(people.personFor(newToken()));
+  it("show what they are to the pages, and nothing more", async () => {
+    const me = people.toMe(await people.personFor(newToken()));
     expect(Object.keys(me).sort()).toEqual(["avatar", "email", "guest", "id", "name"]);
   });
 });
@@ -50,14 +50,14 @@ describe("guests", () => {
 describe("signing up", () => {
   it("turns the guest into an account that keeps what it made, and gives the browser a new token", async () => {
     const token = newToken();
-    const guest = people.personFor(token);
+    const guest = await people.personFor(token);
     const course = createCourse("Mine", null, guest.id);
     const out = await people.signUp({ name: " Ada ", email: " Ada@Example.com ", password: "a good password" }, token);
     if (out === "taken") throw new Error("taken");
     expect(out.person).toMatchObject({ id: guest.id, name: "Ada", email: "ada@example.com", guest: false });
     expect(out.token).not.toBe(token);
-    expect(people.findPerson(out.token)?.id).toBe(guest.id);
-    expect(people.findPerson(token)).toBeNull(); // the old token is gone
+    expect((await people.findPerson(out.token))?.id).toBe(guest.id);
+    expect(await people.findPerson(token)).toBeNull(); // the old token is gone
     expect(listCourses(guest.id).map((c) => c.id)).toEqual([course.id]);
     expect(out.person.passwordHash).toMatch(/^scrypt\$/);
   });
@@ -84,19 +84,19 @@ describe("the install's own rows", () => {
     const catalogCourse = createCourse("VLAs", "vlas");
     db.insert(shelf).values({ userId: null, courseId: catalogCourse.id, addedAt: 1 }).run();
     session(old.id, null);
-    savePrefs({ teaching: false, off: ["gap"], wishes: "Go slowly." });
+    await savePrefs({ teaching: false, off: ["gap"], wishes: "Go slowly." });
 
     const token = newToken();
-    const guest = people.personFor(token);
-    const other = people.personFor(newToken());
+    const guest = await people.personFor(token);
+    const other = await people.personFor(newToken());
     // Before anyone has signed up: as before accounts, for everyone.
     for (const who of [guest.id, other.id]) {
       expect(listCourses(who).map((c) => c.title).sort()).toEqual(["From before accounts", "VLAs"]);
-      expect(getPrefs(who)).toMatchObject({ teaching: false, wishes: "Go slowly." });
+      expect(await getPrefs(who)).toMatchObject({ teaching: false, wishes: "Go slowly." });
     }
     // A guest who changes a setting then changes the install's own, as before accounts.
-    savePrefs({ teaching: true, off: [] }, guest.id);
-    expect(getPrefs(null)).toMatchObject({ teaching: true, wishes: "Go slowly." });
+    await savePrefs({ teaching: true, off: [] }, guest.id);
+    expect(await getPrefs(null)).toMatchObject({ teaching: true, wishes: "Go slowly." });
 
     const out = await people.signUp({ name: "Owner", email: "o@x.io", password: "12345678" }, token);
     if (out === "taken") throw new Error("taken");
@@ -104,10 +104,10 @@ describe("the install's own rows", () => {
     expect(ownerOf(old.id)).toBe(guest.id);
     expect(ownerOf(catalogCourse.id)).toBeNull();
     expect(listCourses(guest.id).map((c) => c.title).sort()).toEqual(["From before accounts", "VLAs"]);
-    expect(getPrefs(guest.id)).toMatchObject({ teaching: true, wishes: "Go slowly." });
+    expect(await getPrefs(guest.id)).toMatchObject({ teaching: true, wishes: "Go slowly." });
     // Everyone else now sees none of it.
     expect(listCourses(other.id)).toEqual([]);
-    expect(getPrefs(other.id)).toEqual({ teaching: true, off: [] });
+    expect(await getPrefs(other.id)).toEqual({ teaching: true, off: [] });
 
     // The second account takes nothing.
     const later = createCourse("Made by a script");
@@ -119,13 +119,13 @@ describe("the install's own rows", () => {
 
   it("merge the install's wishes into the first account's own when it has some", async () => {
     const token = newToken();
-    const guest = people.personFor(token);
-    savePrefs({ teaching: true, off: [], wishes: "Use numbers." }, guest.id); // no install row yet: the guest gets its own
-    remember("Has an exam on Friday."); // a session from before accounts remembers into the install's own
+    const guest = await people.personFor(token);
+    await savePrefs({ teaching: true, off: [], wishes: "Use numbers." }, guest.id); // no install row yet: the guest gets its own
+    await remember("Has an exam on Friday."); // a session from before accounts remembers into the install's own
     const out = await people.signUp({ name: "A", email: "a@x.io", password: "12345678" }, token);
     if (out === "taken") throw new Error("taken");
     expect(out.claimed?.prefs).toBe("merged");
-    expect(getPrefs(guest.id).wishes).toBe("Use numbers.\nRemembered: Has an exam on Friday.");
+    expect((await getPrefs(guest.id)).wishes).toBe("Use numbers.\nRemembered: Has an exam on Friday.");
     expect(db.select().from(prefs).all()).toHaveLength(1);
   });
 });
@@ -148,15 +148,15 @@ describe("signing in", () => {
     const course = createCourse("Account's", null, acct.id);
     const catalogCourse = createCourse("VLAs", "vlas");
     db.insert(shelf).values({ userId: acct.id, courseId: catalogCourse.id, addedAt: 1 }).run();
-    savePrefs({ teaching: true, off: ["show"], wishes: "Short answers." }, acct.id);
+    await savePrefs({ teaching: true, off: ["show"], wishes: "Short answers." }, acct.id);
 
     const token = newToken();
-    const guest = people.personFor(token);
+    const guest = await people.personFor(token);
     const made = createCourse("Guest's", null, guest.id);
     session(made.id, guest.id);
     session(catalogCourse.id, guest.id);
     db.insert(shelf).values({ userId: guest.id, courseId: catalogCourse.id, addedAt: 2 }).run();
-    savePrefs({ teaching: false, off: [], wishes: "Short answers.\nRemembered: Likes drawings." }, guest.id);
+    await savePrefs({ teaching: false, off: [], wishes: "Short answers.\nRemembered: Likes drawings." }, guest.id);
 
     const out = await people.signIn(" A@x.io ", "the password", token);
     if (typeof out === "string") throw new Error(out);
@@ -164,10 +164,10 @@ describe("signing in", () => {
     expect(out.moved).toEqual({ courses: 1, sessions: 2, shelf: 0, prefs: "merged" });
     expect(listCourses(acct.id).map((c) => c.id).sort()).toEqual([course.id, made.id, catalogCourse.id].sort());
     expect(db.select().from(shelf).where(eq(shelf.courseId, catalogCourse.id)).all()).toHaveLength(1);
-    expect(getPrefs(acct.id)).toEqual({ teaching: true, off: ["show"], wishes: "Short answers.\nRemembered: Likes drawings." });
+    expect(await getPrefs(acct.id)).toEqual({ teaching: true, off: ["show"], wishes: "Short answers.\nRemembered: Likes drawings." });
     expect(db.select().from(users).where(eq(users.id, guest.id)).get()).toBeUndefined();
-    expect(people.findPerson(token)).toBeNull();
-    expect(people.findPerson(out.token)?.id).toBe(acct.id);
+    expect(await people.findPerson(token)).toBeNull();
+    expect((await people.findPerson(out.token))?.id).toBe(acct.id);
   });
 
   it("from another account only switches: nothing moves between accounts", async () => {
@@ -178,8 +178,8 @@ describe("signing in", () => {
     if (typeof out === "string") throw new Error(out);
     expect(out.moved).toBeUndefined();
     expect(ownerOf(course.id)).toBe(b.person.id);
-    expect(people.findPerson(b.token)).toBeNull();
-    expect(people.findPerson(out.token)?.id).toBe(a.person.id);
+    expect(await people.findPerson(b.token)).toBeNull();
+    expect((await people.findPerson(out.token))?.id).toBe(a.person.id);
   });
 
   it("stops after ten tries in ten minutes for one email", async () => {
@@ -193,12 +193,12 @@ describe("signing in", () => {
   it("ends after 90 days without a visit for an account, never for a guest", async () => {
     const { token, person } = await account();
     const now = Date.now();
-    expect(people.findPerson(token, now + 89 * 86_400_000)?.id).toBe(person.id); // a visit moves the clock on
-    expect(people.findPerson(token, now + 170 * 86_400_000)?.id).toBe(person.id);
-    expect(people.findPerson(token, now + 261 * 86_400_000)).toBeNull();
+    expect((await people.findPerson(token, now + 89 * 86_400_000))?.id).toBe(person.id); // a visit moves the clock on
+    expect((await people.findPerson(token, now + 170 * 86_400_000))?.id).toBe(person.id);
+    expect(await people.findPerson(token, now + 261 * 86_400_000)).toBeNull();
     const guestToken = newToken();
-    const guest = people.personFor(guestToken, now);
-    expect(people.findPerson(guestToken, now + 3000 * 86_400_000)?.id).toBe(guest.id);
+    const guest = await people.personFor(guestToken, now);
+    expect((await people.findPerson(guestToken, now + 3000 * 86_400_000))?.id).toBe(guest.id);
   });
 });
 
@@ -206,25 +206,25 @@ describe("signing out", () => {
   it("ends the account's sign-in on this browser, and a new guest takes over", async () => {
     const out = await people.signUp({ name: "A", email: "a@x.io", password: "12345678" }, newToken());
     if (out === "taken") throw new Error("taken");
-    const next = people.signOut(out.token);
+    const next = await people.signOut(out.token);
     expect(next?.person).toMatchObject({ guest: true });
-    expect(people.findPerson(out.token)).toBeNull();
-    expect(people.findPerson(next!.token)?.id).toBe(next!.person.id);
+    expect(await people.findPerson(out.token)).toBeNull();
+    expect((await people.findPerson(next!.token))?.id).toBe(next!.person.id);
   });
 
-  it("leaves a guest as it is, because it would lose what it made", () => {
+  it("leaves a guest as it is, because it would lose what it made", async () => {
     const token = newToken();
-    const guest = people.personFor(token);
-    expect(people.signOut(token)).toBeNull();
-    expect(people.findPerson(token)?.id).toBe(guest.id);
+    const guest = await people.personFor(token);
+    expect(await people.signOut(token)).toBeNull();
+    expect((await people.findPerson(token))?.id).toBe(guest.id);
   });
 });
 
 describe("name and avatar", () => {
-  it("change only what is given", () => {
-    const guest = people.personFor(newToken());
-    expect(people.updatePerson(guest.id, { name: "  Kim " })).toMatchObject({ name: "Kim", avatar: guest.avatar });
-    expect(people.updatePerson(guest.id, { avatar: { color: "#123456", preset: null } })).toMatchObject({ name: "Kim", avatar: { color: "#123456" } });
-    expect(people.updatePerson(guest.id, { name: null })).toMatchObject({ name: null });
+  it("change only what is given", async () => {
+    const guest = await people.personFor(newToken());
+    expect(await people.updatePerson(guest.id, { name: "  Kim " })).toMatchObject({ name: "Kim", avatar: guest.avatar });
+    expect(await people.updatePerson(guest.id, { avatar: { color: "#123456", preset: null } })).toMatchObject({ name: "Kim", avatar: { color: "#123456" } });
+    expect(await people.updatePerson(guest.id, { name: null })).toMatchObject({ name: null });
   });
 });

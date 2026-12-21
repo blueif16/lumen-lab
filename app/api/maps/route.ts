@@ -21,7 +21,7 @@ export async function POST(request: Request) {
   if (site && site !== "same-origin" && site !== "none") return Response.json({ error: copy.maps.error.elsewhere } satisfies ApiError, { status: 403 });
   const parsed = body.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return Response.json({ error: copy.maps.error.topic } satisfies ApiError, { status: 400 });
-  const asker = whoIsAsking(request);
+  const asker = await whoIsAsking(request);
   const answer = (data: object, status: number) => Response.json(data, { status });
 
   // An entry that is a course already costs nothing, so it doesn't wait for the limit.

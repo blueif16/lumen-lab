@@ -86,13 +86,13 @@ describe("the act board", () => {
   });
 
   it("is a format the student can switch off", async () => {
-    savePrefs({ ...getPrefs(null), off: ["board"] }, null);
+    await savePrefs({ ...(await getPrefs(null)), off: ["board"] }, null);
     try {
       fake.script.live = () => liveJson([opening("new")]);
       const [step] = await ask();
       expect(step.act).toBeUndefined();
     } finally {
-      savePrefs({ ...getPrefs(null), off: [] }, null);
+      await savePrefs({ ...(await getPrefs(null)), off: [] }, null);
     }
     const written = { say: "x", move: "none" as const, at: null, to: null, face: "attentive" as const, pace: "press" as const, check: null, anchors: [] };
     const act = { type: "board" as const, board: "new", layout: "full" as const, topic: "t" };
