@@ -1,14 +1,15 @@
 "use client";
-// The front page's first screen (docs/design/front.md, Dec 20 redo): his face is the logo, beside the name. When the page
-// opens a living him floats out of the logo (the logo stays), goes down to the live demo and says what it is. After that he's the visitor's helper:
-// he follows the pointer, a little behind and below it, so his tip points at whatever they point at, and tells them what the
-// thing under it does. He never takes a click: the page under him works as if he weren't there. Inside the demo there's a
-// "him" already, so while the pointer is in it he waits at its corner.
+// The front page's first screen (docs/design/front.md, Dec 20, second redo). There's only one of him outside the demo: he's
+// the logo, beside the name. Moving the mouse onto him (or a tap) starts him. He says hello in his bubble, as in the app,
+// leaves the logo (a dotted outline keeps his place) and shows the visitor round: the demo, full screen, the tutorial and the
+// video, one at a time. Then he's their cursor: he follows the pointer from just behind it, so his tip points at what they
+// point at, and says what a button does when the pointer arrives on it. He never takes a click. In the demo there's a him
+// already, so when the pointer goes in, he goes in too and only that one shows.
 //
-// The references (Google Labs, the gradient pills) give the style only: the warm ground, soft gradients in our meaning
-// colours (docs/UI.md), rounded pills. Every element keeps data-front="<name>" for the GSAP step.
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { Mascot } from "@/components/guide/Mascot";
+// The references give the style only: the warm ground, soft gradients in our meaning colours (docs/UI.md), rounded pills.
+// Every element keeps data-front="<name>" for the GSAP step.
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { Mascot, tipOf } from "@/components/guide/Mascot";
 import { copy } from "@/lib/copy";
 import type { Face } from "@/lib/types";
 import "./front.css";
@@ -17,119 +18,149 @@ const w = copy.front;
 type Help = keyof typeof w.him.help;
 
 interface Spot { x: number; y: number; size: number }
-type Phase = "logo" | "out" | "helper";
+type Phase = "home" | "hello" | "guide" | "cursor";
 
-const HELPER = 72;
-/** Where he sits from the pointer: below and to the right, so his tip (top left) points at it. */
-const BEHIND = { x: 14, y: 16 };
+const SIZE = 64;
+const TIP = tipOf("right");
+/** Where he sits from the pointer: just below and to the right, so his tip (top left) points at it. */
+const BEHIND = { x: 10, y: 12 };
+/** The guide's stops, in order: what he points at, and how long he stays. */
+const STOPS: { help: Help; ms: number }[] = [
+  { help: "demo", ms: 3600 },
+  { help: "expand", ms: 2600 },
+  { help: "tutorial", ms: 3000 },
+  { help: "video", ms: 2600 },
+];
 
 export function FrontTop({ children, video }: { children: ReactNode; video: boolean }) {
   const stage = useRef<HTMLDivElement>(null);
   const logo = useRef<HTMLSpanElement>(null);
-  const [phase, setPhase] = useState<Phase>("logo");
+  const [phase, setPhase] = useState<Phase>("home");
   const [spot, setSpot] = useState<Spot | null>(null);
-  const [line, setLine] = useState<{ key: string; text: string; at?: number } | null>(null);
+  const [inside, setInside] = useState(false);
+  const [line, setLine] = useState<{ key: string; text: string } | null>(null);
   const [speaking, setSpeaking] = useState(false);
   const [face, setFace] = useState<Face>("attentive");
-  const [following, setFollowing] = useState(false);
   const [stageW, setStageW] = useState(1200);
-  const lastHelp = useRef<string | null>(null);
+  const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
   const hush = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const lastHelp = useRef<string | null>(null);
 
-  const say = useCallback((key: string, text: string, at?: number, stay = 5200) => {
-    setLine({ key, text, at });
+  const say = useCallback((key: string, text: string, stay = 5000) => {
+    setLine({ key, text });
     setSpeaking(true);
-    setTimeout(() => setSpeaking(false), 1600);
+    setTimeout(() => setSpeaking(false), 1500);
     if (hush.current) clearTimeout(hush.current);
     hush.current = setTimeout(() => setLine(null), stay);
   }, []);
+  const lineFor = useCallback((help: Help) => (help === "video" && !video ? w.him.help.videoSoon : w.him.help[help]), [video]);
 
-  /** The logo's place, in the stage's coordinates. */
-  const logoSpot = useCallback((): Spot | null => {
-    const st = stage.current, l = logo.current;
-    if (!st || !l) return null;
-    const a = st.getBoundingClientRect(), b = l.getBoundingClientRect();
-    setStageW(a.width);
-    return { x: b.left - a.left, y: b.top - a.top, size: b.height };
-  }, []);
-
-  /** His waiting place: standing on the top edge of the demo, near its left corner. */
-  const demoSpot = useCallback((): Spot | null => {
-    const st = stage.current, d = st?.querySelector<HTMLElement>('[data-help="demo"]');
-    if (!st || !d) return null;
-    const a = st.getBoundingClientRect(), b = d.getBoundingClientRect();
-    setStageW(a.width);
-    return { x: b.left - a.left + 18, y: b.top - a.top - HELPER - 6, size: HELPER };
-  }, []);
-
-  // The page opens with him as the logo. Then he floats out, down to the demo, and introduces it.
-  useLayoutEffect(() => {
-    // His place as the logo is measured from the page before its first paint, which is what a layout effect is for.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setSpot(logoSpot());
-    const out = setTimeout(() => { setPhase("out"); const d = demoSpot(); if (d) setSpot(d); setFace("pleased"); }, 1300);
-    const hello = setTimeout(() => { setFace("attentive"); say("intro-0", w.him.intro[0], 0, 6000); }, 2500);
-    const two = setTimeout(() => say("intro-1", w.him.intro[1], 1, 6000), 7000);
-    const free = setTimeout(() => { setPhase("helper"); say("intro-2", w.him.intro[2], 2, 5500); }, 11500);
-    return () => [out, hello, two, free].forEach(clearTimeout);
-  }, [logoSpot, demoSpot, say]);
-
-  // A new width moves the logo and the demo, so his place moves with them.
-  useEffect(() => {
+  /** A box on the page, in the stage's coordinates. */
+  const box = useCallback((el: Element | null) => {
     const st = stage.current;
-    if (!st) return;
-    const ro = new ResizeObserver(() => {
-      if (phase === "logo") setSpot(logoSpot());
-      else if (!following) { const d = demoSpot(); if (d) setSpot(d); }
-    });
-    ro.observe(st);
-    return () => ro.disconnect();
-  }, [phase, following, logoSpot, demoSpot]);
+    if (!st || !el) return null;
+    const a = st.getBoundingClientRect(), b = el.getBoundingClientRect();
+    setStageW(a.width);
+    return { x: b.left - a.left, y: b.top - a.top, w: b.width, h: b.height };
+  }, []);
+  const home = useCallback((): Spot | null => {
+    const b = box(logo.current);
+    return b && { x: b.x, y: b.y, size: b.h };
+  }, [box]);
+  /** Pointing at a thing: his tip just inside its right part, his body below and to the right of it. */
+  const at = useCallback((help: Help): Spot | null => {
+    const b = box(stage.current?.querySelector(`[data-help="${help}"]`) ?? null);
+    if (!b) return null;
+    const tip = help === "demo" ? { x: b.x + b.w * 0.42, y: b.y + b.h * 0.22 } : { x: b.x + b.w - 18, y: b.y + b.h * 0.62 };
+    return { x: tip.x - TIP.x * SIZE, y: tip.y - TIP.y * SIZE, size: SIZE };
+  }, [box]);
 
-  // The helper: he follows a mouse pointer, and says what the thing under it does, once each time it arrives there.
+  // He starts in the logo, and keeps to it when the page changes width.
   useEffect(() => {
-    if (phase !== "helper") return;
+    if (phase !== "home") return;
+    const place = () => setSpot(home());
+    place();
+    const ro = new ResizeObserver(place);
+    if (stage.current) ro.observe(stage.current);
+    return () => ro.disconnect();
+  }, [phase, home]);
+
+  const clear = () => { timers.current.forEach(clearTimeout); timers.current = []; };
+  const later = (ms: number, f: () => void) => { timers.current.push(setTimeout(f, ms)); };
+  /** After the stops he follows the pointer. On a touch screen there's none to follow, so he goes back to the logo. */
+  const toCursor = () => {
+    if (matchMedia("(pointer: fine)").matches) { setPhase("cursor"); return true; }
+    setPhase("home");
+    setLine(null);
+    return false;
+  };
+
+  /** The visitor started him: hello at the logo, then the stops, then he's their cursor. */
+  const start = () => {
+    if (phase !== "home") return;
+    setPhase("hello");
+    setFace("pleased");
+    say("hello", w.him.hello, 2200);
+    let t = 1700;
+    STOPS.forEach(({ help, ms }) => {
+      later(t, () => { setPhase("guide"); setFace("attentive"); const s = at(help); if (s) setSpot(s); later(650, () => say(`stop-${help}`, lineFor(help), ms)); });
+      t += ms + 650;
+    });
+    later(t, () => { setFace("pleased"); if (!toCursor()) return; say("cursor", w.him.cursor, 4200); });
+  };
+  useEffect(() => () => clear(), []);
+
+  // Any click while he's showing them round: he stops and becomes their cursor at once.
+  useEffect(() => {
+    if (phase !== "guide" && phase !== "hello") return;
+    const skip = () => { clear(); toCursor(); };
+    window.addEventListener("pointerdown", skip, { once: true });
+    return () => window.removeEventListener("pointerdown", skip);
+  }, [phase]);
+
+  // Their cursor: he follows a mouse pointer and says what the thing under it does, once each time it arrives there.
+  useEffect(() => {
+    if (phase !== "cursor") return;
     let frame = 0, last: PointerEvent | null = null;
-    const park = () => { setFollowing(false); const d = demoSpot(); if (d) setSpot(d); };
     const run = () => {
       frame = 0;
       const e = last, st = stage.current;
       if (!e || !st) return;
       const a = st.getBoundingClientRect();
       const x = e.clientX - a.left, y = e.clientY - a.top;
-      const inStage = x >= 0 && y >= 0 && x <= a.width && y <= a.height;
       const under = (document.elementFromPoint(e.clientX, e.clientY) as HTMLElement | null)?.closest<HTMLElement>("[data-help]");
       const help = (under?.dataset.help as Help | undefined) ?? null;
-      if (!inStage || help === "demo") park();
-      else { setFollowing(true); setSpot({ x: x + BEHIND.x, y: y + BEHIND.y, size: HELPER }); }
-      if (help && help !== lastHelp.current) {
-        say(`help-${help}`, help === "video" && !video ? w.him.help.videoSoon : w.him.help[help]);
-        setFace("pleased");
-      } else if (!help && lastHelp.current) setFace("attentive");
+      setSpot({ x: x + BEHIND.x, y: y + BEHIND.y, size: SIZE });
+      // In the demo there's a him already, so this one goes in with the pointer.
+      setInside(help === "demo");
+      if (help && help !== "demo" && help !== lastHelp.current) { say(`help-${help}`, lineFor(help), 3800); setFace("pleased"); }
+      else if (!help && lastHelp.current) setFace("attentive");
       lastHelp.current = help;
     };
     const onMove = (e: PointerEvent) => { if (e.pointerType !== "mouse") return; last = e; if (!frame) frame = requestAnimationFrame(run); };
-    const onLeave = () => { lastHelp.current = null; park(); };
     window.addEventListener("pointermove", onMove, { passive: true });
-    document.documentElement.addEventListener("pointerleave", onLeave);
-    return () => { window.removeEventListener("pointermove", onMove); document.documentElement.removeEventListener("pointerleave", onLeave); cancelAnimationFrame(frame); };
-  }, [phase, video, demoSpot, say]);
+    return () => { window.removeEventListener("pointermove", onMove); cancelAnimationFrame(frame); };
+  }, [phase, lineFor, say]);
+
 
   let bubble: { x: number; y: number } | null = null;
-  if (spot && phase !== "logo") {
-    const bw = Math.min(340, stageW - 32);
+  if (spot && (phase === "home" || phase === "hello")) {
+    // At the logo his words go under him, so they never cover the name.
+    const bw = Math.min(320, stageW - 32);
+    bubble = { x: Math.min(stageW - bw - 12, Math.max(12, spot.x)), y: spot.y + spot.size + 10 };
+  } else if (spot) {
+    const bw = Math.min(320, stageW - 32);
     const right = spot.x + spot.size + 12 + bw < stageW - 12;
-    bubble = { x: right ? spot.x + spot.size + 12 : Math.max(12, spot.x - 12 - bw), y: spot.y + spot.size * 0.15 };
+    bubble = { x: right ? spot.x + spot.size + 10 : Math.max(12, spot.x - 10 - bw), y: spot.y + spot.size * 0.12 };
   }
+  const away = phase !== "home";
 
   return (
-    <div ref={stage} className="f-stage" data-phase={phase} data-following={following || undefined}>
+    <div ref={stage} className="f-stage" data-phase={phase} data-inside={inside || undefined}>
       <header className="f-hero" data-front="hero">
         <h1 className="f-name" data-front="name">
-          {/* He is the logo. The living one floats out of it, and the logo stays. */}
-          <span ref={logo} className="f-logo" data-front="logo" aria-hidden>
-            <span className="f-logo-mark"><Mascot face="attentive" side="right" size={256} /></span>
-          </span>
+          {/* His place as the logo. When he's out, a dotted outline keeps it. */}
+          <span ref={logo} className="f-logo" data-front="logo" data-away={away || undefined} aria-hidden />
           <span data-front="wordmark">LearnEase</span>
         </h1>
       </header>
@@ -139,13 +170,13 @@ export function FrontTop({ children, video }: { children: ReactNode; video: bool
       <div className="f-layer" data-front="him">
         {spot && (
           <button type="button" aria-label={w.him.label} className="f-him"
-            onClick={() => { const i = line?.at === undefined ? 0 : (line.at + 1) % w.him.intro.length; say(`intro-${i}`, w.him.intro[i], i, 6000); }}
+            onPointerEnter={start} onClick={start} onFocus={start}
             style={{ transform: `translate3d(${spot.x}px, ${spot.y}px, 0)` }}>
             <Mascot face={face} side="right" size={spot.size} speaking={speaking} sentence={line?.key} />
           </button>
         )}
         {bubble && (
-          <div role="status" aria-live="polite" className="f-bubble" data-hidden={!line || undefined}
+          <div role="status" aria-live="polite" className="f-bubble" data-hidden={!line || inside || undefined}
             style={{ transform: `translate3d(${bubble.x}px, ${bubble.y}px, 0)` }}>
             {line && (
               <p key={`${line.key}-${line.text}`}>

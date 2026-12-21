@@ -12,7 +12,11 @@ export function Choices({ video }: { video: string | null }) {
   const player = useRef<HTMLVideoElement>(null);
   const close = () => { player.current?.pause(); dialog.current?.close(); };
   return (
-    <div className="flex flex-wrap items-center justify-center gap-4 sm:gap-6" data-front="choices">
+    <div className="flex flex-wrap items-center justify-center gap-3 sm:gap-4" data-front="choices">
+      <a href="/showcase" target="_blank" rel="noopener" className="f-go f-go-line" data-front="expand" data-help="expand">
+        <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" /></svg>
+        {w.expand}
+      </a>
       <Link href="/tour" className="f-go f-go-on" data-front="tutorial" data-help="tutorial">
         {w.tutorial}
         <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12h14M13 6l6 6-6 6" /></svg>

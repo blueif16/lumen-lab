@@ -112,21 +112,19 @@ export const copy = {
   front: {
     title: "LearnEase",
     him: {
-      label: "The instructor. Click him to hear what he says next.",
-      /** What he says when the page opens, after he's come out of the logo and down to the demo. */
-      intro: [
-        "Hi, I'm your instructor. Down here is me, teaching a real slide.",
-        "Click the slide and press → for my next step. You can stop me and ask whenever you like.",
-        "I'll stay with your pointer now. Point at a button and I'll tell you what it does.",
-      ],
-      /** What he says when the pointer arrives on something. */
+      label: "The instructor. Point at him and he'll show you round.",
+      hello: "Hi, I'm your instructor. Let me show you around.",
+      cursor: "Now I'm your cursor. Point at a button and I'll tell you what it does.",
+      /** What he says at each stop of the round, and when the pointer arrives on that thing later. */
       help: {
-        demo: "That's me in there. Click the slide, then press → to go on.",
-        tutorial: "This one walks you through a heart lesson with me, one step at a time.",
-        video: "This plays a short video of the whole thing.",
+        demo: "This is me teaching a real slide. Click it and press → for my next step.",
+        expand: "Open it full screen if you want more room.",
+        tutorial: "Or let me walk you through a whole lesson, one step at a time.",
+        video: "Or watch the demo video first.",
         videoSoon: "The demo video is coming soon. The tutorial works now.",
       },
     },
+    expand: "Full screen",
     tutorial: "Enter the tutorial",
     video: "Watch the demo video",
     videoTitle: "The LearnEase demo",

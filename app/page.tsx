@@ -32,14 +32,12 @@ export default async function Front() {
     <Shell at={null} corners={false} className={`front ${front.variable}`}>
       <main>
         <FrontTop video={video !== null}>
-          <section className="pb-24 sm:pb-32">
-            <div className="mx-auto max-w-[100rem] px-5 sm:px-10 lg:px-14">
-              <div className="f-demo" data-front="demo">
-                <div className="f-glow" aria-hidden />
-                <div data-help="demo"><LiveFrame /></div>
-              </div>
-              <div className="mt-14 sm:mt-20"><Choices video={video} /></div>
+          <section className="px-5 pb-20 sm:px-10 sm:pb-28 lg:px-14">
+            <div className="f-demo" data-front="demo">
+              <div className="f-glow" aria-hidden />
+              <div data-help="demo"><LiveFrame bare /></div>
             </div>
+            <div className="mt-5"><Choices video={video} /></div>
           </section>
         </FrontTop>
         <AboutSections added={added} />

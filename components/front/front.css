@@ -9,23 +9,21 @@
 
 /* ---------- the name, with him as the logo ---------- */
 
-.front .f-hero { display: grid; place-items: center; padding: clamp(3.5rem, 9vh, 7rem) 1.25rem clamp(2.5rem, 6vh, 4.5rem); }
+.front .f-hero { display: grid; place-items: center; padding: clamp(1.5rem, 4vh, 2.75rem) 1.25rem clamp(1.25rem, 3vh, 2rem); }
 .front .f-name {
   display: flex; align-items: center; gap: 0.18em;
-  font-size: clamp(3.4rem, 9.5vw, 9rem);
+  font-size: clamp(2.6rem, 5vw, 4.6rem);
   line-height: 1; letter-spacing: -0.035em; font-weight: 500;
   font-variation-settings: "ROND" 40, "opsz" 144;
   color: var(--color-navy);
 }
 .front .f-logo { position: relative; flex: none; width: 0.86em; height: 0.86em; }
-/* The logo is him, in his own colour. While the living one sits on it at the start, they're one. */
-.front .f-logo-mark { position: absolute; inset: 0; }
-.front .f-logo-mark > * { width: 100% !important; height: 100% !important; }
-.front [data-phase="logo"] .f-logo-mark { visibility: hidden; }
+/* His place as the logo. He sits on it at the start; when he's out, a dotted outline keeps it. */
+.front .f-logo[data-away] { border: 2px dashed color-mix(in srgb, var(--color-companion) 70%, transparent); border-radius: 50% 50% 50% 8% / 50% 50% 50% 8%; transform: scaleX(-1); }
 
 /* ---------- the demo, in a soft glow of our colours ---------- */
 
-.front .f-demo { position: relative; isolation: isolate; }
+.front .f-demo { position: relative; isolation: isolate; width: min(100%, calc((100svh - 17rem) * 16 / 9.6 + 18px)); margin-inline: auto; }
 .front .f-glow {
   position: absolute; inset: -6% -3% -4%; z-index: -1; pointer-events: none;
   background:
@@ -45,8 +43,11 @@
   transition: transform 1100ms var(--ease);
   background: none; border: 0; padding: 0;
 }
-/* Following the pointer he's quicker, and he never takes a click from the page. */
-.front [data-following] .f-him { pointer-events: none; transition: transform 380ms var(--ease); }
+/* As their cursor he's quicker, and he never takes a click from the page. While he shows them round, clicks go through too. */
+.front [data-phase="cursor"] .f-him { pointer-events: none; transition: transform 320ms var(--ease), opacity 250ms ease; }
+.front [data-phase="guide"] .f-him, .front [data-phase="hello"] .f-him { pointer-events: none; }
+/* In the demo there's a him already: this one goes in and only that one shows. */
+.front [data-inside] .f-him { opacity: 0; }
 .front .f-him:focus-visible { outline: 2px solid var(--color-byrne-blue); outline-offset: 4px; border-radius: 12px; }
 
 .front .f-bubble {
@@ -60,7 +61,7 @@
   font-size: 17px; line-height: 1.45; color: var(--color-navy);
   transition: transform 1100ms var(--ease), opacity 300ms ease;
 }
-.front [data-following] .f-bubble { transition: transform 380ms var(--ease), opacity 300ms ease; }
+.front [data-phase="cursor"] .f-bubble { transition: transform 380ms var(--ease), opacity 300ms ease; }
 .front .f-bubble[data-hidden] { opacity: 0; }
 .front .f-word { display: inline-block; animation: f-word 420ms var(--ease) both; white-space: pre; }
 @keyframes f-word { from { opacity: 0; transform: translateY(5px); } }
@@ -68,9 +69,9 @@
 /* ---------- the two ways in: gradient pills ---------- */
 
 .front .f-go {
-  display: inline-flex; align-items: center; gap: 14px;
-  height: 64px; padding: 0 30px; border-radius: 99px;
-  font-size: 20px; font-weight: 600; letter-spacing: -0.01em;
+  display: inline-flex; align-items: center; gap: 12px;
+  height: 54px; padding: 0 26px; border-radius: 99px;
+  font-size: 18px; font-weight: 600; letter-spacing: -0.01em;
   color: var(--color-navy);
   background-size: 200% 100%;
   transition: transform 300ms var(--ease), background-position 700ms var(--ease);
@@ -80,7 +81,9 @@
 .front .f-go-on { background-image: linear-gradient(90deg in oklab, var(--color-slide), var(--color-you) 50%, var(--color-slide)); }
 /* Watching: him, running into a written answer. */
 .front .f-go-plain { background-image: linear-gradient(90deg in oklab, color-mix(in oklab, var(--color-companion), white 45%), color-mix(in oklab, var(--color-answer), white 45%) 50%, color-mix(in oklab, var(--color-companion), white 45%)); }
-.front .f-play { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 99px; background: var(--color-navy); color: var(--color-paper); }
+.front .f-go-line { border: 1.5px solid color-mix(in srgb, var(--color-navy) 28%, transparent); background: var(--color-paper-raised); }
+.front .f-go-line:hover { border-color: var(--color-navy); }
+.front .f-play { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 99px; background: var(--color-navy); color: var(--color-paper); }
 
 .front .f-dialog { margin: auto; border: 0; padding: 0; background: transparent; max-width: min(72rem, calc(100vw - 2rem)); width: 100%; }
 .front .f-dialog::backdrop { background: rgb(21 24 58 / 0.6); }
