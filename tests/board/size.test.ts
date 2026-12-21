@@ -13,6 +13,7 @@ describe("text size", () => {
   });
   it("is something the student does, and both are logged in words", () => {
     const e = boardEventSchema.parse({ type: "sized", id: "f1", size: "l" });
+    if (e.type !== "sized") throw new Error("not sized");
     expect(eventLine(e)).toBe("- The student made the type in f1 large.\n");
     expect(itemLine({ type: "size", id: "f1", size: "s", turn: 2, seq: 3 })).toBe("- You made the type in f1 small.\n");
   });
