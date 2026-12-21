@@ -198,6 +198,8 @@ function Study({ store }: { store: SessionStore }) {
   /** The one handler. Keys pressed inside a slide arrive here too, through SlideFrame. */
   const onKey = useCallback((key: string, repeat: boolean) => {
     const { loop } = store.getState();
+    // A slide under the board may still have the keyboard: the board's keys are its own.
+    if (loop.board) return false;
     const command = commandFor(key, isLeading(loop), loop.play);
     if (command && (!repeat || canRepeat(command))) run(command);
     return command !== null;
