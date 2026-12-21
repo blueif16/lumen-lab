@@ -1,5 +1,13 @@
+import { realpathSync } from "node:fs";
+import { createRequire } from "node:module";
+import path from "node:path";
 import type { NextConfig } from "next";
 import { fallbackFontFiles } from "./lib/ingest/fonts";
+
+/** A package's file by its real path, from the project root: pnpm keeps packages in node_modules/.pnpm, and a package that
+ *  reads its own files by __dirname reads them there. */
+const realFile = (pkg: string, file: string) =>
+  `./${path.relative(process.cwd(), path.join(realpathSync(path.dirname(createRequire(path.join(process.cwd(), "package.json")).resolve(`${pkg}/package.json`))), file)).split(path.sep).join("/")}`;
 
 /**
  * Files the server reads with fs at run time, by a path the build can't follow. On Vercel a function holds only what its
@@ -13,6 +21,9 @@ const READ_AT_RUN_TIME = [
   // served to the headless browser that opens a .pptx (lib/ingest/pptx.ts)
   "./node_modules/echarts/dist/echarts.min.js",
   "./node_modules/@aiden0z/pptx-renderer/dist/aiden0z-pptx-renderer.browser.es.js",
+  // playwright-core requires it when it loads, by a joined path (Dec 21: without it every page that imported
+  // lib/ingest/browser.ts answered 500 on Vercel, "Cannot find module .../playwright-core/browsers.json")
+  realFile("playwright-core", "browsers.json"),
 ];
 
 /** Routes that start the headless browser. Its Chromium is downloaded at run time (lib/ingest/browser.ts), but the fonts

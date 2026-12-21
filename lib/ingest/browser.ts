@@ -7,8 +7,9 @@ import { BlockList, isIP, type LookupFunction } from "node:net";
 import { lookup } from "node:dns";
 import os from "node:os";
 import path from "node:path";
-// playwright-core and not playwright: the same API without the test runner, so a function on Vercel doesn't carry it.
-import { chromium, type Browser, type BrowserContext, type Frame, type Page, type Route } from "playwright-core";
+// playwright-core and not playwright: the same API without the test runner, so a function on Vercel doesn't carry it. Loaded
+// when a browser is started, not with this file: pages that only use its helpers don't load Playwright on a cold start.
+import type { Browser, BrowserContext, Frame, Page, Route } from "playwright-core";
 import { framePolicy } from "../slide-kit/srcdoc";
 import { storage } from "../storage";
 import { assetKey } from "./files";
@@ -20,6 +21,7 @@ export const FAKE_ORIGIN = "https://slide.invalid";
 const ARGS = ["--force-webrtc-ip-handling-policy=disable_non_proxied_udp", "--disable-background-networking"];
 
 export async function launchBrowser(): Promise<Browser> {
+  const { chromium } = await import("playwright-core");
   if (serverless()) {
     const executablePath = await unpackChromium();
     return chromium.launch({ executablePath, args: [...ARGS, ...SERVERLESS_ARGS], env: { ...process.env, FONTCONFIG_FILE: fontConfig() } });
