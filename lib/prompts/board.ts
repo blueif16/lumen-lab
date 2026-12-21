@@ -36,6 +36,8 @@ const HOW: Record<BoardTurn["input"]["source"], string> = {
   typed: "The student typed",
   voice: "The student said out loud, and a machine wrote it down, so a word can be wrong",
   option: "The student pressed a button that says",
+  job: "A widget you asked for is done",
+  mark: "Something you asked to hear about happened in a widget",
 };
 
 const NOTHING: Record<BoardTurn["input"]["source"], string> = {
@@ -43,6 +45,8 @@ const NOTHING: Record<BoardTurn["input"]["source"], string> = {
   typed: "The student sent nothing.",
   voice: "The student said something that couldn't be written down.",
   option: "The student pressed a button.",
+  job: "A widget you asked for is done.",
+  mark: "Something you asked to hear about happened in a widget.",
 };
 
 /** One line for each thing on the board now: what it is, where it is, and how it's doing. */

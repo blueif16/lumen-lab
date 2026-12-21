@@ -35,7 +35,7 @@ export const widgetText = (w: WidgetSpec, max = 300) => `a ${w.kind} "${oneLine(
 
 /* ---------- the lines ---------- */
 
-const HOW: Record<Exclude<BoardTurn["input"]["source"], "open">, string> = {
+const HOW: Record<Exclude<BoardTurn["input"]["source"], "open" | "job" | "mark">, string> = {
   typed: "typed",
   voice: "said out loud (written down by a machine, so a word can be wrong)",
   option: "pressed",
@@ -44,6 +44,9 @@ const HOW: Record<Exclude<BoardTurn["input"]["source"], "open">, string> = {
 /** What started a turn. */
 export function inputLine(turn: number, { source, text, cut }: BoardTurn["input"]): string {
   if (source === "open") return `- Turn ${turn}. The board was opened${text ? ` for ${quote(text, 300)}` : ""}.\n`;
+  // Step 2: these start a turn without the student saying anything.
+  if (source === "job") return `- Turn ${turn}. A widget you asked for is done${text ? `: ${oneLine(text, 300)}` : ""}.\n`;
+  if (source === "mark") return `- Turn ${turn}. Something you asked to hear about happened${text ? `: ${oneLine(text, 300)}` : ""}.\n`;
   const did = text ? `${HOW[source]}: ${quote(text, 300)}` : source === "voice" ? "said something that couldn't be written down" : source === "option" ? "pressed a button" : "sent nothing";
   return `- Turn ${turn}. The student ${did}${cut ? ", cutting you off while you were still talking" : ""}.\n`;
 }
@@ -69,6 +72,12 @@ export function itemLine(item: StreamItem): string {
       return `- You saved ${item.id} to their library.\n`;
     case "focus":
       return item.id ? `- You opened ${item.id} large.\n` : "- You closed the large view.\n";
+    case "job":
+      return `- You asked for ${item.id}, a ${item.kind} "${oneLine(item.title, 80)}", ${placeText(item.place)}: ${quote(item.brief, 300)}\n`;
+    case "set":
+      return `- You set ${item.id}: ${Object.entries(item.values).map(([k, v]) => `${k} = ${String(v)}`).join(", ")}.\n`;
+    case "call":
+      return `- You pressed "${oneLine(item.action, 40)}" in ${item.id}.\n`;
   }
 }
 
@@ -113,6 +122,9 @@ export function eventLine(e: Exclude<BoardEvent, { type: "heard" }>): string {
         case "save": return `- The student saved ${e.id ?? "a widget"} to their library.\n`;
         case "focus": return e.id ? `- The student opened ${e.id} large.\n` : "- The student closed the large view.\n";
       }
+    // falls through: every button is handled above
+    case "mark":
+      return `- In ${e.id}: ${oneLine(e.note, 300)}\n`;
   }
 }
 

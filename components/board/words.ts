@@ -1,0 +1,19 @@
+// The words the student reads on a board. They move to lib/copy.ts (lead) when the board is merged.
+import type { WidgetKind } from "@/lib/board/types";
+
+// COPY: the board's buttons and its quiet states.
+export const words = {
+  board: "Board",
+  back: "Back to the slide",
+  layouts: "How the board is shown",
+  full: "Full board",
+  half: "Side by side",
+  newest: "New on the board",
+  grip: "Drag to move. With the keyboard: select it, then use the arrow keys.",
+  kind: { lab: "Lab", quiz: "Quiz", flashcards: "Cards" } satisfies Record<WidgetKind, string>,
+  building: { lab: "Building the lab", quiz: "Writing the questions", flashcards: "Writing the cards" } satisfies Record<WidgetKind, string>,
+  failed: "This one didn't come out right.",
+  slide: "The slide",
+  /** What a screen reader calls each thing on the board. */
+  item: "board item",
+} as const;
