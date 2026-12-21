@@ -44,6 +44,8 @@ async function begin(waiting: () => void): Promise<string | "noSample"> {
   const res = await fetch("/api/sessions", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ courseId: sample.id }) });
   if (!res.ok) throw new Error(String(res.status));
   const session = (await res.json()) as { id: string };
+  // The board the tour opens on slide 2 (lib/tour/board.ts). Without it the tour still runs; that step can be skipped.
+  await fetch(`/api/sessions/${session.id}/tour-board`, { method: "POST" }).catch(() => null);
   // He talks the tour through: this session opens in Play, paused until they start him. Their other sessions keep their own.
   playInSession(session.id);
   tourStore.answered("yes");
