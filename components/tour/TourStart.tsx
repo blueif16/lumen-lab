@@ -66,6 +66,9 @@ export function TourStart() {
     );
   };
   useEffect(() => {
+    // In the front page's demo box (?embed=1): marked after React has the page, so it never differs from what was served.
+    // The mark stays on through the move to the lesson, which keeps the same document (components/tour/tour.css).
+    if (new URLSearchParams(location.search).has("embed")) document.documentElement.setAttribute("data-embed", "");
     // Once, also when React runs the effect twice in development: each run would be a new session.
     if (started.current) return;
     started.current = true;
