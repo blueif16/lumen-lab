@@ -1,0 +1,80 @@
+// Builds the document that WidgetFrame puts in its iframe. Pure, so the policy and the break-out cases are tested without a
+// browser (tests/widgets/srcdoc.test.ts).
+//
+// Unlike a slide, nothing the model wrote is ever read as HTML: the widget goes in as JSON inside a data block, with every <
+// written as \u003c, so no text in it can end the block. The lab's script runs from there: lab.js puts it into a script
+// element of its own once the kit is ready, which the policy allows as an inline script.
+import type { WidgetSpec } from "../board/types";
+import { guardLoops } from "../slide-kit/loops";
+import { tokensToCss } from "../slide-kit/tokens";
+import type { StyleTokens } from "../types";
+
+/** What runtime.js is told. It reads this from its own script tag and removes the tag before anything else runs. */
+export interface WidgetFrameConfig {
+  /** Known only to the page and runtime.js, so nothing else in the frame can send messages in its name. */
+  token: string;
+  origin: string;
+  interactive: boolean;
+}
+
+const attr = (s: string) => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+/** The kit's own files, and the two of KaTeX's that the slides already have. */
+const KATEX = ["slide-frame/katex.js", "slide-frame/katex.css"] as const;
+
+/**
+ * Nothing is allowed by default: no connections, frames, forms, workers, media or plugins. Scripts and styles come only from
+ * our own folder, plus inline ones (ours, and a lab's script). Pictures and fonts only as data: URLs. 'self' means nothing
+ * in an opaque origin, so our folder is named in full.
+ */
+export function widgetPolicy(origin: string): string {
+  const kit = `${origin}/widget-frame/`;
+  return [
+    "default-src 'none'",
+    `script-src 'unsafe-inline' ${kit} ${origin}/${KATEX[0]}`,
+    `style-src 'unsafe-inline' ${kit} ${origin}/${KATEX[1]}`,
+    "img-src data:",
+    "font-src data:",
+    "base-uri 'none'",
+    "form-action 'none'",
+  ].join("; ");
+}
+
+const KIND_SCRIPT: Record<WidgetSpec["kind"], string> = { lab: "lab.js", quiz: "quiz.js", flashcards: "cards.js" };
+
+/** KaTeX is 640 KB, so it only loads when some text could be maths. */
+const mayHaveMaths = (spec: WidgetSpec) => {
+  const { script, ...rest } = spec.data as { script?: unknown };
+  // A lab's script may draw maths from a string of its own, so its text counts too; a $ in code is rare enough.
+  return /\$[^$]+\$/.test(JSON.stringify(rest)) || (typeof script === "string" && /\$/.test(script)) || /\$[^$]+\$/.test(spec.title);
+};
+
+/** JSON that is safe inside a <script> element: nothing in it can close the element or open a comment. */
+export const scriptJson = (value: unknown) =>
+  JSON.stringify(value).replace(/</g, "\\u003c").replace(/>/g, "\\u003e").replace(/&/g, "\\u0026").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
+
+export function buildWidgetDoc(spec: WidgetSpec, tokens: StyleTokens, config: WidgetFrameConfig): string {
+  const base = attr(config.origin);
+  const kit = `${base}/widget-frame`;
+  // Loops in a lab's script ask runtime.js before each turn (lib/slide-kit/loops.ts), so an endless one stops by itself.
+  const data = spec.kind === "lab" && typeof spec.data.script === "string" ? { ...spec.data, script: guardLoops(spec.data.script) } : spec.data;
+  const maths = mayHaveMaths(spec);
+  return [
+    "<!doctype html>",
+    "<html>",
+    '<meta charset="utf-8">',
+    `<meta http-equiv="Content-Security-Policy" content="${attr(widgetPolicy(config.origin))}">`,
+    '<meta name="referrer" content="no-referrer">',
+    `<title>${attr(spec.title)}</title>`,
+    // Styles first: a script waits for the stylesheets before it, so everything is measured with its styles on.
+    `<link rel="stylesheet" href="${kit}/widget.css">`,
+    maths ? `<link rel="stylesheet" href="${base}/${KATEX[1]}">` : "",
+    `<style>${tokensToCss(tokens)}</style>`,
+    `<script src="${kit}/pure.js"></script>`,
+    `<script src="${kit}/runtime.js" data-config="${attr(JSON.stringify(config))}"></script>`,
+    `<script src="${kit}/${KIND_SCRIPT[spec.kind]}"></script>`,
+    maths ? `<script defer src="${base}/${KATEX[0]}"></script>` : "",
+    `<body><script type="application/json" id="widget">${scriptJson({ kind: spec.kind, title: spec.title, data })}</script></body>`,
+    "</html>",
+  ].filter(Boolean).join("\n");
+}

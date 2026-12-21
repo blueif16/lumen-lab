@@ -1,0 +1,27 @@
+{
+  "kind": "lab",
+  "title": "A lab whose script breaks",
+  "data": {
+    "view": {
+      "x": [
+        0,
+        10
+      ],
+      "y": [
+        0,
+        5
+      ]
+    },
+    "controls": [
+      {
+        "type": "slider",
+        "id": "size",
+        "label": "Size",
+        "min": 1,
+        "max": 5,
+        "value": 2
+      }
+    ],
+    "script": "draw((v) => {\n  axes();\n  const corner = undefined; // the mistake: this was meant to be a point\n  line(0, 0, corner.x, v.size);\n});"
+  }
+}

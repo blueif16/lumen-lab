@@ -1,9 +1,11 @@
 "use client";
-// Play or step by step, the pause after each step, and how fast he talks. Kept in this browser (lib/client/speech.ts).
+// Play or step by step, the pause after each step, how fast he talks and in whose voice. Kept in this browser
+// (lib/client/speech.ts).
 import { useId } from "react";
 import { cx } from "@/components/deck/ui";
 import { copy } from "@/lib/copy";
 import { PAUSE_MS, SPEED, type PlayPrefs } from "@/lib/client/speech";
+import { VOICE_IDS, voiceIdOf, type VoiceId } from "@/lib/voices";
 
 const text = copy.play;
 
@@ -25,6 +27,20 @@ function Choice<T extends string>({ label, shown = true, value, options, names, 
   );
 }
 
+/** Whose voice: one list, each option a name and a few words about how it sounds. */
+function VoicePick({ value, onPick }: { value: VoiceId; onPick: (v: VoiceId) => void }) {
+  const id = useId();
+  return (
+    <div className="grid gap-1 px-2">
+      <label htmlFor={id} className="text-xs font-semibold text-ink-dim">{text.voiceLabel}</label>
+      <select id={id} value={value} onChange={(e) => onPick(voiceIdOf(e.target.value))}
+        className="h-8 w-full min-w-0 cursor-pointer rounded-md border-[1.5px] border-ink/25 bg-card px-1.5 text-sm text-ink hover:bg-soft">
+        {VOICE_IDS.map((v) => <option key={v} value={v}>{text.voices[v]}</option>)}
+      </select>
+    </div>
+  );
+}
+
 export function PlaySettings({ value, onChange }: { value: PlayPrefs; onChange: (changes: Partial<PlayPrefs>) => void }) {
   return (
     <section aria-label={text.title} className="grid gap-3 text-ink">
@@ -35,6 +51,7 @@ export function PlaySettings({ value, onChange }: { value: PlayPrefs; onChange: 
       <Choice label={text.title} shown={false} value={value.play ? "play" : "step"} options={["step", "play"]} names={text.modes} onPick={(mode) => onChange({ play: mode === "play" })} />
       <Choice label={text.pauseLabel} value={value.pause} options={Object.keys(PAUSE_MS) as PlayPrefs["pause"][]} names={text.pauses} onPick={(pause) => onChange({ pause })} />
       <Choice label={text.speedLabel} value={value.speed} options={Object.keys(SPEED) as PlayPrefs["speed"][]} names={text.speeds} onPick={(speed) => onChange({ speed })} />
+      <VoicePick value={value.voice} onPick={(voice) => onChange({ voice })} />
     </section>
   );
 }

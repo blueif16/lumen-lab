@@ -1,0 +1,258 @@
+[
+  {
+    "topic": "How the length of a pendulum sets how long one swing takes",
+    "raw": "{\"kind\":\"flashcards\",\"title\":\"Pendulum length and swing time\",\"data\":{\"cards\":[{\"front\":\"What is the period of a pendulum?\",\"back\":\"The time for one complete swing: from one side, across, to the other side, and back again.\"},{\"front\":\"Does a longer pendulum swing faster or slower?\",\"back\":\"Slower. A longer pendulum has a longer period, so each swing takes more time.\"},{\"front\":\"How does the period depend on length?\",\"back\":\"It depends on the square root of the length: $T \\\\propto \\\\sqrt{L}$. Double the length and the period grows by about $\\\\sqrt{2} \\\\approx 1.41$.\"},{\"front\":\"If a pendulum is 4 times as long, what happens to its period?\",\"back\":\"The period doubles, because $\\\\sqrt{4} = 2$.\"},{\"front\":\"Does the mass of the bob change the period?\",\"back\":\"No. For a simple pendulum the mass cancels out, so a heavy bob and a light bob of the same length keep the same time.\"},{\"front\":\"Does a wider swing change the period?\",\"back\":\"Only slightly. For small swings the period is nearly independent of amplitude; large swings take a little longer.\"},{\"front\":\"What is the formula for a simple pendulum's period?\",\"back\":\"$T = 2\\\\pi\\\\sqrt{\\\\frac{L}{g}}$, where $L$ is the length and $g$ is gravitational acceleration.\"},{\"front\":\"Why does gravity appear in the pendulum formula?\",\"back\":\"Gravity is the restoring force that pulls the bob back toward the middle. Stronger gravity gives a shorter period.\"},{\"front\":\"On the Moon, where $g$ is about 1/6 of Earth's, how does a pendulum's period compare?\",\"back\":\"It is about $\\\\sqrt{6} \\\\approx 2.45$ times longer than on Earth, for the same length.\"},{\"front\":\"A pendulum has period 2 s. What length is it on Earth?\",\"back\":\"About 1 m, since $L = \\\\frac{gT^2}{4\\\\pi^2} \\\\approx \\\\frac{9.8 \\\\times 4}{39.5} \\\\approx 1$ m.\"},{\"front\":\"Why do grandfather clocks use a long pendulum?\",\"back\":\"A long pendulum swings slowly and steadily, making one tick per swing and keeping good time.\"},{\"front\":\"What is the key relationship to remember?\",\"back\":\"Period grows with the square root of length: longer pendulum, longer swing time.\"}]}}",
+    "widget": {
+      "kind": "flashcards",
+      "title": "Pendulum length and swing time",
+      "data": {
+        "cards": [
+          {
+            "front": "What is the period of a pendulum?",
+            "back": "The time for one complete swing: from one side, across, to the other side, and back again."
+          },
+          {
+            "front": "Does a longer pendulum swing faster or slower?",
+            "back": "Slower. A longer pendulum has a longer period, so each swing takes more time."
+          },
+          {
+            "front": "How does the period depend on length?",
+            "back": "It depends on the square root of the length: $T \\propto \\sqrt{L}$. Double the length and the period grows by about $\\sqrt{2} \\approx 1.41$."
+          },
+          {
+            "front": "If a pendulum is 4 times as long, what happens to its period?",
+            "back": "The period doubles, because $\\sqrt{4} = 2$."
+          },
+          {
+            "front": "Does the mass of the bob change the period?",
+            "back": "No. For a simple pendulum the mass cancels out, so a heavy bob and a light bob of the same length keep the same time."
+          },
+          {
+            "front": "Does a wider swing change the period?",
+            "back": "Only slightly. For small swings the period is nearly independent of amplitude; large swings take a little longer."
+          },
+          {
+            "front": "What is the formula for a simple pendulum's period?",
+            "back": "$T = 2\\pi\\sqrt{\\frac{L}{g}}$, where $L$ is the length and $g$ is gravitational acceleration."
+          },
+          {
+            "front": "Why does gravity appear in the pendulum formula?",
+            "back": "Gravity is the restoring force that pulls the bob back toward the middle. Stronger gravity gives a shorter period."
+          },
+          {
+            "front": "On the Moon, where $g$ is about 1/6 of Earth's, how does a pendulum's period compare?",
+            "back": "It is about $\\sqrt{6} \\approx 2.45$ times longer than on Earth, for the same length."
+          },
+          {
+            "front": "A pendulum has period 2 s. What length is it on Earth?",
+            "back": "About 1 m, since $L = \\frac{gT^2}{4\\pi^2} \\approx \\frac{9.8 \\times 4}{39.5} \\approx 1$ m."
+          },
+          {
+            "front": "Why do grandfather clocks use a long pendulum?",
+            "back": "A long pendulum swings slowly and steadily, making one tick per swing and keeping good time."
+          },
+          {
+            "front": "What is the key relationship to remember?",
+            "back": "Period grows with the square root of length: longer pendulum, longer swing time."
+          }
+        ]
+      }
+    },
+    "issues": null,
+    "ms": 1197,
+    "tokens": 542,
+    "model": "deepseek-v4p1-flash-1214-ultrafast"
+  },
+  {
+    "topic": "What the wavelength of a wave is",
+    "raw": "{\"kind\": \"flashcards\", \"title\": \"What the wavelength of a wave is\", \"data\": {\"cards\": [\n{\"front\": \"What is the wavelength of a wave?\", \"back\": \"The distance from one point on a wave to the next matching point — for example, crest to crest, or trough to trough. It is one full cycle of the wave.\"},\n{\"front\": \"Which symbol is used for wavelength, and what unit is it measured in?\", \"back\": \"The Greek letter lambda, $\\\\lambda$. It is a length, so it is measured in metres (or cm, nm, etc.).\"},\n{\"front\": \"How do you measure wavelength on a graph of displacement against distance?\", \"back\": \"Measure the horizontal distance between two matching points, such as two neighbouring crests. The horizontal axis is distance, so that gap is the wavelength.\"},\n{\"front\": \"How do you measure wavelength on a graph of displacement against time?\", \"back\": \"You cannot read wavelength directly there. The gap between matching points is the period $T$, the time for one cycle. Wavelength is $\\\\lambda = vT$.\"},\n{\"front\": \"What is the difference between wavelength and period?\", \"back\": \"Wavelength is a distance (metres) for one cycle; period is a time (seconds) for one cycle. They are linked by $\\\\lambda = vT$.\"},\n{\"front\": \"What is the difference between wavelength and amplitude?\", \"back\": \"Wavelength is the length of one cycle along the wave. Amplitude is the maximum displacement from the middle (rest) position — how tall the wave is, not how long.\"},\n{\"front\": \"What is the difference between wavelength and frequency?\", \"back\": \"Wavelength is the distance of one cycle; frequency is how many cycles pass a point each second (Hz). They are inversely related: $v = f\\\\lambda$.\"},\n{\"front\": \"Write the wave equation linking speed, frequency and wavelength.\", \"back\": \"$v = f\\\\lambda$, so $\\\\lambda = v/f$. Speed in m/s, frequency in Hz, wavelength in m.\"},\n{\"front\": \"A wave has frequency 5 Hz and speed 20 m/s. What is its wavelength?\", \"back\": \"$\\\\lambda = v/f = 20/5 = 4$ m.\"},\n{\"front\": \"A wave has wavelength 2 m and frequency 3 Hz. What is its speed?\", \"back\": \"$v = f\\\\lambda = 3 \\\\times 2 = 6$ m/s.\"},\n{\"front\": \"If frequency doubles while wave speed stays the same, what happens to the wavelength?\", \"back\": \"It halves, because $\\\\lambda = v/f$. More cycles per second means each cycle must be shorter.\"},\n{\"front\": \"What happens to wavelength when a wave passes from one medium into another?\", \"back\": \"Its speed and wavelength change, but its frequency stays the same. A slower medium gives a shorter wavelength: $\\\\lambda = v/f$.\"}\n]}}",
+    "widget": {
+      "kind": "flashcards",
+      "title": "What the wavelength of a wave is",
+      "data": {
+        "cards": [
+          {
+            "front": "What is the wavelength of a wave?",
+            "back": "The distance from one point on a wave to the next matching point — for example, crest to crest, or trough to trough. It is one full cycle of the wave."
+          },
+          {
+            "front": "Which symbol is used for wavelength, and what unit is it measured in?",
+            "back": "The Greek letter lambda, $\\lambda$. It is a length, so it is measured in metres (or cm, nm, etc.)."
+          },
+          {
+            "front": "How do you measure wavelength on a graph of displacement against distance?",
+            "back": "Measure the horizontal distance between two matching points, such as two neighbouring crests. The horizontal axis is distance, so that gap is the wavelength."
+          },
+          {
+            "front": "How do you measure wavelength on a graph of displacement against time?",
+            "back": "You cannot read wavelength directly there. The gap between matching points is the period $T$, the time for one cycle. Wavelength is $\\lambda = vT$."
+          },
+          {
+            "front": "What is the difference between wavelength and period?",
+            "back": "Wavelength is a distance (metres) for one cycle; period is a time (seconds) for one cycle. They are linked by $\\lambda = vT$."
+          },
+          {
+            "front": "What is the difference between wavelength and amplitude?",
+            "back": "Wavelength is the length of one cycle along the wave. Amplitude is the maximum displacement from the middle (rest) position — how tall the wave is, not how long."
+          },
+          {
+            "front": "What is the difference between wavelength and frequency?",
+            "back": "Wavelength is the distance of one cycle; frequency is how many cycles pass a point each second (Hz). They are inversely related: $v = f\\lambda$."
+          },
+          {
+            "front": "Write the wave equation linking speed, frequency and wavelength.",
+            "back": "$v = f\\lambda$, so $\\lambda = v/f$. Speed in m/s, frequency in Hz, wavelength in m."
+          },
+          {
+            "front": "A wave has frequency 5 Hz and speed 20 m/s. What is its wavelength?",
+            "back": "$\\lambda = v/f = 20/5 = 4$ m."
+          },
+          {
+            "front": "A wave has wavelength 2 m and frequency 3 Hz. What is its speed?",
+            "back": "$v = f\\lambda = 3 \\times 2 = 6$ m/s."
+          },
+          {
+            "front": "If frequency doubles while wave speed stays the same, what happens to the wavelength?",
+            "back": "It halves, because $\\lambda = v/f$. More cycles per second means each cycle must be shorter."
+          },
+          {
+            "front": "What happens to wavelength when a wave passes from one medium into another?",
+            "back": "Its speed and wavelength change, but its frequency stays the same. A slower medium gives a shorter wavelength: $\\lambda = v/f$."
+          }
+        ]
+      }
+    },
+    "issues": null,
+    "ms": 1558,
+    "tokens": 638,
+    "model": "deepseek-v4p1-flash-1214-ultrafast"
+  },
+  {
+    "topic": "How the angle you throw a ball at changes how far it goes",
+    "raw": "{\"kind\":\"flashcards\",\"title\":\"Throw angle and range: how the launch angle sets the distance\",\"data\":{\"cards\":[{\"front\":\"In a projectile thrown from the ground, what does the launch angle change?\",\"back\":\"It splits the launch speed into a horizontal part $v_x = v\\\\cos\\\\theta$ and a vertical part $v_y = v\\\\sin\\\\theta$. The vertical part sets the time in the air; the horizontal part sets how fast it covers ground while up there.\"},{\"front\":\"Why does the range depend on the angle at all?\",\"back\":\"Range is horizontal speed times time in the air: $R = v_x \\\\cdot t$. A steeper angle gives more time but less horizontal speed, so the two effects pull against each other.\"},{\"front\":\"How long is the ball in the air (flat ground, no air resistance)?\",\"back\":\"$t = \\\\dfrac{2v\\\\sin\\\\theta}{g}$. It rises for $v\\\\sin\\\\theta/g$ and falls for the same time, so the total is twice that.\"},{\"front\":\"What is the range formula for a launch from ground level?\",\"back\":\"$R = \\\\dfrac{v^2 \\\\sin 2\\\\theta}{g}$. It comes from multiplying $v\\\\cos\\\\theta$ by $2v\\\\sin\\\\theta/g$ and using $2\\\\sin\\\\theta\\\\cos\\\\theta = \\\\sin 2\\\\theta$.\"},{\"front\":\"Which angle gives the maximum range on flat ground?\",\"back\":\"$45^\\\\circ$, because $\\\\sin 2\\\\theta$ is largest when $2\\\\theta = 90^\\\\circ$. At $45^\\\\circ$ the horizontal and vertical parts of the speed are equal.\"},{\"front\":\"Why do $30^\\\\circ$ and $60^\\\\circ$ give the same range?\",\"back\":\"$\\\\sin 2\\\\theta$ is the same for $\\\\theta$ and $90^\\\\circ - \\\\theta$: $\\\\sin 60^\\\\circ = \\\\sin 120^\\\\circ$. The $60^\\\\circ$ throw stays up longer but moves sideways more slowly, and the two effects cancel.\"},{\"front\":\"What happens to range as the angle goes past $45^\\\\circ$?\",\"back\":\"It falls again. The ball spends more time in the air, but the horizontal speed drops faster than the time grows, so the distance shrinks.\"},{\"front\":\"Does the range depend on the ball's mass?\",\"back\":\"No, not when air resistance is ignored. Mass cancels out of the motion: $g$ is the same for every object, so only speed and angle matter.\"},{\"front\":\"How does doubling the launch speed change the range?\",\"back\":\"It quadruples it. Range goes as $v^2$, so twice the speed gives $2^2 = 4$ times the distance (at the same angle).\"},{\"front\":\"What changes if the ball is thrown from a height, like off a cliff?\",\"back\":\"The best angle drops below $45^\\\\circ$. The ball already has extra fall time, so a flatter throw uses that time to travel further sideways.\"},{\"front\":\"Why is the real best angle often a bit under $45^\\\\circ$?\",\"back\":\"Air resistance removes speed, and it hurts a long, slow, high arc more than a flatter, faster one. So the true optimum shifts slightly lower.\"},{\"front\":\"At what angle does the ball go furthest sideways per second of flight?\",\"back\":\"$0^\\\\circ$: horizontal speed $v\\\\cos\\\\theta$ is largest at $0^\\\\circ$. But the ball then lands at once, so total range is zero — time in the air matters too.\"}]}}",
+    "widget": {
+      "kind": "flashcards",
+      "title": "Throw angle and range: how the launch angle sets the distance",
+      "data": {
+        "cards": [
+          {
+            "front": "In a projectile thrown from the ground, what does the launch angle change?",
+            "back": "It splits the launch speed into a horizontal part $v_x = v\\cos\\theta$ and a vertical part $v_y = v\\sin\\theta$. The vertical part sets the time in the air; the horizontal part sets how fast it covers ground while up there."
+          },
+          {
+            "front": "Why does the range depend on the angle at all?",
+            "back": "Range is horizontal speed times time in the air: $R = v_x \\cdot t$. A steeper angle gives more time but less horizontal speed, so the two effects pull against each other."
+          },
+          {
+            "front": "How long is the ball in the air (flat ground, no air resistance)?",
+            "back": "$t = \\dfrac{2v\\sin\\theta}{g}$. It rises for $v\\sin\\theta/g$ and falls for the same time, so the total is twice that."
+          },
+          {
+            "front": "What is the range formula for a launch from ground level?",
+            "back": "$R = \\dfrac{v^2 \\sin 2\\theta}{g}$. It comes from multiplying $v\\cos\\theta$ by $2v\\sin\\theta/g$ and using $2\\sin\\theta\\cos\\theta = \\sin 2\\theta$."
+          },
+          {
+            "front": "Which angle gives the maximum range on flat ground?",
+            "back": "$45^\\circ$, because $\\sin 2\\theta$ is largest when $2\\theta = 90^\\circ$. At $45^\\circ$ the horizontal and vertical parts of the speed are equal."
+          },
+          {
+            "front": "Why do $30^\\circ$ and $60^\\circ$ give the same range?",
+            "back": "$\\sin 2\\theta$ is the same for $\\theta$ and $90^\\circ - \\theta$: $\\sin 60^\\circ = \\sin 120^\\circ$. The $60^\\circ$ throw stays up longer but moves sideways more slowly, and the two effects cancel."
+          },
+          {
+            "front": "What happens to range as the angle goes past $45^\\circ$?",
+            "back": "It falls again. The ball spends more time in the air, but the horizontal speed drops faster than the time grows, so the distance shrinks."
+          },
+          {
+            "front": "Does the range depend on the ball's mass?",
+            "back": "No, not when air resistance is ignored. Mass cancels out of the motion: $g$ is the same for every object, so only speed and angle matter."
+          },
+          {
+            "front": "How does doubling the launch speed change the range?",
+            "back": "It quadruples it. Range goes as $v^2$, so twice the speed gives $2^2 = 4$ times the distance (at the same angle)."
+          },
+          {
+            "front": "What changes if the ball is thrown from a height, like off a cliff?",
+            "back": "The best angle drops below $45^\\circ$. The ball already has extra fall time, so a flatter throw uses that time to travel further sideways."
+          },
+          {
+            "front": "Why is the real best angle often a bit under $45^\\circ$?",
+            "back": "Air resistance removes speed, and it hurts a long, slow, high arc more than a flatter, faster one. So the true optimum shifts slightly lower."
+          },
+          {
+            "front": "At what angle does the ball go furthest sideways per second of flight?",
+            "back": "$0^\\circ$: horizontal speed $v\\cos\\theta$ is largest at $0^\\circ$. But the ball then lands at once, so total range is zero — time in the air matters too."
+          }
+        ]
+      }
+    },
+    "issues": null,
+    "ms": 1664,
+    "tokens": 786,
+    "model": "deepseek-v4p1-flash-1214-ultrafast"
+  },
+  {
+    "topic": "Supply and demand: where the price settles, and what happens when demand rises",
+    "raw": "{\"kind\": \"flashcards\", \"title\": \"Supply and demand: price, shifts, and equilibrium\", \"data\": {\"cards\": [\n{\"front\": \"What does the demand curve show?\", \"back\": \"How much buyers are willing and able to buy at each price. It slopes downward: lower price → larger quantity demanded (the law of demand).\"},\n{\"front\": \"What does the supply curve show?\", \"back\": \"How much sellers are willing to offer at each price. It slopes upward: higher price → larger quantity supplied (the law of supply).\"},\n{\"front\": \"Where does the market settle?\", \"back\": \"At the equilibrium: the price where quantity demanded equals quantity supplied. The curves cross there, and there is no shortage or surplus.\"},\n{\"front\": \"Price is above equilibrium — what happens?\", \"back\": \"Quantity supplied exceeds quantity demanded: a surplus. Unsold stock pushes sellers to cut the price, which raises quantity demanded and lowers quantity supplied until the surplus is gone.\"},\n{\"front\": \"Price is below equilibrium — what happens?\", \"back\": \"Quantity demanded exceeds quantity supplied: a shortage. Buyers bid the price up, which lowers quantity demanded and raises quantity supplied until the shortage is gone.\"},\n{\"front\": \"Demand rises (shifts right). What happens to price and quantity?\", \"back\": \"The demand curve moves right. At the old price there is now a shortage, so price rises. Along the supply curve, quantity supplied rises too. Result: higher equilibrium price and higher equilibrium quantity.\"},\n{\"front\": \"Supply rises (shifts right). What happens to price and quantity?\", \"back\": \"The supply curve moves right. At the old price there is a surplus, so price falls. Along the demand curve, quantity demanded rises. Result: lower equilibrium price and higher equilibrium quantity.\"},\n{\"front\": \"Demand falls (shifts left). What happens?\", \"back\": \"At the old price there is a surplus, so price falls and quantity supplied falls along the supply curve. Result: lower equilibrium price and lower equilibrium quantity.\"},\n{\"front\": \"What shifts the demand curve?\", \"back\": \"Anything except the good's own price: income, tastes, prices of substitutes and complements, expectations, number of buyers. A change in the good's own price only moves you along the curve.\"},\n{\"front\": \"What shifts the supply curve?\", \"back\": \"Anything except the good's own price: input costs, technology, taxes and subsidies, number of sellers, expectations. A change in the good's own price only moves you along the curve.\"},\n{\"front\": \"Why does a rise in demand raise price but not just quantity?\", \"back\": \"Sellers can only supply more at a higher price (the supply curve slopes up). So the extra demand must be rationed by price: price rises until quantity demanded again equals quantity supplied.\"},\n{\"front\": \"Demand rises and supply rises at the same time — what is certain?\", \"back\": \"Equilibrium quantity definitely rises. The price change is ambiguous: it depends on which curve shifted more. Bigger demand shift → price up; bigger supply shift → price down.\"}\n]}}",
+    "widget": {
+      "kind": "flashcards",
+      "title": "Supply and demand: price, shifts, and equilibrium",
+      "data": {
+        "cards": [
+          {
+            "front": "What does the demand curve show?",
+            "back": "How much buyers are willing and able to buy at each price. It slopes downward: lower price → larger quantity demanded (the law of demand)."
+          },
+          {
+            "front": "What does the supply curve show?",
+            "back": "How much sellers are willing to offer at each price. It slopes upward: higher price → larger quantity supplied (the law of supply)."
+          },
+          {
+            "front": "Where does the market settle?",
+            "back": "At the equilibrium: the price where quantity demanded equals quantity supplied. The curves cross there, and there is no shortage or surplus."
+          },
+          {
+            "front": "Price is above equilibrium — what happens?",
+            "back": "Quantity supplied exceeds quantity demanded: a surplus. Unsold stock pushes sellers to cut the price, which raises quantity demanded and lowers quantity supplied until the surplus is gone."
+          },
+          {
+            "front": "Price is below equilibrium — what happens?",
+            "back": "Quantity demanded exceeds quantity supplied: a shortage. Buyers bid the price up, which lowers quantity demanded and raises quantity supplied until the shortage is gone."
+          },
+          {
+            "front": "Demand rises (shifts right). What happens to price and quantity?",
+            "back": "The demand curve moves right. At the old price there is now a shortage, so price rises. Along the supply curve, quantity supplied rises too. Result: higher equilibrium price and higher equilibrium quantity."
+          },
+          {
+            "front": "Supply rises (shifts right). What happens to price and quantity?",
+            "back": "The supply curve moves right. At the old price there is a surplus, so price falls. Along the demand curve, quantity demanded rises. Result: lower equilibrium price and higher equilibrium quantity."
+          },
+          {
+            "front": "Demand falls (shifts left). What happens?",
+            "back": "At the old price there is a surplus, so price falls and quantity supplied falls along the supply curve. Result: lower equilibrium price and lower equilibrium quantity."
+          },
+          {
+            "front": "What shifts the demand curve?",
+            "back": "Anything except the good's own price: income, tastes, prices of substitutes and complements, expectations, number of buyers. A change in the good's own price only moves you along the curve."
+          },
+          {
+            "front": "What shifts the supply curve?",
+            "back": "Anything except the good's own price: input costs, technology, taxes and subsidies, number of sellers, expectations. A change in the good's own price only moves you along the curve."
+          },
+          {
+            "front": "Why does a rise in demand raise price but not just quantity?",
+            "back": "Sellers can only supply more at a higher price (the supply curve slopes up). So the extra demand must be rationed by price: price rises until quantity demanded again equals quantity supplied."
+          },
+          {
+            "front": "Demand rises and supply rises at the same time — what is certain?",
+            "back": "Equilibrium quantity definitely rises. The price change is ambiguous: it depends on which curve shifted more. Bigger demand shift → price up; bigger supply shift → price down."
+          }
+        ]
+      }
+    },
+    "issues": null,
+    "ms": 1704,
+    "tokens": 660,
+    "model": "deepseek-v4p1-flash-1214-ultrafast"
+  }
+]

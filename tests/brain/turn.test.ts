@@ -19,8 +19,8 @@ vi.mock("../../lib/widgets", async (original) => {
     ...real,
     WIDGET_KIT_MD: "## Widget kit\n\n(kinds)",
     checkWidget: (value: unknown) => {
-      const checked = real.checkWidget(value);
-      return checked.ok && "broken" in checked.spec.data ? { ok: false as const, issues: ["data.broken: no such field"] } : checked;
+      const data = (value as { data?: Record<string, unknown> } | null)?.data;
+      return data && "broken" in data ? { ok: false as const, issues: ["data.broken: no such field"] } : real.checkWidget(value);
     },
   };
 });
