@@ -42,7 +42,7 @@ const WATCH = `(() => {
   const watch = (el) => {
     if (el.__n !== undefined) return;
     el.__n = all.length; all.push(el);
-    for (const e of ["play", "playing", "pause", "ended", "error"]) el.addEventListener(e, () => {
+    for (const e of ["play", "playing", "pause", "ended", "error", "emptied"]) el.addEventListener(e, () => {
       const sounding = all.filter((a) => !a.paused && !a.ended && a.volume > 0.5).length;
       const open = !!document.querySelector("[data-board-stage]");
       const mine = window.__boardCheck?.sound()?.src === el.src;
@@ -138,9 +138,11 @@ async function round(kind: "early" | "mid", n: number): Promise<string> {
     await page.click("[data-board-input]");
     const typedAt = await page.evaluate(() => performance.now());
     await page.keyboard.type("W");
-    // The sound itself: its element paused (after a fade of a few dozen ms).
-    await page.waitForFunction((t) => (window as unknown as W).__ev.some((x) => x.e === "pause" && x.t >= t), typedAt, { timeout: 1000, polling: 10 });
-    const stoppedAt = (await ev()).find((x) => x.e === "pause" && x.t >= typedAt)!.t;
+    // The sound itself: its element let go after a fade of a few dozen ms. Letting go of it reloads it empty, which drops the
+    // "pause" event the browser had queued, so "emptied" is what says it.
+    const stop = (x: Heard, t: number) => (x.e === "pause" || x.e === "emptied") && x.t >= t;
+    await page.waitForFunction((t) => (window as unknown as W).__ev.some((x) => (x.e === "pause" || x.e === "emptied") && x.t >= t), typedAt, { timeout: 1000, polling: 10 });
+    const stoppedAt = (await ev()).find((x) => stop(x, typedAt))!.t;
     await page.keyboard.type("hy does that matter for the robot?");
     const sentAt = await page.evaluate(() => performance.now());
     await page.keyboard.press("Enter");
