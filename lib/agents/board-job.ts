@@ -51,13 +51,16 @@ export const jobSchema = (kind: WidgetKind, repair = false) => {
   return marksAsked(shapeOnly(z.toJSONSchema(repair ? z.object({ cause: z.string(), widget }) : widget))) as Record<string, unknown>;
 };
 
+/** Who decides 2D or 3D: he does, in the brief. Seen Dec 20: given the 3D kit, a job made "a 2D arm drawn in the plane" 3D. */
+const STAGE_RULE = "Make this lab 3D only if the brief asks for 3D. Every other lab is the 2D lab of the widget kit, and the 3D kit below is not for it.";
 /**
  * A lab's job is told how to make it 3D, and which models, textures and sounds this student can use (ours and their own):
  * the brief decides whether it is 3D (docs/design/lab3d.md). It goes in the job's own first message, after the shared,
  * cached system prompt, because the asset list is each person's own.
  */
 function withStage(first: string, kind: WidgetKind, session: SessionRow): string {
-  return kind === "lab" ? `${first}\n\n${LAB_3D_MD}\n\n${assetListMd(listAssets(session.ownerId ?? null))}` : first;
+  if (kind !== "lab") return first;
+  return `${first}\n\n${STAGE_RULE}\n\n${LAB_3D_MD}\n\n${assetListMd(listAssets(session.ownerId ?? null))}`;
 }
 
 const hash = (s: string) => createHash("sha256").update(s).digest("hex");
