@@ -16,12 +16,16 @@ afterAll(() => fs.rmSync(dir, { recursive: true, force: true }));
 const bucket = !!(process.env.SUPABASE_URL && process.env.SUPABASE_SECRET_KEY);
 
 describe("which place", () => {
-  it("is the disk unless the bucket's keys are there and STORAGE isn't disk, and always the bucket on Vercel", () => {
+  it("is always the bucket on Vercel; elsewhere what STORAGE says, or the bucket for a production server with its keys", () => {
     const keys = { SUPABASE_URL: "https://x.supabase.co", SUPABASE_SECRET_KEY: "k" };
     expect(storageKind({})).toBe("disk");
     expect(storageKind({ STORAGE: "disk" })).toBe("disk");
-    expect(storageKind({ ...keys })).toBe("supabase");
-    expect(storageKind({ ...keys, STORAGE: "disk" })).toBe("disk");
+    expect(storageKind({ ...keys, NODE_ENV: "production" })).toBe("supabase");
+    expect(storageKind({ ...keys, NODE_ENV: "development" })).toBe("disk"); // next dev keeps its data folder
+    expect(storageKind({ ...keys, NODE_ENV: "test" })).toBe("disk");
+    expect(storageKind({ ...keys })).toBe("disk"); // scripts
+    expect(storageKind({ ...keys, STORAGE: "disk", NODE_ENV: "production" })).toBe("disk");
+    expect(storageKind({ ...keys, STORAGE: "supabase", NODE_ENV: "development" })).toBe("supabase");
     expect(storageKind({ ...keys, STORAGE: "supabase" })).toBe("supabase");
     expect(storageKind({ ...keys, STORAGE: "disk", VERCEL: "1" })).toBe("supabase");
     expect(() => storageKind({ VERCEL: "1" })).toThrow(/SUPABASE_URL/);

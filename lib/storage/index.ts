@@ -1,8 +1,10 @@
 // Every file the app writes or reads while it runs goes through here, to one of two places:
 //   disk:     under DATA_DIR, as always (local dev and tests);
 //   supabase: one private Supabase Storage bucket (production: on Vercel the disk is read-only and forgotten).
-// Supabase when SUPABASE_URL and SUPABASE_SECRET_KEY are set and STORAGE isn't "disk", and always on Vercel. .env.local
-// says STORAGE=disk, so local dev keeps its data folder; tests set no keys, so they use the disk too.
+// Always the bucket on Vercel, and wherever STORAGE=supabase. STORAGE=disk keeps the disk (except on Vercel). With neither,
+// the bucket when SUPABASE_URL and SUPABASE_SECRET_KEY are set and this is a production server (`next start`); `next dev`,
+// tests and scripts keep the disk, so a dev server never leaves its data folder because the bucket's keys are in .env.local
+// (Dec 21: a dev server started before STORAGE=disk was written there went to the bucket, and its pictures went missing).
 //
 // A key is the file's path relative to DATA_DIR, the same in both places: courses/<id>/uploads/sl_x.pptx, images/img_x.webp,
 // speech/<hash>.mp3. Rows that name a file (slides.src_path, images.file) stay right whichever place wrote them, and moving
@@ -77,7 +79,7 @@ export function storageKind(env: Record<string, string | undefined> = process.en
   const asked = env.STORAGE?.trim().toLowerCase() || undefined;
   if (asked && asked !== "disk" && asked !== "supabase") throw new Error(`STORAGE is "${asked}"; it can be disk or supabase`);
   const keys = !!(env.SUPABASE_URL && env.SUPABASE_SECRET_KEY);
-  if (env.VERCEL || asked === "supabase" || (keys && asked !== "disk")) {
+  if (env.VERCEL || asked === "supabase" || (keys && !asked && env.NODE_ENV === "production")) {
     if (!keys) throw new Error("Files are kept in Supabase Storage here, and SUPABASE_URL or SUPABASE_SECRET_KEY is not set");
     return "supabase";
   }
@@ -89,8 +91,9 @@ const g = globalThis as unknown as { __learneaseStorage?: Storage };
 
 /** The place files are kept. */
 export function storage(): Storage {
-  if (g.__learneaseStorage) return g.__learneaseStorage;
-  const made = storageKind() === "supabase" ? supabaseStorage() : diskStorage();
+  const kind = storageKind();
+  if (g.__learneaseStorage?.kind === kind) return g.__learneaseStorage;
+  const made = kind === "supabase" ? supabaseStorage() : diskStorage();
   console.log(`[storage] files are kept in ${made.where}`);
   return (g.__learneaseStorage = made);
 }
