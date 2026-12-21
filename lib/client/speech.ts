@@ -20,11 +20,33 @@ export const SPEED: Record<Speed, number> = { slower: 0.85, normal: 1, faster: 1
 export const DEFAULT_PLAY: PlayPrefs = { play: false, pause: "normal", speed: "normal", voice: DEFAULT_VOICE };
 
 const PLAY_KEY = "learnease:play";
-export function readPlay(): PlayPrefs {
+/**
+ * One session that has Play or Step of its own, whatever they chose for the others: the tour's, which opens in Play
+ * (docs/design/tour.md). The pause, the speed and the voice are still the ones they chose for every session.
+ */
+const SESSION_KEY = "learnease:play:session";
+
+function ownPlay(sessionId: string | undefined): boolean | null {
+  if (!sessionId) return null;
+  try {
+    const own = JSON.parse(localStorage.getItem(SESSION_KEY) ?? "null") as { id?: unknown; play?: unknown } | null;
+    return own?.id === sessionId && typeof own.play === "boolean" ? own.play : null;
+  } catch {
+    return null;
+  }
+}
+
+/** This session runs in Play (or Step) from now on, and the others keep what they had. Only one session has its own. */
+export function playInSession(sessionId: string, play = true) {
+  try { localStorage.setItem(SESSION_KEY, JSON.stringify({ id: sessionId, play })); } catch { /* private mode */ }
+}
+
+/** `sessionId`: the session being opened, which may have Play or Step of its own. */
+export function readPlay(sessionId?: string): PlayPrefs {
   try {
     const kept = JSON.parse(localStorage.getItem(PLAY_KEY) ?? "null") as Partial<PlayPrefs> | null;
     return {
-      play: kept?.play === true,
+      play: ownPlay(sessionId) ?? kept?.play === true,
       pause: kept?.pause && kept.pause in PAUSE_MS ? kept.pause : DEFAULT_PLAY.pause,
       speed: kept?.speed && kept.speed in SPEED ? kept.speed : DEFAULT_PLAY.speed,
       voice: voiceIdOf(kept?.voice),
@@ -33,8 +55,16 @@ export function readPlay(): PlayPrefs {
     return DEFAULT_PLAY;
   }
 }
-export function savePlay(prefs: PlayPrefs) {
-  try { localStorage.setItem(PLAY_KEY, JSON.stringify(prefs)); } catch { /* private mode: they count for this visit */ }
+/** In a session with its own Play or Step, a switch between the two stays in that session. */
+export function savePlay(prefs: PlayPrefs, sessionId?: string) {
+  try {
+    if (sessionId && ownPlay(sessionId) !== null) {
+      playInSession(sessionId, prefs.play);
+      localStorage.setItem(PLAY_KEY, JSON.stringify({ ...prefs, play: readPlay().play }));
+      return;
+    }
+    localStorage.setItem(PLAY_KEY, JSON.stringify(prefs));
+  } catch { /* private mode: they count for this visit */ }
 }
 
 /* ---------- the voice of a line ---------- */

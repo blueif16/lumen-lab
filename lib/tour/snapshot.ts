@@ -1,6 +1,7 @@
 // What the tour reads from a study session, and what happened between two readings. Pure: the deck's store goes in, plain
 // data comes out, so every rule about "did the student do it" can be tested without a page.
 import { shownNodes, type SessionState } from "../client/session-store";
+import { pathTo } from "../client/tree";
 import { aimOf, currentStep, stepsAt, streamOf, trackOf, type LoopState } from "../lesson/loop";
 import type { AskEvent, BBox } from "../types";
 
@@ -22,12 +23,29 @@ export interface Snap {
   /** The answer whose step is on screen: its id. null on a step of a lesson. */
   answer: string | null;
   teaching: boolean;
+  /** Play: he reads each step out loud and goes on by himself. paused: Play is on, and he waits for Space. */
+  play: boolean;
+  paused: boolean;
+  /** The lines he has said to the end, out loud (lineKey). */
+  said: string[];
   asks: AskSeen[];
   /** Slides made for them in this session, in the order they came. */
   made: { id: string; ready: boolean }[];
+  /** Games and quizzes played to the end. */
+  finished: string[];
+  /** The number of the course's slide they're on: 3 also on a slide made from slide 3. null before one is open. */
+  slide: number | null;
 }
 
-export const EMPTY: Snap = { nodeId: null, stepId: null, at: -1, row: 0, aside: false, answer: null, teaching: true, asks: [], made: [] };
+export const EMPTY: Snap = {
+  nodeId: null, stepId: null, at: -1, row: 0, aside: false, answer: null, teaching: true, play: false, paused: false, said: [], asks: [], made: [],
+  finished: [], slide: null,
+};
+
+/** The lines said to the end. */
+function saidOf(voiced: LoopState["voiced"]): string[] {
+  return Object.keys(voiced).filter((k) => voiced[k] === "done");
+}
 
 export function snapshot(s: Pick<SessionState, "loop" | "nodes" | "checking" | "asks" | "prefs">): Snap {
   const nodes = shownNodes(s);
@@ -43,8 +61,13 @@ export function snapshot(s: Pick<SessionState, "loop" | "nodes" | "checking" | "
     aside: trackOf(loop, { nodes, now: 0 }).aside,
     answer: stream?.aside ? stream.id : null,
     teaching: s.prefs.teaching,
+    play: loop.play,
+    paused: loop.paused,
+    said: saidOf(loop.voiced),
     asks: s.asks.map((r) => ({ key: r.key, source: r.event.source, failed: r.phase === "failed" })),
     made: nodes.filter((n) => n.kind === "branch").map((n) => ({ id: n.id, ready: n.status === "ready" })),
+    finished: loop.finished,
+    slide: nodeId ? pathTo(nodes, nodeId)[0]?.order ?? null : null,
   };
 }
 
@@ -60,7 +83,11 @@ export type TourEvent =
   | { type: "resumed" }
   | { type: "made"; nodeId: string }
   | { type: "ready"; nodeId: string }
-  | { type: "opened"; nodeId: string };
+  | { type: "opened"; nodeId: string }
+  /** He has said a line out loud to its end. */
+  | { type: "said" }
+  /** A game or quiz was played to the end. */
+  | { type: "played"; nodeId: string };
 
 /** What happened between two readings, in the order it happened. */
 export function eventsBetween(prev: Snap, next: Snap): TourEvent[] {
@@ -84,6 +111,9 @@ export function eventsBetween(prev: Snap, next: Snap): TourEvent[] {
     if (m.ready && !before.get(m.id)) events.push({ type: "ready", nodeId: m.id });
   }
   if (next.nodeId && next.nodeId !== prev.nodeId && next.made.some((m) => m.id === next.nodeId)) events.push({ type: "opened", nodeId: next.nodeId });
+  const said = new Set(prev.said);
+  if (next.said.some((k) => !said.has(k))) events.push({ type: "said" });
+  for (const id of next.finished) if (!prev.finished.includes(id)) events.push({ type: "played", nodeId: id });
   return events;
 }
 

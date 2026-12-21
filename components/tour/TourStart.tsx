@@ -1,17 +1,19 @@
 "use client";
-// /tour: a fresh session of the sample course, found by its title, and the tour starts in it. Every run is a new session, so
-// nothing of the student's own is touched (docs/design/tour.md, "A real lesson").
+// /tour: a fresh session of the sample course (the heart), found by its library entry or its title, and the tour starts in it.
+// Every run is a new session, so nothing of the student's own is touched (docs/design/tour.md, "A real lesson"). This is the
+// tour's one way in: a link to /tour starts it from anywhere.
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
+import { playInSession } from "@/lib/client/speech";
 import { copy } from "@/lib/copy";
 import { startTour } from "@/lib/tour/steps";
 import { tourStore } from "@/lib/tour/store";
 import { plainButton } from "./Card";
 
 /** The sample course: the library's entry, or a course with its title from before the library had it. */
-export const SAMPLE_TITLE = "VLAs in one sitting";
-const SAMPLE_ENTRY = "vlas";
+export const SAMPLE_TITLE = "The heart and circulation";
+const SAMPLE_ENTRY = "heart";
 const words = copy.tour;
 
 /** Theirs already, or added to their courses from the library (made once for everyone, then shared). */
@@ -42,6 +44,8 @@ async function begin(waiting: () => void): Promise<string | "noSample"> {
   const res = await fetch("/api/sessions", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ courseId: sample.id }) });
   if (!res.ok) throw new Error(String(res.status));
   const session = (await res.json()) as { id: string };
+  // He talks the tour through: this session opens in Play, paused until they start him. Their other sessions keep their own.
+  playInSession(session.id);
   tourStore.answered("yes");
   tourStore.set(startTour(session.id, sample.id, Date.now()));
   return session.id;

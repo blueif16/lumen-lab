@@ -1,21 +1,31 @@
 // The tour's steps and how it moves through them. Pure: what happened goes in, the new state comes out. Each step ends when
 // the session shows that the student did the thing, never on a "next" click (docs/design/tour.md).
 import { readingMs } from "../lesson/loop";
-import type { Snap, TourEvent } from "./snapshot";
+import type { TourEvent } from "./snapshot";
 
-export const STEPS = ["next", "ask", "resume", "drop", "make", "import"] as const;
+/**
+ * In order. The board steps of the design (open my board, Return, a brand-new board) come in here once the board is ready
+ * (docs/design/tour.md, "Left out until the board is ready"): a new id, its row in `advance`, its words in lib/copy.ts and
+ * its card in components/tour/TourInDeck.tsx.
+ */
+export const STEPS = ["listen", "ask", "game", "import"] as const;
 /** Where the last step sends them: the import box on My courses (docs/design/tour.md, "The last step"). */
 export const IMPORT_PAGE = "/courses#import";
 export type StepId = (typeof STEPS)[number];
 
 /**
  * doing: the task is on the card. waiting: they did it, and what it brings is on its way. ready: it's there and needs one more
- * small action (opening the slide that was made). done: the green line that names what happened, before the next task.
+ * small action (opening the slide that was made). playing: they opened the game and are playing it. done: the green line
+ * that names what happened, before the next task.
  */
-export type Phase = "doing" | "waiting" | "ready" | "done";
+export type Phase = "doing" | "waiting" | "ready" | "playing" | "done";
+const PHASES: Phase[] = ["doing", "waiting", "ready", "playing", "done"];
+
+/** 2: the tour on the heart course, Dec 20. A tour kept from before is dropped. */
+const VERSION = 2;
 
 export interface TourState {
-  v: 1;
+  v: typeof VERSION;
   /** on: running. left: they closed it. finished: they reached the end. */
   status: "on" | "left" | "finished";
   /** The tour belongs to this session. Any other one shows nothing of it. */
@@ -28,7 +38,7 @@ export interface TourState {
   since: number;
   /** A question sent during this step didn't come back. */
   failed: boolean;
-  /** The slide made for them during "make". */
+  /** The game made for them during "game". */
   made: string | null;
   /** "import": the course they're adding slides to, and how many it had when they came. */
   course: { id: string; slides: number } | null;
@@ -54,61 +64,47 @@ export type TourInput =
   | { type: "known"; ids: string[] };
 
 export function startTour(sessionId: string, courseId: string, now: number): TourState {
-  return { v: 1, status: "on", sessionId, courseId, step: "next", phase: "doing", since: now, failed: false, made: null, course: null, done: [], skipped: [] };
+  return { v: VERSION, status: "on", sessionId, courseId, step: STEPS[0], phase: "doing", since: now, failed: false, made: null, course: null, done: [], skipped: [] };
 }
 
-/** A step can be left out when what it needs isn't there: Resume needs an answer on screen. */
-function isPossible(step: StepId, snap: Snap | undefined): boolean {
-  return step !== "resume" || !snap || snap.aside;
-}
-
-function enter(t: TourState, step: StepId | undefined, now: number, snap: Snap | undefined): TourState {
+function enter(t: TourState, step: StepId | undefined, now: number): TourState {
   if (!step) return { ...t, status: "finished", phase: "done", since: now };
-  const fresh = { ...t, step, phase: "doing" as const, since: now, failed: false, made: null };
-  // Done already: they pressed Resume while the line about their answer was still up.
-  if (t.done.includes(step)) return enter(fresh, STEPS[STEPS.indexOf(step) + 1], now, snap);
-  if (isPossible(step, snap)) return fresh;
-  return enter({ ...fresh, skipped: [...fresh.skipped, step] }, STEPS[STEPS.indexOf(step) + 1], now, snap);
+  return { ...t, step, phase: "doing", since: now, failed: false, made: null };
 }
 const following = (t: TourState) => STEPS[STEPS.indexOf(t.step) + 1];
 const phase = (t: TourState, phase: Phase, now: number, changes: Partial<TourState> = {}): TourState => ({ ...t, phase, since: now, failed: false, ...changes });
 const finish = (t: TourState, now: number) => phase(t, "done", now, { done: t.done.includes(t.step) ? t.done : [...t.done, t.step] });
 
-/** What happened, applied to the tour. `snap`: how the session stands now, when there is one (in the deck). */
-export function advance(t: TourState, input: TourInput, now: number, snap?: Snap): TourState {
+/** What happened, applied to the tour. */
+export function advance(t: TourState, input: TourInput, now: number): TourState {
   if (t.status !== "on") return t;
   switch (input.type) {
     case "leave": return { ...t, status: "left", since: now };
     case "finish": return { ...t, status: "finished", since: now };
-    case "skip": return t.phase === "done" ? enter(t, following(t), now, snap) : enter({ ...t, skipped: [...t.skipped, t.step] }, following(t), now, snap);
-    case "continue": return t.phase === "done" ? enter(t, following(t), now, snap) : t;
+    case "skip": return t.phase === "done" ? enter(t, following(t), now) : enter({ ...t, skipped: [...t.skipped, t.step] }, following(t), now);
+    case "continue": return t.phase === "done" ? enter(t, following(t), now) : t;
   }
-  if (t.phase === "done") {
-    // Resume before its task came up still counts as doing it.
-    if (input.type === "resumed" && following(t) === "resume" && !t.done.includes("resume")) return { ...t, done: [...t.done, "resume"] };
-    return t;
-  }
+  if (t.phase === "done") return t;
   switch (t.step) {
-    case "next":
-      return input.type === "forward" ? finish(t, now) : t;
-    case "ask":
-    case "drop": {
-      // Their own words count, typed or spoken (a preset button in the ask box too). His offered questions and a drop are something else.
-      const isTheirs = input.type === "asked" && (t.step === "drop" ? input.source === "drop" : input.source !== "drop" && input.source !== "option");
-      if (isTheirs) return phase(t, "waiting", now);
+    case "listen":
+      // He has said one whole step out loud. Steps they only read, in Step mode, don't count.
+      return input.type === "said" ? finish(t, now) : t;
+    case "ask": {
+      // Any way of asking counts: typed, spoken, or him dropped on the slide. Picking one of his own offered questions doesn't.
+      if (input.type === "asked" && input.source !== "option") return phase(t, "waiting", now);
       if (t.phase !== "waiting") return t;
       // His answer is on the slide, or it came as a slide of its own.
       if (input.type === "answered" || input.type === "made") return finish(t, now);
       if (input.type === "askFailed") return phase(t, "doing", now, { failed: true });
       return t;
     }
-    case "resume":
-      return input.type === "resumed" ? finish(t, now) : t;
-    case "make":
+    case "game":
       if (input.type === "made" && !t.made) return phase(t, "waiting", now, { made: input.nodeId });
-      if (input.type === "ready" && input.nodeId === t.made) return phase(t, "ready", now, { made: t.made });
-      // They may open it before it's finished: it shows as being made, and that is the real thing too.
-      if (input.type === "opened" && input.nodeId === t.made) return finish(t, now);
+      if (input.type === "ready" && input.nodeId === t.made && t.phase === "waiting") return phase(t, "ready", now, { made: t.made });
+      // They may open it before it's finished: it shows as being made, and they play it once it's there.
+      if (input.type === "opened" && input.nodeId === t.made) return phase(t, "playing", now, { made: t.made });
+      // The session keeps which games were played to the end (LoopState.finished).
+      if (input.type === "played" && input.nodeId === t.made) return finish(t, now);
       if (input.type === "askFailed" && t.phase === "doing") return { ...t, failed: true };
       return t;
     case "import":
@@ -140,8 +136,8 @@ export function parseTour(raw: string | null): TourState | null {
   if (!raw) return null;
   try {
     const t = JSON.parse(raw) as Partial<TourState>;
-    const isValid = t.v === 1 && typeof t.sessionId === "string" && typeof t.courseId === "string" && STEPS.includes(t.step as StepId)
-      && (t.status === "on" || t.status === "left" || t.status === "finished") && ["doing", "waiting", "ready", "done"].includes(t.phase as string)
+    const isValid = t.v === VERSION && typeof t.sessionId === "string" && typeof t.courseId === "string" && STEPS.includes(t.step as StepId)
+      && (t.status === "on" || t.status === "left" || t.status === "finished") && PHASES.includes(t.phase as Phase)
       && Array.isArray(t.done) && Array.isArray(t.skipped) && typeof t.since === "number";
     return isValid ? { failed: false, made: null, course: null, ...t } as TourState : null;
   } catch {

@@ -100,6 +100,41 @@ describe("what happened between two readings", () => {
   });
 });
 
+describe("Play, and what the tour needs from it", () => {
+  const play = (start: boolean): LoopAction => ({ type: "pace", play: true, gap: 500, start });
+
+  it("Play opened paused, then started: play, and whether he waits", () => {
+    const me = student(trunk, own()).do(play(false));
+    expect(snapshot(state(me))).toMatchObject({ play: true, paused: true });
+    me.do({ type: "hold", on: false } as LoopAction);
+    expect(snapshot(state(me))).toMatchObject({ play: true, paused: false });
+  });
+
+  it("a line said out loud to its end: said, once", () => {
+    const me = student(trunk, own()).do(play(true));
+    expect(seen(me, { type: "voiced", key: "n1 s1 say", word: 3 }).events).toEqual([]);
+    expect(seen(me, { type: "voiced", key: "n1 s1 say", word: "done" }).events).toEqual(["said"]);
+    expect(seen(me, { type: "voiced", key: "n1 s1 say", word: "done" }).events).toEqual([]);
+  });
+
+  it("a game played to the end: played, with its slide", () => {
+    const me = student(trunk, own());
+    const move = { item: "Right atrium", right: true, tries: 1, got: 1, total: 2 };
+    expect(seen(me, { type: "play", nodeId: "n1", play: { ...move, done: false } }).events).toEqual([]);
+    const { after, events } = seen(me, { type: "play", nodeId: "n1", play: { ...move, got: 2, done: true } });
+    expect(events).toEqual(["played"]);
+    expect(eventsBetween(EMPTY, after)).toContainEqual({ type: "played", nodeId: "n1" });
+  });
+
+  it("which of the course's slides they're on, also on a slide made from it", () => {
+    const made = branch("b1", "n2", "2.a", 1, { status: "ready", html: "x" });
+    const me = student([...trunk, made], own());
+    expect(snapshot(state(me)).slide).toBe(1);
+    me.do({ type: "goto", nodeId: "b1" } as LoopAction);
+    expect(snapshot(state(me)).slide).toBe(2);
+  });
+});
+
 describe("what he's talking about", () => {
   it("the box of the thing he points at", () => {
     const t = target(3, "the title");

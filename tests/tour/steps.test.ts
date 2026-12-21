@@ -1,56 +1,58 @@
 // The tour's rows in docs/design/tour.md ("The steps"): each step ends when the session shows the student did the thing.
 import { describe, expect, it } from "vitest";
-import { EMPTY, type Snap } from "../../lib/tour/snapshot";
-import { advance, HINT_MS, needsHint, parseTour, shownIn, startTour, type TourInput, type TourState } from "../../lib/tour/steps";
-
-const lesson: Snap = { ...EMPTY, nodeId: "n1", stepId: "s1", at: 0 };
-const answer: Snap = { ...lesson, stepId: "q1", aside: true, answer: "l-q" };
+import { advance, HINT_MS, needsHint, parseTour, shownIn, startTour, STEPS, type TourInput, type TourState } from "../../lib/tour/steps";
 
 /** Runs inputs one after the other, a second apart. */
-function run(t: TourState, inputs: TourInput[], snap?: Snap) {
+function run(t: TourState, inputs: TourInput[]) {
   let now = t.since;
-  for (const input of inputs) t = advance(t, input, (now += 1000), snap);
+  for (const input of inputs) t = advance(t, input, (now += 1000));
   return t;
 }
 const start = () => startTour("sess", "c_sample", 0);
 const at = (t: TourState) => `${t.step} ${t.phase}`;
 const asked = (source: "popover" | "voice" | "chat" | "option" | "drop"): TourInput => ({ type: "asked", source });
+const skips = (n: number): TourInput[] => Array(n).fill({ type: "skip" });
 
 describe("one task a step, proved by the session", () => {
-  it("go on: only a step they moved to themselves counts, then the green line, then the next task", () => {
+  it("the steps, in order: listen, ask, a game, their own slides", () => {
+    expect(STEPS).toEqual(["listen", "ask", "game", "import"]);
+    expect(at(start())).toBe("listen doing");
+  });
+
+  it("listen: done once he has said one step out loud, then the green line, then the next task", () => {
     let t = start();
-    expect(at(t)).toBe("next doing");
-    t = run(t, [{ type: "answered" }, { type: "resumed" }]);
-    expect(at(t)).toBe("next doing");
-    t = run(t, [{ type: "forward" }]);
-    expect(at(t)).toBe("next done");
-    expect(t.done).toEqual(["next"]);
-    t = run(t, [{ type: "forward" }]); // more steps during the green line change nothing
-    expect(at(t)).toBe("next done");
+    // Going on by hand, an answer or a question isn't hearing him.
+    t = run(t, [{ type: "forward" }, { type: "answered" }, { type: "resumed" }]);
+    expect(at(t)).toBe("listen doing");
+    t = run(t, [{ type: "said" }]);
+    expect(at(t)).toBe("listen done");
+    expect(t.done).toEqual(["listen"]);
+    t = run(t, [{ type: "said" }]); // more lines during the green line change nothing
+    expect(at(t)).toBe("listen done");
     expect(at(run(t, [{ type: "continue" }]))).toBe("ask doing");
   });
 
-  it("ask: their own words, typed or spoken, then his answer on the slide", () => {
-    for (const source of ["popover", "voice", "chat"] as const) {
-      let t = run(start(), [{ type: "forward" }, { type: "continue" }]);
+  it("ask: every way of asking counts, typed, spoken or by dropping him, then his answer on the slide", () => {
+    for (const source of ["popover", "voice", "chat", "drop"] as const) {
+      let t = run(start(), [{ type: "said" }, { type: "continue" }]);
       t = run(t, [asked(source)]);
       expect(at(t)).toBe("ask waiting");
       expect(at(run(t, [{ type: "answered" }]))).toBe("ask done");
     }
   });
 
-  it("ask: one of his offered questions or a drop isn't their own question", () => {
-    const t = run(start(), [{ type: "forward" }, { type: "continue" }, asked("option"), asked("drop"), { type: "answered" }]);
+  it("ask: picking one of his offered questions isn't stopping him", () => {
+    const t = run(start(), [{ type: "said" }, { type: "continue" }, asked("option"), { type: "answered" }]);
     expect(at(t)).toBe("ask doing");
   });
 
   it("ask: an answer that comes as a slide of its own counts too", () => {
-    const t = run(start(), [{ type: "forward" }, { type: "continue" }, asked("popover"), { type: "made", nodeId: "b1" }]);
+    const t = run(start(), [{ type: "said" }, { type: "continue" }, asked("popover"), { type: "made", nodeId: "b1" }]);
     expect(at(t)).toBe("ask done");
   });
 
   it("ask: a question that fails says so, and the task stays", () => {
-    let t = run(start(), [{ type: "forward" }, { type: "continue" }, asked("popover"), { type: "askFailed" }]);
+    let t = run(start(), [{ type: "said" }, { type: "continue" }, asked("popover"), { type: "askFailed" }]);
     expect(at(t)).toBe("ask doing");
     expect(t.failed).toBe(true);
     t = run(t, [asked("popover")]);
@@ -58,59 +60,31 @@ describe("one task a step, proved by the session", () => {
     expect(at(run(t, [{ type: "answered" }]))).toBe("ask done");
   });
 
-  it("resume: back from his answer to the lesson", () => {
-    let t = run(start(), [{ type: "forward" }, { type: "continue" }, asked("popover"), { type: "answered" }]);
-    t = run(t, [{ type: "continue" }], answer);
-    expect(at(t)).toBe("resume doing");
-    t = run(t, [{ type: "resumed" }], lesson);
-    expect(at(t)).toBe("resume done");
-  });
-
-  it("resume: left out when no answer is on screen, because they skipped asking", () => {
-    const t = run(start(), [{ type: "forward" }, { type: "continue" }, { type: "skip" }], lesson);
-    expect(at(t)).toBe("drop doing");
-    expect(t.skipped).toEqual(["ask", "resume"]);
-  });
-
-  it("resume: pressed while the line about the answer was still up counts as done", () => {
-    let t = run(start(), [{ type: "forward" }, { type: "continue" }, asked("voice"), { type: "answered" }, { type: "resumed" }]);
-    expect(t.done).toEqual(["next", "ask", "resume"]);
-    t = run(t, [{ type: "continue" }], lesson);
-    expect(at(t)).toBe("drop doing");
-    expect(t.skipped).toEqual([]);
-  });
-
-  it("drop: only a drop counts, then his guesses on screen", () => {
-    let t = run(start(), [{ type: "skip" }, { type: "skip" }], lesson);
-    expect(at(t)).toBe("drop doing");
-    t = run(t, [asked("popover"), { type: "answered" }]);
-    expect(at(t)).toBe("drop doing");
-    t = run(t, [asked("drop")]);
-    expect(at(t)).toBe("drop waiting");
-    expect(at(run(t, [{ type: "answered" }]))).toBe("drop done");
-  });
-
-  it("make: the slide made for them appears, is ready, and they open it", () => {
-    let t = run(start(), [{ type: "skip" }, { type: "skip" }, { type: "skip" }], lesson);
-    expect(at(t)).toBe("make doing");
+  it("game: the game made for them appears, is ready, they open it and play it to the end", () => {
+    let t = run(start(), skips(2));
+    expect(at(t)).toBe("game doing");
     t = run(t, [asked("voice"), { type: "made", nodeId: "b1" }]);
-    expect(at(t)).toBe("make waiting");
+    expect(at(t)).toBe("game waiting");
     expect(t.made).toBe("b1");
     t = run(t, [{ type: "made", nodeId: "b2" }, { type: "ready", nodeId: "b2" }]); // another slide isn't theirs
-    expect(at(t)).toBe("make waiting");
+    expect(at(t)).toBe("game waiting");
     t = run(t, [{ type: "ready", nodeId: "b1" }]);
-    expect(at(t)).toBe("make ready");
-    expect(at(run(t, [{ type: "opened", nodeId: "b2" }]))).toBe("make ready");
-    expect(at(run(t, [{ type: "opened", nodeId: "b1" }]))).toBe("make done");
+    expect(at(t)).toBe("game ready");
+    expect(at(run(t, [{ type: "opened", nodeId: "b2" }]))).toBe("game ready");
+    t = run(t, [{ type: "opened", nodeId: "b1" }]);
+    expect(at(t)).toBe("game playing");
+    expect(at(run(t, [{ type: "played", nodeId: "b2" }]))).toBe("game playing");
+    expect(at(run(t, [{ type: "played", nodeId: "b1" }]))).toBe("game done");
   });
 
-  it("make: opening it while it's still being made counts too", () => {
-    const t = run(start(), [{ type: "skip" }, { type: "skip" }, { type: "skip" }, { type: "made", nodeId: "b1" }, { type: "opened", nodeId: "b1" }], lesson);
-    expect(at(t)).toBe("make done");
+  it("game: opening it while it's still being made, then getting it ready, is still playing it", () => {
+    const t = run(start(), [...skips(2), { type: "made", nodeId: "b1" }, { type: "opened", nodeId: "b1" }, { type: "ready", nodeId: "b1" }]);
+    expect(at(t)).toBe("game playing");
+    expect(at(run(t, [{ type: "played", nodeId: "b1" }]))).toBe("game done");
   });
 
   it("your slides: a course made since they set off counts when it opens with its slides already in", () => {
-    let t = run(start(), [{ type: "skip" }, { type: "skip" }, { type: "skip" }, { type: "skip" }], lesson);
+    let t = run(start(), skips(3));
     t = run(t, [{ type: "known", ids: ["c_sample", "c_old"] }, { type: "known", ids: ["c_late"] }]);
     expect(t.known).toEqual(["c_sample", "c_old"]);
     // An old course of theirs, opened with slides on it, isn't an import yet.
@@ -124,7 +98,7 @@ describe("one task a step, proved by the session", () => {
   });
 
   it("your slides: a course that isn't the sample, and more slides on it than when they came", () => {
-    let t = run(start(), [{ type: "skip" }, { type: "skip" }, { type: "skip" }, { type: "skip" }], lesson);
+    let t = run(start(), skips(3));
     expect(at(t)).toBe("import doing");
     t = run(t, [{ type: "course", id: "c_sample", slides: 9 }]);
     expect(at(t)).toBe("import doing");
@@ -141,28 +115,28 @@ describe("one task a step, proved by the session", () => {
 
 describe("skipping, leaving, finishing", () => {
   it("skipping every step reaches the end", () => {
-    const t = run(start(), Array(6).fill({ type: "skip" }), answer);
+    const t = run(start(), skips(4));
     expect(t.status).toBe("finished");
-    expect(t.skipped).toEqual(["next", "ask", "resume", "drop", "make", "import"]);
+    expect(t.skipped).toEqual(["listen", "ask", "game", "import"]);
     expect(t.done).toEqual([]);
   });
 
   it("skip during the green line goes on without marking the step skipped", () => {
-    const t = run(start(), [{ type: "forward" }, { type: "skip" }]);
+    const t = run(start(), [{ type: "said" }, { type: "skip" }]);
     expect(at(t)).toBe("ask doing");
     expect(t.skipped).toEqual([]);
   });
 
   it("leaving stops it: nothing more changes it, and it shows nowhere", () => {
-    const t = run(start(), [{ type: "leave" }, { type: "forward" }, { type: "skip" }]);
+    const t = run(start(), [{ type: "leave" }, { type: "said" }, { type: "skip" }]);
     expect(t.status).toBe("left");
-    expect(t.step).toBe("next");
+    expect(t.step).toBe("listen");
     expect(shownIn(t, "deck", "sess")).toBe(false);
     expect(shownIn(t, "pages")).toBe(false);
   });
 
   it("finish here ends it without their own slides", () => {
-    const t = run(start(), [{ type: "skip" }, { type: "skip" }, { type: "skip" }, { type: "skip" }, { type: "finish" }], lesson);
+    const t = run(start(), [...skips(3), { type: "finish" }]);
     expect(t.status).toBe("finished");
     expect(t.skipped).not.toContain("import");
   });
@@ -177,7 +151,7 @@ describe("where it shows and when it asks harder", () => {
   });
 
   it("the last step shows in the deck until they set off for their own slides", () => {
-    let t = run(start(), Array(4).fill({ type: "skip" }), lesson); // resume leaves itself out
+    let t = run(start(), skips(3));
     expect(t.step).toBe("import");
     expect(shownIn(t, "deck", "sess")).toBe(true);
     t = run(t, [{ type: "course", id: "c_mine", slides: 0 }]);
@@ -189,21 +163,23 @@ describe("where it shows and when it asks harder", () => {
     const t = start();
     expect(needsHint(t, HINT_MS - 1)).toBe(false);
     expect(needsHint(t, HINT_MS)).toBe(true);
-    const waiting = run(start(), [{ type: "forward" }, { type: "continue" }, asked("popover")]);
+    const waiting = run(start(), [{ type: "said" }, { type: "continue" }, asked("popover")]);
     expect(needsHint(waiting, waiting.since + HINT_MS * 2)).toBe(false);
   });
 });
 
 describe("kept on this computer", () => {
   it("reads back what it wrote", () => {
-    const t = run(start(), [{ type: "forward" }, { type: "continue" }]);
+    const t = run(start(), [{ type: "said" }, { type: "continue" }]);
     expect(parseTour(JSON.stringify(t))).toEqual(t);
   });
 
   it("anything else counts as no tour", () => {
     expect(parseTour(null)).toBeNull();
     expect(parseTour("{")).toBeNull();
-    expect(parseTour(JSON.stringify({ ...start(), v: 2 }))).toBeNull();
+    expect(parseTour(JSON.stringify({ ...start(), v: 3 }))).toBeNull();
     expect(parseTour(JSON.stringify({ ...start(), step: "pen" }))).toBeNull();
+    // A tour of the VLA course, from before Dec 20.
+    expect(parseTour(JSON.stringify({ ...start(), v: 1, step: "next" }))).toBeNull();
   });
 });
