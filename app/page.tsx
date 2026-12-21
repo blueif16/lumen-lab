@@ -34,14 +34,11 @@ export default async function Front() {
       <main>
         <FrontTop video={video !== null}>
           <section className="f-first px-5 sm:px-10 lg:px-14">
-            {/* The demo, with a small composition of shapes on each side of it. */}
-            <div className="f-row">
-              <Shapes side="left" />
-              <div className="f-demo" data-front="demo">
-                <div className="f-glow" aria-hidden />
-                <div data-help="demo"><LiveFrame bare /></div>
-              </div>
-              <Shapes side="right" />
+            {/* Shapes that fall and come to rest beside the demo, on the floor of the first view. */}
+            <Shapes />
+            <div className="f-demo" data-front="demo">
+              <div className="f-glow" aria-hidden />
+              <div data-help="demo"><LiveFrame bare /></div>
             </div>
             <div className="mt-5"><Choices video={video} /></div>
           </section>
