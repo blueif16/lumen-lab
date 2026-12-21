@@ -11,18 +11,18 @@ function textOf(step: LessonStep, part: SpeechRequest["part"]): string | null {
   return step.check?.[part] ?? null;
 }
 
-/** His voice for one line of a lesson or an answer, with the time of each word. */
+/** His voice for one line of a lesson or an answer, in the voice the student chose, with the time of each word. */
 export const POST = (req: Request, { params }: { params: Promise<{ id: string }> }) => respond(async () => {
   const { id } = ownSession((await params).id, askerId(req));
   const parsed = speechRequestSchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) throw new HttpError(400, "A line needs {lessonId, stepId, part}.");
-  const { lessonId, stepId, part } = parsed.data;
+  const { lessonId, stepId, part, voice } = parsed.data;
   const found = stepIn(id, lessonId, stepId);
   const text = found && textOf(found.step, part);
   if (!found || !text) throw new HttpError(404, "This step isn't part of this study session.");
   const slideLang = getNode(found.nodeId).html.match(/<section\b[^>]*\slang=["']?([\w-]+)/i)?.[1] ?? null;
   try {
-    return await speak(text, languageOf(text, slideLang));
+    return await speak(text, languageOf(text, slideLang), voice);
   } catch (e) {
     console.error("speech:", e instanceof Error ? e.message : e);
     throw new HttpError(502, "His voice couldn't be made just now.");
