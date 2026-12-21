@@ -1,0 +1,71 @@
+{
+  "kind": "lab",
+  "title": "Launch angle and range",
+  "data": {
+    "view": {
+      "x": [
+        0,
+        45
+      ],
+      "y": [
+        0,
+        22
+      ]
+    },
+    "controls": [
+      {
+        "type": "handle",
+        "id": "aim",
+        "label": "Aim",
+        "x": 5,
+        "y": 5,
+        "area": {
+          "x": [
+            1,
+            8
+          ],
+          "y": [
+            0,
+            8
+          ]
+        }
+      },
+      {
+        "type": "slider",
+        "id": "speed",
+        "label": "Launch speed",
+        "min": 5,
+        "max": 20,
+        "step": 0.5,
+        "value": 15,
+        "unit": "m/s"
+      },
+      {
+        "type": "button",
+        "id": "fire",
+        "label": "Fire"
+      }
+    ],
+    "readouts": [
+      {
+        "id": "angle",
+        "label": "Angle",
+        "unit": "°",
+        "digits": 0
+      },
+      {
+        "id": "range",
+        "label": "Landed at",
+        "unit": "m",
+        "digits": 1
+      },
+      {
+        "id": "time",
+        "label": "Time in the air",
+        "unit": "s",
+        "digits": 2
+      }
+    ],
+    "script": "const g = 9.8;\nlet shot = null;\non('fire', () => { shot = { a: Math.atan2(v.aim.y, v.aim.x), s: v.speed, t: 0 }; });\nloop((dt) => { if (shot) shot.t += dt; });\ndraw((v) => {\n  axes({ x: 'distance (m)', y: 'height (m)' });\n  arrow([0, 0], v.aim, { color: 'accent', width: 3 });\n  show('angle', deg(Math.atan2(v.aim.y, v.aim.x)));\n  if (!shot) return;\n  const { s, a, t } = shot;\n  const T = 2 * s * Math.sin(a) / g;\n  const u = Math.min(t, T);\n  const at = (w) => [s * Math.cos(a) * w, s * Math.sin(a) * w - g * w * w / 2];\n  const trail = [];\n  for (let w = 0; w < u; w += 0.03) trail.push(at(w));\n  trail.push(at(u));\n  path(trail, { color: 'primary', dash: true });\n  point(at(u), { size: 1.5, color: 'primary' });\n  if (t >= T) { show('range', s * Math.cos(a) * T); show('time', T); }\n});"
+  }
+}

@@ -1,0 +1,66 @@
+{
+  "kind": "quiz",
+  "title": "What makes the seasons",
+  "data": {
+    "questions": [
+      {
+        "question": "Why is it warmer in summer than in winter?",
+        "options": [
+          {
+            "text": "The Earth is closer to the Sun",
+            "why": "It isn't: the Earth is closest to the Sun in early January, in the middle of the northern winter."
+          },
+          {
+            "text": "Sunlight comes down more steeply",
+            "right": true,
+            "why": "Yes. With the Sun high, the same light falls on a smaller patch of ground, and the days are longer too."
+          },
+          {
+            "text": "The Sun gives off more light",
+            "why": "The Sun's light hardly changes over a year, so it can't make the difference between summer and winter."
+          }
+        ]
+      },
+      {
+        "question": "When it's summer in Europe, which season is it in Australia?",
+        "options": [
+          {
+            "text": "Summer as well",
+            "why": "The two halves of the Earth lean opposite ways, so they never have summer at the same time."
+          },
+          {
+            "text": "Winter",
+            "right": true,
+            "why": "Yes. While the north leans towards the Sun, the south leans away from it."
+          },
+          {
+            "text": "Spring",
+            "why": "Spring in Australia comes when Europe has autumn, halfway between the two."
+          }
+        ]
+      },
+      {
+        "question": "What would happen if the Earth's axis weren't tilted at all?",
+        "options": [
+          {
+            "text": "There would hardly be seasons",
+            "right": true,
+            "why": "Yes. The Sun would stand just as high on every day of the year."
+          },
+          {
+            "text": "It would be summer everywhere",
+            "why": "Without the tilt no place would lean towards the Sun, so no place would get a summer."
+          },
+          {
+            "text": "There would be twice as many seasons",
+            "why": "The seasons come from the tilt alone, so without it they would go away rather than double."
+          },
+          {
+            "text": "Days and nights would swap",
+            "why": "Day and night come from the Earth turning, which the tilt doesn't change."
+          }
+        ]
+      }
+    ]
+  }
+}
