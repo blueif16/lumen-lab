@@ -1,6 +1,7 @@
 // Widgets as a job writes them, and a scripted model that answers turns and jobs apart. Nothing here knows a course.
 import type { CallOptions } from "../../lib/fireworks";
 import type { JobStreamEvent } from "../../lib/board/types";
+import { checkWidget } from "../../lib/widgets";
 import type { Reply } from "../orchestrator/fake-model";
 
 /** A lab in the widget kit's shape: controls, readouts and a script, in that order. */
@@ -17,6 +18,18 @@ export const quiz = (title = "Check yourself", questions = ["Why a chunk?", "Wha
   kind: "quiz", title, data: { questions: questions.map((question) => ({ question, options: [{ text: "a", right: true, why: "yes" }, { text: "b", why: "no" }, { text: "c", why: "no" }] })) },
 });
 export const cards = (title = "Terms") => JSON.stringify({ kind: "flashcards", title, data: { cards: [{ front: "chunk", back: "H targets" }, { front: "VLA", back: "a model" }] } });
+
+/** A widget as the kit's check gives it back, with its defaults filled in: what is saved and sent to the page. */
+export function spec(json: string) {
+  const checked = checkWidget(JSON.parse(json));
+  if (!checked.ok) throw new Error(checked.issues.join("; "));
+  return checked.spec;
+}
+
+/** A repair's call: it asks for the cause first, then the widget. */
+export const isRepair = (o: CallOptions) => JSON.stringify(o.schema ?? {}).includes('"cause"');
+/** A repair's reply: the cause it found, then the widget. */
+export const fixed = (widget: string, cause = "It read a control that isn't there.") => JSON.stringify({ cause, widget: JSON.parse(widget) });
 
 /** A job's call: its node key is the board's id, "/", its own id. */
 export const isJob = (o: CallOptions) => !!o.nodeKey?.includes("/");

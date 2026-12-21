@@ -21,7 +21,7 @@ Write the whole widget again, changed as asked, and keep what still fits.
 <!-- repair -->
 On the page, {id} failed: {error}
 
-Find the cause in what you wrote, and write the whole widget again with it fixed. Keep everything else as it was.
+Reply with `cause`, then `widget`. In `cause`, say what in what you wrote makes it fail: the error says where it broke, which is often not where the mistake is, so follow it back. In `widget`, write the whole widget again with that fixed, and keep everything else as it was.
 
 <!-- check -->
 It didn't pass the check: {issues}

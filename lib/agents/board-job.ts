@@ -37,9 +37,15 @@ export const jobTiming = { pollMs: 200, beatMs: 2_000 };
 export type JobAsk = { brief?: string; error?: string };
 type RunAsk = { brief: string; error?: undefined } | { error: string; brief?: undefined };
 
-/** What the job writes: a widget of its kind, in the shape the board turn's widget item had. */
-export const jobSchema = (kind: WidgetKind) =>
-  shapeOnly(z.toJSONSchema(widgetSpecSchema.extend({ kind: z.enum([kind]) }))) as Record<string, unknown>;
+/**
+ * What the job writes: a widget of its kind, in the shape the board turn's widget item had. A repair first names the cause it
+ * found in what it wrote, then writes the widget: without it, most rewrites came back with the same script and the same error
+ * (scripts/board-repair.ts).
+ */
+export const jobSchema = (kind: WidgetKind, repair = false) => {
+  const widget = widgetSpecSchema.extend({ kind: z.enum([kind]) });
+  return shapeOnly(z.toJSONSchema(repair ? z.object({ cause: z.string(), widget }) : widget)) as Record<string, unknown>;
+};
 
 const hash = (s: string) => createHash("sha256").update(s).digest("hex");
 const newRunner = customAlphabet("0123456789abcdefghijkmnpqrstuvwxyz", 16);
@@ -272,7 +278,7 @@ class Run {
       calls++;
       if (!this.set({ attempts: attempt, calls, stage: null })) return this.gone();
       this.progress({ state: "writing", stage: null, attempts: attempt });
-      const out = await this.call(job.kind, system, thread, session, `${this.boardId}/${this.id}#${calls}`, attempt);
+      const out = await this.call(job.kind, system, thread, session, `${this.boardId}/${this.id}#${calls}`, attempt, this.ask.error !== undefined);
       if ("spec" in out) {
         thread.push({ role: "assistant", content: out.text });
         return this.done(out.spec, thread, session.id, attempt);
@@ -305,8 +311,9 @@ class Run {
   }
 
   /** One call, with its progress as the spec is written: its title, then its controls (or questions, or cards), then "drawing". */
-  private async call(kind: WidgetKind, system: string, thread: JobMessage[], session: SessionRow, nodeKey: string, attempt: number):
+  private async call(kind: WidgetKind, system: string, thread: JobMessage[], session: SessionRow, nodeKey: string, attempt: number, repair: boolean):
     Promise<{ spec: WidgetSpec; text: string } | { issues: string[]; text: string | null; broken?: string }> {
+    const at = repair ? "widget." : "";
     let stage: JobProgress["stage"] = null;
     let title: string | undefined;
     const controls: string[] = [];
@@ -317,13 +324,13 @@ class Run {
     };
     const part = PARTS[kind];
     const stream = new JsonStream({
-      title: (v) => {
+      [`${at}title`]: (v: unknown) => {
         if (typeof v !== "string" || title !== undefined) return;
         title = oneLine(v, 80);
         show("title");
       },
       ...(part && {
-        [part.list]: (v: unknown) => {
+        [`${at}${part.list}`]: (v: unknown) => {
           const label = (v as Record<string, unknown>)?.[part.label];
           controls.push(typeof label === "string" ? oneLine(label, 60) : String(controls.length + 1));
           if (stage !== "drawing") show("controls");
@@ -336,7 +343,7 @@ class Run {
     const watch = setTimeout(() => hung.abort(), timing.firstWordMs);
     try {
       const { record } = await callModel({
-        role: "board", system, user: jobUser(thread), schema: jobSchema(kind), affinityKey: affinityKey(session),
+        role: "board", system, user: jobUser(thread), schema: jobSchema(kind, repair), affinityKey: affinityKey(session),
         packVersion: session.packVersion, nodeKey, signal: hung.signal,
         onDelta: (t) => {
           clearTimeout(watch);
@@ -361,8 +368,13 @@ class Run {
     } catch (e) {
       return { issues: [`it isn't whole JSON (${(e as Error).message})`], text: null, broken: "it isn't whole JSON" };
     }
+    if (repair) {
+      const cause = (value as { cause?: unknown } | null)?.cause;
+      if (typeof cause !== "string" || !cause.trim()) return { issues: ["cause: say what in what you wrote made it fail"], text: json };
+      value = (value as { widget?: unknown }).widget;
+    }
     const checked = checkWidget(value);
-    if (!checked.ok) return { issues: checked.issues, text: json };
+    if (!checked.ok) return { issues: checked.issues.map((i) => `${at}${i}`), text: json };
     if (checked.spec.kind !== kind) return { issues: [`kind: it must be a ${kind}`], text: json };
     return { spec: checked.spec, text: json };
   }

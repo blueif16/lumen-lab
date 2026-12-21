@@ -1,14 +1,17 @@
 // A real run of the board's job threads with the live model, by hand: a session on the sample deck, a board on slide 1, and
-// turns that call for widgets. Like the page, it starts each job through its route the moment the job item arrives, so the
-// job writes while the turn goes on, and when the jobs of a turn are done it starts the short turn (source "job") in which
-// he introduces them. Prints, per turn and per job: the times, how many widgets passed checkWidget the first time and why
-// the others didn't, repairs, and every call's prompt and cached tokens from the calls table.
-//   LEARNEASE_DATA_DIR=<a folder of its own> pnpm tsx --env-file=.env.local scripts/board-jobs.ts [out.json]
+// turns that call for widgets, then a second board opened without a question. Like the page, it starts each job through its
+// route the moment the job item arrives, so the job writes while the turn goes on; it runs every widget in a real frame
+// (scripts/board-frame.ts), sends a job the frame's error when one fails, so its thread repairs it, and when the jobs of a
+// turn work it starts the short turn (source "job") in which he introduces them. A widget he writes himself goes through the
+// route too ({}), as the page will. Prints, per turn and per widget: the times, how many passed checkWidget the first time
+// and why the others didn't, how they did in the frame, repairs, and every call's prompt and cached tokens.
+//   LEARNEASE_DATA_DIR=<a folder of its own> pnpm tsx --env-file=.env.local scripts/board-jobs.ts [out.json] [shots folder]
 // The page isn't here, so between turns the script stands in for it: it places things roughly, says every line was heard,
-// and reports each widget ready (there is no frame here to run it, so the repair path isn't exercised by this run).
+// and reports each widget as its frame did.
 import fs from "node:fs";
 import { like } from "drizzle-orm";
 import type { BoardEvent, BoardTurn, JobStreamEvent, Rect, StreamItem, WidgetSpec } from "../lib/board/types";
+import { openFrames, type FrameResult } from "./board-frame";
 import { liveCourse } from "./live-courses";
 
 const { db, calls, DATA_DIR } = await import("../lib/db");
@@ -20,6 +23,7 @@ const route = await import("../app/api/boards/[id]/jobs/[jobId]/route");
 
 const s = (ms: number | null | undefined) => (ms === null || ms === undefined ? "–" : `${(ms / 1000).toFixed(2)} s`);
 const out = process.argv[2] ?? null;
+const shots = process.argv[3] ?? null;
 let wrong = 0;
 const ok = (what: string, yes: boolean) => { console.log(`${yes ? "ok   " : "WRONG"} ${what}`); if (!yes) wrong++; };
 
@@ -28,29 +32,37 @@ const courseId = await liveCourse("vla");
 const session = lib.createSession(courseId);
 await lib.warmedUp(session.id);
 const slide = session.nodes.find((n) => n.label === "1")!;
-const boardId = store.createBoard({ sessionId: session.id, nodeId: slide.id, title: "How a VLA turns what it sees into motion" }).id;
+let boardId = store.createBoard({ sessionId: session.id, nodeId: slide.id, title: "How a VLA turns what it sees into motion" }).id;
 console.log(`board ${boardId} on slide 1 of "VLAs in one sitting"`);
+const frames = await openFrames(session.tokens, shots);
 
 /* ---------- a job, through its route, as the page runs it ---------- */
 
-interface JobRun {
-  id: string; kind: string; turn: number;
-  /** All times from the moment the job item arrived. */
+interface Ask {
+  /** All times from the moment it was asked. */
   firstProgressMs: number | null; titleMs: number | null; controlsMs: number | null; drawingMs: number | null; endMs: number | null;
-  result: "widget" | "failed" | "error" | null; error: string | null; widget: WidgetSpec | null;
-  attempts: number; firstTry: boolean; why: string[];
+  result: "widget" | "failed" | "error" | null; error: string | null; widget: WidgetSpec | null; attempts: number;
+}
+interface JobRun extends Ask {
+  id: string; kind: string; turn: number; own: boolean; place: { w: number; h: number | null };
+  firstTry: boolean; why: string[];
+  /** How the widget did in a real frame, and, if it failed there, the repair it was sent and how that did. */
+  frame: FrameResult | null;
+  repair: (Ask & { frame: FrameResult | null }) | null;
+  /** When the rewrite failed too: the page's second {error}, to which the job gives up and says so in the log. */
+  gaveUp: Ask | null;
   calls: { promptTokens: number | null; cachedTokens: number | null; ttftMs: number | null; totalMs: number; written: number | null; model: string; status: string }[];
 }
+/** What the page last saw of it: a widget that works, or the frame's error. */
+const finalFrame = (j: JobRun) => j.repair ? j.repair.frame : j.frame;
 
-async function runJob(item: Extract<StreamItem, { type: "job" }>, turn: number): Promise<JobRun> {
+/** One request to the job route and its stream, as the page reads it. */
+async function ask(id: string, body: object): Promise<Ask> {
   const t0 = performance.now();
   const since = () => Math.round(performance.now() - t0);
-  const run: JobRun = {
-    id: item.id, kind: item.kind, turn, firstProgressMs: null, titleMs: null, controlsMs: null, drawingMs: null, endMs: null,
-    result: null, error: null, widget: null, attempts: 0, firstTry: false, why: [], calls: [],
-  };
-  const res = await route.POST(new Request("http://localhost/x", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ brief: item.brief }) }),
-    { params: Promise.resolve({ id: boardId, jobId: item.id }) });
+  const run: Ask = { firstProgressMs: null, titleMs: null, controlsMs: null, drawingMs: null, endMs: null, result: null, error: null, widget: null, attempts: 0 };
+  const res = await route.POST(new Request("http://localhost/x", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
+    { params: Promise.resolve({ id: boardId, jobId: id }) });
   if (!res.ok || !res.body) {
     run.result = "error";
     run.error = `${res.status} ${await res.text()}`;
@@ -74,25 +86,49 @@ async function runJob(item: Extract<StreamItem, { type: "job" }>, turn: number):
         if (e.job.stage === "title") run.titleMs ??= at;
         if (e.job.stage === "controls") run.controlsMs ??= at;
         if (e.job.stage === "drawing") run.drawingMs ??= at;
-        console.log(`      ${String(at).padStart(6)} ms  job ${item.id}: ${e.job.state}${e.job.stage ? ` ${e.job.stage}` : ""} (try ${e.job.attempts})${e.job.stage === "title" ? ` "${e.title}"` : ""}${e.job.stage === "controls" ? ` [${e.controls?.at(-1)}]` : ""}`);
+        console.log(`      ${String(at).padStart(6)} ms  job ${id}: ${e.job.state}${e.job.stage ? ` ${e.job.stage}` : ""} (try ${e.job.attempts})${e.job.stage === "title" ? ` "${e.title}"` : ""}${e.job.stage === "controls" ? ` [${e.controls?.at(-1)}]` : ""}`);
       } else if (e.type === "widget") {
         run.result = "widget";
         run.widget = e.widget;
         run.endMs = at;
-        console.log(`      ${String(at).padStart(6)} ms  job ${item.id}: WIDGET ${e.widget.kind} "${e.widget.title}", data ${JSON.stringify(e.widget.data).length} chars`);
+        console.log(`      ${String(at).padStart(6)} ms  job ${id}: WIDGET ${e.widget.kind} "${e.widget.title}", data ${JSON.stringify(e.widget.data).length} chars`);
       } else if (e.type === "failed" || e.type === "error") {
         run.result = e.type === "failed" ? "failed" : "error";
         run.error = e.type === "failed" ? e.error : e.message;
         run.endMs = at;
-        console.log(`      ${String(at).padStart(6)} ms  job ${item.id}: ${e.type.toUpperCase()}: ${run.error}`);
+        console.log(`      ${String(at).padStart(6)} ms  job ${id}: ${e.type.toUpperCase()}: ${run.error}`);
       }
     }
   }
-  const job = store.jobOn(boardId, item.id)!;
-  run.firstTry = run.result === "widget" && run.attempts === 1;
-  run.why = job.thread.filter((m) => m.role === "user" && /^(It didn't pass the check|Your reply broke off)/.test(m.content)).map((m) => m.content.split("\n")[0]);
+  return run;
+}
+
+async function frameOf(id: string, widget: WidgetSpec, place: { w: number; h: number | null }) {
+  const f = await frames.run(id, widget, place);
+  console.log(`      frame ${id}: ${f.state.toUpperCase()} in ${f.ms} ms${f.error ? `: ${f.error}` : ""}`);
+  return f;
+}
+
+/** A job, as the page runs it: the brief the moment its item arrives, its widget in a frame, and the frame's error back. */
+async function runJob(item: Extract<StreamItem, { type: "job" }> | Extract<StreamItem, { type: "widget" }>, turn: number): Promise<JobRun> {
+  const own = item.type === "widget";
+  const first = await ask(item.id, own ? {} : { brief: item.brief });
+  const run: JobRun = {
+    ...first, id: item.id, kind: own ? item.widget.kind : item.kind, turn, own, place: { w: item.place.w, h: item.place.h },
+    firstTry: false, why: [], frame: null, repair: null, gaveUp: null, calls: [],
+  };
+  if (run.widget) run.frame = await frameOf(item.id, run.widget, run.place);
+  if (!own && run.frame?.state === "failed") {
+    const repair = await ask(item.id, { error: run.frame.error });
+    run.repair = { ...repair, frame: repair.widget ? await frameOf(item.id, repair.widget, run.place) : null };
+    // The page sends every failure of a job's widget: the job decides whether to rewrite it.
+    if (run.repair.frame?.state === "failed") run.gaveUp = await ask(item.id, { error: run.repair.frame.error });
+  }
+  const job = own ? null : store.jobOn(boardId, item.id)!;
+  run.firstTry = run.result === "widget" && (own || run.attempts === 1);
+  run.why = (job?.thread ?? []).filter((m) => m.role === "user" && /^(It didn't pass the check|Your reply broke off)/.test(m.content)).map((m) => m.content.split("\n")[0]);
   await new Promise((r) => setTimeout(r, 50)); // a call's row is written right after it ends
-  run.calls = db.select().from(calls).where(like(calls.nodeKey, `${boardId}/${item.id}#%`)).all().map((c) => ({
+  run.calls = own ? [] : db.select().from(calls).where(like(calls.nodeKey, `${boardId}/${item.id}#%`)).all().map((c) => ({
     promptTokens: c.promptTokens, cachedTokens: c.cachedPromptTokens, ttftMs: c.clientTtftMs, totalMs: c.totalMs, written: c.completionTokens, model: c.servedModel, status: c.status,
   }));
   return run;
@@ -126,26 +162,29 @@ function place(id: string): Rect | null {
 function pageAfter(items: StreamItem[], jobs: JobRun[]): BoardEvent[] {
   const events: BoardEvent[] = [];
   for (const it of items) {
-    if (it.type === "write" || it.type === "job" || it.type === "move") {
+    if (it.type === "write" || it.type === "widget" || it.type === "job" || it.type === "move") {
       const r = place(it.id);
       if (r) events.push({ type: "placed", id: it.id, rect: r });
     }
     if (it.type === "remove") rects.delete(it.id);
     if (it.type === "say") events.push({ type: "heard", sayId: it.sayId!, words: "all" });
   }
-  for (const j of jobs) if (j.result === "widget") events.push({ type: "widget", id: j.id, state: "ready", error: null });
+  for (const j of jobs) {
+    const f = finalFrame(j);
+    if (f) events.push({ type: "widget", id: j.id, state: f.state, error: f.error });
+  }
   return events;
 }
 
 /* ---------- the turns ---------- */
 
-interface TurnRun { n: number; input: BoardTurn["input"]; firstSayMs: number | null; jobItemMs: number[]; totalMs: number; items: StreamItem[]; rejected: string[]; promptTokens: number | null; cachedTokens: number | null; jobs: JobRun[] }
+interface TurnRun { n: number; input: BoardTurn["input"]; firstSayMs: number | null; firstWriteMs: number | null; jobItemMs: number[]; totalMs: number; items: StreamItem[]; rejected: string[]; promptTokens: number | null; cachedTokens: number | null; jobs: JobRun[] }
 
 async function turn(input: BoardTurn["input"], events: BoardEvent[]): Promise<TurnRun> {
   console.log(`\n=== ${input.source}: "${input.text}"`);
   const t0 = performance.now();
   const since = () => Math.round(performance.now() - t0);
-  const m: TurnRun = { n: 0, input, firstSayMs: null, jobItemMs: [], totalMs: 0, items: [], rejected: [], promptTokens: null, cachedTokens: null, jobs: [] };
+  const m: TurnRun = { n: 0, input, firstSayMs: null, firstWriteMs: null, jobItemMs: [], totalMs: 0, items: [], rejected: [], promptTokens: null, cachedTokens: null, jobs: [] };
   const jobs: Promise<JobRun>[] = [];
   let number = 0;
   const started = startTurn(boardId, { input, events }, (e) => {
@@ -154,13 +193,15 @@ async function turn(input: BoardTurn["input"], events: BoardEvent[]): Promise<Tu
       const it = e.item;
       m.items.push(it);
       if (it.type === "say") m.firstSayMs ??= since();
-      if (it.type === "job") {
+      if (it.type === "write" || it.type === "widget" || it.type === "job") m.firstWriteMs ??= since();
+      if (it.type === "job" || it.type === "widget") {
         m.jobItemMs.push(since());
         jobs.push(runJob(it, e.item.turn)); // the page starts it at once
       }
       const what = it.type === "say" ? `say ${it.sayId}${it.at ? ` @${it.at}` : ""} [${it.face}]: ${it.text}`
         : it.type === "write" ? `write ${it.id} ${it.kind} ${JSON.stringify(it.place)}: ${it.text}`
         : it.type === "job" ? `JOB ${it.id} ${it.kind} "${it.title}" ${JSON.stringify(it.place)}: ${it.brief}`
+        : it.type === "widget" ? `WIDGET ${it.id} ${it.widget.kind} "${it.widget.title}" ${JSON.stringify(it.place)}: ${JSON.stringify(it.widget.data).slice(0, 160)}…`
         : JSON.stringify(it);
       console.log(`${at}  ${++number}. ${what}`);
     } else if (e.type === "item.rejected") {
@@ -176,9 +217,10 @@ async function turn(input: BoardTurn["input"], events: BoardEvent[]): Promise<Tu
   const call = db.select().from(calls).where(like(calls.nodeKey, `${boardId}#${m.n}`)).all().at(-1);
   m.promptTokens = call?.promptTokens ?? null;
   m.cachedTokens = call?.cachedPromptTokens ?? null;
-  console.log(`--- turn ${m.n}: first say ${s(m.firstSayMs)}, job items at ${m.jobItemMs.map(s).join(", ") || "–"}, all ${s(m.totalMs)}; ${m.items.length} items, ${m.rejected.length} rejected; prompt ${m.promptTokens}, ${m.cachedTokens} cached; ${call?.completionTokens} written by ${call?.servedModel}`);
+  const firstSay = m.items.find((i) => i.type === "say");
+  console.log(`--- turn ${m.n}: first say ${s(m.firstSayMs)} (${firstSay?.type === "say" ? firstSay.text.split(/\s+/).length : 0} words), first thing written ${s(m.firstWriteMs)}, widget items at ${m.jobItemMs.map(s).join(", ") || "–"}, all ${s(m.totalMs)}; ${m.items.length} items, ${m.rejected.length} rejected; prompt ${m.promptTokens}, ${m.cachedTokens} cached; ${call?.completionTokens} written by ${call?.servedModel}`);
   for (const j of m.jobs) {
-    console.log(`    job ${j.id} (${j.kind}): first progress ${s(j.firstProgressMs)}, title ${s(j.titleMs)}, controls ${s(j.controlsMs)}, drawing ${s(j.drawingMs)}, ${j.result} ${s(j.endMs)}; tries ${j.attempts}${j.why.length ? `, why: ${j.why.join(" | ")}` : ""}`);
+    console.log(`    ${j.own ? "his own" : "job"} ${j.id} (${j.kind}): first progress ${s(j.firstProgressMs)}, title ${s(j.titleMs)}, controls ${s(j.controlsMs)}, drawing ${s(j.drawingMs)}, ${j.result} ${s(j.endMs)}; tries ${j.attempts}${j.why.length ? `, why: ${j.why.join(" | ")}` : ""}; frame ${j.frame?.state ?? "–"}${j.repair ? `, repair ${j.repair.result} ${s(j.repair.endMs)} (${j.repair.attempts} tries), its frame ${j.repair.frame?.state ?? "–"}${j.repair.frame?.error ? `: ${j.repair.frame.error}` : ""}` : ""}`);
     for (const c of j.calls) console.log(`      call: prompt ${c.promptTokens}, cached ${c.cachedTokens}, first token ${s(c.ttftMs)}, all ${s(c.totalMs)}, ${c.written} written by ${c.model} (${c.status})`);
   }
   ok(`turn ${m.n} starts with a say`, m.items[0]?.type === "say" || input.source === "mark");
@@ -191,8 +233,8 @@ const step = async (input: BoardTurn["input"]) => {
   const before = runs.at(-1);
   const r = await turn(input, before ? pageAfter(before.items, before.jobs) : []);
   runs.push(r);
-  // When its jobs are done and their widgets are up, the page starts the short turn in which he introduces them.
-  const made = r.jobs.filter((j) => j.result === "widget").map((j) => j.id);
+  // When its jobs are done and their widgets work, the page starts the short turn in which he introduces them.
+  const made = r.jobs.filter((j) => !j.own && finalFrame(j)?.state === "ready").map((j) => j.id);
   if (made.length) {
     const j = await turn({ source: "job", text: made.join(", ") }, pageAfter(r.items, r.jobs));
     runs.push(j);
@@ -204,23 +246,47 @@ await step({ source: "typed", text: "show me with a lab" });
 await step({ source: "typed", text: "quiz me on this" });
 await step({ source: "typed", text: "give me flashcards for the terms so far, and a lab where I can try how long a chunk should be" });
 store.applyEvents(boardId, pageAfter(runs.at(-1)!.items, runs.at(-1)!.jobs));
+const firstBoard = boardId;
+const firstLog = readLog(boardId);
+
+// Boards opened only to work on the board, without saying on what: with the student's words, and with none.
+const openings: { text: string | null; run: TurnRun }[] = [];
+for (const text of ["let's do this one interactively", null]) {
+  // As the slide's companion opens one (P0's board act): its topic, in the student's words, is the title and what it's for.
+  boardId = store.createBoard({ sessionId: session.id, nodeId: slide.id, title: text ?? "Slide 1" }).id;
+  rects.clear();
+  last = null;
+  const run = await turn({ source: "open", text }, []);
+  runs.push(run);
+  openings.push({ text, run });
+}
+await frames.close();
 
 /* ---------- what came of it ---------- */
 
 const allJobs = runs.flatMap((r) => r.jobs);
-console.log("\nThe board's log:\n" + readLog(boardId));
-console.log("turn | source | first say | job items | all | items | rejected | prompt | cached");
-for (const r of runs) console.log(`${r.n} | ${r.input.source} | ${s(r.firstSayMs)} | ${r.jobItemMs.map(s).join(", ") || "–"} | ${s(r.totalMs)} | ${r.items.length} | ${r.rejected.length} | ${r.promptTokens} | ${r.cachedTokens}`);
-console.log("\njob | kind | turn | first progress | title | widget | first try | tries | prompt / cached per call");
-for (const j of allJobs) console.log(`${j.id} | ${j.kind} | ${j.turn} | ${s(j.firstProgressMs)} | ${s(j.titleMs)} | ${j.result} ${s(j.endMs)} | ${j.firstTry ? "yes" : "no"} | ${j.attempts} | ${j.calls.map((c) => `${c.promptTokens} / ${c.cachedTokens}`).join(", ")}`);
-const passed = allJobs.filter((j) => j.firstTry).length;
-console.log(`\n${allJobs.length} jobs: ${passed} passed checkWidget the first time, ${allJobs.filter((j) => j.result === "widget" && !j.firstTry).length} on the retry, ${allJobs.filter((j) => j.result !== "widget").length} failed.`);
-ok("the lab turn asks for a lab", runs.some((r) => r.input.text === "show me with a lab" && r.items.some((i) => i.type === "job" && i.kind === "lab")));
-ok("the quiz turn asks for a quiz", runs.some((r) => r.input.text === "quiz me on this" && r.items.some((i) => i.type === "job" && i.kind === "quiz")));
-ok("the last turn asks for two widgets", (runs.find((r) => r.input.text?.startsWith("give me flashcards"))?.items.filter((i) => i.type === "job").length ?? 0) >= 2);
-ok("every job ends with a widget", allJobs.every((j) => j.result === "widget"));
+const jobs = allJobs.filter((j) => !j.own);
+console.log("\nThe first board's log:\n" + firstLog);
+console.log("turn | source | first say | first written | widget items | all | items | rejected | prompt | cached");
+for (const r of runs) console.log(`${r.n} | ${r.input.source} | ${s(r.firstSayMs)} | ${s(r.firstWriteMs)} | ${r.jobItemMs.map(s).join(", ") || "–"} | ${s(r.totalMs)} | ${r.items.length} | ${r.rejected.length} | ${r.promptTokens} | ${r.cachedTokens}`);
+console.log("\nwidget | by | kind | turn | first progress | title | widget | first try | tries | frame | repair | prompt / cached per call");
+for (const j of allJobs) console.log(`${j.id} | ${j.own ? "him" : "job"} | ${j.kind} | ${j.turn} | ${s(j.firstProgressMs)} | ${s(j.titleMs)} | ${j.result} ${s(j.endMs)} | ${j.firstTry ? "yes" : "no"} | ${j.attempts} | ${j.frame ? `${j.frame.state} ${j.frame.ms} ms` : "–"} | ${j.repair ? `${j.repair.result} ${s(j.repair.endMs)}, frame ${j.repair.frame?.state ?? "–"}` : "–"} | ${j.calls.map((c) => `${c.promptTokens} / ${c.cachedTokens}`).join(", ")}`);
+console.log(`\n${jobs.length} jobs: ${jobs.filter((j) => j.firstTry).length} passed checkWidget the first time, ${jobs.filter((j) => j.result === "widget" && !j.firstTry).length} on the retry, ${jobs.filter((j) => j.result !== "widget").length} failed; ${jobs.filter((j) => j.frame?.state === "ready").length} worked in the frame at once, ${jobs.filter((j) => j.repair).length} were repaired, ${jobs.filter((j) => j.repair?.frame?.state === "ready").length} of those then worked.`);
+console.log(`${allJobs.length - jobs.length} widgets of his own: ${allJobs.filter((j) => j.own && j.frame?.state === "ready").length} worked in the frame.`);
+for (const { text, run } of openings) {
+  const says = run.items.filter((i) => i.type === "say").map((i) => (i.type === "say" ? i.text : ""));
+  console.log(`\nThe board opened ${text ? `with "${text}"` : "with nothing"}: ${says.join(" ")}`);
+  // As the instructions say: what they can do here in a sentence, and what they want to work on. Nothing taught or put up yet.
+  ok(`the board opened ${text ? "with a wish" : "with nothing"} asks what they want`, says.length <= 2 && /\?\s*$/.test(says.at(-1) ?? "") && !run.items.some((i) => i.type === "write" || i.type === "widget" || i.type === "job"));
+}
+const turnOf = (text: string) => runs.find((r) => r.input.text?.startsWith(text));
+ok("the lab turn hands a lab to a job", !!turnOf("show me with a lab")?.items.some((i) => i.type === "job" && i.kind === "lab"));
+ok("the quiz turn writes the quiz itself", !!turnOf("quiz me on this")?.items.some((i) => i.type === "widget" && i.widget.kind === "quiz"));
+ok("the last turn writes the flashcards itself and hands the lab to a job", !!turnOf("give me flashcards")?.items.some((i) => i.type === "widget" && i.widget.kind === "flashcards") && !!turnOf("give me flashcards")?.items.some((i) => i.type === "job" && i.kind === "lab"));
+ok("every job ends with a widget", jobs.every((j) => j.result === "widget"));
+ok("every widget works in its frame, after at most one repair", allJobs.every((j) => finalFrame(j)?.state === "ready"));
 if (out) {
-  fs.writeFileSync(out, JSON.stringify({ boardId, runs, log: readLog(boardId) }, null, 2));
+  fs.writeFileSync(out, JSON.stringify({ boardId: firstBoard, runs, log: firstLog }, null, 2));
   console.log(`\nwrote ${out}`);
 }
 console.log(wrong ? `\n${wrong} WRONG` : "\nall ok");

@@ -49,6 +49,9 @@ const NOTHING: Record<BoardTurn["input"]["source"], string> = {
   mark: "Something you asked to hear about happened in a widget.",
 };
 
+/** A board opened for the first time without a word on what for: not "again", which would make it a board they came back to. */
+const FIRST_OPEN = "The board has just been opened, without saying what for.";
+
 /** One line for each thing on the board now: what it is, where it is, and how it's doing. */
 function thingLine({ id, item, rect, status, error, job }: BoardThing): string {
   const where = rect ? rectText(rect) : `${placeText(item.place)} (not placed yet)`;
@@ -63,7 +66,8 @@ export function boardUser(a: BoardAsk): string {
   const { input } = a;
   const from = a.slide ? `, opened from slide ${a.slide}` : "";
   const layout = a.layout === "half" ? "half (the slide is in view on the left)" : "full (the slide is out of view)";
-  const said = input.text ? `${HOW[input.source]}: "${oneLine(input.text, 2000)}"` : NOTHING[input.source];
+  const said = input.text ? `${HOW[input.source]}: "${oneLine(input.text, 2000)}"`
+    : input.source === "open" && a.turn === 1 ? FIRST_OPEN : NOTHING[input.source];
   const cut = input.cut ? "\nThey spoke while you were still talking, so they didn't hear the rest of what you were saying." : "";
   const selected = a.selection
     ? `${a.selection.id}${a.selection.text ? `, the words "${oneLine(a.selection.text, 400)}"` : ""}`

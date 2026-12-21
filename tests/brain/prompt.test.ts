@@ -63,6 +63,11 @@ describe("the user message of a turn", () => {
     expect(user.split("\n").at(-1)).toBe("Speak and write in the language of what the board is for, also when the course is in another one.");
   });
 
+  it("says a board opened with no words is one he hasn't been told the purpose of, and only later that it was opened again", () => {
+    expect(boardUser({ ...base, input: { source: "open", text: null } })).toContain("\n\nThe board has just been opened, without saying what for.\n\n");
+    expect(boardUser({ ...base, turn: 4, input: { source: "open", text: null } })).toContain("\n\nThe board has just been opened again.\n\n");
+  });
+
   it("falls back on the board's language, or the slide's, when nothing was said", () => {
     const user = boardUser({ ...base, lang: "de", layout: "half", input: { source: "option", text: null }, wishes: "Go slowly." });
     expect(user).toContain("Layout: half (the slide is in view on the left).");

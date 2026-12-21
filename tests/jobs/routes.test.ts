@@ -8,7 +8,7 @@ import type { JobStreamEvent } from "../../lib/board/types";
 import { biology } from "../orchestrator/courses";
 import { fake, tick } from "../orchestrator/fake-model";
 import { job, reply, say } from "../brain/items";
-import { both, cards, gate, jobOf, lab, sse, until } from "./helpers";
+import { both, cards, fixed, gate, isRepair, jobOf, lab, spec, sse, until } from "./helpers";
 
 process.env.LEARNEASE_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "learnease-board-job-routes-"));
 vi.mock("../../lib/fireworks", () => import("../orchestrator/fake-model"));
@@ -37,7 +37,7 @@ const ann = browser(), bob = browser();
 let boardId = "";
 
 async function asked(...items: unknown[]) {
-  fake.script.board = both(() => reply(say("Here."), ...items), (o) => (jobOf(o).startsWith("lab") ? lab() : cards(`Cards ${jobOf(o)}`)));
+  fake.script.board = both(() => reply(say("Here."), ...items), (o) => (isRepair(o) ? fixed(lab()) : jobOf(o).startsWith("lab") ? lab() : cards(`Cards ${jobOf(o)}`)));
   await startTurn(boardId, { input: { source: "typed", text: "show me" }, events: [] }, () => {}).finished;
 }
 
@@ -73,7 +73,7 @@ describe("their own board", () => {
     expect(seen.map((e) => (e.type === "progress" ? `progress ${e.job.state} ${e.job.stage}` : e.type))).toEqual([
       "progress writing null", "progress writing title", "progress writing controls", "progress writing controls", "progress writing drawing", "widget", "done",
     ]);
-    expect(seen.at(-2)).toEqual({ type: "widget", id: "lab1", widget: JSON.parse(lab()) });
+    expect(seen.at(-2)).toEqual({ type: "widget", id: "lab1", widget: spec(lab()) });
     expect(store.boardView(boardId).things.find((t) => t.id === "lab1")).toMatchObject({ job: { state: "ready" }, item: { widget: { title: "Chunks and the arm" } } });
   });
 

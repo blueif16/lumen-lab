@@ -10,7 +10,7 @@ import type { BoardTurn, JobStreamEvent, StreamItem } from "../../lib/board/type
 import { biology } from "../orchestrator/courses";
 import { fake, tick } from "../orchestrator/fake-model";
 import { cell, job, next, reply, say, write } from "../brain/items";
-import { both, cards, gate, isJob, jobOf, lab, quiz, until } from "./helpers";
+import { both, cards, fixed, gate, isJob, isRepair, jobOf, lab, quiz, spec, until } from "./helpers";
 
 process.env.LEARNEASE_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "learnease-board-jobs-"));
 vi.mock("../../lib/fireworks", () => import("../orchestrator/fake-model"));
@@ -21,8 +21,8 @@ vi.mock("../../lib/widgets", async (original) => {
     ...real,
     WIDGET_KIT_MD: "## Widget kit\n\n(kinds)",
     checkWidget: (value: unknown) => {
-      const checked = real.checkWidget(value);
-      return checked.ok && "broken" in checked.spec.data ? { ok: false as const, issues: ["data.broken: no such field"] } : checked;
+      const data = (value as { data?: Record<string, unknown> } | null)?.data;
+      return data && "broken" in data ? { ok: false as const, issues: ["data.broken: no such field"] } : real.checkWidget(value);
     },
   };
 });
@@ -119,9 +119,9 @@ describe("a job", () => {
       ["writing", "controls", "Chunks and the arm", ["Chunk length", "Run"]],
       ["writing", "drawing", "Chunks and the arm", ["Chunk length", "Run"]],
     ]);
-    expect(seen.slice(-2)).toEqual([{ type: "widget", id: "lab1", widget: JSON.parse(lab()) }, { type: "done", id: "lab1" }]);
+    expect(seen.slice(-2)).toEqual([{ type: "widget", id: "lab1", widget: spec(lab()) }, { type: "done", id: "lab1" }]);
     expect(jobCalls()).toHaveLength(1);
-    expect(store.thingOn(boardId, "lab1")).toMatchObject({ status: "building", item: { widget: JSON.parse(lab()) }, job: { state: "ready", stage: null, attempts: 1 } });
+    expect(store.thingOn(boardId, "lab1")).toMatchObject({ status: "building", item: { widget: spec(lab()) }, job: { state: "ready", stage: null, attempts: 1 } });
     expect(readLog(boardId)).toMatch(/- lab1 is done: a lab "Chunks and the arm"; controls: slider "Chunk length" \(h\) and button "Run" \(go\); it shows "Time waiting"\.\n$/);
   });
 
@@ -227,7 +227,7 @@ describe("between the check and the page", () => {
       const seen = await runJob("lab1", { brief: "A slider." });
       expect(seen.slice(-3)).toEqual([
         { type: "progress", id: "lab1", job: { state: "writing", stage: "drawing", attempts: 1 } },
-        { type: "widget", id: "lab1", widget: { ...JSON.parse(lab()), title: "Made" } },
+        { type: "widget", id: "lab1", widget: { ...spec(lab()), title: "Made" } },
         { type: "done", id: "lab1" },
       ]);
       expect(store.thingOn(boardId, "lab1")!.item).toMatchObject({ widget: { title: "Made" } });
@@ -256,7 +256,7 @@ describe("{}: make what is there", () => {
     const seen = await runJob("lab1", {});
     expect(seen.at(-2)).toMatchObject({ type: "widget" });
     expect(jobCalls()[0].user.endsWith("The brief: A slider.")).toBe(true);
-    expect(await runJob("lab1", {})).toEqual([{ type: "widget", id: "lab1", widget: JSON.parse(lab()) }, { type: "done", id: "lab1" }]);
+    expect(await runJob("lab1", {})).toEqual([{ type: "widget", id: "lab1", widget: spec(lab()) }, { type: "done", id: "lab1" }]);
     expect(jobCalls()).toHaveLength(1);
   });
 
@@ -264,7 +264,7 @@ describe("{}: make what is there", () => {
     fake.script.board = () => reply(say("A quiz."), { type: "widget", id: "q1", place: next(6, 8), widget: JSON.parse(quiz()) });
     await runTurn(turn("quiz me"));
     expect(store.thingOn(boardId, "q1")).not.toHaveProperty("job");
-    expect(await runJob("q1", {})).toEqual([{ type: "widget", id: "q1", widget: JSON.parse(quiz()) }, { type: "done", id: "q1" }]);
+    expect(await runJob("q1", {})).toEqual([{ type: "widget", id: "q1", widget: spec(quiz()) }, { type: "done", id: "q1" }]);
     expect(() => startJob(boardId, "q1", { brief: "Harder." })).toThrow(NOT_A_JOB);
     expect(() => startJob(boardId, "q1", { error: "x" })).toThrow(NOT_A_JOB);
 
@@ -357,14 +357,14 @@ describe("a change", () => {
     await runTurn(turn("cards"));
     await runJob("c1", { brief: "The terms." });
     const again = await runJob("c1", { brief: "The terms." });
-    expect(again).toEqual([{ type: "widget", id: "c1", widget: JSON.parse(cards()) }, { type: "done", id: "c1" }]);
+    expect(again).toEqual([{ type: "widget", id: "c1", widget: spec(cards()) }, { type: "done", id: "c1" }]);
     expect(jobCalls()).toHaveLength(1);
   });
 });
 
 describe("a repair", () => {
   beforeEach(async () => {
-    fake.script.board = both(() => reply(say("A lab."), job("lab1", "Chunks", "lab", "A slider.")), (_o, nth) => lab(nth === 0 ? "First" : "Fixed"));
+    fake.script.board = both(() => reply(say("A lab."), job("lab1", "Chunks", "lab", "A slider.")), (o) => (isRepair(o) ? fixed(lab("Fixed")) : lab("First")));
     await runTurn(turn("show me"));
     await runJob("lab1", { brief: "A slider." });
   });
@@ -377,7 +377,9 @@ describe("a repair", () => {
     expect(seen.at(-2)).toMatchObject({ type: "widget", widget: { title: "Fixed" } });
     const [one, two] = jobCalls();
     expect(two.system).toBe(one.system);
-    expect(two.user).toBe(`${one.user}\n\nYour reply was:\n${lab("First")}\n\nOn the page, lab1 failed: v.speed is undefined\n\nFind the cause in what you wrote, and write the whole widget again with it fixed. Keep everything else as it was.`);
+    expect(two.user).toBe(`${one.user}\n\nYour reply was:\n${lab("First")}\n\nOn the page, lab1 failed: v.speed is undefined\n\nReply with \`cause\`, then \`widget\`. In \`cause\`, say what in what you wrote makes it fail: the error says where it broke, which is often not where the mistake is, so follow it back. In \`widget\`, write the whole widget again with that fixed, and keep everything else as it was.`);
+    expect(two.schema).toEqual(jobSchema("lab", true));
+    expect(store.jobOn(boardId, "lab1")!.thread.at(-1)).toEqual({ role: "assistant", content: fixed(lab("Fixed")) });
     expect(store.jobOn(boardId, "lab1")).toMatchObject({ repairs: 1, state: "ready" });
     expect(store.thingOn(boardId, "lab1")).toMatchObject({ status: "building", error: null });
     expect(readLog(boardId)).toBe(before);
@@ -397,14 +399,22 @@ describe("a repair", () => {
 
   it("whose rewrite doesn't pass the check says so", async () => {
     silent();
-    fake.script.board = (o) => (isJob(o) ? lab("Still broken", { broken: true }) : reply(say("x")));
+    fake.script.board = (o) => (isJob(o) ? fixed(lab("Still broken", { broken: true })) : reply(say("x")));
     await runJob("lab1", { error: "v.speed is undefined" });
-    expect(readLog(boardId)).toMatch(/- lab1 failed on the page \(v\.speed is undefined\), and its rewrite didn't work either: data\.broken: no such field\.\n$/);
+    expect(readLog(boardId)).toMatch(/- lab1 failed on the page \(v\.speed is undefined\), and its rewrite didn't work either: widget\.data\.broken: no such field\.\n$/);
+  });
+
+  it("asks once more when it gives no cause", async () => {
+    let n = 0;
+    fake.script.board = (o) => (isJob(o) ? (n++ === 0 ? JSON.stringify({ cause: " ", widget: JSON.parse(lab("Fixed")) }) : fixed(lab("Fixed"))) : reply(say("x")));
+    const seen = await runJob("lab1", { error: "v.speed is undefined" });
+    expect(seen.at(-2)).toMatchObject({ type: "widget", widget: { title: "Fixed" } });
+    expect(jobCalls().at(-1)!.user).toContain("It didn't pass the check: cause: say what in what you wrote made it fail");
   });
 
   it("starts again from a new brief, which may be repaired once more", async () => {
     await runJob("lab1", { error: "v.speed is undefined" });
-    fake.script.board = both(() => reply(say("Again."), job("lab1", "Chunks", "lab", "Two sliders.")), () => lab("New"));
+    fake.script.board = both(() => reply(say("Again."), job("lab1", "Chunks", "lab", "Two sliders.")), (o) => (isRepair(o) ? fixed(lab("New, fixed")) : lab("New")));
     await runTurn(turn("change it"));
     await runJob("lab1", { brief: "Two sliders." });
     expect(store.jobOn(boardId, "lab1")).toMatchObject({ repairs: 0, written: "Two sliders." });
