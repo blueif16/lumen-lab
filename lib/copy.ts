@@ -1,6 +1,7 @@
 // Every word the student sees in the app's own interface. Components import from here and never hardcode text.
 // Style: say what the person does or what just happened, in whole plain sentences. Buttons are verbs.
 import type { CallRole, Preset } from "./types";
+import type { VoiceId } from "./voices";
 
 export const copy = {
   app: {
@@ -456,6 +457,14 @@ export const copy = {
     pauses: { short: "Short", normal: "Normal", long: "Long" },
     speedLabel: "How fast I talk",
     speeds: { slower: "Slower", normal: "Normal", faster: "Faster" },
+    voiceLabel: "My voice",
+    /** Each one's name and a few words about how it sounds, from Deepgram's own description (lib/voices.ts). */
+    voices: {
+      hermes: "Hermes, a lively, expressive man",
+      aries: "Aries, a warm, upbeat man",
+      selene: "Selene, an energetic, expressive woman",
+      iris: "Iris, a cheerful young woman",
+    } satisfies Record<VoiceId, string>,
   },
   deck: {
     tree: "Map", chat: "Chat", question: "Ask", draw: "Draw",
