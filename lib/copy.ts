@@ -651,11 +651,11 @@ export const copy = {
     listen: {
       task: "I'll talk you through these slides. Press {Space} when you're ready and I'll start.",
       hint: "Space is the long key at the bottom of your keyboard. The play button next to my words starts me too.",
-      listening: "Just listen for a moment. The words light up as I say them.",
+      listening: "{→} skips to my next step, {←} goes back one. {↓} is the next slide, {↑} the one before.",
       stepMode: "Right now you go through my steps yourself. Press {P} and I'll read them out to you.",
       teachingOff: "My teaching is switched off, so I've got nothing to say yet.",
       switchOn: "Switch it on",
-      done: "That's me reading it to you. If you'd rather go at your own pace, press {P}, then {→} for each step.",
+      done: "{→} and {←} move through my steps, {↓} and {↑} through the slides. Press {P} if you'd rather go at your own pace.",
     },
     ask: {
       task: "You can stop me whenever you like. Hold {V} and ask, press {/} and type, or grab me and drop me on the drawing. Try this one: \"Why is the left on the right?\"",
