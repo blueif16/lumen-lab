@@ -1,0 +1,62 @@
+{
+  "version": 1,
+  "points": {
+    "pole": {
+      "label": "Pole",
+      "at": [
+        0.0,
+        10.0,
+        0.0
+      ],
+      "node": "LanternPole_Body",
+      "about": "The wooden post that holds everything up."
+    },
+    "chain": {
+      "label": "Chain",
+      "at": [
+        9.58,
+        21.04,
+        0.0
+      ],
+      "node": "LanternPole_Chain",
+      "about": "The chain the lamp hangs from, so it swings instead of breaking in the wind."
+    },
+    "lamp": {
+      "label": "Lamp",
+      "at": [
+        9.58,
+        18.0,
+        0.0
+      ],
+      "node": "LanternPole_Lantern",
+      "about": "The lamp itself: a flame or bulb behind glass."
+    }
+  },
+  "paths": {
+    "hang": {
+      "label": "From the post to the lamp",
+      "points": [
+        [
+          0.0,
+          22.5,
+          0.0
+        ],
+        [
+          4.5,
+          23.0,
+          0.0
+        ],
+        [
+          9.58,
+          22.3,
+          0.0
+        ],
+        [
+          9.58,
+          18.0,
+          0.0
+        ]
+      ]
+    }
+  }
+}

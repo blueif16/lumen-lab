@@ -6,8 +6,10 @@ import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useSta
 import type { WidgetEvent, WidgetSpec } from "@/lib/board/types";
 import { tokenVars } from "@/lib/slide-kit/tokens";
 import type { StyleTokens } from "@/lib/types";
+import { fetchLabAssets } from "@/lib/assets/client";
+import type { HandedAsset } from "@/lib/assets/types";
 import { parseWidgetMessage, type WidgetFrameMessage } from "@/lib/widgets/messages";
-import { buildWidgetDoc } from "@/lib/widgets/srcdoc";
+import { buildWidgetDoc, isDeep } from "@/lib/widgets/srcdoc";
 
 export interface WidgetFrameProps {
   spec: WidgetSpec;
@@ -34,6 +36,8 @@ const WORDS = {
 
 /** A widget that hasn't said it's ready by then has failed. Only time in which it could have answered counts. */
 const READY_TIMEOUT_MS = 4000;
+/** A 3D lab reads its models and compiles its shaders first; its time starts once the page has handed it its assets. */
+const READY_TIMEOUT_3D_MS = 10_000;
 const STEP_MS = 100;
 const TIMED_OUT = "It didn't get ready in time. A script may be stuck, or too slow.";
 
@@ -107,6 +111,18 @@ function Frame({ spec, tokens, interactive, origin, hidden, onEvent }: {
   const box = useRef<HTMLDivElement>(null);
   const iframe = useRef<HTMLIFrameElement>(null);
   const said = useRef<"ready" | "failed" | null>(null);
+  // A 3D lab's assets (lib/assets): fetched by the page while the frame loads, handed in once both are there.
+  const deep = isDeep(spec);
+  const [names] = useState<string[]>(() => (deep && Array.isArray(spec.data.assets) ? spec.data.assets.map(String) : []));
+  const assets = useRef<{ list: HandedAsset[] | null; loaded: boolean; sent: boolean }>({ list: null, loaded: false, sent: false });
+  const hand = useCallback(() => {
+    const a = assets.current;
+    const to = iframe.current?.contentWindow;
+    if (a.sent || !a.loaded || !a.list || !to) return;
+    a.sent = true;
+    to.postMessage({ type: "assets", assets: a.list }, "*", a.list.map((x) => x.bytes));
+    a.list = null; // transferred: the page keeps no copy
+  }, []);
 
   const receive = useEffectEvent((m: WidgetFrameMessage) => {
     if (m.type === "key") {
@@ -139,10 +155,11 @@ function Frame({ spec, tokens, interactive, origin, hidden, onEvent }: {
     window.addEventListener("message", listen);
     // Counted in short steps, so only time in which the widget could have answered counts: a frame in a display: none has
     // no layout and can't draw anything yet.
-    let left = READY_TIMEOUT_MS;
+    let left = deep ? READY_TIMEOUT_3D_MS : READY_TIMEOUT_MS;
     const clock = window.setInterval(() => {
       if (said.current) return window.clearInterval(clock);
       if (!iframe.current?.getClientRects().length) return;
+      if (names.length && !assets.current.sent) return;
       left -= STEP_MS;
       if (left > 0) return;
       window.clearInterval(clock);
@@ -152,7 +169,22 @@ function Frame({ spec, tokens, interactive, origin, hidden, onEvent }: {
       window.removeEventListener("message", listen);
       window.clearInterval(clock);
     };
-  }, [token]);
+  }, [token, deep, names]);
+
+  useEffect(() => {
+    if (!names.length) return;
+    const stop = new AbortController();
+    fetchLabAssets(names, stop.signal).then(
+      (list) => {
+        assets.current.list = list;
+        hand();
+      },
+      (e: unknown) => {
+        if (!stop.signal.aborted) receive({ type: "failed", error: e instanceof Error ? e.message : "The lab's assets couldn't be fetched." });
+      },
+    );
+    return () => stop.abort();
+  }, [names, hand]);
 
   // The frame's origin is opaque, so there is no origin to address these to. They carry nothing secret.
   const tell = (message: object) => iframe.current?.contentWindow?.postMessage(message, "*");
@@ -179,6 +211,8 @@ function Frame({ spec, tokens, interactive, origin, hidden, onEvent }: {
   const onLoad = () => {
     tellInteractive();
     tellScale();
+    assets.current.loaded = true;
+    hand();
   };
 
   return (

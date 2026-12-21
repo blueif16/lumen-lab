@@ -1,0 +1,198 @@
+// The named store of lab assets (docs/design/widgets.md, "Assets"). Two places, one list of names:
+//   ours: ship with the app (./shared.ts, public/lab-assets/), for everyone;
+//   own:  a person's, under DATA_DIR/lab-assets/<their id>/, served only to them, as the board routes check boards.
+// A name is one or the other: a person can't take one of ours. Server only.
+import fs from "node:fs";
+import path from "node:path";
+import type { OwnerId } from "../account/owner";
+import { DATA_DIR } from "../db";
+import { HttpError } from "../sessions";
+import { readPartsFile, type PartsFile } from "./parts";
+import { SHARED_ASSETS, SHARED_FOLDER, sharedAsset } from "./shared";
+import { ASSET_LIMITS, ASSET_NAME, kindOfType, sniffType, type AssetInfo, type AssetKind } from "./types";
+
+/** Where an asset's bytes are, and what it is. */
+export interface FoundAsset {
+  info: AssetInfo;
+  file: string;
+  /** For the browser's cache: changes when the bytes do. */
+  etag: string;
+}
+
+const EXT: Record<string, string> = {
+  "model/gltf-binary": "glb", "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp",
+  "audio/mp4": "m4a", "audio/mpeg": "mp3", "audio/ogg": "ogg", "audio/wav": "wav",
+};
+
+const sharedFolder = () => path.join(process.cwd(), SHARED_FOLDER);
+/** A person's folder. Ids are ours (u_…), but the name goes into a path, so it is checked anyway. */
+function ownFolder(who: string): string {
+  if (!/^[a-z]{1,8}_[0-9a-z]{4,40}$/.test(who)) throw new HttpError(400, "That isn't a person's id.");
+  return path.join(DATA_DIR, "lab-assets", who);
+}
+const base = (file: string) => file.replace(/\.[^.]+$/, "");
+const etagOf = (file: string) => {
+  const s = fs.statSync(file);
+  return `"${s.size.toString(36)}-${Math.round(s.mtimeMs).toString(36)}"`;
+};
+
+function readParts(file: string): PartsFile | null {
+  if (!fs.existsSync(file)) return null;
+  const read = readPartsFile(fs.readFileSync(file, "utf8"));
+  // Ours are checked by tests/lab3d/assets.test.ts and a person's when they are saved, so this is a file changed by hand.
+  if (!read.ok) throw new Error(`${file} doesn't pass: ${read.issues.join("; ")}`);
+  return read.parts;
+}
+
+/* ---------- ours ---------- */
+
+function findShared(name: string): FoundAsset | null {
+  const a = sharedAsset(name);
+  if (!a) return null;
+  const file = path.join(sharedFolder(), a.file);
+  if (!fs.existsSync(file)) return null;
+  const head = Buffer.alloc(16);
+  const fd = fs.openSync(file, "r");
+  try {
+    fs.readSync(fd, head, 0, 16, 0);
+  } finally {
+    fs.closeSync(fd);
+  }
+  const type = sniffType(head) ?? "application/octet-stream";
+  const parts = a.kind === "model" ? readParts(path.join(sharedFolder(), `${base(a.file)}.parts.json`)) : null;
+  return {
+    info: { name: a.name, kind: a.kind, type, bytes: fs.statSync(file).size, title: a.title, owner: "ours", credit: a.credit, parts },
+    file,
+    etag: etagOf(file),
+  };
+}
+
+/* ---------- a person's own ---------- */
+
+interface OwnMeta {
+  name: string;
+  kind: AssetKind;
+  type: string;
+  bytes: number;
+  title: string;
+  file: string;
+  createdAt: number;
+}
+
+function ownMetas(who: string): OwnMeta[] {
+  const dir = ownFolder(who);
+  if (!fs.existsSync(dir)) return [];
+  return fs.readdirSync(dir).filter((f) => f.endsWith(".json") && !f.endsWith(".parts.json")).flatMap((f) => {
+    try {
+      return [JSON.parse(fs.readFileSync(path.join(dir, f), "utf8")) as OwnMeta];
+    } catch {
+      return [];
+    }
+  }).sort((a, b) => a.createdAt - b.createdAt);
+}
+
+function findOwn(name: string, who: string): FoundAsset | null {
+  const dir = ownFolder(who);
+  const metaFile = path.join(dir, `${name}.json`);
+  if (!fs.existsSync(metaFile)) return null;
+  const meta = JSON.parse(fs.readFileSync(metaFile, "utf8")) as OwnMeta;
+  const file = path.resolve(dir, meta.file);
+  if (!file.startsWith(dir + path.sep) || !fs.existsSync(file)) return null;
+  const parts = meta.kind === "model" ? readParts(path.join(dir, `${name}.parts.json`)) : null;
+  return {
+    info: { name, kind: meta.kind, type: meta.type, bytes: meta.bytes, title: meta.title, owner: "own", credit: null, parts },
+    file,
+    etag: etagOf(file),
+  };
+}
+
+/* ---------- what the routes use ---------- */
+
+/** An asset `who` may use: one of ours, or one of theirs. Anyone else's is not found, as if it didn't exist. */
+export function findAsset(name: string, who: OwnerId): FoundAsset | null {
+  if (!ASSET_NAME.test(name)) return null;
+  return findShared(name) ?? (who ? findOwn(name, who) : null);
+}
+
+/** Every asset `who` may use: ours first, then theirs. */
+export function listAssets(who: OwnerId): AssetInfo[] {
+  const ours = SHARED_ASSETS.map((a) => findShared(a.name)).filter((a) => a !== null).map((a) => a.info);
+  const own = who ? ownMetas(who).map((m) => findOwn(m.name, who)).filter((a) => a !== null).map((a) => a.info) : [];
+  return [...ours, ...own];
+}
+
+export interface NewAsset {
+  name: string;
+  bytes: Uint8Array;
+  title?: string | null;
+  /** A model's parts file, as its text. */
+  parts?: string | null;
+}
+
+/**
+ * Keeps an asset of `who`'s, or replaces theirs of the same name. What it is comes from its bytes, never from what the upload
+ * says. Throws an HttpError that says what to change.
+ */
+export function saveAsset(who: OwnerId, input: NewAsset): AssetInfo {
+  if (!who) throw new HttpError(401, "Keeping an asset needs to know who you are, and this request came without the cookie.");
+  const { name, bytes } = input;
+  if (!ASSET_NAME.test(name)) throw new HttpError(400, 'A name is lowercase letters, digits and -, starting with a letter, up to 40: "heart-open".');
+  if (sharedAsset(name)) throw new HttpError(409, `"${name}" is one of ours. Choose another name.`);
+  const type = sniffType(bytes.subarray(0, 16));
+  const kind = type ? kindOfType(type) : null;
+  if (!type || !kind) throw new HttpError(415, "This isn't a file we keep: a model as .glb, a texture as PNG, JPEG or WebP, or a sound as M4A, MP3, Ogg or WAV.");
+  const most = ASSET_LIMITS.bytes[kind];
+  if (bytes.byteLength > most) throw new HttpError(413, `A ${kind} is at most ${most / 1024 / 1024} MB, and this one is ${(bytes.byteLength / 1024 / 1024).toFixed(1)} MB.`);
+  let parts: PartsFile | null = null;
+  if (input.parts) {
+    if (kind !== "model") throw new HttpError(400, "Only a model has a parts file.");
+    const read = readPartsFile(input.parts);
+    if (!read.ok) throw new HttpError(400, `The parts file doesn't pass: ${read.issues.join("; ")}`);
+    parts = read.parts;
+  }
+  const others = ownMetas(who).filter((m) => m.name !== name);
+  if (others.length >= ASSET_LIMITS.perOwner) throw new HttpError(413, `You already have ${ASSET_LIMITS.perOwner} assets, the most one person can keep. Remove one first.`);
+  const used = others.reduce((sum, m) => sum + m.bytes, 0);
+  if (used + bytes.byteLength > ASSET_LIMITS.bytesPerOwner) throw new HttpError(413, `Your assets would come to more than ${ASSET_LIMITS.bytesPerOwner / 1024 / 1024} MB together. Remove some first.`);
+
+  const dir = ownFolder(who);
+  fs.mkdirSync(dir, { recursive: true });
+  // A new name for the bytes each time, so a cached copy of the old ones is never taken for the new.
+  const file = `${name}.${Date.now().toString(36)}.${EXT[type]}`;
+  const old = findOwn(name, who);
+  const write = (to: string, data: string | Uint8Array) => {
+    const tmp = `${to}.${process.pid}.tmp`;
+    fs.writeFileSync(tmp, data);
+    fs.renameSync(tmp, to);
+  };
+  write(path.join(dir, file), bytes);
+  if (parts) write(path.join(dir, `${name}.parts.json`), JSON.stringify(parts));
+  else fs.rmSync(path.join(dir, `${name}.parts.json`), { force: true });
+  const meta: OwnMeta = { name, kind, type, bytes: bytes.byteLength, title: input.title?.trim().slice(0, 80) || name, file, createdAt: Date.now() };
+  write(path.join(dir, `${name}.json`), JSON.stringify(meta));
+  if (old && old.file !== path.join(dir, file)) fs.rmSync(old.file, { force: true });
+  return findOwn(name, who)!.info;
+}
+
+/** Removes one of `who`'s. One of ours can't be removed, and someone else's isn't found. */
+export function deleteAsset(who: OwnerId, name: string): void {
+  if (!who || !ASSET_NAME.test(name) || sharedAsset(name)) throw new HttpError(404, "There's no asset of yours by that name.");
+  const found = findOwn(name, who);
+  if (!found) throw new HttpError(404, "There's no asset of yours by that name.");
+  const dir = ownFolder(who);
+  for (const f of [found.file, path.join(dir, `${name}.json`), path.join(dir, `${name}.parts.json`)]) fs.rmSync(f, { force: true });
+}
+
+/** What's wrong with the assets a lab names, for `who`: names that aren't there, too many, too big together. */
+export function labAssetIssues(names: readonly string[], who: OwnerId): string[] {
+  const issues: string[] = [];
+  if (names.length > ASSET_LIMITS.perLab) issues.push(`a lab names at most ${ASSET_LIMITS.perLab} assets`);
+  let total = 0;
+  for (const name of names) {
+    const found = findAsset(name, who);
+    if (!found) issues.push(`there is no asset "${name}"`);
+    else total += found.info.bytes;
+  }
+  if (total > ASSET_LIMITS.bytesPerLab) issues.push(`its assets come to ${(total / 1024 / 1024).toFixed(0)} MB, and a lab may have ${ASSET_LIMITS.bytesPerLab / 1024 / 1024} MB`);
+  return issues;
+}

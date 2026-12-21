@@ -1,0 +1,196 @@
+{
+  "version": 1,
+  "unit": "m",
+  "points": {
+    "frontal_bone": {
+      "label": "Frontal bone",
+      "at": [
+        0.0006,
+        0.2127,
+        0.0721
+      ],
+      "about": "The forehead: one curved plate of bone that also makes the roof of both eye sockets."
+    },
+    "parietal_bone": {
+      "label": "Parietal bone",
+      "at": [
+        -0.0518,
+        0.2302,
+        -0.0485
+      ],
+      "about": "One of the two bones that make the top and sides of the skull's vault."
+    },
+    "occipital_bone": {
+      "label": "Occipital bone",
+      "at": [
+        0.0,
+        0.1264,
+        -0.1682
+      ],
+      "about": "The back of the skull. The spinal cord leaves the skull through the large hole in its base."
+    },
+    "temporal_bone": {
+      "label": "Temporal bone",
+      "at": [
+        -0.0695,
+        0.1475,
+        0.0194
+      ],
+      "about": "The side of the skull around the temple; it holds the ear and the joint of the jaw."
+    },
+    "ear_canal": {
+      "label": "Ear canal",
+      "at": [
+        -0.086,
+        0.0994,
+        -0.0055
+      ],
+      "about": "The opening in the temporal bone that leads to the middle and inner ear."
+    },
+    "right_orbit": {
+      "label": "Right eye socket",
+      "at": [
+        -0.038,
+        0.1566,
+        0.0511
+      ],
+      "about": "The orbit: a cone of seven bones that holds the eye; the optic nerve leaves through a canal at its back."
+    },
+    "left_orbit": {
+      "label": "Left eye socket",
+      "at": [
+        0.0407,
+        0.1566,
+        0.0503
+      ],
+      "about": "The orbit: a cone of seven bones that holds the eye; the optic nerve leaves through a canal at its back."
+    },
+    "nasal_cavity": {
+      "label": "Nasal cavity",
+      "at": [
+        0.0006,
+        0.118,
+        0.102
+      ],
+      "about": "The space behind the nose that warms and cleans the air on its way to the throat."
+    },
+    "zygomatic_bone": {
+      "label": "Cheekbone",
+      "at": [
+        -0.0609,
+        0.1131,
+        0.0956
+      ],
+      "about": "The zygomatic bone: the cheek, and part of the eye socket's rim."
+    },
+    "maxilla": {
+      "label": "Upper jaw",
+      "at": [
+        0.0006,
+        0.0745,
+        0.1476
+      ],
+      "about": "The maxilla holds the upper teeth and makes the floor of the nose."
+    },
+    "mandible": {
+      "label": "Lower jaw",
+      "at": [
+        0.0005,
+        0.0352,
+        0.1671
+      ],
+      "about": "The mandible: the only bone of the skull that moves, on a joint just in front of each ear."
+    },
+    "jaw_angle": {
+      "label": "Angle of the jaw",
+      "at": [
+        -0.0715,
+        0.0191,
+        0.0484
+      ],
+      "about": "Where the lower jaw turns upward toward its joint; chewing muscles hold on here."
+    },
+    "cranial_cavity": {
+      "label": "Cranial cavity",
+      "at": [
+        0.0,
+        0.16,
+        -0.03
+      ],
+      "about": "The space inside the vault where the brain sits."
+    }
+  },
+  "paths": {
+    "airway": {
+      "label": "The way air comes in",
+      "closed": false,
+      "through": [
+        "nasal_cavity"
+      ],
+      "points": [
+        [
+          0.0,
+          0.112,
+          0.145
+        ],
+        [
+          0.0,
+          0.116,
+          0.1
+        ],
+        [
+          0.0,
+          0.112,
+          0.055
+        ],
+        [
+          0.0,
+          0.1,
+          0.02
+        ],
+        [
+          0.0,
+          0.07,
+          0.0
+        ],
+        [
+          0.0,
+          0.03,
+          -0.01
+        ]
+      ],
+      "about": "In at the nose, back through the nasal cavity, and down behind the mouth to the throat."
+    },
+    "optic_route": {
+      "label": "From the eye to the brain",
+      "closed": false,
+      "through": [
+        "left_orbit",
+        "cranial_cavity"
+      ],
+      "points": [
+        [
+          0.04,
+          0.157,
+          0.07
+        ],
+        [
+          0.03,
+          0.152,
+          0.04
+        ],
+        [
+          0.015,
+          0.15,
+          0.01
+        ],
+        [
+          0.0,
+          0.155,
+          -0.02
+        ]
+      ],
+      "about": "The optic nerve runs from the back of the eye through its canal into the cranial cavity."
+    }
+  }
+}
