@@ -3,12 +3,13 @@ import { askerId } from "@/lib/account";
 import { keepingPicture, startPicture } from "@/lib/picture";
 import { getNode, HttpError, ownSession, respond } from "@/lib/sessions";
 import { pictureRequestSchema } from "@/lib/types";
+import { timed } from "@/lib/timing";
 
 /**
  * Answers before the picture is finished: whoever needs it waits for it. The question may go to another server, which reads
  * the picture from storage, so this function stays alive until it is written there.
  */
-export const POST = (req: Request, { params }: { params: Promise<{ id: string }> }) => respond(async () => {
+const handlePOST = (req: Request, { params }: { params: Promise<{ id: string }> }) => respond(async () => {
   const { id } = await ownSession((await params).id, await askerId(req));
   const parsed = pictureRequestSchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) throw new HttpError(400, "A picture needs {nodeId, html, bbox, strokes}.");
@@ -23,3 +24,6 @@ export const POST = (req: Request, { params }: { params: Promise<{ id: string }>
   }
   return { id: picture };
 });
+
+// Where its time goes, in a Server-Timing header and the log (lib/timing.ts).
+export const POST = timed("POST /api/sessions/:id/pictures", handlePOST);

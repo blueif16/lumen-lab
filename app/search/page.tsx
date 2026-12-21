@@ -9,6 +9,7 @@ import { collection } from "@/lib/collection";
 import { copy } from "@/lib/copy";
 import { addedFromCatalog } from "@/lib/ingest/catalog";
 import { viewerId } from "@/lib/account";
+import { timedPage } from "@/lib/timing";
 
 export const metadata: Metadata = { title: copy.search.title };
 
@@ -17,6 +18,7 @@ const words = copy.collection;
 /** The main page: the box over the art; under it, their own courses, and a few from the library. */
 export default async function Main() {
   await connection(); // your courses are read for each visit
+  await timedPage("/search"); // where its time goes, in the log (lib/timing.ts)
   const who = await viewerId();
   const items = await collection(who);
   const added = await addedFromCatalog(who);

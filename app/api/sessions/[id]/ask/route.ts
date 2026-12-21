@@ -3,8 +3,9 @@ import { copy } from "@/lib/copy";
 import { startAsk } from "@/lib/orchestrator";
 import { checkedStream, HttpError, ownSession, respond, takeAskSlot } from "@/lib/sessions";
 import { askEventSchema, type AskStreamEvent } from "@/lib/types";
+import { timed } from "@/lib/timing";
 
-export const POST = (req: Request, { params }: { params: Promise<{ id: string }> }) => respond(async () => {
+const handlePOST = (req: Request, { params }: { params: Promise<{ id: string }> }) => respond(async () => {
   const { id } = await params;
   const ask = askEventSchema.safeParse(await req.json().catch(() => null));
   if (!ask.success) throw new HttpError(400, ask.error.issues[0]?.message ?? "This question isn't complete.");
@@ -13,3 +14,6 @@ export const POST = (req: Request, { params }: { params: Promise<{ id: string }>
   if (!ask.data.replaces && !(await takeAskSlot(id))) throw new HttpError(429, copy.error.tooMany);
   return checkedStream<AskStreamEvent>((send) => startAsk(id, ask.data, send));
 });
+
+// Where its time goes, in a Server-Timing header and the log (lib/timing.ts).
+export const POST = timed("POST /api/sessions/:id/ask", handlePOST);

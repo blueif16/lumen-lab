@@ -15,6 +15,7 @@
     "test": "vitest run",
     "smoke": "tsx --env-file=.env.local scripts/smoke.ts",
     "bench": "tsx --env-file=.env.local scripts/bench.ts",
+    "timings": "tsx scripts/timings.ts",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "tsx --env-file-if-exists=.env.local scripts/db-migrate.ts",
     "db:copy": "tsx --env-file-if-exists=.env.local scripts/copy-sqlite-to-postgres.ts"

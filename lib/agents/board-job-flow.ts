@@ -6,6 +6,7 @@
 // A typical job is one step (writeRound: a place among the board's jobs, the call, its checks, the widget on the board), so
 // 6 Workflow events: 3 for the run, 3 for the step. A widget that fails its check is written once more (+3), one with a
 // picture to make is finished in a step of its own (+3), and a retry after a crash adds 1.
+import { timedStep } from "../jobs/run";
 import { failPicture, failRun, finishRound, makePicture, writeRound, type JobRef, type RoundNext, type RunAsk } from "./board-job";
 
 /** The turns a run may wait for a place among the board's jobs (each up to jobTiming.placeMs) before it gives up. */
@@ -29,7 +30,7 @@ export async function boardJobRun(boardId: string, id: string, runner: string, a
 
 async function round(r: JobRef, ask: RunAsk, attempt: 1 | 2, from: number): Promise<RoundNext> {
   "use step";
-  return writeRound(r, ask, attempt, from);
+  return timedStep("board.job", () => writeRound(r, ask, attempt, from));
 }
 // A round is a model call: tried again once after a crash or a busy model (RetryableError), not more.
 round.maxRetries = 2;
@@ -60,7 +61,7 @@ export async function pictureRun(boardId: string, id: string, holder: string) {
 
 async function picture(boardId: string, id: string, holder: string): Promise<void> {
   "use step";
-  await makePicture(boardId, id, holder);
+  await timedStep("picture", () => makePicture(boardId, id, holder));
 }
 picture.maxRetries = 2;
 

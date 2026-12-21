@@ -6,6 +6,7 @@ import { storage } from "@/lib/storage";
 import { canAddSlides, courseOpenTo } from "../../../../../lib/ingest/courses";
 import { addUploads, UPLOAD_LIMITS, type UploadFile } from "../../../../../lib/ingest/pipeline";
 import type { ApiError } from "../../../../../lib/types";
+import { timed } from "@/lib/timing";
 
 const refuse = (status: number, error: string) => Response.json({ error } satisfies ApiError, { status });
 const stagedBody = z.object({ staged: z.array(z.object({ name: z.string().max(400), path: z.string().max(200) })).min(1) });
@@ -14,7 +15,7 @@ const stagedBody = z.object({ staged: z.array(z.object({ name: z.string().max(40
  * multipart `files`, or JSON `{staged: [{name, path}]}` for files the browser already put in storage (POST …/uploads/sign)
  * → `{slideIds, skipped}`. The slides are made in the background; GET /api/courses/:id shows how far they are.
  */
-export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
+async function handlePOST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   // A form can be posted from any website without asking first, so only pages of this app may.
   const site = request.headers.get("sec-fetch-site");
   if (site && site !== "same-origin" && site !== "none") return refuse(403, copy.error.uploadElsewhere);
@@ -69,3 +70,6 @@ async function fromStorage(id: string, request: Request) {
     await storage().remove(mine.map((s) => s.path)).catch((e) => console.error("[uploads] removing what was sent:", (e as Error).message));
   }
 }
+
+// Where its time goes, in a Server-Timing header and the log (lib/timing.ts).
+export const POST = timed("POST /api/courses/:id/uploads", handlePOST);

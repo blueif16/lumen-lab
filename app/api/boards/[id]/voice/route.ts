@@ -5,6 +5,7 @@ import { ownBoard } from "@/lib/board/store";
 import { boardSaid, db, first, nodes } from "@/lib/db";
 import { HttpError, respond } from "@/lib/sessions";
 import { DEFAULT_VOICE, languageOf, speak, VOICE_IDS, voiceIdOf } from "@/lib/speech";
+import { timed } from "@/lib/timing";
 
 /** voice: the one the student chose in Play (lib/voices.ts); one we don't know is the default one. */
 const voiceRequestSchema = z.object({ sayId: z.string().trim().min(1).max(20), voice: z.enum(VOICE_IDS).catch(DEFAULT_VOICE).optional() });
@@ -14,7 +15,7 @@ const voiceRequestSchema = z.object({ sayId: z.string().trim().min(1).max(20), v
  * play mode's speech route. The
  * words are read from `board_said` here, so nobody can have any other words spoken with our key.
  */
-export const POST = (req: Request, { params }: { params: Promise<{ id: string }> }) => respond(async () => {
+const handlePOST = (req: Request, { params }: { params: Promise<{ id: string }> }) => respond(async () => {
   const board = await ownBoard((await params).id, await askerId(req));
   const parsed = voiceRequestSchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) throw new HttpError(400, "A line needs {sayId}.");
@@ -30,3 +31,6 @@ export const POST = (req: Request, { params }: { params: Promise<{ id: string }>
     throw new HttpError(502, "His voice couldn't be made just now.");
   }
 });
+
+// Where its time goes, in a Server-Timing header and the log (lib/timing.ts).
+export const POST = timed("POST /api/boards/:id/voice", handlePOST);

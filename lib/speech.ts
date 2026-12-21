@@ -6,6 +6,7 @@
 import { createHash } from "node:crypto";
 import { alignWords, partsOf, speakable, tokensOf, type Heard } from "./lesson/timing";
 import { getText, storage } from "./storage";
+import { note } from "./timing";
 import type { Spoken, SpokenClip } from "./types";
 import { DEFAULT_VOICE, SPOKEN, voiceFor, type VoiceId } from "./voices";
 
@@ -117,6 +118,8 @@ function sentence(text: string, voice: string, lang: string): Promise<{ audio: B
       return { heard: [], duration: null };
     });
     const kept: Kept = { voice, text, duration: back.duration ?? spoken.length / MP3_BYTES_A_SECOND, heard: back.heard, ms: { tts: Math.round(t1 - t0), stt: Math.round(performance.now() - t1) } };
+    note("tts", kept.ms.tts);
+    note("stt", kept.ms.stt);
     // A reader takes the sentence only when it finds both. Keeping it is for next time: if that fails, he still speaks now.
     await Promise.all([storage().put(fileOf(hash, "mp3"), spoken, { type: "audio/mpeg" }), storage().put(fileOf(hash, "json"), JSON.stringify(kept), { type: "application/json" })])
       .catch((e: unknown) => console.error("speech: keeping a sentence failed:", e instanceof Error ? e.message : e));

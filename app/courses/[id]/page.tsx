@@ -9,6 +9,7 @@ import { addedFromCatalog } from "@/lib/ingest/catalog";
 import { getCourse } from "@/lib/ingest/courses";
 import { progressOf } from "@/lib/progress";
 import { viewerId } from "@/lib/account";
+import { timedPage } from "@/lib/timing";
 
 export async function generateMetadata({ params }: PageProps<"/courses/[id]">): Promise<Metadata> {
   const detail = await getCourse((await params).id, await viewerId());
@@ -17,6 +18,7 @@ export async function generateMetadata({ params }: PageProps<"/courses/[id]">): 
 
 export default async function CoursePage({ params }: PageProps<"/courses/[id]">) {
   await connection(); // progress changes with every lesson
+  await timedPage("/courses/:id"); // where its time goes, in the log (lib/timing.ts)
   const { id } = await params;
   const who = await viewerId();
   const detail = await getCourse(id, who); // someone else's course is a 404

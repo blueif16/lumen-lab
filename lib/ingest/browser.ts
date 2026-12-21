@@ -12,6 +12,7 @@ import path from "node:path";
 import type { Browser, BrowserContext, Frame, Page, Route } from "playwright-core";
 import { framePolicy } from "../slide-kit/srcdoc";
 import { storage } from "../storage";
+import { timePart } from "../timing";
 import { assetKey } from "./files";
 import { fallbackFontDirs, METRIC_TWINS } from "./fonts";
 
@@ -22,14 +23,15 @@ const ARGS = ["--force-webrtc-ip-handling-policy=disable_non_proxied_udp", "--di
 
 export async function launchBrowser(): Promise<Browser> {
   const { chromium } = await import("playwright-core");
+  // Counted in the request's or step's time (lib/timing.ts): the first launch on an instance downloads the browser first.
   if (serverless()) {
-    const executablePath = await unpackChromium();
-    return chromium.launch({ executablePath, args: [...ARGS, ...SERVERLESS_ARGS], env: { ...process.env, FONTCONFIG_FILE: fontConfig() } });
+    const executablePath = await timePart("chromium.unpack", unpackChromium);
+    return timePart("chromium.launch", () => chromium.launch({ executablePath, args: [...ARGS, ...SERVERLESS_ARGS], env: { ...process.env, FONTCONFIG_FILE: fontConfig() } }));
   }
-  return chromium.launch({ chromiumSandbox: true, args: ARGS }).catch((e) => {
+  return timePart("chromium.launch", () => chromium.launch({ chromiumSandbox: true, args: ARGS }).catch((e) => {
     console.warn("[browser] Chromium's own sandbox isn't available here, starting without it:", String(e).split("\n")[0]);
     return chromium.launch({ args: ARGS });
-  });
+  }));
 }
 
 /* ---------- on Vercel ---------- */

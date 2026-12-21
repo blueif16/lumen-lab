@@ -6,6 +6,7 @@ import { mapOfCatalog, nextStart, startsOf } from "@/lib/roadmap/store";
 import type { NotToday } from "@/lib/roadmap/types";
 import { whoIsAsking } from "@/lib/roadmap/visitor";
 import type { ApiError } from "@/lib/types";
+import { timed } from "@/lib/timing";
 
 const body = z.union([
   z.object({ topic: z.string().trim().min(2).max(200) }),
@@ -16,7 +17,7 @@ const body = z.union([
  * Starts a course map: 201 `{courseId}` at once, and the planning goes on in the background (GET /api/courses/:id/map).
  * 200 with the course a catalog entry already became. 429 NotToday past the daily limit.
  */
-export async function POST(request: Request) {
+async function handlePOST(request: Request) {
   const site = request.headers.get("sec-fetch-site");
   if (site && site !== "same-origin" && site !== "none") return Response.json({ error: copy.maps.error.elsewhere } satisfies ApiError, { status: 403 });
   const parsed = body.safeParse(await request.json().catch(() => null));
@@ -36,3 +37,6 @@ export async function POST(request: Request) {
   if ("error" in started) return answer({ error: started.error === "unknown" ? copy.error.noCatalog : copy.maps.error.catalogHasSlides } satisfies ApiError, started.error === "unknown" ? 404 : 409);
   return answer({ courseId: started.courseId }, started.created ? 201 : 200);
 }
+
+// Where its time goes, in a Server-Timing header and the log (lib/timing.ts).
+export const POST = timed("POST /api/maps", handlePOST);

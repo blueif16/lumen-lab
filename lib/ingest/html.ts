@@ -9,6 +9,7 @@
 import { parse, type DefaultTreeAdapterTypes } from "parse5";
 import type { Browser, Frame } from "playwright";
 import { CANVAS } from "../types";
+import { timePart } from "../timing";
 import { fetchPublic, openStage, within, type Stage } from "./browser";
 import { shimTag, type Drive, type ShimConfig } from "./shim";
 
@@ -349,14 +350,15 @@ export async function splitHtml(
     return;
   }
 
-  const walk = await walkDeck(browser, html, found);
+  // Timed (lib/timing.ts): the walk goes through the whole deck before any slide is made.
+  const walk = await timePart("browser.walk", () => walkDeck(browser, html, found));
   const wanted = Array.from({ length: n }, (_, i) => i).filter((i) => !only || only.has(i));
   let next = 0;
   const worker = async () => {
     for (let k = next++; k < wanted.length; k = next++) {
       const i = wanted[k];
       try {
-        await onSlide(i, await makeSlide(browser, html, found, walk, i + 1, problems));
+        await onSlide(i, await timePart("browser.slide", () => makeSlide(browser, html, found, walk, i + 1, problems)));
       } catch (e) {
         await onSlide(i, e instanceof Error ? e : new Error(String(e)));
       }

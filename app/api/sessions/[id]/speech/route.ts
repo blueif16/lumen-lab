@@ -3,6 +3,7 @@ import { stepIn } from "@/lib/agents/lesson-store";
 import { getNode, HttpError, ownSession, respond } from "@/lib/sessions";
 import { languageOf, speak } from "@/lib/speech";
 import { speechRequestSchema, type LessonStep, type SpeechRequest } from "@/lib/types";
+import { timed } from "@/lib/timing";
 
 /** The words of one line, as the server has them. Nobody can have any other words spoken with our key. */
 function textOf(step: LessonStep, part: SpeechRequest["part"]): string | null {
@@ -12,7 +13,7 @@ function textOf(step: LessonStep, part: SpeechRequest["part"]): string | null {
 }
 
 /** His voice for one line of a lesson or an answer, in the voice the student chose, with the time of each word. */
-export const POST = (req: Request, { params }: { params: Promise<{ id: string }> }) => respond(async () => {
+const handlePOST = (req: Request, { params }: { params: Promise<{ id: string }> }) => respond(async () => {
   const { id } = await ownSession((await params).id, await askerId(req));
   const parsed = speechRequestSchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) throw new HttpError(400, "A line needs {lessonId, stepId, part}.");
@@ -28,3 +29,6 @@ export const POST = (req: Request, { params }: { params: Promise<{ id: string }>
     throw new HttpError(502, "His voice couldn't be made just now.");
   }
 });
+
+// Where its time goes, in a Server-Timing header and the log (lib/timing.ts).
+export const POST = timed("POST /api/sessions/:id/speech", handlePOST);

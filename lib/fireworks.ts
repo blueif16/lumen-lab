@@ -2,6 +2,7 @@
 import OpenAI from "openai";
 import { calls, db } from "./db";
 import { newId } from "./ids";
+import { current, mark, note } from "./timing";
 import type { CallRecord, CallRole } from "./types";
 
 // "auto" is the Nexus router: it picks an open model per request. Our plan rejects pinned model ids (403).
@@ -83,6 +84,7 @@ async function attemptCall(opts: CallOptions, retries: number, onEmit: () => voi
   const timeout = AbortSignal.timeout(limit.timeoutMs);
   const signal = opts.signal ? AbortSignal.any([timeout, opts.signal]) : timeout;
   const t0 = performance.now();
+  const timing = current();
   let ttft: number | null = null;
   let text = "", servedModel = "", finish = "";
   let usage: OpenAI.CompletionUsage | undefined;
@@ -101,6 +103,12 @@ async function attemptCall(opts: CallOptions, retries: number, onEmit: () => voi
       outputTps: completionTokens && ttft !== null && totalMs > ttft ? completionTokens / ((totalMs - ttft) / 1000) : null,
       reasoningEffort: EFFORT, retries, status, error,
     };
+    // The request's timing (lib/timing.ts): each call's time, its wait for the first word, Fireworks' own part of that wait,
+    // and how much of the prompt was cached.
+    note("model", totalMs, true, timing);
+    if (ttft !== null) note("model.ttft", ttft, true, timing);
+    if (record.serverTtftS !== null) note("model.gpu", record.serverTtftS * 1000, true, timing);
+    if (record.promptTokens) note("model.cached%", (100 * (record.cachedPromptTokens ?? 0)) / record.promptTokens, true, timing);
     const save = async () => {
       try { await db.insert(calls).values(record); } catch (e) { console.error("telemetry write failed", e); }
     };
@@ -139,7 +147,7 @@ async function attemptCall(opts: CallOptions, retries: number, onEmit: () => voi
       finish = chunk.choices[0]?.finish_reason ?? finish;
       const delta = chunk.choices[0]?.delta?.content;
       if (!delta) continue;
-      ttft ??= performance.now() - t0;
+      if (ttft === null) { ttft = performance.now() - t0; mark("model", timing); }
       text += delta;
       if (opts.onDelta) { onEmit(); opts.onDelta(delta); }
     }

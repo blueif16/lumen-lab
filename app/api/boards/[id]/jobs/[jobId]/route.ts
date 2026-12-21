@@ -4,6 +4,7 @@ import { startJob } from "@/lib/agents/board-job";
 import { ownBoard } from "@/lib/board/store";
 import type { JobStreamEvent } from "@/lib/board/types";
 import { eventStream, HttpError, respond } from "@/lib/sessions";
+import { timed } from "@/lib/timing";
 
 /** A brief to write or change a job's widget, the error its frame reported to repair it, or nothing: make what is there. */
 const bodySchema = z.union([
@@ -18,10 +19,13 @@ const bodySchema = z.union([
  * the widget or failed, then done. Started by the page the moment the item arrives; the work is finished and saved even if
  * the page goes away.
  */
-export const POST = (req: Request, { params }: { params: Promise<{ id: string; jobId: string }> }) => respond(async () => {
+const handlePOST = (req: Request, { params }: { params: Promise<{ id: string; jobId: string }> }) => respond(async () => {
   const { id, jobId } = await params;
   const body = bodySchema.safeParse(await req.json().catch(() => null));
   if (!body.success) throw new HttpError(400, "A job takes {brief}, {error} or {}.");
   await ownBoard(id, await askerId(req));
   return eventStream<JobStreamEvent>(await startJob(id, jobId, body.data));
 });
+
+// Where its time goes, in a Server-Timing header and the log (lib/timing.ts).
+export const POST = timed("POST /api/boards/:id/jobs/:jobId", handlePOST);

@@ -12,6 +12,7 @@ import { listSavedThings } from "@/lib/widgets/library";
 import type { SavedThing } from "@/lib/widgets/saved";
 import { Preview } from "./Preview";
 import { WORDS } from "./words";
+import { timedPage } from "@/lib/timing";
 
 export const metadata: Metadata = { title: `${WORDS.title} · ${copy.app.name}` };
 
@@ -22,6 +23,7 @@ const pictureOf = (thing: SavedThing) => (thing.type === "widget" && thing.widge
 
 export default async function Library() {
   await connection(); // a person's own library, read on every visit
+  await timedPage("/library"); // where its time goes, in the log (lib/timing.ts)
   const saved = await listSavedThings(await viewerId());
   return (
     <Shell at={null}>

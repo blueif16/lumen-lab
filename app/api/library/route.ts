@@ -2,6 +2,7 @@ import { z } from "zod";
 import { askerId } from "@/lib/account";
 import { HttpError, respond } from "@/lib/sessions";
 import { LibraryError, listSaved, saveThing } from "@/lib/widgets/library";
+import { timed } from "@/lib/timing";
 
 const saveSchema = z.object({
   /** A SavedThing (lib/widgets/saved.ts): text he wrote, or a widget. */
@@ -13,7 +14,7 @@ const saveSchema = z.object({
 }).refine((b) => b.thing !== undefined || b.widget !== undefined);
 
 /** Saves a thing for the asker: `{thing, boardId?, thingId?}` (or `{widget, …}`) → `{id}`. */
-export const POST = (req: Request) => respond(async () => {
+const handlePOST = (req: Request) => respond(async () => {
   const parsed = saveSchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) throw new HttpError(400, "This needs {thing, boardId?, thingId?}.");
   try {
@@ -27,4 +28,8 @@ export const POST = (req: Request) => respond(async () => {
  * What the asker has saved, newest first: `{widgets: SavedItem[]}`. Everything on a board is a widget with one outside
  * (docs/design/widgets.md), so text he wrote is listed here too, with its own kind (heading, text, formula, note).
  */
-export const GET = (req: Request) => respond(async () => ({ widgets: await listSaved(await askerId(req)) }));
+const handleGET = (req: Request) => respond(async () => ({ widgets: await listSaved(await askerId(req)) }));
+
+// Where its time goes, in a Server-Timing header and the log (lib/timing.ts).
+export const POST = timed("POST /api/library", handlePOST);
+export const GET = timed("GET /api/library", handleGET);

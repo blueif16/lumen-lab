@@ -10,6 +10,7 @@ import { collection } from "@/lib/collection";
 import { copy } from "@/lib/copy";
 import { addedFromCatalog } from "@/lib/ingest/catalog";
 import { viewerId } from "@/lib/account";
+import { timedPage } from "@/lib/timing";
 
 export const metadata: Metadata = { title: `${copy.collection.title} · ${copy.app.name}` };
 
@@ -18,6 +19,7 @@ const words = copy.collection;
 /** Their own collection: the course they studied last, big, then every other one, then ways to add more. */
 export default async function MyCourses() {
   await connection(); // read the database for each visit, not once at build time
+  await timedPage("/courses"); // where its time goes, in the log (lib/timing.ts)
   const who = await viewerId();
   const items = await collection(who);
   const added = await addedFromCatalog(who);

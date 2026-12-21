@@ -2,6 +2,7 @@
 // material, the plan: as many as fit in one step, usually all three) and then makes unit 1; unitRun makes a later unit.
 // A unit's step makes its slides (three at a time) and hands them to the import, which is a run of its own
 // (lib/ingest/flow.ts). A course map is usually 2 steps here (12 events with its run), and its import 6 more.
+import { timedStep } from "../jobs/run";
 import { failMap, failUnit, planStep, unitStep } from "./pipeline";
 
 /** Steps one plan or one unit may take before the run gives up on it. */
@@ -42,7 +43,7 @@ async function makeUnit(courseId: string, n: number, holder: string) {
 
 async function plan(courseId: string, holder: string): Promise<"more" | "planned" | "over"> {
   "use step";
-  return planStep(courseId, holder);
+  return timedStep("map.plan", () => planStep(courseId, holder));
 }
 plan.maxRetries = 2;
 
@@ -53,7 +54,7 @@ async function planFailed(courseId: string, holder: string, reason: string): Pro
 
 async function unit(courseId: string, n: number, holder: string): Promise<"more" | "over"> {
   "use step";
-  return unitStep(courseId, n, holder);
+  return timedStep(`map.unit${n}`, () => unitStep(courseId, n, holder));
 }
 unit.maxRetries = 2;
 

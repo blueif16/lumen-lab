@@ -6,11 +6,13 @@ import { SUBJECTS } from "@/lib/catalog";
 import { copy } from "@/lib/copy";
 import { addedFromCatalog } from "@/lib/ingest/catalog";
 import { viewerId } from "@/lib/account";
+import { timedPage } from "@/lib/timing";
 
 export const metadata: Metadata = { title: `${copy.explore.heading} · ${copy.app.name}` };
 
 export default async function Explore({ searchParams }: PageProps<"/explore">) {
   await connection(); // which courses are already yours is read for each visit
+  await timedPage("/explore"); // where its time goes, in the log (lib/timing.ts)
   const { subject } = await searchParams;
   const start = SUBJECTS.find((s) => s === subject) ?? null;
   return (

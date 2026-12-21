@@ -12,6 +12,7 @@ import { viewerId } from "@/lib/account";
 import { bySubject, findEntry, hasSlides } from "@/lib/catalog";
 import { copy } from "@/lib/copy";
 import { addedFromCatalog } from "@/lib/ingest/catalog";
+import { timedPage } from "@/lib/timing";
 
 export async function generateMetadata({ params }: PageProps<"/explore/[slug]">): Promise<Metadata> {
   const entry = findEntry((await params).slug);
@@ -21,6 +22,7 @@ export async function generateMetadata({ params }: PageProps<"/explore/[slug]">)
 /** A course in the library: what it covers and who it's for, its slides (or its plan), and a way to make it yours. */
 export default async function Entry({ params }: PageProps<"/explore/[slug]">) {
   await connection(); // whether it's already yours is read for each visit
+  await timedPage("/explore/:slug"); // where its time goes, in the log (lib/timing.ts)
   const entry = findEntry((await params).slug);
   if (!entry) notFound();
   const added = await addedFromCatalog(await viewerId());

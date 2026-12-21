@@ -1,6 +1,7 @@
 // The run that reads a course's slides (./pipeline.ts): a Workflow run (lib/jobs/run.ts), one per course at a time. Each
 // step reads up to 10 slides (each drawn in the headless browser, then digested by the model); the last one also writes the
 // course's pack and lets go of the course. A deck of 10 slides is one step, so 6 Workflow events; each 10 more add 3.
+import { timedStep } from "../jobs/run";
 import { ingestFailed, ingestTurn } from "./pipeline";
 
 /** A course of 300 slides (the most one file may have) is 30 steps; more than this is a run that doesn't get anywhere. */
@@ -20,7 +21,7 @@ export async function ingestRun(courseId: string, holder: string) {
 
 async function read(courseId: string, holder: string): Promise<"more" | "done" | "lost"> {
   "use step";
-  return ingestTurn(courseId, holder);
+  return timedStep("import.read", () => ingestTurn(courseId, holder));
 }
 read.maxRetries = 2;
 

@@ -10,8 +10,10 @@
 // What a run is doing lives in our own rows in Postgres (a job's state, a map's progress), which the pages follow. A run
 // hands its steps ids and errors only: everything it makes goes to Postgres or storage, because the World keeps finished
 // runs for a day and counts every byte written.
+import { getStepMetadata, getWorkflowMetadata } from "workflow";
 import { getRun, start } from "workflow/api";
 import { customAlphabet } from "nanoid";
+import { timedWork } from "../timing";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Flow<A extends unknown[]> = (...args: A) => Promise<any>;
@@ -57,4 +59,20 @@ export async function isRunning(runId: string): Promise<boolean> {
 /** For tests and scripts: waits until every run started here in-process is over. */
 export async function runsSettled() {
   while (state.inline.size) await Promise.all([...state.inline.values()]);
+}
+
+/**
+ * A step's work, timed (lib/timing.ts): its line also says which attempt it is, how long after its run began it started
+ * (run.age) and how long after the World started it our code ran (step.lag). Call it inside the "use step" function.
+ */
+export function timedStep<T>(name: string, work: () => Promise<T>): Promise<T> {
+  let extra = "";
+  try {
+    const step = getStepMetadata();
+    const now = Date.now();
+    let age = "";
+    try { age = ` run.age=${now - getWorkflowMetadata().workflowStartedAt.getTime()}`; } catch { /* not in a step's run */ }
+    extra = `attempt=${step.attempt}${age} step.lag=${now - step.stepStartedAt.getTime()}`;
+  } catch { /* not compiled: tests and scripts */ }
+  return timedWork(name, work, extra);
 }

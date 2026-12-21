@@ -19,6 +19,7 @@ import { measureSlide, type Measured } from "./measure";
 import { assemblePack, extendRecords, getPack, nextStyle, savePack } from "./pack";
 import { BadFile, MAX_SLIDES, openDeck, readDeck, type DeckPage } from "./pptx";
 import type { StyleSample } from "./style";
+import { mark, timePart } from "../timing";
 
 type SlideRow = typeof slides.$inferSelect;
 
@@ -230,6 +231,7 @@ async function readFile(courseId: string, file: string, ids: string[]) {
   const done = async (row: SlideRow, html: string, m: Measured, theme?: StyleSample["theme"]) => {
     if (m.style) await saveStyleSample(courseId, row.id, { ...m.style, ...(theme && { theme }) } satisfies StyleSample);
     await update(row.id, { html, shapes: m.shapes, text: m.text, title: m.title, status: "digesting", error: null });
+    mark("slide"); // the first slide read, in the step's timing line (lib/timing.ts)
     digests.push(digest(row.id));
   };
   const wantsStyle = (row: SlideRow) => row.order <= STYLE_CANDIDATES;
@@ -292,7 +294,7 @@ async function readHtml(_courseId: string, file: string, rows: SlideRow[], done:
     try {
       const notes = [...(deck ? [`shown as ${slide.method}`] : []), ...slide.problems];
       if (slide.method !== "live" && notes.length) console.warn(`[ingest] slide ${row.order}: ${notes.join("; ")}`);
-      await done(row, slide.html, await measureSlide(browser, slide.html, { web: true, style: wantsStyle(row), slide: deck ? i + 1 : undefined, log: `slide ${row.order}` }));
+      await done(row, slide.html, await timePart("browser.measure", () => measureSlide(browser, slide.html, { web: true, style: wantsStyle(row), slide: deck ? i + 1 : undefined, log: `slide ${row.order}` })));
     } catch (e) {
       await fail(row, e);
     }
@@ -330,7 +332,7 @@ async function updatePack(courseId: string) {
   if (!fresh.length) return;
   const started = performance.now();
   const records = extendRecords(prev?.records ?? [], fresh.map((s) => ({ order: s.order, digest: s.digest as Digest, text: s.text })));
-  const { summary, tone } = await summarizeCourse(courseId, course.title, records);
+  const { summary, tone } = await timePart("pack.summary", () => summarizeCourse(courseId, course.title, records));
   const samples = (await Promise.all(ready.filter((s) => s.order <= STYLE_CANDIDATES).map((s) => readStyleSample<StyleSample>(courseId, s.id)))).filter((s) => s !== null);
   const pack = await savePack(courseId, assemblePack({ courseTitle: course.title, ...nextStyle(prev, samples, tone), records, summary }));
   console.log(`[ingest] pack v${pack.version}: ${records.length} slides, about ${pack.tokenEstimate} tokens, ${((performance.now() - started) / 1000).toFixed(1)} s`);
