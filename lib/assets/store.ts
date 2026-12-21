@@ -24,7 +24,8 @@ const EXT: Record<string, string> = {
   "audio/mp4": "m4a", "audio/mpeg": "mp3", "audio/ogg": "ogg", "audio/wav": "wav",
 };
 
-const sharedFolder = () => path.join(process.cwd(), SHARED_FOLDER);
+// Not traced from here (that would put the whole project in the route): next.config.ts adds public/lab-assets itself.
+const sharedFolder = () => path.join(/* turbopackIgnore: true */ process.cwd(), SHARED_FOLDER);
 /** A person's folder. Ids are ours (u_…), but the name goes into a path, so it is checked anyway. */
 function ownFolder(who: string): string {
   if (!/^[a-z]{1,8}_[0-9a-z]{4,40}$/.test(who)) throw new HttpError(400, "That isn't a person's id.");

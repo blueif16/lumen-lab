@@ -1,0 +1,17 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": "nextjs",
+  "regions": ["iad1"],
+  "fluid": true,
+  "functions": {
+    "app/api/sessions/*/lessons/route.ts": { "maxDuration": 300 },
+    "app/api/sessions/*/ask/route.ts": { "maxDuration": 300 },
+    "app/api/boards/*/turn/route.ts": { "maxDuration": 300 },
+    "app/api/boards/*/jobs/*/route.ts": { "maxDuration": 300 },
+    "app/api/voice/route.ts": { "maxDuration": 300 },
+    "app/api/courses/*/uploads/route.ts": { "maxDuration": 300 },
+    "app/api/catalog/*/route.ts": { "maxDuration": 300 },
+    "app/api/maps/route.ts": { "maxDuration": 300 },
+    "app/api/courses/*/units/*/route.ts": { "maxDuration": 300 }
+  }
+}

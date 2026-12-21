@@ -1,8 +1,27 @@
 import type { NextConfig } from "next";
 
+/**
+ * Files the server reads with fs at run time, by a path the build can't follow. On Vercel a function holds only what its
+ * trace lists (public/ is served by the CDN, not from the function), so these are added to the trace. Keys are route globs
+ * that match anywhere in the route ("/**" is every route); values are globs from the project root.
+ */
+const READ_AT_RUN_TIME = [
+  "./lib/prompts/**/*", // lib/prompts/board.ts and build.ts
+  "./samples/**/*", // the catalog's decks (lib/ingest/catalog.ts)
+  "./public/slide-frame/**/*", // served to the headless browser (lib/ingest/browser.ts) and inlined (lib/roadmap/slides.ts)
+  // served to the headless browser that opens a .pptx (lib/ingest/pptx.ts)
+  "./node_modules/echarts/dist/echarts.min.js",
+  "./node_modules/@aiden0z/pptx-renderer/dist/aiden0z-pptx-renderer.browser.es.js",
+];
+
 const nextConfig: NextConfig = {
   devIndicators: false, // the badge sits on top of our toolbar
   serverExternalPackages: ["better-sqlite3", "playwright", "sharp"],
+  outputFileTracingIncludes: {
+    "/**": READ_AT_RUN_TIME,
+    "/api/**": ["./public/lab-assets/**/*"], // our shared 3D models and their parts files (lib/assets/store.ts)
+    "/showcase": ["./tests/deck/mock-api.js"],
+  },
   turbopack: {
     rules: {
       "*.css": {
