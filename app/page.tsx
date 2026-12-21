@@ -23,7 +23,7 @@ export const metadata: Metadata = { title: copy.front.title };
 /** The demo video, once it's there. */
 const VIDEO = "/video/demo.mp4";
 
-/** The front page: the name, the shapes and him; the live demo under them; then the tutorial or the video (docs/design/front.md). */
+/** The front page: him as the logo beside the name; the live demo, which he leads them to; then the tutorial or the video (docs/design/front.md). */
 export default async function Front() {
   await connection(); // which catalog courses are already yours is read for each visit, and the video may arrive at any time
   const added = addedFromCatalog(await viewerId());
@@ -31,13 +31,17 @@ export default async function Front() {
   return (
     <Shell at={null} corners={false} className={`front ${front.variable}`}>
       <main>
-        <FrontTop />
-        <section className="pb-24 sm:pb-32" data-front="demo">
-          <div className="mx-auto max-w-[100rem] px-5 sm:px-10 lg:px-14">
-            <LiveFrame />
-            <div className="mt-14 sm:mt-20"><Choices video={video} /></div>
-          </div>
-        </section>
+        <FrontTop video={video !== null}>
+          <section className="pb-24 sm:pb-32">
+            <div className="mx-auto max-w-[100rem] px-5 sm:px-10 lg:px-14">
+              <div className="f-demo" data-front="demo">
+                <div className="f-glow" aria-hidden />
+                <div data-help="demo"><LiveFrame /></div>
+              </div>
+              <div className="mt-14 sm:mt-20"><Choices video={video} /></div>
+            </div>
+          </section>
+        </FrontTop>
         <AboutSections added={added} />
       </main>
     </Shell>

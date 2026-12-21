@@ -111,31 +111,20 @@ export const copy = {
   /** The front page (/): the name, the shapes, him, the live demo and the two ways in (docs/design/front.md). */
   front: {
     title: "LearnEase",
-    shapes: "Pictures of students and their slides, in the colours LearnEase uses",
     him: {
-      label: "The instructor. Click him to hear what he says next, or drag him onto a picture.",
-      next: "Next",
-      /** What he says when the page opens, one bubble at a time. */
+      label: "The instructor. Click him to hear what he says next.",
+      /** What he says when the page opens, after he's come out of the logo and down to the demo. */
       intro: [
-        "Hi, I'm your instructor. Bring the slides from your class, and I'll go through them with you one step at a time.",
-        "While I talk, I point at the part I mean. If something doesn't make sense, stop me and ask.",
-        "You can also pick me up and drop me on the part you're stuck on. Go on, try it on anything up here.",
+        "Hi, I'm your instructor. Down here is me, teaching a real slide.",
+        "Click the slide and press → for my next step. You can stop me and ask whenever you like.",
+        "I'll stay with your pointer now. Point at a button and I'll tell you what it does.",
       ],
-      nothing: "There's nothing under me here. Put me on a picture or a colour, and I'll tell you what it is.",
-      /** What he says when he's dropped on each thing. */
-      says: {
-        girl: "That's a student, so she's in yellow. Yellow is always you, the part you point at and the question you ask.",
-        boy: "Yellow again, because he's a student too. Whatever you point at on a slide turns yellow.",
-        man: "He studies in the evenings, after work. Tell me how you like to learn, slowly or with an example first, and I'll keep to it.",
-        ask: "Yellow running into purple is a question on its way to me. Purple is me.",
-        him: "Purple is me. When something on your slide is purple, I put it there.",
-        answer: "Blue is a written answer. I write it right on your slide, a few short steps at a time.",
-        heart: "Green is a new slide. When a question needs more room, like how a heart pumps, I draw you one.",
-        lab: "Another new slide, so it's green too. I can make them for whatever class you bring.",
-        slides: "Slides from a class, highlighter and all. Bring yours, and we'll start on the first one.",
-        failed: "Coral means something didn't work. Then I try another way, like this.",
-        fixed: "Now it's green, so we go on.",
-        name: "That's LearnEase. Scroll down a little and you can try it right here.",
+      /** What he says when the pointer arrives on something. */
+      help: {
+        demo: "That's me in there. Click the slide, then press → to go on.",
+        tutorial: "This one walks you through a heart lesson with me, one step at a time.",
+        video: "This plays a short video of the whole thing.",
+        videoSoon: "The demo video is coming soon. The tutorial works now.",
       },
     },
     tutorial: "Enter the tutorial",
