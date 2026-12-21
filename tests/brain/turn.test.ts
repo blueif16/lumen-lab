@@ -30,7 +30,7 @@ const { SLIDE_TEMPLATES_MD } = await import("../../lib/slide-kit/templates");
 const lib = await import("../../lib/sessions");
 const store = await import("../../lib/board/store");
 const { readLog } = await import("../../lib/board/log");
-const { BOARD_SCHEMA, readItem, startTurn } = await import("../../lib/agents/board");
+const { BOARD_SCHEMA, readItem, startTurn, timing } = await import("../../lib/agents/board");
 
 let sessionId = "", boardId = "";
 const turn = (text: string | null, over: Partial<BoardTurn["input"]> = {}, events: BoardTurn["events"] = []): BoardTurn =>
@@ -119,6 +119,21 @@ describe("a turn", () => {
     const { types } = await run(turn("again"));
     expect(types).toEqual(["accepted", "error", "done"]);
     expect(readLog(boardId)).toMatch(/- \(Turn 2 got no reply from you: it broke off before anything came\.\)\n$/);
+  });
+
+  it("asks again when a call hasn't written a word for too long", async () => {
+    silent();
+    timing.firstWordMs = 30;
+    try {
+      fake.script.board = (o: CallOptions, nth: number) => (nth === 0
+        ? new Promise<string>((_, reject) => o.signal!.addEventListener("abort", () => reject(new Error("aborted"))))
+        : reply(say("Here now.")));
+      const { items } = await run(turn("hello"));
+      expect(fake.of("board")).toHaveLength(2);
+      expect(items.map((i) => i.sayId)).toEqual(["t1.1"]);
+    } finally {
+      timing.firstWordMs = 8_000;
+    }
   });
 
   it("keeps what came of a reply that broke off", async () => {

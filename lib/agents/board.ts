@@ -152,6 +152,12 @@ export function startTurn(boardId: string, { input, events }: BoardTurn, emit: (
   return { turn, finished };
 }
 
+/**
+ * A turn's first word comes after about 1 s, and after 4 s when the router picks a slower model (measured Dec 20). One call in
+ * about twenty wrote nothing at all until its 45 s limit. Tests shorten this.
+ */
+export const timing = { firstWordMs: 8_000 };
+
 const langOf = (html: string) => html.match(/<section\b[^>]*\slang=["']?([\w-]+)/i)?.[1] ?? null;
 
 async function runTurn(boardId: string, turn: number, input: BoardTurn["input"], emit: (e: BoardStreamEvent) => void) {
@@ -184,16 +190,21 @@ async function runTurn(boardId: string, turn: number, input: BoardTurn["input"],
       emit({ type: "item", item });
     };
     const stream = new JsonStream({ items: take }, (problem) => problems.push(problem));
+    // A call that hasn't written a word by now has hung, and asking again is faster than waiting for its own time limit.
+    const hung = new AbortController();
+    const watch = setTimeout(() => hung.abort(), timing.firstWordMs);
     try {
       const { record } = await callModel({
         role: "board", system, user, schema: BOARD_SCHEMA, affinityKey: affinityKey(session), packVersion: session.packVersion,
-        nodeKey: `${boardId}#${turn}`, onDelta: (t) => stream.push(t),
+        nodeKey: `${boardId}#${turn}`, signal: hung.signal, onDelta: (t) => { clearTimeout(watch); stream.push(t); },
       });
       whole = record.status === "ok" && stream.complete;
     } catch (e) {
-      problems.push((e as Error).message);
+      problems.push(hung.signal.aborted ? `no first word after ${timing.firstWordMs} ms` : (e as Error).message);
       whole = false;
-      attempt++; // callModel has already tried again
+      if (!hung.signal.aborted) attempt++; // callModel has already tried again
+    } finally {
+      clearTimeout(watch);
     }
     if (problems.length) console.error(`board ${boardId} turn ${turn}:`, problems.join(" | "));
   }
