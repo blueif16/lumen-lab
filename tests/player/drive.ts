@@ -167,7 +167,8 @@ async function round(kind: "early" | "mid", n: number): Promise<string> {
       const s = (window as unknown as W).__boardCheck?.sound();
       return !!s && !s.paused && s.at > 0.6;
     }, null, { timeout: 40_000, polling: 50 });
-    await page.click("[data-board-input]");
+    await page.click("[data-board-guide]");
+    await page.waitForSelector("[data-board-options] textarea");
     const typedAt = await page.evaluate(() => performance.now());
     await page.keyboard.type("W");
     // The sound itself: its element let go after a fade of a few dozen ms. Letting go of it reloads it empty, which drops the
@@ -285,7 +286,8 @@ async function jobsRound(n: number): Promise<string> {
     return (await h.jsonValue()) as { at: number; onScreen: boolean; size: string };
   };
   const type = async (text: string) => {
-    await page.click("[data-board-input]");
+    await page.click("[data-board-guide]");
+    await page.waitForSelector("[data-board-options] textarea");
     await page.keyboard.insertText(text);
     const at = await now();
     await page.keyboard.press("Enter");
@@ -377,7 +379,8 @@ async function widgetRound(n: number): Promise<string> {
     await page.waitForFunction(() => (window as unknown as W).__boardCheck?.voice().some((v) => v.started), null, { timeout: 30_000 });
 
     /* they ask for a quiz: his widget is written, gets ready, and can be played */
-    await page.click("[data-board-input]");
+    await page.click("[data-board-guide]");
+    await page.waitForSelector("[data-board-options] textarea");
     await page.keyboard.insertText(process.env.WIDGET_ASK ?? "Quiz me on this, with a few questions I can answer here.");
     const sentAt = await page.evaluate(() => performance.now());
     await page.keyboard.press("Enter");

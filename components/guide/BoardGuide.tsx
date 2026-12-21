@@ -1,31 +1,39 @@
 "use client";
-// The companion on a board (docs/design/board.md): his captions, word by word with his voice as in Play, and where the student
-// talks back: V, typing, or a few things to say with one press. It sits below the board, so it never covers what he writes;
-// the cursor itself goes to the thing he's talking about (`at`) and comes back when he's done.
-import { useRef, useState, useSyncExternalStore, type FormEvent } from "react";
+// The companion on a board (docs/design/board.md). He stays on the board the whole time: at the thing his line is about while
+// he says it, and where he last was when he's done. A click on him (or /) opens what the student can do: go on or pause him,
+// talk (V), type, or ask with one press. His words are a quiet caption at the bottom of the screen, word by word with his
+// voice as in Play, and nothing else sits below the board (user, Dec 20: "remove the whole bottom thing", "the cursor always
+// stays, and it gives us control").
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { isTyping } from "@/components/deck/keys";
 import { cx, Icon } from "@/components/deck/ui";
 import { useBoard, type BoardStore } from "@/lib/client/board-store";
 import type { PlayerState } from "@/lib/client/board-player";
 import type { Talk } from "@/lib/client/talk";
 import { copy } from "@/lib/copy";
 import type { Face } from "@/lib/types";
+import { AskBox } from "./AskBox";
 import type { BoardVoice } from "./board-voice";
 import { Caption } from "./Caption";
-import { Dots, pressTalk, useHeard, useTalk, You } from "./Listening";
+import { Dots, useHeard, useTalk, You } from "./Listening";
 import { Mascot, tipOf } from "./Mascot";
 import { words } from "./words";
 
 // COPY: on the board, what the student can say to him with one press: the button, and the words he gets.
 const OPTIONS = [
-  { label: "Go on", says: "Go on." },
   { label: "An example", says: "Can you show me an example?" },
   { label: "Simpler", says: "Can you say that more simply?" },
   { label: "Quiz me", says: "Can you quiz me on this?" },
 ];
-// COPY: the box to type in on the board.
+const GO_ON = "Go on.";
+// COPY: the box to type in on the board, and what he is called there.
 const PLACEHOLDER = "Ask about the board, or press V to talk";
 
 const SIZE = 44;
+/** His options' width, and how far they keep from the screen's edges. */
+const PANEL = 400, EDGE = 12;
+/** Where he waits before anything is on the board. */
+const START = { left: 56, top: 96 };
 
 export function usePlayer<T>(store: BoardStore, read: (s: PlayerState) => T): T {
   const { player } = store;
@@ -59,100 +67,153 @@ export function BoardGuide({ store, voice, talk, rects, onTyping, onDropped, not
   const listening = useTalk(talk, (s) => s.on);
   const heard = useTalk(talk, (s) => s.words !== "");
   const heardLevel = useHeard(talk);
-  const [text, setText] = useState("");
+  const [open, setOpen] = useState(false);
+  const [draft, setDraft] = useState("");
   /** They've begun to type since the last thing they sent. */
   const typing = useRef(false);
+  const him = useRef<HTMLButtonElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
 
   const thinking = doing === "waiting" || (writing && doing === "idle" && !line);
   const face: Face = thinking ? "thinking" : listening ? "curious" : doing === "saying" && line ? line.face : "attentive";
-  // He points at the thing his line is about while he says it.
-  const target = doing === "saying" && line?.at ? rects[line.at] : undefined;
-  // His body is on the left of his tip, so he never covers the words he points at.
-  const tip = tipOf("left");
   const isIdle = doing === "idle" && !writing;
 
-  const send = (e?: FormEvent) => {
-    e?.preventDefault();
-    const words = text.trim();
-    if (!words) return;
-    setText("");
-    typing.current = false;
-    store.send({ source: "typed", text: words });
+  // He goes to the thing his line is about, and stays there when the line is over.
+  const about = doing === "saying" && line?.at ? line.at : null;
+  const [stay, setStay] = useState<string | null>(null);
+  if (about && about !== stay) setStay(about);
+  const rect = (about && rects[about]) || (stay && rects[stay]) || Object.values(rects)[0];
+  // His body is on the left of his tip, so he never covers the words he points at.
+  const tip = tipOf("left");
+  const at = rect
+    ? { left: Math.max(EDGE, rect.left - SIZE * tip.x - 4), top: Math.max(EDGE, rect.top + Math.min(rect.height / 2, 24) - SIZE * tip.y) }
+    : START;
+
+  const close = () => {
+    setOpen(false);
+    // Emptied and put away: he goes on, as when the question box on a slide is closed without asking.
+    if (typing.current && !draft.trim()) {
+      typing.current = false;
+      onDropped();
+    }
   };
+  const send = (text: string) => {
+    setDraft("");
+    typing.current = false;
+    setOpen(false);
+    store.send({ source: text === GO_ON ? "option" : "typed", text });
+  };
+  const goOn = () => {
+    setOpen(false);
+    if (doing === "held") store.player.goOn();
+    else send(GO_ON);
+  };
+
+  // "/" opens his options, as Ask does on a slide; Escape or a click anywhere else puts them away.
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (e.key === "/" && !open && !isTyping(e.target)) {
+        e.preventDefault();
+        setOpen(true);
+      } else if (e.key === "Escape" && open) close();
+    };
+    const away = (e: PointerEvent) => {
+      const t = e.target as Node;
+      if (open && !panel.current?.contains(t) && !him.current?.contains(t)) close();
+    };
+    window.addEventListener("keydown", key);
+    window.addEventListener("pointerdown", away);
+    return () => {
+      window.removeEventListener("keydown", key);
+      window.removeEventListener("pointerdown", away);
+    };
+  });
+
+  // His options sit under him, or over him near the bottom of the screen, and never past its sides.
+  const width = typeof window === "undefined" ? 1280 : window.innerWidth;
+  const height = typeof window === "undefined" ? 800 : window.innerHeight;
+  const left = Math.min(Math.max(EDGE, at.left - 8), width - PANEL - EDGE);
+  const below = at.top + SIZE + 10 + 220 < height;
+  const box = "rounded-card border-2 border-(--color-track) bg-card text-ink shadow-card";
+  const hasCaption = !!line || listening || heard || !!asked || !!problem || !!note;
 
   return (
     <>
-      {target && (
-        <div aria-hidden className="pointer-events-none fixed z-[70] transition-[left,top] duration-500 ease-out"
-          style={{ left: target.left - SIZE * tip.x - 4, top: target.top + Math.min(target.height / 2, 24) - SIZE * tip.y }}>
+      <div className="pointer-events-none fixed z-[70] transition-[left,top] duration-500 ease-out" style={{ left: at.left, top: at.top }}>
+        <button ref={him} type="button" data-board-guide aria-expanded={open} aria-label={PLACEHOLDER} title={PLACEHOLDER}
+          onMouseDown={(e) => e.preventDefault()} onClick={() => (open ? close() : setOpen(true))}
+          className="pointer-events-auto relative block cursor-pointer rounded-full">
           <Mascot face={face} speaking={sounding} sentence={line?.key} heard={heardLevel} size={SIZE} side="left" />
+        </button>
+        {thinking && (
+          <span data-doing="thinking" title={words.doing.thinking}
+            className="absolute left-1/2 top-[86%] grid h-5 min-w-7 -translate-x-1/2 place-items-center rounded-full bg-card px-1.5 shadow-card">
+            <Dots className="" />
+          </span>
+        )}
+        {doing === "held" && !open && (
+          <button type="button" data-board-go-on onClick={goOn} title={`${copy.play.goOn} (Space)`}
+            className="pointer-events-auto absolute left-1/2 top-[92%] flex h-7 -translate-x-1/2 cursor-pointer items-center gap-1 whitespace-nowrap rounded-full border-2 border-companion bg-card px-2.5 text-sm font-semibold shadow-card hover:bg-soft">
+            <Icon name="play" size={13} />{copy.play.goOn}
+          </button>
+        )}
+      </div>
+
+      {open && (
+        <div ref={panel} role="group" aria-label={PLACEHOLDER} data-board-options className={cx(box, "fixed z-[75] overflow-hidden")}
+          style={{ left, width: Math.min(PANEL, width - 2 * EDGE), ...(below ? { top: at.top + SIZE + 10 } : { bottom: height - at.top + 10 }) }}>
+          <AskBox selection={null} placeholder={PLACEHOLDER} draft={draft} voice={talk} home={him}
+            onDraft={(text) => {
+              if (text && !typing.current) {
+                typing.current = true;
+                onTyping();
+              }
+              setDraft(text);
+            }}
+            onAsk={(_, question) => { if (question) send(question); }} />
+          <div className="flex flex-wrap gap-1.5 border-t border-line p-2.5">
+            {doing === "saying" ? (
+              <button type="button" onClick={() => { store.player.hold(); setOpen(false); }} className={chip("bg-soft hover:bg-line")}>
+                <Icon name="pause" size={15} />{copy.play.pause}
+              </button>
+            ) : (
+              <button type="button" data-board-option onClick={goOn} disabled={thinking} className={chip("bg-soft hover:bg-line")}>
+                <Icon name="play" size={15} />{copy.play.goOn}
+              </button>
+            )}
+            {isIdle && OPTIONS.map((o) => (
+              <button key={o.label} type="button" data-board-option onClick={() => { setOpen(false); store.send({ source: "option", text: o.says }); }}
+                className={chip("bg-you/30 hover:bg-you/60")}>
+                {o.label}
+              </button>
+            ))}
+          </div>
         </div>
       )}
-      <div data-board-guide className="flex min-h-[112px] shrink-0 items-start gap-4 border-t border-line bg-card px-6 py-3.5">
-        <div className="relative mt-1 shrink-0" style={{ width: SIZE, height: SIZE }}>
-          {!target && <Mascot face={face} speaking={sounding} sentence={line?.key} heard={heardLevel} size={SIZE} />}
-        </div>
-        <div className="min-w-0 flex-1 space-y-2">
-          {(listening || heard || asked) && (
-            <div className="rounded-md bg-you/15">
-              <You talk={talk} asked={asked} isThinking={thinking && !line} onClose={() => {}} under={false} />
-            </div>
-          )}
-          <div data-board-caption aria-live="polite" className="min-h-[2.9em] text-[17px] leading-snug">
-            {line ? (
-              <Caption text={line.text} offset={0} line={line.key} voiced={undefined} speech={voice} />
-            ) : thinking ? (
-              <p className="text-ink-dim">{words.doing.thinking}<Dots /></p>
-            ) : null}
-            {problem && <p role="alert" className="pt-1 text-sm text-failed-ink">{problem}</p>}
+
+      {hasCaption && (
+        // His words, quietly at the bottom of the screen, like subtitles: never a panel, never over what he points at.
+        <div className="pointer-events-none fixed inset-x-0 bottom-5 z-[65] flex justify-center px-6">
+          <div data-board-caption aria-live="polite"
+            className="pointer-events-auto w-fit max-w-[46rem] space-y-1.5 rounded-2xl bg-card/80 px-5 py-2.5 text-[18px] leading-snug shadow-[0_6px_28px_rgb(0_0_0/0.10)] backdrop-blur-md">
+            {(listening || heard || asked) && (
+              <div className="rounded-md bg-you/15 text-[16px]">
+                <You talk={talk} asked={asked} isThinking={thinking && !line} onClose={() => {}} under={false} />
+              </div>
+            )}
+            {line && <div className="[&_.md]:text-[18px] [&_.md]:leading-snug"><Caption text={line.text} offset={0} line={line.key} voiced={undefined} speech={voice} /></div>}
+            {problem && <p role="alert" className="text-sm text-failed-ink">{problem}</p>}
             {note && (
-              <p role="status" data-board-note className="pt-1 text-sm text-ink-dim">
+              <p role="status" data-board-note className="text-sm text-ink-dim">
                 {note.text}
                 {note.href && <> <a href={note.href} target="_blank" rel="noreferrer" className="underline underline-offset-2">{OPEN_SAVED}</a></>}
               </p>
             )}
           </div>
-          <form onSubmit={send} className="flex flex-wrap items-center gap-2">
-            <input value={text} placeholder={PLACEHOLDER} aria-label={PLACEHOLDER} data-board-input
-              onChange={(e) => {
-                if (e.target.value && !typing.current) {
-                  typing.current = true;
-                  onTyping();
-                }
-                setText(e.target.value);
-              }}
-              // Emptied and left: he goes on, as when the question box on a slide is closed without asking.
-              onBlur={() => {
-                if (!typing.current || text.trim()) return;
-                typing.current = false;
-                onDropped();
-              }}
-              className="h-9 min-w-[16rem] flex-1 rounded-md border border-line bg-ground px-3 text-[15px] outline-none focus:border-ink" />
-            <button type="submit" disabled={!text.trim()} className="h-9 cursor-pointer rounded-md bg-you px-3.5 text-sm font-semibold text-ink disabled:cursor-default disabled:bg-soft disabled:text-ink-dim">
-              {copy.chat.send}
-            </button>
-            <button type="button" onClick={() => pressTalk(talk)} aria-pressed={listening} title={listening ? words.stopTalking : words.talk}
-              className={cx("flex h-9 cursor-pointer items-center gap-1.5 rounded-md px-3 text-sm font-medium", listening ? "bg-you" : "bg-soft hover:bg-line")}>
-              <Icon name="mic" size={16} />{listening ? words.stopTalking : words.talk}
-            </button>
-            {doing === "held" ? (
-              <button type="button" onClick={() => store.player.goOn()} className="flex h-9 cursor-pointer items-center gap-1.5 rounded-md bg-soft px-3 text-sm font-medium hover:bg-line">
-                <Icon name="play" size={16} />{copy.play.goOn}
-              </button>
-            ) : doing === "saying" ? (
-              <button type="button" onClick={() => store.player.hold()} className="flex h-9 cursor-pointer items-center gap-1.5 rounded-md bg-soft px-3 text-sm font-medium hover:bg-line">
-                <Icon name="pause" size={16} />{copy.play.pause}
-              </button>
-            ) : null}
-            {isIdle && OPTIONS.map((o) => (
-              <button key={o.label} type="button" data-board-option onClick={() => store.send({ source: "option", text: o.says })}
-                className="h-9 cursor-pointer rounded-md bg-you/30 px-3 text-sm font-medium hover:bg-you/60">
-                {o.label}
-              </button>
-            ))}
-          </form>
         </div>
-      </div>
+      )}
     </>
   );
 }
+
+const chip = (look: string) => cx("flex h-9 cursor-pointer items-center gap-1.5 rounded-md px-3 text-sm font-medium disabled:cursor-default disabled:opacity-50", look);

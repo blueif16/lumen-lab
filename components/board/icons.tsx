@@ -3,6 +3,11 @@ const PATHS = {
   back: "M7.5 4 4 7.5 7.5 11M4 7.5h7.5a4.25 4.25 0 0 1 0 8.5H8",
   full: "M3 4h14v12H3z",
   half: "M3 4h14v12H3zM10 4v12",
+  // The board's paper: dots, a grid, ruled lines, plain.
+  dots: "M5.5 5.5h.01M10 5.5h.01M14.5 5.5h.01M5.5 10h.01M10 10h.01M14.5 10h.01M5.5 14.5h.01M10 14.5h.01M14.5 14.5h.01",
+  grid: "M3 3h14v14H3zM3 7.7h14M3 12.3h14M7.7 3v14M12.3 3v14",
+  lines: "M3 5.5h14M3 10h14M3 14.5h14",
+  plain: "M3.5 3.5h13v13h-13z",
 } as const;
 
 export function BoardIcon({ name, size = 16 }: { name: keyof typeof PATHS; size?: number }) {

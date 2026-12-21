@@ -24,7 +24,17 @@
 .bd-return:hover { box-shadow: 0 0 0 1.5px var(--color-ink), 0 1px 2px rgb(29 35 80 / 0.06); }
 
 .bd-scroll { position: relative; flex: 1; min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; padding: 0 24px; scrollbar-gutter: stable; }
-.bd-sheet { position: relative; margin: 0 auto 24px; border-radius: var(--radius-card); background: var(--color-card); box-shadow: 0 0 0 1px rgb(29 35 80 / 0.07), 0 2px 10px rgb(29 35 80 / 0.06); }
+/* Not plain white: a breath of his purple (user, Dec 20: "another default color other than white, just a little bit"). */
+.bd-sheet { position: relative; margin: 0 auto 24px; border-radius: var(--radius-card); background: color-mix(in srgb, var(--color-companion) 5%, var(--color-card)); box-shadow: 0 0 0 1px rgb(29 35 80 / 0.07), 0 2px 10px rgb(29 35 80 / 0.06); }
+/* The paper, laid from the canvas's own corner so that its lines and dots fall on the board's rows: dots half a row apart, a
+   grid of whole rows, ruled lines a row apart, or none. */
+.bd-sheet[data-paper="dots"] { background-image: radial-gradient(circle, rgb(29 35 80 / 0.2) 1px, transparent 1.6px);
+  background-size: calc(var(--row) / 2) calc(var(--row) / 2); background-position: calc(var(--ox) - var(--row) / 4) calc(var(--oy) - var(--row) / 4); }
+.bd-sheet[data-paper="grid"] { background-image: linear-gradient(to right, rgb(29 35 80 / 0.07) 1px, transparent 1px), linear-gradient(to bottom, rgb(29 35 80 / 0.07) 1px, transparent 1px);
+  background-size: var(--row) var(--row); background-position: var(--ox) var(--oy); }
+.bd-sheet[data-paper="lines"] { background-image: linear-gradient(to bottom, rgb(29 35 80 / 0.09) 1px, transparent 1px);
+  background-size: 100% var(--row); background-position: 0 var(--oy); }
+.bd-icon { padding: 0 8px !important; }
 .bd-canvas { position: absolute; left: 0; top: 0; transform-origin: 0 0; --px: calc(1px / var(--s)); }
 .bd-canvas:focus { outline: none; }
 

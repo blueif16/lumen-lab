@@ -67,7 +67,8 @@ async function round(n: number): Promise<string> {
     throw new Error("he never finished his turn");
   };
   const ask = async (text: string) => {
-    await page.click("[data-board-input]");
+    await page.click("[data-board-guide]");
+    await page.waitForSelector("[data-board-options] textarea");
     await page.keyboard.insertText(text);
     const at = await now();
     await page.keyboard.press("Enter");

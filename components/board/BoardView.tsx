@@ -16,7 +16,7 @@
 // - Things in `early` (widgets built ahead of his voice) are on the board unplaced: drawn unseen, as anything is while it is
 //   measured, in nobody's way, with their frame already running. Once they leave `early` they are placed like anything new.
 import {
-  useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState,
+  useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore,
   type KeyboardEvent, type PointerEvent, type ReactNode, type Ref,
 } from "react";
 import { boardRows, bottom, makeRoom, rectPx, resizeRect, resolvePlace, rowsFor, settle, snap, type Placed } from "@/lib/board/place";
@@ -127,7 +127,29 @@ const thingOf = (target: EventTarget | null) => (target instanceof Element ? tar
 const ARROWS: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
 const SCROLL_KEYS = new Set(["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "]);
 
+/** The board's paper, the student's choice for every board, kept in this browser (user, Dec 20: "more like a canvas"). */
+const PAPERS = ["dots", "grid", "lines", "plain"] as const;
+type Paper = (typeof PAPERS)[number];
+const PAPER_KEY = "learnease.boardPaper";
+const paperListeners = new Set<() => void>();
+function readPaper(): Paper {
+  try {
+    const kept = localStorage.getItem(PAPER_KEY);
+    return PAPERS.find((p) => p === kept) ?? "dots";
+  } catch {
+    return "dots";
+  }
+}
+function usePaper(): [Paper, (p: Paper) => void] {
+  const paper = useSyncExternalStore((f) => { paperListeners.add(f); return () => paperListeners.delete(f); }, readPaper, () => "dots" as Paper);
+  return [paper, (p) => {
+    try { localStorage.setItem(PAPER_KEY, p); } catch { /* a browser that keeps nothing: it lasts until the page closes */ }
+    for (const f of paperListeners) f();
+  }];
+}
+
 export function BoardView(props: BoardViewProps) {
+  const [paper, setPaper] = usePaper();
   const { board, things, layout, slide, speaking = null, pointing = null, tokens, arriving, focus = null, early, widgets = null, ref } = props;
   const scroller = useRef<HTMLDivElement>(null);
   const sheet = useRef<HTMLDivElement>(null);
@@ -622,7 +644,14 @@ export function BoardView(props: BoardViewProps) {
       </section>
       <section className="bd-pane" aria-label={board.title}>
         <header className="bd-bar">
-          <h2 className="bd-title"><small>{words.board}</small>{board.title}</h2>
+          <h2 className="bd-title">{board.title}</h2>
+          <div className="bd-switch" role="group" aria-label={words.paper}>
+            {PAPERS.map((p) => (
+              <button key={p} type="button" data-paper-option={p} aria-pressed={paper === p} aria-label={words.papers[p]} title={words.papers[p]} className="bd-icon" onClick={() => setPaper(p)}>
+                <BoardIcon name={p} />
+              </button>
+            ))}
+          </div>
           <div className="bd-switch" role="group" aria-label={words.layouts}>
             {(["full", "half"] as const).map((l) => (
               <button key={l} type="button" aria-pressed={layout === l} onClick={() => { if (layout !== l) api.press(l); }}>
@@ -636,7 +665,9 @@ export function BoardView(props: BoardViewProps) {
         </header>
         <div ref={scroller} className="bd-scroll">
           {scale > 0 && (
-            <div ref={sheet} className="bd-sheet" style={{ width: (BOARD_WIDTH_PX + 2 * PAD.x) * scale, height: (PAD.top + rows * ROW_PX + PAD.bottom) * scale }}>
+            <div ref={sheet} className="bd-sheet" data-paper={paper}
+              style={{ width: (BOARD_WIDTH_PX + 2 * PAD.x) * scale, height: (PAD.top + rows * ROW_PX + PAD.bottom) * scale,
+                ["--row" as string]: `${ROW_PX * scale}px`, ["--ox" as string]: `${PAD.x * scale}px`, ["--oy" as string]: `${PAD.top * scale}px` }}>
               <div className="bd-canvas" data-dragging={drag ? "" : undefined}
                 style={{ width: BOARD_WIDTH_PX, height: rows * ROW_PX, ["--col" as string]: `${COLUMN_PX}px`, transform: `translate(${PAD.x * scale}px, ${PAD.top * scale}px) scale(${scale})`, ["--s" as string]: scale }}
                 onPointerDown={api.touch} onPointerUp={api.released}>

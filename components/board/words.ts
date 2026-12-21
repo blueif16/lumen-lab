@@ -3,9 +3,10 @@ import type { WidgetKind } from "@/lib/board/types";
 
 // COPY: the board's buttons and its quiet states.
 export const words = {
-  board: "Board",
   back: "Back to the slide",
   layouts: "How the board is shown",
+  paper: "The board's paper",
+  papers: { dots: "Dots", grid: "Grid", lines: "Lines", plain: "Plain" },
   full: "Full board",
   half: "Side by side",
   newest: "New on the board",

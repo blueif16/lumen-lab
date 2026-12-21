@@ -36,14 +36,16 @@ interface Props {
   onArrow?: (to: "next" | "back") => void;
   /** Where the keyboard goes when the box closes and what opened it is gone. */
   home: RefObject<HTMLElement | null>;
+  /** Its own words for the empty box, where the usual ones don't fit (the board). */
+  placeholder?: string;
 }
 
-export function AskBox({ selection, draft, voice, off = [], onDraft, onAsk, onArrow, home }: Props) {
+export function AskBox({ selection, draft, voice, off = [], onDraft, onAsk, onArrow, home, placeholder: own }: Props) {
   const form = useRef<HTMLFormElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const typed = draft.trim();
   const listening = useTalk(voice, (s) => s.on);
-  const placeholder = !selection ? words.yourWords : { slide: copy.ask.placeholderSlide, drawing: copy.ask.placeholderDrawing, region: copy.ask.placeholder, text: copy.ask.placeholder }[selection.kind];
+  const placeholder = !selection ? own ?? words.yourWords : { slide: copy.ask.placeholderSlide, drawing: copy.ask.placeholderDrawing, region: copy.ask.placeholder, text: copy.ask.placeholder }[selection.kind];
 
   useLayoutEffect(() => {
     const opener = document.activeElement;
