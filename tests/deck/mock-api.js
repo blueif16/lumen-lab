@@ -9,6 +9,8 @@
 //             (the slide it makes throws when it's shown), "repair" (a repair is refused)
 //   game      slide 3.a is this game: { title, template, html }
 //   keep      lessons, places and settings survive a reload
+//   course    a real course instead of the sample one: the URL of a file made by scripts/showcase-course.ts. Its slides, the
+//             lessons and the game the model made for them, and its answers are replayed as they were recorded.
 (() => {
   const real = window.fetch.bind(window);
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -83,6 +85,32 @@
     state.asks.push({ ...state.asks[1], eventId: "e6", nodeId: "n3", question: "can I try it myself?", createdAt: 970 });
   }
 
+  /* ---------- a recorded course ---------- */
+
+  let heart = null;
+  const recorded = opts.course ? real(opts.course).then((r) => r.json()).then(useCourse) : null;
+  function useCourse(file) {
+    heart = JSON.parse(JSON.stringify(file).replace(/blob:showcase\/(\d+)/g, (_, i) => file.blobs[i]));
+    const { game } = heart;
+    Object.assign(state, { courseId: heart.id, courseTitle: heart.title, tokens: heart.tokens,
+      nodes: [...heart.slides.map((s, i) => trunk(i + 1, s.title, s.html)),
+        branch("game", game.parentId, game.label, 1, game.title, { template: game.template, html: game.html, eventId: "e6", status: "ready" })],
+      asks: [{ eventId: "e6", nodeId: game.parentId, source: "popover", preset: null, question: game.question, selection: { kind: "slide", bbox: null, text: "" }, createdAt: 970 }] });
+  }
+  /** Games where something was put in the wrong place. */
+  const missed = new Set();
+  // A recorded step, pointing at the same things on the slide as it's shown now: the same kind and the same words.
+  const plainText = (text) => text.replace(/\s+/g, " ").trim().toLowerCase();
+  function fit(step, targets) {
+    const off = (t, a) => Math.abs(t.bbox[0] - a.bbox[0]) + Math.abs(t.bbox[1] - a.bbox[1]);
+    const now = new Map(step.anchors.map((a) => [a.n, targets.filter((t) => t.kind === a.kind && plainText(t.text) === plainText(a.text)).sort((x, y) => off(x, a) - off(y, a))[0] ?? null]));
+    const n = (k) => (k === null || k === undefined ? null : now.get(k)?.n ?? null);
+    const [at, check] = [n(step.at), step.check && n(step.check.n) !== null ? { ...step.check, n: n(step.check.n) } : null];
+    const act = step.act?.type === "draw" ? { ...step.act, marks: step.act.marks.map((m) => ({ ...m, at: n(m.at), to: n(m.to) })) } : step.act;
+    return { ...step, at, to: n(step.to), move: at === null ? "none" : step.move, check, pace: step.check && !check ? "press" : step.pace,
+      anchors: [...now.values()].filter(Boolean), ...(act && { act }) };
+  }
+
   /* ---------- teaching ---------- */
 
   const kept = opts.keep ? JSON.parse(sessionStorage.getItem("mock") ?? "{}") : {};
@@ -126,10 +154,18 @@
   async function lesson({ nodeId, targets, reason }) {
     const node = state.nodes.find((n) => n.id === nodeId);
     if (how(nodeId) === "missing") return json({ error: "x" }, 404);
-    const script = node.template?.startsWith("game_") || node.template === "pop_quiz" ? GAME
-      : SCRIPTS[nodeId] ?? [[`This slide is about one thing: ${node.title}.`, "ring", node.title], ["Take your time with it.", "none", null, { face: "pleased" }]];
+    const rec = heart?.lessons[nodeId];
+    const script = rec ?? (node.template?.startsWith("game_") || node.template === "pop_quiz" ? GAME
+      : SCRIPTS[nodeId] ?? [[`This slide is about one thing: ${node.title}.`, "ring", node.title], ["Take your time with it.", "none", null, { face: "pleased" }]]);
     return sse(async (send, broken) => {
       let mine = state.lessons.find((l) => l.nodeId === nodeId && !l.aside);
+      // The lesson the model wrote after the game was played without a mistake. There is none for a game with mistakes.
+      if (reason === "played" && mine && heart) {
+        await wait(600 * opts.pace);
+        if (nodeId === "game" && heart.game.played && !missed.has(nodeId)) Object.assign(mine, { version: mine.version + 1, steps: heart.game.played.map((s) => fit(s, targets)) });
+        keep();
+        return send({ type: "lesson.ready", lesson: copyOf(mine) });
+      }
       if (reason === "played" && mine) {
         await wait(600 * opts.pace);
         mine.version++;
@@ -147,7 +183,7 @@
       for (const [i, line] of script.entries()) {
         if (i) await wait(250 * opts.pace);
         if (how(nodeId) === "broken" && i === 2) return broken();
-        const step = stepFrom(line, i, targets);
+        const step = rec ? fit(line, targets) : stepFrom(line, i, targets);
         mine.steps.push(step);
         send({ type: "lesson.step", lessonId: mine.id, step });
       }
@@ -206,7 +242,62 @@
         { label: "Take me through it", question: "Explain it in steps.", format: null }, { label: "Draw it", question: "Draw this for me.", format: "drawing" }, { label: "Test me", question: "Ask me something, as a test.", format: null }] } }]] },
     { words: [""], steps: [["It's how steep the curve is at that point.", "ring", "@", { face: "pleased" }]] }, // short: everything else
   ];
+  // The words he says when nothing was recorded for a question. Written for the demo, not by the model.
+  const UNRECORDED = ["There's no model behind this demo, so I can only play answers I recorded earlier. Here's what I can answer on this slide.",
+    "There's no model behind this demo, so I can only play answers I recorded earlier, and I have none for this slide."];
+  /** In the same place: as in findTarget (lib/lesson/loop.ts). */
+  const sameSpot = (a, b) => {
+    const size = ([x0, y0, x1, y1]) => (x1 - x0) * (y1 - y0);
+    const both = Math.max(0, Math.min(a[2], b[2]) - Math.max(a[0], b[0])) * Math.max(0, Math.min(a[3], b[3]) - Math.max(a[1], b[1]));
+    return both > 0 && both >= Math.min(size(a), size(b)) * 0.5 && both >= Math.max(size(a), size(b)) * 0.2;
+  };
+  /** The answer recorded for the same question on the same slide, or for a drop on the same thing. Else he says what he has. */
+  function askRecorded(body, eventId) {
+    const pace = (ms) => wait(ms * opts.pace);
+    const targets = body.targets ?? [];
+    const here = heart.answers.filter((a) => a.on === body.nodeId);
+    const asked = plainText(body.question ?? "");
+    const found = body.source === "drop"
+      ? here.find((a) => a.bbox && body.selection.bbox && sameSpot(a.bbox, body.selection.bbox))
+      : here.find((a) => a.question && (plainText(a.question) === asked || a.words.some((all) => all.every((w) => asked.includes(w)))));
+    const questions = here.filter((a) => a.question);
+    const steps = found ? found.steps.map((s) => fit(s, targets)) : [{
+      say: UNRECORDED[questions.length ? 0 : 1], move: "none", at: null, to: null, face: "attentive", pace: "press", check: null, detour: false, anchors: [],
+      ...(questions.length && { act: { type: "offer", options: questions.map((a) => ({ label: a.question, question: a.question, format: null })) } }),
+    }];
+    return sse(async (send) => {
+      send({ type: "accepted", eventId });
+      await pace(900);
+      const mine = { id: `l-${eventId}`, nodeId: body.nodeId, aside: { eventId, after: body.lesson?.stepId ?? null }, version: 1, status: "writing", steps: [] };
+      state.lessons.push(mine);
+      const answer = { id: `a${eventId}`, nodeId: body.nodeId, eventId, source: body.source, preset: body.preset, question: body.question, selection: body.selection, text: "", status: "streaming", createdAt: Date.now(), promotedNodeId: null };
+      state.nodes.find((n) => n.id === body.nodeId).answers.push(answer);
+      for (const [i, s] of steps.entries()) {
+        if (i) await pace(500);
+        const step = { ...s, id: `${mine.id}.${i + 1}` };
+        mine.steps.push(step);
+        if (!i) send({ type: "lesson.started", lesson: copyOf({ ...mine, steps: [] }) });
+        send({ type: "lesson.step", lessonId: mine.id, step });
+        if (!i) send({ type: "answer.started", answer: { ...answer } });
+        answer.text += `${i ? "\n\n" : ""}${step.say}`;
+        send({ type: "answer.delta", answerId: answer.id, text: `${i ? "\n\n" : ""}${step.say}` });
+      }
+      mine.status = answer.status = "ready";
+      send({ type: "lesson.ready", lesson: copyOf(mine) });
+      send({ type: "answer.done", answer: { ...answer } });
+      // The slide's own lesson as the model wrote it again after this question, when it was asked at the same step.
+      const own = state.lessons.find((l) => l.nodeId === body.nodeId && !l.aside);
+      if (found?.then && own?.status === "ready" && mine.aside.after === found.then.after) {
+        Object.assign(own, { version: own.version + 1, steps: found.then.steps.map((s) => fit(s, targets)) });
+        send({ type: "lesson.changed", lesson: copyOf(own), after: found.then.after });
+      }
+      keep();
+      send({ type: "done", eventId });
+    });
+  }
+
   function askAside(body, eventId) {
+    if (heart) return askRecorded(body, eventId);
     const pace = (ms) => wait(ms * opts.pace);
     const about = body.source === "drop" ? "(dropped)" : `${body.question ?? ""} ${body.preset ?? ""} ${body.format ?? ""}`.toLowerCase();
     const sample = SAMPLES.find((x) => x.words.some((w) => about.includes(w)));
@@ -294,9 +385,11 @@
     if (!/^\/api\/(prefs$|(sessions|nodes|answers)\/)/.test(url)) return real(input, init);
     const body = init?.body ? JSON.parse(init.body) : null;
     window.__calls.push({ url, body });
+    if (recorded) await recorded;
     if (url.endsWith("/tree")) return json(state);
     if (url === "/api/prefs") { state.prefs = body ?? state.prefs; keep(); return json(state.prefs); }
     if (url.endsWith("/trail")) {
+      for (const e of body.events ?? []) if (e.type === "played" && !e.play.right) missed.add(e.nodeId);
       if (body.place) state.places = [...state.places.filter((p) => p.nodeId !== body.place.nodeId), body.place];
       keep();
       return new Response(null, { status: 204 });
