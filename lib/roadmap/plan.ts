@@ -3,7 +3,7 @@
 import { z } from "zod";
 import { copy } from "../copy";
 import { callModel } from "../fireworks";
-import { BRIEF_SYSTEM, briefUser, MAP_TEMPLATES, PLAN_SYSTEM, planUser } from "../prompts/maps";
+import { BRIEF_SYSTEM, briefUser, MAP_TEMPLATES, planSystem, planUser } from "../prompts/maps";
 import type { Article, MapBrief, Section } from "./records";
 
 /** Says what went wrong in words the student can read (lib/copy.ts), and what for the log. */
@@ -144,9 +144,10 @@ export function toPlan(p: RawPlan, articles: Article[]): Plan {
   };
 }
 
-export async function makePlan(opts: { topic: string; brief: MapBrief; articles: Article[]; firstUnit: string[] | null; affinityKey: string; signal?: AbortSignal }): Promise<Plan> {
+/** `learning`: how the student likes to learn, when the course is theirs alone (courseLearning in lib/prefs.ts). */
+export async function makePlan(opts: { topic: string; brief: MapBrief; articles: Article[]; firstUnit: string[] | null; affinityKey: string; learning?: string; signal?: AbortSignal }): Promise<Plan> {
   const raw = await askJson({
-    system: PLAN_SYSTEM, user: planUser(opts.topic, opts.brief, opts.articles, opts.firstUnit), schema: planSchema,
+    system: planSystem(opts.learning), user: planUser(opts.topic, opts.brief, opts.articles, opts.firstUnit), schema: planSchema,
     check: (p) => checkPlan(p, opts.articles.length, opts.firstUnit), affinityKey: opts.affinityKey, nodeKey: "plan", signal: opts.signal,
   });
   return toPlan(raw, opts.articles);

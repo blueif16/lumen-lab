@@ -1,11 +1,13 @@
-// The student's switches: teaching on or off, and the formats they don't want. Also how their companion looks, and how they
-// want to be taught in their own words, with what he remembered about them. One set for each person (docs/design/accounts.md).
+// The student's switches: teaching on or off, and the formats they don't want. Also how their companion looks, how they like
+// to learn (lib/learning.ts), and how they want to be taught in their own words, with what he remembered about them. One set
+// for each person (docs/design/accounts.md, docs/design/prefs.md).
 //
 // `owner` is the person's id. null is the install's own set from before accounts, which is also what everyone has until the
 // first account signs up and takes it; scripts and tests use it too.
 import { asc, eq, isNull } from "drizzle-orm";
 import { hasAccounts, type OwnerId } from "./account/owner";
-import { db, prefs, sessions } from "./db";
+import { courses, db, prefs, sessions } from "./db";
+import { learningBlock, readLearning } from "./learning";
 import { DEFAULT_PREFS, FORMATS, mascotLookSchema, prefsSchema, type Prefs } from "./types";
 
 type Row = typeof prefs.$inferSelect;
@@ -20,19 +22,38 @@ const rowOf = (owner: OwnerId): Row | undefined => (owner ? ownRow(owner) ?? (ha
 function read(row: Row | undefined): Prefs {
   if (!row) return DEFAULT_PREFS;
   const look = mascotLookSchema.safeParse(row.look).data;
-  return { teaching: row.teaching, off: FORMATS.filter((f) => row.off.includes(f)), ...(look && { look }), ...(row.wishes && { wishes: row.wishes }) };
+  return {
+    teaching: row.teaching, off: FORMATS.filter((f) => row.off.includes(f)), ...(look && { look }),
+    ...(row.learning !== null && { learning: readLearning(row.learning) }), ...(row.wishes && { wishes: row.wishes }),
+  };
 }
 
 export const getPrefs = (owner: OwnerId = null): Prefs => read(rowOf(owner));
+
+/** What he reads about how this person likes to learn, at the start of every prompt in their study sessions. */
+export const learningOf = (owner: OwnerId): string => learningBlock(getPrefs(owner));
+
+/**
+ * The same for the prompts that make a course's own slides and plan: its owner's, when the course is theirs alone. A course
+ * from the library, or one of the install's own, is the same for everyone, so nobody's settings shape it.
+ */
+export function courseLearning(courseId: string): string {
+  const course = db.select({ ownerId: courses.ownerId, catalog: courses.catalog }).from(courses).where(eq(courses.id, courseId)).get();
+  return course?.ownerId && !course.catalog ? learningBlock(getPrefs(course.ownerId), "course") : "";
+}
 
 /** Whose settings count in a study session: its owner's. */
 export const ownerOfSession = (sessionId: string): OwnerId =>
   db.select({ owner: sessions.ownerId }).from(sessions).where(eq(sessions.id, sessionId)).get()?.owner ?? null;
 
-/** Without `wishes`, they stay as they are: a page that only flips a switch must not lose what was remembered. "" clears them. */
+/**
+ * Without `wishes`, they stay as they are: a page that only flips a switch must not lose what was remembered. "" clears them.
+ * Without `learning`, it stays as it is too.
+ */
 export function savePrefs(next: Prefs, owner: OwnerId = null): Prefs {
-  const { teaching, off, look, wishes = getPrefs(owner).wishes } = next;
-  const set = { teaching, off, look: look ?? null, wishes: wishes?.trim() || null };
+  const before = getPrefs(owner);
+  const { teaching, off, look, wishes = before.wishes, learning = before.learning } = next;
+  const set = { teaching, off, look: look ?? null, wishes: wishes?.trim() || null, learning: learning ? readLearning(learning) : null };
   const row = rowOf(owner);
   if (row) db.update(prefs).set(set).where(eq(prefs.id, row.id)).run();
   else db.insert(prefs).values({ ...set, ownerId: owner }).run();
@@ -74,7 +95,7 @@ export function unremember(text: string, owner: OwnerId = null) {
 /**
  * When a guest signs in, or the first account takes the install's own settings. If `to` has none, `from`'s become theirs.
  * If both have some, `to`'s switches and look stay, and the lines of `from`'s wishes that `to` doesn't have are added where
- * there's room. Says what happened.
+ * there's room. How `to` likes to learn stays too, and is `from`'s if `to` never set it. Says what happened.
  */
 export function movePrefs(from: OwnerId, to: string): "none" | "moved" | "merged" {
   const source = from ? ownRow(from) : installRow();
@@ -86,7 +107,7 @@ export function movePrefs(from: OwnerId, to: string): "none" | "moved" | "merged
   }
   const have = new Set(target.wishes?.split("\n") ?? []);
   const wishes = withLines(target.wishes ?? undefined, (source.wishes?.split("\n") ?? []).filter((l) => l.trim() && !have.has(l)));
-  db.update(prefs).set({ wishes: wishes.trim() || null }).where(eq(prefs.id, target.id)).run();
+  db.update(prefs).set({ wishes: wishes.trim() || null, learning: target.learning ?? source.learning }).where(eq(prefs.id, target.id)).run();
   db.delete(prefs).where(eq(prefs.id, source.id)).run();
   return "merged";
 }

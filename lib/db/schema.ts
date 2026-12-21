@@ -1,5 +1,6 @@
 import { index, integer, primaryKey, real, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
 import type { Avatar } from "../account/types";
+import type { Learning } from "../learning";
 import type {
   AskEvent, CallRole, Digest, Format, Lesson, LessonStep, MascotLook, PackJson, Plan, Preset, Selection, Shape, SlideStatus, SourceKind, TemplateName,
   EventTimings, TrailEvent,
@@ -158,6 +159,8 @@ export const prefs = sqliteTable(
     off: text("off", { mode: "json" }).$type<Format[]>().notNull().default([]),
     look: text("look", { mode: "json" }).$type<MascotLook>(),
     wishes: text("wishes"),
+    /** How they like to learn (lib/learning.ts). null until they set it. */
+    learning: text("learning", { mode: "json" }).$type<Learning>(),
     /** Whose settings (users.id). null: the install's own, from before accounts (id 1), which the first account takes. */
     ownerId: text("owner_id"),
   },

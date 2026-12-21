@@ -1,6 +1,7 @@
-// Assembles the system prompt: P0 (p0.md) + P1 (the course pack) + P2 (the session path).
+// Assembles the system prompt: P0 (p0.md) + P1 (the course pack) + how this student likes to learn + P2 (the session path).
 // The same state must always give the same bytes, or Fireworks can't reuse its prompt cache. So: no dates,
 // no ids, fixed key order in JSON, and P2 only ever grows at the end.
+// How they like to learn is the person's, so it comes after the pack: everyone who studies the same course shares P0 and P1.
 import fs from "node:fs";
 import path from "node:path";
 import { getPack } from "../ingest/pack";
@@ -12,15 +13,17 @@ let p0: string | undefined;
 export const getP0 = () =>
   (p0 ??= fs.readFileSync(path.join(process.cwd(), "lib/prompts/p0.md"), "utf8").trim());
 
-/** Pure, so tests can build it twice and compare. `packMarkdown` goes in untouched. */
-export const assembleSystem = (packMarkdown: string, p2: string) =>
-  `${getP0()}\n\n# Course pack\n\n${packMarkdown}\n\n# Session path\n\n${p2}`;
+/** Pure, so tests can build it twice and compare. `packMarkdown` goes in untouched. `learning` is learningBlock's, or "". */
+export const assembleSystem = (packMarkdown: string, p2: string, learning = "") =>
+  `${getP0()}\n\n# Course pack\n\n${packMarkdown}${learning && `\n\n${learning}`}\n\n# Session path\n\n${p2}`;
 
 export interface PromptState {
   sessionId: string;
   courseId: string;
   packVersion: number;
   p2: string;
+  /** How the session's owner likes to learn: learningBlock (lib/learning.ts), read again for every call. "" or missing: nothing set. */
+  learning?: string;
 }
 
 // One string per session, replaced when its state moves on.
@@ -29,7 +32,7 @@ const built = new Map<string, { state: PromptState; system: string }>();
 
 export function buildSystem(state: PromptState): string {
   const hit = built.get(state.sessionId);
-  if (hit && hit.state.courseId === state.courseId && hit.state.packVersion === state.packVersion) {
+  if (hit && hit.state.courseId === state.courseId && hit.state.packVersion === state.packVersion && (hit.state.learning ?? "") === (state.learning ?? "")) {
     if (hit.state.p2 === state.p2) return hit.system;
     if (state.p2.startsWith(hit.state.p2)) {
       const system = hit.system + state.p2.slice(hit.state.p2.length);
@@ -39,7 +42,7 @@ export function buildSystem(state: PromptState): string {
   }
   const pack = getPack(state.courseId, state.packVersion);
   if (!pack) throw new Error(`No course pack ${state.courseId} v${state.packVersion}`);
-  const system = assembleSystem(pack.markdown, state.p2);
+  const system = assembleSystem(pack.markdown, state.p2, state.learning);
   built.delete(state.sessionId);
   built.set(state.sessionId, { state, system });
   if (built.size > KEEP) built.delete(built.keys().next().value!);
