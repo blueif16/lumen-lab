@@ -1,0 +1,34 @@
+{
+  "kind": "lab",
+  "title": "The parts of a street lantern",
+  "data": {
+    "stage": "3d",
+    "assets": [
+      "lantern"
+    ],
+    "controls": [
+      {
+        "type": "slider",
+        "id": "open",
+        "label": "Cut away",
+        "min": 0,
+        "max": 100,
+        "step": 1,
+        "value": 0,
+        "unit": "%"
+      },
+      {
+        "type": "button",
+        "id": "side",
+        "label": "Turn to its side"
+      }
+    ],
+    "readouts": [
+      {
+        "id": "picked",
+        "label": "Tapped"
+      }
+    ],
+    "script": "const lantern = model('lantern', { floor: true, size: 2.4 });\nfor (const name of lantern.points) label(name, part(name).label, { size: 'small' });\nconst slice = cut(lantern, { normal: 'z' });\nlet picked = null;\ntap((p) => {\n  if (picked) picked.glow(false);\n  picked = p;\n  p.glow(true);\n  show('picked', p.label);\n});\non('side', (n) => view(n % 2 ? 'right' : 'front'));\ndraw((v) => { slice.depth = v.open / 100; });\nview('front');"
+  }
+}

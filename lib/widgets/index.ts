@@ -6,8 +6,10 @@ import { widgetSpecSchema, type WidgetSpec } from "../board/types";
 import { DATA_SCHEMAS } from "./schemas";
 
 export { WIDGET_KIT_MD } from "./guide";
+export { assetListMd, LAB_3D_MD } from "./guide3d";
 export { DATA_SCHEMAS, LIMITS } from "./schemas";
 export type { FlashcardsData, LabControl, LabData, QuizData } from "./schemas";
+export type { Lab3dData } from "./lab3d";
 
 export type WidgetCheck = { ok: true; spec: WidgetSpec } | { ok: false; issues: string[] };
 

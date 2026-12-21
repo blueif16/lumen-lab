@@ -1,0 +1,8 @@
+{
+  "kind": "lab",
+  "title": "A 3D lab whose script breaks",
+  "data": {
+    "stage": "3d",
+    "script": "const block = box(1, { color: 'primary' });\nconst sizes = undefined; // the mistake: this was meant to be a list\nblock.scale.y = sizes.length;\nview('front');"
+  }
+}

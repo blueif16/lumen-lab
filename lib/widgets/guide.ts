@@ -53,6 +53,7 @@ The kit, inside the script:
 - \`o\` is optional: \`color\` ('primary', 'accent', 'ink' or 'muted'), \`width\` (of a line, 2.5), \`dash: true\`, \`fill\` (a colour: for circle, rect, path, and under a plot), \`opacity\`, \`size\` (of dots and text, 1 is normal), \`label\` (the name of a point or a plot, placed by the kit), \`align\` ('left', 'center', 'right') and \`dx\`, \`dy\` (to move text, in letter heights).
 - \`deg(radians)\`, \`rad(degrees)\`, \`clamp(x, lo, hi)\`, \`lerp(a, b, k)\`, and all of \`Math\`.
 - There is no setTimeout, requestAnimationFrame, fetch or HTML: the kit runs the page. If the script throws or draws nothing, they see that the lab failed, and you are told the error.
+- A lab can also be 3D, \`"stage": "3d"\`: a scene they turn, open up and tap, from shapes or our models. It is longer to write, so it is always a job, and the job is given the 3D kit.
 
 \`\`\`json
 {"kind": "lab", "title": "Rowing across a river", "data": {

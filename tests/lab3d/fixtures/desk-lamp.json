@@ -1,0 +1,37 @@
+{
+  "kind": "lab",
+  "title": "A desk lamp's two joints",
+  "data": {
+    "stage": "3d",
+    "controls": [
+      {
+        "type": "slider",
+        "id": "lean",
+        "label": "Lean",
+        "min": -60,
+        "max": 60,
+        "step": 1,
+        "value": -20,
+        "unit": "°"
+      },
+      {
+        "type": "slider",
+        "id": "bend",
+        "label": "Bend",
+        "min": -120,
+        "max": 120,
+        "step": 1,
+        "value": 70,
+        "unit": "°"
+      }
+    ],
+    "readouts": [
+      {
+        "id": "height",
+        "label": "Shade height",
+        "digits": 2
+      }
+    ],
+    "script": "const base = box([0.6, 0.08, 0.6], { at: [0, 0.04, 0], round: 0.02 });\nconst shoulder = group({ at: [0, 0.08, 0] });\nrod(0.03, 0.8, { parent: shoulder });\nconst elbow = group({ parent: shoulder, at: [0, 0.8, 0] });\nrod(0.025, 0.6, { parent: elbow });\nconst shade = cone(0.16, 0.22, { parent: elbow, at: [0, 0.6, 0], turn: [0, 0, 150], color: 'accent' });\ndraw((v) => {\n  shoulder.rotation.z = rad(v.lean);\n  elbow.rotation.z = rad(v.bend);\n  show('height', shade.getWorldPosition(vec()).y);\n});\nview('front');"
+  }
+}

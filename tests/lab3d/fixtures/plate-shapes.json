@@ -1,0 +1,8 @@
+{
+  "kind": "lab",
+  "title": "The house material on simple shapes",
+  "data": {
+    "stage": "3d",
+    "script": "ball(0.5, { at: [-1.2, 0, 0] });\nball(0.5, { at: [0, 0, 0], color: 'primary' });\nbox([0.8, 0.8, 0.8], { at: [1.2, 0, 0], round: 0.08, color: '#b5523b' });\nview('front');"
+  }
+}

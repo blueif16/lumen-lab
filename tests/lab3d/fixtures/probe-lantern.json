@@ -1,0 +1,35 @@
+{
+  "kind": "lab",
+  "title": "Probe: where things are on the lantern",
+  "data": {
+    "stage": "3d",
+    "assets": [
+      "lantern"
+    ],
+    "controls": [
+      {
+        "type": "button",
+        "id": "side",
+        "label": "Next side"
+      }
+    ],
+    "readouts": [
+      {
+        "id": "x",
+        "label": "x",
+        "digits": 4
+      },
+      {
+        "id": "y",
+        "label": "y",
+        "digits": 4
+      },
+      {
+        "id": "z",
+        "label": "z",
+        "digits": 4
+      }
+    ],
+    "script": "const s = model('lantern');\nconst inner = s.children[0].children[0];\npart('whole', s);\nlet marker = ball(0.02, { material: 'glow', color: 'accent' });\ntap((p, at) => {\n  const q = inner.worldToLocal(at.clone());\n  show('x', q.x); show('y', q.y); show('z', q.z);\n  marker.position.copy(at);\n});\non('side', (k) => view(['front', 'left', 'right', 'back', 'top', 'bottom'][k % 6]));\nview('front');\ndraw(() => {});"
+  }
+}

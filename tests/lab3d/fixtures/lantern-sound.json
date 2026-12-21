@@ -1,0 +1,30 @@
+{
+  "kind": "lab",
+  "title": "Tap a part of the lantern to hear it",
+  "data": {
+    "stage": "3d",
+    "assets": [
+      "lantern",
+      "heartbeat"
+    ],
+    "controls": [
+      {
+        "type": "slider",
+        "id": "open",
+        "label": "Cut away",
+        "min": 0,
+        "max": 100,
+        "step": 1,
+        "value": 0,
+        "unit": "%"
+      }
+    ],
+    "readouts": [
+      {
+        "id": "picked",
+        "label": "Tapped"
+      }
+    ],
+    "script": "const lamp = model('lantern', { floor: true, size: 2.4 });\nfor (const name of lamp.points) label(name, part(name).label);\nconst slice = cut(lamp, { normal: 'z' });\nlet picked = null;\ntap((p) => {\n  if (picked) picked.glow(false);\n  picked = p;\n  p.glow(true);\n  show('picked', p.label);\n  sound('heartbeat').play({ length: 1.2 });\n});\ndraw((v) => { slice.depth = v.open / 100; });\nview('front');"
+  }
+}
