@@ -8,14 +8,13 @@ import type { MascotProps } from "./Mascot";
 const INK = "var(--color-ink)";
 const BODY = "var(--color-companion)";
 /** His voice in his own colour, a little deeper so it shows on a white slide too. */
-const VOICE = "color-mix(in oklab, var(--color-companion) 78%, var(--color-ink))";
 
 export interface LiveMascotProps extends Omit<MascotProps, "shape"> {
   shape: BodyShape;
 }
 
 export function LiveMascot({ face, speaking = false, side = "right", size = 44, shape, sentence, talking, word, level }: LiveMascotProps) {
-  const { d, shift, face: [cx, cy], apart, voice: [vx, vy, R] } = BODIES[shape];
+  const { d, shift, face: [cx, cy], apart } = BODIES[shape];
   const id = useId();
   const svg = useRef<SVGSVGElement>(null);
   const alive = useRef<Alive | null>(null);
@@ -34,7 +33,7 @@ export function LiveMascot({ face, speaking = false, side = "right", size = 44, 
     const it = animate({
       turn: all<SVGGElement>("turn")[0], look: all<SVGGElement>("look")[0] ?? null, eyes: all("eye"), brows: all("brow"), mouth: all<SVGPathElement>("mouth")[0] ?? null,
       pupils: all("pupil"), arches: all("arch"), lids: all("lid"), lows: all("low"),
-      voice: all<SVGGElement>("voice")[0], glow: all<SVGCircleElement>("glow")[0], rings: all("ring"),
+      voice: all<SVGGElement>("voice")[0], rings: all("ring"),
     }, shape, first, firstSide);
     alive.current = it;
     // One that is out of sight doesn't move: a long chat has one in many of its rows.
@@ -51,21 +50,13 @@ export function LiveMascot({ face, speaking = false, side = "right", size = 44, 
 
   return (
     <svg ref={svg} viewBox="0 0 64 64" width={size} height={size} aria-hidden data-face={face} className="block shrink-0 overflow-visible">
-      <defs>
-        <radialGradient id={`${id}glow`}>
-          <stop offset="0.6" style={{ stopColor: BODY, stopOpacity: 0.9 }} />
-          <stop offset="1" style={{ stopColor: BODY, stopOpacity: 0 }} />
-        </radialGradient>
-      </defs>
       <g transform={side === "left" ? "matrix(-1 0 0 1 64 0)" : undefined}>
         <g data-part="turn" transform={shape === "glance" ? round.turn : lines.turn}>
           <g transform={`translate(${shift[0]} ${shift[1]})`} strokeLinejoin="round">
-            {/* His voice, behind him. Hidden until he talks. */}
-            <g data-part="voice" display="none" style={{ color: VOICE }} fill="none" stroke="currentColor">
-              <circle data-part="glow" cx={vx} cy={vy} r={R} fill={`url(#${id}glow)`} stroke="none" opacity={0} />
-              {/* Two soft liquid outlines: a thin inner one with a faint fill, and a larger, softer outer one. alive.ts shapes them. */}
-              <path data-part="ring" d="" strokeWidth={0.09 * R} fill="currentColor" fillOpacity={0.1} opacity={0} />
-              <path data-part="ring" d="" strokeWidth={0.07 * R} fill="currentColor" fillOpacity={0.12} opacity={0} />
+            {/* His voice, behind him, as Freefall shows a voice: two thin circles in his own colour. Hidden until he talks. */}
+            <g data-part="voice" display="none" style={{ color: BODY }} fill="none" stroke="currentColor">
+              <path data-part="ring" d="" opacity={0} />
+              <path data-part="ring" d="" opacity={0} />
             </g>
             <path d={d} fill="none" stroke="#fff" strokeWidth={8} />
             <path d={d} fill={BODY} stroke={INK} strokeWidth={4} />
