@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>What a VLA reads and writes</title>
+<!-- One slide in the format of samples/vla-deck.html, for the short check's upload (scripts/check-deployed.ts --short). -->
+<style>
+:root{--mono:ui-monospace,"SF Mono",Menlo,Consolas,"DejaVu Sans Mono",monospace;--bg:#f5f4ef;--grid:#efeeea;--card:#fff;--border:#b4b3af;
+  --ink:#111;--muted:#7f7856;--teal:#c8dedf;--teal-edge:#5d7071;--gold:#e5c65b;--cream:#fff5e1;--green:#e3e8ad}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--bg);font-family:var(--mono);color:var(--ink);overflow:hidden}
+#deck{position:relative;width:100%;height:100%}
+#stage{position:absolute;left:50%;top:50%;width:1600px;height:900px;transform:translate(-50%,-50%)}
+.slide{position:absolute;inset:0;overflow:hidden;background-color:var(--bg);
+  background-image:linear-gradient(var(--grid) 1px,transparent 1px),linear-gradient(90deg,var(--grid) 1px,transparent 1px);background-size:24px 24px}
+.eyebrow{position:absolute;left:80px;top:46px;font-size:16px;color:var(--muted)}
+.hl{position:absolute;left:80px;top:96px;width:1440px;margin:0;font-size:40px;line-height:1.18;font-weight:700}
+.fig{position:absolute;left:80px;top:230px;width:1440px;height:470px}
+.fig text{font-family:var(--mono);font-size:22px;fill:var(--ink)}
+.fig .ln{fill:none;stroke:#444340;stroke-width:2}
+.take{position:absolute;left:80px;top:760px;width:1440px;margin:0;font-size:24px;line-height:1.4}
+</style>
+</head>
+<body>
+<main id="deck" aria-roledescription="presentation" aria-label="What a VLA reads and writes">
+<div id="stage">
+<section class="slide" id="s1" aria-label="Slide 1">
+<div class="eyebrow">01 · What a VLA reads and writes</div>
+<h2 class="hl">A VLA reads camera images, the joint state and an instruction, and writes the next joint targets</h2>
+<svg class="fig" viewBox="0 0 1440 470" role="img" aria-label="Camera images, joint state and an instruction go into the VLA, which writes a chunk of joint targets.">
+<defs><marker id="ah" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="11" markerHeight="11" orient="auto"><path d="M1.5 1.5 L8.5 5 L1.5 8.5" fill="none" stroke="#444340" stroke-width="1.6"/></marker></defs>
+<rect x="0" y="48" width="340" height="76" rx="8" fill="var(--teal)" stroke="var(--teal-edge)"/><text x="24" y="94">camera images</text>
+<rect x="0" y="197" width="340" height="76" rx="8" fill="var(--cream)" stroke="var(--border)"/><text x="24" y="243">joint state q</text>
+<rect x="0" y="346" width="340" height="76" rx="8" fill="var(--gold)" stroke="#927c31"/><text x="24" y="392">"put the cup away"</text>
+<path d="M342 86 C 420 86, 420 150, 500 150" class="ln" marker-end="url(#ah)"/>
+<path d="M342 235 L 500 235" class="ln" marker-end="url(#ah)"/>
+<path d="M342 384 C 420 384, 420 320, 500 320" class="ln" marker-end="url(#ah)"/>
+<rect x="508" y="60" width="380" height="350" fill="var(--card)" stroke="var(--ink)" stroke-width="2"/>
+<text x="540" y="140" style="font-size:56px;font-weight:700">VLA</text><text x="540" y="182">one model</text>
+<path d="M890 235 L 1040 235" class="ln" marker-end="url(#ah)"/>
+<rect x="1048" y="160" width="392" height="150" rx="8" fill="var(--green)" stroke="#4c7e4d"/><text x="1072" y="225">joint targets</text><text x="1072" y="262">for the next 50 steps</text>
+</svg>
+<p class="take">The words, the pictures and the robot's own state go in as one sequence; what comes out is where each joint should go next.</p>
+</section>
+</div>
+</main>
+</body>
+</html>

@@ -2,36 +2,53 @@
 // and seconds for each check. It works the same on a deployed site (a Vercel preview, production, Fly) and a dev server:
 // everything it looks at comes through the site itself, never its database or files.
 //
-//   pnpm tsx scripts/check-deployed.ts <base> <folder> [--dev] [--only=page,speed,player,interface,pictures,dev]
+//   pnpm tsx scripts/check-deployed.ts <base> <folder> [--short] [--dev] [--only=page,speed,player,interface,pictures,dev]
 //
-// In order:
+// --short is the one for production. Run it by hand, now and then, never from a deploy: every run spends the Hobby plan's
+// function calls, active CPU and Workflow events, and model calls. It runs the wake, the page loads, one ask on a slide, one
+// spoken question, and the upload of a one-slide HTML deck (tests/fixtures/one-slide-deck.html) until its slide is ready.
+// The upload is what runs differently on Vercel than here: serverless Chromium, the Supabase bucket and a Workflow run. The
+// summary has each check's seconds, so a run is also a set of timings. It costs a few model calls (his first line, the ask,
+// the spoken question, the slide's digest and the course's summary), a few seconds of Deepgram, one import (one Workflow
+// run, one Chromium, the slide's files in the bucket), and the function calls of the pages and of the polls (four a second
+// while it waits). No picture, no course map, no drives. Measure everything else on a dev server.
+//
+// Without --short, in order:
 //   wake:       the first answer (a site that sleeps takes a few seconds to wake);
 //   page:       each public page loads: its status, first byte and load time, no page errors, no 5xx;
 //   speed:      search; ask on a slide; talk with a pretend microphone (tests/fixtures/ask-joint-state.wav) and check the
-//               words heard became his question; upload an HTML deck until every slide is ready; plan a course map;
+//               words heard became his question; upload an HTML deck (7 slides) until every slide is ready; plan a course
+//               map (both polled every 0.25 s, so their seconds are right to a quarter of one);
 //   player:     tests/player/drive.ts, CASES=early and CASES=widget, one round each;
 //   interface:  tests/interface/drive.ts, one round (a lab with a mark: mark, now, set, call);
 //   pictures:   tests/images/drive.ts board: a made picture and a web one through a real board (one image credit).
 // Dev-only (they need /dev pages, which a deployed site doesn't serve): tests/widgets, lab3d, ui and board drives. They run
 // with --dev, and only where /dev/widgets answers; otherwise they're listed as skipped.
 //
-// It costs what a student's session costs: a few model turns, one generated picture, one upload, one course map. Each run is
-// a new guest. Logs and screenshots go to <folder>. A Vercel preview behind Deployment Protection needs
-// VERCEL_AUTOMATION_BYPASS_SECRET (tests/remote.ts). Sound: Chromium's own pretend output (PULSE_SERVER=/nonexistent).
+// It costs what a student's session costs: a few model turns, one generated picture, one upload, one course map.
+//
+// Each run makes new guests (its browser's, and each drive's), all marked with the run's label, "scripts/check-deployed
+// <start time>" (tests/remote.ts, lib/account/check.ts): `pnpm tsx scripts/guests.ts` counts them apart from real people.
+// Logs and screenshots go to <folder>. A Vercel preview behind Deployment Protection needs VERCEL_AUTOMATION_BYPASS_SECRET
+// (tests/remote.ts). Sound: Chromium's own pretend output (PULSE_SERVER=/nonexistent).
 import { spawn } from "node:child_process";
 import { createWriteStream, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { chromium, type BrowserContext, type Page, type Request } from "playwright";
-import { letIn } from "../tests/remote";
+import { chromium, type BrowserContext, type Request } from "playwright";
+import { CHECK_RUN, letIn, siteHeaders } from "../tests/remote";
 
 const args = process.argv.slice(2);
 const withDev = args.includes("--dev");
+const short = args.includes("--short");
 /** --only=speed,player: just the checks whose names start so (the wake and the summary always). */
 const only = args.find((a) => a.startsWith("--only="))?.slice(7).split(",").filter(Boolean) ?? [];
-const chosen = (name: string) => name === "wake" || !only.length || only.some((o) => name.startsWith(o));
+/** What --short runs (see the top), by the start of their names. */
+const SHORT = ["page", "speed ask", "speed talk", "speed upload one slide"];
+const chosen = (name: string) => name === "wake" ||
+  ((!short || SHORT.some((s) => name.startsWith(s))) && (!only.length || only.some((o) => name.startsWith(o))));
 const [baseArg, folderArg] = args.filter((a) => !a.startsWith("--"));
 if (!baseArg || !folderArg) {
-  console.error("usage: pnpm tsx scripts/check-deployed.ts <base> <folder> [--dev]");
+  console.error("usage: pnpm tsx scripts/check-deployed.ts <base> <folder> [--short] [--dev] [--only=...]");
   process.exit(2);
 }
 const base = baseArg.replace(/\/+$/, "");
@@ -39,6 +56,7 @@ const folder = path.resolve(folderArg);
 const ROOT = path.resolve(import.meta.dirname, "..");
 const COURSE = process.env.COURSE ?? "c_c78ejs2amrtx";
 const DECK = path.join(ROOT, "samples/vla-deck.html");
+const ONE_SLIDE = path.join(ROOT, "tests/fixtures/one-slide-deck.html");
 const VOICE = path.join(ROOT, "tests/fixtures/ask-joint-state.wav");
 process.env.PULSE_SERVER = "/nonexistent";
 mkdirSync(folder, { recursive: true });
@@ -47,6 +65,9 @@ interface Result { name: string; state: "pass" | "fail" | "skip"; seconds: numbe
 const results: Result[] = [];
 // performance.now(): the wall clock can step back under WSL (it did here: a search took -0.7 s).
 const secs = (t: number) => (performance.now() - t) / 1000;
+/** How often a wait for something to be ready asks again: its seconds are right to this. */
+const POLL_MS = 250;
+const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const s1 = (x: number) => `${x.toFixed(1)} s`;
 const firstLine = (e: unknown) => (e instanceof Error ? e.message : String(e)).split("\n")[0].slice(0, 220);
 
@@ -102,7 +123,7 @@ function drive(name: string, file: string, argv: string[], env: Record<string, s
 await check("wake", async () => {
   const t = performance.now();
   for (let i = 0; ; i++) {
-    const res = await fetch(`${base}/`, { signal: AbortSignal.timeout(30_000) }).catch((e: unknown) => e as Error);
+    const res = await fetch(`${base}/`, { headers: siteHeaders(), signal: AbortSignal.timeout(30_000) }).catch((e: unknown) => e as Error);
     if (res instanceof Response && res.status < 500) return `${res.status} after ${s1(secs(t))}`;
     if (performance.now() - t > 120_000) throw new Error(`no answer in 120 s: ${res instanceof Response ? res.status : firstLine(res)}`);
     await new Promise((r) => setTimeout(r, 2000 + i * 500));
@@ -137,8 +158,10 @@ async function watched() {
 
 /* ---------- page loads ---------- */
 
-const session = await json<{ id: string }>(await api.post(`${base}/api/sessions`, { data: { courseId: COURSE } }), "a study session of the sample course")
-  .catch((e: unknown) => { record({ name: "session", state: "fail", seconds: null, note: firstLine(e) }); return null; });
+const asking = chosen("speed ask on a slide") || chosen("speed talk with a pretend mic");
+const session = !chosen("page /learn/<session>") && !asking ? null
+  : await json<{ id: string }>(await api.post(`${base}/api/sessions`, { data: { courseId: COURSE } }), "a study session of the sample course")
+    .catch((e: unknown) => { record({ name: "session", state: "fail", seconds: null, note: firstLine(e) }); return null; });
 const PAGES = ["/", "/about", "/explore", "/explore/heart", "/search?q=heart", "/courses", `/courses/${COURSE}`, "/library", "/tour", "/showcase",
   ...(session ? [`/learn/${session.id}`] : [])];
 for (const where of PAGES) {
@@ -180,7 +203,7 @@ await check("speed search", async () => {
   return `${body.hits.length} hits in ${s1(secs(t))}, first "${body.hits[0].title}"`;
 });
 
-if (session) {
+if (session && asking) {
   const { page, errors } = await watched();
   const asks: { req: Request; body: string; failed?: string }[] = [];
   const replies = new Map<Request, Promise<string>>();
@@ -283,28 +306,31 @@ if (session) {
   });
   if (errors.length) record({ name: "speed page errors", state: "fail", seconds: null, note: errors.slice(0, 2).join(" | ") });
   await page.close();
-} else {
-  skip("speed ask on a slide", "no study session");
-  skip("speed talk with a pretend mic", "no study session");
+} else if (asking) {
+  for (const name of ["speed ask on a slide", "speed talk with a pretend mic"]) if (chosen(name)) skip(name, "no study session");
 }
 
-await check("speed upload an HTML deck", async () => {
+/** Uploads an HTML deck to a new course, as the course page does, and waits until every slide is ready. */
+const upload = (name: string, file: string, title: string) => check(name, async () => {
   const t = performance.now();
-  const course = await json<{ id: string }>(await api.post(`${base}/api/courses`, { data: { title: "Check: upload" } }), "a new course");
-  const up = await api.post(`${base}/api/courses/${course.id}/uploads`, { multipart: { files: { name: "vla-deck.html", mimeType: "text/html", buffer: readFileSync(DECK) } } });
+  const course = await json<{ id: string }>(await api.post(`${base}/api/courses`, { data: { title } }), "a new course");
+  const up = await api.post(`${base}/api/courses/${course.id}/uploads`, { multipart: { files: { name: path.basename(file), mimeType: "text/html", buffer: readFileSync(file) } } });
   const sent = (await json<{ slideIds?: string[] }>(up, "the upload")).slideIds?.length ?? 0;
+  const taken = secs(t);
   for (const end = Date.now() + 240_000; Date.now() < end;) {
     const { slides = [] } = await json<{ slides?: { status: string }[] }>(await api.get(`${base}/api/courses/${course.id}`), "the course");
     const ready = slides.filter((x) => x.status === "ready").length;
     const failed = slides.filter((x) => x.status === "failed").length;
     if (slides.length && ready + failed === slides.length) {
       must(failed === 0, `${failed} of ${slides.length} slides failed`);
-      return `${ready}/${slides.length} slides ready in ${s1(secs(t))} (sent ${sent})`;
+      return `${ready}/${slides.length} slides ready in ${s1(secs(t))} (${sent} sent, the upload answered in ${s1(taken)})`;
     }
-    await new Promise((r) => setTimeout(r, 2000));
+    await pause(POLL_MS);
   }
   throw new Error("not ready in 4 min");
 });
+if (short) await upload("speed upload one slide", ONE_SLIDE, "Check: one slide");
+else await upload("speed upload an HTML deck", DECK, "Check: upload");
 
 await check("speed plan a course map", async () => {
   const t = performance.now();
@@ -314,7 +340,7 @@ await check("speed plan a course map", async () => {
     const m = await (await api.get(`${base}/api/courses/${courseId}/map`)).json() as { status?: string; error?: string; units?: unknown[] };
     if (m.status === "ready") return `planned in ${s1(secs(t))}${m.units ? `, ${m.units.length} units` : ""}`;
     must(m.status !== "failed", `failed: ${m.error}`);
-    await new Promise((r) => setTimeout(r, 3000));
+    await pause(POLL_MS);
   }
   throw new Error("not planned in 7.5 min");
 });
@@ -330,7 +356,8 @@ await drive("pictures", "tests/images/drive.ts", [base, path.join(folder, "pictu
 /* ---------- dev-only ---------- */
 
 const DEV = [["widgets", "tests/widgets/drive.ts"], ["lab3d", "tests/lab3d/drive.ts"], ["ui", "tests/ui/drive.ts"], ["board", "tests/board/drive.ts"]] as const;
-const devServed = await fetch(`${base}/dev/widgets`, { method: "HEAD" }).then((r) => r.ok, () => false);
+const devServed = !DEV.some(([name]) => chosen(`dev ${name}`)) ? false
+  : await fetch(`${base}/dev/widgets`, { method: "HEAD", headers: siteHeaders() }).then((r) => r.ok, () => false);
 for (const [name, file] of DEV) {
   if (!chosen(`dev ${name}`)) continue;
   if (!devServed) skip(`dev ${name}`, "dev-only: this site doesn't serve /dev pages");
@@ -345,11 +372,11 @@ const count = (s: Result["state"]) => results.filter((r) => r.state === s).lengt
 const width = Math.max(...results.map((r) => r.name.length));
 const lines = [
   "",
-  `== ${base}, ${new Date().toISOString().slice(0, 16).replace("T", " ")} UTC`,
+  `== ${base}, ${new Date().toISOString().slice(0, 16).replace("T", " ")} UTC${short ? ", short" : ""}, guests marked "${CHECK_RUN}"`,
   ...results.map((r) => `${r.state.padEnd(4)} ${r.seconds == null ? "".padStart(7) : s1(r.seconds).padStart(7)}  ${r.name.padEnd(width)}  ${r.note}`),
   `${count("pass")} passed, ${count("fail")} failed, ${count("skip")} skipped, ${s1(total)} in all`,
 ];
 console.log(lines.join("\n"));
 writeFileSync(path.join(folder, "summary.txt"), lines.join("\n") + "\n");
-writeFileSync(path.join(folder, "summary.json"), JSON.stringify({ base, at: new Date().toISOString(), results }, null, 1));
+writeFileSync(path.join(folder, "summary.json"), JSON.stringify({ base, at: new Date().toISOString(), short, checkRun: CHECK_RUN, results }, null, 1));
 process.exit(count("fail") ? 1 : 0);
