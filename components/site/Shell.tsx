@@ -32,11 +32,14 @@ export function Corners({ at }: { at: Place }) {
   );
 }
 
-/** Every outside page, in Construction's colourway (app/globals.css; light everywhere, the user's decision of Dec 17). */
-export function Shell({ at, children, className }: { at: Place; children: ReactNode; className?: string }) {
+/**
+ * Every outside page, in Construction's colourway (app/globals.css; light everywhere, the user's decision of Dec 17).
+ * `corners={false}`: nothing in the corners, for the front page, which has no way around at its top (docs/design/front.md).
+ */
+export function Shell({ at, children, className, corners = true }: { at: Place; children: ReactNode; className?: string; corners?: boolean }) {
   return (
     <div className={cx("outside relative flex min-h-full flex-col", className)}>
-      <Corners at={at} />
+      {corners && <Corners at={at} />}
       <div className="flex-1">{children}</div>
       <footer className="bg-paper-deep">
         <div className="mx-auto grid max-w-[90rem] gap-8 px-5 pt-16 pb-12 sm:grid-cols-[1fr_auto] sm:items-end sm:px-10">
@@ -45,7 +48,7 @@ export function Shell({ at, children, className }: { at: Place; children: ReactN
             <p className="mt-4 max-w-md font-display text-[17px] leading-relaxed text-navy-soft">{copy.site.footer}</p>
           </div>
           <div className="flex flex-wrap gap-x-7 gap-y-2 text-[15px]">
-            <Link href="/" className="corner-link">{copy.site.nav.search}</Link>
+            <Link href="/search" className="corner-link">{copy.site.nav.search}</Link>
             <Link href="/explore" className="corner-link">{copy.site.nav.explore}</Link>
             <Link href="/courses" className="corner-link">{copy.site.nav.library}</Link>
             <Link href="/about" className="corner-link">{copy.site.nav.about}</Link>

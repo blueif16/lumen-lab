@@ -1,0 +1,165 @@
+/* The front page's first screen (docs/design/front.md). Everything here is scoped to .front, so the lesson, the board and the
+   widgets never see it. The colours are the app's own (app/globals.css), each with its meaning (docs/UI.md).
+
+   For the GSAP step that comes next: every shape, picture and the companion is its own element, and its resting place comes
+   from layout. The outer element of each ([data-front]) never gets a transform from here; the pointer's effects live on the
+   inner .f-body, so a scroll timeline can move the outer one freely. */
+
+.front {
+  /* The pointer across the first screen, 0 to 1; set by FrontTop. */
+  --mx: 0.5;
+  --my: 0.5;
+  --ease: cubic-bezier(0.2, 0.7, 0.1, 1);
+}
+/* The new type is only on the redesigned parts; the about page's sections below keep theirs until they're redesigned. */
+.front .f-stage, .front [data-front="choices"] { font-family: var(--font-front), var(--font-sans); }
+
+/* ---------- the shapes ---------- */
+
+/* The first screen's column is a container, so the shapes and the name are sized from its width: the name always spans it. */
+.front .f-top {
+  container-type: inline-size;
+  /* One unit: the height of a shape. Each row is about ten units wide; on a phone the rows wrap. Custom properties are
+     worked out where they're used, so 100cqw here is the column's width. */
+  --u: calc(100cqw / 10.6);
+  --gap: calc(var(--u) * 0.12);
+}
+.front .f-shapes { display: flex; flex-direction: column; gap: var(--gap); }
+.front .f-row { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--gap); }
+@media (width < 40rem) {
+  .front .f-top { --u: calc(100cqw / 4.6); }
+  .front .f-row { flex-wrap: wrap; row-gap: var(--gap); }
+}
+
+.front .f-shape { position: relative; flex: none; height: var(--u); width: calc(var(--u) * var(--w, 1)); }
+.front .f-body {
+  position: absolute; inset: 0;
+  border-radius: calc(var(--u) / 2);
+  background: var(--fill);
+  /* The pointer moves the shapes a little, each by its own depth, and lifts the one it's on. */
+  transform:
+    translate(calc((var(--mx) - 0.5) * var(--depth, 1) * 22px), calc((var(--my) - 0.5) * var(--depth, 1) * 12px + var(--lift, 0px)))
+    scale(var(--grow, 1));
+  transition: transform 700ms var(--ease), background-color 600ms ease, outline-color 200ms ease;
+  outline: 3px solid transparent;
+  outline-offset: 5px;
+}
+.front .f-shape:hover { --lift: calc(var(--u) * -0.06); --grow: 1.02; }
+
+/* A pill whose colour runs from one meaning into the next. The pointer slides the gradient along it. */
+.front .f-grad .f-body {
+  background:
+    radial-gradient(70% 140% at calc(var(--mx) * 100%) 0%, rgb(255 255 255 / 0.32), transparent 70%),
+    linear-gradient(90deg in oklab, var(--from) 0%, var(--from) 18%, var(--to) 82%, var(--to) 100%);
+  background-size: 100% 100%, 170% 100%;
+  background-position: 0 0, calc(var(--mx) * 100%) 50%;
+  transition: transform 700ms var(--ease), background-position 900ms var(--ease), outline-color 200ms ease;
+}
+
+.front .f-rounded .f-body { border-radius: calc(var(--u) * 0.2); }
+.front .f-slide .f-body { border-radius: calc(var(--u) * 0.14); }
+
+/* A round picture at one end of a pill, or filling a circle. */
+.front .f-photo {
+  position: absolute; top: 7%; height: 86%; aspect-ratio: 1;
+  border-radius: 50%; overflow: hidden; background: var(--color-paper-deep);
+}
+.front .f-photo img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.front .f-photo[data-at="start"] { left: calc(var(--u) * 0.07); }
+.front .f-photo[data-at="end"] { right: calc(var(--u) * 0.07); }
+.front .f-photo[data-at="fill"] { left: 7%; }
+/* A new slide: the picture is the slide, in its green frame. */
+.front .f-slide .f-photo { inset: 9%; height: auto; aspect-ratio: auto; border-radius: calc(var(--u) * 0.07); }
+
+/* A written answer: three lines of words, drawn as bars. */
+.front .f-lines { position: absolute; inset: 26% 14% 26% 12%; display: flex; flex-direction: column; justify-content: space-between; }
+.front .f-lines span { display: block; height: 15%; border-radius: 99px; background: rgb(255 255 255 / 0.85); }
+
+/* The clover: coral when it didn't work, green once he's tried another way. */
+.front .f-clover .f-body { background: none; border-radius: 0; color: var(--fill); }
+.front .f-clover svg { display: block; width: 100%; height: 100%; }
+.front .f-clover svg * { fill: currentColor; transition: fill 600ms ease; }
+.front .f-clover[data-fixed] .f-body { color: var(--color-slide); }
+
+/* While he's carried over a shape, it's ringed in his colour, as things are in the lesson. */
+.front .f-shape[data-hot] .f-body { outline-color: var(--color-companion); --grow: 1.04; }
+.front .f-clover[data-hot] .f-body { outline-color: transparent; filter: drop-shadow(0 0 0 var(--color-companion)); }
+/* Dropped on: it hops once. */
+.front .f-shape[data-picked] .f-body { animation: f-hop 650ms var(--ease); }
+@keyframes f-hop { 30% { scale: 1.08; } 60% { scale: 0.97; } }
+
+/* ---------- the name ---------- */
+
+.front .f-rule { height: 1px; border: 0; background: color-mix(in srgb, var(--color-navy) 22%, transparent); }
+.front .f-name {
+  display: flex; align-items: center; gap: 0.05em;
+  /* The name with its star is 5.0 times its size wide (measured), so this fills the column. */
+  font-size: calc(100cqw / 5.06);
+  line-height: 1; letter-spacing: -0.02em;
+  font-weight: 500;
+  font-variation-settings: "ROND" 30, "opsz" 144;
+  color: var(--color-navy);
+  padding-block: 0.06em 0.1em;
+}
+/* The star turns a little as the pointer crosses the page. */
+.front .f-star { flex: none; width: 0.7em; height: 0.7em; color: var(--color-byrne-red); margin-right: 0.06em; }
+.front .f-star svg { width: 100%; height: 100%; transform: rotate(calc((var(--mx) - 0.5) * 70deg)); transition: transform 900ms var(--ease); }
+
+/* ---------- him ---------- */
+
+.front .f-stage { position: relative; }
+.front .f-layer { position: absolute; inset: 0; pointer-events: none; z-index: 20; }
+.front .f-him {
+  position: absolute; left: 0; top: 0;
+  pointer-events: auto; touch-action: none; cursor: grab;
+  transition: transform 1100ms var(--ease);
+  background: none; border: 0; padding: 0;
+}
+.front .f-him[data-carried] { cursor: grabbing; transition: none; }
+.front .f-him:focus-visible { outline: 2px solid var(--color-byrne-blue); outline-offset: 4px; border-radius: 12px; }
+/* Turning to the pointer happens around his tip, the point he points with. */
+.front .f-turn { transition: transform 450ms var(--ease); }
+
+.front .f-bubble {
+  position: absolute; left: 0; top: 0;
+  width: min(22rem, calc(100vw - 2.5rem));
+  pointer-events: auto; cursor: pointer;
+  border-radius: 22px;
+  background: var(--color-paper-raised);
+  box-shadow: 0 1px 0 rgb(21 24 58 / 0.06), 0 14px 40px -12px rgb(21 24 58 / 0.22);
+  padding: 16px 18px 14px;
+  font-size: 17px; line-height: 1.45; color: var(--color-navy);
+  transition: transform 1100ms var(--ease), opacity 300ms ease;
+  text-align: left;
+}
+.front .f-bubble[data-hidden] { opacity: 0; pointer-events: none; }
+.front .f-bubble[data-quick] { transition: transform 450ms var(--ease), opacity 300ms ease; }
+/* His words come in one at a time, as in the lesson. */
+.front .f-word { display: inline-block; animation: f-word 420ms var(--ease) both; white-space: pre; }
+@keyframes f-word { from { opacity: 0; transform: translateY(5px); } }
+.front .f-dots { display: flex; align-items: center; gap: 6px; margin-top: 10px; }
+.front .f-dots i { width: 7px; height: 7px; border-radius: 99px; background: color-mix(in srgb, var(--color-navy) 18%, transparent); transition: background-color 300ms ease, width 300ms var(--ease); }
+.front .f-dots i[data-on] { width: 18px; background: var(--color-companion); }
+
+/* ---------- the two ways in ---------- */
+
+.front .f-go {
+  display: inline-flex; align-items: center; gap: 14px;
+  height: 64px; padding: 0 30px; border-radius: 99px;
+  font-size: 20px; font-weight: 600; letter-spacing: -0.01em;
+  color: var(--color-navy);
+  transition: transform 300ms var(--ease), background-position 700ms var(--ease);
+}
+.front .f-go:hover { transform: translateY(-2px); }
+/* Going on is green (docs/UI.md). */
+.front .f-go-on {
+  background: linear-gradient(90deg in oklab, var(--color-slide), color-mix(in oklab, var(--color-slide), white 45%) 50%, var(--color-slide));
+  background-size: 200% 100%;
+}
+.front .f-go-on:hover { background-position: 100% 0; }
+.front .f-go-plain { border: 1.5px solid color-mix(in srgb, var(--color-navy) 30%, transparent); }
+.front .f-go-plain:hover { border-color: var(--color-navy); }
+.front .f-play { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 99px; background: var(--color-navy); color: var(--color-paper); }
+
+.front .f-dialog { margin: auto; border: 0; padding: 0; background: transparent; max-width: min(72rem, calc(100vw - 2rem)); width: 100%; }
+.front .f-dialog::backdrop { background: rgb(21 24 58 / 0.6); }

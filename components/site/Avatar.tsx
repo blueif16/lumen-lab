@@ -99,7 +99,7 @@ function Panel({ id, me, onChange }: { id: string; me: Me; onChange: (me: Me) =>
       </div>
       {/* On a phone the corner has room for the avatar only, so the pages are reached from here. */}
       <nav aria-label={copy.site.nav.label} className="mt-5 flex flex-col gap-1 border-b border-navy/10 pb-4 sm:hidden">
-        {([["/", copy.site.nav.search], ["/courses", copy.site.nav.library], ["/explore", copy.site.nav.explore], ["/about", copy.site.nav.about]] as const).map(([href, label]) => (
+        {([["/search", copy.site.nav.search], ["/courses", copy.site.nav.library], ["/explore", copy.site.nav.explore], ["/about", copy.site.nav.about]] as const).map(([href, label]) => (
           <Link key={href} href={href} className="py-1.5 font-display text-[21px] leading-tight text-navy hover:text-byrne-blue">{label}</Link>
         ))}
       </nav>
