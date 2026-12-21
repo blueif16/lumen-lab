@@ -7,29 +7,31 @@
  *   DATABASE_URL=... pnpm db:migrate
  */
 import path from "node:path";
-import { drizzle } from "drizzle-orm/postgres-js";
-import { migrate } from "drizzle-orm/postgres-js/migrator";
-import postgres from "postgres";
+import { drizzle } from "drizzle-orm/node-postgres";
+import { migrate } from "drizzle-orm/node-postgres/migrator";
+import { Client } from "pg";
 
 const SCHEMA = "lumen";
 
 async function main() {
   const url = process.env.DATABASE_URL ?? process.env.SUPABASE_DB_SESSION_URL;
   if (!url) throw new Error("Set SUPABASE_DB_SESSION_URL (or DATABASE_URL).");
-  const client = postgres(url, { max: 1, prepare: false, ssl: "require", onnotice: () => {} });
+  const client = new Client({ connectionString: url, ssl: { rejectUnauthorized: false } });
+  await client.connect();
   try {
     await migrate(drizzle(client), {
       migrationsFolder: path.resolve(import.meta.dirname, "../drizzle"),
       migrationsSchema: SCHEMA,
       migrationsTable: "__drizzle_migrations",
     });
-    const applied = await client`SELECT count(*)::int AS n FROM ${client(SCHEMA)}.__drizzle_migrations`;
-    const tables = await client`
-      SELECT c.relname AS name
-      FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
-      WHERE n.nspname = ${SCHEMA} AND c.relkind = 'r' ORDER BY c.relname`;
-    console.log(`${SCHEMA}: ${applied[0].n} migration(s) applied, ${tables.length} tables`);
-    console.log(tables.map((t) => `  ${t.name}`).join("\n"));
+    const applied = await client.query<{ n: number }>(`SELECT count(*)::int AS n FROM "${SCHEMA}"."__drizzle_migrations"`);
+    const tables = await client.query<{ name: string }>(
+      `SELECT c.relname AS name FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+       WHERE n.nspname = $1 AND c.relkind = 'r' ORDER BY c.relname`,
+      [SCHEMA],
+    );
+    console.log(`${SCHEMA}: ${applied.rows[0].n} migration(s) applied, ${tables.rowCount} tables`);
+    console.log(tables.rows.map((t) => `  ${t.name}`).join("\n"));
   } finally {
     await client.end();
   }
