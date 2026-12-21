@@ -1,9 +1,13 @@
+import { after } from "next/server";
 import { askerId } from "@/lib/account";
-import { startPicture } from "@/lib/picture";
+import { keepingPicture, startPicture } from "@/lib/picture";
 import { getNode, HttpError, ownSession, respond } from "@/lib/sessions";
 import { pictureRequestSchema } from "@/lib/types";
 
-/** Answers before the picture is finished: whoever needs it waits for it. */
+/**
+ * Answers before the picture is finished: whoever needs it waits for it. The question may go to another server, which reads
+ * the picture from storage, so this function stays alive until it is written there.
+ */
 export const POST = (req: Request, { params }: { params: Promise<{ id: string }> }) => respond(async () => {
   const { id } = await ownSession((await params).id, await askerId(req));
   const parsed = pictureRequestSchema.safeParse(await req.json().catch(() => null));
@@ -11,5 +15,11 @@ export const POST = (req: Request, { params }: { params: Promise<{ id: string }>
   const { nodeId, html, bbox, strokes } = parsed.data;
   const node = await getNode(nodeId);
   if (node.sessionId !== id) throw new HttpError(404, "This slide isn't part of this study session.");
-  return { id: startPicture({ html, source: node.kind === "trunk" ? "upload" : "generated", bbox, strokes }) };
+  const picture = startPicture({ html, source: node.kind === "trunk" ? "upload" : "generated", bbox, strokes });
+  try {
+    after(() => keepingPicture(picture));
+  } catch {
+    // Called outside a request (a test calling the handler): the work goes on by itself.
+  }
+  return { id: picture };
 });

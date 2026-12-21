@@ -123,3 +123,21 @@ it("is there for the question, for a second try after a restart, and not for a m
   expect(await readPicture(id)).toBe(first); // now from disk
   for (const bad of [undefined, "", "pic_nothere00", "../../etc/passwd", "pic_../../x"]) expect(await readPicture(bad)).toBeNull();
 }, 20_000);
+
+it("reaches a question that went to another server: from storage, waiting while it's on its way", async () => {
+  const { storage } = await import("../../lib/storage");
+  const { keepingPicture } = await import("../../lib/picture");
+  const id = startPicture({ html: "<!doctype html><p>y", source: "upload", bbox: FAR, strokes: [] });
+  // That server has nothing in memory, and asks before the picture is written.
+  (globalThis as unknown as { __learneasePictures: { unused: Map<string, unknown> } }).__learneasePictures.unused.delete(id);
+  expect(await storage().get(`pictures/${id}.webp`)).toBeNull();
+  expect(await readPicture(id)).toMatch(/^data:image\/webp;base64,/);
+  await keepingPicture(id);
+  // One that couldn't be made says so, and one made long ago that isn't there isn't waited for.
+  const failed = `pic_${Date.now().toString(36)}failedfailed`;
+  await storage().put(`pictures/${failed}.failed`, "");
+  const started = Date.now();
+  expect(await readPicture(failed)).toBeNull();
+  expect(await readPicture(`pic_${(Date.now() - 60_000).toString(36)}gonegonegone`)).toBeNull();
+  expect(Date.now() - started).toBeLessThan(1_000);
+}, 20_000);

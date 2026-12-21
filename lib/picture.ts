@@ -3,15 +3,13 @@
 //
 // The student's slide may have moved on since it loaded (steps opened, a slider pulled), so the browser sends the slide's
 // document as it stands and this renders that, with scripts off and under the same network rules as an upload.
-import fs from "node:fs";
-import path from "node:path";
 import type { Browser } from "playwright";
 import sharp from "sharp";
-import { DATA_DIR } from "./db";
 import { newId } from "./ids";
 import { FAKE_ORIGIN, launchBrowser, openPage, within } from "./ingest/browser";
 import { inkPath } from "./ink";
 import { framePolicy } from "./slide-kit/srcdoc";
+import { storage } from "./storage";
 import { CANVAS, type BBox, type Stroke } from "./types";
 
 /** A colour slides hardly ever use, so the student's marks can't be mistaken for the slide's own. The prompt names it. */
@@ -20,7 +18,13 @@ const RENDER_LIMIT_MS = 8_000;
 const IDLE_MS = 10 * 60_000;
 
 // Survives hot reloads, so a dev server doesn't collect browsers.
-interface State { browser: Promise<Browser> | null; idle?: NodeJS.Timeout; unused: Map<string, Promise<Buffer | null>> }
+interface State {
+  browser: Promise<Browser> | null;
+  idle?: NodeJS.Timeout;
+  unused: Map<string, Promise<Buffer | null>>;
+  /** Each picture's write to storage, for the route to wait on after it has answered. Added Dec 21, hence optional. */
+  keeping?: Map<string, Promise<void>>;
+}
 const state: State = ((globalThis as unknown as { __learneasePictures?: State }).__learneasePictures ??= { browser: null, unused: new Map() });
 
 /** One browser stays open between questions, because starting it takes longer than the picture does. */
@@ -56,7 +60,9 @@ export function marksSvg(bbox: BBox, strokes: Stroke[]): string {
 /* ---------- making and reading pictures ---------- */
 
 const ID = /^pic_[0-9a-z]{6,40}$/;
-const fileOf = (id: string) => path.join(DATA_DIR, "pictures", `${id}.webp`);
+const keyOf = (id: string) => `pictures/${id}.webp`;
+/** Written when a picture couldn't be made, so a reader on another server stops waiting for it. */
+const failedKey = (id: string) => `pictures/${id}.failed`;
 
 /** Runs inside the page. Scrolling isn't part of a document's HTML, so the snapshot writes it down. */
 function restoreScrolling() {
@@ -86,31 +92,63 @@ export async function renderPicture(opts: { html: string; source: "upload" | "ge
   }
 }
 
-/** Pictures no question has used yet. Most taps on a figure never become one, so only those that do are written to disk. */
+/** Pictures no question has used yet, kept here too: most questions come to the server that made their picture. */
 const MAX_UNUSED = 40;
+/** How long after its id was made a picture may still be on its way: the render's limit, a browser to start, the upload. */
+const ON_ITS_WAY_MS = RENDER_LIMIT_MS + 12_000;
+const POLL_MS = 300;
 
-/** Starts making the picture and returns its id at once: the student is still typing, so it's there before it's needed. */
+/** An id that says when it was made (ms, base 36, 8 letters until 2059), so a reader knows how long to wait for it. */
+const newPictureId = () => `pic_${Date.now().toString(36)}${newId("pic").slice(4)}`;
+function onItsWay(id: string): boolean {
+  const age = Date.now() - parseInt(id.slice(4, 12), 36);
+  return age >= 0 && age < ON_ITS_WAY_MS;
+}
+
+/**
+ * Starts making the picture and returns its id at once: the student is still typing, so it's there before it's needed.
+ * The question may reach another server, so every picture is written to storage (pictures/<id>.webp) as soon as it's made;
+ * the route keeps the function alive for that with keepingPicture().
+ */
 export function startPicture(opts: Parameters<typeof renderPicture>[0]): string {
-  const id = newId("pic");
-  state.unused.set(id, renderPicture(opts).catch((e) => {
+  const id = newPictureId();
+  const made = renderPicture(opts).catch((e) => {
     console.error(`picture ${id} failed:`, (e as Error).message);
     return null;
-  }));
+  });
+  const keeping = (state.keeping ??= new Map());
+  const kept = made.then((webp) => storage().put(webp ? keyOf(id) : failedKey(id), webp ?? "", { type: webp ? "image/webp" : "text/plain" }))
+    .catch((e) => console.error(`picture ${id} wasn't kept:`, (e as Error).message))
+    .finally(() => keeping.delete(id));
+  keeping.set(id, kept);
+  state.unused.set(id, made);
   if (state.unused.size > MAX_UNUSED) state.unused.delete(state.unused.keys().next().value!);
   return id;
 }
 
-/** As a data: URL, or null when there isn't one. The question then goes ahead with the words alone. */
+/** Done when the picture is written to storage (or couldn't be made). */
+export const keepingPicture = (id: string): Promise<void> => state.keeping?.get(id) ?? Promise.resolve();
+
+/**
+ * As a data: URL, or null when there isn't one. The question then goes ahead with the words alone. Made here, it's taken
+ * from memory; made on another server, or asked for again, from storage, waiting for it while it may still be on its way.
+ */
 export async function readPicture(id: string | undefined): Promise<string | null> {
   if (!id || !ID.test(id)) return null;
-  const saved = fileOf(id);
-  const fresh = await state.unused.get(id);
-  if (fresh) {
-    fs.mkdirSync(path.dirname(saved), { recursive: true });
-    fs.writeFileSync(saved, fresh); // for a second try, also after a restart
+  let file: Buffer | null = null;
+  const here = state.unused.get(id);
+  if (here) {
+    file = await here;
     state.unused.delete(id);
+  } else {
+    for (;;) {
+      const waiting = onItsWay(id);
+      const [kept, failed] = await Promise.all([storage().get(keyOf(id)), waiting ? storage().stat(failedKey(id)) : null]);
+      file = kept;
+      if (file || failed || !waiting) break;
+      await new Promise((r) => setTimeout(r, POLL_MS));
+    }
   }
-  const file = fresh ?? (fs.existsSync(saved) ? fs.readFileSync(saved) : null);
   if (!file) console.warn(`picture ${id} is gone, so the question goes ahead without it`);
   return file && `data:image/webp;base64,${file.toString("base64")}`;
 }
