@@ -1,5 +1,5 @@
 // Drives the board in the real app, in headless Chromium, the way a student meets it in Play. Run it by hand against a dev
-// server whose data folder has the sample course:
+// server whose data folder has the sample course, or a deployed site that has it (scripts/check-deployed.ts):
 //   pnpm tsx tests/player/drive.ts http://localhost:3124 [courseId] [folder for screenshots]
 //   CASES=early,mid ROUNDS=3 (the defaults); CASES=widget for a widget on the board; CASES=stall for a sound that freezes
 // Each round opens a new session, lets the lesson talk, and asks him to teach it on a board:
@@ -21,6 +21,7 @@
 import { strict as assert } from "node:assert";
 import { mkdirSync } from "node:fs";
 import { chromium, type Page } from "playwright";
+import { newPage } from "../remote";
 
 const [base = "http://localhost:3124", course = "c_c78ejs2amrtx", out = "/tmp/board-player-shots"] = process.argv.slice(2);
 const CASES = (process.env.CASES ?? "early,mid").split(",") as ("early" | "mid" | "widget" | "stall" | "jobs")[];
@@ -78,7 +79,7 @@ async function round(kind: "early" | "mid", n: number): Promise<string> {
     args: ["--autoplay-policy=no-user-gesture-required"],
     env: { ...process.env, PULSE_SERVER: "unix:/nonexistent" },
   });
-  const page: Page = await (await browser.newContext({ viewport: { width: 1440, height: 810 } })).newPage();
+  const page: Page = await newPage(browser, base, { viewport: { width: 1440, height: 810 } });
   const tag = `${kind}-${n}`;
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
@@ -207,7 +208,7 @@ async function round(kind: "early" | "mid", n: number): Promise<string> {
 
 async function stallRound(n: number): Promise<string> {
   const browser = await chromium.launch({ args: ["--autoplay-policy=no-user-gesture-required"], env: { ...process.env, PULSE_SERVER: "unix:/nonexistent" } });
-  const page: Page = await (await browser.newContext({ viewport: { width: 1440, height: 810 } })).newPage();
+  const page: Page = await newPage(browser, base, { viewport: { width: 1440, height: 810 } });
   const tag = `stall-${n}`;
   try {
     await page.addInitScript({ content: WATCH });
@@ -253,7 +254,7 @@ const FORCED = "The check marked this widget failed on purpose, to test the rewr
 
 async function jobsRound(n: number): Promise<string> {
   const browser = await chromium.launch({ args: ["--autoplay-policy=no-user-gesture-required"], env: { ...process.env, PULSE_SERVER: "unix:/nonexistent" } });
-  const page: Page = await (await browser.newContext({ viewport: { width: 1440, height: 810 } })).newPage();
+  const page: Page = await newPage(browser, base, { viewport: { width: 1440, height: 810 } });
   const tag = `jobs-${n}`;
   const errors: string[] = [];
   const parts: string[] = [];
@@ -362,7 +363,7 @@ async function jobsRound(n: number): Promise<string> {
 
 async function widgetRound(n: number): Promise<string> {
   const browser = await chromium.launch({ args: ["--autoplay-policy=no-user-gesture-required"], env: { ...process.env, PULSE_SERVER: "unix:/nonexistent" } });
-  const page: Page = await (await browser.newContext({ viewport: { width: 1440, height: 810 } })).newPage();
+  const page: Page = await newPage(browser, base, { viewport: { width: 1440, height: 810 } });
   const tag = `widget-${n}`;
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));

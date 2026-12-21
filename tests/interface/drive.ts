@@ -7,19 +7,17 @@
 //
 //   pnpm tsx tests/interface/drive.ts http://localhost:3128 [courseId] [screenshot folder]   (ROUNDS=3)
 //
-// The dev server needs the sample course in its data folder. The board's log is read from that folder's database
-// (LEARNEASE_DATA_DIR), read-only, to see what he wrote.
+// Any server with the sample course works, a dev server or a deployed site (scripts/check-deployed.ts runs it there): what he
+// wrote and said comes from the app itself, the way the page gets it. His items arrive on each turn's own stream (POST
+// /api/boards/:id/turn), and what he said is in GET /api/boards/:id, both with this browser's cookie.
 import { strict as assert } from "node:assert";
 import { mkdirSync } from "node:fs";
-import path from "node:path";
-import Database from "better-sqlite3";
-import { chromium, type Frame, type Page } from "playwright";
+import { chromium, type Frame, type Page, type Request } from "playwright";
+import { newPage } from "../remote";
 
 const [base = "http://localhost:3128", course = "c_c78ejs2amrtx", out = "/tmp/claude-1000/s/701177536258/scratchpad/iface-drive"] = process.argv.slice(2);
 const ROUNDS = Number(process.env.ROUNDS ?? 3);
-const DATA = process.env.LEARNEASE_DATA_DIR ?? "/home/ran/learnEASE-wt/data-board-interface";
 mkdirSync(out, { recursive: true });
-const db = new Database(path.join(DATA, "learnease.db"), { readonly: true, fileMustExist: true });
 
 interface Spec { kind: string; title: string; data: { controls?: { type: string; id: string; min?: number; max?: number }[] }; marks?: { id: string; when: { state: string; op: string; value: unknown } | null; note: string }[] }
 interface W {
@@ -30,7 +28,14 @@ interface W {
     widget?: (id: string) => { offers: unknown; values: Record<string, number | boolean | string>; parts: Record<string, unknown> } | null;
   };
 }
-interface Sent { at: number; url: string; body: { input: { source: string; text: string | null }; state?: Record<string, Record<string, unknown>>; events: { type: string }[] } }
+interface Sent {
+  at: number; url: string; req: Request;
+  body: { input: { source: string; text: string | null }; state?: Record<string, Record<string, unknown>>; events: { type: string }[] };
+}
+/** What comes back on a turn's stream: an SSE of BoardStreamEvent (lib/board/types.ts). */
+type StreamEvent = { type: "accepted"; turn: number } | { type: "item"; item: { type: string; id?: string; values?: Record<string, unknown> } } | { type: string };
+const eventsOf = (sse: string): StreamEvent[] =>
+  sse.split("\n").filter((l) => l.startsWith("data: ")).flatMap((l) => { try { return [JSON.parse(l.slice(6)) as StreamEvent]; } catch { return []; } });
 
 const NUMBER_WORDS: Record<number, string> = {
   0: "zero", 10: "ten", 15: "fifteen", 20: "twenty", 25: "twenty-five", 30: "thirty", 35: "thirty-five", 40: "forty", 45: "forty-five", 50: "fifty",
@@ -41,15 +46,17 @@ const ms = (x: number | null | undefined, from: number) => (x == null ? "-" : `$
 
 async function round(n: number): Promise<string> {
   const browser = await chromium.launch({ args: ["--autoplay-policy=no-user-gesture-required", "--site-per-process"], env: { ...process.env, PULSE_SERVER: "unix:/nonexistent" } });
-  const page: Page = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
+  const page: Page = await newPage(browser, base, { viewport: { width: 1440, height: 900 } });
   const tag = `round-${n}`;
   const errors: string[] = [];
   const sent: Sent[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
+  const replies = new Map<Request, Promise<string>>();
   page.on("request", (r) => {
     if (!r.url().endsWith("/turn")) return;
-    void page.evaluate(() => performance.now()).then((at) => sent.push({ at, url: r.url(), body: JSON.parse(r.postData() ?? "{}") })).catch(() => {});
+    void page.evaluate(() => performance.now()).then((at) => sent.push({ at, url: r.url(), req: r, body: JSON.parse(r.postData() ?? "{}") })).catch(() => {});
   });
+  page.on("response", (r) => { if (r.url().endsWith("/turn")) replies.set(r.request(), r.text().catch(() => "")); });
   const now = () => page.evaluate(() => performance.now());
   const marks = () => page.evaluate(() => (window as unknown as W).__boardCheck?.marks ?? []);
   const voice = () => page.evaluate(() => (window as unknown as W).__boardCheck?.voice() ?? []);
@@ -75,9 +82,21 @@ async function round(n: number): Promise<string> {
     return at;
   };
   const boardId = () => sent[0]?.url.match(/\/api\/boards\/([^/]+)\/turn/)?.[1] ?? "";
-  const log = () => (db.prepare("select log from boards where id = ?").get(boardId()) as { log: string } | undefined)?.log ?? "";
-  const said = (turn: number) => (db.prepare("select text from board_said where board_id = ? and turn = ? order by say_id").all(boardId(), turn) as { text: string }[]).map((r) => r.text);
-  const turnOf = (s: Sent) => sent.indexOf(s) + 1;
+  /** All of a turn's stream, once it has ended. */
+  const replyOf = async (s: Sent, timeout = 90_000) => {
+    const end = Date.now() + timeout;
+    while (!replies.has(s.req) && Date.now() < end) await page.waitForTimeout(100);
+    return eventsOf(await (replies.get(s.req) ?? Promise.resolve("")));
+  };
+  /** The board's number for a turn: its stream says it first. */
+  const turnOf = async (s: Sent) => (await replyOf(s)).find((e): e is { type: "accepted"; turn: number } => e.type === "accepted")?.turn ?? sent.indexOf(s) + 1;
+  /** What he said in a turn, as the server keeps it. */
+  const said = async (turn: number) => {
+    const view = await (await page.request.get(`${base}/api/boards/${boardId()}`)).json() as { said: { sayId: string; turn: number; text: string }[] };
+    return view.said.filter((l) => l.turn === turn).sort((a, b) => (a.sayId < b.sayId ? -1 : a.sayId > b.sayId ? 1 : 0)).map((l) => l.text);
+  };
+  /** His `set` items for a widget in a turn, in order. */
+  const setsIn = async (s: Sent, id: string) => (await replyOf(s)).flatMap((e) => e.type === "item" && "item" in e && e.item.type === "set" && e.item.id === id ? [e.item.values ?? {}] : []);
   /** When his voice started its first line of the turn sent at `from`. */
   const firstSound = async (from: number, timeout = 40_000) => {
     await page.waitForFunction((t) => (window as unknown as W).__boardCheck?.voice().some((v) => v.key.startsWith("board ") && (v.started ?? 0) > t), from, { timeout });
@@ -132,8 +151,19 @@ async function round(n: number): Promise<string> {
     const down = mark.when!.op === "below" || (mark.when!.op === "cross" && startValue > threshold);
     const movedAt = await now();
     // As a student does it: a press on the slider (which tells the page they took hold of it, and holds his voice), then
-    // all the way to the end.
-    await range.click();
+    // all the way to the end. The press goes to where the slider is on the screen, worked out here: when the board is drawn
+    // smaller (side by side, a CSS scale), Playwright's own click on an element in a frame of its own process lands where the
+    // frame would be unscaled and misses (Dec 21: the slider stayed at 20 and no mark came; tried on a plain page, a frame at
+    // scale 0.6 misses only with --site-per-process).
+    await frameEl!.scrollIntoViewIfNeeded();
+    await range.scrollIntoViewIfNeeded();
+    const scaled = await frameEl!.evaluate((f) => {
+      const r = f.getBoundingClientRect();
+      const sx = r.width / (f as HTMLElement).offsetWidth, sy = r.height / (f as HTMLElement).offsetHeight;
+      return { x: r.left + f.clientLeft * sx, y: r.top + f.clientTop * sy, sx, sy };
+    });
+    const inFrame = await range.evaluate((el) => { const b = el.getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2 }; });
+    await page.mouse.click(scaled.x + inFrame.x * scaled.sx, scaled.y + inFrame.y * scaled.sy);
     await page.keyboard.press(down ? "Home" : "End");
     const moved = await valueNow();
     await page.waitForFunction((t) => (window as unknown as W).__boardCheck?.marks.some((m) => m.what === "sent mark" && m.at > t), movedAt, { timeout: 20_000 });
@@ -142,7 +172,7 @@ async function round(n: number): Promise<string> {
     const markTurn = sent.find((s) => s.body.input.source === "mark");
     assert(markTurn?.body.input.text?.includes(labId), `the mark turn doesn't say which widget: ${markTurn?.body.input.text}`);
     await waitIdle();
-    const markWords = said(turnOf(markTurn!)).join(" ");
+    const markWords = (await said(await turnOf(markTurn!))).join(" ");
 
     /* now: what's happening in it? */
     const nowAt = await ask("What's happening in the lab right now?");
@@ -151,21 +181,26 @@ async function round(n: number): Promise<string> {
     const nowTurn = sent.find((s) => s.at >= nowAt - 50 && s.body.input.source === "typed");
     const carriedState = nowTurn?.body.state?.[labId];
     assert(carriedState && carriedState[slider.id] === moved, `the turn didn't carry the slider's value ${moved}: ${JSON.stringify(nowTurn?.body.state)}`);
-    const nowWords = said(turnOf(nowTurn!)).join(" ");
+    const nowWords = (await said(await turnOf(nowTurn!))).join(" ");
     assert(mentions(nowWords, moved), `his answer doesn't use the real value ${moved}: "${nowWords}"`);
 
     /* set: he moves the slider to show something */
     const setAt = await ask("Show me what happens at 30 degrees.");
     const setCarried = await carried(`carried set ${labId}`, setAt);
     await page.waitForTimeout(300);
-    const setLine = [...log().matchAll(new RegExp(`- You set ${labId}: ([^\\n]+)\\.\\n`, "g"))].at(-1)?.[1] ?? "";
-    const setValue = Number(setLine.match(new RegExp(`${slider.id} = (-?[\\d.]+)`))?.[1]);
     const afterSet = await valueNow();
-    assert(Number.isFinite(setValue), `he didn't set ${slider.id}: "${setLine}"`);
-    assert.equal(afterSet, setValue, `the slider is at ${afterSet}, and he set ${setValue}`);
     const hubAfterSet = (await widget(labId))?.values[slider.id];
-    assert.equal(hubAfterSet, setValue, "the page's state doesn't have his set");
     await waitIdle();
+    // What he set, from the turn's own stream: the first set of this slider in it is the one his voice carried.
+    const setTurn = sent.find((s) => s.at >= setAt - 50 && s.body.input.source === "typed");
+    assert(setTurn, "no turn was sent for the set");
+    const sets = await setsIn(setTurn, labId);
+    const setValues = sets.find((v) => slider.id in v);
+    const setLine = setValues ? Object.entries(setValues).map(([k, v]) => `${k} = ${String(v)}`).join(", ") : JSON.stringify(sets);
+    const setValue = Number(setValues?.[slider.id]);
+    assert(Number.isFinite(setValue), `he didn't set ${slider.id}: ${setLine}`);
+    assert.equal(afterSet, setValue, `the slider is at ${afterSet}, and he set ${setValue}`);
+    assert.equal(hubAfterSet, setValue, "the page's state doesn't have his set");
 
     /* call: he presses the button */
     let callNote = "no button";
@@ -185,7 +220,7 @@ async function round(n: number): Promise<string> {
       `ok  ${tag}: lab ${labId} ready ${ms(ready.at, labAt)} ms after asking, mark ${mark.id} (${mark.when!.op} ${threshold} on ${mark.when!.state})`,
       `    mark: slider ${startValue} → ${moved}; mark turn sent ${ms(markSent, movedAt)} ms after the move, his voice ${ms(markSound, markSent)} ms after sending: "${markWords}"`,
       `    now:  state carried ${JSON.stringify(carriedState)}; his voice ${ms(nowSound, nowAt)} ms after asking: "${nowWords}"`,
-      `    set:  carried ${ms(setCarried.at, setAt)} ms after asking (${setLine}); the slider is at ${afterSet}`,
+      `    set:  carried ${ms(setCarried.at, setAt)} ms after asking (he set ${setLine}); the slider is at ${afterSet}`,
       `    call: ${callNote}`,
     ].join("\n");
   } catch (e) {
