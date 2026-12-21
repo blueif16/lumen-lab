@@ -970,6 +970,8 @@
       if (node.nodeType !== Node.ELEMENT_NODE) return;
       if (node.tagName === "title" && inSvg(node)) return takes(node.ownerSVGElement) && out.push(`${node.textContent.trim()}\n`);
       if (node.matches(SILENT)) return;
+      // A line break has no text of its own, so without this "Right<br>atrium" reads as "Rightatrium".
+      if (node.tagName === "BR") return takes(node) && out.push("\n");
       if (node.matches(".flow .arrows > li")) {
         // "Tank → Filter: overflow". The page draws the arrow, so its ends aren't in the text.
         // In a game, a box whose name is still to be found goes by its number.

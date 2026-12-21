@@ -5,7 +5,9 @@ import Link from "next/link";
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { fitCanvas, onStage } from "@/components/deck/place";
 import { useStore, type SessionState, type SessionStore } from "@/lib/client/session-store";
+import { childrenOf } from "@/lib/client/tree";
 import { copy } from "@/lib/copy";
+import { isGame } from "@/lib/formats";
 import { cornerBox, pickCorner, type Corner, type Thing } from "@/lib/tour/corner";
 import { eventsBetween, snapshot, talkedAbout, type Snap } from "@/lib/tour/snapshot";
 import { gateMs, HINT_MS, IMPORT_PAGE, needsHint, shownIn, type TourState } from "@/lib/tour/steps";
@@ -20,6 +22,20 @@ const words = copy.tour;
 const ASK_BOX = "[data-bubble] textarea";
 const ASK_BUTTON = 'button[aria-label="Ask"]';
 const OPEN_MADE = ':is([data-bubble] [data-slide-card="ready"], [data-news="slides"] button)';
+/** One of his offers in the bubble that makes a slide. */
+const OFFERED_SLIDE = '[data-bubble] [data-offer="slide"]';
+/** The play button beside his words, which Space presses too, and P in the toolbar, which switches between Play and Step. */
+const PLAY_BUTTON = "[data-bubble] [data-play]";
+const PLAY_SWITCH = 'button[aria-keyshortcuts="P"]';
+/** The heart course's "Four chambers", whose note "Left and right are the patient's left and right" the question to try is about. */
+const ASK_SLIDE = 2;
+/** The heart course's "Two loops": one drop's trip in seven stops, which makes a good order game. */
+const GAME_SLIDE = 3;
+/** In Play, the line about his answer stays until he's back in the lesson by himself, but never longer than this. */
+const LONGEST_LINE_MS = 90_000;
+
+/** The green line for the step just done. In Step mode an answer waits for Resume, so the line says so. */
+const doneLine = (t: TourState, snap: Snap) => (t.step === "ask" && !snap.play ? words.ask.doneStep : words[t.step].done);
 
 /** Reads the session only when something the tour looks at has changed: the store changes with every word of an answer. */
 function reader() {
@@ -73,26 +89,30 @@ function Running({ store, home, tour, onClosed }: { store: SessionStore; home: R
   useEffect(() => {
     let prev = read(store.getState());
     const t = tourStore.get();
-    // Their slide got ready while the page was being reloaded.
-    if (t?.step === "make" && t.made && prev.made.some((m) => m.id === t.made && m.ready)) tourStore.apply({ type: "ready", nodeId: t.made }, prev);
+    // Their game got ready, or was played to the end, while the page was being reloaded.
+    if (t?.step === "game" && t.made && t.phase === "waiting" && prev.made.some((m) => m.id === t.made && m.ready)) tourStore.apply({ type: "ready", nodeId: t.made });
+    if (t?.step === "game" && t.made && prev.finished.includes(t.made)) tourStore.apply({ type: "played", nodeId: t.made });
     return store.subscribe(() => {
       const next = read(store.getState());
       if (next === prev) return;
-      for (const e of eventsBetween(prev, next)) tourStore.apply(e, next);
+      for (const e of eventsBetween(prev, next)) tourStore.apply(e);
       prev = next;
     });
   }, [store, read]);
 
-  // The green line stays as long as one of his own steps would, then the next task comes.
-  const doneLine = tour.phase === "done" ? words[tour.step].done : null;
+  // The green line stays as long as one of his own steps would, then the next task comes. In Play the line about his answer
+  // stays while he answers, so they see him go back to the lesson by himself, as it says. Not when his answer ends on a
+  // question or his offers: then he waits for them, and the next task comes.
+  const line = tour.phase === "done" ? doneLine(tour, snap) : null;
+  const holds = tour.phase === "done" && tour.step === "ask" && snap.play && snap.aside && !snap.waits;
   useEffect(() => {
-    if (!doneLine) return;
+    if (!line) return;
     const timer = setTimeout(() => {
-      const after = tourStore.apply({ type: "continue" }, read(store.getState()));
+      const after = tourStore.apply({ type: "continue" });
       if (after?.status === "finished") onClosed(words.finished);
-    }, Math.max(0, gateMs(doneLine) - (Date.now() - tour.since)));
+    }, Math.max(0, (holds ? LONGEST_LINE_MS : gateMs(line)) - (Date.now() - tour.since)));
     return () => clearTimeout(timer);
-  }, [doneLine, tour.since, store, read, onClosed]);
+  }, [line, holds, tour.since, onClosed]);
 
   // A harder hint when nothing has happened for a while.
   const task = `${tour.step} ${tour.phase} ${tour.since}`;
@@ -105,7 +125,7 @@ function Running({ store, home, tour, onClosed }: { store: SessionStore; home: R
   }, [task, tour]);
 
   const apply = (input: Parameters<typeof tourStore.apply>[0]) => {
-    const after = tourStore.apply(input, read(store.getState()));
+    const after = tourStore.apply(input);
     if (after?.status === "left") onClosed(words.left);
     if (after?.status === "finished") onClosed(words.finished);
   };
@@ -143,6 +163,13 @@ function Running({ store, home, tour, onClosed }: { store: SessionStore; home: R
       const aim = { x: Math.round(origin.left + spot.x), y: Math.round(origin.top + spot.y), w: Math.round(spot.w), h: Math.round(spot.h) };
       setTarget((old) => (old && old.x === aim.x && old.y === aim.y && old.w === aim.w && old.h === aim.h ? old : aim));
       if (s.popover?.selection.bbox) things.push(onStage(s.popover.selection.bbox, slide));
+      // What they press on the slide itself: its buttons and options, and in a game or quiz its cards and the places they go.
+      // A card on top of them would take the click (seen: a tap on a game card left the tour through the card's ×).
+      const nodeId = s.loop.nodeId;
+      const playing = isGame(s.nodes.find((n) => n.id === nodeId)?.template ?? null);
+      for (const t of (nodeId && s.loop.targets[nodeId]) || []) {
+        if (t.kind === "card" || t.kind === "option" || t.kind === "control" || (playing && t.kind === "box")) things.push(onStage(t.bbox, slide));
+      }
       const c = pickCorner(stage, size, things, corner.current);
       corner.current = c;
       const at = cornerBox(c, stage, size);
@@ -160,7 +187,7 @@ function Running({ store, home, tour, onClosed }: { store: SessionStore; home: R
         style={{ transform: box ? `translate(${box.x}px, ${box.y}px)` : undefined, opacity: box ? 1 : 0, transition: "transform 0.4s cubic-bezier(0.3, 0.7, 0.2, 1)" }}>
         <Card cardRef={cardRef} tour={tour} done={done} hint={done ? null : view.hint} failed={done ? null : view.failed} actions={done ? null : view.actions}
           taskKey={`${tour.step}-${tour.phase}`} onSkip={view.canSkip ? () => apply({ type: "skip" }) : undefined} onLeave={() => apply({ type: "leave" })}>
-          <Said text={done ? words[tour.step].done : view.text} />
+          <Said text={done ? doneLine(tour, snap) : view.text} />
         </Card>
       </div>
       {!done && view.ring && <Ring selector={view.ring.selector} keyLabel={view.ring.key} round={view.ring.round} />}
@@ -176,28 +203,43 @@ interface Context {
   apply: (input: Parameters<typeof tourStore.apply>[0]) => void;
 }
 
+/** A button that takes them to this slide of the course, where he teaches it. null when the course has no such slide. */
+function toSlide(store: SessionStore, order: number, label: string) {
+  const slide = childrenOf(store.getState().nodes, null).find((n) => n.order === order);
+  if (!slide) return null;
+  return <button type="button" className={goButton} onClick={() => store.dispatch({ type: "goto", nodeId: slide.id, teach: true })}>{label}</button>;
+}
+
 /** What the card says and rings for each step and phase. */
 function viewOf(t: TourState, snap: Snap, { popover, hinted, store, apply }: Context): View {
   const askRing = popover ? { selector: ASK_BOX } : { selector: ASK_BUTTON, key: "/" };
   switch (t.step) {
-    case "next":
+    case "listen":
       if (!snap.teaching) {
-        return { text: words.next.teachingOff, canSkip: true,
-          actions: <button type="button" className={goButton} onClick={() => store.setPrefs({ teaching: true })}>{words.next.switchOn}</button> };
+        return { text: words.listen.teachingOff, canSkip: true,
+          actions: <button type="button" className={goButton} onClick={() => store.setPrefs({ teaching: true })}>{words.listen.switchOn}</button> };
       }
-      return { text: words.next.task, hint: hinted ? words.next.hint : null, ring: { selector: "[data-says]", key: "→" }, canSkip: true };
-    case "ask":
+      // They switched to their own pace before he said a step: P brings Play back.
+      if (!snap.play) return { text: words.listen.stepMode, ring: { selector: PLAY_SWITCH, key: "P" }, canSkip: true };
+      if (!snap.paused) return { text: words.listen.listening, canSkip: true };
+      return { text: words.listen.task, hint: hinted ? words.listen.hint : null, ring: { selector: PLAY_BUTTON, key: "Space" }, canSkip: true };
+    case "ask": {
       if (t.phase === "waiting") return { text: words.ask.waiting, canSkip: true };
-      return { text: words.ask.task, hint: hinted ? words.ask.hint : null, failed: t.failed ? words.ask.failed : null, ring: askRing, canSkip: true };
-    case "resume":
-      return { text: words.resume.task, hint: hinted ? words.resume.hint : null, ring: { selector: "[data-resume]" }, canSkip: true };
-    case "drop":
-      if (t.phase === "waiting") return { text: words.drop.waiting, canSkip: true };
-      return { text: words.drop.task, hint: hinted ? words.drop.hint : null, ring: { selector: "[data-guide]", round: true }, ghost: true, canSkip: true };
-    case "make":
-      if (t.phase === "waiting") return { text: words.make.waiting, canSkip: true };
-      if (t.phase === "ready") return { text: words.make.ready, ring: { selector: OPEN_MADE }, canSkip: true };
-      return { text: words.make.task, hint: hinted ? words.make.hint : null, failed: t.failed ? words.ask.failed : null, ring: popover ? { selector: ASK_BOX } : { selector: ASK_BUTTON, key: "V" }, canSkip: true };
+      // Still on the title slide: the question to try is about the drawing on slide 2. A question asked here counts all the same.
+      const go = snap.slide !== null && snap.slide < ASK_SLIDE && !t.failed ? toSlide(store, ASK_SLIDE, words.ask.toSlide) : null;
+      if (go) return { text: words.ask.before, actions: go, canSkip: true };
+      return { text: words.ask.task, hint: hinted ? words.ask.hint : null, failed: t.failed ? words.ask.failed : null, ring: askRing, ghost: !popover, canSkip: true };
+    }
+    case "game": {
+      if (t.phase === "waiting") return { text: words.game.waiting, canSkip: true };
+      if (t.phase === "ready") return { text: words.game.ready, ring: { selector: OPEN_MADE }, canSkip: true };
+      if (t.phase === "playing") return { text: words.game.playing, canSkip: true };
+      // He asks before he makes it: the game is one of his offers.
+      if (snap.offersSlide) return { text: words.game.pick, ring: { selector: OFFERED_SLIDE }, canSkip: true };
+      const go = snap.slide !== GAME_SLIDE && !t.failed ? toSlide(store, GAME_SLIDE, words.game.toSlide) : null;
+      if (go) return { text: words.game.elsewhere, actions: go, canSkip: true };
+      return { text: words.game.task, hint: hinted ? words.game.hint : null, failed: t.failed ? words.ask.failed : null, ring: askRing, canSkip: true };
+    }
     case "import":
       return {
         text: words.import.task, canSkip: false,

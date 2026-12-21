@@ -80,8 +80,9 @@ const never = () => false;
 function Study({ store }: { store: SessionStore }) {
   const { dispatch } = store;
   /* Play mode: his voice, and how they want it. Kept in this browser. */
-  const [play, setPlay] = useState<PlayPrefs>(readPlay);
-  const [speech] = useState(() => createSpeech(store, store.getState().info!.id, SPEED[play.speed], play.voice));
+  const sessionId = store.getState().info!.id;
+  const [play, setPlay] = useState<PlayPrefs>(() => readPlay(sessionId));
+  const [speech] = useState(() => createSpeech(store, sessionId, SPEED[play.speed], play.voice));
   useEffect(() => speech.start(), [speech]);
   // Remembered from before, Play waits for them to start it: a page that talks as it opens would be a surprise.
   useEffect(() => { store.teach({ type: "pace", play: play.play, gap: PAUSE_MS[play.pause] }); }, [store]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -90,11 +91,11 @@ function Study({ store }: { store: SessionStore }) {
     const next = { ...played.current, ...changes };
     played.current = next;
     setPlay(next);
-    savePlay(next);
+    savePlay(next, sessionId);
     speech.setSpeed(SPEED[next.speed]);
     speech.setVoice(next.voice);
     store.teach({ type: "pace", play: next.play, gap: PAUSE_MS[next.pause], start: true });
-  }, [store, speech]);
+  }, [store, speech, sessionId]);
   /** The play button: Play begins, or he pauses and goes on. */
   const playOrPause = useCallback(() => {
     const { loop } = store.getState();

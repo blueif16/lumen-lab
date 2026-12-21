@@ -766,8 +766,9 @@ function show(s: LoopState, step: LessonStep, by: Extract<TrailEvent, { type: "s
     home: !stream.aside && s.wants !== "go" && c.nodes.find((n) => n.id === nodeId)?.kind === "trunk" ? null : s.home,
     // The answer to their question is something they asked for.
     row: by === "auto" ? s.row + 1 : 0,
-    // Someone who comes back to a step wants to look at it, so it stays. In Play he says it again and goes on.
-    paused: !s.play && (by === "back" || by === "resume"),
+    // Someone who comes back to a step wants to look at it, so it stays. In Play he says it again and goes on, unless he was
+    // held and the step came by itself: Play opened paused (a new session's first lesson comes after that), or they stopped him.
+    paused: s.play ? s.paused && (by === "arrive" || by === "auto") : by === "back" || by === "resume",
     handsOn: false,
     // He says it from the beginning, unless they come back to where he was cut off.
     voiced: by === "resume" ? s.voiced : unsaid(s.voiced, nodeId, step.id),

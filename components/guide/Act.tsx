@@ -58,7 +58,7 @@ export function Act({ act, nodes, picked, onChoose, onOffer, onOpen, onGo, onRet
         <div className="flex flex-wrap gap-1.5">
           {/* Yellow, because picking one is asking it. */}
           {act.options.map((o, i) => (
-            <button key={i} type="button" data-offer onClick={() => onOffer(o)} className={cx(button, "flex items-center gap-2 bg-you/30 hover:bg-you/60")}>
+            <button key={i} type="button" data-offer={o.format ? "slide" : "question"} onClick={() => onOffer(o)} className={cx(button, "flex items-center gap-2 bg-you/30 hover:bg-you/60")}>
               {o.format && <OutputIcon kind={kindOf(o.format)} />}
               <span className="min-w-0">{o.label}</span>
             </button>

@@ -143,6 +143,12 @@ describe("the list", () => {
     expect(said(await targetsOf(whole("<p>One</p><p>Two</p>"), { source: "upload" }))).toEqual(["text One", "text Two"]);
   });
 
+  it("a label written over two lines with <br> keeps its words apart", async () => {
+    const t = await targetsOf(whole(`<h1>Four chambers</h1>
+      <span style="position:absolute;left:300px;top:320px">Right<br>atrium</span><p style="position:absolute;left:300px;top:600px">Left<br>ventricle wall</p>`), { source: "upload" });
+    expect(said(t)).toEqual(["title Four chambers", "text Right atrium", "text Left ventricle wall"]);
+  });
+
   it("a slide from PowerPoint goes by its own reading order", async () => {
     const part = (read: number, kind: string, text: string, y: number) => `<div data-le-kind="${kind}" data-le-read="${read}" style="position:absolute;left:100px;top:${y}px;width:800px"><p>${text}</p></div>`;
     const t = await targetsOf(whole(part(3, "shape", "Second", 600) + part(1, "title", "The title", 50) + part(2, "shape", "First", 300)), { source: "upload" });
