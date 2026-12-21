@@ -47,6 +47,7 @@ const { pictureIssues, showPictures, keepPictures } = await import("../../lib/ro
 const { slideSystem } = await import("../../lib/prompts/maps");
 const { DOC_PLAN_SYSTEM } = await import("../../lib/prompts/documents");
 const { mapDone, resumeMaps } = await import("../../lib/roadmap/pipeline");
+const { STALE_MS } = await import("../../lib/ingest/busy");
 const { readMap } = await import("../../lib/roadmap/store");
 const { ingestionDone } = await import("../../lib/ingest/pipeline");
 const { withBrowser } = await import("../../lib/ingest/browser");
@@ -54,7 +55,12 @@ const { makeSlide } = await import("../../lib/roadmap/slides");
 const route = await import("../../app/api/maps/document/route");
 
 const finished = async (courseId: string) => { await mapDone(courseId); await ingestionDone(courseId); };
-const restart = async () => { (globalThis as unknown as { __learneaseMaps: { resumed: boolean } }).__learneaseMaps.resumed = false; await resumeMaps(); };
+/** The server stopped a while ago: nobody has said since that they are busy with a course (lib/ingest/busy.ts). Another one looks. */
+const restart = async () => {
+  await db.update(courses).set({ busyAt: Date.now() - STALE_MS - 1 });
+  for (const key of ["__learneaseMaps", "__learneaseIngest"]) (globalThis as unknown as Record<string, { resumedAt: number }>)[key].resumedAt = 0;
+  await resumeMaps();
+};
 const post = (body: BodyInit, json = false) => route.POST(new Request("http://localhost/api/maps/document", { method: "POST", body, ...(json && { headers: { "content-type": "application/json" } }) }));
 const pdfForm = (bytes: Buffer, name = "week-4 tides.pdf", title?: string) => {
   const form = new FormData();

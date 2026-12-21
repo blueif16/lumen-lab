@@ -1,6 +1,7 @@
 // Lessons: who writes them, when, and how they change. Code keeps the order of things here, and the model only writes steps.
 import { and, eq } from "drizzle-orm";
 import { db, events, first, nodes } from "../db";
+import { isLeased, sleep, withLease } from "../db/shared";
 import { isGame } from "../formats";
 import { newId } from "../ids";
 import { getPrefs, ownerOfSession } from "../prefs";
@@ -26,7 +27,8 @@ interface Writer {
   /** Never rejects. */
   done: Promise<void>;
 }
-// One writer for each slide, across route bundles and hot reloads.
+// One writer for each slide, across route bundles and hot reloads. Across servers, a writer holds a lease on the slide's
+// lesson (lib/db/shared.ts): a request on another server waits for it to be let go and gets the lesson as it was left.
 const writers = ((globalThis as unknown as { __learneaseWriters?: Map<string, Writer> }).__learneaseWriters ??= new Map());
 
 export interface LessonRun {
@@ -66,7 +68,7 @@ async function open(session: SessionRow, node: NodeRow, targets: Target[], tell:
   if (writers.has(node.id)) return open(session, node, targets, tell);
   return write(session, node, tell, {
     role: "lesson", user: lessonUser({ ...about, targets, playing }), rules: { targets, playing }, max: playing ? MAX_GAME_STEPS : MAX_STEPS,
-  }, { id: newId("l"), nodeId: node.id, version: 1, status: "writing", steps: [] });
+  }, { id: newId("l"), nodeId: node.id, version: 1, status: "writing", steps: [] }, null, async () => (await currentLesson(node.id))?.status === "ready");
 }
 
 /** Goes through what went wrong. Asking twice about the same round gives the same lesson back. */
@@ -89,12 +91,17 @@ async function afterPlay(session: SessionRow, node: NodeRow, targets: Target[], 
   if (writers.has(node.id)) return afterPlay(session, node, targets, tell);
   return write(session, node, tell, {
     role: "lesson_change", user: reviewUser({ ...about, targets, html: node.html, plays: round.plays }), rules: { targets, playing: false }, max: MAX_ADDED,
-  }, { id: have?.id ?? newId("l"), nodeId: node.id, version: (have?.version ?? 0) + 1, status: "writing", steps }, cause);
+  }, { id: have?.id ?? newId("l"), nodeId: node.id, version: (have?.version ?? 0) + 1, status: "writing", steps }, cause,
+  async () => !!have && await changedBy(have.id, cause!));
 }
 
-/** Adds steps to `lesson` while the model writes them. A new lesson is announced at once, a changed one with its first new step. */
+/**
+ * Adds steps to `lesson` while the model writes them. A new lesson is announced at once, a changed one with its first new step.
+ * `done`: whether another server has written it meanwhile, asked once this one holds the slide's lesson.
+ */
 function write(
-  session: SessionRow, node: NodeRow, tell: Tell, call: Omit<Parameters<typeof writeSteps>[1], "label">, start: Lesson, cause: string | null = null,
+  session: SessionRow, node: NodeRow, tell: Tell, call: Omit<Parameters<typeof writeSteps>[1], "label">, start: Lesson, cause: string | null,
+  done: () => Promise<boolean>,
 ): Promise<void> {
   const writer: Writer = { lesson: null, listeners: new Set([tell]), done: Promise.resolve() };
   // A copy: whoever joins while this is being told has it already, in the lesson they got.
@@ -106,8 +113,31 @@ function write(
     await saveLesson(session.id, lesson, cause);
     if (first) all({ type: "lesson.started", lesson: start });
   };
+  const ready = async () => {
+    const lesson = await currentLesson(node.id);
+    all(lesson?.status === "ready" ? { type: "lesson.ready", lesson } : { type: "lesson.failed", nodeId: node.id });
+  };
   // Registered at once, before anything is read, so a second request for this slide joins this writer.
   writer.done = (async () => {
+    const key = `lesson:${node.id}`;
+    const wrote = await withLease(key, async () => {
+      if (await done()) return ready();
+      await writeAll();
+    });
+    if (wrote) return;
+    // Another server is writing it: wait for that, then tell what it wrote.
+    while (await isLeased(key)) await sleep(400);
+    await ready();
+  })()
+    .catch((e) => {
+      console.error(`lesson on slide ${node.label} failed:`, e);
+      all({ type: "lesson.failed", nodeId: node.id });
+    })
+    .finally(() => writers.delete(node.id));
+  writers.set(node.id, writer);
+  return writer.done;
+
+  async function writeAll() {
     const nextId = await stepIds(start.id);
     const { off } = await getPrefs(session.ownerId); // a lesson can ask and offer, but only a question starts a slide or leads to another one
     if (isNew) await set(start);
@@ -129,14 +159,7 @@ function write(
       if (isNew) await saveLesson(session.id, { ...start, status: "failed" }, cause);
       all({ type: "lesson.failed", nodeId: node.id });
     }
-  })()
-    .catch((e) => {
-      console.error(`lesson on slide ${node.label} failed:`, e);
-      all({ type: "lesson.failed", nodeId: node.id });
-    })
-    .finally(() => writers.delete(node.id));
-  writers.set(node.id, writer);
-  return writer.done;
+  }
 }
 
 const callFor = async (session: SessionRow): Promise<AgentContext["call"]> => ({

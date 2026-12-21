@@ -117,9 +117,9 @@ describe("what the page reports", () => {
       '- The student selected f1: "the words".', "",
     ].join("\n"));
     expect((await store.thingOn(boardId, "w1"))!.rect).toEqual({ col: 7, row: 2, w: 6, h: 8 });
-    expect(store.selectionOn(boardId)).toEqual({ id: "f1", text: "the\nwords" });
+    expect(await store.selectionOn(boardId)).toEqual({ id: "f1", text: "the\nwords" });
     await store.applyEvents(boardId, [{ type: "selected", id: null, text: null }]);
-    expect(store.selectionOn(boardId)).toBeNull();
+    expect(await store.selectionOn(boardId)).toBeNull();
   });
 
   it("says when a widget is ready or failed, once", async () => {

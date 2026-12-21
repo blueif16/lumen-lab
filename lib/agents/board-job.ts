@@ -10,6 +10,7 @@ import { appendLog, jobDoneLine, jobFailedLine, notMadeLine, readLog, repairFail
 import { failWidget, getBoard, isActive, jobLeases, jobOn, progressOf, putWidget, thingOn, type JobRow } from "../board/store";
 import { widgetSpecSchema, type JobProgress, type JobStreamEvent, type WidgetKind, type WidgetSpec } from "../board/types";
 import { boardJobs, db } from "../db";
+import { locked } from "../db/shared";
 import { callModel } from "../fireworks";
 import { oneLine } from "../prompts/build";
 import { boardSystem, jobBroken, jobChange, jobCheck, jobFirst, jobRepair, jobUser, type JobMessage } from "../prompts/board";
@@ -233,8 +234,9 @@ class Run {
   }
 
   /**
-   * One statement, so two runs can't both take the third place: fewer than MAX_WRITING other jobs of this board are writing,
-   * and no job that started waiting before this one is still waiting. Runs that stopped touching their job don't count.
+   * Fewer than MAX_WRITING other jobs of this board are writing, and no job that started waiting before this one is still
+   * waiting. Runs that stopped touching their job don't count. The board's claims take turns (one statement isn't enough in
+   * Postgres, where two at once each count the others as they were before), so two runs can't both take the third place.
    */
   private async claim(): Promise<boolean> {
     const now = Date.now();
@@ -244,8 +246,8 @@ class Run {
     const ahead = sql`EXISTS (SELECT 1 FROM ${boardJobs} AS ${o} WHERE ${o}."board_id" = ${this.boardId} AND ${o}."id" != ${this.id}
       AND ${o}."state" = 'waiting' AND ${o}."runner" IS NOT NULL AND ${o}."updated_at" > ${now - jobLeases.waitingMs}
       AND (${o}."queued_at" < ${this.queuedAt} OR (${o}."queued_at" = ${this.queuedAt} AND ${o}."id" < ${this.id})))`;
-    const took = await db.update(boardJobs).set({ state: "writing", updatedAt: now })
-      .where(and(this.mine, sql`${writing} < ${MAX_WRITING}`, sql`NOT ${ahead}`)).returning({ id: boardJobs.id });
+    const took = await locked(`jobs:${this.boardId}`, (tx) => tx.update(boardJobs).set({ state: "writing", updatedAt: now })
+      .where(and(this.mine, sql`${writing} < ${MAX_WRITING}`, sql`NOT ${ahead}`)).returning({ id: boardJobs.id }));
     return took.length === 1;
   }
 

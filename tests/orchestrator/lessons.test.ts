@@ -412,7 +412,7 @@ describe("a question during a lesson", () => {
     expect(changed).toMatchObject({ after: "s1", lesson: { id: lesson.id, version: 2, status: "ready" } });
     expect(says(changed!.lesson)).toEqual(["One.", "Three."]);
     expect(seen.map((e) => e.type).slice(-4)).toEqual(["lesson.ready", "answer.done", "lesson.changed", "done"]);
-    expect((await db.select().from(lessons).where(eq(lessons.id, lesson.id))).map((r) => [r.version, r.eventId, r.steps.length])).toEqual([[1, null, 3], [2, eventId, 2]]);
+    expect((await db.select().from(lessons).where(eq(lessons.id, lesson.id)).orderBy(lessons.version)).map((r) => [r.version, r.eventId, r.steps.length])).toEqual([[1, null, 3], [2, eventId, 2]]);
   });
 
   it("can rewrite what is still to come, but never a step they have seen, even while it was being written", async () => {

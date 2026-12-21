@@ -1,4 +1,4 @@
-// Boards in SQLite (docs/design/board.md): the board, the things on it as they are now, every line he said on it, and its log.
+// Boards in the database (docs/design/board.md): the board, the things on it as they are now, every line he said on it, and its log.
 // Everything that changes a board goes through here, and each change writes its line into the log.
 import { and, asc, eq, gt, isNull, sql } from "drizzle-orm";
 import { customAlphabet } from "nanoid";
@@ -18,8 +18,8 @@ const make = customAlphabet("0123456789abcdefghijkmnpqrstuvwxyz", 12);
 export const newBoardId = () => `b_${make()}`;
 
 export type BoardRow = typeof boards.$inferSelect;
-const toBoard = ({ log, ...board }: BoardRow): Board => {
-  void log; // his, not the page's
+const toBoard = ({ log, seq, turnDone, selection, ...board }: BoardRow): Board => {
+  void [log, seq, turnDone, selection]; // his and the server's, not the page's
   return board;
 };
 
@@ -29,6 +29,13 @@ export async function createBoard({ sessionId, nodeId, title, layout = "full" }:
   const now = Date.now();
   const [row] = await db.insert(boards).values({ id: newBoardId(), sessionId, nodeId, title: oneLine(title, 80), layout, createdAt: now, updatedAt: now }).returning();
   return toBoard(row);
+}
+
+/** The same with an id of the caller's, made once: null when a board with that id is there already. */
+export async function createBoardOnce(id: string, { sessionId, nodeId, title }: { sessionId: string; nodeId: string | null; title: string }): Promise<Board | null> {
+  const now = Date.now();
+  const [row] = await db.insert(boards).values({ id, sessionId, nodeId, title: oneLine(title, 80), createdAt: now, updatedAt: now }).onConflictDoNothing().returning();
+  return row ? toBoard(row) : null;
 }
 
 export const findBoard = async (id: string): Promise<BoardRow | undefined> => first(db.select().from(boards).where(eq(boards.id, id)).limit(1));
@@ -50,7 +57,7 @@ export async function ownBoard(id: string, who: OwnerId): Promise<BoardRow> {
 /** The boards on this slide that something happened on, oldest first. One that was made and never opened doesn't count. */
 export const boardsOn = async (sessionId: string, nodeId: string): Promise<Board[]> =>
   (await db.select().from(boards).where(and(eq(boards.sessionId, sessionId), eq(boards.nodeId, nodeId), gt(boards.turns, 0)))
-    .orderBy(asc(boards.createdAt), asc(sql`rowid`))).map(toBoard);
+    .orderBy(asc(boards.createdAt), asc(boards.seq))).map(toBoard);
 
 export const setLayout = async (id: string, layout: BoardLayout) => {
   await db.update(boards).set({ layout, updatedAt: Date.now() }).where(eq(boards.id, id));
@@ -60,6 +67,11 @@ export const setLayout = async (id: string, layout: BoardLayout) => {
 export async function nextTurn(id: string): Promise<number> {
   const [row] = await db.update(boards).set({ turns: sql`${boards.turns} + 1`, updatedAt: Date.now() }).where(eq(boards.id, id)).returning({ turns: boards.turns });
   return row.turns;
+}
+
+/** The turn is over, so the next one on this board may start (lib/agents/board.ts, startTurn). */
+export async function finishTurn(id: string, turn: number) {
+  await db.update(boards).set({ turnDone: sql`greatest(${boards.turnDone}, ${turn})` }).where(eq(boards.id, id));
 }
 
 /**
@@ -102,7 +114,7 @@ const withJobs = () => db.select().from(boardThings)
 
 /** What is on the board now, in the order it was first written. */
 export const thingsOn = async (boardId: string): Promise<BoardThing[]> =>
-  (await withJobs().where(and(eq(boardThings.boardId, boardId), eq(boardThings.removed, 0))).orderBy(asc(sql`${boardThings}.rowid`)))
+  (await withJobs().where(and(eq(boardThings.boardId, boardId), eq(boardThings.removed, 0))).orderBy(asc(boardThings.seq)))
     .map((r) => toThing(r.board_things, r.board_jobs));
 
 export const thingOn = async (boardId: string, id: string): Promise<BoardThing | undefined> => {
@@ -115,7 +127,7 @@ export const jobOn = async (boardId: string, id: string): Promise<JobRow | undef
   first(db.select().from(boardJobs).where(and(eq(boardJobs.boardId, boardId), eq(boardJobs.id, id))).limit(1));
 
 export const saidOn = async (boardId: string): Promise<SaidLine[]> =>
-  (await db.select().from(boardSaid).where(eq(boardSaid.boardId, boardId)).orderBy(asc(boardSaid.turn), asc(sql`rowid`))).map(toSaid);
+  (await db.select().from(boardSaid).where(eq(boardSaid.boardId, boardId)).orderBy(asc(boardSaid.turn), asc(boardSaid.seq))).map(toSaid);
 
 export async function boardView(id: string): Promise<BoardView> {
   return { board: toBoard(await getBoard(id)), things: await thingsOn(id), said: await saidOn(id) };
@@ -224,11 +236,9 @@ export async function failWidget(boardId: string, id: string, error: string) {
 
 /* ---------- what the page tells us ---------- */
 
-// The student's selection stays until they select something else, also across turns. Kept per process: after a restart it's
-// simply unknown until they select again.
-const selections = ((globalThis as unknown as { __learneaseSelections?: Map<string, { id: string; text: string | null } | null> })
-  .__learneaseSelections ??= new Map());
-export const selectionOn = (boardId: string) => selections.get(boardId) ?? null;
+/** What the student has selected on the board: it stays until they select something else, also across turns. */
+export const selectionOn = async (boardId: string) =>
+  (await first(db.select({ selection: boards.selection }).from(boards).where(eq(boards.id, boardId)).limit(1)))?.selection ?? null;
 
 /** Applies what the page reports, in order, and writes a line for each. Things that aren't on the board are passed over. */
 export async function applyEvents(boardId: string, events: BoardEvent[]) {
@@ -251,7 +261,7 @@ export async function applyEvents(boardId: string, events: BoardEvent[]) {
       }
       case "selected":
         if (e.id && !(await thingOn(boardId, e.id))) continue;
-        selections.set(boardId, e.id ? { id: e.id, text: e.text?.trim() || null } : null);
+        await db.update(boards).set({ selection: e.id ? { id: e.id, text: e.text?.trim() || null } : null }).where(eq(boards.id, boardId));
         await appendLog(boardId, eventLine(e));
         break;
       case "widget": {
@@ -297,7 +307,7 @@ async function heard(boardId: string, sayId: string, words: number | "all") {
  */
 export async function unheardBefore(boardId: string, turn: number) {
   const open = await db.select().from(boardSaid).where(and(eq(boardSaid.boardId, boardId), eq(boardSaid.turn, turn - 1), isNull(boardSaid.heard)))
-    .orderBy(asc(sql`rowid`));
+    .orderBy(asc(boardSaid.seq));
   for (const row of open) await heard(boardId, row.sayId, 0);
 }
 

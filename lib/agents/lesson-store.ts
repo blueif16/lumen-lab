@@ -1,7 +1,8 @@
-// Lessons, places and the trail in SQLite. Every version of a lesson stays, so an older script can still be read next to what
+// Lessons, places and the trail in the database. Every version of a lesson stays, so an older script can still be read next to what
 // the student did with it.
 import { and, asc, desc, eq, isNotNull, isNull, sql } from "drizzle-orm";
-import { db, first, lessons, places, trail } from "../db";
+import { db, first, lessons, places, trail, type Executor } from "../db";
+import { lock } from "../db/shared";
 import type { AskEvent, Lesson, LessonPlace, LessonStep, TrailEvent, TrailRequest } from "../types";
 
 const toLesson = ({ id, nodeId, version, status, steps, aside }: typeof lessons.$inferSelect): Lesson =>
@@ -9,13 +10,13 @@ const toLesson = ({ id, nodeId, version, status, steps, aside }: typeof lessons.
 
 /** The newest version of this slide's own lesson. */
 export async function currentLesson(nodeId: string): Promise<Lesson | null> {
-  const row = await first(db.select().from(lessons).where(and(eq(lessons.nodeId, nodeId), isNull(lessons.aside))).orderBy(desc(sql`rowid`)).limit(1));
+  const row = await first(db.select().from(lessons).where(and(eq(lessons.nodeId, nodeId), isNull(lessons.aside))).orderBy(desc(lessons.seq)).limit(1));
   return row ? toLesson(row) : null;
 }
 
 /** The answers given on this slide, oldest first. */
 const asidesOn = async (nodeId: string): Promise<Lesson[]> =>
-  (await db.select().from(lessons).where(and(eq(lessons.nodeId, nodeId), isNotNull(lessons.aside))).orderBy(asc(sql`rowid`))).map(toLesson);
+  (await db.select().from(lessons).where(and(eq(lessons.nodeId, nodeId), isNotNull(lessons.aside))).orderBy(asc(lessons.seq))).map(toLesson);
 
 /** A step of one of this session's lessons or answers, from the newest version that has it. A step never changes under its id. */
 export async function stepIn(sessionId: string, lessonId: string, stepId: string): Promise<{ nodeId: string; step: LessonStep } | null> {
@@ -29,13 +30,13 @@ export async function stepIn(sessionId: string, lessonId: string, stepId: string
 
 /** Each slide's own lesson, and every aside. */
 export async function currentLessons(sessionId: string): Promise<Lesson[]> {
-  const rows = await db.select().from(lessons).where(eq(lessons.sessionId, sessionId)).orderBy(asc(sql`rowid`));
+  const rows = await db.select().from(lessons).where(eq(lessons.sessionId, sessionId)).orderBy(asc(lessons.seq));
   return [...new Map(rows.map((r) => [r.aside ? r.id : r.nodeId, toLesson(r)])).values()];
 }
 
-/** `cause`: the question that changed it, or the game that was played. */
-export async function saveLesson(sessionId: string, { id, nodeId, version, status, steps, aside }: Lesson, cause: string | null = null) {
-  await db.insert(lessons).values({ id, version, sessionId, nodeId, status, steps, aside, eventId: cause, createdAt: Date.now() })
+/** `cause`: the question that changed it, or the game that was played. `ex`: a transaction it is part of. */
+export async function saveLesson(sessionId: string, { id, nodeId, version, status, steps, aside }: Lesson, cause: string | null = null, ex: Executor = db) {
+  await ex.insert(lessons).values({ id, version, sessionId, nodeId, status, steps, aside, eventId: cause, createdAt: Date.now() })
     .onConflictDoUpdate({ target: [lessons.id, lessons.version], set: { status, steps } });
 }
 
@@ -59,23 +60,27 @@ export const placesIn = async (sessionId: string): Promise<LessonPlace[]> =>
     .where(eq(places.sessionId, sessionId));
 
 /**
- * The page sends this again until it gets through, so what is here already isn't written twice. Rows about a slide that isn't
- * in this session are left out instead of refused: one bad row would hold back everything after it for good. `isHere` runs
- * inside the transaction, which better-sqlite3 runs synchronously, so it is synchronous too.
+ * The page sends this again until it gets through, so what is here already isn't written twice: the session's trail is
+ * written by one request at a time, which looks first. Rows about a slide that isn't in this session are left out instead of
+ * refused: one bad row would hold back everything after it for good.
  */
-export async function recordTrail(sessionId: string, isHere: (nodeId: string) => boolean, { events, place }: TrailRequest) {
-  db.transaction((tx) => {
+export async function recordTrail(sessionId: string, isHere: (nodeId: string) => Promise<boolean>, { events, place }: TrailRequest) {
+  const asked = [...new Set([...events.map((e) => e.nodeId), ...(place ? [place.nodeId] : [])])];
+  const here = new Set((await Promise.all(asked.map(async (id) => ((await isHere(id)) ? [id] : [])))).flat());
+  await db.transaction(async (tx) => {
+    await lock(tx, `trail:${sessionId}`);
     for (const event of events) {
-      if (!isHere(event.nodeId)) continue;
-      const same = and(eq(trail.sessionId, sessionId), eq(trail.nodeId, event.nodeId), eq(trail.event, event));
-      if (!tx.select({ id: trail.id }).from(trail).where(same).get()) tx.insert(trail).values({ sessionId, nodeId: event.nodeId, event }).run();
+      if (!here.has(event.nodeId)) continue;
+      // json has no `=`: the same event is the same text, as it was written (the page sends the same object again).
+      const same = and(eq(trail.sessionId, sessionId), eq(trail.nodeId, event.nodeId), sql`${trail.event}::text = ${JSON.stringify(event)}`);
+      if (!(await first(tx.select({ id: trail.id }).from(trail).where(same).limit(1)))) await tx.insert(trail).values({ sessionId, nodeId: event.nodeId, event });
     }
-    if (place && isHere(place.nodeId)) {
+    if (place && here.has(place.nodeId)) {
       const { lessonId, stepId, done } = place;
-      tx.insert(places).values({ sessionId, ...place })
-        .onConflictDoUpdate({ target: [places.sessionId, places.nodeId], set: { lessonId, stepId, done } }).run();
+      await tx.insert(places).values({ sessionId, ...place })
+        .onConflictDoUpdate({ target: [places.sessionId, places.nodeId], set: { lessonId, stepId, done } });
     }
-  }, { behavior: "immediate" });
+  });
 }
 
 const trailOf = async (sessionId: string, nodeId: string): Promise<{ id: number; event: TrailEvent }[]> =>

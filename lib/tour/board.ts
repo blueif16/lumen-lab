@@ -1,10 +1,12 @@
 // The board every tour session starts with (docs/design/tour.md, "Your board"): on slide 2 of the heart course, "Inside the
 // heart", with a heading, the 3D heart lab and a note beside it, written as one turn of his so he is told it's there
 // (boardsOn) and can open it when they ask. Made once per session, when /tour makes the session.
+import { createHash } from "node:crypto";
 import { and, eq, isNull } from "drizzle-orm";
-import { boardsOn, createBoard, nextTurn, saveItem } from "../board/store";
+import { boardsOn, createBoardOnce, findBoard, finishTurn, nextTurn, saveItem } from "../board/store";
 import type { Board, Place, StreamItem, WidgetSpec } from "../board/types";
 import { db, first, nodes } from "../db";
+import { sleep } from "../db/shared";
 import heartLab from "@/tests/lab3d/fixtures/heart-dissection.json";
 
 /** The heart course's "Four chambers": the slide whose board it is. */
@@ -60,15 +62,34 @@ export function preparedTurn(title: string, text: string | null): StreamItem[] |
   return null;
 }
 
-/** The board on the session's slide 2, made the first time and found after that. null when the session has no slide 2. */
+/** The tour board's id, the same for every request about this session: two at once make one board. */
+const tourBoardId = (sessionId: string) =>
+  `b_${[...createHash("sha256").update(`tour:${sessionId}`).digest()].slice(0, 12).map((b) => "0123456789abcdefghijkmnpqrstuvwxyz"[b % 34]).join("")}`;
+
+/**
+ * The board on the session's slide 2, made the first time and found after that. null when the session has no slide 2. It
+ * counts as there (boardsOn) once its first turn is saved, so a request that finds it made by another one waits for that.
+ */
 export async function tourBoard(sessionId: string): Promise<Board | null> {
   const slide = await first(db.select({ id: nodes.id }).from(nodes)
     .where(and(eq(nodes.sessionId, sessionId), eq(nodes.kind, "trunk"), isNull(nodes.parentId), eq(nodes.order, BOARD_SLIDE))).limit(1));
   if (!slide) return null;
   const there = (await boardsOn(sessionId, slide.id)).find((b) => b.title === BOARD_TITLE);
   if (there) return there;
-  const board = await createBoard({ sessionId, nodeId: slide.id, title: BOARD_TITLE });
-  const turn = await nextTurn(board.id);
+  const id = tourBoardId(sessionId);
+  const board = await createBoardOnce(id, { sessionId, nodeId: slide.id, title: BOARD_TITLE });
+  if (!board) {
+    for (let waited = 0; waited < 10_000; waited += 200) {
+      const made = await findBoard(id);
+      if (made && made.turns > 0) return (await boardsOn(sessionId, slide.id)).find((b) => b.id === id) ?? null;
+      await sleep(200);
+    }
+    return null;
+  }
+  // Its first turn: the items go in before the turn is counted, which is when the board is there for everyone.
+  const turn = board.turns + 1;
   for (const [i, item] of BOARD_ITEMS.entries()) await saveItem(board.id, { ...item, turn, seq: i + 1 });
+  await nextTurn(board.id);
+  await finishTurn(board.id, turn);
   return { ...board, turns: turn };
 }

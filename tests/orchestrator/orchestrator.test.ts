@@ -129,11 +129,17 @@ describe("sessions", () => {
     expect((await lib.createSession("bio")).asks).toEqual([]);
   });
 
-  it("allows ten questions a minute", () => {
-    const got = Array.from({ length: 12 }, (_, i) => lib.takeAskSlot("rate", 1000 + i));
+  it("allows ten questions a minute", async () => {
+    const got: boolean[] = [];
+    for (let i = 0; i < 12; i++) got.push(await lib.takeAskSlot("rate", 1000 + i));
     expect(got.filter(Boolean)).toHaveLength(10);
-    expect(lib.takeAskSlot("rate", 61_001)).toBe(true);
-    expect(lib.takeAskSlot("other", 1000)).toBe(true);
+    expect(await lib.takeAskSlot("rate", 61_001)).toBe(true);
+    expect(await lib.takeAskSlot("other", 1000)).toBe(true);
+  });
+
+  it("counts two questions at once one after the other, so ten a minute holds across servers", async () => {
+    const got = await Promise.all(Array.from({ length: 14 }, () => lib.takeAskSlot("rate-at-once", 5000)));
+    expect(got.filter(Boolean)).toHaveLength(10);
   });
 
   it("answers unknown ids with a 404 and an unready course with a 409", async () => {
@@ -586,14 +592,19 @@ describe("making an answer into a slide", () => {
   });
 });
 
-describe("after a restart", () => {
-  it("marks unfinished work as failed, so it can be retried", async () => {
+describe("work that was cut off", () => {
+  it("is marked failed once nothing has been written for a while, so it can be retried; work going on elsewhere is left alone", async () => {
     const branch = await lib.addBranch({ sessionId, parent: await lib.getNode(trunk[0].id), title: "T", brief: "B", template: "comparison", eventId: null });
     await db.insert(answers).values({
       id: "a_stuck", sessionId, nodeId: trunk[0].id, eventId: "e", source: "chat", selection: ask().selection, status: "streaming", createdAt: 1,
     });
-    await lib.recoverInterrupted(); // already ran in this process, so nothing changes
+    // The next look (a minute on): the answer was cut off long ago, the slide is still being made (on this server or another).
+    (globalThis as unknown as { __learneaseSessions: { swept: number } }).__learneaseSessions.swept = 0;
+    await lib.failStale();
     expect((await lib.getNode(branch.id)).status).toBe("pending");
+    expect((await db.select().from(answers).where(eq(answers.id, "a_stuck")))[0].status).toBe("failed");
+    // Its server stopped: nothing has written the slide for longer than any request may run. Another server looks.
+    await db.update(nodes).set({ updatedAt: Date.now() - lib.STALE_MS - 1 }).where(eq(nodes.id, branch.id));
     delete (globalThis as Record<string, unknown>).__learneaseSessions;
     vi.resetModules();
     const fresh = await import("../../lib/sessions");

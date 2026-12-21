@@ -1,10 +1,11 @@
 // From an upload to a course that can be studied. An upload is stored and gets its slide rows at once; the rest runs in
 // the background. Each course has one queue, so its files are handled strictly in the order they came.
-import { and, asc, eq, inArray, max } from "drizzle-orm";
-import { courses, db, first, slides } from "../db";
+import { and, asc, eq, gt, inArray, isNull, lt, max, or } from "drizzle-orm";
+import { courses, db, first, maps, mapUnits, slides } from "../db";
 import { newId } from "../ids";
 import type { Digest } from "../types";
 import { withBrowser } from "./browser";
+import { busyWith, markBusy, nothingLeft, STALE_MS, takeOver } from "./busy";
 import { digestSlide, summarizeCourse } from "./digest";
 import { parseSrcPath, readStyleSample, readUpload, readUploadInfo, saveAsset, saveStyleSample, saveUpload, saveUploadInfo } from "./files";
 import { decodeHtml, findHtmlSlides, splitHtml, type Found } from "./html";
@@ -30,22 +31,26 @@ interface State {
   uploads: Map<string, Promise<unknown>>;
   digests: number;
   line: (() => void)[];
-  resumed: boolean;
+  /** When this server last looked for work that was cut off. */
+  resumedAt: number;
 }
 const g = globalThis as unknown as { __learneaseIngest?: State };
-const state: State = (g.__learneaseIngest ??= { queues: new Map(), waiting: new Map(), uploads: new Map(), digests: 0, line: [], resumed: false });
+const state: State = (g.__learneaseIngest ??= { queues: new Map(), waiting: new Map(), uploads: new Map(), digests: 0, line: [], resumedAt: 0 });
 
-/** Runs `work` after everything already queued for this course. When nothing else is waiting, the pack is brought up to date. */
+/**
+ * Runs `work` after everything already queued for this course. When nothing else is waiting, the pack is brought up to date.
+ * Meanwhile this server says it is busy with the course (lib/ingest/busy.ts).
+ */
 function enqueue(courseId: string, work: () => Promise<void>) {
   state.waiting.set(courseId, (state.waiting.get(courseId) ?? 0) + 1);
-  const run = (state.queues.get(courseId) ?? Promise.resolve()).then(async () => {
+  const run = (state.queues.get(courseId) ?? Promise.resolve()).then(() => busyWith(courseId, async () => {
     try { await work(); } catch (e) { console.error(`[ingest] ${courseId}:`, e); }
     const left = state.waiting.get(courseId)! - 1;
     state.waiting.set(courseId, left);
     if (left > 0) return;
     try { await updatePack(courseId); } catch (e) { console.error(`[ingest] ${courseId}: the pack couldn't be updated:`, e); }
     if (state.waiting.get(courseId) === 0) { state.waiting.delete(courseId); state.queues.delete(courseId); }
-  });
+  })).catch((e: unknown) => console.error(`[ingest] ${courseId}:`, e));
   state.queues.set(courseId, run);
 }
 
@@ -128,10 +133,12 @@ async function addSlides(courseId: string, kind: "pptx" | "html", data: Buffer, 
   const ids = parts.map(() => newId("sl"));
   const file = await saveUpload(courseId, ids[0], kind, data, staged);
   if (info) await saveUploadInfo(file, info);
-  db.transaction((tx) => {
-    const last = tx.select({ n: max(slides.order) }).from(slides).where(eq(slides.courseId, courseId)).get()?.n ?? 0;
-    for (const [i, { part, notes }] of parts.entries())
-      tx.insert(slides).values({ id: ids[i], courseId, order: last + i + 1, sourceKind: kind, srcPath: `${file}#${part}`, notes }).run();
+  // The course's row is held while its new slides take the next places, so two uploads at once don't share any.
+  await db.transaction(async (tx) => {
+    await tx.select({ id: courses.id }).from(courses).where(eq(courses.id, courseId)).for("update");
+    await markBusy(courseId, tx); // the new slides are this server's to read from the start
+    const last = (await first(tx.select({ n: max(slides.order) }).from(slides).where(eq(slides.courseId, courseId))))?.n ?? 0;
+    await tx.insert(slides).values(parts.map(({ part, notes }, i) => ({ id: ids[i], courseId, order: last + i + 1, sourceKind: kind, srcPath: `${file}#${part}`, notes })));
   });
   enqueue(courseId, () => readFile(courseId, file, ids));
   return ids;
@@ -260,38 +267,57 @@ async function updatePack(courseId: string) {
   console.log(`[ingest] pack v${pack.version}: ${records.length} slides, about ${pack.tokenEstimate} tokens, ${((performance.now() - started) / 1000).toFixed(1)} s`);
 }
 
-/* ---------- after a restart ---------- */
+/* ---------- work that was cut off ---------- */
 
 const RESUMED = "picked up again after a restart";
+const RESUME_EVERY_MS = 60_000;
+const DAY_MS = 24 * 3600_000;
+const STUCK = ["pending", "extracting", "digesting"] as const;
 
 /**
- * Slides that were being read when the server stopped are picked up again, once. If that stops the server too, they are
- * marked failed, so that one slide can't keep it down. Runs on the first request that looks at a course.
+ * Slides whose reading was cut off (lib/ingest/busy.ts) are picked up again, once. If that is cut off too, they are marked
+ * failed, so that one slide can't keep bringing a server down. A course whose work ended before its pack was written gets it
+ * written. Each server looks at most once a minute, on a request that looks at a course. A course with a map being made is
+ * left to resumeMaps (lib/roadmap/pipeline.ts), which picks up its slides too.
  */
-export async function resumeIngestion() {
-  if (state.resumed) return;
-  state.resumed = true;
-  const stuck = (await db.select().from(slides).where(inArray(slides.status, ["pending", "extracting", "digesting"])).orderBy(asc(slides.courseId), asc(slides.order)))
-    .filter((s) => !isIngesting(s.courseId));
+export async function resumeIngestion(now = Date.now()) {
+  if (now - state.resumedAt < RESUME_EVERY_MS) return;
+  state.resumedAt = now;
+  const stuck = await db.selectDistinct({ id: slides.courseId }).from(slides).where(inArray(slides.status, [...STUCK]));
+  // Courses whose work ended (or was cut off) in the last day, and those from before anyone said: their pack may be missing.
+  const quiet = await db.select({ id: courses.id }).from(courses)
+    .where(or(isNull(courses.busyAt), and(gt(courses.busyAt, now - DAY_MS), lt(courses.busyAt, now - STALE_MS))));
+  const mapped = new Set([
+    ...(await db.select({ id: maps.courseId }).from(maps).where(eq(maps.status, "planning"))).map((m) => m.id),
+    ...(await db.selectDistinct({ id: mapUnits.courseId }).from(mapUnits).where(inArray(mapUnits.phase, ["making", "importing"]))).map((u) => u.id),
+  ]);
+  for (const id of new Set([...stuck, ...quiet].map((c) => c.id))) {
+    if (mapped.has(id) || isIngesting(id) || !(await takeOver(id, now))) continue;
+    if (!(await resumeCourse(id))) await nothingLeft(id);
+  }
+}
+
+/** Picks up a course's slides that were cut off, and its pack. Call it holding the course (takeOver). Says whether there was anything. */
+export async function resumeCourse(courseId: string): Promise<boolean> {
+  const stuck = await db.select().from(slides).where(and(eq(slides.courseId, courseId), inArray(slides.status, [...STUCK]))).orderBy(asc(slides.order));
   const byFile = new Map<string, SlideRow[]>();
   for (const row of stuck) {
     if (row.error === RESUMED && row.status !== "pending") { await fail(row, "stopped twice while this slide was being read"); continue; }
     await update(row.id, { error: RESUMED });
-    const key = `${row.courseId} ${parseSrcPath(row.srcPath).file}`;
-    byFile.set(key, [...(byFile.get(key) ?? []), row]);
+    const { file } = parseSrcPath(row.srcPath);
+    byFile.set(file, [...(byFile.get(file) ?? []), row]);
   }
-  for (const rows of byFile.values()) {
-    const { file } = parseSrcPath(rows[0].srcPath);
+  for (const [file, rows] of byFile) {
     const [read, unread] = [rows.filter((r) => r.status === "digesting" && r.html), rows.filter((r) => !(r.status === "digesting" && r.html))];
-    enqueue(rows[0].courseId, async () => {
-      if (unread.length) await readFile(rows[0].courseId, file, unread.map((r) => r.id));
+    enqueue(courseId, async () => {
+      if (unread.length) await readFile(courseId, file, unread.map((r) => r.id));
       await Promise.all(read.map((r) => digest(r.id)));
     });
   }
+  if (byFile.size) return true;
   // Stopped after the last slide but before the pack was written.
-  for (const { id } of await db.select({ id: courses.id }).from(courses)) {
-    if (isIngesting(id)) continue;
-    const last = (await getPack(id))?.json.records.at(-1)?.order ?? 0;
-    if (!isIngesting(id) && (await readySlides(id)).some((s) => s.order > last)) enqueue(id, async () => {});
-  }
+  const last = (await getPack(courseId))?.json.records.at(-1)?.order ?? 0;
+  if (!(await readySlides(courseId)).some((s) => s.order > last)) return false;
+  enqueue(courseId, async () => {});
+  return true;
 }

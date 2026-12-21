@@ -1,6 +1,7 @@
 // The course-map pipeline: plan a map in the background, then make its units one at a time. Every step is written to the
-// database before the next begins, so after a restart `resumeMaps` goes on from the last step done. Like the import, what
-// was cut off is picked up once; if that stops the server too, it fails with a message the student can read.
+// database before the next begins, so when work is cut off (its server stopped, or its request ran out of time) `resumeMaps`
+// goes on from the last step done, on whichever server looks next. Like the import, what was cut off is picked up once; if
+// that is cut off too, it fails with a message the student can read.
 import { shelve } from "../account/shelf";
 import { ownerOf } from "./visitor";
 import { and, asc, eq, gte, inArray, max } from "drizzle-orm";
@@ -9,7 +10,8 @@ import { copy } from "../copy";
 import { db, first, maps, mapUnits, slides } from "../db";
 import { inOrder } from "../agents/context";
 import { withBrowser } from "../ingest/browser";
-import { addUploads, resumeIngestion } from "../ingest/pipeline";
+import { busyWith, markBusy, nothingLeft, takeOver } from "../ingest/busy";
+import { addUploads, isIngesting, resumeCourse, resumeIngestion } from "../ingest/pipeline";
 import { courseLearning } from "../prefs";
 import { readDocumentBrief } from "./document";
 import { findMaterial } from "./material";
@@ -21,13 +23,14 @@ import { createMap, getMapRow, getUnitRows, mapOfCatalog, readMap, setCourseTitl
 
 /* ---------- what is running, across module reloads ---------- */
 
-interface State { running: Map<string, Promise<void>>; resumed: boolean }
+interface State { running: Map<string, Promise<void>>; resumedAt: number }
 const g = globalThis as unknown as { __learneaseMaps?: State };
-const state: State = (g.__learneaseMaps ??= { running: new Map(), resumed: false });
+const state: State = (g.__learneaseMaps ??= { running: new Map(), resumedAt: 0 });
 
-function run(key: string, work: () => Promise<void>) {
+/** Runs the course's work once on this server, saying meanwhile that it is busy with the course (lib/ingest/busy.ts). */
+function run(courseId: string, key: string, work: () => Promise<void>) {
   if (state.running.has(key)) return;
-  const job = work().catch((e) => console.error(`[maps] ${key}:`, e)).finally(() => state.running.delete(key));
+  const job = busyWith(courseId, work).catch((e) => console.error(`[maps] ${key}:`, e)).finally(() => state.running.delete(key));
   state.running.set(key, job);
 }
 const planKey = (courseId: string) => `plan:${courseId}`;
@@ -64,19 +67,19 @@ export async function startMap(opts: { topic: string; owner: string } | { catalo
     }
     const courseId = await createMap({ topic: entry.title, title: entry.title, owner: opts.owner, catalog: entry.slug });
     await shelve(courseId, ownerOf(opts.owner));
-    run(planKey(courseId), () => planMap(courseId));
+    run(courseId, planKey(courseId), () => planMap(courseId));
     return { courseId, created: true };
   }
   const topic = opts.topic.replace(/\s+/g, " ").trim();
   const courseId = await createMap({ topic, title: topic, owner: opts.owner, catalog: null });
-  run(planKey(courseId), () => planMap(courseId));
+  run(courseId, planKey(courseId), () => planMap(courseId));
   return { courseId, created: true };
 }
 
 /** Plans a map whose rows are made already: one of the student's own material (app/api/maps/document). */
 export async function planInBackground(courseId: string) {
   await resumeMaps();
-  run(planKey(courseId), () => planMap(courseId));
+  run(courseId, planKey(courseId), () => planMap(courseId));
 }
 
 /* ---------- planning ---------- */
@@ -110,12 +113,12 @@ async function planMap(courseId: string) {
     const plan = await makePlan({ topic: map.topic, brief, articles: material, firstUnit: entry?.topics ?? null, affinityKey: key, learning: await courseLearning(courseId) });
     const now = Date.now();
     // Unit 1 starts in the same step, so a restart can't leave a plan with nothing being made.
-    db.transaction((tx) => {
-      plan.units.forEach((u, i) => tx.insert(mapUnits).values({
+    await db.transaction(async (tx) => {
+      for (const [i, u] of plan.units.entries()) await tx.insert(mapUnits).values({
         courseId, n: i + 1, title: u.title, about: u.about, sections: u.sections,
         ...(i === 0 && { phase: "making" as const, startedAt: now, progress: { done: 0, note: copy.maps.notes.writing(1, u.sections.length, u.sections[0].title) } }),
-      }).run());
-      tx.update(maps).set({ status: "ready", material: plan.used.length ? plan.used : material, progress: null, error: null }).where(eq(maps.courseId, courseId)).run();
+      });
+      await tx.update(maps).set({ status: "ready", material: plan.used.length ? plan.used : material, progress: null, error: null }).where(eq(maps.courseId, courseId));
     });
     console.log(`[maps] ${courseId}: planned ${plan.units.length} units from ${material.length} articles in ${((performance.now() - started) / 1000).toFixed(1)} s`);
   } catch (e) {
@@ -123,7 +126,7 @@ async function planMap(courseId: string) {
     await setMap(courseId, { status: "failed", progress: null, error: readable(e, copy.maps.error.planFailed) });
     return;
   }
-  run(unitKey(courseId, 1), () => makeUnit(courseId, 1));
+  run(courseId, unitKey(courseId, 1), () => makeUnit(courseId, 1));
 }
 
 /* ---------- units ---------- */
@@ -136,11 +139,12 @@ export async function startUnit(courseId: string, n: number) {
   // starts again from nothing.
   const fresh = unit.phase === "imported";
   if (fresh) await retire(courseId, unit);
+  await markBusy(courseId); // before the unit says it is being made, so no other server takes it for cut off
   await setUnit(courseId, n, {
     phase: "making", startedAt: Date.now(), error: null, resumed: 0, ...(fresh && { slideIds: [], fromOrder: null }),
     progress: { done: 0, note: copy.maps.notes.writing(1, unit.sections.length, unit.sections[0]?.title ?? "") },
   });
-  run(unitKey(courseId, n), () => makeUnit(courseId, n));
+  run(courseId, unitKey(courseId, n), () => makeUnit(courseId, n));
 }
 
 /** Before a unit is made again from nothing: its earlier slides go, those on disk and the ones in the course. */
@@ -186,28 +190,42 @@ async function makeUnit(courseId: string, n: number) {
   }
 }
 
-/* ---------- after a restart ---------- */
+/* ---------- work that was cut off ---------- */
 
-/** Picks up what was cut off by a restart, once. Runs on the first request that looks at a course map. */
-export async function resumeMaps() {
-  if (state.resumed) return;
-  state.resumed = true;
-  await resumeIngestion();
-  for (const map of await db.select().from(maps).where(eq(maps.status, "planning"))) {
-    if (state.running.has(planKey(map.courseId))) continue;
-    if (map.resumed > 0) { await setMap(map.courseId, { status: "failed", progress: null, error: copy.maps.error.stopped }); continue; }
-    await setMap(map.courseId, { resumed: map.resumed + 1 });
-    run(planKey(map.courseId), () => planMap(map.courseId));
-  }
-  for (const unit of await db.select().from(mapUnits).where(inArray(mapUnits.phase, ["making", "importing"]))) {
-    if (state.running.has(unitKey(unit.courseId, unit.n))) continue;
-    if (unit.resumed > 0) { await setUnit(unit.courseId, unit.n, { phase: "failed", progress: null, error: copy.maps.error.stopped }); continue; }
-    await setUnit(unit.courseId, unit.n, { resumed: unit.resumed + 1 });
-    run(unitKey(unit.courseId, unit.n), () => makeUnit(unit.courseId, unit.n));
+const RESUME_EVERY_MS = 60_000;
+
+/**
+ * Picks up maps and units whose work was cut off, and their slides' import (resumeCourse), once: a course nobody has said
+ * they are busy with for a while (lib/ingest/busy.ts) is taken over by one server. Each server looks at most once a minute,
+ * on a request that looks at a course map.
+ */
+export async function resumeMaps(now = Date.now()) {
+  await resumeIngestion(now);
+  if (now - state.resumedAt < RESUME_EVERY_MS) return;
+  state.resumedAt = now;
+  const planning = await db.select().from(maps).where(eq(maps.status, "planning"));
+  const units = await db.select().from(mapUnits).where(inArray(mapUnits.phase, ["making", "importing"]));
+  const mine = (courseId: string) => [...state.running.keys()].some((k) => k.includes(courseId));
+  for (const courseId of new Set([...planning, ...units].map((r) => r.courseId))) {
+    if (mine(courseId) || !(await takeOver(courseId, now))) continue;
+    let any = !isIngesting(courseId) && await resumeCourse(courseId);
+    for (const map of planning.filter((m) => m.courseId === courseId)) {
+      any = true;
+      if (map.resumed > 0) { await setMap(courseId, { status: "failed", progress: null, error: copy.maps.error.stopped }); continue; }
+      await setMap(courseId, { resumed: map.resumed + 1 });
+      run(courseId, planKey(courseId), () => planMap(courseId));
+    }
+    for (const unit of units.filter((u) => u.courseId === courseId)) {
+      any = true;
+      if (unit.resumed > 0) { await setUnit(courseId, unit.n, { phase: "failed", progress: null, error: copy.maps.error.stopped }); continue; }
+      await setUnit(courseId, unit.n, { resumed: unit.resumed + 1 });
+      run(courseId, unitKey(courseId, unit.n), () => makeUnit(courseId, unit.n));
+    }
+    if (!any) await nothingLeft(courseId);
   }
 }
 
-/** The map, after picking up anything a restart cut off. */
+/** The map, after picking up anything that was cut off. */
 export async function getCourseMap(courseId: string) {
   await resumeMaps();
   return readMap(courseId);

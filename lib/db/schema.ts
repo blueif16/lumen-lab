@@ -1,4 +1,16 @@
-import { index, integer, primaryKey, real, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
+/**
+ * Lumen Lab's tables, in Postgres schema `lumen` (production: the Supabase project `vas`; local dev: the lumen-db container;
+ * tests: PGlite). Change a table here, then `pnpm db:generate` writes the migration under drizzle/, which dev and tests apply
+ * on start and production as a deploy step (lib/db/index.ts).
+ * - Timestamps (ms since 1970, past what a 32-bit integer holds) are bigint read as a JS number; other integers stay integer.
+ * - JSON is `json`, not `jsonb`: the text is kept as written, so key order (and every prompt built from it) is unchanged.
+ *   `json` has no `=`: compare its text (`col::text`).
+ * - `seq` orders rows by when they were made (it stood in for SQLite's rowid when the data came over, and counts on from there).
+ * - An integer primary key numbered by the database is an identity column.
+ */
+import {
+  bigint, boolean, doublePrecision, index, integer, json, pgSchema, primaryKey, text, unique, uniqueIndex,
+} from "drizzle-orm/pg-core";
 import type { Avatar } from "../account/types";
 import type { Learning } from "../learning";
 import type {
@@ -8,11 +20,18 @@ import type {
 import type { Article, MapBrief, MapPhase, Progress, Section, UnitPhase } from "../roadmap/records";
 import type { BoardLayout, JobProgress, JobState, Place, Rect, Thing, WidgetKind, WidgetSpec } from "../board/types";
 
-export const courses = sqliteTable("courses", {
+export const lumen = pgSchema("lumen");
+
+/** Milliseconds since 1970, as a JS number. */
+const ms = (name: string) => bigint(name, { mode: "number" });
+/** The order rows were made in. */
+const seq = () => integer("seq").generatedByDefaultAsIdentity();
+
+export const courses = lumen.table("courses", {
   id: text("id").primaryKey(),
   title: text("title").notNull(),
   latestPackVersion: integer("latest_pack_version").notNull().default(0),
-  createdAt: integer("created_at").notNull(),
+  createdAt: ms("created_at").notNull(),
   /** The slug in lib/catalog.ts when the course was added from there. */
   catalog: text("catalog"),
   /**
@@ -20,9 +39,14 @@ export const courses = sqliteTable("courses", {
    * collection it is in), and for the install's own courses from before accounts, which the first account takes.
    */
   ownerId: text("owner_id"),
+  /**
+   * When a server last said it is working on this course (its import or its map): every minute while it is. Work on a course
+   * nobody has said that about for a while was cut off, and the next server that looks picks it up (lib/ingest/busy.ts).
+   */
+  busyAt: ms("busy_at"),
 });
 
-export const slides = sqliteTable("slides", {
+export const slides = lumen.table("slides", {
   id: text("id").primaryKey(),
   courseId: text("course_id").notNull(),
   order: integer("ord").notNull(),
@@ -32,38 +56,39 @@ export const slides = sqliteTable("slides", {
   error: text("error"),
   title: text("title").notNull().default(""),
   html: text("html").notNull().default(""),
-  shapes: text("shapes", { mode: "json" }).$type<Shape[]>().notNull().default([]),
+  shapes: json("shapes").$type<Shape[]>().notNull().default([]),
   text: text("text").notNull().default(""),
   notes: text("notes").notNull().default(""),
-  digest: text("digest", { mode: "json" }).$type<Digest | null>(),
+  digest: json("digest").$type<Digest | null>(),
 });
 
-export const packs = sqliteTable(
+export const packs = lumen.table(
   "packs",
   {
     courseId: text("course_id").notNull(),
     version: integer("version").notNull(),
-    json: text("json", { mode: "json" }).$type<PackJson>().notNull(),
+    json: json("json").$type<PackJson>().notNull(),
     markdown: text("markdown").notNull(),
     tokenEstimate: integer("token_estimate").notNull(),
   },
   (t) => [primaryKey({ columns: [t.courseId, t.version] })],
 );
 
-export const sessions = sqliteTable("sessions", {
+export const sessions = lumen.table("sessions", {
   id: text("id").primaryKey(),
+  seq: seq(),
   courseId: text("course_id").notNull(),
   packVersion: integer("pack_version").notNull(),
   /** Append-only. Never edit what is already here: it is part of the cached prompt prefix. */
   p2: text("p2").notNull().default(""),
   /** Which of its cache keys this session uses: the one that answered fastest. See warmUp in lib/sessions.ts. */
   cacheKey: integer("cache_key").notNull().default(0),
-  createdAt: integer("created_at").notNull(),
+  createdAt: ms("created_at").notNull(),
   /** Whose study session it is (users.id). null: the install's own, from before accounts, which the first account takes. */
   ownerId: text("owner_id"),
 });
 
-export const nodes = sqliteTable("nodes", {
+export const nodes = lumen.table("nodes", {
   id: text("id").primaryKey(),
   sessionId: text("session_id").notNull(),
   parentId: text("parent_id"),
@@ -80,13 +105,15 @@ export const nodes = sqliteTable("nodes", {
   template: text("template").$type<TemplateName | null>(),
   brief: text("brief").notNull().default(""),
   repairs: integer("repairs").notNull().default(0),
-  fallback: integer("fallback", { mode: "boolean" }).notNull().default(false),
+  fallback: boolean("fallback").notNull().default(false),
   /** From pressing Ask until this slide had passed its check in the browser and could be opened. The browser reports it. */
   shownMs: integer("shown_ms"),
   error: text("error"),
+  /** When it was last written. One still "pending" long after that was cut off (lib/sessions.ts, failStale). */
+  updatedAt: ms("updated_at"),
 });
 
-export const answers = sqliteTable("answers", {
+export const answers = lumen.table("answers", {
   id: text("id").primaryKey(),
   sessionId: text("session_id").notNull(),
   nodeId: text("node_id").notNull(),
@@ -94,73 +121,75 @@ export const answers = sqliteTable("answers", {
   source: text("source").$type<AskEvent["source"]>().notNull(),
   preset: text("preset").$type<Preset | null>(),
   question: text("question"),
-  selection: text("selection", { mode: "json" }).$type<Selection>().notNull(),
+  selection: json("selection").$type<Selection>().notNull(),
   text: text("text").notNull().default(""),
   status: text("status").$type<"streaming" | "ready" | "failed">().notNull(),
-  createdAt: integer("created_at").notNull(),
+  createdAt: ms("created_at").notNull(),
   promotedNodeId: text("promoted_node_id"),
 });
 
-export const events = sqliteTable("events", {
+export const events = lumen.table("events", {
   id: text("id").primaryKey(),
+  seq: seq(),
   sessionId: text("session_id").notNull(),
   nodeId: text("node_id").notNull(),
-  ask: text("ask", { mode: "json" }).$type<AskEvent>().notNull(),
-  plan: text("plan", { mode: "json" }).$type<Plan | null>(),
-  timings: text("timings", { mode: "json" }).$type<EventTimings | null>(),
-  createdAt: integer("created_at").notNull(),
+  ask: json("ask").$type<AskEvent>().notNull(),
+  plan: json("plan").$type<Plan | null>(),
+  timings: json("timings").$type<EventTimings | null>(),
+  createdAt: ms("created_at").notNull(),
 });
 
 /** One row per version, so an older script can still be read next to what the student did with it. */
-export const lessons = sqliteTable(
+export const lessons = lumen.table(
   "lessons",
   {
     id: text("id").notNull(),
     version: integer("version").notNull(),
+    seq: seq(),
     sessionId: text("session_id").notNull(),
     nodeId: text("node_id").notNull(),
     status: text("status").$type<"writing" | "ready" | "failed">().notNull(),
-    steps: text("steps", { mode: "json" }).$type<LessonStep[]>().notNull().default([]),
+    steps: json("steps").$type<LessonStep[]>().notNull().default([]),
     /** The question that changed it. */
     eventId: text("event_id"),
     /** Only for an aside. */
-    aside: text("aside", { mode: "json" }).$type<Lesson["aside"]>(),
-    createdAt: integer("created_at").notNull(),
+    aside: json("aside").$type<Lesson["aside"]>(),
+    createdAt: ms("created_at").notNull(),
   },
   (t) => [primaryKey({ columns: [t.id, t.version] })],
 );
 
-export const places = sqliteTable(
+export const places = lumen.table(
   "places",
   {
     sessionId: text("session_id").notNull(),
     nodeId: text("node_id").notNull(),
     lessonId: text("lesson_id").notNull(),
     stepId: text("step_id").notNull(),
-    done: integer("done", { mode: "boolean" }).notNull().default(false),
+    done: boolean("done").notNull().default(false),
   },
   (t) => [primaryKey({ columns: [t.sessionId, t.nodeId] })],
 );
 
 /** The trajectory. Append-only. */
-export const trail = sqliteTable("trail", {
-  id: integer("id").primaryKey(),
+export const trail = lumen.table("trail", {
+  id: integer("id").primaryKey().generatedByDefaultAsIdentity(),
   sessionId: text("session_id").notNull(),
   nodeId: text("node_id").notNull(),
-  event: text("event", { mode: "json" }).$type<TrailEvent>().notNull(),
+  event: json("event").$type<TrailEvent>().notNull(),
 });
 
 /** One row for each person who changed something (lib/prefs.ts). */
-export const prefs = sqliteTable(
+export const prefs = lumen.table(
   "prefs",
   {
-    id: integer("id").primaryKey(),
-    teaching: integer("teaching", { mode: "boolean" }).notNull().default(true),
-    off: text("off", { mode: "json" }).$type<Format[]>().notNull().default([]),
-    look: text("look", { mode: "json" }).$type<MascotLook>(),
+    id: integer("id").primaryKey().generatedByDefaultAsIdentity(),
+    teaching: boolean("teaching").notNull().default(true),
+    off: json("off").$type<Format[]>().notNull().default([]),
+    look: json("look").$type<MascotLook>(),
     wishes: text("wishes"),
     /** How they like to learn (lib/learning.ts). null until they set it. */
-    learning: text("learning", { mode: "json" }).$type<Learning>(),
+    learning: json("learning").$type<Learning>(),
     /** Whose settings (users.id). null: the install's own, from before accounts (id 1), which the first account takes. */
     ownerId: text("owner_id"),
   },
@@ -169,8 +198,8 @@ export const prefs = sqliteTable(
 
 /* ---------- people (lib/account, docs/design/accounts.md) ---------- */
 
-/** Everyone who uses LearnEase: a guest is made on the first visit, and signing up turns that guest into an account. */
-export const users = sqliteTable(
+/** Everyone who uses Lumen Lab: a guest is made on the first visit, and signing up turns that guest into an account. */
+export const users = lumen.table(
   "users",
   {
     id: text("id").primaryKey(),
@@ -179,9 +208,9 @@ export const users = sqliteTable(
     email: text("email"),
     /** scrypt with its own salt and settings (lib/account/password.ts). null for a guest. */
     passwordHash: text("password_hash"),
-    avatar: text("avatar", { mode: "json" }).$type<Avatar>().notNull(),
-    guest: integer("guest", { mode: "boolean" }).notNull().default(true),
-    createdAt: integer("created_at").notNull(),
+    avatar: json("avatar").$type<Avatar>().notNull(),
+    guest: boolean("guest").notNull().default(true),
+    createdAt: ms("created_at").notNull(),
     /** Google's id for them (the ID token's `sub`) once they have signed in with Google (lib/account/google.ts). */
     googleSub: text("google_sub"),
   },
@@ -189,37 +218,37 @@ export const users = sqliteTable(
 );
 
 /** Who is signed in where: one row per browser. Its cookie holds a random token, and only the token's SHA-256 is kept here. */
-export const logins = sqliteTable(
+export const logins = lumen.table(
   "logins",
   {
     tokenHash: text("token_hash").primaryKey(),
     userId: text("user_id").notNull(),
-    createdAt: integer("created_at").notNull(),
+    createdAt: ms("created_at").notNull(),
     /** Moved on at most once a day. An account's sign-in ends when it hasn't been used for a while (lib/account/people.ts). */
-    seenAt: integer("seen_at").notNull(),
+    seenAt: ms("seen_at").notNull(),
   },
   (t) => [index("logins_user").on(t.userId)],
 );
 
 /**
  * The catalog courses in each person's collection. A catalog course is one course for everyone, and each person's sessions
- * in it are their own. A row without a person is the install's own collection from before accounts (lib/db/index.ts fills
- * it in once), which the first account takes.
+ * in it are their own. A row without a person is the install's own collection from before accounts, which the first account
+ * takes. A course is in a collection once.
  */
-export const shelf = sqliteTable(
+export const shelf = lumen.table(
   "shelf",
   {
-    id: integer("id").primaryKey(),
+    id: integer("id").primaryKey().generatedByDefaultAsIdentity(),
     userId: text("user_id"),
     courseId: text("course_id").notNull(),
-    addedAt: integer("added_at").notNull(),
+    addedAt: ms("added_at").notNull(),
   },
-  (t) => [index("shelf_user").on(t.userId)],
+  (t) => [index("shelf_user").on(t.userId), unique("shelf_once").on(t.userId, t.courseId).nullsNotDistinct()],
 );
 
-export const calls = sqliteTable("calls", {
+export const calls = lumen.table("calls", {
   id: text("id").primaryKey(),
-  createdAt: integer("created_at").notNull(),
+  createdAt: ms("created_at").notNull(),
   eventId: text("event_id"),
   role: text("role").$type<CallRole>().notNull(),
   nodeKey: text("node_key"),
@@ -229,52 +258,54 @@ export const calls = sqliteTable("calls", {
   promptTokens: integer("prompt_tokens"),
   cachedPromptTokens: integer("cached_prompt_tokens"),
   completionTokens: integer("completion_tokens"),
-  clientTtftMs: real("client_ttft_ms"),
-  serverTtftS: real("server_ttft_s"),
-  totalMs: real("total_ms").notNull(),
-  serverProcessingS: real("server_processing_s"),
-  outputTps: real("output_tps"),
+  clientTtftMs: doublePrecision("client_ttft_ms"),
+  serverTtftS: doublePrecision("server_ttft_s"),
+  totalMs: doublePrecision("total_ms").notNull(),
+  serverProcessingS: doublePrecision("server_processing_s"),
+  outputTps: doublePrecision("output_tps"),
   reasoningEffort: text("reasoning_effort").notNull(),
   retries: integer("retries").notNull(),
   status: text("status").$type<"ok" | "error" | "timeout" | "truncated">().notNull(),
   error: text("error"),
 });
 
-/** A course made from a topic (lib/roadmap). One row per course; the course itself is in `courses`. */
-export const maps = sqliteTable("maps", {
+/* ---------- course maps (lib/roadmap) ---------- */
+
+/** A course made from a topic. One row per course; the course itself is in `courses`. */
+export const maps = lumen.table("maps", {
   courseId: text("course_id").primaryKey(),
   /** What the student typed, as they typed it. */
   topic: text("topic").notNull(),
   /** Who started it, for the daily limit: see whoIsAsking in lib/roadmap/visitor.ts. */
   owner: text("owner").notNull(),
   status: text("status").$type<MapPhase>().notNull(),
-  /** Filled in step by step while planning, so a restart goes on from the last step done. */
-  brief: text("brief", { mode: "json" }).$type<MapBrief | null>(),
-  material: text("material", { mode: "json" }).$type<Article[] | null>(),
-  progress: text("progress", { mode: "json" }).$type<Progress | null>(),
+  /** Filled in step by step while planning, so work that was cut off goes on from the last step done. */
+  brief: json("brief").$type<MapBrief | null>(),
+  material: json("material").$type<Article[] | null>(),
+  progress: json("progress").$type<Progress | null>(),
   error: text("error"),
-  /** How often planning was picked up again after a restart. */
+  /** How often planning was picked up again after it was cut off. */
   resumed: integer("resumed").notNull().default(0),
   /** The catalog entry it was made for, if any. */
   catalog: text("catalog"),
-  createdAt: integer("created_at").notNull(),
+  createdAt: ms("created_at").notNull(),
 });
 
-export const mapUnits = sqliteTable(
+export const mapUnits = lumen.table(
   "map_units",
   {
     courseId: text("course_id").notNull(),
     n: integer("n").notNull(),
     title: text("title").notNull(),
     about: text("about").notNull(),
-    sections: text("sections", { mode: "json" }).$type<Section[]>().notNull(),
+    sections: json("sections").$type<Section[]>().notNull(),
     phase: text("phase").$type<UnitPhase>().notNull().default("planned"),
     /** When making it was started: the next unit opens a day later. */
-    startedAt: integer("started_at"),
+    startedAt: ms("started_at"),
     /** The course's slide order its slides start at, set before they are handed to the import. */
     fromOrder: integer("from_order"),
-    slideIds: text("slide_ids", { mode: "json" }).$type<string[]>().notNull().default([]),
-    progress: text("progress", { mode: "json" }).$type<Progress | null>(),
+    slideIds: json("slide_ids").$type<string[]>().notNull().default([]),
+    progress: json("progress").$type<Progress | null>(),
     error: text("error"),
     resumed: integer("resumed").notNull().default(0),
   },
@@ -283,47 +314,54 @@ export const mapUnits = sqliteTable(
 
 /* ---------- boards: see docs/design/board.md ---------- */
 
-export const boards = sqliteTable(
+export const boards = lumen.table(
   "boards",
   {
     id: text("id").primaryKey(),
+    seq: seq(),
     sessionId: text("session_id").notNull(),
     /** The slide it was opened from. null: it started empty. */
     nodeId: text("node_id"),
     title: text("title").notNull(),
     layout: text("layout").$type<BoardLayout>().notNull().default("full"),
     turns: integer("turns").notNull().default(0),
+    /** The last turn that is over: a turn starts once the one before it is (lib/agents/board.ts). */
+    turnDone: integer("turn_done").notNull().default(0),
+    /** What the student has selected on it: it stays until they select something else, also across turns. */
+    selection: json("selection").$type<{ id: string; text: string | null } | null>(),
     /** What happened on it, for his prompt. It only ever grows at the end, so the cache keeps working. */
     log: text("log").notNull().default(""),
-    createdAt: integer("created_at").notNull(),
-    updatedAt: integer("updated_at").notNull(),
+    createdAt: ms("created_at").notNull(),
+    updatedAt: ms("updated_at").notNull(),
   },
   (t) => [index("boards_session").on(t.sessionId, t.nodeId)],
 );
 
 /** The things on a board as they are now, and every line he said on it. */
-export const boardThings = sqliteTable(
+export const boardThings = lumen.table(
   "board_things",
   {
     boardId: text("board_id").notNull(),
     id: text("id").notNull(),
-    item: text("item", { mode: "json" }).$type<Thing>().notNull(),
-    rect: text("rect", { mode: "json" }).$type<Rect | null>(),
+    seq: seq(),
+    item: json("item").$type<Thing>().notNull(),
+    rect: json("rect").$type<Rect | null>(),
     status: text("status").$type<"building" | "ready" | "failed">().notNull(),
     error: text("error"),
     turn: integer("turn").notNull(),
     removed: integer("removed").notNull().default(0),
-    updatedAt: integer("updated_at").notNull(),
+    updatedAt: ms("updated_at").notNull(),
   },
   (t) => [primaryKey({ columns: [t.boardId, t.id] })],
 );
 
-export const boardSaid = sqliteTable(
+export const boardSaid = lumen.table(
   "board_said",
   {
     boardId: text("board_id").notNull(),
     /** "t3.2": the second line of turn 3. */
     sayId: text("say_id").notNull(),
+    seq: seq(),
     turn: integer("turn").notNull(),
     text: text("text").notNull(),
     at: text("at"),
@@ -334,19 +372,20 @@ export const boardSaid = sqliteTable(
 );
 
 /** What a person saved for later: for now, widgets. */
-export const library = sqliteTable(
+export const library = lumen.table(
   "library",
   {
     id: text("id").primaryKey(),
+    seq: seq(),
     /** The person, as lib/account names them. */
     ownerId: text("owner_id").notNull(),
     kind: text("kind").$type<"widget">().notNull(),
     title: text("title").notNull(),
-    widget: text("widget", { mode: "json" }).$type<WidgetSpec>().notNull(),
+    widget: json("widget").$type<WidgetSpec>().notNull(),
     /** Where it came from. */
     boardId: text("board_id"),
     thingId: text("thing_id"),
-    createdAt: integer("created_at").notNull(),
+    createdAt: ms("created_at").notNull(),
   },
   (t) => [index("library_owner").on(t.ownerId)],
 );
@@ -356,7 +395,7 @@ export const library = sqliteTable(
  * it, which is also the thing's id on the board. A job's system prompt is the board turn's as it was when the job started;
  * the lengths below rebuild it byte for byte, so a repair or a change goes on from the cached prefix.
  */
-export const boardJobs = sqliteTable(
+export const boardJobs = lumen.table(
   "board_jobs",
   {
     boardId: text("board_id").notNull(),
@@ -365,7 +404,7 @@ export const boardJobs = sqliteTable(
     title: text("title").notNull(),
     /** The brief of his latest job item. */
     brief: text("brief").notNull(),
-    place: text("place", { mode: "json" }).$type<Place>().notNull(),
+    place: json("place").$type<Place>().notNull(),
     /** The turn of his latest job item. */
     turn: integer("turn").notNull(),
     state: text("state").$type<JobState>().notNull(),
@@ -379,7 +418,7 @@ export const boardJobs = sqliteTable(
     /** The brief the widget it has now was written from. null: none yet. */
     written: text("written"),
     /** The messages after the system prompt, oldest first. */
-    thread: text("thread", { mode: "json" }).$type<{ role: "user" | "assistant"; content: string }[]>().notNull().default([]),
+    thread: json("thread").$type<{ role: "user" | "assistant"; content: string }[]>().notNull().default([]),
     /** What its system prompt was built from when it started: the pack, how long the session path and the log were, and its hash. */
     packVersion: integer("pack_version"),
     pathLength: integer("path_length"),
@@ -388,20 +427,20 @@ export const boardJobs = sqliteTable(
     error: text("error"),
     /** The request working on it now, and when it started waiting for a place among the board's jobs. */
     runner: text("runner"),
-    queuedAt: integer("queued_at"),
-    createdAt: integer("created_at").notNull(),
+    queuedAt: ms("queued_at"),
+    createdAt: ms("created_at").notNull(),
     /** Also the runner's heartbeat: a run that hasn't touched it for a while is gone. */
-    updatedAt: integer("updated_at").notNull(),
+    updatedAt: ms("updated_at").notNull(),
   },
   (t) => [primaryKey({ columns: [t.boardId, t.id] }), index("board_jobs_state").on(t.boardId, t.state)],
 );
 
 /**
  * Pictures on boards (lib/images, docs/design/widgets.md "Images"): made by our image service, or found on the web. A web
- * picture (from Dec 20) is kept only as its address and shown from there; a made one's bytes are stored.
- * The bytes are under DATA_DIR/images/<id>.webp. Whose a picture is follows its study session, as for boards.
+ * picture (from Dec 20) is kept only as its address and shown from there; a made one's bytes are stored (lib/storage).
+ * Whose a picture is follows its study session, as for boards.
  */
-export const images = sqliteTable(
+export const images = lumen.table(
   "images",
   {
     id: text("id").primaryKey(),
@@ -418,19 +457,37 @@ export const images = sqliteTable(
     error: text("error"),
     /** gpt-image-2.6 ("commons" for web pictures before Dec 20). */
     model: text("model").notNull(),
-    /** The image service's task, to pick it up again after a restart. */
+    /** The image service's task, so a request other than the one that started it can wait for it. */
     requestId: text("request_id"),
-    /** Relative to DATA_DIR. */
+    /** Where its bytes are stored (lib/storage). */
     file: text("file"),
     bytes: integer("bytes"),
     width: integer("width"),
     height: integer("height"),
-    credit: text("credit", { mode: "json" }).$type<unknown>(), // web pictures before Dec 20; none now
+    credit: json("credit").$type<unknown>(), // web pictures before Dec 20; none now
     /** Web only: what the search returned and why each was kept or dropped. */
-    candidates: text("candidates", { mode: "json" }).$type<unknown[] | null>(),
+    candidates: json("candidates").$type<unknown[] | null>(),
     /** How long it took to make or find, ms. */
     ms: integer("ms"),
-    createdAt: integer("created_at").notNull(),
+    createdAt: ms("created_at").notNull(),
   },
   (t) => [index("images_session").on(t.sessionId, t.key), index("images_board").on(t.boardId)],
 );
+
+/* ---------- what the servers share (lib/db/shared.ts) ---------- */
+
+/** Rate limits: when each recent try under a key was, ms. Old ones are dropped as new ones come in. */
+export const limits = lumen.table("limits", {
+  key: text("key").primaryKey(),
+  times: bigint("times", { mode: "number" }).array().notNull(),
+});
+
+/**
+ * Work that one server at a time does: making a slide again, writing a slide's lesson. Whoever holds a key renews it while
+ * working; one whose `until` has passed is free, so work that was cut off doesn't hold it for good.
+ */
+export const leases = lumen.table("leases", {
+  key: text("key").primaryKey(),
+  holder: text("holder").notNull(),
+  until: ms("until").notNull(),
+});

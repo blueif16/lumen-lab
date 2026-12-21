@@ -2,7 +2,7 @@
 // the install's own, and the catalog courses in their collection (docs/design/accounts.md, "Who sees what").
 import { and, asc, desc, eq, inArray, isNotNull, isNull, or } from "drizzle-orm";
 import { canSee, visibleTo, type OwnerId } from "../account/owner";
-import { courses, db, first, shelf, slides } from "../db";
+import { courses, db, first, shelf, slides, type Executor } from "../db";
 import { newId } from "../ids";
 import type { Course, CourseDetail } from "../types";
 import { isIngesting, resumeIngestion } from "./pipeline";
@@ -36,19 +36,14 @@ export async function listCourses(who: OwnerId = null): Promise<CourseListItem[]
   });
 }
 
+// A new course is made for work that starts right after (an upload, a map), so it is busy from the start (lib/ingest/busy.ts).
 const newCourse = (title: string, catalog: string | null, owner: OwnerId) =>
-  ({ id: newId("c"), title, latestPackVersion: 0, createdAt: Date.now(), catalog, ownerId: catalog ? null : owner });
+  ({ id: newId("c"), title, latestPackVersion: 0, createdAt: Date.now(), catalog, ownerId: catalog ? null : owner, busyAt: Date.now() });
 
-/** A catalog course has no owner: it's one course for everyone. Any other course is its maker's. */
-export async function createCourse(title: string, catalog: string | null = null, owner: OwnerId = null): Promise<Course> {
+/** A catalog course has no owner: it's one course for everyone. Any other course is its maker's. `ex`: a transaction it is part of. */
+export async function createCourse(title: string, catalog: string | null = null, owner: OwnerId = null, ex: Executor = db): Promise<Course> {
   const row = newCourse(title, catalog, owner);
-  await db.insert(courses).values(row);
-  return asCourse(row);
-}
-/** The same inside a transaction (lib/roadmap/store.ts, createMap): better-sqlite3's are synchronous. */
-export function createCourseSync(title: string, catalog: string | null = null, owner: OwnerId = null): Course {
-  const row = newCourse(title, catalog, owner);
-  db.insert(courses).values(row).run();
+  await ex.insert(courses).values(row);
   return asCourse(row);
 }
 

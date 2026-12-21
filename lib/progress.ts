@@ -1,7 +1,7 @@
 // How far a student is in a course: which slides' lessons they finished, which they opened, and where they were last.
 // Read from the course's sessions, `places` (one row per slide and session; `done` once its lesson was finished) and the
 // trail (append-only, so its last row is the last thing they did). Shown on cards, the course page and search results.
-import { and, inArray } from "drizzle-orm";
+import { and, asc, inArray } from "drizzle-orm";
 import { visibleTo, type OwnerId } from "./account/owner";
 import { db, nodes, places, sessions, slides, trail } from "./db";
 
@@ -78,7 +78,7 @@ export async function progressOfAll(courseIds: string[], who: OwnerId = null): P
     ? await db.select({ id: nodes.id, sessionId: nodes.sessionId, parentId: nodes.parentId, kind: nodes.kind, slideId: nodes.slideId }).from(nodes).where(inArray(nodes.sessionId, sessionIds))
     : [];
   const allPlaces = sessionIds.length ? await db.select({ sessionId: places.sessionId, nodeId: places.nodeId, done: places.done }).from(places).where(inArray(places.sessionId, sessionIds)) : [];
-  const allTrail = sessionIds.length ? await db.select({ id: trail.id, sessionId: trail.sessionId, nodeId: trail.nodeId, event: trail.event }).from(trail).where(inArray(trail.sessionId, sessionIds)) : [];
+  const allTrail = sessionIds.length ? await db.select({ id: trail.id, sessionId: trail.sessionId, nodeId: trail.nodeId, event: trail.event }).from(trail).where(inArray(trail.sessionId, sessionIds)).orderBy(asc(trail.id)) : [];
   const out: Record<string, CourseProgress> = {};
   for (const courseId of courseIds) {
     const mine = new Set(allSessions.filter((s) => s.courseId === courseId).map((s) => s.id));

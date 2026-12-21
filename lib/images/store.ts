@@ -4,7 +4,8 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import { customAlphabet } from "nanoid";
 import sharp from "sharp";
 import { canSee, type OwnerId } from "../account/owner";
-import { db, first, images, sessions } from "../db";
+import { db, first, images, sessions, type Executor } from "../db";
+import { locked } from "../db/shared";
 import { HttpError } from "../sessions";
 import { storage } from "../storage";
 import { IMAGE_LIMITS } from "./schema";
@@ -27,25 +28,28 @@ export const findImage = async (id: string): Promise<ImageRow | undefined> => fi
 export const sessionExists = async (id: string) => !!(await first(db.select({ id: sessions.id }).from(sessions).where(eq(sessions.id, id)).limit(1)));
 
 /** The latest picture of this session asked for in exactly these words, if there is one that isn't failed. */
-export const sameAsked = async (sessionId: string, key: string): Promise<ImageRow | undefined> =>
-  first(db.select().from(images).where(and(eq(images.sessionId, sessionId), eq(images.key, key), inArray(images.status, ["making", "ready"])))
+export const sameAsked = async (sessionId: string, key: string, ex: Executor = db): Promise<ImageRow | undefined> =>
+  first(ex.select().from(images).where(and(eq(images.sessionId, sessionId), eq(images.key, key), inArray(images.status, ["making", "ready"])))
     .orderBy(sql`${images.createdAt} DESC`).limit(1));
 
-// Synchronous: startImage counts inside its transaction (better-sqlite3's can't wait).
-const counted = (where: ReturnType<typeof and>) =>
-  Number(db.select({ n: sql<number>`count(*)` }).from(images).where(and(where, inArray(images.status, ["making", "ready"]))).get()?.n ?? 0);
-const usageNow = (sessionId: string, boardId: string | null) => ({
-  generatedOnBoard: boardId ? counted(and(eq(images.boardId, boardId), eq(images.source, "generated"))) : 0,
-  generatedInSession: counted(and(eq(images.sessionId, sessionId), eq(images.source, "generated"))),
-});
+const counted = async (where: ReturnType<typeof and>, ex: Executor) =>
+  (await ex.select({ n: sql<number>`count(*)::int` }).from(images).where(and(where, inArray(images.status, ["making", "ready"]))))[0]?.n ?? 0;
 
 /** How many pictures count against the limits now. Failed ones don't: they made nothing. */
-export const usage = async (sessionId: string, boardId: string | null) => usageNow(sessionId, boardId);
+export const usage = async (sessionId: string, boardId: string | null, ex: Executor = db) => ({
+  generatedOnBoard: boardId ? await counted(and(eq(images.boardId, boardId), eq(images.source, "generated")), ex) : 0,
+  generatedInSession: await counted(and(eq(images.sessionId, sessionId), eq(images.source, "generated")), ex),
+});
 
-/** Checks the limits and starts the row, in one transaction, so two pictures asked for at once can't both take the last place. */
-export async function startImage(row: Pick<ImageRow, "sessionId" | "boardId" | "source" | "request" | "aspect" | "key" | "model">): Promise<ImageRow> {
-  return db.transaction(() => {
-    const u = usageNow(row.sessionId, row.boardId);
+/**
+ * Checks the limits and starts the row. The session's pictures are started one at a time, across servers, so two asked for
+ * at once can't both take the last place, and the same picture asked for twice is started once: null when one with this key
+ * was started meanwhile (it is that one's to make).
+ */
+export async function startImage(row: Pick<ImageRow, "sessionId" | "boardId" | "source" | "request" | "aspect" | "key" | "model">): Promise<ImageRow | null> {
+  return locked(`images:${row.sessionId}`, async (tx) => {
+    if (await sameAsked(row.sessionId, row.key, tx)) return null;
+    const u = await usage(row.sessionId, row.boardId, tx);
     const L = IMAGE_LIMITS;
     if (row.source === "generated" && u.generatedOnBoard >= L.generatedPerBoard)
       throw new ImageError("limit", `This board already has ${L.generatedPerBoard} generated pictures, the most it can have. Use one of them, a web picture, or words.`);
@@ -55,9 +59,9 @@ export async function startImage(row: Pick<ImageRow, "sessionId" | "boardId" | "
       ...row, id: newImageId(), status: "making", error: null, requestId: null, file: null, bytes: null, width: null, height: null,
       credit: null, candidates: null, ms: null, createdAt: Date.now(),
     };
-    db.insert(images).values(full).run();
+    await tx.insert(images).values(full);
     return full;
-  }, { behavior: "immediate" });
+  });
 }
 
 export const setImage = async (id: string, patch: Partial<Omit<ImageRow, "id">>) => {

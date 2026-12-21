@@ -5,21 +5,24 @@
 // `owner` is the person's id. null is the install's own set from before accounts, which is also what everyone has until the
 // first account signs up and takes it; scripts and tests use it too.
 import { asc, eq, isNull } from "drizzle-orm";
-import { hasAccountsSync, type OwnerId } from "./account/owner";
-import { courses, db, first, prefs, sessions } from "./db";
+import { hasAccounts, type OwnerId } from "./account/owner";
+import { courses, db, first, prefs, sessions, type Executor } from "./db";
+import { locked } from "./db/shared";
 import { learningBlock, readLearning } from "./learning";
 import { DEFAULT_PREFS, FORMATS, mascotLookSchema, prefsSchema, type Prefs } from "./types";
 
 type Row = typeof prefs.$inferSelect;
 
-// Reading and writing a person's set is synchronous underneath, with an async face for everyone else: transactions call it
-// too (forgetting a question unremembers its lines, lib/orchestrator.ts; signing in moves the set, lib/account/people.ts),
-// and better-sqlite3's transactions can't wait. The Postgres swap gives these the transaction instead.
-const ownRow = (owner: string) => db.select().from(prefs).where(eq(prefs.ownerId, owner)).get();
-const installRow = () => db.select().from(prefs).where(isNull(prefs.ownerId)).orderBy(asc(prefs.id)).get();
+// A transaction (signing in moves the set, lib/account/people.ts; forgetting a question unremembers its lines,
+// lib/orchestrator.ts) passes itself as `ex`, so what is read and written here is part of it.
+const ownRow = (owner: string, ex: Executor) => first(ex.select().from(prefs).where(eq(prefs.ownerId, owner)).limit(1));
+const installRow = (ex: Executor) => first(ex.select().from(prefs).where(isNull(prefs.ownerId)).orderBy(asc(prefs.id)).limit(1));
 
 /** Their own; before anyone has signed up, the install's own when they have none, as it was before accounts. */
-const rowOf = (owner: OwnerId): Row | undefined => (owner ? ownRow(owner) ?? (hasAccountsSync() ? undefined : installRow()) : installRow());
+async function rowOf(owner: OwnerId, ex: Executor): Promise<Row | undefined> {
+  if (!owner) return installRow(ex);
+  return (await ownRow(owner, ex)) ?? ((await hasAccounts(ex)) ? undefined : installRow(ex));
+}
 
 /** A format or a look that was taken out since then is left out: the page sends its prefs back, and they have to pass the check. */
 function read(row: Row | undefined): Prefs {
@@ -31,8 +34,7 @@ function read(row: Row | undefined): Prefs {
   };
 }
 
-const getPrefsSync = (owner: OwnerId = null): Prefs => read(rowOf(owner));
-export const getPrefs = async (owner: OwnerId = null): Promise<Prefs> => getPrefsSync(owner);
+export const getPrefs = async (owner: OwnerId = null, ex: Executor = db): Promise<Prefs> => read(await rowOf(owner, ex));
 
 /** What he reads about how this person likes to learn, at the start of every prompt in their study sessions. */
 export const learningOf = async (owner: OwnerId): Promise<string> => learningBlock(await getPrefs(owner));
@@ -46,26 +48,29 @@ export async function courseLearning(courseId: string): Promise<string> {
   return course?.ownerId && !course.catalog ? learningBlock(await getPrefs(course.ownerId), "course") : "";
 }
 
-const sessionOwner = (sessionId: string) => db.select({ owner: sessions.ownerId }).from(sessions).where(eq(sessions.id, sessionId)).limit(1);
 /** Whose settings count in a study session: its owner's. */
-export const ownerOfSession = async (sessionId: string): Promise<OwnerId> => (await first(sessionOwner(sessionId)))?.owner ?? null;
-/** The same, inside a transaction. */
-export const ownerOfSessionSync = (sessionId: string): OwnerId => sessionOwner(sessionId).get()?.owner ?? null;
+export const ownerOfSession = async (sessionId: string, ex: Executor = db): Promise<OwnerId> =>
+  (await first(ex.select({ owner: sessions.ownerId }).from(sessions).where(eq(sessions.id, sessionId)).limit(1)))?.owner ?? null;
+
+/** Reading a person's set and writing it back is one step: two at once (two remembered lines) take turns. */
+const changing = <T>(owner: OwnerId, ex: Executor, work: (tx: Executor) => Promise<T>) => locked(`prefs:${owner ?? ""}`, work, ex);
 
 /**
  * Without `wishes`, they stay as they are: a page that only flips a switch must not lose what was remembered. "" clears them.
  * Without `learning`, it stays as it is too.
  */
-function savePrefsSync(next: Prefs, owner: OwnerId = null): Prefs {
-  const before = getPrefsSync(owner);
+export const savePrefs = (next: Prefs, owner: OwnerId = null, ex: Executor = db): Promise<Prefs> =>
+  changing(owner, ex, (tx) => write(next, owner, tx));
+
+async function write(next: Prefs, owner: OwnerId, tx: Executor): Promise<Prefs> {
+  const row = await rowOf(owner, tx);
+  const before = read(row);
   const { teaching, off, look, wishes = before.wishes, learning = before.learning } = next;
   const set = { teaching, off, look: look ?? null, wishes: wishes?.trim() || null, learning: learning ? readLearning(learning) : null };
-  const row = rowOf(owner);
-  if (row) db.update(prefs).set(set).where(eq(prefs.id, row.id)).run();
-  else db.insert(prefs).values({ ...set, ownerId: owner }).run();
-  return getPrefsSync(owner);
+  if (row) await tx.update(prefs).set(set).where(eq(prefs.id, row.id));
+  else await tx.insert(prefs).values({ ...set, ownerId: owner });
+  return getPrefs(owner, tx);
 }
-export const savePrefs = async (next: Prefs, owner: OwnerId = null): Promise<Prefs> => savePrefsSync(next, owner);
 
 // COPY: how a line begins that the companion added to what the student wrote.
 const REMEMBERED = "Remembered: ";
@@ -88,36 +93,35 @@ function withLines(wishes: string | undefined, added: string[]): string {
 }
 
 /** Adds a line. When there's no room, the oldest remembered ones go, and never a line the student wrote. */
-function rememberSync(text: string, owner: OwnerId = null) {
-  const prefs = getPrefsSync(owner), wishes = withLines(prefs.wishes, [remembered(text)]);
-  if (wishes !== (prefs.wishes ?? "")) savePrefsSync({ ...prefs, wishes }, owner);
-}
-export const remember = async (text: string, owner: OwnerId = null) => rememberSync(text, owner);
+export const remember = (text: string, owner: OwnerId = null, ex: Executor = db) => changing(owner, ex, async (tx) => {
+  const prefs = await getPrefs(owner, tx), wishes = withLines(prefs.wishes, [remembered(text)]);
+  if (wishes !== (prefs.wishes ?? "")) await write({ ...prefs, wishes }, owner, tx);
+});
 
-/** Takes a remembered line out again. Synchronous, for forgetting a question inside its transaction (lib/orchestrator.ts). */
-export function unrememberSync(text: string, owner: OwnerId = null) {
-  const prefs = getPrefsSync(owner), line = remembered(text);
+/** Takes a remembered line out again: forgetting a question does, inside its transaction (lib/orchestrator.ts). */
+export const unremember = (text: string, owner: OwnerId = null, ex: Executor = db) => changing(owner, ex, async (tx) => {
+  const prefs = await getPrefs(owner, tx), line = remembered(text);
   const lines = prefs.wishes?.split("\n") ?? [];
-  if (lines.includes(line)) savePrefsSync({ ...prefs, wishes: lines.filter((l) => l !== line).join("\n") }, owner);
-}
-export const unremember = async (text: string, owner: OwnerId = null) => unrememberSync(text, owner);
+  if (lines.includes(line)) await write({ ...prefs, wishes: lines.filter((l) => l !== line).join("\n") }, owner, tx);
+});
 
 /**
  * When a guest signs in, or the first account takes the install's own settings. If `to` has none, `from`'s become theirs.
  * If both have some, `to`'s switches and look stay, and the lines of `from`'s wishes that `to` doesn't have are added where
- * there's room. How `to` likes to learn stays too, and is `from`'s if `to` never set it. Says what happened.
+ * there's room. How `to` likes to learn stays too, and is `from`'s if `to` never set it. Says what happened. Part of the
+ * sign-in's transaction.
  */
-export function movePrefs(from: OwnerId, to: string): "none" | "moved" | "merged" {
-  const source = from ? ownRow(from) : installRow();
+export async function movePrefs(from: OwnerId, to: string, tx: Executor): Promise<"none" | "moved" | "merged"> {
+  const source = from ? await ownRow(from, tx) : await installRow(tx);
   if (!source) return "none";
-  const target = ownRow(to);
+  const target = await ownRow(to, tx);
   if (!target) {
-    db.update(prefs).set({ ownerId: to }).where(eq(prefs.id, source.id)).run();
+    await tx.update(prefs).set({ ownerId: to }).where(eq(prefs.id, source.id));
     return "moved";
   }
   const have = new Set(target.wishes?.split("\n") ?? []);
   const wishes = withLines(target.wishes ?? undefined, (source.wishes?.split("\n") ?? []).filter((l) => l.trim() && !have.has(l)));
-  db.update(prefs).set({ wishes: wishes.trim() || null, learning: target.learning ?? source.learning }).where(eq(prefs.id, target.id)).run();
-  db.delete(prefs).where(eq(prefs.id, source.id)).run();
+  await tx.update(prefs).set({ wishes: wishes.trim() || null, learning: target.learning ?? source.learning }).where(eq(prefs.id, target.id));
+  await tx.delete(prefs).where(eq(prefs.id, source.id));
   return "merged";
 }

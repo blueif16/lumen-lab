@@ -17,6 +17,7 @@ vi.mock("../../lib/fireworks", () => ({
 }));
 
 const { courses, db, slides } = await import("../../lib/db");
+const { STALE_MS } = await import("../../lib/ingest/busy");
 const { findAsset, readUpload, saveAsset, saveUpload } = await import("../../lib/ingest/files");
 const { createCourse, getCourse, listCourses } = await import("../../lib/ingest/courses");
 const { addUploads, ingestionDone, resumeIngestion } = await import("../../lib/ingest/pipeline");
@@ -76,7 +77,7 @@ describe("uploading", () => {
     expect((await getCourse(id))!.slides.map((s) => [s.title, s.status])).toEqual([["Fine", "ready"]]);
     // Stored under our own name, inside the course's folder.
     expect((await getCourse(id))!.slides[0].srcPath).toMatch(new RegExp(`^courses/${id}/uploads/sl_[0-9a-z]{12}\\.html#1$`));
-    expect(fs.readdirSync(dir).sort()).toEqual(["courses", "learnease.db", "learnease.db-shm", "learnease.db-wal"]);
+    expect(fs.readdirSync(dir).sort()).toEqual(["courses"]);
   }, 60_000);
 });
 
@@ -100,7 +101,12 @@ describe("when the model lets us down", () => {
 });
 
 describe("after a restart", () => {
-  const restart = async () => { (globalThis as unknown as { __learneaseIngest: { resumed: boolean } }).__learneaseIngest.resumed = false; await resumeIngestion(); };
+  /** The server stopped a while ago: nobody has said since that they are busy with a course (lib/ingest/busy.ts). Another one looks. */
+  const restart = async () => {
+    await db.update(courses).set({ busyAt: Date.now() - STALE_MS - 1 });
+    (globalThis as unknown as { __learneaseIngest: { resumedAt: number } }).__learneaseIngest.resumedAt = 0;
+    await resumeIngestion();
+  };
   const stuck = async (status: "pending" | "extracting" | "digesting", set: Partial<typeof slides.$inferInsert> = {}) => {
     const { id } = await createCourse("Stopped");
     const src = await saveUpload(id, "sl_stuck0000000", "pptx", await deck("One", "Two"));

@@ -167,11 +167,13 @@ export async function latestPack(courseId: string): Promise<Pack | null> {
 export async function savePack(courseId: string, json: PackJson): Promise<Pack> {
   const markdown = renderPack(json);
   const tokenEstimate = estimateTokens(markdown);
-  return db.transaction((tx) => {
-    const version = (tx.select({ v: courses.latestPackVersion }).from(courses).where(eq(courses.id, courseId)).get()?.v ?? 0) + 1;
+  // The course's row is held from reading its latest version to writing the next, so two packs at once get two versions.
+  return db.transaction(async (tx) => {
+    const [course] = await tx.select({ v: courses.latestPackVersion }).from(courses).where(eq(courses.id, courseId)).for("update");
+    const version = (course?.v ?? 0) + 1;
     const pack: Pack = { courseId, version, json, markdown, tokenEstimate };
-    tx.insert(packs).values(pack).run();
-    tx.update(courses).set({ latestPackVersion: version }).where(eq(courses.id, courseId)).run();
+    await tx.insert(packs).values(pack);
+    await tx.update(courses).set({ latestPackVersion: version }).where(eq(courses.id, courseId));
     return pack;
   });
 }

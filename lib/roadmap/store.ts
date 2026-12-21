@@ -3,7 +3,7 @@ import { ownerOf } from "./visitor";
 import { and, asc, eq, gt, inArray } from "drizzle-orm";
 import { copy } from "../copy";
 import { courses, db, first, maps, mapUnits, slides } from "../db";
-import { createCourseSync } from "../ingest/courses";
+import { createCourse } from "../ingest/courses";
 import { isIngesting } from "../ingest/pipeline";
 import type { SlideStatus } from "../types";
 import { DAY_MS } from "./limits";
@@ -75,9 +75,9 @@ export function importedStatus(own: SlideStatus[], ingesting: boolean): { status
 /* ---------- rows ---------- */
 
 export async function createMap(opts: { topic: string; title: string; owner: string; catalog: string | null }): Promise<string> {
-  return db.transaction(() => {
-    const course = createCourseSync(opts.title, opts.catalog, ownerOf(opts.owner));
-    db.insert(maps).values({ courseId: course.id, topic: opts.topic, owner: opts.owner, status: "planning", catalog: opts.catalog, createdAt: Date.now() }).run();
+  return db.transaction(async (tx) => {
+    const course = await createCourse(opts.title, opts.catalog, ownerOf(opts.owner), tx);
+    await tx.insert(maps).values({ courseId: course.id, topic: opts.topic, owner: opts.owner, status: "planning", catalog: opts.catalog, createdAt: Date.now() });
     return course.id;
   });
 }

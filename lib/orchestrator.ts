@@ -1,7 +1,7 @@
 // Answers one question: steps beside the slide's lesson, and slides built on the side. Plain server code: it starts the calls,
 // saves what they make, and reports progress. Nothing here depends on the client still listening.
 import { copy } from "./copy";
-import { and, eq, isNotNull, ne } from "drizzle-orm";
+import { and, asc, eq, isNotNull, ne } from "drizzle-orm";
 import { playable, type Doing } from "./agents/acts";
 import { boardsOn, opensBoard } from "./board/store";
 import { openAside } from "./agents/aside";
@@ -11,15 +11,16 @@ import { lastRound, soFar } from "./agents/lesson-store";
 import { buildSlide, plainSlide, repairSlide, type BuiltSlide, type SlideJob } from "./agents/slide-builder";
 import { aboutSlide, changeAhead } from "./agents/teacher";
 import { givenTitle, slideBy, wantedBy } from "./buttons";
-import { answers, db, events, first as firstRow, lessons, nodes, slides } from "./db";
+import { answers, db, events, first as firstRow, lessons, nodes, slides, type Tx } from "./db";
+import { isLeased, sleep, withLease } from "./db/shared";
 import { FORMAT_INFO, isGame } from "./formats";
 import { newId } from "./ids";
 import { readPicture } from "./picture";
-import { getPrefs, ownerOfSessionSync, remember, unrememberSync } from "./prefs";
+import { getPrefs, ownerOfSession, remember, unremember } from "./prefs";
 import { answerLine, liveUser, oneLine, slideLine, type AskedFor, type Pictured } from "./prompts/build";
 import {
-  addBranch, affinityKey, appendPath, getAnswer, getNode, getNodeSync, getSession, HttpError, readyNode, systemFor, takeFromPathSync, treeNode,
-  updateNode,
+  addBranch, affinityKey, appendPath, getAnswer, getNode, getSession, HttpError, readyNode, systemFor, takeFromPath, treeNode,
+  updateNode, whileAsked,
   type NodeRow, type SessionRow,
 } from "./sessions";
 import {
@@ -99,26 +100,31 @@ export interface AskRun {
   finished: Promise<void>;
 }
 
-// What stops a question's calls, across route bundles and hot reloads.
+// What stops a question's calls on this server, across route bundles and hot reloads. A question running on another server
+// can't be stopped from here; what it still makes isn't saved (whileAsked in lib/sessions.ts).
 const running = ((globalThis as unknown as { __learneaseAsks?: Map<string, AbortController> }).__learneaseAsks ??= new Map());
 
 /**
  * As if it had never been asked: its calls stop, and what came of it goes. A finished slide stays, because it may be open already.
- * What the transaction calls is synchronous (the *Sync functions): better-sqlite3's transactions can't wait.
+ * One transaction that holds the question's row first: a save of the question's that is under way finishes before, and one
+ * that comes after finds it gone.
  */
 async function forget(sessionId: string, eventId: string) {
   const event = await firstRow(db.select().from(events).where(and(eq(events.id, eventId), eq(events.sessionId, sessionId))).limit(1));
   if (!event) return;
   running.get(eventId)?.abort();
-  db.transaction((tx) => {
-    const answer = tx.select().from(answers).where(eq(answers.eventId, eventId)).get();
-    if (answer) takeFromPathSync(sessionId, pathLine(getNodeSync(event.nodeId), event.ask, answer.text));
-    tx.delete(answers).where(eq(answers.eventId, eventId)).run();
-    const steps = tx.select().from(lessons).where(and(eq(lessons.eventId, eventId), isNotNull(lessons.aside))).get()?.steps ?? [];
-    for (const { act } of steps) if (act?.type === "remember") unrememberSync(act.text, ownerOfSessionSync(sessionId));
-    tx.delete(lessons).where(and(eq(lessons.eventId, eventId), isNotNull(lessons.aside))).run();
-    tx.delete(nodes).where(and(eq(nodes.eventId, eventId), ne(nodes.status, "ready"))).run();
-    tx.delete(events).where(eq(events.id, eventId)).run();
+  await db.transaction(async (tx) => {
+    const [held] = await tx.select({ id: events.id }).from(events).where(eq(events.id, eventId)).for("update");
+    if (!held) return;
+    const answer = await firstRow(tx.select().from(answers).where(eq(answers.eventId, eventId)).limit(1));
+    if (answer) await takeFromPath(sessionId, pathLine(await getNode(event.nodeId, tx), event.ask, answer.text), tx);
+    await tx.delete(answers).where(eq(answers.eventId, eventId));
+    const steps = (await firstRow(tx.select().from(lessons).where(and(eq(lessons.eventId, eventId), isNotNull(lessons.aside))).limit(1)))?.steps ?? [];
+    const owner = await ownerOfSession(sessionId, tx);
+    for (const { act } of steps) if (act?.type === "remember") await unremember(act.text, owner, tx);
+    await tx.delete(lessons).where(and(eq(lessons.eventId, eventId), isNotNull(lessons.aside)));
+    await tx.delete(nodes).where(and(eq(nodes.eventId, eventId), ne(nodes.status, "ready")));
+    await tx.delete(events).where(eq(events.id, eventId));
   });
 }
 
@@ -208,15 +214,18 @@ async function answer({ session, node, ask, selectionText, targets, eventId, sig
       first.firstVisibleMs ??= since();
       repairs += built.repairs;
       fallbacks += Number(built.fallback);
-      emit({ type: "slide.ready", node: await saveSlide(session.id, branch, built, asked) });
+      const saved = await whileAsked(eventId, (tx) => saveSlide(session.id, branch, built, asked, tx));
+      if (saved) emit({ type: "slide.ready", node: saved });
     } catch (e) {
-      if (!signal.aborted) emit({ type: "slide.failed", node: await failSlide(branch, e) });
+      const failed = !signal.aborted && await whileAsked(eventId, (tx) => failSlide(branch, e, tx));
+      if (failed) emit({ type: "slide.failed", node: failed });
     }
   };
   const make: Doing["make"] = async ({ format, title, brief }) => {
     const { template } = FORMAT_INFO[format];
     if (!template || planned.length >= MAX_SLIDES) return null;
-    const branch = await addBranch({ sessionId: session.id, parent: node, title, brief, template, eventId });
+    const branch = await whileAsked(eventId, (tx) => addBranch({ sessionId: session.id, parent: node, title, brief, template, eventId }, tx));
+    if (!branch) return null;
     emit({ type: "slide.started", node: branch });
     const slide: PlannedSlide = { key: branch.id, title, template, brief, dependsOn: null };
     jobs.push(build(slide, branch, planned.map((p) => p.title)));
@@ -252,7 +261,10 @@ async function answer({ session, node, ask, selectionText, targets, eventId, sig
     const steps = inOrder();
     ahead = await gate(() => writeSteps(ctx.call, { role: "live", label: node.label, max: MAX_STEPS, rules: { targets, playing }, user }, (step) => steps.add(async () => {
       if (signal.aborted) return;
-      await aside.add(await playable(step, { isOn, make, go, remember: (text) => remember(text, session.ownerId), board }));
+      // What he remembers is saved with the step that says so, so taking the question back takes both or neither.
+      const remembered: string[] = [];
+      const done = await playable(step, { isOn, make, go, remember: async (text) => { remembered.push(text); }, board });
+      await aside.add(done, async (tx) => { for (const text of remembered) await remember(text, session.ownerId, tx); });
       first.firstAnswerMs ??= since();
       first.firstVisibleMs ??= since();
       if (step.act) first.firstActionMs ??= since();
@@ -261,9 +273,10 @@ async function answer({ session, node, ask, selectionText, targets, eventId, sig
     if (signal.aborted) return;
   }
   const text = await aside.end(ahead.complete);
+  if (aside.gone) return;
   if (text === null) emit({ type: "error", message: copy.error.question });
   // A slide has a line of its own, and someone who said nothing hasn't asked anything yet.
-  else if (ahead.complete && ask.source !== "drop" && aside.steps.some((s) => s.act?.type !== "make")) await appendPath(session.id, pathLine(node, ask, text));
+  else if (ahead.complete && ask.source !== "drop" && aside.steps.some((s) => s.act?.type !== "make")) await whileAsked(eventId, (tx) => appendPath(session.id, pathLine(node, ask, text), tx));
   const changed = text !== null && await changeAhead(session.id, eventId, where, ahead, isOn);
   if (changed) emit({ type: "lesson.changed", ...changed });
 
@@ -277,24 +290,32 @@ async function answer({ session, node, ask, selectionText, targets, eventId, sig
   }).where(eq(events.id, eventId));
 }
 
-async function saveSlide(sessionId: string, branch: Pick<TreeNode, "id" | "label">, built: BuiltSlide, asked: AskedFor): Promise<TreeNode> {
-  await appendPath(sessionId, slideLine({ label: branch.label, title: built.title, summary: built.summary, ...asked }));
-  return updateNode(branch.id, { ...built, status: "ready", error: null });
+async function saveSlide(sessionId: string, branch: Pick<TreeNode, "id" | "label">, built: BuiltSlide, asked: AskedFor, ex: Tx | typeof db = db): Promise<TreeNode> {
+  await appendPath(sessionId, slideLine({ label: branch.label, title: built.title, summary: built.summary, ...asked }), ex);
+  return updateNode(branch.id, { ...built, status: "ready", error: null }, ex);
 }
 
-async function failSlide(branch: Pick<TreeNode, "id" | "label">, e: unknown): Promise<TreeNode> {
+async function failSlide(branch: Pick<TreeNode, "id" | "label">, e: unknown, ex: Tx | typeof db = db): Promise<TreeNode> {
   console.error(`slide ${branch.label} failed:`, (e as Error).message);
-  return updateNode(branch.id, { status: "failed", error: String((e as Error).message ?? e).slice(0, 300) });
+  return updateNode(branch.id, { status: "failed", error: String((e as Error).message ?? e).slice(0, 300) }, ex);
 }
 
 /* ---------- repair, retry, and making an answer into a slide ---------- */
 
-// One job per slide at a time: a second request for the same slide waits for the first.
+// One job per slide at a time, across servers: the job holds a lease on the slide (lib/db/shared.ts). A second request
+// for the same slide on this server joins the first; on another server it waits until the lease is let go, and then gets
+// the slide as the first one left it.
 const inFlight = ((globalThis as unknown as { __learneaseJobs?: Map<string, Promise<TreeNode>> }).__learneaseJobs ??= new Map());
+const slideLease = (nodeId: string) => `slide:${nodeId}`;
 function once(nodeId: string, run: () => Promise<TreeNode>): Promise<TreeNode> {
-  const job = inFlight.get(nodeId) ?? run().finally(() => inFlight.delete(nodeId));
+  const job = inFlight.get(nodeId) ?? (async () => (await withLease(slideLease(nodeId), run))?.value ?? whenFree(nodeId))()
+    .finally(() => inFlight.delete(nodeId));
   inFlight.set(nodeId, job);
   return job;
+}
+async function whenFree(nodeId: string): Promise<TreeNode> {
+  while (await isLeased(slideLease(nodeId))) await sleep(500);
+  return treeNode(nodeId);
 }
 
 async function contextFor(session: SessionRow, eventId: string | null, picture: string | null = null): Promise<AgentContext> {
@@ -315,7 +336,7 @@ async function rebuildInputs(node: NodeRow): Promise<{ job: SlideJob; handoff: H
   // In older sessions a planned slide had a key of its own, and only its title leads back to it.
   const plan = planned.find((p) => p.key === node.id) ?? planned.find((p) => p.title === node.title);
   const siblings = node.eventId
-    ? (await db.select().from(nodes).where(and(eq(nodes.eventId, node.eventId), eq(nodes.parentId, parent.id)))).filter((n) => n.id !== node.id)
+    ? (await db.select().from(nodes).where(and(eq(nodes.eventId, node.eventId), eq(nodes.parentId, parent.id))).orderBy(asc(nodes.order))).filter((n) => n.id !== node.id)
     : [];
   const saved = await firstRow(db.select({ text: answers.text }).from(answers).where(eq(answers.promotedNodeId, node.id)).limit(1));
   // A plain slide has a template of its own, and a retry should make what was asked for.
@@ -368,34 +389,25 @@ export function repairNode(nodeId: string, { reason, issues }: RepairRequest): P
   });
 }
 
-// One promotion per answer at a time: a second request (a double click) gets the first one's slide. Reading the answer and
-// adding its branch are no longer one synchronous step, so this keeps them together.
-const promoting = ((globalThis as unknown as { __learneasePromoting?: Map<string, Promise<TreeNode>> }).__learneasePromoting ??= new Map());
-
-/** Asking again gives the same slide back. */
-export function promoteAnswer(answerId: string): Promise<TreeNode> {
-  const running = promoting.get(answerId);
-  if (running) return running;
-  const job = promote(answerId).finally(() => promoting.delete(answerId));
-  promoting.set(answerId, job);
-  return job;
-}
-
-async function promote(answerId: string): Promise<TreeNode> {
+/**
+ * Asking again gives the same slide back. The answer's row is held while its slide is added, so a second request (a double
+ * click, on this server or another) finds the slide the first one added.
+ */
+export async function promoteAnswer(answerId: string): Promise<TreeNode> {
   const answer = await getAnswer(answerId);
   if (answer.status !== "ready") throw new HttpError(409, "This answer isn't finished, so it can't become a slide.");
-  if (answer.promotedNodeId) {
-    const node = await getNode(answer.promotedNodeId);
-    return inFlight.get(node.id) ?? (node.status === "ready" ? treeNode(node.id) : once(node.id, () => rebuild(node)));
-  }
-  const parent = await getNode(answer.nodeId);
-  const node = await addBranch(
-    {
+  const made = await db.transaction(async (tx) => {
+    const [row] = await tx.select({ promoted: answers.promotedNodeId }).from(answers).where(eq(answers.id, answerId)).for("update");
+    if (row?.promoted) return { id: row.promoted, fresh: false };
+    const parent = await getNode(answer.nodeId, tx);
+    const node = await addBranch({
       sessionId: answer.sessionId, parent, title: answer.question ?? parent.title, template: null, eventId: answer.eventId,
       brief: `Turn this answer, which the student saved, into one slide. Keep its point and its facts, and show them in the form that suits them best.\n\n${answer.text}`,
-    },
-    // Inside addBranch's transaction, so synchronous like it.
-    (row) => db.update(answers).set({ promotedNodeId: row.id }).where(eq(answers.id, answerId)).run(),
-  );
-  return once(node.id, async () => rebuild(await getNode(node.id)));
+    }, tx);
+    await tx.update(answers).set({ promotedNodeId: node.id }).where(eq(answers.id, answerId));
+    return { id: node.id, fresh: true };
+  });
+  if (made.fresh) return once(made.id, async () => rebuild(await getNode(made.id)));
+  const node = await getNode(made.id);
+  return inFlight.get(node.id) ?? (node.status === "ready" ? treeNode(node.id) : once(node.id, () => rebuild(node)));
 }

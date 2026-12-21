@@ -6,7 +6,8 @@
 // of the two fits (signInWithGoogle, at the end).
 import { createHash, randomInt } from "node:crypto";
 import { and, eq, isNull } from "drizzle-orm";
-import { courses, db, first, logins, maps, sessions, shelf, users } from "../db";
+import { courses, db, first, logins, maps, sessions, shelf, users, type Executor, type Tx } from "../db";
+import { clearTries, lock, takeTry as takeLimited } from "../db/shared";
 import { INSTALL } from "../roadmap/visitor";
 import { newId } from "../ids";
 import { movePrefs } from "../prefs";
@@ -31,57 +32,64 @@ export const toMe = ({ id, name, email, avatar, guest }: Person): Me => ({ id, n
 const hashOf = (token: string) => createHash("sha256").update(token).digest("hex");
 export const normalEmail = (email: string) => email.trim().toLowerCase();
 
-// What runs inside this file's transactions stays synchronous (addLogin, insertGuest, findPersonSync, moveAll): better-sqlite3's
-// transactions can't wait. The Postgres swap gives them the transaction instead.
+// The functions a transaction calls take it as `ex`, so what they read and write is part of it.
 
-function addLogin(userId: string, now: number): string {
+async function addLogin(userId: string, now: number, ex: Executor): Promise<string> {
   const token = newToken();
-  db.insert(logins).values({ tokenHash: hashOf(token), userId, createdAt: now, seenAt: now }).run();
+  await ex.insert(logins).values({ tokenHash: hashOf(token), userId, createdAt: now, seenAt: now });
   return token;
 }
 
-function insertGuest(now: number): Person {
+async function insertGuest(now: number, ex: Executor): Promise<Person> {
   const avatar: Avatar = { color: AVATAR_COLORS[randomInt(AVATAR_COLORS.length)], preset: null };
-  return db.insert(users).values({ id: newId("u"), name: null, email: null, passwordHash: null, avatar, guest: true, createdAt: now }).returning().get();
-}
-
-function findPersonSync(token: string, now = Date.now()): Person | null {
-  const tokenHash = hashOf(token);
-  const login = db.select().from(logins).where(eq(logins.tokenHash, tokenHash)).get();
-  if (!login) return null;
-  const person = db.select().from(users).where(eq(users.id, login.userId)).get();
-  if (!person || (!person.guest && now - login.seenAt > ACCOUNT_IDLE_MS)) {
-    db.delete(logins).where(eq(logins.tokenHash, tokenHash)).run();
-    return null;
-  }
-  if (now - login.seenAt > DAY_MS) db.update(logins).set({ seenAt: now }).where(eq(logins.tokenHash, tokenHash)).run();
-  return person;
+  const [guest] = await ex.insert(users).values({ id: newId("u"), name: null, email: null, passwordHash: null, avatar, guest: true, createdAt: now }).returning();
+  return guest;
 }
 
 /** Whose this token is, without making anyone. Ends an account's sign-in that has been idle too long. */
-export const findPerson = async (token: string, now = Date.now()): Promise<Person | null> => findPersonSync(token, now);
+export async function findPerson(token: string, now = Date.now(), ex: Executor = db): Promise<Person | null> {
+  const tokenHash = hashOf(token);
+  const login = await first(ex.select().from(logins).where(eq(logins.tokenHash, tokenHash)).limit(1));
+  if (!login) return null;
+  const person = await first(ex.select().from(users).where(eq(users.id, login.userId)).limit(1));
+  if (!person || (!person.guest && now - login.seenAt > ACCOUNT_IDLE_MS)) {
+    await ex.delete(logins).where(eq(logins.tokenHash, tokenHash));
+    return null;
+  }
+  if (now - login.seenAt > DAY_MS) await ex.update(logins).set({ seenAt: now }).where(eq(logins.tokenHash, tokenHash));
+  return person;
+}
 
 /**
  * Whose this token is. A token seen for the first time gets a new guest: that is how a first visit makes one (proxy.ts sets
- * the cookie). better-sqlite3 is synchronous, so two requests with the same new token can't both make one.
+ * the cookie). Requests with the same token take turns, so two at once can't both make one.
  */
 export async function personFor(token: string, now = Date.now()): Promise<Person> {
-  return db.transaction(() => {
-    const known = findPersonSync(token, now);
-    if (known) return known;
-    const guest = insertGuest(now);
-    db.insert(logins).values({ tokenHash: hashOf(token), userId: guest.id, createdAt: now, seenAt: now }).run();
+  const known = await findPerson(token, now);
+  if (known) return known;
+  return db.transaction(async (tx) => {
+    await lock(tx, `login:${hashOf(token)}`);
+    const there = await findPerson(token, now, tx);
+    if (there) return there;
+    const guest = await insertGuest(now, tx);
+    await tx.insert(logins).values({ tokenHash: hashOf(token), userId: guest.id, createdAt: now, seenAt: now });
     return guest;
-  }, { behavior: "immediate" });
+  });
 }
 
 /** A new guest with a new token: after signing out, or for a request that came without a cookie. */
 export async function makeGuest(now = Date.now()): Promise<{ person: Person; token: string }> {
-  return db.transaction(() => {
-    const person = insertGuest(now);
-    return { person, token: addLogin(person.id, now) };
-  }, { behavior: "immediate" });
+  return db.transaction(async (tx) => {
+    const person = await insertGuest(now, tx);
+    return { person, token: await addLogin(person.id, now, tx) };
+  });
 }
+
+/** Signing up and signing in take turns, across servers: they move rows between people and decide who is the first account. */
+const takingTurns = <T>(work: (tx: Tx) => Promise<T>): Promise<T> => db.transaction(async (tx) => {
+  await lock(tx, "people");
+  return work(tx);
+});
 
 /* ---------- what moves when ---------- */
 
@@ -91,23 +99,23 @@ export interface Moved { courses: number; sessions: number; shelf: number; prefs
 /**
  * Gives `to` what belongs to `from`: their courses, study sessions, catalog courses on their shelf and their settings.
  * `from` null is the install's own rows from before accounts; its catalog courses stay shared, only the shelf moves.
- * Call it inside a transaction.
+ * Part of a sign-in's transaction.
  */
-function moveAll(from: OwnerId, to: string): Moved {
+async function moveAll(from: OwnerId, to: string, tx: Tx): Promise<Moved> {
   const owned = <C extends typeof courses.ownerId | typeof sessions.ownerId>(c: C) => (from ? eq(c, from) : isNull(c));
   const moved: Moved = {
-    courses: db.update(courses).set({ ownerId: to }).where(and(owned(courses.ownerId), isNull(courses.catalog))).run().changes,
-    sessions: db.update(sessions).set({ ownerId: to }).where(owned(sessions.ownerId)).run().changes,
+    courses: (await tx.update(courses).set({ ownerId: to }).where(and(owned(courses.ownerId), isNull(courses.catalog))).returning({ id: courses.id })).length,
+    sessions: (await tx.update(sessions).set({ ownerId: to }).where(owned(sessions.ownerId)).returning({ id: sessions.id })).length,
     shelf: 0,
-    prefs: movePrefs(from, to),
+    prefs: await movePrefs(from, to, tx),
   };
   // Their course maps, so the daily limits and the maps follow them.
-  db.update(maps).set({ owner: to }).where(eq(maps.owner, from ?? INSTALL)).run();
-  const have = new Set(db.select({ courseId: shelf.courseId }).from(shelf).where(eq(shelf.userId, to)).all().map((r) => r.courseId));
-  for (const row of db.select().from(shelf).where(from ? eq(shelf.userId, from) : isNull(shelf.userId)).all()) {
-    if (have.has(row.courseId)) db.delete(shelf).where(eq(shelf.id, row.id)).run();
+  await tx.update(maps).set({ owner: to }).where(eq(maps.owner, from ?? INSTALL));
+  const have = new Set((await tx.select({ courseId: shelf.courseId }).from(shelf).where(eq(shelf.userId, to))).map((r) => r.courseId));
+  for (const row of await tx.select().from(shelf).where(from ? eq(shelf.userId, from) : isNull(shelf.userId)).orderBy(shelf.id)) {
+    if (have.has(row.courseId)) await tx.delete(shelf).where(eq(shelf.id, row.id));
     else {
-      db.update(shelf).set({ userId: to }).where(eq(shelf.id, row.id)).run();
+      await tx.update(shelf).set({ userId: to }).where(eq(shelf.id, row.id));
       have.add(row.courseId);
       moved.shelf++;
     }
@@ -125,39 +133,39 @@ type AccountFields = { name: string | null; email: string | null; passwordHash: 
 
 /**
  * The guest on this browser becomes an account and keeps everything it made; someone signed in to an account gets a new,
- * empty one. The first account on this install also takes the install's own rows (see `moveAll`). Call it inside a
+ * empty one. The first account on this install also takes the install's own rows (see `moveAll`). Part of a sign-up's
  * transaction.
  */
-function become({ picture, ...fields }: AccountFields, token: string | null, now: number): Outcome {
-  const isFirst = !db.select({ id: users.id }).from(users).where(eq(users.guest, false)).limit(1).get();
-  const current = token ? findPersonSync(token, now) : null;
+async function become({ picture, ...fields }: AccountFields, token: string | null, now: number, tx: Tx): Promise<Outcome> {
+  const isFirst = !(await first(tx.select({ id: users.id }).from(users).where(eq(users.guest, false)).limit(1)));
+  const current = token ? await findPerson(token, now, tx) : null;
   const account = { ...fields, guest: false };
   let person: Person;
   if (current?.guest) {
-    person = db.update(users).set({ ...account, ...(picture && { avatar: { ...current.avatar, picture } }) }).where(eq(users.id, current.id)).returning().get();
+    [person] = await tx.update(users).set({ ...account, ...(picture && { avatar: { ...current.avatar, picture } }) }).where(eq(users.id, current.id)).returning();
   } else {
     const avatar: Avatar = { color: AVATAR_COLORS[randomInt(AVATAR_COLORS.length)], preset: null, ...(picture && { picture }) };
-    person = db.insert(users).values({ id: newId("u"), avatar, createdAt: now, ...account }).returning().get();
+    [person] = await tx.insert(users).values({ id: newId("u"), avatar, createdAt: now, ...account }).returning();
   }
-  if (token) db.delete(logins).where(eq(logins.tokenHash, hashOf(token))).run();
-  const claimed = isFirst ? moveAll(null, person.id) : undefined;
-  return { person, token: addLogin(person.id, now), ...(claimed && { claimed }) };
+  if (token) await tx.delete(logins).where(eq(logins.tokenHash, hashOf(token)));
+  const claimed = isFirst ? await moveAll(null, person.id, tx) : undefined;
+  return { person, token: await addLogin(person.id, now, tx), ...(claimed && { claimed }) };
 }
 
 /**
  * Signs this browser in to `found`. A guest that was here gives it everything it made, and goes. Someone signed in to
- * another account just switches; nothing moves between two accounts. Call it inside a transaction.
+ * another account just switches; nothing moves between two accounts. Part of a sign-in's transaction.
  */
-function enter(found: Person, token: string | null, now: number): Outcome {
-  const current = token ? findPersonSync(token, now) : null;
+async function enter(found: Person, token: string | null, now: number, tx: Tx): Promise<Outcome> {
+  const current = token ? await findPerson(token, now, tx) : null;
   let moved: Moved | undefined;
   if (current?.guest && current.id !== found.id) {
-    moved = moveAll(current.id, found.id);
-    db.delete(logins).where(eq(logins.userId, current.id)).run();
-    db.delete(users).where(eq(users.id, current.id)).run();
+    moved = await moveAll(current.id, found.id, tx);
+    await tx.delete(logins).where(eq(logins.userId, current.id));
+    await tx.delete(users).where(eq(users.id, current.id));
   }
-  if (token) db.delete(logins).where(eq(logins.tokenHash, hashOf(token))).run();
-  return { person: found, token: addLogin(found.id, now), ...(moved && { moved }) };
+  if (token) await tx.delete(logins).where(eq(logins.tokenHash, hashOf(token)));
+  return { person: found, token: await addLogin(found.id, now, tx), ...(moved && { moved }) };
 }
 
 /**
@@ -167,24 +175,18 @@ function enter(found: Person, token: string | null, now: number): Outcome {
 export async function signUp({ name, email, password }: SignUp, token: string | null, now = Date.now()): Promise<Outcome | "taken"> {
   const passwordHash = await hashPassword(password);
   const address = normalEmail(email);
-  return db.transaction(() => {
-    if (db.select({ id: users.id }).from(users).where(eq(users.email, address)).get()) return "taken" as const;
-    return become({ name: name.trim(), email: address, passwordHash }, token, now);
-  }, { behavior: "immediate" });
+  return takingTurns(async (tx) => {
+    if (await first(tx.select({ id: users.id }).from(users).where(eq(users.email, address)).limit(1))) return "taken" as const;
+    return become({ name: name.trim(), email: address, passwordHash }, token, now, tx);
+  });
 }
 
-// Tries a minute for each email, across route bundles and hot reloads.
-const tries = ((globalThis as unknown as { __learneaseSignIns?: Map<string, number[]> }).__learneaseSignIns ??= new Map<string, number[]>());
+// Tries for each email, counted in Postgres so every server counts the same ones (lib/db/shared.ts).
 const TRIES = 10, TRY_WINDOW_MS = 10 * 60_000;
+const triesKey = (email: string) => `sign-in:${email}`;
 
 /** Counts a try, or says there were too many lately. */
-export function takeTry(email: string, now = Date.now()): boolean {
-  const recent = (tries.get(email) ?? []).filter((t) => now - t < TRY_WINDOW_MS);
-  const free = recent.length < TRIES;
-  if (free) recent.push(now);
-  tries.set(email, recent);
-  return free;
-}
+export const takeTry = (email: string, now = Date.now()): Promise<boolean> => takeLimited(triesKey(email), TRIES, TRY_WINDOW_MS, now);
 
 /**
  * Signs this browser in to an account. A guest that was here gives the account everything it made, and goes. Someone
@@ -192,11 +194,11 @@ export function takeTry(email: string, now = Date.now()): boolean {
  */
 export async function signIn(email: string, password: string, token: string | null, now = Date.now()): Promise<Outcome | "wrong" | "tooMany"> {
   const address = normalEmail(email);
-  if (!takeTry(address, now)) return "tooMany";
+  if (!(await takeTry(address, now))) return "tooMany";
   const found = await first(db.select().from(users).where(and(eq(users.email, address), eq(users.guest, false))).limit(1));
   if (!(await checkPassword(password, found?.passwordHash ?? null)) || !found) return "wrong";
-  tries.delete(address);
-  return db.transaction(() => enter(found, token, now), { behavior: "immediate" });
+  await clearTries(triesKey(address));
+  return takingTurns((tx) => enter(found, token, now, tx));
 }
 
 /**
@@ -233,15 +235,16 @@ export async function updatePerson(id: string, change: { name?: string | null; a
  */
 export async function signInWithGoogle(g: GoogleProfile, token: string | null, now = Date.now()): Promise<Outcome | "conflict"> {
   const email = g.email && g.emailVerified ? normalEmail(g.email) : null;
-  return db.transaction(() => {
-    const linked = db.select().from(users).where(eq(users.googleSub, g.sub)).get();
-    if (linked) return enter(linked, token, now);
-    const sameEmail = email ? db.select().from(users).where(and(eq(users.email, email), eq(users.guest, false))).get() : undefined;
+  return takingTurns(async (tx) => {
+    const linked = await first(tx.select().from(users).where(eq(users.googleSub, g.sub)).limit(1));
+    if (linked) return enter(linked, token, now, tx);
+    const sameEmail = email ? await first(tx.select().from(users).where(and(eq(users.email, email), eq(users.guest, false))).limit(1)) : undefined;
     if (sameEmail?.googleSub) return "conflict" as const;
     if (sameEmail) {
       const avatar = sameEmail.avatar.picture || !g.picture ? sameEmail.avatar : { ...sameEmail.avatar, picture: g.picture };
-      return enter(db.update(users).set({ googleSub: g.sub, passwordHash: null, avatar }).where(eq(users.id, sameEmail.id)).returning().get(), token, now);
+      const [linkedNow] = await tx.update(users).set({ googleSub: g.sub, passwordHash: null, avatar }).where(eq(users.id, sameEmail.id)).returning();
+      return enter(linkedNow, token, now, tx);
     }
-    return become({ name: g.name ?? email?.split("@")[0] ?? null, email, passwordHash: null, googleSub: g.sub, picture: g.picture }, token, now);
-  }, { behavior: "immediate" });
+    return become({ name: g.name ?? email?.split("@")[0] ?? null, email, passwordHash: null, googleSub: g.sub, picture: g.picture }, token, now, tx);
+  });
 }

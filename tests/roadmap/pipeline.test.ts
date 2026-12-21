@@ -35,13 +35,19 @@ vi.mock("../../lib/roadmap/slides", async (real) => ({
 
 const { db, maps, mapUnits, courses, slides } = await import("../../lib/db");
 const { startMap, mapDone, resumeMaps, startUnit } = await import("../../lib/roadmap/pipeline");
+const { STALE_MS } = await import("../../lib/ingest/busy");
 const { readMap, startsOf, createMap, setMap, setUnit } = await import("../../lib/roadmap/store");
 const { addUploads, ingestionDone } = await import("../../lib/ingest/pipeline");
 const { unitSlideKey } = await import("../../lib/roadmap/slides");
 const { storage } = await import("../../lib/storage");
 const { addedFromCatalog } = await import("../../lib/ingest/catalog");
 
-const restart = async () => { (globalThis as unknown as { __learneaseMaps: { resumed: boolean } }).__learneaseMaps.resumed = false; await resumeMaps(); };
+/** The server stopped a while ago: nobody has said since that they are busy with a course (lib/ingest/busy.ts). Another one looks. */
+const restart = async () => {
+  await db.update(courses).set({ busyAt: Date.now() - STALE_MS - 1 });
+  for (const key of ["__learneaseMaps", "__learneaseIngest"]) (globalThis as unknown as Record<string, { resumedAt: number }>)[key].resumedAt = 0;
+  await resumeMaps();
+};
 const finished = async (courseId: string) => { await mapDone(courseId); await ingestionDone(courseId); };
 
 beforeEach(() => {
@@ -118,9 +124,9 @@ describe("after a restart", () => {
   it("hands over only the slides a unit hadn't handed over yet", async () => {
     const courseId = await createMap({ topic: "the water cycle", title: "The water cycle", owner: "v_test0000000000g", catalog: null });
     const p = planReply();
-    db.transaction((tx) => {
-      p.units.forEach((u, i) => tx.insert(mapUnits).values({ courseId, n: i + 1, title: u.title, about: u.about, sections: u.sections as never }).run());
-      tx.update(maps).set({ status: "ready", brief: briefReply as never, material: [] }).where(eq(maps.courseId, courseId)).run();
+    await db.transaction(async (tx) => {
+      for (const [i, u] of p.units.entries()) await tx.insert(mapUnits).values({ courseId, n: i + 1, title: u.title, about: u.about, sections: u.sections as never });
+      await tx.update(maps).set({ status: "ready", brief: briefReply as never, material: [] }).where(eq(maps.courseId, courseId));
     });
     // Cut off after the first of its three files was stored.
     const files = ["Water goes round", "The sun lifts it", "Clouds let it go"].map((t) => Buffer.from(`<!doctype html><section data-slide><h1>${t}</h1><p>Words.</p></section>`));

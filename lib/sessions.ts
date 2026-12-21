@@ -1,10 +1,11 @@
-// Study sessions: the branch tree in SQLite, and the session path (P2) that goes into prompts.
+// Study sessions: the branch tree in the database, and the session path (P2) that goes into prompts.
 import { copy } from "./copy";
-import { and, asc, desc, eq, sql } from "drizzle-orm";
+import { and, asc, desc, eq, isNull, lt, or, sql } from "drizzle-orm";
 import { canSee, visibleTo, type OwnerId } from "./account/owner";
 import { shelve } from "./account/shelf";
 import { currentLessons, placesIn } from "./agents/lesson-store";
-import { answers, courses, db, events, first, lessons, nodes, sessions, slides } from "./db";
+import { answers, courses, db, events, first, lessons, nodes, sessions, slides, type Executor, type Tx } from "./db";
+import { dropOldLeases, takeTry } from "./db/shared";
 import { callModel } from "./fireworks";
 import { newId } from "./ids";
 import { getPack, latestPack } from "./ingest/pack";
@@ -63,38 +64,36 @@ export async function checkedStream<E extends { type: string }>(start: (send: (e
 }
 
 // Route bundles and hot reloads can load this module more than once, so per-process state lives on globalThis.
-interface State { recovered: boolean; asks: Map<string, number[]>; warm: Map<string, { at: number; done: Promise<void> }> }
+interface State { swept: number; warm: Map<string, { at: number; done: Promise<void> }> }
 const state: State = ((globalThis as unknown as { __learneaseSessions?: State })
-  .__learneaseSessions ??= { recovered: false, asks: new Map(), warm: new Map() });
+  .__learneaseSessions ??= { swept: 0, warm: new Map() });
 
-// Getting a session, a slide and taking a line off the session path also run inside forget's transaction
-// (lib/orchestrator.ts), which better-sqlite3 runs synchronously: those have a *Sync twin that the Postgres swap replaces
-// with the transaction. Everything else awaits.
+/** Work not written for this long was cut off: longer than any request may run (vercel.json gives the longest 300 s). */
+export const STALE_MS = 15 * 60_000;
+const SWEEP_EVERY_MS = 60_000;
 
 /**
- * Whatever was still being made when the server stopped can't finish any more. Marks it failed, so it can be retried.
- * A lesson keeps the steps it had, as it does when its call breaks off.
+ * Whatever was being made and hasn't been written for STALE_MS was cut off (its server stopped, or its request ran out of
+ * time): it is marked failed, so it can be retried. A lesson keeps the steps it had, as it does when its call breaks off.
+ * Work another server is still on is newer than that, so it is left alone. Each server looks at most once a minute.
  */
-export const recoverInterrupted = async () => recoverInterruptedSync();
-function recoverInterruptedSync() {
-  if (state.recovered) return;
-  state.recovered = true;
-  db.transaction((tx) => {
-    tx.update(nodes).set({ status: "failed", error: "interrupted" }).where(eq(nodes.status, "pending")).run();
-    tx.update(answers).set({ status: "failed" }).where(eq(answers.status, "streaming")).run();
-    tx.update(lessons).set({ status: sql`iif(json_array_length(${lessons.steps}) > 0, 'ready', 'failed')` }).where(eq(lessons.status, "writing")).run();
+export async function failStale(now = Date.now()) {
+  if (now - state.swept < SWEEP_EVERY_MS) return;
+  state.swept = now;
+  const before = now - STALE_MS;
+  await db.transaction(async (tx) => {
+    await tx.update(nodes).set({ status: "failed", error: "interrupted", updatedAt: now })
+      .where(and(eq(nodes.status, "pending"), or(isNull(nodes.updatedAt), lt(nodes.updatedAt, before))));
+    await tx.update(answers).set({ status: "failed" }).where(and(eq(answers.status, "streaming"), lt(answers.createdAt, before)));
+    await tx.update(lessons).set({ status: sql`CASE WHEN json_array_length(${lessons.steps}) > 0 THEN 'ready' ELSE 'failed' END` })
+      .where(and(eq(lessons.status, "writing"), lt(lessons.createdAt, before)));
   });
+  await dropOldLeases(now);
 }
 
 const ASKS_PER_MINUTE = 10;
-/** Counts this ask, or returns false when the session has used up its minute. */
-export function takeAskSlot(sessionId: string, now = Date.now()): boolean {
-  const recent = (state.asks.get(sessionId) ?? []).filter((t) => now - t < 60_000);
-  const free = recent.length < ASKS_PER_MINUTE;
-  if (free) recent.push(now);
-  state.asks.set(sessionId, recent);
-  return free;
-}
+/** Counts this ask, or says no when the session has used up its minute. Counted in Postgres, so across servers. */
+export const takeAskSlot = (sessionId: string, now = Date.now()): Promise<boolean> => takeTry(`ask:${sessionId}`, ASKS_PER_MINUTE, 60_000, now);
 
 /* ---------- rows ---------- */
 
@@ -102,17 +101,10 @@ export type SessionRow = typeof sessions.$inferSelect;
 export type NodeRow = typeof nodes.$inferSelect;
 export type AnswerRow = typeof answers.$inferSelect;
 
-const sessionRow = (id: string) => db.select().from(sessions).where(eq(sessions.id, id)).limit(1);
 const NO_SESSION = "This study session doesn't exist.";
 export async function getSession(id: string): Promise<SessionRow> {
-  await recoverInterrupted();
-  const row = await first(sessionRow(id));
-  if (!row) throw new HttpError(404, NO_SESSION);
-  return row;
-}
-export function getSessionSync(id: string): SessionRow {
-  recoverInterruptedSync();
-  const row = sessionRow(id).get();
+  await failStale();
+  const row = await first(db.select().from(sessions).where(eq(sessions.id, id)).limit(1));
   if (!row) throw new HttpError(404, NO_SESSION);
   return row;
 }
@@ -124,26 +116,16 @@ export async function ownSession(id: string, who: OwnerId): Promise<SessionRow> 
   return row;
 }
 
-const nodeRow = (id: string) => db.select().from(nodes).where(eq(nodes.id, id)).limit(1);
 const NO_NODE = "This slide doesn't exist.";
-export async function getNode(id: string): Promise<NodeRow> {
-  await recoverInterrupted();
-  const row = await first(nodeRow(id));
-  if (!row) throw new HttpError(404, NO_NODE);
-  return row;
-}
-export function getNodeSync(id: string): NodeRow {
-  recoverInterruptedSync();
-  const row = nodeRow(id).get();
+export async function getNode(id: string, ex: Executor = db): Promise<NodeRow> {
+  if (ex === db) await failStale(); // not from inside a transaction, which holds rows the sweep may want
+  const row = await first(ex.select().from(nodes).where(eq(nodes.id, id)).limit(1));
   if (!row) throw new HttpError(404, NO_NODE);
   return row;
 }
 
-const inSession = (sessionId: string, nodeId: string) =>
-  db.select({ id: nodes.id }).from(nodes).where(and(eq(nodes.id, nodeId), eq(nodes.sessionId, sessionId))).limit(1);
-export const isInSession = async (sessionId: string, nodeId: string): Promise<boolean> => !!(await first(inSession(sessionId, nodeId)));
-/** The same, for the trail's transaction (lib/agents/lesson-store.ts, recordTrail). */
-export const isInSessionSync = (sessionId: string, nodeId: string): boolean => !!inSession(sessionId, nodeId).get();
+export const isInSession = async (sessionId: string, nodeId: string): Promise<boolean> =>
+  !!(await first(db.select({ id: nodes.id }).from(nodes).where(and(eq(nodes.id, nodeId), eq(nodes.sessionId, sessionId))).limit(1)));
 
 /** A slide of this session that can be worked on. */
 export async function readyNode(sessionId: string, nodeId: string): Promise<NodeRow> {
@@ -154,7 +136,7 @@ export async function readyNode(sessionId: string, nodeId: string): Promise<Node
 }
 
 export async function getAnswer(id: string): Promise<AnswerRow> {
-  await recoverInterrupted();
+  await failStale();
   const row = await first(db.select().from(answers).where(eq(answers.id, id)).limit(1));
   if (!row) throw new HttpError(404, "This answer doesn't exist.");
   return row;
@@ -167,8 +149,8 @@ export function toAnswer(row: AnswerRow): Answer {
 }
 
 export function toTreeNode(row: NodeRow, nodeAnswers: Answer[] = []): TreeNode {
-  const { brief, shownMs, ...node } = row;
-  void [brief, shownMs]; // written for the builder and the speed page, not for the student
+  const { brief, shownMs, updatedAt, ...node } = row;
+  void [brief, shownMs, updatedAt]; // written for the builder, the speed page and the sweep, not for the student
   return { ...node, answers: nodeAnswers };
 }
 
@@ -177,10 +159,21 @@ export async function treeNode(id: string): Promise<TreeNode> {
   return toTreeNode(await getNode(id), own.map(toAnswer));
 }
 
-export async function updateNode(id: string, set: Partial<NodeRow>): Promise<TreeNode> {
-  await db.update(nodes).set(set).where(eq(nodes.id, id));
-  return treeNode(id);
+export async function updateNode(id: string, set: Partial<NodeRow>, ex: Executor = db): Promise<TreeNode> {
+  await ex.update(nodes).set({ ...set, updatedAt: Date.now() }).where(eq(nodes.id, id));
+  return ex === db ? treeNode(id) : toTreeNode(await getNode(id, ex), (await ex.select().from(answers).where(eq(answers.nodeId, id)).orderBy(asc(answers.createdAt))).map(toAnswer));
 }
+
+/**
+ * Saves what came of a question only while it is still asked: `save` runs in a transaction that holds the question's row, so
+ * taking the question back (forget, lib/orchestrator.ts) waits for it, or it finds the row gone and saves nothing
+ * (undefined). This holds across servers, where the question's calls can't be stopped from here.
+ */
+export const whileAsked = <T>(eventId: string, save: (tx: Tx) => Promise<T>): Promise<T | undefined> =>
+  db.transaction(async (tx) => {
+    const [asked] = await tx.select({ id: events.id }).from(events).where(eq(events.id, eventId)).for("key share");
+    return asked ? save(tx) : undefined;
+  });
 
 export const affinityKey = (s: SessionRow, n = s.cacheKey) => `${s.courseId}:${s.id}${n ? `:${n}` : ""}`;
 /**
@@ -191,18 +184,19 @@ export const systemFor = async (s: SessionRow): Promise<string> =>
   buildSystem({ sessionId: s.id, courseId: s.courseId, packVersion: s.packVersion, p2: s.p2, learning: await learningOf(s.ownerId) });
 
 /** The database does the joining, so two agents that finish together both get their line in. */
-export async function appendPath(sessionId: string, line: string) {
-  await db.update(sessions).set({ p2: sql`${sessions.p2} || ${line}` }).where(eq(sessions.id, sessionId));
+export async function appendPath(sessionId: string, line: string, ex: Executor = db) {
+  await ex.update(sessions).set({ p2: sql`${sessions.p2} || ${line}` }).where(eq(sessions.id, sessionId));
 }
 
 /**
  * Takes back the last line that says exactly this. What comes before it stays in the cache, and that is nearly everything.
- * Synchronous: forget's transaction does it (lib/orchestrator.ts).
+ * Forget's transaction does it (lib/orchestrator.ts): the session's row is held, so a line added at the same time waits.
  */
-export function takeFromPathSync(sessionId: string, line: string) {
-  const { p2 } = getSessionSync(sessionId);
-  const at = p2.lastIndexOf(line);
-  if (at >= 0) db.update(sessions).set({ p2: p2.slice(0, at) + p2.slice(at + line.length) }).where(eq(sessions.id, sessionId)).run();
+export async function takeFromPath(sessionId: string, line: string, ex: Executor) {
+  const [row] = await ex.select({ p2: sessions.p2 }).from(sessions).where(eq(sessions.id, sessionId)).for("update");
+  if (!row) throw new HttpError(404, NO_SESSION);
+  const at = row.p2.lastIndexOf(line);
+  if (at >= 0) await ex.update(sessions).set({ p2: row.p2.slice(0, at) + row.p2.slice(at + line.length) }).where(eq(sessions.id, sessionId));
 }
 
 export interface NewBranch {
@@ -214,19 +208,22 @@ export interface NewBranch {
   eventId: string | null;
 }
 
-/** Takes the next free letter or number under the parent. better-sqlite3 is synchronous, so two asks can't get the same one. */
-export async function addBranch(b: NewBranch, inSameTransaction?: (node: NodeRow) => void): Promise<TreeNode> {
-  return db.transaction((tx) => {
-    const last = tx.select({ order: sql<number>`coalesce(max(${nodes.order}), 0)` }).from(nodes)
-      .where(and(eq(nodes.sessionId, b.sessionId), eq(nodes.parentId, b.parent.id))).get()!.order;
-    const row = tx.insert(nodes).values({
+/**
+ * Takes the next free letter or number under the parent. The parent's row is held until this is saved, so two asks on the
+ * same slide take turns and can't get the same one. `ex`: a transaction it is part of.
+ */
+export async function addBranch(b: NewBranch, ex: Executor = db): Promise<TreeNode> {
+  return ex.transaction(async (tx) => {
+    await tx.select({ id: nodes.id }).from(nodes).where(eq(nodes.id, b.parent.id)).for("update");
+    const [{ last }] = await tx.select({ last: sql<number>`coalesce(max(${nodes.order}), 0)::int` }).from(nodes)
+      .where(and(eq(nodes.sessionId, b.sessionId), eq(nodes.parentId, b.parent.id)));
+    const [row] = await tx.insert(nodes).values({
       id: newId("n"), sessionId: b.sessionId, parentId: b.parent.id, kind: "branch", slideId: null,
       label: childLabel(b.parent.label, last + 1), order: last + 1, title: b.title, status: "pending",
-      eventId: b.eventId, template: b.template, brief: b.brief,
-    }).returning().get();
-    inSameTransaction?.(row);
+      eventId: b.eventId, template: b.template, brief: b.brief, updatedAt: Date.now(),
+    }).returning();
     return toTreeNode(row);
-  }, { behavior: "immediate" });
+  });
 }
 
 /* ---------- sessions ---------- */
@@ -237,21 +234,21 @@ async function packFor(courseId: string, version?: number) {
   return pack;
 }
 
-/** One trunk node for every ready slide that doesn't have one yet. */
+/** One trunk node for every ready slide that doesn't have one yet. The session's row is held, so two at once add them once. */
 async function addTrunk(sessionId: string, courseId: string) {
-  db.transaction((tx) => {
-    const have = new Set(tx.select({ slideId: nodes.slideId }).from(nodes)
-      .where(and(eq(nodes.sessionId, sessionId), eq(nodes.kind, "trunk"))).all().map((n) => n.slideId));
-    const ready = tx.select().from(slides)
-      .where(and(eq(slides.courseId, courseId), eq(slides.status, "ready"))).orderBy(asc(slides.order)).all();
-    for (const s of ready) {
-      if (have.has(s.id)) continue;
-      tx.insert(nodes).values({
-        id: newId("n"), sessionId, parentId: null, kind: "trunk", slideId: s.id, label: String(s.order), order: s.order,
-        title: s.title || s.digest?.title || "", status: "ready", summary: s.digest?.summary ?? "",
-      }).run();
-    }
-  }, { behavior: "immediate" });
+  await db.transaction(async (tx) => {
+    await tx.select({ id: sessions.id }).from(sessions).where(eq(sessions.id, sessionId)).for("update");
+    const have = new Set((await tx.select({ slideId: nodes.slideId }).from(nodes)
+      .where(and(eq(nodes.sessionId, sessionId), eq(nodes.kind, "trunk")))).map((n) => n.slideId));
+    const ready = await tx.select().from(slides)
+      .where(and(eq(slides.courseId, courseId), eq(slides.status, "ready"))).orderBy(asc(slides.order));
+    const now = Date.now();
+    const added = ready.filter((s) => !have.has(s.id)).map((s) => ({
+      id: newId("n"), sessionId, parentId: null, kind: "trunk" as const, slideId: s.id, label: String(s.order), order: s.order,
+      title: s.title || s.digest?.title || "", status: "ready" as const, summary: s.digest?.summary ?? "", updatedAt: now,
+    }));
+    if (added.length) await tx.insert(nodes).values(added);
+  });
 }
 
 /** The benchmark sets this to compare. */
@@ -287,7 +284,7 @@ export const warmedUp = (sessionId: string) => state.warm.get(sessionId)?.done;
 
 /** The session is `who`'s. Studying a catalog course also puts it in their collection. */
 export async function createSession(courseId: string, who: OwnerId = null): Promise<SessionView> {
-  await recoverInterrupted();
+  await failStale();
   const course = await first(db.select({ ownerId: courses.ownerId, catalog: courses.catalog }).from(courses).where(eq(courses.id, courseId)).limit(1));
   if (!course || !canSee(course.ownerId, who)) throw new HttpError(404, "This course doesn't exist.");
   const pack = await packFor(courseId);
@@ -313,11 +310,11 @@ export async function refreshSession(id: string): Promise<SessionView> {
 /** `who`'s study sessions in this course, newest first. */
 export async function listSessions(courseId: string, who: OwnerId = null) {
   return db.select({ id: sessions.id, createdAt: sessions.createdAt }).from(sessions)
-    .where(and(eq(sessions.courseId, courseId), visibleTo(sessions.ownerId, who))).orderBy(desc(sessions.createdAt), desc(sql`rowid`));
+    .where(and(eq(sessions.courseId, courseId), visibleTo(sessions.ownerId, who))).orderBy(desc(sessions.createdAt), desc(sessions.seq));
 }
 
 async function savedAsks(sessionId: string): Promise<SavedAsk[]> {
-  return (await db.select().from(events).where(eq(events.sessionId, sessionId)).orderBy(asc(events.createdAt), asc(sql`rowid`)))
+  return (await db.select().from(events).where(eq(events.sessionId, sessionId)).orderBy(asc(events.createdAt), asc(events.seq)))
     .map(({ id, nodeId, ask, createdAt }) => ({
       eventId: id, nodeId, source: ask.source, preset: ask.preset, question: ask.question, selection: ask.selection, createdAt,
     }));

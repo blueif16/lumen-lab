@@ -6,10 +6,11 @@ import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { appendLog, brokeOffLine, changedLine, inputLine, readLog, rejectedLine } from "../board/log";
 import {
-  applyEvents, getBoard, nextTurn, saveItem, selectionOn, thingsOn, unheardBefore,
+  applyEvents, findBoard, finishTurn, getBoard, nextTurn, saveItem, selectionOn, thingsOn, unheardBefore,
 } from "../board/store";
 import { boardItemSchema, BOARD_COLUMNS, BOARD_ITEMS, type BoardStreamEvent, type BoardThing, type BoardTurn, type Place, type StateValue, type StreamItem, type WrittenItem } from "../board/types";
 import { db, first, nodes } from "../db";
+import { sleep, takeTry } from "../db/shared";
 import { callModel } from "../fireworks";
 import { getPrefs, ownerOfSession } from "../prefs";
 import { boardSystem, boardUser } from "../prompts/board";
@@ -200,18 +201,32 @@ export interface TurnRun {
   finished: Promise<void>;
 }
 
-// Per-process state, across route bundles and hot reloads: the turn each board is on, and the turns of the last minute.
-interface State { queue: Map<string, Promise<void>>; recent: Map<string, number[]> }
-const state: State = ((globalThis as unknown as { __learneaseBoardTurns?: State }).__learneaseBoardTurns ??= { queue: new Map(), recent: new Map() });
+// Per-process state, across route bundles and hot reloads: the last turn each board has on this server.
+interface State { queue: Map<string, Promise<void>> }
+const state: State = ((globalThis as unknown as { __learneaseBoardTurns?: State }).__learneaseBoardTurns ??= { queue: new Map() });
 
 const TURNS_PER_MINUTE = 12;
-/** Counts this turn, or returns false when the board has had its turns for this minute. */
-export function takeTurnSlot(boardId: string, now = Date.now()): boolean {
-  const recent = (state.recent.get(boardId) ?? []).filter((t) => now - t < 60_000);
-  const free = recent.length < TURNS_PER_MINUTE;
-  if (free) recent.push(now);
-  state.recent.set(boardId, recent);
-  return free;
+/** Counts this turn, or says no when the board has had its turns for this minute. Counted in Postgres, so across servers. */
+export const takeTurnSlot = (boardId: string, now = Date.now()): Promise<boolean> => takeTry(`turn:${boardId}`, TURNS_PER_MINUTE, 60_000, now);
+
+/** How often a turn looks whether the one before it is over, and how long that one may show no sign of life before it counts as cut off. */
+export const turnWait = { pollMs: 250, quietMs: 60_000 };
+
+/**
+ * Waits until the turn before is over, wherever it runs: boards.turn_done. A turn on this server waits for the one before it
+ * here first (startTurn), so this is one read then. A turn before that has changed nothing on the board for a while (its
+ * log, things, said lines and turn_done all move with it) was cut off, and this one goes on.
+ */
+async function turnBefore(boardId: string, turn: number) {
+  let seen = "", since = Date.now();
+  for (;;) {
+    const board = await findBoard(boardId);
+    if (!board || board.turnDone >= turn - 1) return;
+    const mark = `${board.turnDone} ${board.updatedAt}`;
+    if (mark !== seen) [seen, since] = [mark, Date.now()];
+    else if (Date.now() - since > turnWait.quietMs) return;
+    await sleep(turnWait.pollMs);
+  }
 }
 
 /**
@@ -229,11 +244,14 @@ export async function startTurn(boardId: string, { input, events, state: widgets
   safeEmit({ type: "accepted", turn });
   const before = state.queue.get(boardId) ?? Promise.resolve();
   const finished = before
+    .then(() => turnBefore(boardId, turn))
     .then(() => runTurn(boardId, turn, input, safeEmit, widgets))
     .catch((e) => {
       console.error(`board ${boardId} turn ${turn} failed:`, e);
       safeEmit({ type: "error", message: TURN_FAILED });
     })
+    .then(() => finishTurn(boardId, turn))
+    .catch((e) => console.error(`board ${boardId} turn ${turn}: not marked over:`, e))
     .then(() => {
       if (state.queue.get(boardId) === finished) state.queue.delete(boardId);
       safeEmit({ type: "done", turn });
@@ -259,7 +277,7 @@ async function runTurn(boardId: string, turn: number, input: BoardTurn["input"],
   const system = boardSystem(await systemFor(session), await readLog(boardId));
   const user = boardUser({
     turn, title: board.title, slide: node?.label ?? null, lang: node ? langOf(node.html) : null, layout: board.layout, input,
-    selection: selectionOn(boardId), things: await thingsOn(boardId), wishes: (await getPrefs(await ownerOfSession(session.id))).wishes ?? null,
+    selection: await selectionOn(boardId), things: await thingsOn(boardId), wishes: (await getPrefs(await ownerOfSession(session.id))).wishes ?? null,
     state: widgets ?? null,
   });
   await appendLog(boardId, inputLine(turn, input));

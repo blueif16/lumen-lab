@@ -1,7 +1,7 @@
 // A person's library of things saved from boards (docs/design/widgets.md, "Decided": every thing on the board can be saved,
 // text and formulas as well as widgets): saving one, listing theirs, and opening one alone in the look of the course it came
 // from. Server only: the routes and the pages use it. The shape is in ./saved.ts.
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import { customAlphabet } from "nanoid";
 import type { WidgetSpec } from "../board/types";
 import { canSee, type OwnerId } from "../account/owner";
@@ -105,7 +105,7 @@ export async function saveThing(input: { thing?: unknown; widget?: unknown; boar
 
 const rowsOf = (who: string) =>
   // Two saves can share a millisecond; the later row still comes first.
-  db.select().from(library).where(eq(library.ownerId, who)).orderBy(desc(library.createdAt), desc(sql`rowid`));
+  db.select().from(library).where(eq(library.ownerId, who)).orderBy(desc(library.createdAt), desc(library.seq));
 
 const itemOf = (row: Row, thing = thingOf(row)): SavedItem => ({
   id: row.id, kind: kindOf(thing), title: row.title, boardId: row.boardId, thingId: row.thingId, createdAt: row.createdAt,

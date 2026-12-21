@@ -1,81 +1,95 @@
 /**
- * Copies every row of a LearnEase SQLite file into Postgres schema `lumen` (plan step 8), replacing what `lumen` held:
- * the tables are emptied and filled in one transaction, so a failure leaves them as they were. Nothing outside `lumen` is
- * touched. Run `pnpm db:migrate` first.
+ * Copies every row of a LearnEase SQLite file (the database before Postgres) into schema `lumen`, replacing what `lumen`
+ * held: the tables are emptied and filled in one transaction, so a failure leaves them as they were. Nothing outside `lumen`
+ * is touched. Migrations are applied first.
  *
- *   pnpm db:copy [path/to/learnease.db]     default: data-light next to this worktree, as scripts/deploy-fly.sh
+ *   pnpm db:copy [path/to/learnease.db]              our own Postgres (DATABASE_URL)
+ *   pnpm db:copy [path/to/learnease.db] --supabase   Supabase (SUPABASE_DB_SESSION_URL)
+ *   default file: data-light next to this worktree, as scripts/deploy-fly.sh
  *
- * Postgres is SUPABASE_DB_SESSION_URL (or DATABASE_URL). The SQLite file is first copied with SQLite's backup API, so a
- * server using it can keep running. Values go over as SQLite holds them: ids are kept, JSON text is sent as written, the
- * boolean integers become booleans, `seq` is the row's rowid and the identity columns count on from the highest value.
- * Then it reads both sides back through Drizzle (schema.ts and pg-schema.ts) and checks that every row is the same, except
- * that REAL values come back from Supabase rounded to 15 significant digits (see below).
+ * The SQLite file is first copied with SQLite's backup API, so a server using it can keep running. What each column is comes
+ * from lib/db/schema.ts. Values go over as SQLite holds them: ids are kept, JSON text is sent as written, the boolean
+ * integers become booleans, `seq` is the row's rowid and the identity columns count on from the highest value. A column
+ * SQLite never had gets its default (a board's turns are all over: turn_done is its turns). Then it reads Postgres back
+ * through Drizzle and checks every row against SQLite's, except that double precision values come back from Supabase
+ * rounded to 15 significant digits (see below).
  */
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import Database from "better-sqlite3";
-import { getTableColumns, getTableName, is, sql } from "drizzle-orm";
-import { drizzle as drizzleSqlite } from "drizzle-orm/better-sqlite3";
-import { PgTable, getTableConfig as pgTableConfig } from "drizzle-orm/pg-core";
-import { drizzle as drizzlePg } from "drizzle-orm/node-postgres";
-import { SQLiteTable } from "drizzle-orm/sqlite-core";
-import { Client } from "pg";
-import * as lite from "../lib/db/schema";
-import * as pgs from "../lib/db/pg-schema";
+import { getTableColumns, getTableName, is } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/node-postgres";
+import { PgTable, getTableConfig } from "drizzle-orm/pg-core";
+import { migrateWith } from "../lib/db/migrate";
+import * as schema from "../lib/db/schema";
+import { connectTo, dbTarget } from "./db-target";
 
 const SCHEMA = "lumen";
 /** Parents before the rows that point at them (nothing is enforced yet, but a later foreign key would need it). */
 const ORDER: string[] = [
   "users", "logins", "courses", "shelf", "prefs", "slides", "packs", "maps", "map_units", "sessions", "events", "nodes",
   "answers", "lessons", "places", "trail", "calls", "boards", "board_things", "board_said", "board_jobs", "library", "images",
+  "limits", "leases",
 ];
+/** Columns SQLite never had that are worked out from the row. */
+const FILL: Record<string, Record<string, (row: Row) => unknown>> = { boards: { turn_done: (r) => r.turns } };
 /** At most this many values, and about this many bytes, in one INSERT. */
 const MAX_PARAMS = 20_000;
 const MAX_BYTES = 8 * 1024 * 1024;
 
 type Row = Record<string, unknown>;
-type Pair = { name: string; lite: SQLiteTable; pg: PgTable; hasSeq: boolean };
+type Col = ReturnType<typeof getTableColumns<PgTable>>[string];
+interface Table { name: string; pg: PgTable; cols: [string, Col][]; inSqlite: Set<string> | null }
 
-function pairs(): Pair[] {
-  const liteTables = new Map<string, SQLiteTable>(Object.values(lite).filter((t) => is(t, SQLiteTable)).map((t) => [getTableName(t), t as SQLiteTable]));
-  const pgTables = new Map<string, PgTable>(Object.values(pgs).filter((t) => is(t, PgTable)).map((t) => [getTableName(t), t as PgTable]));
-  const names = [...liteTables.keys()];
-  const missing = [...names.filter((n) => !pgTables.has(n) || !ORDER.includes(n)), ...[...pgTables.keys()].filter((n) => !liteTables.has(n))];
-  if (missing.length) throw new Error(`schema.ts, pg-schema.ts and ORDER don't name the same tables: ${missing.join(", ")}`);
+function tablesOf(sqlite: Database.Database): Table[] {
+  const pg = new Map<string, PgTable>(Object.values(schema).filter((t) => is(t, PgTable)).map((t) => [getTableName(t as PgTable), t as PgTable]));
+  const missing = [...[...pg.keys()].filter((n) => !ORDER.includes(n)), ...ORDER.filter((n) => !pg.has(n))];
+  if (missing.length) throw new Error(`schema.ts and ORDER don't name the same tables: ${missing.join(", ")}`);
   return ORDER.map((name) => {
-    const l = liteTables.get(name)!, p = pgTables.get(name)!;
-    const lc = Object.keys(getTableColumns(l)), pc = Object.keys(getTableColumns(p));
-    const extra = pc.filter((k) => !lc.includes(k)), gone = lc.filter((k) => !pc.includes(k));
-    if (gone.length || extra.some((k) => k !== "seq")) throw new Error(`${name}: columns differ (only in SQLite: ${gone}; only in Postgres: ${extra})`);
-    return { name, lite: l, pg: p, hasSeq: extra.includes("seq") };
+    const there = sqlite.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(name);
+    const inSqlite = there ? new Set((sqlite.pragma(`table_info("${name}")`) as { name: string }[]).map((c) => c.name)) : null;
+    return { name, pg: pg.get(name)!, cols: Object.entries(getTableColumns(pg.get(name)!)), inSqlite };
   });
 }
 
 /** The primary key's columns, to match rows across the two sides by property (Drizzle rows) or by name (raw rows). */
 function keyOf(table: PgTable) {
-  const composite = pgTableConfig(table).primaryKeys[0]?.columns.map((c) => c.name);
+  const composite = getTableConfig(table).primaryKeys[0]?.columns.map((c) => c.name);
   const pk = Object.entries(getTableColumns(table)).filter(([, c]) => (composite ? composite.includes(c.name) : c.primary)).map(([prop, c]) => ({ prop, name: c.name }));
   if (!pk.length) throw new Error(`${getTableName(table)} has no primary key`);
   return { byProp: (row: Row) => JSON.stringify(pk.map((c) => row[c.prop])), byName: (row: Row) => JSON.stringify(pk.map((c) => row[c.name])), pk };
 }
 
-/** SQLite's raw rows as Postgres takes them: by column name, booleans as booleans, JSON as its text. */
-function rawRows(sqlite: Database.Database, p: Pair): { columns: string[]; rows: Row[] } {
-  const cols = Object.values(getTableColumns(p.lite));
-  const columns = [...cols.map((c) => c.name), ...(p.hasSeq ? ["seq"] : [])];
-  const raw = sqlite.prepare(`SELECT rowid AS "__rowid", * FROM "${p.name}" ORDER BY rowid`).all() as Row[];
+/** SQLite's rows as Postgres takes them: by column name, booleans as booleans, JSON as its text. */
+function rawRows(sqlite: Database.Database, t: Table): { columns: string[]; rows: Row[]; raw: Row[] } {
+  if (!t.inSqlite) return { columns: [], rows: [], raw: [] };
+  const fill = FILL[t.name] ?? {};
+  const cols = t.cols.map(([, c]) => c).filter((c) => t.inSqlite!.has(c.name) || c.name in fill || (c.name === "seq" && !t.inSqlite!.has("seq")));
+  const raw = sqlite.prepare(`SELECT rowid AS "__rowid", * FROM "${t.name}" ORDER BY rowid`).all() as Row[];
   const rows = raw.map((r) => {
     const out: Row = {};
     for (const c of cols) {
+      if (c.name === "seq" && !t.inSqlite!.has("seq")) { out.seq = r.__rowid; continue; }
+      if (!t.inSqlite!.has(c.name)) { out[c.name] = fill[c.name](r); continue; }
       const v = r[c.name];
       out[c.name] = v === null || v === undefined ? null : c.dataType === "boolean" ? v === 1 || v === true : v;
     }
-    if (p.hasSeq) out.seq = r.__rowid;
     return out;
   });
-  return { columns, rows };
+  return { columns: cols.map((c) => c.name), rows, raw };
+}
+
+/** A SQLite row as Drizzle reads the Postgres one: by property, booleans and JSON parsed. Only the columns copied. */
+function expectedOf(t: Table, copied: Row): Row {
+  const out: Row = {};
+  for (const [prop, c] of t.cols) {
+    if (!(c.name in copied)) continue;
+    const v = copied[c.name];
+    out[prop] = v === null ? null : c.dataType === "json" ? JSON.parse(v as string) : v;
+  }
+  return out;
 }
 
 function batches(rows: Row[], width: number): Row[][] {
@@ -97,9 +111,9 @@ function batches(rows: Row[], width: number): Row[][] {
 
 async function main() {
   const root = path.resolve(import.meta.dirname, "..");
-  const from = path.resolve(process.argv[2] ?? path.join(root, "../data-light/learnease.db"));
-  const url = process.env.DATABASE_URL ?? process.env.SUPABASE_DB_SESSION_URL;
-  if (!url) throw new Error("Set SUPABASE_DB_SESSION_URL (or DATABASE_URL).");
+  const file = process.argv.slice(2).find((a) => !a.startsWith("--"));
+  const from = path.resolve(file ?? path.join(root, "../data-light/learnease.db"));
+  const target = dbTarget();
   if (!fs.existsSync(from)) throw new Error(`No SQLite file at ${from}`);
 
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "learnease-copy-"));
@@ -108,24 +122,24 @@ async function main() {
   await source.backup(copy);
   source.close();
   const sqlite = new Database(copy, { readonly: true });
-  const client = new Client({ connectionString: url, ssl: { rejectUnauthorized: false } });
-  await client.connect();
-  console.log(`from ${from} (copied to ${copy})`);
+  const client = await connectTo(target);
+  console.log(`from ${from} (copied to ${copy})\nto ${target.name}`);
 
   try {
-    const tables = pairs();
-    const data = new Map(tables.map((p) => [p.name, rawRows(sqlite, p)]));
+    await migrateWith(client);
+    const tables = tablesOf(sqlite);
+    const data = new Map(tables.map((t) => [t.name, rawRows(sqlite, t)]));
 
     const started = Date.now();
     await client.query("BEGIN");
     try {
-      await client.query(`TRUNCATE ${tables.map((p) => `"${SCHEMA}"."${p.name}"`).join(", ")} RESTART IDENTITY`);
-      for (const p of tables) {
-        const { columns, rows } = data.get(p.name)!;
+      await client.query(`TRUNCATE ${tables.map((t) => `"${SCHEMA}"."${t.name}"`).join(", ")} RESTART IDENTITY`);
+      for (const t of tables) {
+        const { columns, rows } = data.get(t.name)!;
         for (const batch of batches(rows, columns.length)) {
           const values = batch.map((_, r) => `(${columns.map((_, c) => `$${r * columns.length + c + 1}`).join(", ")})`);
           await client.query(
-            `INSERT INTO "${SCHEMA}"."${p.name}" (${columns.map((c) => `"${c}"`).join(", ")}) VALUES ${values.join(", ")}`,
+            `INSERT INTO "${SCHEMA}"."${t.name}" (${columns.map((c) => `"${c}"`).join(", ")}) VALUES ${values.join(", ")}`,
             batch.flatMap((row) => columns.map((c) => row[c])),
           );
         }
@@ -145,49 +159,52 @@ async function main() {
     }
     console.log(`copied in ${((Date.now() - started) / 1000).toFixed(1)} s\n`);
 
-    // Both sides read back as the app reads them, row by row.
-    const liteDb = drizzleSqlite(sqlite);
-    const pgDb = drizzlePg(client);
+    // Postgres read back as the app reads it, row by row.
+    const pgDb = drizzle(client);
     const report: string[] = [];
     let bad = 0, jsonSame = 0;
     console.log(`${"table".padEnd(14)} ${"sqlite".padStart(7)} ${"postgres".padStart(9)}  rows the same`);
-    for (const p of tables) {
-      const want = liteDb.select({ ...getTableColumns(p.lite), __rowid: sql<number>`rowid` }).from(p.lite).all() as Row[];
-      const have = (await pgDb.select().from(p.pg)) as Row[];
-      const key = keyOf(p.pg);
+    for (const t of tables) {
+      const { rows } = data.get(t.name)!;
+      const have = (await pgDb.select().from(t.pg)) as Row[];
+      const key = keyOf(t.pg);
       const got = new Map(have.map((r) => [key.byProp(r), r]));
       // Supabase's server prints double precision with 15 significant digits (extra_float_digits = 0 in its configuration,
       // which a client can't change through the pooler). The value stored is exact; what comes back is it to 15 digits.
-      const reals = Object.entries(getTableColumns(p.lite)).filter(([, c]) => c.getSQLType() === "real").map(([k]) => k);
+      // Our own Postgres gives them back exactly.
+      const doubles = target.ssl ? t.cols.filter(([, c]) => c.getSQLType() === "double precision").map(([k]) => k) : [];
       let same = 0, rounded = 0;
-      for (const { __rowid, ...row } of want) {
-        const expected: Row = p.hasSeq ? { ...row, seq: __rowid } : { ...row };
-        for (const k of reals) {
+      for (const copied of rows) {
+        const expected = expectedOf(t, copied);
+        for (const k of doubles) {
           const v = expected[k];
           if (typeof v !== "number" || Number(v.toPrecision(15)) === v) continue;
           expected[k] = Number(v.toPrecision(15));
           rounded++;
         }
-        if (isDeepStrictEqual(got.get(key.byProp(expected)), expected)) same++;
-        else if (report.length < 10) report.push(`${p.name} ${key.byProp(expected)}: differs`);
+        const row = got.get(key.byProp(expected));
+        const picked = row && Object.fromEntries(Object.keys(expected).map((k) => [k, row[k]]));
+        if (isDeepStrictEqual(picked, expected)) same++;
+        else if (report.length < 10) report.push(`${t.name} ${key.byProp(expected)}: differs`);
       }
       // JSON is kept as written, byte for byte.
-      const jsonCols = Object.values(getTableColumns(p.lite)).filter((c) => c.dataType === "json").map((c) => c.name);
+      const jsonCols = t.cols.filter(([, c]) => c.dataType === "json" && rows[0] && c.name in rows[0]).map(([, c]) => c.name);
       if (jsonCols.length) {
         const cols = [...key.pk.map((c) => `"${c.name}"`), ...jsonCols.map((n) => `"${n}"::text AS "${n}"`)].join(", ");
-        const texts = new Map((await client.query<Row>(`SELECT ${cols} FROM "${SCHEMA}"."${p.name}"`)).rows.map((r) => [key.byName(r), r]));
-        for (const r of data.get(p.name)!.rows) {
+        const texts = new Map((await client.query<Row>(`SELECT ${cols} FROM "${SCHEMA}"."${t.name}"`)).rows.map((r) => [key.byName(r), r]));
+        for (const r of rows) {
           const there = texts.get(key.byName(r));
           for (const n of jsonCols) {
             if ((there?.[n] ?? null) === r[n]) { jsonSame++; continue; }
             bad++;
-            if (report.length < 10) report.push(`${p.name}.${n} ${key.byName(r)}: JSON text changed`);
+            if (report.length < 10) report.push(`${t.name}.${n} ${key.byName(r)}: JSON text changed`);
           }
         }
       }
-      const ok = want.length === have.length && same === want.length;
+      const ok = rows.length === have.length && same === rows.length;
       if (!ok) bad++;
-      console.log(`${p.name.padEnd(14)} ${String(want.length).padStart(7)} ${String(have.length).padStart(9)}  ${ok ? "yes" : `NO (${same} of ${want.length})`}${rounded ? `, ${rounded} REAL values back at 15 digits` : ""}`);
+      const note = t.inSqlite ? (rounded ? `, ${rounded} double values back at 15 digits` : "") : " (not in the SQLite file)";
+      console.log(`${t.name.padEnd(14)} ${String(rows.length).padStart(7)} ${String(have.length).padStart(9)}  ${ok ? "yes" : `NO (${same} of ${rows.length})`}${note}`);
     }
     if (report.length) console.log(`\n${report.join("\n")}`);
     console.log(bad ? `\n${bad} problem(s)` : `\nevery row is the same on both sides; ${jsonSame} JSON values the same byte for byte`);
