@@ -161,7 +161,8 @@
 
   /** The line of the lab's script where an error came from, if its stack says so. */
   function lineOf(error) {
-    const m = /lab\.js:(\d+):\d+/.exec(String(error?.stack ?? ""));
+    // The script's own frames are named lab.js alone (its sourceURL); the kit's file is …/widget-frame/lab.js.
+    const m = /(?:^|[\s(@])lab\.js:(\d+):\d+/m.exec(String(error?.stack ?? ""));
     return m ? Number(m[1]) : null;
   }
 

@@ -25,7 +25,7 @@
   let interactive = startsInteractive === true;
   let isReady = false;
   let isFailed = false;
-  const hooks = { fail: [], size: [], visible: [], interactive: [] };
+  const hooks = { fail: [], size: [], visible: [], interactive: [], assets: [] };
   const call = (list, ...args) => {
     for (const f of list) {
       try { f(...args); } catch (e) { console.warn("widget frame:", e); }
@@ -131,6 +131,8 @@
       scale = value;
       fitType();
     }
+    // A 3D lab's models, textures and sounds, fetched by the page and handed over (stage3d.js): the frame fetches nothing.
+    if (type === "assets" && Array.isArray(e.data.assets)) call(hooks.assets, e.data.assets);
   }, true);
 
   /* ---------- what the student does ---------- */
@@ -198,6 +200,7 @@
     onSize: (f) => hooks.size.push(f),
     onVisible: (f) => hooks.visible.push(f),
     onInteractive: (f) => hooks.interactive.push(f),
+    onAssets: (f) => hooks.assets.push(f),
     ready, fail, describe, tex, make, frame, unframe, lockTimers,
     /** The size of the type, in the frame's own pixels. */
     rem: () => parseFloat(root.style.fontSize) || 16,

@@ -24,11 +24,16 @@
   const MONEY = /^[$€£¥₹₩]$/;
   /** Things a page asks of any object, which aren't a missing control. */
   const ASKED = new Set(["toJSON", "then", "constructor", "valueOf", "toString", "inspect", "nodeType", "$$typeof", "length"]);
+  /** The 3D stage (stage3d.js), loaded before this file only into 3D labs, and taken before a lab's script could reach it. */
+  const STAGE_3D = window.widgetStage3d ?? null;
+  delete window.widgetStage3d;
+  /** The 2D kit's shapes, which a 3D lab has its own of. */
+  const SHAPES_2D = ["line", "arrow", "circle", "rect", "path", "point", "points", "text", "axes", "plot"];
 
   function build(host, spec) {
     const { make, tex } = host;
     const data = spec.data;
-    const view = data.view;
+    const view = data.view ?? { x: [0, 1], y: [0, 1], aspect: 1 }; // a 3D lab has none
     const aspect = view.aspect ?? (view.x[1] - view.x[0]) / (view.y[1] - view.y[0]);
 
     /* ---------- the page ---------- */
@@ -51,7 +56,9 @@
     const scene = svgEl("g", { class: "scene" });
     const handleLayer = svgEl("g", { class: "handles" });
     svg.append(defs, scene, handleLayer);
-    const stage = make("div", "stage", svg);
+    // A 3D lab draws on the 3D stage (stage3d.js) instead of the SVG; everything else here is the same for both.
+    const deep = data.stage === "3d";
+    const stage = deep ? make("div", "stage deep") : make("div", "stage", svg);
     const panel = make("aside", "panel");
     const main = make("main", "lab", stage, panel);
 
@@ -139,6 +146,8 @@
     const hasPanel = panel.childElementCount > 0;
     if (!hasPanel) panel.remove();
     document.body.append(main);
+    if (deep && !STAGE_3D) throw new Error("The 3D kit didn't load.");
+    const three = deep ? STAGE_3D(host, spec, { stage, redraw: () => redraw(), loop: () => api.loop(), die: (e) => die(e), guarded: (fn, ...a) => guarded(fn, ...a), phase: () => phase, v }) : null;
 
     /* ---------- size ---------- */
 
@@ -166,6 +175,16 @@
      */
     function layout() {
       rem = host.rem();
+      if (three) {
+        // The scene fills the stage, and the controls go beside it or under it, whichever leaves it bigger.
+        const area = (side) => {
+          main.classList.toggle("side", side);
+          const r = stage.getBoundingClientRect();
+          return r.width * r.height;
+        };
+        main.classList.toggle("side", hasPanel && area(true) > area(false) * 1.04);
+        return three.layout();
+      }
       apply(svg, { width: 0, height: 0 });
       const tries = (hasPanel ? [false, true] : [false]).map((side) => {
         main.classList.toggle("side", side);
@@ -288,6 +307,10 @@
     function shape(type, args, n) {
       const { nums, rest } = take(`${type}()`, args, n);
       record(type, { at: nums, o: options(rest[0]) });
+    }
+    if (three) {
+      for (const n of SHAPES_2D) delete api[n];
+      Object.assign(api, three.api);
     }
 
     function set(id, x, y) {
@@ -707,8 +730,11 @@
       }
       phase = "idle";
       try {
-        render(fixed.concat(shapes));
-        placeHandles();
+        if (three) three.render(time);
+        else {
+          render(fixed.concat(shapes));
+          placeHandles();
+        }
       } catch (e) {
         die(e);
       }
@@ -778,6 +804,12 @@
 
     /* ---------- the script ---------- */
 
+    // A 3D lab's models and sounds come from the page first (stage3d.js), so its script starts once they are in.
+    if (three) three.prepared.then(start, die);
+    else start();
+
+    function start() {
+    if (dead) return;
     layout();
     const names = Object.keys(api);
     host.lockTimers();
@@ -801,9 +833,13 @@
 
     pass();
     if (dead) return;
-    if (!fixed.length && !shapes.length && !handles.length) return die(new Error("The lab drew nothing. Put its shapes inside draw((v, t) => { … })."));
+    if (three) {
+      const empty = three.empty();
+      if (empty) return die(new Error(empty));
+    } else if (!fixed.length && !shapes.length && !handles.length) return die(new Error("The lab drew nothing. Put its shapes inside draw((v, t) => { … })."));
     host.ready();
     schedule();
+    }
   }
 
   (window.widgetKinds ??= {}).lab = build;

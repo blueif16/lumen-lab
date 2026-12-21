@@ -1,0 +1,14 @@
+/* The 3D stage of a lab (stage3d.js): the scene fills the stage, its labels float over it. Loaded only into 3D labs. */
+.stage.deep { position: relative; display: block; }
+.scene3d { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; outline: none; border-radius: 0.5rem; }
+.scene3d:active { cursor: grabbing; }
+.scene3d.over-part { cursor: pointer; }
+.scene3d:focus-visible { box-shadow: 0 0 0 2px var(--primary-line, #4f46e5); }
+.labels3d { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+
+/* A label sits on its point: a pin, and its words above it. */
+.label3d { --pin: var(--accent-line, #c2410c); display: flex; flex-direction: column; align-items: center; padding-bottom: 0.45rem; position: relative; font-family: var(--font-body); transition: opacity 0.2s; }
+.label3d::after { content: ""; position: absolute; bottom: 0; left: 50%; width: 0.42rem; height: 0.42rem; margin-left: -0.21rem; border-radius: 50%; background: var(--pin); box-shadow: 0 0 0 0.12rem var(--bg, #fff); }
+.label3d .words { display: block; max-width: 14rem; padding: 0.12rem 0.45rem; border-radius: 0.35rem; background: color-mix(in srgb, var(--bg, #fff) 88%, transparent); border: 1px solid color-mix(in srgb, var(--pin) 45%, transparent); color: var(--text, #222); font-size: 0.82rem; font-weight: 600; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.label3d.small .words { font-size: 0.7rem; font-weight: 500; }
+.label3d.far { opacity: 0.35; }

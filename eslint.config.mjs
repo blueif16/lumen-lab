@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Built by scripts/vendor-three.mjs, not ours to lint.
+    "public/widget-frame/vendor/**",
   ]),
 ]);
 

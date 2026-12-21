@@ -26,27 +26,38 @@ const KATEX = ["slide-frame/katex.js", "slide-frame/katex.css"] as const;
  * Nothing is allowed by default: no connections, frames, forms, workers, media or plugins. Scripts and styles come only from
  * our own folder, plus inline ones (ours, and a lab's script). Pictures and fonts only as data: URLs. 'self' means nothing
  * in an opaque origin, so our folder is named in full.
+ *
+ * A 3D lab (`deep`) also needs, and gets nothing more than: WebAssembly for the meshopt decoder that unpacks compressed models
+ * ('wasm-unsafe-eval', which runs no text as code), and pictures from blob: URLs, which is how the model loader shows the
+ * textures inside a model it was handed. Still no network: its models and sounds come as bytes from the page, and its sound
+ * plays through Web Audio, which needs no media-src.
  */
-export function widgetPolicy(origin: string): string {
+export function widgetPolicy(origin: string, { deep = false }: { deep?: boolean } = {}): string {
   const kit = `${origin}/widget-frame/`;
   return [
     "default-src 'none'",
-    `script-src 'unsafe-inline' ${kit} ${origin}/${KATEX[0]}`,
+    `script-src 'unsafe-inline'${deep ? " 'wasm-unsafe-eval'" : ""} ${kit} ${origin}/${KATEX[0]}`,
     `style-src 'unsafe-inline' ${kit} ${origin}/${KATEX[1]}`,
-    "img-src data:",
+    deep ? "img-src data: blob:" : "img-src data:",
     "font-src data:",
     "base-uri 'none'",
     "form-action 'none'",
   ].join("; ");
 }
 
+/** A lab on the 3D stage: it loads three.js and the stage before lab.js (docs/design/widgets.md, "The insides"). */
+export const isDeep = (spec: WidgetSpec) => spec.kind === "lab" && (spec.data as { stage?: unknown }).stage === "3d";
+const DEEP_SCRIPTS = ["vendor/three.js", "stage3d.js"] as const;
+
 const KIND_SCRIPT: Record<WidgetSpec["kind"], string> = { lab: "lab.js", quiz: "quiz.js", flashcards: "cards.js" };
 
 /** KaTeX is 640 KB, so it only loads when some text could be maths. */
 const mayHaveMaths = (spec: WidgetSpec) => {
   const { script, ...rest } = spec.data as { script?: unknown };
-  // A lab's script may draw maths from a string of its own, so its text counts too; a $ in code is rare enough.
-  return /\$[^$]+\$/.test(JSON.stringify(rest)) || (typeof script === "string" && /\$/.test(script)) || /\$[^$]+\$/.test(spec.title);
+  // A lab's script may draw maths from a string of its own, so its text counts too; a $ in code is rare enough, once the
+  // ${…} of template strings are left out (3D scripts are full of them).
+  const code = typeof script === "string" ? script.replace(/\$\{[^}]*\}/g, "") : "";
+  return /\$[^$]+\$/.test(JSON.stringify(rest)) || /\$/.test(code) || /\$[^$]+\$/.test(spec.title);
 };
 
 /** JSON that is safe inside a <script> element: nothing in it can close the element or open a comment. */
@@ -59,19 +70,22 @@ export function buildWidgetDoc(spec: WidgetSpec, tokens: StyleTokens, config: Wi
   // Loops in a lab's script ask runtime.js before each turn (lib/slide-kit/loops.ts), so an endless one stops by itself.
   const data = spec.kind === "lab" && typeof spec.data.script === "string" ? { ...spec.data, script: guardLoops(spec.data.script) } : spec.data;
   const maths = mayHaveMaths(spec);
+  const deep = isDeep(spec);
   return [
     "<!doctype html>",
     "<html>",
     '<meta charset="utf-8">',
-    `<meta http-equiv="Content-Security-Policy" content="${attr(widgetPolicy(config.origin))}">`,
+    `<meta http-equiv="Content-Security-Policy" content="${attr(widgetPolicy(config.origin, { deep }))}">`,
     '<meta name="referrer" content="no-referrer">',
     `<title>${attr(spec.title)}</title>`,
     // Styles first: a script waits for the stylesheets before it, so everything is measured with its styles on.
     `<link rel="stylesheet" href="${kit}/widget.css">`,
+    deep ? `<link rel="stylesheet" href="${kit}/stage3d.css">` : "",
     maths ? `<link rel="stylesheet" href="${base}/${KATEX[1]}">` : "",
     `<style>${tokensToCss(tokens)}</style>`,
     `<script src="${kit}/pure.js"></script>`,
     `<script src="${kit}/runtime.js" data-config="${attr(JSON.stringify(config))}"></script>`,
+    ...(deep ? DEEP_SCRIPTS.map((file) => `<script src="${kit}/${file}"></script>`) : []),
     `<script src="${kit}/${KIND_SCRIPT[spec.kind]}"></script>`,
     maths ? `<script defer src="${base}/${KATEX[0]}"></script>` : "",
     `<body><script type="application/json" id="widget">${scriptJson({ kind: spec.kind, title: spec.title, data })}</script></body>`,

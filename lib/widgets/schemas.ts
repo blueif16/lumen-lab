@@ -3,6 +3,7 @@
 // whatever can be put right without guessing is (a value outside its slider). The rest is an issue that says what to change.
 // The frame (public/widget-frame/*) relies on data having passed these, so the two change together, with lib/widgets/guide.ts.
 import { z } from "zod";
+import { makeLab3dSchema } from "./lab3d";
 
 /* ---------- limits, also in the guide ---------- */
 
@@ -206,7 +207,24 @@ function syntaxError(script: string): string | null {
   }
 }
 
-export const DATA_SCHEMAS = { quiz: quizDataSchema, flashcards: flashcardsDataSchema, lab: labDataSchema } as const;
+/** A 3D lab (lib/widgets/lab3d.ts) has a 2D one's controls but handles, its readouts and the same filling in. */
+const lab3dDataSchema = makeLab3dSchema({ slider, toggle, button, readout, niceStep, onStep });
+
+/** A lab runs on the 2D kit unless `stage` is "3d" (docs/design/widgets.md, "The insides"). */
+const anyLabSchema = z.unknown().transform((data, ctx) => {
+  const stage = typeof data === "object" && data !== null ? (data as { stage?: unknown }).stage : undefined;
+  const asked = typeof stage === "string" ? stage.trim().toLowerCase() : stage;
+  if (asked !== undefined && asked !== null && asked !== "2d" && asked !== "3d") {
+    ctx.addIssue({ code: "custom", path: ["stage"], message: 'stage is "2d" (the drawing kit, the default) or "3d" (the 3D kit)' });
+    return z.NEVER;
+  }
+  const parsed = (asked === "3d" ? lab3dDataSchema : labDataSchema).safeParse(asked === "3d" ? { ...(data as object), stage: "3d" } : data);
+  if (parsed.success) return parsed.data;
+  for (const issue of parsed.error.issues) ctx.addIssue({ code: "custom", path: issue.path, message: issue.message });
+  return z.NEVER;
+});
+
+export const DATA_SCHEMAS = { quiz: quizDataSchema, flashcards: flashcardsDataSchema, lab: anyLabSchema } as const;
 
 export type QuizData = z.infer<typeof quizDataSchema>;
 export type FlashcardsData = z.infer<typeof flashcardsDataSchema>;
