@@ -1,0 +1,26 @@
+# Not in the image: git, installed and built output (made inside), data (mounted at /data), keys (given at run time),
+# notes for us and our agents, and tools of our own.
+.git
+.gitignore
+node_modules
+.next
+*.tsbuildinfo
+next-env.d.ts
+data
+data-*
+.env
+.env.*
+docs
+STATUS.md
+AGENTS.md
+CLAUDE.md
+.claude
+tools
+test-results
+playwright-report
+coverage
+*.log
+.vercel
+.DS_Store
+Dockerfile
+.dockerignore
