@@ -41,10 +41,11 @@ const serverless = () => !!process.env.VERCEL || process.env.SERVERLESS_CHROMIUM
 export const CHROMIUM_PACK_URL = process.env.CHROMIUM_PACK_URL
   || `https://github.com/Sparticuz/chromium/releases/download/v158.0.1/chromium-v158.0.1-pack.${process.arch === "arm64" ? "arm64" : "x64"}.tar`;
 
-/** From @sparticuz/chromium's own list, without the ones that turn off the browser's web security (uploads are
- *  untrusted) and without --disable-features, which would replace Playwright's. There's no sandbox to keep in a
- *  function: Playwright adds --no-sandbox. */
-const SERVERLESS_ARGS = ["--no-zygote", "--in-process-gpu", "--ignore-gpu-blocklist", "--use-gl=angle", "--use-angle=swiftshader", "--no-pings", "--disable-domain-reliability"];
+/** Not @sparticuz/chromium's own list: that turns off the browser's web security (uploads are untrusted), and its GPU
+ *  flags (--use-gl=angle --use-angle=swiftshader --in-process-gpu) drew our slides twice as slowly in a Vercel function,
+ *  with 3.5 s more on a new browser's first picture, while WebGL works without them (measured Dec 20). There's no
+ *  sandbox to keep in a function: Playwright adds --no-sandbox. */
+const SERVERLESS_ARGS = ["--no-zygote"];
 
 let unpacking: Promise<string> | null = null;
 
