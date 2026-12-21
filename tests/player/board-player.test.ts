@@ -41,7 +41,7 @@ let carried: string[];
 let heard: [string, number | "all"][];
 let settled: Set<string>;
 let player: BoardPlayer;
-const ids = (items: StreamItem[]) => items.map((i) => ("id" in i ? i.id : i.type));
+const ids = (items: StreamItem[]) => items.map((i) => ("id" in i && i.id ? i.id : i.type));
 
 beforeEach(() => {
   vi.useFakeTimers();
