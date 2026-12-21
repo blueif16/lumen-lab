@@ -14,4 +14,6 @@ export const words = {
   building: { lab: "Building the lab", quiz: "Writing the questions", flashcards: "Writing the cards" } satisfies Record<WidgetKind, string>,
   failed: "This one didn't come out right.",
   slide: "The slide",
+  /** What a screen reader calls each thing on the board. */
+  item: "board item",
 } as const;

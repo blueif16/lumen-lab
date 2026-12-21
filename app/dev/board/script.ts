@@ -54,6 +54,7 @@ export const TURNS: Turn[] = [
         type: "write", id: "t2", kind: "text", place: { where: "below", of: "f2", w: 8 },
         text: "If $|1 - \\eta a| > 1$, each step lands **further** from the bottom than the one before. The steps swing from side to side, and they grow.",
       },
+      { type: "say", text: "This is the same learning rate as before, so I'll bring that note over here.", at: "n1" },
       { type: "move", id: "n1", place: { where: "right", of: "f2", w: 5 } },
       { type: "say", text: "I'll put your slide next to the board while you check this.", at: "n1" },
       { type: "layout", layout: "half" },

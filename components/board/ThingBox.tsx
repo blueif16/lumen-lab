@@ -97,7 +97,7 @@ export const ThingBox = memo(function ThingBox({ thing, rect, at, widgetState, a
       data-measuring={flag(measuring)} data-selected={flag(selected)} data-speaking={flag(speaking)} data-pointing={flag(pointing)}
       data-dragging={flag(dragging)} data-leaving={flag(leaving)}
       style={{ transform: `translate(${x}px, ${y}px)`, width, height }}
-      tabIndex={placed && !leaving ? 0 : -1} role="group" aria-roledescription="board item" aria-label={label(thing)}
+      tabIndex={placed && !leaving ? 0 : -1} role="group" aria-roledescription={words.item} aria-label={label(thing)}
       onKeyDown={(e) => on.keyDown(id, e)} onBlur={() => on.blur(id)}>
       {item.type === "write" ? (
         <div ref={contentRef} data-id={id} className="bd-content">

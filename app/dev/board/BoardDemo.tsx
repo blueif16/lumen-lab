@@ -61,7 +61,8 @@ export function BoardDemo({ pace: initialPace, autoplay }: { pace: number; autop
     t0.current = performance.now();
     window.__board = { events: [], log: [], things: [], turnDone: 0 };
   }, []);
-  useEffect(() => { if (window.__board) window.__board.things = things; }, [things]);
+  const thingsNow = useRef(things);
+  useEffect(() => { thingsNow.current = things; if (window.__board) window.__board.things = things; }, [things]);
 
   const update = useCallback((id: string, change: (t: BoardThing) => BoardThing) =>
     setThings((ts) => ts.map((t) => (t.id === id ? change(t) : t))), []);
@@ -142,12 +143,9 @@ export function BoardDemo({ pace: initialPace, autoplay }: { pace: number; autop
             ? ts.map((t) => (t.id === step.id ? { ...t, item: it } : t))
             : [...ts, { id: step.id, item: it, rect: null, status: "building", error: null, turn: index + 1 }]);
           setTimeout(() => {
-            if (gone()) return;
-            setThings((ts) => ts.map((t) => {
-              if (t.id !== step.id || t.status !== "building") return t;
-              note("page", `${step.id}: the stub frame says ${step.fail ? "failed" : "ready"} (the real frame will)`);
-              return { ...t, status: step.fail ? "failed" : "ready", error: step.fail ?? null };
-            }));
+            if (gone() || thingsNow.current.find((t) => t.id === step.id)?.status !== "building") return;
+            note("page", `${step.id}: the stub frame says ${step.fail ? "failed" : "ready"} (the real frame will)`);
+            update(step.id, (t) => ({ ...t, status: step.fail ? "failed" : "ready", error: step.fail ?? null }));
           }, STUB_READY_MS / live.current.pace);
           break;
         }

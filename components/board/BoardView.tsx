@@ -103,6 +103,7 @@ const SCROLL_KEYS = new Set(["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home
 export function BoardView(props: BoardViewProps) {
   const { board, things, layout, slide, speaking = null, pointing = null, tokens, arriving, ref } = props;
   const scroller = useRef<HTMLDivElement>(null);
+  const sheet = useRef<HTMLDivElement>(null);
   const [scale, setScale] = useState(0);
   const [viewHeight, setViewHeight] = useState(0);
   const [own, setOwn] = useState<OwnMap>(() => new Map());
@@ -167,12 +168,15 @@ export function BoardView(props: BoardViewProps) {
       p.frame = requestAnimationFrame(tick);
     };
 
-    /** Where a thing is, in the scroller's own coordinates. */
+    /** Where a thing is going, in the scroller's own coordinates: from its rect, not its box, which may still be gliding. */
     const span = (id: string) => {
-      const el = boxes.current.get(id), sc = scroller.current;
-      if (!el || !sc) return null;
-      const r = el.getBoundingClientRect(), v = sc.getBoundingClientRect();
-      return { top: r.top - v.top + sc.scrollTop, bottom: r.bottom - v.top + sc.scrollTop, sc };
+      const sc = scroller.current, sh = sheet.current;
+      const t = L.things.find((x) => x.id === id);
+      const rect = t && rectNow(t, L.own);
+      if (!sc || !sh || !rect) return null;
+      const px = rectPx(rect);
+      const top = sh.offsetTop + (PAD.top + px.top) * L.scale;
+      return { top, bottom: top + px.height * L.scale, sc };
     };
     const inView = (id: string) => {
       const s = span(id);
@@ -350,6 +354,13 @@ export function BoardView(props: BoardViewProps) {
 
     return {
       on, collect, pumpRects, reveal, followSoon, select, putOwn, regrow,
+      /** The board changed size (the layout switch): once the newest thing is in view, it is followed again. */
+      recheck: () => {
+        const newest = follow.current.newest;
+        if (follow.current.on || (newest && !inView(newest))) return;
+        follow.current.on = true;
+        setUnseen(null);
+      },
       /** The student scrolled: they follow the newest thing again once it's in view, and stop when it isn't. */
       scrolled: () => {
         pumpRects(0);
@@ -386,7 +397,7 @@ export function BoardView(props: BoardViewProps) {
     if (!sc) return;
     const measure = () => { setScale(scaleFor(sc.clientWidth)); setViewHeight(sc.clientHeight); };
     measure();
-    const ro = new ResizeObserver(() => { measure(); api.pumpRects(0); });
+    const ro = new ResizeObserver(() => { measure(); api.pumpRects(0); requestAnimationFrame(api.recheck); });
     ro.observe(sc);
     return () => ro.disconnect();
   }, [api]);
@@ -470,9 +481,9 @@ export function BoardView(props: BoardViewProps) {
 
   return (
     <div className="bd-root" data-layout={layout} onKeyDown={(e: KeyboardEvent) => { if (e.key === "Escape") api.escape(); }}>
-      <div className="bd-slide" inert={layout !== "half"} aria-label={words.slide}>
+      <section className="bd-slide" inert={layout !== "half"} aria-label={words.slide}>
         {slide && <div className="bd-slide-box">{slide}</div>}
-      </div>
+      </section>
       <section className="bd-pane" aria-label={board.title}>
         <header className="bd-bar">
           <h2 className="bd-title"><small>{words.board}</small>{board.title}</h2>
@@ -489,7 +500,7 @@ export function BoardView(props: BoardViewProps) {
         </header>
         <div ref={scroller} className="bd-scroll">
           {scale > 0 && (
-            <div className="bd-sheet" style={{ width: (BOARD_WIDTH_PX + 2 * PAD.x) * scale, height: (PAD.top + rows * ROW_PX + PAD.bottom) * scale }}>
+            <div ref={sheet} className="bd-sheet" style={{ width: (BOARD_WIDTH_PX + 2 * PAD.x) * scale, height: (PAD.top + rows * ROW_PX + PAD.bottom) * scale }}>
               <div className="bd-canvas" data-dragging={drag ? "" : undefined}
                 style={{ height: rows * ROW_PX, transform: `translate(${PAD.x * scale}px, ${PAD.top * scale}px) scale(${scale})`, ["--s" as string]: scale }}
                 onPointerDown={api.touch} onPointerUp={api.released}>
