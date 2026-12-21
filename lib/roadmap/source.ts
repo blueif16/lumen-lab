@@ -33,3 +33,6 @@ export type DocumentArticle = Article & { document: DocumentInfo };
 
 export const documentOf = (articles: Article[] | null | undefined): DocumentArticle | null =>
   (articles?.find((a) => !!(a as Partial<DocumentArticle>).document) as DocumentArticle | undefined) ?? null;
+
+/** Pasted text: below `min` it is a topic, which the search box takes; `max` is what the prompts get in full. */
+export const TEXT_LIMITS = { min: 120, max: 60_000 };

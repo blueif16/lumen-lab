@@ -8,6 +8,7 @@ import { isIngesting } from "../ingest/pipeline";
 import type { SlideStatus } from "../types";
 import { DAY_MS } from "./limits";
 import type { MapPhase, UnitPhase } from "./records";
+import { documentOf } from "./source";
 import type { CourseMap, Unit, UnitStatus } from "./types";
 
 export type MapRow = typeof maps.$inferSelect;
@@ -119,6 +120,7 @@ export function viewMap(map: MapRow, rows: UnitRow[], own: Map<string, SlideStat
     courseId: map.courseId, topic: map.topic, status,
     units: rows.map((r) => unitView(r, own, ingesting, clocks, now)),
     sources: (map.material ?? []).map(({ title, url }) => ({ title, url })),
+    ...(documentOf(map.material) && { from: documentOf(map.material)!.document.kind }),
     createdAt: map.createdAt,
     ...(status === "planning" && { progress: map.progress ?? { done: 0, note: copy.maps.notes.brief } }),
     ...(status === "failed" && { error: map.error ?? copy.maps.error.planFailed }),

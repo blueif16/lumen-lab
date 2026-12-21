@@ -334,8 +334,9 @@ export async function splitHtml(
 ): Promise<void> {
   const problems: string[] = [];
   const html = await inlineScripts(original, problems);
-  // The kit under /slide-frame/ is served to every frame, so a slide may link it (a course map's slides do).
-  if (/\b(src|href)\s*=\s*["'](?!https?:|\/\/|data:|#|mailto:|javascript:|blob:|about:|\/slide-frame\/)[^"'\s]+\.(png|jpe?g|gif|svg|webp|css|js|woff2?|mp4)\b/i.test(html))
+  // The kit under /slide-frame/ and the course's own files under /api/assets/ are served to every frame, so a slide may link
+  // them (a course map's slides do, and the pictures of a PDF it was made from).
+  if (/\b(src|href)\s*=\s*["'](?!https?:|\/\/|data:|#|mailto:|javascript:|blob:|about:|\/slide-frame\/|\/api\/assets\/)[^"'\s]+\.(png|jpe?g|gif|svg|webp|css|js|woff2?|mp4)\b/i.test(html))
     problems.push("refers to files next to it that weren't uploaded");
 
   const n = found.elements.length;

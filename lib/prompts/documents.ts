@@ -16,7 +16,7 @@ export const DOC_BRIEF_SYSTEM = `LearnEase makes a course from material a studen
 
 Reply with one JSON object:
 - "teachable": false when the material holds nothing a course could teach: random characters, only a list of names or numbers with nothing explained, an empty form, or text meant to hurt people. Then the other fields can be empty. Anything with ideas, facts or skills a person could learn from is teachable, however short or unusual.
-- "title": the course's title, up to 60 characters, in the material's language. It names the subject plainly, the way a good textbook chapter would, without a slogan or a colon. The material's own title is often right; a file name such as "lecture3_final.pdf" never is.
+- "title": the course's title, up to 60 characters, in the material's language. It names the subject plainly, the way a good textbook chapter would, without a slogan or a colon. The material's own title is often right; a file name such as "lecture3_final.pdf" never is. Write it the way a sentence is: in English only the first word and names start with a capital letter.
 - "audience": who the material is written for, in a few words, from its level and its words, such as "first-year engineering students" or "children of about 10". When it doesn't show, "adults new to the topic".
 - "language": the two-letter code of the language the material is written in, such as "en", "de", "es" or "zh".
 

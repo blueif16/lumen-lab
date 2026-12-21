@@ -465,6 +465,7 @@ export const copy = {
     paste: "Paste text instead",
     files: "Choose files instead",
     pasteLabel: "Text to learn from",
+    nameLater: "Leave it empty and we'll name it from the text",
     pasteHint: "Notes, an article, a chapter: anything you want to learn. We write the slides from it.",
     count: (n: number, max: number) => `${n.toLocaleString("en")} of ${max.toLocaleString("en")} characters`,
   },

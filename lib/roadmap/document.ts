@@ -17,8 +17,7 @@ import type { MapBrief } from "./records";
 import type { DocPicture, DocumentArticle } from "./source";
 import { ownerOf } from "./visitor";
 
-/** Pasted text: below `min` it is a topic, which the search box takes; `max` is what the prompts get in full. */
-export const TEXT_LIMITS = { min: 120, max: 60_000 };
+export { TEXT_LIMITS } from "./source";
 /**
  * The most material the plan and each slide's prompt get, about 15,000 tokens: some 25 pages of dense text. Wikipedia
  * maps get up to 34,000 characters. A longer document keeps a part of every section (fitMaterial).

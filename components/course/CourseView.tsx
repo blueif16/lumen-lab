@@ -196,11 +196,13 @@ function Roadmap({ map, titleOf, done, onStudy, onChanged, starting }: {
         {map.sources.length ? (
           <ul className="mt-4 space-y-3">
             {map.sources.map((s) => (
-              <li key={s.url}><a href={s.url} target="_blank" rel="noreferrer" className="corner-link text-[15px] [overflow-wrap:anywhere]">{s.title}</a></li>
+              <li key={s.url || s.title}>{s.url
+                ? <a href={s.url} target="_blank" rel="noreferrer" className="corner-link text-[15px] [overflow-wrap:anywhere]">{s.title}</a>
+                : <span className="text-[15px] [overflow-wrap:anywhere]">{s.title}</span>}</li>
             ))}
           </ul>
         ) : <p className="mt-3 text-[15px] leading-relaxed text-navy/65">{map.status === "failed" ? map.error ?? words.planFailed : words.sourcesNone}</p>}
-        <p className="mt-8 font-display text-[17px] leading-snug text-navy/70 italic">{words.asked(map.topic)}</p>
+        <p className="mt-8 font-display text-[17px] leading-snug text-navy/70 italic">{map.from ? words.madeFrom(map.from, map.topic) : words.asked(map.topic)}</p>
       </aside>
     </div>
   );

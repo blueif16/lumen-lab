@@ -62,8 +62,10 @@ export interface CourseMap {
   /** planning: the units aren't written yet. */
   status: "planning" | "ready" | "failed";
   units: Unit[];
-  /** The material it was planned from. */
+  /** The material it was planned from. `url` is "" for the student's own material. */
   sources: { title: string; url: string }[];
+  /** Made from the student's own material, not a topic they typed: a PDF (`topic` is its file name) or pasted text. */
+  from?: "pdf" | "text";
   createdAt: number;
   /** While planning: how far along (0..1) and a few words on what is happening now. */
   progress?: { done: number; note: string };

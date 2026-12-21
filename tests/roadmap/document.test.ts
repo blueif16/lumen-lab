@@ -58,7 +58,7 @@ const restart = () => { (globalThis as unknown as { __learneaseMaps: { resumed: 
 const post = (body: BodyInit, json = false) => route.POST(new Request("http://localhost/api/maps/document", { method: "POST", body, ...(json && { headers: { "content-type": "application/json" } }) }));
 const pdfForm = (bytes: Buffer, name = "week-4 tides.pdf", title?: string) => {
   const form = new FormData();
-  form.append("file", new File([bytes], name, { type: "application/pdf" }));
+  form.append("file", new File([new Uint8Array(bytes)], name, { type: "application/pdf" }));
   if (title) form.append("title", title);
   return form;
 };
@@ -169,7 +169,7 @@ describe("a course from pasted text", () => {
     expect(documentOf((await mapRow(courseId)).material)).toMatchObject({ title: "Seasons, week 2", document: { kind: "text", named: true } });
     await finished(courseId);
     const map = await readMap(courseId);
-    expect(map).toMatchObject({ status: "ready", topic: "Seasons, week 2", sources: [{ title: "Seasons, week 2", url: "" }] });
+    expect(map).toMatchObject({ status: "ready", topic: "Seasons, week 2", from: "text", sources: [{ title: "Seasons, week 2", url: "" }] });
     expect(map!.units.map((u) => [u.n, u.status, u.slideIds.length])).toEqual([[1, "ready", 2], [2, "planned", 0]]);
     // The name they gave stays; the brief's title is for the prompts.
     expect((await courseRow(courseId)).title).toBe("Seasons, week 2");
@@ -209,7 +209,7 @@ describe("a course from a PDF", () => {
     for (const p of a.document.pictures) expect(findAsset(courseId, p.url.split("/").pop()!)).not.toBeNull();
     expect((await courseRow(courseId)).title).toBe("How the tides work");
     await finished(courseId);
-    expect(await readMap(courseId)).toMatchObject({ status: "ready", topic: "week-4 tides.pdf", units: [{ status: "ready" }, { status: "planned" }] });
+    expect(await readMap(courseId)).toMatchObject({ status: "ready", topic: "week-4 tides.pdf", from: "pdf", units: [{ status: "ready" }, { status: "planned" }] });
     expect(calls.find((c) => c.nodeKey === "brief")!.user).toContain("The student brought a PDF of 2 pages");
   }, 60_000);
 
