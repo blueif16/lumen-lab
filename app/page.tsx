@@ -5,6 +5,7 @@ import { Google_Sans_Flex } from "next/font/google";
 import { connection } from "next/server";
 import { Choices } from "@/components/front/Choices";
 import { FrontTop } from "@/components/front/FrontTop";
+import { Shapes } from "@/components/front/Shapes";
 import { AboutSections } from "@/components/site/AboutSections";
 import { LiveFrame } from "@/components/site/LiveFrame";
 import { Shell } from "@/components/site/Shell";
@@ -33,9 +34,14 @@ export default async function Front() {
       <main>
         <FrontTop video={video !== null}>
           <section className="f-first px-5 sm:px-10 lg:px-14">
-            <div className="f-demo" data-front="demo">
-              <div className="f-glow" aria-hidden />
-              <div data-help="demo"><LiveFrame bare /></div>
+            {/* The demo, with a small composition of shapes on each side of it. */}
+            <div className="f-row">
+              <Shapes side="left" />
+              <div className="f-demo" data-front="demo">
+                <div className="f-glow" aria-hidden />
+                <div data-help="demo"><LiveFrame bare /></div>
+              </div>
+              <Shapes side="right" />
             </div>
             <div className="mt-5"><Choices video={video} /></div>
           </section>

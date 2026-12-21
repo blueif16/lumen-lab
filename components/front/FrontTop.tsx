@@ -10,7 +10,6 @@
 // Every element keeps data-front="<name>" for the GSAP step.
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Mascot, tipOf } from "@/components/guide/Mascot";
-import { Shapes } from "./Shapes";
 import { copy } from "@/lib/copy";
 import type { Face } from "@/lib/types";
 import "./front.css";
@@ -172,7 +171,6 @@ export function FrontTop({ children, video }: { children: ReactNode; video: bool
 
   return (
     <div ref={stage} className="f-stage" data-phase={phase} data-inside={inside || undefined}>
-      <Shapes />
       <header className="f-hero" data-front="hero">
         <h1 className="f-name" data-front="name">
           {/* His place as the logo. When he's out, a dotted outline keeps it. */}

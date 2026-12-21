@@ -34,7 +34,7 @@ const framesForbidden = () => typeof document !== "undefined" && !!document.head
 
 /** `bare`: only the frame, for a page that puts its own words and buttons under it (the front page). */
 /** How wide the app inside the front page's demo thinks the screen is. */
-const ZOOM = 1440;
+const ZOOM = 1180;
 
 export function LiveFrame({ bare = false }: { bare?: boolean } = {}) {
   const [forbidden] = useState(framesForbidden);
