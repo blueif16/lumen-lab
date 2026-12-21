@@ -1,4 +1,5 @@
 import type { NextConfig } from "next";
+import { fallbackFontFiles } from "./lib/ingest/fonts";
 
 /**
  * Files the server reads with fs at run time, by a path the build can't follow. On Vercel a function holds only what its
@@ -14,6 +15,10 @@ const READ_AT_RUN_TIME = [
   "./node_modules/@aiden0z/pptx-renderer/dist/aiden0z-pptx-renderer.browser.es.js",
 ];
 
+/** Routes that start the headless browser. Its Chromium is downloaded at run time (lib/ingest/browser.ts), but the fonts
+ *  it falls back to (lib/ingest/fonts.ts, 48 MB) are carried, by these functions only. */
+const DRAWS = ["/api/courses/*/uploads", "/api/catalog/*", "/api/maps", "/api/courses/*/units/*", "/api/slides/*/still", "/api/sessions/*/pictures"];
+
 const nextConfig: NextConfig = {
   devIndicators: false, // the badge sits on top of our toolbar
   serverExternalPackages: ["better-sqlite3", "playwright", "sharp"],
@@ -21,6 +26,7 @@ const nextConfig: NextConfig = {
     "/**": READ_AT_RUN_TIME,
     "/api/**": ["./public/lab-assets/**/*"], // our shared 3D models and their parts files (lib/assets/store.ts)
     "/showcase": ["./tests/deck/mock-api.js"],
+    ...Object.fromEntries(DRAWS.map((route) => [route, fallbackFontFiles()])),
   },
   turbopack: {
     rules: {

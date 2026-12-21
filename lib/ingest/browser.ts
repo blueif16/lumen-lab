@@ -5,20 +5,96 @@ import http from "node:http";
 import https from "node:https";
 import { BlockList, isIP, type LookupFunction } from "node:net";
 import { lookup } from "node:dns";
+import os from "node:os";
 import path from "node:path";
-import { chromium, type Browser, type BrowserContext, type Frame, type Page, type Route } from "playwright";
+// playwright-core and not playwright: the same API without the test runner, so a function on Vercel doesn't carry it.
+import { chromium, type Browser, type BrowserContext, type Frame, type Page, type Route } from "playwright-core";
 import { framePolicy } from "../slide-kit/srcdoc";
 import { findAsset } from "./files";
+import { fallbackFontDirs, METRIC_TWINS } from "./fonts";
 
 /** Never resolves. Pages think they live here; nothing is ever sent to it. */
 export const FAKE_ORIGIN = "https://slide.invalid";
 
+const ARGS = ["--force-webrtc-ip-handling-policy=disable_non_proxied_udp", "--disable-background-networking"];
+
 export async function launchBrowser(): Promise<Browser> {
-  const args = ["--force-webrtc-ip-handling-policy=disable_non_proxied_udp", "--disable-background-networking"];
-  return chromium.launch({ chromiumSandbox: true, args }).catch((e) => {
+  if (serverless()) {
+    const executablePath = await unpackChromium();
+    return chromium.launch({ executablePath, args: [...ARGS, ...SERVERLESS_ARGS], env: { ...process.env, FONTCONFIG_FILE: fontConfig() } });
+  }
+  return chromium.launch({ chromiumSandbox: true, args: ARGS }).catch((e) => {
     console.warn("[browser] Chromium's own sandbox isn't available here, starting without it:", String(e).split("\n")[0]);
-    return chromium.launch({ args });
+    return chromium.launch({ args: ARGS });
   });
+}
+
+/* ---------- on Vercel ---------- */
+
+// A function has no installed browser and no room for one, so the Chromium build made for functions
+// (@sparticuz/chromium-min) is downloaded into /tmp on an instance's first launch and reused after that.
+// SERVERLESS_CHROMIUM=1 does the same on this machine, to try it.
+const serverless = () => !!process.env.VERCEL || process.env.SERVERLESS_CHROMIUM === "1";
+
+/** The build that @sparticuz/chromium-min 158.0.1 is made for (tests/ingest/browser.test.ts keeps them together). A copy
+ *  of it in our own storage (CHROMIUM_PACK_URL) is nearer to the function than GitHub. */
+export const CHROMIUM_PACK_URL = process.env.CHROMIUM_PACK_URL
+  || `https://github.com/Sparticuz/chromium/releases/download/v158.0.1/chromium-v158.0.1-pack.${process.arch === "arm64" ? "arm64" : "x64"}.tar`;
+
+/** From @sparticuz/chromium's own list, without the ones that turn off the browser's web security (uploads are
+ *  untrusted) and without --disable-features, which would replace Playwright's. There's no sandbox to keep in a
+ *  function: Playwright adds --no-sandbox. */
+const SERVERLESS_ARGS = ["--no-zygote", "--in-process-gpu", "--ignore-gpu-blocklist", "--use-gl=angle", "--use-angle=swiftshader", "--no-pings", "--disable-domain-reliability"];
+
+let unpacking: Promise<string> | null = null;
+
+/** The path of the unpacked browser. Two uploads at once on a fresh instance share one download. */
+function unpackChromium(): Promise<string> {
+  unpacking ??= (async () => {
+    const { default: pack } = await import("@sparticuz/chromium-min");
+    const file = await pack.executablePath(CHROMIUM_PACK_URL);
+    // The downloaded archive (75 MB) has been unpacked and /tmp holds 500 MB in all.
+    fs.rmSync(path.join(os.tmpdir(), "chromium-pack"), { recursive: true, force: true });
+    return file;
+  })().catch((e) => {
+    unpacking = null;
+    throw e;
+  });
+  return unpacking;
+}
+
+let missingFonts = false;
+
+/** A fontconfig file with the build's own folder and ours (lib/ingest/fonts.ts), the families named as Linux names them. */
+function fontConfig(): string {
+  const file = path.join(os.tmpdir(), "lumen-fonts.conf");
+  // Not followed by the build, which would put every weight of every font package into every function.
+  const ours = fallbackFontDirs().map((d) => path.join(/*turbopackIgnore: true*/ process.cwd(), "node_modules", d));
+  const missing = ours.filter((d) => !fs.existsSync(/*turbopackIgnore: true*/ d));
+  if (missing.length && !missingFonts) {
+    missingFonts = true;
+    console.warn("[browser] this function lacks fallback fonts, so some text draws as boxes; add its route to DRAWS in next.config.ts:", missing.join(", "));
+  }
+  const family = (f: string) => `<family>${f}</family>`;
+  const scripts = ["Noto Sans SC", "Noto Sans KR", "Noto Color Emoji"].map(family).join("");
+  const prefer = (generic: string, first: string) => `<alias>${family(generic)}<prefer>${family(first)}${scripts}</prefer></alias>`;
+  fs.writeFileSync(file, `<?xml version="1.0"?><!DOCTYPE fontconfig SYSTEM "fonts.dtd"><fontconfig>`
+    + [path.join(os.tmpdir(), "fonts"), ...ours].map((d) => `<dir>${d}</dir>`).join("")
+    + `<cachedir>${path.join(os.tmpdir(), "fonts-cache")}</cachedir>`
+    + METRIC_TWINS.flatMap(([twin, names]) => names.map((n) => `<alias binding="same">${family(n)}<accept>${family(twin)}</accept></alias>`)).join("")
+    // CSS sans-serif and serif ask for these; system-ui asks for "sans".
+    + prefer("sans-serif", "Arimo") + prefer("serif", "Tinos") + prefer("monospace", "DejaVu Sans Mono") + prefer("sans", "DejaVu Sans")
+    // Drawn as Debian and Ubuntu draw them: the hinting moves where letters fall, and so where lines break. A bold or
+    // italic a font doesn't have is made from its regular, as the student's browser does.
+    + `<match target="pattern"><edit name="antialias" mode="append"><bool>true</bool></edit><edit name="hintstyle" mode="append"><const>hintslight</const></edit>`
+    + `<edit name="lcdfilter" mode="append"><const>lcddefault</const></edit></match>`
+    + `<match target="font"><test name="slant"><const>roman</const></test><test target="pattern" name="slant" compare="not_eq"><const>roman</const></test>`
+    + `<edit name="matrix" mode="assign"><times><name>matrix</name><matrix><double>1</double><double>0.2</double><double>0</double><double>1</double></matrix></times></edit>`
+    + `<edit name="slant" mode="assign"><const>oblique</const></edit></match>`
+    + `<match target="font"><test name="weight" compare="less_eq"><const>medium</const></test><test target="pattern" name="weight" compare="more_eq"><const>bold</const></test>`
+    + `<edit name="embolden" mode="assign"><bool>true</bool></edit><edit name="weight" mode="assign"><const>bold</const></edit></match>`
+    + `</fontconfig>`);
+  return file;
 }
 
 export async function withBrowser<T>(run: (browser: Browser) => Promise<T>): Promise<T> {
