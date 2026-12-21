@@ -19,6 +19,17 @@ const words = {
 
 const offers = { state: [], actions: [], marks: [] };
 
+/** Drawn like the board's icons: 20 px, a 1.6 px line. save: a bookmark; open: corners pulled outwards. */
+const ICONS = {
+  save: "M6 3.5h8v13l-4-3-4 3z",
+  open: "M3.5 8V3.5H8M12 3.5h4.5V8M16.5 12v4.5H12M8 16.5H3.5V12",
+};
+const Icon = ({ d }: { d: string }) => (
+  <svg viewBox="0 0 20 20" width={16} height={16} fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+    <path d={d} />
+  </svg>
+);
+
 export function ImageWidget({ spec, id, tokens, interactive, chrome = true, onEvent, onSave, onFocus }: WidgetFrameProps) {
   const checked = checkImageData(spec.data);
   const data: ImageData | null = checked.ok ? checked.data : null;
@@ -46,7 +57,6 @@ export function ImageWidget({ spec, id, tokens, interactive, chrome = true, onEv
   const issues = checked.ok ? null : checked.issues.join("; ");
   useEffect(() => {
     if (issues) report(`issues:${issues}`, { type: "failed", error: issues });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [issues]);
 
   // A picture already in the browser's cache can finish loading before React is listening.
@@ -66,16 +76,18 @@ export function ImageWidget({ spec, id, tokens, interactive, chrome = true, onEv
       style={{ background: colors.surface, color: colors.text, fontFamily: fonts.body, border: `1px solid ${colors.border}`, borderRadius: 12 }}
       onPointerDown={interactive ? () => events.current({ type: "touch" }) : undefined}>
       {chrome && (
-        <header className="flex shrink-0 items-center gap-2 px-3 py-1.5 text-[15px]" style={{ borderBottom: `1px solid ${colors.border}` }}>
+        <header className="flex shrink-0 items-center gap-1 py-1 pl-3 pr-1.5 text-[15px]" style={{ borderBottom: `1px solid ${colors.border}` }}>
           <span className="min-w-0 flex-1 truncate font-semibold" style={{ fontFamily: fonts.heading }}>{spec.title}</span>
           {state === "ready" && onSave && (
-            <button type="button" className="shrink-0 rounded px-2 py-0.5 text-[13px] hover:underline" style={{ color: colors.primary }} onClick={onSave}>
-              {words.save}
+            <button type="button" aria-label={words.save} title={words.save} onClick={onSave}
+              className="grid size-7 shrink-0 place-items-center rounded-md hover:bg-black/5" style={{ color: colors.primary }}>
+              <Icon d={ICONS.save} />
             </button>
           )}
           {state === "ready" && onFocus && (
-            <button type="button" className="shrink-0 rounded px-2 py-0.5 text-[13px] hover:underline" style={{ color: colors.primary }} onClick={onFocus}>
-              {words.open}
+            <button type="button" aria-label={words.open} title={words.open} onClick={onFocus}
+              className="grid size-7 shrink-0 place-items-center rounded-md hover:bg-black/5" style={{ color: colors.primary }}>
+              <Icon d={ICONS.open} />
             </button>
           )}
         </header>

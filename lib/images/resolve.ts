@@ -34,6 +34,9 @@ const madeOf = (w: ImageWritten, row: ImageRow): ImageMade => {
   return w.source === "generated" ? { ...w, ...made } : { ...w, ...made, credit: row.credit! };
 };
 
+/** What the server adds to a picture; dropped before what he wrote is checked. */
+const MADE_FIELDS = new Set(["asset", "width", "height", "credit"]);
+
 /** A picture still "making" from before a restart: its task is picked up from the service, or it is given up. */
 const STALE_MS = 15 * 60_000;
 
@@ -49,7 +52,7 @@ export async function resolveImage(spec: WidgetSpec, ctx: ResolveContext, onProg
     const row = findImage(spec.data.asset);
     if (row?.sessionId === ctx.sessionId && row.status === "ready") return spec;
   }
-  const { asset: _a, width: _w, height: _h, credit: _c, ...asWritten } = spec.data as Record<string, unknown>;
+  const asWritten = Object.fromEntries(Object.entries(spec.data).filter(([k]) => !MADE_FIELDS.has(k)));
   const parsed = imageWrittenSchema.safeParse(asWritten);
   if (!parsed.success) throw new ImageError("bad_spec", parsed.error.issues.map((i) => `data.${i.path.join(".")}: ${i.message}`).join("; "));
   if (!sessionExists(ctx.sessionId)) throw new ImageError("bad_spec", "No such study session.");

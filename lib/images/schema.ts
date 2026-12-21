@@ -20,6 +20,13 @@ export const LIMITS = {
   caption: { max: 160 },
 } as const;
 
+/**
+ * Generated pictures are made sparingly (user, Dec 20: "Don't use it too much"). Each takes tens of seconds and costs a
+ * credit; a board is one idea, so three is plenty, and ten over a whole study session. Web pictures cost nothing but
+ * Commons' goodwill, so only a high ceiling against loops. Asking again for a picture the session already has is free.
+ */
+export const IMAGE_LIMITS = { generatedPerBoard: 3, generatedPerSession: 10, webPerBoard: 12 } as const;
+
 /** The id of a picture we keep: `img_` and 12 characters, as lib/images/store.ts makes them. */
 export const ASSET_ID = /^img_[0-9a-z]{12}$/;
 

@@ -1,5 +1,6 @@
 // The real run: three generated pictures and three web searches through resolveImage, against our image service and Commons.
-//   LEARNEASE_DATA_DIR=/home/ran/learnEASE-wt/data-board-images pnpm exec tsx tests/images/real-run.ts [generated|web]
+//   LEARNEASE_DATA_DIR=/home/ran/learnEASE-wt/data-board-images pnpm exec tsx tests/images/real-run.ts [generated|web|all] [session]
+// The same picture asked for again in a session is the one it has, so give a new session id to make or search again.
 // Prints each one's time, size and file, and for the web ones what Commons returned and why each was kept or dropped.
 import { eq } from "drizzle-orm";
 import { DEV_BOARD, DEV_SESSION, ensureDevSession, GENERATED, WEB } from "../../app/dev/images/specs";
@@ -9,13 +10,14 @@ import { fileOf } from "../../lib/images/store";
 import type { Candidate } from "../../lib/images/commons";
 
 const only = process.argv[2];
-ensureDevSession();
+const sessionId = process.argv[3] || DEV_SESSION;
+ensureDevSession(sessionId);
 const specs = only === "generated" ? GENERATED : only === "web" ? WEB : [...GENERATED, ...WEB];
 const t0 = Date.now();
 const results = await Promise.allSettled(specs.map(async (spec) => {
   const start = Date.now();
   const stages: string[] = [];
-  const made = await resolveImage(spec, { sessionId: DEV_SESSION, boardId: DEV_BOARD }, (p) => stages.push(`${p.stage}@${((Date.now() - start) / 1000).toFixed(1)}s`));
+  const made = await resolveImage(spec, { sessionId, boardId: DEV_BOARD }, (p) => stages.push(`${p.stage}@${((Date.now() - start) / 1000).toFixed(1)}s`));
   const asset = (made.data as { asset: string }).asset;
   const row = db.select().from(images).where(eq(images.id, asset)).get()!;
   return { spec, row, wall: (Date.now() - start) / 1000, stages };

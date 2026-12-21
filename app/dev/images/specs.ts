@@ -7,8 +7,8 @@ export const DEV_SESSION = "s_dev_images";
 export const DEV_BOARD = "b_dev_images";
 
 /** The dev session the pictures belong to: the install's own (no owner), so the dev page can show them to anyone. */
-export function ensureDevSession() {
-  db.insert(sessions).values({ id: DEV_SESSION, courseId: "dev-images", packVersion: 0, createdAt: Date.now(), ownerId: null })
+export function ensureDevSession(id = DEV_SESSION) {
+  db.insert(sessions).values({ id, courseId: "dev-images", packVersion: 0, createdAt: Date.now(), ownerId: null })
     .onConflictDoNothing().run();
 }
 
