@@ -2,7 +2,6 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import type { Metadata } from "next";
 import { Google_Sans_Flex } from "next/font/google";
-import { connection } from "next/server";
 import { Choices } from "@/components/front/Choices";
 import { FrontTop } from "@/components/front/FrontTop";
 import { Rest } from "@/components/front/Rest";
@@ -19,13 +18,16 @@ const front = Google_Sans_Flex({ variable: "--font-front", subsets: ["latin"], a
 
 export const metadata: Metadata = { title: copy.front.title };
 
-/** The demo video, once it's there. */
+/**
+ * The demo video, once it's there. Looked for when the page is made: on every request in dev, so a video put there shows up
+ * at once; once, at build time, in a build, where the page is static (on Vercel public/ is served by the CDN and isn't on a
+ * function's disk, so looking at run time there found nothing).
+ */
 const VIDEO = "/video/demo.mp4";
 
 /** The front page: him as the logo beside the name; the live demo, which he leads them to; then the tutorial or the video;
  *  then the three things he does, and the way in again. No footer: the page ends on its own pile (docs/design/front.md). */
-export default async function Front() {
-  await connection(); // the video may arrive at any time
+export default function Front() {
   const video = existsSync(path.join(process.cwd(), "public", VIDEO)) ? VIDEO : null;
   return (
     <Shell at={null} corners={false} footer={false} className={`front ${front.variable}`}>
