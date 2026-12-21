@@ -1,0 +1,23 @@
+{
+  "kind": "lab",
+  "title": "A skull on a turntable",
+  "data": {
+    "stage": "3d",
+    "assets": [
+      "skull"
+    ],
+    "controls": [
+      {
+        "type": "slider",
+        "id": "speed",
+        "label": "Turns",
+        "min": 0,
+        "max": 90,
+        "step": 1,
+        "value": 30,
+        "unit": "\u00b0/s"
+      }
+    ],
+    "script": "const skull = model('skull', { material: 'plate', size: 2.2 });\nfor (const name of ['frontal_bone', 'left_orbit', 'mandible', 'occipital_bone']) label(name, part(name).label, { size: 'small' });\nloop();\ndraw((v, t) => { skull.rotation.y = t * rad(v.speed); });\nview('front');"
+  }
+}

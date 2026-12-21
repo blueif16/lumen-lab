@@ -281,7 +281,8 @@
       o = opts(o);
       const width = typeof o.width === "number" && o.width > 0 ? o.width : 0.012;
       const m = place(new THREE.Mesh(new THREE.BufferGeometry(), materialOf(o, "glow")), o);
-      m.set = (pts) => {
+      m.set = (pts, ...more) => {
+        if (more.length) pts = [pts, ...more]; // line.set(from, to), as an arrow's
         if (!Array.isArray(pts) || pts.length < 2) throw new TypeError("line() needs a list of at least 2 points, such as [[0, 0, 0], [1, 0, 0]].");
         const vs = pts.map((p, i) => point(p, `line(), point ${i + 1},`));
         const curve = new THREE.CurvePath();
@@ -663,6 +664,8 @@
       labels.push(l);
       return {
         el,
+        /** Where it is: for a label put at [x, y, z], its place in the scene; for one on an object or part, how far off it. */
+        position: owner || at instanceof THREE.Object3D ? obj.position : parent.position,
         text: (s) => {
           tex(words, String(s ?? ""));
           l.size = null;
