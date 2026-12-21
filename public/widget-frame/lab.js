@@ -265,7 +265,9 @@
         if (!r) throw new Error(`show("${id}"): there is no readout "${id}". ${known(readouts, "readouts")}`);
         const text = typeof value === "number" ? P.fmt(value, r.r.digits ?? undefined) : String(value ?? "–");
         if (text !== r.last) r.el.textContent = r.last = text;
-        if (typeof value === "number" || typeof value === "boolean" || typeof value === "string") host.state({ [r.state]: value });
+        // Its state is the value as the student sees it: to its decimals, so 4.999e-15 from cos 90° is the 0.0 on the screen.
+        const seen = typeof value === "number" && Number.isInteger(r.r.digits) ? Number(value.toFixed(Math.min(10, r.r.digits))) + 0 : value;
+        if (typeof seen === "number" || typeof seen === "boolean" || typeof seen === "string") host.state({ [r.state]: seen });
       },
       /** A state of the script's own, such as report('landed', true): he reads it, and a mark can watch it. */
       report: (name, value) => {
