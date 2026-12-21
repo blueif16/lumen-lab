@@ -1,6 +1,7 @@
 // The shared contract. Every module imports its shapes from here.
 // Change this file only by agreement: ingestion, orchestrator, deck and frame all depend on it.
 import { z } from "zod";
+import { DEFAULT_VOICE, VOICE_IDS } from "./voices";
 
 /* ---------- geometry ---------- */
 
@@ -441,6 +442,8 @@ export const speechRequestSchema = z.object({
   lessonId: z.string().max(60),
   stepId: z.string().max(20),
   part: z.union([z.enum(["say", "right", "wrong"]), z.number().int().min(0).max(3)]),
+  /** The voice the student chose (lib/voices.ts). Left out: the default. Anything that isn't one of ours is the default too. */
+  voice: z.enum(VOICE_IDS).catch(DEFAULT_VOICE).optional(),
 });
 export type SpeechRequest = z.infer<typeof speechRequestSchema>;
 /** One sentence of it, recorded. from: its first word, counted in the whole line. words: when each of its words is said, in seconds. */
