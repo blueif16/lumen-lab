@@ -191,6 +191,21 @@ describe("closing", () => {
     expect(lastClosed(readLog(boardId))).toBe(3);
   });
 
+  it("names the parts on the path, its headings and widgets, without the markup", () => {
+    store.nextTurn(boardId);
+    store.saveItem(boardId, item(1, { type: "write", id: "t1", kind: "text", place: next(), text: "**salt** stays, $H_2O$ moves" }));
+    const before = p2();
+    store.closeBoard(boardId);
+    expect(p2().slice(before.length)).toMatch(/\(turn 1\)\. On it: "salt stays, H_2O moves"\n$/);
+
+    store.nextTurn(boardId);
+    store.saveItem(boardId, item(2, { type: "write", id: "h1", kind: "heading", place: cell(1, 1), text: "**Where** it goes" }));
+    store.saveItem(boardId, item(2, { type: "write", id: "t2", kind: "text", place: next(), text: "a detail" }));
+    const again = p2();
+    store.closeBoard(boardId);
+    expect(p2().slice(again.length)).toMatch(/\(turn 2\)\. On it: "Where it goes"\n$/);
+  });
+
   it("writes nothing on the path when nothing was done", () => {
     const before = p2();
     store.nextTurn(boardId);

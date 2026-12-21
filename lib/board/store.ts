@@ -224,7 +224,10 @@ export function pathLine(board: BoardRow, from: number): string | null {
   if (!things.length && !said.length) return null;
   const label = board.nodeId && db.select({ label: nodes.label }).from(nodes).where(eq(nodes.id, board.nodeId)).get()?.label;
   const turns = from + 1 === board.turns ? `turn ${board.turns}` : `turns ${from + 1} to ${board.turns}`;
-  const shown = things.map(({ item }) => (item.type === "widget" ? `a ${item.widget.kind} "${oneLine(item.widget.title, 60)}"` : `"${oneLine(item.text, 60)}"`));
+  // Its parts: the headings and the widgets, or what was written when it has neither. Without the markup, which says nothing here.
+  const plain = (text: string) => oneLine(text.replace(/\*\*|\$/g, ""), 60);
+  const parts = things.filter(({ item }) => item.type === "widget" || item.kind === "heading");
+  const shown = (parts.length ? parts : things.slice(0, 3)).map(({ item }) => (item.type === "widget" ? `a ${item.widget.kind} "${plain(item.widget.title)}"` : `"${plain(item.text)}"`));
   const what = shown.length ? `On it: ${shown.join(", ")}` : `Said: "${oneLine(said[0].text, 160)}"`;
   return `- ${label ? `On slide ${label} the` : "The"} student worked on a board, "${oneLine(board.title, 80)}" (${turns}). ${oneLine(what, 260)}\n`;
 }
