@@ -54,7 +54,7 @@ const { makeSlide } = await import("../../lib/roadmap/slides");
 const route = await import("../../app/api/maps/document/route");
 
 const finished = async (courseId: string) => { await mapDone(courseId); await ingestionDone(courseId); };
-const restart = () => { (globalThis as unknown as { __learneaseMaps: { resumed: boolean } }).__learneaseMaps.resumed = false; resumeMaps(); };
+const restart = async () => { (globalThis as unknown as { __learneaseMaps: { resumed: boolean } }).__learneaseMaps.resumed = false; await resumeMaps(); };
 const post = (body: BodyInit, json = false) => route.POST(new Request("http://localhost/api/maps/document", { method: "POST", body, ...(json && { headers: { "content-type": "application/json" } }) }));
 const pdfForm = (bytes: Buffer, name = "week-4 tides.pdf", title?: string) => {
   const form = new FormData();
@@ -131,6 +131,13 @@ describe("the prompts", () => {
     expect(text).toContain("or image files.\n");
   });
 
+  it("sizes the course from the material's length, so a short text isn't spread over many days", async () => {
+    const { unitsFor } = await import("../../lib/roadmap/plan");
+    const { docPlanUser } = await import("../../lib/prompts/documents");
+    expect([800, 12_000, 30_000, 200_000].map(unitsFor)).toEqual([2, 2, 6, 8]);
+    expect(docPlanUser(brief, doc.textArticle(NOTES, "Seasons"), 2)).toMatch(/"material": "a text they pasted, \d{3} characters",\n "units": 2,/);
+  });
+
   it("knows a map of a topic from one of the student's material", () => {
     expect(documentOf([{ title: "Tide", url: "https://w", text: "…" }])).toBeNull();
     expect(documentOf([doc.textArticle(NOTES, "Seasons")])?.document.kind).toBe("text");
@@ -179,6 +186,7 @@ describe("a course from pasted text", () => {
     const plan = calls.find((c) => c.nodeKey === "plan")!;
     expect(plan.system.startsWith(DOC_PLAN_SYSTEM)).toBe(true);
     expect(plan.user).toContain("tilted by about 23.5 degrees");
+    expect(plan.user).toContain('"units": 2');
     expect(made).toEqual(["The Moon pulls hardest on the near side", "Why the far side bulges too"]);
   }, 60_000);
 
@@ -223,7 +231,7 @@ describe("a course from a PDF", () => {
 
   it("after a restart, reads its brief from the material again, not from Wikipedia", async () => {
     const courseId = await doc.createDocumentMap({ owner: "v_test0000000000z", title: "Seasons", named: true, topic: "Seasons", article: () => doc.textArticle(NOTES, "Seasons") });
-    restart();
+    await restart();
     await finished(courseId);
     expect(calls.find((c) => c.nodeKey === "brief")!.user).toContain("tilted by about 23.5 degrees");
     expect((await readMap(courseId))!.status).toBe("ready");

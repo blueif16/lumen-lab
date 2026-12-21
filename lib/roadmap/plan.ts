@@ -81,6 +81,13 @@ export async function readBrief(topic: string, affinityKey: string, signal?: Abo
 
 export const MIN_UNITS = 2;
 export const MAX_UNITS = 8;
+/** Characters of the student's own material one unit covers: about two pages of dense notes, ten minutes with the companion. */
+export const CHARS_PER_UNIT = 5_000;
+/**
+ * How many units the student's own material makes, from its whole length before it was cut to fit. Left to the model, a
+ * paragraph became five units (Dec 20), and each unit after the first opens a day later.
+ */
+export const unitsFor = (chars: number) => Math.min(MAX_UNITS, Math.max(MIN_UNITS, Math.round(chars / CHARS_PER_UNIT)));
 export const MIN_SECTIONS = 2;
 export const MAX_SECTIONS = 6;
 
@@ -152,7 +159,7 @@ export async function makePlan(opts: { topic: string; brief: MapBrief; articles:
   const doc = documentOf(opts.articles);
   const raw = await askJson({
     system: doc ? docPlanSystem(opts.learning) : planSystem(opts.learning),
-    user: doc ? docPlanUser(opts.brief, doc) : planUser(opts.topic, opts.brief, opts.articles, opts.firstUnit), schema: planSchema,
+    user: doc ? docPlanUser(opts.brief, doc, unitsFor(doc.document.chars)) : planUser(opts.topic, opts.brief, opts.articles, opts.firstUnit), schema: planSchema,
     check: (p) => checkPlan(p, opts.articles.length, opts.firstUnit), affinityKey: opts.affinityKey, nodeKey: "plan", signal: opts.signal,
   });
   return toPlan(raw, opts.articles);
