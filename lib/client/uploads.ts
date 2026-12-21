@@ -2,6 +2,7 @@
 // straight to the bucket and then their places to the route (Vercel takes request bodies up to 4.5 MB, a deck may be
 // 150 MB). The server says which (POST /api/courses/:id/uploads/sign). Browser only.
 import type { SignedUploads } from "@/app/api/courses/[id]/uploads/sign/route";
+import type { SignedDocument } from "@/app/api/maps/document/sign/route";
 
 /**
  * Sends the files, in this order, and answers as POST /api/courses/:id/uploads does: `{slideIds, skipped}`, or an ApiError.
@@ -32,4 +33,24 @@ export async function sendCourseFiles(courseId: string, files: File[]): Promise<
   const body = (await res.json().catch(() => null)) as { slideIds?: string[]; skipped?: string[] } | null;
   if (!body?.skipped) return Response.json(body, { status: res.status });
   return Response.json({ ...body, skipped: [...lost, ...body.skipped] }, { status: res.status });
+}
+
+/**
+ * Sends a PDF to make a course from, and answers as POST /api/maps/document does: 201 `{courseId}`, or an ApiError (429
+ * NotToday past the daily limit). Straight to the bucket first when the server keeps files there, as for course files.
+ */
+export async function sendPdf(file: File, title: string): Promise<Response> {
+  const route = "/api/maps/document";
+  const sign = await fetch(`${route}/sign`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: file.name, size: file.size }) });
+  if (!sign.ok) return sign;
+  const { upload } = (await sign.json()) as SignedDocument;
+  if (!upload) {
+    const form = new FormData();
+    form.append("file", file);
+    form.append("title", title);
+    return fetch(route, { method: "POST", body: form });
+  }
+  const put = await fetch(upload.url, { method: "PUT", body: file, headers: { "content-type": "application/pdf" } }).catch(() => null);
+  if (!put?.ok) return Response.json({ error: undefined }, { status: 502 });
+  return fetch(route, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ staged: { path: upload.path, name: file.name }, ...(title && { title }) }) });
 }

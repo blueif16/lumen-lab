@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { copy } from "@/lib/copy";
+import { isStagedPdf } from "@/lib/ingest/files";
 import { PDF_LIMITS, readPdf } from "@/lib/ingest/pdf";
 import { BadFile } from "@/lib/ingest/pptx";
 import { cleanText, createDocumentMap, pdfArticle, TEXT_LIMITS, textArticle } from "@/lib/roadmap/document";
@@ -8,6 +9,7 @@ import { planInBackground } from "@/lib/roadmap/pipeline";
 import { nextStart, startsOf } from "@/lib/roadmap/store";
 import type { NotToday } from "@/lib/roadmap/types";
 import { whoIsAsking } from "@/lib/roadmap/visitor";
+import { storage } from "@/lib/storage";
 import type { ApiError } from "@/lib/types";
 
 const words = copy.documents;
@@ -23,7 +25,8 @@ const nameOf = (file: string) => {
 
 /**
  * A course map made from the student's own material, planned in the background like a map of a topic
- * (GET /api/courses/:id/map). JSON `{text, title?}` for pasted text; multipart `file` (a PDF) and `title?`.
+ * (GET /api/courses/:id/map). JSON `{text, title?}` for pasted text; multipart `file` (a PDF) and `title?`; or JSON
+ * `{staged: {path, name}, title?}` for a PDF the browser already put in storage (POST /api/maps/document/sign).
  * 201 `{courseId}`. 429 NotToday past the daily limit, the same one as for topics. 400, 413, 415, 422 ApiError.
  * A PDF is read here, before the answer, so the map has its material from the start and a restart can't lose it.
  */
@@ -33,7 +36,7 @@ export async function POST(request: Request) {
   const length = Number(request.headers.get("content-length"));
   if (length > PDF_LIMITS.bytes + MB) return refuse(413, words.pdfTooBig);
 
-  let text: string | null = null, file: File | null = null, given = "";
+  let text: string | null = null, file: File | null = null, given = "", staged: { path: string; name: string } | null = null;
   if ((request.headers.get("content-type") ?? "").includes("multipart/form-data")) {
     const form = await request.formData().catch(() => null);
     const f = form?.get("file");
@@ -44,18 +47,35 @@ export async function POST(request: Request) {
     if (!name.success) return refuse(400, copy.error.courseName);
     given = name.data;
   } else {
-    const body = z.object({ text: z.string(), title: title.optional() }).safeParse(await request.json().catch(() => null));
+    const body = z.object({
+      text: z.string().optional(), staged: z.object({ path: z.string().max(200), name: z.string().max(400) }).optional(), title: title.optional(),
+    }).safeParse(await request.json().catch(() => null));
     if (!body.success) return refuse(400, words.empty);
-    text = body.data.text;
+    text = body.data.text ?? null;
+    staged = body.data.staged ?? null;
     given = body.data.title ?? "";
   }
-  if (!file && !text?.trim()) return refuse(400, words.empty);
+  if (!file && !staged && !text?.trim()) return refuse(400, words.empty);
 
   const asker = await whoIsAsking(request);
   const now = Date.now();
   const starts = await startsOf(asker.id, now);
   const at = nextStart(starts, mapsPerDay(), now);
   if (at !== null) return Response.json({ error: copy.maps.error.tooMany(starts.length, copy.maps.wait(at - now)), opensAt: at } satisfies NotToday, { status: 429 });
+
+  if (staged) {
+    // One the sign route made for this asker, read once and removed: it's read here as a form's file would be.
+    if (!isStagedPdf(asker.id, staged.path)) return refuse(400, words.empty);
+    try {
+      const size = (await storage().stat(staged.path))?.size ?? 0;
+      if (size > PDF_LIMITS.bytes) return refuse(413, words.pdfTooBig);
+      const data = size ? await storage().get(staged.path) : null;
+      if (!data) return refuse(400, words.empty);
+      file = new File([new Uint8Array(data)], staged.name, { type: "application/pdf" });
+    } finally {
+      await storage().remove([staged.path]).catch((e) => console.error("[documents] removing what was sent:", (e as Error).message));
+    }
+  }
 
   let courseId: string;
   if (file) {

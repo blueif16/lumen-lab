@@ -3,7 +3,7 @@
 // A PDF, or text pasted here, becomes a course whose slides are written for it (POST /api/maps/document, lib/roadmap/document.ts).
 import { useRouter } from "next/navigation";
 import { useId, useRef, useState, type DragEvent, type FormEvent } from "react";
-import { sendCourseFiles } from "@/lib/client/uploads";
+import { sendCourseFiles, sendPdf } from "@/lib/client/uploads";
 import { copy } from "@/lib/copy";
 import { TEXT_LIMITS } from "@/lib/roadmap/source";
 import type { Course } from "@/lib/types";
@@ -21,10 +21,10 @@ export function nameFrom(file: string) {
 }
 
 /** A course from the student's own material: the course page then shows it being planned. */
-async function startDocument(body: FormData | { text: string; title?: string }): Promise<{ courseId?: string; error?: string }> {
-  const res = await fetch("/api/maps/document", body instanceof FormData
-    ? { method: "POST", body }
-    : { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+async function startDocument(body: { file: File; title: string } | { text: string; title?: string }): Promise<{ courseId?: string; error?: string }> {
+  const res = "file" in body
+    ? await sendPdf(body.file, body.title)
+    : await fetch("/api/maps/document", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
   const answer = (await res.json().catch(() => null)) as { courseId?: string; error?: string } | null;
   return res.ok && answer?.courseId ? { courseId: answer.courseId } : { error: answer?.error };
 }
@@ -80,10 +80,7 @@ export function NewCourse({ id, tone = "paper" }: { id?: string; tone?: "paper" 
     if (!title || !files.length) return;
     setState("sending");
     if (pdf) {
-      const form = new FormData();
-      form.append("file", files[0]);
-      form.append("title", title);
-      const made = await startDocument(form).catch(() => ({ error: undefined, courseId: undefined }));
+      const made = await startDocument({ file: files[0], title }).catch(() => ({ error: undefined, courseId: undefined }));
       return made.courseId ? router.push(`/courses/${made.courseId}`) : failed(made.error);
     }
     try {

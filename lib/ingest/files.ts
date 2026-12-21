@@ -59,14 +59,22 @@ export async function readUpload(file: string): Promise<Buffer> {
 /* ---------- uploads the browser sent straight to storage ---------- */
 
 const STAGED = /^courses\/([a-z]{1,4}_[0-9a-z]{6,40})\/incoming\/[0-9a-v]{16}\.(pptx|html)$/;
+const fresh = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => "0123456789abcdefghijklmnopqrstuv"[b & 31]).join("");
 
 /** Where the browser may put one file for this course: a new name each time, with the file's kind as its ending. */
 export function stagedKey(courseId: string, ext: "pptx" | "html"): string {
-  const name = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => "0123456789abcdefghijklmnopqrstuv"[b & 31]).join("");
-  return `${courseDir(courseId, "incoming")}/${name}.${ext}`;
+  return `${courseDir(courseId, "incoming")}/${fresh()}.${ext}`;
 }
 /** A key stagedKey made for this course, and no other. */
 export const isStaged = (courseId: string, key: string) => STAGED.exec(key)?.[1] === courseId;
+
+/** A PDF to make a course from (POST /api/maps/document) has no course yet, so it waits under the asker's id. */
+const STAGED_PDF = /^incoming\/([a-z0-9_-]{1,48})\/[0-9a-v]{16}\.pdf$/;
+export function stagedPdfKey(asker: string): string {
+  if (!/^[a-z0-9_-]{1,48}$/.test(asker)) throw new Error("bad asker id");
+  return `incoming/${asker}/${fresh()}.pdf`;
+}
+export const isStagedPdf = (asker: string, key: string) => STAGED_PDF.exec(key)?.[1] === asker;
 
 /* ---------- extracted files ---------- */
 

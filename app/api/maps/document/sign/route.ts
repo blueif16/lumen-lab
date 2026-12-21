@@ -1,0 +1,42 @@
+import { z } from "zod";
+import { copy } from "@/lib/copy";
+import { stagedPdfKey } from "@/lib/ingest/files";
+import { PDF_LIMITS } from "@/lib/ingest/pdf";
+import { mapsPerDay } from "@/lib/roadmap/limits";
+import { nextStart, startsOf } from "@/lib/roadmap/store";
+import type { NotToday } from "@/lib/roadmap/types";
+import { whoIsAsking } from "@/lib/roadmap/visitor";
+import { maxFileBytes, storage } from "@/lib/storage";
+import type { ApiError } from "@/lib/types";
+
+const words = copy.documents;
+const refuse = (status: number, error: string) => Response.json({ error } satisfies ApiError, { status });
+const asked = z.object({ name: z.string().max(400), size: z.number().int().nonnegative() });
+
+export interface SignedDocument {
+  /** null: send the PDF to POST /api/maps/document as a form, as always (files kept on this server's disk). */
+  upload: { path: string; url: string } | null;
+}
+
+/**
+ * `{name, size}` of a PDF → SignedDocument: where the browser puts it itself when files are kept in the bucket (Vercel
+ * takes request bodies up to 4.5 MB, a PDF may be 50 MB). Checked as POST /api/maps/document checks it first (this app
+ * only, a PDF, its size, today's limit), so nobody sends 50 MB to be told no; that route then reads it from there.
+ */
+export async function POST(request: Request) {
+  const site = request.headers.get("sec-fetch-site");
+  if (site && site !== "same-origin" && site !== "none") return refuse(403, copy.maps.error.elsewhere);
+  const body = asked.safeParse(await request.json().catch(() => null));
+  if (!body.success || !body.data.size) return refuse(400, words.empty);
+  const { name, size } = body.data;
+  if (!/\.pdf$/i.test(name)) return refuse(415, words.notPdf);
+  if (size > Math.min(PDF_LIMITS.bytes, maxFileBytes())) return refuse(413, words.pdfTooBig);
+  const asker = await whoIsAsking(request);
+  const now = Date.now();
+  const starts = await startsOf(asker.id, now);
+  const at = nextStart(starts, mapsPerDay(), now);
+  if (at !== null) return Response.json({ error: copy.maps.error.tooMany(starts.length, copy.maps.wait(at - now)), opensAt: at } satisfies NotToday, { status: 429 });
+  if (storage().kind === "disk") return Response.json({ upload: null } satisfies SignedDocument);
+  const path = stagedPdfKey(asker.id);
+  return Response.json({ upload: { path, url: (await storage().signedUpload(path))!.url } } satisfies SignedDocument);
+}
