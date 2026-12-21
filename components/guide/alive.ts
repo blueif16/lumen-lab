@@ -5,7 +5,8 @@
 //   pointer (user, Dec 20: "it just needs to keep on moving").
 // - While he talks, his voice is around him, after Freefall's buddy (~/freefall, BuddyViews.swift: two rings around its round
 //   part that follow the voice, with 40 ms attack and 180 ms release, and a soft glow in its colour), baked around the
-//   cursor: the rings and the glow swell with his voice (nothing else around him: no ripples), and his mouth, brows and head
+//   cursor, with the rings drawn as two soft, uneven liquid outlines instead of circles (user, Dec 20: "this circle ripple is
+//   just so lacking in taste"): they and the glow swell with his voice (nothing else around him: no ripples), and his mouth, brows and head
 //   go with the beat. It starts and stops with his voice when the page gives it (talking, word, level), and otherwise for a
 //   moment each time he says something new.
 //
@@ -206,7 +207,7 @@ export interface Parts {
   turn: SVGGElement;
   look: SVGGElement | null; eyes: SVGPathElement[]; brows: SVGPathElement[]; mouth: SVGPathElement | null;
   pupils: SVGCircleElement[]; arches: SVGPathElement[]; lids: SVGRectElement[]; lows: SVGRectElement[];
-  voice: SVGGElement; glow: SVGCircleElement; rings: SVGCircleElement[];
+  voice: SVGGElement; glow: SVGCircleElement; rings: SVGPathElement[];
 }
 
 export interface Alive {
@@ -233,9 +234,34 @@ const CHANGE = 0.3, BLINK = 0.17;
 /** After its last word his voice may still be heard this long. */
 const WORD_TAIL = 0.42;
 
+/** Points on each liquid outline around him. */
+const BLOB = 10;
+
+/** A closed, smooth, uneven outline around (cx, cy): each point's radius is `r` plus slow sines out of step with each other,
+ *  `wobble` deep, and the points are joined as a Catmull-Rom curve drawn with cubic Béziers, so it has no corners. */
+export function blob(cx: number, cy: number, r: number, wobble: number, t: number, seed: number): string {
+  const pts: [number, number][] = [];
+  for (let i = 0; i < BLOB; i++) {
+    const a = (i / BLOB) * Math.PI * 2;
+    const k = i + seed * 3.7;
+    const w = 0.5 * Math.sin(2 * a + 0.9 * t + seed * 1.9)
+      + 0.3 * Math.sin(3 * a - 1.3 * t + seed * 4.1)
+      + 0.2 * Math.sin((0.6 + 0.17 * (k % 5)) * t * 1.7 + k * 2.3);
+    const ri = r + wobble * w;
+    pts.push([cx + ri * Math.cos(a), cy + ri * Math.sin(a)]);
+  }
+  const at = (i: number) => pts[(i + BLOB) % BLOB];
+  let d = `M${n(pts[0][0])} ${n(pts[0][1])}`;
+  for (let i = 0; i < BLOB; i++) {
+    const [p0, p1, p2, p3] = [at(i - 1), at(i), at(i + 1), at(i + 2)];
+    d += `C${n(p1[0] + (p2[0] - p0[0]) / 6)} ${n(p1[1] + (p2[1] - p0[1]) / 6)} ${n(p2[0] - (p3[0] - p1[0]) / 6)} ${n(p2[1] - (p3[1] - p1[1]) / 6)} ${n(p2[0])} ${n(p2[1])}`;
+  }
+  return d + "Z";
+}
+
 export function animate(parts: Parts, shape: BodyShape, first: Face, side: "right" | "left"): Alive {
   const round = shape === "glance";
-  const { apart, voice: [, , R] } = BODIES[shape];
+  const { apart, voice: [vx, vy, R] } = BODIES[shape];
   /** Where the tip is from the face, on the screen. */
   let toTip = side === "right" ? -1 : 1;
   // Glance's face is drawn mirrored on the left, so his own left and right are the screen's the other way round.
@@ -257,7 +283,7 @@ export function animate(parts: Parts, shape: BodyShape, first: Face, side: "righ
   let nextSpell = between(2.5, 5), spellEnd = -9, nods: number[] = [], spellEyes = false;
   // His voice.
   let voiceOn: boolean | undefined, getLevel: (() => number | undefined) | undefined;
-  let burstUntil = -9, wordUntil = -9, pageWords = -9, nextBeat = 0, wasTalking = false, raw = 0, env = 0;
+  let burstUntil = -9, wordUntil = -9, pageWords = -9, nextBeat = 0, wasTalking = false, raw = 0, env = 0, flow = 0;
   let syl = { from: -9, len: 0.15, peak: 0 };
   let voiceShown = false;
 
@@ -337,6 +363,8 @@ export function animate(parts: Parts, shape: BodyShape, first: Face, side: "righ
     } else raw = 0;
     // Freefall's envelope: it rises in 40 ms and falls in 180 ms.
     env += (raw - env) * (1 - Math.exp(-passed / (raw > env ? 0.04 : 0.18)));
+    // The liquid around him moves faster when he's louder.
+    flow += passed * (0.7 + 1.8 * env);
     presence.to = isTalking ? 1 : 0;
     jaw.to = raw * 5.2;
     wasTalking = isTalking;
@@ -368,21 +396,22 @@ export function animate(parts: Parts, shape: BodyShape, first: Face, side: "righ
       parts.mouth?.setAttribute("d", a.mouth);
     }
 
-    /* the voice around him: Freefall's glow and two rings that swell with it, and nothing else (user, Dec 20: "I don't want
-       more ripples, Just copy the more wave format from the freefall style") */
+    /* the voice around him: Freefall's glow and two soft liquid outlines that swell with it, and nothing else (user, Dec 20:
+       "ripple is ugly [...] You can have a smoother, irregular-shaped ripple. That could be fine, but this circle ripple is
+       just so lacking in taste") */
     const p = presence.at;
     const show = p > 0.003;
     if (show !== voiceShown) { parts.voice.setAttribute("display", show ? "inline" : "none"); voiceShown = show; }
     if (show) {
-      // Freefall's sizes: the rings start at 1.22 times the round part, the inner one grows by 0.9 of that with the voice and
-      // the outer one starts at 1.3 and grows by 1.3. Its opacities too: 0.55 and 0.22.
+      // Freefall's sizes: the shapes start at 1.22 times the round part, the inner one grows by 0.9 of that with the voice and
+      // the outer one starts at 1.3 and grows by 1.3. Its opacities too: 0.55 and 0.22. Louder is bigger and more uneven.
       const ring = 1.22 * R;
       parts.glow.setAttribute("r", n(R * (1.15 + 0.35 * env)));
       parts.glow.setAttribute("opacity", n(p * (0.35 + 0.4 * env)));
-      parts.rings[0].setAttribute("r", n(ring * (1 + 0.9 * env)));
-      parts.rings[0].setAttribute("opacity", n(p * 0.55));
-      parts.rings[1].setAttribute("r", n(ring * (1.3 + 1.3 * env)));
-      parts.rings[1].setAttribute("opacity", n(p * 0.22));
+      parts.rings[0]?.setAttribute("d", blob(vx, vy, ring * (1 + 0.9 * env), R * (0.1 + 0.15 * env), flow, 0));
+      parts.rings[0]?.setAttribute("opacity", n(p * 0.55));
+      parts.rings[1]?.setAttribute("d", blob(vx, vy, ring * (1.3 + 1.3 * env), R * (0.14 + 0.24 * env), flow * 0.8, 1));
+      parts.rings[1]?.setAttribute("opacity", n(p * 0.22));
     }
   };
   join(frame);

@@ -63,9 +63,9 @@ export function LiveMascot({ face, speaking = false, side = "right", size = 44, 
             {/* His voice, behind him. Hidden until he talks. */}
             <g data-part="voice" display="none" style={{ color: VOICE }} fill="none" stroke="currentColor">
               <circle data-part="glow" cx={vx} cy={vy} r={R} fill={`url(#${id}glow)`} stroke="none" opacity={0} />
-              {/* Freefall's line widths, for the size of his round part. */}
-              <circle data-part="ring" cx={vx} cy={vy} r={R} strokeWidth={0.18 * R} opacity={0} />
-              <circle data-part="ring" cx={vx} cy={vy} r={R} strokeWidth={0.13 * R} opacity={0} />
+              {/* Two soft liquid outlines: a thin inner one with a faint fill, and a larger, softer outer one. alive.ts shapes them. */}
+              <path data-part="ring" d="" strokeWidth={0.09 * R} fill="currentColor" fillOpacity={0.1} opacity={0} />
+              <path data-part="ring" d="" strokeWidth={0.07 * R} fill="currentColor" fillOpacity={0.12} opacity={0} />
             </g>
             <path d={d} fill="none" stroke="#fff" strokeWidth={8} />
             <path d={d} fill={BODY} stroke={INK} strokeWidth={4} />
