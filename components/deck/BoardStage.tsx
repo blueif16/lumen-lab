@@ -29,6 +29,8 @@ interface Check {
   marks: { what: string; turn: number | null; at: number }[]; voice: () => ReturnType<BoardVoice["timings"]>; sound: () => ReturnType<BoardVoice["sound"]>; doing: () => string;
   things: () => { id: string; kind: string; status: string; job: string | null }[]; said: () => { sayId: string; text: string }[];
   fail: (id: string, error: string) => void;
+  /** What's happening inside a widget, as the page keeps it (tests/interface/drive.ts). */
+  widget?: (id: string) => ReturnType<BoardStore["widgets"]["get"]>;
 }
 declare global { interface Window { __boardCheck?: Check } }
 
@@ -123,6 +125,7 @@ export function BoardStage({ session, open, sessionId, node, tokens, speed, voic
     }));
     check.said = () => store.getState().said.map(({ sayId, text }) => ({ sayId, text }));
     check.fail = (id, error) => store.event({ type: "widget", id, state: "failed", error });
+    check.widget = (id) => store.widgets.get(id);
     window.__boardCheck = check;
     setLive({ store, voice, talk });
     const intro: Line = {
@@ -221,7 +224,7 @@ function Board({ live, open, node, tokens, rects, onRects, note }: {
       <div className="min-h-0 flex-1">
         <BoardView board={board} things={things} layout={layout} tokens={tokens} speaking={at} pointing={at} early={early} arriving={making}
           slide={node && <SlideFrame html={node.html} source={node.kind === "trunk" ? "upload" : "generated"} tokens={tokens} title={node.title} interactive={false} />}
-          onEvent={onEvent} onRects={onRects}
+          onEvent={onEvent} onRects={onRects} widgets={store.widgets}
           onReturn={() => store.close()}
           onLayout={(l: BoardLayout) => store.setLayout(l)}
           onTouch={() => store.player.hold()} />

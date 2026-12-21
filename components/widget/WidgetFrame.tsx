@@ -2,7 +2,7 @@
 // One widget, in a frame of its own (docs/design/board.md, "The widget protocol, v1"). Inside the frame,
 // public/widget-frame/runtime.js runs the widget and talks to this component by postMessage. A lab's script is untrusted:
 // see lib/widgets/srcdoc.ts and messages.ts.
-import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useCallback, useContext, useEffect, useEffectEvent, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { TYPE_SCALE } from "@/lib/board/sizes";
 import type { TextSize, WidgetEvent, WidgetSpec } from "@/lib/board/types";
 import { tokenVars } from "@/lib/slide-kit/tokens";
@@ -10,6 +10,7 @@ import type { StyleTokens } from "@/lib/types";
 import { parseWidgetMessage, type WidgetFrameMessage } from "@/lib/widgets/messages";
 import { buildWidgetDoc } from "@/lib/widgets/srcdoc";
 import { ImageWidget } from "./ImageWidget";
+import { WidgetChannel } from "./channel";
 
 export interface WidgetFrameProps {
   spec: WidgetSpec;
@@ -83,7 +84,7 @@ function Script(props: WidgetFrameProps) {
   return <Framed key={load.n} {...props} origin={origin} />;
 }
 
-function Framed({ spec, tokens, interactive, size, scale, chrome = true, onEvent, onSave, onFocus, origin }: WidgetFrameProps & { origin: string | null }) {
+function Framed({ spec, id, tokens, interactive, size, scale, chrome = true, onEvent, onSave, onFocus, origin }: WidgetFrameProps & { origin: string | null }) {
   const [status, setStatus] = useState<Status>({ state: "building" });
   return (
     <div
@@ -95,6 +96,7 @@ function Framed({ spec, tokens, interactive, size, scale, chrome = true, onEvent
         {origin && (
           <Frame
             spec={spec}
+            id={id}
             tokens={tokens}
             interactive={interactive}
             size={size}
@@ -115,10 +117,11 @@ function Framed({ spec, tokens, interactive, size, scale, chrome = true, onEvent
   );
 }
 
-function Frame({ spec, tokens, interactive, size, scale, origin, hidden, onEvent }: {
-  spec: WidgetSpec; tokens: StyleTokens; interactive: boolean; size?: TextSize; scale?: number; origin: string; hidden: boolean;
+function Frame({ spec, id, tokens, interactive, size, scale, origin, hidden, onEvent }: {
+  spec: WidgetSpec; id: string; tokens: StyleTokens; interactive: boolean; size?: TextSize; scale?: number; origin: string; hidden: boolean;
   onEvent: (e: WidgetEvent) => void;
 }) {
+  const channel = useContext(WidgetChannel);
   const [token] = useState(newToken);
   const [srcdoc] = useState(() => buildWidgetDoc(spec, tokens, { token, origin, interactive }));
   const box = useRef<HTMLDivElement>(null);
@@ -135,14 +138,17 @@ function Frame({ spec, tokens, interactive, size, scale, origin, hidden, onEvent
       if (interactive) onEvent(m);
       return;
     }
-    // Step 2 (lane interface): state, mark and parts go straight to the page and don't change ready or failed.
+    // Step 2: state, mark and parts go straight to the page and don't change ready or failed.
     if (m.type !== "ready" && m.type !== "failed") {
+      if (said.current === "failed") return;
+      channel?.event(id, m);
       onEvent(m);
       return;
     }
     // Ready once, failed once, and nothing after failed: a widget that broke while they played with it stays broken.
     if (said.current === "failed" || (m.type === "ready" && said.current === "ready")) return;
     said.current = m.type;
+    channel?.event(id, m);
     onEvent(m);
   });
 
@@ -173,6 +179,9 @@ function Frame({ spec, tokens, interactive, size, scale, origin, hidden, onEvent
 
   // The frame's origin is opaque, so there is no origin to address these to. They carry nothing secret.
   const tell = (message: object) => iframe.current?.contentWindow?.postMessage(message, "*");
+
+  // His set and call reach this frame through the board's hub. They carry the token, which only runtime.js knows in there.
+  useEffect(() => channel?.attach(id, { send: (c) => iframe.current?.contentWindow?.postMessage({ ...c, token }, "*") }), [channel, id, token]);
 
   /** How much the page shrinks or grows the frame (a board drawn smaller than its own size), so its type stays readable. */
   const tellScale = useCallback(() => {

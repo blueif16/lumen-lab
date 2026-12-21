@@ -4,10 +4,12 @@
 import type { z } from "zod";
 import { widgetSpecSchema, type WidgetSpec } from "../board/types";
 import { checkImageData } from "../images/schema";
+import { offersOf } from "./offers";
 import { DATA_SCHEMAS } from "./schemas";
 
 export { WIDGET_KIT_MD } from "./guide";
 export { DATA_SCHEMAS, LIMITS } from "./schemas";
+export { offersOf, valueText, type WidgetOffers } from "./offers";
 export type { FlashcardsData, LabControl, LabData, QuizData } from "./schemas";
 
 export type WidgetCheck = { ok: true; spec: WidgetSpec } | { ok: false; issues: string[] };
@@ -18,6 +20,29 @@ const MAX_ISSUES = 8;
 function describe(issue: z.core.$ZodIssue, under: string[] = []): string {
   const path = [...under, ...issue.path.map(String)].join(".");
   return path ? `${path}: ${issue.message}` : issue.message;
+}
+
+/** A mark that watches a state the widget doesn't have never fires, and nobody would know: it's said here instead. */
+function markIssues(spec: WidgetSpec): string[] {
+  const offers = offersOf(spec);
+  const issues: string[] = [];
+  const ids = new Set<string>();
+  (spec.marks ?? []).forEach((m, i) => {
+    if (ids.has(m.id)) issues.push(`marks.${i}.id: "${m.id}" is used twice`);
+    ids.add(m.id);
+    if (!m.when) return;
+    if (!offers.state.includes(m.when.state)) {
+      issues.push(`marks.${i}.when.state: "${m.when.state}" is no state of this ${spec.kind}; it has ${offers.state.join(", ") || "none"}`);
+    } else if (m.when.op !== "reach" && typeof m.when.value !== "number") {
+      issues.push(`marks.${i}.when: ${m.when.op} compares numbers; for true, false or a text use "reach"`);
+    }
+  });
+  if (spec.kind === "lab" && typeof spec.data.script === "string") {
+    for (const [, , id] of spec.data.script.matchAll(/\bmark\(\s*(["'`])([^"'`]*)\1/g)) {
+      if (!offers.marks.includes(id)) issues.push(`script: mark("${id}") names no mark; ${offers.marks.length ? `the marks are ${offers.marks.join(", ")}` : `add {"id": "${id}", "when": null, "note": "…"} to "marks"`}`);
+    }
+  }
+  return issues;
 }
 
 /**
@@ -36,7 +61,10 @@ export function checkWidget(value: unknown): WidgetCheck {
     }
     const data = DATA_SCHEMAS[parsed.data.kind].safeParse(parsed.data.data);
     if (!data.success) return { ok: false, issues: data.error.issues.slice(0, MAX_ISSUES).map((i) => describe(i, ["data"])) };
-    return { ok: true, spec: { ...parsed.data, data: data.data as Record<string, unknown> } };
+    const spec = { ...parsed.data, data: data.data as Record<string, unknown> };
+    const marks = markIssues(spec);
+    if (marks.length) return { ok: false, issues: marks.slice(0, MAX_ISSUES) };
+    return { ok: true, spec };
   } catch (e) {
     return { ok: false, issues: [`The widget couldn't be read: ${e instanceof Error ? e.message : String(e)}`] };
   }

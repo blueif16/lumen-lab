@@ -2,7 +2,14 @@
 // its place. The schemas are in ./schemas.ts and the lab kit in public/widget-frame/lab.js: change the three together.
 // The examples come from everyday subjects on purpose, so that nothing in them leaks into a course.
 
-export const WIDGET_KIT_MD = `A widget is \`{"kind", "title", "data"}\`: the kind, a title of up to 80 characters that says what it's for, and the data below. The page draws it, lays it out, shuffles and judges, and puts "Save to my library" and "Open alone" on it.
+export const WIDGET_KIT_MD = `A widget is \`{"kind", "title", "data", "marks"}\`: the kind, a title of up to 80 characters that says what it's for, the data below, and its marks (\`[]\` for none). The page draws it, lays it out, shuffles and judges, and puts "Save to my library" and "Open alone" on it.
+
+Every widget has a state, named values that say what's happening in it now: you read them in "On the board now".
+- quiz: \`question\` (the one they're on), \`questions\`, \`answered\`, \`right\` (at the first try) and \`done\`.
+- flashcards: \`card\`, \`cards\`, \`known\`, \`again\` (still to do again), \`missed\` (needed another go) and \`done\`.
+- lab: every slider and toggle by its id, a handle as \`id.x\` and \`id.y\`, a button by its id (how often it was pressed), every readout by its id, and what its script keeps with \`report\`.
+
+Any widget may also have \`"marks"\`, up to 8: the moments you want to hear about while they use it. \`{"id": "full", "when": {"state": "litres", "op": "reach", "value": 500}, "note": "The tank is full after {time} s."}\`. \`state\` is one of its states; \`op\` is \`above\` or \`below\` (it goes past the value that way), \`cross\` (either way) or \`reach\` (gets to it, and the only op for true, false or a text); \`note\` is the line you'll get, where \`{time}\` is the value of the state \`time\` then. \`"when": null\` is a moment a lab's script fires itself with \`mark('id')\`. A mark fires once each time it's crossed, at most once in 10 s. Quizzes and flashcards have a mark \`done\` of their own.
 
 Text in a widget may use **bold** and KaTeX between dollars: \`$v = d/t$\`. In JSON a backslash is written twice: \`"$\\\\frac{1}{2}$"\`.
 
@@ -14,7 +21,7 @@ Text in a widget may use **bold** and KaTeX between dollars: \`$v = d/t$\`. In J
   {"question": "What makes the holes in a loaf of bread?", "options": [
     {"text": "Gas from the yeast", "right": true, "why": "Yes. Yeast eats sugar and gives off gas, which blows up bubbles in the dough."},
     {"text": "Air beaten in while kneading", "why": "Kneading traps a little air, but the bubbles grow because the yeast keeps adding gas."},
-    {"text": "Water turning to steam", "why": "Steam helps in the first minutes in the oven, but the holes are there before it goes in."}]}]}}
+    {"text": "Water turning to steam", "why": "Steam helps in the first minutes in the oven, but the holes are there before it goes in."}]}]}, "marks": []}
 \`\`\`
 
 ### flashcards
@@ -23,7 +30,7 @@ Text in a widget may use **bold** and KaTeX between dollars: \`$v = d/t$\`. In J
 \`\`\`json
 {"kind": "flashcards", "title": "Kitchen measures", "data": {"cards": [
   {"front": "1 cup", "back": "About 240 ml"},
-  {"front": "1 tablespoon", "back": "3 teaspoons, about 15 ml"}]}}
+  {"front": "1 tablespoon", "back": "3 teaspoons, about 15 ml"}]}, "marks": []}
 \`\`\`
 
 ### lab
@@ -43,6 +50,7 @@ The kit, inside the script:
 - \`draw((v, t) => { … })\`: draws everything there is, from nothing. It runs at the start, whenever a control changes, and every frame while a loop runs. Draw shapes only in here, or once at the top for what never changes. The rest of the script runs once, at the start, so work out anything that depends on a control inside draw, where \`v\` is always now.
 - \`loop((dt, t) => { … })\`: anything that moves. It runs 60 times a second with dt = 1/60 s and t the seconds so far, and pauses when the lab is out of sight. Only change numbers here. \`loop()\` alone keeps t running for draw.
 - \`on("go", (value) => { … })\`: when that control changes; for a button, when it's pressed. \`value\` is that one control's own value, never all of them: read any other control as \`v.other\`. \`show("time", 2.5)\` sets a readout. \`set("speed", 3)\` moves a control.
+- Every control and readout is a state by itself, so a mark can watch it as it is. \`report('landed', true)\` keeps a state of the script's own besides them (a number, true or false, or a short text), for you to read and a mark to watch. \`mark('id')\` fires a mark whose \`when\` is null. Every button is an action you can press with \`call\`, and \`action('reset', () => { … })\` adds one.
 - Shapes, in the view's units. Wherever x, y go, a point \`[x, y]\` or a handle's \`v.aim\` also works.
   - \`line(x1, y1, x2, y2, o)\`, \`arrow(x1, y1, x2, y2, o)\`
   - \`circle(x, y, r, o)\` with r in x units; \`rect(x, y, w, h, o)\` from its lower left corner
@@ -64,7 +72,8 @@ The kit, inside the script:
   "readouts": [
     {"id": "time", "label": "Time to cross", "unit": "s", "digits": 0},
     {"id": "drift", "label": "Carried downstream", "unit": "m", "digits": 1}],
-  "script": "…the script below, as one string…"}}
+  "script": "…the script below, as one string…"},
+  "marks": [{"id": "across", "when": null, "note": "The boat reached the other bank {drift} m downstream."}]}
 \`\`\`
 
 \`\`\`js
@@ -82,6 +91,7 @@ draw((v) => {
   arrow([start, 0], v.aim, { color: 'accent', width: 3 });
   if (!trip) return;
   const s = Math.min(trip.t * 4, time); // four times as fast as real life
+  if (s === time && !trip.over) { trip.over = true; mark('across'); }
   path([[start, 0], [start + down * s, across * s]], { color: 'primary', dash: true });
   point(start + down * s, across * s, { size: 1.6, label: 'boat' });
 });

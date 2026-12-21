@@ -139,6 +139,9 @@ describe("text", () => {
   it("finds the line of the lab's script in a stack", () => {
     expect(P.lineOf({ stack: "TypeError: x\n    at draw (lab.js:12:7)\n    at pass (http://h/widget-frame/lab.js:400:3)" })).toBe(12);
     expect(P.lineOf(new Error("no stack of ours"))).toBeNull();
+    // Thrown by the kit itself on behalf of the script: the script's line, not the kit file's.
+    expect(P.lineOf({ stack: "Error: x\n    at Object.report (http://h/widget-frame/lab.js:274:15)\n    at draw (lab.js:22:3)" })).toBe(22);
+    expect(P.lineOf({ stack: "report@http://h/widget-frame/lab.js:274:15\ndraw@lab.js:22:3" })).toBe(22);
   });
   it("points an arrow's head back along the arrow", () => {
     const [tip, a, b] = P.arrowHead(0, 0, 10, 0, 2);

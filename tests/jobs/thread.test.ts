@@ -434,7 +434,8 @@ describe("a repair", () => {
     expect(store.thingOn(boardId, "lab1")).toMatchObject({ status: "building", error: null });
     expect(readLog(boardId)).toBe(before);
     store.applyEvents(boardId, [{ type: "widget", id: "lab1", state: "ready", error: null }]);
-    expect(readLog(boardId).slice(before.length)).toBe("- lab1 is ready to use.\n");
+    // The ready line, and what it offers him (lane interface).
+    expect(readLog(boardId).slice(before.length)).toBe("- lab1 is ready to use.\n- In lab1 you can read h, go, wait; set h; call go.\n");
   });
 
   it("that fails too ends in a line for him, and there is no second one", async () => {

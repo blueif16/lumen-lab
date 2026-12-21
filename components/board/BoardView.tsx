@@ -26,6 +26,8 @@ import {
   type Board, type BoardEvent, type BoardLayout, type BoardThing, type Rect, type TextSize, type Thing, type WidgetEvent, type WidgetSpec,
 } from "@/lib/board/types";
 import type { StyleTokens } from "@/lib/types";
+import type { WidgetHub } from "@/lib/widgets/live";
+import { WidgetChannel } from "@/components/widget/channel";
 import "./board.css";
 import { Focused } from "./Focused";
 import { BoardIcon } from "./icons";
@@ -67,6 +69,8 @@ export interface BoardViewProps {
   onRects?: (rects: Record<string, DOMRect>) => void;
   /** A tap on the board (id null) or on a thing, a widget included: his voice stops, as on a slide. */
   onTouch?: (id: string | null) => void;
+  /** Step 2: the widgets' state, marks and his tools on them (lib/widgets/live.ts). Each widget's frame attaches itself. */
+  widgets?: WidgetHub | null;
   ref?: Ref<BoardViewHandle>;
 }
 
@@ -124,7 +128,7 @@ const ARROWS: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRigh
 const SCROLL_KEYS = new Set(["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "]);
 
 export function BoardView(props: BoardViewProps) {
-  const { board, things, layout, slide, speaking = null, pointing = null, tokens, arriving, focus = null, early, ref } = props;
+  const { board, things, layout, slide, speaking = null, pointing = null, tokens, arriving, focus = null, early, widgets = null, ref } = props;
   const scroller = useRef<HTMLDivElement>(null);
   const sheet = useRef<HTMLDivElement>(null);
   const [scale, setScale] = useState(0);
@@ -611,6 +615,7 @@ export function BoardView(props: BoardViewProps) {
   const focused = focus ? things.find((t) => t.id === focus) : undefined;
 
   return (
+    <WidgetChannel value={widgets}>
     <div className="bd-root" data-layout={layout} onKeyDown={(e: KeyboardEvent) => { if (e.key === "Escape") api.escape(); }}>
       <section className="bd-slide" inert={layout !== "half"} aria-label={words.slide}>
         {slide && <div className="bd-slide-box">{slide}</div>}
@@ -667,5 +672,6 @@ export function BoardView(props: BoardViewProps) {
           onClose={() => props.onEvent({ type: "pressed", button: "focus", id: null })} />
       )}
     </div>
+    </WidgetChannel>
   );
 }

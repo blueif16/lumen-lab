@@ -173,7 +173,7 @@ export type ItemType = WrittenItem["type"];
  * and `job` are both offered once jobs work, and his instructions say which to use (code-heavy widgets go to a job; the rest
  * he makes himself). `set` and `call` join once widgets have state (lane `interface`).
  */
-export const BOARD_ITEMS: readonly ItemType[] = ["say", "write", "widget", "job", "move", "size", "remove", "layout", "return", "save", "focus"];
+export const BOARD_ITEMS: readonly ItemType[] = ["say", "write", "widget", "job", "move", "size", "remove", "layout", "return", "save", "focus", "set", "call"];
 /** The things that stay on the board. */
 export type Thing = Extract<WrittenItem, { type: "write" | "widget" }>;
 
