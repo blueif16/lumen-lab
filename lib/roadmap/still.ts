@@ -1,20 +1,19 @@
 // A picture of a slide as the student sees it, for the course pages and the search. Made on the first request in the
-// same frame the import measures slides in, then kept under the data folder: a slide never changes once it's read.
+// same frame the import measures slides in, then kept in our storage (lib/storage): a slide never changes once it's read.
 import { eq } from "drizzle-orm";
-import fs from "node:fs";
-import path from "node:path";
 import sharp from "sharp";
-import { DATA_DIR, db, first, slides } from "../db";
+import { db, first, slides } from "../db";
 import { FAKE_ORIGIN, openStage, within } from "../ingest/browser";
 import { warmBrowser } from "../picture";
 import { buildSrcdoc } from "../slide-kit/srcdoc";
+import { storage } from "../storage";
 import { DEFAULT_TOKENS } from "../types";
 
 /** Wide enough for a card on a large screen, small enough to send a page of them. */
 const WIDTH = 960;
 const AT_ONCE = 2;
 const ID = /^sl_[0-9a-z]{6,40}$/;
-const fileOf = (id: string) => path.join(DATA_DIR, "stills", `${id}.webp`);
+const keyOf = (id: string) => `stills/${id}.webp`;
 
 interface State { making: Map<string, Promise<Buffer | "failed">>; out: number; line: (() => void)[] }
 const g = globalThis as unknown as { __learneaseStills?: State };
@@ -47,17 +46,15 @@ async function render(html: string, web: boolean): Promise<Buffer> {
 /** The picture; null when there is no such slide or it hasn't been read yet; "failed" when it couldn't be made this time. */
 export async function slideStill(id: string): Promise<Buffer | null | "failed"> {
   if (!ID.test(id)) return null;
-  const file = fileOf(id);
-  if (fs.existsSync(file)) return fs.readFileSync(file);
+  const kept = await storage().get(keyOf(id));
+  if (kept) return kept;
   const row = await first(db.select({ html: slides.html, sourceKind: slides.sourceKind }).from(slides).where(eq(slides.id, id)).limit(1));
   if (!row?.html) return null;
   let making = state.making.get(id);
   if (!making) {
-    making = turn(() => render(row.html, row.sourceKind === "html")).then((webp) => {
-      fs.mkdirSync(path.dirname(file), { recursive: true });
-      const tmp = `${file}.${process.pid}.tmp`;
-      fs.writeFileSync(tmp, webp);
-      fs.renameSync(tmp, file);
+    making = turn(() => render(row.html, row.sourceKind === "html")).then(async (webp) => {
+      // Not kept this time is no reason not to show it now.
+      await storage().put(keyOf(id), webp, { type: "image/webp" }).catch((e) => console.error(`[stills] keeping ${id}:`, (e as Error).message));
       return webp;
     }).catch((e) => {
       console.error(`[stills] ${id}:`, (e as Error).message);
