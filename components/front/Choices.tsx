@@ -13,11 +13,11 @@ export function Choices({ video }: { video: string | null }) {
   const close = () => { player.current?.pause(); dialog.current?.close(); };
   return (
     <div className="flex flex-wrap items-center justify-center gap-4 sm:gap-6" data-front="choices">
-      <Link href="/tour" className="f-go f-go-on" data-front="tutorial">
+      <Link href="/tour" className="f-go f-go-on" data-front="tutorial" data-help="tutorial">
         {w.tutorial}
         <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12h14M13 6l6 6-6 6" /></svg>
       </Link>
-      <button type="button" className="f-go f-go-plain cursor-pointer" data-front="video"
+      <button type="button" className="f-go f-go-plain cursor-pointer" data-front="video" data-help="video"
         onClick={() => { dialog.current?.showModal(); void player.current?.play().catch(() => {}); }}>
         <span className="f-play" aria-hidden><svg width="14" height="14" viewBox="0 0 14 14"><path d="M3.5 1.8v10.4L12 7z" fill="currentColor" /></svg></span>
         {w.video}
