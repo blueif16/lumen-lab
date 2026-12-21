@@ -101,10 +101,7 @@ function chosen(): Chosen {
 export const db: Db = chosen().db;
 export * from "./schema";
 
-/**
- * A query's first row, or undefined when there is none: what better-sqlite3's `.get()` gave. A select says `.limit(1)`
- * itself.
- */
+/** A query's first row, or undefined when there is none. A select says `.limit(1)` itself. */
 export async function first<T>(query: PromiseLike<T[]>): Promise<T | undefined> {
   return (await query)[0];
 }

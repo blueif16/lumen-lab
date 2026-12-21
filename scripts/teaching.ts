@@ -1,5 +1,6 @@
-// Live check of the teaching routes over HTTP, run by hand. The server and this script need the same LEARNEASE_DATA_DIR:
-//   pnpm dev -p 3103, then  LEARNEASE_DATA_DIR=/tmp/somewhere pnpm tsx scripts/teaching.ts http://localhost:3103
+// Live check of the teaching routes over HTTP, run by hand. The server and this script need the same LEARNEASE_DATA_DIR and
+// the same database (the server's, DATABASE_URL):
+//   pnpm dev -p 3103, then  LEARNEASE_DATA_DIR=/tmp/somewhere LEARNEASE_SHARED_DB=1 pnpm tsx --env-file=.env.local scripts/teaching.ts http://localhost:3103
 import type { AskEvent, AskStreamEvent, Lesson, LessonStep, LessonStreamEvent, Play, Prefs, SessionView, Target, TrailEvent } from "../lib/types";
 import { liveCourse, show, targetsOnSlide } from "./live-courses";
 

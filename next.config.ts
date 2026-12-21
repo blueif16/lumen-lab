@@ -21,7 +21,7 @@ const DRAWS = ["/api/courses/*/uploads", "/api/catalog/*", "/api/maps", "/api/co
 
 const nextConfig: NextConfig = {
   devIndicators: false, // the badge sits on top of our toolbar
-  serverExternalPackages: ["better-sqlite3", "playwright", "sharp"],
+  serverExternalPackages: ["playwright", "sharp"],
   outputFileTracingIncludes: {
     "/**": READ_AT_RUN_TIME,
     "/api/**": ["./public/lab-assets/**/*"], // our shared 3D models and their parts files (lib/assets/store.ts)

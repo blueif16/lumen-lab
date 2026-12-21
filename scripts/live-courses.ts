@@ -1,11 +1,12 @@
-// Courses for the live checks in this folder: the sample deck and the made-up ones from the tests. Needs LEARNEASE_DATA_DIR.
+// Courses for the live checks in this folder: the sample deck and the made-up ones from the tests. Needs LEARNEASE_DATA_DIR,
+// whose database it uses (./own-db.ts).
+import "./own-db";
 import fs from "node:fs";
 import path from "node:path";
 import { asc, eq } from "drizzle-orm";
 import { MAX_TARGETS, type AskEvent, type AskStreamEvent, type LessonStep, type Shape, type Target, type TreeNode } from "../lib/types";
 import { biology, history, statistics } from "../tests/orchestrator/courses";
 
-if (!process.env.LEARNEASE_DATA_DIR) throw new Error("Set LEARNEASE_DATA_DIR to a folder of its own first");
 const { db, slides } = await import("../lib/db");
 const { addUploads, ingestionDone } = await import("../lib/ingest/pipeline");
 const { createCourse, listCourses } = await import("../lib/ingest/courses");

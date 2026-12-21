@@ -6,6 +6,7 @@
 //   LEARNEASE_DATA_DIR=<the run's folder> pnpm tsx --env-file=.env.local scripts/board-repair.ts <boardId> <jobId> [times] [--when]
 // --when adds to the error what was done to the widget just before it failed, as the frame could say it (an experiment: the
 // frame's error doesn't say it today).
+import "./own-db"; // the run's database, in its folder
 import { and, eq } from "drizzle-orm";
 import type { JobStreamEvent, WidgetSpec } from "../lib/board/types";
 import { openFrames } from "./board-frame";

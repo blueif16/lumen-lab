@@ -7,7 +7,8 @@ import { and, asc, eq, isNotNull, isNull } from "drizzle-orm";
 import { visibleTo, type OwnerId } from "../account/owner";
 import { shelve } from "../account/shelf";
 import { CATALOG, findEntry, hasSlides } from "../catalog";
-import { courses, db, first, shelf } from "../db";
+import { courses, db, first, shelf, type Executor } from "../db";
+import { locked } from "../db/shared";
 import { createCourse } from "./courses";
 import { addUploads } from "./pipeline";
 
@@ -21,20 +22,25 @@ export async function addedFromCatalog(who: OwnerId = null): Promise<Record<stri
 }
 
 /** The one course this entry became, if it has been added by anyone. */
-const sharedCourse = async (slug: string) =>
-  (await first(db.select({ id: courses.id }).from(courses).where(and(eq(courses.catalog, slug), isNull(courses.ownerId))).orderBy(asc(courses.createdAt)).limit(1)))?.id;
+const sharedCourse = async (slug: string, ex: Executor = db) =>
+  (await first(ex.select({ id: courses.id }).from(courses).where(and(eq(courses.catalog, slug), isNull(courses.ownerId))).orderBy(asc(courses.createdAt)).limit(1)))?.id;
 
 export type AddResult = { id: string; added: boolean } | { error: "unknown" | "noSlides" };
 
-// While an entry's files are being read, everyone who adds it waits for the same course.
+// While an entry's files are being read, everyone on this server who adds it waits for the same course. Across servers, the
+// course is made by one of them (make): the others find it.
 const making = ((globalThis as unknown as { __learneaseCatalog?: Map<string, Promise<string>> }).__learneaseCatalog ??= new Map<string, Promise<string>>());
 
 async function make(slug: string, title: string, files: string[]): Promise<string> {
   // Read first, so a missing file leaves no empty course behind.
   const read = await Promise.all(files.map(async (name) => ({ name, data: await fs.readFile(path.join(SAMPLES, path.basename(name))) })));
-  const course = await createCourse(title, slug);
-  await addUploads(course.id, read);
-  return course.id;
+  const made = await locked(`catalog:${slug}`, async (tx) => {
+    const there = await sharedCourse(slug, tx);
+    return there ? null : (await createCourse(title, slug, null, tx)).id;
+  });
+  if (!made) return (await sharedCourse(slug))!;
+  await addUploads(made, read);
+  return made;
 }
 
 /** `added`: it wasn't in `who`'s collection before. The course itself is made only the first time anyone adds the entry. */

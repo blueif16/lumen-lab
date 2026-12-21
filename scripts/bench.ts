@@ -17,6 +17,7 @@ const runs = Number(args.runs);
 if (!Number.isInteger(runs) || runs < 1) throw new Error("--runs takes a whole number from 1");
 
 process.env.LEARNEASE_DATA_DIR ||= path.join(ROOT, "data", "bench"); // read when lib/db loads, so before the imports below
+await import("./own-db"); // its database is in that folder too
 const { and, eq } = await import("drizzle-orm");
 const { db, events, nodes, slides } = await import("../lib/db");
 const { addUploads, ingestionDone } = await import("../lib/ingest/pipeline");
