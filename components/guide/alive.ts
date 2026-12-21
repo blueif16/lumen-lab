@@ -241,13 +241,18 @@ const WORD_TAIL = 0.42;
  * speech, thinking pulses a little faster. Times are in seconds, as there.
  */
 const SIZE = {
-  listen: (t: number, heard: number) => (0.95 + 0.025 * Math.sin(t * 1.8) + 0.16 * heard) / 0.95,
-  speak: (t: number) => (0.98 + 0.05 * Math.sin(t * 7) + 0.03 * Math.sin(t * 11.3)) / 0.95,
-  think: (t: number) => (0.95 + 0.03 * Math.sin(t * 3.2)) / 0.95,
+  listen: (t: number, heard: number) => 1 + MORE * (0.025 * Math.sin(t * 1.8) + 0.16 * heard) / 0.95,
+  speak: (t: number) => 1 + MORE * (0.03 + 0.05 * Math.sin(t * 7) + 0.03 * Math.sin(t * 11.3)) / 0.95,
+  think: (t: number) => 1 + MORE * (0.03 * Math.sin(t * 3.2)) / 0.95,
 };
+/**
+ * How much more he moves than the flower: he is smaller on the screen than the widget's flower, and its motion on him was
+ * hard to see (user, Dec 20: "just a bit more visible").
+ */
+const MORE = 2;
 /** Its glow: the outline drawn four times, each this much wider than his white edge, each this opaque (more with a voice). */
 export const GLOW_WIDTHS = [8.2, 5.8, 3.4, 1];
-const glowOf = (level: number) => 0.07 + 0.08 * level;
+const glowOf = (level: number) => 0.11 + 0.13 * level;
 
 export function animate(parts: Parts, shape: BodyShape, first: Face, side: "right" | "left"): Alive {
   const round = shape === "glance";

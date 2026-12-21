@@ -54,7 +54,7 @@ export function LiveMascot({ face, speaking = false, side = "right", size = 44, 
       <g transform={side === "left" ? "matrix(-1 0 0 1 64 0)" : undefined}>
         <g data-part="turn" transform={shape === "glance" ? round.turn : lines.turn}>
           <g transform={`translate(${shift[0]} ${shift[1]})`} strokeLinejoin="round">
-            {GLOW_WIDTHS.map((w) => <path key={w} data-part="glow" d={d} fill="none" stroke={BODY} strokeOpacity={0.07} strokeWidth={EDGE + w * 2} />)}
+            {GLOW_WIDTHS.map((w) => <path key={w} data-part="glow" d={d} fill="none" stroke={BODY} strokeOpacity={0.11} strokeWidth={EDGE + w * 2} />)}
             <path d={d} fill="none" stroke="#fff" strokeWidth={EDGE} />
             <path d={d} fill={BODY} stroke={INK} strokeWidth={4} />
             {shape === "glance" ? (
