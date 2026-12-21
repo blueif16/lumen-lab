@@ -89,34 +89,46 @@
   /* ---------- the size of the type ---------- */
 
   // The page may scale the whole board, frame and all. It tells us by how much, so the type comes out about 15 to 19 px on
-  // the screen however small the board is drawn: bigger in a big widget, never too small to read. `size` is the thing's text
-  // size on the board (s, m, l, xl), as a factor (lib/board/sizes.ts): a quiz at l reads larger.
-  // Whatever box he or the student gives a widget, it fits, as a lab's drawing does: a kind names the parts that must fit
-  // (host.fit), and the type is made smaller until they do. In a small box it gets small, a picture of itself, and they can
-  // resize it or open it alone. FLOOR only bounds the search; past it a part would scroll inside itself.
+  // the screen however small the board is drawn: bigger in a big widget.
+  // Whatever box he or the student gives a widget, it fits, as a lab's drawing does: a kind names what must fit (host.fit),
+  // and the type is made smaller until it does. In a small box it gets small, a picture of itself, and they can resize it or
+  // open it alone. FLOOR only bounds the search.
+  // `size` is the thing's text size on the board (s, m, l, xl) as a factor (lib/board/sizes.ts), times the type that fits:
+  // a quiz at l reads 1.25 times as large as at m, in any box. Where that is more than the box holds, a part the kind lets
+  // scroll does (a quiz's questions), and what must show whole (its buttons, a flashcard) caps it.
   const FLOOR = 3;
   let scale = 1;
   let size = 1;
   let sized = false;
-  const fits = [];
-  const overflows = () => fits.some((el) => el.isConnected && (el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1));
-  const setPx = (px) => { root.style.fontSize = `${Math.round(px * 100) / 100}px`; };
-  /** The biggest type, in the frame's own pixels, at which everything named fits. */
-  function bestPx() {
-    const most = (P.clamp(Math.min((innerWidth * scale) / 40, (innerHeight * scale) / 24), 15, 19) * size) / scale;
-    const least = Math.min(most, FLOOR / scale);
-    if (!fits.length || !innerWidth || !innerHeight) return most;
+  const wholes = [];
+  const parts = [];
+  const overflows = (els) => els.some((el) => el.isConnected && (el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1));
+  const setPx = (px) => { root.style.fontSize = `${px}px`; };
+  /**
+   * The biggest type up to `most`, in the frame's own pixels, at which none of `els` overflows. It is searched on a fixed
+   * ladder of STEP screen px, so the same box gives the same type every time.
+   */
+  const STEP = 0.25;
+  function largest(els, most) {
     setPx(most);
-    if (!overflows()) return most;
-    let lo = least;
-    let hi = most;
-    for (let i = 0; i < 8 && hi - lo > 0.05; i++) {
-      const mid = (lo + hi) / 2;
-      setPx(mid);
-      if (overflows()) hi = mid;
+    if (!overflows(els)) return most;
+    const rung = STEP / scale;
+    let lo = Math.min(Math.ceil(FLOOR / STEP), Math.floor(most / rung));
+    let hi = Math.floor(most / rung);
+    while (lo < hi) {
+      const mid = Math.ceil((lo + hi) / 2);
+      setPx(mid * rung);
+      if (overflows(els)) hi = mid - 1;
       else lo = mid;
     }
-    return lo;
+    return lo * rung;
+  }
+  /** The type for this box and size: the biggest at which all of it fits, times the size, with its buttons always whole. */
+  function bestPx() {
+    const own = P.clamp(Math.min((innerWidth * scale) / 40, (innerHeight * scale) / 24), 15, 19) / scale;
+    if (!wholes.length || !innerWidth || !innerHeight) return own * size;
+    const want = largest([...wholes, ...parts], own) * size;
+    return size > 1 ? largest(wholes, want) : want;
   }
   const GLIDE_MS = 300;
   let growing = 0;
@@ -252,9 +264,13 @@
     ready, fail, describe, tex, make, frame, unframe, lockTimers,
     /** The size of the type, in the frame's own pixels. */
     rem: () => parseFloat(root.style.fontSize) || 16,
-    /** Parts that must fit the frame: the type is made smaller until they do (see fitType). */
-    fit: (...els) => {
-      fits.push(...els.filter((el) => el instanceof Element));
+    /**
+     * What must fit the frame (see fitType): `whole`, an element or a list of them, always shows whole; `parts` fit too at
+     * the kind's own size, and may scroll inside themselves when it is made bigger than the box holds.
+     */
+    fit: (whole, ...more) => {
+      wholes.push(...[whole].flat().filter((el) => el instanceof Element));
+      parts.push(...more.filter((el) => el instanceof Element));
       fitType();
     },
   };

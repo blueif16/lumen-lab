@@ -50,8 +50,9 @@
       make("footer", null, make("div", "squares", ...squares), count),
     );
     document.body.append(main);
-    // The card and its buttons fit the box they're given: host.fit makes the type as big as lets them.
-    host.fit(deck, main);
+    // The card and its buttons fit the box they're given: host.fit makes the type as big as lets them. A card is never cut
+    // off, so a box that holds them tight holds them at that size whatever their size on the board.
+    host.fit([main, deck]);
 
     let queue = [];
     let known = new Set();

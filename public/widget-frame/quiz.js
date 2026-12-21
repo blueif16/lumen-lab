@@ -37,7 +37,7 @@
     const next = make("button", "next");
     next.type = "button";
     // All of it fits the box it's given: host.fit makes the type as big as lets it. The footer with Next is outside what is
-    // asked, so if a box is ever too small even for that, only the questions scroll.
+    // asked, so when the quiz is made bigger than its box holds, only the questions scroll.
     const body = make(
       "div", "body",
       make("div", "stack asked", ...questions.map((q) => q.el)),
@@ -46,7 +46,7 @@
     );
     const main = make("main", "quiz", body, make("footer", null, row, next));
     document.body.append(main);
-    host.fit(body, main);
+    host.fit(main, body);
 
     let now = 0;
     let got = 0; // questions answered right

@@ -454,8 +454,9 @@ export function BoardView(props: BoardViewProps) {
         const t = L.things.find((x) => x.id === id);
         if (t?.item.type !== "widget") return;
         const spec = t.item.widget;
+        // Said once is enough: also when the board is opened again and its frame loads again, as the page already knows it.
         const was = L.said.get(id);
-        if (was && was.spec === spec && was.state === e.type) return;
+        if (was ? was.spec === spec && was.state === e.type : t.status === e.type) return;
         L.said = new Map(L.said).set(id, { spec, state: e.type });
         setSaid(L.said);
         emit({ type: "widget", id, state: e.type, error: e.type === "failed" ? e.error.slice(0, 300) : null });

@@ -138,6 +138,8 @@
 .bd-focus-close svg { width: 18px; height: 18px; }
 .bd-alone { display: grid; place-items: center; height: 100%; overflow: auto; padding: 48px 56px; }
 .bd-alone-sheet { width: 100%; max-width: 980px; color: var(--color-ink); }
+/* A formula alone stands in the middle, as a line of text doesn't. */
+.bd-alone-sheet.bd-formula { width: auto; }
 
 /* ---------- over the board ---------- */
 /* Bottom right, out of the way of his captions in the middle. */

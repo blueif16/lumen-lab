@@ -6,10 +6,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { BoardView, type BoardViewHandle } from "@/components/board/BoardView";
 import { words } from "@/components/board/words";
-import type { Board, BoardEvent, BoardLayout, BoardThing, Thing, WidgetSpec } from "@/lib/board/types";
+import type { Board, BoardEvent, BoardLayout, BoardThing, Place, Thing, WidgetSpec } from "@/lib/board/types";
 import { DEFAULT_TOKENS } from "@/lib/types";
 import { saveThing } from "@/lib/widgets/saved";
 import { BOARD_TITLE, CARDS, place, QUIZ, TURNS, type Step } from "./script";
+import labWave from "@/tests/widgets/fixtures/lab-wave.json";
 
 /** Our calls start writing after about 1.1 s, then write 1,000 to 2,000 tokens a second (about 3.5 characters each). */
 const FIRST_MS = 1100;
@@ -39,9 +40,24 @@ const FITS: { id: string; widget: WidgetSpec; col: number; row: number; w: numbe
   { id: "cards12", widget: CARDS, col: 1, row: 15, w: 12, h: 8 },
 ];
 
+/** One thing of each kind down the left half, for the checks of the outside they share; the right half is left free. */
+const cell = (col: number, row: number, w: number, h: number | null): Place => ({ where: "cell", of: null, col, row, w, h });
+const KINDS: Thing[] = [
+  { type: "write", id: "hk", kind: "heading", text: "One step, two ways", place: cell(1, 1, 6, null) },
+  { type: "write", id: "fk", kind: "formula", text: "w_{\\text{new}} = w - \\eta\\,\\frac{dL}{dw}", place: cell(1, 4, 6, null) },
+  { type: "write", id: "nk", kind: "note", text: "$\\eta$ is the learning rate, a number you choose.", place: cell(1, 7, 5, null) },
+  {
+    type: "write", id: "tk", kind: "text", place: cell(1, 10, 6, null),
+    text: "The step is **$\\eta$ times the slope**. Where the curve is steep the step is long; near the bottom it shrinks by itself.",
+  },
+  { type: "widget", id: "qk", widget: QUIZ, place: cell(1, 16, 6, 8) },
+  { type: "widget", id: "ck", widget: CARDS, place: cell(1, 25, 6, 8) },
+  { type: "widget", id: "lk", widget: labWave as WidgetSpec, place: cell(1, 34, 6, 8) },
+];
+
 declare global { interface Window { __board?: { events: BoardEvent[]; log: Logged[]; things: BoardThing[]; turnDone: number; saved: string[] } } }
 
-export function BoardDemo({ pace: initialPace, autoplay, scene }: { pace: number; autoplay: boolean; scene: "turns" | "fit" }) {
+export function BoardDemo({ pace: initialPace, autoplay, scene }: { pace: number; autoplay: boolean; scene: "turns" | "fit" | "kinds" }) {
   const [things, setThings] = useState<BoardThing[]>([]);
   const [arriving, setArriving] = useState<string[]>([]);
   const [layout, setLayout] = useState<BoardLayout>("full");
@@ -228,11 +244,15 @@ export function BoardDemo({ pace: initialPace, autoplay, scene }: { pace: number
       id, item: { type: "widget", id, widget, place: { where: "cell", of: null, col, row, w, h } }, rect: null, status: "building", error: null, turn: 1,
     })));
   }, []);
+  const kinds = useCallback(() => {
+    run.current++;
+    setThings(KINDS.map((item) => ({ id: item.id, item, rect: null, status: item.type === "widget" ? "building" : "ready", error: null, turn: 1 })));
+  }, []);
   useEffect(() => {
-    if (scene !== "fit") return;
-    const t = setTimeout(fit, 300);
+    if (scene === "turns") return;
+    const t = setTimeout(scene === "fit" ? fit : kinds, 300);
     return () => clearTimeout(t);
-  }, [scene, fit]);
+  }, [scene, fit, kinds]);
 
   useEffect(() => {
     if (!autoplay) return;
@@ -287,7 +307,7 @@ export function BoardDemo({ pace: initialPace, autoplay, scene }: { pace: number
               </button>
             ))}
             <button type="button" onClick={reset} className="h-8 cursor-pointer rounded-md bg-soft px-3 hover:bg-line">Reset</button>
-            <button type="button" onClick={() => { reset(); fit(); }} className="h-8 cursor-pointer rounded-md bg-soft px-3 hover:bg-line">Widgets in 6×6 and 12×8</button>
+            <button type="button" onClick={() => { reset(); fit(); }} className="h-8 cursor-pointer rounded-md bg-soft px-3 hover:bg-line">Widgets in small boxes</button>
           </div>
           <div className="flex items-center gap-2 text-ink-dim">
             Pace
