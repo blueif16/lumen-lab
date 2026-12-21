@@ -1,8 +1,8 @@
 // The lab kit. A lab is controls (sliders, toggles, buttons, handles to drag), a drawing and readouts, and a short script
 // of the companion's that says what to draw. lib/widgets/guide.ts tells the model how to write one: change the two together.
 //
-// Step 2: every control's value and every readout is a state of its own (a handle's are "aim.x" and "aim.y"), every button
-// is an action, and the script can add its own with report(name, value) and action(name, fn), and fire a mark with mark(id).
+// Step 2: every control's value and every readout is a state of its own (a handle's are "aim.x" and "aim.y", a button's how
+// often it was pressed), every button is an action, and the script can add its own with report(name, value) and action(name, fn), and fire a mark with mark(id).
 // He moves the controls with `set` and presses with `call`, as if the student did. All of it goes through the host
 // (runtime.js), the same for every kind and for a 3D lab.
 //
@@ -332,10 +332,10 @@
       redraw();
     }
 
-    /** A control's value as state: its id, or a handle's "id.x" and "id.y". A button has none: it is an action. */
+    /** A control's value as state: its id, or a handle's "id.x" and "id.y". A button's is how often it was pressed. */
     function stateOf(id) {
       const c = controls.get(id)?.c;
-      if (!c || c.type === "button") return {};
+      if (!c) return {};
       const value = values[id];
       return c.type === "handle" ? { [`${id}.x`]: value.x, [`${id}.y`]: value.y } : { [id]: value };
     }

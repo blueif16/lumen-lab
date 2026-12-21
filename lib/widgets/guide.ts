@@ -7,7 +7,7 @@ export const WIDGET_KIT_MD = `A widget is \`{"kind", "title", "data"}\`, and \`"
 Every widget has a state, named values that say what's happening in it now: you read them in "On the board now".
 - quiz: \`question\` (the one they're on), \`questions\`, \`answered\`, \`right\` (at the first try) and \`done\`.
 - flashcards: \`card\`, \`cards\`, \`known\`, \`again\` (still to do again), \`missed\` (needed another go) and \`done\`.
-- lab: every slider and toggle by its id, a handle as \`id.x\` and \`id.y\`, every readout by its id, and what its script keeps with \`report\`.
+- lab: every slider and toggle by its id, a handle as \`id.x\` and \`id.y\`, a button by its id (how often it was pressed), every readout by its id, and what its script keeps with \`report\`.
 
 Any widget may also have \`"marks"\`, up to 8: the moments you want to hear about while they use it. \`{"id": "full", "when": {"state": "litres", "op": "reach", "value": 500}, "note": "The tank is full after {time} s."}\`. \`state\` is one of its states; \`op\` is \`above\` or \`below\` (it goes past the value that way), \`cross\` (either way) or \`reach\` (gets to it, and the only op for true, false or a text); \`note\` is the line you'll get, where \`{time}\` is the value of the state \`time\` then. \`"when": null\` is a moment a lab's script fires itself with \`mark('id')\`. A mark fires once each time it's crossed, at most once in 10 s. Quizzes and flashcards have a mark \`done\` of their own.
 

@@ -22,7 +22,11 @@ import { isPressed, isTyping } from "./keys";
 import { IconButton } from "./ui";
 
 /** What the checks in the browser read: when each part of a turn came, in performance.now() of the page. */
-interface Check { marks: { what: string; turn: number | null; at: number }[]; voice: () => ReturnType<BoardVoice["timings"]>; sound: () => ReturnType<BoardVoice["sound"]>; doing: () => string }
+interface Check {
+  marks: { what: string; turn: number | null; at: number }[]; voice: () => ReturnType<BoardVoice["timings"]>; sound: () => ReturnType<BoardVoice["sound"]>; doing: () => string;
+  /** What's happening inside a widget, as the page keeps it (tests/interface/drive.ts). */
+  widget?: (id: string) => ReturnType<BoardStore["widgets"]["get"]>;
+}
 declare global { interface Window { __boardCheck?: Check } }
 
 interface Props {
@@ -111,6 +115,7 @@ export function BoardStage({ session, open, sessionId, node, tokens, speed, voic
     check.voice = () => voice.timings();
     check.sound = () => voice.sound();
     check.doing = () => JSON.stringify(store.player.getState());
+    check.widget = (id) => store.widgets.get(id);
     window.__boardCheck = check;
     setLive({ store, voice, talk });
     const intro: Line = {

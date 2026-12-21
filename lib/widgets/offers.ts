@@ -57,7 +57,11 @@ export function offersOf(spec: WidgetSpec): WidgetOffers {
         const area = c.area?.[axis];
         settable[name] = { type: "number", min: area?.[0] ?? -Infinity, max: area?.[1] ?? Infinity };
       }
-    } else if (c.type === "button") actions.push(c.id);
+    } else if (c.type === "button") {
+      // How often it was pressed: he can read it, and press it with call.
+      state.push(c.id);
+      actions.push(c.id);
+    }
   }
   for (const r of readouts) {
     // As lab.js names it: a readout that shares its control's id is "speed_shown".

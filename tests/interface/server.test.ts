@@ -92,7 +92,7 @@ describe("what he knows about a widget", () => {
       { type: "mark", id: "nothere", mark: "landed", note: "Not logged." },
     ]);
     const log = readLog(boardId);
-    expect(log).toContain("- lab1 is ready to use.\n- In lab1 you can read aim.x, aim.y, speed, angle, range, time; set aim.x, aim.y, speed; call fire.\n");
+    expect(log).toContain("- lab1 is ready to use.\n- In lab1 you can read aim.x, aim.y, speed, fire, angle, range, time; set aim.x, aim.y, speed; call fire.\n");
     expect(log).toContain("- In lab1: The ball landed 21.5 m away.\n");
     expect(log).not.toContain("Not logged");
   });
@@ -150,7 +150,7 @@ describe("a widget's marks", () => {
 
   it("are told when they watch a state that isn't there, compare a text, or the script fires one that isn't declared", () => {
     expect(withMarks([{ id: "x", when: { state: "height", op: "above", value: 2 }, note: "n" }])).toEqual({
-      ok: false, issues: ['marks.0.when.state: "height" is no state of this lab; it has aim.x, aim.y, speed, angle, range, time'],
+      ok: false, issues: ['marks.0.when.state: "height" is no state of this lab; it has aim.x, aim.y, speed, fire, angle, range, time'],
     });
     expect(withMarks([{ id: "x", when: { state: "speed", op: "above", value: "fast" }, note: "n" }])).toMatchObject({ ok: false, issues: [expect.stringMatching(/compares numbers/)] });
     const undeclared = checkWidget({ ...labSpec, data: { ...labSpec.data, script: `${labSpec.data.script as string}\non('fire', () => mark('thrown'));` } });
@@ -159,7 +159,7 @@ describe("a widget's marks", () => {
 
   it("the lab offers its controls, readouts, buttons and what its script reports", () => {
     const o = offersOf({ ...labSpec, data: { ...labSpec.data, script: `${labSpec.data.script as string}\nreport('landed', false); action('reset', () => {});` } });
-    expect(o.state).toEqual(["aim.x", "aim.y", "speed", "angle", "range", "time", "landed"]);
+    expect(o.state).toEqual(["aim.x", "aim.y", "speed", "fire", "angle", "range", "time", "landed"]);
     expect(o.actions).toEqual(["fire", "reset"]);
     expect(o.units).toMatchObject({ speed: "m/s", angle: "°", range: "m" });
   });
