@@ -28,7 +28,7 @@ The picture goes to an image-to-3D service, which returns a textured GLB. **Not 
 | Hunyuan3D on Hugging Face | Blocked by our permission check; not tried. |
 
 `rodin.py` submits a picture, waits and downloads the GLB once the account has API access:
-`python3 -I tools/models/rodin.py --help`. The key comes from the environment; never print or commit it.
+`python3 -I tools/models/rodin.py --help`. The key is read from `~/.hyper3d_key`; never print or commit it.
 
 ## 3. Clean
 
