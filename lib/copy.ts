@@ -150,6 +150,21 @@ export const copy = {
         remembered: "Remembered: wants small steps, numbers first",
         plan: ["An example with numbers", "Then the rule", "Your turn to try one"],
       },
+      /** The folder tabs, one per way of working with him, each with a short recording from the real app (components/front/Moves.tsx). */
+      moves: {
+        title: "How you work with him",
+        body: "Each tab is a short recording from the real app. Pick one to see how it's done.",
+        tabs: [
+          { id: "teach", label: "He teaches", how: "Press → and he goes on. His pointer shows the part he's talking about." },
+          { id: "ask", label: "Ask him", how: "Press / and type your question. He answers right on the slide." },
+          { id: "point", label: "Point with him", how: "Drag him onto any part of the slide, and he tells you about it." },
+          { id: "draw", label: "Draw on it", how: "Press D, circle the part you mean, and ask about it." },
+          { id: "game", label: "Play a game", how: "He can turn a slide into a game. Drag each card to where it goes." },
+          { id: "board", label: "The board in 3D", how: "Tap a part to see its name. Drag to turn the heart, and slide Cut open to look inside." },
+        ],
+        play: "Play",
+        pause: "Pause",
+      },
       end: {
         title: "See him teach a whole lesson",
         body: "The tutorial opens full screen, and he walks you through a lesson one step at a time.",

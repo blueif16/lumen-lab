@@ -165,3 +165,48 @@
 
 /* The end: the way in, and a pile lying on the page's floor. */
 .front .r-end .r-body { margin-inline: auto; }
+
+/* ---------- the folder tabs (Moves.tsx): bands of one meaning colour stacked in layers, the one in front shows its clip ---------- */
+
+.front .m-stack {
+  --tab-w: 15rem; --tab-h: 3rem; --step: 3.5rem; --pad: 1.25rem;
+  position: relative; display: grid; margin-top: 4.5rem;
+  padding-top: var(--tab-h); padding-bottom: calc((var(--n) - 1) * var(--step));
+}
+@media (width >= 40rem) { .front .m-stack { --pad: 2.5rem; } }
+@media (width < 40rem) { .front .m-stack { --tab-w: 10.5rem; } }
+/* Every folder sits in the same cell, moved down by its place in the stack; the one in front is the lowest and the highest. */
+.front .m-folder { grid-area: 1 / 1; position: relative; translate: 0 calc(var(--slot) * var(--step)); transition: translate 650ms var(--ease); }
+.front .m-band { height: 100%; background: var(--fill); box-shadow: 0 -12px 26px -20px rgb(21 24 58 / 0.4); will-change: transform; }
+.front .m-inner { position: relative; max-width: 72rem; margin-inline: auto; padding-inline: var(--pad); }
+/* The tab sticks up from the band, further right the nearer the folder is. */
+.front .m-tab {
+  position: absolute; bottom: 100%; width: var(--tab-w); height: var(--tab-h);
+  left: calc(var(--pad) + var(--slot) * (100% - 2 * var(--pad) - var(--tab-w)) / (var(--n) - 1));
+  transition: left 650ms var(--ease), transform 200ms ease;
+  display: flex; align-items: center; text-align: left; cursor: pointer; color: var(--color-navy);
+}
+.front .m-folder:not([data-on]) .m-tab:hover { transform: translateY(-4px); }
+.front .m-tab:focus-visible { outline: 2px solid var(--color-navy); outline-offset: 3px; border-radius: 14px; }
+.front .m-tab-shape { position: absolute; inset: 0 0 -1px; width: 100%; height: calc(100% + 1px); fill: var(--fill); filter: drop-shadow(0 -6px 8px rgb(21 24 58 / 0.08)); }
+.front .m-label { position: relative; padding-left: 1.25rem; font-size: 1.08rem; font-weight: 600; letter-spacing: -0.01em; white-space: nowrap; }
+@media (width < 40rem) { .front .m-label { padding-left: 0.9rem; font-size: 0.95rem; } }
+
+/* Only the folder in front shows what it holds; the others are bands with a tab. */
+.front .m-panel {
+  display: grid; gap: 1.5rem 2.5rem; padding: 2.25rem 0 3.5rem; align-items: center;
+  opacity: 0; transition: opacity 220ms ease;
+}
+.front .m-folder[data-on] .m-panel { opacity: 1; transition-delay: 260ms; }
+@media (width >= 64rem) { .front .m-panel { grid-template-columns: 17rem 1fr; } }
+.front .m-name { font-size: clamp(1.7rem, 2.6vw, 2.3rem); line-height: 1.05; letter-spacing: -0.025em; font-weight: 500; font-variation-settings: "ROND" 40, "opsz" 144; }
+.front .m-how { margin-top: 0.9rem; font-size: 1.15rem; line-height: 1.45; max-width: 26rem; }
+.front .m-pause {
+  margin-top: 1.4rem; display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 16px 0 14px; border-radius: 99px;
+  background: var(--color-navy); color: var(--color-paper); font-size: 0.95rem; font-weight: 600; cursor: pointer;
+}
+.front .m-screen {
+  border-radius: 24px; overflow: hidden; aspect-ratio: 16 / 10; background: var(--color-paper-raised);
+  box-shadow: 0 1px 0 rgb(21 24 58 / 0.06), 0 30px 60px -30px rgb(21 24 58 / 0.45);
+}
+.front .m-screen video { display: block; width: 100%; height: 100%; object-fit: cover; }

@@ -11,6 +11,7 @@ import { ScrollTrigger } from "gsap/ScrollTrigger";
 import { useGSAP } from "@gsap/react";
 import { Mascot } from "@/components/guide/Mascot";
 import { copy } from "@/lib/copy";
+import { Moves } from "./Moves";
 import { grad, Look, type Kind } from "./Shapes";
 
 gsap.registerPlugin(useGSAP, ScrollTrigger);
@@ -40,6 +41,12 @@ const DRIFT: Drift[][] = [
     { kind: "pill", fill: grad(slide, you), x: 86, y: 14, w: 200, h: 80, turn: -16, speed: 1.3 },
     { kind: "circle", fill: him, x: 5, y: 78, w: 88, turn: 0, speed: 0.8 },
     { kind: "dome", fill: you, x: 89, y: 82, w: 150, h: 75, turn: 18, speed: 1.1 },
+  ],
+  // Around the title of the folder tabs, above the bands.
+  [
+    { kind: "ring", fill: slide, x: 84, y: 2, w: 112, turn: 40, speed: 0.9 },
+    { kind: "pill", fill: grad(him, answer), x: 64, y: 9, w: 190, h: 76, turn: -14, speed: 1.2 },
+    { kind: "clover", fill: you, x: 93, y: 13, w: 96, turn: 50, speed: 1 },
   ],
 ];
 
@@ -180,6 +187,16 @@ export function Rest() {
           </ol>
         </div>
       </Part>
+
+      {/* 4. The ways of working with him, as folder tabs, each with a recording from the real app. */}
+      <section className="r-part r-moves relative overflow-hidden pt-28 sm:pt-36">
+        <Drifts set={DRIFT[3]} />
+        <div className="r-words relative mx-auto max-w-[72rem] px-5 sm:px-10">
+          <h2 className="r-title">{r.moves.title}</h2>
+          <p className="r-body">{r.moves.body}</p>
+        </div>
+        <Moves />
+      </section>
 
       {/* The way in, over a pile on the page's floor. */}
       <section className="r-end relative overflow-hidden px-5 pt-28 sm:px-10">
