@@ -2,12 +2,10 @@
 // because the voice comes without times and the caption needs the moment each word is said. Server-side only. The page asks
 // for a step by its id (app/api/sessions/[id]/speech), so our key never speaks words that aren't his.
 //
-// Every sentence is kept on disk under its voice and its words, so saying it again costs nothing.
+// Every sentence is kept in our storage (lib/storage) under its voice and its words, so saying it again costs nothing.
 import { createHash } from "node:crypto";
-import fs from "node:fs/promises";
-import path from "node:path";
-import { DATA_DIR } from "./db";
 import { alignWords, partsOf, speakable, tokensOf, type Heard } from "./lesson/timing";
+import { getText, storage } from "./storage";
 import type { Spoken, SpokenClip } from "./types";
 import { DEFAULT_VOICE, SPOKEN, voiceFor, type VoiceId } from "./voices";
 
@@ -70,8 +68,7 @@ interface Kept {
   ms: { tts: number; stt: number };
 }
 
-const folder = path.join(DATA_DIR, "speech");
-const fileOf = (hash: string, ext: "mp3" | "json") => path.join(folder, `${hash}.${ext}`);
+const fileOf = (hash: string, ext: "mp3" | "json") => `speech/${hash}.${ext}`;
 // Route bundles and hot reloads can load this module more than once.
 const making: Map<string, Promise<{ audio: Buffer; kept: Kept; made: boolean }>> =
   ((globalThis as unknown as { __learneaseSpeech?: Map<string, Promise<{ audio: Buffer; kept: Kept; made: boolean }>> }).__learneaseSpeech ??= new Map());
@@ -102,13 +99,13 @@ async function hear(audio: Buffer, lang: string): Promise<{ heard: Heard[]; dura
   return { heard: words.map(({ word, start, end }) => ({ word, start, end })), duration: body.metadata?.duration ?? null };
 }
 
-/** The recording of one sentence and what was heard in it, from disk or made now. */
+/** The recording of one sentence and what was heard in it, kept from before or made now. */
 function sentence(text: string, voice: string, lang: string): Promise<{ audio: Buffer; kept: Kept; made: boolean }> {
   const hash = createHash("sha256").update(`${voice}\n${text}`).digest("hex").slice(0, 32);
   const running = making.get(hash);
   if (running) return running;
   const work = (async () => {
-    const [audio, json] = await Promise.all([fs.readFile(fileOf(hash, "mp3")).catch(() => null), fs.readFile(fileOf(hash, "json"), "utf8").catch(() => null)]);
+    const [audio, json] = await Promise.all([storage().get(fileOf(hash, "mp3")).catch(() => null), getText(fileOf(hash, "json")).catch(() => null)]);
     if (audio && json) return { audio, kept: JSON.parse(json) as Kept, made: false };
     // performance.now(): the wall clock can step back while we wait (it did, under WSL), and a time can't be negative.
     const t0 = performance.now();
@@ -120,8 +117,9 @@ function sentence(text: string, voice: string, lang: string): Promise<{ audio: B
       return { heard: [], duration: null };
     });
     const kept: Kept = { voice, text, duration: back.duration ?? spoken.length / MP3_BYTES_A_SECOND, heard: back.heard, ms: { tts: Math.round(t1 - t0), stt: Math.round(performance.now() - t1) } };
-    await fs.mkdir(folder, { recursive: true });
-    await Promise.all([fs.writeFile(fileOf(hash, "mp3"), spoken), fs.writeFile(fileOf(hash, "json"), JSON.stringify(kept))]);
+    // A reader takes the sentence only when it finds both. Keeping it is for next time: if that fails, he still speaks now.
+    await Promise.all([storage().put(fileOf(hash, "mp3"), spoken, { type: "audio/mpeg" }), storage().put(fileOf(hash, "json"), JSON.stringify(kept), { type: "application/json" })])
+      .catch((e: unknown) => console.error("speech: keeping a sentence failed:", e instanceof Error ? e.message : e));
     return { audio: spoken, kept, made: true };
   })().finally(() => making.delete(hash));
   making.set(hash, work);
