@@ -1,0 +1,77 @@
+{
+  "version": 1,
+  "points": {
+    "aorta": {
+      "label": "Aorta",
+      "at": [
+        0.0,
+        0.75,
+        0.1
+      ],
+      "about": "The main artery: it leaves the left ventricle and arches over the top."
+    },
+    "superior_vena_cava": {
+      "label": "Superior vena cava",
+      "at": [
+        -0.35,
+        0.65,
+        0.0
+      ],
+      "about": "Brings blood back from the head and arms into the right atrium."
+    },
+    "pulmonary_trunk": {
+      "label": "Pulmonary trunk",
+      "at": [
+        0.1,
+        0.45,
+        0.35
+      ],
+      "about": "Carries blood from the right ventricle to the lungs."
+    },
+    "right_atrium": {
+      "label": "Right atrium",
+      "at": [
+        -0.45,
+        0.15,
+        0.2
+      ],
+      "about": "Takes in blood coming back from the body."
+    },
+    "right_ventricle": {
+      "label": "Right ventricle",
+      "at": [
+        -0.05,
+        -0.25,
+        0.45
+      ],
+      "about": "Pumps blood to the lungs."
+    },
+    "left_atrium": {
+      "label": "Left atrium",
+      "at": [
+        0.35,
+        0.3,
+        -0.25
+      ],
+      "about": "Takes in blood coming back from the lungs."
+    },
+    "left_ventricle": {
+      "label": "Left ventricle",
+      "at": [
+        0.35,
+        -0.45,
+        0.25
+      ],
+      "about": "Pumps blood to the whole body; its wall is the thickest."
+    },
+    "inferior_vena_cava": {
+      "label": "Inferior vena cava",
+      "at": [
+        -0.35,
+        -0.5,
+        -0.2
+      ],
+      "about": "Brings blood back from the lower body into the right atrium."
+    }
+  }
+}

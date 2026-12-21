@@ -1,0 +1,35 @@
+{
+  "kind": "lab",
+  "title": "Open the heart",
+  "data": {
+    "stage": "3d",
+    "assets": [
+      "heart",
+      "heartbeat"
+    ],
+    "controls": [
+      {
+        "type": "slider",
+        "id": "open",
+        "label": "Cut open",
+        "min": 0,
+        "max": 100,
+        "step": 1,
+        "value": 0,
+        "unit": "%"
+      },
+      {
+        "type": "button",
+        "id": "listen",
+        "label": "Listen"
+      }
+    ],
+    "readouts": [
+      {
+        "id": "picked",
+        "label": "Tapped"
+      }
+    ],
+    "script": "const heart = model('heart', { size: 2.4, material: 'plate', color: '#8b1a1a' });\nconst slice = cut(heart, { normal: 'x' });\nlet picked = null;\nlet tag = null;\ntap((p) => {\n  if (picked) picked.glow(false);\n  if (tag) tag.remove();\n  picked = p;\n  p.glow(true);\n  tag = label(p, p.label, { size: 'small' });\n  show('picked', p.label);\n});\nconst beat = sound('heartbeat');\non('listen', () => {\n  beat.stop();\n  beat.play({ from: 0, length: 4 });\n});\ndraw((v) => {\n  slice.depth = v.open / 100;\n});\nfor (const name of heart.points) label(name, part(name).label, { size: 'small' });\nview('front');"
+  }
+}

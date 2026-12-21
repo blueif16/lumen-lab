@@ -42,6 +42,19 @@ export const SHARED_ASSETS: readonly SharedAsset[] = [
     },
   },
   {
+    name: "heart",
+    kind: "model",
+    file: "heart.glb",
+    title: "Human heart, seen from the front",
+    credit: {
+      title: "Human heart, made for LearnEase with Hyper3D Rodin Gen-2.5-Low from a picture made with gpt-image-2.6",
+      author: "LearnEase, after Patrick J. Lynch's drawing \"Heart anterior exterior view\"",
+      licence: "CC BY 2.5 (the drawing it follows)",
+      url: "https://commons.wikimedia.org/wiki/File:Heart_anterior_exterior_view.jpg",
+      changes: "simplified from 200,000 to 50,000 triangles and compressed (meshopt, textures as 2K WebP) with tools/models/clean.sh; its parts placed by hand from its bounds",
+    },
+  },
+  {
     name: "heartbeat",
     kind: "sound",
     file: "heartbeat.m4a",
