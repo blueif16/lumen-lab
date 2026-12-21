@@ -3,7 +3,8 @@
  * (drizzle/). Which Postgres is chosen once per process, and said once in the log:
  * - Tests (and scripts that ask for a database of their own): PGlite, a Postgres inside the process (./pglite.ts), migrated
  *   when it is made.
- * - On Vercel: SUPABASE_DB_URL, Supabase's transaction pooler. Its migrations are a deploy step (`pnpm db:migrate`), never run here.
+ * - On Vercel: SUPABASE_DB_URL, Supabase's transaction pooler. Its migrations are a step of production builds only
+ *   (`pnpm db:migrate`, see vercel.json), never run here; previews share production's schema as it is.
  * - Anywhere else, so local dev and scripts: DATABASE_URL, our own Postgres (the docker container lumen-db, see .env.example).
  *   What is pending in drizzle/ is applied before its first query.
  *

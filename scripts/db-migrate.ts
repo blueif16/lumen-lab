@@ -1,6 +1,8 @@
 /**
  * Applies the Postgres migrations in drizzle/ to schema `lumen`, all pending ones in one transaction, and lists what `lumen`
  * then holds. Local dev and tests also do this by themselves on start (lib/db/index.ts); production does it as a deploy step.
+ * Only a production build migrates (vercel.json's buildCommand checks VERCEL_ENV): a preview shares production's schema and
+ * runs on it as it is, so a preview of a new migration needs that migration applied first, by hand, with --supabase.
  *
  *   pnpm db:migrate               our own Postgres (DATABASE_URL)
  *   pnpm db:migrate --supabase    Supabase (SUPABASE_DB_SESSION_URL); on Vercel it is always this
