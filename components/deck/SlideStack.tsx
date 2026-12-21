@@ -35,6 +35,8 @@ const Layer = memo(function Layer({ store, node, tokens, visible, highlight, onK
         interactive={visible} highlight={highlight} onSelect={onSelect} onKey={onKey} onTap={onTap ?? undefined}
         onTargets={(targets) => store.teach({ type: "targets", nodeId: id, targets })} onPrint={(print) => store.dispatch({ type: "print", nodeId: id, print })}
         onTouch={() => store.teach({ type: "touched", onSlide: true })}
+        // In Play he stops talking at the touch. A tap then goes on as before, and anything else waits for them.
+        onDown={() => { if (store.getState().loop.play) store.teach({ type: "touched", onSlide: false }); }}
         onPlay={(play) => store.teach({ type: "play", nodeId: id, play })}
         onReport={(report) => { onLoaded(); store.report(id, html, report); }} />
     </div>

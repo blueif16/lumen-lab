@@ -2,7 +2,8 @@
 // commands that need no model (spoken.ts). How the answer comes back is the same as for a typed one.
 import type { FrameSelection, Selection, VoiceEvent } from "@/lib/types";
 import { drawingOf } from "../ink";
-import { currentStep, isLeading, readingMs } from "../lesson/loop";
+import { currentStep, isLeading, lineKey, lineNow, readingMs } from "../lesson/loop";
+import { isEcho } from "../lesson/timing";
 import { WHOLE_SLIDE, type SessionStore } from "./session-store";
 import { answerIn, commandIn, plain } from "./spoken";
 import { nextId, prevId } from "./tree";
@@ -65,7 +66,11 @@ interface Sentence {
 /** The part of the store that talking needs. */
 export type TalkStore = Pick<SessionStore, "getState" | "subscribe" | "dispatch" | "teach" | "ask" | "pick" | "frame" | "look">;
 
-export function createTalk(store: TalkStore, listen: (options: VoiceOptions) => Voice = startVoice): Talk {
+/**
+ * `saying`: what he's saying out loud right now, or said a moment ago, in Play. The microphone may hear that from the speakers,
+ * and those words aren't the student's.
+ */
+export function createTalk(store: TalkStore, listen: (options: VoiceOptions) => Voice = startVoice, saying: () => string | null = () => null): Talk {
   const page = globalThis.document as Document | undefined; // there is none in the tests
   let state = SILENT;
   let voice: Voice | null = null;
@@ -91,9 +96,17 @@ export function createTalk(store: TalkStore, listen: (options: VoiceOptions) => 
     thought.asking = loop.asking;
   });
   const isExplaining = () => {
-    const now = currentStep(store.getState().loop);
+    const { loop } = store.getState();
+    // In Play he was cut off when his voice stopped in the middle of the line.
+    if (loop.play) {
+      const line = lineNow(loop);
+      return !!line && typeof loop.voiced[lineKey(line)] === "number";
+    }
+    const now = currentStep(loop);
     return !!now && Date.now() - step.since < readingMs(now.say);
   };
+  /** In Play the key stopped him, and since then they haven't said anything: closing the microphone lets him go on. */
+  let cutOff = false;
 
   /** What they have picked, or drawn on the slide so far. */
   function spotNow(): Sentence["spot"] {
@@ -152,8 +165,10 @@ export function createTalk(store: TalkStore, listen: (options: VoiceOptions) => 
     switch (command) {
       case "next": return move("next");
       case "back": return move("back");
-      // In the middle of the lesson there's no place to return to. After "stop", it means "go on".
-      case "resume": return loop.home ? () => store.teach({ type: "resume" }) : move("next");
+      // In the middle of the lesson there's no place to return to. After "stop", it means "go on": in Play, with what he was saying.
+      case "resume":
+        if (loop.home) return () => store.teach({ type: "resume" });
+        return loop.play && loop.paused && currentStep(loop) ? () => store.teach({ type: "hold", on: false }) : move("next");
       case "stop": return () => {}; // he stopped at the first word
       case "open": {
         const made = act?.type === "make" ? act.nodeId : news.findLast((n) => n.kind === "slides" && n.state !== "read")?.slides[0];
@@ -169,6 +184,10 @@ export function createTalk(store: TalkStore, listen: (options: VoiceOptions) => 
   }
   /** null: it's over. */
   function hear(current: Sentence | null, { text, stage }: Extract<VoiceEvent, { type: "words" }>): Sentence | null {
+    // His own voice, heard from the speakers. Words of the student's own make it theirs.
+    const his = saying();
+    if (his && isEcho(text, his)) return stage === "done" ? null : current;
+    cutOff = false;
     const sentence = current ?? begin();
     // He lets them speak. Also when they go on after he has begun to answer.
     if (!current || stage === "hearing") store.teach({ type: "touched", onSlide: false });
@@ -230,11 +249,19 @@ export function createTalk(store: TalkStore, listen: (options: VoiceOptions) => 
   function stop() {
     close();
     letGo();
+    // In Play, the key stopped him. Nothing said and the microphone closed: he goes on.
+    const { loop } = store.getState();
+    if (cutOff && loop.play && loop.paused && currentStep(loop)) store.teach({ type: "hold", on: false });
+    cutOff = false;
   }
 
   function down() {
     if (wanted) return stop();
     wanted = true;
+    // In Play the key itself stops him, before a word is heard.
+    const { loop } = store.getState();
+    cutOff = loop.play && !loop.paused && !!currentStep(loop);
+    if (cutOff) store.teach({ type: "touched", onSlide: false });
     held = { since: performance.now(), look: setInterval(() => { if (page && !page.hasFocus()) stop(); }, LOOK_MS) };
     page?.addEventListener("visibilitychange", onVisible);
     open();

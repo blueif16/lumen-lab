@@ -441,6 +441,22 @@ export const copy = {
     send: "Send",
     builtSlides: (n: number) => (n === 1 ? "Built 1 slide" : `Built ${n} slides`),
   },
+  /** Play mode: he reads each step out loud and goes on by himself (docs/TEACHING.md, "Play mode"). */
+  play: {
+    play: "Play",
+    pause: "Pause",
+    goOn: "Go on",
+    /** At the end of an answer, before he goes back to the lesson by himself. */
+    backIn: (seconds: number) => `Back to the lesson in ${seconds}…`,
+    /** In the settings. */
+    title: "Play",
+    about: "In Play I read each step out loud and go on by myself. When you talk, type or touch the slide, I stop, and later I go on from the sentence I was in. Space pauses me.",
+    modes: { step: "Step by step", play: "Play" },
+    pauseLabel: "Pause after each step",
+    pauses: { short: "Short", normal: "Normal", long: "Long" },
+    speedLabel: "How fast I talk",
+    speeds: { slower: "Slower", normal: "Normal", faster: "Faster" },
+  },
   deck: {
     tree: "Map", chat: "Chat", question: "Ask", draw: "Draw",
     fullScreen: "Full screen", leaveFullScreen: "Leave full screen",

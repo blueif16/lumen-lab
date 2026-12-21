@@ -23,6 +23,8 @@ const PATHS = {
   pointer: "M4 3l4.6 13 2-5.4L16 8.6z",
   check: "m4.5 10.5 3.7 3.7 7.3-8.4",
   window: "M7.5 3v4.5H3M17 7.5h-4.5V3M12.5 17v-4.5H17M3 12.5h4.5V17",
+  play: "M6.5 4.2v11.6L16 10z",
+  pause: "M7 4.5v11M13 4.5v11",
 } as const;
 
 export function Icon({ name, size = 18 }: { name: keyof typeof PATHS; size?: number }) {

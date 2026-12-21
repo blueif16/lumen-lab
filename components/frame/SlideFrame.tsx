@@ -31,6 +31,8 @@ type Props = Omit<SlideFrameProps, "onKey"> & {
   onPrint?: (print: string) => void;
   /** The student took hold of one of the slide's own controls. */
   onTouch?: () => void;
+  /** A pointer went down on the slide, anywhere but on one of its controls. */
+  onDown?: () => void;
 };
 
 const never = () => () => {};
@@ -67,7 +69,7 @@ function forbidFrameNavigation() {
 }
 
 function Frame({
-  html, source, tokens, title, interactive = true, moving, highlight = null, onSelect, onTap, onTargets, onPrint, onTouch, onPlay, onReport, onKey, className, origin, ref,
+  html, source, tokens, title, interactive = true, moving, highlight = null, onSelect, onTap, onTargets, onPrint, onTouch, onDown, onPlay, onReport, onKey, className, origin, ref,
 }: Props & { origin: string }) {
   const [token] = useState(newToken);
   const [srcdoc] = useState(() => buildSrcdoc({ html, title, tokens }, { token, origin, source, interactive, moving }));
@@ -110,6 +112,7 @@ function Frame({
       case "band": return setBand(message.bbox);
       case "key": return onKey?.(message.key, !!message.repeat);
       case "touch": return onTouch?.();
+      case "down": return onDown?.();
       case "play": return onPlay?.(message.play);
       case "targets": return onTargets?.(message.targets);
       case "tap": return onTap ? onTap(message.tap) : onSelect?.(message.tap.selection);
