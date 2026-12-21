@@ -677,6 +677,7 @@ export const copy = {
     },
     listen: {
       task: "I'll talk you through these slides. Press {Space} when you're ready and I'll start.",
+      start: "Start",
       hint: "Space is the long key at the bottom of your keyboard. The play button next to my words starts me too.",
       listening: "{→} skips to my next step, {←} goes back one. {↓} is the next slide, {↑} the one before.",
       stepMode: "Right now you go through my steps yourself. Press {P} and I'll read them out to you.",
@@ -685,7 +686,10 @@ export const copy = {
       done: "{→} and {←} move through my steps, {↓} and {↑} through the slides. Press {P} if you'd rather go at your own pace.",
     },
     ask: {
-      task: "You can stop me whenever you like. Hold {V} and ask, press {/} and type, or grab me and drop me on the drawing. Try this one: \"Why is the left on the right?\"",
+      task: "You can stop me whenever you like. Hold {V} and ask, or press {/} and type. Try this one: \"Why is the left on the right?\"",
+      /** The card's button asks it for them. */
+      question: "Why is the left on the right?",
+      askIt: "Ask it for me",
       /** Still on slide 1: the question to try is about the drawing on slide 2. */
       before: "Next I'll show you how to stop me. Let's do it on slide 2, where the drawing of the heart is.",
       toSlide: "Take me to slide 2",
@@ -695,6 +699,17 @@ export const copy = {
       done: "I stop as soon as you start, answer you right here, and then go back to where I was by myself.",
       /** In Step mode the answer waits for Resume. */
       doneStep: "I stop as soon as you start and answer you right here. When you've read it, press Resume next to me and I'll go back to where I was.",
+    },
+    point: {
+      task: "You can also point at what you mean. Grab me with the mouse and drop me on any part of the drawing, and I'll explain that part.",
+      /** Not on slide 2, where the drawing is. */
+      elsewhere: "Next you'll point at something with me. Let's do it on slide 2, where the drawing of the heart is.",
+      toSlide: "Take me to slide 2",
+      drop: "Drop me on the drawing",
+      hint: "Press on me, hold the button down, move me onto the heart and let go. Or press the button below.",
+      waiting: "I'm looking at the part you dropped me on.",
+      failed: "That didn't come through. Drop me again, or press the button.",
+      done: "Drop me on anything you don't get, a word, a label or a picture, and I'll explain that bit.",
     },
     board: {
       task: "This slide has a board of its own, a canvas where I can put things for you. Ask me to open it: hold {V} and say \"open my board\", press {/} and type it, or press the button.",
@@ -727,6 +742,8 @@ export const copy = {
     },
     game: {
       task: "I can turn any slide into a game. Hold {V} and say \"let me practise the order\", or press {/} and type it.",
+      make: "Make me a game",
+      ask: "Let me practise the order",
       elsewhere: "I can turn any slide into a game. Let's try it on slide 3, the one with the two loops.",
       toSlide: "Take me to slide 3",
       hint: "No microphone? Press {/} and type: let me practise the order.",
@@ -736,6 +753,12 @@ export const copy = {
       ready: "Your game is ready. Open it from my bubble.",
       playing: "Put the cards in the right order. If one goes in the wrong place, you'll see why.",
       done: "Any slide can become a game or a quiz like this one, and I make new slides whenever you need them.",
+    },
+    map: {
+      task: "Press {T} for the map of your course: every slide, and the ones I've made for you along the way.",
+      open: "Show me the map",
+      hint: "T opens it and closes it. The button with the branches at the bottom does the same.",
+      done: "Click any slide on the map to go there. Press {T} again to close it.",
     },
     import: {
       task: "That's how I work. Now try it with your own slides: I can teach PowerPoint and HTML.",

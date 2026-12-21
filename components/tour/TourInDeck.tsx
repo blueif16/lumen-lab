@@ -34,6 +34,8 @@ const ASK_SLIDE = 2;
 const GAME_SLIDE = 3;
 /** The heart course's "Four chambers", where every tour session has a board ready (lib/tour/board.ts). */
 const BOARD_SLIDE = 2;
+/** The toolbar's course map, T. */
+const MAP_BUTTON = 'button[aria-keyshortcuts="T"]';
 /** The board's own "Back to the slide". */
 const BACK_TO_SLIDE = "[data-board-stage] .bd-return";
 /** In Play, the line about his answer stays until he's back in the lesson by himself, but never longer than this. */
@@ -112,6 +114,12 @@ function Running({ store, home, tour, onClosed }: { store: SessionStore; home: R
     if (tour.step === "board" && snap.board) tourStore.apply({ type: "boardOpened", boardId: snap.board });
     if (tour.step === "return" && !snap.board) tourStore.apply({ type: "boardClosed" });
   }, [tour.step, tour.phase, snap.board]);
+  // "map": the toolbar's T button is pressed while the course map is open.
+  useEffect(() => {
+    if (tour.step !== "map" || tour.phase === "done") return;
+    const every = setInterval(() => { if (document.querySelector(`${MAP_BUTTON}[aria-pressed="true"]`)) tourStore.apply({ type: "mapOpen" }); }, 400);
+    return () => clearInterval(every);
+  }, [tour.step, tour.phase]);
   // "make": the board's widgets are its own, so the card looks for the 3D heart and the picture on the open board.
   useEffect(() => {
     if (tour.step !== "make" || tour.phase === "done" || !snap.board) return;
@@ -258,6 +266,14 @@ function askFor(store: SessionStore, order: number, question: string) {
   if (slide) store.ask({ nodeId: slide.id, selection: WHOLE_SLIDE, preset: null, question, source: "popover" });
 }
 
+/** Drops him on the drawing for them, as if they had carried him there: the slide's first figure (components/guide/Guide.tsx). */
+async function dropOnDrawing(store: SessionStore) {
+  const nodeId = store.getState().currentId;
+  const targets = nodeId ? await store.frame(nodeId)?.targets() : null;
+  const figure = targets?.find((x) => x.kind === "figure");
+  if (figure) store.drop({ kind: "region", bbox: figure.bbox, text: figure.text, visual: true });
+}
+
 /** Asks the open board for something, as if they had typed it (components/deck/BoardStage.tsx listens). */
 const askBoard = (text: string) => window.dispatchEvent(new CustomEvent("learnease:board-ask", { detail: text }));
 
@@ -273,13 +289,28 @@ function viewOf(t: TourState, snap: Snap, { popover, hinted, store, apply }: Con
       // They switched to their own pace before he said a step: P brings Play back.
       if (!snap.play) return { text: words.listen.stepMode, ring: { selector: PLAY_SWITCH, key: "P" }, canSkip: true };
       if (!snap.paused) return { text: words.listen.listening, canSkip: true };
-      return { text: words.listen.task, hint: hinted ? words.listen.hint : null, ring: { selector: PLAY_BUTTON, key: "Space" }, canSkip: true };
+      return {
+        text: words.listen.task, hint: hinted ? words.listen.hint : null, ring: { selector: PLAY_BUTTON, key: "Space" }, canSkip: true,
+        actions: <button type="button" className={goButton} onClick={() => document.querySelector<HTMLElement>(PLAY_BUTTON)?.click()}>{words.listen.start}</button>,
+      };
     case "ask": {
       if (t.phase === "waiting") return { text: words.ask.waiting, canSkip: true };
       // Still on the title slide: the question to try is about the drawing on slide 2. A question asked here counts all the same.
       const go = snap.slide !== null && snap.slide < ASK_SLIDE && !t.failed ? toSlide(store, ASK_SLIDE, words.ask.toSlide) : null;
       if (go) return { text: words.ask.before, actions: go, canSkip: true };
-      return { text: words.ask.task, hint: hinted ? words.ask.hint : null, failed: t.failed ? words.ask.failed : null, ring: askRing, ghost: !popover, canSkip: true };
+      return {
+        text: words.ask.task, hint: hinted ? words.ask.hint : null, failed: t.failed ? words.ask.failed : null, ring: askRing, canSkip: true,
+        actions: <button type="button" className={goButton} onClick={() => askFor(store, ASK_SLIDE, words.ask.question)}>{words.ask.askIt}</button>,
+      };
+    }
+    case "point": {
+      if (t.phase === "waiting") return { text: words.point.waiting, canSkip: true };
+      const go = snap.slide !== ASK_SLIDE && !t.failed ? toSlide(store, ASK_SLIDE, words.point.toSlide) : null;
+      if (go) return { text: words.point.elsewhere, actions: go, canSkip: true };
+      return {
+        text: words.point.task, hint: hinted ? words.point.hint : null, failed: t.failed ? words.point.failed : null, ghost: true, canSkip: true,
+        actions: <button type="button" className={goButton} onClick={() => void dropOnDrawing(store)}>{words.point.drop}</button>,
+      };
     }
     case "board": {
       if (t.phase === "waiting") return { text: words.board.waiting, canSkip: true };
@@ -309,8 +340,16 @@ function viewOf(t: TourState, snap: Snap, { popover, hinted, store, apply }: Con
       if (snap.offersSlide) return { text: words.game.pick, ring: { selector: OFFERED_SLIDE }, canSkip: true };
       const go = snap.slide !== GAME_SLIDE && !t.failed ? toSlide(store, GAME_SLIDE, words.game.toSlide) : null;
       if (go) return { text: words.game.elsewhere, actions: go, canSkip: true };
-      return { text: words.game.task, hint: hinted ? words.game.hint : null, failed: t.failed ? words.ask.failed : null, ring: askRing, canSkip: true };
+      return {
+        text: words.game.task, hint: hinted ? words.game.hint : null, failed: t.failed ? words.ask.failed : null, ring: askRing, canSkip: true,
+        actions: <button type="button" className={goButton} onClick={() => askFor(store, GAME_SLIDE, words.game.ask)}>{words.game.make}</button>,
+      };
     }
+    case "map":
+      return {
+        text: words.map.task, hint: hinted ? words.map.hint : null, ring: { selector: MAP_BUTTON, key: "T" }, canSkip: true,
+        actions: <button type="button" className={goButton} onClick={() => document.querySelector<HTMLElement>(MAP_BUTTON)?.click()}>{words.map.open}</button>,
+      };
     case "import":
       return {
         text: words.import.task, canSkip: false,

@@ -8,7 +8,7 @@ import type { TourEvent } from "./snapshot";
  * components/tour/TourInDeck.tsx. "board" and "return" are the design's "Your board" and "Back to the slide"; its "A brand-new
  * board" is still to come (docs/design/tour.md).
  */
-export const STEPS = ["listen", "ask", "board", "make", "return", "game", "import"] as const;
+export const STEPS = ["listen", "ask", "point", "board", "make", "return", "game", "map", "import"] as const;
 /** Where the last step sends them: the import box on My courses (docs/design/tour.md, "The last step"). */
 export const IMPORT_PAGE = "/courses#import";
 export type StepId = (typeof STEPS)[number];
@@ -63,7 +63,9 @@ export type TourInput =
   /** "import": the courses that exist as they set off for their own slides. */
   | { type: "known"; ids: string[] }
   /** "make": the open board shows these kinds of widget. */
-  | { type: "boardHas"; lab: boolean; picture: boolean };
+  | { type: "boardHas"; lab: boolean; picture: boolean }
+  /** "map": the course map is open. */
+  | { type: "mapOpen" };
 
 export function startTour(sessionId: string, courseId: string, now: number): TourState {
   return { v: VERSION, status: "on", sessionId, courseId, step: STEPS[0], phase: "doing", since: now, failed: false, made: null, course: null, done: [], skipped: [] };
@@ -102,6 +104,13 @@ export function advance(t: TourState, input: TourInput, now: number): TourState 
       if (input.type === "askFailed") return phase(t, "doing", now, { failed: true });
       return t;
     }
+    case "point":
+      // Him picked up and dropped on a part of the slide: his answer is about that part.
+      if (input.type === "asked" && input.source === "drop") return phase(t, "waiting", now);
+      if (t.phase !== "waiting") return t;
+      if (input.type === "answered" || input.type === "made") return finish(t, now);
+      if (input.type === "askFailed") return phase(t, "doing", now, { failed: true });
+      return t;
     case "board":
       // They asked him for it, by voice, typing or the card's button. His answer opens it over the deck.
       if (input.type === "asked" && t.phase === "doing") return phase(t, "waiting", now);
@@ -129,6 +138,8 @@ export function advance(t: TourState, input: TourInput, now: number): TourState 
       if (input.type === "played" && input.nodeId === t.made) return finish(t, now);
       if (input.type === "askFailed" && t.phase === "doing") return { ...t, failed: true };
       return t;
+    case "map":
+      return input.type === "mapOpen" ? finish(t, now) : t;
     case "import":
       if (input.type === "known") return t.known ? t : { ...t, known: input.ids };
       // The import box sends the files before the course page opens, so a course made since they set off may arrive with its slides.

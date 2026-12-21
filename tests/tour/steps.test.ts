@@ -14,8 +14,8 @@ const asked = (source: "popover" | "voice" | "chat" | "option" | "drop"): TourIn
 const skips = (n: number): TourInput[] => Array(n).fill({ type: "skip" });
 
 describe("one task a step, proved by the session", () => {
-  it("the steps, in order: listen, ask, their board, ask the board for things, back to the slide, a game, their own slides", () => {
-    expect(STEPS).toEqual(["listen", "ask", "board", "make", "return", "game", "import"]);
+  it("the steps, in order: listen, ask, drop him, their board, ask the board for things, back to the slide, a game, the map, their own slides", () => {
+    expect(STEPS).toEqual(["listen", "ask", "point", "board", "make", "return", "game", "map", "import"]);
     expect(at(start())).toBe("listen doing");
   });
 
@@ -60,8 +60,23 @@ describe("one task a step, proved by the session", () => {
     expect(at(run(t, [{ type: "answered" }]))).toBe("ask done");
   });
 
-  it("board: they ask him for it, and it's done when the board is open over the deck", () => {
+  it("point: him dropped on the slide, then his answer; a typed question doesn't count", () => {
     let t = run(start(), skips(2));
+    expect(at(t)).toBe("point doing");
+    expect(at(run(t, [asked("popover")]))).toBe("point doing");
+    t = run(t, [asked("drop")]);
+    expect(at(t)).toBe("point waiting");
+    expect(at(run(t, [{ type: "answered" }]))).toBe("point done");
+  });
+
+  it("map: done when the course map opens", () => {
+    const t = run(start(), skips(5));
+    expect(at(t)).toBe("map doing");
+    expect(at(run(t, [{ type: "mapOpen" }]))).toBe("map done");
+  });
+
+  it("board: they ask him for it, and it's done when the board is open over the deck", () => {
+    let t = run(start(), skips(3));
     expect(at(t)).toBe("board doing");
     t = run(t, [{ type: "boardClosed" }]); // nothing was open
     expect(at(t)).toBe("board doing");
@@ -72,11 +87,11 @@ describe("one task a step, proved by the session", () => {
     expect(at(run(t, [{ type: "resumed" }]))).toBe("board doing");
     expect(run(t, [{ type: "askFailed" }]).failed).toBe(true);
     // Opened another way (he offered it, or an earlier answer did) counts all the same.
-    expect(at(run(start(), [...skips(2), { type: "boardOpened", boardId: "b_1" }]))).toBe("board done");
+    expect(at(run(start(), [...skips(3), { type: "boardOpened", boardId: "b_1" }]))).toBe("board done");
   });
 
   it("make: a picture alone asks for the 3D heart next; the 3D heart on the board ends it", () => {
-    let t = run(start(), [...skips(2), { type: "boardOpened", boardId: "b_1" }, { type: "continue" }]);
+    let t = run(start(), [...skips(3), { type: "boardOpened", boardId: "b_1" }, { type: "continue" }]);
     expect(at(t)).toBe("make doing");
     t = run(t, [{ type: "boardHas", lab: false, picture: true }]);
     expect(at(t)).toBe("make ready");
@@ -86,13 +101,13 @@ describe("one task a step, proved by the session", () => {
   });
 
   it("make: closing the board before the 3D heart skips it and back to the slide", () => {
-    const t = run(start(), [...skips(2), { type: "boardOpened", boardId: "b_1" }, { type: "continue" }, { type: "boardClosed" }]);
+    const t = run(start(), [...skips(3), { type: "boardOpened", boardId: "b_1" }, { type: "continue" }, { type: "boardClosed" }]);
     expect(at(t)).toBe("game doing");
-    expect(t.skipped).toEqual(["listen", "ask", "make", "return"]);
+    expect(t.skipped).toEqual(["listen", "ask", "point", "make", "return"]);
   });
 
   it("return: done when the board closes, back to the slide", () => {
-    let t = run(start(), [...skips(2), { type: "boardOpened", boardId: "b_1" }, { type: "continue" }, { type: "boardHas", lab: true, picture: false }, { type: "continue" }]);
+    let t = run(start(), [...skips(3), { type: "boardOpened", boardId: "b_1" }, { type: "continue" }, { type: "boardHas", lab: true, picture: false }, { type: "continue" }]);
     expect(at(t)).toBe("return doing");
     t = run(t, [{ type: "boardOpened", boardId: "b_2" }]);
     expect(at(t)).toBe("return doing");
@@ -103,7 +118,7 @@ describe("one task a step, proved by the session", () => {
   });
 
   it("game: the game made for them appears, is ready, they open it and play it to the end", () => {
-    let t = run(start(), skips(3));
+    let t = run(start(), skips(4));
     expect(at(t)).toBe("game doing");
     t = run(t, [asked("voice"), { type: "made", nodeId: "b1" }]);
     expect(at(t)).toBe("game waiting");
@@ -120,13 +135,13 @@ describe("one task a step, proved by the session", () => {
   });
 
   it("game: opening it while it's still being made, then getting it ready, is still playing it", () => {
-    const t = run(start(), [...skips(3), { type: "made", nodeId: "b1" }, { type: "opened", nodeId: "b1" }, { type: "ready", nodeId: "b1" }]);
+    const t = run(start(), [...skips(4), { type: "made", nodeId: "b1" }, { type: "opened", nodeId: "b1" }, { type: "ready", nodeId: "b1" }]);
     expect(at(t)).toBe("game playing");
     expect(at(run(t, [{ type: "played", nodeId: "b1" }]))).toBe("game done");
   });
 
   it("your slides: a course made since they set off counts when it opens with its slides already in", () => {
-    let t = run(start(), skips(4));
+    let t = run(start(), skips(6));
     t = run(t, [{ type: "known", ids: ["c_sample", "c_old"] }, { type: "known", ids: ["c_late"] }]);
     expect(t.known).toEqual(["c_sample", "c_old"]);
     // An old course of theirs, opened with slides on it, isn't an import yet.
@@ -140,7 +155,7 @@ describe("one task a step, proved by the session", () => {
   });
 
   it("your slides: a course that isn't the sample, and more slides on it than when they came", () => {
-    let t = run(start(), skips(4));
+    let t = run(start(), skips(6));
     expect(at(t)).toBe("import doing");
     t = run(t, [{ type: "course", id: "c_sample", slides: 9 }]);
     expect(at(t)).toBe("import doing");
@@ -157,10 +172,10 @@ describe("one task a step, proved by the session", () => {
 
 describe("skipping, leaving, finishing", () => {
   it("skipping every step reaches the end", () => {
-    const t = run(start(), skips(5));
+    const t = run(start(), skips(7));
     expect(t.status).toBe("finished");
     // With no board opened there is nothing to ask it for and none to go back from, so "make" and "return" go with "board".
-    expect(t.skipped).toEqual(["listen", "ask", "board", "make", "return", "game", "import"]);
+    expect(t.skipped).toEqual(["listen", "ask", "point", "board", "make", "return", "game", "map", "import"]);
     expect(t.done).toEqual([]);
   });
 
@@ -179,7 +194,7 @@ describe("skipping, leaving, finishing", () => {
   });
 
   it("finish here ends it without their own slides", () => {
-    const t = run(start(), [...skips(4), { type: "finish" }]);
+    const t = run(start(), [...skips(6), { type: "finish" }]);
     expect(t.status).toBe("finished");
     expect(t.skipped).not.toContain("import");
   });
@@ -194,7 +209,7 @@ describe("where it shows and when it asks harder", () => {
   });
 
   it("the last step shows in the deck until they set off for their own slides", () => {
-    let t = run(start(), skips(4));
+    let t = run(start(), skips(6));
     expect(t.step).toBe("import");
     expect(shownIn(t, "deck", "sess")).toBe(true);
     t = run(t, [{ type: "course", id: "c_mine", slides: 0 }]);
