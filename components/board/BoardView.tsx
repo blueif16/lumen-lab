@@ -9,17 +9,23 @@
 // - A widget is "building" until its frame says ready or failed; the board reports that as a `widget` event, and shows the
 //   frame as soon as the frame says so. Give the ids of widgets whose turn has come before their item is complete in
 //   `arriving`: they show the card, and no frame yet.
+// - The student resizes a thing (`moved` with its new w and h; what it now covers moves down, as `placed`) and makes its type
+//   bigger or smaller (`sized`): apply both to the thing, as for `moved`. Until you do, the board shows them itself.
+// - His `size` is carried out by giving the thing's item the new size. Pass `focus` (his `focus`, or the student's "Open
+//   alone", which the board reports as `pressed` focus) and the board shows that thing alone, over itself.
 import {
   useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState,
   type KeyboardEvent, type PointerEvent, type ReactNode, type Ref,
 } from "react";
-import { boardRows, bottom, rectPx, resolvePlace, rowsFor, settle, snap, type Placed } from "@/lib/board/place";
+import { boardRows, bottom, makeRoom, rectPx, resizeRect, resolvePlace, rowsFor, settle, snap, type Placed } from "@/lib/board/place";
+import { sizeOf, stepSize } from "@/lib/board/sizes";
 import {
   BOARD_COLUMNS, BOARD_WIDTH_PX, COLUMN_PX, ROW_PX,
-  type Board, type BoardEvent, type BoardLayout, type BoardThing, type Rect, type Thing, type WidgetEvent, type WidgetSpec,
+  type Board, type BoardEvent, type BoardLayout, type BoardThing, type Rect, type TextSize, type Thing, type WidgetEvent, type WidgetSpec,
 } from "@/lib/board/types";
 import type { StyleTokens } from "@/lib/types";
 import "./board.css";
+import { Focused } from "./Focused";
 import { BoardIcon } from "./icons";
 import { ThingBox, type ThingHandlers } from "./ThingBox";
 import type { WidgetState } from "./WidgetSlot";
@@ -48,6 +54,8 @@ export interface BoardViewProps {
   tokens: StyleTokens;
   /** Widgets whose turn has come while their item is still being written: the card only, no frame yet. */
   arriving?: readonly string[];
+  /** The thing open alone, over the board (his `focus`, or the student's "Open alone"). Closing it reports `pressed` focus null. */
+  focus?: string | null;
   onEvent: (e: BoardEvent) => void;
   onReturn: () => void;
   onLayout: (layout: BoardLayout) => void;
@@ -70,6 +78,8 @@ export const WIDGET_ROWS = 8;
 const DRAG_START = 4;
 /** After the last arrow key, a thing moved with the keyboard is put down. */
 const KEYS_SETTLE_MS = 700;
+/** For this long after a thing's type size changed, its text growing is that change: it makes room instead of moving away. */
+const SIZED_MS = 600;
 /** For this long after a wheel, a touch or a key, scrolling is the student's own. */
 const USER_SCROLL_MS = 900;
 /** Screen pixels from the top or bottom of the board where a dragged thing scrolls it. */
@@ -77,7 +87,10 @@ const EDGE = 56;
 
 interface Own { rect: Rect; item: Thing; base: Rect | null }
 type OwnMap = ReadonlyMap<string, Own>;
-interface Drag { id: string; via: "pointer" | "keys"; origin: Rect; x: number; y: number; target: Rect }
+/** A thing being moved, or resized from its corner (`want`: the rows they pulled it to; text never gets fewer than it needs). */
+interface Drag { id: string; via: "pointer" | "keys"; mode: "move" | "resize"; origin: Rect; x: number; y: number; target: Rect; want?: number }
+/** The type size the student gave a thing, while the page hasn't caught up. */
+type SizeMap = ReadonlyMap<string, { item: Thing; size: TextSize }>;
 interface Leaving { thing: BoardThing; rect: Rect; after: string | null }
 /** What each widget's frame said, for the spec it said it about. */
 type Said = ReadonlyMap<string, { spec: WidgetSpec; state: "ready" | "failed" }>;
@@ -90,6 +103,11 @@ function rectNow(t: BoardThing, own: OwnMap): Rect | null {
   const o = own.get(t.id);
   return o && o.item === t.item && same(o.base, t.rect) ? o.rect : t.rect;
 }
+/** The size of a thing's type: the student's choice while the page hasn't caught up, else the item's own. */
+const sizeNow = (t: BoardThing, sizes: SizeMap): TextSize => {
+  const o = sizes.get(t.id);
+  return sizeOf(o && o.item === t.item ? o.size : t.item.size);
+};
 const placedOf = (things: readonly BoardThing[], own: OwnMap, except?: string): Placed[] =>
   things.flatMap((t) => {
     const rect = t.id === except ? null : rectNow(t, own);
@@ -102,12 +120,13 @@ const ARROWS: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRigh
 const SCROLL_KEYS = new Set(["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "]);
 
 export function BoardView(props: BoardViewProps) {
-  const { board, things, layout, slide, speaking = null, pointing = null, tokens, arriving, ref } = props;
+  const { board, things, layout, slide, speaking = null, pointing = null, tokens, arriving, focus = null, ref } = props;
   const scroller = useRef<HTMLDivElement>(null);
   const sheet = useRef<HTMLDivElement>(null);
   const [scale, setScale] = useState(0);
   const [viewHeight, setViewHeight] = useState(0);
   const [own, setOwn] = useState<OwnMap>(() => new Map());
+  const [sizes, setSizes] = useState<SizeMap>(() => new Map());
   const [drag, setDrag] = useState<Drag | null>(null);
   const [selected, setSelected] = useState<string | null>(null);
   const [said, setSaid] = useState<Said>(() => new Map());
@@ -132,7 +151,14 @@ export function BoardView(props: BoardViewProps) {
   }, [leaving]);
 
   // What the handlers read. They run outside rendering, so they read the newest values from here.
-  const live = useRef({ props, things, own, drag, said, scale, selected: { id: null as string | null, text: null as string | null } });
+  const live = useRef({
+    props, things, own, sizes, drag, said, scale, selected: { id: null as string | null, text: null as string | null },
+    /** The rows the student pulled text to, above what its words need. Kept while its words are the same. */
+    floors: new Map<string, { kind: string; text: string; h: number }>(),
+    /** The size each thing was last shown at, and when it last changed. */
+    shownSizes: new Map<string, TextSize>(),
+    sizedAt: new Map<string, number>(),
+  });
   useLayoutEffect(() => { Object.assign(live.current, { props, things, scale }); });
   const boxes = useRef(new Map<string, HTMLElement>());
   const contents = useRef(new Map<string, HTMLElement>());
@@ -146,6 +172,32 @@ export function BoardView(props: BoardViewProps) {
     const emit = (e: BoardEvent) => L.props.onEvent(e);
     const putOwn = (next: OwnMap) => { L.own = next; setOwn(next); };
     const putDrag = (next: Drag | null) => { L.drag = next; setDrag(next); };
+    const putSizes = (next: SizeMap) => { L.sizes = next; setSizes(next); };
+    /** Applies new rects of the board's own, and tells the page: `moved` for the one the student moved, `placed` for the rest. */
+    const putRects = (rects: Placed[], movedId: string | null, base: OwnMap = L.own) => {
+      const next = new Map(base);
+      for (const { id, rect } of rects) {
+        const t = L.things.find((x) => x.id === id);
+        if (t) next.set(id, { rect, item: t.item, base: t.rect });
+      }
+      putOwn(next);
+      for (const { id, rect } of rects) emit(id === movedId ? { type: "moved", id, rect } : { type: "placed", id, rect });
+    };
+    /** The fewest rows a text needs, also when the student pulled it taller. */
+    const floorOf = (t: BoardThing) => {
+      const f = L.floors.get(t.id);
+      return t.item.type === "write" && f && f.kind === t.item.kind && f.text === t.item.text ? f.h : 1;
+    };
+    /** The rows a text's words take at `w` columns, measured in place: its box is set to that width for the moment it takes. */
+    const rowsAt = (id: string, w: number) => {
+      const el = contents.current.get(id), b = boxes.current.get(id);
+      if (!el || !b) return 1;
+      const was = b.style.width;
+      b.style.width = `${w * COLUMN_PX}px`;
+      const rows = rowsFor(el.offsetHeight);
+      b.style.width = was;
+      return rows;
+    };
 
     const collect = () => {
       const out: Record<string, DOMRect> = {};
@@ -220,20 +272,87 @@ export function BoardView(props: BoardViewProps) {
       putDrag(null);
       const t = L.things.find((x) => x.id === id);
       if (!t || same(d.target, d.origin)) return;
-      putOwn(new Map(L.own).set(id, { rect: d.target, item: t.item, base: t.rect }));
-      emit({ type: "moved", id, rect: d.target });
+      if (d.mode === "move") return putRects([{ id, rect: d.target }], id);
+      // Resized: it keeps its corner, and what it now covers moves down. Text keeps the height they pulled it to.
+      if (t.item.type === "write" && d.want) L.floors.set(id, { kind: t.item.kind, text: t.item.text, h: d.want });
+      const mine = new Map(L.own).set(id, { rect: d.target, item: t.item, base: t.rect });
+      putRects([{ id, rect: d.target }, ...makeRoom({ id, rect: d.target }, placedOf(L.things, mine, id))], id);
     };
     const dragTo = (id: string, via: Drag["via"], origin: Rect, x: number, y: number) => {
       const cell = snap(x, y, origin.w);
       const target = settle({ ...origin, ...cell }, placedOf(L.things, L.own, id));
-      putDrag({ id, via, origin, x, y, target });
+      putDrag({ id, via, mode: "move", origin, x, y, target });
+    };
+    /** Resizing to about `cols` by `rows`, in whole columns and rows. Text is never shorter than its words at that width. */
+    const resizeTo = (id: string, via: Drag["via"], origin: Rect, cols: number, rows: number) => {
+      const t = L.things.find((x) => x.id === id);
+      if (!t) return;
+      const w = resizeRect(origin, cols, origin.h).w;
+      const want = Math.max(1, Math.round(rows));
+      const floor = t.item.type === "write" ? Math.max(rowsAt(id, w), t.item.place.h ?? 1) : 1;
+      const { left, top } = rectPx(origin);
+      putDrag({ id, via, mode: "resize", origin, x: left, y: top, target: resizeRect(origin, w, want, floor), want });
+    };
+    const sized = (id: string, size: TextSize) => {
+      const t = L.things.find((x) => x.id === id);
+      if (!t || sizeNow(t, L.sizes) === size) return;
+      putSizes(new Map(L.sizes).set(id, { item: t.item, size }));
+      emit({ type: "sized", id, size });
+    };
+
+    /** Follows a press on a handle until it is let go: `update` gets the pointer's move in board pixels, scrolling included. */
+    const track = (id: string, e: PointerEvent<HTMLElement>, update: (dx: number, dy: number) => void) => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      e.stopPropagation();
+      L.props.onTouch?.(id);
+      const sc = scroller.current;
+      if (!sc) return;
+      if (L.drag) drop(L.drag.id);
+      const handle = e.currentTarget;
+      handle.setPointerCapture(e.pointerId);
+      const start = { x: e.clientX, y: e.clientY, top: sc.scrollTop };
+      let at = { x: e.clientX, y: e.clientY };
+      let moving = false;
+      let frame = 0;
+      const step = () => {
+        if (!moving && Math.hypot(at.x - start.x, at.y - start.y) < DRAG_START) return;
+        moving = true;
+        update((at.x - start.x) / L.scale, (at.y - start.y + sc.scrollTop - start.top) / L.scale);
+      };
+      // Near the top or bottom edge, the board scrolls under the dragged thing.
+      const edge = () => {
+        const v = sc.getBoundingClientRect();
+        const speed = at.y > v.bottom - EDGE ? (at.y - v.bottom + EDGE) / EDGE : at.y < v.top + EDGE ? -(v.top + EDGE - at.y) / EDGE : 0;
+        if (moving && speed) { sc.scrollTop += Math.max(-1, Math.min(1, speed)) * 16; step(); }
+        frame = requestAnimationFrame(edge);
+      };
+      frame = requestAnimationFrame(edge);
+      const move = (ev: globalThis.PointerEvent) => { at = { x: ev.clientX, y: ev.clientY }; step(); };
+      const end = (ev: globalThis.PointerEvent) => {
+        cancelAnimationFrame(frame);
+        handle.removeEventListener("pointermove", move);
+        handle.removeEventListener("pointerup", end);
+        handle.removeEventListener("pointercancel", end);
+        if (moving) drop(id);
+        else if (ev.type === "pointerup") select(id, null);
+      };
+      handle.addEventListener("pointermove", move);
+      handle.addEventListener("pointerup", end);
+      handle.addEventListener("pointercancel", end);
     };
 
     /** Text grew or shrank after it was placed (a font arrived, or it was written again in place): it keeps its corner and
-     *  moves down only if it would now overlap something. Nothing else moves. */
+     *  moves down only if it would now overlap something. Nothing else moves. When its type was just made bigger on purpose,
+     *  by him or the student, it keeps its corner and makes room instead: what it now covers moves down. */
     const regrow: ResizeObserverCallback = (entries) => {
       let next = L.own;
-      const placed: BoardEvent[] = [];
+      const placed: Placed[] = [];
+      const put = (id: string, rect: Rect) => {
+        const t = L.things.find((x) => x.id === id)!;
+        next = new Map(next).set(id, { rect, item: t.item, base: t.rect });
+        placed.push({ id, rect });
+      };
       for (const entry of entries) {
         const el = entry.target as HTMLElement;
         const id = el.dataset.id;
@@ -241,17 +360,21 @@ export function BoardView(props: BoardViewProps) {
         if (!id || !t || t.item.type !== "write" || L.drag?.id === id) continue;
         const now = rectNow(t, next);
         if (!now) continue;
-        const rows = Math.max(rowsFor(el.offsetHeight), t.item.place.h ?? 1);
+        const rows = Math.max(rowsFor(el.offsetHeight), t.item.place.h ?? 1, floorOf(t));
         if (rows === now.h) continue;
-        const rect = settle({ ...now, h: rows }, placedOf(L.things, next, id));
-        next = new Map(next).set(id, { rect, item: t.item, base: t.rect });
-        placed.push({ type: "placed", id, rect });
+        if (performance.now() - (L.sizedAt.get(id) ?? -Infinity) > SIZED_MS) {
+          put(id, settle({ ...now, h: rows }, placedOf(L.things, next, id)));
+          continue;
+        }
+        const rect = { ...now, h: rows };
+        put(id, rect);
+        for (const p of makeRoom({ id, rect }, placedOf(L.things, next, id))) put(p.id, p.rect);
       }
       if (!placed.length) return;
       putOwn(next);
-      placed.forEach(emit);
+      for (const { id, rect } of placed) emit({ type: "placed", id, rect });
       const newest = follow.current.newest;
-      if (newest && placed.some((e) => e.type === "placed" && e.id === newest)) followSoon(newest);
+      if (newest && placed.some((p) => p.id === newest)) followSoon(newest);
     };
 
     const on: ThingHandlers = {
@@ -264,52 +387,22 @@ export function BoardView(props: BoardViewProps) {
         grow.current?.observe(el);
       },
       gripDown: (id, e) => {
-        if (e.button !== 0) return;
-        e.preventDefault();
-        e.stopPropagation();
-        L.props.onTouch?.(id);
         const t = L.things.find((x) => x.id === id);
         const origin = t && rectNow(t, L.own);
-        const sc = scroller.current;
-        if (!origin || !sc) return;
-        if (L.drag) drop(L.drag.id);
-        const grip = e.currentTarget;
-        grip.setPointerCapture(e.pointerId);
-        const start = { x: e.clientX, y: e.clientY, top: sc.scrollTop };
+        if (!origin) return;
         const o = rectPx(origin);
-        let at = { x: e.clientX, y: e.clientY };
-        let moving = false;
-        let frame = 0;
-        const update = () => {
-          if (!moving && Math.hypot(at.x - start.x, at.y - start.y) < DRAG_START) return;
-          moving = true;
-          const s = L.scale;
-          dragTo(id, "pointer", origin, o.left + (at.x - start.x) / s, o.top + (at.y - start.y + sc.scrollTop - start.top) / s);
-        };
-        // Near the top or bottom edge, the board scrolls under the dragged thing.
-        const edge = () => {
-          const v = sc.getBoundingClientRect();
-          const speed = at.y > v.bottom - EDGE ? (at.y - v.bottom + EDGE) / EDGE : at.y < v.top + EDGE ? -(v.top + EDGE - at.y) / EDGE : 0;
-          if (moving && speed) { sc.scrollTop += Math.max(-1, Math.min(1, speed)) * 16; update(); }
-          frame = requestAnimationFrame(edge);
-        };
-        frame = requestAnimationFrame(edge);
-        const move = (ev: globalThis.PointerEvent) => { at = { x: ev.clientX, y: ev.clientY }; update(); };
-        const end = (ev: globalThis.PointerEvent) => {
-          cancelAnimationFrame(frame);
-          grip.removeEventListener("pointermove", move);
-          grip.removeEventListener("pointerup", end);
-          grip.removeEventListener("pointercancel", end);
-          if (moving) drop(id);
-          else if (ev.type === "pointerup") select(id, null);
-        };
-        grip.addEventListener("pointermove", move);
-        grip.addEventListener("pointerup", end);
-        grip.addEventListener("pointercancel", end);
+        track(id, e, (dx, dy) => dragTo(id, "pointer", origin, o.left + dx, o.top + dy));
+      },
+      cornerDown: (id, e) => {
+        const t = L.things.find((x) => x.id === id);
+        const origin = t && rectNow(t, L.own);
+        if (!origin) return;
+        const o = rectPx(origin);
+        track(id, e, (dx, dy) => resizeTo(id, "pointer", origin, (o.width + dx) / COLUMN_PX, (o.height + dy) / ROW_PX));
       },
       keyDown: (id, e) => {
         if (e.target !== e.currentTarget) return;
-        const d = L.drag?.id === id && L.drag.via === "keys" ? L.drag : null;
+        let d = L.drag?.id === id && L.drag.via === "keys" ? L.drag : null;
         if (e.key === "Enter" || e.key === " ") {
           e.preventDefault();
           if (d) drop(id);
@@ -322,24 +415,40 @@ export function BoardView(props: BoardViewProps) {
           putDrag(null);
           return;
         }
-        const step = ARROWS[e.key];
-        if (!step || L.selected.id !== id) return;
-        e.preventDefault();
         const t = L.things.find((x) => x.id === id);
-        const origin = d?.origin ?? (t && rectNow(t, L.own));
+        if (!t || L.selected.id !== id) return;
+        // + and - make its type bigger or smaller.
+        if (e.key === "+" || e.key === "=" || e.key === "-") {
+          e.preventDefault();
+          const size = stepSize(sizeNow(t, L.sizes), e.key === "-" ? -1 : 1);
+          if (size) sized(id, size);
+          return;
+        }
+        // The arrows move it; with Shift they resize it from its corner.
+        const step = ARROWS[e.key];
+        if (!step) return;
+        e.preventDefault();
+        const mode = e.shiftKey ? "resize" : "move";
+        if (d && d.mode !== mode) { drop(id); d = null; }
+        const origin = d?.origin ?? rectNow(t, L.own);
         if (!origin) return;
-        const from = d ? snap(d.x, d.y, origin.w) : origin;
-        const col = Math.min(BOARD_COLUMNS - origin.w + 1, Math.max(1, from.col + step[0]));
-        const row = Math.max(1, from.row + step[1]);
-        const px = rectPx({ ...origin, col, row });
-        dragTo(id, "keys", origin, px.left, px.top);
+        if (mode === "resize") {
+          resizeTo(id, "keys", origin, (d?.target.w ?? origin.w) + step[0], (d?.want ?? origin.h) + step[1]);
+        } else {
+          const from = d ? snap(d.x, d.y, origin.w) : origin;
+          const col = Math.min(BOARD_COLUMNS - origin.w + 1, Math.max(1, from.col + step[0]));
+          const row = Math.max(1, from.row + step[1]);
+          const px = rectPx({ ...origin, col, row });
+          dragTo(id, "keys", origin, px.left, px.top);
+        }
         clearTimeout(keysTimer.current);
         keysTimer.current = window.setTimeout(() => drop(id), KEYS_SETTLE_MS);
         requestAnimationFrame(() => reveal(id, "auto"));
       },
       blur: (id) => { if (L.drag?.id === id && L.drag.via === "keys") drop(id); },
       widget: (id, e: WidgetEvent) => {
-        if (e.type === "touch") { L.props.onTouch?.(id); return; }
+        // Taking hold of a widget selects it, as a click on any other thing does.
+        if (e.type === "touch") { L.props.onTouch?.(id); select(id, null); return; }
         // state, mark and parts are step 2's (lane interface): the player takes them from the frame, not the board.
         if (e.type !== "ready" && e.type !== "failed") return;
         const t = L.things.find((x) => x.id === id);
@@ -351,6 +460,7 @@ export function BoardView(props: BoardViewProps) {
         setSaid(L.said);
         emit({ type: "widget", id, state: e.type, error: e.type === "failed" ? e.error.slice(0, 300) : null });
       },
+      sized,
       save: (id) => emit({ type: "pressed", button: "save", id }),
       focus: (id) => emit({ type: "pressed", button: "focus", id }),
     };
@@ -377,7 +487,8 @@ export function BoardView(props: BoardViewProps) {
       touch: (e: PointerEvent<HTMLElement>) => L.props.onTouch?.(thingOf(e.target)?.dataset.thing ?? null),
       /** A press on the board ended: words selected in a thing, a thing, or nothing (the empty board). */
       released: (e: PointerEvent<HTMLElement>) => {
-        if (e.button !== 0 || (e.target instanceof Element && e.target.closest(".bd-grip"))) return;
+        // The handles select on their own, and the tools are things to do, not things to pick.
+        if (e.button !== 0 || (e.target instanceof Element && e.target.closest(".bd-grip, .bd-corner, .bd-tools"))) return;
         const sel = window.getSelection();
         const picked = sel && !sel.isCollapsed ? sel.toString().trim() : "";
         const node = picked ? sel!.anchorNode : null;
@@ -426,6 +537,17 @@ export function BoardView(props: BoardViewProps) {
     events.forEach((e) => L.props.onEvent(e));
     api.followSoon(todo[todo.length - 1].id);
   }, [things, own, api]);
+
+  // When a thing's type size changes, his or the student's: for a moment, its text growing is that change (see regrow).
+  useLayoutEffect(() => {
+    const L = live.current;
+    for (const t of things) {
+      const size = sizeNow(t, sizes);
+      const was = L.shownSizes.get(t.id);
+      if (was && was !== size) L.sizedAt.set(t.id, performance.now());
+      L.shownSizes.set(t.id, size);
+    }
+  }, [things, sizes]);
 
   // The student's own scrolling, told apart from the board's.
   useEffect(() => {
@@ -481,6 +603,7 @@ export function BoardView(props: BoardViewProps) {
     return s && t.item.type === "widget" && s.spec === t.item.widget ? s.state : t.status;
   };
   const ghost = drag && rectPx(drag.target);
+  const focused = focus ? things.find((t) => t.id === focus) : undefined;
 
   return (
     <div className="bd-root" data-layout={layout} onKeyDown={(e: KeyboardEvent) => { if (e.key === "Escape") api.escape(); }}>
@@ -511,11 +634,13 @@ export function BoardView(props: BoardViewProps) {
                 {ghost && <div className="bd-ghost" aria-hidden style={{ transform: `translate(${ghost.left}px, ${ghost.top}px)`, width: ghost.width, height: ghost.height }} />}
                 {list.map(({ thing, gone }) => {
                   const dragged = drag?.id === thing.id ? drag : null;
+                  const resizing = dragged?.mode === "resize";
                   return (
-                    <ThingBox key={thing.id} thing={thing} rect={gone ?? rectNow(thing, own)} at={dragged && { x: dragged.x, y: dragged.y }}
+                    <ThingBox key={thing.id} thing={thing} rect={gone ?? (resizing ? dragged.target : rectNow(thing, own))}
+                      at={dragged && !resizing ? { x: dragged.x, y: dragged.y } : null} size={sizeNow(thing, sizes)} scale={scale}
                       widgetState={stateOf(thing)} arriving={!!arriving?.includes(thing.id)} selected={!gone && selected === thing.id}
                       speaking={!gone && speaking === thing.id} pointing={!gone && pointing === thing.id} dragging={!!dragged}
-                      leaving={!!gone} tokens={tokens} on={api.on} />
+                      resizing={resizing} leaving={!!gone} tokens={tokens} on={api.on} />
                   );
                 })}
               </div>
@@ -532,6 +657,10 @@ export function BoardView(props: BoardViewProps) {
           </button>
         )}
       </section>
+      {focused && (
+        <Focused thing={focused} size={sizeNow(focused, sizes)} tokens={tokens}
+          onClose={() => props.onEvent({ type: "pressed", button: "focus", id: null })} />
+      )}
     </div>
   );
 }

@@ -1,6 +1,6 @@
 // Two scripted turns on one board, written the way he writes them: say first, then what the sentence announces, and
 // "try it" only after the widget. Sample content for the dev page only; nothing here reaches a model.
-import type { BoardLayout, Place, WidgetSpec } from "@/lib/board/types";
+import type { BoardLayout, Place, TextSize, WidgetSpec } from "@/lib/board/types";
 
 type At = Partial<Place> & Pick<Place, "where">;
 export type Step =
@@ -10,6 +10,7 @@ export type Step =
    *  fail: its frame reports this error instead of ready. */
   | { type: "widget"; id: string; place: At; widget: WidgetSpec; late?: number; fail?: string }
   | { type: "move"; id: string; place: At }
+  | { type: "size"; id: string; size: TextSize }
   | { type: "remove"; id: string }
   | { type: "layout"; layout: BoardLayout }
   | { type: "return" };
@@ -19,6 +20,43 @@ export interface Turn { source: "open" | "typed"; asked: string; steps: Step[] }
 export const place = (p: At): Place => ({ of: null, col: null, row: null, w: 12, h: null, ...p });
 
 export const BOARD_TITLE = "Why the steps get smaller";
+
+/** A real quiz, as checkWidget passes it, so the frame plays it. */
+export const QUIZ: WidgetSpec = {
+  kind: "quiz", title: "Check yourself",
+  data: {
+    questions: [
+      {
+        question: "On $L = w^2$ (so $a = 2$), which learning rate makes the steps grow?",
+        options: [
+          { text: "$\\eta = 0.3$", why: "Then $1 - \\eta a = 0.4$: each step lands closer to the bottom." },
+          { text: "$\\eta = 0.9$", why: "Then $1 - \\eta a = -0.8$: it swings from side to side, but the swings shrink." },
+          { text: "$\\eta = 1.2$", right: true, why: "Yes. $1 - \\eta a = -1.4$, so every step lands further away than the one before." },
+        ],
+      },
+      {
+        question: "Near the bottom of the curve, why do the steps get shorter with a fixed rate?",
+        options: [
+          { text: "The slope gets close to zero", right: true, why: "Yes. The step is the rate times the slope, and the slope shrinks." },
+          { text: "The rate gets smaller by itself", why: "The rate is a number you chose; nothing in the rule changes it." },
+          { text: "The curve gets steeper", why: "Near the bottom the curve flattens out, so the slope is small." },
+        ],
+      },
+    ],
+  },
+};
+
+/** Cards that play, for the checks of how widgets fit. */
+export const CARDS: WidgetSpec = {
+  kind: "flashcards", title: "Rates to remember",
+  data: {
+    cards: [
+      { front: "$\\eta$ too small", back: "Every step is short, so it takes many steps to reach the bottom." },
+      { front: "$\\eta$ too big", back: "$|1 - \\eta a| > 1$: the steps swing further out each time." },
+      { front: "The update rule", back: "$w_{\\text{new}} = w - \\eta\\,\\dfrac{dL}{dw}$" },
+    ],
+  },
+};
 
 export const TURNS: Turn[] = [
   {
@@ -60,15 +98,29 @@ export const TURNS: Turn[] = [
       { type: "layout", layout: "half" },
       {
         type: "widget", id: "q1", place: { where: "below", of: "t2", w: 8, h: 8 },
-        widget: { kind: "quiz", title: "Check yourself", data: { questions: [{ q: "With a = 2, which rate makes the steps grow?", options: ["0.3", "0.9", "1.2"] }] } },
+        widget: QUIZ,
       },
       {
-        type: "widget", id: "c1", place: { where: "right", of: "q1", w: 4, h: 8 }, fail: "cards[1].back is empty",
-        widget: { kind: "flashcards", title: "Rates to remember", data: { cards: [{ front: "η too small", back: "slow" }, { front: "η too big", back: "" }] } },
+        // Cards with no list of cards: the real frame fails on them, as it would on a widget he wrote wrong.
+        type: "widget", id: "c1", place: { where: "right", of: "q1", w: 4, h: 8 }, fail: "cards is not a list",
+        widget: { kind: "flashcards", title: "Rates to remember", data: { cards: null } },
       },
       { type: "say", text: "Try the question. Pick an answer and you'll see why it's right or wrong.", at: "q1" },
       { type: "say", text: "The cards didn't come out right, so I'll take them off the board.", at: "c1" },
       { type: "remove", id: "c1" },
+    ],
+  },
+  {
+    source: "typed",
+    asked: "Can you make the quiz bigger? I can hardly read it.",
+    steps: [
+      { type: "say", text: "Sure. I'll give the quiz more room and make its words larger.", at: "q1" },
+      { type: "move", id: "q1", place: { where: "cell", col: 1, row: 30, w: 10, h: 10 } },
+      { type: "size", id: "q1", size: "l" },
+      { type: "say", text: "And the heading above it, a step larger as well.", at: "h2" },
+      { type: "size", id: "h2", size: "xl" },
+      { type: "say", text: "The rule itself can be a little smaller, it's only there to look back at.", at: "f2" },
+      { type: "size", id: "f2", size: "s" },
     ],
   },
 ];

@@ -1,7 +1,7 @@
 // A quiz: one question at a time, its options in an order that follows from their words (so the same quiz always looks the
 // same), the reason for each pick, another try after a wrong one, and a row of squares that fill in. Nothing moves or
 // changes size while they play: all questions lie on top of each other and take the room of the biggest, and so do the
-// options and the reasons.
+// options and the reasons. It fits any box: the type is made as big as lets all that fit, and Next is always in view.
 (() => {
   "use strict";
   const P = window.widgetPure;
@@ -36,14 +36,17 @@
     const row = make("div", "squares", ...squares);
     const next = make("button", "next");
     next.type = "button";
-    const main = make(
-      "main", "quiz",
+    // All of it fits the box it's given: host.fit makes the type as big as lets it. The footer with Next is outside what is
+    // asked, so if a box is ever too small even for that, only the questions scroll.
+    const body = make(
+      "div", "body",
       make("div", "stack asked", ...questions.map((q) => q.el)),
       make("div", "stack choices", ...questions.map((q) => q.set)),
       make("div", "stack reasons", ...whys),
-      make("footer", null, row, next),
     );
+    const main = make("main", "quiz", body, make("footer", null, row, next));
     document.body.append(main);
+    host.fit(body, main);
 
     let now = 0;
     let got = 0; // questions answered right

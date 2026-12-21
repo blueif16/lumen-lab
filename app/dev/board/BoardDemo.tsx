@@ -5,9 +5,11 @@
 // and into window.__board for the browser checks (tests/board/drive.ts).
 import { useCallback, useEffect, useRef, useState } from "react";
 import { BoardView, type BoardViewHandle } from "@/components/board/BoardView";
-import type { Board, BoardEvent, BoardLayout, BoardThing, Thing } from "@/lib/board/types";
+import { words } from "@/components/board/words";
+import type { Board, BoardEvent, BoardLayout, BoardThing, Thing, WidgetSpec } from "@/lib/board/types";
 import { DEFAULT_TOKENS } from "@/lib/types";
-import { BOARD_TITLE, place, TURNS, type Step } from "./script";
+import { saveThing } from "@/lib/widgets/saved";
+import { BOARD_TITLE, CARDS, place, QUIZ, TURNS, type Step } from "./script";
 
 /** Our calls start writing after about 1.1 s, then write 1,000 to 2,000 tokens a second (about 3.5 characters each). */
 const FIRST_MS = 1100;
@@ -24,14 +26,22 @@ interface Caption { text: string; spoken: number }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const wordsOf = (text: string) => text.split(/\s+/).filter(Boolean);
-const item = (step: Exclude<Step, { type: "say" | "move" | "remove" | "layout" | "return" }>): Thing =>
+const item = (step: Extract<Step, { type: "write" | "widget" }>): Thing =>
   step.type === "write"
     ? { type: "write", id: step.id, kind: step.kind, text: step.text, place: place(step.place) }
     : { type: "widget", id: step.id, place: place(step.place), widget: step.widget };
 
-declare global { interface Window { __board?: { events: BoardEvent[]; log: Logged[]; things: BoardThing[]; turnDone: number } } }
+/** The checks of how widgets fit: a quiz and cards in a 6×6 and in a 12×8 box. */
+const FITS: { id: string; widget: WidgetSpec; col: number; row: number; w: number; h: number }[] = [
+  { id: "quiz6", widget: QUIZ, col: 1, row: 1, w: 6, h: 6 },
+  { id: "cards6", widget: CARDS, col: 7, row: 1, w: 6, h: 6 },
+  { id: "quiz12", widget: QUIZ, col: 1, row: 7, w: 12, h: 8 },
+  { id: "cards12", widget: CARDS, col: 1, row: 15, w: 12, h: 8 },
+];
 
-export function BoardDemo({ pace: initialPace, autoplay }: { pace: number; autoplay: boolean }) {
+declare global { interface Window { __board?: { events: BoardEvent[]; log: Logged[]; things: BoardThing[]; turnDone: number; saved: string[] } } }
+
+export function BoardDemo({ pace: initialPace, autoplay, scene }: { pace: number; autoplay: boolean; scene: "turns" | "fit" }) {
   const [things, setThings] = useState<BoardThing[]>([]);
   const [arriving, setArriving] = useState<string[]>([]);
   const [layout, setLayout] = useState<BoardLayout>("full");
@@ -43,6 +53,8 @@ export function BoardDemo({ pace: initialPace, autoplay }: { pace: number; autop
   const [pace, setPace] = useState(initialPace);
   const [played, setPlayed] = useState(0);
   const [playing, setPlaying] = useState(false);
+  const [focus, setFocus] = useState<string | null>(null);
+  const [told, setTold] = useState<{ text: string; href?: string } | null>(null);
   const board = useRef<BoardViewHandle>(null);
   const run = useRef(0);
   /** The run whose voice was stopped: its items still land, in order and at once, but its lines aren't spoken. */
@@ -59,7 +71,7 @@ export function BoardDemo({ pace: initialPace, autoplay }: { pace: number; autop
   }, []);
   useEffect(() => {
     t0.current = performance.now();
-    window.__board = { events: [], log: [], things: [], turnDone: 0 };
+    window.__board = { events: [], log: [], things: [], turnDone: 0, saved: [] };
   }, []);
   const thingsNow = useRef(things);
   useEffect(() => { thingsNow.current = things; if (window.__board) window.__board.things = things; }, [things]);
@@ -67,13 +79,32 @@ export function BoardDemo({ pace: initialPace, autoplay }: { pace: number; autop
   const update = useCallback((id: string, change: (t: BoardThing) => BoardThing) =>
     setThings((ts) => ts.map((t) => (t.id === id ? change(t) : t))), []);
 
-  // What the store does with the board's events: the rects it reports, and what widgets' frames say.
+  // Saving, as the page does: the thing as it is now, into the library (no board: this one isn't in the database).
+  const save = useCallback(async (id: string) => {
+    const thing = thingsNow.current.find((t) => t.id === id);
+    if (!thing) return;
+    try {
+      const saved = await saveThing(thing.item, { boardId: null, thingId: null });
+      window.__board?.saved.push(saved);
+      note("page", `${id} saved as ${saved}`);
+      setTold({ text: words.saved, href: `/library/${saved}` });
+    } catch (e) {
+      note("page", `${id} not saved: ${e instanceof Error ? e.message : String(e)}`);
+      setTold({ text: words.notSaved });
+    }
+  }, [note]);
+
+  // What the store does with the board's events: the rects it reports, the student's text sizes, what widgets' frames say,
+  // and the buttons the page carries out (save, open alone).
   const onEvent = useCallback((e: BoardEvent) => {
     window.__board?.events.push(e);
     note("board", JSON.stringify(e));
     if (e.type === "placed" || e.type === "moved") update(e.id, (t) => ({ ...t, rect: e.rect }));
+    if (e.type === "sized") update(e.id, (t) => ({ ...t, item: { ...t.item, size: e.size } }));
     if (e.type === "widget") update(e.id, (t) => ({ ...t, status: e.state, error: e.error }));
-  }, [note, update]);
+    if (e.type === "pressed" && e.button === "focus") setFocus(e.id);
+    if (e.type === "pressed" && e.button === "save" && e.id) void save(e.id);
+  }, [note, update, save]);
 
   const pointAt = useCallback(() => {
     const r = live.current.speaking ? live.current.rects[live.current.speaking] : undefined;
@@ -152,6 +183,9 @@ export function BoardDemo({ pace: initialPace, autoplay }: { pace: number; autop
         case "move":
           update(step.id, (t) => ({ ...t, item: { ...t.item, place: place(step.place) }, rect: null }));
           break;
+        case "size":
+          update(step.id, (t) => ({ ...t, item: { ...t.item, size: step.size } }));
+          break;
         case "remove":
           setThings((ts) => ts.filter((t) => t.id !== step.id));
           break;
@@ -183,9 +217,22 @@ export function BoardDemo({ pace: initialPace, autoplay }: { pace: number; autop
   const reset = () => {
     run.current++;
     setThings([]); setArriving([]); setCaption(null); setSpeaking(null); setPlayed(0); setPlaying(false); setLayout("full"); setOpen(true);
-    setLog([]);
-    if (window.__board) Object.assign(window.__board, { events: [], log: [], things: [], turnDone: 0 });
+    setLog([]); setFocus(null); setTold(null);
+    if (window.__board) Object.assign(window.__board, { events: [], log: [], things: [], turnDone: 0, saved: [] });
   };
+
+  /** A quiz and cards in boxes of the sizes the checks use. */
+  const fit = useCallback(() => {
+    run.current++;
+    setThings(FITS.map(({ id, widget, col, row, w, h }) => ({
+      id, item: { type: "widget", id, widget, place: { where: "cell", of: null, col, row, w, h } }, rect: null, status: "building", error: null, turn: 1,
+    })));
+  }, []);
+  useEffect(() => {
+    if (scene !== "fit") return;
+    const t = setTimeout(fit, 300);
+    return () => clearTimeout(t);
+  }, [scene, fit]);
 
   useEffect(() => {
     if (!autoplay) return;
@@ -201,7 +248,7 @@ export function BoardDemo({ pace: initialPace, autoplay }: { pace: number; autop
       <main className="relative min-w-0 flex-1">
         {open ? (
           <BoardView ref={board} board={boardData} things={things} layout={layout} slide={<StandInSlide />} speaking={speaking} pointing={speaking}
-            tokens={DEFAULT_TOKENS} arriving={arriving} onEvent={onEvent} onRects={onRects}
+            tokens={DEFAULT_TOKENS} arriving={arriving} focus={focus} onEvent={onEvent} onRects={onRects}
             onReturn={() => { note("page", "onReturn"); setOpen(false); stopVoice("return"); }}
             onLayout={(l) => { note("page", `onLayout(${l})`); setLayout(l); stopVoice("layout"); }}
             onTouch={(id) => { note("page", `onTouch(${id ?? "board"})`); stopVoice("touch"); }} />
@@ -211,6 +258,11 @@ export function BoardDemo({ pace: initialPace, autoplay }: { pace: number; autop
               <button type="button" onClick={() => setOpen(true)} className="mt-5 h-10 cursor-pointer rounded-lg bg-card px-4 text-sm font-semibold shadow-[0_0_0_1px_var(--color-line)]">Open the board again</button>
             </div>
           </div>
+        )}
+        {told && (
+          <p role="status" data-board-note className="absolute bottom-7 left-7 z-20 rounded-xl bg-card px-4 py-3 text-sm shadow-[var(--shadow-card)]">
+            {told.text}{told.href && <> <a href={told.href} target="_blank" rel="noreferrer" className="underline underline-offset-2">{words.openSaved}</a></>}
+          </p>
         )}
         {caption && (
           <p data-caption className="pointer-events-none absolute bottom-7 left-1/2 z-20 w-[min(720px,80%)] -translate-x-1/2 rounded-xl bg-card px-5 py-3.5 text-center text-[17px] leading-snug shadow-[var(--shadow-card)]">
@@ -235,6 +287,7 @@ export function BoardDemo({ pace: initialPace, autoplay }: { pace: number; autop
               </button>
             ))}
             <button type="button" onClick={reset} className="h-8 cursor-pointer rounded-md bg-soft px-3 hover:bg-line">Reset</button>
+            <button type="button" onClick={() => { reset(); fit(); }} className="h-8 cursor-pointer rounded-md bg-soft px-3 hover:bg-line">Widgets in 6×6 and 12×8</button>
           </div>
           <div className="flex items-center gap-2 text-ink-dim">
             Pace

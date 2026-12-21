@@ -22,3 +22,21 @@ export function Grip() {
     </svg>
   );
 }
+
+// The tools on every thing, drawn like the rest: a 20 px box, a 1.6 px line. smaller and bigger: a small and a large A.
+// save: a bookmark, as on the widget frame. alone: corners pulled outwards. corner: the lines in a resize corner.
+const TOOLS = {
+  smaller: "M5.5 14.5 8.5 7l3 7.5M6.6 12h3.8",
+  bigger: "M3.5 16.5 8.5 4l5 12.5M5.3 12.3h6.4M15 6.5h3.5M16.75 4.75v3.5",
+  save: "M6 3.5h8a1 1 0 0 1 1 1v12l-5-3.2-5 3.2v-12a1 1 0 0 1 1-1Z",
+  alone: "M11.5 3.5h5v5M16.5 3.5l-6 6M8.5 16.5h-5v-5M3.5 16.5l6-6",
+  corner: "M16 9 9 16M16 13.5 13.5 16",
+} as const;
+
+export function ToolIcon({ name }: { name: keyof typeof TOOLS }) {
+  return (
+    <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <path d={TOOLS[name]} />
+    </svg>
+  );
+}

@@ -3,6 +3,7 @@
 // there is no script in it, only our own <img> from GET /api/images/:id. It says ready when the picture has loaded, failed if
 // it can't, and a web picture always shows its author and licence with a link to its page.
 import { useEffect, useRef, useState } from "react";
+import { TYPE_SCALE } from "@/lib/board/sizes";
 import type { WidgetFrameProps } from "./WidgetFrame";
 import { checkImageData, isMade, type ImageData } from "@/lib/images/schema";
 
@@ -30,7 +31,13 @@ const Icon = ({ d }: { d: string }) => (
   </svg>
 );
 
-export function ImageWidget({ spec, id, tokens, interactive, chrome = true, onEvent, onSave, onFocus }: WidgetFrameProps) {
+/**
+ * Its words in screen pixels times its text size, like a frame's type (public/widget-frame/runtime.js): on a board drawn smaller
+ * than its own size, --px is one screen pixel in board pixels (components/board/board.css); anywhere else it is a pixel.
+ */
+const type = (px: number, size: WidgetFrameProps["size"]) => `calc(${px * TYPE_SCALE[size ?? "m"]} * var(--px, 1px))`;
+
+export function ImageWidget({ spec, id, tokens, interactive, size, chrome = true, onEvent, onSave, onFocus }: WidgetFrameProps) {
   const checked = checkImageData(spec.data);
   const data: ImageData | null = checked.ok ? checked.data : null;
   const made = data && isMade(data) ? data : null;
@@ -112,8 +119,8 @@ export function ImageWidget({ spec, id, tokens, interactive, chrome = true, onEv
         )}
       </div>
       {made && state !== "failed" && (made.caption || credit || made.source === "generated") && (
-        <figcaption className="shrink-0 px-3 py-1.5 text-[13px] leading-snug" style={{ color: colors.muted, borderTop: `1px solid ${colors.border}` }}>
-          {made.caption && <span className="block text-[14px]" style={{ color: colors.text }}>{made.caption}</span>}
+        <figcaption className="shrink-0 px-3 py-1.5 leading-snug" style={{ color: colors.muted, borderTop: `1px solid ${colors.border}`, fontSize: type(13, size) }}>
+          {made.caption && <span className="block" style={{ color: colors.text, fontSize: type(15, size) }}>{made.caption}</span>}
           {credit && (
             <span className="block truncate" title={`${credit.file}: ${credit.author}, ${credit.licence}`}>
               {credit.author}

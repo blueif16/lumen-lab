@@ -42,13 +42,16 @@
     for (const b of [knew, again, restart]) b.type = "button";
     const squares = cards.map(() => make("span", "square"));
     const count = make("span", "count");
+    const deck = make("div", "deck", sizer, card);
     const main = make(
       "main", "cards",
-      make("div", "deck", sizer, card),
+      deck,
       make("div", "stack answer", hint, make("div", "pair", again, knew), make("div", "pair end", doneLine, restart)),
       make("footer", null, make("div", "squares", ...squares), count),
     );
     document.body.append(main);
+    // The card and its buttons fit the box they're given: host.fit makes the type as big as lets them.
+    host.fit(deck, main);
 
     let queue = [];
     let known = new Set();
