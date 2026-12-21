@@ -102,9 +102,11 @@ async function round(n: number): Promise<string> {
     // The lab is the widget of the turn this message started, not one the opening turn was still putting up.
     await page.waitForFunction((t) => (window as unknown as W).__boardCheck?.marks.some((m) => m.what === "accepted" && m.at > t), labAt, { timeout: 30_000 });
     const labTurn = (await marks()).find((m) => m.what === "accepted" && m.at > labAt)!.turn;
-    await page.waitForFunction((n) => (window as unknown as W).__boardCheck?.marks.some((m) => m.what.startsWith("carried widget") && m.turn === n), labTurn, { timeout: 90_000 });
-    const labId = (await marks()).find((m) => m.what.startsWith("carried widget") && m.turn === labTurn)!.what.split(" ")[2];
-    const ready = await carried(`widget ready ${labId}`, labAt, 30_000);
+    // He writes the lab himself (a widget item) or hands it to a job (a job item); either way it is on the board once ready.
+    const isLab = /^carried (widget|job) /;
+    await page.waitForFunction(([n, re]) => (window as unknown as W).__boardCheck?.marks.some((m) => new RegExp(re).test(m.what) && m.turn === n), [labTurn, isLab.source] as const, { timeout: 90_000 });
+    const labId = (await marks()).find((m) => isLab.test(m.what) && m.turn === labTurn)!.what.split(" ")[2];
+    const ready = await carried(`widget ready ${labId}`, labAt, 60_000);
     const view = await (await page.request.get(`${base}/api/boards/${boardId()}`)).json() as { things: { id: string; item: { widget?: Spec } }[] };
     const spec = view.things.find((t) => t.id === labId)?.item.widget;
     assert(spec?.kind === "lab", `${labId} isn't a lab: ${spec?.kind}`);
