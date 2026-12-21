@@ -38,6 +38,12 @@ interface Props {
 }
 
 interface Live { store: BoardStore; voice: BoardVoice; talk: Talk }
+type Note = { text: string; href?: string };
+
+// COPY: after a widget on the board was saved to their library, or wasn't.
+const SAVED = "Saved to your library.";
+const NOT_SAVED = "That didn't save. Try it again.";
+const NOTE_MS = 6000;
 
 /**
  * Talking on the board is play mode's talking (lib/client/talk.ts), with every sentence going to the board instead of to the
@@ -66,6 +72,7 @@ function boardTalk(session: SessionStore, store: BoardStore, voice: BoardVoice):
 
 export function BoardStage({ session, open, sessionId, node, tokens, speed, voice: speaker }: Props) {
   const [live, setLive] = useState<Live | null>(null);
+  const [note, setNote] = useState<Note | null>(null);
   const [rects, setRects] = useState<Record<string, DOMRect>>({});
   const speedRef = useRef(speed);
   useEffect(() => { speedRef.current = speed; live?.voice.setSpeed(speed); }, [speed, live]);
@@ -76,7 +83,30 @@ export function BoardStage({ session, open, sessionId, node, tokens, speed, voic
     const check: Check = { marks: [], voice: () => [], sound: () => null, doing: () => "" };
     const mark = (what: string, turn: number | null) => check.marks.push({ what, turn, at: Math.round(performance.now()) });
     const voice = createBoardVoice(speedRef.current, speakerRef.current);
-    const store = createBoardStore(open.boardId, { voice, onTiming: mark });
+    // Saving a widget, his `save` or their button: once for each thing as it is, and again only once he has written it anew.
+    const saved = new Map<string, { spec: string; libraryId: string }>();
+    let noteTimer: ReturnType<typeof setTimeout> | undefined;
+    const tell = (next: Note) => {
+      clearTimeout(noteTimer);
+      setNote(next);
+      noteTimer = setTimeout(() => setNote(null), NOTE_MS);
+    };
+    const save = async (id: string) => {
+      const thing = store.getState().things.find((t) => t.id === id);
+      if (thing?.item.type !== "widget") return;
+      const spec = JSON.stringify(thing.item.widget);
+      const had = saved.get(id);
+      if (had?.spec === spec) return tell({ text: SAVED, href: `/library/${had.libraryId}` });
+      const res = await fetch("/api/library", {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ widget: thing.item.widget, boardId: open.boardId, thingId: id }),
+      }).catch(() => null);
+      const body = res?.ok ? await res.json().catch(() => null) as { id?: string } | null : null;
+      if (!body?.id) return tell({ text: NOT_SAVED });
+      saved.set(id, { spec, libraryId: body.id });
+      tell({ text: SAVED, href: `/library/${body.id}` });
+    };
+    const store = createBoardStore(open.boardId, { voice, onTiming: mark, onSave: (id) => void save(id) });
     const talk = boardTalk(session, store, voice);
     check.voice = () => voice.timings();
     check.sound = () => voice.sound();
@@ -95,6 +125,7 @@ export function BoardStage({ session, open, sessionId, node, tokens, speed, voic
     const closed = store.subscribe(() => { if (store.getState().closed) session.teach({ type: "boardClosed" }); });
     return () => {
       clearTimeout(start);
+      clearTimeout(noteTimer);
       closed();
       talk.stop();
       store.dispose();
@@ -103,10 +134,12 @@ export function BoardStage({ session, open, sessionId, node, tokens, speed, voic
   }, [session, open.boardId, open.stepId, open.lessonId, open.topic, open.say, sessionId]);
 
   if (!live) return null;
-  return <Board live={live} open={open} node={node} tokens={tokens} rects={rects} onRects={setRects} />;
+  return <Board live={live} open={open} node={node} tokens={tokens} rects={rects} onRects={setRects} note={note} />;
 }
 
-function Board({ live, open, node, tokens, rects, onRects }: { live: Live; open: OpenBoard; node: TreeNode | null; tokens: StyleTokens; rects: Record<string, DOMRect>; onRects: (r: Record<string, DOMRect>) => void }) {
+function Board({ live, open, node, tokens, rects, onRects, note }: {
+  live: Live; open: OpenBoard; node: TreeNode | null; tokens: StyleTokens; rects: Record<string, DOMRect>; onRects: (r: Record<string, DOMRect>) => void; note: Note | null;
+}) {
   const { store, voice, talk } = live;
   const loaded = useBoard(store, (s) => s.board);
   const things = useBoard(store, (s) => s.things);
@@ -179,13 +212,14 @@ function Board({ live, open, node, tokens, rects, onRects }: { live: Live; open:
           onLayout={(l: BoardLayout) => store.setLayout(l)}
           onTouch={() => store.player.hold()} />
       </div>
-      <BoardGuide store={store} voice={voice} talk={talk} rects={rects} onTyping={() => store.player.hold()} onDropped={() => store.player.goOn()} />
+      <BoardGuide store={store} voice={voice} talk={talk} rects={rects} onTyping={() => store.player.hold()} onDropped={() => store.player.goOn()} note={note} />
       {focused?.item.type === "widget" && (
-        <div className="fixed inset-0 z-[80] grid place-items-center bg-ink/30 p-10" onPointerDown={(e) => { if (e.target === e.currentTarget) store.setFocus(null); }}>
+        <div data-board-focus className="fixed inset-0 z-[80] grid place-items-center bg-ink/30 p-10" onPointerDown={(e) => { if (e.target === e.currentTarget) store.setFocus(null); }}>
           <div className="relative h-[min(80vh,760px)] w-[min(90vw,1200px)] overflow-hidden rounded-[10px] bg-card shadow-[var(--shadow-card)]">
             <IconButton icon="close" label={copy.answer.dismiss} className="absolute right-2 top-2 z-10"
               onClick={() => { store.setFocus(null); store.event({ type: "pressed", button: "focus", id: null }); }} />
-            <WidgetFrame spec={focused.item.widget} id={focused.id} tokens={tokens} interactive chrome={false} onEvent={() => {}} />
+            <WidgetFrame spec={focused.item.widget} id={focused.id} tokens={tokens} interactive chrome={false} onEvent={() => {}}
+              onSave={() => store.event({ type: "pressed", button: "save", id: focused.id })} />
           </div>
         </div>
       )}

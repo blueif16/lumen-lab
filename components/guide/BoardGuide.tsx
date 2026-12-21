@@ -42,9 +42,14 @@ interface Props {
   onTyping: () => void;
   /** They typed something and put it away without sending it. */
   onDropped: () => void;
+  /** What happened to a widget they or he saved: its words, and where it can be opened alone. */
+  note?: { text: string; href?: string } | null;
 }
 
-export function BoardGuide({ store, voice, talk, rects, onTyping, onDropped }: Props) {
+// COPY: the link after a widget was saved to their library.
+const OPEN_SAVED = "Open it";
+
+export function BoardGuide({ store, voice, talk, rects, onTyping, onDropped, note }: Props) {
   const doing = usePlayer(store, (s) => s.doing);
   const line = usePlayer(store, (s) => s.line);
   const asked = useBoard(store, (s) => s.asked);
@@ -100,6 +105,12 @@ export function BoardGuide({ store, voice, talk, rects, onTyping, onDropped }: P
               <p className="text-ink-dim">{words.doing.thinking}<Dots /></p>
             ) : null}
             {problem && <p role="alert" className="pt-1 text-sm text-failed-ink">{problem}</p>}
+            {note && (
+              <p role="status" data-board-note className="pt-1 text-sm text-ink-dim">
+                {note.text}
+                {note.href && <> <a href={note.href} target="_blank" rel="noreferrer" className="underline underline-offset-2">{OPEN_SAVED}</a></>}
+              </p>
+            )}
           </div>
           <form onSubmit={send} className="flex flex-wrap items-center gap-2">
             <input value={text} placeholder={PLACEHOLDER} aria-label={PLACEHOLDER} data-board-input

@@ -1,7 +1,7 @@
 // Drives the board in the real app, in headless Chromium, the way a student meets it in Play. Run it by hand against a dev
 // server whose data folder has the sample course:
 //   pnpm tsx tests/player/drive.ts http://localhost:3124 [courseId] [folder for screenshots]
-//   CASES=early,mid ROUNDS=3 (the defaults)
+//   CASES=early,mid ROUNDS=3 (the defaults); CASES=widget for a widget on the board
 // Each round opens a new session, lets the lesson talk, and asks him to teach it on a board:
 //   early: while the lesson's first line is asked for and not playing yet (its answer is held back for a moment here, so the
 //          moment comes every time and the line's sound arrives after the board has taken over);
@@ -9,6 +9,8 @@
 // Checks: the board opens, his voice starts and goes on past his first line, things are written, only one voice sounds at a
 // time and once the board is open it's the board's, typing stops him at once, his answer comes with `cut` and plays, and
 // Return brings the lesson back and its voice goes on.
+// widget: on an open board they ask him to quiz them. Checks: his widget is written, gets ready and is playable in its frame,
+// saving it puts it in their library and says so, and it opens alone and closes with Escape.
 //
 // The browser plays through Chromium's own pretend sound output, not this machine's. Under WSL, sound goes through WSLg's
 // PulseAudio to Windows, and that path now and then freezes every stream that is open at that moment for minutes: a page
@@ -19,7 +21,7 @@ import { mkdirSync } from "node:fs";
 import { chromium, type Page } from "playwright";
 
 const [base = "http://localhost:3124", course = "c_c78ejs2amrtx", out = "/tmp/board-player-shots"] = process.argv.slice(2);
-const CASES = (process.env.CASES ?? "early,mid").split(",") as ("early" | "mid")[];
+const CASES = (process.env.CASES ?? "early,mid").split(",") as ("early" | "mid" | "widget")[];
 const ROUNDS = Number(process.env.ROUNDS ?? 3);
 const ASK = "Teach me this on a board, step by step.";
 const HOLD_MS = 2500;
@@ -172,10 +174,71 @@ async function round(kind: "early" | "mid", n: number): Promise<string> {
   }
 }
 
+async function widgetRound(n: number): Promise<string> {
+  const browser = await chromium.launch({ args: ["--autoplay-policy=no-user-gesture-required"], env: { ...process.env, PULSE_SERVER: "unix:/nonexistent" } });
+  const page: Page = await (await browser.newContext({ viewport: { width: 1440, height: 810 } })).newPage();
+  const tag = `widget-${n}`;
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  try {
+    await page.addInitScript({ content: WATCH });
+    const session = await (await page.request.post(`${base}/api/sessions`, { data: { courseId: course } })).json() as { id: string };
+    await page.goto(`${base}/learn/${session.id}`);
+    await page.waitForSelector("[data-says]", { timeout: 120_000 });
+    await page.keyboard.press("/");
+    await page.waitForSelector("textarea", { timeout: 5000 });
+    await page.keyboard.insertText(ASK);
+    await page.keyboard.press("Enter");
+    await page.waitForSelector("[data-board-stage]", { timeout: 30_000 });
+    await page.waitForFunction(() => (window as unknown as W).__boardCheck?.voice().some((v) => v.started), null, { timeout: 30_000 });
+
+    /* they ask for a quiz: his widget is written, gets ready, and can be played */
+    await page.click("[data-board-input]");
+    await page.keyboard.insertText("Quiz me on this, with a few questions I can answer here.");
+    const sentAt = await page.evaluate(() => performance.now());
+    await page.keyboard.press("Enter");
+    const mark = (what: string) => page.evaluate((w) => (window as unknown as W).__boardCheck?.marks.find((m) => m.what.startsWith(w))?.at ?? null, what);
+    await page.waitForFunction(() => (window as unknown as W).__boardCheck?.marks.some((m) => m.what.startsWith("item widget")), null, { timeout: 60_000 });
+    const arrived = await mark("item widget");
+    await page.waitForFunction(() => (window as unknown as W).__boardCheck?.marks.some((m) => m.what.startsWith("carried widget")), null, { timeout: 60_000 });
+    const carried = await mark("carried widget");
+    await page.waitForFunction(() => (window as unknown as W).__boardCheck?.marks.some((m) => /^widget (ready|failed)/.test(m.what)), null, { timeout: 30_000 });
+    const ready = await mark("widget ready");
+    assert(ready !== null, `the widget failed: ${await mark("widget failed")}`);
+    await page.waitForTimeout(800);
+    await page.screenshot({ path: `${out}/${tag}-ready.png` });
+    const frame = page.locator(".bd-frame:not([data-hidden]) iframe").first();
+    assert(await frame.isVisible(), "no widget frame to be seen");
+    const box = (await frame.boundingBox())!;
+
+    /* saving it: in their library, and the board says so */
+    await page.getByRole("button", { name: "Save to my library" }).first().click();
+    await page.waitForSelector("[data-board-note] a", { timeout: 10_000 });
+    const href = await page.getAttribute("[data-board-note] a", "href");
+    const library = await (await page.request.get(`${base}/api/library`)).json() as { widgets: { id: string }[] };
+    assert(href && library.widgets.some((w) => href.endsWith(w.id)), "the saved widget isn't in their library");
+
+    /* opening it alone, and Escape closes it */
+    await page.getByRole("button", { name: "Open alone" }).first().click();
+    await page.waitForSelector("[data-board-focus] iframe", { timeout: 5000 });
+    await page.waitForTimeout(1200);
+    await page.screenshot({ path: `${out}/${tag}-alone.png` });
+    await page.keyboard.press("Escape");
+    await page.waitForSelector("[data-board-focus]", { state: "detached", timeout: 5000 });
+    assert.equal(errors.length, 0, `page errors: ${errors.join(" | ")}`);
+    return `ok  ${tag}: from sending: widget item ${ms(arrived, sentAt)} ms, carried (his voice reached it) ${ms(carried, sentAt)}, ready ${ms(ready, sentAt)}; frame ${Math.round(box.width)}x${Math.round(box.height)} px; saved as ${href}`;
+  } catch (e) {
+    await page.screenshot({ path: `${out}/${tag}-failed.png` }).catch(() => {});
+    return `FAIL ${tag}: ${e instanceof Error ? e.message.split("\n")[0] : String(e)}`;
+  } finally {
+    await browser.close();
+  }
+}
+
 let failed = 0;
 for (const kind of CASES) {
   for (let n = 1; n <= ROUNDS; n++) {
-    const line = await round(kind, n);
+    const line = kind === "widget" ? await widgetRound(n) : await round(kind, n);
     console.log(line);
     if (line.startsWith("FAIL")) failed++;
   }
