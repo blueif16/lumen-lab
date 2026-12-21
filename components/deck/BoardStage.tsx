@@ -1,0 +1,235 @@
+"use client";
+// A board on the page (docs/design/board.md, "Opening and closing"): opened by a step with the act `board`, over the whole
+// lesson or beside the slide it came from. It sends the first turn at once with the topic, says the step's sentence while
+// that turn is being written, and plays his turns with his voice. Return, his or the button, closes it, and the lesson goes on
+// where it stopped (lib/lesson/loop.ts, "boardClosed").
+import { useEffect, useMemo, useRef, useState } from "react";
+import { BoardView } from "@/components/board/BoardView";
+import { SlideFrame } from "@/components/frame/SlideFrame";
+import { BoardGuide } from "@/components/guide/BoardGuide";
+import { createBoardVoice, type BoardVoice } from "@/components/guide/board-voice";
+import { WidgetFrame } from "@/components/widget/WidgetFrame";
+import { createBoardStore, useBoard, type BoardStore } from "@/lib/client/board-store";
+import type { Line } from "@/lib/client/board-player";
+import type { SessionStore } from "@/lib/client/session-store";
+import { createTalk, type Talk, type TalkStore } from "@/lib/client/talk";
+import { copy } from "@/lib/copy";
+import { initialLoop, type OpenBoard } from "@/lib/lesson/loop";
+import type { Board, BoardEvent, BoardLayout } from "@/lib/board/types";
+import type { StyleTokens, TreeNode } from "@/lib/types";
+import type { VoiceId } from "@/lib/voices";
+import { isPressed, isTyping } from "./keys";
+import { IconButton } from "./ui";
+
+/** What the checks in the browser read: when each part of a turn came, in performance.now() of the page. */
+interface Check { marks: { what: string; turn: number | null; at: number }[]; voice: () => ReturnType<BoardVoice["timings"]>; sound: () => ReturnType<BoardVoice["sound"]>; doing: () => string }
+declare global { interface Window { __boardCheck?: Check } }
+
+interface Props {
+  session: SessionStore;
+  open: OpenBoard;
+  sessionId: string;
+  /** The slide it was opened from, beside the board in the half layout. */
+  node: TreeNode | null;
+  tokens: StyleTokens;
+  /** How fast he talks, and in whose voice, as in Play. */
+  speed: number;
+  voice: VoiceId;
+}
+
+interface Live { store: BoardStore; voice: BoardVoice; talk: Talk }
+type Note = { text: string; href?: string };
+
+// COPY: after a widget on the board was saved to their library, or wasn't.
+const SAVED = "Saved to your library.";
+const NOT_SAVED = "That didn't save. Try it again.";
+const NOTE_MS = 6000;
+
+/**
+ * Talking on the board is play mode's talking (lib/client/talk.ts), with every sentence going to the board instead of to the
+ * slide. What it would do to the lesson does nothing here: the lesson waits under the board.
+ */
+function boardTalk(session: SessionStore, store: BoardStore, voice: BoardVoice): Talk {
+  const talkStore: TalkStore = {
+    getState: () => ({ ...session.getState(), loop: { ...initialLoop, teaching: true }, popover: null, pen: null, asks: [], news: [] }),
+    subscribe: session.subscribe,
+    dispatch: () => {},
+    // Their first word stops him. "Next" and "go on" let him go on.
+    teach: (what) => {
+      if (what.type === "touched") store.player.hold();
+      else if (what.type === "next" || (what.type === "hold" && !what.on)) store.player.goOn();
+    },
+    ask: (event) => {
+      store.send({ source: "voice", text: event.question });
+      return `board-${Date.now()}`;
+    },
+    pick: () => {},
+    frame: () => null,
+    look: async () => ({}),
+  };
+  return createTalk(talkStore, undefined, () => voice.saying());
+}
+
+export function BoardStage({ session, open, sessionId, node, tokens, speed, voice: speaker }: Props) {
+  const [live, setLive] = useState<Live | null>(null);
+  const [note, setNote] = useState<Note | null>(null);
+  const [rects, setRects] = useState<Record<string, DOMRect>>({});
+  const speedRef = useRef(speed);
+  useEffect(() => { speedRef.current = speed; live?.voice.setSpeed(speed); }, [speed, live]);
+  const speakerRef = useRef(speaker);
+  useEffect(() => { speakerRef.current = speaker; live?.voice.setVoice(speaker); }, [speaker, live]);
+
+  useEffect(() => {
+    const check: Check = { marks: [], voice: () => [], sound: () => null, doing: () => "" };
+    const mark = (what: string, turn: number | null) => check.marks.push({ what, turn, at: Math.round(performance.now()) });
+    const voice = createBoardVoice(speedRef.current, speakerRef.current);
+    // Saving a widget, his `save` or their button: once for each thing as it is, and again only once he has written it anew.
+    const saved = new Map<string, { spec: string; libraryId: string }>();
+    let noteTimer: ReturnType<typeof setTimeout> | undefined;
+    const tell = (next: Note) => {
+      clearTimeout(noteTimer);
+      setNote(next);
+      noteTimer = setTimeout(() => setNote(null), NOTE_MS);
+    };
+    const save = async (id: string) => {
+      const thing = store.getState().things.find((t) => t.id === id);
+      if (thing?.item.type !== "widget") return;
+      const spec = JSON.stringify(thing.item.widget);
+      const had = saved.get(id);
+      if (had?.spec === spec) return tell({ text: SAVED, href: `/library/${had.libraryId}` });
+      const res = await fetch("/api/library", {
+        method: "POST", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ widget: thing.item.widget, boardId: open.boardId, thingId: id }),
+      }).catch(() => null);
+      const body = res?.ok ? await res.json().catch(() => null) as { id?: string } | null : null;
+      if (!body?.id) return tell({ text: NOT_SAVED });
+      saved.set(id, { spec, libraryId: body.id });
+      tell({ text: SAVED, href: `/library/${body.id}` });
+    };
+    const store = createBoardStore(open.boardId, { voice, onTiming: mark, onSave: (id) => void save(id) });
+    const talk = boardTalk(session, store, voice);
+    check.voice = () => voice.timings();
+    check.sound = () => voice.sound();
+    check.doing = () => JSON.stringify(store.player.getState());
+    window.__boardCheck = check;
+    setLive({ store, voice, talk });
+    const intro: Line = {
+      key: `step ${open.lessonId} ${open.stepId}`, sayId: null, text: open.say, at: null, face: "attentive",
+      source: { session: sessionId, lessonId: open.lessonId, stepId: open.stepId },
+    };
+    // After a moment, so a mount that React undoes at once (Strict Mode) sends nothing.
+    const start = setTimeout(() => {
+      mark("opened", null);
+      store.open(open.topic, intro);
+    }, 0);
+    const closed = store.subscribe(() => { if (store.getState().closed) session.teach({ type: "boardClosed" }); });
+    return () => {
+      clearTimeout(start);
+      clearTimeout(noteTimer);
+      closed();
+      talk.stop();
+      store.dispose();
+      voice.dispose();
+    };
+  }, [session, open.boardId, open.stepId, open.lessonId, open.topic, open.say, sessionId]);
+
+  if (!live) return null;
+  return <Board live={live} open={open} node={node} tokens={tokens} rects={rects} onRects={setRects} note={note} />;
+}
+
+function Board({ live, open, node, tokens, rects, onRects, note }: {
+  live: Live; open: OpenBoard; node: TreeNode | null; tokens: StyleTokens; rects: Record<string, DOMRect>; onRects: (r: Record<string, DOMRect>) => void; note: Note | null;
+}) {
+  const { store, voice, talk } = live;
+  const loaded = useBoard(store, (s) => s.board);
+  const things = useBoard(store, (s) => s.things);
+  const layout = useBoard(store, (s) => s.layout);
+  const focus = useBoard(store, (s) => s.focus);
+  const line = useSyncPlayerLine(store);
+  // Until the board has come from the server, it is what the step said it would be.
+  const board: Board = useMemo(() => loaded ?? {
+    id: open.boardId, sessionId: "", nodeId: open.nodeId, title: open.topic, layout: open.layout, turns: 0, createdAt: 0, updatedAt: 0,
+  }, [loaded, open]);
+  const focused = focus ? things.find((t) => t.id === focus && t.item.type === "widget") : undefined;
+
+  /* keys: V to talk and Space to pause, as in Play. The lesson's own keys wait under the board. */
+  useEffect(() => {
+    const down = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
+      if (isTyping(e.target)) return;
+      const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+      if (key === "v") {
+        e.preventDefault();
+        if (!e.repeat) {
+          if (!talk.getState().on) store.player.hold();
+          talk.down();
+        }
+      } else if (key === " " && !isPressed(e.target)) {
+        e.preventDefault();
+        const { doing } = store.player.getState();
+        if (doing === "held") store.player.goOn();
+        else store.player.hold();
+      } else if (key === "Escape" && store.getState().focus) {
+        store.setFocus(null);
+        store.event({ type: "pressed", button: "focus", id: null });
+      }
+    };
+    const up = (e: KeyboardEvent) => { if (e.key.toLowerCase() === "v") talk.up(); };
+    window.addEventListener("keydown", down);
+    window.addEventListener("keyup", up);
+    return () => {
+      window.removeEventListener("keydown", down);
+      window.removeEventListener("keyup", up);
+    };
+  }, [store, talk]);
+
+  // V let go with nothing said: he goes on, as in Play.
+  useEffect(() => {
+    let was = talk.getState();
+    let sent = store.getState().asked;
+    return talk.subscribe(() => {
+      const now = talk.getState();
+      const asked = store.getState().asked;
+      if (was.on && !now.on && !now.words && asked === sent && store.player.getState().doing === "held") store.player.goOn();
+      if (now.on && !was.on) sent = asked;
+      was = now;
+    });
+  }, [store, talk]);
+
+  const onEvent = (e: BoardEvent) => {
+    if (e.type === "widget") window.__boardCheck?.marks.push({ what: `widget ${e.state} ${e.id}`, turn: null, at: Math.round(performance.now()) });
+    store.event(e);
+  };
+  const at = line.speaking ? line.at : null;
+
+  return (
+    <div data-board-stage className="fixed inset-0 z-[60] flex flex-col bg-ground">
+      <div className="min-h-0 flex-1">
+        <BoardView board={board} things={things} layout={layout} tokens={tokens} speaking={at} pointing={at}
+          slide={node && <SlideFrame html={node.html} source={node.kind === "trunk" ? "upload" : "generated"} tokens={tokens} title={node.title} interactive={false} />}
+          onEvent={onEvent} onRects={onRects}
+          onReturn={() => store.close()}
+          onLayout={(l: BoardLayout) => store.setLayout(l)}
+          onTouch={() => store.player.hold()} />
+      </div>
+      <BoardGuide store={store} voice={voice} talk={talk} rects={rects} onTyping={() => store.player.hold()} onDropped={() => store.player.goOn()} note={note} />
+      {focused?.item.type === "widget" && (
+        <div data-board-focus className="fixed inset-0 z-[80] grid place-items-center bg-ink/30 p-10" onPointerDown={(e) => { if (e.target === e.currentTarget) store.setFocus(null); }}>
+          <div className="relative h-[min(80vh,760px)] w-[min(90vw,1200px)] overflow-hidden rounded-[10px] bg-card shadow-[var(--shadow-card)]">
+            <IconButton icon="close" label={copy.answer.dismiss} className="absolute right-2 top-2 z-10"
+              onClick={() => { store.setFocus(null); store.event({ type: "pressed", button: "focus", id: null }); }} />
+            <WidgetFrame spec={focused.item.widget} id={focused.id} tokens={tokens} interactive chrome={false} onEvent={() => {}}
+              onSave={() => store.event({ type: "pressed", button: "save", id: focused.id })} />
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** The thing the line he's saying is about, while he's saying it. */
+function useSyncPlayerLine(store: BoardStore): { at: string | null; speaking: boolean } {
+  const [state, setState] = useState(() => store.player.getState());
+  useEffect(() => store.player.subscribe(() => setState(store.player.getState())), [store]);
+  return { at: state.line?.at ?? null, speaking: state.doing === "saying" };
+}

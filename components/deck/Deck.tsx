@@ -19,6 +19,7 @@ import { copy } from "@/lib/copy";
 import { currentStep, isLeading, tapMeans } from "@/lib/lesson/loop";
 import type { BBox, FrameSelection, FrameTap, Selection } from "@/lib/types";
 import { AnswerCard, tryAgain } from "./AnswerCard";
+import { BoardStage } from "./BoardStage";
 import { Answers } from "./Answers";
 import { Banner } from "./Banner";
 import { ChatPanel } from "./ChatPanel";
@@ -102,6 +103,9 @@ function Study({ store }: { store: SessionStore }) {
   }, [store, changePlay]);
   const [talk] = useState(() => createTalk(store, undefined, () => speech.saying()));
   useEffect(() => () => talk.stop(), [talk]);
+  /** A board he opened. The lesson waits under it, and the board has its own keys and its own listening. */
+  const board = useStore(store, (s) => s.loop.board);
+  useEffect(() => { if (board) talk.stop(); }, [board, talk]);
   const info = useStore(store, (s) => s.info)!;
   const saved = useStore(store, (s) => s.nodes);
   const checking = useStore(store, (s) => s.checking);
@@ -195,6 +199,8 @@ function Study({ store }: { store: SessionStore }) {
   /** The one handler. Keys pressed inside a slide arrive here too, through SlideFrame. */
   const onKey = useCallback((key: string, repeat: boolean) => {
     const { loop } = store.getState();
+    // A slide under the board may still have the keyboard: the board's keys are its own.
+    if (loop.board) return false;
     const command = commandFor(key, isLeading(loop), loop.play);
     if (command && (!repeat || canRepeat(command))) run(command);
     return command !== null;
@@ -202,19 +208,20 @@ function Study({ store }: { store: SessionStore }) {
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (store.getState().loop.board) return;
       if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
       if (isTyping(e.target) && e.key !== "Escape") return;
       if (e.key === " " && isPressed(e.target)) return;
       if (onKey(e.key, e.repeat)) e.preventDefault();
     };
-    const onKeyUp = (e: KeyboardEvent) => { if (e.key.toLowerCase() === "v") talk.up(); };
+    const onKeyUp = (e: KeyboardEvent) => { if (e.key.toLowerCase() === "v" && !store.getState().loop.board) talk.up(); };
     window.addEventListener("keydown", onKeyDown);
     window.addEventListener("keyup", onKeyUp);
     return () => {
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("keyup", onKeyUp);
     };
-  }, [onKey, talk]);
+  }, [store, onKey, talk]);
 
   /** A tap on the slide, while the companion teaches. */
   const onTap = useCallback(({ selection, n }: FrameTap) => {
@@ -337,6 +344,11 @@ function Study({ store }: { store: SessionStore }) {
             onSend={(question) => ask(WHOLE_SLIDE, "chat", null, question)} />
         )}
       </div>
+
+      {board && (
+        <BoardStage key={`${board.boardId} ${board.stepId}`} session={store} open={board} sessionId={info.id}
+          node={nodes.find((n) => n.id === board.nodeId) ?? null} tokens={info.tokens} speed={SPEED[play.speed]} voice={play.voice} />
+      )}
 
       <Toolbar run={run} teaching={teaching} playing={playing} onPlay={playOrPause}
         canPrevious={!!(teaching ? slideBefore : prevId)(nodes, current.id)} canNext={!!(teaching ? slideAfter : nextId)(nodes, current.id)} canAsk={ready}

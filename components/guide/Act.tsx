@@ -12,6 +12,8 @@ import { words } from "./words";
 const button = "min-h-9 max-w-full cursor-pointer rounded-md px-3 py-1.5 text-left font-medium leading-snug [overflow-wrap:anywhere]";
 
 const said = "flex flex-wrap items-center gap-x-1.5 text-[0.9em] text-ink-dim";
+// COPY: in the chat, a step that opened a board.
+const onBoard = (topic: string) => `On a board: ${topic}`;
 
 interface Props {
   act: StepAct;
@@ -90,5 +92,8 @@ export function Act({ act, nodes, picked, onChoose, onOffer, onOpen, onGo, onRet
     // The box to type in is the same one as always, so it belongs to the bubble.
     case "reply":
       return null;
+    // The board itself opens over the lesson (BoardStage). Read later, the chat says what it was for.
+    case "board":
+      return isPast ? <p className={said}><Icon name="window" size={16} />{onBoard(act.topic)}</p> : null;
   }
 }
