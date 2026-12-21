@@ -7,7 +7,7 @@
 .front .f-stage, .front [data-front="choices"] { font-family: var(--font-front), var(--font-sans); }
 /* The first view is one screen tall and ends with the two buttons; the sections start below it. */
 .front .f-stage { position: relative; min-height: 100svh; display: flex; flex-direction: column; }
-.front .f-first { flex: 1; display: flex; flex-direction: column; justify-content: center; padding-bottom: clamp(1.5rem, 4vh, 2.5rem); }
+.front .f-first { flex: 1; display: flex; flex-direction: column; justify-content: center; padding-bottom: clamp(4.5rem, 10vh, 7rem); }
 
 /* ---------- the name, with him as the logo ---------- */
 
@@ -25,7 +25,7 @@
 
 /* ---------- the demo, in a soft glow of our colours ---------- */
 
-.front .f-demo { position: relative; isolation: isolate; width: min(100%, 58rem, calc((100svh - 22rem) * 16 / 9.6 + 18px)); margin-inline: auto; }
+.front .f-demo { position: relative; isolation: isolate; width: min(100%, 58rem, calc((100svh - 26rem) * 16 / 9.6 + 18px)); margin-inline: auto; }
 .front .f-glow {
   position: absolute; inset: -6% -3% -4%; z-index: -1; pointer-events: none;
   background:
