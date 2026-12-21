@@ -5,8 +5,15 @@ import { ImageError, imageDeps } from "./service";
 import type { Credit } from "./schema";
 
 const API = "https://commons.wikimedia.org/w/api.php";
-/** Wikimedia asks for a User-Agent that says who we are; the course maps use the same one (lib/roadmap/material.ts). */
-const AGENT = process.env.WIKIPEDIA_USER_AGENT || "course-map-builder/0.1";
+/** Wikimedia asks for a User-Agent that says who we are; the owner can add a contact with WIKIPEDIA_USER_AGENT, as for the maps. */
+const AGENT = process.env.WIKIPEDIA_USER_AGENT || "LearnEase/0.1 (pictures for lessons, from Wikimedia Commons)";
+/**
+ * Commons' answers that mean "later". Measured Dec 20 from this machine: about half of all searches, one at a time and three
+ * seconds apart, came back "cirrussearch-too-busy-error", with either User-Agent, so a search is tried a few times.
+ */
+const BUSY = /too-busy|ratelimited|maxlag/;
+const TRIES = 5;
+const WAITS_MS = [1_500, 3_000, 5_000, 6_000];
 const PICTURE_HOSTS = new Set(["upload.wikimedia.org", "thumb.wikimedia.org"]);
 /** How many files a search looks at. */
 const RESULTS = 20;
@@ -64,7 +71,10 @@ type Judged = Candidate & { url?: string; credit?: Credit };
 export interface Found { bytes: Buffer; credit: Credit; candidates: Candidate[] }
 
 const metaOf = (m: Record<string, Meta> | undefined, k: string) => (typeof m?.[k]?.value === "string" ? (m[k].value as string) : "");
-const words = (s: string) => s.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 1);
+/** Words that say nothing about what a picture shows. */
+const FILLER = new Set(["the", "of", "in", "on", "at", "an", "and", "or", "with", "from", "to", "for", "by", "its", "as"]);
+const words = (s: string) => s.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().split(/[^\p{L}\p{N}]+/u)
+  .filter((w) => w.length > 1 && !FILLER.has(w));
 
 /** How well a file matches the search: its name counts most, then its description, then Commons' own order. */
 function scoreOf(query: string, file: string, description: string, rank: number): number {
@@ -141,12 +151,32 @@ export class SearchError extends ImageError {
   }
 }
 
+interface SearchAnswer { query?: { pages?: CommonsPage[] }; error?: { code?: string; info?: string } }
+
+/** The search's answer. An error from the API is an error, never "nothing found"; a busy search is tried again. */
+async function search(query: string): Promise<SearchAnswer> {
+  let last = "";
+  for (let i = 0; i < TRIES; i++) {
+    if (i) await imageDeps.sleep(WAITS_MS[i - 1] + Math.floor(Math.random() * 500));
+    const res = await get(searchUrl(query), "application/json");
+    if (res.status === 429 || res.status === 503) {
+      last = `HTTP ${res.status}`;
+      await res.body?.cancel().catch(() => {});
+      continue;
+    }
+    if (!res.ok) throw new ImageError("fetch", `Wikimedia Commons answered ${res.status}.`);
+    const body = (await res.json()) as SearchAnswer;
+    if (!body.error) return body;
+    last = body.error.code ?? "error";
+    if (!BUSY.test(last)) throw new ImageError("fetch", `Wikimedia Commons' search failed: ${last}.`);
+  }
+  throw new ImageError("fetch", `Wikimedia Commons' search is busy (${last}); try again in a moment.`);
+}
+
 /** Searches Commons and downloads the best openly licensed picture. */
 export async function findOnCommons(query: string, onStage?: (stage: "searching" | "downloading") => void): Promise<Found> {
   onStage?.("searching");
-  const res = await get(searchUrl(query), "application/json");
-  if (!res.ok) throw new ImageError("fetch", `Wikimedia Commons answered ${res.status}.`);
-  const body = (await res.json()) as { query?: { pages?: CommonsPage[] } };
+  const body = await search(query);
   const ranked = judge(query, body.query?.pages ?? []);
   const candidates = ranked.map(strip);
   const kept = ranked.filter((c): c is Judged & { url: string; credit: Credit } => c.kept && !!c.url && !!c.credit);
