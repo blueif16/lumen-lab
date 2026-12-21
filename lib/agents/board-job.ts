@@ -17,7 +17,7 @@ import { appendLog, jobDoneLine, jobFailedLine, notMadeLine, readLog, repairFail
 import { failWidget, getBoard, isActive, jobLeases, jobOn, progressOf, putWidget, thingOn, type JobRow } from "../board/store";
 import { widgetSpecSchema, type JobProgress, type JobStreamEvent, type WidgetKind, type WidgetSpec } from "../board/types";
 import { boardJobs, db } from "../db";
-import { locked } from "../db/shared";
+import { dropLease, isLeased, locked, takeLease } from "../db/shared";
 import { callModel } from "../fireworks";
 import { isRunning, launch } from "../jobs/run";
 import { oneLine } from "../prompts/build";
@@ -26,7 +26,7 @@ import { affinityKey, getSession, HttpError, systemFor, type SessionRow } from "
 import { assetListMd, checkWidget, LAB_3D_MD } from "../widgets";
 import { listAssets } from "../assets/store";
 import { marksAsked, shapeOnly, timing } from "./board";
-import { boardJobRun } from "./board-job-flow";
+import { boardJobRun, pictureRun } from "./board-job-flow";
 import { inOrder } from "./context";
 import { JsonStream } from "./json-stream";
 import { runImageJob } from "../images/job";
@@ -156,14 +156,30 @@ export async function finishWidget(id: string, spec: WidgetSpec, ctx: { sessionI
 export const finishing = { widget: finishWidget, image: runImageJob };
 
 /**
- * A widget he wrote himself has no thread: making it is finishing it, which only a picture needs. It keeps no state of its
- * own: a page that asks again while a picture is being made gets the same one (lib/images makes it once).
+ * A widget he wrote himself has no thread: making it is finishing it, which only a picture needs. A picture is made in a run
+ * of its own (pictureRun in ./board-job-flow.ts), which holds a lease on the widget while it works, so a page that asks again
+ * meanwhile follows that run instead of starting another (and lib/images makes the same picture once anyway). Any other
+ * widget is finished here, at once.
  */
 async function makeOwn(boardId: string, id: string, emit: Emit) {
   const board = await getBoard(boardId);
   const thing = await thingOn(boardId, id);
   if (thing?.item.type !== "widget") return;
   const spec = thing.item.widget;
+  if (needsImage(spec)) {
+    emit({ type: "progress", id, job: { state: "writing", stage: "drawing", attempts: 1 }, title: spec.title });
+    const holder = newRunner();
+    if (await takeLease(pictureKey(boardId, id), PICTURE_LEASE_MS, holder)) {
+      try {
+        await launch(pictureRun, [boardId, id, holder]);
+      } catch (e) {
+        console.error(`board ${boardId} picture ${id}: its run couldn't be started`, e);
+        await dropLease(pictureKey(boardId, id), holder);
+        return end(emit, id, { type: "failed", id, error: JOB_FAILED });
+      }
+    }
+    return followPicture(boardId, id, emit);
+  }
   let widget: WidgetSpec;
   try {
     widget = await finishing.widget(id, spec, { sessionId: board.sessionId, boardId }, () =>
@@ -173,14 +189,78 @@ async function makeOwn(boardId: string, id: string, emit: Emit) {
     const why = oneLine((e as Error).message || String(e), 200);
     await failWidget(boardId, id, why);
     await appendLog(boardId, notMadeLine(id, why));
-    emit({ type: "failed", id, error: why });
-    emit({ type: "done", id });
-    return;
+    return end(emit, id, { type: "failed", id, error: why });
   }
   if (widget !== spec && !(await putWidget(boardId, id, widget))) {
     emit({ type: "failed", id, error: `${id} is no longer on the board` });
   } else emit({ type: "widget", id, widget });
   emit({ type: "done", id });
+}
+
+/** The lease a picture's run holds on its widget, renewed while it works: a run that died lets go within PICTURE_LEASE_MS. */
+const pictureKey = (boardId: string, id: string) => `picture:${boardId}/${id}`;
+const PICTURE_LEASE_MS = 60_000;
+
+/**
+ * Follows a picture's widget until it has its picture or failed. Nobody holding the lease while it has neither: its run is
+ * over without a result (it died between steps and never came back), and the widget fails as one that couldn't be made.
+ */
+async function followPicture(boardId: string, id: string, emit: Emit, until = Date.now() + jobTiming.followMs) {
+  for (;;) {
+    const working = await isLeased(pictureKey(boardId, id));
+    const thing = await thingOn(boardId, id);
+    if (thing?.item.type !== "widget") return end(emit, id, { type: "failed", id, error: goneLine(id) });
+    if (thing.status === "failed") return end(emit, id, { type: "failed", id, error: thing.error ?? JOB_FAILED });
+    if (!needsImage(thing.item.widget)) return end(emit, id, { type: "widget", id, widget: thing.item.widget });
+    if (!working) {
+      console.error(`board ${boardId} picture ${id}: its run is over, and the picture wasn't made`);
+      await failWidget(boardId, id, JOB_FAILED);
+      await appendLog(boardId, notMadeLine(id, STOPPED));
+      return end(emit, id, { type: "failed", id, error: JOB_FAILED });
+    }
+    if (Date.now() > until) return;
+    await sleep(jobTiming.pollMs);
+  }
+}
+
+/**
+ * The step of a picture's run: the picture is made (or found on the web) and put on the board, or the widget fails with
+ * the line he is told. Tried again after a crash it picks up the picture's task where it was (lib/images/resolve.ts).
+ */
+export async function makePicture(boardId: string, id: string, holder: string): Promise<void> {
+  const key = pictureKey(boardId, id);
+  const renew = setInterval(() => takeLease(key, PICTURE_LEASE_MS, holder).catch((e: unknown) => console.error(`[lease] ${key}:`, e)), PICTURE_LEASE_MS / 4);
+  renew.unref?.();
+  try {
+    await takeLease(key, PICTURE_LEASE_MS, holder);
+    const thing = await thingOn(boardId, id);
+    if (thing?.item.type !== "widget" || !needsImage(thing.item.widget)) return;
+    const { sessionId } = await getBoard(boardId);
+    let widget: WidgetSpec;
+    try {
+      widget = await finishing.widget(id, thing.item.widget, { sessionId, boardId }, () => {});
+    } catch (e) {
+      const why = oneLine((e as Error).message || String(e), 200);
+      await failWidget(boardId, id, why);
+      await appendLog(boardId, notMadeLine(id, why));
+      return;
+    }
+    await putWidget(boardId, id, widget);
+  } finally {
+    clearInterval(renew);
+    await dropLease(key, holder);
+  }
+}
+
+/** A picture's run broke down for good: the widget says so, and so does his log. */
+export async function failPicture(boardId: string, id: string, holder: string, reason: string): Promise<void> {
+  console.error(`board ${boardId} picture ${id}: its run stopped: ${reason}`);
+  const thing = await thingOn(boardId, id);
+  if (thing?.item.type === "widget" && thing.status !== "failed" && needsImage(thing.item.widget)) {
+    await failWidget(boardId, id, JOB_FAILED);
+    await appendLog(boardId, notMadeLine(id, STOPPED));
+  }
+  await dropLease(pictureKey(boardId, id), holder);
 }
 
 /* ---------- the page's request: take the job, start its run, follow it ---------- */

@@ -16,9 +16,13 @@ export const IMAGE_MODEL = process.env.IMAGE_MODEL || "gpt-image-2.6";
 const RETRY = new Set([408, 429, 466, 488, 500, 502, 503, 504]);
 const DONE = new Set(["completed", "failed", "cancelled"]);
 const ATTEMPTS = 4;
-/** One request waits for the picture. Jobs have a function's 300 s, so the whole thing gives up before that. */
+/**
+ * One request waits for the picture. A picture is made in a Workflow step (lib/agents/board-job-flow.ts), whose function has
+ * 300 s: the whole thing gives up after DEADLINE_MS, which leaves time to download and store it. A step tried again after
+ * that picks up the same task by its request id (lib/images/resolve.ts) and waits for it once more.
+ */
 const POST_TIMEOUT_MS = 200_000;
-export const DEADLINE_MS = 280_000;
+export const DEADLINE_MS = 200_000;
 const POLL_MS = 3_000;
 const DOWNLOAD_TIMEOUT_MS = 60_000;
 /** A picture larger than this is not one we asked for. */

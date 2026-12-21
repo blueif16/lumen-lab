@@ -6,7 +6,7 @@
 // A typical job is one step (writeRound: a place among the board's jobs, the call, its checks, the widget on the board), so
 // 6 Workflow events: 3 for the run, 3 for the step. A widget that fails its check is written once more (+3), one with a
 // picture to make is finished in a step of its own (+3), and a retry after a crash adds 1.
-import { failRun, finishRound, writeRound, type JobRef, type RoundNext, type RunAsk } from "./board-job";
+import { failPicture, failRun, finishRound, makePicture, writeRound, type JobRef, type RoundNext, type RunAsk } from "./board-job";
 
 /** The turns a run may wait for a place among the board's jobs (each up to jobTiming.placeMs) before it gives up. */
 const PLACE_TURNS = 6;
@@ -43,4 +43,28 @@ finish.maxRetries = 1;
 async function fail(r: JobRef, reason: string): Promise<void> {
   "use step";
   await failRun(r, reason);
+}
+
+/**
+ * A picture he put up himself (an image widget with no picture yet): one step makes it, with one image-API call, and stores
+ * it (lib/images), then puts it on the board. 6 events. A picture in a job's widget is made in that job's run (finish).
+ */
+export async function pictureRun(boardId: string, id: string, holder: string) {
+  "use workflow";
+  try {
+    await picture(boardId, id, holder);
+  } catch (e) {
+    await pictureFailed(boardId, id, holder, e instanceof Error ? e.message : String(e));
+  }
+}
+
+async function picture(boardId: string, id: string, holder: string): Promise<void> {
+  "use step";
+  await makePicture(boardId, id, holder);
+}
+picture.maxRetries = 2;
+
+async function pictureFailed(boardId: string, id: string, holder: string, reason: string): Promise<void> {
+  "use step";
+  await failPicture(boardId, id, holder, reason);
 }

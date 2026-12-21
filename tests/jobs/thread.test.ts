@@ -36,6 +36,7 @@ const { db, boardJobs } = await import("../../lib/db");
 const { startTurn, BOARD_SCHEMA } = await import("../../lib/agents/board");
 const { finishing, finishWidget, startJob, jobSchema, jobTiming, writeRound, JOB_FAILED, NO_JOB, NOT_A_JOB, NOTHING_TO_REPAIR } = await import("../../lib/agents/board-job");
 const { runsSettled } = await import("../../lib/jobs/run");
+const { takeLease } = await import("../../lib/db/shared");
 const { runImageJob } = await import("../../lib/images/job");
 const { boardSystem, getBoardMd } = await import("../../lib/prompts/board");
 const { BOARD_ITEMS } = await import("../../lib/board/types");
@@ -339,6 +340,34 @@ describe("a picture", () => {
     expect(seen.slice(-2)).toEqual([{ type: "failed", id: "img1", error: 'No picture on the web matched "Marie Curie portrait".' }, { type: "done", id: "img1" }]);
     expect(await readLog(boardId)).toMatch(/- img1 couldn't be made: No picture on the web matched "Marie Curie portrait"\.\n$/);
     expect(await store.thingOn(boardId, "img1")).toMatchObject({ status: "failed" });
+  });
+
+  it("is made by one run: a page that asks while it's being made follows that run", async () => {
+    const held = gate();
+    finishing.image = async (id, _spec, _ctx, send) => {
+      asked.push(id);
+      await held.opened;
+      send({ type: "widget", id, widget: made as never });
+      return made as never;
+    };
+    const first = runJob("img1", {});
+    await until(() => asked.length === 1);
+    const second = runJob("img1", {});
+    held.open();
+    expect((await second).slice(-2)).toEqual([{ type: "widget", id: "img1", widget: made }, { type: "done", id: "img1" }]);
+    expect((await first).slice(-2)).toEqual([{ type: "widget", id: "img1", widget: made }, { type: "done", id: "img1" }]);
+    expect(asked).toEqual(["img1"]);
+  });
+
+  it("whose run is over without the picture fails as one that couldn't be made", async () => {
+    silent();
+    // Another run holds the picture, and stops renewing its lease before it is made.
+    await takeLease(`picture:${boardId}/img1`, 30, "dead");
+    const seen = await runJob("img1", {});
+    expect(seen.slice(-2)).toEqual([{ type: "failed", id: "img1", error: JOB_FAILED }, { type: "done", id: "img1" }]);
+    expect(asked).toEqual([]);
+    expect(await store.thingOn(boardId, "img1")).toMatchObject({ status: "failed", error: JOB_FAILED });
+    expect(await readLog(boardId)).toMatch(/- img1 couldn't be made: it stopped before it was done\n$/);
   });
 });
 
