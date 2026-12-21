@@ -1,4 +1,4 @@
-// The page's side of a lab's assets (docs/design/widgets.md, "Assets"): it fetches what a 3D lab names, from our own route,
+// The page's side of a lab's assets (docs/design/lab3d.md): it fetches what a 3D lab names, from our own route,
 // and WidgetFrame hands the bytes into the lab's frame, transferred. The frame itself fetches nothing.
 import { ASSET_LIMITS, type AssetInfo, type HandedAsset } from "./types";
 

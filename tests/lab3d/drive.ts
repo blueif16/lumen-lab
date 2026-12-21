@@ -50,6 +50,11 @@ const saidOf = async (page: Page, name: string) => (await page.locator(`[data-fi
 const frames = (f: Frame) => f.evaluate(`Number(document.querySelector("canvas.scene3d")?.dataset.frames ?? 0)`) as Promise<number>;
 const readout = (f: Frame, label: string) => f.evaluate(`(() => { for (const d of document.querySelectorAll(".readouts div")) if (d.querySelector("dt")?.textContent?.trim() === ${JSON.stringify(label)}) return d.querySelector("dd")?.textContent?.trim() ?? null; return null; })()`) as Promise<string | null>;
 const picture = async (page: Page, name: string) => (await page.locator(`[data-fixture="${name}"] iframe`).first().screenshot()).toString("base64");
+/** Whether the lab's picture changes from `before` within a few seconds: on a CPU renderer shared by several labs, a frame can wait. */
+async function changes(page: Page, name: string, before: string, within = 4000) {
+  for (const end = Date.now() + within; Date.now() < end; await page.waitForTimeout(250)) if ((await picture(page, name)) !== before) return true;
+  return false;
+}
 async function settle(page: Page, names: string[], timeout = 20_000) {
   for (const n of names) {
     await page.waitForFunction((x) => {
@@ -113,15 +118,13 @@ async function run(n: number) {
   await page.mouse.down();
   for (let i = 1; i <= 10; i++) await page.mouse.move(box.x + box.width * (0.5 + i * 0.02), box.y + box.height * 0.35);
   await page.mouse.up();
-  await page.waitForTimeout(700);
-  check("dragging turns the scene", before !== (await picture(page, "lantern")));
+  check("dragging turns the scene", await changes(page, "lantern", before));
   // The keys turn it too, and Home goes back.
   await page.locator('[data-fixture="lantern"] iframe').first().focus().catch(() => {});
   await lantern.locator("canvas.scene3d").focus();
   const k0 = await picture(page, "lantern");
   for (let i = 0; i < 4; i++) await page.keyboard.press("ArrowLeft");
-  await page.waitForTimeout(700);
-  check("the arrow keys turn it", k0 !== (await picture(page, "lantern")));
+  check("the arrow keys turn it", await changes(page, "lantern", k0));
 
   // A slider changes the scene and its readout.
   await page.locator('[data-fixture="desk-lamp"]').scrollIntoViewIfNeeded();
@@ -130,9 +133,9 @@ async function run(n: number) {
   const p0 = await picture(page, "desk-lamp");
   await lamp.locator("input[type=range]").first().focus();
   for (let i = 0; i < 15; i++) await page.keyboard.press("ArrowRight");
-  await page.waitForTimeout(400);
+  const moved = await changes(page, "desk-lamp", p0);
   const h1 = await readout(lamp, "Shade height");
-  check("a slider moves the joint and its readout", h0 !== h1 && p0 !== (await picture(page, "desk-lamp")), `${h0} → ${h1}`);
+  check("a slider moves the joint and its readout", h0 !== h1 && moved, `${h0} → ${h1}`);
 
   // Tapping a part picks it, and plays the lab's sound.
   await page.locator('[data-fixture="lantern-sound"]').scrollIntoViewIfNeeded();
@@ -149,6 +152,34 @@ async function run(n: number) {
     const sound = await tapLab.evaluate(`({ starts: window.__starts, state: window.__audio?.state ?? null })`) as { starts: number; state: string | null };
     check("the tap plays the lab's sound", sound.starts >= 1 && sound.state === "running", JSON.stringify(sound));
   }
+
+  // The two demo labs, as the model wrote them (tests/lab3d/model-runs/r3.json, 1 and 10): the arm's joints move its gripper,
+  // and the skull opens, picks a bone and beats.
+  await page.locator('[data-fixture="robot-arm"]').scrollIntoViewIfNeeded();
+  const arm = await frameOf(page, "robot-arm");
+  const d0 = await readout(arm, "Gripper to cube");
+  await arm.locator("input[type=range]").nth(1).focus();
+  for (let i = 0; i < 20; i++) await page.keyboard.press("ArrowLeft");
+  await page.waitForTimeout(300);
+  check("the arm's shoulder moves its gripper", d0 !== (await readout(arm, "Gripper to cube")), `${d0} → ${await readout(arm, "Gripper to cube")}`);
+  await page.locator('[data-fixture="skull"]').scrollIntoViewIfNeeded();
+  await page.waitForTimeout(300);
+  const skull = await frameOf(page, "skull");
+  const bone = await skull.evaluate(`(() => { for (const l of document.querySelectorAll(".label3d:not(.crowded)")) if (l.textContent.trim() === "Frontal bone") { const r = l.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.bottom - 3 }; } return null; })()`) as { x: number; y: number } | null;
+  if (!bone) check("the frontal bone's label is there to tap", false);
+  else {
+    const at = (await page.locator('[data-fixture="skull"] iframe').boundingBox())!;
+    await page.mouse.click(at.x + bone.x, at.y + bone.y);
+    await page.waitForTimeout(600);
+    const heard = await skull.evaluate(`({ starts: window.__starts, state: window.__audio?.state ?? null })`) as { starts: number; state: string | null };
+    check("tapping a bone of the skull names it and plays the heartbeat", (await readout(skull, "Tapped")) === "Frontal bone" && heard.starts >= 1 && heard.state === "running", `${await readout(skull, "Tapped")}, ${JSON.stringify(heard)}`);
+  }
+
+  const whole = await picture(page, "skull");
+  await skull.locator("input[type=range]").first().focus();
+  for (let i = 0; i < 5; i++) await page.keyboard.press("PageUp");
+  check("the skull's cut opens it", await changes(page, "skull", whole));
+  await page.locator('[data-fixture="skull"]').screenshot({ path: `${shots}/drive-${n}-skull-open.png` });
 
   // A lab that is looping draws while it is seen, and stands still off the screen.
   await page.locator('[data-fixture="turntable"]').scrollIntoViewIfNeeded();
@@ -190,7 +221,7 @@ async function run(n: number) {
   }
   measure("two on a page: from opening the page to both ready (ms)", settled);
   const spin2 = await frameOf(two, "turntable");
-  await two.waitForTimeout(500);
+  await two.waitForTimeout(2000); // past the first frames, which compile the shaders
   const f0 = await frames(spin2), ft0 = Date.now();
   await two.waitForTimeout(3000);
   const fps = ((await frames(spin2)) - f0) / ((Date.now() - ft0) / 1000);

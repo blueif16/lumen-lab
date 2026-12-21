@@ -817,7 +817,9 @@
     window.__lab = (run) => {
       delete window.__lab;
       ran = true;
-      run(...names.map((n) => api[n]));
+      // The top of the script is guarded as draw and on are: an error a kit function throws here would otherwise reach the
+      // window with its words hidden, since the kit's files are of another origin to this frame ("Script error").
+      guarded(run, ...names.map((n) => api[n]));
     };
     // The script's first line is on the first line here, so the line numbers in its errors are the script's own. The inner
     // block lets it name its own things like the kit's (const v = 3) without an error.

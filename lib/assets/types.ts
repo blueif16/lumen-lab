@@ -1,4 +1,4 @@
-// What a lab's assets are (docs/design/widgets.md, "Assets"): models, textures and sounds by name, and a parts file for each
+// What a lab's assets are (docs/design/lab3d.md): models, textures and sounds by name, and a parts file for each
 // model. Shared by the store (./store.ts, server), the route (app/api/lab-assets) and the page (./client.ts), so nothing here
 // touches the disk.
 import type { PartsFile } from "./parts";
@@ -28,7 +28,7 @@ export const ASSET_TYPES: Record<AssetKind, readonly string[]> = {
   sound: ["audio/mp4", "audio/mpeg", "audio/ogg", "audio/wav"],
 };
 
-/** Who made it, under which licence: shown with the lab, and kept for every asset that isn't ours. */
+/** Who made it, under which licence. The page doesn't show it with a lab yet. */
 export interface AssetCredit {
   title: string;
   author: string;

@@ -836,6 +836,21 @@
       }
       return box;
     }
+    /**
+     * The corners of each mesh's own box: a tighter outline of what there is than the corners of one box round it all (an
+     * arm on a table leaves the air above the table's far corners empty). One box's when there are very many meshes.
+     */
+    function cornersOf(objects, b) {
+      const boxes = [];
+      for (const o of objects) {
+        o.traverseVisible((x) => {
+          if (boxes.length > 400 || !(x.isMesh || x.isLine || x.isPoints) || x.userData.kitHelper) return;
+          boxes.push(new THREE.Box3().expandByObject(x, false));
+        });
+      }
+      const list = boxes.length && boxes.length <= 400 ? boxes : [b];
+      return list.flatMap((k) => Array.from({ length: 8 }, (_, i) => new THREE.Vector3(i & 1 ? k.max.x : k.min.x, i & 2 ? k.max.y : k.min.y, i & 4 ? k.max.z : k.min.z)));
+    }
     function sceneRadius() {
       const b = boundsOf(content());
       return b.isEmpty() ? 1 : b.getBoundingSphere(new THREE.Sphere()).radius;
@@ -858,15 +873,20 @@
         const b = boundsOf(targets);
         if (b.isEmpty()) b.setFromCenterAndSize(new THREE.Vector3(), new THREE.Vector3(2, 2, 2));
         to = b.getCenter(new THREE.Vector3());
-        // As close as it can be with every corner of the box in sight, and a little room around it.
+        // As close as it can be with every corner of every mesh's box in sight, and a little room around it.
         const back = new THREE.Vector3(...dir).normalize();
         const right = new THREE.Vector3().crossVectors(Math.abs(back.y) > 0.99 ? new THREE.Vector3(0, 0, -1) : new THREE.Vector3(0, 1, 0), back).normalize();
         const up = new THREE.Vector3().crossVectors(back, right);
         const tanV = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2);
         const tanH = tanV * Math.max(0.3, camera.aspect);
+        const corners = cornersOf(targets, b);
+        // Aimed at the middle of what is seen from there, not of the box, so it sits in the middle of the stage.
+        const span = (axis) => corners.reduce(([lo, hi], c) => [Math.min(lo, c.clone().sub(to).dot(axis)), Math.max(hi, c.clone().sub(to).dot(axis))], [Infinity, -Infinity]);
+        const [r0, r1] = span(right), [u0, u1] = span(up);
+        to.addScaledVector(right, (r0 + r1) / 2).addScaledVector(up, (u0 + u1) / 2);
         let distance = 0;
-        for (let i = 0; i < 8; i++) {
-          const c = new THREE.Vector3(i & 1 ? b.max.x : b.min.x, i & 2 ? b.max.y : b.min.y, i & 4 ? b.max.z : b.min.z).sub(to);
+        for (const corner of corners) {
+          const c = corner.sub(to);
           distance = Math.max(distance, c.dot(back) + Math.abs(c.dot(right)) / tanH, c.dot(back) + Math.abs(c.dot(up)) / tanV);
         }
         distance *= typeof o.distance === "number" && o.distance > 0 ? o.distance : 1.12;

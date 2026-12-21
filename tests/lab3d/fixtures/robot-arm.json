@@ -1,0 +1,97 @@
+{
+  "kind": "lab",
+  "title": "Robot arm: joint angles and reach to a target cube",
+  "data": {
+    "stage": "3d",
+    "controls": [
+      {
+        "type": "slider",
+        "id": "base",
+        "label": "Base turn",
+        "min": -180,
+        "max": 180,
+        "step": 1,
+        "value": 0,
+        "unit": "°"
+      },
+      {
+        "type": "slider",
+        "id": "shoulder",
+        "label": "Shoulder",
+        "min": -90,
+        "max": 90,
+        "step": 1,
+        "value": 35,
+        "unit": "°"
+      },
+      {
+        "type": "slider",
+        "id": "elbow",
+        "label": "Elbow",
+        "min": -120,
+        "max": 120,
+        "step": 1,
+        "value": -55,
+        "unit": "°"
+      },
+      {
+        "type": "slider",
+        "id": "wrist",
+        "label": "Wrist",
+        "min": -120,
+        "max": 120,
+        "step": 1,
+        "value": 20,
+        "unit": "°"
+      },
+      {
+        "type": "slider",
+        "id": "grip",
+        "label": "Gripper opening",
+        "min": 0,
+        "max": 100,
+        "step": 1,
+        "value": 60,
+        "unit": "%"
+      },
+      {
+        "type": "button",
+        "id": "home",
+        "label": "Home pose"
+      }
+    ],
+    "readouts": [
+      {
+        "id": "base_deg",
+        "label": "Base",
+        "unit": "°",
+        "digits": 0
+      },
+      {
+        "id": "shoulder_deg",
+        "label": "Shoulder",
+        "unit": "°",
+        "digits": 0
+      },
+      {
+        "id": "elbow_deg",
+        "label": "Elbow",
+        "unit": "°",
+        "digits": 0
+      },
+      {
+        "id": "wrist_deg",
+        "label": "Wrist",
+        "unit": "°",
+        "digits": 0
+      },
+      {
+        "id": "dist",
+        "label": "Gripper to cube",
+        "unit": "m",
+        "digits": 2
+      }
+    ],
+    "script": "const tableY = 0;\nconst cubePos = vec(0.95, 0.18, 0.55);\n\n// table\nbox([2.6, 0.06, 2.0], { at: [0, -0.03, 0.2], color: 'muted' });\n\n// target cube\nconst cube = box([0.22, 0.22, 0.22], { at: [cubePos.x, cubePos.y, cubePos.z], color: 'accent', round: 0.02 });\npart('target', cube);\nlabel(cubePos, 'target cube', { size: 'small', color: 'accent' });\n\n// arm chain: base -> shoulder -> elbow -> wrist -> gripper\nconst baseGroup = group({ at: [0, 0.06, 0] });\nrod(0.16, 0.18, { parent: baseGroup, color: 'ink' });\n\nconst shoulder = group({ parent: baseGroup, at: [0, 0.18, 0] });\nball(0.11, { parent: shoulder, color: 'ink' });\nrod(0.075, 0.62, { parent: shoulder });\n\nconst elbow = group({ parent: shoulder, at: [0, 0.62, 0] });\nball(0.095, { parent: elbow, color: 'ink' });\nrod(0.06, 0.52, { parent: elbow });\n\nconst wrist = group({ parent: elbow, at: [0, 0.52, 0] });\nball(0.075, { parent: wrist, color: 'ink' });\nrod(0.045, 0.16, { parent: wrist });\n\nconst gripper = group({ parent: wrist, at: [0, 0.16, 0] });\nbox([0.26, 0.06, 0.12], { parent: gripper, at: [0, 0.03, 0], color: 'ink' });\nconst fingerL = box([0.045, 0.2, 0.08], { parent: gripper, at: [-0.11, 0.16, 0] });\nconst fingerR = box([0.045, 0.2, 0.08], { parent: gripper, at: [0.11, 0.16, 0] });\n\nconst tip = group({ parent: gripper, at: [0, 0.26, 0] });\npart('gripper', tip);\n\non('home', () => {\n  set('base', 0); set('shoulder', 35); set('elbow', -55); set('wrist', 20); set('grip', 60);\n});\n\ndraw((v) => {\n  baseGroup.rotation.y = rad(v.base);\n  shoulder.rotation.z = rad(v.shoulder);\n  elbow.rotation.z = rad(v.elbow);\n  wrist.rotation.z = rad(v.wrist);\n\n  const open = v.grip / 100;\n  fingerL.position.x = -0.045 - 0.065 * open;\n  fingerR.position.x = 0.045 + 0.065 * open;\n\n  const p = tip.getWorldPosition(vec());\n  const d = p.distanceTo(cubePos);\n  show('base_deg', v.base);\n  show('shoulder_deg', v.shoulder);\n  show('elbow_deg', v.elbow);\n  show('wrist_deg', v.wrist);\n  show('dist', d);\n});\n\nview('three-quarter');"
+  }
+}

@@ -1,4 +1,4 @@
-// The parts file that goes with a model (docs/design/widgets.md, "Assets"): the model's named points (chambers, vessels,
+// The parts file that goes with a model (docs/design/lab3d.md): the model's named points (chambers, vessels,
 // valves, walls) and named paths (a drop's route), in the model's own coordinates, so a lab can point at them, label them,
 // let the student tap them and move something along a path. The 3D kit (public/widget-frame/stage3d.js) reads it with
 // part(name) and path(name); the page hands it into the frame next to the model's bytes.

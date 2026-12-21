@@ -1,0 +1,35 @@
+{
+  "kind": "lab",
+  "title": "Inside the human skull",
+  "data": {
+    "stage": "3d",
+    "assets": [
+      "skull",
+      "heartbeat"
+    ],
+    "controls": [
+      {
+        "type": "slider",
+        "id": "open",
+        "label": "Cut away the skull",
+        "min": 0,
+        "max": 100,
+        "step": 1,
+        "value": 0,
+        "unit": "%"
+      },
+      {
+        "type": "button",
+        "id": "turn",
+        "label": "Turn the skull"
+      }
+    ],
+    "readouts": [
+      {
+        "id": "picked",
+        "label": "Tapped"
+      }
+    ],
+    "script": "const skull = model('skull', { size: 2.4 });\nconst slice = cut(skull, { normal: 'x' });\n\nconst shown = ['frontal_bone', 'parietal_bone', 'occipital_bone', 'temporal_bone', 'right_orbit', 'left_orbit', 'nasal_cavity', 'zygomatic_bone', 'maxilla', 'mandible', 'cranial_cavity'];\nfor (const name of shown) {\n  label(part(name), part(name).label, { size: 'small' });\n}\n\nconst beat = sound('heartbeat');\nlet picked = null;\n\ntap((p) => {\n  if (picked) picked.glow(false);\n  picked = p;\n  p.glow(true);\n  show('picked', p.label);\n  beat.stop();\n  beat.play({ from: 0, length: 2.2 });\n});\n\non('turn', (n) => view(n % 2 ? 'right' : 'three-quarter'));\n\ndraw((v) => {\n  slice.depth = v.open / 100;\n});\n\nview('three-quarter');"
+  }
+}

@@ -1,4 +1,4 @@
-// The named store of lab assets (docs/design/widgets.md, "Assets"). Two places, one list of names:
+// The named store of lab assets (docs/design/lab3d.md). Two places, one list of names:
 //   ours: ship with the app (./shared.ts, public/lab-assets/), for everyone;
 //   own:  a person's, under DATA_DIR/lab-assets/<their id>/, served only to them, as the board routes check boards.
 // A name is one or the other: a person can't take one of ours. Server only.
