@@ -108,6 +108,42 @@ export const copy = {
     badName: "A name can be up to 60 characters long.",
     badAvatar: "That avatar isn't one you can pick.",
   },
+  /** The front page (/): the name, the shapes, him, the live demo and the two ways in (docs/design/front.md). */
+  front: {
+    title: "LearnEase",
+    shapes: "Pictures of students and their slides, in the colours LearnEase uses",
+    him: {
+      label: "The instructor. Click him to hear what he says next, or drag him onto a picture.",
+      next: "Next",
+      /** What he says when the page opens, one bubble at a time. */
+      intro: [
+        "Hi, I'm your instructor. Bring the slides from your class, and I'll go through them with you one step at a time.",
+        "While I talk, I point at the part I mean. If something doesn't make sense, stop me and ask.",
+        "You can also pick me up and drop me on the part you're stuck on. Go on, try it on anything up here.",
+      ],
+      nothing: "There's nothing under me here. Put me on a picture or a colour, and I'll tell you what it is.",
+      /** What he says when he's dropped on each thing. */
+      says: {
+        girl: "That's a student, so she's in yellow. Yellow is always you, the part you point at and the question you ask.",
+        boy: "Yellow again, because he's a student too. Whatever you point at on a slide turns yellow.",
+        man: "He studies in the evenings, after work. Tell me how you like to learn, slowly or with an example first, and I'll keep to it.",
+        ask: "Yellow running into purple is a question on its way to me. Purple is me.",
+        him: "Purple is me. When something on your slide is purple, I put it there.",
+        answer: "Blue is a written answer. I write it right on your slide, a few short steps at a time.",
+        heart: "Green is a new slide. When a question needs more room, like how a heart pumps, I draw you one.",
+        lab: "Another new slide, so it's green too. I can make them for whatever class you bring.",
+        slides: "Slides from a class, highlighter and all. Bring yours, and we'll start on the first one.",
+        failed: "Coral means something didn't work. Then I try another way, like this.",
+        fixed: "Now it's green, so we go on.",
+        name: "That's LearnEase. Scroll down a little and you can try it right here.",
+      },
+    },
+    tutorial: "Enter the tutorial",
+    video: "Watch the demo video",
+    videoTitle: "The LearnEase demo",
+    videoSoon: "The demo video is coming soon.",
+    close: "Close",
+  },
   landing: {
     heading: "Study your slides with someone who explains them",
     lede: "Open the slides from your class, and an instructor goes through them with you, one step at a time. He points at each part as he talks about it, and when something doesn't make sense, you can stop him and ask.",

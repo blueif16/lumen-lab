@@ -56,7 +56,7 @@ export function Deck({ sessionId }: { sessionId: string }) {
                 <button type="button" onClick={() => void store.load()} className="key h-10 cursor-pointer rounded-[10px] bg-you px-4 font-semibold text-ink">
                   {copy.ask.retry}
                 </button>
-                <Link href="/" className="grid h-10 place-items-center rounded-[10px] px-4 text-ink-dim hover:bg-soft hover:text-ink">
+                <Link href="/courses" className="grid h-10 place-items-center rounded-[10px] px-4 text-ink-dim hover:bg-soft hover:text-ink">
                   {copy.deck.backToCourses}
                 </Link>
               </div>

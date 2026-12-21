@@ -42,7 +42,7 @@ export function TourOnPages() {
   let content: React.ReactNode = null;
   if (tour?.status === "on" && tour.step === "import") content = <Coach tour={tour} path={path} onClosed={setClosing} />;
   else if (closing) content = <Card tour={null} taskKey="closing" onLeave={() => setClosing(null)}><Said text={closing} /></Card>;
-  else if (path === "/" && !asked && tour?.status !== "on") content = <Invite />;
+  else if (path === "/search" && !asked && tour?.status !== "on") content = <Invite />;
   if (!content) return null;
   return (
     <MascotStyle look={look}>

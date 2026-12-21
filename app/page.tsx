@@ -1,62 +1,44 @@
+import { existsSync } from "node:fs";
+import path from "node:path";
 import type { Metadata } from "next";
-import Link from "next/link";
+import { Google_Sans_Flex } from "next/font/google";
 import { connection } from "next/server";
-import { CourseTile, EntryTile } from "@/components/site/CourseTile";
-import { Home } from "@/components/site/Home";
+import { Choices } from "@/components/front/Choices";
+import { FrontTop } from "@/components/front/FrontTop";
+import { AboutSections } from "@/components/site/AboutSections";
+import { LiveFrame } from "@/components/site/LiveFrame";
 import { Shell } from "@/components/site/Shell";
-import { CATALOG } from "@/lib/catalog";
-import { collection } from "@/lib/collection";
 import { copy } from "@/lib/copy";
 import { addedFromCatalog } from "@/lib/ingest/catalog";
 import { viewerId } from "@/lib/account";
 
-export const metadata: Metadata = { title: copy.search.title };
+/**
+ * The front page's own type: Google Sans Flex, under the SIL Open Font License 1.1 (google/fonts, ofl/googlesansflex,
+ * checked Dec 20, 2026), self-hosted by next/font. Only this page uses it (docs/design/front.md).
+ */
+const front = Google_Sans_Flex({ variable: "--font-front", subsets: ["latin"], axes: ["ROND", "opsz"], display: "swap" });
 
-const words = copy.collection;
+export const metadata: Metadata = { title: copy.front.title };
 
-/** The main page: the box over the art; under it, their own courses, and a few from the library. */
-export default async function Main() {
-  await connection(); // your courses are read for each visit
-  const who = await viewerId();
-  const items = collection(who);
-  const added = addedFromCatalog(who);
-  const feature = items[0]?.progress.at ? items[0] : null;
-  const recent = (feature ? items.slice(1) : items).slice(0, 3);
-  // One from each of three subjects, so the first look at the library is varied.
-  const picks = ["tides", "fractions", "characters"].map((slug) => CATALOG.find((e) => e.slug === slug)).filter((e) => !!e);
+/** The demo video, once it's there. */
+const VIDEO = "/video/demo.mp4";
+
+/** The front page: the name, the shapes and him; the live demo under them; then the tutorial or the video (docs/design/front.md). */
+export default async function Front() {
+  await connection(); // which catalog courses are already yours is read for each visit, and the video may arrive at any time
+  const added = addedFromCatalog(await viewerId());
+  const video = existsSync(path.join(process.cwd(), "public", VIDEO)) ? VIDEO : null;
   return (
-    <Shell at="home">
+    <Shell at={null} corners={false} className={`front ${front.variable}`}>
       <main>
-        <Home>
-          <div className="bg-paper">
-            {items.length > 0 && (
-              <section aria-labelledby="yours" className="mx-auto max-w-[84rem] px-5 pt-24 pb-8 sm:px-10">
-                <div className="flex flex-wrap items-baseline justify-between gap-4">
-                  <h2 id="yours" className="font-display text-[clamp(2.2rem,4vw,3.2rem)] leading-tight">{copy.home.heading}</h2>
-                  <Link href="/courses" className="corner-link text-[16px]">{words.all}</Link>
-                </div>
-                {feature && <div className="mt-12"><CourseTile item={feature} wide /></div>}
-                {recent.length > 0 && (
-                  <ul className="mt-16 grid grid-cols-[repeat(auto-fill,minmax(min(100%,22rem),1fr))] gap-x-10 gap-y-14">
-                    {recent.map((item, i) => <li key={item.id}><CourseTile item={item} index={i} /></li>)}
-                  </ul>
-                )}
-              </section>
-            )}
-            <section aria-labelledby="library" className="mx-auto max-w-[84rem] px-5 pt-24 pb-28 sm:px-10">
-              <div className="flex flex-wrap items-end justify-between gap-4">
-                <div>
-                  <h2 id="library" className="font-display text-[clamp(2.2rem,4vw,3.2rem)] leading-tight">{words.library}</h2>
-                  <p className="mt-2 max-w-xl text-[17px] leading-relaxed text-navy/70">{words.libraryBody}</p>
-                </div>
-                <Link href="/explore" className="corner-link text-[16px]">{copy.library.exploreAll}</Link>
-              </div>
-              <ul className="mt-12 grid grid-cols-[repeat(auto-fill,minmax(min(100%,22rem),1fr))] gap-x-10 gap-y-14">
-                {picks.map((e, i) => <li key={e.slug}><EntryTile entry={e} added={!!added[e.slug]} index={i} /></li>)}
-              </ul>
-            </section>
+        <FrontTop />
+        <section className="pb-24 sm:pb-32" data-front="demo">
+          <div className="mx-auto max-w-[100rem] px-5 sm:px-10 lg:px-14">
+            <LiveFrame />
+            <div className="mt-14 sm:mt-20"><Choices video={video} /></div>
           </div>
-        </Home>
+        </section>
+        <AboutSections added={added} />
       </main>
     </Shell>
   );
