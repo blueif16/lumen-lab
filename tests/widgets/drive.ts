@@ -32,7 +32,9 @@ const saidOf = (page: Page, name: string) => page.locator(`[data-fixture="${name
 async function main() {
   // Desktop Chrome gives every sandboxed frame its own process; Playwright's headless build only does with this switch.
   const browser = await chromium.launch({ args: ["--site-per-process"] });
-  const page = await browser.newPage({ viewport: { width: 1500, height: 1100 } });
+  // One context, so that a second page has the same cookie: the same person, who can open what they saved.
+  const context = await browser.newContext({ viewport: { width: 1500, height: 1100 } });
+  const page = await context.newPage();
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
   await page.goto(`${base}/dev/widgets`, { waitUntil: "networkidle" });
@@ -198,6 +200,31 @@ async function main() {
     await item.screenshot({ path: `${shots}/${name}.png` }).catch(() => {});
   }
 
+  // Saved to the library through the real route, and opened alone in the whole window.
+  const projectile = page.locator('[data-fixture="lab-projectile"]');
+  await projectile.scrollIntoViewIfNeeded();
+  await projectile.getByRole("button", { name: "Save to my library" }).click();
+  await page.waitForFunction(() => /saved as w_|not saved/.test(document.querySelector('[data-fixture="lab-projectile"] [data-said]')?.textContent ?? ""), null, { timeout: 5000 }).catch(() => {});
+  const savedAs = (await saidOf(page, "lab-projectile"))?.match(/saved as (w_[0-9a-z]+)/)?.[1];
+  check("Save to my library saves it", !!savedAs, (await saidOf(page, "lab-projectile")) ?? "");
+  if (savedAs) {
+    const alone = await context.newPage();
+    alone.on("pageerror", (e) => errors.push(`library page: ${e.message}`));
+    await alone.goto(`${base}/library/${savedAs}`);
+    const status = await alone.locator("[data-widget-status]").first().getAttribute("data-widget-status");
+    await alone.waitForSelector('[data-widget-status="ready"], [data-widget-status="failed"]', { timeout: 6000 }).catch(() => {});
+    const settled = await alone.locator("[data-widget-status]").first().getAttribute("data-widget-status");
+    const box = await alone.locator("iframe").boundingBox();
+    check("the saved one opens alone and is ready", settled === "ready", `${status} → ${settled}`);
+    check("alone, it fills the window", !!box && box.width > 1200 && box.height > 900, box ? `${Math.round(box.width)}×${Math.round(box.height)}` : "no frame");
+    check("alone, it offers neither save nor open alone", (await alone.getByRole("button", { name: /Save to my library|Open alone/ }).count()) === 0);
+    await alone.waitForTimeout(500); // the frame fades in once it is ready
+    await alone.screenshot({ path: `${shots}/library-alone.png` });
+    const missing = await alone.goto(`${base}/library/w_nothinghere0`);
+    check("a saved widget that isn't yours is a 404", missing?.status() === 404, String(missing?.status()));
+    await alone.close();
+  }
+
   await finish(browser, errors);
 }
 
@@ -211,5 +238,5 @@ async function finish(browser: Browser, errors: string[]) {
 
 main().catch((e) => {
   console.error(e);
-  process.exitCode = 1;
+  process.exit(1); // the browser may still be open
 });

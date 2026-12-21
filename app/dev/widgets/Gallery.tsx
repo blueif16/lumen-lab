@@ -2,7 +2,7 @@
 // The widget gallery: each widget in a box about the size it would get on a board, with what its frame said.
 import { useState } from "react";
 import { WidgetFrame } from "@/components/widget/WidgetFrame";
-import type { WidgetEvent } from "@/lib/board/types";
+import type { WidgetEvent, WidgetSpec } from "@/lib/board/types";
 import { DEFAULT_TOKENS } from "@/lib/types";
 import type { WidgetCheck } from "@/lib/widgets";
 
@@ -47,6 +47,14 @@ function Section({ title, items, interactive }: { title: string; items: Shown[];
   );
 }
 
+/** Saves it through the real route, as the board will; the saved one opens at /library/<id>. */
+async function saveToLibrary(widget: WidgetSpec): Promise<string> {
+  const res = await fetch("/api/library", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ widget }) });
+  const body = await res.json();
+  if (!res.ok) throw new Error(body.error ?? res.statusText);
+  return body.id;
+}
+
 function Item({ item, interactive, bare }: { item: Shown; interactive: boolean; bare?: boolean }) {
   const [said, setSaid] = useState<string[]>([]);
   const [touches, setTouches] = useState(0);
@@ -72,7 +80,7 @@ function Item({ item, interactive, bare }: { item: Shown; interactive: boolean; 
             tokens={DEFAULT_TOKENS}
             interactive={interactive}
             onEvent={onEvent}
-            onSave={() => setSaid((s) => [...s, "save pressed"])}
+            onSave={() => saveToLibrary(check.spec).then((id) => setSaid((s) => [...s, `saved as ${id}`]), (e: Error) => setSaid((s) => [...s, `not saved: ${e.message}`]))}
             onFocus={() => setSaid((s) => [...s, "open alone pressed"])}
           />
         </div>
