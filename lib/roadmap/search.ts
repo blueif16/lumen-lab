@@ -206,16 +206,17 @@ async function gather(): Promise<Doc[]> {
     };
   });
   // A course added from the catalog is found as its catalog entry.
-  const fromCourses: Doc[] = rows.filter((r) => !r.catalog && mapped.get(r.id)?.status !== "failed").map((r) => {
+  const fromCourses: Doc[] = [];
+  for (const r of rows.filter((r) => !r.catalog && mapped.get(r.id)?.status !== "failed")) {
     const map = mapped.get(r.id);
     const own = titles.get(r.id) ?? [];
-    const goal = r.latestPackVersion ? getPack(r.id)?.json.summary.goal ?? "" : "";
+    const goal = r.latestPackVersion ? (await getPack(r.id))?.json.summary.goal ?? "" : "";
     const about = goal || units.get(r.id)?.[0]?.about || map?.topic || "";
-    return {
+    fromCourses.push({
       hit: { kind: "course", id: r.id, title: r.title, about, subject: null, slides: own.length, href: `/courses/${r.id}` },
       title: r.title, parts: [...own, ...plan(r.id)], about: `${about} ${map?.topic ?? ""} ${map?.brief?.audience ?? ""}`, subject: null, owner: r.ownerId,
-    };
-  });
+    });
+  }
   return [...fromCatalog, ...fromCourses];
 }
 

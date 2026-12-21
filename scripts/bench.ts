@@ -34,13 +34,13 @@ type CallGroup = import("../lib/speed").CallGroup;
 
 const TITLE = "Benchmark: VLAs in one sitting";
 async function sampleCourse(): Promise<string> {
-  const ready = listCourses().find((c) => c.title === TITLE && c.ready);
+  const ready = (await listCourses()).find((c) => c.title === TITLE && c.ready);
   if (ready) return ready.id;
   console.log("Reading the sample deck. This happens once.");
-  const { id } = createCourse(TITLE);
+  const { id } = await createCourse(TITLE);
   await addUploads(id, [{ name: "vla-deck.html", data: fs.readFileSync(path.join(ROOT, "samples", "vla-deck.html")) }]);
   await ingestionDone(id);
-  if (!listCourses().find((c) => c.id === id)?.ready) throw new Error("The sample deck couldn't be read, so there is nothing to measure.");
+  if (!(await listCourses()).find((c) => c.id === id)?.ready) throw new Error("The sample deck couldn't be read, so there is nothing to measure.");
   return id;
 }
 
@@ -101,7 +101,7 @@ async function show(node: TreeNode, tokens: StyleTokens, askedAt: number): Promi
     if (fixed.status === "ready") issues = await check(fixed.html, tokens);
   }
   const ms = Math.round(performance.now() - askedAt);
-  db.update(nodes).set({ shownMs: ms }).where(eq(nodes.id, node.id)).run();
+  await db.update(nodes).set({ shownMs: ms }).where(eq(nodes.id, node.id));
   return { ms, issues };
 }
 
@@ -113,13 +113,13 @@ const TYPING_MS = 1500;
 
 interface Result { what: string; came: string; seen: number | null; shown: Shown[] }
 
-async function askOne(session: ReturnType<typeof createSession>, courseId: string, a: BenchAsk): Promise<Result> {
+async function askOne(session: Awaited<ReturnType<typeof createSession>>, courseId: string, a: BenchAsk): Promise<Result> {
   const node = session.nodes.find((n) => n.label === String(a.slide))!;
   const drawing = a.drawn && drawingOf(a.drawn);
   const bbox = drawing?.bbox ?? a.box ?? null;
   const selection: Selection = { kind: a.drawn ? "drawing" : a.box ? "region" : a.text ? "text" : "slide", bbox, text: a.text ?? "", ...(a.drawn && { strokes: a.drawn }) };
   if (bbox) {
-    const { html } = db.select({ html: slides.html }).from(slides).where(and(eq(slides.courseId, courseId), eq(slides.order, a.slide))).get()!;
+    const [{ html }] = await db.select({ html: slides.html }).from(slides).where(and(eq(slides.courseId, courseId), eq(slides.order, a.slide))).limit(1);
     const { snapshot } = await open("upload", html!, session.tokens, bbox);
     if (!snapshot) throw new Error(`Slide ${a.slide} didn't give a picture of itself, so this run would measure something else.`);
     selection.text = snapshot.text;
@@ -130,7 +130,7 @@ async function askOne(session: ReturnType<typeof createSession>, courseId: strin
   const askedAt = performance.now();
   const showing: Promise<Shown>[] = [];
   let came = "";
-  const { eventId, finished } = startAsk(session.id, { nodeId: node.id, selection, preset: a.preset ?? null, question: a.question ?? null, source: a.chat ? "chat" : "popover" }, (e) => {
+  const { eventId, finished } = await startAsk(session.id, { nodeId: node.id, selection, preset: a.preset ?? null, question: a.question ?? null, source: a.chat ? "chat" : "popover" }, (e) => {
     if (e.type === "slide.ready") showing.push(show(e.node, session.tokens, askedAt));
     if (e.type === "answer.done") came += "answer ";
     if (e.type === "slide.ready") came += "slide ";
@@ -139,8 +139,8 @@ async function askOne(session: ReturnType<typeof createSession>, courseId: strin
   });
   await finished;
   const shown = await Promise.all(showing);
-  const { timings } = db.select({ timings: events.timings }).from(events).where(eq(events.id, eventId)).get()!;
-  const made = db.select().from(nodes).where(eq(nodes.eventId, eventId)).all();
+  const [{ timings }] = await db.select({ timings: events.timings }).from(events).where(eq(events.id, eventId)).limit(1);
+  const made = await db.select().from(nodes).where(eq(nodes.eventId, eventId));
   const about = a.drawn ? "a drawing" : a.box ? "a box around a figure" : a.text ? `"${a.text}"` : "the whole slide";
   return {
     what: `Slide ${a.slide}, ${about}: ${a.question ?? `[${a.preset}]`}`, came: came.trim().replaceAll(" ", " + "),
@@ -154,7 +154,7 @@ const results: Result[][] = [];
 for (let run = 0; run < runs; run++) {
   const own: Result[] = [];
   for (const asks of SESSIONS) {
-    const session = createSession(courseId);
+    const session = await createSession(courseId);
     await warmedUp(session.id);
     for (const a of asks) {
       const r = await askOne(session, courseId, a);

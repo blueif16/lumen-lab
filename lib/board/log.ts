@@ -2,17 +2,18 @@
 // knows"). It is only ever added to at the end, like the session path, so every turn reuses the cached prompt up to the
 // last line the turn before it had. Ids of ours never go in here: the things have his own names, and lines have "t3.2".
 import { eq, sql } from "drizzle-orm";
-import { boards, db } from "../db";
+import { boards, db, first } from "../db";
 import { oneLine } from "../prompts/build";
 import type { BoardEvent, BoardLayout, BoardTurn, Place, Rect, SaidLine, StreamItem, TextSize, WidgetSpec } from "./types";
 
-/** SQLite does the joining, so lines written at the same moment both get in, in the order they were written. */
-export function appendLog(boardId: string, ...lines: (string | null)[]) {
+/** The database does the joining, so lines written at the same moment both get in, in the order they were written. */
+export async function appendLog(boardId: string, ...lines: (string | null)[]) {
   const text = lines.filter(Boolean).join("");
-  if (text) db.update(boards).set({ log: sql`${boards.log} || ${text}`, updatedAt: Date.now() }).where(eq(boards.id, boardId)).run();
+  if (text) await db.update(boards).set({ log: sql`${boards.log} || ${text}`, updatedAt: Date.now() }).where(eq(boards.id, boardId));
 }
 
-export const readLog = (boardId: string): string => db.select({ log: boards.log }).from(boards).where(eq(boards.id, boardId)).get()?.log ?? "";
+export const readLog = async (boardId: string): Promise<string> =>
+  (await first(db.select({ log: boards.log }).from(boards).where(eq(boards.id, boardId)).limit(1)))?.log ?? "";
 
 /* ---------- how places read ---------- */
 

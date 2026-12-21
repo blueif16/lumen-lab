@@ -11,7 +11,7 @@ export const POST = (req: Request, { params }: { params: Promise<{ id: string }>
   const { id } = await params;
   const body = bodySchema.safeParse(await req.json().catch(() => null));
   if (!body.success) throw new HttpError(400, body.error.issues[0]?.message ?? "This needs {events}.");
-  ownBoard(id, await askerId(req));
-  applyEvents(id, body.data.events);
+  await ownBoard(id, await askerId(req));
+  await applyEvents(id, body.data.events);
   return new Response(null, { status: 204 });
 });

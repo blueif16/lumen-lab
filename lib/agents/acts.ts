@@ -10,13 +10,13 @@ export interface Doing {
   /** The student hasn't switched it off. */
   isOn: (format: Format) => boolean;
   /** Starts this slide and gives its id. null: not one more. */
-  make?: (slide: { format: Format; title: string; brief: string }) => string | null;
+  make?: (slide: { format: Format; title: string; brief: string }) => Promise<string | null>;
   /** The id of the slide with this label, if they can go there. */
-  go?: (label: string) => string | null;
+  go?: (label: string) => Promise<string | null>;
   /** Keeps this for every later lesson and answer. */
-  remember?: (text: string) => void;
+  remember?: (text: string) => Promise<void>;
   /** The id of the board to open: a new one for "new", or one of this session's. null: there's no such board. */
-  board?: (act: { board: string; layout: BoardLayout; topic: string }) => string | null;
+  board?: (act: { board: string; layout: BoardLayout; topic: string }) => Promise<string | null>;
 }
 
 /** The model has its habits about where the right answer goes, so the order comes from the words. It's the same every time. */
@@ -31,7 +31,7 @@ export function slideFormat(format: Format, isOn: Doing["isOn"]): Format | null 
   return FORMAT_INFO[nearest].template ? nearest : null;
 }
 
-function actFor(act: WrittenAct, { isOn, make, go, remember, board }: Doing): StepAct | null {
+async function actFor(act: WrittenAct, { isOn, make, go, remember, board }: Doing): Promise<StepAct | null> {
   switch (act.type) {
     case "choose":
       return { ...act, options: shuffled(act.options) };
@@ -40,21 +40,21 @@ function actFor(act: WrittenAct, { isOn, make, go, remember, board }: Doing): St
       return { ...act, options: act.options.map((o) => ({ ...o, format: o.format && isOn(o.format) && FORMAT_INFO[o.format].template ? o.format : null })) };
     case "make": {
       const format = slideFormat(act.format, isOn);
-      const nodeId = format && make?.({ format, title: act.title, brief: act.brief });
+      const nodeId = format && await make?.({ format, title: act.title, brief: act.brief });
       return nodeId ? { type: "make", nodeId } : null;
     }
     case "go": {
       const label = act.slide.match(/\d+(\.\w+)*/)?.[0];
-      const nodeId = label && go?.(label.toLowerCase());
+      const nodeId = label && await go?.(label.toLowerCase());
       return nodeId ? { type: "go", nodeId, stepId: null } : null;
     }
     case "remember":
-      remember?.(act.text);
+      await remember?.(act.text);
       return remember ? act : null;
     case "board": {
       // The student can switch boards off like any format. The topic is the board's first turn, on one line.
       const topic = act.topic.replace(/\s+/g, " ").trim().slice(0, 300);
-      const boardId = isOn("board") && board?.({ ...act, topic });
+      const boardId = isOn("board") && await board?.({ ...act, topic });
       return boardId ? { type: "board", boardId, layout: act.layout, topic } : null;
     }
     default: // reply and draw are as they are
@@ -62,8 +62,11 @@ function actFor(act: WrittenAct, { isOn, make, go, remember, board }: Doing): St
   }
 }
 
-/** A step as the page gets it. When what it does can't be done, it keeps its sentence, because that still helps. */
-export function playable({ act, ...step }: NewStep, doing: Doing): Omit<LessonStep, "id" | "detour"> {
-  const does = act && actFor(act, doing);
+/**
+ * A step as the page gets it. When what it does can't be done, it keeps its sentence, because that still helps. What it does
+ * may start a slide or a board, so a stream's steps go through here one at a time, in order (lib/agents/context.ts, inOrder).
+ */
+export async function playable({ act, ...step }: NewStep, doing: Doing): Promise<Omit<LessonStep, "id" | "detour">> {
+  const does = act && await actFor(act, doing);
   return { ...step, ...(does && { act: does }) };
 }

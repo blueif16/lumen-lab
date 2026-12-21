@@ -56,7 +56,7 @@ const outcome = (events: { e: AskStreamEvent; ms: number }[]) => {
 };
 
 /* a lesson, opened twice at once */
-const targets = targetsFor("3");
+const targets = await targetsFor("3");
 const [one, two] = await Promise.all([open(node("3").id, targets), open(node("3").id, targets)]);
 print(`Lesson on slide 3 (first step after ${one.events.find((x) => x.e.type === "lesson.step")?.ms} ms, all after ${one.events.at(-1)!.ms} ms)`, one.lesson!.steps);
 ok("two requests at once get the same lesson", JSON.stringify(one.lesson) === JSON.stringify(two.lesson));
@@ -106,7 +106,7 @@ ok("a comparison", outcome(await ask("2", "why does the crowd thin out?", { form
 /* a game, put in by hand, so this doesn't hang on the model's markup */
 const html = `<section class="slide game_sort" lang="en"><h2>Passive or active?</h2><p class="lead">Put each card under the way it crosses the membrane.</p><div class="body"><h3>Passive</h3><ul><li><b>Oxygen enters a muscle cell</b><p>Look at where there is more of it.</p></li><li><b>Water enters a root</b><p>Nothing pushes it.</p></li></ul><h3>Active</h3><ul><li><b>Sodium leaves a nerve cell</b><p>Outside there is already more sodium.</p></li><li><b>A root takes up scarce nitrate</b><p>The soil holds less of it than the root.</p></li></ul></div></section>`;
 const gameId = `n_game_${Date.now()}`;
-db.insert(nodes).values({ id: gameId, sessionId: session.id, parentId: node("4").id, kind: "branch", label: "4.9", order: 9, title: "Passive or active?", status: "ready", html, summary: "Four cards to sort into passive and active transport.", template: "game_sort" }).run();
+await db.insert(nodes).values({ id: gameId, sessionId: session.id, parentId: node("4").id, kind: "branch", label: "4.9", order: 9, title: "Passive or active?", status: "ready", html, summary: "Four cards to sort into passive and active transport.", template: "game_sort" });
 const cards = ["Oxygen enters a muscle cell", "Water enters a root", "Sodium leaves a nerve cell", "A root takes up scarce nitrate"];
 const gameTargets: Target[] = [{ n: 1, kind: "title", text: "Passive or active?" }, { n: 2, kind: "text", text: "Put each card under the way it crosses the membrane." }, { n: 3, kind: "box", text: "Passive" }, { n: 4, kind: "box", text: "Active" }, ...cards.map((text, i): Target => ({ n: 5 + i, kind: "card", text }))];
 const game = (await open(gameId, gameTargets)).lesson!;

@@ -23,7 +23,7 @@ export default async function Entry({ params }: PageProps<"/explore/[slug]">) {
   await connection(); // whether it's already yours is read for each visit
   const entry = findEntry((await params).slug);
   if (!entry) notFound();
-  const added = addedFromCatalog(await viewerId());
+  const added = await addedFromCatalog(await viewerId());
   const mine = added[entry.slug];
   const ready = hasSlides(entry);
   const others = bySubject(entry.subject).filter((e) => e.slug !== entry.slug);

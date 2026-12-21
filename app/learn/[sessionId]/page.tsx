@@ -7,7 +7,7 @@ export default async function LearnPage({ params }: { params: Promise<{ sessionI
   const { sessionId } = await params;
   // Someone else's study session is a 404, as if it didn't exist.
   try {
-    ownSession(sessionId, await viewerId());
+    await ownSession(sessionId, await viewerId());
   } catch (e) {
     if (e instanceof HttpError && e.status === 404) notFound();
     throw e;

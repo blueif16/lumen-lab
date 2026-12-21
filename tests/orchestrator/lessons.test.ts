@@ -40,7 +40,7 @@ const silent = () => vi.spyOn(console, "error").mockImplementation(() => {});
 
 async function teachOn(over: Partial<LessonRequest> = {}) {
   const seen: LessonStreamEvent[] = [];
-  await teach(sessionId, { nodeId: trunk[2].id, targets, reason: "open", ...over }, (e) => seen.push(e)).finished;
+  await (await teach(sessionId, { nodeId: trunk[2].id, targets, reason: "open", ...over }, (e) => seen.push(e))).finished;
   return { seen, types: seen.map((e) => e.type), lesson: seen.flatMap((e) => (e.type === "lesson.ready" ? [e.lesson] : []))[0] };
 }
 const post = (handler: typeof route.lessons, body: unknown, id = sessionId) =>
@@ -53,9 +53,9 @@ beforeEach(async () => {
   vi.restoreAllMocks();
   fake.reset();
   await route.prefs.PUT(new Request("http://x", { method: "PUT", body: JSON.stringify({ teaching: true, off: [], wishes: "" }) }));
-  sessionId = lib.createSession("bio").id;
+  sessionId = (await lib.createSession("bio")).id;
   await lib.warmedUp(sessionId);
-  trunk = view().nodes;
+  trunk = (await view()).nodes;
   fake.calls = [];
   fake.script.lesson = () => script(step("One."), step("Two.", { at: 4 }), step("Three.", { at: null, move: "none" }));
 });
@@ -140,10 +140,10 @@ describe("a slide's lesson", () => {
     let before = 0;
     fake.script.lesson = () => ({ text: script(step("One."), step("Two.", { at: 4 })), chunk: 9 });
     const seen: LessonStreamEvent[] = [];
-    await teach(sessionId, { nodeId: trunk[2].id, targets, reason: "open" }, (e) => {
+    await (await teach(sessionId, { nodeId: trunk[2].id, targets, reason: "open" }, (e) => {
       seen.push(e);
       if (e.type === "lesson.step") before ||= fake.inFlight;
-    }).finished;
+    })).finished;
     expect(before).toBe(1);
     expect(seen.map((e) => e.type)).toEqual(["lesson.started", "lesson.step", "lesson.step", "lesson.ready"]);
     expect(seen[0]).toMatchObject({ lesson: { version: 1, status: "writing", steps: [], nodeId: trunk[2].id } });
@@ -153,7 +153,7 @@ describe("a slide's lesson", () => {
     const again = await teachOn();
     expect(again.seen).toEqual([{ type: "lesson.ready", lesson }]);
     expect(fake.of("lesson")).toHaveLength(1);
-    expect(view().lessons).toEqual([lesson]);
+    expect((await view()).lessons).toEqual([lesson]);
   });
 
   it("can ask and offer, but makes no slides and goes nowhere", async () => {
@@ -162,15 +162,15 @@ describe("a slide's lesson", () => {
     const { lesson } = await teachOn();
     expect(says(lesson)).toEqual(["One.", "I'll make A.", "Three."]);
     expect(lesson.steps.map((s) => s.act?.type)).toEqual(["choose", undefined, undefined]);
-    expect(view().nodes.every((n) => n.kind === "trunk")).toBe(true);
+    expect((await view()).nodes.every((n) => n.kind === "trunk")).toBe(true);
   });
 
   it("has one writer: whoever comes later gets the steps so far and then the rest", async () => {
     const late: LessonStreamEvent[] = [];
     let joined: Promise<void> | undefined;
-    await teach(sessionId, { nodeId: trunk[2].id, targets, reason: "open" }, (e) => {
-      if (e.type === "lesson.step" && !joined) joined = teach(sessionId, { nodeId: trunk[2].id, targets: [], reason: "open" }, (x) => late.push(x)).finished;
-    }).finished;
+    await (await teach(sessionId, { nodeId: trunk[2].id, targets, reason: "open" }, (e) => {
+      if (e.type === "lesson.step" && !joined) joined = teach(sessionId, { nodeId: trunk[2].id, targets: [], reason: "open" }, (x) => late.push(x)).then((run) => run.finished);
+    })).finished;
     await joined;
     expect(fake.of("lesson")).toHaveLength(1);
     const steps = late.flatMap((e) => (e.type === "lesson.started" ? e.lesson.steps : e.type === "lesson.step" ? [e.step] : []));
@@ -217,14 +217,14 @@ describe("a slide's lesson", () => {
   });
 
   it("is finished and saved when the student has left", async () => {
-    await teach(sessionId, { nodeId: trunk[2].id, targets, reason: "open" }, () => { throw new TypeError("stream closed"); }).finished;
-    expect(view().lessons).toMatchObject([{ status: "ready", steps: [{}, {}, {}] }]);
+    await (await teach(sessionId, { nodeId: trunk[2].id, targets, reason: "open" }, () => { throw new TypeError("stream closed"); })).finished;
+    expect((await view()).lessons).toMatchObject([{ status: "ready", steps: [{}, {}, {}] }]);
   });
 
   it("sends the same cached prompt as every other call, and what varies in the user message", async () => {
     await teachOn();
     const [call] = fake.of("lesson");
-    expect(call.system).toBe(lib.systemFor(lib.getSession(sessionId)));
+    expect(call.system).toBe(await lib.systemFor(await lib.getSession(sessionId)));
     expect(call.user.split("\n")[0]).toBe("ROLE: lesson");
     expect(call.user).toContain("3 in [arrow]");
     expect(call.user).toContain(`"next": "Slide 4: ${trunk[3].title}"`);
@@ -234,8 +234,8 @@ describe("a slide's lesson", () => {
   });
 
   it("is one or two steps on a quiz, and the last slide of a branch leads back", async () => {
-    const quiz = lib.addBranch({ sessionId, parent: lib.getNode(trunk[2].id), title: "Try it", brief: "", template: "pop_quiz", eventId: null });
-    lib.updateNode(quiz.id, { status: "ready", html: '<section data-slide class="pop_quiz" lang="es"></section>' });
+    const quiz = await lib.addBranch({ sessionId, parent: await lib.getNode(trunk[2].id), title: "Try it", brief: "", template: "pop_quiz", eventId: null });
+    await lib.updateNode(quiz.id, { status: "ready", html: '<section data-slide class="pop_quiz" lang="es"></section>' });
     fake.script.lesson = () => script(step("One.", { at: 5 }), step("Two."), step("Three."));
     const { lesson } = await teachOn({ nodeId: quiz.id });
     expect(lesson.steps).toMatchObject([{ say: "One.", move: "none", at: null }, { say: "Three." }]);
@@ -250,7 +250,7 @@ describe("a slide's lesson", () => {
     expect(res.headers.get("content-type")).toContain("text/event-stream");
     const events = (await res.text()).trim().split("\n\n").map((m) => JSON.parse(m.split("\ndata: ")[1]) as LessonStreamEvent);
     expect(events.map((e) => e.type)).toEqual(["lesson.started", "lesson.step", "lesson.step", "lesson.step", "lesson.ready"]);
-    const other = lib.createSession("bio");
+    const other = await lib.createSession("bio");
     await lib.warmedUp(other.id);
     expect((await post(route.lessons, { nodeId: trunk[2].id, targets, reason: "open" }, other.id)).status).toBe(404);
     expect((await post(route.lessons, { nodeId: trunk[2].id })).status).toBe(400);
@@ -271,10 +271,10 @@ describe("the trail", () => {
     expect((await post(route.trail, body)).status).toBe(204);
     expect((await post(route.trail, body)).status).toBe(204); // the first reply got lost
     expect(db.select().from(trail).where(eq(trail.sessionId, sessionId)).all().map((r) => r.event)).toEqual(body.events);
-    expect(view().places).toEqual([body.place]);
+    expect((await view()).places).toEqual([body.place]);
     await post(route.trail, { events: [], place: placeOn(lesson, "s3", true) });
     await post(route.trail, { events: [stepEvent(lesson, "s1", 3)], place: null });
-    expect(view().places).toEqual([placeOn(lesson, "s3", true)]);
+    expect((await view()).places).toEqual([placeOn(lesson, "s3", true)]);
   });
 
   it("leaves out a row about a slide that isn't here, instead of holding back the rest", async () => {
@@ -282,7 +282,7 @@ describe("the trail", () => {
     const stray = { ...stepEvent(lesson, "s1"), nodeId: "n_elsewhere" };
     expect((await post(route.trail, { events: [stray, stepEvent(lesson, "s1")], place: { ...placeOn(lesson, "s1"), nodeId: "n_elsewhere" } })).status).toBe(204);
     expect(db.select().from(trail).where(eq(trail.sessionId, sessionId)).all()).toHaveLength(1);
-    expect(view().places).toEqual([]);
+    expect((await view()).places).toEqual([]);
     expect((await post(route.trail, { events: [{ type: "jumped" }], place: null })).status).toBe(400);
     expect((await post(route.trail, { events: [], place: null }, "nope")).status).toBe(404);
   });
@@ -294,17 +294,17 @@ describe("prefs", () => {
     expect(await (await route.prefs.GET(new Request("http://x"))).json()).toEqual({ teaching: true, off: [] });
     expect(await (await put({ teaching: false, off: ["gap", "show"] })).json()).toEqual({ teaching: false, off: ["show", "gap"] });
     expect(await (await route.prefs.GET(new Request("http://x"))).json()).toEqual({ teaching: false, off: ["show", "gap"] });
-    expect(view().prefs).toEqual({ teaching: false, off: ["show", "gap"] });
+    expect((await view()).prefs).toEqual({ teaching: false, off: ["show", "gap"] });
   });
   it("keep how the companion looks", async () => {
     const look = { shape: "glance", color: "pink" };
     expect(await (await put({ teaching: true, off: [], look })).json()).toEqual({ teaching: true, off: [], look });
-    expect(view().prefs).toEqual({ teaching: true, off: [], look });
+    expect((await view()).prefs).toEqual({ teaching: true, off: [], look });
     expect((await put({ teaching: true, off: [], look: { shape: "cat", color: "pink" } })).status).toBe(400);
   });
   it("keep what the student wishes until somebody clears it", async () => {
     await put({ teaching: true, off: [], wishes: " Go slowly. " });
-    expect(view().prefs).toMatchObject({ wishes: "Go slowly." });
+    expect((await view()).prefs).toMatchObject({ wishes: "Go slowly." });
     expect(await (await put({ teaching: false, off: [] })).json()).toMatchObject({ teaching: false, wishes: "Go slowly." });
     expect(await (await put({ teaching: true, off: [], wishes: "" })).json()).not.toHaveProperty("wishes");
   });
@@ -337,7 +337,7 @@ async function askOn(lesson: Lesson | null, stepId: string, over: Partial<AskEve
     nodeId: trunk[2].id, selection: { kind: "slide", bbox: null, text: "" }, preset: null, question: "Why?", source: "popover", targets,
     ...(lesson && { lesson: { lessonId: lesson.id, version: lesson.version, stepId } }), ...over,
   };
-  const { finished, eventId } = startAsk(sessionId, ask, (e) => { seen.push(e); onEvent?.(e); });
+  const { finished, eventId } = await startAsk(sessionId, ask, (e) => { seen.push(e); onEvent?.(e); });
   await finished;
   return { seen, eventId, changed: seen.find((e) => e.type === "lesson.changed") };
 }
@@ -350,10 +350,10 @@ describe("a question during a lesson", () => {
     expect(changed).toBeUndefined();
     const aside = seen.flatMap((e) => (e.type === "lesson.ready" ? [e.lesson] : []))[0];
     expect(aside).toMatchObject({ aside: { eventId, after: "s2" }, steps: [{ say: "Because.", at: 3, anchors: [targets[2]] }, { say: "So it goes in." }] });
-    expect(view().lessons).toEqual([lesson, aside]);
+    expect((await view()).lessons).toEqual([lesson, aside]);
     // Opened again, the slide still has its own lesson.
     expect((await teachOn()).lesson).toEqual(lesson);
-    expect(view().asks[0]).not.toHaveProperty("targets");
+    expect((await view()).asks[0]).not.toHaveProperty("targets");
   });
 
   it("tells the model where they are: what was said, what they did, and what is still to come", async () => {
@@ -381,9 +381,9 @@ describe("a question during a lesson", () => {
 
   it("works while the lesson is still being written, without one, and where teaching is off", async () => {
     let asked: ReturnType<typeof askOn> | undefined;
-    await teach(sessionId, { nodeId: trunk[2].id, targets, reason: "open" }, (e) => {
+    await (await teach(sessionId, { nodeId: trunk[2].id, targets, reason: "open" }, (e) => {
       if (e.type === "lesson.step") asked ??= askOn(null, "");
-    }).finished;
+    })).finished;
     expect((await asked!).seen.map((e) => e.type)).toContain("lesson.ready");
     await route.prefs.PUT(new Request("http://x", { method: "PUT", body: JSON.stringify({ teaching: false, off: [] }) }));
     const { seen } = await askOn(null, "", { nodeId: trunk[1].id });
@@ -433,7 +433,7 @@ describe("a question during a lesson", () => {
     const whole = liveJson([step("Easier now.")], { rest: [step("Easier."), step("A new end.")] });
     fake.script.live = () => ({ text: whole.slice(0, whole.indexOf("A new end")), status: "truncated" });
     expect((await askOn(lesson, "s1")).changed).toBeUndefined();
-    expect(view().lessons![0]).toEqual(lesson);
+    expect((await view()).lessons![0]).toEqual(lesson);
   });
 });
 
@@ -441,7 +441,7 @@ describe("a chosen format", () => {
   it("starts at once, also with typed words, and says what they had before", async () => {
     fake.script.live = () => liveJson([say("First go.")]);
     await askOn(null, "");
-    const answer = view().nodes[2].answers[0];
+    const answer = (await view()).nodes[2].answers[0];
     fake.script.slide_builder = () => '<section data-slide class="comparison"><h1>Two sides</h1><!-- summary: S. --></section>';
     const { seen } = await askOn(null, "", { format: "comparison", insteadOf: answer.id });
     expect(fake.of("live")).toHaveLength(1);
@@ -463,8 +463,8 @@ describe("a chosen format", () => {
 describe("after a quiz or a game", () => {
   let quiz: TreeNode;
   const html = '<section data-slide class="pop_quiz" lang="en"><p>Which way?</p><script>secret()</script><details class="right">In</details></section>';
-  beforeEach(() => {
-    quiz = lib.addBranch({ sessionId, parent: lib.getNode(trunk[2].id), title: "Try it", brief: "", template: "pop_quiz", eventId: null });
+  beforeEach(async () => {
+    quiz = await lib.addBranch({ sessionId, parent: await lib.getNode(trunk[2].id), title: "Try it", brief: "", template: "pop_quiz", eventId: null });
     db.update(nodes).set({ status: "ready", html }).where(eq(nodes.id, quiz.id)).run();
     fake.script.lesson = () => script(step("Pick one.", { at: 1 }), step("Then press on.", { at: null, move: "none" }));
     fake.script.lesson_change = () => script(step("Water goes in, because.", { at: 5 }));
@@ -498,7 +498,7 @@ describe("after a quiz or a game", () => {
     await post(route.trail, played(play("Out", false), play("In", true, { done: true })));
     fake.script.lesson_change = () => "Sorry.";
     expect((await teachOn({ nodeId: quiz.id, reason: "played" })).types).toEqual(["lesson.failed"]);
-    expect(view().lessons).toEqual([lesson]);
+    expect((await view()).lessons).toEqual([lesson]);
   });
 
   it("doesn't hand the answers to whoever writes the lesson before it", async () => {
@@ -515,7 +515,7 @@ describe("after a restart", () => {
     delete (globalThis as Record<string, unknown>).__learneaseSessions;
     vi.resetModules();
     const fresh = await import("../../lib/sessions");
-    expect(fresh.sessionView(sessionId).lessons).toMatchObject([{ status: "ready", steps: [kept] }, { status: "failed", steps: [] }]);
+    expect((await fresh.sessionView(sessionId)).lessons).toMatchObject([{ status: "ready", steps: [kept] }, { status: "failed", steps: [] }]);
     await tick();
   });
 });

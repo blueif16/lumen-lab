@@ -12,7 +12,7 @@ const l = copy.landing;
 
 export default async function Landing() {
   await connection(); // your courses, and which catalog courses are already yours, are read for each visit
-  const added = addedFromCatalog(await viewerId());
+  const added = await addedFromCatalog(await viewerId());
   return (
     <Shell at="about">
       <main>

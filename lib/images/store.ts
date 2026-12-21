@@ -33,7 +33,7 @@ export const sameAsked = async (sessionId: string, key: string): Promise<ImageRo
 
 // Synchronous: startImage counts inside its transaction (better-sqlite3's can't wait).
 const counted = (where: ReturnType<typeof and>) =>
-  db.select({ n: sql<number>`count(*)` }).from(images).where(and(where, inArray(images.status, ["making", "ready"]))).get()?.n ?? 0;
+  Number(db.select({ n: sql<number>`count(*)` }).from(images).where(and(where, inArray(images.status, ["making", "ready"]))).get()?.n ?? 0);
 const usageNow = (sessionId: string, boardId: string | null) => ({
   generatedOnBoard: boardId ? counted(and(eq(images.boardId, boardId), eq(images.source, "generated"))) : 0,
   generatedInSession: counted(and(eq(images.sessionId, sessionId), eq(images.source, "generated"))),

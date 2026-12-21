@@ -37,7 +37,7 @@ const turn = (text: string | null, over: Partial<BoardTurn["input"]> = {}, event
   ({ input: { source: "typed", text, ...over }, events });
 async function run(t: BoardTurn, onEvent?: (e: BoardStreamEvent) => void) {
   const seen: BoardStreamEvent[] = [];
-  const { finished } = startTurn(boardId, t, (e) => { seen.push(e); onEvent?.(e); });
+  const { finished } = await startTurn(boardId, t, (e) => { seen.push(e); onEvent?.(e); });
   await finished;
   return { seen, items: seen.flatMap((e) => (e.type === "item" ? [e.item] : [])), types: seen.map((e) => e.type) };
 }
@@ -47,10 +47,10 @@ beforeAll(() => { seedCourse("bio", biology, SLIDE_TEMPLATES_MD); });
 beforeEach(async () => {
   vi.restoreAllMocks();
   fake.reset();
-  const s = lib.createSession("bio");
+  const s = await lib.createSession("bio");
   await lib.warmedUp(s.id);
   sessionId = s.id;
-  boardId = store.createBoard({ sessionId, nodeId: s.nodes[0].id, title: "How water crosses" }).id;
+  boardId = (await store.createBoard({ sessionId, nodeId: s.nodes[0].id, title: "How water crosses" })).id;
   fake.calls = [];
 });
 
@@ -62,9 +62,9 @@ describe("a turn", () => {
     expect(seen[0]).toEqual({ type: "accepted", turn: 1 });
     expect(items.map((i) => [i.type, i.seq, i.sayId])).toEqual([["say", 1, "t1.1"], ["write", 2, undefined], ["say", 3, "t1.2"], ["write", 4, undefined]]);
     expect(items[2]).toMatchObject({ at: "h1", turn: 1 });
-    expect(store.getBoard(boardId).turns).toBe(1);
-    expect(store.thingsOn(boardId).map((t) => t.id)).toEqual(["h1", "f1"]);
-    expect(store.saidOn(boardId).map((s) => s.sayId)).toEqual(["t1.1", "t1.2"]);
+    expect((await store.getBoard(boardId)).turns).toBe(1);
+    expect((await store.thingsOn(boardId)).map((t) => t.id)).toEqual(["h1", "f1"]);
+    expect((await store.saidOn(boardId)).map((s) => s.sayId)).toEqual(["t1.1", "t1.2"]);
   });
 
   it("rejects a broken item, says why, and goes on with the rest", async () => {
@@ -88,7 +88,7 @@ describe("a turn", () => {
     const job = items[1] as Extract<WrittenItem, { type: "job" }>;
     expect(job).toMatchObject({ id: "w1", kind: "flashcards", title: "Broken" });
     expect(job.brief).toMatch(/^He wrote this himself and the check refused it: data\.broken: no such field\./);
-    expect(readLog(boardId)).toContain("w1: it couldn't be used as you wrote it (data.broken: no such field), so a job is writing it again");
+    expect(await readLog(boardId)).toContain("w1: it couldn't be used as you wrote it (data.broken: no such field), so a job is writing it again");
     const rejected = seen.flatMap((e) => (e.type === "item.rejected" ? [e.reason] : []));
     expect(rejected).toHaveLength(4);
     expect(rejected[0]).toMatch(/^write f1: text /);
@@ -96,7 +96,7 @@ describe("a turn", () => {
     expect(rejected[2]).toBe("move nothere: there is no nothere on the board");
     expect(rejected[3]).toBe("save f3: there is no f3 on the board");
     expect(seen.every((e) => e.type !== "item.rejected" || e.turn === 1)).toBe(true);
-    expect(readLog(boardId).match(/^- Not carried out: /gm)).toHaveLength(4);
+    expect((await readLog(boardId)).match(/^- Not carried out: /gm)).toHaveLength(4);
   });
 
   it("makes a place the page can carry out, and tells him what changed", async () => {
@@ -106,7 +106,7 @@ describe("a turn", () => {
     expect(items[2]).toMatchObject({ place: cell(10, 2, 3) });
     expect(items[3]).toMatchObject({ place: next(6, 8) });
     expect(items[4]).toMatchObject({ type: "say", at: null });
-    const log = readLog(boardId);
+    const log = await readLog(boardId);
     expect(log).toContain("- a: its place was below ghost, which isn't on the board, so it went next.\n");
     expect(log).toContain("- b: 6 wide from column 10 runs off the board, so it is 3 wide.\n");
     expect(log).toContain("- w: a widget needs a height, so it got 8 rows.\n");
@@ -122,7 +122,7 @@ describe("a turn", () => {
     fake.script.board = () => new Error("down");
     const { types } = await run(turn("again"));
     expect(types).toEqual(["accepted", "error", "done"]);
-    expect(readLog(boardId)).toMatch(/- \(Turn 2 got no reply from you: it broke off before anything came\.\)\n$/);
+    expect(await readLog(boardId)).toMatch(/- \(Turn 2 got no reply from you: it broke off before anything came\.\)\n$/);
   });
 
   it("asks again when a call hasn't written a word for too long", async () => {
@@ -146,13 +146,13 @@ describe("a turn", () => {
     const { items, types } = await run(turn("go"));
     expect(items.map((i) => i.sayId)).toEqual(["t1.1"]);
     expect(types.at(-1)).toBe("done");
-    expect(readLog(boardId)).toMatch(/- \(Your reply to turn 1 broke off here\.\)\n$/);
+    expect(await readLog(boardId)).toMatch(/- \(Your reply to turn 1 broke off here\.\)\n$/);
   });
 
   it("is finished and saved when the page has gone", async () => {
     fake.script.board = () => reply(say("Still here."), write("f1", "kept"));
-    await startTurn(boardId, turn("hi"), () => { throw new Error("closed"); }).finished;
-    expect(store.thingsOn(boardId).map((t) => t.id)).toEqual(["f1"]);
+    await (await startTurn(boardId, turn("hi"), () => { throw new Error("closed"); })).finished;
+    expect((await store.thingsOn(boardId)).map((t) => t.id)).toEqual(["f1"]);
   });
 });
 
@@ -163,7 +163,7 @@ describe("the prompt", () => {
     await run(turn("why?", { source: "voice" }, [{ type: "placed", id: "f1", rect: { col: 1, row: 1, w: 6, h: 1 } }, { type: "heard", sayId: "t1.1", words: 1 }]));
     await run(turn("and then?"));
     const [one, two, three] = fake.of("board");
-    const session = lib.systemFor(lib.getSession(sessionId));
+    const session = await lib.systemFor(await lib.getSession(sessionId));
     expect(one.system.startsWith(`${session}\n\n# Board\n\n`)).toBe(true);
     expect(one.system).toMatch(/## Widget kit\n\n\(kinds\)\n\n### image: a picture\n[^]*\n\n## On the board so far\n\n$/);
     expect(two.system.startsWith(one.system)).toBe(true);
@@ -177,7 +177,7 @@ describe("the prompt", () => {
     ].join("\n"));
     expect(three.system.slice(two.system.length)).toMatch(/^- Turn 2\. The student said out loud \(written down by a machine, so a word can be wrong\): "why\?"\.\n/);
     for (const c of [one, two, three]) {
-      expect(c).toMatchObject({ role: "board", affinityKey: lib.affinityKey(lib.getSession(sessionId)), schema: BOARD_SCHEMA });
+      expect(c).toMatchObject({ role: "board", affinityKey: lib.affinityKey(await lib.getSession(sessionId)), schema: BOARD_SCHEMA });
       expect(c.user.split("\n")[0]).toBe("ROLE: board");
     }
   });
@@ -225,9 +225,9 @@ describe("turns on one board", () => {
       return reply(say(`Reply ${nth + 1}.`), write(`f${nth + 1}`, "x"));
     };
     const order: string[] = [];
-    const first = startTurn(boardId, turn("first"), (e) => order.push(`1:${e.type}`));
+    const first = await startTurn(boardId, turn("first"), (e) => order.push(`1:${e.type}`));
     await tick(5);
-    const second = startTurn(boardId, turn("second", { cut: true }), (e) => order.push(`2:${e.type}`));
+    const second = await startTurn(boardId, turn("second", { cut: true }), (e) => order.push(`2:${e.type}`));
     await tick(5);
     expect(fake.of("board")).toHaveLength(1);
     expect([first.turn, second.turn]).toEqual([1, 2]);
@@ -249,15 +249,15 @@ describe("turns on one board", () => {
     const added = fake.of("board")[1].system.slice(fake.of("board")[0].system.length);
     expect(added).toContain('- They heard t1.2 only up to "Five".\n');
     expect(added).toMatch(/- They didn't hear t1\.3 at all: "Seven\."\n$/);
-    expect(store.saidOn(boardId).map((s) => s.heard)).toEqual(["all", 1, 0, null]);
+    expect((await store.saidOn(boardId)).map((s) => s.heard)).toEqual(["all", 1, 0, null]);
   });
 
   it("close the board when he goes back to the slide", async () => {
     fake.script.board = () => reply(say("Back to the slide, then."), write("f1", "done"), { type: "return" });
     const { items } = await run(turn("I'm done"));
     expect(items.at(-1)).toMatchObject({ type: "return", seq: 3 });
-    expect(readLog(boardId)).toMatch(/- You went back to the slide\.\n- Closed after turn 1: back to the slide\.\n$/);
-    expect(lib.getSession(sessionId).p2).toContain('the student worked on a board, "How water crosses" (turn 1). On it: "done"');
+    expect(await readLog(boardId)).toMatch(/- You went back to the slide\.\n- Closed after turn 1: back to the slide\.\n$/);
+    expect((await lib.getSession(sessionId)).p2).toContain('the student worked on a board, "How water crosses" (turn 1). On it: "done"');
   });
 });
 
@@ -265,13 +265,13 @@ describe("readItem", () => {
   it("passes a say that points at something that is there", async () => {
     fake.script.board = () => reply(say("x"), write("f1", "y"));
     await run(turn("x"));
-    expect(readItem(say("Here.", "f1"), boardId)).toEqual({ item: say("Here.", "f1"), changed: [] });
-    expect(readItem({ type: "dance" }, boardId)).toMatch(/^dance: /);
-    expect(readItem("just words", boardId)).toMatch(/^an item: /);
-    const item = readItem(widget("w2", "Cards"), boardId) as { item: WrittenItem };
+    expect(await readItem(say("Here.", "f1"), boardId)).toEqual({ item: say("Here.", "f1"), changed: [] });
+    expect(await readItem({ type: "dance" }, boardId)).toMatch(/^dance: /);
+    expect(await readItem("just words", boardId)).toMatch(/^an item: /);
+    const item = await readItem(widget("w2", "Cards"), boardId) as { item: WrittenItem };
     expect(item.item).toMatchObject({ type: "widget", widget: { kind: "flashcards", title: "Cards" } });
     // Step 2: a lab he hands to a job; it gets a height like any widget.
-    const asked = readItem(job("w3", "Chunks", "lab", "A slider.", next(6, null)), boardId) as { item: WrittenItem; changed: string[] };
+    const asked = await readItem(job("w3", "Chunks", "lab", "A slider.", next(6, null)), boardId) as { item: WrittenItem; changed: string[] };
     expect(asked.item).toMatchObject({ type: "job", kind: "lab", title: "Chunks", place: next(6, 8) });
     expect(asked.changed).toEqual(["w3: a widget needs a height, so it got 8 rows."]);
   });

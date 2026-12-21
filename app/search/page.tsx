@@ -19,7 +19,7 @@ export default async function Main() {
   await connection(); // your courses are read for each visit
   const who = await viewerId();
   const items = await collection(who);
-  const added = addedFromCatalog(who);
+  const added = await addedFromCatalog(who);
   const feature = items[0]?.progress.at ? items[0] : null;
   const recent = (feature ? items.slice(1) : items).slice(0, 3);
   // One from each of three subjects, so the first look at the library is varied.

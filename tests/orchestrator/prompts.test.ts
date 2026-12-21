@@ -20,26 +20,26 @@ describe("the system prompt", () => {
     seedCourse("his", history, SLIDE_TEMPLATES_MD);
   });
 
-  it("is byte-identical when built twice, from memory or from scratch", () => {
+  it("is byte-identical when built twice, from memory or from scratch", async () => {
     const bytes = (s: string) => Buffer.from(s).toString("hex");
-    expect(bytes(at(""))).toBe(bytes(at("")));
-    expect(bytes(at("", "s2"))).toBe(bytes(at("", "s1")));
-    expect(bytes(assembleSystem(markdown, line))).toBe(bytes(at(line)));
+    expect(bytes(await at(""))).toBe(bytes(await at("")));
+    expect(bytes(await at("", "s2"))).toBe(bytes(await at("", "s1")));
+    expect(bytes(assembleSystem(markdown, line))).toBe(bytes(await at(line)));
   });
 
-  it("keeps everything before it when the session path grows", () => {
-    let p2 = "", before = at(p2);
+  it("keeps everything before it when the session path grows", async () => {
+    let p2 = "", before = await at(p2);
     for (const add of [line, answerLine({ label: "3", selection: "a\nb", text: "**Yes.**\n\nIt does.", question: "Does it?", preset: null }), line]) {
       p2 += add;
-      const after = at(p2);
+      const after = await at(p2);
       expect(after).toBe(before + add);
       expect(after).toBe(assembleSystem(markdown, p2));
       before = after;
     }
   });
 
-  it("holds the pack untouched, and no ids or dates of its own", () => {
-    const system = at("");
+  it("holds the pack untouched, and no ids or dates of its own", async () => {
+    const system = await at("");
     expect(system).toContain(markdown);
     const own = system.replace(markdown, "");
     expect(own).not.toMatch(/\b(c|sl|s|n|e|a|call)_[0-9a-z]{12}\b/);

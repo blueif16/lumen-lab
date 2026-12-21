@@ -33,12 +33,12 @@ const quizSpec = (() => { const q = checkWidget(quiz); if (!q.ok) throw new Erro
 let boardId = "";
 beforeAll(() => { seedCourse("bio", biology, SLIDE_TEMPLATES_MD); });
 beforeEach(async () => {
-  const s = lib.createSession("bio");
+  const s = await lib.createSession("bio");
   await lib.warmedUp(s.id);
-  boardId = store.createBoard({ sessionId: s.id, nodeId: s.nodes[0].id, title: "Throws" }).id;
-  store.saveItem(boardId, { type: "widget", id: "lab1", place, widget: labSpec, turn: 1, seq: 1 });
-  store.saveItem(boardId, { type: "widget", id: "q1", place, widget: quizSpec, turn: 1, seq: 2 });
-  store.saveItem(boardId, { type: "write", id: "f1", place: { ...place, h: null }, kind: "text", text: "Range", turn: 1, seq: 3 });
+  boardId = (await store.createBoard({ sessionId: s.id, nodeId: s.nodes[0].id, title: "Throws" })).id;
+  await store.saveItem(boardId, { type: "widget", id: "lab1", place, widget: labSpec, turn: 1, seq: 1 });
+  await store.saveItem(boardId, { type: "widget", id: "q1", place, widget: quizSpec, turn: 1, seq: 2 });
+  await store.saveItem(boardId, { type: "write", id: "f1", place: { ...place, h: null }, kind: "text", text: "Range", turn: 1, seq: 3 });
 });
 
 describe("set and call", () => {
@@ -49,49 +49,49 @@ describe("set and call", () => {
     expect(types).toContain('"call"');
   });
 
-  it("set moves a control the widget has, and puts a number outside its range inside it", () => {
-    expect(readItem({ type: "set", id: "lab1", values: { speed: 12, "aim.x": 3 } }, boardId)).toEqual({
+  it("set moves a control the widget has, and puts a number outside its range inside it", async () => {
+    expect(await readItem({ type: "set", id: "lab1", values: { speed: 12, "aim.x": 3 } }, boardId)).toEqual({
       item: { type: "set", id: "lab1", values: { speed: 12, "aim.x": 3 } }, changed: [],
     });
-    const over = readItem({ type: "set", id: "lab1", values: { speed: 50 } }, boardId);
+    const over = await readItem({ type: "set", id: "lab1", values: { speed: 50 } }, boardId);
     expect(over).toMatchObject({ item: { values: { speed: 20 } } });
     expect(typeof over !== "string" && over.changed[0]).toMatch(/speed goes from 5 to 20, so it was set to 20, not 50/);
   });
 
-  it("set is refused for what isn't there, isn't a control, or isn't the right kind of value", () => {
-    expect(readItem({ type: "set", id: "nope", values: { speed: 1 } }, boardId)).toBe("set nope: there is no nope on the board");
-    expect(readItem({ type: "set", id: "f1", values: { speed: 1 } }, boardId)).toBe("set f1: f1 is text, not a widget");
-    expect(readItem({ type: "set", id: "lab1", values: { range: 3 } }, boardId)).toBe("set lab1: lab1 has no control \"range\"; it has aim.x, aim.y, speed");
-    expect(readItem({ type: "set", id: "lab1", values: { speed: "fast" } }, boardId)).toBe("set lab1: speed takes a number");
-    expect(readItem({ type: "set", id: "q1", values: { question: 2 } }, boardId)).toBe("set q1: a quiz has nothing to set");
+  it("set is refused for what isn't there, isn't a control, or isn't the right kind of value", async () => {
+    expect(await readItem({ type: "set", id: "nope", values: { speed: 1 } }, boardId)).toBe("set nope: there is no nope on the board");
+    expect(await readItem({ type: "set", id: "f1", values: { speed: 1 } }, boardId)).toBe("set f1: f1 is text, not a widget");
+    expect(await readItem({ type: "set", id: "lab1", values: { range: 3 } }, boardId)).toBe("set lab1: lab1 has no control \"range\"; it has aim.x, aim.y, speed");
+    expect(await readItem({ type: "set", id: "lab1", values: { speed: "fast" } }, boardId)).toBe("set lab1: speed takes a number");
+    expect(await readItem({ type: "set", id: "q1", values: { question: 2 } }, boardId)).toBe("set q1: a quiz has nothing to set");
   });
 
-  it("call presses an action the widget has: every button of a lab", () => {
-    expect(readItem({ type: "call", id: "lab1", action: "fire" }, boardId)).toEqual({ item: { type: "call", id: "lab1", action: "fire" }, changed: [] });
-    expect(readItem({ type: "call", id: "lab1", action: "reset" }, boardId)).toBe('call lab1: lab1 has no action "reset"; it has fire');
-    expect(readItem({ type: "call", id: "q1", action: "next" }, boardId)).toBe('call q1: q1 has no action "next"; a quiz has none');
+  it("call presses an action the widget has: every button of a lab", async () => {
+    expect(await readItem({ type: "call", id: "lab1", action: "fire" }, boardId)).toEqual({ item: { type: "call", id: "lab1", action: "fire" }, changed: [] });
+    expect(await readItem({ type: "call", id: "lab1", action: "reset" }, boardId)).toBe('call lab1: lab1 has no action "reset"; it has fire');
+    expect(await readItem({ type: "call", id: "q1", action: "next" }, boardId)).toBe('call q1: q1 has no action "next"; a quiz has none');
   });
 
-  it("are refused on a widget that failed", () => {
-    store.applyEvents(boardId, [{ type: "widget", id: "lab1", state: "failed", error: "x is not defined" }]);
-    expect(readItem({ type: "call", id: "lab1", action: "fire" }, boardId)).toBe("call lab1: lab1 failed, so there is nothing to press in it");
+  it("are refused on a widget that failed", async () => {
+    await store.applyEvents(boardId, [{ type: "widget", id: "lab1", state: "failed", error: "x is not defined" }]);
+    expect(await readItem({ type: "call", id: "lab1", action: "fire" }, boardId)).toBe("call lab1: lab1 failed, so there is nothing to press in it");
   });
 
-  it("are written in the log as what he did", () => {
-    store.saveItem(boardId, { type: "set", id: "lab1", values: { speed: 12 }, turn: 2, seq: 1 });
-    store.saveItem(boardId, { type: "call", id: "lab1", action: "fire", turn: 2, seq: 2 });
-    expect(readLog(boardId)).toContain("- You set lab1: speed = 12.\n- You pressed \"fire\" in lab1.\n");
+  it("are written in the log as what he did", async () => {
+    await store.saveItem(boardId, { type: "set", id: "lab1", values: { speed: 12 }, turn: 2, seq: 1 });
+    await store.saveItem(boardId, { type: "call", id: "lab1", action: "fire", turn: 2, seq: 2 });
+    expect(await readLog(boardId)).toContain("- You set lab1: speed = 12.\n- You pressed \"fire\" in lab1.\n");
   });
 });
 
 describe("what he knows about a widget", () => {
-  it("the log says what a widget offers when it's ready, and a mark that fired is a line of its own", () => {
-    store.applyEvents(boardId, [
+  it("the log says what a widget offers when it's ready, and a mark that fired is a line of its own", async () => {
+    await store.applyEvents(boardId, [
       { type: "widget", id: "lab1", state: "ready", error: null },
       { type: "mark", id: "lab1", mark: "landed", note: "The ball landed 21.5 m away." },
       { type: "mark", id: "nothere", mark: "landed", note: "Not logged." },
     ]);
-    const log = readLog(boardId);
+    const log = await readLog(boardId);
     expect(log).toContain("- lab1 is ready to use.\n- In lab1 you can read aim.x, aim.y, speed, fire, angle, range, time; set aim.x, aim.y, speed; call fire.\n");
     expect(log).toContain("- In lab1: The ball landed 21.5 m away.\n");
     expect(log).not.toContain("Not logged");
@@ -102,9 +102,9 @@ describe("what he knows about a widget", () => {
     selection: null, things, wishes: null, state,
   });
 
-  it("the user message shows what's happening inside each widget right now, with units, and what he can do with it", () => {
-    store.applyEvents(boardId, [{ type: "widget", id: "lab1", state: "ready", error: null }, { type: "widget", id: "q1", state: "ready", error: null }]);
-    const msg = ask(store.thingsOn(boardId), {
+  it("the user message shows what's happening inside each widget right now, with units, and what he can do with it", async () => {
+    await store.applyEvents(boardId, [{ type: "widget", id: "lab1", state: "ready", error: null }, { type: "widget", id: "q1", state: "ready", error: null }]);
+    const msg = ask(await store.thingsOn(boardId), {
       lab1: { "aim.x": 5, "aim.y": 5, speed: 15, angle: 45, range: 22.96, time: 2.16 },
       q1: { question: 2, questions: 3, answered: 1, right: 1, done: false },
     });
@@ -113,18 +113,18 @@ describe("what he knows about a widget", () => {
     expect(msg).toContain(". Now: question = 2, questions = 3, answered = 1, right = 1, done = false");
   });
 
-  it("only for widgets on the board, and cut short whatever the page sends", () => {
-    store.applyEvents(boardId, [{ type: "widget", id: "lab1", state: "ready", error: null }]);
+  it("only for widgets on the board, and cut short whatever the page sends", async () => {
+    await store.applyEvents(boardId, [{ type: "widget", id: "lab1", state: "ready", error: null }]);
     const lots = Object.fromEntries(Array.from({ length: 50 }, (_, i) => [`s${i}`, "x".repeat(200)]));
-    const msg = ask(store.thingsOn(boardId), { lab1: lots, ghost: { a: 1 } });
+    const msg = ask(await store.thingsOn(boardId), { lab1: lots, ghost: { a: 1 } });
     expect(msg).not.toContain("ghost");
     expect((msg.match(/s\d+ = /g) ?? []).length).toBe(12);
     expect(msg.length).toBeLessThan(2500);
   });
 
-  it("without a state, a widget's line is as before, plus what he can do with it", () => {
-    store.applyEvents(boardId, [{ type: "widget", id: "lab1", state: "ready", error: null }]);
-    const msg = ask(store.thingsOn(boardId));
+  it("without a state, a widget's line is as before, plus what he can do with it", async () => {
+    await store.applyEvents(boardId, [{ type: "widget", id: "lab1", state: "ready", error: null }]);
+    const msg = ask(await store.thingsOn(boardId));
     expect(msg).not.toContain("Now:");
     expect(msg).toContain("ready. You can set aim.x, aim.y, speed; call fire");
   });

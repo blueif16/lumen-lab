@@ -51,14 +51,14 @@ describe("signing up", () => {
   it("turns the guest into an account that keeps what it made, and gives the browser a new token", async () => {
     const token = newToken();
     const guest = await people.personFor(token);
-    const course = createCourse("Mine", null, guest.id);
+    const course = await createCourse("Mine", null, guest.id);
     const out = await people.signUp({ name: " Ada ", email: " Ada@Example.com ", password: "a good password" }, token);
     if (out === "taken") throw new Error("taken");
     expect(out.person).toMatchObject({ id: guest.id, name: "Ada", email: "ada@example.com", guest: false });
     expect(out.token).not.toBe(token);
     expect((await people.findPerson(out.token))?.id).toBe(guest.id);
     expect(await people.findPerson(token)).toBeNull(); // the old token is gone
-    expect(listCourses(guest.id).map((c) => c.id)).toEqual([course.id]);
+    expect((await listCourses(guest.id)).map((c) => c.id)).toEqual([course.id]);
     expect(out.person.passwordHash).toMatch(/^scrypt\$/);
   });
 
@@ -70,18 +70,18 @@ describe("signing up", () => {
   it("from an account makes a new, empty one", async () => {
     const first = await people.signUp({ name: "A", email: "a@x.io", password: "12345678" }, newToken());
     if (first === "taken") throw new Error("taken");
-    createCourse("A's", null, first.person.id);
+    await createCourse("A's", null, first.person.id);
     const second = await people.signUp({ name: "B", email: "b@x.io", password: "12345678" }, first.token);
     if (second === "taken") throw new Error("taken");
     expect(second.person.id).not.toBe(first.person.id);
-    expect(listCourses(second.person.id)).toEqual([]);
+    expect(await listCourses(second.person.id)).toEqual([]);
   });
 });
 
 describe("the install's own rows", () => {
   it("are everyone's until the first account takes them all; catalog courses stay shared and only the shelf moves", async () => {
-    const old = createCourse("From before accounts");
-    const catalogCourse = createCourse("VLAs", "vlas");
+    const old = await createCourse("From before accounts");
+    const catalogCourse = await createCourse("VLAs", "vlas");
     db.insert(shelf).values({ userId: null, courseId: catalogCourse.id, addedAt: 1 }).run();
     session(old.id, null);
     await savePrefs({ teaching: false, off: ["gap"], wishes: "Go slowly." });
@@ -91,7 +91,7 @@ describe("the install's own rows", () => {
     const other = await people.personFor(newToken());
     // Before anyone has signed up: as before accounts, for everyone.
     for (const who of [guest.id, other.id]) {
-      expect(listCourses(who).map((c) => c.title).sort()).toEqual(["From before accounts", "VLAs"]);
+      expect((await listCourses(who)).map((c) => c.title).sort()).toEqual(["From before accounts", "VLAs"]);
       expect(await getPrefs(who)).toMatchObject({ teaching: false, wishes: "Go slowly." });
     }
     // A guest who changes a setting then changes the install's own, as before accounts.
@@ -103,14 +103,14 @@ describe("the install's own rows", () => {
     expect(out.claimed).toEqual({ courses: 1, sessions: 1, shelf: 1, prefs: "moved" });
     expect(ownerOf(old.id)).toBe(guest.id);
     expect(ownerOf(catalogCourse.id)).toBeNull();
-    expect(listCourses(guest.id).map((c) => c.title).sort()).toEqual(["From before accounts", "VLAs"]);
+    expect((await listCourses(guest.id)).map((c) => c.title).sort()).toEqual(["From before accounts", "VLAs"]);
     expect(await getPrefs(guest.id)).toMatchObject({ teaching: true, wishes: "Go slowly." });
     // Everyone else now sees none of it.
-    expect(listCourses(other.id)).toEqual([]);
+    expect(await listCourses(other.id)).toEqual([]);
     expect(await getPrefs(other.id)).toEqual({ teaching: true, off: [] });
 
     // The second account takes nothing.
-    const later = createCourse("Made by a script");
+    const later = await createCourse("Made by a script");
     const second = await people.signUp({ name: "B", email: "b@x.io", password: "12345678" }, newToken());
     if (second === "taken") throw new Error("taken");
     expect(second.claimed).toBeUndefined();
@@ -145,14 +145,14 @@ describe("signing in", () => {
 
   it("from a guest moves what the guest made to the account, and the guest goes", async () => {
     const { person: acct } = await account();
-    const course = createCourse("Account's", null, acct.id);
-    const catalogCourse = createCourse("VLAs", "vlas");
+    const course = await createCourse("Account's", null, acct.id);
+    const catalogCourse = await createCourse("VLAs", "vlas");
     db.insert(shelf).values({ userId: acct.id, courseId: catalogCourse.id, addedAt: 1 }).run();
     await savePrefs({ teaching: true, off: ["show"], wishes: "Short answers." }, acct.id);
 
     const token = newToken();
     const guest = await people.personFor(token);
-    const made = createCourse("Guest's", null, guest.id);
+    const made = await createCourse("Guest's", null, guest.id);
     session(made.id, guest.id);
     session(catalogCourse.id, guest.id);
     db.insert(shelf).values({ userId: guest.id, courseId: catalogCourse.id, addedAt: 2 }).run();
@@ -162,7 +162,7 @@ describe("signing in", () => {
     if (typeof out === "string") throw new Error(out);
     expect(out.person.id).toBe(acct.id);
     expect(out.moved).toEqual({ courses: 1, sessions: 2, shelf: 0, prefs: "merged" });
-    expect(listCourses(acct.id).map((c) => c.id).sort()).toEqual([course.id, made.id, catalogCourse.id].sort());
+    expect((await listCourses(acct.id)).map((c) => c.id).sort()).toEqual([course.id, made.id, catalogCourse.id].sort());
     expect(db.select().from(shelf).where(eq(shelf.courseId, catalogCourse.id)).all()).toHaveLength(1);
     expect(await getPrefs(acct.id)).toEqual({ teaching: true, off: ["show"], wishes: "Short answers.\nRemembered: Likes drawings." });
     expect(db.select().from(users).where(eq(users.id, guest.id)).get()).toBeUndefined();
@@ -173,7 +173,7 @@ describe("signing in", () => {
   it("from another account only switches: nothing moves between accounts", async () => {
     const a = await account("a@x.io");
     const b = await account("b@x.io");
-    const course = createCourse("B's", null, b.person.id);
+    const course = await createCourse("B's", null, b.person.id);
     const out = await people.signIn("a@x.io", "the password", b.token);
     if (typeof out === "string") throw new Error(out);
     expect(out.moved).toBeUndefined();

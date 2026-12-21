@@ -27,9 +27,9 @@ const opening = (board: string, over: Record<string, unknown> = {}) =>
 
 async function ask(over: Partial<AskEvent> = {}) {
   const seen: AskStreamEvent[] = [];
-  await startAsk(sessionId, {
+  await (await startAsk(sessionId, {
     nodeId: trunk[1].id, selection: { kind: "slide", bbox: null, text: "" }, preset: null, question: "Walk me through it", source: "popover", ...over,
-  }, (e) => seen.push(e)).finished;
+  }, (e) => seen.push(e))).finished;
   return seen.flatMap((e) => (e.type === "lesson.step" ? [e.step] : [])) as LessonStep[];
 }
 const liveData = (n = -1) => JSON.parse(fake.of("live").at(n)!.user.split("\n\n")[0].slice("ROLE: live\n".length)) as Record<string, unknown>;
@@ -37,7 +37,7 @@ const liveData = (n = -1) => JSON.parse(fake.of("live").at(n)!.user.split("\n\n"
 beforeAll(() => { seedCourse("bio", biology, SLIDE_TEMPLATES_MD); });
 beforeEach(async () => {
   fake.reset();
-  const s = lib.createSession("bio");
+  const s = await lib.createSession("bio");
   await lib.warmedUp(s.id);
   sessionId = s.id;
   trunk = s.nodes;
@@ -49,16 +49,16 @@ describe("the act board", () => {
     const [step] = await ask();
     expect(step.say).toBe("Let's go to a board and work it out step by step.");
     expect(step.act).toEqual({ type: "board", boardId: expect.stringMatching(/^b_/), layout: "half", topic: "Work out why water moves" });
-    const board = store.getBoard((step.act as { boardId: string }).boardId);
+    const board = await store.getBoard((step.act as { boardId: string }).boardId);
     expect(board).toMatchObject({ sessionId, nodeId: trunk[1].id, title: "Work out why water moves", layout: "half", turns: 0 });
   });
 
   it("goes on with a board that's there, and the live call is told about the boards on its slide that were used", async () => {
-    const used = store.createBoard({ sessionId, nodeId: trunk[1].id, title: "Water and salt" });
-    const unused = store.createBoard({ sessionId, nodeId: trunk[1].id, title: "Never opened" });
-    store.createBoard({ sessionId, nodeId: trunk[2].id, title: "On another slide" });
+    const used = await store.createBoard({ sessionId, nodeId: trunk[1].id, title: "Water and salt" });
+    const unused = await store.createBoard({ sessionId, nodeId: trunk[1].id, title: "Never opened" });
+    await store.createBoard({ sessionId, nodeId: trunk[2].id, title: "On another slide" });
     fake.script.board = () => reply(boardSay("Here."));
-    await startTurn(used.id, { input: { source: "open", text: "Water and salt" }, events: [] }, () => {}).finished;
+    await (await startTurn(used.id, { input: { source: "open", text: "Water and salt" }, events: [] }, () => {})).finished;
 
     fake.script.live = () => liveJson([opening(used.id)]);
     const [step] = await ask();
@@ -71,8 +71,8 @@ describe("the act board", () => {
   });
 
   it("drops the act for a board that isn't this session's, and keeps the sentence", async () => {
-    const other = lib.createSession("bio");
-    const theirs = store.createBoard({ sessionId: other.id, nodeId: other.nodes[1].id, title: "Theirs" });
+    const other = await lib.createSession("bio");
+    const theirs = await store.createBoard({ sessionId: other.id, nodeId: other.nodes[1].id, title: "Theirs" });
     fake.script.live = () => liveJson([opening(theirs.id), opening("b_madeup")]);
     const steps = await ask();
     expect(steps.map((s) => s.say)).toHaveLength(2);
@@ -96,8 +96,8 @@ describe("the act board", () => {
     }
     const written = { say: "x", move: "none" as const, at: null, to: null, face: "attentive" as const, pace: "press" as const, check: null, anchors: [] };
     const act = { type: "board" as const, board: "new", layout: "full" as const, topic: "t" };
-    expect(playable({ ...written, act }, { isOn: () => true })).not.toHaveProperty("act"); // nobody to open it
-    expect(playable({ ...written, act }, { isOn: () => true, board: () => "b_1" })).toMatchObject({ act: { type: "board", boardId: "b_1" } });
+    expect(await playable({ ...written, act }, { isOn: () => true })).not.toHaveProperty("act"); // nobody to open it
+    expect(await playable({ ...written, act }, { isOn: () => true, board: async () => "b_1" })).toMatchObject({ act: { type: "board", boardId: "b_1" } });
   });
 
   it("is what the format board asks for", async () => {

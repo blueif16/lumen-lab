@@ -30,18 +30,18 @@ const ASKS: { course: CourseName; slide: number; want: Format; thin?: string; qu
   { course: "statistics", slide: 2, want: "pop_quiz", question: "考考我贝叶斯公式" },
 ];
 
-const sessions = new Map<CourseName, { courseId: string; view: ReturnType<typeof createSession> }>();
+const sessions = new Map<CourseName, { courseId: string; view: Awaited<ReturnType<typeof createSession>> }>();
 let right = 0, all = 0, plain = 0;
 for (let run = 0; run < Number(args.runs); run++) {
   for (const q of ASKS.filter((a) => !args.only || a.want === args.only)) {
     if (!sessions.has(q.course)) {
       const courseId = await liveCourse(q.course);
-      const view = createSession(courseId);
+      const view = await createSession(courseId);
       await warmedUp(view.id);
       sessions.set(q.course, { courseId, view });
     }
     const { courseId, view } = sessions.get(q.course)!;
-    const { steps, made } = await askLive(view.id, { nodeId: view.nodes.find((n) => n.label === String(q.slide))!.id, question: q.question, targets: targetsOnSlide(courseId, q.slide) });
+    const { steps, made } = await askLive(view.id, { nodeId: view.nodes.find((n) => n.label === String(q.slide))!.id, question: q.question, targets: await targetsOnSlide(courseId, q.slide) });
     const got = made.map((n) => n.template && formatOf(n.template));
     const ok = q.thin ? !got.includes(q.want) : got[0] === q.want;
     all++;

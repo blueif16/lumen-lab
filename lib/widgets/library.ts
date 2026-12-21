@@ -123,7 +123,7 @@ export async function tokensOf(boardId: string | null): Promise<StyleTokens> {
   const board = boardId ? await first(db.select({ sessionId: boards.sessionId }).from(boards).where(eq(boards.id, boardId)).limit(1)) : undefined;
   const session = board && await first(db.select({ courseId: sessions.courseId, packVersion: sessions.packVersion }).from(sessions)
     .where(eq(sessions.id, board.sessionId)).limit(1));
-  return (session && getPack(session.courseId, session.packVersion)?.json.style) ?? DEFAULT_TOKENS;
+  return (session && (await getPack(session.courseId, session.packVersion))?.json.style) ?? DEFAULT_TOKENS;
 }
 
 /** One saved thing, if it is `who`'s. Someone else's is as good as missing. */

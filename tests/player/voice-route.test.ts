@@ -39,9 +39,9 @@ let BOARD = "";
 
 beforeAll(async () => {
   seedCourse("bio", biology, SLIDE_TEMPLATES_MD);
-  const session = lib.createSession("bio", (await ann.id()));
+  const session = await lib.createSession("bio", (await ann.id()));
   await lib.warmedUp(session.id);
-  BOARD = createBoard({ sessionId: session.id, nodeId: session.nodes[0].id, title: "Cells" }).id;
+  BOARD = (await createBoard({ sessionId: session.id, nodeId: session.nodes[0].id, title: "Cells" })).id;
   db.insert(boardSaid).values({ boardId: BOARD, sayId: "t1.1", turn: 1, text: "A cell is the smallest living thing.", at: null, heard: null }).run();
 });
 beforeEach(() => { spoken.length = 0; });

@@ -1,14 +1,14 @@
 // Lessons: who writes them, when, and how they change. Code keeps the order of things here, and the model only writes steps.
 import { and, eq } from "drizzle-orm";
-import { db, events, nodes } from "../db";
+import { db, events, first, nodes } from "../db";
 import { isGame } from "../formats";
 import { newId } from "../ids";
-import { getPrefsSync, ownerOfSessionSync } from "../prefs";
+import { getPrefs, ownerOfSession } from "../prefs";
 import { lessonUser, reviewUser, type LessonSlide } from "../prompts/build";
 import { affinityKey, getSession, readyNode, systemFor, type NodeRow, type SessionRow } from "../sessions";
 import type { Lesson, LessonRequest, LessonStep, LessonStreamEvent, Target } from "../types";
 import { playable, type Doing } from "./acts";
-import type { AgentContext } from "./context";
+import { inOrder, type AgentContext } from "./context";
 import { writeSteps, type Ahead, type NewStep } from "./lesson";
 import { changedBy, currentLesson, lastRound, saveLesson, seenSteps, stepIds, type SoFar } from "./lesson-store";
 
@@ -39,9 +39,9 @@ const quietly = (tell: Tell): Tell => (e) => {
 };
 
 /** Throws an HttpError before anything starts. */
-export function teach(sessionId: string, request: LessonRequest, emit: Tell): LessonRun {
-  const session = getSession(sessionId);
-  const node = readyNode(sessionId, request.nodeId);
+export async function teach(sessionId: string, request: LessonRequest, emit: Tell): Promise<LessonRun> {
+  const session = await getSession(sessionId);
+  const node = await readyNode(sessionId, request.nodeId);
   const tell = quietly(emit);
   return { finished: request.reason === "played" ? afterPlay(session, node, request.targets, tell) : open(session, node, request.targets, tell) };
 }
@@ -52,17 +52,20 @@ function join(writer: Writer, tell: Tell): Promise<void> {
   return writer.done;
 }
 
-function open(session: SessionRow, node: NodeRow, targets: Target[], tell: Tell): Promise<void> {
+async function open(session: SessionRow, node: NodeRow, targets: Target[], tell: Tell): Promise<void> {
   const running = writers.get(node.id);
   if (running) return join(running, tell);
-  const have = currentLesson(node.id);
+  const have = await currentLesson(node.id);
   if (have?.status === "ready") {
     tell({ type: "lesson.ready", lesson: have });
-    return Promise.resolve();
+    return;
   }
   const playing = isGame(node.template);
+  const about = await aboutSlide(node);
+  // Another request may have started writing it while this one read: then it is that one's.
+  if (writers.has(node.id)) return open(session, node, targets, tell);
   return write(session, node, tell, {
-    role: "lesson", user: lessonUser({ ...aboutSlide(node), targets, playing }), rules: { targets, playing }, max: playing ? MAX_GAME_STEPS : MAX_STEPS,
+    role: "lesson", user: lessonUser({ ...about, targets, playing }), rules: { targets, playing }, max: playing ? MAX_GAME_STEPS : MAX_STEPS,
   }, { id: newId("l"), nodeId: node.id, version: 1, status: "writing", steps: [] });
 }
 
@@ -72,17 +75,20 @@ async function afterPlay(session: SessionRow, node: NodeRow, targets: Target[], 
     if (running.lesson?.version !== 1) return join(running, tell); // someone else asked first
     await running.done;
   }
-  const have = currentLesson(node.id);
-  const round = lastRound(session.id, node.id);
+  const have = await currentLesson(node.id);
+  const round = await lastRound(session.id, node.id);
   const cause = round && `played:${round.id}`;
-  if (have?.status === "ready" && (!round || changedBy(have.id, cause!))) return tell({ type: "lesson.ready", lesson: have });
+  if (have?.status === "ready" && (!round || await changedBy(have.id, cause!))) return tell({ type: "lesson.ready", lesson: have });
   if (!round) return tell({ type: "lesson.failed", nodeId: node.id });
 
   // The steps they never got to say how to play, and that's over.
-  const seen = have ? seenSteps(session.id, have) : new Set<string>();
+  const seen = have ? await seenSteps(session.id, have) : new Set<string>();
   const steps = have?.steps.slice(0, have.steps.findLastIndex((s) => seen.has(s.id)) + 1) ?? [];
+  const about = await aboutSlide(node);
+  // Another request may have started a writer while this one read: go by that one, as above.
+  if (writers.has(node.id)) return afterPlay(session, node, targets, tell);
   return write(session, node, tell, {
-    role: "lesson_change", user: reviewUser({ ...aboutSlide(node), targets, html: node.html, plays: round.plays }), rules: { targets, playing: false }, max: MAX_ADDED,
+    role: "lesson_change", user: reviewUser({ ...about, targets, html: node.html, plays: round.plays }), rules: { targets, playing: false }, max: MAX_ADDED,
   }, { id: have?.id ?? newId("l"), nodeId: node.id, version: (have?.version ?? 0) + 1, status: "writing", steps }, cause);
 }
 
@@ -94,32 +100,36 @@ function write(
   // A copy: whoever joins while this is being told has it already, in the lesson they got.
   const all: Tell = (e) => [...writer.listeners].forEach((l) => l(e));
   const isNew = start.version === 1;
-  const nextId = stepIds(start.id);
-  const { off } = getPrefsSync(session.ownerId); // a lesson can ask and offer, but only a question starts a slide or leads to another one
-  const set = (lesson: Lesson) => {
+  const set = async (lesson: Lesson) => {
     const first = !writer.lesson;
     writer.lesson = lesson;
-    saveLesson(session.id, lesson, cause);
+    await saveLesson(session.id, lesson, cause);
     if (first) all({ type: "lesson.started", lesson: start });
   };
-  if (isNew) set(start);
-  const onStep = (written: NewStep) => {
-    const step: LessonStep = { id: nextId(), detour: false, ...playable(written, { isOn: (f) => !off.includes(f) }) };
-    set({ ...(writer.lesson ?? start), steps: [...(writer.lesson ?? start).steps, step] });
-    all({ type: "lesson.step", lessonId: start.id, step });
-  };
-  writer.done = writeSteps(callFor(session), { ...call, label: node.label }, onStep)
-    .then(() => {
-      // Steps from a call that broke off stay: the student may be looking at them.
-      const lesson = writer.lesson;
-      if (lesson && lesson.steps.length > start.steps.length) {
-        set({ ...lesson, status: "ready" });
-        all({ type: "lesson.ready", lesson: writer.lesson! });
-      } else {
-        if (isNew) saveLesson(session.id, { ...start, status: "failed" }, cause);
-        all({ type: "lesson.failed", nodeId: node.id });
-      }
-    })
+  // Registered at once, before anything is read, so a second request for this slide joins this writer.
+  writer.done = (async () => {
+    const nextId = await stepIds(start.id);
+    const { off } = await getPrefs(session.ownerId); // a lesson can ask and offer, but only a question starts a slide or leads to another one
+    if (isNew) await set(start);
+    // The steps are saved and told one at a time, in the order they came.
+    const steps = inOrder();
+    const onStep = (written: NewStep) => steps.add(async () => {
+      const step: LessonStep = { id: nextId(), detour: false, ...(await playable(written, { isOn: (f) => !off.includes(f) })) };
+      await set({ ...(writer.lesson ?? start), steps: [...(writer.lesson ?? start).steps, step] });
+      all({ type: "lesson.step", lessonId: start.id, step });
+    });
+    await writeSteps(await callFor(session), { ...call, label: node.label }, onStep);
+    await steps.done();
+    // Steps from a call that broke off stay: the student may be looking at them.
+    const lesson = writer.lesson;
+    if (lesson && lesson.steps.length > start.steps.length) {
+      await set({ ...lesson, status: "ready" });
+      all({ type: "lesson.ready", lesson: writer.lesson! });
+    } else {
+      if (isNew) await saveLesson(session.id, { ...start, status: "failed" }, cause);
+      all({ type: "lesson.failed", nodeId: node.id });
+    }
+  })()
     .catch((e) => {
       console.error(`lesson on slide ${node.label} failed:`, e);
       all({ type: "lesson.failed", nodeId: node.id });
@@ -129,27 +139,27 @@ function write(
   return writer.done;
 }
 
-const callFor = (session: SessionRow): AgentContext["call"] => ({
-  system: systemFor(session), affinityKey: affinityKey(session), packVersion: session.packVersion,
+const callFor = async (session: SessionRow): Promise<AgentContext["call"]> => ({
+  system: await systemFor(session), affinityKey: affinityKey(session), packVersion: session.packVersion,
 });
 
 /* ---------- what the writer is told about a slide ---------- */
 
 /** Where "next" leads after the last step: see "Moving around" in docs/TEACHING.md. */
-function whatComesNext(node: NodeRow): string | null {
-  const here = db.select().from(nodes).where(and(eq(nodes.sessionId, node.sessionId), eq(nodes.status, "ready"))).all();
+async function whatComesNext(node: NodeRow): Promise<string | null> {
+  const here = await db.select().from(nodes).where(and(eq(nodes.sessionId, node.sessionId), eq(nodes.status, "ready")));
   const next = here.filter((n) => n.kind === node.kind && n.parentId === node.parentId && n.order > node.order).sort((a, b) => a.order - b.order)[0];
   if (next) return `Slide ${next.label}: ${next.title}`;
   const from = here.find((n) => n.id === node.parentId);
   return from ? `back to Slide ${from.label}: ${from.title}, where the lesson goes on` : null;
 }
 
-export function aboutSlide(node: NodeRow): LessonSlide {
-  const ask = node.eventId ? db.select({ ask: events.ask }).from(events).where(eq(events.id, node.eventId)).get()?.ask : undefined;
+export async function aboutSlide(node: NodeRow): Promise<LessonSlide> {
+  const ask = node.eventId ? (await first(db.select({ ask: events.ask }).from(events).where(eq(events.id, node.eventId)).limit(1)))?.ask : undefined;
   return {
-    label: node.label, title: node.title, next: whatComesNext(node),
+    label: node.label, title: node.title, next: await whatComesNext(node),
     madeFor: ask ? { question: ask.question, preset: ask.preset, format: ask.format } : null,
-    lang: node.html.match(/<section\b[^>]*\slang=["']?([\w-]+)/i)?.[1] ?? null, wishes: getPrefsSync(ownerOfSessionSync(node.sessionId)).wishes ?? null,
+    lang: node.html.match(/<section\b[^>]*\slang=["']?([\w-]+)/i)?.[1] ?? null, wishes: (await getPrefs(await ownerOfSession(node.sessionId))).wishes ?? null,
   };
 }
 
@@ -159,21 +169,22 @@ export function aboutSlide(node: NodeRow): LessonSlide {
  * Takes out the steps still to come that an answer has made needless, or puts new ones in place of all of them. `asked`: where
  * the question found them. null when nothing changes, or when the lesson wasn't there as a whole yet.
  */
-export function changeAhead(sessionId: string, eventId: string, asked: SoFar, { said, rest }: Ahead, isOn: Doing["isOn"]): { lesson: Lesson; after: string } | null {
+export async function changeAhead(
+  sessionId: string, eventId: string, asked: SoFar, { said, rest }: Ahead, isOn: Doing["isOn"],
+): Promise<{ lesson: Lesson; after: string } | null> {
   const { after, ahead } = asked;
-  const now = asked.lesson && currentLesson(asked.lesson.nodeId);
+  const now = asked.lesson && await currentLesson(asked.lesson.nodeId);
   if (!after || !ahead.length || now?.status !== "ready" || asked.lesson?.status !== "ready" || now.id !== asked.lesson.id) return null;
   // The last step leads on to the next slide, so only a new ending can take its place.
   const over = rest.length ? ahead : ahead.filter((s) => said.includes(s.id) && s.id !== now.steps.at(-1)!.id);
   // The student may have moved on since the call began. Whatever they've seen by now stays.
-  const seen = seenSteps(sessionId, now).add(after);
+  const seen = (await seenSteps(sessionId, now)).add(after);
   const gone = new Set(over.filter((s) => !seen.has(s.id)).map((s) => s.id));
   if (!gone.size && !rest.length) return null;
-  const nextId = stepIds(now.id);
-  const lesson: Lesson = {
-    ...now, version: now.version + 1,
-    steps: [...now.steps.filter((s) => !gone.has(s.id)), ...rest.map((s): LessonStep => ({ id: nextId(), detour: false, ...playable(s, { isOn }) }))],
-  };
-  saveLesson(sessionId, lesson, eventId);
+  const nextId = await stepIds(now.id);
+  const added: LessonStep[] = [];
+  for (const s of rest) added.push({ id: nextId(), detour: false, ...(await playable(s, { isOn })) });
+  const lesson: Lesson = { ...now, version: now.version + 1, steps: [...now.steps.filter((s) => !gone.has(s.id)), ...added] };
+  await saveLesson(sessionId, lesson, eventId);
   return { lesson, after };
 }

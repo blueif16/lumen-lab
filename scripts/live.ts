@@ -13,18 +13,18 @@ const { values: args, positionals } = parseArgs({
 });
 await savePrefs({ ...(await getPrefs()), wishes: args.wishes });
 
-const sessions = new Map<CourseName, { courseId: string; view: ReturnType<typeof createSession> }>();
+const sessions = new Map<CourseName, { courseId: string; view: Awaited<ReturnType<typeof createSession>> }>();
 const first: (number | null)[] = [];
 for (const q of SETS[positionals[0] === "b" ? "b" : "a"].filter((x) => !args.only || x.course === args.only)) {
   if (!sessions.has(q.course)) {
     const courseId = await liveCourse(q.course);
-    const view = createSession(courseId);
+    const view = await createSession(courseId);
     await warmedUp(view.id);
     sessions.set(q.course, { courseId, view });
   }
   const { courseId, view } = sessions.get(q.course)!;
   const { steps, made, firstMs } = await askLive(view.id, {
-    nodeId: view.nodes.find((n) => n.label === String(q.slide))!.id, question: q.question, targets: targetsOnSlide(courseId, q.slide),
+    nodeId: view.nodes.find((n) => n.label === String(q.slide))!.id, question: q.question, targets: await targetsOnSlide(courseId, q.slide),
     ...(q.about && { selection: { kind: "text", bbox: null, text: q.about } }),
   });
   first.push(firstMs);

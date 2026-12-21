@@ -83,6 +83,6 @@ export async function POST(request: Request) {
     const name = given || clean.split("\n")[0].replace(/^#+\s*/, "").slice(0, 80);
     courseId = await createDocumentMap({ owner: asker.id, title: name, named: !!given, topic: name, article: () => textArticle(clean, name) });
   }
-  planInBackground(courseId);
+  await planInBackground(courseId);
   return Response.json({ courseId }, { status: 201 });
 }

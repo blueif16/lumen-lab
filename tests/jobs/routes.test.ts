@@ -38,7 +38,7 @@ let boardId = "";
 
 async function asked(...items: unknown[]) {
   fake.script.board = both(() => reply(say("Here."), ...items), (o) => (isRepair(o) ? fixed(lab()) : jobOf(o).startsWith("lab") ? lab() : cards(`Cards ${jobOf(o)}`)));
-  await startTurn(boardId, { input: { source: "typed", text: "show me" }, events: [] }, () => {}).finished;
+  await (await startTurn(boardId, { input: { source: "typed", text: "show me" }, events: [] }, () => {})).finished;
 }
 
 beforeAll(() => {
@@ -47,9 +47,9 @@ beforeAll(() => {
 });
 beforeEach(async () => {
   fake.reset();
-  const session = lib.createSession("bio", (await ann.id()));
+  const session = await lib.createSession("bio", (await ann.id()));
   await lib.warmedUp(session.id);
-  boardId = store.createBoard({ sessionId: session.id, nodeId: session.nodes[0].id, title: "Ann's board" }).id;
+  boardId = (await store.createBoard({ sessionId: session.id, nodeId: session.nodes[0].id, title: "Ann's board" })).id;
   await asked(job("lab1", "Chunks", "lab", "A slider."));
 });
 
@@ -74,7 +74,7 @@ describe("their own board", () => {
       "progress writing null", "progress writing title", "progress writing controls", "progress writing controls", "progress writing drawing", "widget", "done",
     ]);
     expect(seen.at(-2)).toEqual({ type: "widget", id: "lab1", widget: spec(lab()) });
-    expect(store.boardView(boardId).things.find((t) => t.id === "lab1")).toMatchObject({ job: { state: "ready" }, item: { widget: { title: "Chunks and the arm" } } });
+    expect((await store.boardView(boardId)).things.find((t) => t.id === "lab1")).toMatchObject({ job: { state: "ready" }, item: { widget: { title: "Chunks and the arm" } } });
   });
 
   it("repairs it with {error}, and refuses one before there is a widget", async () => {
@@ -85,7 +85,7 @@ describe("their own board", () => {
     expect(seen.slice(-2).map((e) => e.type)).toEqual(["widget", "done"]);
     const last = await sse(await route.POST(ann.post({ error: "y is not defined" }), params(boardId, "lab1")));
     expect(last).toEqual([{ type: "failed", id: "lab1", error: "y is not defined" }, { type: "done", id: "lab1" }]);
-    expect(readLog(boardId)).toMatch(/- lab1 failed on the page \(y is not defined\), and so did its rewrite\.\n$/);
+    expect(await readLog(boardId)).toMatch(/- lab1 failed on the page \(y is not defined\), and so did its rewrite\.\n$/);
   });
 
   it("refuses a body that is neither, and a job that isn't on the board", async () => {
@@ -102,10 +102,10 @@ describe("their own board", () => {
     const held = gate();
     fake.script.board = both(() => reply(say("x")), async (o) => { await held.opened; return cards(jobOf(o)); });
     const bodies = ["c1", "c2", "c3", "c4"].map(async (id) => sse(await route.POST(ann.post({ brief: `Cards ${id}.` }), params(boardId, id))));
-    await until(() => ["c1", "c2", "c3"].every((id) => store.thingOn(boardId, id)!.job!.state === "writing"));
+    await until(async () => (await Promise.all(["c1", "c2", "c3"].map(async (id) => (await store.thingOn(boardId, id))!.job!.state === "writing"))).every(Boolean));
     await tick(30);
-    expect(store.thingOn(boardId, "c4")!.job).toEqual({ state: "waiting", stage: null, attempts: 0 });
-    expect(["c1", "c2", "c3"].map((id) => store.thingOn(boardId, id)!.job!.state)).toEqual(["writing", "writing", "writing"]);
+    expect((await store.thingOn(boardId, "c4"))!.job).toEqual({ state: "waiting", stage: null, attempts: 0 });
+    expect(await Promise.all(["c1", "c2", "c3"].map(async (id) => (await store.thingOn(boardId, id))!.job!.state))).toEqual(["writing", "writing", "writing"]);
     held.open();
     const all: JobStreamEvent[][] = await Promise.all(bodies);
     expect(all[3][0]).toEqual({ type: "progress", id: "c4", job: { state: "waiting", stage: null, attempts: 0 } });

@@ -15,15 +15,15 @@ const ASK = ["let's do this one interactively", "teach me this interactively", "
 const TEACH = ["why does the action come out as a chunk?", "walk me through how the instruction gets tokenized", "How a VLA turns camera images, the arm's state and an instruction into joint targets"];
 const times = Number(process.argv[2] ?? 1);
 
-const session = lib.createSession(await liveCourse("vla"));
+const session = await lib.createSession(await liveCourse("vla"));
 await lib.warmedUp(session.id);
 const slide = session.nodes.find((n) => n.label === "1")!;
 
 async function open(text: string) {
-  const boardId = store.createBoard({ sessionId: session.id, nodeId: slide.id, title: text }).id;
+  const boardId = (await store.createBoard({ sessionId: session.id, nodeId: slide.id, title: text })).id;
   const items: StreamItem[] = [];
   const t0 = performance.now();
-  await startTurn(boardId, { input: { source: "open", text }, events: [] }, (e) => { if (e.type === "item") items.push(e.item); }).finished;
+  await (await startTurn(boardId, { input: { source: "open", text }, events: [] }, (e) => { if (e.type === "item") items.push(e.item); })).finished;
   const says = items.flatMap((i) => (i.type === "say" ? [i.text] : []));
   const wrote = items.filter((i) => i.type === "write" || i.type === "widget" || i.type === "job").length;
   const asked = says.length <= 3 && /\?\s*$/.test(says.at(-1) ?? "");

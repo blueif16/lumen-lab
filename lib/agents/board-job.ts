@@ -17,6 +17,7 @@ import { affinityKey, getSession, HttpError, systemFor, type SessionRow } from "
 import { assetListMd, checkWidget, LAB_3D_MD } from "../widgets";
 import { listAssets } from "../assets/store";
 import { marksAsked, shapeOnly, timing } from "./board";
+import { inOrder } from "./context";
 import { JsonStream } from "./json-stream";
 import { runImageJob } from "../images/job";
 import { needsImage } from "../images/schema";
@@ -73,11 +74,11 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
  * to repair. The function it gives back does the work, emits JobStreamEvents and never rejects. The work is finished and
  * saved also when the page has gone.
  */
-export function startJob(boardId: string, jobId: string, ask: JobAsk): (emit: (e: JobStreamEvent) => void) => Promise<void> {
-  getBoard(boardId);
-  const thing = thingOn(boardId, jobId);
+export async function startJob(boardId: string, jobId: string, ask: JobAsk): Promise<(emit: (e: JobStreamEvent) => void) => Promise<void>> {
+  await getBoard(boardId);
+  const thing = await thingOn(boardId, jobId);
   if (thing?.item.type !== "widget") throw new HttpError(404, NO_JOB);
-  const job = thing.job && jobOn(boardId, jobId);
+  const job = thing.job && await jobOn(boardId, jobId);
   if (!job && (ask.brief !== undefined || ask.error !== undefined)) throw new HttpError(409, NOT_A_JOB);
   if (job && ask.error !== undefined && job.written === null) throw new HttpError(409, NOTHING_TO_REPAIR);
   const run: RunAsk = ask.error !== undefined ? { error: ask.error } : { brief: ask.brief ?? job?.brief ?? "" };
@@ -130,8 +131,8 @@ export const finishing = { widget: finishWidget, image: runImageJob };
  * own: a page that asks again while a picture is being made gets the same one (lib/images makes it once).
  */
 async function makeOwn(boardId: string, id: string, emit: (e: JobStreamEvent) => void) {
-  const board = getBoard(boardId);
-  const thing = thingOn(boardId, id);
+  const board = await getBoard(boardId);
+  const thing = await thingOn(boardId, id);
   if (thing?.item.type !== "widget") return;
   const spec = thing.item.widget;
   let widget: WidgetSpec;
@@ -140,13 +141,13 @@ async function makeOwn(boardId: string, id: string, emit: (e: JobStreamEvent) =>
       emit({ type: "progress", id, job: { state: "writing", stage: "drawing", attempts: 1 }, title: spec.title }));
   } catch (e) {
     const why = oneLine((e as Error).message || String(e), 200);
-    failWidget(boardId, id, why);
-    appendLog(boardId, notMadeLine(id, why));
+    await failWidget(boardId, id, why);
+    await appendLog(boardId, notMadeLine(id, why));
     emit({ type: "failed", id, error: why });
     emit({ type: "done", id });
     return;
   }
-  if (widget !== spec && !putWidget(boardId, id, widget)) {
+  if (widget !== spec && !(await putWidget(boardId, id, widget))) {
     emit({ type: "failed", id, error: `${id} is no longer on the board` });
   } else emit({ type: "widget", id, widget });
   emit({ type: "done", id });
@@ -167,7 +168,12 @@ class Run {
 
   private row = () => jobOn(this.boardId, this.id);
   /** Changes the job only while this run is still the one working on it. */
-  private set = (values: Partial<JobRow>) => db.update(boardJobs).set({ ...values, updatedAt: Date.now() }).where(this.mine).run().changes === 1;
+  private set = async (values: Partial<JobRow>) =>
+    (await db.update(boardJobs).set({ ...values, updatedAt: Date.now() }).where(this.mine).returning({ id: boardJobs.id })).length === 1;
+  /** The same, from a callback that can't wait: the heartbeat, and the stages as the spec is written. */
+  private touch = (values: Partial<JobRow>) => {
+    this.set(values).catch((e: unknown) => console.error(`board ${this.boardId} job ${this.id}: not saved`, e));
+  };
   private progress(job: JobProgress, more: { title?: string; controls?: string[] } = {}) {
     this.emit({ type: "progress", id: this.id, job, ...more });
   }
@@ -184,53 +190,53 @@ class Run {
     } finally {
       clearInterval(this.beat);
       // Whatever happened, a run that is over leaves the job to the next.
-      db.update(boardJobs).set({ runner: null, queuedAt: null }).where(this.mine).run();
+      await db.update(boardJobs).set({ runner: null, queuedAt: null }).where(this.mine);
     }
   }
 
   /** The job for this run alone, once it has a place among the board's jobs. null: there was nothing (more) to write. */
   private async take(): Promise<JobRow | null> {
     for (;;) {
-      let job: JobRow | null | undefined = this.row();
-      if (!job || !thingOn(this.boardId, this.id)?.job) return this.gone();
+      let job: JobRow | null | undefined = await this.row();
+      if (!job || !(await thingOn(this.boardId, this.id))?.job) return this.gone();
       if (isActive(job)) {
         // Another request is on it. The same brief, or a repair of what it is writing, is answered by what it writes.
         const same = this.ask.error !== undefined || this.ask.brief === job.written;
         this.progress(progressOf(job));
         job = await this.until((j) => !isActive(j));
         if (!job) return this.gone();
-        if (same && this.answerFrom(job)) return null;
+        if (same && await this.answerFrom(job)) return null;
         continue;
       }
       // Nothing new to write: the widget it has came from this very brief.
-      if (this.ask.brief !== undefined && job.state === "ready" && job.written === this.ask.brief && this.answerFrom(job)) return null;
+      if (this.ask.brief !== undefined && job.state === "ready" && job.written === this.ask.brief && await this.answerFrom(job)) return null;
       if (this.ask.error !== undefined && job.repairs >= 1) return this.giveUp(this.ask.error, null);
       const now = (this.queuedAt = Date.now());
-      const took = db.update(boardJobs).set({
+      const took = await db.update(boardJobs).set({
         runner: this.me, state: "waiting", stage: null, attempts: 0, queuedAt: now, updatedAt: now,
         // A brief makes a new widget, which may be repaired once again.
         ...(this.ask.brief !== undefined ? { written: this.ask.brief, repairs: 0 } : { repairs: job.repairs + 1 }),
-      }).where(and(this.at, sql`NOT (${boardJobs.runner} IS NOT NULL AND ((${boardJobs.state} = 'writing' AND ${boardJobs.updatedAt} > ${now - jobLeases.writingMs}) OR (${boardJobs.state} = 'waiting' AND ${boardJobs.updatedAt} > ${now - jobLeases.waitingMs})))`)).run();
-      if (took.changes === 1) break;
+      }).where(and(this.at, sql`NOT (${boardJobs.runner} IS NOT NULL AND ((${boardJobs.state} = 'writing' AND ${boardJobs.updatedAt} > ${now - jobLeases.writingMs}) OR (${boardJobs.state} = 'waiting' AND ${boardJobs.updatedAt} > ${now - jobLeases.waitingMs})))`)).returning({ id: boardJobs.id });
+      if (took.length === 1) break;
     }
-    this.beat = setInterval(() => this.set({}), jobTiming.beatMs);
+    this.beat = setInterval(() => this.touch({}), jobTiming.beatMs);
     this.beat.unref?.();
     let told = false;
-    while (!this.claim()) {
+    while (!(await this.claim())) {
       if (!told) this.progress({ state: "waiting", stage: null, attempts: 0 });
       told = true;
       await sleep(jobTiming.pollMs);
       // The heartbeat keeps its place in the queue; this only notices that the job was taken off or replaced meanwhile.
-      if (this.row()?.runner !== this.me) return this.gone();
+      if ((await this.row())?.runner !== this.me) return this.gone();
     }
-    return this.row() ?? this.gone();
+    return (await this.row()) ?? this.gone();
   }
 
   /**
    * One statement, so two runs can't both take the third place: fewer than MAX_WRITING other jobs of this board are writing,
    * and no job that started waiting before this one is still waiting. Runs that stopped touching their job don't count.
    */
-  private claim(): boolean {
+  private async claim(): Promise<boolean> {
     const now = Date.now();
     const o = sql.raw('"o"');
     const writing = sql`(SELECT count(*) FROM ${boardJobs} AS ${o} WHERE ${o}."board_id" = ${this.boardId} AND ${o}."id" != ${this.id}
@@ -238,14 +244,15 @@ class Run {
     const ahead = sql`EXISTS (SELECT 1 FROM ${boardJobs} AS ${o} WHERE ${o}."board_id" = ${this.boardId} AND ${o}."id" != ${this.id}
       AND ${o}."state" = 'waiting' AND ${o}."runner" IS NOT NULL AND ${o}."updated_at" > ${now - jobLeases.waitingMs}
       AND (${o}."queued_at" < ${this.queuedAt} OR (${o}."queued_at" = ${this.queuedAt} AND ${o}."id" < ${this.id})))`;
-    return db.update(boardJobs).set({ state: "writing", updatedAt: now })
-      .where(and(this.mine, sql`${writing} < ${MAX_WRITING}`, sql`NOT ${ahead}`)).run().changes === 1;
+    const took = await db.update(boardJobs).set({ state: "writing", updatedAt: now })
+      .where(and(this.mine, sql`${writing} < ${MAX_WRITING}`, sql`NOT ${ahead}`)).returning({ id: boardJobs.id });
+    return took.length === 1;
   }
 
   /** Waits until `done` holds for the job, or it's gone (null). */
   private async until(done: (job: JobRow) => boolean): Promise<JobRow | null> {
     for (;;) {
-      const job = this.row();
+      const job = await this.row();
       if (!job) return null;
       if (done(job)) return job;
       await sleep(jobTiming.pollMs);
@@ -253,8 +260,8 @@ class Run {
   }
 
   /** Answers with what the job has now, when it's finished. false: it isn't. */
-  private answerFrom(job: JobRow): boolean {
-    const thing = thingOn(this.boardId, this.id);
+  private async answerFrom(job: JobRow): Promise<boolean> {
+    const thing = await thingOn(this.boardId, this.id);
     if (job.state === "ready" && thing?.item.type === "widget" && Object.keys(thing.item.widget.data).length) {
       this.end({ type: "widget", id: this.id, widget: thing.item.widget });
       return true;
@@ -273,31 +280,31 @@ class Run {
   }
 
   /** It can't give the widget that works: the thing says so, and so does the log. */
-  private giveUp(error: string, rewrite: string | null): null {
+  private async giveUp(error: string, rewrite: string | null): Promise<null> {
     const line = this.ask.error !== undefined ? repairFailedLine(this.id, this.ask.error, rewrite) : jobFailedLine(this.id, error);
-    db.update(boardJobs).set({ state: "failed", stage: null, error, updatedAt: Date.now() }).where(this.at).run();
-    failWidget(this.boardId, this.id, this.ask.error !== undefined ? `${this.ask.error} (and again after a rewrite)` : error);
-    appendLog(this.boardId, line);
+    await db.update(boardJobs).set({ state: "failed", stage: null, error, updatedAt: Date.now() }).where(this.at);
+    await failWidget(this.boardId, this.id, this.ask.error !== undefined ? `${this.ask.error} (and again after a rewrite)` : error);
+    await appendLog(this.boardId, line);
     this.end({ type: "failed", id: this.id, error });
     return null;
   }
 
   /** The thread's next message, the calls (one retry with what the check found), and the result. */
   private async write(job: JobRow) {
-    const board = getBoard(this.boardId);
-    const session = getSession(board.sessionId);
-    const system = this.system(job, session);
+    const board = await getBoard(this.boardId);
+    const session = await getSession(board.sessionId);
+    const system = await this.system(job, session);
     const order = { id: this.id, kind: job.kind, title: job.title, brief: this.ask.brief ?? job.brief, place: job.place };
     const message = this.ask.error !== undefined ? jobRepair(this.id, this.ask.error)
       : job.thread.length ? jobChange(this.id, order.brief) : withStage(jobFirst(order), job.kind, session);
     const thread: JobMessage[] = [...job.thread, { role: "user", content: message }];
-    this.set({ thread });
+    await this.set({ thread });
 
     let calls = job.calls;
     let why = "";
     for (let attempt = 1; attempt <= 2; attempt++) {
       calls++;
-      if (!this.set({ attempts: attempt, calls, stage: null })) return this.gone();
+      if (!(await this.set({ attempts: attempt, calls, stage: null }))) return this.gone();
       this.progress({ state: "writing", stage: null, attempts: attempt });
       const out = await this.call(job.kind, system, thread, session, `${this.boardId}/${this.id}#${calls}`, attempt, this.ask.error !== undefined);
       if ("spec" in out) {
@@ -307,7 +314,7 @@ class Run {
       why = out.issues.join("; ");
       if (out.text !== null) thread.push({ role: "assistant", content: out.text }, { role: "user", content: jobCheck(out.issues) });
       else if (out.broken) thread.push({ role: "user", content: jobBroken(out.broken) });
-      this.set({ thread, error: oneLine(why, 300) });
+      await this.set({ thread, error: oneLine(why, 300) });
     }
     return this.giveUp(`it couldn't write the widget in two tries: ${why}`, why);
   }
@@ -317,17 +324,17 @@ class Run {
    * of, which only ever grew at the end; if the session path was changed in its middle since, it starts again from the
    * board's prompt now, which costs the cache and nothing else.
    */
-  private system(job: JobRow, session: SessionRow): string {
+  private async system(job: JobRow, session: SessionRow): Promise<string> {
     if (job.logLength !== null && job.pathLength !== null && job.packVersion !== null) {
       const rebuilt = boardSystem(
-        systemFor({ ...session, packVersion: job.packVersion, p2: session.p2.slice(0, job.pathLength) }),
-        readLog(this.boardId).slice(0, job.logLength),
+        await systemFor({ ...session, packVersion: job.packVersion, p2: session.p2.slice(0, job.pathLength) }),
+        (await readLog(this.boardId)).slice(0, job.logLength),
       );
       if (hash(rebuilt) === job.systemHash) return rebuilt;
     }
-    const log = readLog(this.boardId);
-    const system = boardSystem(systemFor(session), log);
-    this.set({ packVersion: session.packVersion, pathLength: session.p2.length, logLength: log.length, systemHash: hash(system) });
+    const log = await readLog(this.boardId);
+    const system = boardSystem(await systemFor(session), log);
+    await this.set({ packVersion: session.packVersion, pathLength: session.p2.length, logLength: log.length, systemHash: hash(system) });
     return system;
   }
 
@@ -338,9 +345,12 @@ class Run {
     let stage: JobProgress["stage"] = null;
     let title: string | undefined;
     const controls: string[] = [];
+    // The stages are saved in the order they came, from the stream's callbacks.
+    const stages = inOrder();
     const show = (next: Exclude<JobProgress["stage"], null>) => {
       stage = next;
-      this.set({ stage });
+      const saved = { stage };
+      stages.add(() => this.set(saved));
       this.progress({ state: "writing", stage, attempts: attempt }, { ...(title !== undefined && { title }), ...(controls.length && { controls: [...controls] }) });
     };
     const part = PARTS[kind];
@@ -381,6 +391,7 @@ class Run {
       return { issues: [why], text: null };
     } finally {
       clearTimeout(watch);
+      await stages.done();
     }
     const json = text.slice(text.indexOf("{"), text.lastIndexOf("}") + 1);
     let value: unknown;
@@ -405,20 +416,20 @@ class Run {
    * repair: he hears of those only when they fail). The thread keeps the spec as it was written, for a change to go on from.
    */
   private async done(spec: WidgetSpec, thread: JobMessage[], sessionId: string, attempt: number): Promise<null> {
-    this.set({ thread });
+    await this.set({ thread });
     let widget: WidgetSpec;
     try {
       widget = await finishing.widget(this.id, spec, { sessionId, boardId: this.boardId }, () => {
-        this.set({ stage: "drawing" });
+        this.touch({ stage: "drawing" });
         this.progress({ state: "writing", stage: "drawing", attempts: attempt });
       });
     } catch (e) {
       const why = oneLine((e as Error).message || String(e), 200);
       return this.giveUp(`it couldn't be made: ${why}`, why);
     }
-    if (!this.set({ state: "ready", stage: null, error: null })) return this.gone();
-    if (!putWidget(this.boardId, this.id, widget)) return this.gone();
-    if (this.ask.brief !== undefined) appendLog(this.boardId, jobDoneLine(this.id, widget));
+    if (!(await this.set({ state: "ready", stage: null, error: null }))) return this.gone();
+    if (!(await putWidget(this.boardId, this.id, widget))) return this.gone();
+    if (this.ask.brief !== undefined) await appendLog(this.boardId, jobDoneLine(this.id, widget));
     this.end({ type: "widget", id: this.id, widget });
     return null;
   }

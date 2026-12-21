@@ -2,8 +2,8 @@
 import { ownerOf } from "./visitor";
 import { and, asc, eq, gt, inArray } from "drizzle-orm";
 import { copy } from "../copy";
-import { courses, db, maps, mapUnits, slides } from "../db";
-import { createCourse } from "../ingest/courses";
+import { courses, db, first, maps, mapUnits, slides } from "../db";
+import { createCourseSync } from "../ingest/courses";
 import { isIngesting } from "../ingest/pipeline";
 import type { SlideStatus } from "../types";
 import { DAY_MS } from "./limits";
@@ -74,31 +74,37 @@ export function importedStatus(own: SlideStatus[], ingesting: boolean): { status
 
 /* ---------- rows ---------- */
 
-export function createMap(opts: { topic: string; title: string; owner: string; catalog: string | null }): string {
+export async function createMap(opts: { topic: string; title: string; owner: string; catalog: string | null }): Promise<string> {
   return db.transaction(() => {
-    const course = createCourse(opts.title, opts.catalog, ownerOf(opts.owner));
+    const course = createCourseSync(opts.title, opts.catalog, ownerOf(opts.owner));
     db.insert(maps).values({ courseId: course.id, topic: opts.topic, owner: opts.owner, status: "planning", catalog: opts.catalog, createdAt: Date.now() }).run();
     return course.id;
   });
 }
 
-export const getMapRow = (courseId: string): MapRow | null => db.select().from(maps).where(eq(maps.courseId, courseId)).get() ?? null;
-export const getUnitRows = (courseId: string): UnitRow[] => db.select().from(mapUnits).where(eq(mapUnits.courseId, courseId)).orderBy(asc(mapUnits.n)).all();
-export const setMap = (courseId: string, set: Partial<Omit<MapRow, "courseId">>) => db.update(maps).set(set).where(eq(maps.courseId, courseId)).run();
-export const setUnit = (courseId: string, n: number, set: Partial<Omit<UnitRow, "courseId" | "n">>) =>
-  db.update(mapUnits).set(set).where(and(eq(mapUnits.courseId, courseId), eq(mapUnits.n, n))).run();
-export const setCourseTitle = (courseId: string, title: string) => db.update(courses).set({ title }).where(eq(courses.id, courseId)).run();
+export const getMapRow = async (courseId: string): Promise<MapRow | null> => (await first(db.select().from(maps).where(eq(maps.courseId, courseId)).limit(1))) ?? null;
+export const getUnitRows = async (courseId: string): Promise<UnitRow[]> => db.select().from(mapUnits).where(eq(mapUnits.courseId, courseId)).orderBy(asc(mapUnits.n));
+export const setMap = async (courseId: string, set: Partial<Omit<MapRow, "courseId">>) => {
+  await db.update(maps).set(set).where(eq(maps.courseId, courseId));
+};
+export const setUnit = async (courseId: string, n: number, set: Partial<Omit<UnitRow, "courseId" | "n">>) => {
+  await db.update(mapUnits).set(set).where(and(eq(mapUnits.courseId, courseId), eq(mapUnits.n, n)));
+};
+export const setCourseTitle = async (courseId: string, title: string) => {
+  await db.update(courses).set({ title }).where(eq(courses.id, courseId));
+};
 
 /** When this person started the maps that count against their day: all but those that failed before they had a plan. */
-export function startsOf(owner: string, now: number): number[] {
-  const rows = db.select({ courseId: maps.courseId, status: maps.status, createdAt: maps.createdAt }).from(maps)
-    .where(and(eq(maps.owner, owner), gt(maps.createdAt, now - DAY_MS))).all();
-  const planned = new Set(rows.length ? db.select({ courseId: mapUnits.courseId }).from(mapUnits).where(inArray(mapUnits.courseId, rows.map((r) => r.courseId))).all().map((r) => r.courseId) : []);
+export async function startsOf(owner: string, now: number): Promise<number[]> {
+  const rows = await db.select({ courseId: maps.courseId, status: maps.status, createdAt: maps.createdAt }).from(maps)
+    .where(and(eq(maps.owner, owner), gt(maps.createdAt, now - DAY_MS)));
+  const planned = new Set(rows.length ? (await db.select({ courseId: mapUnits.courseId }).from(mapUnits).where(inArray(mapUnits.courseId, rows.map((r) => r.courseId)))).map((r) => r.courseId) : []);
   return rows.filter((r) => r.status !== "failed" || planned.has(r.courseId)).map((r) => r.createdAt);
 }
 
 /** The course made from a catalog entry, if there is one. */
-export const mapOfCatalog = (slug: string): string | null => db.select({ id: maps.courseId }).from(maps).where(eq(maps.catalog, slug)).get()?.id ?? null;
+export const mapOfCatalog = async (slug: string): Promise<string | null> =>
+  (await first(db.select({ id: maps.courseId }).from(maps).where(eq(maps.catalog, slug)).limit(1)))?.id ?? null;
 
 /* ---------- what the pages read ---------- */
 
@@ -127,10 +133,10 @@ export function viewMap(map: MapRow, rows: UnitRow[], own: Map<string, SlideStat
   };
 }
 
-export function readMap(courseId: string): CourseMap | null {
-  const map = getMapRow(courseId);
+export async function readMap(courseId: string): Promise<CourseMap | null> {
+  const map = await getMapRow(courseId);
   if (!map) return null;
-  const rows = getUnitRows(courseId);
-  const own = new Map(db.select({ id: slides.id, status: slides.status }).from(slides).where(eq(slides.courseId, courseId)).all().map((s) => [s.id, s.status]));
+  const rows = await getUnitRows(courseId);
+  const own = new Map((await db.select({ id: slides.id, status: slides.status }).from(slides).where(eq(slides.courseId, courseId))).map((s) => [s.id, s.status]));
   return viewMap(map, rows, own, isIngesting(courseId));
 }

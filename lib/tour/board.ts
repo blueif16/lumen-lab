@@ -4,7 +4,7 @@
 import { and, eq, isNull } from "drizzle-orm";
 import { boardsOn, createBoard, nextTurn, saveItem } from "../board/store";
 import type { Board, Place, StreamItem, WidgetSpec } from "../board/types";
-import { db, nodes } from "../db";
+import { db, first, nodes } from "../db";
 import heartLab from "@/tests/lab3d/fixtures/heart-dissection.json";
 
 /** The heart course's "Four chambers": the slide whose board it is. */
@@ -61,14 +61,14 @@ export function preparedTurn(title: string, text: string | null): StreamItem[] |
 }
 
 /** The board on the session's slide 2, made the first time and found after that. null when the session has no slide 2. */
-export function tourBoard(sessionId: string): Board | null {
-  const slide = db.select({ id: nodes.id }).from(nodes)
-    .where(and(eq(nodes.sessionId, sessionId), eq(nodes.kind, "trunk"), isNull(nodes.parentId), eq(nodes.order, BOARD_SLIDE))).get();
+export async function tourBoard(sessionId: string): Promise<Board | null> {
+  const slide = await first(db.select({ id: nodes.id }).from(nodes)
+    .where(and(eq(nodes.sessionId, sessionId), eq(nodes.kind, "trunk"), isNull(nodes.parentId), eq(nodes.order, BOARD_SLIDE))).limit(1));
   if (!slide) return null;
-  const there = boardsOn(sessionId, slide.id).find((b) => b.title === BOARD_TITLE);
+  const there = (await boardsOn(sessionId, slide.id)).find((b) => b.title === BOARD_TITLE);
   if (there) return there;
-  const board = createBoard({ sessionId, nodeId: slide.id, title: BOARD_TITLE });
-  const turn = nextTurn(board.id);
-  BOARD_ITEMS.forEach((item, i) => saveItem(board.id, { ...item, turn, seq: i + 1 }));
+  const board = await createBoard({ sessionId, nodeId: slide.id, title: BOARD_TITLE });
+  const turn = await nextTurn(board.id);
+  for (const [i, item] of BOARD_ITEMS.entries()) await saveItem(board.id, { ...item, turn, seq: i + 1 });
   return { ...board, turns: turn };
 }

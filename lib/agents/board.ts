@@ -6,15 +6,16 @@ import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { appendLog, brokeOffLine, changedLine, inputLine, readLog, rejectedLine } from "../board/log";
 import {
-  applyEvents, getBoard, nextTurn, saveItem, selectionOn, thingOn, thingsOn, unheardBefore,
+  applyEvents, getBoard, nextTurn, saveItem, selectionOn, thingsOn, unheardBefore,
 } from "../board/store";
-import { boardItemSchema, BOARD_COLUMNS, BOARD_ITEMS, type BoardStreamEvent, type BoardTurn, type Place, type StateValue, type StreamItem, type WrittenItem } from "../board/types";
-import { db, nodes } from "../db";
+import { boardItemSchema, BOARD_COLUMNS, BOARD_ITEMS, type BoardStreamEvent, type BoardThing, type BoardTurn, type Place, type StateValue, type StreamItem, type WrittenItem } from "../board/types";
+import { db, first, nodes } from "../db";
 import { callModel } from "../fireworks";
 import { getPrefs, ownerOfSession } from "../prefs";
 import { boardSystem, boardUser } from "../prompts/board";
 import { affinityKey, getSession, systemFor } from "../sessions";
 import { checkWidget, offersOf } from "../widgets";
+import { inOrder } from "./context";
 import { JsonStream } from "./json-stream";
 
 // COPY: what the student is told when a turn on the board brought nothing, and when they've asked too much at once.
@@ -57,7 +58,7 @@ export const BOARD_SCHEMA = marksAsked(shapeOnly(
 const WIDGET_ROWS = 8;
 
 /** What the item does to what's on the board now: the item to carry out, what was changed to make it work, or why it can't be. */
-export function readItem(raw: unknown, boardId: string): { item: WrittenItem; changed: string[] } | string {
+export async function readItem(raw: unknown, boardId: string): Promise<{ item: WrittenItem; changed: string[] } | string> {
   const name = (r: unknown) => {
     const { type, id } = (r && typeof r === "object" ? r : {}) as { type?: unknown; id?: unknown };
     return `${typeof type === "string" ? type : "an item"}${typeof id === "string" ? ` ${id}` : ""}`;
@@ -67,7 +68,8 @@ export function readItem(raw: unknown, boardId: string): { item: WrittenItem; ch
   if (!BOARD_ITEMS.includes(parsed.data.type)) return `${name(raw)}: "${parsed.data.type}" isn't an item you can write`;
   let item = parsed.data;
   const changed: string[] = [];
-  const there = (id: string) => thingOn(boardId, id);
+  const on = new Map((await thingsOn(boardId)).map((t) => [t.id, t]));
+  const there = (id: string) => on.get(id);
 
   switch (item.type) {
     case "say": {
@@ -122,7 +124,7 @@ export function readItem(raw: unknown, boardId: string): { item: WrittenItem; ch
 }
 
 /** His set and call: the widget is there and works, and has that control or action. A number outside its range is put inside it. */
-function readTool(item: Extract<WrittenItem, { type: "set" | "call" }>, thing: ReturnType<typeof thingOn>): { item: WrittenItem; changed: string[] } | string {
+function readTool(item: Extract<WrittenItem, { type: "set" | "call" }>, thing: BoardThing | undefined): { item: WrittenItem; changed: string[] } | string {
   const { id } = item;
   if (!thing) return `${item.type} ${id}: there is no ${id} on the board`;
   if (thing.item.type !== "widget") return `${item.type} ${id}: ${id} is text, not a widget`;
@@ -217,10 +219,10 @@ export function takeTurnSlot(boardId: string, now = Date.now()): boolean {
  * the one before it on this board, which the student may have just talked over: its items still land, and this turn's prompt
  * has to see them. Throws an HttpError before anything starts.
  */
-export function startTurn(boardId: string, { input, events, state: widgets }: BoardTurn, emit: (e: BoardStreamEvent) => void): TurnRun {
-  getBoard(boardId);
-  applyEvents(boardId, events);
-  const turn = nextTurn(boardId);
+export async function startTurn(boardId: string, { input, events, state: widgets }: BoardTurn, emit: (e: BoardStreamEvent) => void): Promise<TurnRun> {
+  await getBoard(boardId);
+  await applyEvents(boardId, events);
+  const turn = await nextTurn(boardId);
   const safeEmit = (e: BoardStreamEvent) => {
     try { emit(e); } catch { /* the page is gone; the work goes on */ }
   };
@@ -249,27 +251,27 @@ export const timing = { firstWordMs: 8_000 };
 const langOf = (html: string) => html.match(/<section\b[^>]*\slang=["']?([\w-]+)/i)?.[1] ?? null;
 
 async function runTurn(boardId: string, turn: number, input: BoardTurn["input"], emit: (e: BoardStreamEvent) => void, widgets?: BoardTurn["state"]) {
-  if (input.cut) unheardBefore(boardId, turn);
-  const board = getBoard(boardId);
-  const session = getSession(board.sessionId);
-  const node = board.nodeId ? db.select({ label: nodes.label, html: nodes.html }).from(nodes).where(eq(nodes.id, board.nodeId)).get() : undefined;
+  if (input.cut) await unheardBefore(boardId, turn);
+  const board = await getBoard(boardId);
+  const session = await getSession(board.sessionId);
+  const node = board.nodeId ? await first(db.select({ label: nodes.label, html: nodes.html }).from(nodes).where(eq(nodes.id, board.nodeId)).limit(1)) : undefined;
   // Read before this turn's own line goes in: the next turn's prompt is this one with everything after it added.
-  const system = boardSystem(systemFor(session), readLog(boardId));
+  const system = boardSystem(await systemFor(session), await readLog(boardId));
   const user = boardUser({
     turn, title: board.title, slide: node?.label ?? null, lang: node ? langOf(node.html) : null, layout: board.layout, input,
-    selection: selectionOn(boardId), things: thingsOn(boardId), wishes: (await getPrefs(await ownerOfSession(session.id))).wishes ?? null,
+    selection: selectionOn(boardId), things: await thingsOn(boardId), wishes: (await getPrefs(await ownerOfSession(session.id))).wishes ?? null,
     state: widgets ?? null,
   });
-  appendLog(boardId, inputLine(turn, input));
+  await appendLog(boardId, inputLine(turn, input));
 
   // The tour's board answers its two prepared asks at once (lib/tour/board.ts).
   const ready = preparedTurn(board.title, input.text);
   if (ready) {
-    ready.forEach((raw, i) => {
+    for (const [i, raw] of ready.entries()) {
       const item: StreamItem = { ...raw, turn, seq: i + 1, ...(raw.type === "say" && { sayId: `t${turn}.${i + 1}` }) };
-      saveItem(boardId, item);
+      await saveItem(boardId, item);
       emit({ type: "item", item });
-    });
+    }
     return;
   }
 
@@ -280,18 +282,22 @@ async function runTurn(boardId: string, turn: number, input: BoardTurn["input"],
   for (let attempt = 0; attempt < 2 && !seq && !quiet(); attempt++) {
     const problems: string[] = [];
     written = 0;
+    // Each item is checked against the board as the ones before it left it, so they are read and saved one at a time, in order.
+    const items = inOrder();
     const take = (raw: unknown) => {
       written++;
-      const read = readItem(raw, boardId);
-      if (typeof read === "string") {
-        appendLog(boardId, rejectedLine(read));
-        emit({ type: "item.rejected", turn, reason: read });
-        return;
-      }
-      const item: StreamItem = { ...read.item, turn, seq: ++seq, ...(read.item.type === "say" && { sayId: `t${turn}.${++says}` }) };
-      saveItem(boardId, item);
-      appendLog(boardId, ...read.changed.map(changedLine));
-      emit({ type: "item", item });
+      items.add(async () => {
+        const read = await readItem(raw, boardId);
+        if (typeof read === "string") {
+          await appendLog(boardId, rejectedLine(read));
+          emit({ type: "item.rejected", turn, reason: read });
+          return;
+        }
+        const item: StreamItem = { ...read.item, turn, seq: ++seq, ...(read.item.type === "say" && { sayId: `t${turn}.${++says}` }) };
+        await saveItem(boardId, item);
+        await appendLog(boardId, ...read.changed.map(changedLine));
+        emit({ type: "item", item });
+      });
     };
     const stream = new JsonStream({ items: take }, (problem) => problems.push(problem));
     // A call that hasn't written a word by now has hung, and asking again is faster than waiting for its own time limit.
@@ -310,8 +316,9 @@ async function runTurn(boardId: string, turn: number, input: BoardTurn["input"],
     } finally {
       clearTimeout(watch);
     }
+    await items.done();
     if (problems.length) console.error(`board ${boardId} turn ${turn}:`, problems.join(" | "));
   }
-  if (!whole) appendLog(boardId, brokeOffLine(turn, seq > 0));
+  if (!whole) await appendLog(boardId, brokeOffLine(turn, seq > 0));
   if (!seq && !quiet()) emit({ type: "error", message: TURN_FAILED });
 }

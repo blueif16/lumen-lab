@@ -5,20 +5,21 @@ import { and, eq, isNotNull, ne } from "drizzle-orm";
 import { playable, type Doing } from "./agents/acts";
 import { boardsOn, opensBoard } from "./board/store";
 import { openAside } from "./agents/aside";
-import { makeGate, type AgentContext } from "./agents/context";
+import { inOrder, makeGate, type AgentContext } from "./agents/context";
 import { writeSteps, type Ahead } from "./agents/lesson";
 import { lastRound, soFar } from "./agents/lesson-store";
 import { buildSlide, plainSlide, repairSlide, type BuiltSlide, type SlideJob } from "./agents/slide-builder";
 import { aboutSlide, changeAhead } from "./agents/teacher";
 import { givenTitle, slideBy, wantedBy } from "./buttons";
-import { answers, db, events, lessons, nodes, slides } from "./db";
+import { answers, db, events, first as firstRow, lessons, nodes, slides } from "./db";
 import { FORMAT_INFO, isGame } from "./formats";
 import { newId } from "./ids";
 import { readPicture } from "./picture";
-import { getPrefs, ownerOfSessionSync, rememberSync, unrememberSync } from "./prefs";
+import { getPrefs, ownerOfSessionSync, remember, unrememberSync } from "./prefs";
 import { answerLine, liveUser, oneLine, slideLine, type AskedFor, type Pictured } from "./prompts/build";
 import {
-  addBranch, affinityKey, appendPath, getAnswer, getNode, getSession, HttpError, readyNode, systemFor, takeFromPath, treeNode, updateNode,
+  addBranch, affinityKey, appendPath, getAnswer, getNode, getNodeSync, getSession, HttpError, readyNode, systemFor, takeFromPathSync, treeNode,
+  updateNode,
   type NodeRow, type SessionRow,
 } from "./sessions";
 import {
@@ -57,13 +58,13 @@ export function shapesUnder(shapes: Shape[], box: BBox): Shape[] {
 const MAX_SELECTION = 2000;
 
 /** `text` is saved and shown to the student. `forPrompt` also says what a spot without words holds. */
-function readSelection(node: NodeRow, ask: AskEvent): { text: string; forPrompt: string } {
+async function readSelection(node: NodeRow, ask: AskEvent): Promise<{ text: string; forPrompt: string }> {
   const clip = (t: string) => t.trim().slice(0, MAX_SELECTION);
   const { kind, bbox, text } = ask.selection;
   // Around a drawing the words say little about what was meant: an arrow's box covers everything it passes. The picture does.
   if (kind === "drawing") return { text: clip(text), forPrompt: clip(text) || "(no words there)" };
   if (kind === "region" && bbox && node.slideId) {
-    const slide = db.select({ shapes: slides.shapes }).from(slides).where(eq(slides.id, node.slideId)).get();
+    const slide = await firstRow(db.select({ shapes: slides.shapes }).from(slides).where(eq(slides.id, node.slideId)).limit(1));
     const hit = shapesUnder(slide?.shapes ?? [], bbox);
     const words = clip(hit.map((s) => s.text.trim()).filter(Boolean).join("\n")) || clip(text);
     if (words) return { text: words, forPrompt: words };
@@ -83,10 +84,10 @@ const studentAsked = ({ question, preset, format }: AskedFor) =>
 const askedFor = ({ question, preset, format }: AskEvent): AskedFor => ({ question, preset, ...(format && { format }) });
 
 /** "Show it another way": what they were given before, in a sentence for the brief. */
-function seenBefore(sessionId: string, id: string | undefined): string | null {
-  const node = id && db.select().from(nodes).where(and(eq(nodes.id, id), eq(nodes.sessionId, sessionId))).get();
+async function seenBefore(sessionId: string, id: string | undefined): Promise<string | null> {
+  const node = id && await firstRow(db.select().from(nodes).where(and(eq(nodes.id, id), eq(nodes.sessionId, sessionId))).limit(1));
   if (node) return `Slide ${node.label}, "${oneLine(node.title, 100)}": ${oneLine(node.summary, 220)}`;
-  const answer = id && db.select().from(answers).where(and(eq(answers.id, id), eq(answers.sessionId, sessionId))).get();
+  const answer = id && await firstRow(db.select().from(answers).where(and(eq(answers.id, id), eq(answers.sessionId, sessionId))).limit(1));
   return answer ? `a written answer, "${oneLine(answer.text, 260)}"` : null;
 }
 
@@ -101,14 +102,17 @@ export interface AskRun {
 // What stops a question's calls, across route bundles and hot reloads.
 const running = ((globalThis as unknown as { __learneaseAsks?: Map<string, AbortController> }).__learneaseAsks ??= new Map());
 
-/** As if it had never been asked: its calls stop, and what came of it goes. A finished slide stays, because it may be open already. */
-function forget(sessionId: string, eventId: string) {
-  const event = db.select().from(events).where(and(eq(events.id, eventId), eq(events.sessionId, sessionId))).get();
+/**
+ * As if it had never been asked: its calls stop, and what came of it goes. A finished slide stays, because it may be open already.
+ * What the transaction calls is synchronous (the *Sync functions): better-sqlite3's transactions can't wait.
+ */
+async function forget(sessionId: string, eventId: string) {
+  const event = await firstRow(db.select().from(events).where(and(eq(events.id, eventId), eq(events.sessionId, sessionId))).limit(1));
   if (!event) return;
   running.get(eventId)?.abort();
   db.transaction((tx) => {
     const answer = tx.select().from(answers).where(eq(answers.eventId, eventId)).get();
-    if (answer) takeFromPath(sessionId, pathLine(getNode(event.nodeId), event.ask, answer.text));
+    if (answer) takeFromPathSync(sessionId, pathLine(getNodeSync(event.nodeId), event.ask, answer.text));
     tx.delete(answers).where(eq(answers.eventId, eventId)).run();
     const steps = tx.select().from(lessons).where(and(eq(lessons.eventId, eventId), isNotNull(lessons.aside))).get()?.steps ?? [];
     for (const { act } of steps) if (act?.type === "remember") unrememberSync(act.text, ownerOfSessionSync(sessionId));
@@ -122,15 +126,15 @@ const pathLine = (node: Pick<NodeRow, "label">, ask: AskEvent, text: string) =>
   answerLine({ label: node.label, selection: ask.selection.text, text, ...askedFor(ask) });
 
 /** Throws an HttpError before anything starts; afterwards problems are reported through `emit`. */
-export function startAsk(sessionId: string, ask: AskEvent, emit: (e: AskStreamEvent) => void): AskRun {
-  const node = readyNode(getSession(sessionId).id, ask.nodeId);
-  if (ask.replaces) forget(sessionId, ask.replaces);
-  const session = getSession(sessionId); // read after that, because it may have changed the session path
+export async function startAsk(sessionId: string, ask: AskEvent, emit: (e: AskStreamEvent) => void): Promise<AskRun> {
+  const node = await readyNode((await getSession(sessionId)).id, ask.nodeId);
+  if (ask.replaces) await forget(sessionId, ask.replaces);
+  const session = await getSession(sessionId); // read after that, because it may have changed the session path
   const eventId = newId("e");
-  const selection = readSelection(node, ask);
+  const selection = await readSelection(node, ask);
   const { targets = [], ...rest } = ask; // what's on the slide can be listed again, so it isn't saved
   const saved: AskEvent = { ...rest, selection: { ...ask.selection, text: selection.text } };
-  db.insert(events).values({ id: eventId, sessionId, nodeId: node.id, ask: saved, createdAt: Date.now() }).run();
+  await db.insert(events).values({ id: eventId, sessionId, nodeId: node.id, ask: saved, createdAt: Date.now() });
 
   const safeEmit = (e: AskStreamEvent) => {
     try { emit(e); } catch { /* the client is gone; the work goes on */ }
@@ -176,12 +180,12 @@ async function answer({ session, node, ask, selectionText, targets, eventId, sig
   const pictureMs = ask.selection.picture ? since() : null;
   if (signal.aborted) return;
   const ctx: AgentContext = {
-    call: { system: systemFor(session), affinityKey: affinityKey(session), packVersion: session.packVersion, eventId, picture, signal },
+    call: { system: await systemFor(session), affinityKey: affinityKey(session), packVersion: session.packVersion, eventId, picture, signal },
     gate,
   };
   const asked = askedFor(ask);
   const pictured = picturedAs(ask, picture);
-  const where = soFar(session.id, node.id, ask.lesson);
+  const where = await soFar(session.id, node.id, ask.lesson);
   const { off } = await getPrefs(session.ownerId); // the session's owner is who asks: nobody else can open it
   const isOn = (f: Format) => !off.includes(f);
 
@@ -204,80 +208,81 @@ async function answer({ session, node, ask, selectionText, targets, eventId, sig
       first.firstVisibleMs ??= since();
       repairs += built.repairs;
       fallbacks += Number(built.fallback);
-      emit({ type: "slide.ready", node: saveSlide(session.id, branch, built, asked) });
+      emit({ type: "slide.ready", node: await saveSlide(session.id, branch, built, asked) });
     } catch (e) {
-      if (!signal.aborted) emit({ type: "slide.failed", node: failSlide(branch, e) });
+      if (!signal.aborted) emit({ type: "slide.failed", node: await failSlide(branch, e) });
     }
   };
-  const make: Doing["make"] = ({ format, title, brief }) => {
+  const make: Doing["make"] = async ({ format, title, brief }) => {
     const { template } = FORMAT_INFO[format];
     if (!template || planned.length >= MAX_SLIDES) return null;
-    const branch = addBranch({ sessionId: session.id, parent: node, title, brief, template, eventId });
+    const branch = await addBranch({ sessionId: session.id, parent: node, title, brief, template, eventId });
     emit({ type: "slide.started", node: branch });
     const slide: PlannedSlide = { key: branch.id, title, template, brief, dependsOn: null };
     jobs.push(build(slide, branch, planned.map((p) => p.title)));
     planned.push(slide);
     // What a retry goes by, when a plain slide has taken the place of this one.
     const plan: Plan = { statusLine: "", actions: [{ type: "slides", slides: planned }] };
-    db.update(events).set({ plan }).where(eq(events.id, eventId)).run();
+    await db.update(events).set({ plan }).where(eq(events.id, eventId));
     return branch.id;
   };
-  const go: Doing["go"] = (label) => {
-    const there = db.select().from(nodes).where(and(eq(nodes.sessionId, session.id), eq(nodes.label, label), eq(nodes.status, "ready"))).get();
+  const go: Doing["go"] = async (label) => {
+    const there = await firstRow(db.select().from(nodes).where(and(eq(nodes.sessionId, session.id), eq(nodes.label, label), eq(nodes.status, "ready"))).limit(1));
     return there && there.id !== node.id ? there.id : null;
   };
 
   /* the steps */
 
-  const aside = openAside(session.id, eventId, ask, where.after, emit);
-  const seen = seenBefore(session.id, ask.insteadOf);
+  const aside = await openAside(session.id, eventId, ask, where.after, emit);
+  const seen = await seenBefore(session.id, ask.insteadOf);
   const direct = slideBy(asked, node.title, isOn);
   let ahead: Ahead = { said: [], rest: [], complete: true };
   if (direct) {
-    const nodeId = make({ format: direct.format, title: direct.title, brief: wantedBy({ ...asked, ...(asked.format && { format: direct.format }) }, seen)! });
-    aside.add({ say: direct.say, move: "none", at: null, to: null, face: "pleased", pace: "press", check: null, anchors: [], act: { type: "make", nodeId: nodeId! } });
+    const nodeId = await make({ format: direct.format, title: direct.title, brief: wantedBy({ ...asked, ...(asked.format && { format: direct.format }) }, seen)! });
+    await aside.add({ say: direct.say, move: "none", at: null, to: null, face: "pleased", pace: "press", check: null, anchors: [], act: { type: "make", nodeId: nodeId! } });
     first.firstActionMs = first.firstAnswerMs = first.firstVisibleMs = since();
   } else {
-    const playing = isGame(node.template) && !lastRound(session.id, node.id);
+    const playing = isGame(node.template) && !(await lastRound(session.id, node.id));
     const board = opensBoard(session.id, node.id);
-    ahead = await gate(() => writeSteps(ctx.call, {
-      role: "live", label: node.label, max: MAX_STEPS, rules: { targets, playing },
-      user: liveUser({
-        ...aboutSlide(node), ask, selectionText, wants: wantedBy(asked, seen), pictured, targets, playing, soFar: where, off,
-        formats: FORMATS.filter((f) => isOn(f) && FORMAT_INFO[f].template), boards: boardsOn(session.id, node.id),
-      }),
-    }, (step) => {
+    const user = liveUser({
+      ...(await aboutSlide(node)), ask, selectionText, wants: wantedBy(asked, seen), pictured, targets, playing, soFar: where, off,
+      formats: FORMATS.filter((f) => isOn(f) && FORMAT_INFO[f].template), boards: await boardsOn(session.id, node.id),
+    });
+    // Each step is carried out and saved before the next: a step may start a slide or a board that a later one points at.
+    const steps = inOrder();
+    ahead = await gate(() => writeSteps(ctx.call, { role: "live", label: node.label, max: MAX_STEPS, rules: { targets, playing }, user }, (step) => steps.add(async () => {
       if (signal.aborted) return;
-      aside.add(playable(step, { isOn, make, go, remember: (text) => rememberSync(text, session.ownerId), board }));
+      await aside.add(await playable(step, { isOn, make, go, remember: (text) => remember(text, session.ownerId), board }));
       first.firstAnswerMs ??= since();
       first.firstVisibleMs ??= since();
       if (step.act) first.firstActionMs ??= since();
-    }));
+    })));
+    await steps.done();
     if (signal.aborted) return;
   }
-  const text = aside.end(ahead.complete);
+  const text = await aside.end(ahead.complete);
   if (text === null) emit({ type: "error", message: copy.error.question });
   // A slide has a line of its own, and someone who said nothing hasn't asked anything yet.
-  else if (ahead.complete && ask.source !== "drop" && aside.steps.some((s) => s.act?.type !== "make")) appendPath(session.id, pathLine(node, ask, text));
-  const changed = text !== null && changeAhead(session.id, eventId, where, ahead, isOn);
+  else if (ahead.complete && ask.source !== "drop" && aside.steps.some((s) => s.act?.type !== "make")) await appendPath(session.id, pathLine(node, ask, text));
+  const changed = text !== null && await changeAhead(session.id, eventId, where, ahead, isOn);
   if (changed) emit({ type: "lesson.changed", ...changed });
 
   await Promise.all(jobs);
   if (signal.aborted) return;
-  db.update(events).set({
+  await db.update(events).set({
     timings: {
       pictureMs, pictured: !!picture, routerMs: 0, statusMs: null, ...first, slideReadyMs, endToEndMs: since(), parallelism: gate.peak, repairs, fallbacks,
       planSource: "direct",
     },
-  }).where(eq(events.id, eventId)).run();
+  }).where(eq(events.id, eventId));
 }
 
-function saveSlide(sessionId: string, branch: Pick<TreeNode, "id" | "label">, built: BuiltSlide, asked: AskedFor): TreeNode {
-  appendPath(sessionId, slideLine({ label: branch.label, title: built.title, summary: built.summary, ...asked }));
+async function saveSlide(sessionId: string, branch: Pick<TreeNode, "id" | "label">, built: BuiltSlide, asked: AskedFor): Promise<TreeNode> {
+  await appendPath(sessionId, slideLine({ label: branch.label, title: built.title, summary: built.summary, ...asked }));
   return updateNode(branch.id, { ...built, status: "ready", error: null });
 }
 
-function failSlide(branch: Pick<TreeNode, "id" | "label">, e: unknown): TreeNode {
+async function failSlide(branch: Pick<TreeNode, "id" | "label">, e: unknown): Promise<TreeNode> {
   console.error(`slide ${branch.label} failed:`, (e as Error).message);
   return updateNode(branch.id, { status: "failed", error: String((e as Error).message ?? e).slice(0, 300) });
 }
@@ -292,27 +297,27 @@ function once(nodeId: string, run: () => Promise<TreeNode>): Promise<TreeNode> {
   return job;
 }
 
-function contextFor(session: SessionRow, eventId: string | null, picture: string | null = null): AgentContext {
+async function contextFor(session: SessionRow, eventId: string | null, picture: string | null = null): Promise<AgentContext> {
   return {
     call: {
-      system: systemFor(session), affinityKey: affinityKey(session), packVersion: session.packVersion, eventId: eventId ?? undefined, picture,
+      system: await systemFor(session), affinityKey: affinityKey(session), packVersion: session.packVersion, eventId: eventId ?? undefined, picture,
     },
     gate: makeGate(MAX_PARALLEL),
   };
 }
 
 /** Everything the builder was told the first time, put together again from what was saved. */
-function rebuildInputs(node: NodeRow): { job: SlideJob; handoff: Handoff; asked: AskedFor; ask?: AskEvent } {
-  const parent = getNode(node.parentId!);
-  const event = node.eventId ? db.select().from(events).where(eq(events.id, node.eventId)).get() : undefined;
+async function rebuildInputs(node: NodeRow): Promise<{ job: SlideJob; handoff: Handoff; asked: AskedFor; ask?: AskEvent }> {
+  const parent = await getNode(node.parentId!);
+  const event = node.eventId ? await firstRow(db.select().from(events).where(eq(events.id, node.eventId)).limit(1)) : undefined;
   const asked: AskedFor = event ? askedFor(event.ask) : { question: null, preset: null };
   const planned = event?.plan?.actions.flatMap((a) => (a.type === "slides" ? a.slides : [])) ?? [];
   // In older sessions a planned slide had a key of its own, and only its title leads back to it.
   const plan = planned.find((p) => p.key === node.id) ?? planned.find((p) => p.title === node.title);
   const siblings = node.eventId
-    ? db.select().from(nodes).where(and(eq(nodes.eventId, node.eventId), eq(nodes.parentId, parent.id))).all().filter((n) => n.id !== node.id)
+    ? (await db.select().from(nodes).where(and(eq(nodes.eventId, node.eventId), eq(nodes.parentId, parent.id)))).filter((n) => n.id !== node.id)
     : [];
-  const saved = db.select({ text: answers.text }).from(answers).where(eq(answers.promotedNodeId, node.id)).get();
+  const saved = await firstRow(db.select({ text: answers.text }).from(answers).where(eq(answers.promotedNodeId, node.id)).limit(1));
   // A plain slide has a template of its own, and a retry should make what was asked for.
   const template = !node.fallback ? node.template : saved ? null : plan?.template ?? node.template;
   // Without a template this slide came from an answer. Then, and while it only has a placeholder, the model writes the title.
@@ -322,7 +327,7 @@ function rebuildInputs(node: NodeRow): { job: SlideJob; handoff: Handoff; asked:
     job: { title, fallbackTitle: node.title, template, plainText: (!template && saved?.text) || (title && node.brief), parentLabel: parent.label, label: node.label },
     handoff: {
       role: "slide_builder", parent: `Slide ${parent.label}`, brief: node.brief, maxWords: SLIDE_WORDS,
-      selectionText: event ? readSelection(parent, event.ask).forPrompt : "", studentQuestion: event ? studentAsked(asked) : "",
+      selectionText: event ? (await readSelection(parent, event.ask)).forPrompt : "", studentQuestion: event ? studentAsked(asked) : "",
       ...(title && { title }), ...(template && { template }),
       siblingTitles: siblings.map((s) => s.title),
     },
@@ -330,12 +335,12 @@ function rebuildInputs(node: NodeRow): { job: SlideJob; handoff: Handoff; asked:
 }
 
 async function rebuild(node: NodeRow): Promise<TreeNode> {
-  const session = getSession(node.sessionId);
-  const { job, handoff, asked, ask } = rebuildInputs(node);
+  const session = await getSession(node.sessionId);
+  const { job, handoff, asked, ask } = await rebuildInputs(node);
   const picture = await readPicture(ask?.selection.picture);
-  updateNode(node.id, { status: "pending", error: null, repairs: 0, fallback: false, template: job.template });
+  await updateNode(node.id, { status: "pending", error: null, repairs: 0, fallback: false, template: job.template });
   try {
-    return saveSlide(session.id, node, await buildSlide(contextFor(session, node.eventId, picture), job, { ...handoff, pictured: ask && picturedAs(ask, picture) }), asked);
+    return await saveSlide(session.id, node, await buildSlide(await contextFor(session, node.eventId, picture), job, { ...handoff, pictured: ask && picturedAs(ask, picture) }), asked);
   } catch (e) {
     return failSlide(node, e);
   }
@@ -343,41 +348,54 @@ async function rebuild(node: NodeRow): Promise<TreeNode> {
 
 export function repairNode(nodeId: string, { reason, issues }: RepairRequest): Promise<TreeNode> {
   return once(nodeId, async () => {
-    const node = getNode(nodeId);
+    const node = await getNode(nodeId);
     if (node.kind !== "branch") throw new HttpError(400, "Only generated slides can be repaired.");
     if (node.status === "pending") throw new HttpError(409, "This slide is still being made.");
     if (reason === "retry") return node.status === "ready" && !node.fallback ? treeNode(nodeId) : rebuild(node);
 
     // The browser's render check. A slide gets one repair in all; after it, only errors still count.
     if (node.status !== "ready" || node.fallback || !issues.length) return treeNode(nodeId);
-    const job: SlideJob = { ...rebuildInputs(node).job, title: node.title, summary: node.summary };
+    const job: SlideJob = { ...(await rebuildInputs(node)).job, title: node.title, summary: node.summary };
     if (node.repairs > 0 && !issues.some((i) => i.kind === "error")) return treeNode(nodeId);
     try {
       const built = node.repairs > 0
         ? plainSlide(job, node.html)
-        : await repairSlide(contextFor(getSession(node.sessionId), node.eventId), job, node.html, issues);
-      return updateNode(nodeId, { ...built });
+        : await repairSlide(await contextFor(await getSession(node.sessionId), node.eventId), job, node.html, issues);
+      return await updateNode(nodeId, { ...built });
     } catch (e) {
       return failSlide(node, e);
     }
   });
 }
 
+// One promotion per answer at a time: a second request (a double click) gets the first one's slide. Reading the answer and
+// adding its branch are no longer one synchronous step, so this keeps them together.
+const promoting = ((globalThis as unknown as { __learneasePromoting?: Map<string, Promise<TreeNode>> }).__learneasePromoting ??= new Map());
+
 /** Asking again gives the same slide back. */
-export async function promoteAnswer(answerId: string): Promise<TreeNode> {
-  const answer = getAnswer(answerId);
+export function promoteAnswer(answerId: string): Promise<TreeNode> {
+  const running = promoting.get(answerId);
+  if (running) return running;
+  const job = promote(answerId).finally(() => promoting.delete(answerId));
+  promoting.set(answerId, job);
+  return job;
+}
+
+async function promote(answerId: string): Promise<TreeNode> {
+  const answer = await getAnswer(answerId);
   if (answer.status !== "ready") throw new HttpError(409, "This answer isn't finished, so it can't become a slide.");
   if (answer.promotedNodeId) {
-    const node = getNode(answer.promotedNodeId);
+    const node = await getNode(answer.promotedNodeId);
     return inFlight.get(node.id) ?? (node.status === "ready" ? treeNode(node.id) : once(node.id, () => rebuild(node)));
   }
-  const parent = getNode(answer.nodeId);
-  const node = addBranch(
+  const parent = await getNode(answer.nodeId);
+  const node = await addBranch(
     {
       sessionId: answer.sessionId, parent, title: answer.question ?? parent.title, template: null, eventId: answer.eventId,
       brief: `Turn this answer, which the student saved, into one slide. Keep its point and its facts, and show them in the form that suits them best.\n\n${answer.text}`,
     },
+    // Inside addBranch's transaction, so synchronous like it.
     (row) => db.update(answers).set({ promotedNodeId: row.id }).where(eq(answers.id, answerId)).run(),
   );
-  return once(node.id, () => rebuild(getNode(node.id)));
+  return once(node.id, async () => rebuild(await getNode(node.id)));
 }

@@ -1,7 +1,7 @@
 // The Course Context Pack. Its Markdown sits at the start of every prompt, so the same JSON must always give the same
 // bytes, and a new slide may only change what comes after the last slide record.
 import { and, eq } from "drizzle-orm";
-import { courses, db, packs } from "../db";
+import { courses, db, first, packs } from "../db";
 import { GENERATION_RULES_MD } from "../prompts/generation-rules";
 import { SLIDE_TEMPLATES_MD } from "../slide-kit/templates";
 import { DEFAULT_TOKENS, type CourseSummary, type Digest, type Pack, type PackJson, type StyleTokens } from "../types";
@@ -141,10 +141,10 @@ export const assemblePack = (p: Omit<PackJson, "templates" | "rules">): PackJson
 
 /* ---------- storage ---------- */
 
-export function getPack(courseId: string, version?: number): Pack | null {
-  const v = version ?? db.select({ v: courses.latestPackVersion }).from(courses).where(eq(courses.id, courseId)).get()?.v;
+export async function getPack(courseId: string, version?: number): Promise<Pack | null> {
+  const v = version ?? (await first(db.select({ v: courses.latestPackVersion }).from(courses).where(eq(courses.id, courseId)).limit(1)))?.v;
   if (!v) return null;
-  return db.select().from(packs).where(and(eq(packs.courseId, courseId), eq(packs.version, v))).get() ?? null;
+  return (await first(db.select().from(packs).where(and(eq(packs.courseId, courseId), eq(packs.version, v))).limit(1))) ?? null;
 }
 
 /** Versions already compared with today's code. A hot reload starts afresh, which is when the code may have changed. */
@@ -154,17 +154,17 @@ const compared = new Set<string>();
  * A course's newest pack. The kit's instructions in it belong to the code and not to the course, so when today's code would
  * write the same slides up differently, they are written up again. Otherwise courses made before a change never get it.
  */
-export function latestPack(courseId: string): Pack | null {
-  const saved = getPack(courseId);
+export async function latestPack(courseId: string): Promise<Pack | null> {
+  const saved = await getPack(courseId);
   if (!saved || compared.has(`${courseId} ${saved.version}`)) return saved;
   const json = assemblePack(saved.json);
-  const pack = renderPack(json) === saved.markdown ? saved : savePack(courseId, json);
+  const pack = renderPack(json) === saved.markdown ? saved : await savePack(courseId, json);
   compared.add(`${courseId} ${pack.version}`);
   return pack;
 }
 
 /** Saves a new version and makes it the course's latest. Older versions stay for the sessions that use them. */
-export function savePack(courseId: string, json: PackJson): Pack {
+export async function savePack(courseId: string, json: PackJson): Promise<Pack> {
   const markdown = renderPack(json);
   const tokenEstimate = estimateTokens(markdown);
   return db.transaction((tx) => {

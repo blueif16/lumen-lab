@@ -36,26 +36,26 @@ describe("a chosen format", () => {
 describe("what a step does", () => {
   const step = (act: WrittenAct): NewStep => ({ say: "x", move: "none", at: null, to: null, face: "attentive", pace: "press", check: null, anchors: [], act });
 
-  it("offers a format only when it's on and makes a slide, and keeps the question either way", () => {
+  it("offers a format only when it's on and makes a slide, and keeps the question either way", async () => {
     const offer = step({ type: "offer", options: (["sort", "drawing", "show", null] as const).map((format) => ({ label: `${format}`, question: "How?", format })) });
-    const { act } = playable(offer, { isOn: without("sort") });
+    const { act } = await playable(offer, { isOn: without("sort") });
     expect(act).toMatchObject({ options: [{ format: null }, { format: "drawing" }, { format: null }, { format: null }] });
   });
 
-  it("mixes the answers to a question, the same way every time", () => {
+  it("mixes the answers to a question, the same way every time", async () => {
     const labels = ["One", "Two", "Three", "Four"];
-    const order = (from: string[]) => (playable(step({ type: "choose", options: from.map((label) => ({ label, right: label === "One", reply: "r" })) }), { isOn: on }).act as { options: { label: string }[] }).options.map((o) => o.label);
-    expect(order(labels)).toEqual(order(labels.toReversed()));
-    expect(order(labels).toSorted()).toEqual(labels.toSorted());
+    const order = async (from: string[]) => ((await playable(step({ type: "choose", options: from.map((label) => ({ label, right: label === "One", reply: "r" })) }), { isOn: on })).act as { options: { label: string }[] }).options.map((o) => o.label);
+    expect(await order(labels)).toEqual(await order(labels.toReversed()));
+    expect((await order(labels)).toSorted()).toEqual(labels.toSorted());
   });
 
-  it("keeps its sentence when it can't be done", () => {
+  it("keeps its sentence when it can't be done", async () => {
     const make = step({ type: "make", format: "gap", title: "T", brief: "B" });
-    expect(playable(make, { isOn: without("gap"), make: ({ format }) => `n_${format}` }).act).toEqual({ type: "make", nodeId: "n_match" });
-    for (const doing of [{ isOn: on }, { isOn: on, make: () => null }, { isOn: without("order", "sort", "match", "gap", "label"), make: () => "n_1" }]) {
-      expect(playable(make, doing)).toMatchObject({ say: "x" });
-      expect(playable(make, doing)).not.toHaveProperty("act");
+    expect((await playable(make, { isOn: without("gap"), make: async ({ format }) => `n_${format}` })).act).toEqual({ type: "make", nodeId: "n_match" });
+    for (const doing of [{ isOn: on }, { isOn: on, make: async () => null }, { isOn: without("order", "sort", "match", "gap", "label"), make: async () => "n_1" }]) {
+      expect(await playable(make, doing)).toMatchObject({ say: "x" });
+      expect(await playable(make, doing)).not.toHaveProperty("act");
     }
-    expect(playable(step({ type: "go", slide: "Slide 3.A.2" }), { isOn: on, go: (label) => `n_${label}` }).act).toEqual({ type: "go", nodeId: "n_3.a.2", stepId: null });
+    expect((await playable(step({ type: "go", slide: "Slide 3.A.2" }), { isOn: on, go: async (label) => `n_${label}` })).act).toEqual({ type: "go", nodeId: "n_3.a.2", stepId: null });
   });
 });

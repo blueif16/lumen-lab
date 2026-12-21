@@ -21,15 +21,15 @@ const when = process.argv.includes("--when");
 const [boardId, jobId, timesArg] = process.argv.slice(2).filter((a) => a !== "--when");
 if (!boardId || !jobId) throw new Error("usage: board-repair.ts <boardId> <jobId> [times]");
 const times = Number(timesArg ?? 3);
-const job = store.jobOn(boardId, jobId);
+const job = await store.jobOn(boardId, jobId);
 if (!job || job.thread.length < 2) throw new Error(`${jobId} has no first widget on ${boardId}`);
 const first = job.thread.slice(0, 2);
 const reply = first[1].content;
 const checked = checkWidget(JSON.parse(reply.slice(reply.indexOf("{"), reply.lastIndexOf("}") + 1)));
 if (!checked.ok) throw new Error(`its first reply doesn't pass the check: ${checked.issues.join("; ")}`);
-const thing = store.thingOn(boardId, jobId)!;
+const thing = (await store.thingOn(boardId, jobId))!;
 const place = { w: thing.item.place.w, h: thing.item.place.h };
-const frames = await openFrames(sessionView(store.getBoard(boardId).sessionId).tokens, null);
+const frames = await openFrames((await sessionView((await store.getBoard(boardId)).sessionId)).tokens, null);
 
 async function post(body: object): Promise<JobStreamEvent[]> {
   const res = await route.POST(new Request("http://localhost/x", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
@@ -40,9 +40,9 @@ async function post(body: object): Promise<JobStreamEvent[]> {
 
 const results: string[] = [];
 for (let i = 1; i <= times; i++) {
-  db.update(boardJobs).set({ thread: first, state: "ready", stage: null, attempts: 1, repairs: 0, runner: null, queuedAt: null, error: null })
-    .where(and(eq(boardJobs.boardId, boardId), eq(boardJobs.id, jobId))).run();
-  store.putWidget(boardId, jobId, checked.spec);
+  await db.update(boardJobs).set({ thread: first, state: "ready", stage: null, attempts: 1, repairs: 0, runner: null, queuedAt: null, error: null })
+    .where(and(eq(boardJobs.boardId, boardId), eq(boardJobs.id, jobId)));
+  await store.putWidget(boardId, jobId, checked.spec);
   const before = await frames.run(jobId, checked.spec, place);
   if (before.state !== "failed") {
     console.log(`${i}: the first widget works in the frame now, so there is nothing to repair`);

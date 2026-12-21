@@ -1,12 +1,12 @@
 import { askerId } from "@/lib/account";
 import { teach } from "@/lib/agents/teacher";
-import { eventStream, HttpError, ownSession, respond } from "@/lib/sessions";
+import { checkedStream, HttpError, ownSession, respond } from "@/lib/sessions";
 import { lessonRequestSchema, type LessonStreamEvent } from "@/lib/types";
 
 /** Doesn't count towards the questions a minute: nobody asked for it. */
 export const POST = (req: Request, { params }: { params: Promise<{ id: string }> }) => respond(async () => {
-  const { id } = ownSession((await params).id, await askerId(req));
+  const { id } = await ownSession((await params).id, await askerId(req));
   const parsed = lessonRequestSchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) throw new HttpError(400, "A lesson needs {nodeId, targets, reason}.");
-  return eventStream<LessonStreamEvent>((send) => teach(id, parsed.data, send).finished);
+  return checkedStream<LessonStreamEvent>((send) => teach(id, parsed.data, send));
 });

@@ -30,7 +30,7 @@ export interface PromptState {
 const KEEP = 50;
 const built = new Map<string, { state: PromptState; system: string }>();
 
-export function buildSystem(state: PromptState): string {
+export async function buildSystem(state: PromptState): Promise<string> {
   const hit = built.get(state.sessionId);
   if (hit && hit.state.courseId === state.courseId && hit.state.packVersion === state.packVersion && (hit.state.learning ?? "") === (state.learning ?? "")) {
     if (hit.state.p2 === state.p2) return hit.system;
@@ -40,7 +40,7 @@ export function buildSystem(state: PromptState): string {
       return system;
     }
   }
-  const pack = getPack(state.courseId, state.packVersion);
+  const pack = await getPack(state.courseId, state.packVersion);
   if (!pack) throw new Error(`No course pack ${state.courseId} v${state.packVersion}`);
   const system = assembleSystem(pack.markdown, state.p2, state.learning);
   built.delete(state.sessionId);

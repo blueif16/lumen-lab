@@ -71,14 +71,14 @@ describe("in the session's system prompt", () => {
     expect(assembleSystem(markdown, "p2", "")).toBe(`${getP0()}\n\n# Course pack\n\n${markdown}\n\n# Session path\n\np2`);
   });
 
-  it("is built again when it changes, and the session path still only grows at the end", () => {
+  it("is built again when it changes, and the session path still only grows at the end", async () => {
     const at = (p2: string, learning: string) => buildSystem({ sessionId: "s_moving", courseId: "bio", packVersion: 1, p2, learning });
-    const before = at("- one\n", "");
+    const before = await at("- one\n", "");
     expect(before).not.toContain(LEARNING_HEADING);
-    const set = at("- one\n", block);
+    const set = await at("- one\n", block);
     expect(set).toBe(assembleSystem(markdown, "- one\n", block));
-    expect(at("- one\n- two\n", block)).toBe(`${set}- two\n`);
-    expect(at("- one\n- two\n", "")).toBe(assembleSystem(markdown, "- one\n- two\n", ""));
+    expect(await at("- one\n- two\n", block)).toBe(`${set}- two\n`);
+    expect(await at("- one\n- two\n", "")).toBe(assembleSystem(markdown, "- one\n- two\n", ""));
   });
 });
 
@@ -129,18 +129,18 @@ describe("through the app, with each person's own cookie", () => {
   it("is in a board's prompt too, which starts with the session's", async () => {
     await r.prefs.PUT(ann.req("PUT", { teaching: true, off: [], learning: mine }));
     const { boardSystem } = await import("../../lib/prompts/board");
-    const system = boardSystem(systemFor(getSession(annSession)), "");
+    const system = boardSystem(await systemFor(await getSession(annSession)), "");
     expect(system.indexOf(block)).toBeGreaterThan(system.indexOf("# Course pack"));
     expect(system.indexOf(block)).toBeLessThan(system.lastIndexOf("\n\n# Board\n\n"));
   });
 
   it("follows a change in the settings with the very next prompt", async () => {
     await r.prefs.PUT(ann.req("PUT", { teaching: true, off: [], learning: { ...DEFAULT_LEARNING, pace: "faster" } }));
-    const system = systemFor(getSession(annSession));
+    const system = await systemFor(await getSession(annSession));
     expect(system).toContain("Pace: faster");
     expect(system).not.toContain("Pace: slower");
     await r.prefs.PUT(ann.req("PUT", { teaching: true, off: [], learning: DEFAULT_LEARNING }));
-    expect(systemFor(getSession(annSession))).not.toContain(LEARNING_HEADING);
+    expect(await systemFor(await getSession(annSession))).not.toContain(LEARNING_HEADING);
   });
 });
 

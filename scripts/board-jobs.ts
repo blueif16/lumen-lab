@@ -9,7 +9,7 @@
 // The page isn't here, so between turns the script stands in for it: it places things roughly, says every line was heard,
 // and reports each widget as its frame did.
 import fs from "node:fs";
-import { eq, like } from "drizzle-orm";
+import { asc, eq, like } from "drizzle-orm";
 import path from "node:path";
 import type { BoardEvent, BoardTurn, JobStreamEvent, Rect, StreamItem, WidgetSpec } from "../lib/board/types";
 import { openFrames, type FrameResult } from "./board-frame";
@@ -31,10 +31,10 @@ const ok = (what: string, yes: boolean) => { console.log(`${yes ? "ok   " : "WRO
 
 console.log(`data: ${DATA_DIR}`);
 const courseId = await liveCourse("vla");
-const session = lib.createSession(courseId);
+const session = await lib.createSession(courseId);
 await lib.warmedUp(session.id);
 const slide = session.nodes.find((n) => n.label === "1")!;
-let boardId = store.createBoard({ sessionId: session.id, nodeId: slide.id, title: "How a VLA turns what it sees into motion" }).id;
+let boardId = (await store.createBoard({ sessionId: session.id, nodeId: slide.id, title: "How a VLA turns what it sees into motion" })).id;
 console.log(`board ${boardId} on slide 1 of "VLAs in one sitting"`);
 const frames = await openFrames(session.tokens, shots);
 
@@ -106,9 +106,9 @@ async function ask(id: string, body: object): Promise<Ask> {
 }
 
 /** A picture has no frame: it works when its asset was made and its file is there (the page shows it with ImageWidget). */
-function pictureOf(id: string, widget: WidgetSpec, ms: number | null): FrameResult {
+async function pictureOf(id: string, widget: WidgetSpec, ms: number | null): Promise<FrameResult> {
   const asset = (widget.data as { asset?: string }).asset;
-  const row = asset ? db.select().from(images).where(eq(images.id, asset)).get() : undefined;
+  const row = asset ? (await db.select().from(images).where(eq(images.id, asset)).limit(1))[0] : undefined;
   const file = row?.file ? path.join(DATA_DIR, row.file) : null;
   const ok = row?.status === "ready" && !!file && fs.existsSync(file) && fs.statSync(file).size > 0;
   console.log(`      picture ${id}: ${ok ? "READY" : "FAILED"}: ${row?.source} by ${row?.model}, ${row?.width}×${row?.height}, ${row?.bytes} bytes, made in ${row?.ms} ms (${JSON.stringify(row?.request)})`);
@@ -130,18 +130,18 @@ async function runJob(item: Extract<StreamItem, { type: "job" }> | Extract<Strea
     ...first, id: item.id, kind: own ? item.widget.kind : item.kind, turn, own, place: { w: item.place.w, h: item.place.h },
     firstTry: false, why: [], frame: null, repair: null, gaveUp: null, calls: [],
   };
-  if (run.widget) run.frame = run.widget.kind === "image" ? pictureOf(item.id, run.widget, run.endMs) : await frameOf(item.id, run.widget, run.place);
+  if (run.widget) run.frame = run.widget.kind === "image" ? await pictureOf(item.id, run.widget, run.endMs) : await frameOf(item.id, run.widget, run.place);
   if (!own && run.frame?.state === "failed") {
     const repair = await ask(item.id, { error: run.frame.error });
     run.repair = { ...repair, frame: repair.widget ? await frameOf(item.id, repair.widget, run.place) : null };
     // The page sends every failure of a job's widget: the job decides whether to rewrite it.
     if (run.repair.frame?.state === "failed") run.gaveUp = await ask(item.id, { error: run.repair.frame.error });
   }
-  const job = own ? null : store.jobOn(boardId, item.id)!;
+  const job = own ? null : (await store.jobOn(boardId, item.id))!;
   run.firstTry = run.result === "widget" && (own || run.attempts === 1);
   run.why = (job?.thread ?? []).filter((m) => m.role === "user" && /^(It didn't pass the check|Your reply broke off)/.test(m.content)).map((m) => m.content.split("\n")[0]);
   await new Promise((r) => setTimeout(r, 50)); // a call's row is written right after it ends
-  run.calls = own ? [] : db.select().from(calls).where(like(calls.nodeKey, `${boardId}/${item.id}#%`)).all().map((c) => ({
+  run.calls = own ? [] : (await db.select().from(calls).where(like(calls.nodeKey, `${boardId}/${item.id}#%`)).orderBy(asc(calls.createdAt))).map((c) => ({
     promptTokens: c.promptTokens, cachedTokens: c.cachedPromptTokens, ttftMs: c.clientTtftMs, totalMs: c.totalMs, written: c.completionTokens, model: c.servedModel, status: c.status,
   }));
   return run;
@@ -152,8 +152,8 @@ async function runJob(item: Extract<StreamItem, { type: "job" }> | Extract<Strea
 const rects = new Map<string, Rect>();
 const overlaps = (a: Rect, b: Rect) => a.col < b.col + b.w && b.col < a.col + a.w && a.row < b.row + b.h && b.row < a.row + a.h;
 let last: Rect | null = null;
-function place(id: string): Rect | null {
-  const thing = store.thingOn(boardId, id);
+async function place(id: string): Promise<Rect | null> {
+  const thing = await store.thingOn(boardId, id);
   if (!thing) return null;
   const p = thing.item.place;
   const h = thing.item.type === "widget" ? (p.h ?? 8) : thing.item.kind === "heading" ? 1 : thing.item.kind === "formula" ? 2 : Math.max(1, Math.ceil(thing.item.text.length / (p.w * 9)));
@@ -172,11 +172,11 @@ function place(id: string): Rect | null {
   last = r;
   return r;
 }
-function pageAfter(items: StreamItem[], jobs: JobRun[]): BoardEvent[] {
+async function pageAfter(items: StreamItem[], jobs: JobRun[]): Promise<BoardEvent[]> {
   const events: BoardEvent[] = [];
   for (const it of items) {
     if (it.type === "write" || it.type === "widget" || it.type === "job" || it.type === "move") {
-      const r = place(it.id);
+      const r = await place(it.id);
       if (r) events.push({ type: "placed", id: it.id, rect: r });
     }
     if (it.type === "remove") rects.delete(it.id);
@@ -200,7 +200,7 @@ async function turn(input: BoardTurn["input"], events: BoardEvent[]): Promise<Tu
   const m: TurnRun = { n: 0, input, firstSayMs: null, firstWriteMs: null, jobItemMs: [], totalMs: 0, items: [], rejected: [], promptTokens: null, cachedTokens: null, jobs: [] };
   const jobs: Promise<JobRun>[] = [];
   let number = 0;
-  const started = startTurn(boardId, { input, events }, (e) => {
+  const started = await startTurn(boardId, { input, events }, (e) => {
     const at = `${String(since()).padStart(6)} ms`;
     if (e.type === "item") {
       const it = e.item;
@@ -227,7 +227,7 @@ async function turn(input: BoardTurn["input"], events: BoardEvent[]): Promise<Tu
   m.totalMs = since();
   m.jobs = await Promise.all(jobs);
   await new Promise((r) => setTimeout(r, 50));
-  const call = db.select().from(calls).where(like(calls.nodeKey, `${boardId}#${m.n}`)).all().at(-1);
+  const call = (await db.select().from(calls).where(like(calls.nodeKey, `${boardId}#${m.n}`)).orderBy(asc(calls.createdAt))).at(-1);
   m.promptTokens = call?.promptTokens ?? null;
   m.cachedTokens = call?.cachedPromptTokens ?? null;
   const firstSay = m.items.find((i) => i.type === "say");
@@ -244,12 +244,12 @@ async function turn(input: BoardTurn["input"], events: BoardEvent[]): Promise<Tu
 const runs: TurnRun[] = [];
 const step = async (input: BoardTurn["input"]) => {
   const before = runs.at(-1);
-  const r = await turn(input, before ? pageAfter(before.items, before.jobs) : []);
+  const r = await turn(input, before ? await pageAfter(before.items, before.jobs) : []);
   runs.push(r);
   // When its jobs are done and their widgets work, the page starts the short turn in which he introduces them.
   const made = r.jobs.filter((j) => !j.own && finalFrame(j)?.state === "ready").map((j) => j.id);
   if (made.length) {
-    const j = await turn({ source: "job", text: made.join(", ") }, pageAfter(r.items, r.jobs));
+    const j = await turn({ source: "job", text: made.join(", ") }, await pageAfter(r.items, r.jobs));
     runs.push(j);
   }
 };
@@ -259,15 +259,15 @@ await step({ source: "typed", text: "show me with a lab" });
 await step({ source: "typed", text: "quiz me on this" });
 await step({ source: "typed", text: "show me a photo of a real industrial robot arm, and a picture of what a robot's camera sees when it's told to put the dishes in the sink" });
 await step({ source: "typed", text: "give me flashcards for the terms so far, and a lab where I can try how long a chunk should be" });
-store.applyEvents(boardId, pageAfter(runs.at(-1)!.items, runs.at(-1)!.jobs));
+await store.applyEvents(boardId, await pageAfter(runs.at(-1)!.items, runs.at(-1)!.jobs));
 const firstBoard = boardId;
-const firstLog = readLog(boardId);
+const firstLog = await readLog(boardId);
 
 // Boards opened only to work on the board, without saying on what: with the student's words, and with none.
 const openings: { text: string | null; run: TurnRun }[] = [];
 for (const text of ["let's do this one interactively", null]) {
   // As the slide's companion opens one (P0's board act): its topic, in the student's words, is the title and what it's for.
-  boardId = store.createBoard({ sessionId: session.id, nodeId: slide.id, title: text ?? "Slide 1" }).id;
+  boardId = (await store.createBoard({ sessionId: session.id, nodeId: slide.id, title: text ?? "Slide 1" })).id;
   rects.clear();
   last = null;
   const run = await turn({ source: "open", text }, []);

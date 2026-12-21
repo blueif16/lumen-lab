@@ -45,9 +45,9 @@ const aTurn = { input: { source: "typed", text: "go on" }, events: [] };
 
 beforeAll(async () => {
   seedCourse("bio", biology, SLIDE_TEMPLATES_MD);
-  const session = lib.createSession("bio", (await ann.id()));
+  const session = await lib.createSession("bio", (await ann.id()));
   await lib.warmedUp(session.id);
-  annBoard = store.createBoard({ sessionId: session.id, nodeId: session.nodes[0].id, title: "Ann's board" }).id;
+  annBoard = (await store.createBoard({ sessionId: session.id, nodeId: session.nodes[0].id, title: "Ann's board" })).id;
 });
 beforeEach(() => {
   fake.reset();
@@ -66,7 +66,7 @@ describe("someone else's board", () => {
       }
     }
     expect(fake.of("board")).toHaveLength(0);
-    expect(store.getBoard(annBoard).turns).toBe(0);
+    expect((await store.getBoard(annBoard)).turns).toBe(0);
   });
 
   it("and one that isn't there is the same", async () => {
@@ -98,8 +98,8 @@ describe("their own board", () => {
   });
 
   it("takes at most 12 turns a minute", async () => {
-    const session = lib.createSession("bio", (await ann.id()));
-    const board = store.createBoard({ sessionId: session.id, nodeId: session.nodes[0].id, title: "Busy" }).id;
+    const session = await lib.createSession("bio", (await ann.id()));
+    const board = (await store.createBoard({ sessionId: session.id, nodeId: session.nodes[0].id, title: "Busy" })).id;
     const statuses: number[] = [];
     for (let i = 0; i < 13; i++) {
       const res = await r.turn.POST(ann.req("POST", aTurn), params(board));

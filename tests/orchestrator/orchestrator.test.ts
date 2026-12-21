@@ -23,16 +23,16 @@ const askRoute = (await import("../../app/api/sessions/[id]/ask/route")).POST;
 
 let sessionId = "";
 let trunk: TreeNode[] = [];
-const p2 = () => db.select().from(sessions).where(eq(sessions.id, sessionId)).get()!.p2;
+const p2 = async () => (await db.select().from(sessions).where(eq(sessions.id, sessionId)).limit(1))[0].p2;
 const view = () => lib.sessionView(sessionId);
-const branches = () => view().nodes.filter((n) => n.kind === "branch");
+const branches = async () => (await view()).nodes.filter((n) => n.kind === "branch");
 
 const ask = (over: Partial<AskEvent> = {}): AskEvent => ({
   nodeId: trunk[2].id, selection: { kind: "slide", bbox: null, text: "" }, preset: null, question: "Why?", source: "popover", ...over,
 });
 async function run(over: Partial<AskEvent> = {}, onEvent?: (e: AskStreamEvent) => void) {
   const seen: AskStreamEvent[] = [];
-  const { eventId, finished } = startAsk(sessionId, ask(over), (e) => { seen.push(e); onEvent?.(e); });
+  const { eventId, finished } = await startAsk(sessionId, ask(over), (e) => { seen.push(e); onEvent?.(e); });
   await finished;
   return { seen, types: seen.map((e) => e.type), eventId };
 }
@@ -42,9 +42,9 @@ beforeAll(() => { seedCourse("bio", biology, SLIDE_TEMPLATES_MD); });
 beforeEach(async () => {
   vi.restoreAllMocks();
   fake.reset();
-  sessionId = lib.createSession("bio").id;
+  sessionId = (await lib.createSession("bio")).id;
   await lib.warmedUp(sessionId);
-  trunk = view().nodes;
+  trunk = (await view()).nodes;
   fake.calls = [];
   fake.peak = 0;
   fake.script.slide_builder = buildFromHandoff;
@@ -53,7 +53,7 @@ beforeEach(async () => {
 
 describe("sessions", () => {
   it("starts with one trunk node per slide and warms the cache with the exact system prompt", async () => {
-    const s = lib.createSession("bio");
+    const s = await lib.createSession("bio");
     expect(s.nodes.map((n) => n.label)).toEqual(["1", "2", "3", "4", "5"]);
     expect(s.nodes[0].html).toContain("<h1>What every cell has</h1>");
     expect(s).toMatchObject({ packVersion: 1, updateAvailable: false, courseTitle: biology.title });
@@ -61,7 +61,7 @@ describe("sessions", () => {
     const warmups = fake.of("warmup").map((c) => c.affinityKey);
     expect(warmups).toHaveLength(8);
     expect(new Set(warmups).size).toBe(4);
-    await startAsk(s.id, ask({ nodeId: s.nodes[0].id }), () => {}).finished;
+    await (await startAsk(s.id, ask({ nodeId: s.nodes[0].id }), () => {})).finished;
     expect(fake.of("live")[0].system).toBe(fake.of("warmup")[0].system);
     expect(fake.of("live")[0].affinityKey).toBe(`bio:${s.id}`);
   });
@@ -69,64 +69,64 @@ describe("sessions", () => {
   it("keeps the cache key that answers fastest, for every call, and the first one when none can be timed", async () => {
     const slow = [300, 200, 90, 400];
     fake.totalMs = (o) => slow[Number(o.affinityKey.split(":")[2] ?? 0)];
-    const s = lib.createSession("bio");
+    const s = await lib.createSession("bio");
     await lib.warmedUp(s.id);
     fake.script.live = () => liveJson([making("A")]);
-    await startAsk(s.id, ask({ nodeId: s.nodes[0].id }), () => {}).finished;
+    await (await startAsk(s.id, ask({ nodeId: s.nodes[0].id }), () => {})).finished;
     for (const role of ["live", "slide_builder"] as const) expect(fake.of(role).at(-1)!.affinityKey).toBe(`bio:${s.id}:2`);
 
     silent();
     fake.script.warmup = () => new Error("down");
-    const cold = lib.createSession("bio");
+    const cold = await lib.createSession("bio");
     await lib.warmedUp(cold.id);
-    expect(lib.affinityKey(lib.getSession(cold.id))).toBe(`bio:${cold.id}`);
+    expect(lib.affinityKey(await lib.getSession(cold.id))).toBe(`bio:${cold.id}`);
   });
 
   it("warms up again only when a session is opened after a long time", async () => {
     const before = fake.of("warmup").length;
-    view();
-    view();
+    await view();
+    await view();
     expect(fake.of("warmup")).toHaveLength(before);
     vi.spyOn(Date, "now").mockReturnValue(Date.now() + 11 * 60_000);
-    view();
-    view();
+    await view();
+    await view();
     await lib.warmedUp(sessionId);
     expect(fake.of("warmup")).toHaveLength(before + 8);
   });
 
   it("moves a course and its open sessions to today's kit without calling that new slides", async () => {
     seedCourse("old", biology, "(templates from before)");
-    const s = lib.createSession("old");
+    const s = await lib.createSession("old");
     expect(s).toMatchObject({ packVersion: 2, updateAvailable: false });
-    expect(lib.systemFor(lib.getSession(s.id))).not.toContain("(templates from before)");
+    expect(await lib.systemFor(await lib.getSession(s.id))).not.toContain("(templates from before)");
     // Opened before the kit changed.
     db.update(sessions).set({ packVersion: 1 }).where(eq(sessions.id, s.id)).run();
-    expect(lib.sessionView(s.id)).toMatchObject({ packVersion: 2, updateAvailable: false });
-    expect(lib.createSession("old").packVersion).toBe(2); // once is enough
+    expect(await lib.sessionView(s.id)).toMatchObject({ packVersion: 2, updateAvailable: false });
+    expect((await lib.createSession("old")).packVersion).toBe(2); // once is enough
     await lib.warmedUp(s.id);
   });
 
   it("offers slides that were added, and leaves the choice to the student", async () => {
     const pack = seedCourse("grown", biology, SLIDE_TEMPLATES_MD);
-    const s = lib.createSession("grown");
+    const s = await lib.createSession("grown");
     await lib.warmedUp(s.id);
-    savePack("grown", { ...pack.json, records: [...pack.json.records, { ...pack.json.records[0], order: 6 }] });
-    expect(lib.sessionView(s.id)).toMatchObject({ packVersion: 1, updateAvailable: true });
-    expect(lib.refreshSession(s.id)).toMatchObject({ packVersion: 2, updateAvailable: false });
+    await savePack("grown", { ...pack.json, records: [...pack.json.records, { ...pack.json.records[0], order: 6 }] });
+    expect(await lib.sessionView(s.id)).toMatchObject({ packVersion: 1, updateAvailable: true });
+    expect(await lib.refreshSession(s.id)).toMatchObject({ packVersion: 2, updateAvailable: false });
     await lib.warmedUp(s.id);
   });
 
   it("gives back every question, oldest first, also one that only built slides", async () => {
-    expect(view().asks).toEqual([]);
+    expect((await view()).asks).toEqual([]);
     const one = await run({ preset: "quiz", question: null });
     const two = await run({ nodeId: trunk[0].id, question: "And this?", source: "chat", selection: { kind: "text", bbox: null, text: "cytoplasm" } });
     const asks = [
       { eventId: one.eventId, nodeId: trunk[2].id, source: "popover", preset: "quiz", question: null, selection: { kind: "slide", bbox: null, text: "" } },
       { eventId: two.eventId, nodeId: trunk[0].id, source: "chat", preset: null, question: "And this?", selection: { kind: "text", bbox: null, text: "cytoplasm" } },
     ].map((a) => ({ ...a, createdAt: expect.any(Number) }));
-    expect(view().asks).toEqual(asks);
-    expect(lib.refreshSession(sessionId).asks).toEqual(asks);
-    expect(lib.createSession("bio").asks).toEqual([]);
+    expect((await view()).asks).toEqual(asks);
+    expect((await lib.refreshSession(sessionId)).asks).toEqual(asks);
+    expect((await lib.createSession("bio")).asks).toEqual([]);
   });
 
   it("allows ten questions a minute", () => {
@@ -139,7 +139,7 @@ describe("sessions", () => {
   it("answers unknown ids with a 404 and an unready course with a 409", async () => {
     expect((await lib.respond(() => lib.sessionView("nope"))).status).toBe(404);
     expect((await lib.respond(() => lib.createSession("nope"))).status).toBe(404);
-    expect(() => startAsk(sessionId, ask({ nodeId: "nope" }), () => {})).toThrow(lib.HttpError);
+    await expect(startAsk(sessionId, ask({ nodeId: "nope" }), () => {})).rejects.toThrow(lib.HttpError);
   });
 });
 
@@ -154,15 +154,15 @@ describe("one question", () => {
     expect(fake.calls.map((c) => c.role)).toEqual(["live", "slide_builder"]);
 
     // The steps are a lesson of their own beside the slide's, and the transcript says the same.
-    const [aside] = view().lessons!;
-    const made = branches()[0];
+    const [aside] = (await view()).lessons!;
+    const made = (await branches())[0];
     expect(aside).toMatchObject({ nodeId: trunk[2].id, aside: { eventId, after: null }, version: 1, status: "ready" });
     expect(aside.steps.map((x) => x.id)).toEqual([1, 2, 3].map((n) => `${aside.id}.${n}`));
     expect(aside.steps[2].act).toEqual({ type: "make", nodeId: made.id });
     expect(seen.findLast((e) => e.type === "lesson.ready")).toEqual({ type: "lesson.ready", lesson: aside });
     const text = "First this.\n\nThen that.\n\nI'll make A.";
     expect(seen.flatMap((e) => (e.type === "answer.delta" ? [e.text] : [])).join("")).toBe(text);
-    expect(view().nodes[2].answers).toMatchObject([{ text, status: "ready", eventId, question: "Why?" }]);
+    expect((await view()).nodes[2].answers).toMatchObject([{ text, status: "ready", eventId, question: "Why?" }]);
     expect(made).toMatchObject({
       label: "3.a", title: "A", status: "ready", parentId: trunk[2].id, template: "concept_bullets", summary: "A in one line.",
       html: '<section class="concept_bullets" data-slide><h1>A</h1><p>Body of A.</p>\n</section>',
@@ -184,9 +184,9 @@ describe("one question", () => {
     fake.script.slide_builder = async (o) => { for (let i = 0; i < 200 && fake.peak < 3; i++) await tick(10); return buildFromHandoff(o); };
     await run();
     expect(fake.peak).toBeGreaterThanOrEqual(3);
-    expect(branches().map((n) => [n.label, n.title, n.status])).toEqual([["3.a", "A", "ready"], ["3.b", "B", "ready"], ["3.c", "C", "ready"]]);
+    expect((await branches()).map((n) => [n.label, n.title, n.status])).toEqual([["3.a", "A", "ready"], ["3.b", "B", "ready"], ["3.c", "C", "ready"]]);
     expect(JSON.parse(JSON.stringify(fake.of("slide_builder").map((c) => handoff(c).siblingTitles)))).toEqual([[], ["A"], ["A", "B"]]);
-    const steps = view().lessons![0].steps;
+    const steps = (await view()).lessons![0].steps;
     expect(steps[3]).toMatchObject({ say: "I'll make D." });
     expect(steps[3]).not.toHaveProperty("act");
   });
@@ -198,20 +198,20 @@ describe("one question", () => {
     const { types } = await run();
     expect(types.filter((t) => t === "slide.failed")).toHaveLength(1);
     expect(types.at(-1)).toBe("done");
-    expect(branches().map((n) => n.status)).toEqual(["failed", "ready"]);
-    expect(p2()).not.toContain("Slide 3.a");
+    expect((await branches()).map((n) => n.status)).toEqual(["failed", "ready"]);
+    expect(await p2()).not.toContain("Slide 3.a");
   });
 
   it("keeps the steps of an answer that stops partway, and says so", async () => {
     silent();
     fake.script.live = () => ({ text: liveJson([say("Because."), say("And so.")]).slice(0, 190), status: "truncated" });
     const { seen, types } = await run();
-    const [aside] = view().lessons!;
+    const [aside] = (await view()).lessons!;
     expect(aside).toMatchObject({ status: "failed", steps: [{ say: "Because." }] });
     expect(seen.find((e) => e.type === "lesson.failed")).toEqual({ type: "lesson.failed", nodeId: trunk[2].id, lessonId: aside.id });
     expect(seen.find((e) => e.type === "answer.done")).toMatchObject({ answer: { status: "failed", text: "Because." } });
     expect(types).not.toContain("error");
-    expect(p2()).toBe("");
+    expect(await p2()).toBe("");
   });
 
   it("says only that it didn't work when nothing came", async () => {
@@ -220,23 +220,23 @@ describe("one question", () => {
       fake.script.live = () => reply;
       expect((await run()).types).toEqual(["accepted", "error", "done"]);
     }
-    expect(view().lessons).toEqual([]);
-    expect(view().nodes[2].answers).toEqual([]);
+    expect((await view()).lessons).toEqual([]);
+    expect((await view()).nodes[2].answers).toEqual([]);
   });
 
   it("finishes and saves when the student has left", async () => {
     fake.script.live = () => liveJson([say("This."), making("A")]);
-    await startAsk(sessionId, ask(), (e) => { if (e.type !== "accepted") throw new TypeError("stream closed"); }).finished;
-    expect(branches()).toMatchObject([{ status: "ready" }]);
-    expect(view().nodes[2].answers).toMatchObject([{ status: "ready" }]);
-    expect(view().lessons).toMatchObject([{ status: "ready" }]);
+    await (await startAsk(sessionId, ask(), (e) => { if (e.type !== "accepted") throw new TypeError("stream closed"); })).finished;
+    expect(await branches()).toMatchObject([{ status: "ready" }]);
+    expect((await view()).nodes[2].answers).toMatchObject([{ status: "ready" }]);
+    expect((await view()).lessons).toMatchObject([{ status: "ready" }]);
   });
 
   it("goes to a slide that is there, and nowhere else", async () => {
     const go = (slide: string) => say("It's over there.", { act: { type: "go", slide } });
     fake.script.live = () => liveJson([go("Slide 2"), go("9"), go("3")]);
     await run();
-    expect(view().lessons![0].steps.map((x) => x.act)).toEqual([{ type: "go", nodeId: trunk[1].id, stepId: null }, undefined, undefined]);
+    expect((await view()).lessons![0].steps.map((x) => x.act)).toEqual([{ type: "go", nodeId: trunk[1].id, stepId: null }, undefined, undefined]);
   });
 
   it("is told how it was asked, and that the companion was cut short", async () => {
@@ -247,7 +247,7 @@ describe("one question", () => {
     expect(drop).toMatchObject({ student: expect.stringContaining("said nothing"), selection: { text: "Cell" } });
     expect(drop).not.toHaveProperty("question");
     // Nothing was asked yet, so there is nothing to remember.
-    expect(p2().trim().split("\n")).toHaveLength(1);
+    expect((await p2()).trim().split("\n")).toHaveLength(1);
   });
 });
 
@@ -256,20 +256,20 @@ describe("a question in place of another", () => {
 
   it("takes the first one back, as if it had never been asked", async () => {
     await run({ question: "Earlier." });
-    const before = p2();
+    const before = await p2();
     fake.script.live = () => liveJson([say("Half a thought."), making("A")]);
     const first = await run({ question: "Why does" });
-    const made = branches()[0].id;
-    expect(p2()).not.toBe(before);
+    const made = (await branches())[0].id;
+    expect(await p2()).not.toBe(before);
     db.update(nodes).set({ status: "failed" }).where(eq(nodes.id, made)).run();
     fake.script.live = () => liveJson([say("It takes in water.")]);
     const second = await replacing(first.eventId);
-    expect(view().asks.map((a) => a.question)).toEqual(["Earlier.", "Why does it swell?"]);
-    expect(view().nodes[2].answers.map((a) => a.eventId)).not.toContain(first.eventId);
-    expect(view().lessons!.map((l) => l.aside!.eventId)).toEqual([expect.any(String), second.eventId]);
-    expect(branches()).toEqual([]);
-    expect(p2()).not.toContain("Half a thought");
-    expect(p2().startsWith(before)).toBe(true);
+    expect((await view()).asks.map((a) => a.question)).toEqual(["Earlier.", "Why does it swell?"]);
+    expect((await view()).nodes[2].answers.map((a) => a.eventId)).not.toContain(first.eventId);
+    expect((await view()).lessons!.map((l) => l.aside!.eventId)).toEqual([expect.any(String), second.eventId]);
+    expect(await branches()).toEqual([]);
+    expect(await p2()).not.toContain("Half a thought");
+    expect((await p2()).startsWith(before)).toBe(true);
     expect(fake.of("live").at(-1)!.system).not.toContain("Half a thought");
   });
 
@@ -278,26 +278,26 @@ describe("a question in place of another", () => {
     const held = new Promise<void>((r) => { release = r; });
     fake.script.live = (o) => (o.user.includes("swell") ? liveJson([say("It takes in water.")]) : held.then(() => liveJson([say("Too late."), making("A")])));
     const seen: AskStreamEvent[] = [];
-    const first = startAsk(sessionId, ask({ question: "Why does" }), (e) => seen.push(e));
+    const first = await startAsk(sessionId, ask({ question: "Why does" }), (e) => seen.push(e));
     await tick();
     await replacing(first.eventId);
     expect(fake.of("live")[0].signal!.aborted).toBe(true);
     release();
     await first.finished;
     expect(seen.map((e) => e.type)).toEqual(["accepted", "done"]);
-    expect(view().lessons).toHaveLength(1);
-    expect(branches()).toEqual([]);
-    expect(p2()).not.toContain("Too late");
+    expect((await view()).lessons).toHaveLength(1);
+    expect(await branches()).toEqual([]);
+    expect(await p2()).not.toContain("Too late");
   });
 
   it("keeps a slide that is finished, and can't take back anything of another session", async () => {
     fake.script.live = () => liveJson([making("A")]);
     const first = await run();
     await replacing(first.eventId);
-    expect(branches().filter((n) => n.title === "A")).toHaveLength(2); // the first one, and its own
-    const other = lib.createSession("bio");
-    await startAsk(other.id, ask({ nodeId: other.nodes[0].id, replaces: view().asks[0].eventId }), () => {}).finished;
-    expect(view().asks).toHaveLength(1);
+    expect((await branches()).filter((n) => n.title === "A")).toHaveLength(2); // the first one, and its own
+    const other = await lib.createSession("bio");
+    await (await startAsk(other.id, ask({ nodeId: other.nodes[0].id, replaces: (await view()).asks[0].eventId }), () => {})).finished;
+    expect((await view()).asks).toHaveLength(1);
     await lib.warmedUp(other.id);
   });
 
@@ -309,7 +309,7 @@ describe("a question in place of another", () => {
       expect(res.status).toBe(200);
       last = (await res.text()).match(/"eventId":"(e_\w+)"/)![1];
     }
-    expect(view().asks).toHaveLength(1);
+    expect((await view()).asks).toHaveLength(1);
   });
 });
 
@@ -319,7 +319,7 @@ describe("a button without typed words", () => {
   it.each(presets)("%s makes what its icon promises, with one call", async (preset, output) => {
     const { seen, types } = await run({ preset, question: null });
     expect(fake.calls).toHaveLength(1);
-    const { steps } = view().lessons![0];
+    const { steps } = (await view()).lessons![0];
     if (output.kind === "text") {
       expect(handoff(fake.of("live")[0])).toMatchObject({ slide: "Slide 3", student: "pressed a button", wants: expect.stringMatching(/^The student wants/) });
       expect(types).not.toContain("slide.started");
@@ -329,8 +329,8 @@ describe("a button without typed words", () => {
     expect(types.slice(0, 5)).toEqual(["accepted", "slide.started", "lesson.started", "lesson.step", "answer.started"]);
     expect(handoff(fake.of("slide_builder")[0])).toMatchObject({ parent: "Slide 3", brief: expect.stringMatching(/^The student wants/) });
     expect(seen.find((e) => e.type === "slide.started")?.node.template).toBe(output.template);
-    expect(steps).toMatchObject([{ act: { type: "make", nodeId: branches()[0].id }, pace: "press" }]);
-    expect(p2().trim().split("\n")).toHaveLength(1); // the slide's own line
+    expect(steps).toMatchObject([{ act: { type: "make", nodeId: (await branches())[0].id }, pace: "press" }]);
+    expect((await p2()).trim().split("\n")).toHaveLength(1); // the slide's own line
   });
 
   it("gives the slide the title its builder wrote", async () => {
@@ -338,8 +338,8 @@ describe("a button without typed words", () => {
     expect(handoff(fake.calls[0])).not.toHaveProperty("title");
     expect(seen.find((e) => e.type === "slide.started")?.node.title).toBe(`Show me visually: ${trunk[2].title}`);
     expect(seen.find((e) => e.type === "slide.ready")?.node.title).toBe("A title of its own");
-    expect(branches()[0]).toMatchObject({ title: "A title of its own", status: "ready" });
-    expect(p2()).toContain('- Slide 3.a "A title of its own": A title of its own in one line.');
+    expect((await branches())[0]).toMatchObject({ title: "A title of its own", status: "ready" });
+    expect(await p2()).toContain('- Slide 3.a "A title of its own": A title of its own in one line.');
   });
 
   it("asks for a title when the builder wrote none", async () => {
@@ -347,7 +347,7 @@ describe("a button without typed words", () => {
     fake.script.repair = () => slideHtml("Water moves in");
     await run({ preset: "visual", question: null });
     expect(fake.of("repair")[0].user).toContain("no heading");
-    expect(branches()[0]).toMatchObject({ title: "Water moves in", repairs: 1, fallback: false });
+    expect((await branches())[0]).toMatchObject({ title: "Water moves in", repairs: 1, fallback: false });
   });
 
   it("never shows the student the instruction behind the button", async () => {
@@ -355,9 +355,9 @@ describe("a button without typed words", () => {
     fake.script.slide_builder = fake.script.repair = () => "Sorry.";
     const { types } = await run({ preset: "example", question: null });
     expect(types).toContain("slide.failed");
-    expect(branches()[0]).toMatchObject({ status: "failed", html: "" });
+    expect((await branches())[0]).toMatchObject({ status: "failed", html: "" });
     fake.script.slide_builder = buildFromHandoff;
-    const node = await repairNode(branches()[0].id, { reason: "retry", issues: [] });
+    const node = await repairNode((await branches())[0].id, { reason: "retry", issues: [] });
     expect(handoff(fake.of("slide_builder")[1])).not.toHaveProperty("title");
     expect(node).toMatchObject({ status: "ready", title: "A title of its own" });
   });
@@ -376,13 +376,13 @@ describe("labels", () => {
       return { text: liveJson([making(`${t}1`), making(`${t}2`)]), chunk: 11 };
     };
     await Promise.all([run({ question: "first" }), run({ question: "second" })]);
-    expect(branches().map((n) => n.label)).toEqual(["3.a", "3.b", "3.c", "3.d"]);
-    expect(new Set(branches().map((n) => n.title))).toEqual(new Set(["F1", "F2", "S1", "S2"]));
+    expect((await branches()).map((n) => n.label)).toEqual(["3.a", "3.b", "3.c", "3.d"]);
+    expect(new Set((await branches()).map((n) => n.title))).toEqual(new Set(["F1", "F2", "S1", "S2"]));
     await run({ question: "third" });
-    expect(branches().at(-1)!.label).toBe("3.f");
-    const { id } = branches()[1];
+    expect((await branches()).at(-1)!.label).toBe("3.f");
+    const { id } = (await branches())[1];
     await run({ nodeId: id });
-    expect(branches().filter((n) => n.parentId === id).map((n) => n.label)).toEqual(["3.b.1", "3.b.2"]);
+    expect((await branches()).filter((n) => n.parentId === id).map((n) => n.label)).toEqual(["3.b.1", "3.b.2"]);
   });
 });
 
@@ -391,20 +391,20 @@ describe("the session path", () => {
     fake.script.live = () => liveJson([say("Because."), making("A"), making("B")]);
     await run();
     expect(new Set(fake.calls.map((c) => c.system)).size).toBe(1);
-    const before = fake.calls[0].system, path1 = p2();
+    const before = fake.calls[0].system, path1 = await p2();
     expect(path1.trim().split("\n")).toHaveLength(3);
     expect(path1).toContain('- Slide 3.a "A": A in one line. (student asked "Why?")\n');
     expect(path1).toContain("- On slide 3 the student asked \"Why?\". Answered: Because. I'll make A. I'll make B.\n");
     fake.calls = [];
     await run({ question: "And then?" });
     expect(fake.calls[0].system).toBe(before + path1);
-    expect(p2().startsWith(path1)).toBe(true);
+    expect((await p2()).startsWith(path1)).toBe(true);
   });
 
   it("never carries generated HTML into a prompt, except the slide being repaired", async () => {
     fake.script.live = () => liveJson([making("A")]);
     await run();
-    const child = branches()[0];
+    const child = (await branches())[0];
     await run({ nodeId: child.id, question: "What is this?" });
     for (const c of fake.calls) expect(c.system + c.user).not.toContain("Body of A.</p>");
     expect(fake.of("live")[1].user).toContain("Body of A.");
@@ -418,7 +418,7 @@ describe("what the student selected", () => {
     expect(sent).toContain("Osmosis is the diffusion of water");
     expect(sent).not.toContain("made up");
     expect(sent).not.toContain("Hypotonic");
-    expect(view().nodes[2].answers[0].selection.text).toMatch(/^Osmosis is the diffusion/);
+    expect((await view()).nodes[2].answers[0].selection.text).toMatch(/^Osmosis is the diffusion/);
   });
 
   it("says what is there when the spot has no words", async () => {
@@ -477,7 +477,7 @@ describe("repair", () => {
     fake.script.slide_builder = broken;
     fake.script.repair = () => slideHtml("A", "Fixed.");
     const { eventId } = await run();
-    expect(branches()).toMatchObject([{ status: "ready", repairs: 1, fallback: false, summary: "Fixed." }]);
+    expect(await branches()).toMatchObject([{ status: "ready", repairs: 1, fallback: false, summary: "Fixed." }]);
     expect(fake.of("repair")[0].user).toMatch(/<iframe>, which isn't allowed[\s\S]*<iframe><\/iframe>/);
     expect(db.select().from(events).where(eq(events.id, eventId)).get()!.timings).toMatchObject({ repairs: 1, fallbacks: 0 });
   });
@@ -500,9 +500,9 @@ describe("repair", () => {
     fake.script.repair = repair;
     await run();
     expect(fake.of("repair")).toHaveLength(1);
-    expect(branches()).toMatchObject([{ status: "ready", fallback: true, repairs: 1 }]);
-    expect(branches()[0].html).toContain("<h1>A</h1>");
-    expect(branches()[0].html).not.toContain("iframe");
+    expect(await branches()).toMatchObject([{ status: "ready", fallback: true, repairs: 1 }]);
+    expect((await branches())[0].html).toContain("<h1>A</h1>");
+    expect((await branches())[0].html).not.toContain("iframe");
   });
 
   it("tells a broken game instead of playing it, and a retry makes the game again", async () => {
@@ -514,9 +514,9 @@ describe("repair", () => {
     fake.script.live = () => liveJson([making("A", { format: "sort", material: "Four things, two groups." })]);
     fake.script.slide_builder = fake.script.repair = () => game("");
     await run();
-    const { id } = branches()[0];
-    expect(branches()[0]).toMatchObject({ status: "ready", fallback: true, template: "concept_bullets" });
-    expect(branches()[0].summary).not.toContain("cards");
+    const { id } = (await branches())[0];
+    expect((await branches())[0]).toMatchObject({ status: "ready", fallback: true, template: "concept_bullets" });
+    expect((await branches())[0].summary).not.toContain("cards");
     fake.script.slide_builder = () => game("There is less of it inside.");
     expect(await repairNode(id, { reason: "retry", issues: [] })).toMatchObject({ status: "ready", fallback: false, template: "game_sort", summary: "Four cards to sort." });
   });
@@ -525,7 +525,7 @@ describe("repair", () => {
     one();
     fake.script.repair = () => slideHtml("A", "Shorter.");
     await run();
-    const id = branches()[0].id;
+    const id = (await branches())[0].id;
     const [first, same] = await Promise.all([repairNode(id, layout), repairNode(id, layout)]);
     expect(first).toMatchObject({ repairs: 1, summary: "Shorter.", fallback: false });
     expect(same).toEqual(first);
@@ -541,15 +541,15 @@ describe("repair", () => {
     fake.script.live = () => liveJson([making("A"), making("B")]);
     fake.script.slide_builder = (o, n) => (n === 1 ? new Error("timed out") : buildFromHandoff(o));
     await run({ question: "How?" });
-    const failed = branches()[1];
+    const failed = (await branches())[1];
     expect(failed).toMatchObject({ status: "failed", title: "B" });
-    const path = p2();
+    const path = await p2();
     expect(await repairNode(failed.id, { reason: "retry", issues: [] })).toMatchObject({ status: "ready", label: "3.b", error: null });
     expect(handoff(fake.of("slide_builder")[2])).toMatchObject({
       title: "B", template: "concept_bullets", brief: "About B.", studentQuestion: "How?", siblingTitles: ["A"],
     });
-    expect(p2().startsWith(path)).toBe(true);
-    expect(p2().slice(path.length)).toContain("Slide 3.b");
+    expect((await p2()).startsWith(path)).toBe(true);
+    expect((await p2()).slice(path.length)).toContain("Slide 3.b");
   });
 
   it("refuses trunk slides", async () => {
@@ -560,7 +560,7 @@ describe("repair", () => {
 describe("making an answer into a slide", () => {
   it("takes one builder call, and gives the same slide every time", async () => {
     await run();
-    const answer = view().nodes[2].answers[0];
+    const answer = (await view()).nodes[2].answers[0];
     fake.script.slide_builder = async () => {
       await tick(10);
       return '<section data-slide class="comparison"><h1>Its own title</h1><!-- summary: In short. --></section>';
@@ -572,32 +572,32 @@ describe("making an answer into a slide", () => {
     expect(three).toEqual(one);
     expect(fake.of("slide_builder")).toHaveLength(1);
     expect(handoff(fake.of("slide_builder")[0]).brief).toContain("Because water follows the solute.");
-    expect(view().nodes[2].answers[0].promotedNodeId).toBe(one.id);
+    expect((await view()).nodes[2].answers[0].promotedNodeId).toBe(one.id);
   });
 
   it("tries again after a failure, in the same place", async () => {
     silent();
     await run();
-    const { id } = view().nodes[2].answers[0];
+    const { id } = (await view()).nodes[2].answers[0];
     fake.script.slide_builder = (_o, n) => (n === 0 ? new Error("503") : slideHtml("Mine").replace("<section", '<section class="concept_bullets"'));
     expect(await promoteAnswer(id)).toMatchObject({ status: "failed", label: "3.a" });
     expect(await promoteAnswer(id)).toMatchObject({ status: "ready", label: "3.a", title: "Mine" });
-    expect(branches()).toHaveLength(1);
+    expect(await branches()).toHaveLength(1);
   });
 });
 
 describe("after a restart", () => {
   it("marks unfinished work as failed, so it can be retried", async () => {
-    const branch = lib.addBranch({ sessionId, parent: lib.getNode(trunk[0].id), title: "T", brief: "B", template: "comparison", eventId: null });
+    const branch = await lib.addBranch({ sessionId, parent: await lib.getNode(trunk[0].id), title: "T", brief: "B", template: "comparison", eventId: null });
     db.insert(answers).values({
       id: "a_stuck", sessionId, nodeId: trunk[0].id, eventId: "e", source: "chat", selection: ask().selection, status: "streaming", createdAt: 1,
     }).run();
-    lib.recoverInterrupted(); // already ran in this process, so nothing changes
-    expect(lib.getNode(branch.id).status).toBe("pending");
+    await lib.recoverInterrupted(); // already ran in this process, so nothing changes
+    expect((await lib.getNode(branch.id)).status).toBe("pending");
     delete (globalThis as Record<string, unknown>).__learneaseSessions;
     vi.resetModules();
     const fresh = await import("../../lib/sessions");
-    const seen = fresh.sessionView(sessionId);
+    const seen = await fresh.sessionView(sessionId);
     expect(seen.nodes.find((n) => n.id === branch.id)?.status).toBe("failed");
     expect(seen.nodes[0].answers).toMatchObject([{ status: "failed" }]);
     expect(await repairNode(branch.id, { reason: "retry", issues: [] })).toMatchObject({ status: "ready" });
@@ -616,7 +616,7 @@ describe("a drawing", () => {
       expect(fake.of(role)[0].picture, role).toBe(PICTURE);
       expect(fake.of(role)[0].user, role).toContain("drew on it with a pen");
     }
-    expect(view().asks[0].selection).toMatchObject({ kind: "drawing", strokes, text: "cytoplasm" });
+    expect((await view()).asks[0].selection).toMatchObject({ kind: "drawing", strokes, text: "cytoplasm" });
   });
 
   it("isn't shown to a repair, which is about the new slide", async () => {
@@ -632,7 +632,7 @@ describe("a drawing", () => {
     silent();
     await run({ selection: drawing("pic_there"), preset: "visual", question: null });
     fake.script.slide_builder = buildFromHandoff;
-    await repairNode(branches()[0].id, { reason: "retry", issues: [] });
+    await repairNode((await branches())[0].id, { reason: "retry", issues: [] });
     expect(fake.of("slide_builder").at(-1)).toMatchObject({ picture: PICTURE, user: expect.stringContaining("drew on it with a pen") });
   });
 

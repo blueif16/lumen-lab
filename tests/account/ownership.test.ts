@@ -228,7 +228,7 @@ describe("the account routes", () => {
 
 describe("without a cookie (scripts and tests)", () => {
   it("only the install's own rows, as before accounts", async () => {
-    const s = createSession("c_vlas");
+    const s = await createSession("c_vlas");
     await warmedUp(s.id);
     expect((await r.tree.GET(new Request("http://x/"), params({ id: s.id }))).status).toBe(200);
     const list = await json(r.courses.GET(new Request("http://x/")));

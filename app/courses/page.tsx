@@ -20,7 +20,7 @@ export default async function MyCourses() {
   await connection(); // read the database for each visit, not once at build time
   const who = await viewerId();
   const items = await collection(who);
-  const added = addedFromCatalog(who);
+  const added = await addedFromCatalog(who);
   const [first, ...rest] = items;
   const feature = first?.progress.at ? first : null;
   const grid = feature ? rest : items;

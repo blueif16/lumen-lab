@@ -11,7 +11,7 @@ const body = z.object({
 export const POST = (req: Request, { params }: { params: Promise<{ id: string }> }) => respond(async () => {
   const parsed = body.safeParse(await req.json().catch(() => null));
   if (!parsed.success) throw new HttpError(400, "A repair needs {reason, issues}.");
-  const { id, sessionId } = getNode((await params).id);
-  ownSession(sessionId, await askerId(req));
+  const { id, sessionId } = await getNode((await params).id);
+  await ownSession(sessionId, await askerId(req));
   return repairNode(id, parsed.data);
 });

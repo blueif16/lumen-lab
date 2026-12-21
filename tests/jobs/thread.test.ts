@@ -45,15 +45,15 @@ const turn = (text: string | null, over: Partial<BoardTurn["input"]> = {}, event
 async function runTurn(t: BoardTurn) {
   const items: StreamItem[] = [];
   const types: string[] = [];
-  await startTurn(boardId, t, (e) => { types.push(e.type); if (e.type === "item") items.push(e.item); }).finished;
+  await (await startTurn(boardId, t, (e) => { types.push(e.type); if (e.type === "item") items.push(e.item); })).finished;
   return { items, types };
 }
 async function runJob(id: string, ask: { brief?: string; error?: string }) {
   const seen: JobStreamEvent[] = [];
-  await startJob(boardId, id, ask)((e) => seen.push(e));
+  await (await startJob(boardId, id, ask))((e) => seen.push(e));
   return seen;
 }
-const briefOf = (id: string) => store.jobOn(boardId, id)!.brief;
+const briefOf = async (id: string) => (await store.jobOn(boardId, id))!.brief;
 const jobCalls = (id?: string) => fake.of("board").filter((c) => isJob(c) && (!id || jobOf(c) === id));
 const silent = () => vi.spyOn(console, "error").mockImplementation(() => {});
 
@@ -64,10 +64,10 @@ beforeAll(() => {
 beforeEach(async () => {
   vi.restoreAllMocks();
   fake.reset();
-  const s = lib.createSession("bio");
+  const s = await lib.createSession("bio");
   await lib.warmedUp(s.id);
   sessionId = s.id;
-  boardId = store.createBoard({ sessionId, nodeId: s.nodes[0].id, title: "How water crosses" }).id;
+  boardId = (await store.createBoard({ sessionId, nodeId: s.nodes[0].id, title: "How water crosses" })).id;
   fake.calls = [];
 });
 
@@ -85,22 +85,22 @@ describe("the job item", () => {
     const { items } = await runTurn(turn("show me with a lab"));
     expect(items.map((i) => i.type)).toEqual(["say", "job", "say"]);
     expect(items[1]).toMatchObject({ type: "job", id: "lab1", place: next(7, 8), seq: 2 });
-    expect(store.thingOn(boardId, "lab1")).toEqual({
+    expect(await store.thingOn(boardId, "lab1")).toEqual({
       id: "lab1", turn: 1, rect: null, status: "building", error: null,
       item: { type: "widget", id: "lab1", place: next(7, 8), widget: { kind: "lab", title: "Chunks", data: {} } },
       job: { state: "waiting", stage: null, attempts: 0 },
     });
-    expect(store.boardView(boardId).things[0].job).toEqual({ state: "waiting", stage: null, attempts: 0 });
-    expect(readLog(boardId)).toContain('- You asked for lab1, a lab "Chunks", next, 7 wide and 8 tall: "A slider for the chunk length."\n');
-    expect(readLog(boardId)).toContain("- lab1: a widget needs a height, so it got 8 rows.\n");
-    expect(store.jobOn(boardId, "lab1")).toMatchObject({ kind: "lab", title: "Chunks", brief: "A slider for the chunk length.", turn: 1, state: "waiting", thread: [], written: null });
+    expect((await store.boardView(boardId)).things[0].job).toEqual({ state: "waiting", stage: null, attempts: 0 });
+    expect(await readLog(boardId)).toContain('- You asked for lab1, a lab "Chunks", next, 7 wide and 8 tall: "A slider for the chunk length."\n');
+    expect(await readLog(boardId)).toContain("- lab1: a widget needs a height, so it got 8 rows.\n");
+    expect(await store.jobOn(boardId, "lab1")).toMatchObject({ kind: "lab", title: "Chunks", brief: "A slider for the chunk length.", turn: 1, state: "waiting", thread: [], written: null });
   });
 
   it("can't be saved before its job has written it", async () => {
     fake.script.board = () => reply(say("Here."), job("q1", "Check", "quiz"), { type: "save", id: "q1" });
     const { items } = await runTurn(turn("quiz me"));
     expect(items.map((i) => i.type)).toEqual(["say", "job"]);
-    expect(readLog(boardId)).toContain("- Not carried out: save q1: its job hasn't written it yet\n");
+    expect(await readLog(boardId)).toContain("- Not carried out: save q1: its job hasn't written it yet\n");
   });
 });
 
@@ -111,7 +111,7 @@ describe("a job", () => {
   });
 
   it("writes the widget in one call, with its progress as it comes: the title, the controls, then drawing", async () => {
-    const seen = await runJob("lab1", { brief: briefOf("lab1") });
+    const seen = await runJob("lab1", { brief: await briefOf("lab1") });
     const progress = seen.flatMap((e) => (e.type === "progress" ? [[e.job.state, e.job.stage, e.title ?? null, e.controls ?? null]] : []));
     expect(progress).toEqual([
       ["writing", null, null, null],
@@ -122,14 +122,14 @@ describe("a job", () => {
     ]);
     expect(seen.slice(-2)).toEqual([{ type: "widget", id: "lab1", widget: spec(lab()) }, { type: "done", id: "lab1" }]);
     expect(jobCalls()).toHaveLength(1);
-    expect(store.thingOn(boardId, "lab1")).toMatchObject({ status: "building", item: { widget: spec(lab()) }, job: { state: "ready", stage: null, attempts: 1 } });
-    expect(readLog(boardId)).toMatch(/- lab1 is done: a lab "Chunks and the arm"; controls: slider "Chunk length" \(h\) and button "Run" \(go\); it shows "Time waiting"\.\n$/);
+    expect(await store.thingOn(boardId, "lab1")).toMatchObject({ status: "building", item: { widget: spec(lab()) }, job: { state: "ready", stage: null, attempts: 1 } });
+    expect(await readLog(boardId)).toMatch(/- lab1 is done: a lab "Chunks and the arm"; controls: slider "Chunk length" \(h\) and button "Run" \(go\); it shows "Time waiting"\.\n$/);
   });
 
   it("is one call of the role board, on the session's cache key, with the board's prompt and its own message", async () => {
-    await runJob("lab1", { brief: briefOf("lab1") });
+    await runJob("lab1", { brief: await briefOf("lab1") });
     const [call] = jobCalls();
-    const session = lib.getSession(sessionId);
+    const session = await lib.getSession(sessionId);
     expect(call).toMatchObject({ role: "board", affinityKey: lib.affinityKey(session), schema: jobSchema("lab"), nodeKey: `${boardId}/lab1#1` });
     expect(JSON.stringify(call.schema)).toContain('"enum":["lab"]');
     expect(call.user.split("\n")[0]).toBe("ROLE: board");
@@ -145,20 +145,20 @@ describe("a job", () => {
   });
 
   it("keeps its thread and what rebuilds its system prompt in board_jobs", async () => {
-    await runJob("lab1", { brief: briefOf("lab1") });
-    const row = store.jobOn(boardId, "lab1")!;
+    await runJob("lab1", { brief: await briefOf("lab1") });
+    const row = (await store.jobOn(boardId, "lab1"))!;
     const [call] = jobCalls();
     expect(row.thread).toEqual([{ role: "user", content: call.user }, { role: "assistant", content: lab() }]);
     expect(row).toMatchObject({ state: "ready", written: "A slider for the chunk length.", calls: 1, attempts: 1, repairs: 0, runner: null, error: null });
-    const session = lib.getSession(sessionId);
+    const session = await lib.getSession(sessionId);
     expect(row.packVersion).toBe(session.packVersion);
-    expect(boardSystem(lib.systemFor({ ...session, p2: session.p2.slice(0, row.pathLength!) }), readLog(boardId).slice(0, row.logLength!))).toBe(call.system);
+    expect(boardSystem(await lib.systemFor({ ...session, p2: session.p2.slice(0, row.pathLength!) }), (await readLog(boardId)).slice(0, row.logLength!))).toBe(call.system);
   });
 
   it("asks once more with what the check found, and says so in the log when that fails too", async () => {
     silent();
     fake.script.board = (o) => (isJob(o) ? lab("Broken", { broken: true }) : reply(say("x")));
-    const seen = await runJob("lab1", { brief: briefOf("lab1") });
+    const seen = await runJob("lab1", { brief: await briefOf("lab1") });
     const calls = jobCalls();
     expect(calls).toHaveLength(2);
     expect(calls[1].user.startsWith(calls[0].user)).toBe(true);
@@ -168,50 +168,50 @@ describe("a job", () => {
       { type: "failed", id: "lab1", error: "it couldn't write the widget in two tries: data.broken: no such field" },
       { type: "done", id: "lab1" },
     ]);
-    expect(store.thingOn(boardId, "lab1")).toMatchObject({ status: "failed", job: { state: "failed" } });
-    expect(readLog(boardId)).toMatch(/- The job for lab1 failed: it couldn't write the widget in two tries: data\.broken: no such field\n$/);
+    expect(await store.thingOn(boardId, "lab1")).toMatchObject({ status: "failed", job: { state: "failed" } });
+    expect(await readLog(boardId)).toMatch(/- The job for lab1 failed: it couldn't write the widget in two tries: data\.broken: no such field\n$/);
   });
 
   it("passes on the second try when the first broke the check", async () => {
     fake.script.board = (o) => (isJob(o) ? (jobCalls().length === 1 ? lab("x", { broken: true }) : lab()) : reply(say("x")));
-    const seen = await runJob("lab1", { brief: briefOf("lab1") });
+    const seen = await runJob("lab1", { brief: await briefOf("lab1") });
     expect(seen.at(-2)).toMatchObject({ type: "widget" });
-    expect(store.jobOn(boardId, "lab1")).toMatchObject({ state: "ready", attempts: 2, calls: 2, error: null });
-    expect(store.jobOn(boardId, "lab1")!.thread.map((m) => m.role)).toEqual(["user", "assistant", "user", "assistant"]);
+    expect(await store.jobOn(boardId, "lab1")).toMatchObject({ state: "ready", attempts: 2, calls: 2, error: null });
+    expect((await store.jobOn(boardId, "lab1"))!.thread.map((m) => m.role)).toEqual(["user", "assistant", "user", "assistant"]);
   });
 
   it("asks again after a reply that isn't whole JSON, without quoting it", async () => {
     silent();
     fake.script.board = (o) => (isJob(o) ? (jobCalls().length === 1 ? lab().slice(0, 50) : lab()) : reply(say("x")));
-    await runJob("lab1", { brief: briefOf("lab1") });
+    await runJob("lab1", { brief: await briefOf("lab1") });
     const calls = jobCalls();
     expect(calls[1].user.slice(calls[0].user.length)).toMatch(/^\n\nYour reply broke off before its end: it isn't whole JSON\n\n/);
   });
 
   it("is finished and saved when the page has gone", async () => {
-    await startJob(boardId, "lab1", { brief: briefOf("lab1") })(() => { throw new Error("closed"); });
-    expect(store.thingOn(boardId, "lab1")).toMatchObject({ item: { widget: { title: "Chunks and the arm" } }, job: { state: "ready" } });
+    await (await startJob(boardId, "lab1", { brief: await briefOf("lab1") }))(() => { throw new Error("closed"); });
+    expect(await store.thingOn(boardId, "lab1")).toMatchObject({ item: { widget: { title: "Chunks and the arm" } }, job: { state: "ready" } });
   });
 
   it("is refused for a thing that isn't a job's, and a repair before there is a widget", async () => {
     fake.script.board = () => reply(say("x"), write("f1", "text"));
     await runTurn(turn("go"));
-    expect(() => startJob(boardId, "f1", { brief: "x" })).toThrow(NO_JOB);
-    expect(() => startJob(boardId, "nothere", { brief: "x" })).toThrow(NO_JOB);
-    expect(() => startJob(boardId, "lab1", { error: "x is not defined" })).toThrow(NOTHING_TO_REPAIR);
+    await expect(startJob(boardId, "f1", { brief: "x" })).rejects.toThrow(NO_JOB);
+    await expect(startJob(boardId, "nothere", { brief: "x" })).rejects.toThrow(NO_JOB);
+    await expect(startJob(boardId, "lab1", { error: "x is not defined" })).rejects.toThrow(NOTHING_TO_REPAIR);
   });
 
   it("drops what it wrote when the thing was taken off meanwhile", async () => {
     const held = gate();
     fake.script.board = both(() => reply(say("Off it goes."), { type: "remove", id: "lab1" }), async () => { await held.opened; return lab(); });
-    const running = runJob("lab1", { brief: briefOf("lab1") });
+    const running = runJob("lab1", { brief: await briefOf("lab1") });
     await until(() => jobCalls().length === 1);
     await runTurn(turn("take it off"));
     held.open();
     const seen = await running;
     expect(seen.slice(-2)).toEqual([{ type: "failed", id: "lab1", error: "lab1 is no longer on the board" }, { type: "done", id: "lab1" }]);
-    expect(store.thingOn(boardId, "lab1")).toBeUndefined();
-    expect(readLog(boardId)).not.toContain("lab1 is done");
+    expect(await store.thingOn(boardId, "lab1")).toBeUndefined();
+    expect(await readLog(boardId)).not.toContain("lab1 is done");
   });
 });
 
@@ -235,8 +235,8 @@ describe("between the check and the page", () => {
         { type: "widget", id: "lab1", widget: { ...spec(lab()), title: "Made" } },
         { type: "done", id: "lab1" },
       ]);
-      expect(store.thingOn(boardId, "lab1")!.item).toMatchObject({ widget: { title: "Made" } });
-      expect(store.jobOn(boardId, "lab1")!.thread.at(-1)).toEqual({ role: "assistant", content: lab() });
+      expect((await store.thingOn(boardId, "lab1"))!.item).toMatchObject({ widget: { title: "Made" } });
+      expect((await store.jobOn(boardId, "lab1"))!.thread.at(-1)).toEqual({ role: "assistant", content: lab() });
     } finally {
       finishing.widget = finishWidget;
     }
@@ -247,7 +247,7 @@ describe("between the check and the page", () => {
     try {
       const seen = await runJob("lab1", { brief: "A slider." });
       expect(seen.slice(-2)).toEqual([{ type: "failed", id: "lab1", error: "it couldn't be made: no picture found" }, { type: "done", id: "lab1" }]);
-      expect(readLog(boardId)).toMatch(/- The job for lab1 failed: it couldn't be made: no picture found\n$/);
+      expect(await readLog(boardId)).toMatch(/- The job for lab1 failed: it couldn't be made: no picture found\n$/);
     } finally {
       finishing.widget = finishWidget;
     }
@@ -268,21 +268,21 @@ describe("{}: make what is there", () => {
   it("gives a widget he wrote himself as it is, through the same step a picture will be made in, and no job", async () => {
     fake.script.board = () => reply(say("A quiz."), { type: "widget", id: "q1", place: next(6, 8), widget: JSON.parse(quiz()) });
     await runTurn(turn("quiz me"));
-    expect(store.thingOn(boardId, "q1")).not.toHaveProperty("job");
+    expect(await store.thingOn(boardId, "q1")).not.toHaveProperty("job");
     expect(await runJob("q1", {})).toEqual([{ type: "widget", id: "q1", widget: spec(quiz()) }, { type: "done", id: "q1" }]);
-    expect(() => startJob(boardId, "q1", { brief: "Harder." })).toThrow(NOT_A_JOB);
-    expect(() => startJob(boardId, "q1", { error: "x" })).toThrow(NOT_A_JOB);
+    await expect(startJob(boardId, "q1", { brief: "Harder." })).rejects.toThrow(NOT_A_JOB);
+    await expect(startJob(boardId, "q1", { error: "x" })).rejects.toThrow(NOT_A_JOB);
 
     finishing.widget = async (_id, spec, _ctx, drawing) => { drawing(); return { ...spec, title: "Made" }; };
     try {
       const seen = await runJob("q1", {});
       expect(seen.map((e) => e.type)).toEqual(["progress", "widget", "done"]);
       expect(seen[0]).toMatchObject({ job: { stage: "drawing" }, title: "Check yourself" });
-      expect(store.thingOn(boardId, "q1")!.item).toMatchObject({ widget: { title: "Made" } });
+      expect((await store.thingOn(boardId, "q1"))!.item).toMatchObject({ widget: { title: "Made" } });
       finishing.widget = async () => { throw new Error("nothing found"); };
       expect((await runJob("q1", {})).slice(-2)).toEqual([{ type: "failed", id: "q1", error: "nothing found" }, { type: "done", id: "q1" }]);
-      expect(readLog(boardId)).toMatch(/- q1 couldn't be made: nothing found\n$/);
-      expect(store.thingOn(boardId, "q1")).toMatchObject({ status: "failed", error: "nothing found" });
+      expect(await readLog(boardId)).toMatch(/- q1 couldn't be made: nothing found\n$/);
+      expect(await store.thingOn(boardId, "q1")).toMatchObject({ status: "failed", error: "nothing found" });
     } finally {
       finishing.widget = finishWidget;
     }
@@ -317,7 +317,7 @@ describe("a picture", () => {
       { type: "widget", id: "img1", widget: made },
       { type: "done", id: "img1" },
     ]);
-    expect(store.thingOn(boardId, "img1")).toMatchObject({ status: "building", item: { widget: made } });
+    expect(await store.thingOn(boardId, "img1")).toMatchObject({ status: "building", item: { widget: made } });
     // Made once: asked again, it is what's there.
     expect(await runJob("img1", {})).toEqual([{ type: "widget", id: "img1", widget: made }, { type: "done", id: "img1" }]);
     expect(asked).toEqual(["img1"]);
@@ -333,8 +333,8 @@ describe("a picture", () => {
     };
     const seen = await runJob("img1", {});
     expect(seen.slice(-2)).toEqual([{ type: "failed", id: "img1", error: 'No picture on the web matched "Marie Curie portrait".' }, { type: "done", id: "img1" }]);
-    expect(readLog(boardId)).toMatch(/- img1 couldn't be made: No picture on the web matched "Marie Curie portrait"\.\n$/);
-    expect(store.thingOn(boardId, "img1")).toMatchObject({ status: "failed" });
+    expect(await readLog(boardId)).toMatch(/- img1 couldn't be made: No picture on the web matched "Marie Curie portrait"\.\n$/);
+    expect(await store.thingOn(boardId, "img1")).toMatchObject({ status: "failed" });
   });
 });
 
@@ -361,7 +361,7 @@ describe("its system prompt", () => {
       '- You said (t1.1): "Here."',
       '- You asked for lab1, a lab "Chunks", next, 6 wide and 8 tall: "A slider."', "",
     ].join("\n"));
-    expect(jobCall.system.startsWith(`${lib.systemFor(lib.getSession(sessionId))}\n\n# Board\n\n${getBoardMd()}`)).toBe(true);
+    expect(jobCall.system.startsWith(`${await lib.systemFor(await lib.getSession(sessionId))}\n\n# Board\n\n${getBoardMd()}`)).toBe(true);
   });
 });
 
@@ -374,18 +374,18 @@ describe("a change", () => {
       (_o, nth) => quiz(nth === 0 ? "Check" : "Harder"),
     );
     await runTurn(turn("quiz me"));
-    await runJob("q1", { brief: briefOf("q1") });
+    await runJob("q1", { brief: await briefOf("q1") });
     await runTurn(turn("go on"));
     await runTurn(turn("make it harder"));
-    expect(store.thingOn(boardId, "q1")).toMatchObject({ status: "building", item: { widget: { title: "Check" } }, job: { state: "waiting" } });
-    expect(briefOf("q1")).toBe("Make them harder.");
-    const seen = await runJob("q1", { brief: briefOf("q1") });
+    expect(await store.thingOn(boardId, "q1")).toMatchObject({ status: "building", item: { widget: { title: "Check" } }, job: { state: "waiting" } });
+    expect(await briefOf("q1")).toBe("Make them harder.");
+    const seen = await runJob("q1", { brief: await briefOf("q1") });
     expect(seen.at(-2)).toMatchObject({ type: "widget", widget: { title: "Harder" } });
     const [one, two] = jobCalls("q1");
     expect(two.system).toBe(one.system);
     expect(two.system).not.toContain('- You wrote f1, a text, next, 6 wide: "a line"');
     expect(two.user).toBe(`${one.user}\n\nYour reply was:\n${quiz("Check")}\n\nChange q1: Make them harder.\n\nWrite the whole widget again, changed as asked, and keep what still fits.`);
-    expect(readLog(boardId).match(/- q1 is done: /g)).toHaveLength(2);
+    expect((await readLog(boardId)).match(/- q1 is done: /g)).toHaveLength(2);
   });
 
   it("of another kind, or over text, starts a thread of its own", async () => {
@@ -394,16 +394,16 @@ describe("a change", () => {
       (_o, nth) => (nth === 0 ? quiz() : cards()),
     );
     await runTurn(turn("quiz me"));
-    await runJob("w1", { brief: briefOf("w1") });
+    await runJob("w1", { brief: await briefOf("w1") });
     await runTurn(turn("cards instead"));
-    expect(store.thingOn(boardId, "w1")).toMatchObject({ item: { widget: { kind: "flashcards", data: {} } }, job: { state: "waiting" } });
-    await runJob("w1", { brief: briefOf("w1") });
+    expect(await store.thingOn(boardId, "w1")).toMatchObject({ item: { widget: { kind: "flashcards", data: {} } }, job: { state: "waiting" } });
+    await runJob("w1", { brief: await briefOf("w1") });
     expect(jobCalls("w1")[1].user).not.toContain("Your reply was");
 
     fake.script.board = () => reply(say("Text now."), write("w1", "just words"));
     await runTurn(turn("words"));
-    expect(store.jobOn(boardId, "w1")).toBeUndefined();
-    expect(store.thingOn(boardId, "w1")).not.toHaveProperty("job");
+    expect(await store.jobOn(boardId, "w1")).toBeUndefined();
+    expect(await store.thingOn(boardId, "w1")).not.toHaveProperty("job");
   });
 
   it("with the brief the widget already came from writes nothing", async () => {
@@ -424,39 +424,39 @@ describe("a repair", () => {
   });
 
   it("rewrites the widget once in its thread, and he isn't told when it works", async () => {
-    const before = readLog(boardId);
-    store.applyEvents(boardId, [{ type: "widget", id: "lab1", state: "failed", error: "v.speed is undefined" }]);
-    expect(readLog(boardId)).toBe(before); // a job's widget that failed goes back to its job first
+    const before = await readLog(boardId);
+    await store.applyEvents(boardId, [{ type: "widget", id: "lab1", state: "failed", error: "v.speed is undefined" }]);
+    expect(await readLog(boardId)).toBe(before); // a job's widget that failed goes back to its job first
     const seen = await runJob("lab1", { error: "v.speed is undefined" });
     expect(seen.at(-2)).toMatchObject({ type: "widget", widget: { title: "Fixed" } });
     const [one, two] = jobCalls();
     expect(two.system).toBe(one.system);
     expect(two.user).toBe(`${one.user}\n\nYour reply was:\n${lab("First")}\n\nOn the page, lab1 failed: v.speed is undefined\n\nReply with \`cause\`, then \`widget\`. In \`cause\`, say what in what you wrote makes it fail: the error says where it broke, which is often not where the mistake is, so follow it back. In \`widget\`, write the whole widget again with that fixed, and keep everything else as it was.`);
     expect(two.schema).toEqual(jobSchema("lab", true));
-    expect(store.jobOn(boardId, "lab1")!.thread.at(-1)).toEqual({ role: "assistant", content: fixed(lab("Fixed")) });
-    expect(store.jobOn(boardId, "lab1")).toMatchObject({ repairs: 1, state: "ready" });
-    expect(store.thingOn(boardId, "lab1")).toMatchObject({ status: "building", error: null });
-    expect(readLog(boardId)).toBe(before);
-    store.applyEvents(boardId, [{ type: "widget", id: "lab1", state: "ready", error: null }]);
+    expect((await store.jobOn(boardId, "lab1"))!.thread.at(-1)).toEqual({ role: "assistant", content: fixed(lab("Fixed")) });
+    expect(await store.jobOn(boardId, "lab1")).toMatchObject({ repairs: 1, state: "ready" });
+    expect(await store.thingOn(boardId, "lab1")).toMatchObject({ status: "building", error: null });
+    expect(await readLog(boardId)).toBe(before);
+    await store.applyEvents(boardId, [{ type: "widget", id: "lab1", state: "ready", error: null }]);
     // The ready line, and what it offers him (lane interface).
-    expect(readLog(boardId).slice(before.length)).toBe("- lab1 is ready to use.\n- In lab1 you can read h, go, wait; set h; call go.\n");
+    expect((await readLog(boardId)).slice(before.length)).toBe("- lab1 is ready to use.\n- In lab1 you can read h, go, wait; set h; call go.\n");
   });
 
   it("that fails too ends in a line for him, and there is no second one", async () => {
     await runJob("lab1", { error: "v.speed is undefined" });
-    const before = readLog(boardId);
+    const before = await readLog(boardId);
     const seen = await runJob("lab1", { error: "t is not defined" });
     expect(jobCalls()).toHaveLength(2);
     expect(seen).toEqual([{ type: "failed", id: "lab1", error: "t is not defined" }, { type: "done", id: "lab1" }]);
-    expect(readLog(boardId).slice(before.length)).toBe("- lab1 failed on the page (t is not defined), and so did its rewrite.\n");
-    expect(store.thingOn(boardId, "lab1")).toMatchObject({ status: "failed", error: "t is not defined (and again after a rewrite)", job: { state: "failed" } });
+    expect((await readLog(boardId)).slice(before.length)).toBe("- lab1 failed on the page (t is not defined), and so did its rewrite.\n");
+    expect(await store.thingOn(boardId, "lab1")).toMatchObject({ status: "failed", error: "t is not defined (and again after a rewrite)", job: { state: "failed" } });
   });
 
   it("whose rewrite doesn't pass the check says so", async () => {
     silent();
     fake.script.board = (o) => (isJob(o) ? fixed(lab("Still broken", { broken: true })) : reply(say("x")));
     await runJob("lab1", { error: "v.speed is undefined" });
-    expect(readLog(boardId)).toMatch(/- lab1 failed on the page \(v\.speed is undefined\), and its rewrite didn't work either: widget\.data\.broken: no such field\.\n$/);
+    expect(await readLog(boardId)).toMatch(/- lab1 failed on the page \(v\.speed is undefined\), and its rewrite didn't work either: widget\.data\.broken: no such field\.\n$/);
   });
 
   it("asks once more when it gives no cause", async () => {
@@ -472,9 +472,9 @@ describe("a repair", () => {
     fake.script.board = both(() => reply(say("Again."), job("lab1", "Chunks", "lab", "Two sliders.")), (o) => (isRepair(o) ? fixed(lab("New, fixed")) : lab("New")));
     await runTurn(turn("change it"));
     await runJob("lab1", { brief: "Two sliders." });
-    expect(store.jobOn(boardId, "lab1")).toMatchObject({ repairs: 0, written: "Two sliders." });
+    expect(await store.jobOn(boardId, "lab1")).toMatchObject({ repairs: 0, written: "Two sliders." });
     await runJob("lab1", { error: "oops" });
-    expect(store.jobOn(boardId, "lab1")).toMatchObject({ repairs: 1, state: "ready" });
+    expect(await store.jobOn(boardId, "lab1")).toMatchObject({ repairs: 1, state: "ready" });
   });
 });
 
@@ -487,16 +487,16 @@ describe("jobs on one board", () => {
     await runTurn(turn("lots"));
     fake.peak = 0; // the session's warm-up tries several keys at once
     const seen = new Map<string, JobStreamEvent[]>();
-    const runs = ["a", "b", "c", "d"].map((id) => {
+    const runs = ["a", "b", "c", "d"].map(async (id) => {
       seen.set(id, []);
-      return startJob(boardId, id, { brief: `Cards ${id}.` })((e) => seen.get(id)!.push(e));
+      return (await startJob(boardId, id, { brief: `Cards ${id}.` }))((e) => seen.get(id)!.push(e));
     });
     await until(() => jobCalls().length === 3 && seen.get("d")!.length > 0);
     await tick(30); // and the fourth stays waiting
     expect(jobCalls().map(jobOf).sort()).toEqual(["a", "b", "c"]);
     expect(fake.peak).toBe(3);
     expect(seen.get("d")).toEqual([{ type: "progress", id: "d", job: { state: "waiting", stage: null, attempts: 0 } }]);
-    expect(store.thingOn(boardId, "d")!.job).toEqual({ state: "waiting", stage: null, attempts: 0 });
+    expect((await store.thingOn(boardId, "d"))!.job).toEqual({ state: "waiting", stage: null, attempts: 0 });
     expect(db.select().from(boardJobs).all().filter((r) => r.boardId === boardId && r.state === "writing")).toHaveLength(3);
     gates.get("b")!.open();
     await until(() => jobCalls().length === 4);
@@ -535,7 +535,7 @@ describe("turns a job or a mark starts", () => {
   it("say what started them", async () => {
     fake.script.board = () => reply(say("Here it is."));
     await runTurn(turn("lab1", { source: "job" }));
-    expect(readLog(boardId)).toContain("- Turn 1. A widget you asked for is done: lab1.\n");
+    expect(await readLog(boardId)).toContain("- Turn 1. A widget you asked for is done: lab1.\n");
     expect(fake.of("board")[0].user).toContain('A widget you asked for is done: "lab1"');
   });
 

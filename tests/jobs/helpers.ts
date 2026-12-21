@@ -55,9 +55,9 @@ export function gate() {
 }
 
 /** Waits until `ok` holds, for at most `ms`: the tests don't depend on how busy the machine is. */
-export async function until(ok: () => boolean, ms = 5_000) {
+export async function until(ok: () => boolean | Promise<boolean>, ms = 5_000) {
   const end = Date.now() + ms;
-  while (!ok()) {
+  while (!(await ok())) {
     if (Date.now() > end) throw new Error("waited too long");
     await new Promise((r) => setTimeout(r, 5));
   }

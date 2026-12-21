@@ -12,10 +12,10 @@ export async function POST(request: Request, { params }: RouteContext<"/api/cour
   if (site && site !== "same-origin" && site !== "none") return Response.json({ error: copy.maps.error.elsewhere } satisfies ApiError, { status: 403 });
   const { id, n: raw } = await params;
   const n = Number(raw);
-  const map = courseOpenTo(id, await askerId(request)) ? getCourseMap(id) : null;
+  const map = await courseOpenTo(id, await askerId(request)) ? await getCourseMap(id) : null;
   if (!map) return Response.json({ error: copy.maps.error.noMap } satisfies ApiError, { status: 404 });
   if (!Number.isInteger(n) || n < 1) return Response.json({ error: copy.maps.error.noUnit(raw) } satisfies ApiError, { status: 404 });
-  const rows = new Map(getUnitRows(id).map((r) => [r.n, r]));
+  const rows = new Map((await getUnitRows(id)).map((r) => [r.n, r]));
   const units = map.units.map((u) => ({ n: u.n, status: u.status, phase: rows.get(u.n)!.phase, startedAt: rows.get(u.n)!.startedAt }));
   const verdict = mayMake(map, units, n, Date.now());
   if (!verdict.ok) {
@@ -23,6 +23,6 @@ export async function POST(request: Request, { params }: RouteContext<"/api/cour
       ? Response.json({ error: verdict.error, opensAt: verdict.opensAt } satisfies NotToday, { status: 429 })
       : Response.json({ error: verdict.error } satisfies ApiError, { status: verdict.status });
   }
-  startUnit(id, n);
+  await startUnit(id, n);
   return new Response(null, { status: 202 });
 }

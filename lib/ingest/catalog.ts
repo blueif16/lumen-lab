@@ -7,22 +7,22 @@ import { and, asc, eq, isNotNull, isNull } from "drizzle-orm";
 import { visibleTo, type OwnerId } from "../account/owner";
 import { shelve } from "../account/shelf";
 import { CATALOG, findEntry, hasSlides } from "../catalog";
-import { courses, db, shelf } from "../db";
+import { courses, db, first, shelf } from "../db";
 import { createCourse } from "./courses";
 import { addUploads } from "./pipeline";
 
 const SAMPLES = path.resolve(/* turbopackIgnore: true */ process.cwd(), "samples");
 
 /** The catalog courses in `who`'s collection, by slug. */
-export function addedFromCatalog(who: OwnerId = null): Record<string, string> {
-  const rows = db.select({ id: courses.id, catalog: courses.catalog }).from(shelf).innerJoin(courses, eq(courses.id, shelf.courseId))
-    .where(and(visibleTo(shelf.userId, who), isNotNull(courses.catalog))).orderBy(asc(shelf.addedAt)).all();
+export async function addedFromCatalog(who: OwnerId = null): Promise<Record<string, string>> {
+  const rows = await db.select({ id: courses.id, catalog: courses.catalog }).from(shelf).innerJoin(courses, eq(courses.id, shelf.courseId))
+    .where(and(visibleTo(shelf.userId, who), isNotNull(courses.catalog))).orderBy(asc(shelf.addedAt));
   return Object.fromEntries(rows.map((r) => [r.catalog!, r.id]));
 }
 
 /** The one course this entry became, if it has been added by anyone. */
-const sharedCourse = (slug: string) =>
-  db.select({ id: courses.id }).from(courses).where(and(eq(courses.catalog, slug), isNull(courses.ownerId))).orderBy(asc(courses.createdAt)).get()?.id;
+const sharedCourse = async (slug: string) =>
+  (await first(db.select({ id: courses.id }).from(courses).where(and(eq(courses.catalog, slug), isNull(courses.ownerId))).orderBy(asc(courses.createdAt)).limit(1)))?.id;
 
 export type AddResult = { id: string; added: boolean } | { error: "unknown" | "noSlides" };
 
@@ -32,7 +32,7 @@ const making = ((globalThis as unknown as { __learneaseCatalog?: Map<string, Pro
 async function make(slug: string, title: string, files: string[]): Promise<string> {
   // Read first, so a missing file leaves no empty course behind.
   const read = await Promise.all(files.map(async (name) => ({ name, data: await fs.readFile(path.join(SAMPLES, path.basename(name))) })));
-  const course = createCourse(title, slug);
+  const course = await createCourse(title, slug);
   await addUploads(course.id, read);
   return course.id;
 }
@@ -42,13 +42,13 @@ export async function addFromCatalog(slug: string, who: OwnerId = null): Promise
   const entry = findEntry(slug);
   if (!entry) return { error: "unknown" };
   if (!hasSlides(entry)) return { error: "noSlides" };
-  let id = sharedCourse(slug);
+  let id = await sharedCourse(slug);
   if (!id) {
     const pending = making.get(slug) ?? make(slug, entry.title, entry.files!).finally(() => making.delete(slug));
     making.set(slug, pending);
     id = await pending;
   }
-  return { id, added: shelve(id, who) };
+  return { id, added: await shelve(id, who) };
 }
 
 /** For the tests: every entry with files names files that exist. */

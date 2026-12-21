@@ -18,16 +18,16 @@ const { BOARD_SLIDE, BOARD_TITLE, LAB_ITEMS, PICTURE_ITEMS, preparedTurn, tourBo
 beforeAll(() => { seedCourse("bio", biology, SLIDE_TEMPLATES_MD); });
 
 describe("the tour's board", () => {
-  it("is on slide 2, counted as one turn of his so he's told it's there, and made only once", () => {
-    const s = lib.createSession("bio");
+  it("is on slide 2, counted as one turn of his so he's told it's there, and made only once", async () => {
+    const s = await lib.createSession("bio");
     const slide = s.nodes.find((n) => n.kind === "trunk" && n.order === BOARD_SLIDE)!;
-    const board = tourBoard(s.id)!;
+    const board = (await tourBoard(s.id))!;
     expect(board.title).toBe(BOARD_TITLE);
     expect(board.nodeId).toBe(slide.id);
-    expect(store.boardsOn(s.id, slide.id).map((b) => b.id)).toEqual([board.id]);
-    expect(store.thingsOn(board.id).map((t) => t.id)).toEqual(["hh", "hn"]);
-    expect(tourBoard(s.id)!.id).toBe(board.id);
-    expect(store.boardsOn(s.id, slide.id)).toHaveLength(1);
+    expect((await store.boardsOn(s.id, slide.id)).map((b) => b.id)).toEqual([board.id]);
+    expect((await store.thingsOn(board.id)).map((t) => t.id)).toEqual(["hh", "hn"]);
+    expect((await tourBoard(s.id))!.id).toBe(board.id);
+    expect(await store.boardsOn(s.id, slide.id)).toHaveLength(1);
   });
 
   it("has the 3D heart lab and the picture ready, both passing the widget check", () => {

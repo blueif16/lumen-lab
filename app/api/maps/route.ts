@@ -25,14 +25,14 @@ export async function POST(request: Request) {
   const answer = (data: object, status: number) => Response.json(data, { status });
 
   // An entry that is a course already costs nothing, so it doesn't wait for the limit.
-  const before = "catalog" in parsed.data ? mapOfCatalog(parsed.data.catalog) : null;
+  const before = "catalog" in parsed.data ? await mapOfCatalog(parsed.data.catalog) : null;
   if (before) return answer({ courseId: before }, 200);
   const now = Date.now();
-  const starts = startsOf(asker.id, now);
+  const starts = await startsOf(asker.id, now);
   const at = nextStart(starts, mapsPerDay(), now);
   if (at !== null) return answer({ error: copy.maps.error.tooMany(starts.length, copy.maps.wait(at - now)), opensAt: at } satisfies NotToday, 429);
 
-  const started = startMap({ ...parsed.data, owner: asker.id });
+  const started = await startMap({ ...parsed.data, owner: asker.id });
   if ("error" in started) return answer({ error: started.error === "unknown" ? copy.error.noCatalog : copy.maps.error.catalogHasSlides } satisfies ApiError, started.error === "unknown" ? 404 : 409);
   return answer({ courseId: started.courseId }, started.created ? 201 : 200);
 }

@@ -19,7 +19,7 @@ export default async function Explore({ searchParams }: PageProps<"/explore">) {
         <div className="mx-auto max-w-[84rem] px-5 pt-32 pb-28 sm:px-10 sm:pt-40">
           <h1 className="out-rise font-display text-[clamp(3rem,7vw,6rem)] leading-[0.98] font-normal tracking-[-0.015em]">{copy.explore.heading}</h1>
           <p className="out-rise mt-5 max-w-2xl font-display text-[21px] leading-snug text-navy/75" style={{ animationDelay: "120ms" }}>{copy.explore.lede}</p>
-          <ExploreBrowser added={addedFromCatalog(await viewerId())} start={start} />
+          <ExploreBrowser added={await addedFromCatalog(await viewerId())} start={start} />
         </div>
       </main>
     </Shell>

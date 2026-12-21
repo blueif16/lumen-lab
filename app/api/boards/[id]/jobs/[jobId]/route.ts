@@ -22,6 +22,6 @@ export const POST = (req: Request, { params }: { params: Promise<{ id: string; j
   const { id, jobId } = await params;
   const body = bodySchema.safeParse(await req.json().catch(() => null));
   if (!body.success) throw new HttpError(400, "A job takes {brief}, {error} or {}.");
-  ownBoard(id, await askerId(req));
-  return eventStream<JobStreamEvent>(startJob(id, jobId, body.data));
+  await ownBoard(id, await askerId(req));
+  return eventStream<JobStreamEvent>(await startJob(id, jobId, body.data));
 });

@@ -20,13 +20,13 @@ export type CourseName = "vla" | keyof typeof made;
 /** The course's id. The sample deck is read in the first time, which takes about 20 seconds. */
 export async function liveCourse(name: CourseName): Promise<string> {
   const title = name === "vla" ? "VLAs in one sitting" : made[name].title;
-  const have = listCourses().find((c) => c.title === title && c.ready);
+  const have = (await listCourses()).find((c) => c.title === title && c.ready);
   if (have) return have.id;
   if (name !== "vla") {
     seedCourse(name, made[name], SLIDE_TEMPLATES_MD);
     return name;
   }
-  const { id } = createCourse(title);
+  const { id } = await createCourse(title);
   await addUploads(id, [{ name: "vla-deck.html", data: fs.readFileSync(path.resolve(import.meta.dirname, "../samples/vla-deck.html")) }]);
   await ingestionDone(id);
   return id;
@@ -39,18 +39,18 @@ export function targetsOf(shapes: Shape[]): Target[] {
     .slice(0, MAX_TARGETS).map((t, i) => ({ n: i + 1, ...t }));
 }
 
-export const targetsOnSlide = (courseId: string, order: number): Target[] =>
-  targetsOf(db.select().from(slides).where(eq(slides.courseId, courseId)).orderBy(asc(slides.order)).all().find((s) => s.order === order)!.shapes);
+export const targetsOnSlide = async (courseId: string, order: number): Promise<Target[]> =>
+  targetsOf((await db.select().from(slides).where(eq(slides.courseId, courseId)).orderBy(asc(slides.order))).find((s) => s.order === order)!.shapes);
 
 /** Asks one question and waits for everything that comes of it. */
 export async function askLive(sessionId: string, ask: Pick<AskEvent, "nodeId" | "question"> & Partial<AskEvent>) {
   const t0 = performance.now();
   let firstMs: number | null = null;
   const seen: AskStreamEvent[] = [];
-  await startAsk(sessionId, { selection: { kind: "slide", bbox: null, text: "" }, preset: null, source: "popover", ...ask }, (e) => {
+  await (await startAsk(sessionId, { selection: { kind: "slide", bbox: null, text: "" }, preset: null, source: "popover", ...ask }, (e) => {
     if (e.type === "lesson.step") firstMs ??= performance.now() - t0;
     seen.push(e);
-  }).finished;
+  })).finished;
   const steps = seen.flatMap((e) => (e.type === "lesson.step" ? [e.step] : []));
   const made = seen.flatMap((e): TreeNode[] => (e.type === "slide.ready" || e.type === "slide.failed" ? [e.node] : []));
   return { firstMs, steps, made, changed: seen.flatMap((e) => (e.type === "lesson.changed" ? [e.lesson] : []))[0] };

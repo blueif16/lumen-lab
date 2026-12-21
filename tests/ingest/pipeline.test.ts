@@ -33,65 +33,65 @@ beforeEach(() => { reply = good; asked.length = 0; vi.spyOn(console, "log").mock
 
 describe("uploading", () => {
   it("answers with slide ids before the slides are read, then finishes in the background", async () => {
-    const { id } = createCourse("Canals");
+    const { id } = await createCourse("Canals");
     const { slideIds, skipped } = await addUploads(id, [file("a.pptx", await deck("One", "Two", "Three")), file("b.html", html("Four"))]);
     expect(skipped).toEqual([]);
-    expect(getCourse(id)).toMatchObject({ ready: false });
-    expect(getCourse(id)!.slides.map((s) => s.id)).toEqual(slideIds);
+    expect(await getCourse(id)).toMatchObject({ ready: false });
+    expect((await getCourse(id))!.slides.map((s) => s.id)).toEqual(slideIds);
     await ingestionDone(id);
-    const { slides: rows, ready, course } = getCourse(id)!;
+    const { slides: rows, ready, course } = (await getCourse(id))!;
     expect(ready).toBe(true);
     expect(course.latestPackVersion).toBe(1); // one pack for the whole upload
     expect(rows.map((s) => [s.order, s.title, s.status, s.digest?.summary])).toEqual([[1, "One", "ready", "About 1."], [2, "Two", "ready", "About 2."], [3, "Three", "ready", "About 3."], [4, "Four", "ready", "About 4."]]);
-    expect(getPack(id)!.json.summary.conceptMap).toBe("- A\n  - B");
-    expect(listCourses().find((c) => c.id === id)).toMatchObject({ slideCount: 4, ready: true });
+    expect((await getPack(id))!.json.summary.conceptMap).toBe("- A\n  - B");
+    expect((await listCourses()).find((c) => c.id === id)).toMatchObject({ slideCount: 4, ready: true });
   }, 60_000);
 
   it("keeps two uploads sent at the same moment in order and apart, and extends the pack", async () => {
-    const { id } = createCourse("Canals");
+    const { id } = await createCourse("Canals");
     await Promise.all([addUploads(id, [file("a.pptx", await deck("A1", "A2", "A3"))]), addUploads(id, [file("b.pptx", await deck("B1", "B2"))])]);
     await ingestionDone(id);
-    expect(getCourse(id)!.slides.map((s) => s.title)).toEqual(["A1", "A2", "A3", "B1", "B2"]);
-    const before = getPack(id)!;
+    expect((await getCourse(id))!.slides.map((s) => s.title)).toEqual(["A1", "A2", "A3", "B1", "B2"]);
+    const before = (await getPack(id))!;
     await addUploads(id, [file("c.html", html("Last"))]);
     await ingestionDone(id);
-    const after = getPack(id)!;
+    const after = (await getPack(id))!;
     expect(after.version).toBe(before.version + 1);
     expect(after.markdown.startsWith(before.markdown.slice(0, before.markdown.indexOf("\n## Course summary")))).toBe(true);
-    expect(getPack(id, before.version)!.markdown).toBe(before.markdown);
+    expect((await getPack(id, before.version))!.markdown).toBe(before.markdown);
   }, 60_000);
 
   it("splits a deck in one HTML file into its slides", async () => {
-    const { id } = createCourse("Tides");
+    const { id } = await createCourse("Tides");
     expect((await addUploads(id, [file("tides.html", fixture("tides-deck.html"))])).slideIds).toHaveLength(4);
     await ingestionDone(id);
-    expect(getCourse(id)!.slides.map((s) => [s.order, s.title, s.status])).toEqual([[1, "Tides follow the moon", "ready"], [2, "Two bulges", "ready"], [3, "Why two?", "ready"], [4, "High water twice a day", "ready"]]);
+    expect((await getCourse(id))!.slides.map((s) => [s.order, s.title, s.status])).toEqual([[1, "Tides follow the moon", "ready"], [2, "Two bulges", "ready"], [3, "Why two?", "ready"], [4, "High water twice a day", "ready"]]);
   }, 60_000);
 
   it("skips files it can't use and goes on with the rest", async () => {
-    const { id } = createCourse("Canals");
+    const { id } = await createCourse("Canals");
     const r = await addUploads(id, [file("notes.pdf", Buffer.from("%PDF")), file("broken.pptx", Buffer.from("PK nope")), file("fake.html", Buffer.from([0, 1, 2, 3])), file("../../evil/..\\x.html", html("Fine")), file("noending", html("No"))]);
     expect(r.skipped).toEqual(["notes.pdf", "broken.pptx", "fake.html", "noending"]);
     await ingestionDone(id);
-    expect(getCourse(id)!.slides.map((s) => [s.title, s.status])).toEqual([["Fine", "ready"]]);
+    expect((await getCourse(id))!.slides.map((s) => [s.title, s.status])).toEqual([["Fine", "ready"]]);
     // Stored under our own name, inside the course's folder.
-    expect(getCourse(id)!.slides[0].srcPath).toMatch(new RegExp(`^courses/${id}/uploads/sl_[0-9a-z]{12}\\.html#1$`));
+    expect((await getCourse(id))!.slides[0].srcPath).toMatch(new RegExp(`^courses/${id}/uploads/sl_[0-9a-z]{12}\\.html#1$`));
     expect(fs.readdirSync(dir).sort()).toEqual(["courses", "learnease.db", "learnease.db-shm", "learnease.db-wal"]);
   }, 60_000);
 });
 
 describe("when the model lets us down", () => {
   it("asks once more after a reply it can't use, then falls back to the slide's own words", async () => {
-    const { id } = createCourse("Canals");
+    const { id } = await createCourse("Canals");
     reply = (c) => (c.role === "digest" && /Slide 1\b/.test(c.user) && !/last reply/.test(c.user) ? "{oops" : c.role === "digest" && /Slide 2\b/.test(c.user) ? "{}" : c.role === "course_summary" ? "nope" : good(c));
     await addUploads(id, [file("a.pptx", await deck("One", "Two", "Three"))]);
     await ingestionDone(id);
-    const { slides: rows, ready } = getCourse(id)!;
+    const { slides: rows, ready } = (await getCourse(id))!;
     expect(ready).toBe(true);
     expect(rows[0].digest!.summary).toBe("About 1.");
     expect(rows[1].digest).toMatchObject({ title: "Two", keyPoints: ["About Two"], summary: "About Two" });
     expect(asked.filter((a) => a.role === "digest" && /Slide 2\b/.test(a.user))).toHaveLength(2);
-    expect(getPack(id)!.markdown).toContain("- Two (2)");
+    expect((await getPack(id))!.markdown).toContain("- Two (2)");
   }, 60_000);
 
   it("gives every slide the same instructions, so they can be cached", () => {
@@ -100,9 +100,9 @@ describe("when the model lets us down", () => {
 });
 
 describe("after a restart", () => {
-  const restart = () => { (globalThis as unknown as { __learneaseIngest: { resumed: boolean } }).__learneaseIngest.resumed = false; resumeIngestion(); };
+  const restart = async () => { (globalThis as unknown as { __learneaseIngest: { resumed: boolean } }).__learneaseIngest.resumed = false; await resumeIngestion(); };
   const stuck = async (status: "pending" | "extracting" | "digesting", set: Partial<typeof slides.$inferInsert> = {}) => {
-    const { id } = createCourse("Stopped");
+    const { id } = await createCourse("Stopped");
     const src = saveUpload(id, "sl_stuck0000000", "pptx", await deck("One", "Two"));
     for (const n of [1, 2]) db.insert(slides).values({ id: `sl_${id.slice(2)}${n}`, courseId: id, order: n, sourceKind: "pptx", srcPath: `${src}#${n}`, status: n === 1 ? status : "pending", ...(n === 1 ? set : {}) }).run();
     return id;
@@ -110,34 +110,34 @@ describe("after a restart", () => {
 
   it("picks up slides that were being read", async () => {
     const id = await stuck("extracting");
-    restart();
+    await restart();
     await ingestionDone(id);
-    expect(getCourse(id)!).toMatchObject({ ready: true, slides: [{ title: "One", status: "ready", error: null }, { title: "Two", status: "ready", error: null }] });
+    expect((await getCourse(id))!).toMatchObject({ ready: true, slides: [{ title: "One", status: "ready", error: null }, { title: "Two", status: "ready", error: null }] });
   }, 60_000);
 
   it("gives up on a slide that was being read both times, and goes on with the others", async () => {
     const id = await stuck("extracting", { error: "picked up again after a restart" });
-    restart();
+    await restart();
     await ingestionDone(id);
-    expect(getCourse(id)!.slides.map((s) => s.status)).toEqual(["failed", "ready"]);
-    expect(getCourse(id)!.ready).toBe(true);
+    expect((await getCourse(id))!.slides.map((s) => s.status)).toEqual(["failed", "ready"]);
+    expect((await getCourse(id))!.ready).toBe(true);
   }, 60_000);
 
   it("marks slides failed when their file is gone", async () => {
     const id = await stuck("extracting");
     fs.rmSync(path.join(dir, "courses", id, "uploads"), { recursive: true });
-    restart();
+    await restart();
     await ingestionDone(id);
-    expect(getCourse(id)!.slides.map((s) => s.status)).toEqual(["failed", "failed"]);
-    expect(getCourse(id)!.ready).toBe(false);
+    expect((await getCourse(id))!.slides.map((s) => s.status)).toEqual(["failed", "failed"]);
+    expect((await getCourse(id))!.ready).toBe(false);
   }, 60_000);
 
   it("writes the pack when only that was missing", async () => {
-    const { id } = createCourse("Nearly");
+    const { id } = await createCourse("Nearly");
     db.insert(slides).values({ id: "sl_nearly000001", courseId: id, order: 1, sourceKind: "html", srcPath: "x#1", status: "ready", title: "T", text: "T", digest: { title: "T", keyPoints: [], concepts: [], prerequisites: [], likelyConfusions: [], summary: "S" } }).run();
-    restart();
+    await restart();
     await ingestionDone(id);
-    expect(getPack(id)!.json.records).toHaveLength(1);
+    expect((await getPack(id))!.json.records).toHaveLength(1);
   });
 });
 
@@ -171,7 +171,7 @@ describe("the routes", () => {
 
   it("takes uploads from this app only, and needs a course and a file", async () => {
     const { POST } = await import("../../app/api/courses/[id]/uploads/route");
-    const { id } = createCourse("Routes");
+    const { id } = await createCourse("Routes");
     const send = (course: string, files: [string, Buffer][], headers: Record<string, string> = {}) => {
       const body = new FormData();
       for (const [name, data] of files) body.append("files", new File([new Uint8Array(data)], name));

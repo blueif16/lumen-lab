@@ -31,12 +31,11 @@ function read(row: Row | undefined): Prefs {
   };
 }
 
-export const getPrefsSync = (owner: OwnerId = null): Prefs => read(rowOf(owner));
+const getPrefsSync = (owner: OwnerId = null): Prefs => read(rowOf(owner));
 export const getPrefs = async (owner: OwnerId = null): Promise<Prefs> => getPrefsSync(owner);
 
 /** What he reads about how this person likes to learn, at the start of every prompt in their study sessions. */
 export const learningOf = async (owner: OwnerId): Promise<string> => learningBlock(await getPrefs(owner));
-export const learningOfSync = (owner: OwnerId): string => learningBlock(getPrefsSync(owner));
 
 /**
  * The same for the prompts that make a course's own slides and plan: its owner's, when the course is theirs alone. A course
@@ -89,7 +88,7 @@ function withLines(wishes: string | undefined, added: string[]): string {
 }
 
 /** Adds a line. When there's no room, the oldest remembered ones go, and never a line the student wrote. */
-export function rememberSync(text: string, owner: OwnerId = null) {
+function rememberSync(text: string, owner: OwnerId = null) {
   const prefs = getPrefsSync(owner), wishes = withLines(prefs.wishes, [remembered(text)]);
   if (wishes !== (prefs.wishes ?? "")) savePrefsSync({ ...prefs, wishes }, owner);
 }

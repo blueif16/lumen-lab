@@ -1,7 +1,7 @@
 // From an upload to a course that can be studied. An upload is stored and gets its slide rows at once; the rest runs in
 // the background. Each course has one queue, so its files are handled strictly in the order they came.
 import { and, asc, eq, inArray, max } from "drizzle-orm";
-import { courses, db, slides } from "../db";
+import { courses, db, first, slides } from "../db";
 import { newId } from "../ids";
 import type { Digest } from "../types";
 import { withBrowser } from "./browser";
@@ -122,7 +122,7 @@ async function storeHtml(courseId: string, data: Buffer): Promise<string[]> {
   return addSlides(courseId, "html", data, Array.from({ length: Math.max(1, found.elements.length) }, (_, i) => ({ part: i + 1, notes: "" })), found);
 }
 
-function addSlides(courseId: string, kind: "pptx" | "html", data: Buffer, parts: { part: number; notes: string }[], info?: Found): string[] {
+async function addSlides(courseId: string, kind: "pptx" | "html", data: Buffer, parts: { part: number; notes: string }[], info?: Found): Promise<string[]> {
   const ids = parts.map(() => newId("sl"));
   const file = saveUpload(courseId, ids[0], kind, data);
   if (info) saveUploadInfo(file, info);
@@ -137,20 +137,22 @@ function addSlides(courseId: string, kind: "pptx" | "html", data: Buffer, parts:
 
 /* ---------- one file ---------- */
 
-const update = (id: string, set: Partial<SlideRow>) => db.update(slides).set(set).where(eq(slides.id, id)).run();
-const fail = (row: SlideRow, e: unknown) => {
+const update = async (id: string, set: Partial<SlideRow>) => {
+  await db.update(slides).set(set).where(eq(slides.id, id));
+};
+const fail = async (row: SlideRow, e: unknown) => {
   console.error(`[ingest] slide ${row.order} failed:`, e);
-  update(row.id, { status: "failed", error: String((e as Error)?.message ?? e).split("\n")[0].slice(0, 300) });
+  await update(row.id, { status: "failed", error: String((e as Error)?.message ?? e).split("\n")[0].slice(0, 300) });
 };
 
 /** Makes the slides of one file, and their digests as soon as each slide is there. A slide that fails leaves the others alone. */
 async function readFile(courseId: string, file: string, ids: string[]) {
-  const rows = db.select().from(slides).where(inArray(slides.id, ids)).orderBy(asc(slides.order)).all();
+  const rows = await db.select().from(slides).where(inArray(slides.id, ids)).orderBy(asc(slides.order));
   const started = performance.now();
   const digests: Promise<void>[] = [];
-  const done = (row: SlideRow, html: string, m: Measured, theme?: StyleSample["theme"]) => {
+  const done = async (row: SlideRow, html: string, m: Measured, theme?: StyleSample["theme"]) => {
     if (m.style) saveStyleSample(courseId, row.id, { ...m.style, ...(theme && { theme }) } satisfies StyleSample);
-    update(row.id, { html, shapes: m.shapes, text: m.text, title: m.title, status: "digesting", error: null });
+    await update(row.id, { html, shapes: m.shapes, text: m.text, title: m.title, status: "digesting", error: null });
     digests.push(digest(row.id));
   };
   const wantsStyle = (row: SlideRow) => row.order <= STYLE_CANDIDATES;
@@ -159,14 +161,14 @@ async function readFile(courseId: string, file: string, ids: string[]) {
     await work(courseId, file, rows, done, wantsStyle);
   } catch (e) {
     // The file as a whole can't be read. Whatever it already gave us stays.
-    for (const row of db.select().from(slides).where(inArray(slides.id, ids)).all()) if (row.status === "pending" || row.status === "extracting") fail(row, e);
+    for (const row of await db.select().from(slides).where(inArray(slides.id, ids))) if (row.status === "pending" || row.status === "extracting") await fail(row, e);
   }
   const read = performance.now();
   await Promise.all(digests);
   console.log(`[ingest] ${rows.length} slides: read in ${((read - started) / 1000).toFixed(1)} s, digests done after ${((performance.now() - started) / 1000).toFixed(1)} s`);
 }
 
-type Done = (row: SlideRow, html: string, m: Measured, theme?: StyleSample["theme"]) => void;
+type Done = (row: SlideRow, html: string, m: Measured, theme?: StyleSample["theme"]) => Promise<void>;
 
 async function readPptx(courseId: string, file: string, rows: SlideRow[], done: Done, wantsStyle: (row: SlideRow) => boolean) {
   const data = readUpload(file);
@@ -175,20 +177,20 @@ async function readPptx(courseId: string, file: string, rows: SlideRow[], done: 
     let deck: DeckPage | null = null;
     try {
       for (const row of rows) {
-        update(row.id, { status: "extracting" });
+        await update(row.id, { status: "extracting" });
         for (let attempt = 0; ; attempt++) {
           try {
             deck ??= await openDeck(browser, data, save);
             const slide = await deck.convert(parseSrcPath(row.srcPath).slide - 1);
             if (slide.problems.length) console.warn(`[ingest] slide ${row.order}: ${slide.problems.slice(0, 5).join("; ")}`);
-            done(row, slide.html, await measureSlide(browser, slide.html, { web: false, style: wantsStyle(row), log: `slide ${row.order}` }), slide.theme);
+            await done(row, slide.html, await measureSlide(browser, slide.html, { web: false, style: wantsStyle(row), log: `slide ${row.order}` }), slide.theme);
             break;
           } catch (e) {
             // A slide can take the page down with it, so the next try gets a fresh one.
             await deck?.close();
             deck = null;
             if (attempt === 0 && browser.isConnected()) continue;
-            fail(row, e);
+            await fail(row, e);
             break;
           }
         }
@@ -204,7 +206,7 @@ async function readHtml(_courseId: string, file: string, rows: SlideRow[], done:
   const found = readUploadInfo<Found>(file) ?? { elements: [] };
   const deck = found.elements.length > 1;
   const byPart = new Map(rows.map((r) => [parseSrcPath(r.srcPath).slide, r]));
-  for (const row of rows) update(row.id, { status: "extracting" });
+  for (const row of rows) await update(row.id, { status: "extracting" });
   await withBrowser((browser) => splitHtml(browser, html, found, async (i, slide) => {
     const row = byPart.get(i + 1);
     if (!row) return;
@@ -212,9 +214,9 @@ async function readHtml(_courseId: string, file: string, rows: SlideRow[], done:
     try {
       const notes = [...(deck ? [`shown as ${slide.method}`] : []), ...slide.problems];
       if (slide.method !== "live" && notes.length) console.warn(`[ingest] slide ${row.order}: ${notes.join("; ")}`);
-      done(row, slide.html, await measureSlide(browser, slide.html, { web: true, style: wantsStyle(row), slide: deck ? i + 1 : undefined, log: `slide ${row.order}` }));
+      await done(row, slide.html, await measureSlide(browser, slide.html, { web: true, style: wantsStyle(row), slide: deck ? i + 1 : undefined, log: `slide ${row.order}` }));
     } catch (e) {
-      fail(row, e);
+      await fail(row, e);
     }
   }));
 }
@@ -222,29 +224,29 @@ async function readHtml(_courseId: string, file: string, rows: SlideRow[], done:
 /* ---------- digests ---------- */
 
 const digest = (id: string) => digestTurn(async () => {
-  const row = db.select().from(slides).where(eq(slides.id, id)).get();
-  const course = row && db.select().from(courses).where(eq(courses.id, row.courseId)).get();
+  const row = await first(db.select().from(slides).where(eq(slides.id, id)).limit(1));
+  const course = row && await first(db.select().from(courses).where(eq(courses.id, row.courseId)).limit(1));
   if (!row || !course) return;
   try {
-    const before = db.select({ order: slides.order, title: slides.title }).from(slides).where(eq(slides.courseId, row.courseId)).orderBy(asc(slides.order)).all()
+    const before = (await db.select({ order: slides.order, title: slides.title }).from(slides).where(eq(slides.courseId, row.courseId)).orderBy(asc(slides.order)))
       .filter((s) => s.order < row.order && s.title).slice(-3).map((s) => s.title);
     const { digest: d } = await digestSlide(row.courseId, course.title, { order: row.order, title: row.title, text: row.text, notes: row.notes, before });
-    update(id, { digest: d, title: row.title || d.title, status: "ready", error: null });
+    await update(id, { digest: d, title: row.title || d.title, status: "ready", error: null });
   } catch (e) {
-    fail(row, e);
+    await fail(row, e);
   }
 });
 
 /* ---------- the pack ---------- */
 
-const readySlides = (courseId: string) => db.select().from(slides).where(and(eq(slides.courseId, courseId), eq(slides.status, "ready"))).orderBy(asc(slides.order)).all();
+const readySlides = (courseId: string) => db.select().from(slides).where(and(eq(slides.courseId, courseId), eq(slides.status, "ready"))).orderBy(asc(slides.order));
 
 /** Writes a new pack version when there are ready slides the latest one doesn't have. */
 async function updatePack(courseId: string) {
-  const course = db.select().from(courses).where(eq(courses.id, courseId)).get();
+  const course = await first(db.select().from(courses).where(eq(courses.id, courseId)).limit(1));
   if (!course) return;
-  const ready = readySlides(courseId);
-  const prev = getPack(courseId)?.json ?? null;
+  const ready = await readySlides(courseId);
+  const prev = (await getPack(courseId))?.json ?? null;
   const last = prev?.records.at(-1)?.order ?? 0;
   const fresh = ready.filter((s) => s.order > last);
   if (!fresh.length) return;
@@ -252,7 +254,7 @@ async function updatePack(courseId: string) {
   const records = extendRecords(prev?.records ?? [], fresh.map((s) => ({ order: s.order, digest: s.digest as Digest, text: s.text })));
   const { summary, tone } = await summarizeCourse(courseId, course.title, records);
   const samples = ready.filter((s) => s.order <= STYLE_CANDIDATES).map((s) => readStyleSample<StyleSample>(courseId, s.id)).filter((s) => s !== null);
-  const pack = savePack(courseId, assemblePack({ courseTitle: course.title, ...nextStyle(prev, samples, tone), records, summary }));
+  const pack = await savePack(courseId, assemblePack({ courseTitle: course.title, ...nextStyle(prev, samples, tone), records, summary }));
   console.log(`[ingest] pack v${pack.version}: ${records.length} slides, about ${pack.tokenEstimate} tokens, ${((performance.now() - started) / 1000).toFixed(1)} s`);
 }
 
@@ -264,15 +266,15 @@ const RESUMED = "picked up again after a restart";
  * Slides that were being read when the server stopped are picked up again, once. If that stops the server too, they are
  * marked failed, so that one slide can't keep it down. Runs on the first request that looks at a course.
  */
-export function resumeIngestion() {
+export async function resumeIngestion() {
   if (state.resumed) return;
   state.resumed = true;
-  const stuck = db.select().from(slides).where(inArray(slides.status, ["pending", "extracting", "digesting"])).orderBy(asc(slides.courseId), asc(slides.order)).all()
+  const stuck = (await db.select().from(slides).where(inArray(slides.status, ["pending", "extracting", "digesting"])).orderBy(asc(slides.courseId), asc(slides.order)))
     .filter((s) => !isIngesting(s.courseId));
   const byFile = new Map<string, SlideRow[]>();
   for (const row of stuck) {
-    if (row.error === RESUMED && row.status !== "pending") { fail(row, "stopped twice while this slide was being read"); continue; }
-    update(row.id, { error: RESUMED });
+    if (row.error === RESUMED && row.status !== "pending") { await fail(row, "stopped twice while this slide was being read"); continue; }
+    await update(row.id, { error: RESUMED });
     const key = `${row.courseId} ${parseSrcPath(row.srcPath).file}`;
     byFile.set(key, [...(byFile.get(key) ?? []), row]);
   }
@@ -285,5 +287,9 @@ export function resumeIngestion() {
     });
   }
   // Stopped after the last slide but before the pack was written.
-  for (const { id } of db.select({ id: courses.id }).from(courses).all()) if (!isIngesting(id) && readySlides(id).some((s) => s.order > (getPack(id)?.json.records.at(-1)?.order ?? 0))) enqueue(id, async () => {});
+  for (const { id } of await db.select({ id: courses.id }).from(courses)) {
+    if (isIngesting(id)) continue;
+    const last = (await getPack(id))?.json.records.at(-1)?.order ?? 0;
+    if (!isIngesting(id) && (await readySlides(id)).some((s) => s.order > last)) enqueue(id, async () => {});
+  }
 }
