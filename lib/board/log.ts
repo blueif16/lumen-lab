@@ -1,0 +1,127 @@
+// The board's log: one line for each thing that happened on it, oldest first, for his prompt (docs/design/board.md, "What he
+// knows"). It is only ever added to at the end, like the session path, so every turn reuses the cached prompt up to the
+// last line the turn before it had. Ids of ours never go in here: the things have his own names, and lines have "t3.2".
+import { eq, sql } from "drizzle-orm";
+import { boards, db } from "../db";
+import { oneLine } from "../prompts/build";
+import type { BoardEvent, BoardLayout, BoardTurn, Place, Rect, SaidLine, StreamItem, WidgetSpec } from "./types";
+
+/** SQLite does the joining, so lines written at the same moment both get in, in the order they were written. */
+export function appendLog(boardId: string, ...lines: (string | null)[]) {
+  const text = lines.filter(Boolean).join("");
+  if (text) db.update(boards).set({ log: sql`${boards.log} || ${text}`, updatedAt: Date.now() }).where(eq(boards.id, boardId)).run();
+}
+
+export const readLog = (boardId: string): string => db.select({ log: boards.log }).from(boards).where(eq(boards.id, boardId)).get()?.log ?? "";
+
+/* ---------- how places read ---------- */
+
+const quote = (text: string, max: number) => `"${oneLine(text, max)}"`;
+const span = (what: string, from: number, size: number) => (size > 1 ? `${what}s ${from}–${from + size - 1}` : `${what} ${from}`);
+
+/** Where a thing is, in columns and rows: "columns 1–6, rows 4–5". */
+export const rectText = (r: Rect) => `${span("column", r.col, r.w)}, ${span("row", r.row, r.h)}`;
+
+/** A place as he wrote it: "below f1, 6 wide", "at column 7, row 3, 6 wide and 8 tall". */
+export function placeText(p: Place): string {
+  const where = p.where === "cell" ? `at column ${p.col}, row ${p.row}` : p.where === "next" ? "next" : `${p.where === "below" ? "below" : "right of"} ${p.of}`;
+  return `${where}, ${p.w} wide${p.h ? ` and ${p.h} tall` : ""}`;
+}
+
+const layoutText = (layout: BoardLayout) => (layout === "half" ? "half, with the slide in view beside it" : "full screen");
+
+/** What a widget holds, cut short: enough to talk about its questions or controls, not to copy it. */
+export const widgetText = (w: WidgetSpec, max = 300) => `a ${w.kind} "${oneLine(w.title, 80)}": ${oneLine(JSON.stringify(w.data), max)}`;
+
+/* ---------- the lines ---------- */
+
+const HOW: Record<Exclude<BoardTurn["input"]["source"], "open">, string> = {
+  typed: "typed",
+  voice: "said out loud (written down by a machine, so a word can be wrong)",
+  option: "pressed",
+};
+
+/** What started a turn. */
+export function inputLine(turn: number, { source, text, cut }: BoardTurn["input"]): string {
+  if (source === "open") return `- Turn ${turn}. The board was opened${text ? ` for ${quote(text, 300)}` : ""}.\n`;
+  const did = text ? `${HOW[source]}: ${quote(text, 300)}` : source === "voice" ? "said something that couldn't be written down" : source === "option" ? "pressed a button" : "sent nothing";
+  return `- Turn ${turn}. The student ${did}${cut ? ", cutting you off while you were still talking" : ""}.\n`;
+}
+
+/** What he did. */
+export function itemLine(item: StreamItem): string {
+  switch (item.type) {
+    case "say":
+      return `- You said (${item.sayId})${item.at ? ` at ${item.at}` : ""}: ${quote(item.text, 320)}\n`;
+    case "write":
+      return `- You wrote ${item.id}, a ${item.kind}, ${placeText(item.place)}: ${quote(item.text, 300)}\n`;
+    case "widget":
+      return `- You put up ${item.id}, ${placeText(item.place)}: ${widgetText(item.widget)}\n`;
+    case "move":
+      return `- You moved ${item.id}: ${placeText(item.place)}.\n`;
+    case "remove":
+      return `- You took ${item.id} off the board.\n`;
+    case "layout":
+      return `- You switched the board to ${layoutText(item.layout)}.\n`;
+    case "return":
+      return "- You went back to the slide.\n";
+    case "save":
+      return `- You saved ${item.id} to their library.\n`;
+    case "focus":
+      return item.id ? `- You opened ${item.id} large.\n` : "- You closed the large view.\n";
+  }
+}
+
+/** Something he wrote that couldn't be used. Nothing else changed because of it. */
+export const rejectedLine = (reason: string) => `- Not carried out: ${oneLine(reason, 300)}\n`;
+
+/** Something of his that was carried out in another way than he wrote it. */
+export const changedLine = (what: string) => `- ${oneLine(what, 300)}\n`;
+
+export const brokeOffLine = (turn: number, anything: boolean) =>
+  anything ? `- (Your reply to turn ${turn} broke off here.)\n` : `- (Turn ${turn} got no reply from you: it broke off before anything came.)\n`;
+
+/** A line's words, as the page counts what was heard: characters in a script written without spaces. */
+export function wordsOf(text: string): string[] {
+  const t = text.trim();
+  return !/\s/.test(t) && /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Thai}]/u.test(t) ? [...t] : t.split(/\s+/);
+}
+const joined = (text: string, words: string[]) => words.join(/\s/.test(text.trim()) ? " " : "");
+
+/** How much of one of his lines they heard, when it isn't simply all of it. */
+export function heardLine(line: Pick<SaidLine, "sayId" | "text">, words: number | "all"): string {
+  if (words === "all") return `- They heard all of ${line.sayId} after all.\n`;
+  if (words === 0) return `- They didn't hear ${line.sayId} at all: ${quote(line.text, 320)}\n`;
+  return `- They heard ${line.sayId} only up to ${quote(joined(line.text, wordsOf(line.text).slice(0, words)), 320)}.\n`;
+}
+
+/** What the student or the page did on the board. `heard` has its own line (heardLine), because it needs the words. */
+export function eventLine(e: Exclude<BoardEvent, { type: "heard" }>): string {
+  switch (e.type) {
+    case "placed":
+      return `- ${e.id} landed at ${rectText(e.rect)}.\n`;
+    case "moved":
+      return `- The student moved ${e.id} to ${rectText(e.rect)}.\n`;
+    case "selected":
+      return e.id ? `- The student selected ${e.id}${e.text?.trim() ? `: ${quote(e.text, 200)}` : ""}.\n` : "- The student selected nothing any more.\n";
+    case "widget":
+      return e.state === "ready" ? `- ${e.id} is ready to use.\n` : `- ${e.id} failed: ${oneLine(e.error || "it gave no reason", 300)}\n`;
+    case "pressed":
+      switch (e.button) {
+        case "return": return '- The student pressed "back to the slide".\n';
+        case "full": case "half": return `- The student switched the board to ${layoutText(e.button)}.\n`;
+        case "save": return `- The student saved ${e.id ?? "a widget"} to their library.\n`;
+        case "focus": return e.id ? `- The student opened ${e.id} large.\n` : "- The student closed the large view.\n";
+      }
+  }
+}
+
+/* ---------- closing ---------- */
+
+export const closedLine = (turn: number) => `- Closed after turn ${turn}: back to the slide.\n`;
+
+/** The last turn before the board was closed the last time. 0: it hasn't been closed yet. */
+export function lastClosed(log: string): number {
+  const all = [...log.matchAll(/^- Closed after turn (\d+):/gm)];
+  return all.length ? Number(all.at(-1)![1]) : 0;
+}

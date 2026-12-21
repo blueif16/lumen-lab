@@ -1,5 +1,6 @@
 // What a step does besides speaking: from what the model wrote to what the page can do.
 import { createHash } from "node:crypto";
+import type { BoardLayout } from "../board/types";
 import { FORMAT_INFO } from "../formats";
 import { nearestOn } from "../interactions";
 import type { Format, LessonStep, StepAct } from "../types";
@@ -14,6 +15,8 @@ export interface Doing {
   go?: (label: string) => string | null;
   /** Keeps this for every later lesson and answer. */
   remember?: (text: string) => void;
+  /** The id of the board to open: a new one for "new", or one of this session's. null: there's no such board. */
+  board?: (act: { board: string; layout: BoardLayout; topic: string }) => string | null;
 }
 
 /** The model has its habits about where the right answer goes, so the order comes from the words. It's the same every time. */
@@ -28,7 +31,7 @@ export function slideFormat(format: Format, isOn: Doing["isOn"]): Format | null 
   return FORMAT_INFO[nearest].template ? nearest : null;
 }
 
-function actFor(act: WrittenAct, { isOn, make, go, remember }: Doing): StepAct | null {
+function actFor(act: WrittenAct, { isOn, make, go, remember, board }: Doing): StepAct | null {
   switch (act.type) {
     case "choose":
       return { ...act, options: shuffled(act.options) };
@@ -48,6 +51,12 @@ function actFor(act: WrittenAct, { isOn, make, go, remember }: Doing): StepAct |
     case "remember":
       remember?.(act.text);
       return remember ? act : null;
+    case "board": {
+      // The student can switch boards off like any format. The topic is the board's first turn, on one line.
+      const topic = act.topic.replace(/\s+/g, " ").trim().slice(0, 300);
+      const boardId = isOn("board") && board?.({ ...act, topic });
+      return boardId ? { type: "board", boardId, layout: act.layout, topic } : null;
+    }
     default: // reply and draw are as they are
       return act;
   }

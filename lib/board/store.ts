@@ -1,0 +1,240 @@
+// Boards in SQLite (docs/design/board.md): the board, the things on it as they are now, every line he said on it, and its log.
+// Everything that changes a board goes through here, and each change writes its line into the log.
+import { and, asc, eq, gt, isNull, sql } from "drizzle-orm";
+import { customAlphabet } from "nanoid";
+import { canSee, type OwnerId } from "../account/owner";
+import { boards, boardSaid, boardThings, db, nodes, sessions } from "../db";
+import { oneLine } from "../prompts/build";
+import { appendPath, HttpError } from "../sessions";
+import { appendLog, closedLine, eventLine, heardLine, itemLine, lastClosed, wordsOf } from "./log";
+import type { Board, BoardEvent, BoardLayout, BoardThing, BoardView, SaidLine, StreamItem, Thing } from "./types";
+
+// COPY: what the student is told when a board isn't there, or isn't theirs.
+export const NO_BOARD = "This board doesn't exist.";
+
+// lib/ids.ts has no prefix for boards yet, so they get one here, from the same alphabet.
+const make = customAlphabet("0123456789abcdefghijkmnpqrstuvwxyz", 12);
+export const newBoardId = () => `b_${make()}`;
+
+export type BoardRow = typeof boards.$inferSelect;
+const toBoard = ({ log, ...board }: BoardRow): Board => {
+  void log; // his, not the page's
+  return board;
+};
+
+/* ---------- boards ---------- */
+
+export function createBoard({ sessionId, nodeId, title, layout = "full" }: { sessionId: string; nodeId: string | null; title: string; layout?: BoardLayout }): Board {
+  const now = Date.now();
+  return toBoard(db.insert(boards).values({ id: newBoardId(), sessionId, nodeId, title: oneLine(title, 80), layout, createdAt: now, updatedAt: now }).returning().get());
+}
+
+export const findBoard = (id: string): BoardRow | undefined => db.select().from(boards).where(eq(boards.id, id)).get();
+
+export function getBoard(id: string): BoardRow {
+  const board = findBoard(id);
+  if (!board) throw new HttpError(404, NO_BOARD);
+  return board;
+}
+
+/** A board `who` may open: one in a study session of theirs. Anyone else's is as if it didn't exist. */
+export function ownBoard(id: string, who: OwnerId): BoardRow {
+  const board = findBoard(id);
+  const session = board && db.select({ ownerId: sessions.ownerId }).from(sessions).where(eq(sessions.id, board.sessionId)).get();
+  if (!board || !session || !canSee(session.ownerId, who)) throw new HttpError(404, NO_BOARD);
+  return board;
+}
+
+/** The boards on this slide that something happened on, oldest first. One that was made and never opened doesn't count. */
+export const boardsOn = (sessionId: string, nodeId: string): Board[] =>
+  db.select().from(boards).where(and(eq(boards.sessionId, sessionId), eq(boards.nodeId, nodeId), gt(boards.turns, 0)))
+    .orderBy(asc(boards.createdAt), asc(sql`rowid`)).all().map(toBoard);
+
+export const setLayout = (id: string, layout: BoardLayout) =>
+  db.update(boards).set({ layout, updatedAt: Date.now() }).where(eq(boards.id, id)).run();
+
+/** Counts one more turn and gives its number. better-sqlite3 is synchronous, so two turns never get the same one. */
+export function nextTurn(id: string): number {
+  return db.update(boards).set({ turns: sql`${boards.turns} + 1`, updatedAt: Date.now() }).where(eq(boards.id, id)).returning({ turns: boards.turns }).get()!.turns;
+}
+
+/**
+ * What the act `board` opens: a new board on this slide for "new", or one of this session's boards by its id. One for each
+ * answer; null for any other, and for an id that isn't this session's, so the step keeps only its sentence.
+ */
+export function opensBoard(sessionId: string, nodeId: string) {
+  let opened = false;
+  return ({ board, layout, topic }: { board: string; layout: BoardLayout; topic: string }): string | null => {
+    if (opened) return null;
+    const ref = board.trim();
+    let id: string | null = null;
+    if (ref.toLowerCase() === "new") id = createBoard({ sessionId, nodeId, title: topic, layout }).id;
+    else {
+      const there = findBoard(ref);
+      if (there?.sessionId === sessionId) {
+        setLayout(there.id, layout);
+        id = there.id;
+      }
+    }
+    opened = !!id;
+    return id;
+  };
+}
+
+/* ---------- what's on it ---------- */
+
+type ThingRow = typeof boardThings.$inferSelect;
+const toThing = ({ id, item, rect, status, error, turn }: ThingRow): BoardThing => ({ id, item, rect, status, error, turn });
+type SaidRow = typeof boardSaid.$inferSelect;
+const toSaid = ({ sayId, turn, text, at, heard }: SaidRow): SaidLine => ({ sayId, turn, text, at, heard: heard === -1 ? "all" : heard });
+
+/** What is on the board now, in the order it was first written. */
+export const thingsOn = (boardId: string): BoardThing[] =>
+  db.select().from(boardThings).where(and(eq(boardThings.boardId, boardId), eq(boardThings.removed, 0))).orderBy(asc(sql`rowid`)).all().map(toThing);
+
+export const thingOn = (boardId: string, id: string): BoardThing | undefined => {
+  const row = db.select().from(boardThings).where(and(eq(boardThings.boardId, boardId), eq(boardThings.id, id), eq(boardThings.removed, 0))).get();
+  return row && toThing(row);
+};
+
+export const saidOn = (boardId: string): SaidLine[] =>
+  db.select().from(boardSaid).where(eq(boardSaid.boardId, boardId)).orderBy(asc(boardSaid.turn), asc(sql`rowid`)).all().map(toSaid);
+
+export function boardView(id: string): BoardView {
+  return { board: toBoard(getBoard(id)), things: thingsOn(id), said: saidOn(id) };
+}
+
+/* ---------- his items ---------- */
+
+const without = ({ turn, seq, sayId, ...item }: StreamItem) => {
+  void [turn, seq, sayId];
+  return item;
+};
+
+/** Carries out one checked item and writes its line. Writing an id that is there already replaces that thing. */
+export function saveItem(boardId: string, item: StreamItem) {
+  const now = Date.now();
+  const thing = (id: string) => and(eq(boardThings.boardId, boardId), eq(boardThings.id, id));
+  switch (item.type) {
+    case "say":
+      db.insert(boardSaid).values({ boardId, sayId: item.sayId!, turn: item.turn, text: item.text, at: item.at, heard: null })
+        .onConflictDoUpdate({ target: [boardSaid.boardId, boardSaid.sayId], set: { text: item.text, at: item.at, heard: null } }).run();
+      break;
+    case "write":
+    case "widget": {
+      const row = {
+        item: without(item) as Thing, rect: null, status: item.type === "widget" ? "building" as const : "ready" as const, error: null,
+        turn: item.turn, removed: 0, updatedAt: now,
+      };
+      // A thing that comes back after it was taken off goes to the end, where it is new.
+      db.delete(boardThings).where(and(thing(item.id), eq(boardThings.removed, 1))).run();
+      db.insert(boardThings).values({ boardId, id: item.id, ...row }).onConflictDoUpdate({ target: [boardThings.boardId, boardThings.id], set: row }).run();
+      break;
+    }
+    case "move": {
+      const there = thingOn(boardId, item.id);
+      if (there) db.update(boardThings).set({ item: { ...there.item, place: item.place }, rect: null, updatedAt: now }).where(thing(item.id)).run();
+      break;
+    }
+    case "remove":
+      db.update(boardThings).set({ removed: 1, updatedAt: now }).where(thing(item.id)).run();
+      break;
+    case "layout":
+      setLayout(boardId, item.layout);
+      break;
+    default: // return, save and focus are the page's to carry out
+      break;
+  }
+  appendLog(boardId, itemLine(item));
+  if (item.type === "return") closeBoard(boardId);
+}
+
+/* ---------- what the page tells us ---------- */
+
+// The student's selection stays until they select something else, also across turns. Kept per process: after a restart it's
+// simply unknown until they select again.
+const selections = ((globalThis as unknown as { __learneaseSelections?: Map<string, { id: string; text: string | null } | null> })
+  .__learneaseSelections ??= new Map());
+export const selectionOn = (boardId: string) => selections.get(boardId) ?? null;
+
+/** Applies what the page reports, in order, and writes a line for each. Things that aren't on the board are passed over. */
+export function applyEvents(boardId: string, events: BoardEvent[]) {
+  const now = Date.now();
+  for (const e of events) {
+    switch (e.type) {
+      case "placed":
+      case "moved": {
+        if (!thingOn(boardId, e.id)) continue;
+        db.update(boardThings).set({ rect: e.rect, updatedAt: now }).where(and(eq(boardThings.boardId, boardId), eq(boardThings.id, e.id))).run();
+        appendLog(boardId, eventLine(e));
+        break;
+      }
+      case "selected":
+        if (e.id && !thingOn(boardId, e.id)) continue;
+        selections.set(boardId, e.id ? { id: e.id, text: e.text?.trim() || null } : null);
+        appendLog(boardId, eventLine(e));
+        break;
+      case "widget": {
+        const there = thingOn(boardId, e.id);
+        if (there?.item.type !== "widget" || there.status === e.state) continue;
+        db.update(boardThings).set({ status: e.state, error: e.state === "failed" ? e.error?.slice(0, 300) || null : null, updatedAt: now })
+          .where(and(eq(boardThings.boardId, boardId), eq(boardThings.id, e.id))).run();
+        appendLog(boardId, eventLine(e));
+        break;
+      }
+      case "heard":
+        heard(boardId, e.sayId, e.words);
+        break;
+      case "pressed":
+        if (e.button === "full" || e.button === "half") setLayout(boardId, e.button);
+        appendLog(boardId, eventLine(e));
+        if (e.button === "return") closeBoard(boardId);
+        break;
+    }
+  }
+}
+
+/** Keeps how much of a line they heard. All of it is what's expected, so only something else gets a line in the log. */
+function heard(boardId: string, sayId: string, words: number | "all") {
+  const at = and(eq(boardSaid.boardId, boardId), eq(boardSaid.sayId, sayId));
+  const row = db.select().from(boardSaid).where(at).get();
+  if (!row) return;
+  const value = words === "all" || words >= wordsOf(row.text).length ? -1 : words;
+  if (row.heard === value) return;
+  db.update(boardSaid).set({ heard: value }).where(at).run();
+  if (value !== -1 || row.heard !== null) appendLog(boardId, heardLine(row, value === -1 ? "all" : value));
+}
+
+/**
+ * The student talked over him: every line of the turn before that the page hasn't said anything about was never played,
+ * because the page drops what he hadn't said yet. Those count as not heard.
+ */
+export function unheardBefore(boardId: string, turn: number) {
+  const open = db.select().from(boardSaid).where(and(eq(boardSaid.boardId, boardId), eq(boardSaid.turn, turn - 1), isNull(boardSaid.heard)))
+    .orderBy(asc(sql`rowid`)).all();
+  for (const row of open) heard(boardId, row.sayId, 0);
+}
+
+/* ---------- closing ---------- */
+
+/** What was done on the board since it was last closed, as a line of the session path. null: nothing was. */
+export function pathLine(board: BoardRow, from: number): string | null {
+  const things = thingsOn(board.id).filter((t) => t.turn > from);
+  const said = saidOn(board.id).filter((s) => s.turn > from);
+  if (!things.length && !said.length) return null;
+  const label = board.nodeId && db.select({ label: nodes.label }).from(nodes).where(eq(nodes.id, board.nodeId)).get()?.label;
+  const turns = from + 1 === board.turns ? `turn ${board.turns}` : `turns ${from + 1} to ${board.turns}`;
+  const shown = things.map(({ item }) => (item.type === "widget" ? `a ${item.widget.kind} "${oneLine(item.widget.title, 60)}"` : `"${oneLine(item.text, 60)}"`));
+  const what = shown.length ? `On it: ${shown.join(", ")}` : `Said: "${oneLine(said[0].text, 160)}"`;
+  return `- ${label ? `On slide ${label} the` : "The"} student worked on a board, "${oneLine(board.title, 80)}" (${turns}). ${oneLine(what, 260)}\n`;
+}
+
+/** The board goes back to the slide. The session path gets one line for what was done on it since it was last opened. */
+export function closeBoard(boardId: string) {
+  const board = getBoard(boardId);
+  const from = lastClosed(board.log);
+  if (board.turns <= from) return;
+  appendLog(boardId, closedLine(board.turns));
+  const line = pathLine(board, from);
+  if (line) appendPath(board.sessionId, line);
+}

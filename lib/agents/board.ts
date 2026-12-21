@@ -1,0 +1,202 @@
+// One turn on a board (docs/design/board.md, "One turn"): one model call writes {"items": [...]}, and each item is checked,
+// saved and sent on the moment it closes. Plain server code, like the orchestrator: nothing here depends on the client still
+// listening, so a turn whose page has gone is still finished and saved.
+import { eq } from "drizzle-orm";
+import { z } from "zod";
+import { appendLog, brokeOffLine, changedLine, inputLine, readLog, rejectedLine } from "../board/log";
+import {
+  applyEvents, getBoard, nextTurn, saveItem, selectionOn, thingOn, thingsOn, unheardBefore,
+} from "../board/store";
+import { boardItemSchema, BOARD_COLUMNS, type BoardStreamEvent, type BoardTurn, type Place, type StreamItem, type WrittenItem } from "../board/types";
+import { db, nodes } from "../db";
+import { callModel } from "../fireworks";
+import { getPrefs, ownerOfSession } from "../prefs";
+import { boardSystem, boardUser } from "../prompts/board";
+import { affinityKey, getSession, systemFor } from "../sessions";
+import { checkWidget } from "../widgets";
+import { JsonStream } from "./json-stream";
+
+// COPY: what the student is told when a turn on the board brought nothing, and when they've asked too much at once.
+export const TURN_FAILED = "Something went wrong on the board. Try it again.";
+export const TOO_MANY_TURNS = "At most 12 questions a minute on a board. Wait a few seconds and ask again.";
+
+/* ---------- what the model is held to ---------- */
+
+/** Only the shape: the limits are checked when each item closes, so a long text is never cut off in the middle of a word. */
+function shapeOnly(schema: unknown): unknown {
+  if (Array.isArray(schema)) return schema.map(shapeOnly);
+  if (!schema || typeof schema !== "object") return schema;
+  const LIMITS = new Set(["minLength", "maxLength", "pattern", "minimum", "maximum", "minItems", "maxItems", "propertyNames", "format"]);
+  return Object.fromEntries(Object.entries(schema).filter(([k]) => !LIMITS.has(k)).map(([k, v]) => [k === "oneOf" ? "anyOf" : k, shapeOnly(v)]));
+}
+export const BOARD_SCHEMA = shapeOnly(z.toJSONSchema(z.object({ items: z.array(boardItemSchema) }))) as Record<string, unknown>;
+
+/* ---------- checking an item ---------- */
+
+const WIDGET_ROWS = 8;
+
+/** What the item does to what's on the board now: the item to carry out, what was changed to make it work, or why it can't be. */
+export function readItem(raw: unknown, boardId: string): { item: WrittenItem; changed: string[] } | string {
+  const name = (r: unknown) => {
+    const { type, id } = (r && typeof r === "object" ? r : {}) as { type?: unknown; id?: unknown };
+    return `${typeof type === "string" ? type : "an item"}${typeof id === "string" ? ` ${id}` : ""}`;
+  };
+  const parsed = boardItemSchema.safeParse(raw);
+  if (!parsed.success) return `${name(raw)}: ${parsed.error.issues.map((i) => `${i.path.join(".") || "it"} ${i.message}`).join("; ")}`;
+  let item = parsed.data;
+  const changed: string[] = [];
+  const there = (id: string) => thingOn(boardId, id);
+
+  switch (item.type) {
+    case "say": {
+      // A thing that isn't there can't be pointed at, and it still helps to hear the sentence.
+      if (item.at && !there(item.at)) item = { ...item, at: null };
+      break;
+    }
+    case "widget": {
+      const check = checkWidget(item.widget);
+      if (!check.ok) return `widget ${item.id}: ${check.issues.join("; ")}`;
+      item = { ...item, widget: check.spec };
+      break;
+    }
+    case "move":
+    case "remove":
+    case "save":
+      if (!there(item.id)) return `${item.type} ${item.id}: there is no ${item.id} on the board`;
+      if (item.type === "save" && there(item.id)!.item.type !== "widget") return `save ${item.id}: only a widget can be saved`;
+      break;
+    case "focus":
+      if (item.id && !there(item.id)) return `focus ${item.id}: there is no ${item.id} on the board`;
+      break;
+  }
+  if (item.type === "write" || item.type === "widget" || item.type === "move") {
+    const fixed = fixPlace(item.place, item.id, item.type === "widget", there);
+    if (fixed.why) changed.push(`${item.id}: ${fixed.why}`);
+    item = { ...item, place: fixed.place };
+  }
+  return { item, changed };
+}
+
+/** A place the page can carry out as it is. Whatever had to change is said, so he can do it right the next time. */
+function fixPlace(p: Place, self: string, isWidget: boolean, there: (id: string) => unknown): { place: Place; why: string | null } {
+  const whys: string[] = [];
+  let place: Place = p;
+  if ((p.where === "below" || p.where === "right") && (!p.of || p.of === self || !there(p.of))) {
+    whys.push(`its place was ${p.where} ${p.of ?? "nothing"}, which isn't on the board, so it went next`);
+    place = { ...place, where: "next" };
+  }
+  if (p.where === "cell" && (p.col === null || p.row === null)) {
+    whys.push("its cell had no column or row, so it went next");
+    place = { ...place, where: "next" };
+  }
+  if (place.where !== "below" && place.where !== "right") place = { ...place, of: null };
+  if (place.where !== "cell") place = { ...place, col: null, row: null };
+  if (place.where === "cell" && place.col! + place.w - 1 > BOARD_COLUMNS) {
+    whys.push(`${place.w} wide from column ${place.col} runs off the board, so it is ${BOARD_COLUMNS - place.col! + 1} wide`);
+    place = { ...place, w: BOARD_COLUMNS - place.col! + 1 };
+  }
+  if (isWidget && place.h === null) {
+    whys.push(`a widget needs a height, so it got ${WIDGET_ROWS} rows`);
+    place = { ...place, h: WIDGET_ROWS };
+  }
+  return { place, why: whys.length ? `${whys.join("; ")}.` : null };
+}
+
+/* ---------- one turn ---------- */
+
+export interface TurnRun {
+  turn: number;
+  /** Settles when the turn is over and saved. Never rejects. */
+  finished: Promise<void>;
+}
+
+// Per-process state, across route bundles and hot reloads: the turn each board is on, and the turns of the last minute.
+interface State { queue: Map<string, Promise<void>>; recent: Map<string, number[]> }
+const state: State = ((globalThis as unknown as { __learneaseBoardTurns?: State }).__learneaseBoardTurns ??= { queue: new Map(), recent: new Map() });
+
+const TURNS_PER_MINUTE = 12;
+/** Counts this turn, or returns false when the board has had its turns for this minute. */
+export function takeTurnSlot(boardId: string, now = Date.now()): boolean {
+  const recent = (state.recent.get(boardId) ?? []).filter((t) => now - t < 60_000);
+  const free = recent.length < TURNS_PER_MINUTE;
+  if (free) recent.push(now);
+  state.recent.set(boardId, recent);
+  return free;
+}
+
+/**
+ * What the page reported is applied at once, because it is about things that are saved already. The turn itself waits for
+ * the one before it on this board, which the student may have just talked over: its items still land, and this turn's prompt
+ * has to see them. Throws an HttpError before anything starts.
+ */
+export function startTurn(boardId: string, { input, events }: BoardTurn, emit: (e: BoardStreamEvent) => void): TurnRun {
+  getBoard(boardId);
+  applyEvents(boardId, events);
+  const turn = nextTurn(boardId);
+  const safeEmit = (e: BoardStreamEvent) => {
+    try { emit(e); } catch { /* the page is gone; the work goes on */ }
+  };
+  safeEmit({ type: "accepted", turn });
+  const before = state.queue.get(boardId) ?? Promise.resolve();
+  const finished = before
+    .then(() => runTurn(boardId, turn, input, safeEmit))
+    .catch((e) => {
+      console.error(`board ${boardId} turn ${turn} failed:`, e);
+      safeEmit({ type: "error", message: TURN_FAILED });
+    })
+    .then(() => {
+      if (state.queue.get(boardId) === finished) state.queue.delete(boardId);
+      safeEmit({ type: "done", turn });
+    });
+  state.queue.set(boardId, finished);
+  return { turn, finished };
+}
+
+const langOf = (html: string) => html.match(/<section\b[^>]*\slang=["']?([\w-]+)/i)?.[1] ?? null;
+
+async function runTurn(boardId: string, turn: number, input: BoardTurn["input"], emit: (e: BoardStreamEvent) => void) {
+  if (input.cut) unheardBefore(boardId, turn);
+  const board = getBoard(boardId);
+  const session = getSession(board.sessionId);
+  const node = board.nodeId ? db.select({ label: nodes.label, html: nodes.html }).from(nodes).where(eq(nodes.id, board.nodeId)).get() : undefined;
+  // Read before this turn's own line goes in: the next turn's prompt is this one with everything after it added.
+  const system = boardSystem(systemFor(session), readLog(boardId));
+  const user = boardUser({
+    turn, title: board.title, slide: node?.label ?? null, lang: node ? langOf(node.html) : null, layout: board.layout, input,
+    selection: selectionOn(boardId), things: thingsOn(boardId), wishes: getPrefs(ownerOfSession(session.id)).wishes ?? null,
+  });
+  appendLog(boardId, inputLine(turn, input));
+
+  let seq = 0, says = 0, whole = false;
+  // A reply without a single usable item is asked for once more, because nobody has seen anything of it yet.
+  for (let attempt = 0; attempt < 2 && !seq; attempt++) {
+    const problems: string[] = [];
+    const take = (raw: unknown) => {
+      const read = readItem(raw, boardId);
+      if (typeof read === "string") {
+        appendLog(boardId, rejectedLine(read));
+        emit({ type: "item.rejected", turn, reason: read });
+        return;
+      }
+      const item: StreamItem = { ...read.item, turn, seq: ++seq, ...(read.item.type === "say" && { sayId: `t${turn}.${++says}` }) };
+      saveItem(boardId, item);
+      appendLog(boardId, ...read.changed.map(changedLine));
+      emit({ type: "item", item });
+    };
+    const stream = new JsonStream({ items: take }, (problem) => problems.push(problem));
+    try {
+      const { record } = await callModel({
+        role: "board", system, user, schema: BOARD_SCHEMA, affinityKey: affinityKey(session), packVersion: session.packVersion,
+        nodeKey: `${boardId}#${turn}`, onDelta: (t) => stream.push(t),
+      });
+      whole = record.status === "ok" && stream.complete;
+    } catch (e) {
+      problems.push((e as Error).message);
+      whole = false;
+      attempt++; // callModel has already tried again
+    }
+    if (problems.length) console.error(`board ${boardId} turn ${turn}:`, problems.join(" | "));
+  }
+  if (!whole) appendLog(boardId, brokeOffLine(turn, seq > 0));
+  if (!seq) emit({ type: "error", message: TURN_FAILED });
+}
