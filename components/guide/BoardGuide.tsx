@@ -61,7 +61,8 @@ export function BoardGuide({ store, voice, talk, rects, onTyping, onDropped }: P
   const face: Face = thinking ? "thinking" : listening ? "curious" : doing === "saying" && line ? line.face : "attentive";
   // He points at the thing his line is about while he says it.
   const target = doing === "saying" && line?.at ? rects[line.at] : undefined;
-  const tip = tipOf("right");
+  // His body is on the left of his tip, so he never covers the words he points at.
+  const tip = tipOf("left");
   const isIdle = doing === "idle" && !writing;
 
   const send = (e?: FormEvent) => {
@@ -77,8 +78,8 @@ export function BoardGuide({ store, voice, talk, rects, onTyping, onDropped }: P
     <>
       {target && (
         <div aria-hidden className="pointer-events-none fixed z-[70] transition-[left,top] duration-500 ease-out"
-          style={{ left: target.left - SIZE * tip.x - 6, top: target.top + Math.min(target.height / 2, 24) - SIZE * tip.y }}>
-          <Mascot face={face} speaking={sounding} sentence={line?.key} size={SIZE} />
+          style={{ left: target.left - SIZE * tip.x - 4, top: target.top + Math.min(target.height / 2, 24) - SIZE * tip.y }}>
+          <Mascot face={face} speaking={sounding} sentence={line?.key} size={SIZE} side="left" />
         </div>
       )}
       <div data-board-guide className="flex min-h-[112px] shrink-0 items-start gap-4 border-t border-line bg-card px-6 py-3.5">
