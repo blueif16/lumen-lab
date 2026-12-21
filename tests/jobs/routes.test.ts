@@ -89,7 +89,7 @@ describe("their own board", () => {
   });
 
   it("refuses a body that is neither, and a job that isn't on the board", async () => {
-    for (const body of ["{", {}, { brief: "" }, { brief: "x", error: "y" }, { brief: 3 }]) {
+    for (const body of ["{", { brief: "" }, { brief: "x", error: "y" }, { brief: 3 }, { make: true }]) {
       expect((await route.POST(ann.post(body), params(boardId, "lab1"))).status).toBe(400);
     }
     const res = await route.POST(ann.post({ brief: "x" }), params(boardId, "nothere"));

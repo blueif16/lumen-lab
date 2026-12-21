@@ -198,8 +198,8 @@ export function isActive(job: Pick<JobRow, "runner" | "state" | "updatedAt">, no
   return false;
 }
 
-/** The job's widget is written and checked: it takes the place of what was there, and the frame says when it's ready. */
-export function putJobWidget(boardId: string, id: string, widget: WidgetSpec): boolean {
+/** A widget is written and checked, or made: it takes the place of what was there, and the frame says when it's ready. */
+export function putWidget(boardId: string, id: string, widget: WidgetSpec): boolean {
   const there = thingOn(boardId, id);
   if (there?.item.type !== "widget") return false;
   db.update(boardThings).set({ item: { ...there.item, widget }, status: "building", error: null, updatedAt: Date.now() })
@@ -207,8 +207,8 @@ export function putJobWidget(boardId: string, id: string, widget: WidgetSpec): b
   return true;
 }
 
-/** The job couldn't give it a widget that works. */
-export function failJobWidget(boardId: string, id: string, error: string) {
+/** It couldn't be given a widget that works. */
+export function failWidget(boardId: string, id: string, error: string) {
   db.update(boardThings).set({ status: "failed", error: error.slice(0, 300), updatedAt: Date.now() })
     .where(and(eq(boardThings.boardId, boardId), eq(boardThings.id, id), eq(boardThings.removed, 0))).run();
 }

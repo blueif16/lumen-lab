@@ -6,8 +6,8 @@ import { createHash } from "node:crypto";
 import { and, eq, sql } from "drizzle-orm";
 import { customAlphabet } from "nanoid";
 import { z } from "zod";
-import { appendLog, jobDoneLine, jobFailedLine, readLog, repairFailedLine } from "../board/log";
-import { failJobWidget, getBoard, isActive, jobLeases, jobOn, progressOf, putJobWidget, thingOn, type JobRow } from "../board/store";
+import { appendLog, jobDoneLine, jobFailedLine, notMadeLine, readLog, repairFailedLine } from "../board/log";
+import { failWidget, getBoard, isActive, jobLeases, jobOn, progressOf, putWidget, thingOn, type JobRow } from "../board/store";
 import { widgetSpecSchema, type JobProgress, type JobStreamEvent, type WidgetKind, type WidgetSpec } from "../board/types";
 import { boardJobs, db } from "../db";
 import { callModel } from "../fireworks";
@@ -20,6 +20,7 @@ import { JsonStream } from "./json-stream";
 
 // COPY: what the page is told when a job can't be found, has nothing to repair, or broke down.
 export const NO_JOB = "There is no such widget on this board.";
+export const NOT_A_JOB = "This widget was put up as it is, so it can't be rewritten from here.";
 export const NOTHING_TO_REPAIR = "This widget isn't there yet, so there's nothing to fix.";
 export const JOB_FAILED = "Something went wrong while this widget was being made. Ask for it again.";
 
@@ -28,8 +29,13 @@ export const MAX_WRITING = 3;
 /** How often a waiting run looks again, and how often a run tells the others it is still there. Tests shorten these. */
 export const jobTiming = { pollMs: 200, beatMs: 2_000 };
 
-/** What the page asks of a job: write or change it from a brief, or repair it after its frame reported an error. */
-export type JobAsk = { brief: string; error?: undefined } | { error: string; brief?: undefined };
+/**
+ * What the page asks: {brief} writes or changes a job's widget, {error} repairs it after its frame reported the error, and {}
+ * makes what is there: a job's widget from his latest brief (a page that came back after a reload), or a widget he wrote
+ * himself, finished as finishWidget says.
+ */
+export type JobAsk = { brief?: string; error?: string };
+type RunAsk = { brief: string; error?: undefined } | { error: string; brief?: undefined };
 
 /** What the job writes: a widget of its kind, in the shape the board turn's widget item had. */
 export const jobSchema = (kind: WidgetKind) =>
@@ -40,21 +46,26 @@ const newRunner = customAlphabet("0123456789abcdefghijkmnpqrstuvwxyz", 16);
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /**
- * Checks what can be checked before anything is sent, and throws an HttpError: the board and the job must be there, and a
- * repair needs a widget. The function it gives back does the work, emits JobStreamEvents and never rejects. The work is
- * finished and saved also when the page has gone.
+ * The one way the page gets a widget made after its item has landed. Checks what can be checked before anything is sent,
+ * and throws an HttpError: the widget must be on the board, a brief or a repair needs a job's widget, and a repair a widget
+ * to repair. The function it gives back does the work, emits JobStreamEvents and never rejects. The work is finished and
+ * saved also when the page has gone.
  */
 export function startJob(boardId: string, jobId: string, ask: JobAsk): (emit: (e: JobStreamEvent) => void) => Promise<void> {
   getBoard(boardId);
-  const job = jobOn(boardId, jobId);
-  if (!job || !thingOn(boardId, jobId)?.job) throw new HttpError(404, NO_JOB);
-  if (ask.error !== undefined && job.written === null) throw new HttpError(409, NOTHING_TO_REPAIR);
+  const thing = thingOn(boardId, jobId);
+  if (thing?.item.type !== "widget") throw new HttpError(404, NO_JOB);
+  const job = thing.job && jobOn(boardId, jobId);
+  if (!job && (ask.brief !== undefined || ask.error !== undefined)) throw new HttpError(409, NOT_A_JOB);
+  if (job && ask.error !== undefined && job.written === null) throw new HttpError(409, NOTHING_TO_REPAIR);
+  const run: RunAsk = ask.error !== undefined ? { error: ask.error } : { brief: ask.brief ?? job?.brief ?? "" };
   return async (emit) => {
     const safeEmit = (e: JobStreamEvent) => {
       try { emit(e); } catch { /* the page is gone; the work goes on */ }
     };
     try {
-      await new Run(boardId, jobId, ask, safeEmit).go();
+      if (job) await new Run(boardId, jobId, run, safeEmit).go();
+      else await makeOwn(boardId, jobId, safeEmit);
     } catch (e) {
       console.error(`board ${boardId} job ${jobId} failed:`, e);
       safeEmit({ type: "error", message: JOB_FAILED });
@@ -87,6 +98,33 @@ export async function finishWidget(spec: WidgetSpec, ctx: { sessionId: string; b
 /** Called through here, so a test can stand in for a kind that takes time or fails. */
 export const finishing = { widget: finishWidget };
 
+/**
+ * A widget he wrote himself has no thread: making it is finishing it, which for the kinds we have is nothing. It keeps no
+ * state of its own yet, so a page that asks twice gets it made twice.
+ */
+async function makeOwn(boardId: string, id: string, emit: (e: JobStreamEvent) => void) {
+  const board = getBoard(boardId);
+  const thing = thingOn(boardId, id);
+  if (thing?.item.type !== "widget") return;
+  const spec = thing.item.widget;
+  let widget: WidgetSpec;
+  try {
+    widget = await finishing.widget(spec, { sessionId: board.sessionId, boardId }, () =>
+      emit({ type: "progress", id, job: { state: "writing", stage: "drawing", attempts: 1 } }));
+  } catch (e) {
+    const why = oneLine((e as Error).message || String(e), 200);
+    failWidget(boardId, id, why);
+    appendLog(boardId, notMadeLine(id, why));
+    emit({ type: "failed", id, error: why });
+    emit({ type: "done", id });
+    return;
+  }
+  if (widget !== spec && !putWidget(boardId, id, widget)) {
+    emit({ type: "failed", id, error: `${id} is no longer on the board` });
+  } else emit({ type: "widget", id, widget });
+  emit({ type: "done", id });
+}
+
 /** One request's work on a job. */
 class Run {
   private readonly me = newRunner();
@@ -95,7 +133,7 @@ class Run {
   private readonly mine;
   private beat: NodeJS.Timeout | undefined;
 
-  constructor(private boardId: string, private id: string, private ask: JobAsk, private emit: (e: JobStreamEvent) => void) {
+  constructor(private boardId: string, private id: string, private ask: RunAsk, private emit: (e: JobStreamEvent) => void) {
     this.at = and(eq(boardJobs.boardId, boardId), eq(boardJobs.id, id));
     this.mine = and(this.at, eq(boardJobs.runner, this.me));
   }
@@ -211,7 +249,7 @@ class Run {
   private giveUp(error: string, rewrite: string | null): null {
     const line = this.ask.error !== undefined ? repairFailedLine(this.id, this.ask.error, rewrite) : jobFailedLine(this.id, error);
     db.update(boardJobs).set({ state: "failed", stage: null, error, updatedAt: Date.now() }).where(this.at).run();
-    failJobWidget(this.boardId, this.id, this.ask.error !== undefined ? `${this.ask.error} (and again after a rewrite)` : error);
+    failWidget(this.boardId, this.id, this.ask.error !== undefined ? `${this.ask.error} (and again after a rewrite)` : error);
     appendLog(this.boardId, line);
     this.end({ type: "failed", id: this.id, error });
     return null;
@@ -346,7 +384,7 @@ class Run {
       return this.giveUp(`it couldn't be made: ${why}`, why);
     }
     if (!this.set({ state: "ready", stage: null, error: null })) return this.gone();
-    if (!putJobWidget(this.boardId, this.id, widget)) return this.gone();
+    if (!putWidget(this.boardId, this.id, widget)) return this.gone();
     if (this.ask.brief !== undefined) appendLog(this.boardId, jobDoneLine(this.id, widget));
     this.end({ type: "widget", id: this.id, widget });
     return null;

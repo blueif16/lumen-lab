@@ -34,7 +34,7 @@ const store = await import("../../lib/board/store");
 const { readLog } = await import("../../lib/board/log");
 const { db, boardJobs } = await import("../../lib/db");
 const { startTurn, BOARD_SCHEMA } = await import("../../lib/agents/board");
-const { finishing, finishWidget, startJob, jobSchema, jobTiming, NO_JOB, NOTHING_TO_REPAIR } = await import("../../lib/agents/board-job");
+const { finishing, finishWidget, startJob, jobSchema, jobTiming, NO_JOB, NOT_A_JOB, NOTHING_TO_REPAIR } = await import("../../lib/agents/board-job");
 const { boardSystem, getBoardMd } = await import("../../lib/prompts/board");
 const { BOARD_ITEMS } = await import("../../lib/board/types");
 
@@ -47,9 +47,9 @@ async function runTurn(t: BoardTurn) {
   await startTurn(boardId, t, (e) => { types.push(e.type); if (e.type === "item") items.push(e.item); }).finished;
   return { items, types };
 }
-async function runJob(id: string, ask: { brief: string } | { error: string }) {
+async function runJob(id: string, ask: { brief?: string; error?: string }) {
   const seen: JobStreamEvent[] = [];
-  await startJob(boardId, id, ask as { brief: string })((e) => seen.push(e));
+  await startJob(boardId, id, ask)((e) => seen.push(e));
   return seen;
 }
 const briefOf = (id: string) => store.jobOn(boardId, id)!.brief;
@@ -71,12 +71,12 @@ beforeEach(async () => {
 });
 
 describe("the job item", () => {
-  it("is what he writes for a widget now, and widget isn't", () => {
+  it("is his next to the widget he writes himself: which one is the instructions' to say, not the code's", () => {
     expect(BOARD_ITEMS).toContain("job");
-    expect(BOARD_ITEMS).not.toContain("widget");
+    expect(BOARD_ITEMS).toContain("widget");
     const text = JSON.stringify(BOARD_SCHEMA);
     expect(text).toContain('"brief"');
-    expect(text).not.toContain('"widget"');
+    expect(text).toContain('"widget"');
   });
 
   it("reserves its place as a widget that is building, with an empty data until the job writes it", async () => {
@@ -246,6 +246,41 @@ describe("between the check and the page", () => {
     } finally {
       finishing.widget = finishWidget;
     }
+  });
+});
+
+describe("{}: make what is there", () => {
+  it("writes a job's widget from his latest brief, for a page that came back", async () => {
+    fake.script.board = both(() => reply(say("A lab."), job("lab1", "Chunks", "lab", "A slider.")), () => lab());
+    await runTurn(turn("show me"));
+    const seen = await runJob("lab1", {});
+    expect(seen.at(-2)).toMatchObject({ type: "widget" });
+    expect(jobCalls()[0].user.endsWith("The brief: A slider.")).toBe(true);
+    expect(await runJob("lab1", {})).toEqual([{ type: "widget", id: "lab1", widget: JSON.parse(lab()) }, { type: "done", id: "lab1" }]);
+    expect(jobCalls()).toHaveLength(1);
+  });
+
+  it("gives a widget he wrote himself as it is, through the same step a picture will be made in, and no job", async () => {
+    fake.script.board = () => reply(say("A quiz."), { type: "widget", id: "q1", place: next(6, 8), widget: JSON.parse(quiz()) });
+    await runTurn(turn("quiz me"));
+    expect(store.thingOn(boardId, "q1")).not.toHaveProperty("job");
+    expect(await runJob("q1", {})).toEqual([{ type: "widget", id: "q1", widget: JSON.parse(quiz()) }, { type: "done", id: "q1" }]);
+    expect(() => startJob(boardId, "q1", { brief: "Harder." })).toThrow(NOT_A_JOB);
+    expect(() => startJob(boardId, "q1", { error: "x" })).toThrow(NOT_A_JOB);
+
+    finishing.widget = async (spec, ctx, drawing) => { drawing(); return { ...spec, title: "Made" }; };
+    try {
+      const seen = await runJob("q1", {});
+      expect(seen.map((e) => e.type)).toEqual(["progress", "widget", "done"]);
+      expect(store.thingOn(boardId, "q1")!.item).toMatchObject({ widget: { title: "Made" } });
+      finishing.widget = async () => { throw new Error("nothing found"); };
+      expect((await runJob("q1", {})).slice(-2)).toEqual([{ type: "failed", id: "q1", error: "nothing found" }, { type: "done", id: "q1" }]);
+      expect(readLog(boardId)).toMatch(/- q1 couldn't be made: nothing found\n$/);
+      expect(store.thingOn(boardId, "q1")).toMatchObject({ status: "failed", error: "nothing found" });
+    } finally {
+      finishing.widget = finishWidget;
+    }
+    expect(jobCalls()).toHaveLength(0);
   });
 });
 

@@ -87,8 +87,7 @@ describe("a turn", () => {
     expect(rejected).toHaveLength(6);
     expect(rejected[0]).toMatch(/^write f1: text /);
     expect(rejected[1]).toMatch(/^write f2: place /);
-    // Since step 2 a job writes every widget (tests/jobs), so a widget of his own is refused.
-    expect(rejected[2]).toBe(`widget w1: "widget" isn't an item you can write`);
+    expect(rejected[2]).toBe("widget w1: data.broken: no such field");
     expect(rejected[3]).toBe("move nothere: there is no nothere on the board");
     expect(rejected[4]).toBe("save f3: there is no f3 on the board");
     expect(rejected[5]).toBe("save f3: only a widget can be saved");
@@ -97,7 +96,7 @@ describe("a turn", () => {
   });
 
   it("makes a place the page can carry out, and tells him what changed", async () => {
-    fake.script.board = () => reply(say("Here."), write("a", "x", below("ghost")), write("b", "y", cell(10, 2, 6)), job("w", "Cards", "flashcards", "Cards.", next(6, null)), say("Look.", "nothing"));
+    fake.script.board = () => reply(say("Here."), write("a", "x", below("ghost")), write("b", "y", cell(10, 2, 6)), widget("w", "Cards", undefined, next(6, null)), say("Look.", "nothing"));
     const { items } = await run(turn("show me"));
     expect(items[1]).toMatchObject({ place: next(6) });
     expect(items[2]).toMatchObject({ place: cell(10, 2, 3) });
@@ -187,7 +186,7 @@ describe("the prompt", () => {
   });
 
   it("tells him in a short user message what they did, what's selected and what's on the board", async () => {
-    fake.script.board = () => reply(say("One."), write("f1", "the rule"), job("w1", "Cards"));
+    fake.script.board = () => reply(say("One."), write("f1", "the rule"), widget("w1", "Cards"));
     await run(turn("show me"));
     fake.script.board = () => reply(say("Two."));
     await run(turn("why this?", { cut: true }, [
@@ -206,7 +205,7 @@ describe("the prompt", () => {
       "",
       "On the board now:",
       '- f1, text, columns 1–6, rows 1–2: "the rule"',
-      '- w1, flashcards "Cards", next, 6 wide and 8 tall (not placed yet), its job is writing it',
+      '- w1, flashcards "Cards", next, 6 wide and 8 tall (not placed yet), still building',
       "",
       "Speak and write in the language of the student's words, also when the course is in another one.",
     ].join("\n"));
@@ -265,8 +264,11 @@ describe("readItem", () => {
     expect(readItem(say("Here.", "f1"), boardId)).toEqual({ item: say("Here.", "f1"), changed: [] });
     expect(readItem({ type: "dance" }, boardId)).toMatch(/^dance: /);
     expect(readItem("just words", boardId)).toMatch(/^an item: /);
-    const item = readItem(job("w2", "Cards", "quiz", "Two questions.", next(6, null)), boardId) as { item: WrittenItem; changed: string[] };
-    expect(item.item).toMatchObject({ type: "job", kind: "quiz", title: "Cards", place: next(6, 8) });
-    expect(item.changed).toEqual(["w2: a widget needs a height, so it got 8 rows."]);
+    const item = readItem(widget("w2", "Cards"), boardId) as { item: WrittenItem };
+    expect(item.item).toMatchObject({ type: "widget", widget: { kind: "flashcards", title: "Cards" } });
+    // Step 2: a lab he hands to a job; it gets a height like any widget.
+    const asked = readItem(job("w3", "Chunks", "lab", "A slider.", next(6, null)), boardId) as { item: WrittenItem; changed: string[] };
+    expect(asked.item).toMatchObject({ type: "job", kind: "lab", title: "Chunks", place: next(6, 8) });
+    expect(asked.changed).toEqual(["w3: a widget needs a height, so it got 8 rows."]);
   });
 });

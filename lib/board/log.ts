@@ -119,6 +119,9 @@ export const jobDoneLine = (id: string, w: WidgetSpec) => `- ${id} is done: ${on
 /** A job couldn't write a widget that passes the check, in two tries. */
 export const jobFailedLine = (id: string, why: string) => `- The job for ${id} failed: ${oneLine(why, 300)}\n`;
 
+/** A widget he wrote himself couldn't be made (finishWidget, such as a picture that couldn't be found). */
+export const notMadeLine = (id: string, why: string) => `- ${id} couldn't be made: ${oneLine(why, 300)}\n`;
+
 /** The frame reported the job's widget failed, and its one rewrite didn't help. */
 export const repairFailedLine = (id: string, error: string, rewrite: string | null) =>
   `- ${id} failed on the page (${oneLine(error, 200)}), and ${rewrite ? `its rewrite didn't work either: ${oneLine(rewrite, 200)}` : "so did its rewrite"}.\n`;

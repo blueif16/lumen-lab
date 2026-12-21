@@ -161,7 +161,7 @@ export type ItemType = WrittenItem["type"];
  * made. Widgets still exist on the board: a finished job becomes one. `set` and `call` join once widgets have state (lane
  * `interface`).
  */
-export const BOARD_ITEMS: readonly ItemType[] = ["say", "write", "job", "move", "remove", "layout", "return", "save", "focus"];
+export const BOARD_ITEMS: readonly ItemType[] = ["say", "write", "widget", "job", "move", "remove", "layout", "return", "save", "focus"];
 /** The things that stay on the board. */
 export type Thing = Extract<WrittenItem, { type: "write" | "widget" }>;
 
