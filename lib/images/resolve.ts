@@ -56,19 +56,19 @@ export async function resolveImage(spec: WidgetSpec, ctx: ResolveContext, onProg
   // another session's, is made again.
   if (isMade(spec.data)) {
     if (spec.data.source === "web") return spec;
-    const row = findImage(spec.data.asset);
+    const row = await findImage(spec.data.asset);
     if (row?.sessionId === ctx.sessionId && row.status === "ready") return spec;
   }
   const asWritten = Object.fromEntries(Object.entries(spec.data).filter(([k]) => !MADE_FIELDS.has(k)));
   const parsed = imageWrittenSchema.safeParse(asWritten);
   if (!parsed.success) throw new ImageError("bad_spec", parsed.error.issues.map((i) => `data.${i.path.join(".")}: ${i.message}`).join("; "));
-  if (!sessionExists(ctx.sessionId)) throw new ImageError("bad_spec", "No such study session.");
+  if (!(await sessionExists(ctx.sessionId))) throw new ImageError("bad_spec", "No such study session.");
   const written = parsed.data;
   if (written.source === "web") return { ...spec, data: await search(written, onProgress) };
   const key = keyOf(written);
   const flightKey = `${ctx.sessionId}:${key}`;
 
-  let row = sameAsked(ctx.sessionId, key);
+  let row = await sameAsked(ctx.sessionId, key);
   if (row?.status === "ready") return { ...spec, data: madeOf(written, row) };
   const running = inFlight.get(flightKey);
   if (running) return { ...spec, data: madeOf(written, await running) };
@@ -78,9 +78,9 @@ export async function resolveImage(spec: WidgetSpec, ctx: ResolveContext, onProg
       // Started before a restart: pick its task up again if there is one, else give it up and start anew.
       const fresh = imageDeps.now() - row.createdAt < STALE_MS;
       if (row.source === "generated" && row.requestId && fresh) return pickUp(row, written, onProgress);
-      setImage(row.id, { status: "failed", error: "Interrupted before it was done." });
+      await setImage(row.id, { status: "failed", error: "Interrupted before it was done." });
     }
-    row = startImage({
+    row = await startImage({
       sessionId: ctx.sessionId, boardId: ctx.boardId, source: "generated", key, aspect: written.aspect, request: written.prompt, model: IMAGE_MODEL,
     });
     return make(row, written, onProgress);
@@ -115,15 +115,17 @@ async function make(row: ImageRow, w: Generated, onProgress?: (p: ImageProgress)
   const tell = (stage: ImageProgress["stage"]) => onProgress?.({ stage, source: "generated" });
   try {
     tell("generating");
-    const made = await generate({ prompt: w.prompt, ...ASPECTS[w.aspect], reference: row.id }, (requestId) => setImage(row.id, { requestId }));
+    const made = await generate({ prompt: w.prompt, ...ASPECTS[w.aspect], reference: row.id }, (requestId) => {
+      setImage(row.id, { requestId }).catch((e: unknown) => console.error(`[images] ${row.id}: the task's id wasn't saved`, e));
+    });
     tell("saving");
     const saved = await savePicture(row.id, made.bytes);
     const done = { ...saved, status: "ready" as const, ms: imageDeps.now() - t0 };
-    setImage(row.id, done);
+    await setImage(row.id, done);
     return { ...row, ...done };
   } catch (e) {
     const err = e instanceof ImageError ? e : new ImageError("service", `The picture couldn't be made: ${(e as Error).message}`.slice(0, 300));
-    setImage(row.id, { status: "failed", error: err.message, ms: imageDeps.now() - t0 });
+    await setImage(row.id, { status: "failed", error: err.message, ms: imageDeps.now() - t0 });
     throw err;
   }
 }
@@ -136,11 +138,11 @@ async function pickUp(row: ImageRow, w: Generated, onProgress?: (p: ImageProgres
     onProgress?.({ stage: "saving", source: w.source });
     const saved = await savePicture(row.id, bytes);
     const done = { ...saved, status: "ready" as const, ms: imageDeps.now() - row.createdAt };
-    setImage(row.id, done);
+    await setImage(row.id, done);
     return { ...row, ...done };
   } catch (e) {
     const err = e instanceof ImageError ? e : new ImageError("service", (e as Error).message.slice(0, 300));
-    setImage(row.id, { status: "failed", error: err.message });
+    await setImage(row.id, { status: "failed", error: err.message });
     throw err;
   }
 }

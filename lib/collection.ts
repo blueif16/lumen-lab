@@ -23,10 +23,10 @@ export interface CollectionItem {
 }
 
 /** The courses `who` may see (lib/account), newest first; the course they studied last comes first of all. */
-export function collection(who: OwnerId = null): CollectionItem[] {
+export async function collection(who: OwnerId = null): Promise<CollectionItem[]> {
   const courses = listCourses(who);
-  const rows = db.select({ id: slides.id, courseId: slides.courseId, title: slides.title, status: slides.status }).from(slides).orderBy(asc(slides.order)).all();
-  const progress = progressOfAll(courses.map((c) => c.id), who);
+  const rows = await db.select({ id: slides.id, courseId: slides.courseId, title: slides.title, status: slides.status }).from(slides).orderBy(asc(slides.order));
+  const progress = await progressOfAll(courses.map((c) => c.id), who);
   const items = courses.map((c): CollectionItem => ({
     id: c.id, title: c.title, catalog: c.catalog,
     subject: c.catalog ? findEntry(c.catalog)?.subject ?? null : null,

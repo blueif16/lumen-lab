@@ -22,7 +22,7 @@ const pictureOf = (thing: SavedThing) => (thing.type === "widget" && thing.widge
 
 export default async function Library() {
   await connection(); // a person's own library, read on every visit
-  const saved = listSavedThings(await viewerId());
+  const saved = await listSavedThings(await viewerId());
   return (
     <Shell at={null}>
       <main className="paper-ground grain relative">

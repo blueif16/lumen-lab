@@ -12,6 +12,6 @@ export const POST = (req: Request, { params }: { params: Promise<{ id: string }>
   if (!parsed.success) throw new HttpError(400, "This needs {ms}.");
   const { id, sessionId } = getNode((await params).id);
   ownSession(sessionId, askerId(req));
-  db.update(nodes).set({ shownMs: parsed.data.ms }).where(and(eq(nodes.id, id), isNull(nodes.shownMs))).run();
+  await db.update(nodes).set({ shownMs: parsed.data.ms }).where(and(eq(nodes.id, id), isNull(nodes.shownMs)));
   return { ok: true };
 });

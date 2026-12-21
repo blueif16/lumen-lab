@@ -19,7 +19,7 @@ const words = copy.collection;
 export default async function MyCourses() {
   await connection(); // read the database for each visit, not once at build time
   const who = await viewerId();
-  const items = collection(who);
+  const items = await collection(who);
   const added = addedFromCatalog(who);
   const [first, ...rest] = items;
   const feature = first?.progress.at ? first : null;

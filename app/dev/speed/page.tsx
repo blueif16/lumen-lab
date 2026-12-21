@@ -20,7 +20,7 @@ export default async function SpeedPage({ searchParams }: { searchParams: Promis
   const asked = (await searchParams).since;
   const since: Since = typeof asked === "string" && Object.hasOwn(SINCE, asked) ? (asked as Since) : "day";
   // eslint-disable-next-line react-hooks/purity -- a server component that runs once per request
-  const report = speedReport(Math.max(0, Date.now() - SINCE[since]));
+  const report = await speedReport(Math.max(0, Date.now() - SINCE[since]));
   const { slides } = report;
 
   return (

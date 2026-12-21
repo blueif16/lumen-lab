@@ -9,13 +9,13 @@ import { getSaved } from "@/lib/widgets/library";
 import { Alone } from "./Alone";
 
 export async function generateMetadata({ params }: PageProps<"/library/[id]">): Promise<Metadata> {
-  const saved = getSaved((await params).id, await viewerId());
+  const saved = await getSaved((await params).id, await viewerId());
   return { title: saved ? `${saved.title} · ${copy.app.name}` : copy.app.name };
 }
 
 export default async function SavedPage({ params }: PageProps<"/library/[id]">) {
   await connection(); // a person's own library, read on every visit
-  const saved = getSaved((await params).id, await viewerId()); // someone else's is a 404
+  const saved = await getSaved((await params).id, await viewerId()); // someone else's is a 404
   if (!saved) notFound();
   return <Alone id={saved.id} thing={saved.thing} tokens={saved.tokens} />;
 }

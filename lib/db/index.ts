@@ -57,3 +57,11 @@ const sqlite = (g.__learneaseSqlite ??= connect());
 shape(sqlite);
 export const db = drizzle(sqlite, { schema });
 export * from "./schema";
+
+/**
+ * A query's first row, or undefined when there is none: what better-sqlite3's `.get()` gave, on any driver. A select says
+ * `.limit(1)` itself.
+ */
+export async function first<T>(query: PromiseLike<T[]>): Promise<T | undefined> {
+  return (await query)[0];
+}

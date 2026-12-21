@@ -12,7 +12,7 @@ import { findOnWeb } from "../../lib/images/web";
 
 const only = process.argv[2] || "web";
 const sessionId = process.argv[3] || DEV_SESSION;
-ensureDevSession(sessionId);
+await ensureDevSession(sessionId);
 const specs = only === "generated" ? GENERATED : only === "web" ? WEB : [...GENERATED, ...WEB];
 const t0 = Date.now();
 

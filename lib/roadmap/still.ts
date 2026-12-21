@@ -4,7 +4,7 @@ import { eq } from "drizzle-orm";
 import fs from "node:fs";
 import path from "node:path";
 import sharp from "sharp";
-import { DATA_DIR, db, slides } from "../db";
+import { DATA_DIR, db, first, slides } from "../db";
 import { FAKE_ORIGIN, openStage, within } from "../ingest/browser";
 import { warmBrowser } from "../picture";
 import { buildSrcdoc } from "../slide-kit/srcdoc";
@@ -49,7 +49,7 @@ export async function slideStill(id: string): Promise<Buffer | null | "failed"> 
   if (!ID.test(id)) return null;
   const file = fileOf(id);
   if (fs.existsSync(file)) return fs.readFileSync(file);
-  const row = db.select({ html: slides.html, sourceKind: slides.sourceKind }).from(slides).where(eq(slides.id, id)).get();
+  const row = await first(db.select({ html: slides.html, sourceKind: slides.sourceKind }).from(slides).where(eq(slides.id, id)).limit(1));
   if (!row?.html) return null;
   let making = state.making.get(id);
   if (!making) {

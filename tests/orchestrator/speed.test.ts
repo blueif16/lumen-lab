@@ -25,21 +25,21 @@ const call = (id: string, over: Partial<CallRecord>): CallRecord => ({
   reasoningEffort: "none", retries: 0, status: "ok", error: null, ...over,
 });
 
-beforeAll(() => {
-  db.insert(sessions).values({ id: "s", courseId: "c", packVersion: 1, createdAt: 1 }).run();
-  db.insert(events).values([
+beforeAll(async () => {
+  await db.insert(sessions).values({ id: "s", courseId: "c", packVersion: 1, createdAt: 1 });
+  await db.insert(events).values([
     { id: "e1", sessionId: "s", nodeId: "t", ask: ask("why?"), createdAt: 10_000, timings: timings({ routerMs: 800, firstAnswerMs: 1200, firstVisibleMs: 1200 }) },
     { id: "e2", sessionId: "s", nodeId: "t", ask: ask(null, "visual"), createdAt: 20_000, timings: timings({ routerMs: 1, planSource: "preset" }) },
-  ]).run();
-  db.insert(nodes).values([
+  ]);
+  await db.insert(nodes).values([
     { id: "t", sessionId: "s", parentId: null, kind: "trunk", label: "1", order: 1, title: "t", status: "ready" },
     slide("a", "e1", { shownMs: 3000 }), slide("b", "e1", { fallback: true, repairs: 1, shownMs: 4000 }), slide("c", "e2"),
-  ]).run();
-  db.insert(calls).values([
+  ]);
+  await db.insert(calls).values([
     call("plan", { eventId: "e2", role: "router", createdAt: 20_950, totalMs: 900, clientTtftMs: 600 }),
     call("build", { eventId: "e2", role: "slide_builder", nodeKey: "c", createdAt: 22_100, totalMs: 1300, clientTtftMs: 700, promptTokens: 3000, cachedPromptTokens: 0 }),
     call("lost", { eventId: "e1", role: "answer", servedModel: "", status: "error", error: "=cmd(\"x\"), then", totalMs: 9000, clientTtftMs: null, promptTokens: null, cachedPromptTokens: null }),
-  ]).run();
+  ]);
 });
 
 it("takes the middle and the ninth in ten from real values, and skips what wasn't measured", () => {
@@ -55,8 +55,8 @@ it("counts a slide as seen when it's on screen, not when it leaves the server", 
 });
 
 describe("a session", () => {
-  it("lines up the last question's calls from the moment it was asked", () => {
-    const { last, questions } = sessionSpeed("s");
+  it("lines up the last question's calls from the moment it was asked", async () => {
+    const { last, questions } = await sessionSpeed("s");
     expect(questions).toBe(2);
     expect(last).toMatchObject({ preset: "visual", running: false, firstSeen: 1800, slideShown: null });
     expect(last!.bars.map(({ role, slide, start, firstWord, end, cached }) => [role, slide, start, firstWord, end, cached])).toEqual([
@@ -65,26 +65,26 @@ describe("a session", () => {
     ]);
   });
 
-  it("leaves a button's plan out of the planning times, and counts plain slides as not as designed", () => {
-    const s = sessionSpeed("s");
+  it("leaves a button's plan out of the planning times, and counts plain slides as not as designed", async () => {
+    const s = await sessionSpeed("s");
     expect(s.plan).toEqual({ n: 1, p50: 800, p90: 800 });
     expect(s.slides).toEqual({ n: 3, good: 2, repaired: 1 });
     expect(s.slideShown).toEqual({ n: 2, p50: 3000, p90: 4000 });
   });
 
-  it("has nothing to show before the first question", () => {
-    expect(sessionSpeed("nobody")).toMatchObject({ questions: 0, last: null });
+  it("has nothing to show before the first question", async () => {
+    expect(await sessionSpeed("nobody")).toMatchObject({ questions: 0, last: null });
   });
 });
 
-it("adds the calls up by step and by model, weighs the cache by tokens, and keeps failures out of the times", () => {
-  const all = speedReport();
+it("adds the calls up by step and by model, weighs the cache by tokens, and keeps failures out of the times", async () => {
+  const all = await speedReport();
   expect(all.byRole.map((g) => [g.name, g.calls, g.failed])).toEqual([["router", 1, 0], ["answer", 1, 1], ["slide_builder", 1, 0]]);
   expect(all.byRole[1].total).toEqual({ n: 0, p50: null, p90: null });
   expect(all.byModel).toHaveLength(1);
   expect(all.byModel[0]).toMatchObject({ name: "m", calls: 2, cached: 900 / 4000 });
-  expect(speedReport(15_000).questions).toBe(1);
-  expect(speedReport(99_000)).toMatchObject({ questions: 0, byRole: [], byModel: [] });
+  expect((await speedReport(15_000)).questions).toBe(1);
+  expect(await speedReport(99_000)).toMatchObject({ questions: 0, byRole: [], byModel: [] });
 });
 
 it("writes down when a slide was shown once, and refuses nonsense", async () => {
@@ -94,7 +94,7 @@ it("writes down when a slide was shown once, and refuses nonsense", async () => 
   expect((await tell("nope", { ms: 5 })).status).toBe(404);
   expect((await tell("c", { ms: 2200 })).status).toBe(200);
   await tell("c", { ms: 99_000 });
-  expect(sessionSpeed("s").last).toMatchObject({ slideShown: 2200, firstSeen: 2200 });
+  expect((await sessionSpeed("s")).last).toMatchObject({ slideShown: 2200, firstSeen: 2200 });
 });
 
 it("exports a table a spreadsheet can open without running anything in it", async () => {

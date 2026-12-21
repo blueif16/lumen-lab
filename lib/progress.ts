@@ -69,16 +69,16 @@ export function progressFrom(input: ProgressInput): CourseProgress {
 
 /** Progress for each of these courses, read in a few queries. */
 /** Only `who`'s own study sessions count (and the install's own, from before accounts: lib/account). */
-export function progressOfAll(courseIds: string[], who: OwnerId = null): Record<string, CourseProgress> {
+export async function progressOfAll(courseIds: string[], who: OwnerId = null): Promise<Record<string, CourseProgress>> {
   if (!courseIds.length) return {};
-  const allSlides = db.select({ id: slides.id, courseId: slides.courseId, order: slides.order }).from(slides).where(inArray(slides.courseId, courseIds)).all();
-  const allSessions = db.select({ id: sessions.id, courseId: sessions.courseId, createdAt: sessions.createdAt }).from(sessions).where(and(inArray(sessions.courseId, courseIds), visibleTo(sessions.ownerId, who))).all();
+  const allSlides = await db.select({ id: slides.id, courseId: slides.courseId, order: slides.order }).from(slides).where(inArray(slides.courseId, courseIds));
+  const allSessions = await db.select({ id: sessions.id, courseId: sessions.courseId, createdAt: sessions.createdAt }).from(sessions).where(and(inArray(sessions.courseId, courseIds), visibleTo(sessions.ownerId, who)));
   const sessionIds = allSessions.map((s) => s.id);
   const allNodes = sessionIds.length
-    ? db.select({ id: nodes.id, sessionId: nodes.sessionId, parentId: nodes.parentId, kind: nodes.kind, slideId: nodes.slideId }).from(nodes).where(inArray(nodes.sessionId, sessionIds)).all()
+    ? await db.select({ id: nodes.id, sessionId: nodes.sessionId, parentId: nodes.parentId, kind: nodes.kind, slideId: nodes.slideId }).from(nodes).where(inArray(nodes.sessionId, sessionIds))
     : [];
-  const allPlaces = sessionIds.length ? db.select({ sessionId: places.sessionId, nodeId: places.nodeId, done: places.done }).from(places).where(inArray(places.sessionId, sessionIds)).all() : [];
-  const allTrail = sessionIds.length ? db.select({ id: trail.id, sessionId: trail.sessionId, nodeId: trail.nodeId, event: trail.event }).from(trail).where(inArray(trail.sessionId, sessionIds)).all() : [];
+  const allPlaces = sessionIds.length ? await db.select({ sessionId: places.sessionId, nodeId: places.nodeId, done: places.done }).from(places).where(inArray(places.sessionId, sessionIds)) : [];
+  const allTrail = sessionIds.length ? await db.select({ id: trail.id, sessionId: trail.sessionId, nodeId: trail.nodeId, event: trail.event }).from(trail).where(inArray(trail.sessionId, sessionIds)) : [];
   const out: Record<string, CourseProgress> = {};
   for (const courseId of courseIds) {
     const mine = new Set(allSessions.filter((s) => s.courseId === courseId).map((s) => s.id));
@@ -93,4 +93,4 @@ export function progressOfAll(courseIds: string[], who: OwnerId = null): Record<
   return out;
 }
 
-export const progressOf = (courseId: string, who: OwnerId = null): CourseProgress => progressOfAll([courseId], who)[courseId] ?? NONE;
+export const progressOf = async (courseId: string, who: OwnerId = null): Promise<CourseProgress> => (await progressOfAll([courseId], who))[courseId] ?? NONE;

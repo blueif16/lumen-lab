@@ -18,7 +18,7 @@ const words = copy.collection;
 export default async function Main() {
   await connection(); // your courses are read for each visit
   const who = await viewerId();
-  const items = collection(who);
+  const items = await collection(who);
   const added = addedFromCatalog(who);
   const feature = items[0]?.progress.at ? items[0] : null;
   const recent = (feature ? items.slice(1) : items).slice(0, 3);

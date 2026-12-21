@@ -186,14 +186,14 @@ export function rank(query: string, docs: Doc[]): SearchResult {
 
 /* ---------- what there is to find ---------- */
 
-function gather(): Doc[] {
-  const rows = db.select().from(courses).all();
+async function gather(): Promise<Doc[]> {
+  const rows = await db.select().from(courses);
   const titles = new Map<string, string[]>();
-  for (const s of db.select({ courseId: slides.courseId, title: slides.title }).from(slides).orderBy(asc(slides.order)).all())
+  for (const s of await db.select({ courseId: slides.courseId, title: slides.title }).from(slides).orderBy(asc(slides.order)))
     titles.set(s.courseId, [...(titles.get(s.courseId) ?? []), s.title]);
-  const mapped = new Map(db.select().from(maps).all().map((m) => [m.courseId, m]));
+  const mapped = new Map((await db.select().from(maps)).map((m) => [m.courseId, m]));
   const units = new Map<string, (typeof mapUnits.$inferSelect)[]>();
-  for (const u of db.select().from(mapUnits).orderBy(asc(mapUnits.n)).all()) units.set(u.courseId, [...(units.get(u.courseId) ?? []), u]);
+  for (const u of await db.select().from(mapUnits).orderBy(asc(mapUnits.n))) units.set(u.courseId, [...(units.get(u.courseId) ?? []), u]);
   const plan = (courseId: string) => (units.get(courseId) ?? []).flatMap((u) => [u.title, ...u.sections.map((s) => s.title)]);
   const added = new Map(rows.filter((r) => r.catalog).map((r) => [r.catalog!, r.id]));
 
@@ -224,7 +224,7 @@ const KEEP_MS = 3_000;
 let cached: { at: number; docs: Doc[] } | null = null;
 
 /** Among the catalog and the courses `who` may see: their own, and everyone's (lib/account, canSee). */
-export function search(query: string, who: OwnerId = null): SearchResult {
-  if (!cached || Date.now() - cached.at > KEEP_MS) cached = { at: Date.now(), docs: gather() };
+export async function search(query: string, who: OwnerId = null): Promise<SearchResult> {
+  if (!cached || Date.now() - cached.at > KEEP_MS) cached = { at: Date.now(), docs: await gather() };
   return rank(query, cached.docs.filter((d) => canSee(d.owner, who)));
 }

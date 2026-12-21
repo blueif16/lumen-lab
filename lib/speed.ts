@@ -1,7 +1,7 @@
 // How fast it was, from what the app writes down about every question and every model call. The overlay, the speed page and
 // the benchmark all read their numbers here, so they can't disagree.
 import { and, asc, desc, eq, gte, isNotNull } from "drizzle-orm";
-import { calls, db, events, nodes } from "./db";
+import { calls, db, events, first, nodes } from "./db";
 import type { CallRole, EventTimings, Preset } from "./types";
 
 export interface Spread {
@@ -37,13 +37,13 @@ export function firstSeen(t: EventTimings, slides: Pick<NodeRow, "shownMs">[]): 
 
 interface Asked { event: EventRow & { timings: EventTimings }; slides: NodeRow[] }
 
-function finished(where: ReturnType<typeof eq>): Asked[] {
-  const rows = db.select().from(events).where(and(where, isNotNull(events.timings))).orderBy(asc(events.createdAt)).all();
+async function finished(where: ReturnType<typeof eq>): Promise<Asked[]> {
+  const rows = await db.select().from(events).where(and(where, isNotNull(events.timings))).orderBy(asc(events.createdAt));
   const bySession = new Map<string, NodeRow[]>();
-  const slidesOf = (e: EventRow) => {
-    if (!bySession.has(e.sessionId)) bySession.set(e.sessionId, db.select().from(nodes).where(and(eq(nodes.sessionId, e.sessionId), isNotNull(nodes.eventId))).all());
-    return bySession.get(e.sessionId)!.filter((n) => n.eventId === e.id && n.status !== "pending");
-  };
+  for (const sessionId of new Set(rows.map((e) => e.sessionId))) {
+    bySession.set(sessionId, await db.select().from(nodes).where(and(eq(nodes.sessionId, sessionId), isNotNull(nodes.eventId))));
+  }
+  const slidesOf = (e: EventRow) => bySession.get(e.sessionId)!.filter((n) => n.eventId === e.id && n.status !== "pending");
   return rows.map((e) => ({ event: e as Asked["event"], slides: slidesOf(e) }));
 }
 
@@ -111,16 +111,16 @@ function bar(c: CallRow, askedAt: number): CallBar {
   };
 }
 
-export function sessionSpeed(sessionId: string): SessionSpeed {
-  const asked = finished(eq(events.sessionId, sessionId));
-  const last = db.select().from(events).where(eq(events.sessionId, sessionId)).orderBy(desc(events.createdAt)).limit(1).get();
+export async function sessionSpeed(sessionId: string): Promise<SessionSpeed> {
+  const asked = await finished(eq(events.sessionId, sessionId));
+  const last = await first(db.select().from(events).where(eq(events.sessionId, sessionId)).orderBy(desc(events.createdAt)).limit(1));
   const own = asked.find((a) => a.event.id === last?.id);
   const shown = own?.slides.flatMap((s) => s.shownMs ?? []) ?? [];
   return {
     ...questionSpeed(asked), questions: asked.length,
     last: last ? {
       question: last.ask.question, preset: last.ask.preset, running: !own,
-      bars: db.select().from(calls).where(eq(calls.eventId, last.id)).all().map((c) => bar(c, last.createdAt)).sort((a, b) => a.start - b.start),
+      bars: (await db.select().from(calls).where(eq(calls.eventId, last.id))).map((c) => bar(c, last.createdAt)).sort((a, b) => a.start - b.start),
       firstSeen: own ? firstSeen(own.event.timings, own.slides) : null,
       slideShown: shown.length ? Math.max(...shown) : null,
     } : null,
@@ -157,9 +157,9 @@ function group(name: string, rows: CallRow[]): CallGroup {
 
 export interface SpeedReport extends QuestionSpeed { questions: number; byRole: (CallGroup & { name: CallRole })[]; byModel: CallGroup[] }
 
-export function speedReport(since = 0): SpeedReport {
-  const asked = finished(gte(events.createdAt, since));
-  const rows = db.select().from(calls).where(gte(calls.createdAt, since)).all();
+export async function speedReport(since = 0): Promise<SpeedReport> {
+  const asked = await finished(gte(events.createdAt, since));
+  const rows = await db.select().from(calls).where(gte(calls.createdAt, since));
   const models = [...new Set(rows.map((c) => c.servedModel))].filter(Boolean); // a call that never got through has no model
   return {
     ...questionSpeed(asked), questions: asked.length,

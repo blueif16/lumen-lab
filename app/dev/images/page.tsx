@@ -33,9 +33,9 @@ async function Made({ spec, place }: { spec: WidgetSpec; place: { w: number; h: 
  * again for a generated picture the session has is free, so after the first load (or tests/images/real-run.ts) that costs
  * nothing. Not in production: a page anyone can open must not spend credits.
  */
-export default function ImagesPage() {
+export default async function ImagesPage() {
   if (process.env.NODE_ENV === "production") return <main className="p-8">Only on a dev server.</main>;
-  ensureDevSession();
+  await ensureDevSession();
   return (
     <main className="min-h-screen bg-[#f4f3ee] p-6">
       <h1 className="mb-1 text-xl font-semibold">Pictures on the board</h1>

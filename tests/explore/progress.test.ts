@@ -69,23 +69,23 @@ describe("progressFrom", () => {
 });
 
 describe("progressOf", () => {
-  it("reads the database", () => {
-    db.insert(courses).values([{ id: "c1", title: "One", createdAt: 1 }, { id: "c2", title: "Two", createdAt: 2 }]).run();
-    db.insert(slides).values([
+  it("reads the database", async () => {
+    await db.insert(courses).values([{ id: "c1", title: "One", createdAt: 1 }, { id: "c2", title: "Two", createdAt: 2 }]);
+    await db.insert(slides).values([
       { id: "x1", courseId: "c1", order: 1, sourceKind: "html", srcPath: "a", status: "ready" },
       { id: "x2", courseId: "c1", order: 2, sourceKind: "html", srcPath: "a", status: "ready" },
       { id: "y1", courseId: "c2", order: 1, sourceKind: "html", srcPath: "b", status: "ready" },
-    ]).run();
-    db.insert(sessions).values({ id: "se", courseId: "c1", packVersion: 1, createdAt: 10 }).run();
-    db.insert(nodes).values([
+    ]);
+    await db.insert(sessions).values({ id: "se", courseId: "c1", packVersion: 1, createdAt: 10 });
+    await db.insert(nodes).values([
       { id: "n1", sessionId: "se", kind: "trunk", slideId: "x1", label: "1", order: 1, title: "A", status: "ready" },
       { id: "n2", sessionId: "se", kind: "trunk", slideId: "x2", label: "2", order: 2, title: "B", status: "ready" },
-    ]).run();
-    db.insert(places).values({ sessionId: "se", nodeId: "n1", lessonId: "l1", stepId: "s9", done: true }).run();
-    db.insert(trail).values({ sessionId: "se", nodeId: "n2", event: { type: "step", nodeId: "n2", lessonId: "l2", stepId: "s1", at: 1234, by: "next", target: null } }).run();
+    ]);
+    await db.insert(places).values({ sessionId: "se", nodeId: "n1", lessonId: "l1", stepId: "s9", done: true });
+    await db.insert(trail).values({ sessionId: "se", nodeId: "n2", event: { type: "step", nodeId: "n2", lessonId: "l2", stepId: "s1", at: 1234, by: "next", target: null } });
 
-    expect(progressOf("c1")).toEqual({ total: 2, done: ["x1"], started: ["x2"], at: { slideId: "x2", sessionId: "se" }, lastAt: 1234 });
-    expect(progressOfAll(["c1", "c2"]).c2).toEqual({ total: 1, done: [], started: [], at: null, lastAt: null });
-    expect(progressOfAll([])).toEqual({});
+    expect(await progressOf("c1")).toEqual({ total: 2, done: ["x1"], started: ["x2"], at: { slideId: "x2", sessionId: "se" }, lastAt: 1234 });
+    expect((await progressOfAll(["c1", "c2"])).c2).toEqual({ total: 1, done: [], started: [], at: null, lastAt: null });
+    expect(await progressOfAll([])).toEqual({});
   });
 });

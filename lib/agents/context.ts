@@ -7,6 +7,21 @@ export interface AgentContext {
   gate: <T>(run: () => Promise<T>) => Promise<T>;
 }
 
+/**
+ * Runs what it's given one after the other, in the order it was given: what a model's stream saves, item by item, from
+ * callbacks that can't wait themselves. `done` settles when all of it has run, and rejects with the first error; nothing
+ * given after an error runs.
+ */
+export function inOrder() {
+  let last: Promise<void> = Promise.resolve();
+  return {
+    add(work: () => unknown) {
+      last = last.then(async () => void (await work()));
+    },
+    done: () => last,
+  };
+}
+
 /** At most `limit` run at once; the rest wait in order. `peak` is the most that ever ran together. */
 export function makeGate(limit: number) {
   let running = 0;

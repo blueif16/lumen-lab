@@ -101,9 +101,10 @@ async function attemptCall(opts: CallOptions, retries: number, onEmit: () => voi
       outputTps: completionTokens && ttft !== null && totalMs > ttft ? completionTokens / ((totalMs - ttft) / 1000) : null,
       reasoningEffort: EFFORT, retries, status, error,
     };
-    setImmediate(() => {
-      try { db.insert(calls).values(record).run(); } catch (e) { console.error("telemetry write failed", e); }
-    });
+    const save = async () => {
+      try { await db.insert(calls).values(record); } catch (e) { console.error("telemetry write failed", e); }
+    };
+    setImmediate(() => void save());
     return record;
   };
 

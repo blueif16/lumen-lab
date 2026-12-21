@@ -175,7 +175,7 @@ const percent = (share: number | null) => (share === null ? "–" : `${Math.roun
 const cell = (s: string) => s.replaceAll("|", "\\|");
 const table = (head: string[], rows: string[][]) => [head, head.map(() => "---"), ...rows].map((r) => `| ${r.map(cell).join(" | ")} |`).join("\n");
 
-const report = speedReport(startedAt);
+const report = await speedReport(startedAt);
 const all = results.flat();
 const flawed = all.flatMap((r) => r.shown.flatMap((s) => (s.issues.length ? [`- ${r.what}: ${s.issues.map((i) => i.message).join(" ")}`] : [])));
 const target = (name: string, s: Spread, limit: number) => [name, sec(s.p50), sec(s.p90), `under ${limit / 1000} s`, s.p50 === null ? "–" : s.p50 < limit ? "yes" : "no", String(s.n)];

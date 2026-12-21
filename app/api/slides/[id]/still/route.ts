@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import { askerId } from "@/lib/account";
 import { copy } from "@/lib/copy";
-import { db, slides } from "@/lib/db";
+import { db, first, slides } from "@/lib/db";
 import { courseOpenTo } from "@/lib/ingest/courses";
 import { slideStill } from "@/lib/roadmap/still";
 import type { ApiError } from "@/lib/types";
@@ -10,7 +10,7 @@ import type { ApiError } from "@/lib/types";
 export async function GET(request: Request, { params }: RouteContext<"/api/slides/[id]/still">) {
   const { id } = await params;
   // Only for someone who may open the slide's course.
-  const course = db.select({ courseId: slides.courseId }).from(slides).where(eq(slides.id, id)).get()?.courseId;
+  const course = (await first(db.select({ courseId: slides.courseId }).from(slides).where(eq(slides.id, id)).limit(1)))?.courseId;
   const still = course && courseOpenTo(course, askerId(request)) ? await slideStill(id) : null;
   if (still === null) return Response.json({ error: copy.maps.error.noSlide } satisfies ApiError, { status: 404, headers: { "cache-control": "no-store" } });
   if (still === "failed") return Response.json({ error: copy.error.unexpected } satisfies ApiError, { status: 503, headers: { "cache-control": "no-store" } });

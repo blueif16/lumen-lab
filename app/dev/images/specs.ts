@@ -8,9 +8,9 @@ export const DEV_SESSION = "s_dev_images";
 export const DEV_BOARD = "b_dev_images";
 
 /** The dev session the pictures belong to: the install's own (no owner), so the dev page can show them to anyone. */
-export function ensureDevSession(id = DEV_SESSION) {
-  db.insert(sessions).values({ id, courseId: "dev-images", packVersion: 0, createdAt: Date.now(), ownerId: null })
-    .onConflictDoNothing().run();
+export async function ensureDevSession(id = DEV_SESSION) {
+  await db.insert(sessions).values({ id, courseId: "dev-images", packVersion: 0, createdAt: Date.now(), ownerId: null })
+    .onConflictDoNothing();
 }
 
 const image = (title: string, data: Record<string, unknown>): WidgetSpec => ({ kind: "image", title, data });

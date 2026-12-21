@@ -5,7 +5,7 @@ import { and, desc, eq, sql } from "drizzle-orm";
 import { customAlphabet } from "nanoid";
 import type { WidgetSpec } from "../board/types";
 import { canSee, type OwnerId } from "../account/owner";
-import { boards, db, library, sessions } from "../db";
+import { boards, db, first, library, sessions } from "../db";
 import { getPack } from "../ingest/pack";
 import { DEFAULT_TOKENS, type StyleTokens } from "../types";
 import { checkWidget } from "./index";
@@ -57,9 +57,9 @@ function thingOf(row: Row): SavedThing {
 /* ---------- saving ---------- */
 
 /** Whether `who` can see this board: it is in a session of theirs, or of the install. */
-function boardOf(boardId: string, who: OwnerId) {
-  const board = db.select({ id: boards.id, sessionId: boards.sessionId }).from(boards).where(eq(boards.id, boardId)).get();
-  const session = board && db.select({ ownerId: sessions.ownerId }).from(sessions).where(eq(sessions.id, board.sessionId)).get();
+async function boardOf(boardId: string, who: OwnerId) {
+  const board = await first(db.select({ id: boards.id, sessionId: boards.sessionId }).from(boards).where(eq(boards.id, boardId)).limit(1));
+  const session = board && await first(db.select({ ownerId: sessions.ownerId }).from(sessions).where(eq(sessions.id, board.sessionId)).limit(1));
   return board && session && canSee(session.ownerId, who) ? board : null;
 }
 
@@ -82,22 +82,22 @@ function check(input: { thing?: unknown; widget?: unknown }): SavedThing {
  * Saving the same thing from the same place on the same board twice gives back the first one, so a second click doesn't
  * make a copy; a thing that changed since (its words, its widget or its type size) is saved anew.
  */
-export function saveThing(input: { thing?: unknown; widget?: unknown; boardId?: string | null; thingId?: string | null }, who: OwnerId): { id: string } {
+export async function saveThing(input: { thing?: unknown; widget?: unknown; boardId?: string | null; thingId?: string | null }, who: OwnerId): Promise<{ id: string }> {
   if (!who) throw new LibraryError(401, "Saving needs to know who you are, and this request came without the cookie.");
   const thing = check(input);
   const boardId = input.boardId ?? null;
   const thingId = input.thingId ?? null;
-  if (boardId && !boardOf(boardId, who)) throw new LibraryError(404, "That board doesn't exist.");
+  if (boardId && !(await boardOf(boardId, who))) throw new LibraryError(404, "That board doesn't exist.");
 
   const same = JSON.stringify(thing);
   const earlier = boardId && thingId
-    ? db.select().from(library).where(and(eq(library.ownerId, who), eq(library.boardId, boardId), eq(library.thingId, thingId))).all()
+    ? (await db.select().from(library).where(and(eq(library.ownerId, who), eq(library.boardId, boardId), eq(library.thingId, thingId))))
       .find((row) => JSON.stringify(canonical(thingOf(row))) === same)
     : undefined;
   if (earlier) return { id: earlier.id };
 
   const id = newLibraryId();
-  db.insert(library).values({ id, ownerId: who, title: titleOf(thing), boardId, thingId, createdAt: Date.now(), ...columnsOf(thing) }).run();
+  await db.insert(library).values({ id, ownerId: who, title: titleOf(thing), boardId, thingId, createdAt: Date.now(), ...columnsOf(thing) });
   return { id };
 }
 
@@ -105,32 +105,32 @@ export function saveThing(input: { thing?: unknown; widget?: unknown; boardId?: 
 
 const rowsOf = (who: string) =>
   // Two saves can share a millisecond; the later row still comes first.
-  db.select().from(library).where(eq(library.ownerId, who)).orderBy(desc(library.createdAt), desc(sql`rowid`)).all();
+  db.select().from(library).where(eq(library.ownerId, who)).orderBy(desc(library.createdAt), desc(sql`rowid`));
 
 const itemOf = (row: Row, thing = thingOf(row)): SavedItem => ({
   id: row.id, kind: kindOf(thing), title: row.title, boardId: row.boardId, thingId: row.thingId, createdAt: row.createdAt,
 });
 
 /** Everything `who` has saved, newest first. Someone without the cookie has nothing saved. */
-export const listSaved = (who: OwnerId): SavedItem[] => (who ? rowsOf(who).map((row) => itemOf(row)) : []);
+export const listSaved = async (who: OwnerId): Promise<SavedItem[]> => (who ? (await rowsOf(who)).map((row) => itemOf(row)) : []);
 
 /** The same with the things themselves, for the list page, which shows each one. */
-export const listSavedThings = (who: OwnerId): (SavedItem & { thing: SavedThing })[] =>
-  who ? rowsOf(who).map((row) => { const thing = thingOf(row); return { ...itemOf(row, thing), thing }; }) : [];
+export const listSavedThings = async (who: OwnerId): Promise<(SavedItem & { thing: SavedThing })[]> =>
+  who ? (await rowsOf(who)).map((row) => { const thing = thingOf(row); return { ...itemOf(row, thing), thing }; }) : [];
 
 /** The course look a board was made in; the app's own when the board, its session or its course is gone. */
-export function tokensOf(boardId: string | null): StyleTokens {
-  const board = boardId ? db.select({ sessionId: boards.sessionId }).from(boards).where(eq(boards.id, boardId)).get() : undefined;
-  const session = board && db.select({ courseId: sessions.courseId, packVersion: sessions.packVersion }).from(sessions)
-    .where(eq(sessions.id, board.sessionId)).get();
+export async function tokensOf(boardId: string | null): Promise<StyleTokens> {
+  const board = boardId ? await first(db.select({ sessionId: boards.sessionId }).from(boards).where(eq(boards.id, boardId)).limit(1)) : undefined;
+  const session = board && await first(db.select({ courseId: sessions.courseId, packVersion: sessions.packVersion }).from(sessions)
+    .where(eq(sessions.id, board.sessionId)).limit(1));
   return (session && getPack(session.courseId, session.packVersion)?.json.style) ?? DEFAULT_TOKENS;
 }
 
 /** One saved thing, if it is `who`'s. Someone else's is as good as missing. */
-export function getSaved(id: string, who: OwnerId): SavedOne | null {
+export async function getSaved(id: string, who: OwnerId): Promise<SavedOne | null> {
   if (!who) return null;
-  const row = db.select().from(library).where(and(eq(library.id, id), eq(library.ownerId, who))).get();
+  const row = await first(db.select().from(library).where(and(eq(library.id, id), eq(library.ownerId, who))).limit(1));
   if (!row) return null;
   const thing = thingOf(row);
-  return { ...itemOf(row, thing), thing, tokens: tokensOf(row.boardId) };
+  return { ...itemOf(row, thing), thing, tokens: await tokensOf(row.boardId) };
 }
