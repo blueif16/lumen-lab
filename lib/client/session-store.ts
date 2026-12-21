@@ -534,8 +534,11 @@ function step(s: SessionState, a: Action, now: number): SessionState {
     }
     case "drawn":
       return askAboutDrawing(s, true);
-    case "draft":
-      return { ...s, draft: { ...s.draft, [a.where]: a.text } };
+    case "draft": {
+      const drafted = { ...s, draft: { ...s.draft, [a.where]: a.text } };
+      // In Play he stops talking at the first letter they type.
+      return s.loop.play && !s.loop.paused && a.text !== s.draft[a.where] ? teach(drafted, { type: "touched", onSlide: false }, now) : drafted;
+    }
     case "panel": {
       const field = `${a.panel}Open` as const;
       if (s[field] === a.open) return s;

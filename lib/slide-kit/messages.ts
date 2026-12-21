@@ -17,6 +17,8 @@ export type FrameMessage =
   | { type: "play"; play: Play }
   /** The student took hold of one of the slide's own controls. */
   | { type: "touch" }
+  /** A pointer went down anywhere else on the slide: a tap, a box or a selection is beginning. */
+  | { type: "down" }
   | { type: "key"; key: string; /** It's being held down. */ repeat?: true; /** It has come up. */ up?: true }
   | { type: "report"; report: FrameReport }
   | { type: "snapshot"; id: string; snapshot: FrameSnapshot };
@@ -83,6 +85,8 @@ export function parseFrameMessage(data: unknown, token: string): FrameMessage | 
     }
     case "touch":
       return { type: "touch" };
+    case "down":
+      return { type: "down" };
     case "key":
       return typeof data.key === "string" && data.key.length > 0 && data.key.length <= 20 ? { type: "key", key: data.key, ...(data.repeat === true && { repeat: true }), ...(data.up === true && { up: true }) } : null;
     case "report": {

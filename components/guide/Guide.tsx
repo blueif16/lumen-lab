@@ -9,14 +9,17 @@ import { isWorking } from "@/components/deck/PlanStatus";
 import { cx, Icon, Question } from "@/components/deck/ui";
 import { copy } from "@/lib/copy";
 import { isGame } from "@/lib/formats";
+import { useSpeech, type Speech } from "@/lib/client/speech";
 import type { Talk } from "@/lib/client/talk";
 import { useStore, WHOLE_SLIDE, type Exchange, type News, type NewsLine, type Pager, type SessionStore } from "@/lib/client/session-store";
-import { aimOf, currentStep, findTarget, isAsking, replyTo, standing, stepsAt, streamOf, trackOf, upcoming, type Aim, type LoopState } from "@/lib/lesson/loop";
+import { aimOf, currentStep, findTarget, isAsking, isCountingDown, lineKey, lineNow, playClock, replyTo, voiceNow, standing, stepsAt, streamOf, trackOf, upcoming, type Aim, type LoopState } from "@/lib/lesson/loop";
+import { sentenceStart, tokensOf } from "@/lib/lesson/timing";
 import type { BBox, Face, FrameSelection, FrameTarget, Preset, TreeNode } from "@/lib/types";
 import { Act } from "./Act";
 import { Arrows, AroundButtons, AroundStrip, useNear, useNoHover } from "./Around";
 import type { AroundContext } from "./around";
 import { AskBox } from "./AskBox";
+import { Caption, Countdown } from "./Caption";
 import { useCarry } from "./carry";
 import { useDoing } from "./doing";
 import "./guide.css";
@@ -50,6 +53,9 @@ interface Props {
   nodes: TreeNode[];
   talk: Exchange[];
   voice: Talk;
+  /** His voice in Play, and the button that pauses him or lets him go on. */
+  speech: Speech;
+  onPlay: () => void;
   /** What has happened that the student should hear about. */
   lines: NewsLine[];
   /** A card of the student's lies over the slide. The companion stays where it is and says nothing. */
@@ -78,7 +84,7 @@ function aimNow(loop: LoopState): Aim {
 /** What the student pointed at themselves. It stands beside that, and their own mark shows what it is. */
 const aimAt = (bbox: BBox): Aim => ({ move: "point", at: { n: -1, kind: "box", text: "", bbox }, to: null });
 
-export function Guide({ store, stage, node, nodes, talk, voice, lines, covered, drawing, home, onNews, onBox, onAsk, onOver }: Props) {
+export function Guide({ store, stage, node, nodes, talk, voice, speech, onPlay, lines, covered, drawing, home, onNews, onBox, onAsk, onOver }: Props) {
   // A panel opened over the stage moves him and his bubble out from under it (openPanels).
   const panelsOpen = useStore(store, (s) => `${s.settingsOpen} ${s.treeOpen}`);
   const loop = useStore(store, (s) => s.loop);
@@ -221,6 +227,20 @@ export function Guide({ store, stage, node, nodes, talk, voice, lines, covered, 
   const pageTo = pages.ends[pages.at] ?? parts.length;
   const page = says && pages.ends.length > 1 ? says.slice(parts[pageFrom][0], parts[pageTo - 1][1]).trim() : says;
   const morePages = pages.at < pages.ends.length - 1;
+  /* in Play: his words as he says them, and the pages turn with his voice */
+  const sayKey = step && loop.play ? lineKey({ nodeId: node.id, stepId: step.id, part: "say" }) : null;
+  const sayVoiced = sayKey ? loop.voiced[sayKey] : undefined;
+  // The first word of each page, counted in the whole step.
+  const pageWords = useMemo(() => (says ? pages.ends.map((_, i) => (i ? tokensOf(says.slice(0, parts[pages.ends[i - 1]][0])).length : 0)) : []), [says, parts, pages.ends]);
+  // Only while he's saying it: when he's stopped, the pages are theirs to turn.
+  const wanted = voiceNow(loop);
+  const following = !!sayKey && !!wanted && lineKey(wanted.line) === sayKey;
+  const spokenWord = useSpeech(speech, (v) => (following && v.key === sayKey ? v.word : null));
+  const pageOf = (word: number) => Math.max(0, pageWords.findLastIndex((first) => first <= word));
+  // Where he goes on after a cut is the start of its sentence, so that page shows while he waits and while he starts again.
+  const followed = spokenWord === null ? null : Math.max(spokenWord, typeof sayVoiced === "number" && says ? sentenceStart(says, sayVoiced) : 0);
+  const voicePage = followed === null || !says || pages.ends.length < 2 ? null : Math.min(pageOf(followed), pages.ends.length - 1);
+  if (voicePage !== null && voicePage !== pages.at && paging?.key === pageKey) setPaging({ ...pages, at: voicePage });
   useLayoutEffect(() => {
     const box = card.current, el = region.current;
     if (!box || !el || !says || paging?.key === pageKey) return;
@@ -229,9 +249,11 @@ export function Guide({ store, stage, node, nodes, talk, voice, lines, covered, 
   // Every way of going on or back turns the page first: the arrows, the keys, a click on the words, and their voice.
   const turn = useRef<Pager>({ next: () => false, back: () => false });
   useLayoutEffect(() => {
+    // In Play he goes on from the start of the page they turned to.
+    const seek = (at: number) => { if (sayKey) store.teach({ type: "voiced", key: sayKey, word: pageWords[at] ?? 0 }); };
     turn.current = {
-      next: () => { if (!morePages) return false; setPaging({ ...pages, at: pages.at + 1 }); return true; },
-      back: () => { if (!pages.at) return false; setPaging({ ...pages, at: pages.at - 1 }); return true; },
+      next: () => { if (!morePages) return false; setPaging({ ...pages, at: pages.at + 1 }); seek(pages.at + 1); return true; },
+      back: () => { if (!pages.at) return false; setPaging({ ...pages, at: pages.at - 1 }); seek(pages.at - 1); return true; },
     };
   });
   useEffect(() => {
@@ -286,6 +308,9 @@ export function Guide({ store, stage, node, nodes, talk, voice, lines, covered, 
     goOn();
   };
   const steps = stream ? stepsAt(loop, node.id).filter((x) => stream.steps.includes(x)) : [];
+  const replyLine = loop.play && reply ? lineNow(loop) : null;
+  const playing = loop.play && !loop.paused && !!step;
+  const countdown = loop.play && isCountingDown(loop);
   // An answer that is over has no way forward. What's left is the way back to the lesson.
   const canNext = morePages || (!loop.ended && (!stream?.aside || (track.more && !!upcoming(loop))));
   const isWriting = !!stream?.aside && stream.status === "writing" && !upcoming(loop);
@@ -375,6 +400,8 @@ export function Guide({ store, stage, node, nodes, talk, voice, lines, covered, 
                 <Fragment key={sentence.replace(String(loop.reply), "")}>
                   <div ref={region} className="min-h-0 flex-1 overflow-hidden">
                     <StepView say={page} isLast={pageTo >= parts.length} step={loop.ended ? null : step} isAsking={asksTap && !spot}
+                      caption={sayKey && page ? <Caption text={page} offset={pageWords[pages.at] ?? 0} line={sayKey} voiced={sayVoiced} speech={speech} /> : undefined}
+                      replyCaption={replyLine && reply ? <Caption text={reply} offset={0} line={lineKey(replyLine)} voiced={loop.voiced[lineKey(replyLine)]} speech={speech} /> : undefined}
                       reply={reply && loop.reply ? { text: reply, right: loop.reply === "right" } : null}
                       act={loop.resumes && !step ? <button type="button" onClick={goOn} className="h-9 cursor-pointer rounded-md bg-slide px-3.5 font-semibold hover:bg-slide/70">{words.goOn}</button>
                         : act && !spot ? <Act act={act} nodes={nodes} picked={loop.picked} onChoose={(option) => store.teach({ type: "choose", option })} onOffer={store.pick} onOpen={open} onGo={goOn} onRetry={store.retry} onNotes={openNotes} /> : null} />
@@ -387,7 +414,14 @@ export function Guide({ store, stage, node, nodes, talk, voice, lines, covered, 
                   )}
                   {!spot && (
                     <div className="shrink-0">
-                      <Way at={step ? steps.indexOf(step) : -1} steps={steps.length} isWriting={isWriting} canBack={track.canBack || pages.at > 0} onBack={goBack} onNext={canNext && !loop.resumes ? goOn : undefined} />
+                      <Way at={step ? steps.indexOf(step) : -1} steps={steps.length} isWriting={isWriting} canBack={track.canBack || pages.at > 0} onBack={goBack} onNext={canNext && !loop.resumes ? goOn : undefined}
+                        play={loop.play && step && (
+                          <>
+                            <button type="button" data-play={playing ? "playing" : "paused"} onClick={onPlay} aria-label={playing ? copy.play.pause : copy.play.goOn} title={`${playing ? copy.play.pause : copy.play.goOn} (Space)`}
+                              className="grid size-7 shrink-0 cursor-pointer place-items-center rounded-md hover:bg-soft"><Icon name={playing ? "pause" : "play"} size={15} /></button>
+                            {countdown && <Countdown key={`${step.id} ${playClock(loop)?.ms}`} ms={playClock(loop)!.ms} />}
+                          </>
+                        )} />
                     </div>
                   )}
                 </Fragment>

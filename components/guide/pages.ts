@@ -1,18 +1,8 @@
 // A step longer than the bubble is cut into pages where its sentences end, so the bubble keeps its size and never scrolls.
 // Going on or back turns the pages first (Guide.tsx, and setPager in the session store).
+import { sentencesOf } from "@/lib/lesson/timing";
 
-/** Where each sentence of a step begins and ends. Together they cover the whole text, in order. */
-export function sentencesOf(text: string): [number, number][] {
-  const out: [number, number][] = [];
-  let start = 0;
-  for (const m of text.matchAll(/[.!?…]+["'”’)\]]*(?=\s)|[。！？]+["'”’」』）)]*/g)) {
-    const end = m.index + m[0].length;
-    if (text.slice(start, end).trim()) out.push([start, end]);
-    start = end;
-  }
-  if (text.slice(start).trim()) out.push([start, text.length]);
-  return out;
-}
+export { sentencesOf };
 
 /**
  * Where each page of a step ends, counted in sentences: as many as fit at the bubble's own height, and on the last one also

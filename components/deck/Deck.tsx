@@ -12,10 +12,11 @@ import { TourInDeck } from "@/components/tour/TourInDeck";
 import { BranchEndBar } from "@/components/tree/BranchEndBar";
 import { TreeDrawer } from "@/components/tree/TreeDrawer";
 import { combine, createSessionStore, exchanges, shownNodes, speaking, useStore, WHOLE_SLIDE, type News, type SessionStore } from "@/lib/client/session-store";
+import { createSpeech, PAUSE_MS, readPlay, savePlay, SPEED, type PlayPrefs } from "@/lib/client/speech";
 import { createTalk } from "@/lib/client/talk";
 import { branchExit, nextId, parentId, prevId, slideAfter, slideBefore } from "@/lib/client/tree";
 import { copy } from "@/lib/copy";
-import { isLeading, tapMeans } from "@/lib/lesson/loop";
+import { currentStep, isLeading, tapMeans } from "@/lib/lesson/loop";
 import type { BBox, FrameSelection, FrameTap, Selection } from "@/lib/types";
 import { AnswerCard, tryAgain } from "./AnswerCard";
 import { Answers } from "./Answers";
@@ -77,7 +78,28 @@ const never = () => false;
 
 function Study({ store }: { store: SessionStore }) {
   const { dispatch } = store;
-  const [talk] = useState(() => createTalk(store));
+  /* Play mode: his voice, and how they want it. Kept in this browser. */
+  const [play, setPlay] = useState<PlayPrefs>(readPlay);
+  const [speech] = useState(() => createSpeech(store, store.getState().info!.id, SPEED[play.speed]));
+  useEffect(() => speech.start(), [speech]);
+  // Remembered from before, Play waits for them to start it: a page that talks as it opens would be a surprise.
+  useEffect(() => { store.teach({ type: "pace", play: play.play, gap: PAUSE_MS[play.pause] }); }, [store]); // eslint-disable-line react-hooks/exhaustive-deps
+  const played = useRef(play);
+  const changePlay = useCallback((changes: Partial<PlayPrefs>) => {
+    const next = { ...played.current, ...changes };
+    played.current = next;
+    setPlay(next);
+    savePlay(next);
+    speech.setSpeed(SPEED[next.speed]);
+    store.teach({ type: "pace", play: next.play, gap: PAUSE_MS[next.pause], start: true });
+  }, [store, speech]);
+  /** The play button: Play begins, or he pauses and goes on. */
+  const playOrPause = useCallback(() => {
+    const { loop } = store.getState();
+    if (!loop.play) return changePlay({ play: true });
+    store.teach({ type: "hold", on: !loop.paused && !!currentStep(loop) });
+  }, [store, changePlay]);
+  const [talk] = useState(() => createTalk(store, undefined, () => speech.saying()));
   useEffect(() => () => talk.stop(), [talk]);
   const info = useStore(store, (s) => s.info)!;
   const saved = useStore(store, (s) => s.nodes);
@@ -98,6 +120,8 @@ function Study({ store }: { store: SessionStore }) {
   const answersOpen = useStore(store, (s) => s.answersOpen);
   const bannerClosed = useStore(store, (s) => s.bannerClosed);
   const refreshing = useStore(store, (s) => s.refreshing);
+  /** He's speaking his way through the lesson by himself. */
+  const playing = useStore(store, (s) => s.loop.play && !s.loop.paused && !!currentStep(s.loop));
   const [speedOpen, setSpeedOpen] = useState(false);
   /** What the companion is being carried over. */
   const [over, setOver] = useState<BBox | null>(null);
@@ -162,12 +186,15 @@ function Study({ store }: { store: SessionStore }) {
         return;
       case "talk": return talk.down();
       case "escape": return dispatch({ type: "escape" });
+      case "play": return changePlay({ play: !s.loop.play });
+      case "pause": return playOrPause();
     }
-  }, [store, dispatch, jump, talk]);
+  }, [store, dispatch, jump, talk, changePlay, playOrPause]);
 
   /** The one handler. Keys pressed inside a slide arrive here too, through SlideFrame. */
   const onKey = useCallback((key: string, repeat: boolean) => {
-    const command = commandFor(key, isLeading(store.getState().loop));
+    const { loop } = store.getState();
+    const command = commandFor(key, isLeading(loop), loop.play);
     if (command && (!repeat || canRepeat(command))) run(command);
     return command !== null;
   }, [store, run]);
@@ -264,7 +291,9 @@ function Study({ store }: { store: SessionStore }) {
             </div>
           )}
           {/* Room on every side for the sheet's crop marks and its shadow. */}
-          <div ref={stageRef} tabIndex={-1} className="quiet-focus relative mx-5 my-3.5 min-h-0 flex-1">
+          <div ref={stageRef} tabIndex={-1} className="quiet-focus relative mx-5 my-3.5 min-h-0 flex-1"
+            // In Play the pen stops him at once, like a touch on the slide.
+            onPointerDownCapture={(e) => { if ((e.target as Element).closest("[data-pen]") && store.getState().loop.play) store.teach({ type: "touched", onSlide: false }); }}>
             {stage && <Sheet stage={stage} />}
             <SlideStack store={store} nodes={saved} checking={checking} currentId={current.id} show={ready} tokens={info.tokens}
               highlight={highlight} onKey={onKey} onTap={teaching ? onTap : null} />
@@ -281,7 +310,7 @@ function Study({ store }: { store: SessionStore }) {
                 )}
                 {!popover && focused?.ask.selection.strokes && <Ink strokes={focused.ask.selection.strokes} stage={stage} />}
                 {(!pen || popover) && (
-                  <Guide store={store} stage={stage} node={current} nodes={nodes} talk={history} voice={talk} lines={lines}
+                  <Guide store={store} stage={stage} node={current} nodes={nodes} talk={history} voice={talk} speech={speech} onPlay={playOrPause} lines={lines}
                     covered={answersOpen || !!card} drawing={!!pen} home={stageRef} onNews={follow} onBox={() => run("ask")} onOver={setOver}
                     onAsk={(preset, question) => popover && ask(popover.selection, "popover", preset, question)} />
                 )}
@@ -295,7 +324,7 @@ function Study({ store }: { store: SessionStore }) {
             {info.updateAvailable && !bannerClosed && (
               <Banner busy={refreshing} onRefresh={store.refresh} onClose={() => dispatch({ type: "closeBanner" })} />
             )}
-            {settingsOpen && <Settings prefs={prefs} onChange={store.setPrefs} onFresh={(fresh) => dispatch({ type: "prefs", prefs: fresh })} onClose={() => dispatch({ type: "panel", panel: "settings", open: false })} />}
+            {settingsOpen && <Settings prefs={prefs} onChange={store.setPrefs} play={play} onPlay={changePlay} onFresh={(fresh) => dispatch({ type: "prefs", prefs: fresh })} onClose={() => dispatch({ type: "panel", panel: "settings", open: false })} />}
             {speedOpen && <SpeedOverlay sessionId={info.id} onClose={() => setSpeedOpen(false)} />}
             <MarkerVoice news={news} />
             <TourInDeck store={store} home={stageRef} />
@@ -308,7 +337,7 @@ function Study({ store }: { store: SessionStore }) {
         )}
       </div>
 
-      <Toolbar run={run} teaching={teaching}
+      <Toolbar run={run} teaching={teaching} playing={playing} onPlay={playOrPause}
         canPrevious={!!(teaching ? slideBefore : prevId)(nodes, current.id)} canNext={!!(teaching ? slideAfter : nextId)(nodes, current.id)} canAsk={ready}
         middle={exit ? <BranchEndBar nodes={nodes} currentId={current.id} onJump={jump} />
           : atEnd && <p className="px-2 text-sm whitespace-nowrap text-ink-dim">{copy.deck.endOfCourse}</p>}

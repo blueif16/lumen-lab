@@ -1398,6 +1398,8 @@
     const overText = e.pointerType !== "touch" && isOverText(e.clientX, e.clientY, e.target);
     press = { x: e.clientX, y: e.clientY, id: e.pointerId, mode: isControl(e.target) ? "control" : overText ? "text" : "box", moved: false };
     if (press.mode === "control") send("touch", {});
+    // He stops talking the moment they touch the slide, before anyone knows what the touch will be.
+    else send("down", {});
   }, true);
 
   window.addEventListener("mousedown", (e) => {

@@ -435,6 +435,20 @@ export type LessonStreamEvent =
   /** lessonId: only for an aside. */
   | { type: "lesson.failed"; nodeId: string; lessonId?: string };
 
+/** Body of POST /api/sessions/:id/speech: one line he says out loud. part: the step's sentence, what he says to a right or a
+ * wrong tap, or what he says to the answer they picked (its number). The server reads the words itself. */
+export const speechRequestSchema = z.object({
+  lessonId: z.string().max(60),
+  stepId: z.string().max(20),
+  part: z.union([z.enum(["say", "right", "wrong"]), z.number().int().min(0).max(3)]),
+});
+export type SpeechRequest = z.infer<typeof speechRequestSchema>;
+/** One sentence of it, recorded. from: its first word, counted in the whole line. words: when each of its words is said, in seconds. */
+export interface SpokenClip { audio: string; from: number; words: { start: number; end: number }[]; duration: number }
+/** What comes back. voice null: there is no voice for this language, so the page shows the words at reading pace. made: how
+ * long the voice and the listening took for each new sentence, in ms; empty when all of it was kept from before. */
+export interface Spoken { lang: string; voice: string | null; clips: SpokenClip[]; made: { tts: number; stt: number; matched: number; words: number }[] }
+
 /** One move in a quiz or a game. */
 export const playSchema = z.object({
   /** What was placed or chosen, in its own words. */

@@ -306,3 +306,49 @@ describe("the key", () => {
     expect(talk.getState().starting).toBe(true);
   });
 });
+
+describe("in Play, while he talks out loud", () => {
+  const LINE = "Nine words that take a little while to read.";
+  /** Play is on and he's in the middle of the first step. */
+  const playing = (saying: string | null = LINE) => {
+    state = { ...state, loop: { ...state.loop, play: true, paused: false } };
+    talk = createTalk({ ...storeOf(), getState: () => state }, (options) => {
+      const voice = { ...options, stopped: false };
+      voices.push(voice);
+      return { stop: () => { voice.stopped = true; } };
+    }, () => saying);
+  };
+  // The store of the tests above, kept so a second talk can share it.
+  const storeOf = (): TalkStore => ({
+    getState: () => state, subscribe: (f) => { changed = f; return () => {}; },
+    teach: (what) => { did.push(what.type === "touched" ? "touched" : what.type === "hold" ? `hold ${what.on ? "on" : "off"}` : what.type); },
+    pick: () => {}, dispatch: (a) => { did.push(a.type); }, frame: () => ({}) as never, look: async () => ({ text: "seen" }),
+    ask: (event) => { asked.push({ event, seen: false }); return `q${asked.length}`; },
+  });
+
+  it("the key stops him at once, before a word is heard", () => {
+    playing();
+    talk.down();
+    expect(did).toEqual(["touched"]);
+  });
+
+  it("the microphone closed with nothing said: he goes on", () => {
+    playing();
+    talk.down();
+    state = { ...state, loop: { ...state.loop, paused: true } };
+    talk.down(); // a tap on the key again closes it
+    expect(did).toEqual(["touched", "hold off"]);
+  });
+
+  it("his own voice from the speakers is no question; their own words are", () => {
+    playing();
+    listen();
+    state = { ...state, loop: { ...state.loop, paused: true } };
+    say(["words that take a little while", "done"]);
+    expect(asked).toHaveLength(0);
+    say(["What does read mean here?", "done"]);
+    expect(questions()).toEqual([["What does read mean here?", undefined]]);
+    talk.down();
+    expect(did).not.toContain("hold off");
+  });
+});

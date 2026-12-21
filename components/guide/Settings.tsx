@@ -5,8 +5,10 @@ import { useEffect, useEffectEvent } from "react";
 import { FormatSwitches } from "@/components/deck/FormatSwitches";
 import { CloseButton } from "@/components/deck/ui";
 import "@/components/decor/decor.css";
+import type { PlayPrefs } from "@/lib/client/speech";
 import { DEFAULT_LOOK, type Prefs } from "@/lib/types";
 import { MascotPicker } from "./MascotPicker";
+import { PlaySettings } from "./PlaySettings";
 import { Wishes } from "./Wishes";
 import { words } from "./words";
 import { TourAgain } from "@/components/tour/TourAgain";
@@ -26,9 +28,11 @@ interface Props {
   /** What the server has says something else. Only to show it, not to save it again. */
   onFresh: (prefs: Prefs) => void;
   onClose: () => void;
+  play: PlayPrefs;
+  onPlay: (changes: Partial<PlayPrefs>) => void;
 }
 
-export function Settings({ prefs, onChange, onFresh, onClose }: Props) {
+export function Settings({ prefs, onChange, onFresh, onClose, play, onPlay }: Props) {
   const take = useEffectEvent((wishes: string | null) => {
     if (wishes !== null && wishes !== (prefs.wishes ?? "")) onFresh({ ...prefs, wishes });
   });
@@ -46,6 +50,7 @@ export function Settings({ prefs, onChange, onFresh, onClose }: Props) {
       </header>
       <div className="min-h-0 overflow-y-auto px-3 py-3">
         <Wishes value={prefs.wishes ?? ""} onChange={(wishes) => onChange({ wishes })} />
+        <div className={`mt-4 pt-3 ${PATH}`}><PlaySettings value={play} onChange={onPlay} /></div>
         {/* Without the wishes: the companion may have noted something since, and an old copy would wipe it out. */}
         <div className={`mt-4 pt-3 ${PATH}`}><FormatSwitches value={prefs} onChange={({ teaching, off }) => onChange({ teaching, off })} /></div>
         <div className={`mt-4 px-2 pb-1 pt-3 ${PATH}`}>

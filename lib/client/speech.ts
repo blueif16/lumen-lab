@@ -1,0 +1,360 @@
+// His voice in Play mode (docs/TEACHING.md, "Play mode"). What he's about to say is asked for as soon as its words are here,
+// so the voice is ready when it's needed. It plays one sentence after the other at the student's speed, and stops at once
+// (a fade of 60 ms) whenever the loop says he shouldn't be talking, which is whenever the student does something. Where it
+// stopped goes to the loop, and the loop says where he goes on (lib/lesson/loop.ts, voiceNow).
+import { useSyncExternalStore } from "react";
+import { lineKey, linesAhead, voiceNow, type Line } from "../lesson/loop";
+import { tokensOf, wordAt, type Timed } from "../lesson/timing";
+import type { Spoken, SpeechRequest } from "../types";
+import { shownNodes, type SessionStore } from "./session-store";
+
+/* ---------- the student's choices, kept in this browser ---------- */
+
+export type Pause = "short" | "normal" | "long";
+export type Speed = "slower" | "normal" | "faster";
+export interface PlayPrefs { play: boolean; pause: Pause; speed: Speed }
+export const PAUSE_MS: Record<Pause, number> = { short: 500, normal: 1500, long: 3000 };
+export const SPEED: Record<Speed, number> = { slower: 0.85, normal: 1, faster: 1.2 };
+export const DEFAULT_PLAY: PlayPrefs = { play: false, pause: "normal", speed: "normal" };
+
+const PLAY_KEY = "learnease:play";
+export function readPlay(): PlayPrefs {
+  try {
+    const kept = JSON.parse(localStorage.getItem(PLAY_KEY) ?? "null") as Partial<PlayPrefs> | null;
+    return {
+      play: kept?.play === true,
+      pause: kept?.pause && kept.pause in PAUSE_MS ? kept.pause : DEFAULT_PLAY.pause,
+      speed: kept?.speed && kept.speed in SPEED ? kept.speed : DEFAULT_PLAY.speed,
+    };
+  } catch {
+    return DEFAULT_PLAY;
+  }
+}
+export function savePlay(prefs: PlayPrefs) {
+  try { localStorage.setItem(PLAY_KEY, JSON.stringify(prefs)); } catch { /* private mode: they count for this visit */ }
+}
+
+/* ---------- the voice of a line ---------- */
+
+/** One sentence of a line. url null: there's no recording, so its words come at reading pace. */
+interface Clip { url: string | null; from: number; words: Timed[]; duration: number }
+interface Voice { clips: Clip[] }
+
+/** Stopping takes this long, so it doesn't click. */
+const FADE_MS = 60;
+/** The line he's to say now waits this long for its voice. After that he says it in words only, at reading pace. */
+const WAIT_MS = 6000;
+const TICK_MS = 30;
+/** Voices asked for at the same time, so slides and questions still have connections of their own. */
+const AT_ONCE = 2;
+const MOST_KEPT = 150;
+/** Words without a voice: as long as each word takes to read in Step mode, and a moment after the last one. */
+const READ_S = 0.28;
+const TAIL_S = 1.2;
+/** His voice can still come back through the microphone this long after it stopped. */
+const ECHO_MS = 1500;
+
+/**
+ * Lets go of a sound that's over. A browser keeps every audio element that has a source ready to play, and with a few dozen
+ * of those held the ones that are playing begin to stall (measured in Chromium, Dec 20: a sentence stopped at 0.8 s and
+ * never went on).
+ */
+function release(audio: HTMLAudioElement) {
+  audio.onended = null;
+  audio.pause();
+  audio.removeAttribute("src");
+  audio.load();
+}
+
+/** The words of a line at reading pace, one sentence after the other. */
+function silentVoice(text: string): Voice {
+  const tokens = tokensOf(text);
+  if (!tokens.length) return { clips: [] };
+  const words = tokens.map((_, i) => ({ start: i * READ_S, end: (i + 1) * READ_S }));
+  return { clips: [{ url: null, from: 0, words, duration: tokens.length * READ_S + TAIL_S }] };
+}
+
+function voiceOf(spoken: Spoken, text: string): Voice {
+  const total = tokensOf(text).length;
+  const words = spoken.clips.reduce((n, c) => n + c.words.length, 0);
+  // A language without a voice, or words that don't add up: the words alone.
+  if (!spoken.voice || !spoken.clips.length || words !== total) return silentVoice(text);
+  return {
+    clips: spoken.clips.map((c) => {
+      const bytes = Uint8Array.from(atob(c.audio), (ch) => ch.charCodeAt(0));
+      return { url: URL.createObjectURL(new Blob([bytes], { type: "audio/mpeg" })), from: c.from, words: c.words, duration: c.duration };
+    }),
+  };
+}
+
+/* ---------- what the page sees ---------- */
+
+export interface SpeechState {
+  /** The line whose words light up (lineKey), also after he has stopped. */
+  key: string | null;
+  /** The word he's saying, counted in the whole line. -1 before the first, the number of words once all of it is said. */
+  word: number;
+  /** The sound is playing now. */
+  speaking: boolean;
+}
+const QUIET: SpeechState = { key: null, word: -1, speaking: false };
+
+export interface Speech {
+  getState(): SpeechState;
+  subscribe(listener: () => void): () => void;
+  /** Follows the loop from now on. Returns what stops it. */
+  start(): () => void;
+  setSpeed(rate: number): void;
+  /** What he's saying, or said a moment ago: a microphone may still hear it from the speakers. */
+  saying(): string | null;
+}
+
+interface Playing {
+  key: string;
+  line: Line;
+  from: number;
+  voice: Voice | null;
+  clip: number;
+  audio: HTMLAudioElement | null;
+  /** The next sentence's sound, made ahead so it starts without a gap. */
+  ahead: HTMLAudioElement | null;
+  /** Without sound: when this sentence began, and how far into it that was. */
+  began: number;
+  offset: number;
+  timer: ReturnType<typeof setInterval> | null;
+}
+
+type Entry = { line: Line; state: "queued" | "loading" | "ready"; promise: Promise<Voice>; resolve: (v: Voice) => void; voice?: Voice };
+
+export function createSpeech(store: SessionStore, sessionId: string, initialSpeed = 1): Speech {
+  const path = `/api/sessions/${encodeURIComponent(sessionId)}/speech`;
+  let state = QUIET;
+  let rate = initialSpeed;
+  let stopped = true;
+  let now: Playing | null = null;
+  let last: { text: string; at: number } | null = null;
+  const listeners = new Set<() => void>();
+  const set = (changes: Partial<SpeechState>) => {
+    const next = { ...state, ...changes };
+    if (next.key === state.key && next.word === state.word && next.speaking === state.speaking) return;
+    state = next;
+    for (const l of listeners) l();
+  };
+  /** Told to the loop after the store has finished telling everyone about the change that caused it. */
+  const tell = (key: string, word: number | "done") => queueMicrotask(() => { if (!stopped) store.dispatch({ type: "teach", what: { type: "voiced", key, word } }); });
+
+  /* asking for voices */
+
+  const entries = new Map<string, Entry>();
+  let queue: Entry[] = [];
+  let running = 0;
+
+  function entryOf(line: Line): Entry {
+    // With its words: a lesson that was rewritten may say something else under the same step.
+    const key = `${lineKey(line)}\n${line.text}`;
+    const had = entries.get(key);
+    if (had) {
+      // The most recently wanted ones are kept longest.
+      entries.delete(key);
+      entries.set(key, had);
+      return had;
+    }
+    const { promise, resolve } = Promise.withResolvers<Voice>();
+    const entry: Entry = { line, state: "queued", promise, resolve };
+    entries.set(key, entry);
+    for (const [k, old] of entries) {
+      if (entries.size <= MOST_KEPT) break;
+      if (old.state !== "ready" || (now && k === `${now.key}\n${now.line.text}`)) continue;
+      entries.delete(k);
+      for (const c of old.voice!.clips) if (c.url) URL.revokeObjectURL(c.url);
+    }
+    return entry;
+  }
+
+  async function load(entry: Entry) {
+    entry.state = "loading";
+    running++;
+    const { lessonId, stepId, part } = entry.line;
+    const body: SpeechRequest = { lessonId, stepId, part };
+    let voice: Voice | null = null;
+    for (let tries = 0; tries < 2 && !voice; tries++) {
+      const res = await fetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }).catch(() => null);
+      if (res?.ok) voice = voiceOf(await res.json() as Spoken, entry.line.text);
+      // A step that has only just been written may not be on the server's disk yet.
+      else if (res?.status === 404 && !tries) await new Promise((next) => setTimeout(next, 800));
+      else break;
+    }
+    entry.voice = voice ?? silentVoice(entry.line.text);
+    entry.state = "ready";
+    entry.resolve(entry.voice);
+    running--;
+    pump();
+  }
+
+  function pump() {
+    while (!stopped && running < AT_ONCE && queue.length) {
+      const entry = queue.shift()!;
+      if (entry.state === "queued") void load(entry);
+    }
+  }
+
+  /** These lines will be said soon, the first first. */
+  function want(lines: Line[]) {
+    queue = lines.map(entryOf).filter((e) => e.state === "queued");
+    pump();
+  }
+  /** This one is needed now. */
+  function urgent(line: Line): Promise<Voice> {
+    const entry = entryOf(line);
+    if (entry.state === "queued") {
+      queue = queue.filter((e) => e !== entry);
+      void load(entry);
+    }
+    return entry.promise;
+  }
+
+  /* playing */
+
+  function update(p: Playing) {
+    if (now !== p || !p.voice) return;
+    const clip = p.voice.clips[p.clip];
+    const t = p.audio ? p.audio.currentTime : ((performance.now() - p.began) / 1000) * rate + p.offset;
+    const at = wordAt(clip.words, t);
+    set({ word: at < 0 ? clip.from - 1 : clip.from + at });
+    if (!p.audio && t >= clip.duration) playClip(p, p.clip + 1);
+  }
+
+  function playClip(p: Playing, i: number) {
+    const clips = p.voice!.clips;
+    if (p.audio) release(p.audio);
+    p.audio = null;
+    if (i >= clips.length) return finish(p);
+    const clip = clips[i];
+    p.clip = i;
+    p.began = performance.now();
+    p.offset = 0;
+    const ready = p.ahead;
+    if (clip.url && ready?.src === clip.url) p.audio = ready;
+    else {
+      if (ready) release(ready);
+      p.audio = clip.url ? new Audio(clip.url) : null;
+    }
+    p.ahead = clips[i + 1]?.url ? new Audio(clips[i + 1].url!) : null;
+    const audio = p.audio;
+    if (audio) {
+      audio.preservesPitch = true;
+      audio.playbackRate = rate;
+      audio.onended = () => { if (now === p && p.audio === audio) playClip(p, i + 1); };
+      audio.play().then(
+        () => { if (now === p && p.audio === audio) set({ speaking: true }); },
+        // The browser didn't let it play: he says this sentence in words only, and tries the sound again with the next one.
+        () => { if (now === p && p.audio === audio) { release(audio); p.audio = null; p.began = performance.now(); } },
+      );
+    } else set({ speaking: false });
+    update(p);
+  }
+
+  async function begin(line: Line, from: number) {
+    const key = lineKey(line);
+    const p: Playing = { key, line, from, voice: null, clip: -1, audio: null, ahead: null, began: 0, offset: 0, timer: null };
+    now = p;
+    set({ key, word: from - 1, speaking: false });
+    const voice = await Promise.race([urgent(line), new Promise<Voice>((done) => setTimeout(() => done(silentVoice(line.text)), WAIT_MS))]);
+    if (now !== p) return;
+    p.voice = voice;
+    p.timer = setInterval(() => update(p), TICK_MS);
+    // He always goes on at the start of a sentence, and each sentence is one recording.
+    const i = voice.clips.findIndex((c) => c.from + c.words.length > from);
+    if (i < 0) return finish(p);
+    playClip(p, i);
+  }
+
+  function finish(p: Playing) {
+    if (p.timer) clearInterval(p.timer);
+    for (const audio of [p.audio, p.ahead]) if (audio) release(audio);
+    p.audio = p.ahead = null;
+    now = null;
+    last = { text: p.line.text, at: performance.now() };
+    set({ key: p.key, word: tokensOf(p.line.text).length, speaking: false });
+    tell(p.key, "done");
+  }
+
+  function fade(audio: HTMLAudioElement) {
+    audio.onended = null;
+    const from = audio.volume;
+    const t0 = performance.now();
+    const timer = setInterval(() => {
+      const k = (performance.now() - t0) / FADE_MS;
+      if (k < 1) audio.volume = from * (1 - k);
+      else {
+        clearInterval(timer);
+        release(audio);
+      }
+    }, 10);
+  }
+
+  /** cut: the student stopped him, so the loop hears where. seek: the loop asked for another place in the same line. */
+  function halt(why: "cut" | "seek") {
+    const p = now;
+    if (!p) return;
+    now = null;
+    if (p.timer) clearInterval(p.timer);
+    if (p.audio) fade(p.audio);
+    if (p.ahead) release(p.ahead);
+    if (p.audio || p.voice) last = { text: p.line.text, at: performance.now() };
+    set({ speaking: false });
+    if (why === "cut" && p.voice && p.clip >= 0) tell(p.key, p.voice.clips[p.clip].from);
+  }
+
+  /** After every change in the store: is he to say something else now, or nothing? */
+  function sync() {
+    if (stopped) return;
+    const s = store.getState();
+    const { loop } = s;
+    want(loop.play ? linesAhead(loop, { nodes: shownNodes(s), now: Date.now() }) : []);
+    // He begins once the cursor can be where it belongs, as the reading time does.
+    const wanted = loop.nodeId && loop.nodeId in loop.targets ? voiceNow(loop) : null;
+    const key = wanted && lineKey(wanted.line);
+    if (now && key === now.key && wanted!.from === now.from) return;
+    if (now) halt(key === now.key ? "seek" : "cut");
+    if (wanted) void begin(wanted.line, wanted.from);
+  }
+
+  return {
+    getState: () => state,
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+    start() {
+      stopped = false;
+      const off = store.subscribe(sync);
+      sync();
+      return () => {
+        off();
+        halt("seek");
+        stopped = true;
+        queue = [];
+      };
+    },
+    setSpeed(next) {
+      const p = now;
+      if (p && !p.audio && p.voice) {
+        // Without sound, the time so far is counted at the old speed.
+        p.offset += ((performance.now() - p.began) / 1000) * rate;
+        p.began = performance.now();
+      }
+      rate = next;
+      if (p?.audio) p.audio.playbackRate = next;
+    },
+    saying() {
+      if (now?.voice && state.speaking) return now.line.text;
+      return last && performance.now() - last.at < ECHO_MS ? last.text : null;
+    },
+  };
+}
+
+/** Read a slice of the voice's state, as useStore does for the session. */
+export function useSpeech<T>(speech: Speech, select: (s: SpeechState) => T): T {
+  return useSyncExternalStore(speech.subscribe, () => select(speech.getState()), () => select(QUIET));
+}
