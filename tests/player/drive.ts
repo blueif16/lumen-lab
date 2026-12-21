@@ -34,7 +34,7 @@ interface W {
   __ev: Heard[];
   __boardCheck?: {
     marks: { what: string; turn: number | null; at: number }[];
-    voice: () => { key: string; asked: number; came: number | null; started: number | null; silent: boolean }[];
+    voice: () => { key: string; asked: number; came: number | null; started: number | null; ended: number | null; stalled: number | null; silent: boolean }[];
     sound: () => { src: string | null; paused: boolean; at: number } | null;
   };
 }
@@ -138,6 +138,17 @@ async function round(kind: "early" | "mid", n: number): Promise<string> {
       return later.length ? Math.min(...later) : null;
     }, firstWrite, { timeout: 30_000 }).then((h) => h.jsonValue() as Promise<number>, () => null);
     const ahead = nextLine != null ? `${Math.round(nextLine - firstWrite!)} ms before his line ended` : "?";
+    // Where the wait for the first write goes: the step's sentence said on the board first, then his first line, and when the
+    // lesson's own sound last played.
+    const lines = (await page.evaluate(() => (window as unknown as W).__boardCheck!.voice()));
+    const span = (v: (typeof lines)[number] | undefined) => v ? `voice asked ${ms(v.asked, askedAt)}, came ${ms(v.came, askedAt)}, played ${ms(v.started, askedAt)}-${ms(v.ended, askedAt)}` : "none";
+    // The lesson's own sounds: the elements that played before the board opened.
+    const all = await ev();
+    const lessonEls = new Set(all.filter((x) => x.e === "playing" && x.t < openedAt).map((x) => x.n));
+    const lessonOff = all.filter((x) => lessonEls.has(x.n) && (x.e === "pause" || x.e === "emptied" || x.e === "ended")).at(-1)?.t;
+    const lessonOn = all.filter((x) => x.e === "playing" && x.t > askedAt && !x.boards).length;
+    const wait = `wait to first write: step sentence [${span(lines.find((v) => v.key.startsWith("step ")))}]; his first line [${span(lines.find((v) => v.key.startsWith("board ")))}]; `
+      + `lesson sound last stopped ${ms(lessonOff, askedAt)} ms, lesson sounds started after asking: ${lessonOn}`;
     await page.screenshot({ path: `${out}/${tag}-written.png` });
 
     /* one voice at a time, and the board's once it's open */
@@ -180,7 +191,7 @@ async function round(kind: "early" | "mid", n: number): Promise<string> {
     const after = await lessonText();
     assert.equal(after, before.text, "the lesson came back at another step");
     assert.equal(errors.length, 0, `page errors: ${errors.join(" | ")}`);
-    return `ok  ${tag}: lesson ${kind === "early" ? "asked for, not playing" : `${before.said} words in`}; from asking: board ${ms(openedAt, askedAt)} ms, first sound ${ms(firstSound, askedAt)}, first write ${ms(firstWrite, askedAt)} (${ahead}); typing stopped him in ${ms(stoppedAt, typedAt)} ms; answer sound ${ms(answered, sentAt)} ms after sending; lesson voice back ${ms((await ev()).find((x) => x.e === "playing" && x.t > returnAt)!.t, returnAt)} ms after Return`;
+    return `ok  ${tag}: lesson ${kind === "early" ? "asked for, not playing" : `${before.said} words in`}; from asking: board ${ms(openedAt, askedAt)} ms, first sound ${ms(firstSound, askedAt)}, first write ${ms(firstWrite, askedAt)} (${ahead}); typing stopped him in ${ms(stoppedAt, typedAt)} ms; answer sound ${ms(answered, sentAt)} ms after sending; lesson voice back ${ms((await ev()).find((x) => x.e === "playing" && x.t > returnAt)!.t, returnAt)} ms after Return\n    ${wait}`;
   } catch (e) {
     await page.screenshot({ path: `${out}/${tag}-failed.png` }).catch(() => {});
     return `FAIL ${tag}: ${e instanceof Error ? e.message.split("\n")[0] : String(e)}`;
@@ -211,8 +222,8 @@ async function stallRound(n: number): Promise<string> {
     }, null, { timeout: 40_000, polling: 50 });
     const frozeAt = await page.evaluate(() => { (window as unknown as { __freeze: () => void }).__freeze(); return performance.now(); });
     const written = await page.evaluate(() => document.querySelectorAll(".bd-thing:not([data-measuring])").length);
-    await page.waitForFunction(() => (window as unknown as W).__boardCheck?.voice().some((v) => (v as unknown as { stalled: number | null }).stalled), null, { timeout: 8000 });
-    const noticed = await page.evaluate(() => Math.max(...(window as unknown as W).__boardCheck!.voice().map((v) => (v as unknown as { stalled: number | null }).stalled ?? 0)));
+    await page.waitForFunction(() => (window as unknown as W).__boardCheck?.voice().some((v) => v.stalled), null, { timeout: 8000 });
+    const noticed = await page.evaluate(() => Math.max(...(window as unknown as W).__boardCheck!.voice().map((v) => v.stalled ?? 0)));
     // He goes on: his next line sounds, and the board gets more on it.
     await page.waitForFunction((t) => (window as unknown as W).__ev.some((x) => x.e === "playing" && x.t > t), noticed, { timeout: 30_000 });
     const nextSound = (await page.evaluate(() => (window as unknown as W).__ev)).find((x) => x.e === "playing" && x.t > noticed)!.t;

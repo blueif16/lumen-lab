@@ -56,8 +56,11 @@ function requestOf(line: Line, voice: VoiceId): { url: string; body: unknown } {
   return { url: `/api/sessions/${encodeURIComponent(s.session)}/speech`, body };
 }
 
-/** When each line's voice was asked for and came, for the measurements of the board's checks. stalled: when its sound froze. */
-export interface VoiceTiming { key: string; asked: number; came: number | null; started: number | null; silent: boolean; stalled: number | null }
+/** When each line's voice was asked for, came, started and ended, for the measurements of the board's checks. stalled: when its
+ *  sound froze. */
+export interface VoiceTiming {
+  key: string; asked: number; came: number | null; started: number | null; ended: number | null; silent: boolean; stalled: number | null;
+}
 
 export type BoardVoice = PlayerVoice & Speech & { timings(): VoiceTiming[];
   /** As Play's setVoice: from the next line he says on, and what was asked for ahead is asked for again in the new voice. */
@@ -114,7 +117,7 @@ export function createBoardVoice(initialRate = 1, initialVoice: VoiceId = DEFAUL
     const { promise, resolve } = Promise.withResolvers<Voice>();
     const entry: Entry = {
       line, speaker, state: "queued", promise, resolve, abort: new AbortController(), said: false,
-      timing: { key: line.key, asked: performance.now(), came: null, started: null, silent: false, stalled: null },
+      timing: { key: line.key, asked: performance.now(), came: null, started: null, ended: null, silent: false, stalled: null },
     };
     entries.set(line.key, entry);
     return entry;
@@ -232,6 +235,7 @@ export function createBoardVoice(initialRate = 1, initialVoice: VoiceId = DEFAUL
     p.audio = p.ahead = null;
     now = null;
     p.entry.said = true;
+    p.entry.timing.ended ??= performance.now();
     last = { text: p.line.text, at: performance.now() };
     set({ key: p.line.key, word: tokensOf(p.line.text).length, speaking: false });
     p.on.end();

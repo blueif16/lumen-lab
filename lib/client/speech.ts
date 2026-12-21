@@ -8,6 +8,7 @@ import { tokensOf, wordAt, type Timed } from "../lesson/timing";
 import type { Spoken, SpeechRequest } from "../types";
 import { DEFAULT_VOICE, voiceIdOf, type VoiceId } from "../voices";
 import { shownNodes, type SessionStore } from "./session-store";
+import { watchStall, type StallWatch } from "./stall";
 
 /* ---------- the student's choices, kept in this browser ---------- */
 
@@ -77,6 +78,18 @@ function silentVoice(text: string): Voice {
   return { clips: [{ url: null, from: 0, words, duration: tokens.length * READ_S + TAIL_S }] };
 }
 
+/** The same sentences in words only, at reading pace: for a sound that froze, so where each sentence starts stays known. */
+function silentLike(voice: Voice): Voice {
+  const last = voice.clips.length - 1;
+  return {
+    clips: voice.clips.map((c, i) => ({
+      url: null, from: c.from,
+      words: c.words.map((_, k) => ({ start: k * READ_S, end: (k + 1) * READ_S })),
+      duration: c.words.length * READ_S + (i === last ? TAIL_S : 0),
+    })),
+  };
+}
+
 function voiceOf(spoken: Spoken, text: string): Voice {
   const total = tokensOf(text).length;
   const words = spoken.clips.reduce((n, c) => n + c.words.length, 0);
@@ -133,6 +146,8 @@ interface Playing {
   began: number;
   offset: number;
   timer: ReturnType<typeof setInterval> | null;
+  /** Notices a sound that says it plays while its clock stands still (lib/client/stall.ts). */
+  stall: StallWatch;
 }
 
 /** One line's voice, in one of the voices they can choose. */
@@ -236,8 +251,21 @@ export function createSpeech(store: SessionStore, sessionId: string, initialSpee
 
   /* playing */
 
+  /** The sound froze: the rest of the line in words only, from the next word, as for a voice that never came. */
+  function goQuiet(p: Playing) {
+    if (p.audio) release(p.audio);
+    if (p.ahead) release(p.ahead);
+    p.audio = p.ahead = null;
+    const from = p.voice!.clips[p.clip].from;
+    p.voice = silentLike(p.voice!);
+    p.began = performance.now();
+    p.offset = Math.max(0, state.word + 1 - from) * READ_S;
+    set({ speaking: false });
+  }
+
   function update(p: Playing) {
     if (now !== p || !p.voice) return;
+    if (p.audio && !p.audio.paused && p.stall.stalled(p.audio.currentTime, performance.now())) goQuiet(p);
     const clip = p.voice.clips[p.clip];
     const t = p.audio ? p.audio.currentTime : ((performance.now() - p.began) / 1000) * rate + p.offset;
     const at = wordAt(clip.words, t);
@@ -254,6 +282,7 @@ export function createSpeech(store: SessionStore, sessionId: string, initialSpee
     p.clip = i;
     p.began = performance.now();
     p.offset = 0;
+    p.stall = watchStall();
     const ready = p.ahead;
     if (clip.url && ready?.src === clip.url) p.audio = ready;
     else {
@@ -277,7 +306,7 @@ export function createSpeech(store: SessionStore, sessionId: string, initialSpee
 
   async function begin(line: Line, from: number) {
     const key = lineKey(line);
-    const p: Playing = { key, line, entry: null, from, voice: null, clip: -1, audio: null, ahead: null, began: 0, offset: 0, timer: null };
+    const p: Playing = { key, line, entry: null, from, voice: null, clip: -1, audio: null, ahead: null, began: 0, offset: 0, timer: null, stall: watchStall() };
     now = p;
     set({ key, word: from - 1, speaking: false });
     p.entry = urgent(line);
