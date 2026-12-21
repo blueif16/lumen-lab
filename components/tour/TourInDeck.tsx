@@ -98,9 +98,10 @@ function Running({ store, home, tour, onClosed }: { store: SessionStore; home: R
   }, [store, read]);
 
   // The green line stays as long as one of his own steps would, then the next task comes. In Play the line about his answer
-  // stays while he answers, so they see him go back to the lesson by himself, as it says.
+  // stays while he answers, so they see him go back to the lesson by himself, as it says. Not when his answer ends on a
+  // question or his offers: then he waits for them, and the next task comes.
   const line = tour.phase === "done" ? doneLine(tour, snap) : null;
-  const holds = tour.phase === "done" && tour.step === "ask" && snap.play && snap.aside;
+  const holds = tour.phase === "done" && tour.step === "ask" && snap.play && snap.aside && !snap.waits;
   useEffect(() => {
     if (!line) return;
     const timer = setTimeout(() => {

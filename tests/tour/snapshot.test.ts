@@ -110,6 +110,16 @@ describe("Play, and what the tour needs from it", () => {
     expect(snapshot(state(me))).toMatchObject({ play: true, paused: false });
   });
 
+  it("he waits for them in Play only once he has said a step that asks something of them", () => {
+    const asking = step("s1", { act: { type: "offer", options: [{ label: "Why?", question: "Why?" }] } } as Partial<LessonStep>);
+    const me = student(trunk, [lesson("n1", [asking, "s2"])]).do({ type: "targets", nodeId: "n1", targets: [] }, play(true));
+    expect(snapshot(state(me)).waits).toBe(false);
+    me.do({ type: "voiced", key: "n1 s1 say", word: "done" });
+    expect(snapshot(state(me)).waits).toBe(true);
+    const plain = student(trunk, own()).do({ type: "targets", nodeId: "n1", targets: [] }, play(true), { type: "voiced", key: "n1 s1 say", word: "done" });
+    expect(snapshot(state(plain)).waits).toBe(false);
+  });
+
   it("a line said out loud to its end: said, once", () => {
     const me = student(trunk, own()).do(play(true));
     expect(seen(me, { type: "voiced", key: "n1 s1 say", word: 3 }).events).toEqual([]);

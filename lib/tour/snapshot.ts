@@ -2,7 +2,7 @@
 // data comes out, so every rule about "did the student do it" can be tested without a page.
 import { shownNodes, type SessionState } from "../client/session-store";
 import { pathTo } from "../client/tree";
-import { aimOf, currentStep, stepsAt, streamOf, trackOf, type LoopState } from "../lesson/loop";
+import { aimOf, currentStep, lineKey, lineNow, playClock, stepsAt, streamOf, trackOf, type LoopState } from "../lesson/loop";
 import type { AskEvent, BBox } from "../types";
 
 export interface AskSeen {
@@ -26,6 +26,8 @@ export interface Snap {
   /** Play: he reads each step out loud and goes on by himself. paused: Play is on, and he waits for Space. */
   play: boolean;
   paused: boolean;
+  /** In Play: he has said the step on screen and now waits for them, for an answer to his question or a pick from his offers. */
+  waits: boolean;
   /** The lines he has said to the end, out loud (lineKey). */
   said: string[];
   asks: AskSeen[];
@@ -38,13 +40,19 @@ export interface Snap {
 }
 
 export const EMPTY: Snap = {
-  nodeId: null, stepId: null, at: -1, row: 0, aside: false, answer: null, teaching: true, play: false, paused: false, said: [], asks: [], made: [],
+  nodeId: null, stepId: null, at: -1, row: 0, aside: false, answer: null, teaching: true, play: false, paused: false, waits: false, said: [], asks: [], made: [],
   finished: [], slide: null,
 };
 
 /** The lines said to the end. */
 function saidOf(voiced: LoopState["voiced"]): string[] {
   return Object.keys(voiced).filter((k) => voiced[k] === "done");
+}
+
+function waitsForThem(loop: LoopState): boolean {
+  if (!loop.play || loop.paused || loop.asking || loop.wants || !currentStep(loop)) return false;
+  const line = lineNow(loop);
+  return (!line || loop.voiced[lineKey(line)] === "done") && playClock(loop) === null;
 }
 
 export function snapshot(s: Pick<SessionState, "loop" | "nodes" | "checking" | "asks" | "prefs">): Snap {
@@ -63,6 +71,7 @@ export function snapshot(s: Pick<SessionState, "loop" | "nodes" | "checking" | "
     teaching: s.prefs.teaching,
     play: loop.play,
     paused: loop.paused,
+    waits: waitsForThem(loop),
     said: saidOf(loop.voiced),
     asks: s.asks.map((r) => ({ key: r.key, source: r.event.source, failed: r.phase === "failed" })),
     made: nodes.filter((n) => n.kind === "branch").map((n) => ({ id: n.id, ready: n.status === "ready" })),
