@@ -7,13 +7,13 @@ import { appendLog, brokeOffLine, changedLine, inputLine, readLog, rejectedLine 
 import {
   applyEvents, getBoard, nextTurn, saveItem, selectionOn, thingOn, thingsOn, unheardBefore,
 } from "../board/store";
-import { boardItemSchema, BOARD_COLUMNS, BOARD_ITEMS, type BoardStreamEvent, type BoardTurn, type Place, type StreamItem, type WrittenItem } from "../board/types";
+import { boardItemSchema, BOARD_COLUMNS, BOARD_ITEMS, type BoardStreamEvent, type BoardTurn, type Place, type StateValue, type StreamItem, type WrittenItem } from "../board/types";
 import { db, nodes } from "../db";
 import { callModel } from "../fireworks";
 import { getPrefs, ownerOfSession } from "../prefs";
 import { boardSystem, boardUser } from "../prompts/board";
 import { affinityKey, getSession, systemFor } from "../sessions";
-import { checkWidget } from "../widgets";
+import { checkWidget, offersOf } from "../widgets";
 import { JsonStream } from "./json-stream";
 
 // COPY: what the student is told when a turn on the board brought nothing, and when they've asked too much at once.
@@ -23,17 +23,33 @@ export const TOO_MANY_TURNS = "At most 12 questions a minute on a board. Wait a 
 /* ---------- what the model is held to ---------- */
 
 /** Only the shape: the limits are checked when each item closes, so a long text is never cut off in the middle of a word. */
-function shapeOnly(schema: unknown): unknown {
+export function shapeOnly(schema: unknown): unknown {
   if (Array.isArray(schema)) return schema.map(shapeOnly);
   if (!schema || typeof schema !== "object") return schema;
   const LIMITS = new Set(["minLength", "maxLength", "pattern", "minimum", "maximum", "minItems", "maxItems", "propertyNames", "format"]);
   return Object.fromEntries(Object.entries(schema).filter(([k]) => !LIMITS.has(k)).map(([k, v]) => [k === "oneOf" ? "anyOf" : k, shapeOnly(v)]));
 }
+/**
+ * Every widget he writes says its marks, as it says its title: `[]` when there are none. Optional, the model skipped them
+ * while promising out loud to tell the student when something happened (seen live, 3 of 7 runs, Dec 20). The page and the
+ * checks still take a widget without marks.
+ */
+export function marksAsked(schema: unknown): unknown {
+  if (Array.isArray(schema)) return schema.map(marksAsked);
+  if (!schema || typeof schema !== "object") return schema;
+  const o = Object.fromEntries(Object.entries(schema).map(([k, v]) => [k, marksAsked(v)])) as Record<string, unknown>;
+  const props = o.properties as Record<string, unknown> | undefined;
+  if (props && "kind" in props && "data" in props && "marks" in props && Array.isArray(o.required) && !o.required.includes("marks")) {
+    o.required = [...o.required, "marks"];
+  }
+  return o;
+}
+
 /** Only the items he may write now (BOARD_ITEMS): the others are in the contract for step 2 and not offered yet. */
 const offered = boardItemSchema.options.filter((o) => BOARD_ITEMS.includes(o.shape.type.value));
-export const BOARD_SCHEMA = shapeOnly(
+export const BOARD_SCHEMA = marksAsked(shapeOnly(
   z.toJSONSchema(z.object({ items: z.array(z.union(offered as unknown as [z.ZodType, ...z.ZodType[]])) })),
-) as Record<string, unknown>;
+)) as Record<string, unknown>;
 
 /* ---------- checking an item ---------- */
 
@@ -47,7 +63,7 @@ export function readItem(raw: unknown, boardId: string): { item: WrittenItem; ch
   };
   const parsed = boardItemSchema.safeParse(raw);
   if (!parsed.success) return `${name(raw)}: ${parsed.error.issues.map((i) => `${i.path.join(".") || "it"} ${i.message}`).join("; ")}`;
-  if (!BOARD_ITEMS.includes(parsed.data.type)) return `${name(raw)}: there is no item "${parsed.data.type}" yet`;
+  if (!BOARD_ITEMS.includes(parsed.data.type)) return `${name(raw)}: "${parsed.data.type}" isn't an item you can write`;
   let item = parsed.data;
   const changed: string[] = [];
   const there = (id: string) => thingOn(boardId, id);
@@ -60,27 +76,92 @@ export function readItem(raw: unknown, boardId: string): { item: WrittenItem; ch
     }
     case "widget": {
       const check = checkWidget(item.widget);
-      if (!check.ok) return `widget ${item.id}: ${check.issues.join("; ")}`;
-      item = { ...item, widget: check.spec };
+      if (check.ok) {
+        item = { ...item, widget: check.spec };
+        break;
+      }
+      // A picture is only words to make it from; there is nothing a job could write better.
+      if (item.widget.kind === "image") return `widget ${item.id}: ${check.issues.join("; ")}`;
+      // Otherwise the turn has already said it's coming, so it mustn't simply vanish: a job writes it again, from what he
+      // wrote and what was wrong with it (in the real runs, 1 quiz of his in 4 was refused and nothing came up).
+      changed.push(`${item.id}: it couldn't be used as you wrote it (${check.issues.join("; ")}), so a job is writing it again from what you wrote`);
+      item = { type: "job", id: item.id, place: item.place, kind: item.widget.kind, title: item.widget.title, brief: rewriteBrief(item.widget.data, check.issues) };
       break;
     }
     case "move":
     case "size":
     case "remove":
-    case "save":
-      if (!there(item.id)) return `${item.type} ${item.id}: there is no ${item.id} on the board`;
-      if (item.type === "save" && there(item.id)!.item.type !== "widget") return `save ${item.id}: only a widget can be saved`;
+    case "save": {
+      // Every thing on the board can be saved, text and formulas as well as widgets (docs/design/widgets.md, "Decided").
+      const thing = there(item.id);
+      if (!thing) return `${item.type} ${item.id}: there is no ${item.id} on the board`;
+      if (item.type === "save" && thing.item.type === "widget" && thing.job && !Object.keys(thing.item.widget.data).length) {
+        return `save ${item.id}: its job hasn't written it yet`;
+      }
       break;
+    }
     case "focus":
       if (item.id && !there(item.id)) return `focus ${item.id}: there is no ${item.id} on the board`;
       break;
+    case "set":
+    case "call": {
+      const read = readTool(item, there(item.id));
+      if (typeof read === "string") return read;
+      item = read.item;
+      changed.push(...read.changed);
+      break;
+    }
   }
-  if (item.type === "write" || item.type === "widget" || item.type === "move") {
-    const fixed = fixPlace(item.place, item.id, item.type === "widget", there);
+  if (item.type === "write" || item.type === "widget" || item.type === "job" || item.type === "move") {
+    const fixed = fixPlace(item.place, item.id, item.type === "widget" || item.type === "job", there);
     if (fixed.why) changed.push(`${item.id}: ${fixed.why}`);
     item = { ...item, place: fixed.place };
   }
   return { item, changed };
+}
+
+/** His set and call: the widget is there and works, and has that control or action. A number outside its range is put inside it. */
+function readTool(item: Extract<WrittenItem, { type: "set" | "call" }>, thing: ReturnType<typeof thingOn>): { item: WrittenItem; changed: string[] } | string {
+  const { id } = item;
+  if (!thing) return `${item.type} ${id}: there is no ${id} on the board`;
+  if (thing.item.type !== "widget") return `${item.type} ${id}: ${id} is text, not a widget`;
+  if (thing.status === "failed") return `${item.type} ${id}: ${id} failed, so there is nothing to ${item.type === "set" ? "set" : "press"} in it`;
+  const offers = offersOf(thing.item.widget);
+  const kind = thing.item.widget.kind;
+  if (item.type === "call") {
+    if (!offers.actions.includes(item.action)) {
+      return `call ${id}: ${id} has no action "${item.action}"; ${offers.actions.length ? `it has ${offers.actions.join(", ")}` : `a ${kind} has none`}`;
+    }
+    return { item, changed: [] };
+  }
+  const names = Object.keys(offers.settable);
+  if (!names.length) return `set ${id}: a ${kind} has nothing to set`;
+  const entries = Object.entries(item.values);
+  if (!entries.length) return `set ${id}: values is empty`;
+  const values: Record<string, StateValue> = {};
+  const changed: string[] = [];
+  for (const [name, value] of entries) {
+    const takes = offers.settable[name];
+    if (!takes) return `set ${id}: ${id} has no control "${name}"; it has ${names.join(", ")}`;
+    if (takes.type === "boolean") {
+      if (typeof value !== "boolean") return `set ${id}: ${name} is a toggle and takes true or false`;
+      values[name] = value;
+      continue;
+    }
+    if (typeof value !== "number") return `set ${id}: ${name} takes a number`;
+    const inside = Math.min(takes.max, Math.max(takes.min, value));
+    if (inside !== value) changed.push(`${id}: ${name} goes from ${takes.min} to ${takes.max}, so it was set to ${inside}, not ${value}.`);
+    values[name] = inside;
+  }
+  return { item: { ...item, values }, changed };
+}
+
+/** The brief for a job that writes again a widget of his the check refused: what was wrong, then as much of it as fits. */
+export function rewriteBrief(data: unknown, issues: string[]): string {
+  const MAX = 800;
+  const head = `He wrote this himself and the check refused it: ${issues.join("; ")}. Keep what he wrote and fix only that. What he wrote: `.slice(0, MAX - 40);
+  const body = JSON.stringify(data) ?? "";
+  return head + (head.length + body.length <= MAX ? body : `${body.slice(0, MAX - head.length - 1)}…`);
 }
 
 /** A place the page can carry out as it is. Whatever had to change is said, so he can do it right the next time. */
@@ -135,7 +216,7 @@ export function takeTurnSlot(boardId: string, now = Date.now()): boolean {
  * the one before it on this board, which the student may have just talked over: its items still land, and this turn's prompt
  * has to see them. Throws an HttpError before anything starts.
  */
-export function startTurn(boardId: string, { input, events }: BoardTurn, emit: (e: BoardStreamEvent) => void): TurnRun {
+export function startTurn(boardId: string, { input, events, state: widgets }: BoardTurn, emit: (e: BoardStreamEvent) => void): TurnRun {
   getBoard(boardId);
   applyEvents(boardId, events);
   const turn = nextTurn(boardId);
@@ -145,7 +226,7 @@ export function startTurn(boardId: string, { input, events }: BoardTurn, emit: (
   safeEmit({ type: "accepted", turn });
   const before = state.queue.get(boardId) ?? Promise.resolve();
   const finished = before
-    .then(() => runTurn(boardId, turn, input, safeEmit))
+    .then(() => runTurn(boardId, turn, input, safeEmit, widgets))
     .catch((e) => {
       console.error(`board ${boardId} turn ${turn} failed:`, e);
       safeEmit({ type: "error", message: TURN_FAILED });
@@ -166,7 +247,7 @@ export const timing = { firstWordMs: 8_000 };
 
 const langOf = (html: string) => html.match(/<section\b[^>]*\slang=["']?([\w-]+)/i)?.[1] ?? null;
 
-async function runTurn(boardId: string, turn: number, input: BoardTurn["input"], emit: (e: BoardStreamEvent) => void) {
+async function runTurn(boardId: string, turn: number, input: BoardTurn["input"], emit: (e: BoardStreamEvent) => void, widgets?: BoardTurn["state"]) {
   if (input.cut) unheardBefore(boardId, turn);
   const board = getBoard(boardId);
   const session = getSession(board.sessionId);
@@ -176,14 +257,19 @@ async function runTurn(boardId: string, turn: number, input: BoardTurn["input"],
   const user = boardUser({
     turn, title: board.title, slide: node?.label ?? null, lang: node ? langOf(node.html) : null, layout: board.layout, input,
     selection: selectionOn(boardId), things: thingsOn(boardId), wishes: getPrefs(ownerOfSession(session.id)).wishes ?? null,
+    state: widgets ?? null,
   });
   appendLog(boardId, inputLine(turn, input));
 
-  let seq = 0, says = 0, whole = false;
+  let seq = 0, says = 0, whole = false, written = 0;
+  // A mark is his to take up or not: a whole reply with nothing in it is his choice then, and not a reply that failed.
+  const quiet = () => input.source === "mark" && whole && !written;
   // A reply without a single usable item is asked for once more, because nobody has seen anything of it yet.
-  for (let attempt = 0; attempt < 2 && !seq; attempt++) {
+  for (let attempt = 0; attempt < 2 && !seq && !quiet(); attempt++) {
     const problems: string[] = [];
+    written = 0;
     const take = (raw: unknown) => {
+      written++;
       const read = readItem(raw, boardId);
       if (typeof read === "string") {
         appendLog(boardId, rejectedLine(read));
@@ -215,5 +301,5 @@ async function runTurn(boardId: string, turn: number, input: BoardTurn["input"],
     if (problems.length) console.error(`board ${boardId} turn ${turn}:`, problems.join(" | "));
   }
   if (!whole) appendLog(boardId, brokeOffLine(turn, seq > 0));
-  if (!seq) emit({ type: "error", message: TURN_FAILED });
+  if (!seq && !quiet()) emit({ type: "error", message: TURN_FAILED });
 }

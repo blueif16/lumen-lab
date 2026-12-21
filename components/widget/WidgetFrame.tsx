@@ -2,14 +2,17 @@
 // One widget, in a frame of its own (docs/design/board.md, "The widget protocol, v1"). Inside the frame,
 // public/widget-frame/runtime.js runs the widget and talks to this component by postMessage. A lab's script is untrusted:
 // see lib/widgets/srcdoc.ts and messages.ts.
-import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
-import type { WidgetEvent, WidgetSpec } from "@/lib/board/types";
+import { useCallback, useContext, useEffect, useEffectEvent, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { TYPE_SCALE } from "@/lib/board/sizes";
+import type { TextSize, WidgetEvent, WidgetSpec } from "@/lib/board/types";
 import { tokenVars } from "@/lib/slide-kit/tokens";
 import type { StyleTokens } from "@/lib/types";
 import { fetchLabAssets } from "@/lib/assets/client";
 import type { HandedAsset } from "@/lib/assets/types";
 import { parseWidgetMessage, type WidgetFrameMessage } from "@/lib/widgets/messages";
 import { buildWidgetDoc, isDeep } from "@/lib/widgets/srcdoc";
+import { ImageWidget } from "./ImageWidget";
+import { WidgetChannel } from "./channel";
 
 export interface WidgetFrameProps {
   spec: WidgetSpec;
@@ -19,6 +22,13 @@ export interface WidgetFrameProps {
   tokens: StyleTokens;
   /** false: shown, not playable (a preview). */
   interactive: boolean;
+  /** The size of the type inside it, as for text on the board (lib/board/sizes.ts); left out, its own. */
+  size?: TextSize;
+  /**
+   * How much the page scales it, when the page scales it with a transform (the board). The frame measures the scale itself,
+   * but a transform changes nothing it can observe, so a new value here makes it measure again and fit its type.
+   */
+  scale?: number;
   /** The standard frame around it: title, building, failed, save, open alone. The board's own chrome hides it when false. */
   chrome?: boolean;
   onEvent: (e: WidgetEvent) => void;
@@ -63,6 +73,12 @@ type Status = { state: "building" } | { state: "ready" } | { state: "failed"; er
 
 /** Fills its parent. */
 export function WidgetFrame(props: WidgetFrameProps) {
+  // A picture runs no script, so it needs no sandboxed frame: same props, same outside (components/widget/ImageWidget.tsx).
+  if (props.spec.kind === "image") return <ImageWidget {...props} />;
+  return <Script {...props} />;
+}
+
+function Script(props: WidgetFrameProps) {
   // The frame needs the page's address for its policy, so it's only drawn in the browser.
   const origin = useSyncExternalStore<string | null>(never, readOrigin, noOrigin);
   // Another widget, or the same one written again, is a new frame: its script starts from the beginning.
@@ -72,7 +88,7 @@ export function WidgetFrame(props: WidgetFrameProps) {
   return <Framed key={load.n} {...props} origin={origin} />;
 }
 
-function Framed({ spec, tokens, interactive, chrome = true, onEvent, onSave, onFocus, origin }: WidgetFrameProps & { origin: string | null }) {
+function Framed({ spec, id, tokens, interactive, size, scale, chrome = true, onEvent, onSave, onFocus, origin }: WidgetFrameProps & { origin: string | null }) {
   const [status, setStatus] = useState<Status>({ state: "building" });
   return (
     <div
@@ -84,8 +100,11 @@ function Framed({ spec, tokens, interactive, chrome = true, onEvent, onSave, onF
         {origin && (
           <Frame
             spec={spec}
+            id={id}
             tokens={tokens}
             interactive={interactive}
+            size={size}
+            scale={scale}
             origin={origin}
             hidden={chrome && status.state !== "ready"}
             onEvent={(e) => {
@@ -102,10 +121,11 @@ function Framed({ spec, tokens, interactive, chrome = true, onEvent, onSave, onF
   );
 }
 
-function Frame({ spec, tokens, interactive, origin, hidden, onEvent }: {
-  spec: WidgetSpec; tokens: StyleTokens; interactive: boolean; origin: string; hidden: boolean;
+function Frame({ spec, id, tokens, interactive, size, scale, origin, hidden, onEvent }: {
+  spec: WidgetSpec; id: string; tokens: StyleTokens; interactive: boolean; size?: TextSize; scale?: number; origin: string; hidden: boolean;
   onEvent: (e: WidgetEvent) => void;
 }) {
+  const channel = useContext(WidgetChannel);
   const [token] = useState(newToken);
   const [srcdoc] = useState(() => buildWidgetDoc(spec, tokens, { token, origin, interactive }));
   const box = useRef<HTMLDivElement>(null);
@@ -134,14 +154,17 @@ function Frame({ spec, tokens, interactive, origin, hidden, onEvent }: {
       if (interactive) onEvent(m);
       return;
     }
-    // Step 2 (lane interface): state, mark and parts go straight to the page and don't change ready or failed.
+    // Step 2: state, mark and parts go straight to the page and don't change ready or failed.
     if (m.type !== "ready" && m.type !== "failed") {
+      if (said.current === "failed") return;
+      channel?.event(id, m);
       onEvent(m);
       return;
     }
     // Ready once, failed once, and nothing after failed: a widget that broke while they played with it stays broken.
     if (said.current === "failed" || (m.type === "ready" && said.current === "ready")) return;
     said.current = m.type;
+    channel?.event(id, m);
     onEvent(m);
   });
 
@@ -189,6 +212,9 @@ function Frame({ spec, tokens, interactive, origin, hidden, onEvent }: {
   // The frame's origin is opaque, so there is no origin to address these to. They carry nothing secret.
   const tell = (message: object) => iframe.current?.contentWindow?.postMessage(message, "*");
 
+  // His set and call reach this frame through the board's hub. They carry the token, which only runtime.js knows in there.
+  useEffect(() => channel?.attach(id, { send: (c) => iframe.current?.contentWindow?.postMessage({ ...c, token }, "*") }), [channel, id, token]);
+
   /** How much the page shrinks or grows the frame (a board drawn smaller than its own size), so its type stays readable. */
   const tellScale = useCallback(() => {
     const el = box.current;
@@ -196,6 +222,7 @@ function Frame({ spec, tokens, interactive, origin, hidden, onEvent }: {
     const scale = el.getBoundingClientRect().width / el.offsetWidth;
     if (Number.isFinite(scale) && scale > 0) iframe.current?.contentWindow?.postMessage({ type: "scale", value: Math.round(scale * 1000) / 1000 }, "*");
   }, []);
+  useEffect(tellScale, [scale, tellScale]);
   useEffect(() => {
     const observer = new ResizeObserver(() => tellScale());
     if (box.current) observer.observe(box.current);
@@ -208,11 +235,15 @@ function Frame({ spec, tokens, interactive, origin, hidden, onEvent }: {
 
   const tellInteractive = () => tell({ type: "interactive", value: interactive });
   useEffect(tellInteractive, [interactive]);
+  // The type size: told once it has loaded, and again when it changes (runtime.js glides the type to it).
+  const tellSize = () => tell({ type: "size", value: TYPE_SCALE[size ?? "m"] });
+  useEffect(tellSize, [size]);
   const onLoad = () => {
     tellInteractive();
     tellScale();
     assets.current.loaded = true;
     hand();
+    tellSize();
   };
 
   return (

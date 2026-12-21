@@ -96,6 +96,38 @@ export function resolvePlace(place: Place, placed: readonly Placed[], measure?: 
   return settle(start, placed);
 }
 
+/**
+ * Makes room for a thing that was just made bigger where it is (resized, or its type made bigger): it keeps its place, and
+ * everything it now covers moves down, as little as it can, and so does whatever those land on. Things it doesn't reach stay
+ * where they are. Returns only the things that moved, with their new rects. `others` must not include `fixed` itself.
+ */
+export function makeRoom(fixed: Placed, others: readonly Placed[]): Placed[] {
+  const settled: Placed[] = [fixed];
+  const moved: Placed[] = [];
+  for (const p of readingOrder(others)) {
+    const rect = settled.some((s) => overlaps(s.rect, p.rect)) ? settle(p.rect, settled) : p.rect;
+    if (rect !== p.rect) moved.push({ id: p.id, rect });
+    settled.push({ id: p.id, rect });
+  }
+  return moved;
+}
+
+/** The most rows a thing can be tall, as the companion may give it (placeSchema's h). */
+export const MAX_THING_ROWS = 40;
+
+/**
+ * A rect made `w` columns wide and `h` rows tall from its top left corner, in whole columns and rows: at least one of each, no
+ * wider than what is left of its row, and no taller than MAX_THING_ROWS unless `floor` needs it. `floor` is the fewest rows it
+ * may have (text: the rows its words need at that width).
+ */
+export function resizeRect(origin: Rect, w: number, h: number, floor = 1): Rect {
+  return {
+    ...origin,
+    w: clamp(whole(w, origin.w), 1, BOARD_COLUMNS - origin.col + 1),
+    h: Math.max(clamp(whole(h, origin.h), 1, MAX_THING_ROWS), Math.ceil(floor)),
+  };
+}
+
 /* ---------- pixels: the board's own (BOARD_WIDTH_PX wide), before it is scaled to the screen ---------- */
 
 /** A rect in board pixels. */

@@ -39,6 +39,8 @@
 .bd-thing { position: absolute; left: 0; top: 0; border-radius: 12px; outline: none; --mid: 20px;
   transition: transform 0.45s cubic-bezier(0.25, 0.8, 0.25, 1), height 0.3s ease, background-color 0.35s, box-shadow 0.25s; }
 .bd-thing[data-measuring] { visibility: hidden; pointer-events: none; transition: none; }
+/* Its outside shows over its neighbours while it is pointed at, selected or worked on. */
+.bd-thing:hover, .bd-thing:focus-within, .bd-thing[data-selected] { z-index: 3; }
 .bd-thing[data-dragging] { z-index: 5; transition: background-color 0.35s, box-shadow 0.25s; background: var(--color-card);
   box-shadow: 0 calc(10 * var(--px)) calc(30 * var(--px)) rgb(29 35 80 / 0.16), 0 0 0 calc(1 * var(--px)) rgb(29 35 80 / 0.1); }
 .bd-thing[data-leaving] { pointer-events: none; animation: bd-out 0.4s ease forwards; }
@@ -57,10 +59,37 @@
 .bd-grip:hover { background: var(--color-soft); color: var(--color-ink); }
 .bd-thing[data-dragging] .bd-grip { cursor: grabbing; }
 
+/* The corner to resize it by, in whole columns and rows. */
+.bd-corner { position: absolute; right: calc(-5 * var(--px)); bottom: calc(-5 * var(--px)); z-index: 2; display: grid; place-items: center; width: calc(22 * var(--px)); height: calc(22 * var(--px));
+  border-radius: calc(6 * var(--px)); color: var(--color-ink-dim); cursor: nwse-resize; touch-action: none; opacity: 0; transition: opacity 0.2s, background-color 0.2s; }
+.bd-corner svg { width: calc(18 * var(--px)); height: calc(18 * var(--px)); }
+.bd-corner:hover { background: var(--color-soft); color: var(--color-ink); }
+.bd-thing:hover .bd-corner, .bd-thing:focus-within .bd-corner, .bd-thing[data-selected] .bd-corner, .bd-thing[data-resizing] .bd-corner { opacity: 1; }
+
+/* Its tools: text size, save, open alone. Small and quiet, above its top right corner (inside it on the first row, where
+   there is no room above), and the same on every thing. Sized in screen pixels, so they stay as big however the board is
+   scaled. The strip under the bar keeps the pointer on the thing on its way up to them. */
+.bd-tools { position: absolute; right: 0; bottom: 100%; z-index: 2; padding-bottom: calc(5 * var(--px)); opacity: 0; pointer-events: none; transition: opacity 0.2s; }
+.bd-thing[data-top] .bd-tools { top: calc(6 * var(--px)); right: calc(6 * var(--px)); bottom: auto; padding: 0; }
+.bd-thing:hover .bd-tools, .bd-thing:focus-within .bd-tools, .bd-thing[data-selected] .bd-tools { opacity: 1; pointer-events: auto; }
+.bd-thing[data-dragging] .bd-tools, .bd-thing[data-measuring] .bd-tools { opacity: 0; pointer-events: none; }
+.bd-tools-bar { display: flex; align-items: center; gap: calc(1 * var(--px)); padding: calc(2 * var(--px)); border-radius: calc(8 * var(--px)); background: var(--color-card);
+  box-shadow: 0 0 0 calc(1 * var(--px)) var(--color-line), 0 calc(2 * var(--px)) calc(6 * var(--px)) rgb(29 35 80 / 0.08); }
+.bd-tools button { display: grid; place-items: center; width: calc(26 * var(--px)); height: calc(26 * var(--px)); border-radius: calc(6 * var(--px)); color: var(--color-ink-dim); cursor: pointer; transition: background-color 0.15s, color 0.15s; }
+.bd-tools button svg { width: calc(17 * var(--px)); height: calc(17 * var(--px)); }
+.bd-tools button:hover:not(:disabled) { background: var(--color-soft); color: var(--color-ink); }
+.bd-tools button:disabled { opacity: 0.35; cursor: default; }
+.bd-tools button:focus-visible { outline: calc(2 * var(--px)) solid var(--color-ink); outline-offset: calc(-2 * var(--px)); }
+.bd-tools-gap { width: calc(1 * var(--px)); height: calc(16 * var(--px)); margin: 0 calc(3 * var(--px)); background: var(--color-line); }
+/* While it is resized it follows the pointer at once. */
+.bd-thing[data-resizing] { transition: background-color 0.35s, box-shadow 0.25s; }
+
 /* ---------- what he writes ---------- */
-.bd-content { padding: 0 14px; overflow-wrap: break-word; }
+/* --ts is its text size (lib/board/sizes.ts): every size of type on the sheet is multiplied by it. A size change is drawn
+   growing from the top left (ThingBox). */
+.bd-content { padding: 0 14px; overflow-wrap: break-word; transform-origin: 0 0; }
 .bd-content .md { font-size: inherit; line-height: inherit; }
-.bd-content .md > * + * { margin-top: 20px; }
+.bd-content .md > * + * { margin-top: calc(20px * var(--ts, 1)); }
 .bd-content .md strong { font-weight: 650; }
 .bd-content .md ul, .bd-content .md ol { padding-left: 1.2em; }
 .bd-content .md ul { list-style: disc; }
@@ -73,17 +102,18 @@
 .bd-content .md-math-display .katex-display { margin: 4px 0; text-align: left; }
 .bd-content .katex-display > .katex { text-align: left; }
 
-.bd-text .bd-content { font-size: 28px; line-height: 40px; }
+.bd-text .bd-content { font-size: calc(28px * var(--ts, 1)); line-height: calc(40px * var(--ts, 1)); }
 .bd-heading { --mid: 48px; }
-.bd-heading .bd-content { padding-top: 22px; padding-bottom: 6px; font-size: 44px; line-height: 52px; font-weight: 600; letter-spacing: -0.012em; }
-.bd-note .bd-content { position: relative; padding: 3px 14px 3px 34px; font-size: 24px; line-height: 34px; color: var(--color-ink-dim); }
+.bd-heading .bd-content { padding-top: 22px; padding-bottom: 6px; font-size: calc(44px * var(--ts, 1)); line-height: calc(52px * var(--ts, 1)); font-weight: 600; letter-spacing: -0.012em; }
+.bd-note .bd-content { position: relative; padding: 3px 14px 3px 34px; font-size: calc(24px * var(--ts, 1)); line-height: calc(34px * var(--ts, 1)); color: var(--color-ink-dim); }
 .bd-note .bd-content::before { content: ""; position: absolute; left: 16px; top: 8px; bottom: 8px; width: 3px; border-radius: 2px; background: var(--color-line); }
 .bd-formula { --mid: 30px; }
-.bd-formula .bd-content { padding-top: 10px; padding-bottom: 10px; font-size: 34px; }
+.bd-formula .bd-content { padding-top: 10px; padding-bottom: 10px; font-size: calc(34px * var(--ts, 1)); }
 .bd-formula .katex-display { margin: 0; text-align: left; }
 
 /* ---------- a widget ---------- */
-.bd-widget { --mid: 30px; }
+/* A widget needs no measuring, so a new width (his move, or a resize) glides too. */
+.bd-widget { --mid: 30px; transition: transform 0.45s cubic-bezier(0.25, 0.8, 0.25, 1), width 0.35s ease, height 0.3s ease, background-color 0.35s, box-shadow 0.25s; }
 .bd-slot { position: absolute; inset: 6px; }
 .bd-frame { position: absolute; inset: 0; transition: opacity 0.4s ease; }
 .bd-frame[data-hidden] { opacity: 0; pointer-events: none; }
@@ -97,6 +127,19 @@
 .bd-wait-line::after { content: ""; position: absolute; inset: 0; width: 30%; border-radius: 2px; background: var(--color-companion); animation: bd-sweep 2.6s cubic-bezier(0.45, 0, 0.55, 1) infinite; }
 .bd-wait[data-failed] { background: rgb(255 130 112 / 0.07); box-shadow: inset 0 0 0 calc(1.5 * var(--px)) rgb(255 130 112 / 0.65); }
 .bd-wait[data-failed] .bd-wait-status { color: var(--color-failed-ink); }
+
+/* ---------- a thing alone: over the board (focus), and in the library ---------- */
+.bd-focus { position: absolute; inset: 0; z-index: 40; display: grid; place-items: center; padding: 40px; background: rgb(29 35 80 / 0.3); animation: bd-in 0.25s ease backwards; }
+.bd-focus-card { position: relative; display: flex; width: min(100%, 1200px); height: min(100%, 780px); overflow: hidden; border-radius: var(--radius-card); background: var(--color-card); box-shadow: var(--shadow-card); outline: none; }
+.bd-focus-card:not([data-kind="widget"]) { height: auto; max-height: 100%; }
+.bd-focus-card > :not(.bd-focus-close) { flex: 1; min-width: 0; }
+.bd-focus-close { position: absolute; right: 8px; top: 8px; z-index: 2; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 8px; color: var(--color-ink-dim); background: var(--color-card); cursor: pointer; }
+.bd-focus-close:hover { background: var(--color-soft); color: var(--color-ink); }
+.bd-focus-close svg { width: 18px; height: 18px; }
+.bd-alone { display: grid; place-items: center; height: 100%; overflow: auto; padding: 48px 56px; }
+.bd-alone-sheet { width: 100%; max-width: 980px; color: var(--color-ink); }
+/* A formula alone stands in the middle, as a line of text doesn't. */
+.bd-alone-sheet.bd-formula { width: auto; }
 
 /* ---------- over the board ---------- */
 /* Bottom right, out of the way of his captions in the middle. */

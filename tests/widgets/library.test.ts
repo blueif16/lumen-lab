@@ -1,5 +1,6 @@
 // The library through the real route handlers, two people with their own cookies: each saves, lists and opens only their own,
-// and a saved widget opens in the look of the course it was made in.
+// and a saved widget opens in the look of the course it was made in. Everything on a board can be saved: text, formulas and
+// notes as well as widgets, with their type size.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -58,7 +59,8 @@ describe("saving", () => {
     const one = await (await r.one.GET(ann.req(), params(body.id))).json();
     expect(one).toMatchObject({ id: body.id, kind: "lab", title: fixture("lab-wave").title, boardId: "b_ann", thingId: "t_1" });
     expect(one.tokens.colors.primary).toBe("#7a3cff");
-    expect(one.widget.data.controls[0].step).toBe(0.1); // as checkWidget left it
+    expect(one.thing.type).toBe("widget");
+    expect(one.thing.widget.data.controls[0].step).toBe(0.1); // as checkWidget left it
   });
 
   it("gives back the first save when the same thing is saved again unchanged, and a new one when it changed", async () => {
@@ -96,13 +98,76 @@ describe("saving", () => {
   });
 });
 
+describe("saving what he wrote", () => {
+  const formula = { type: "write", kind: "formula", text: "w_{\\text{new}} = w - \\eta\\,\\frac{dL}{dw}" };
+
+  it("keeps a formula, with its type size, and opens it as it was", async () => {
+    const { status, body } = await save(ann, { thing: { ...formula, size: "l" }, boardId: "b_ann", thingId: "f1" });
+    expect(status).toBe(200);
+    const one = await (await r.one.GET(ann.req(), params(body.id))).json();
+    expect(one).toMatchObject({ id: body.id, kind: "formula", boardId: "b_ann", thingId: "f1", thing: { ...formula, size: "l" } });
+    expect(one.title).toBe(formula.text);
+    expect(one.tokens.colors.primary).toBe("#7a3cff");
+  });
+
+  it("names text by its first words, without its markup", async () => {
+    const text = "The step is **$\\eta$ times the slope**. Where the curve is steep the slope is large, so the step is long, and near the bottom it shrinks.";
+    const { body } = await save(ann, { thing: { type: "write", kind: "text", text }, boardId: "b_ann", thingId: "t1" });
+    const one = await (await r.one.GET(ann.req(), params(body.id))).json();
+    expect(one.kind).toBe("text");
+    expect(one.title).toBe("The step is $\\eta$ times the slope. Where the curve is steep the slope is large…");
+    expect(one.thing).toEqual({ type: "write", kind: "text", text });
+  });
+
+  it("gives back the first save of the same thing, and a new one when its words or its size changed", async () => {
+    const first = (await save(ann, { thing: { ...formula, size: "l" }, boardId: "b_ann", thingId: "f1" })).body.id;
+    expect((await save(ann, { thing: { size: "l", text: formula.text, kind: "formula", type: "write" }, boardId: "b_ann", thingId: "f1" })).body.id).toBe(first);
+    expect((await save(ann, { thing: { ...formula, size: "xl" }, boardId: "b_ann", thingId: "f1" })).body.id).not.toBe(first);
+    // m is the kind's own size, the same as saying none.
+    const plain = (await save(ann, { thing: formula, boardId: "b_ann", thingId: "f9" })).body.id;
+    expect((await save(ann, { thing: { ...formula, size: "m" }, boardId: "b_ann", thingId: "f9" })).body.id).toBe(plain);
+  });
+
+  it("keeps a widget sent as a thing, with its size, the same as one sent alone", async () => {
+    const { body } = await save(ann, { thing: { type: "widget", widget: fixture("flashcards"), size: "xl" }, boardId: "b_ann", thingId: "c1" });
+    const one = await (await r.one.GET(ann.req(), params(body.id))).json();
+    expect(one).toMatchObject({ kind: "flashcards", title: fixture("flashcards").title, thing: { type: "widget", size: "xl" } });
+  });
+
+  it("refuses what isn't a thing, with what is wrong", async () => {
+    const empty = await save(ann, { thing: { type: "write", kind: "formula", text: "   " } });
+    expect(empty.status).toBe(400);
+    expect(empty.body.error).toContain("text");
+    expect((await save(ann, { thing: { type: "write", kind: "poem", text: "x" } })).status).toBe(400);
+    expect((await save(ann, { thing: { type: "write", kind: "text", text: "x", size: "huge" } })).status).toBe(400);
+    expect((await save(ann, { thing: { type: "write", kind: "text", text: "x".repeat(601) } })).status).toBe(400);
+    const broken = await save(ann, { thing: { type: "widget", widget: { ...fixture("quiz"), data: { questions: [] } } } });
+    expect(broken.status).toBe(400);
+    expect(broken.body.error).toContain("data.questions");
+    expect((await save(ann, { boardId: "b_ann" })).status).toBe(400);
+  });
+
+  it("holds text to the same owner checks as widgets", async () => {
+    expect((await save(bob, { thing: formula, boardId: "b_ann", thingId: "f1" })).status).toBe(404);
+    expect((await r.library.POST(noCookie("POST", { thing: formula }))).status).toBe(401);
+  });
+
+  it("still reads a widget saved before the library kept every thing", async () => {
+    const { library } = await import("../../lib/db");
+    db.insert(library).values({ id: "w_older0000000", ownerId: bob.id(), kind: "widget", title: "Older", widget: fixture("quiz"), boardId: null, thingId: null, createdAt: 5 }).run();
+    const one = await (await r.one.GET(bob.req(), params("w_older0000000"))).json();
+    expect(one).toMatchObject({ kind: "quiz", thing: { type: "widget", widget: { title: fixture("quiz").title } } });
+  });
+});
+
 describe("reading", () => {
-  it("lists only the asker's own, newest first", async () => {
+  it("lists only the asker's own, newest first, text and widgets alike", async () => {
     const annList = (await (await r.library.GET(ann.req())).json()).widgets;
     const bobList = (await (await r.library.GET(bob.req())).json()).widgets;
-    expect(annList.map((w: { title: string }) => w.title)).toEqual(["The seasons, again", "What makes the seasons", fixture("lab-wave").title]);
-    expect(bobList.map((w: { kind: string }) => w.kind)).toEqual(["flashcards"]);
-    expect(annList[0]).not.toHaveProperty("widget");
+    expect(annList.map((w: { kind: string }) => w.kind)).toEqual(["flashcards", "formula", "formula", "text", "formula", "quiz", "quiz", "lab"]);
+    expect(annList.slice(-3).map((w: { title: string }) => w.title)).toEqual(["The seasons, again", "What makes the seasons", fixture("lab-wave").title]);
+    expect(bobList.map((w: { kind: string }) => w.kind)).toEqual(["flashcards", "quiz"]);
+    expect(annList[0]).not.toHaveProperty("thing");
     expect((await (await r.library.GET(noCookie())).json()).widgets).toEqual([]);
   });
 

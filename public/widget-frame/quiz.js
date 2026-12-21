@@ -1,7 +1,9 @@
 // A quiz: one question at a time, its options in an order that follows from their words (so the same quiz always looks the
 // same), the reason for each pick, another try after a wrong one, and a row of squares that fill in. Nothing moves or
 // changes size while they play: all questions lie on top of each other and take the room of the biggest, and so do the
-// options and the reasons.
+// options and the reasons. It fits any box: the type is made as big as lets all that fit, and Next is always in view.
+// Step 2: its state is the question they're on, how many are answered and how many were right at the first try, and its
+// own mark "done" fires when all are answered.
 (() => {
   "use strict";
   const P = window.widgetPure;
@@ -13,8 +15,12 @@
     progress: (got, total) => `${got} of ${total} answered`,
   };
 
+  /** Its own mark, which the spec can replace with one of the same id. The note is his, never the student's. */
+  const DONE = { id: "done", when: null, note: "They answered all {questions} questions, {right} of them right at the first try." };
+
   function build(host, spec) {
     const { make, tex } = host;
+    host.marks([DONE]);
     const questions = spec.data.questions.map((q, n) => ({
       n,
       el: make("p", "question"),
@@ -36,18 +42,24 @@
     const row = make("div", "squares", ...squares);
     const next = make("button", "next");
     next.type = "button";
-    const main = make(
-      "main", "quiz",
+    // All of it fits the box it's given: host.fit makes the type as big as lets it. The footer with Next is outside what is
+    // asked, so when the quiz is made bigger than its box holds, only the questions scroll.
+    const body = make(
+      "div", "body",
       make("div", "stack asked", ...questions.map((q) => q.el)),
       make("div", "stack choices", ...questions.map((q) => q.set)),
       make("div", "stack reasons", ...whys),
-      make("footer", null, row, next),
     );
+    const main = make("main", "quiz", body, make("footer", null, row, next));
     document.body.append(main);
+    host.fit(main, body);
 
     let now = 0;
     let got = 0; // questions answered right
+    let first = 0; // of those, right at the first try
     let said = null;
+
+    const tell = () => host.state({ question: now + 1, questions: questions.length, answered: got, right: first, done: got === questions.length });
 
     function refresh() {
       questions.forEach((q, i) => {
@@ -77,12 +89,18 @@
     function choose(o) {
       const q = questions[now];
       if (got > now || o.tried) return;
+      const firstTry = !q.options.some((x) => x.tried);
       o.tried = true;
       o.el.classList.add(o.right ? "got" : "missed");
       o.why.classList.toggle("good", o.right);
       said = o.why;
-      if (o.right) got++;
+      if (o.right) {
+        got++;
+        if (firstTry) first++;
+      }
       refresh();
+      tell();
+      if (got === questions.length) host.mark("done");
       if (o.right) next.focus({ preventScroll: true });
       else q.options.find((x) => !x.tried)?.el.focus({ preventScroll: true });
     }
@@ -94,6 +112,7 @@
         // From the start, as if it had just been put on the board.
         now = 0;
         got = 0;
+        first = 0;
         for (const q of questions) for (const o of q.options) {
           o.tried = false;
           o.el.classList.remove("got", "missed");
@@ -101,10 +120,12 @@
       } else now++;
       said = null;
       refresh();
+      tell();
       questions[now].options[0].el.focus({ preventScroll: true });
     });
 
     refresh();
+    tell();
     host.ready();
   }
 

@@ -8,7 +8,7 @@ import type { BoardStreamEvent, BoardTurn, WrittenItem } from "../../lib/board/t
 import type { CallOptions } from "../../lib/fireworks";
 import { biology } from "../orchestrator/courses";
 import { fake, tick } from "../orchestrator/fake-model";
-import { below, cell, next, reply, say, widget, write } from "./items";
+import { below, cell, job, next, reply, say, widget, write } from "./items";
 
 process.env.LEARNEASE_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "learnease-board-turn-"));
 vi.mock("../../lib/fireworks", () => import("../orchestrator/fake-model"));
@@ -81,18 +81,22 @@ describe("a turn", () => {
       say("Last."),
     );
     const { seen, items } = await run(turn("go on"));
-    expect(items.map((i) => i.seq)).toEqual([1, 2, 3]);
-    expect(items.map((i) => i.type)).toEqual(["say", "write", "say"]);
+    expect(items.map((i) => i.seq)).toEqual([1, 2, 3, 4, 5]);
+    // The widget the check refused isn't dropped: a job writes it again, from what he wrote and what was wrong. And any thing
+    // on the board can be saved, text too: only the save of a thing that isn't there yet is turned down.
+    expect(items.map((i) => i.type)).toEqual(["say", "job", "write", "save", "say"]);
+    const job = items[1] as Extract<WrittenItem, { type: "job" }>;
+    expect(job).toMatchObject({ id: "w1", kind: "flashcards", title: "Broken" });
+    expect(job.brief).toMatch(/^He wrote this himself and the check refused it: data\.broken: no such field\./);
+    expect(readLog(boardId)).toContain("w1: it couldn't be used as you wrote it (data.broken: no such field), so a job is writing it again");
     const rejected = seen.flatMap((e) => (e.type === "item.rejected" ? [e.reason] : []));
-    expect(rejected).toHaveLength(6);
+    expect(rejected).toHaveLength(4);
     expect(rejected[0]).toMatch(/^write f1: text /);
     expect(rejected[1]).toMatch(/^write f2: place /);
-    expect(rejected[2]).toBe("widget w1: data.broken: no such field");
-    expect(rejected[3]).toBe("move nothere: there is no nothere on the board");
-    expect(rejected[4]).toBe("save f3: there is no f3 on the board");
-    expect(rejected[5]).toBe("save f3: only a widget can be saved");
+    expect(rejected[2]).toBe("move nothere: there is no nothere on the board");
+    expect(rejected[3]).toBe("save f3: there is no f3 on the board");
     expect(seen.every((e) => e.type !== "item.rejected" || e.turn === 1)).toBe(true);
-    expect(readLog(boardId).match(/^- Not carried out: /gm)).toHaveLength(6);
+    expect(readLog(boardId).match(/^- Not carried out: /gm)).toHaveLength(4);
   });
 
   it("makes a place the page can carry out, and tells him what changed", async () => {
@@ -161,7 +165,7 @@ describe("the prompt", () => {
     const [one, two, three] = fake.of("board");
     const session = lib.systemFor(lib.getSession(sessionId));
     expect(one.system.startsWith(`${session}\n\n# Board\n\n`)).toBe(true);
-    expect(one.system).toMatch(/## Widget kit\n\n\(kinds\)\n\n## On the board so far\n\n$/);
+    expect(one.system).toMatch(/## Widget kit\n\n\(kinds\)\n\n### image: a picture\n[^]*\n\n## On the board so far\n\n$/);
     expect(two.system.startsWith(one.system)).toBe(true);
     expect(three.system.startsWith(two.system)).toBe(true);
     expect(two.system.slice(one.system.length)).toBe([
@@ -266,5 +270,9 @@ describe("readItem", () => {
     expect(readItem("just words", boardId)).toMatch(/^an item: /);
     const item = readItem(widget("w2", "Cards"), boardId) as { item: WrittenItem };
     expect(item.item).toMatchObject({ type: "widget", widget: { kind: "flashcards", title: "Cards" } });
+    // Step 2: a lab he hands to a job; it gets a height like any widget.
+    const asked = readItem(job("w3", "Chunks", "lab", "A slider.", next(6, null)), boardId) as { item: WrittenItem; changed: string[] };
+    expect(asked.item).toMatchObject({ type: "job", kind: "lab", title: "Chunks", place: next(6, 8) });
+    expect(asked.changed).toEqual(["w3: a widget needs a height, so it got 8 rows."]);
   });
 });

@@ -109,7 +109,7 @@ const onStep = (value: number, min: number, step: number, max: number) =>
 
 /** What the script calls the kit by (public/widget-frame/lab.js). Controls and readouts don't clash with these: they are
  * reached through v.id and show("id"), never by their bare names. */
-const KIT_NAMES = ["v", "draw", "loop", "on", "show", "set", "line", "arrow", "circle", "rect", "path", "point", "points", "text", "axes", "plot", "deg", "rad", "clamp", "lerp"];
+const KIT_NAMES = ["v", "draw", "loop", "on", "show", "set", "line", "arrow", "circle", "rect", "path", "point", "points", "text", "axes", "plot", "deg", "rad", "clamp", "lerp", "report", "mark", "action"];
 
 export const labDataSchema = z
   .object({

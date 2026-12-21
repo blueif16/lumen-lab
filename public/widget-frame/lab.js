@@ -1,6 +1,11 @@
 // The lab kit. A lab is controls (sliders, toggles, buttons, handles to drag), a drawing and readouts, and a short script
 // of the companion's that says what to draw. lib/widgets/guide.ts tells the model how to write one: change the two together.
 //
+// Step 2: every control's value and every readout is a state of its own (a handle's are "aim.x" and "aim.y", a button's how
+// often it was pressed), every button is an action, and the script can add its own with report(name, value) and action(name, fn), and fire a mark with mark(id).
+// He moves the controls with `set` and presses with `call`, as if the student did. All of it goes through the host
+// (runtime.js), the same for every kind and for a 3D lab.
+//
 // The drawing is redrawn whole every time: the script's draw() says what is there now, and the kit makes the SVG match it,
 // reusing the elements it already has. So the script never keeps track of shapes, only of numbers. Positions are in the
 // lab's own units (metres, seconds, euros) with y going up; sizes of marks and text are the kit's, so they read at any size.
@@ -86,8 +91,9 @@
           changed(c.id);
         });
         shown();
-        panel.append(make("label", "control slider", make("span", "head", name, out), input));
-        controls.set(c.id, { c, set: (x) => { values[c.id] = P.snap(x, c.min, c.max, c.step); input.value = values[c.id]; shown(); } });
+        const el = make("label", "control slider", make("span", "head", name, out), input);
+        panel.append(el);
+        controls.set(c.id, { c, el, set: (x) => { values[c.id] = P.snap(x, c.min, c.max, c.step); input.value = values[c.id]; shown(); } });
       } else if (c.type === "toggle") {
         const input = make("input");
         Object.assign(input, { type: "checkbox", checked: c.value });
@@ -97,8 +103,9 @@
           values[c.id] = input.checked;
           changed(c.id);
         });
-        panel.append(make("label", "control toggle", input, make("span", "track"), name));
-        controls.set(c.id, { c, set: (x) => (values[c.id] = input.checked = !!x) });
+        const el = make("label", "control toggle", input, make("span", "track"), name);
+        panel.append(el);
+        controls.set(c.id, { c, el, set: (x) => (values[c.id] = input.checked = !!x) });
       } else if (c.type === "button") {
         const button = make("button", "control button", name);
         button.type = "button";
@@ -108,7 +115,13 @@
           changed(c.id);
         });
         panel.append(button);
-        controls.set(c.id, { c, set: () => { throw new Error(`set("${c.id}"): a button has nothing to set. Keep what it starts in a variable of the script.`); } });
+        controls.set(c.id, { c, el: button, set: () => { throw new Error(`set("${c.id}"): a button has nothing to set. Keep what it starts in a variable of the script.`); } });
+        // Every button is an action: his `call` presses it as the student would.
+        host.action(c.id, () => {
+          if (dead) return;
+          values[c.id]++;
+          changed(c.id);
+        });
       } else if (c.type === "handle") {
         values[c.id] = { x: c.x, y: c.y };
         controls.set(c.id, { c, set: (x, y) => (values[c.id] = P.inside(c.area, ...take(`set("${c.id}")`, [x, y], 2).nums)) });
@@ -139,7 +152,9 @@
         const value = make("span", "value", "–");
         const unit = r.unit ? make("span", MONEY.test(r.unit) ? "unit money" : TIGHT.test(r.unit) ? "unit tight" : "unit", r.unit) : null;
         list.append(make("div", null, name, MONEY.test(r.unit ?? "") ? make("dd", null, unit, value) : make("dd", null, value, unit)));
-        readouts.set(r.id, { r, el: value, last: "–" });
+        // A readout may share its control's id (v.speed, show("speed")); as a state it is then "speed_shown".
+        const state = data.controls.some((c) => c.id === r.id) ? `${r.id}_shown` : r.id;
+        readouts.set(r.id, { r, el: value, last: "–", state });
       }
       panel.append(list);
     }
@@ -269,6 +284,26 @@
         if (!r) throw new Error(`show("${id}"): there is no readout "${id}". ${known(readouts, "readouts")}`);
         const text = typeof value === "number" ? P.fmt(value, r.r.digits ?? undefined) : String(value ?? "–");
         if (text !== r.last) r.el.textContent = r.last = text;
+        // Its state is the value as the student sees it: to its decimals, so 4.999e-15 from cos 90° is the 0.0 on the screen.
+        const seen = typeof value === "number" && Number.isInteger(r.r.digits) ? Number(value.toFixed(Math.min(10, r.r.digits))) + 0 : value;
+        if (typeof seen === "number" || typeof seen === "boolean" || typeof seen === "string") host.state({ [r.state]: seen });
+      },
+      /** A state of the script's own, such as report('landed', true): he reads it, and a mark can watch it. */
+      report: (name, value) => {
+        if (typeof name !== "string") throw new TypeError("report() needs a name and a value: report('range', 12.5).");
+        // A control or a readout is a state by itself, with the value the student sees: reporting it again changes nothing.
+        if (controls.has(name) || readouts.has(name)) return;
+        host.state({ [name]: value });
+      },
+      /** A moment worth a word to him: one of the spec's marks, by id. */
+      mark: (id) => host.mark(id),
+      /** Something he can do with call, like pressing a button: action('reset', () => { … }). */
+      action: (name, fn) => {
+        if (controls.has(name)) throw new Error(`action("${name}"): "${name}" is a control. A button is an action by itself.`);
+        if (typeof fn !== "function") throw new TypeError(`action("${name}", …) needs a function.`);
+        host.action(name, () => {
+          if (!dead && guarded(fn)) redraw();
+        });
       },
       set,
       line: (...a) => shape("line", a, 4),
@@ -317,7 +352,16 @@
       const control = controls.get(id);
       if (!control) throw new Error(`set("${id}"): there is no control "${id}". ${known(controls, "controls")}`);
       control.set(x, y);
+      host.state(stateOf(id));
       redraw();
+    }
+
+    /** A control's value as state: its id, or a handle's "id.x" and "id.y". A button's is how often it was pressed. */
+    function stateOf(id) {
+      const c = controls.get(id)?.c;
+      if (!c) return {};
+      const value = values[id];
+      return c.type === "handle" ? { [`${id}.x`]: value.x, [`${id}.y`]: value.y } : { [id]: value };
     }
 
     /* ---------- turning shapes into SVG ---------- */
@@ -778,14 +822,58 @@
       });
     }
     function changed(id) {
+      host.state(stateOf(id));
       for (const fn of listeners.get(id) ?? []) if (!guarded(fn, values[id])) return;
       redraw();
+      if (controls.get(id)?.c.type === "handle") tellParts();
+    }
+
+    /** His `set`: the controls move as if the student had moved them, and the script hears it as it would then. */
+    host.onSet((changes) => {
+      if (dead) return;
+      const moved = new Set();
+      for (const [name, x] of Object.entries(changes)) {
+        const [id, axis] = name.split(".");
+        const control = controls.get(id);
+        if (!control) continue;
+        const { c } = control;
+        if (c.type === "slider" && !axis && typeof x === "number") control.set(x);
+        else if (c.type === "toggle" && !axis && typeof x === "boolean") control.set(x);
+        else if (c.type === "handle" && (axis === "x" || axis === "y") && typeof x === "number") {
+          const at = values[id];
+          control.set(axis === "x" ? x : at.x, axis === "y" ? x : at.y);
+        } else continue;
+        moved.add(id);
+      }
+      for (const id of moved) changed(id);
+    });
+
+    /** Where each control is, for him to point at: the panel's, the handles' and the drawing itself. */
+    function tellParts() {
+      if (dead) return;
+      const out = {};
+      const frameBox = (el) => {
+        const r = el.getBoundingClientRect();
+        return { x: r.left, y: r.top, w: r.width, h: r.height };
+      };
+      out.drawing = frameBox(svg);
+      const k = size.width ? svg.getBoundingClientRect().width / size.width : 1;
+      const at = svg.getBoundingClientRect();
+      for (const [id, { c, el }] of controls) {
+        if (c.type !== "handle") out[id] = frameBox(el);
+        else {
+          const r = 0.62 * rem * k;
+          out[id] = { x: at.left + X(values[id].x) * k - r, y: at.top + Y(values[id].y) * k - r, w: 2 * r, h: 2 * r };
+        }
+      }
+      host.parts(out);
     }
 
     host.onSize(() => {
       if (phase === "top") return;
       layout();
       pass();
+      tellParts();
     });
     // The panel can take more room after the start (a readout with a longer number wraps to a second row), and then the
     // drawing has less.
@@ -796,6 +884,7 @@
       if (room !== null && now !== room && phase !== "top" && !dead) {
         layout();
         pass();
+        tellParts();
       }
       room = `${Math.round(stage.getBoundingClientRect().width)}x${Math.round(stage.getBoundingClientRect().height)}`;
     }).observe(stage);
@@ -811,6 +900,7 @@
     function start() {
     if (dead) return;
     layout();
+    for (const id of controls.keys()) host.state(stateOf(id));
     const names = Object.keys(api);
     host.lockTimers();
     let ran = false;
@@ -838,7 +928,11 @@
     if (three) {
       const empty = three.empty();
       if (empty) return die(new Error(empty));
-    } else if (!fixed.length && !shapes.length && !handles.length) return die(new Error("The lab drew nothing. Put its shapes inside draw((v, t) => { … })."));
+    } else {
+      if (!fixed.length && !shapes.length && !handles.length) return die(new Error("The lab drew nothing. Put its shapes inside draw((v, t) => { … })."));
+      // Where its parts are, for him to point at (step 2). A 3D lab's own parts aren't reported yet.
+      tellParts();
+    }
     host.ready();
     schedule();
     }
