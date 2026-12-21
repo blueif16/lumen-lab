@@ -246,9 +246,9 @@ export function createTeaching({ sessionId, get, act, connect }: World) {
     // an answer points at things too.
     if ((moved || !(nodeId in loop.targets)) && !listing.has(nodeId)) void listTargets(nodeId);
 
-    // Reading time starts once the cursor can be where it belongs.
-    const stay = talking || !(nodeId in loop.targets) ? null : stayMs(loop);
-    auto(stay === null ? null : `${nodeId} ${step?.id} ${loop.reply}`, stay ?? 0, () => act({ type: "time", stepId: step!.id }));
+    // Reading time starts once the cursor can be where it belongs. In Play his news doesn't hold him up: it stays in the bubble.
+    const stay = (talking && !loop.play) || !(nodeId in loop.targets) ? null : stayMs(loop);
+    auto(stay === null ? null : `${nodeId} ${step?.id} ${loop.reply} ${stay}`, stay ?? 0, () => act({ type: "time", stepId: step!.id }));
     // A question takes the time it takes. Only someone who has pressed "next" meanwhile isn't kept waiting.
     const isWaiting = !loop.away && (!loop.asking || loop.wants === "press") && standing(loop, context) === "thinking";
     late(isWaiting ? `${nodeId} ${step?.id}` : null, LATE_MS, () => act({ type: "late", nodeId }));

@@ -3,6 +3,7 @@
 // network: the store says what happened, and reads off what to do next.
 import { nextId, parentId, pathTo, prevId } from "../client/tree";
 import { isGame } from "../formats";
+import { sentenceStart } from "./timing";
 import type {
   FrameTarget, Lesson, LessonPlace, LessonStep, Move, Play, StepAct, TrailEvent, TrailRequest, TreeNode,
 } from "../types";
@@ -13,6 +14,8 @@ export const LATE_MS = 6000;
 export const STAYED_MS = 1500;
 /** After this many steps that came by themselves, the next one waits for the student. */
 const MAX_AUTO = 2;
+/** In Play, at the end of an answer: this long before he goes back to the lesson by himself. Any move of theirs stops it. */
+export const COUNTDOWN_MS = 3000;
 
 /* ---------- state ---------- */
 
@@ -81,12 +84,24 @@ export interface LoopState {
   ended: boolean;
   /** Moves the server doesn't have yet, oldest first. */
   outbox: TrailRequest[];
+  /**
+   * Play: he says every step out loud and goes on by himself when he has said it, and from the end of a slide to the next one.
+   * Step: the student moves him on, as before. docs/TEACHING.md, "Play mode".
+   */
+  play: boolean;
+  /** In Play, how long he waits after a step before the next one. */
+  gap: number;
+  /** How far he got in saying each line on this visit (lineKey): the word where he was stopped, or all of it. */
+  voiced: Record<string, number | "done">;
+  /** Steps whose question they got right ("<slide> <step>"). Coming back to one in Play, he doesn't wait for it again. */
+  solved: string[];
 }
 
 export const initialLoop: LoopState = {
   teaching: true, nodeId: null, lessons: {}, asides: {}, closed: [], asking: false, home: null, seen: {}, places: {}, targets: {}, told: {},
   playing: false, wants: null, reply: null, picked: null, row: 0, paused: false, handsOn: false,
   boxed: false, away: false, stayed: false, late: false, finished: [], behind: {}, resumes: false, ended: false, outbox: [],
+  play: false, gap: 1500, voiced: {}, solved: [],
 };
 
 /** Kept in the browser: the moves the server doesn't have yet, and what it doesn't say. Memory from before has only the first two. */
@@ -144,7 +159,14 @@ export type LoopAction =
   | { type: "lessonLost"; nodeId: string }
   | { type: "changed"; lesson: Lesson; after: string }
   /** The server has the first `count` entries of the outbox. */
-  | { type: "sent"; count: number };
+  | { type: "sent"; count: number }
+  /* play */
+  /** Play or Step, and the pause between steps in Play. start: he begins now, because the student asked for it. */
+  | { type: "pace"; play: boolean; gap: number; start?: boolean }
+  /** In Play: they pause him, or let him go on. */
+  | { type: "hold"; on: boolean }
+  /** How far his voice got in a line: the word where it stopped, or all of it. */
+  | { type: "voiced"; key: string; word: number | "done" };
 
 export interface LoopContext {
   /** As the student sees them: a slide still in its render check is pending. */
@@ -346,6 +368,7 @@ const WAITS: StepAct["type"][] = ["choose", "offer", "go", "reply"];
 export function stayMs(s: LoopState): number | null {
   const step = currentStep(s);
   if (!step || !s.nodeId || s.wants || s.asking || s.paused || s.boxed || s.away) return null;
+  if (s.play) return playClock(s)?.ms ?? null;
   // Nothing after it in its own stream: a step never leaves the slide by itself, and an answer never runs on into the lesson.
   const stream = streamOf(s, s.nodeId, step.id)!;
   const next = upcoming(s);
@@ -356,6 +379,96 @@ export function stayMs(s: LoopState): number | null {
   }
   if (step.act && WAITS.includes(step.act.type)) return null;
   return step.pace === "auto" && s.row < MAX_AUTO ? readingMs(step.say) : null;
+}
+
+/* ---------- play: he says it out loud ---------- */
+
+/** Something he says out loud: the sentence of a step, or what he says to their tap ("right", "wrong") or to the answer they picked. */
+export interface Line { nodeId: string; lessonId: string; stepId: string; part: "say" | "right" | "wrong" | number; text: string }
+export const lineKey = ({ nodeId, stepId, part }: Pick<Line, "nodeId" | "stepId" | "part">) => `${nodeId} ${stepId} ${part}`;
+const solvedKey = (nodeId: string, stepId: string) => `${nodeId} ${stepId}`;
+
+function lineOf(s: LoopState, nodeId: string, step: LessonStep, part: Line["part"] = "say"): Line | null {
+  const lessonId = streamOf(s, nodeId, step.id)?.id;
+  const act = step.act;
+  const text = part === "say" ? step.say : typeof part === "number" ? (act?.type === "choose" ? act.options[part]?.reply : undefined) : step.check?.[part];
+  return lessonId && text ? { nodeId, lessonId, stepId: step.id, part, text } : null;
+}
+
+/** What he's saying on the current step: its sentence, or once they've tapped or picked, what he says to that. */
+export function lineNow(s: LoopState): Line | null {
+  const step = currentStep(s);
+  if (!step || !s.nodeId) return null;
+  if (!s.reply) return lineOf(s, s.nodeId, step);
+  return lineOf(s, s.nodeId, step, step.act?.type === "choose" ? s.picked ?? -1 : s.reply);
+}
+
+/** In Play: the line to say now, and the word to start at. After he was cut off, that's the start of the sentence he was in. */
+export function voiceNow(s: LoopState): { line: Line; from: number } | null {
+  if (!s.play || s.paused || s.away || s.asking || s.wants === "show") return null;
+  const line = lineNow(s);
+  const at = line ? s.voiced[lineKey(line)] : undefined;
+  if (!line || at === "done") return null;
+  return { line, from: at === undefined ? 0 : sentenceStart(line.text, at) };
+}
+
+/** They've answered this step's question in their own words, or by picking one of its offers. */
+const isAnsweredFrom = (s: LoopState, nodeId: string, step: LessonStep) =>
+  (s.asides[nodeId] ?? []).some((l) => l.aside?.after === step.id && hasBegun(s, l));
+
+/**
+ * In Play: what comes after the current step once he has said it, and how long after. next: the next step, also on the next
+ * slide. home: the answer is over, so back to the lesson where he was cut off, after a countdown. null: he waits for them.
+ */
+export function playClock(s: LoopState): { ms: number; then: "next" | "home" } | null {
+  const step = currentStep(s);
+  if (!s.play || !step || !s.nodeId || s.wants || s.asking || s.paused || s.boxed || s.away) return null;
+  const line = lineNow(s);
+  if (line && s.voiced[lineKey(line)] !== "done") return null;
+  if (s.reply === "wrong") return null; // they try again
+  const solved = s.reply === "right" || s.solved.includes(solvedKey(s.nodeId, step.id));
+  if (!solved && (isAsking(s) || step.act?.type === "choose")) return null;
+  if ((step.act?.type === "offer" || step.act?.type === "reply") && !isAnsweredFrom(s, s.nodeId, step)) return null;
+  const stream = streamOf(s, s.nodeId, step.id)!;
+  const next = upcoming(s);
+  // An answer goes on through its own steps, and waits for the ones still being written. Then it goes back to the lesson.
+  if (!stream.aside || (next && stream.steps.includes(next)) || isGrowing(s)) return { ms: s.gap, then: "next" };
+  return s.teaching && s.home ? { ms: COUNTDOWN_MS, then: "home" } : null;
+}
+/** In Play, at the end of an answer: the countdown before he goes back to the lesson is running. */
+export const isCountingDown = (s: LoopState) => playClock(s)?.then === "home";
+
+/** In Play: what he'll say soon, the most urgent first, so its voice can be made before it's needed. */
+export function linesAhead(s: LoopState, c: LoopContext): Line[] {
+  if (!s.play || !s.nodeId) return [];
+  const nodeId = s.nodeId;
+  const step = currentStep(s);
+  const say = (id: string, x: LessonStep) => lineOf(s, id, x);
+  const out: (Line | null)[] = [lineNow(s)];
+  if (step) {
+    out.push(say(nodeId, step));
+    // What he may say to their tap or their pick.
+    if (step.check && isAsking(s)) out.push(lineOf(s, nodeId, step, "right"), lineOf(s, nodeId, step, "wrong"));
+    if (step.act?.type === "choose") out.push(...step.act.options.map((_, i) => lineOf(s, nodeId, step, i)));
+  }
+  const steps = stepsAt(s, nodeId);
+  const after = step ? steps.slice(steps.indexOf(step) + 1) : [upcoming(s)].filter((x) => !!x);
+  out.push(...after.map((x) => say(nodeId, x)));
+  const ahead = whereNext(s, c.nodes, nodeId)?.nodeId;
+  const there = ahead ? s.lessons[ahead] : undefined;
+  if (ahead && there) out.push(...stepsOf(there, s.seen[ahead]).slice(0, 3).map((x) => say(ahead, x)));
+  const keys = new Set<string>();
+  return out.filter((l): l is Line => !!l && !keys.has(lineKey(l)) && !!keys.add(lineKey(l)));
+}
+
+/** Forgets how far he got in the lines of one step, so he says it from the beginning. */
+function unsaid(voiced: LoopState["voiced"], nodeId: string, stepId: string, part?: Line["part"]): LoopState["voiced"] {
+  const prefix = part === undefined ? `${nodeId} ${stepId} ` : lineKey({ nodeId, stepId, part });
+  const keys = Object.keys(voiced).filter((k) => (part === undefined ? k.startsWith(prefix) : k === prefix));
+  if (!keys.length) return voiced;
+  const rest = { ...voiced };
+  for (const k of keys) delete rest[k];
+  return rest;
 }
 
 /* ---------- pointing ---------- */
@@ -641,9 +754,11 @@ function show(s: LoopState, step: LessonStep, by: Extract<TrailEvent, { type: "s
     home: !stream.aside && s.wants !== "go" && c.nodes.find((n) => n.id === nodeId)?.kind === "trunk" ? null : s.home,
     // The answer to their question is something they asked for.
     row: by === "auto" ? s.row + 1 : 0,
-    // Someone who comes back to a step wants to look at it, so it stays.
-    paused: by === "back" || by === "resume",
+    // Someone who comes back to a step wants to look at it, so it stays. In Play he says it again and goes on.
+    paused: !s.play && (by === "back" || by === "resume"),
     handsOn: false,
+    // He says it from the beginning, unless they come back to where he was cut off.
+    voiced: by === "resume" ? s.voiced : unsaid(s.voiced, nodeId, step.id),
   };
   const target = aimOf(step, s.targets[nodeId], s.told[nodeId]).at?.bbox ?? null;
   return emit(next, [{ type: "step", nodeId, lessonId, stepId: step.id, at: c.now, by, target }], place);
@@ -739,7 +854,9 @@ function onward(s: LoopState, c: LoopContext): LoopState {
   return to.step ? show(arrive(next, to.nodeId, null, c), to.step, "next", c) : arrive(next, to.nodeId, "arrive", c);
 }
 
-function goNext(s: LoopState, c: LoopContext): LoopState {
+/** auto: Play goes on by itself, as if they had pressed "next". */
+function goNext(s: LoopState, c: LoopContext, auto = false): LoopState {
+  const by = (fallback: "next" | "auto") => (s.reply === "right" ? "check" : auto ? "auto" : fallback);
   if (!s.nodeId) return s;
   if (!isReady(c, s.nodeId)) return onward(s, c);
   if (s.wants === "show") {
@@ -758,10 +875,10 @@ function goNext(s: LoopState, c: LoopContext): LoopState {
     let next = leaveHome(s);
     if (there.nodeId !== s.nodeId) next = leaveAnswer(arrive(next, there.nodeId, null, c), s.nodeId);
     next = { ...next, wants: "go" };
-    return there.step ? show(next, there.step, "next", c) : settle(next, c);
+    return there.step ? show(next, there.step, by("next"), c) : settle(next, c);
   }
   const step = upcoming(s);
-  if (step) return show(s, step, s.reply === "right" ? "check" : "next", c);
+  if (step) return show(s, step, by("next"), c);
   // One press is remembered, and not more than one.
   return isComing(s, c) ? { ...s, wants: "press" } : onward(s, c);
 }
@@ -810,6 +927,26 @@ function goHome(s: LoopState, c: LoopContext): LoopState {
   return step ? show(next, step, "resume", c) : settle({ ...next, ...idle, home: null, wants: "start", late: false }, c);
 }
 
+/** In Play, the time after a step is up: on to the next one, through an answer and back to the lesson at its end. */
+function playOn(s: LoopState, c: LoopContext): LoopState {
+  const clock = playClock(s);
+  if (clock?.then === "home") return goHome(s, c);
+  const step = currentStep(s)!;
+  // A step that goes somewhere goes there after its sentence, also in the middle of an answer.
+  if (!streamOf(s, s.nodeId!, step.id)!.aside || leadsTo(s, step, c)) return goNext(s, c, true);
+  // An answer never runs on into the lesson. Steps of it still being written come when they're there.
+  const next = upcoming(s);
+  return next ? show(s, next, s.reply === "right" ? "check" : "auto", c) : { ...s, wants: "auto" };
+}
+
+/** Play or Step. Switched on by the student, Play begins at once; remembered from an earlier visit, it waits for them. */
+function setPace(s: LoopState, a: Extract<LoopAction, { type: "pace" }>, c: LoopContext): LoopState {
+  const next: LoopState = { ...s, play: a.play, gap: a.gap };
+  if (!a.play || s.play) return next;
+  if (!a.start) return { ...next, paused: true };
+  return currentStep(next) ? { ...next, paused: false } : goNext(present(next), c);
+}
+
 /* ---------- the reducer ---------- */
 
 /** When the student moves, they're looking, and whatever lay over the slide goes away. */
@@ -825,7 +962,8 @@ function act(s: LoopState, a: LoopAction, c: LoopContext): LoopState {
       return isLeading(s) ? goBack(s, c) : s;
     case "goto":
       if (!c.nodes.some((n) => n.id === a.nodeId)) return s;
-      if (a.nodeId !== s.nodeId) return arrive(present(leaveHome(s)), a.nodeId, a.teach ? "arrive" : null, c);
+      // In Play he teaches wherever they go.
+      if (a.nodeId !== s.nodeId) return arrive(present(leaveHome(s)), a.nodeId, a.teach || s.play ? "arrive" : null, c);
       if (!a.teach) return s;
       if (s.playing) return newAnswer(s, a.nodeId) ? settle({ ...present(s), wants: "show" }, c) : s;
       return settle({ ...present(s), wants: "start", resumes: false }, c);
@@ -843,7 +981,11 @@ function act(s: LoopState, a: LoopAction, c: LoopContext): LoopState {
       const option = step?.act?.type === "choose" ? step.act.options[a.option] : undefined;
       if (!step || !option || !s.nodeId || s.reply === "right") return s;
       const spot = { nodeId: s.nodeId, lessonId: streamOf(s, s.nodeId, step.id)!.id, stepId: step.id, at: c.now };
-      return emit({ ...s, reply: option.right ? "right" : "wrong", picked: a.option, paused: false }, [{ type: "chose", ...spot, option: a.option, right: option.right }], s.places[s.nodeId]);
+      const picked = {
+        ...s, reply: option.right ? "right" : "wrong", picked: a.option, paused: false,
+        voiced: unsaid(s.voiced, s.nodeId, step.id, a.option), solved: option.right ? [...s.solved, solvedKey(s.nodeId, step.id)] : s.solved,
+      } satisfies LoopState;
+      return emit(picked, [{ type: "chose", ...spot, option: a.option, right: option.right }], s.places[s.nodeId]);
     }
     case "touched":
       return s.paused && (s.handsOn || !a.onSlide) ? s : { ...s, paused: true, handsOn: s.handsOn || a.onSlide };
@@ -852,7 +994,11 @@ function act(s: LoopState, a: LoopAction, c: LoopContext): LoopState {
       if (!step || !s.nodeId || !isAsking(s)) return s;
       const right = checkTap(step, s.targets[s.nodeId], a.n, s.told[s.nodeId]) === true;
       const spot = { nodeId: s.nodeId, lessonId: streamOf(s, s.nodeId, step.id)!.id, stepId: step.id, at: c.now };
-      return emit({ ...s, reply: right ? "right" : "wrong", paused: false }, [{ type: "tapped", ...spot, n: a.n, right }], s.places[s.nodeId]);
+      const tapped = {
+        ...s, reply: right ? "right" : "wrong", paused: false,
+        voiced: unsaid(s.voiced, s.nodeId, step.id, right ? "right" : "wrong"), solved: right ? [...s.solved, solvedKey(s.nodeId, step.id)] : s.solved,
+      } satisfies LoopState;
+      return emit(tapped, [{ type: "tapped", ...spot, n: a.n, right }], s.places[s.nodeId]);
     }
     case "play": {
       const finished = a.play.done && !s.finished.includes(a.nodeId) ? [...s.finished, a.nodeId] : s.finished;
@@ -864,11 +1010,15 @@ function act(s: LoopState, a: LoopAction, c: LoopContext): LoopState {
       return open(s, a, c);
     case "boxed":
       if (a.on === s.boxed) return s;
+      // In Play he goes on talking while the box is open, and stops at the first key they type (touched). Once it's put away
+      // without a question, he goes on from where he was.
+      if (s.play) return a.on ? { ...forgetPress(s), boxed: true } : settle({ ...s, boxed: false, paused: s.asking && s.paused }, c);
       return a.on ? { ...forgetPress(s), boxed: true, paused: true } : settle({ ...s, boxed: false }, c);
     case "away":
       return a.on === s.away ? s : settle({ ...s, away: a.on }, c);
     case "time":
-      return stayMs(s) === null || currentStep(s)?.id !== a.stepId ? s : settle({ ...s, wants: "auto" }, c);
+      if (stayMs(s) === null || currentStep(s)?.id !== a.stepId) return s;
+      return s.play ? playOn(s, c) : settle({ ...s, wants: "auto" }, c);
     case "slides":
       return settle(s, c);
     case "stayed":
@@ -904,6 +1054,17 @@ function act(s: LoopState, a: LoopAction, c: LoopContext): LoopState {
       return settle(change(s, a.lesson, a.after), c);
     case "sent":
       return a.count > 0 ? { ...s, outbox: s.outbox.slice(a.count) } : s;
+
+    case "pace":
+      return a.play === s.play && a.gap === s.gap ? s : setPace(s, a, c);
+    case "hold":
+      if (!s.play) return s;
+      if (a.on) return s.paused ? s : { ...forgetPress(s), paused: true };
+      // With nothing showing, going on means beginning.
+      if (!currentStep(s)) return goNext(present(s), c);
+      return s.paused ? settle({ ...s, paused: false }, c) : s;
+    case "voiced":
+      return s.voiced[a.key] === a.word ? s : { ...s, voiced: { ...s.voiced, [a.key]: a.word } };
   }
 }
 
@@ -925,7 +1086,10 @@ function open(s: LoopState, a: Extract<LoopAction, { type: "opened" }>, c: LoopC
   // What the server doesn't have yet is newer than what it has.
   const places: LoopState["places"] = Object.fromEntries(a.places.map((p) => [p.nodeId, p]));
   for (const { place } of outbox) if (place) places[place.nodeId] = place;
-  let next: LoopState = { ...initialLoop, teaching: a.teaching, places, seen: { ...a.memory?.seen }, outbox, boxed: s.boxed, away: s.away, targets: s.targets, told: { ...a.memory?.told, ...s.told } };
+  let next: LoopState = {
+    ...initialLoop, teaching: a.teaching, places, seen: { ...a.memory?.seen }, outbox, boxed: s.boxed, away: s.away, targets: s.targets, told: { ...a.memory?.told, ...s.told },
+    play: s.play, gap: s.gap, paused: s.play,
+  };
   const asides: LoopState["asides"] = {};
   for (const l of a.lessons) if (l.aside) (asides[l.nodeId] ??= []).push(l);
   next = { ...next, asides, closed: Object.values(asides).flatMap((list) => {
