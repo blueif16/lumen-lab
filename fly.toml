@@ -1,6 +1,6 @@
 # Lumen Lab on Fly.io: one machine that is always on, with the app's data on a volume at /data, as it runs locally.
 # Deploy with scripts/deploy-fly.sh (it builds from what's committed and sets the keys); never `fly deploy` from this folder.
-app = "lumen-lab"
+app = "lumen-lab-app"
 primary_region = "iad"
 
 [build]
