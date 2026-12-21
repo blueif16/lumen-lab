@@ -47,6 +47,7 @@ export async function isRunning(runId: string): Promise<boolean> {
     const status = await getRun(runId).status;
     return status === "pending" || status === "running";
   } catch (e) {
+    if ((e as Error)?.name === "WorkflowRunNotFoundError") return false;
     // The World can't be asked right now: not a reason to give up on the job.
     console.error(`[runs] ${runId}: status unknown`, e);
     return true;
