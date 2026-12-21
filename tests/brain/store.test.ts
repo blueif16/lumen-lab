@@ -33,7 +33,7 @@ async function grows(change: () => Promise<unknown>): Promise<string> {
 }
 
 beforeAll(async () => {
-  seedCourse("bio", biology, SLIDE_TEMPLATES_MD);
+  await seedCourse("bio", biology, SLIDE_TEMPLATES_MD);
   const s = await lib.createSession("bio");
   await lib.warmedUp(s.id);
   sessionId = s.id;

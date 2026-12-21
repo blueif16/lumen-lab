@@ -45,8 +45,8 @@ function browser() {
 const params = <T extends object>(p: T) => ({ params: Promise.resolve(p) });
 
 let markdown = "";
-beforeAll(() => {
-  markdown = seedCourse("bio", biology, SLIDE_TEMPLATES_MD).markdown;
+beforeAll(async () => {
+  markdown = (await seedCourse("bio", biology, SLIDE_TEMPLATES_MD)).markdown;
 });
 beforeEach(() => fake.reset());
 
@@ -88,8 +88,8 @@ describe("through the app, with each person's own cookie", () => {
 
   beforeAll(async () => {
     for (const [who, id] of [[ann, "c_ann"], [bob, "c_bob"]] as const) {
-      seedCourse(id, biology, SLIDE_TEMPLATES_MD);
-      db.update(courses).set({ ownerId: (await who.id()) }).where(eq(courses.id, id)).run();
+      await seedCourse(id, biology, SLIDE_TEMPLATES_MD);
+      await db.update(courses).set({ ownerId: (await who.id()) }).where(eq(courses.id, id));
     }
     annSession = (await (await r.sessions.POST(ann.req("POST", { courseId: "c_ann" }))).json()).id;
     bobSession = (await (await r.sessions.POST(bob.req("POST", { courseId: "c_bob" }))).json()).id;
@@ -108,7 +108,7 @@ describe("through the app, with each person's own cookie", () => {
     fake.script.lesson = () => JSON.stringify({ missed: "x", stops: [], try: null, steps: [say("Water goes in.")] });
     fake.script.live = () => liveJson([say("Because it does.")]);
     for (const [who, id] of [[ann, annSession], [bob, bobSession]] as const) {
-      const node = db.select().from(nodes).where(eq(nodes.sessionId, id)).get()!;
+      const node = (await db.select().from(nodes).where(eq(nodes.sessionId, id)).limit(1))[0]!;
       const lesson = await r.lessons.POST(who.req("POST", { nodeId: node.id, targets: [], reason: "open" }), params({ id }));
       expect(lesson.status).toBe(200);
       await lesson.text();
@@ -166,7 +166,7 @@ describe("in the prompts that make a course", () => {
     const who = (await browser().id());
     await savePrefs({ teaching: true, off: [], learning: mine }, who);
     for (const [id, ownerId, catalog] of [["c_own", who, null], ["c_lib", null, "vlas"], ["c_install", null, null]] as const) {
-      db.insert(courses).values({ id, title: id, latestPackVersion: 0, createdAt: 1, ownerId, catalog }).run();
+      await db.insert(courses).values({ id, title: id, latestPackVersion: 0, createdAt: 1, ownerId, catalog });
     }
     expect(await courseLearning("c_own")).toBe(learningBlock({ learning: mine, off: [] }, "course"));
     expect(await courseLearning("c_own")).toContain("The student this course is for");

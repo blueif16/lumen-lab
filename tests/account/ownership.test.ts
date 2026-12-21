@@ -66,8 +66,8 @@ let annCourse = "", bobCourse = "", annSession = "", bobSession = "";
 beforeAll(async () => {
   // A course of each person's own, the way an import leaves it, and a study session in each.
   for (const [who, id] of [[ann, "c_ann"], [bob, "c_bob"]] as const) {
-    seedCourse(id, biology, SLIDE_TEMPLATES_MD);
-    db.update(courses).set({ ownerId: (await who.id()) }).where(eq(courses.id, id)).run();
+    await seedCourse(id, biology, SLIDE_TEMPLATES_MD);
+    await db.update(courses).set({ ownerId: (await who.id()) }).where(eq(courses.id, id));
   }
   [annCourse, bobCourse] = ["c_ann", "c_bob"];
   annSession = (await json(r.sessions.POST(ann.req("POST", { courseId: annCourse })))).id;
@@ -78,7 +78,7 @@ beforeAll(async () => {
 describe("courses", () => {
   it("are listed only for their owner", async () => {
     const made = await json(r.courses.POST(ann.req("POST", { title: "Ann's new one" })));
-    expect(db.select().from(courses).where(eq(courses.id, made.id)).get()!.ownerId).toBe((await ann.id()));
+    expect((await db.select().from(courses).where(eq(courses.id, made.id)).limit(1))[0]!.ownerId).toBe((await ann.id()));
     expect((await json(r.courses.GET(ann.req()))).map((c: { id: string }) => c.id).sort()).toEqual([annCourse, made.id].sort());
     expect((await json(r.courses.GET(bob.req()))).map((c: { id: string }) => c.id)).toEqual([bobCourse]);
   });
@@ -106,12 +106,12 @@ describe("study sessions", () => {
 
   it("are a 404 for anyone else, on every route that takes one", async () => {
     const id = annSession;
-    const node = db.select().from(nodes).where(eq(nodes.sessionId, id)).get()!;
+    const node = (await db.select().from(nodes).where(eq(nodes.sessionId, id)).limit(1))[0]!;
     const answerId = newId("a");
-    db.insert(answers).values({
+    await db.insert(answers).values({
       id: answerId, sessionId: id, nodeId: node.id, eventId: "e_x", source: "popover", selection: { kind: "slide", bbox: null, text: "" },
       status: "ready", createdAt: Date.now(),
-    }).run();
+    });
     const ask: AskEvent = { nodeId: node.id, selection: { kind: "slide", bbox: null, text: "" }, preset: null, question: "Why?", source: "popover" };
     const tries = (b: ReturnType<typeof browser>) => [
       r.tree.GET(b.req(), params({ id })),
@@ -145,8 +145,8 @@ describe("settings", () => {
 describe("catalog courses", () => {
   it("are one course for everyone, in the collection of those who added or studied it", async () => {
     const shared = "c_vlas";
-    seedCourse(shared, biology, SLIDE_TEMPLATES_MD);
-    db.update(courses).set({ catalog: "vlas" }).where(eq(courses.id, shared)).run();
+    await seedCourse(shared, biology, SLIDE_TEMPLATES_MD);
+    await db.update(courses).set({ catalog: "vlas" }).where(eq(courses.id, shared));
     expect((await json(r.courses.GET(ann.req()))).some((c: { id: string }) => c.id === shared)).toBe(false);
 
     const add = await r.catalog.POST(ann.req("POST"), params({ slug: "vlas" }));
@@ -161,7 +161,7 @@ describe("catalog courses", () => {
     const bobs = await json(r.sessions.POST(bob.req("POST", { courseId: shared })));
     await warmedUp(bobs.id);
     expect((await json(r.courses.GET(bob.req()))).some((c: { id: string }) => c.id === shared)).toBe(true);
-    expect(db.select().from(courses).where(eq(courses.catalog, "vlas")).all()).toHaveLength(1);
+    expect((await db.select().from(courses).where(eq(courses.catalog, "vlas")))).toHaveLength(1);
     expect(await json(r.sessions.GET(new Request(`http://x/?courseId=${shared}`, { headers: ann.req().headers })))).toEqual([]);
     expect((await r.tree.GET(ann.req(), params({ id: bobs.id }))).status).toBe(404);
 

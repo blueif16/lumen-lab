@@ -41,8 +41,8 @@ async function asked(...items: unknown[]) {
   await (await startTurn(boardId, { input: { source: "typed", text: "show me" }, events: [] }, () => {})).finished;
 }
 
-beforeAll(() => {
-  seedCourse("bio", biology, SLIDE_TEMPLATES_MD);
+beforeAll(async () => {
+  await seedCourse("bio", biology, SLIDE_TEMPLATES_MD);
   jobTiming.pollMs = 5;
 });
 beforeEach(async () => {

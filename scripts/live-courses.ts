@@ -23,7 +23,7 @@ export async function liveCourse(name: CourseName): Promise<string> {
   const have = (await listCourses()).find((c) => c.title === title && c.ready);
   if (have) return have.id;
   if (name !== "vla") {
-    seedCourse(name, made[name], SLIDE_TEMPLATES_MD);
+    await seedCourse(name, made[name], SLIDE_TEMPLATES_MD);
     return name;
   }
   const { id } = await createCourse(title);

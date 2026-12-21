@@ -26,8 +26,8 @@ beforeAll(async () => {
 beforeEach(() => { imageDeps.sleep = async () => {}; });
 afterEach(() => { Object.assign(imageDeps, realDeps); });
 
-const session = (id: string, ownerId: string | null = null) =>
-  db.insert(sessions).values({ id, courseId: "c_test", packVersion: 1, createdAt: Date.now(), ownerId }).onConflictDoNothing().run();
+const session = async (id: string, ownerId: string | null = null) =>
+  db.insert(sessions).values({ id, courseId: "c_test", packVersion: 1, createdAt: Date.now(), ownerId }).onConflictDoNothing();
 
 const gen = (prompt: string, title = "A picture"): WidgetSpec => ({
   kind: "image", title, data: { source: "generated", prompt, alt: "What the picture shows.", aspect: "16:9" },
@@ -68,7 +68,7 @@ describe("a generated picture", () => {
     expect(post.headers.authorization).toBe("Bearer test-key-never-shown");
     // The result URL needs no key, and it is another host.
     expect(calls.find((c) => c.url.startsWith("https://files.example/"))?.headers.authorization).toBeUndefined();
-    const row = db.select().from(images).all().find((r) => r.id === data.asset)!;
+    const row = (await db.select().from(images)).find((r) => r.id === data.asset)!;
     expect(row).toMatchObject({ status: "ready", source: "generated", model: "gpt-image-2.6", sessionId: "s_gen", boardId: "b_1", width: 160, height: 90 });
   });
 
@@ -126,7 +126,7 @@ describe("a generated picture", () => {
   });
 
   it("makes again an asset that belongs to another session", async () => {
-    session("s_other");
+    await session("s_other");
     fakeService([]);
     const mine = await resolveImage(gen("A picture made in the other session first."), { sessionId: "s_other", boardId: null });
     const calls = fakeService([]);
@@ -144,7 +144,7 @@ describe("a generated picture", () => {
 
 describe("the limits", () => {
   it(`allows ${IMAGE_LIMITS.generatedPerBoard} generated pictures on a board; failed ones don't count`, async () => {
-    session("s_lim");
+    await session("s_lim");
     fakeService([{ status: 400, body: { error: { message: "bad size" } } }, { status: 400, body: { error: { message: "bad size" } } }]);
     await expect(resolveImage(gen("This one fails at the service, so it doesn't count."), { sessionId: "s_lim", boardId: "b_lim" })).rejects.toThrow();
     fakeService([]);
@@ -159,7 +159,7 @@ describe("the limits", () => {
   });
 
   it(`allows ${IMAGE_LIMITS.generatedPerSession} generated pictures in a study session`, async () => {
-    session("s_lim2");
+    await session("s_lim2");
     fakeService([]);
     for (let i = 0; i < IMAGE_LIMITS.generatedPerSession; i++) {
       await resolveImage(gen(`Session picture ${i}, spread across boards.`), { sessionId: "s_lim2", boardId: `b_${Math.floor(i / 2)}` });
@@ -191,13 +191,13 @@ describe("a web picture", () => {
   it("gets the address of what a search found, and its page, and keeps no copy", async () => {
     const asked = fakeExa([{ title: "Heart valves: MedlinePlus Medical Encyclopedia Image", url: "https://medline.example/9380.htm", image: "https://medline.example/share_ency_3.jpg",
       extras: { richImageLinks: [{ url: "https://medline.example/fullsize/9380.jpg", alt: "Heart valves" }] } }]);
-    const rows = db.select().from(images).all().length;
+    const rows = (await db.select().from(images)).length;
     const stages: string[] = [];
     const out = await resolveImage(web({ query: "heart valves" }), ctx, (p) => stages.push(`${p.source}:${p.stage}`));
     expect(out.data).toEqual({ source: "web", query: "heart valves", alt: "The heart's four valves.", url: "https://medline.example/fullsize/9380.jpg", link: "https://medline.example/9380.htm" });
     expect(stages).toEqual(["web:searching"]);
     expect(asked).toEqual(["https://api.exa.ai/search heart valves"]);
-    expect(db.select().from(images).all().length).toBe(rows);
+    expect((await db.select().from(images)).length).toBe(rows);
     // The same words again: the same picture, with no search.
     expect((await resolveImage(web({ query: "Heart Valves" }), ctx)).data).toMatchObject({ url: "https://medline.example/fullsize/9380.jpg" });
     expect(asked).toHaveLength(1);
@@ -233,7 +233,7 @@ describe("GET /api/images/:id", () => {
 
   it("gives the picture to its session's owner only, and keeps it cached", async () => {
     const ann = await browser(), bob = await browser();
-    session("s_ann", ann.id);
+    await session("s_ann", ann.id);
     fakeService([]);
     const out = await resolveImage(gen("Ann's own picture, made on her board."), { sessionId: "s_ann", boardId: "b_ann" });
     const id = (out.data as { asset: string }).asset;
@@ -249,7 +249,7 @@ describe("GET /api/images/:id", () => {
   });
 
   it("shows the install's own pictures to anyone, as the board routes do", async () => {
-    session("s_install", null);
+    await session("s_install", null);
     fakeService([]);
     const out = await resolveImage(gen("A picture in a session with no owner."), { sessionId: "s_install", boardId: null });
     expect((await get((await browser()).req(), (out.data as { asset: string }).asset)).status).toBe(200);
@@ -264,7 +264,7 @@ describe("GET /api/images/:id", () => {
 describe("runImageJob, for the board's job route", () => {
   it("sends progress, the widget and done", async () => {
     const { runImageJob } = await import("@/lib/images/job");
-    session("s_job");
+    await session("s_job");
     fakeService([]);
     const sent: { type: string }[] = [];
     const out = await runImageJob("w1", gen("A picture made through the job route."), { sessionId: "s_job", boardId: "b_job" }, (e) => sent.push(e));

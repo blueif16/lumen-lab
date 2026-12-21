@@ -38,11 +38,11 @@ const ann = browser(), bob = browser();
 let BOARD = "";
 
 beforeAll(async () => {
-  seedCourse("bio", biology, SLIDE_TEMPLATES_MD);
+  await seedCourse("bio", biology, SLIDE_TEMPLATES_MD);
   const session = await lib.createSession("bio", (await ann.id()));
   await lib.warmedUp(session.id);
   BOARD = (await createBoard({ sessionId: session.id, nodeId: session.nodes[0].id, title: "Cells" })).id;
-  db.insert(boardSaid).values({ boardId: BOARD, sayId: "t1.1", turn: 1, text: "A cell is the smallest living thing.", at: null, heard: null }).run();
+  await db.insert(boardSaid).values({ boardId: BOARD, sayId: "t1.1", turn: 1, text: "A cell is the smallest living thing.", at: null, heard: null });
 });
 beforeEach(() => { spoken.length = 0; });
 

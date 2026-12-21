@@ -65,9 +65,9 @@ describe("making a course map", () => {
     expect(map.sources).toEqual([{ title: "Water cycle", url: "https://en.wikipedia.org/wiki/Water_cycle" }]); // the band wasn't used
     expect(map.units.map((u) => [u.n, u.status, u.slideIds.length])).toEqual([[1, "ready", 3], [2, "planned", 0]]);
     expect(map.units[1].opensAt).toBeGreaterThan(Date.now() + 23 * 3600_000);
-    const course = db.select().from(courses).where(eq(courses.id, courseId)).get()!;
+    const course = (await db.select().from(courses).where(eq(courses.id, courseId)).limit(1))[0]!;
     expect(course).toMatchObject({ title: "The water cycle", ownerId: "v_test0000000000a" });
-    const own = db.select().from(slides).where(eq(slides.courseId, courseId)).all();
+    const own = (await db.select().from(slides).where(eq(slides.courseId, courseId)));
     expect(own.map((s) => [s.sourceKind, s.status, s.title])).toEqual([["html", "ready", "Water goes round"], ["html", "ready", "The sun lifts it"], ["html", "ready", "Clouds let it go"]]);
     expect(course.latestPackVersion).toBe(1);
     expect(roles.slice(0, 2)).toEqual(["brief", "plan"]);
@@ -94,7 +94,7 @@ describe("making a course map", () => {
     // In the collection of each person who made it; one course for both.
     expect((await addedFromCatalog("v_test0000000000c")).fractions).toBe(first.courseId);
     expect((await addedFromCatalog("v_test0000000000d")).fractions).toBe(first.courseId);
-    expect(db.select().from(courses).where(eq(courses.id, first.courseId)).get()!.title).toBe("Fractions you can see");
+    expect((await db.select().from(courses).where(eq(courses.id, first.courseId)).limit(1))[0]!.title).toBe("Fractions you can see");
   }, 60_000);
 });
 
@@ -106,7 +106,7 @@ describe("after a restart", () => {
     await finished(courseId);
     expect(roles).not.toContain("brief");
     expect(await readMap(courseId)).toMatchObject({ status: "ready", units: [{ status: "ready" }, { status: "planned" }] });
-    expect(db.select().from(maps).where(eq(maps.courseId, courseId)).get()!.resumed).toBe(1);
+    expect((await db.select().from(maps).where(eq(maps.courseId, courseId)).limit(1))[0]!.resumed).toBe(1);
   }, 60_000);
 
   it("gives up with a readable error when it was stopped twice", async () => {
@@ -134,7 +134,7 @@ describe("after a restart", () => {
     const unit = (await readMap(courseId))!.units[0];
     expect(unit.status).toBe("ready");
     expect(unit.slideIds).toHaveLength(3);
-    expect(db.select().from(slides).where(eq(slides.courseId, courseId)).all().map((s) => s.title)).toEqual(["Water goes round", "The sun lifts it", "Clouds let it go"]);
+    expect((await db.select().from(slides).where(eq(slides.courseId, courseId))).map((s) => s.title)).toEqual(["Water goes round", "The sun lifts it", "Clouds let it go"]);
     expect(made).toEqual(["Water goes round", "The sun lifts it", "Clouds let it go"]); // the writer is asked, and finds them on disk
   }, 60_000);
 
@@ -142,14 +142,14 @@ describe("after a restart", () => {
     const started = await startMap({ topic: "the water cycle", owner: "v_test0000000000h" }) as { courseId: string };
     await finished(started.courseId);
     const unit = (await readMap(started.courseId))!.units[0];
-    db.update(slides).set({ status: "failed" }).where(eq(slides.courseId, started.courseId)).run();
+    await db.update(slides).set({ status: "failed" }).where(eq(slides.courseId, started.courseId));
     expect((await readMap(started.courseId))!.units[0].status).toBe("failed");
     await startUnit(started.courseId, 1);
     await finished(started.courseId);
     const again = (await readMap(started.courseId))!.units[0];
     expect(again.status).toBe("ready");
     expect(again.slideIds.some((id) => unit.slideIds.includes(id))).toBe(false);
-    expect(db.select().from(slides).where(eq(slides.courseId, started.courseId)).all()).toHaveLength(3);
+    expect((await db.select().from(slides).where(eq(slides.courseId, started.courseId)))).toHaveLength(3);
   }, 60_000);
 });
 

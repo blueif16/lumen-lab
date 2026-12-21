@@ -31,7 +31,7 @@ const labSpec: WidgetSpec = lab.spec;
 const quizSpec = (() => { const q = checkWidget(quiz); if (!q.ok) throw new Error(q.issues.join("; ")); return q.spec; })();
 
 let boardId = "";
-beforeAll(() => { seedCourse("bio", biology, SLIDE_TEMPLATES_MD); });
+beforeAll(async () => { await seedCourse("bio", biology, SLIDE_TEMPLATES_MD); });
 beforeEach(async () => {
   const s = await lib.createSession("bio");
   await lib.warmedUp(s.id);

@@ -38,7 +38,7 @@ async function run(over: Partial<AskEvent> = {}, onEvent?: (e: AskStreamEvent) =
 }
 const silent = () => vi.spyOn(console, "error").mockImplementation(() => {});
 
-beforeAll(() => { seedCourse("bio", biology, SLIDE_TEMPLATES_MD); });
+beforeAll(async () => { await seedCourse("bio", biology, SLIDE_TEMPLATES_MD); });
 beforeEach(async () => {
   vi.restoreAllMocks();
   fake.reset();
@@ -95,19 +95,19 @@ describe("sessions", () => {
   });
 
   it("moves a course and its open sessions to today's kit without calling that new slides", async () => {
-    seedCourse("old", biology, "(templates from before)");
+    await seedCourse("old", biology, "(templates from before)");
     const s = await lib.createSession("old");
     expect(s).toMatchObject({ packVersion: 2, updateAvailable: false });
     expect(await lib.systemFor(await lib.getSession(s.id))).not.toContain("(templates from before)");
     // Opened before the kit changed.
-    db.update(sessions).set({ packVersion: 1 }).where(eq(sessions.id, s.id)).run();
+    await db.update(sessions).set({ packVersion: 1 }).where(eq(sessions.id, s.id));
     expect(await lib.sessionView(s.id)).toMatchObject({ packVersion: 2, updateAvailable: false });
     expect((await lib.createSession("old")).packVersion).toBe(2); // once is enough
     await lib.warmedUp(s.id);
   });
 
   it("offers slides that were added, and leaves the choice to the student", async () => {
-    const pack = seedCourse("grown", biology, SLIDE_TEMPLATES_MD);
+    const pack = await seedCourse("grown", biology, SLIDE_TEMPLATES_MD);
     const s = await lib.createSession("grown");
     await lib.warmedUp(s.id);
     await savePack("grown", { ...pack.json, records: [...pack.json.records, { ...pack.json.records[0], order: 6 }] });
@@ -167,7 +167,7 @@ describe("one question", () => {
       label: "3.a", title: "A", status: "ready", parentId: trunk[2].id, template: "concept_bullets", summary: "A in one line.",
       html: '<section class="concept_bullets" data-slide><h1>A</h1><p>Body of A.</p>\n</section>',
     });
-    expect(db.select().from(events).where(eq(events.id, eventId)).get()!.timings).toMatchObject({ repairs: 0, fallbacks: 0, slideReadyMs: [expect.any(Number)] });
+    expect((await db.select().from(events).where(eq(events.id, eventId)).limit(1))[0]!.timings).toMatchObject({ repairs: 0, fallbacks: 0, slideReadyMs: [expect.any(Number)] });
   });
 
   it("shows a step and starts a slide while the reply is still being written", async () => {
@@ -261,7 +261,7 @@ describe("a question in place of another", () => {
     const first = await run({ question: "Why does" });
     const made = (await branches())[0].id;
     expect(await p2()).not.toBe(before);
-    db.update(nodes).set({ status: "failed" }).where(eq(nodes.id, made)).run();
+    await db.update(nodes).set({ status: "failed" }).where(eq(nodes.id, made));
     fake.script.live = () => liveJson([say("It takes in water.")]);
     const second = await replacing(first.eventId);
     expect((await view()).asks.map((a) => a.question)).toEqual(["Earlier.", "Why does it swell?"]);
@@ -479,7 +479,7 @@ describe("repair", () => {
     const { eventId } = await run();
     expect(await branches()).toMatchObject([{ status: "ready", repairs: 1, fallback: false, summary: "Fixed." }]);
     expect(fake.of("repair")[0].user).toMatch(/<iframe>, which isn't allowed[\s\S]*<iframe><\/iframe>/);
-    expect(db.select().from(events).where(eq(events.id, eventId)).get()!.timings).toMatchObject({ repairs: 1, fallbacks: 0 });
+    expect((await db.select().from(events).where(eq(events.id, eventId)).limit(1))[0]!.timings).toMatchObject({ repairs: 1, fallbacks: 0 });
   });
 
   it("tells the repair that a slide was cut off", async () => {
@@ -589,9 +589,9 @@ describe("making an answer into a slide", () => {
 describe("after a restart", () => {
   it("marks unfinished work as failed, so it can be retried", async () => {
     const branch = await lib.addBranch({ sessionId, parent: await lib.getNode(trunk[0].id), title: "T", brief: "B", template: "comparison", eventId: null });
-    db.insert(answers).values({
+    await db.insert(answers).values({
       id: "a_stuck", sessionId, nodeId: trunk[0].id, eventId: "e", source: "chat", selection: ask().selection, status: "streaming", createdAt: 1,
-    }).run();
+    });
     await lib.recoverInterrupted(); // already ran in this process, so nothing changes
     expect((await lib.getNode(branch.id)).status).toBe("pending");
     delete (globalThis as Record<string, unknown>).__learneaseSessions;
@@ -601,7 +601,7 @@ describe("after a restart", () => {
     expect(seen.nodes.find((n) => n.id === branch.id)?.status).toBe("failed");
     expect(seen.nodes[0].answers).toMatchObject([{ status: "failed" }]);
     expect(await repairNode(branch.id, { reason: "retry", issues: [] })).toMatchObject({ status: "ready" });
-    expect(db.select().from(nodes).where(eq(nodes.id, branch.id)).get()!.error).toBeNull();
+    expect((await db.select().from(nodes).where(eq(nodes.id, branch.id)).limit(1))[0]!.error).toBeNull();
   });
 });
 

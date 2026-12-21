@@ -15,8 +15,8 @@ const { getPrefs, remember, savePrefs } = await import("../../lib/prefs");
 const { DEFAULT_LEARNING, KINDS, withTick } = await import("../../lib/learning");
 type Learning = import("../../lib/learning").Learning;
 
-beforeEach(() => {
-  for (const t of [users, logins, shelf, prefs, courses, sessions]) db.delete(t).run();
+beforeEach(async () => {
+  for (const t of [users, logins, shelf, prefs, courses, sessions]) await db.delete(t);
 });
 
 const only = (ids: string[], over: Partial<Learning> = {}): Learning =>
@@ -37,7 +37,7 @@ describe("kept with their settings", () => {
     await savePrefs({ teaching: true, off: [], learning: mine }, a);
     expect((await getPrefs(a)).learning).toEqual(mine);
     expect((await getPrefs(b)).learning).toBeUndefined();
-    expect(db.select().from(prefs).all()).toHaveLength(1);
+    expect((await db.select().from(prefs))).toHaveLength(1);
   });
 
   it("stays when a page saves the other settings without it, and when he remembers something", async () => {

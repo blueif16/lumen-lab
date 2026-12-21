@@ -43,7 +43,7 @@ async function run(t: BoardTurn, onEvent?: (e: BoardStreamEvent) => void) {
 }
 const silent = () => vi.spyOn(console, "error").mockImplementation(() => {});
 
-beforeAll(() => { seedCourse("bio", biology, SLIDE_TEMPLATES_MD); });
+beforeAll(async () => { await seedCourse("bio", biology, SLIDE_TEMPLATES_MD); });
 beforeEach(async () => {
   vi.restoreAllMocks();
   fake.reset();

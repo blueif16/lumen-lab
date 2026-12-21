@@ -15,9 +15,9 @@ const line = slideLine({ label: "3.a", title: "T", summary: "S", question: null,
 
 describe("the system prompt", () => {
   let markdown = "";
-  beforeAll(() => {
-    markdown = seedCourse("bio", biology, SLIDE_TEMPLATES_MD).markdown;
-    seedCourse("his", history, SLIDE_TEMPLATES_MD);
+  beforeAll(async () => {
+    markdown = (await seedCourse("bio", biology, SLIDE_TEMPLATES_MD)).markdown;
+    await seedCourse("his", history, SLIDE_TEMPLATES_MD);
   });
 
   it("is byte-identical when built twice, from memory or from scratch", async () => {

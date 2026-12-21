@@ -37,7 +37,7 @@ async function one(spec: WidgetSpec): Promise<string[]> {
     const d = made.data as { source: string; url?: string; link?: string; asset?: string };
     if (d.source === "web") out.push(`  resolveImage ${Date.now() - s2} ms -> url ${d.url}  link ${d.link ?? "-"}`);
     else {
-      const row = db.select().from(images).where(eq(images.id, d.asset!)).get()!;
+      const row = (await db.select().from(images).where(eq(images.id, d.asset!)).limit(1))[0]!;
       out.push(`  ${row.id} ${row.model} made in ${(row.ms ?? 0) / 1000}s, ${row.width}x${row.height}, ${Math.round((row.bytes ?? 0) / 1024)} KB, ${fileOf(row.id)}`);
     }
   } catch (e) {

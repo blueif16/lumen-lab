@@ -34,7 +34,7 @@ async function ask(over: Partial<AskEvent> = {}) {
 }
 const liveData = (n = -1) => JSON.parse(fake.of("live").at(n)!.user.split("\n\n")[0].slice("ROLE: live\n".length)) as Record<string, unknown>;
 
-beforeAll(() => { seedCourse("bio", biology, SLIDE_TEMPLATES_MD); });
+beforeAll(async () => { await seedCourse("bio", biology, SLIDE_TEMPLATES_MD); });
 beforeEach(async () => {
   fake.reset();
   const s = await lib.createSession("bio");

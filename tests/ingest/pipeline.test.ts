@@ -104,7 +104,7 @@ describe("after a restart", () => {
   const stuck = async (status: "pending" | "extracting" | "digesting", set: Partial<typeof slides.$inferInsert> = {}) => {
     const { id } = await createCourse("Stopped");
     const src = saveUpload(id, "sl_stuck0000000", "pptx", await deck("One", "Two"));
-    for (const n of [1, 2]) db.insert(slides).values({ id: `sl_${id.slice(2)}${n}`, courseId: id, order: n, sourceKind: "pptx", srcPath: `${src}#${n}`, status: n === 1 ? status : "pending", ...(n === 1 ? set : {}) }).run();
+    for (const n of [1, 2]) await db.insert(slides).values({ id: `sl_${id.slice(2)}${n}`, courseId: id, order: n, sourceKind: "pptx", srcPath: `${src}#${n}`, status: n === 1 ? status : "pending", ...(n === 1 ? set : {}) });
     return id;
   };
 
@@ -134,7 +134,7 @@ describe("after a restart", () => {
 
   it("writes the pack when only that was missing", async () => {
     const { id } = await createCourse("Nearly");
-    db.insert(slides).values({ id: "sl_nearly000001", courseId: id, order: 1, sourceKind: "html", srcPath: "x#1", status: "ready", title: "T", text: "T", digest: { title: "T", keyPoints: [], concepts: [], prerequisites: [], likelyConfusions: [], summary: "S" } }).run();
+    await db.insert(slides).values({ id: "sl_nearly000001", courseId: id, order: 1, sourceKind: "html", srcPath: "x#1", status: "ready", title: "T", text: "T", digest: { title: "T", keyPoints: [], concepts: [], prerequisites: [], likelyConfusions: [], summary: "S" } });
     await restart();
     await ingestionDone(id);
     expect((await getPack(id))!.json.records).toHaveLength(1);
@@ -198,6 +198,6 @@ describe("the routes", () => {
     expect((await (await GET(new Request("http://x/"))).json()).some((c: { id: string }) => c.id === made.id)).toBe(true);
     const one = await import("../../app/api/courses/[id]/route");
     expect((await one.GET(new Request("http://x/"), { params: Promise.resolve({ id: "c_none" }) })).status).toBe(404);
-    expect(db.select().from(courses).where(eq(courses.id, made.id)).get()).toBeTruthy();
+    expect((await db.select().from(courses).where(eq(courses.id, made.id)).limit(1))[0]).toBeTruthy();
   });
 });

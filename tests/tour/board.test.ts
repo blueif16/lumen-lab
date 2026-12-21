@@ -15,7 +15,7 @@ const store = await import("../../lib/board/store");
 const { checkWidget } = await import("../../lib/widgets");
 const { BOARD_SLIDE, BOARD_TITLE, LAB_ITEMS, PICTURE_ITEMS, preparedTurn, tourBoard } = await import("../../lib/tour/board");
 
-beforeAll(() => { seedCourse("bio", biology, SLIDE_TEMPLATES_MD); });
+beforeAll(async () => { await seedCourse("bio", biology, SLIDE_TEMPLATES_MD); });
 
 describe("the tour's board", () => {
   it("is on slide 2, counted as one turn of his so he's told it's there, and made only once", async () => {

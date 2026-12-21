@@ -13,14 +13,14 @@ const { newToken } = await import("../../lib/account/cookie");
 const { getPrefs, remember, savePrefs } = await import("../../lib/prefs");
 const { createCourse, listCourses } = await import("../../lib/ingest/courses");
 
-const wipe = () => {
-  for (const t of [users, logins, shelf, prefs, courses, sessions]) db.delete(t).run();
+const wipe = async () => {
+  for (const t of [users, logins, shelf, prefs, courses, sessions]) await db.delete(t);
 };
 beforeEach(wipe);
 
-const session = (courseId: string, ownerId: string | null) =>
-  db.insert(sessions).values({ id: `s_${Math.random().toString(36).slice(2)}`, courseId, packVersion: 1, createdAt: Date.now(), ownerId }).run();
-const ownerOf = (id: string) => db.select().from(courses).where(eq(courses.id, id)).get()!.ownerId;
+const session = async (courseId: string, ownerId: string | null) =>
+  db.insert(sessions).values({ id: `s_${Math.random().toString(36).slice(2)}`, courseId, packVersion: 1, createdAt: Date.now(), ownerId });
+const ownerOf = async (id: string) => (await db.select().from(courses).where(eq(courses.id, id)).limit(1))[0].ownerId;
 
 describe("guests", () => {
   it("are made the first time a token is seen, once", async () => {
@@ -30,15 +30,15 @@ describe("guests", () => {
     expect(a.avatar).toEqual({ color: expect.stringMatching(/^#[0-9a-f]{6}$/), preset: null });
     expect((await people.personFor(token)).id).toBe(a.id);
     expect((await people.personFor(newToken())).id).not.toBe(a.id);
-    expect(db.select().from(users).all()).toHaveLength(2);
+    expect((await db.select().from(users))).toHaveLength(2);
   });
 
   it("keep only a hash of the token", async () => {
     const token = newToken();
     await people.personFor(token);
-    const row = db.select().from(logins).get()!;
+    const row = (await db.select().from(logins).limit(1))[0]!;
     expect(row.tokenHash).toMatch(/^[0-9a-f]{64}$/);
-    expect(JSON.stringify(db.select().from(logins).all())).not.toContain(token);
+    expect(JSON.stringify((await db.select().from(logins)))).not.toContain(token);
   });
 
   it("show what they are to the pages, and nothing more", async () => {
@@ -82,8 +82,8 @@ describe("the install's own rows", () => {
   it("are everyone's until the first account takes them all; catalog courses stay shared and only the shelf moves", async () => {
     const old = await createCourse("From before accounts");
     const catalogCourse = await createCourse("VLAs", "vlas");
-    db.insert(shelf).values({ userId: null, courseId: catalogCourse.id, addedAt: 1 }).run();
-    session(old.id, null);
+    await db.insert(shelf).values({ userId: null, courseId: catalogCourse.id, addedAt: 1 });
+    await session(old.id, null);
     await savePrefs({ teaching: false, off: ["gap"], wishes: "Go slowly." });
 
     const token = newToken();
@@ -101,8 +101,8 @@ describe("the install's own rows", () => {
     const out = await people.signUp({ name: "Owner", email: "o@x.io", password: "12345678" }, token);
     if (out === "taken") throw new Error("taken");
     expect(out.claimed).toEqual({ courses: 1, sessions: 1, shelf: 1, prefs: "moved" });
-    expect(ownerOf(old.id)).toBe(guest.id);
-    expect(ownerOf(catalogCourse.id)).toBeNull();
+    expect(await ownerOf(old.id)).toBe(guest.id);
+    expect(await ownerOf(catalogCourse.id)).toBeNull();
     expect((await listCourses(guest.id)).map((c) => c.title).sort()).toEqual(["From before accounts", "VLAs"]);
     expect(await getPrefs(guest.id)).toMatchObject({ teaching: true, wishes: "Go slowly." });
     // Everyone else now sees none of it.
@@ -114,7 +114,7 @@ describe("the install's own rows", () => {
     const second = await people.signUp({ name: "B", email: "b@x.io", password: "12345678" }, newToken());
     if (second === "taken") throw new Error("taken");
     expect(second.claimed).toBeUndefined();
-    expect(ownerOf(later.id)).toBeNull();
+    expect(await ownerOf(later.id)).toBeNull();
   });
 
   it("merge the install's wishes into the first account's own when it has some", async () => {
@@ -126,7 +126,7 @@ describe("the install's own rows", () => {
     if (out === "taken") throw new Error("taken");
     expect(out.claimed?.prefs).toBe("merged");
     expect((await getPrefs(guest.id)).wishes).toBe("Use numbers.\nRemembered: Has an exam on Friday.");
-    expect(db.select().from(prefs).all()).toHaveLength(1);
+    expect((await db.select().from(prefs))).toHaveLength(1);
   });
 });
 
@@ -147,15 +147,15 @@ describe("signing in", () => {
     const { person: acct } = await account();
     const course = await createCourse("Account's", null, acct.id);
     const catalogCourse = await createCourse("VLAs", "vlas");
-    db.insert(shelf).values({ userId: acct.id, courseId: catalogCourse.id, addedAt: 1 }).run();
+    await db.insert(shelf).values({ userId: acct.id, courseId: catalogCourse.id, addedAt: 1 });
     await savePrefs({ teaching: true, off: ["show"], wishes: "Short answers." }, acct.id);
 
     const token = newToken();
     const guest = await people.personFor(token);
     const made = await createCourse("Guest's", null, guest.id);
-    session(made.id, guest.id);
-    session(catalogCourse.id, guest.id);
-    db.insert(shelf).values({ userId: guest.id, courseId: catalogCourse.id, addedAt: 2 }).run();
+    await session(made.id, guest.id);
+    await session(catalogCourse.id, guest.id);
+    await db.insert(shelf).values({ userId: guest.id, courseId: catalogCourse.id, addedAt: 2 });
     await savePrefs({ teaching: false, off: [], wishes: "Short answers.\nRemembered: Likes drawings." }, guest.id);
 
     const out = await people.signIn(" A@x.io ", "the password", token);
@@ -163,9 +163,9 @@ describe("signing in", () => {
     expect(out.person.id).toBe(acct.id);
     expect(out.moved).toEqual({ courses: 1, sessions: 2, shelf: 0, prefs: "merged" });
     expect((await listCourses(acct.id)).map((c) => c.id).sort()).toEqual([course.id, made.id, catalogCourse.id].sort());
-    expect(db.select().from(shelf).where(eq(shelf.courseId, catalogCourse.id)).all()).toHaveLength(1);
+    expect((await db.select().from(shelf).where(eq(shelf.courseId, catalogCourse.id)))).toHaveLength(1);
     expect(await getPrefs(acct.id)).toEqual({ teaching: true, off: ["show"], wishes: "Short answers.\nRemembered: Likes drawings." });
-    expect(db.select().from(users).where(eq(users.id, guest.id)).get()).toBeUndefined();
+    expect((await db.select().from(users).where(eq(users.id, guest.id)).limit(1))[0]).toBeUndefined();
     expect(await people.findPerson(token)).toBeNull();
     expect((await people.findPerson(out.token))?.id).toBe(acct.id);
   });
@@ -177,7 +177,7 @@ describe("signing in", () => {
     const out = await people.signIn("a@x.io", "the password", b.token);
     if (typeof out === "string") throw new Error(out);
     expect(out.moved).toBeUndefined();
-    expect(ownerOf(course.id)).toBe(b.person.id);
+    expect(await ownerOf(course.id)).toBe(b.person.id);
     expect(await people.findPerson(b.token)).toBeNull();
     expect((await people.findPerson(out.token))?.id).toBe(a.person.id);
   });

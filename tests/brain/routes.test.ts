@@ -44,7 +44,7 @@ async function events(res: Response): Promise<BoardStreamEvent[]> {
 const aTurn = { input: { source: "typed", text: "go on" }, events: [] };
 
 beforeAll(async () => {
-  seedCourse("bio", biology, SLIDE_TEMPLATES_MD);
+  await seedCourse("bio", biology, SLIDE_TEMPLATES_MD);
   const session = await lib.createSession("bio", (await ann.id()));
   await lib.warmedUp(session.id);
   annBoard = (await store.createBoard({ sessionId: session.id, nodeId: session.nodes[0].id, title: "Ann's board" })).id;

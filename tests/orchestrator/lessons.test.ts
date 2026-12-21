@@ -48,7 +48,7 @@ const post = (handler: typeof route.lessons, body: unknown, id = sessionId) =>
 const ids = (l: Lesson) => l.steps.map((s) => s.id);
 const says = (l: Lesson) => l.steps.map((s) => s.say);
 
-beforeAll(() => { seedCourse("bio", biology, SLIDE_TEMPLATES_MD); });
+beforeAll(async () => { await seedCourse("bio", biology, SLIDE_TEMPLATES_MD); });
 beforeEach(async () => {
   vi.restoreAllMocks();
   fake.reset();
@@ -270,7 +270,7 @@ describe("the trail", () => {
     const body = { events: [stepEvent(lesson, "s1", 1), stepEvent(lesson, "s2", 2)], place: placeOn(lesson, "s2") };
     expect((await post(route.trail, body)).status).toBe(204);
     expect((await post(route.trail, body)).status).toBe(204); // the first reply got lost
-    expect(db.select().from(trail).where(eq(trail.sessionId, sessionId)).all().map((r) => r.event)).toEqual(body.events);
+    expect((await db.select().from(trail).where(eq(trail.sessionId, sessionId))).map((r) => r.event)).toEqual(body.events);
     expect((await view()).places).toEqual([body.place]);
     await post(route.trail, { events: [], place: placeOn(lesson, "s3", true) });
     await post(route.trail, { events: [stepEvent(lesson, "s1", 3)], place: null });
@@ -281,7 +281,7 @@ describe("the trail", () => {
     const { lesson } = await teachOn();
     const stray = { ...stepEvent(lesson, "s1"), nodeId: "n_elsewhere" };
     expect((await post(route.trail, { events: [stray, stepEvent(lesson, "s1")], place: { ...placeOn(lesson, "s1"), nodeId: "n_elsewhere" } })).status).toBe(204);
-    expect(db.select().from(trail).where(eq(trail.sessionId, sessionId)).all()).toHaveLength(1);
+    expect((await db.select().from(trail).where(eq(trail.sessionId, sessionId)))).toHaveLength(1);
     expect((await view()).places).toEqual([]);
     expect((await post(route.trail, { events: [{ type: "jumped" }], place: null })).status).toBe(400);
     expect((await post(route.trail, { events: [], place: null }, "nope")).status).toBe(404);
@@ -412,7 +412,7 @@ describe("a question during a lesson", () => {
     expect(changed).toMatchObject({ after: "s1", lesson: { id: lesson.id, version: 2, status: "ready" } });
     expect(says(changed!.lesson)).toEqual(["One.", "Three."]);
     expect(seen.map((e) => e.type).slice(-4)).toEqual(["lesson.ready", "answer.done", "lesson.changed", "done"]);
-    expect(db.select().from(lessons).where(eq(lessons.id, lesson.id)).all().map((r) => [r.version, r.eventId, r.steps.length])).toEqual([[1, null, 3], [2, eventId, 2]]);
+    expect((await db.select().from(lessons).where(eq(lessons.id, lesson.id))).map((r) => [r.version, r.eventId, r.steps.length])).toEqual([[1, null, 3], [2, eventId, 2]]);
   });
 
   it("can rewrite what is still to come, but never a step they have seen, even while it was being written", async () => {
@@ -465,7 +465,7 @@ describe("after a quiz or a game", () => {
   const html = '<section data-slide class="pop_quiz" lang="en"><p>Which way?</p><script>secret()</script><details class="right">In</details></section>';
   beforeEach(async () => {
     quiz = await lib.addBranch({ sessionId, parent: await lib.getNode(trunk[2].id), title: "Try it", brief: "", template: "pop_quiz", eventId: null });
-    db.update(nodes).set({ status: "ready", html }).where(eq(nodes.id, quiz.id)).run();
+    await db.update(nodes).set({ status: "ready", html }).where(eq(nodes.id, quiz.id));
     fake.script.lesson = () => script(step("Pick one.", { at: 1 }), step("Then press on.", { at: null, move: "none" }));
     fake.script.lesson_change = () => script(step("Water goes in, because.", { at: 5 }));
   });
@@ -511,7 +511,7 @@ describe("after a restart", () => {
   it("keeps the steps of a lesson that was being written, and lets an empty one be written again", async () => {
     const row = { version: 1, sessionId, status: "writing" as const, createdAt: 1 };
     const kept = { id: "s1", detour: false, anchors: [], ...(step("One.") as WrittenStep) };
-    db.insert(lessons).values([{ ...row, id: "l_some", nodeId: trunk[0].id, steps: [kept] }, { ...row, id: "l_none", nodeId: trunk[1].id }]).run();
+    await db.insert(lessons).values([{ ...row, id: "l_some", nodeId: trunk[0].id, steps: [kept] }, { ...row, id: "l_none", nodeId: trunk[1].id }]);
     delete (globalThis as Record<string, unknown>).__learneaseSessions;
     vi.resetModules();
     const fresh = await import("../../lib/sessions");

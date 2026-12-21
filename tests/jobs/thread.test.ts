@@ -57,8 +57,8 @@ const briefOf = async (id: string) => (await store.jobOn(boardId, id))!.brief;
 const jobCalls = (id?: string) => fake.of("board").filter((c) => isJob(c) && (!id || jobOf(c) === id));
 const silent = () => vi.spyOn(console, "error").mockImplementation(() => {});
 
-beforeAll(() => {
-  seedCourse("bio", biology, SLIDE_TEMPLATES_MD);
+beforeAll(async () => {
+  await seedCourse("bio", biology, SLIDE_TEMPLATES_MD);
   jobTiming.pollMs = 5;
 });
 beforeEach(async () => {
@@ -497,7 +497,7 @@ describe("jobs on one board", () => {
     expect(fake.peak).toBe(3);
     expect(seen.get("d")).toEqual([{ type: "progress", id: "d", job: { state: "waiting", stage: null, attempts: 0 } }]);
     expect((await store.thingOn(boardId, "d"))!.job).toEqual({ state: "waiting", stage: null, attempts: 0 });
-    expect(db.select().from(boardJobs).all().filter((r) => r.boardId === boardId && r.state === "writing")).toHaveLength(3);
+    expect((await db.select().from(boardJobs)).filter((r) => r.boardId === boardId && r.state === "writing")).toHaveLength(3);
     gates.get("b")!.open();
     await until(() => jobCalls().length === 4);
     expect(jobCalls().map(jobOf)).toContain("d");
@@ -512,7 +512,7 @@ describe("jobs on one board", () => {
     fake.script.board = both(four, () => cards());
     await runTurn(turn("lots"));
     // Three runs that died while writing, long ago.
-    for (const id of ["a", "b", "c"]) db.update(boardJobs).set({ state: "writing", runner: "gone", updatedAt: 1 }).where(and(eq(boardJobs.boardId, boardId), eq(boardJobs.id, id))).run();
+    for (const id of ["a", "b", "c"]) await db.update(boardJobs).set({ state: "writing", runner: "gone", updatedAt: 1 }).where(and(eq(boardJobs.boardId, boardId), eq(boardJobs.id, id)));
     const seen = await runJob("d", { brief: "Cards d." });
     expect(seen.at(-2)).toMatchObject({ type: "widget" });
   });
