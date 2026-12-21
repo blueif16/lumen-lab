@@ -23,7 +23,8 @@ const { SLIDE_TEMPLATES_MD } = await import("../../lib/slide-kit/templates");
 const { COOKIE, newToken } = await import("../../lib/account/cookie");
 const { personFor } = await import("../../lib/account/people");
 const lib = await import("../../lib/sessions");
-const { boards, boardSaid, db } = await import("../../lib/db");
+const { boardSaid, db } = await import("../../lib/db");
+const { createBoard } = await import("../../lib/board/store");
 const route = await import("../../app/api/boards/[id]/voice/route");
 
 const browser = (token = newToken()) => ({
@@ -34,13 +35,13 @@ const browser = (token = newToken()) => ({
 });
 const params = (id: string) => ({ params: Promise.resolve({ id }) });
 const ann = browser(), bob = browser();
-const BOARD = "b_voicetest01";
+let BOARD = "";
 
 beforeAll(async () => {
   seedCourse("bio", biology, SLIDE_TEMPLATES_MD);
   const session = lib.createSession("bio", ann.id());
   await lib.warmedUp(session.id);
-  db.insert(boards).values({ id: BOARD, sessionId: session.id, nodeId: session.nodes[0].id, title: "Cells", layout: "full", turns: 1, createdAt: 1, updatedAt: 1 }).run();
+  BOARD = createBoard({ sessionId: session.id, nodeId: session.nodes[0].id, title: "Cells" }).id;
   db.insert(boardSaid).values({ boardId: BOARD, sayId: "t1.1", turn: 1, text: "A cell is the smallest living thing.", at: null, heard: null }).run();
 });
 beforeEach(() => { spoken.length = 0; });
