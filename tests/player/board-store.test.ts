@@ -33,12 +33,13 @@ function fakeServer(view: BoardView) {
 }
 
 function handVoice() {
-  let playing: { line: Line; on: { word: (n: number) => void; end: () => void } } | null = null;
+  let playing: { line: Line; on: { word: (n: number, left: number | null) => void; end: () => void } } | null = null;
   const voice: PlayerVoice = { want: () => {}, say: (line, _from, on) => { playing = { line, on }; }, stop: () => { playing = null; } };
   return {
     voice,
     get playing() { return playing?.line.key ?? null; },
-    reach: (n: number) => playing!.on.word(n),
+    // Plenty of the line left unless the test says otherwise: nothing is put up before the line's end.
+    reach: (n: number, left: number | null = 99) => playing!.on.word(n, left),
     finish: () => { const p = playing!; playing = null; p.on.end(); },
   };
 }
@@ -93,14 +94,33 @@ describe("his items", () => {
     for (const item of items) t.send({ type: "item", item });
     await flushAll();
     expect(v.playing).toBe("board t1.1");
-    expect(store.getState().things).toEqual([]);
+    // The widget is being built already, unplaced and unseen; nothing is shown yet.
+    expect(store.getState().things.map((x) => [x.id, x.status, x.rect])).toEqual([["lab1", "building", null]]);
+    expect(store.getState().early).toEqual(["lab1"]);
+    store.event({ type: "widget", id: "lab1", state: "ready", error: null });
     v.finish();
     const things = store.getState().things;
-    expect(things.map((x) => [x.id, x.status, x.rect])).toEqual([["f1", "ready", null], ["lab1", "building", null]]);
-    // The board places it, and its frame says ready.
+    expect(things.map((x) => [x.id, x.status, x.rect])).toEqual([["lab1", "ready", null], ["f1", "ready", null]]);
+    expect(store.getState().early).toEqual([]);
+    // The board places it now, ready the moment it shows.
     store.event({ type: "placed", id: "lab1", rect: { col: 7, row: 1, w: 6, h: 8 } });
-    store.event({ type: "widget", id: "lab1", state: "ready", error: null });
-    expect(store.getState().things[1]).toMatchObject({ status: "ready", rect: { col: 7, row: 1, w: 6, h: 8 } });
+    expect(store.getState().things[0]).toMatchObject({ status: "ready", rect: { col: 7, row: 1, w: 6, h: 8 } });
+  });
+
+  it("builds a widget written again under an id on the board only when his voice gets to it, so the old one stays till then", async () => {
+    const old = { id: "q1", item: { type: "widget" as const, id: "q1", place, widget: { kind: "quiz" as const, title: "Old", data: {} } }, rect, status: "ready" as const, error: null, turn: 1 };
+    make(view([old]));
+    store.open("Water");
+    await flushAll();
+    const t = server.turns[0];
+    t.send({ type: "accepted", turn: 2 });
+    t.send({ type: "item", item: { type: "say", text: "A new one.", at: null, face: "attentive", turn: 2, seq: 1, sayId: "t2.1" } });
+    t.send({ type: "item", item: { type: "widget", id: "q1", place, widget: { kind: "quiz", title: "New", data: {} }, turn: 2, seq: 2 } });
+    await flushAll();
+    expect(store.getState().early).toEqual([]);
+    expect(store.getState().things[0]).toMatchObject({ status: "ready", rect });
+    v.finish();
+    expect(store.getState().things[0]).toMatchObject({ status: "building", rect: null });
   });
 
   it("closes the board at his return, and sends what hasn't gone yet at once", async () => {

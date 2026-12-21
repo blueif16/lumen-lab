@@ -1,7 +1,7 @@
 // Drives the board in the real app, in headless Chromium, the way a student meets it in Play. Run it by hand against a dev
 // server whose data folder has the sample course:
 //   pnpm tsx tests/player/drive.ts http://localhost:3124 [courseId] [folder for screenshots]
-//   CASES=early,mid ROUNDS=3 (the defaults); CASES=widget for a widget on the board
+//   CASES=early,mid ROUNDS=3 (the defaults); CASES=widget for a widget on the board; CASES=stall for a sound that freezes
 // Each round opens a new session, lets the lesson talk, and asks him to teach it on a board:
 //   early: while the lesson's first line is asked for and not playing yet (its answer is held back for a moment here, so the
 //          moment comes every time and the line's sound arrives after the board has taken over);
@@ -9,6 +9,8 @@
 // Checks: the board opens, his voice starts and goes on past his first line, things are written, only one voice sounds at a
 // time and once the board is open it's the board's, typing stops him at once, his answer comes with `cut` and plays, and
 // Return brings the lesson back and its voice goes on.
+// stall: his sound freezes in the middle of a line, as this machine's sound output did: the element says it is playing and its
+// clock stops. Checks: the board notices within about STALL_MS, goes on in words, and his next line and the writing come.
 // widget: on an open board they ask him to quiz them. Checks: his widget is written, gets ready and is playable in its frame,
 // saving it puts it in their library and says so, and it opens alone and closes with Escape.
 //
@@ -21,7 +23,7 @@ import { mkdirSync } from "node:fs";
 import { chromium, type Page } from "playwright";
 
 const [base = "http://localhost:3124", course = "c_c78ejs2amrtx", out = "/tmp/board-player-shots"] = process.argv.slice(2);
-const CASES = (process.env.CASES ?? "early,mid").split(",") as ("early" | "mid" | "widget")[];
+const CASES = (process.env.CASES ?? "early,mid").split(",") as ("early" | "mid" | "widget" | "stall")[];
 const ROUNDS = Number(process.env.ROUNDS ?? 3);
 const ASK = "Teach me this on a board, step by step.";
 const HOLD_MS = 2500;
@@ -51,6 +53,13 @@ const WATCH = `(() => {
       ev.push({ t: performance.now(), n: el.__n, e, src: (el.src || "").slice(-6), at: el.currentTime, sounding, board: open, boards: mine });
     });
   };
+  // For the stall case: window.__freeze() stops the clock of every sound playing now, as a frozen sound output does.
+  const time = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, "currentTime");
+  Object.defineProperty(HTMLMediaElement.prototype, "currentTime", {
+    get() { return this.__frozen ?? time.get.call(this); },
+    set(v) { time.set.call(this, v); },
+  });
+  window.__freeze = () => { for (const a of all) if (!a.paused && !a.ended) a.__frozen = time.get.call(a); };
   const A = window.Audio;
   window.Audio = function (src) { const el = new A(src); watch(el); return el; };
   window.Audio.prototype = A.prototype;
@@ -118,11 +127,17 @@ async function round(kind: "early" | "mid", n: number): Promise<string> {
     await page.waitForSelector("[data-board-stage]", { timeout: 30_000 });
     const openedAt = await page.evaluate(() => performance.now());
     await page.waitForFunction(() => (window as unknown as W).__boardCheck?.voice().some((v) => v.started), null, { timeout: 30_000 });
-    await page.waitForFunction(() => document.querySelectorAll(".bd-thing").length > 0, null, { timeout: 45_000 })
+    await page.waitForFunction(() => document.querySelectorAll(".bd-thing:not([data-measuring])").length > 0, null, { timeout: 45_000 })
       .catch(async (e) => { await page.screenshot({ path: `${out}/${tag}-nothing-written.png` }); throw e; });
     const check = await page.evaluate(() => { const c = (window as unknown as W).__boardCheck!; return { marks: c.marks, voice: c.voice() }; });
     const firstSound = Math.min(...check.voice.filter((v) => v.started).map((v) => v.started!));
     const firstWrite = check.marks.find((m) => m.what.startsWith("carried write"))?.at;
+    // How long before the end of his line the first thing went up: his next line starts as that one ends.
+    const nextLine = firstWrite == null ? null : await page.waitForFunction((t) => {
+      const later = (window as unknown as W).__boardCheck!.voice().map((v) => v.started ?? Infinity).filter((s) => s > t && Number.isFinite(s));
+      return later.length ? Math.min(...later) : null;
+    }, firstWrite, { timeout: 30_000 }).then((h) => h.jsonValue() as Promise<number>, () => null);
+    const ahead = nextLine != null ? `${Math.round(nextLine - firstWrite!)} ms before his line ended` : "?";
     await page.screenshot({ path: `${out}/${tag}-written.png` });
 
     /* one voice at a time, and the board's once it's open */
@@ -165,7 +180,45 @@ async function round(kind: "early" | "mid", n: number): Promise<string> {
     const after = await lessonText();
     assert.equal(after, before.text, "the lesson came back at another step");
     assert.equal(errors.length, 0, `page errors: ${errors.join(" | ")}`);
-    return `ok  ${tag}: lesson ${kind === "early" ? "asked for, not playing" : `${before.said} words in`}; from asking: board ${ms(openedAt, askedAt)} ms, first sound ${ms(firstSound, askedAt)}, first write ${ms(firstWrite, askedAt)}; typing stopped him in ${ms(stoppedAt, typedAt)} ms; answer sound ${ms(answered, sentAt)} ms after sending; lesson voice back ${ms((await ev()).find((x) => x.e === "playing" && x.t > returnAt)!.t, returnAt)} ms after Return`;
+    return `ok  ${tag}: lesson ${kind === "early" ? "asked for, not playing" : `${before.said} words in`}; from asking: board ${ms(openedAt, askedAt)} ms, first sound ${ms(firstSound, askedAt)}, first write ${ms(firstWrite, askedAt)} (${ahead}); typing stopped him in ${ms(stoppedAt, typedAt)} ms; answer sound ${ms(answered, sentAt)} ms after sending; lesson voice back ${ms((await ev()).find((x) => x.e === "playing" && x.t > returnAt)!.t, returnAt)} ms after Return`;
+  } catch (e) {
+    await page.screenshot({ path: `${out}/${tag}-failed.png` }).catch(() => {});
+    return `FAIL ${tag}: ${e instanceof Error ? e.message.split("\n")[0] : String(e)}`;
+  } finally {
+    await browser.close();
+  }
+}
+
+async function stallRound(n: number): Promise<string> {
+  const browser = await chromium.launch({ args: ["--autoplay-policy=no-user-gesture-required"], env: { ...process.env, PULSE_SERVER: "unix:/nonexistent" } });
+  const page: Page = await (await browser.newContext({ viewport: { width: 1440, height: 810 } })).newPage();
+  const tag = `stall-${n}`;
+  try {
+    await page.addInitScript({ content: WATCH });
+    const session = await (await page.request.post(`${base}/api/sessions`, { data: { courseId: course } })).json() as { id: string };
+    await page.goto(`${base}/learn/${session.id}`);
+    await page.waitForSelector("[data-says]", { timeout: 120_000 });
+    await page.keyboard.press("/");
+    await page.waitForSelector("textarea", { timeout: 5000 });
+    await page.keyboard.insertText(ASK);
+    await page.keyboard.press("Enter");
+    await page.waitForSelector("[data-board-stage]", { timeout: 30_000 });
+    // In the middle of the first line he says on the board.
+    await page.waitForFunction(() => {
+      const c = (window as unknown as W).__boardCheck;
+      const s = c?.sound();
+      return !!s && !s.paused && s.at > 0.8 && c!.voice().some((v) => v.key.startsWith("board") && v.started);
+    }, null, { timeout: 40_000, polling: 50 });
+    const frozeAt = await page.evaluate(() => { (window as unknown as { __freeze: () => void }).__freeze(); return performance.now(); });
+    const written = await page.evaluate(() => document.querySelectorAll(".bd-thing:not([data-measuring])").length);
+    await page.waitForFunction(() => (window as unknown as W).__boardCheck?.voice().some((v) => (v as unknown as { stalled: number | null }).stalled), null, { timeout: 8000 });
+    const noticed = await page.evaluate(() => Math.max(...(window as unknown as W).__boardCheck!.voice().map((v) => (v as unknown as { stalled: number | null }).stalled ?? 0)));
+    // He goes on: his next line sounds, and the board gets more on it.
+    await page.waitForFunction((t) => (window as unknown as W).__ev.some((x) => x.e === "playing" && x.t > t), noticed, { timeout: 30_000 });
+    const nextSound = (await page.evaluate(() => (window as unknown as W).__ev)).find((x) => x.e === "playing" && x.t > noticed)!.t;
+    await page.waitForFunction((k) => document.querySelectorAll(".bd-thing:not([data-measuring])").length > k, written, { timeout: 30_000 });
+    await page.screenshot({ path: `${out}/${tag}-went-on.png` });
+    return `ok  ${tag}: noticed ${ms(noticed, frozeAt)} ms after the sound froze; his next line sounded ${ms(nextSound, noticed)} ms later; the board went on writing`;
   } catch (e) {
     await page.screenshot({ path: `${out}/${tag}-failed.png` }).catch(() => {});
     return `FAIL ${tag}: ${e instanceof Error ? e.message.split("\n")[0] : String(e)}`;
@@ -194,7 +247,7 @@ async function widgetRound(n: number): Promise<string> {
 
     /* they ask for a quiz: his widget is written, gets ready, and can be played */
     await page.click("[data-board-input]");
-    await page.keyboard.insertText("Quiz me on this, with a few questions I can answer here.");
+    await page.keyboard.insertText(process.env.WIDGET_ASK ?? "Quiz me on this, with a few questions I can answer here.");
     const sentAt = await page.evaluate(() => performance.now());
     await page.keyboard.press("Enter");
     const mark = (what: string) => page.evaluate((w) => (window as unknown as W).__boardCheck?.marks.find((m) => m.what.startsWith(w))?.at ?? null, what);
@@ -238,7 +291,7 @@ async function widgetRound(n: number): Promise<string> {
 let failed = 0;
 for (const kind of CASES) {
   for (let n = 1; n <= ROUNDS; n++) {
-    const line = kind === "widget" ? await widgetRound(n) : await round(kind, n);
+    const line = kind === "widget" ? await widgetRound(n) : kind === "stall" ? await stallRound(n) : await round(kind, n);
     console.log(line);
     if (line.startsWith("FAIL")) failed++;
   }

@@ -1,13 +1,14 @@
 // The turn player of a board (docs/design/board.md, "The board follows his voice" and "Talking over him"). Items come far
-// faster than he can say them, so they're played in order: a `say` is spoken, and anything else is carried out when his
-// voice reaches it, that is once the say before it has been spoken. That's what makes it look like writing on a board while
-// talking. When the student talks over him, his voice stops at once, what he hadn't said yet is dropped, and everything else
-// of that turn lands at once, in order.
+// faster than he can say them, so they're played in order. A `say` is spoken. What he puts on the board right after it
+// (writing, a widget, moving or taking a thing away) is put up while he says it, one thing after another, started so that
+// the last is done about as he finishes the line: he talks while he writes. Anything else (the buttons: return, layout,
+// save, focus) and the next line wait until the line before them has been spoken. When the student talks over him, his
+// voice stops at once, what he hadn't said yet is dropped, and everything else of that turn lands at once, in order.
 //
 // Nothing here knows about React, sound or the network: the voice, the board and the timers are handed in, so the tests drive
 // it with a voice of their own.
 import { sentenceStart, tokensOf } from "../lesson/timing";
-import type { StreamItem } from "../board/types";
+import { BOARD_COLUMNS, BOARD_WIDTH_PX, type StreamItem } from "../board/types";
 import type { Face } from "../types";
 
 /** Where the voice of a line comes from: a line he said on the board, or the sentence of the step that opened it. */
@@ -31,10 +32,11 @@ export interface PlayerVoice {
   /** This line will be said soon: get its voice ready. Called in the order lines come, so the first line is asked for first. */
   want(line: Line): void;
   /**
-   * Says the line from word `from` (counted in the whole line). `word` is told each word as it begins, `end` once all of it
-   * is said. When there's no sound for it, the voice says it in words only, at reading pace, and still calls both.
+   * Says the line from word `from` (counted in the whole line). `word` is told each word as it begins, with the seconds of
+   * the line still to say from then on at the speed he talks (null if it can't tell); `end` once all of it is said. When
+   * there's no sound for it, the voice says it in words only, at reading pace, and still calls both.
    */
-  say(line: Line, from: number, on: { word: (n: number) => void; end: () => void }): void;
+  say(line: Line, from: number, on: { word: (n: number, left: number | null) => void; end: () => void }): void;
   /** Stops at once (play mode's fade). Nothing is called back after this for the line that was playing. */
   stop(): void;
 }
@@ -98,7 +100,31 @@ export interface BoardPlayer {
 /** The line after a widget is the one that says "try it", so it waits until there is something to try, but not longer than this. */
 export const WIDGET_WAIT_MS = 3000;
 
-type Entry = ({ kind: "say"; line: Line } | { kind: "do"; item: StreamItem }) & { seq: number };
+/* ---------- how long putting a thing up takes ---------- */
+
+// As components/board/writeIn.ts writes text in: line by line at SPEED board pixels a second behind a SOFT pen edge, a PAUSE
+// between lines, never longer than LONGEST. The lines aren't laid out yet when this is needed, so they're counted from the
+// text, the width of its place and the size of its kind's type (board.css); a glyph is about this much of the type's size.
+const WRITE = { SPEED: 1900, SOFT: 36, PAUSE: 0.07, LONGEST: 2.4, PADDING: 28, GLYPH: 0.55 };
+const TYPE_PX = { heading: 44, text: 28, note: 24, formula: 34 } as const;
+/** A widget or a thing taken away fades, a moved thing glides: about this long. */
+const FADE_S = 0.45;
+
+/** The things put up while he says the line before them. Everything else waits until he has said it. */
+const PUT_UP: ReadonlySet<StreamItem["type"]> = new Set(["write", "widget", "move", "remove"]);
+
+/** About how long the board takes to put this up, in seconds. */
+export function putUpSeconds(item: StreamItem): number {
+  if (item.type !== "write") return FADE_S;
+  // What shows of the text: no ** marks or $ signs, a maths command about one glyph.
+  const glyphs = item.text.replace(/\*\*/g, "").replace(/\\[a-zA-Z]+/g, "x").replace(/[$\\{}^_]/g, "").length;
+  const width = Math.max(1, (item.place.w * BOARD_WIDTH_PX) / BOARD_COLUMNS - WRITE.PADDING);
+  const ink = glyphs * TYPE_PX[item.kind] * WRITE.GLYPH;
+  const lines = Math.max(1, Math.ceil(ink / width));
+  return Math.min(WRITE.LONGEST, (ink + lines * WRITE.SOFT) / WRITE.SPEED + lines * WRITE.PAUSE);
+}
+
+type Entry = ({ kind: "say"; line: Line } | { kind: "do"; item: StreamItem; done?: boolean }) & { seq: number };
 interface Turn {
   n: number;
   /** In the order of the turn (seq). */
@@ -167,17 +193,50 @@ export function createBoardPlayer(boardId: string, deps: PlayerDeps): BoardPlaye
     gate = null;
   }
 
+  const put = (e: Extract<Entry, { kind: "do" }>) => {
+    if (e.done) return;
+    e.done = true;
+    carry(e.item);
+  };
+
+  /**
+   * While he says the line at `at` in the turn: the things after it are put up one after another, each once the time left in
+   * the line is no more than what is still to be put up, so the last is done as he finishes. If the voice can't tell the time
+   * left, all of them at half the line.
+   */
+  function putUpDuring(turn: Turn, at: number, line: Line, word: number, left: number | null) {
+    const todo: Extract<Entry, { kind: "do" }>[] = [];
+    for (let i = at + 1; i < turn.entries.length; i++) {
+      const e = turn.entries[i];
+      if (e.kind === "say" || !PUT_UP.has(e.item.type)) break;
+      if (!e.done) todo.push(e);
+    }
+    if (!todo.length) return;
+    if (left == null) {
+      if (word + 1 >= tokensOf(line.text).length / 2) todo.forEach(put);
+      return;
+    }
+    let need = todo.reduce((sum, e) => sum + putUpSeconds(e.item), 0);
+    for (const e of todo) {
+      if (left > need) return;
+      put(e);
+      need -= putUpSeconds(e.item);
+    }
+  }
+
   function begin(turn: Turn, line: Line) {
     const from = paused?.line === line ? sentenceStart(line.text, Math.max(0, paused.word)) : 0;
     paused = null;
     const mine = { turn, line };
     now = mine;
+    const at = turn.next;
     set({ doing: "saying", line, word: from - 1 });
     voice.say(line, from, {
-      word: (n) => {
+      word: (n, left) => {
         if (now !== mine) return;
         reached.set(line.key, Math.max(reached.get(line.key) ?? -1, n));
         set({ word: n });
+        putUpDuring(turn, at, line, n, left);
       },
       end: () => {
         if (now !== mine) return;
@@ -200,7 +259,7 @@ export function createBoardPlayer(boardId: string, deps: PlayerDeps): BoardPlaye
         while (t.next < t.entries.length) {
           const e = t.entries[t.next++];
           if (e.kind === "say") tell(e.line, heardSoFar(e.line));
-          else carry(e.item);
+          else put(e);
         }
         // What's still being written lands as it comes, before anything of a later turn.
         if (!t.ended) return set({ doing: "waiting" });
@@ -217,7 +276,7 @@ export function createBoardPlayer(boardId: string, deps: PlayerDeps): BoardPlaye
       const e = t.entries[t.next];
       if (e.kind === "do") {
         t.next++;
-        carry(e.item);
+        put(e);
         continue;
       }
       // "Try it" waits until there is something to try.

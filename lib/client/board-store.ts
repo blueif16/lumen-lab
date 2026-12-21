@@ -26,6 +26,11 @@ export interface BoardState {
   closed: boolean;
   /** What the student said or typed last, kept in view until the next thing they say. */
   asked: string | null;
+  /**
+   * Widgets built ahead of his voice: on the board from the moment they come, unplaced and unseen, so they are ready when his
+   * voice reaches them. Then they leave this list, get their place and show.
+   */
+  early: string[];
 }
 
 export interface BoardStore {
@@ -92,7 +97,7 @@ export function createBoardStore(boardId: string, deps: BoardStoreDeps): BoardSt
   const later = deps.setTimeout ?? ((f, ms) => setTimeout(f, ms));
   const cancel = deps.clearTimeout ?? ((t) => clearTimeout(t as ReturnType<typeof setTimeout>));
   const path = `/api/boards/${encodeURIComponent(boardId)}`;
-  let state: BoardState = { status: "loading", board: null, things: [], said: [], layout: "full", writing: false, problem: null, focus: null, closed: false, asked: null };
+  let state: BoardState = { status: "loading", board: null, things: [], said: [], layout: "full", writing: false, problem: null, focus: null, closed: false, asked: null, early: [] };
   const listeners = new Set<() => void>();
   const set = (changes: Partial<BoardState>) => {
     state = { ...state, ...changes };
@@ -137,15 +142,29 @@ export function createBoardStore(boardId: string, deps: BoardStoreDeps): BoardSt
     set({ things });
   }
 
+  /** A new widget is built the moment it comes, unseen, so it is ready when his voice reaches it. One written again under an
+   *  id that's on the board waits for his voice, so the one in view isn't replaced before he gets there. */
+  function buildAhead(item: Extract<StreamItem, { type: "widget" }>) {
+    if (state.things.some((t) => t.id === item.id)) return;
+    deps.onTiming?.(`building ${item.id}`, item.turn);
+    set({
+      things: [...state.things, { id: item.id, item: thingOf(item), rect: null, status: "building", error: null, turn: item.turn }],
+      early: [...state.early, item.id],
+    });
+  }
+
   function carry(item: StreamItem) {
     deps.onTiming?.(`carried ${item.type}${"id" in item && item.id ? ` ${item.id}` : ""}`, item.turn);
     switch (item.type) {
       case "say":
         return;
-      case "write":
       case "widget":
+        // Built ahead: it's there already, and only now gets its place.
+        if (state.early.includes(item.id)) return set({ early: state.early.filter((id) => id !== item.id) });
+        return upsert(item.id, () => ({ id: item.id, item: thingOf(item), rect: null, status: "building", error: null, turn: item.turn }));
+      case "write":
         // Written again: it's placed again, where it is now said to go.
-        return upsert(item.id, () => ({ id: item.id, item: thingOf(item), rect: null, status: item.type === "widget" ? "building" : "ready", error: null, turn: item.turn }));
+        return upsert(item.id, () => ({ id: item.id, item: thingOf(item), rect: null, status: "ready", error: null, turn: item.turn }));
       case "move":
         return upsert(item.id, (old) => (old ? { ...old, item: { ...old.item, place: item.place }, rect: null } : null));
       case "remove":
@@ -231,6 +250,7 @@ export function createBoardStore(boardId: string, deps: BoardStoreDeps): BoardSt
           case "item":
             deps.onTiming?.(`item ${e.item.type}`, e.item.turn);
             if (e.item.type === "say") set({ said: [...state.said.filter((s) => s.sayId !== e.item.sayId), { sayId: e.item.sayId!, turn: e.item.turn, text: e.item.text, at: e.item.at, heard: null }] });
+            if (e.item.type === "widget") buildAhead(e.item);
             player.item(e.item);
             return;
           case "item.rejected":

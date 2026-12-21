@@ -1,7 +1,7 @@
 // The turn player on its own, with a voice driven by hand: items land when the voice reaches them, a line after a widget waits
 // for it, and talking over him drops what he hadn't said and lands the rest at once.
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { createBoardPlayer, WIDGET_WAIT_MS, type BoardPlayer, type Line, type PlayerVoice } from "../../lib/client/board-player";
+import { createBoardPlayer, putUpSeconds, WIDGET_WAIT_MS, type BoardPlayer, type Line, type PlayerVoice } from "../../lib/client/board-player";
 import type { Place, StreamItem } from "../../lib/board/types";
 
 const place: Place = { where: "next", of: null, col: null, row: null, w: 6, h: null };
@@ -16,7 +16,7 @@ const widget = (turn: number, id: string): StreamItem =>
 function handVoice() {
   const wanted: string[] = [];
   const said: { key: string; from: number }[] = [];
-  let playing: { line: Line; on: { word: (n: number) => void; end: () => void } } | null = null;
+  let playing: { line: Line; on: { word: (n: number, left: number | null) => void; end: () => void } } | null = null;
   let stops = 0;
   const voice: PlayerVoice = {
     want: (line) => wanted.push(line.key),
@@ -27,7 +27,8 @@ function handVoice() {
     voice, wanted, said,
     get stops() { return stops; },
     get playing() { return playing?.line.key ?? null; },
-    reach(word: number) { playing!.on.word(word); },
+    /** The word he begins, and the seconds of the line left: plenty unless the test says otherwise. */
+    reach(word: number, left: number | null = 99) { playing!.on.word(word, left); },
     finish() {
       const p = playing!;
       playing = null;
@@ -131,6 +132,85 @@ describe("the board follows his voice", () => {
     expect(v.playing).toBe(null);
     vi.advanceTimersByTime(1);
     expect(v.playing).toBe("board t1.3");
+  });
+});
+
+describe("he talks while he writes", () => {
+  it("puts up what comes after a line while he says it, one after another, so the last is done as he finishes", () => {
+    player.accepted(1);
+    const items = [say(1, "Three things go in, and one comes out."), write(1, "in1"), write(1, "out1"), say(1, "Now the middle.")];
+    for (const item of items) player.item(item);
+    const [a, b] = [putUpSeconds(items[1]), putUpSeconds(items[2])];
+    v.reach(0, 3);
+    v.reach(2, a + b + 0.01);
+    expect(carried).toEqual([]);
+    v.reach(3, a + b);
+    expect(carried).toEqual(["in1"]);
+    v.reach(4, b + 0.01);
+    expect(carried).toEqual(["in1"]);
+    v.reach(5, b);
+    expect(carried).toEqual(["in1", "out1"]);
+    // The next line still waits for this one.
+    expect(v.playing).toBe("board t1.1");
+    v.finish();
+    expect(v.playing).toBe("board t1.4");
+    expect(carried).toEqual(["in1", "out1"]);
+  });
+
+  it("leaves the buttons until he has said the line", () => {
+    player.accepted(1);
+    const items = [say(1, "That's the whole picture."), write(1, "h1")];
+    items.push({ type: "return", turn: 1, seq: ++seq });
+    for (const item of items) player.item(item);
+    v.reach(0, 0);
+    expect(carried).toEqual(["h1"]);
+    v.finish();
+    expect(carried).toEqual(["h1", "return"]);
+  });
+
+  it("puts things up at half the line when the voice can't tell the time left", () => {
+    player.accepted(1);
+    for (const item of [say(1, "one two three four"), write(1, "w1")]) player.item(item);
+    v.reach(0, null);
+    expect(carried).toEqual([]);
+    v.reach(1, null);
+    expect(carried).toEqual(["w1"]);
+  });
+
+  it("puts up what comes late in the line at the next word, and nothing twice: not after a pause, not at the end", () => {
+    player.accepted(1);
+    player.item(say(1, "First this. Then that."));
+    v.reach(3, 0.2);
+    player.item(write(1, "late"));
+    expect(carried).toEqual([]);
+    v.reach(4, 0.1);
+    expect(carried).toEqual(["late"]);
+    player.hold();
+    player.goOn();
+    v.reach(2, 0);
+    v.finish();
+    player.ended(1);
+    expect(carried).toEqual(["late"]);
+  });
+
+  it("puts nothing up twice when they talk over him", () => {
+    player.accepted(1);
+    const items = [say(1, "Look at these two."), write(1, "x1"), write(1, "x2")];
+    for (const item of items) player.item(item);
+    // Time for both, but not yet for the last alone: the first goes up.
+    v.reach(2, putUpSeconds(items[2]) + 0.05);
+    expect(carried).toEqual(["x1"]);
+    player.interrupt();
+    expect(carried).toEqual(["x1", "x2"]);
+  });
+
+  it("takes about as long as the board takes to write it in", () => {
+    const short = putUpSeconds({ ...write(1, "h"), text: "What goes in" } as StreamItem);
+    const long = putUpSeconds({ ...write(1, "t"), text: "word ".repeat(120).trim() } as StreamItem);
+    expect(short).toBeGreaterThan(0.1);
+    expect(short).toBeLessThan(1);
+    expect(long).toBe(2.4);
+    expect(putUpSeconds(widget(1, "q1"))).toBeCloseTo(0.45);
   });
 });
 

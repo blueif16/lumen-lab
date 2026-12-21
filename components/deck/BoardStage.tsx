@@ -145,6 +145,7 @@ function Board({ live, open, node, tokens, rects, onRects, note }: {
   const things = useBoard(store, (s) => s.things);
   const layout = useBoard(store, (s) => s.layout);
   const focus = useBoard(store, (s) => s.focus);
+  const early = useBoard(store, (s) => s.early);
   const line = useSyncPlayerLine(store);
   // Until the board has come from the server, it is what the step said it would be.
   const board: Board = useMemo(() => loaded ?? {
@@ -205,7 +206,7 @@ function Board({ live, open, node, tokens, rects, onRects, note }: {
   return (
     <div data-board-stage className="fixed inset-0 z-[60] flex flex-col bg-ground">
       <div className="min-h-0 flex-1">
-        <BoardView board={board} things={things} layout={layout} tokens={tokens} speaking={at} pointing={at}
+        <BoardView board={board} things={things} layout={layout} tokens={tokens} speaking={at} pointing={at} early={early}
           slide={node && <SlideFrame html={node.html} source={node.kind === "trunk" ? "upload" : "generated"} tokens={tokens} title={node.title} interactive={false} />}
           onEvent={onEvent} onRects={onRects}
           onReturn={() => store.close()}
