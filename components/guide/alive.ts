@@ -3,14 +3,11 @@
 // - One face flows into the next, and no state stands still: he breathes, sways, blinks and looks around.
 // - Small expressions come and go by themselves on a slow cycle (a smile, a raised brow, a "hmm", a nod), never because of the
 //   pointer (user, Dec 20: "it just needs to keep on moving").
-// - While he talks, his voice is around him exactly as Freefall's buddy shows a voice (~/freefall, BuddyViews.swift, the
-//   listening rings): two thin circles in his own colour around his round part, nothing filled and nothing else. The inner
-//   one is 1.22 times the round part, grows by 0.9 of that with the voice, 0.55 opaque; the outer one starts at 1.3 and grows
-//   by 1.3, 0.22 opaque; each line widens as its circle grows, as SwiftUI's scaleEffect does. The level follows the voice
-//   with 40 ms attack and 180 ms release. (User, Dec 20: "Just copy the wave format from the freefall style"; the uneven
-//   filled outlines and the swelling glow drawn before were ours, not Freefall's, and were taken out.) His mouth, brows and
-//   head go with the beat. It starts and stops with his voice when the page gives it (talking, word, level), and otherwise for
-//   a moment each time he says something new.
+// - While he talks nothing is drawn around him, as in Freefall's own app (~/freefall, BuddyViews.swift): its rings only ever
+//   show the student's voice while it listens (here: Rings, behind him, while they talk), never its own. (User, Dec 20: "I
+//   don't want ring. I don't want ripple. I want the exact same animation freefall's native codex has.") His mouth, brows and
+//   head go with the beat of his real voice. It starts and stops with his voice when the page gives it (talking, word,
+//   level), and otherwise for a moment each time he says something new.
 //
 // Everything turns around the tip, which never moves because it points at things. All the companions on a page share one
 // animation frame, and one that is out of sight doesn't move at all.
@@ -209,7 +206,7 @@ export interface Parts {
   turn: SVGGElement;
   look: SVGGElement | null; eyes: SVGPathElement[]; brows: SVGPathElement[]; mouth: SVGPathElement | null;
   pupils: SVGCircleElement[]; arches: SVGPathElement[]; lids: SVGRectElement[]; lows: SVGRectElement[];
-  voice: SVGGElement; rings: SVGPathElement[];
+  
 }
 
 export interface Alive {
@@ -236,12 +233,9 @@ const CHANGE = 0.3, BLINK = 0.17;
 /** After its last word his voice may still be heard this long. */
 const WORD_TAIL = 0.42;
 
-/** A circle as a path, so the ring elements stay paths. */
-const circle = (cx: number, cy: number, r: number) => `M${n(cx - r)} ${n(cy)}a${n(r)} ${n(r)} 0 1 0 ${n(2 * r)} 0a${n(r)} ${n(r)} 0 1 0 ${n(-2 * r)} 0Z`;
-
 export function animate(parts: Parts, shape: BodyShape, first: Face, side: "right" | "left"): Alive {
   const round = shape === "glance";
-  const { apart, voice: [vx, vy, R] } = BODIES[shape];
+  const { apart } = BODIES[shape];
   /** Where the tip is from the face, on the screen. */
   let toTip = side === "right" ? -1 : 1;
   // Glance's face is drawn mirrored on the left, so his own left and right are the screen's the other way round.
@@ -265,7 +259,6 @@ export function animate(parts: Parts, shape: BodyShape, first: Face, side: "righ
   let voiceOn: boolean | undefined, getLevel: (() => number | undefined) | undefined;
   let burstUntil = -9, wordUntil = -9, pageWords = -9, nextBeat = 0, wasTalking = false, raw = 0, env = 0;
   let syl = { from: -9, len: 0.15, peak: 0 };
-  let voiceShown = false;
 
   const lookAt = (x: number, y: number, hold: number) => { gazeX.to = x; gazeY.to = y; nextLook = t + hold; };
   const blink = (takes = CHANGE) => { lids = { from: t, takes }; nextBlink = t + between(2, 5); };
@@ -375,21 +368,6 @@ export function animate(parts: Parts, shape: BodyShape, first: Face, side: "righ
       parts.mouth?.setAttribute("d", a.mouth);
     }
 
-    /* the voice around him: Freefall's two listening rings, as they are there (see the top of this file) */
-    const p = presence.at;
-    const show = p > 0.003;
-    if (show !== voiceShown) { parts.voice.setAttribute("display", show ? "inline" : "none"); voiceShown = show; }
-    if (show) {
-      // In Freefall the round part's radius is 9 pt, the rings' 11 pt (a 22 pt frame) with lines of 1.6 and 1.2 pt.
-      const ring = (11 / 9) * R;
-      const inner = 1 + 0.9 * env, outer = 1.3 + 1.3 * env;
-      parts.rings[0]?.setAttribute("d", circle(vx, vy, ring * inner));
-      parts.rings[0]?.setAttribute("stroke-width", n((1.6 / 9) * R * inner));
-      parts.rings[0]?.setAttribute("opacity", n(p * 0.55));
-      parts.rings[1]?.setAttribute("d", circle(vx, vy, ring * outer));
-      parts.rings[1]?.setAttribute("stroke-width", n((1.2 / 9) * R * outer));
-      parts.rings[1]?.setAttribute("opacity", n(p * 0.22));
-    }
   };
   join(frame);
 

@@ -33,7 +33,6 @@ export function LiveMascot({ face, speaking = false, side = "right", size = 44, 
     const it = animate({
       turn: all<SVGGElement>("turn")[0], look: all<SVGGElement>("look")[0] ?? null, eyes: all("eye"), brows: all("brow"), mouth: all<SVGPathElement>("mouth")[0] ?? null,
       pupils: all("pupil"), arches: all("arch"), lids: all("lid"), lows: all("low"),
-      voice: all<SVGGElement>("voice")[0], rings: all("ring"),
     }, shape, first, firstSide);
     alive.current = it;
     // One that is out of sight doesn't move: a long chat has one in many of its rows.
@@ -53,11 +52,6 @@ export function LiveMascot({ face, speaking = false, side = "right", size = 44, 
       <g transform={side === "left" ? "matrix(-1 0 0 1 64 0)" : undefined}>
         <g data-part="turn" transform={shape === "glance" ? round.turn : lines.turn}>
           <g transform={`translate(${shift[0]} ${shift[1]})`} strokeLinejoin="round">
-            {/* His voice, behind him, as Freefall shows a voice: two thin circles in his own colour. Hidden until he talks. */}
-            <g data-part="voice" display="none" style={{ color: BODY }} fill="none" stroke="currentColor">
-              <path data-part="ring" d="" opacity={0} />
-              <path data-part="ring" d="" opacity={0} />
-            </g>
             <path d={d} fill="none" stroke="#fff" strokeWidth={8} />
             <path d={d} fill={BODY} stroke={INK} strokeWidth={4} />
             {shape === "glance" ? (

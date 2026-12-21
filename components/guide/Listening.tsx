@@ -4,6 +4,7 @@ import { useSyncExternalStore, type ReactNode } from "react";
 import { cx, Icon, IconButton } from "@/components/deck/ui";
 import { copy } from "@/lib/copy";
 import { SILENT, type Talk, type TalkState } from "@/lib/client/talk";
+import { useRoundPart } from "./Mascot";
 import { words } from "./words";
 
 /** One thing about the listening. The loudness changes many times a second, so only what needs it should ask for it. */
@@ -17,18 +18,23 @@ export function pressTalk(talk: Talk) {
   talk.up();
 }
 
-/** Behind the companion. Their size is the loudness itself and nothing animated, so they also work with movement switched off. */
+/**
+ * Behind the companion while they talk: Freefall's listening rings, exactly (~/freefall, BuddyViews.swift). Two thin circles in
+ * his colour around his round part, 11/9 of it (Freefall's 9 pt round part, 22 pt rings), nothing filled. The inner one grows
+ * by 0.9 with their voice and is 0.55 opaque, the outer starts at 1.3 and grows by 1.3, 0.22 opaque; lines of 1.6 and 1.2 pt
+ * that widen as the circles grow. Their size is the loudness itself, so they also work with movement switched off.
+ */
 export function Rings({ talk, side }: { talk: Talk; side: "right" | "left" }) {
   const level = useTalk(talk, (s) => (s.on ? s.level : null));
+  const round = useRoundPart(side);
   if (level === null) return null;
+  const r = (11 / 9) * round.r * 64;
   return (
-    <span aria-hidden data-rings className="pointer-events-none absolute inset-0">
-      {[0.75, 0.35].map((part) => (
-        <span key={part} className="absolute size-full rounded-full border-2 border-you bg-you/30"
-          // Around its round part. Never gone, so it's clear that it listens before anyone says a word.
-          style={{ left: side === "right" ? "6%" : "-6%", top: "6%", scale: String(1.18 + (part < 0.5 ? 0 : 0.18) + level * part) }} />
+    <svg aria-hidden data-rings viewBox="0 0 64 64" fill="none" className="pointer-events-none absolute inset-0 size-full overflow-visible text-companion">
+      {([[1 + 0.9 * level, 1.6, 0.55], [1.3 + 1.3 * level, 1.2, 0.22]] as const).map(([grow, line, opacity], i) => (
+        <circle key={i} cx={round.x * 64} cy={round.y * 64} r={r * grow} stroke="currentColor" strokeWidth={(line / 9) * round.r * 64 * grow} opacity={opacity} />
       ))}
-    </span>
+    </svg>
   );
 }
 

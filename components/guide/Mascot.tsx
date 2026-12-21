@@ -4,6 +4,7 @@
 // How he moves, and how he looks while he talks, is in alive.ts.
 import { createContext, use, type CSSProperties, type ReactNode } from "react";
 import { DEFAULT_LOOK, type Face, type MascotLook } from "@/lib/types";
+import { BODIES } from "./alive";
 import { LiveMascot } from "./LiveMascot";
 
 export interface MascotProps {
@@ -35,6 +36,12 @@ export const tipOf = (side: "right" | "left" = "right") => ({ x: side === "right
 export const MASCOT_COLOR: Record<MascotLook["color"], string> = { purple: "#a98ff5", pink: "#f598cc", slate: "#a5b3cf", sand: "#d8bd98" };
 
 const Shape = createContext<MascotLook["shape"]>(DEFAULT_LOOK.shape);
+
+/** His round part in his box, as fractions of its size, for what goes around him while he listens (Rings). */
+export function useRoundPart(side: "right" | "left" = "right") {
+  const [x, y, r] = BODIES[use(Shape)].voice;
+  return { x: (side === "right" ? x : 64 - x) / 64, y: y / 64, r: r / 64 };
+}
 
 /** Gives everything inside it the student's companion. Its marks on the slide use --color-companion too, so they match. */
 export function MascotStyle({ look = DEFAULT_LOOK, children }: { look?: MascotLook; children: ReactNode }) {
