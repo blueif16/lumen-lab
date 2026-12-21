@@ -99,9 +99,12 @@ async function round(n: number): Promise<string> {
 
     /* a lab with a mark */
     const labAt = await ask("Put up a small lab: one slider for the launch angle from 0 to 90 degrees, starting at 20, and a button that throws the ball. Tell me when the angle goes past 45 degrees.");
-    const ready = await carried("widget ready", labAt, 90_000);
-    const widgetMark = (await marks()).find((m) => m.what.startsWith("carried widget") && m.at > labAt)!;
-    const labId = widgetMark.what.split(" ")[2];
+    // The lab is the widget of the turn this message started, not one the opening turn was still putting up.
+    await page.waitForFunction((t) => (window as unknown as W).__boardCheck?.marks.some((m) => m.what === "accepted" && m.at > t), labAt, { timeout: 30_000 });
+    const labTurn = (await marks()).find((m) => m.what === "accepted" && m.at > labAt)!.turn;
+    await page.waitForFunction((n) => (window as unknown as W).__boardCheck?.marks.some((m) => m.what.startsWith("carried widget") && m.turn === n), labTurn, { timeout: 90_000 });
+    const labId = (await marks()).find((m) => m.what.startsWith("carried widget") && m.turn === labTurn)!.what.split(" ")[2];
+    const ready = await carried(`widget ready ${labId}`, labAt, 30_000);
     const view = await (await page.request.get(`${base}/api/boards/${boardId()}`)).json() as { things: { id: string; item: { widget?: Spec } }[] };
     const spec = view.things.find((t) => t.id === labId)?.item.widget;
     assert(spec?.kind === "lab", `${labId} isn't a lab: ${spec?.kind}`);

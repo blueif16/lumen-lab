@@ -72,7 +72,8 @@ The kit, inside the script:
   "readouts": [
     {"id": "time", "label": "Time to cross", "unit": "s", "digits": 0},
     {"id": "drift", "label": "Carried downstream", "unit": "m", "digits": 1}],
-  "script": "…the script below, as one string…"}}
+  "script": "…the script below, as one string…"},
+  "marks": [{"id": "across", "when": null, "note": "The boat reached the other bank {drift} m downstream."}]}
 \`\`\`
 
 \`\`\`js
@@ -90,6 +91,7 @@ draw((v) => {
   arrow([start, 0], v.aim, { color: 'accent', width: 3 });
   if (!trip) return;
   const s = Math.min(trip.t * 4, time); // four times as fast as real life
+  if (s === time && !trip.over) { trip.over = true; mark('across'); }
   path([[start, 0], [start + down * s, across * s]], { color: 'primary', dash: true });
   point(start + down * s, across * s, { size: 1.6, label: 'boat' });
 });
