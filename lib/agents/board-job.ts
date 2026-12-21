@@ -59,9 +59,9 @@ const STAGE_RULE = "Make this lab 3D only if the brief asks for 3D. Every other 
  * the brief decides whether it is 3D (docs/design/lab3d.md). It goes in the job's own first message, after the shared,
  * cached system prompt, because the asset list is each person's own.
  */
-function withStage(first: string, kind: WidgetKind, session: SessionRow): string {
+async function withStage(first: string, kind: WidgetKind, session: SessionRow): Promise<string> {
   if (kind !== "lab") return first;
-  return `${first}\n\n${STAGE_RULE}\n\n${LAB_3D_MD}\n\n${assetListMd(listAssets(session.ownerId ?? null))}`;
+  return `${first}\n\n${STAGE_RULE}\n\n${LAB_3D_MD}\n\n${assetListMd(await listAssets(session.ownerId ?? null))}`;
 }
 
 const hash = (s: string) => createHash("sha256").update(s).digest("hex");
@@ -296,7 +296,7 @@ class Run {
     const system = await this.system(job, session);
     const order = { id: this.id, kind: job.kind, title: job.title, brief: this.ask.brief ?? job.brief, place: job.place };
     const message = this.ask.error !== undefined ? jobRepair(this.id, this.ask.error)
-      : job.thread.length ? jobChange(this.id, order.brief) : withStage(jobFirst(order), job.kind, session);
+      : job.thread.length ? jobChange(this.id, order.brief) : await withStage(jobFirst(order), job.kind, session);
     const thread: JobMessage[] = [...job.thread, { role: "user", content: message }];
     await this.set({ thread });
 

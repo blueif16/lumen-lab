@@ -1,12 +1,13 @@
 // The named store of lab assets (docs/design/lab3d.md). Two places, one list of names:
-//   ours: ship with the app (./shared.ts, public/lab-assets/), for everyone;
-//   own:  a person's, under DATA_DIR/lab-assets/<their id>/, served only to them, as the board routes check boards.
+//   ours: ship with the app (./shared.ts, public/lab-assets/), for everyone, read from the deployment's disk;
+//   own:  a person's, in our storage (lib/storage) under lab-assets/<their id>/, served only to them, as the board routes
+//         check boards.
 // A name is one or the other: a person can't take one of ours. Server only.
 import fs from "node:fs";
 import path from "node:path";
 import type { OwnerId } from "../account/owner";
-import { DATA_DIR } from "../db";
 import { HttpError } from "../sessions";
+import { getJson, getText, putJson, storage } from "../storage";
 import { readPartsFile, type PartsFile } from "./parts";
 import { SHARED_ASSETS, SHARED_FOLDER, sharedAsset } from "./shared";
 import { ASSET_LIMITS, ASSET_NAME, kindOfType, sniffType, type AssetInfo, type AssetKind } from "./types";
@@ -14,7 +15,10 @@ import { ASSET_LIMITS, ASSET_NAME, kindOfType, sniffType, type AssetInfo, type A
 /** Where an asset's bytes are, and what it is. */
 export interface FoundAsset {
   info: AssetInfo;
-  file: string;
+  /** One of ours: its file on the deployment's disk. */
+  file?: string;
+  /** A person's own: its key in our storage. */
+  key?: string;
   /** For the browser's cache: changes when the bytes do. */
   etag: string;
 }
@@ -26,10 +30,10 @@ const EXT: Record<string, string> = {
 
 // Not traced from here (that would put the whole project in the route): next.config.ts adds public/lab-assets itself.
 const sharedFolder = () => path.join(/* turbopackIgnore: true */ process.cwd(), SHARED_FOLDER);
-/** A person's folder. Ids are ours (u_…), but the name goes into a path, so it is checked anyway. */
+/** A person's folder in our storage. Ids are ours (u_…), but the name goes into a key, so it is checked anyway. */
 function ownFolder(who: string): string {
   if (!/^[a-z]{1,8}_[0-9a-z]{4,40}$/.test(who)) throw new HttpError(400, "That isn't a person's id.");
-  return path.join(DATA_DIR, "lab-assets", who);
+  return `lab-assets/${who}`;
 }
 const base = (file: string) => file.replace(/\.[^.]+$/, "");
 const etagOf = (file: string) => {
@@ -39,7 +43,10 @@ const etagOf = (file: string) => {
 
 function readParts(file: string): PartsFile | null {
   if (!fs.existsSync(file)) return null;
-  const read = readPartsFile(fs.readFileSync(file, "utf8"));
+  return checkParts(fs.readFileSync(file, "utf8"), file);
+}
+function checkParts(text: string, file: string): PartsFile {
+  const read = readPartsFile(text);
   // Ours are checked by tests/lab3d/assets.test.ts and a person's when they are saved, so this is a file changed by hand.
   if (!read.ok) throw new Error(`${file} doesn't pass: ${read.issues.join("; ")}`);
   return read.parts;
@@ -76,49 +83,46 @@ interface OwnMeta {
   type: string;
   bytes: number;
   title: string;
+  /** The bytes' name in the person's folder. */
   file: string;
   createdAt: number;
 }
 
-function ownMetas(who: string): OwnMeta[] {
+async function ownMetas(who: string): Promise<OwnMeta[]> {
   const dir = ownFolder(who);
-  if (!fs.existsSync(dir)) return [];
-  return fs.readdirSync(dir).filter((f) => f.endsWith(".json") && !f.endsWith(".parts.json")).flatMap((f) => {
-    try {
-      return [JSON.parse(fs.readFileSync(path.join(dir, f), "utf8")) as OwnMeta];
-    } catch {
-      return [];
-    }
-  }).sort((a, b) => a.createdAt - b.createdAt);
+  const names = (await storage().list(dir)).filter((f) => f.endsWith(".json") && !f.endsWith(".parts.json"));
+  const metas = await Promise.all(names.map((f) => getJson<OwnMeta>(`${dir}/${f}`)));
+  return metas.filter((m) => m !== null).sort((a, b) => a.createdAt - b.createdAt);
 }
 
-function findOwn(name: string, who: string): FoundAsset | null {
+/** One of theirs. Whether its bytes are still there is the reader's to find out (one call to the bucket instead of two). */
+async function findOwn(name: string, who: string): Promise<FoundAsset | null> {
   const dir = ownFolder(who);
-  const metaFile = path.join(dir, `${name}.json`);
-  if (!fs.existsSync(metaFile)) return null;
-  const meta = JSON.parse(fs.readFileSync(metaFile, "utf8")) as OwnMeta;
-  const file = path.resolve(dir, meta.file);
-  if (!file.startsWith(dir + path.sep) || !fs.existsSync(file)) return null;
-  const parts = meta.kind === "model" ? readParts(path.join(dir, `${name}.parts.json`)) : null;
+  const meta = await getJson<OwnMeta>(`${dir}/${name}.json`);
+  if (!meta || !/^[a-z][a-z0-9-]{0,39}\.[0-9a-z]+\.[a-z0-9]{2,4}$/.test(meta.file)) return null;
+  const partsFile = `${dir}/${name}.parts.json`;
+  const partsText = meta.kind === "model" ? await getText(partsFile) : null;
+  const parts = partsText === null ? null : checkParts(partsText, partsFile);
   return {
     info: { name, kind: meta.kind, type: meta.type, bytes: meta.bytes, title: meta.title, owner: "own", credit: null, parts },
-    file,
-    etag: etagOf(file),
+    key: `${dir}/${meta.file}`,
+    // Each save gives the bytes a new name and time.
+    etag: `"${meta.bytes.toString(36)}-${meta.createdAt.toString(36)}"`,
   };
 }
 
 /* ---------- what the routes use ---------- */
 
 /** An asset `who` may use: one of ours, or one of theirs. Anyone else's is not found, as if it didn't exist. */
-export function findAsset(name: string, who: OwnerId): FoundAsset | null {
+export async function findAsset(name: string, who: OwnerId): Promise<FoundAsset | null> {
   if (!ASSET_NAME.test(name)) return null;
   return findShared(name) ?? (who ? findOwn(name, who) : null);
 }
 
 /** Every asset `who` may use: ours first, then theirs. */
-export function listAssets(who: OwnerId): AssetInfo[] {
+export async function listAssets(who: OwnerId): Promise<AssetInfo[]> {
   const ours = SHARED_ASSETS.map((a) => findShared(a.name)).filter((a) => a !== null).map((a) => a.info);
-  const own = who ? ownMetas(who).map((m) => findOwn(m.name, who)).filter((a) => a !== null).map((a) => a.info) : [];
+  const own = who ? (await Promise.all((await ownMetas(who)).map((m) => findOwn(m.name, who)))).filter((a) => a !== null).map((a) => a.info) : [];
   return [...ours, ...own];
 }
 
@@ -134,7 +138,7 @@ export interface NewAsset {
  * Keeps an asset of `who`'s, or replaces theirs of the same name. What it is comes from its bytes, never from what the upload
  * says. Throws an HttpError that says what to change.
  */
-export function saveAsset(who: OwnerId, input: NewAsset): AssetInfo {
+export async function saveAsset(who: OwnerId, input: NewAsset): Promise<AssetInfo> {
   if (!who) throw new HttpError(401, "Keeping an asset needs to know who you are, and this request came without the cookie.");
   const { name, bytes } = input;
   if (!ASSET_NAME.test(name)) throw new HttpError(400, 'A name is lowercase letters, digits and -, starting with a letter, up to 40: "heart-open".');
@@ -151,46 +155,43 @@ export function saveAsset(who: OwnerId, input: NewAsset): AssetInfo {
     if (!read.ok) throw new HttpError(400, `The parts file doesn't pass: ${read.issues.join("; ")}`);
     parts = read.parts;
   }
-  const others = ownMetas(who).filter((m) => m.name !== name);
+  const others = (await ownMetas(who)).filter((m) => m.name !== name);
   if (others.length >= ASSET_LIMITS.perOwner) throw new HttpError(413, `You already have ${ASSET_LIMITS.perOwner} assets, the most one person can keep. Remove one first.`);
   const used = others.reduce((sum, m) => sum + m.bytes, 0);
   if (used + bytes.byteLength > ASSET_LIMITS.bytesPerOwner) throw new HttpError(413, `Your assets would come to more than ${ASSET_LIMITS.bytesPerOwner / 1024 / 1024} MB together. Remove some first.`);
 
   const dir = ownFolder(who);
-  fs.mkdirSync(dir, { recursive: true });
   // A new name for the bytes each time, so a cached copy of the old ones is never taken for the new.
   const file = `${name}.${Date.now().toString(36)}.${EXT[type]}`;
-  const old = findOwn(name, who);
-  const write = (to: string, data: string | Uint8Array) => {
-    const tmp = `${to}.${process.pid}.tmp`;
-    fs.writeFileSync(tmp, data);
-    fs.renameSync(tmp, to);
-  };
-  write(path.join(dir, file), bytes);
-  if (parts) write(path.join(dir, `${name}.parts.json`), JSON.stringify(parts));
-  else fs.rmSync(path.join(dir, `${name}.parts.json`), { force: true });
+  const old = await findOwn(name, who);
+  // The bytes and the parts file first: the meta file is what makes the asset there, so it comes last.
+  await storage().put(`${dir}/${file}`, bytes, { type });
+  if (parts) await putJson(`${dir}/${name}.parts.json`, parts);
+  else await storage().remove([`${dir}/${name}.parts.json`]);
   const meta: OwnMeta = { name, kind, type, bytes: bytes.byteLength, title: input.title?.trim().slice(0, 80) || name, file, createdAt: Date.now() };
-  write(path.join(dir, `${name}.json`), JSON.stringify(meta));
-  if (old && old.file !== path.join(dir, file)) fs.rmSync(old.file, { force: true });
-  return findOwn(name, who)!.info;
+  await putJson(`${dir}/${name}.json`, meta);
+  if (old?.key && old.key !== `${dir}/${file}`) await storage().remove([old.key]);
+  return (await findOwn(name, who))!.info;
 }
 
 /** Removes one of `who`'s. One of ours can't be removed, and someone else's isn't found. */
-export function deleteAsset(who: OwnerId, name: string): void {
+export async function deleteAsset(who: OwnerId, name: string): Promise<void> {
   if (!who || !ASSET_NAME.test(name) || sharedAsset(name)) throw new HttpError(404, "There's no asset of yours by that name.");
-  const found = findOwn(name, who);
+  const found = await findOwn(name, who);
   if (!found) throw new HttpError(404, "There's no asset of yours by that name.");
   const dir = ownFolder(who);
-  for (const f of [found.file, path.join(dir, `${name}.json`), path.join(dir, `${name}.parts.json`)]) fs.rmSync(f, { force: true });
+  // The meta file first: without it the asset is gone, even if removing the rest fails.
+  await storage().remove([`${dir}/${name}.json`]);
+  await storage().remove([found.key!, `${dir}/${name}.parts.json`]);
 }
 
 /** What's wrong with the assets a lab names, for `who`: names that aren't there, too many, too big together. */
-export function labAssetIssues(names: readonly string[], who: OwnerId): string[] {
+export async function labAssetIssues(names: readonly string[], who: OwnerId): Promise<string[]> {
   const issues: string[] = [];
   if (names.length > ASSET_LIMITS.perLab) issues.push(`a lab names at most ${ASSET_LIMITS.perLab} assets`);
   let total = 0;
   for (const name of names) {
-    const found = findAsset(name, who);
+    const found = await findAsset(name, who);
     if (!found) issues.push(`there is no asset "${name}"`);
     else total += found.info.bytes;
   }

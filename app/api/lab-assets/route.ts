@@ -10,10 +10,10 @@ import { HttpError, respond } from "@/lib/sessions";
 export const GET = (req: Request) => respond(async () => {
   const who = await askerId(req);
   const asked = new URL(req.url).searchParams.get("names");
-  if (asked === null) return { assets: listAssets(who) };
+  if (asked === null) return { assets: await listAssets(who) };
   const names = [...new Set(asked.split(",").map((n) => n.trim()).filter(Boolean))];
   if (names.length > ASSET_LIMITS.perLab) throw new HttpError(400, `A lab names at most ${ASSET_LIMITS.perLab} assets.`);
-  const found = names.map((n) => findAsset(n, who));
+  const found = await Promise.all(names.map((n) => findAsset(n, who)));
   return { assets: found.filter((f) => f !== null).map((f) => f.info), missing: names.filter((_, i) => !found[i]) };
 });
 

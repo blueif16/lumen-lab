@@ -21,7 +21,7 @@ const TOPICS = [
   "Two gears in mesh: a small one driving a big one. Sliders for the teeth on each, a button to run them, and readouts of the gear ratio and the big gear's speed.",
 ];
 const ROUNDS = Number(process.argv[3] ?? 1);
-const SYSTEM = `${WIDGET_KIT_MD}\n\n${LAB_3D_MD}\n\n${assetListMd(listAssets(null))}\n\nWrite one 3D lab (kind "lab", "stage": "3d") from the brief the student's companion gives, as JSON: {"kind", "title", "data"}. It gets about 700 by 440 pixels on the board.`;
+const SYSTEM = `${WIDGET_KIT_MD}\n\n${LAB_3D_MD}\n\n${assetListMd(await listAssets(null))}\n\nWrite one 3D lab (kind "lab", "stage": "3d") from the brief the student's companion gives, as JSON: {"kind", "title", "data"}. It gets about 700 by 440 pixels on the board.`;
 const OUT = path.join(import.meta.dirname, "model-runs");
 
 async function one(topic: string, round: number) {
