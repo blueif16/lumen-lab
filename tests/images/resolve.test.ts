@@ -94,6 +94,25 @@ describe("a generated picture", () => {
     expect(posts(calls)).toHaveLength(1);
   });
 
+  it("asks once more, under a new key, when the service answers 400 with words instead of a picture", async () => {
+    // Seen live (Dec 20): the service answered 400 with a chat reply ("I can't make pictures in this chat…"); the same
+    // prompt sent again made the picture, twice out of two.
+    const calls = fakeService([{ status: 400, body: { error: { message: "我目前无法在此聊天中直接生成图片，但可以帮你整理成提示词。" } } }]);
+    const out = await resolveImage(gen("A clean textbook illustration of a robot arm putting a cup on a shelf."), { sessionId: "s_gen", boardId: "b_3b" });
+    expect((out.data as { asset: string }).asset).toBeTruthy();
+    const keys = posts(calls).map((c) => c.headers["idempotency-key"]);
+    expect(keys).toHaveLength(2);
+    expect(new Set(keys).size).toBe(2);
+  });
+
+  it("gives up after the second 400, and says what the service answered", async () => {
+    const calls = fakeService([{ status: 400, body: { error: { message: "bad size" } } }, { status: 400, body: { error: { message: "bad size" } } }]);
+    const e = await resolveImage(gen("A picture the service turns down twice."), { sessionId: "s_gen", boardId: "b_3c" }).catch((x) => x);
+    expect(e).toMatchObject({ code: "service" });
+    expect(e.message).toMatch(/400 bad size/);
+    expect(posts(calls)).toHaveLength(2);
+  });
+
   it("is the same picture when asked for again in the same session, at no cost", async () => {
     const spec = gen("A real photograph of the Via di Mercurio in Pompeii, 79 AD.");
     const calls = fakeService([]);
@@ -126,7 +145,7 @@ describe("a generated picture", () => {
 describe("the limits", () => {
   it(`allows ${IMAGE_LIMITS.generatedPerBoard} generated pictures on a board; failed ones don't count`, async () => {
     session("s_lim");
-    fakeService([{ status: 400, body: { error: { message: "bad size" } } }]);
+    fakeService([{ status: 400, body: { error: { message: "bad size" } } }, { status: 400, body: { error: { message: "bad size" } } }]);
     await expect(resolveImage(gen("This one fails at the service, so it doesn't count."), { sessionId: "s_lim", boardId: "b_lim" })).rejects.toThrow();
     fakeService([]);
     for (let i = 0; i < IMAGE_LIMITS.generatedPerBoard; i++) await resolveImage(gen(`Picture number ${i} on this board, a real one.`), { sessionId: "s_lim", boardId: "b_lim" });
