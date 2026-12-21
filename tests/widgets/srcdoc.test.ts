@@ -75,7 +75,7 @@ describe("buildWidgetDoc", () => {
     // Only our own scripts and the one data block, and nothing to draw but what the frame builds itself.
     const scripts = elements(doc, "script");
     const ours = scripts.filter((s) => attrs(s).id !== "widget");
-    expect(ours.map((s) => attrs(s).src)).toEqual(ours.map((s) => expect.stringMatching(/^http:\/\/localhost:3000\/(widget-frame\/|slide-frame\/katex\.js$)/)));
+    expect(ours.map((s) => attrs(s).src)).toEqual(ours.map(() => expect.stringMatching(/^http:\/\/localhost:3000\/(widget-frame\/|slide-frame\/katex\.js$)/)));
     expect(scripts.length - ours.length).toBe(1);
     expect(elements(doc, "img")).toHaveLength(0);
     expect(text(elements(doc, "title")[0])).toBe(nasty);

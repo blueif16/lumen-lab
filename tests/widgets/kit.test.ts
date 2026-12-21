@@ -1,4 +1,7 @@
 // The parts of the widget kit that only compute (public/widget-frame/pure.js): order, ticks, numbers, scales, plots, time.
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { runInThisContext } from "node:vm";
 import { describe, expect, it } from "vitest";
 
 interface Pure {
@@ -19,8 +22,8 @@ interface Pure {
   lineOf(error: unknown): number | null;
   arrowHead(x1: number, y1: number, x2: number, y2: number, size: number): number[][];
 }
-// A plain script that sets one global, as in the frame.
-await import("../../public/widget-frame/pure.js");
+// Run as the frame runs it: a classic script that sets one global.
+runInThisContext(readFileSync(path.join(import.meta.dirname, "../../public/widget-frame/pure.js"), "utf8"));
 const P = (globalThis as unknown as { widgetPure: Pure }).widgetPure;
 
 describe("shuffled", () => {
