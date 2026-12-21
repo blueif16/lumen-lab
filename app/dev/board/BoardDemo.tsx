@@ -9,7 +9,7 @@ import { words } from "@/components/board/words";
 import type { Board, BoardEvent, BoardLayout, BoardThing, Place, Thing, WidgetSpec } from "@/lib/board/types";
 import { DEFAULT_TOKENS } from "@/lib/types";
 import { saveThing } from "@/lib/widgets/saved";
-import { BOARD_TITLE, CARDS, place, QUIZ, TURNS, type Step } from "./script";
+import { BOARD_TITLE, CARDS, HEART_TITLE, HEART_TURNS, place, QUIZ, TURNS as GRADIENT_TURNS, type Step } from "./script";
 import labWave from "@/tests/widgets/fixtures/lab-wave.json";
 
 /** Our calls start writing after about 1.1 s, then write 1,000 to 2,000 tokens a second (about 3.5 characters each). */
@@ -57,7 +57,9 @@ const KINDS: Thing[] = [
 
 declare global { interface Window { __board?: { events: BoardEvent[]; log: Logged[]; things: BoardThing[]; turnDone: number; saved: string[] } } }
 
-export function BoardDemo({ pace: initialPace, autoplay, scene }: { pace: number; autoplay: boolean; scene: "turns" | "fit" | "kinds" }) {
+export function BoardDemo({ pace: initialPace, autoplay, scene }: { pace: number; autoplay: boolean; scene: "turns" | "fit" | "kinds" | "heart" }) {
+  // ?case=heart plays the heart's board with the 3D lab on it; every other scene keeps the gradient descent turns.
+  const TURNS = scene === "heart" ? HEART_TURNS : GRADIENT_TURNS;
   const [things, setThings] = useState<BoardThing[]>([]);
   const [arriving, setArriving] = useState<string[]>([]);
   const [layout, setLayout] = useState<BoardLayout>("full");
@@ -219,7 +221,7 @@ export function BoardDemo({ pace: initialPace, autoplay, scene }: { pace: number
     setPlayed((p) => Math.max(p, index + 1));
     if (window.__board) window.__board.turnDone = index + 1;
     note("page", `turn ${index + 1} done`);
-  }, [note, update]);
+  }, [note, update, TURNS]);
 
   // A tap on the board or a board button stops his voice at once, as in play mode.
   const stopVoice = useCallback((why: string) => {
@@ -249,7 +251,7 @@ export function BoardDemo({ pace: initialPace, autoplay, scene }: { pace: number
     setThings(KINDS.map((item) => ({ id: item.id, item, rect: null, status: item.type === "widget" ? "building" : "ready", error: null, turn: 1 })));
   }, []);
   useEffect(() => {
-    if (scene === "turns") return;
+    if (scene === "turns" || scene === "heart") return;
     const t = setTimeout(scene === "fit" ? fit : kinds, 300);
     return () => clearTimeout(t);
   }, [scene, fit, kinds]);
@@ -260,7 +262,7 @@ export function BoardDemo({ pace: initialPace, autoplay, scene }: { pace: number
     return () => clearTimeout(t);
   }, [autoplay, play]);
 
-  const boardData: Board = { id: "demo", sessionId: "demo", nodeId: "n-demo", title: BOARD_TITLE, layout, turns: played, createdAt: 0, updatedAt: 0 };
+  const boardData: Board = { id: "demo", sessionId: "demo", nodeId: "n-demo", title: scene === "heart" ? HEART_TITLE : BOARD_TITLE, layout, turns: played, createdAt: 0, updatedAt: 0 };
   const spoken = caption ? wordsOf(caption.text) : [];
 
   return (

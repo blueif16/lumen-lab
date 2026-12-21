@@ -1,6 +1,7 @@
 // Two scripted turns on one board, written the way he writes them: say first, then what the sentence announces, and
 // "try it" only after the widget. Sample content for the dev page only; nothing here reaches a model.
 import type { BoardLayout, Place, TextSize, WidgetSpec } from "@/lib/board/types";
+import heartLab from "@/tests/lab3d/fixtures/heart-dissection.json";
 
 type At = Partial<Place> & Pick<Place, "where">;
 export type Step =
@@ -121,6 +122,26 @@ export const TURNS: Turn[] = [
       { type: "size", id: "h2", size: "xl" },
       { type: "say", text: "The rule itself can be a little smaller, it's only there to look back at.", at: "f2" },
       { type: "size", id: "f2", size: "s" },
+    ],
+  },
+];
+
+/** ?case=heart: the board the tour opens on the heart's slide 2 (docs/design/showcase.md, "3. Your board"): he opens it and
+ *  puts the 3D heart lab on it, as a widget like any other. */
+export const HEART_TITLE = "Inside the heart";
+export const HEART_TURNS: Turn[] = [
+  {
+    source: "open",
+    asked: "Open my board.",
+    steps: [
+      { type: "say", text: "Here's where we got to. Let's open the heart up." },
+      { type: "write", id: "hh", kind: "heading", text: "Inside the heart", place: { where: "next", w: 12 } },
+      { type: "widget", id: "heart", widget: heartLab as WidgetSpec, place: { where: "next", w: 8, h: 13 } },
+      {
+        type: "write", id: "hn", kind: "note", place: { where: "right", of: "heart", w: 4 },
+        text: "Drag **Cut open** to look inside. Tap a part to see its name, and press **Listen** to hear a heart beat.",
+      },
+      { type: "say", text: "Turn it round, then cut it open with the slider. Tap any part and I'll tell you its name.", at: "heart" },
     ],
   },
 ];
