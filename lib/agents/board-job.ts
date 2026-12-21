@@ -20,8 +20,8 @@ import { JsonStream } from "./json-stream";
 
 // COPY: what the page is told when a job can't be found, has nothing to repair, or broke down.
 export const NO_JOB = "There is no such widget on this board.";
-export const NOTHING_TO_REPAIR = "This widget hasn't been written yet, so there is nothing to repair.";
-export const JOB_FAILED = "Something went wrong while writing this widget.";
+export const NOTHING_TO_REPAIR = "This widget isn't there yet, so there's nothing to fix.";
+export const JOB_FAILED = "Something went wrong while this widget was being made. Ask for it again.";
 
 /** At most this many jobs write at once on one board, so his own turns always have room. */
 export const MAX_WRITING = 3;
