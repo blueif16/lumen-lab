@@ -40,7 +40,8 @@ export function widgetPolicy(origin: string): string {
   ].join("; ");
 }
 
-const KIND_SCRIPT: Record<WidgetSpec["kind"], string> = { lab: "lab.js", quiz: "quiz.js", flashcards: "cards.js" };
+/** The kinds that run in a frame. A picture runs no script and never gets one (WidgetFrame shows ImageWidget). */
+const KIND_SCRIPT: Record<Exclude<WidgetSpec["kind"], "image">, string> = { lab: "lab.js", quiz: "quiz.js", flashcards: "cards.js" };
 
 /** KaTeX is 640 KB, so it only loads when some text could be maths. */
 const mayHaveMaths = (spec: WidgetSpec) => {
@@ -56,6 +57,7 @@ export const scriptJson = (value: unknown) =>
 export function buildWidgetDoc(spec: WidgetSpec, tokens: StyleTokens, config: WidgetFrameConfig): string {
   const base = attr(config.origin);
   const kit = `${base}/widget-frame`;
+  if (spec.kind === "image") throw new Error("A picture has no frame document: WidgetFrame shows it as ImageWidget.");
   // Loops in a lab's script ask runtime.js before each turn (lib/slide-kit/loops.ts), so an endless one stops by itself.
   const data = spec.kind === "lab" && typeof spec.data.script === "string" ? { ...spec.data, script: guardLoops(spec.data.script) } : spec.data;
   const maths = mayHaveMaths(spec);

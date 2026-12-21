@@ -53,7 +53,7 @@ describe("buildWidgetDoc", () => {
     expect(scripts[0].src).toBe("http://localhost:3000/widget-frame/pure.js");
     expect(scripts[1].src).toBe("http://localhost:3000/widget-frame/runtime.js");
     expect(JSON.parse(scripts[1]["data-config"])).toEqual(config);
-    expect(scripts[2].src).toBe(`http://localhost:3000/widget-frame/${{ lab: "lab.js", quiz: "quiz.js", flashcards: "cards.js" }[spec.kind]}`);
+    expect(scripts[2].src).toBe(`http://localhost:3000/widget-frame/${({ lab: "lab.js", quiz: "quiz.js", flashcards: "cards.js" } as Record<string, string>)[spec.kind]}`);
   });
 
   it("gives the widget to the frame as data that reads back the same", () => {

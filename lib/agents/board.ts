@@ -65,6 +65,7 @@ export function readItem(raw: unknown, boardId: string): { item: WrittenItem; ch
       break;
     }
     case "move":
+    case "size":
     case "remove":
     case "save": {
       const thing = there(item.id);

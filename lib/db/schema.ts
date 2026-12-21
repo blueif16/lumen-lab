@@ -6,6 +6,7 @@ import type {
 } from "../types";
 import type { Article, MapBrief, MapPhase, Progress, Section, UnitPhase } from "../roadmap/records";
 import type { BoardLayout, JobProgress, JobState, Place, Rect, Thing, WidgetKind, WidgetSpec } from "../board/types";
+import type { Credit } from "../images/schema";
 
 export const courses = sqliteTable("courses", {
   id: text("id").primaryKey(),
@@ -389,4 +390,42 @@ export const boardJobs = sqliteTable(
     updatedAt: integer("updated_at").notNull(),
   },
   (t) => [primaryKey({ columns: [t.boardId, t.id] }), index("board_jobs_state").on(t.boardId, t.state)],
+);
+
+/**
+ * Pictures on boards (lib/images, docs/design/widgets.md "Images"): made by our image service or found on Wikimedia Commons.
+ * The bytes are under DATA_DIR/images/<id>.webp. Whose a picture is follows its study session, as for boards.
+ */
+export const images = sqliteTable(
+  "images",
+  {
+    id: text("id").primaryKey(),
+    sessionId: text("session_id").notNull(),
+    boardId: text("board_id"),
+    source: text("source").$type<"generated" | "web">().notNull(),
+    /** The prompt, or the search. */
+    request: text("request").notNull(),
+    /** Generated only: the shape asked for, "16:9". */
+    aspect: text("aspect"),
+    /** A hash of source, request and aspect: the same picture asked for again in the session is this one. */
+    key: text("key").notNull(),
+    status: text("status").$type<"making" | "ready" | "failed">().notNull(),
+    error: text("error"),
+    /** gpt-image-2.6, or "commons". */
+    model: text("model").notNull(),
+    /** The image service's task, to pick it up again after a restart. */
+    requestId: text("request_id"),
+    /** Relative to DATA_DIR. */
+    file: text("file"),
+    bytes: integer("bytes"),
+    width: integer("width"),
+    height: integer("height"),
+    credit: text("credit", { mode: "json" }).$type<Credit | null>(),
+    /** Web only: what the search returned and why each was kept or dropped. */
+    candidates: text("candidates", { mode: "json" }).$type<unknown[] | null>(),
+    /** How long it took to make or find, ms. */
+    ms: integer("ms"),
+    createdAt: integer("created_at").notNull(),
+  },
+  (t) => [index("images_session").on(t.sessionId, t.key), index("images_board").on(t.boardId)],
 );
