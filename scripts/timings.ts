@@ -1,10 +1,11 @@
 // Where the time goes, from what the app already logs (lib/timing.ts): per route, page or Workflow step, how many requests
 // there were, the average time until the answer started and until it was over, and the average of each part of it.
 //   pnpm timings [local|prod] [--since=1h] [--only=ask,lessons]
-// local: the lines this machine's server kept in <data>/timings.log (LEARNEASE_DATA_DIR, or ./data). prod: Vercel's
+// local: the lines this machine's server kept in <data>/timings.log (LEARNEASE_DATA_DIR, else the one the dev server running
+// in this folder was given, else ./data). prod: Vercel's
 // function logs of lumen-lab (`vercel logs`, so the CLI must be logged in to team blueif23). Nothing is written anywhere.
 import { execFileSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, readlinkSync } from "node:fs";
 import path from "node:path";
 
 const args = process.argv.slice(2);
@@ -19,8 +20,23 @@ function ms(text: string): number {
   return Number(m[1]) * { s: 1e3, m: 60e3, h: 3600e3, d: 86400e3 }[m[2] as "s" | "m" | "h" | "d"];
 }
 
+/** The data folder: ours, or the one the dev server running in this folder was started with (Linux keeps it in /proc). */
+function dataDir(): string {
+  if (process.env.LEARNEASE_DATA_DIR) return process.env.LEARNEASE_DATA_DIR;
+  try {
+    for (const pid of readdirSync("/proc").filter((d) => /^\d+$/.test(d))) {
+      try {
+        if (readlinkSync(`/proc/${pid}/cwd`) !== process.cwd()) continue;
+        const set = readFileSync(`/proc/${pid}/environ`, "utf8").split("\0").find((e) => e.startsWith("LEARNEASE_DATA_DIR="));
+        if (set) return set.slice("LEARNEASE_DATA_DIR=".length);
+      } catch { /* not ours to read */ }
+    }
+  } catch { /* no /proc here */ }
+  return "data";
+}
+
 function localLines(): string[] {
-  const file = path.join(process.env.LEARNEASE_DATA_DIR ?? "data", "timings.log");
+  const file = path.join(dataDir(), "timings.log");
   if (!existsSync(file)) return [];
   const from = Date.now() - ms(since);
   return readFileSync(file, "utf8").split("\n").filter((l) => {
