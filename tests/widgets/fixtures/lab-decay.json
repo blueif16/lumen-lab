@@ -1,0 +1,38 @@
+{
+  "kind": "lab",
+  "title": "How a half-life works",
+  "data": {
+    "view": {
+      "x": [
+        0,
+        40
+      ],
+      "y": [
+        0,
+        110
+      ],
+      "aspect": 2
+    },
+    "controls": [
+      {
+        "type": "slider",
+        "id": "half",
+        "label": "Half-life",
+        "min": 2,
+        "max": 20,
+        "step": 1,
+        "value": 8,
+        "unit": "years"
+      }
+    ],
+    "readouts": [
+      {
+        "id": "ten",
+        "label": "Left after 10 years",
+        "unit": "%",
+        "digits": 0
+      }
+    ],
+    "script": "draw((v) => {\n  axes({ x: 'years', y: 'atoms left (%)', grid: true });\n  const left = (t) => 100 * Math.pow(0.5, t / v.half);\n  plot(left, { width: 3, fill: 'primary' });\n  line(v.half, 0, v.half, 50, { color: 'accent', dash: true });\n  line(0, 50, v.half, 50, { color: 'accent', dash: true });\n  point(v.half, 50, { color: 'accent', label: 'half gone' });\n  show('ten', left(10));\n});"
+  }
+}

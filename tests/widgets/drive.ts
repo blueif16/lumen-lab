@@ -1,0 +1,182 @@
+// Drives /dev/widgets in a real browser and checks that every widget there works: each one says ready (the broken lab says
+// failed, with its line), labs animate, a slider and a handle change the drawing, a button starts a flight, the quiz judges
+// and the cards turn. Screenshots go to the folder given, or the scratchpad.
+//
+//   pnpm tsx tests/widgets/drive.ts [http://localhost:3121] [screenshot folder]
+//
+// A dev server has to be running (see docs/design/board.md for the port). Nothing here calls a model.
+import { mkdirSync } from "node:fs";
+import { chromium, type Frame, type Page } from "playwright";
+
+const base = process.argv[2] ?? "http://localhost:3121";
+const shots = process.argv[3] ?? "/tmp/claude-1000/s/701177536258/scratchpad/board-widgets";
+mkdirSync(shots, { recursive: true });
+
+const results: { what: string; ok: boolean; note?: string }[] = [];
+const check = (what: string, ok: boolean, note?: string) => {
+  results.push({ what, ok, note });
+  console.log(`${ok ? "ok  " : "FAIL"} ${what}${note ? `: ${note}` : ""}`);
+};
+
+async function frameOf(page: Page, name: string): Promise<Frame> {
+  const handle = await page.locator(`[data-fixture="${name}"] iframe`).first().elementHandle();
+  const frame = await handle?.contentFrame();
+  if (!frame) throw new Error(`No frame for ${name}`);
+  return frame;
+}
+const scene = (frame: Frame) => frame.evaluate(() => document.querySelector("svg.drawing")?.innerHTML ?? "");
+const statusOf = (page: Page, name: string) =>
+  page.locator(`[data-fixture="${name}"] [data-widget-status]`).first().getAttribute("data-widget-status");
+const saidOf = (page: Page, name: string) => page.locator(`[data-fixture="${name}"] [data-said]`).first().textContent();
+
+async function main() {
+  // Desktop Chrome gives every sandboxed frame its own process; Playwright's headless build only does with this switch.
+  const browser = await chromium.launch({ args: ["--site-per-process"] });
+  const page = await browser.newPage({ viewport: { width: 1500, height: 1100 } });
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.goto(`${base}/dev/widgets`, { waitUntil: "networkidle" });
+  const names = await page.locator("[data-fixture]").evaluateAll((els) => els.map((e) => e.getAttribute("data-fixture")!));
+
+  // Everything says what it is within the frame's own time limit.
+  const started = Date.now();
+  for (const name of names) {
+    await page.waitForFunction((n) => {
+      const s = document.querySelector(`[data-fixture="${n}"] [data-widget-status]`)?.getAttribute("data-widget-status");
+      return s && s !== "building";
+    }, name, { timeout: 15_000 }).catch(() => {});
+  }
+  console.log(`all settled in ${Date.now() - started} ms`);
+  for (const name of names) {
+    const status = await statusOf(page, name);
+    const said = await saidOf(page, name).catch(() => null);
+    const expected = name === "lab-broken" ? "failed" : "ready";
+    if (name.startsWith("model-")) check(`${name} (model)`, status === "ready", `${status}${said ? `, ${said}` : ""}`);
+    else check(`${name} is ${expected}`, status === expected, `${status}${said ? `, ${said}` : ""}`);
+  }
+  const broken = (await saidOf(page, "lab-broken")) ?? "";
+  check("the broken lab names the error and its line", /TypeError/.test(broken) && /line 4 of the script/.test(broken), broken);
+
+  await page.screenshot({ path: `${shots}/gallery.png`, fullPage: true });
+
+  // The wave moves by itself, but only while it can be seen.
+  const wave = await frameOf(page, "lab-wave");
+  await page.evaluate(() => window.scrollTo(0, 0));
+  const top = (await page.locator('[data-fixture="lab-wave"] iframe').boundingBox())!.y;
+  if (top > page.viewportSize()!.height) {
+    await page.waitForTimeout(300);
+    const o1 = await scene(wave);
+    await page.waitForTimeout(400);
+    check("a lab off the screen stands still", o1 === (await scene(wave)) && o1.length > 0);
+  }
+  await page.locator('[data-fixture="lab-wave"]').scrollIntoViewIfNeeded();
+  await page.waitForTimeout(300);
+  const w1 = await scene(wave);
+  await page.waitForTimeout(400);
+  const w2 = await scene(wave);
+  check("the wave animates once it's in view", w1 !== w2 && w1.length > 0);
+
+  // Moving a slider changes the drawing: by key, which is a real input event.
+  const decay = await frameOf(page, "lab-decay");
+  const d1 = await scene(decay);
+  const readout1 = await decay.locator(".readouts .value").first().textContent();
+  await decay.locator('input[type="range"]').first().focus();
+  for (let i = 0; i < 4; i++) await decay.locator('input[type="range"]').first().press("ArrowRight");
+  await page.waitForTimeout(100);
+  const d2 = await scene(decay);
+  const readout2 = await decay.locator(".readouts .value").first().textContent();
+  check("a slider changes the drawing and the readout", d1 !== d2 && readout1 !== readout2, `${readout1} → ${readout2}`);
+  await page.locator('[data-fixture="lab-decay"]').screenshot({ path: `${shots}/lab-decay.png` });
+
+  // The wave's sliders too, and the wave keeps moving after.
+  await wave.locator('input[type="range"]').first().focus();
+  const before = await wave.locator("output").first().textContent();
+  for (let i = 0; i < 5; i++) await wave.locator('input[type="range"]').first().press("ArrowLeft");
+  check("the wave's wavelength slider moves", (await wave.locator("output").first().textContent()) !== before);
+  await page.locator('[data-fixture="lab-wave"]').screenshot({ path: `${shots}/lab-wave.png` });
+
+  // Dragging the handle changes the angle; Fire starts a flight that lands.
+  const shot = await frameOf(page, "lab-projectile");
+  const angle1 = await shot.locator(".readouts .value").first().textContent();
+  const ring = await shot.locator(".handle .ring").first().boundingBox();
+  if (ring) {
+    // Playwright gives a box inside a frame in the page's own coordinates, which is what the mouse uses.
+    const [x, y] = [ring.x + ring.width / 2, ring.y + ring.height / 2];
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x - 30, y - 60, { steps: 8 });
+    await page.mouse.up();
+  }
+  const angle2 = await shot.locator(".readouts .value").first().textContent();
+  check("dragging the handle changes the angle", !!ring && angle1 !== angle2, `${angle1} → ${angle2}`);
+  const s1 = await scene(shot);
+  await shot.getByRole("button", { name: "Fire" }).click();
+  await page.waitForTimeout(500);
+  const s2 = await scene(shot);
+  check("Fire starts a flight", s1 !== s2 && /<path[^>]*stroke-dasharray/.test(s2));
+  await page.waitForTimeout(3500);
+  const landed = await shot.locator(".readouts .value").nth(1).textContent();
+  check("the shot lands and the range shows", !!landed && landed !== "–", `range ${landed}`);
+  await page.locator('[data-fixture="lab-projectile"]').screenshot({ path: `${shots}/lab-projectile.png` });
+  check("a press in a widget tells the page (touch)", /touch/.test((await saidOf(page, "lab-projectile")) ?? ""));
+
+  // The quiz: a wrong pick shows why and allows another try, the right one fills a square.
+  const quiz = await frameOf(page, "quiz");
+  const options = quiz.locator(".options.on .option");
+  const texts = await options.allTextContents();
+  const wrongAt = texts.findIndex((t) => !/steeply/.test(t));
+  await options.nth(wrongAt).click();
+  const why = await quiz.locator(".why.on").textContent();
+  check("a wrong pick is marked and says why", (await options.nth(wrongAt).getAttribute("class"))!.includes("missed") && !!why, why ?? "");
+  await page.locator('[data-fixture="quiz"]').screenshot({ path: `${shots}/quiz-wrong.png` });
+  await options.nth(texts.findIndex((t) => /steeply/.test(t))).click();
+  check("the right pick fills a square and offers Next", (await quiz.locator(".square.done").count()) === 1 && (await quiz.locator(".next.on").count()) === 1);
+  await page.locator('[data-fixture="quiz"]').screenshot({ path: `${shots}/quiz-right.png` });
+
+  // The cards: turn over, knew it, again.
+  const cards = await frameOf(page, "flashcards");
+  await cards.locator(".card").click();
+  const turned = await cards.locator(".card.flipped").waitFor({ timeout: 1500 }).then(() => true, () => false);
+  check("a card turns over", turned, turned ? undefined : `card: ${await cards.locator(".card").getAttribute("class")}, ${await cards.locator(".count").textContent()}`);
+  await page.waitForTimeout(500);
+  await page.locator('[data-fixture="flashcards"]').screenshot({ path: `${shots}/flashcards-back.png` });
+  await cards.getByRole("button", { name: "Knew it" }).click();
+  const count = await cards.locator(".count").textContent();
+  check("knew it counts the card", /^1 of 5/.test(count ?? ""), count ?? "");
+  await cards.locator(".card").click();
+  await page.waitForTimeout(450);
+  await cards.getByRole("button", { name: "Again" }).click();
+  check("again keeps the count", /^1 of 5/.test((await cards.locator(".count").textContent()) ?? ""));
+
+  // Half size: the type stays readable on the screen.
+  const scaled = await frameOf(page, "scaled").catch(() => null);
+  if (scaled) {
+    const px = await scaled.evaluate(() => parseFloat(document.documentElement.style.fontSize));
+    check("a frame drawn at half size doubles its type", px >= 28, `${px}px in the frame, ${px / 2}px on the screen`);
+    await page.locator('[data-fixture="scaled"]').screenshot({ path: `${shots}/scaled.png` });
+  }
+
+  // A key the widget doesn't use reaches the page: V while a slider has the focus.
+  const keyHeard = page.evaluate(() => new Promise<boolean>((done) => {
+    window.addEventListener("keydown", (e) => { if (e.key === "v") done(true); });
+    setTimeout(() => done(false), 2000);
+  }));
+  await decay.locator('input[type="range"]').first().focus();
+  await decay.locator('input[type="range"]').first().press("v");
+  check("V pressed in a widget reaches the page", await keyHeard);
+
+  for (const name of names.filter((n) => n.startsWith("model-"))) {
+    await page.locator(`[data-fixture="${name}"]`).screenshot({ path: `${shots}/${name}.png` }).catch(() => {});
+  }
+
+  check("no errors on the page", errors.length === 0, errors.join(" | "));
+  await browser.close();
+  const failed = results.filter((r) => !r.ok);
+  console.log(`\n${results.length - failed.length} of ${results.length} checks passed. Screenshots in ${shots}`);
+  process.exitCode = failed.length ? 1 : 0;
+}
+
+main().catch((e) => {
+  console.error(e);
+  process.exitCode = 1;
+});
