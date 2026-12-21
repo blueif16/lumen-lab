@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Puts what's committed on this branch on Fly.io as Lumen Lab (fly.toml): one machine, always on, its data on a volume.
-# It builds the container here from a clean export (other sessions leave unfinished files in the folder), brings the keys
+# It builds the container on Fly's builder from a clean export (other sessions leave unfinished files in the folder), brings the keys
 # as Fly secrets (never printed), and ships a consistent copy of the local data as seed/, which the app takes on its first
 # start on an empty volume (see the Dockerfile's CMD). Later deploys leave the live data on the volume alone.
 #   scripts/deploy-fly.sh [data folder to copy]    (default: data-light next to this worktree)
@@ -43,7 +43,7 @@ echo "4/5 the keys, as Fly secrets"
 } | "$FLY" secrets import -a "$app" --stage >/dev/null
 echo "    set: $("$FLY" secrets list -a "$app" --json | grep -o '"Name": *"[A-Z_]*"' | sed 's/.*"\([A-Z_]*\)"/\1/' | tr '\n' ' ')"
 
-echo "5/5 build here and deploy"
+echo "5/5 build on Fly's builder and deploy"
 cd "$work"
-"$FLY" deploy -a "$app" --config "$work/fly.toml" --local-only --ha=false --wait-timeout 600
+"$FLY" deploy -a "$app" --config "$work/fly.toml" --remote-only --ha=false --wait-timeout 600
 echo "live at https://$app.fly.dev"
