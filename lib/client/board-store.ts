@@ -9,7 +9,7 @@
 // once. When a job's widget says ready, or a job or a picture couldn't be made, he gets a turn of his own (source "job") once
 // he has finished what he was saying; several of those go as one.
 import { useSyncExternalStore } from "react";
-import { createSseParser } from "./ask-stream";
+import { createSseParser, readAll } from "./ask-stream";
 import { createBoardPlayer, type BoardPlayer, type Line, type PlayerVoice } from "./board-player";
 import type {
   Board, BoardEvent, BoardLayout, BoardStreamEvent, BoardThing, BoardTurn, BoardView, JobStreamEvent, SaidLine, StreamItem, Thing,
@@ -302,12 +302,7 @@ export function createBoardStore(boardId: string, deps: BoardStoreDeps): BoardSt
           if (e.type === "failed") { ended = true; return notMade(id, e.error); }
           if (e.type === "error") { ended = true; return notMade(id, e.message); }
         });
-        const reader = res.body.getReader();
-        for (;;) {
-          const { value, done } = await reader.read();
-          if (done) break;
-          parser.push(value);
-        }
+        await readAll(res.body, parser.push);
         parser.end();
       } catch {
         // Broken off: below.
@@ -506,12 +501,7 @@ export function createBoardStore(boardId: string, deps: BoardStoreDeps): BoardSt
             return;
         }
       });
-      const reader = res.body.getReader();
-      for (;;) {
-        const { value, done } = await reader.read();
-        if (done) break;
-        parser.push(value);
-      }
+      await readAll(res.body, parser.push);
       parser.end();
     } catch (e) {
       if (!disposed) set({ problem: e instanceof Error ? e.message : String(e) });

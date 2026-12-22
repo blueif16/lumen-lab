@@ -11,6 +11,7 @@ import type {
 import { lesson, step, target } from "../lesson/fixtures";
 import { answer, askOn, node, view } from "./fixtures";
 
+const BEAT_MS = 2000; // lib/sessions.ts, which needs a database
 interface Stream<E, B> { body: B; send: (...events: E[]) => void; end: () => void; aborted: boolean }
 let lessons: Stream<LessonStreamEvent, LessonRequest>[];
 let asks: Stream<AskStreamEvent, AskEvent>[];
@@ -29,7 +30,9 @@ function sse<E extends { type: string }, B>(list: Stream<E, B>[], init: RequestI
   const body = new ReadableStream<Uint8Array>({
     start(c) {
       entry.send = (...events) => { for (const e of events) c.enqueue(new TextEncoder().encode(`event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`)); };
-      entry.end = () => c.close();
+      // As the real one does while it has nothing to tell.
+      const beat = setInterval(() => { try { c.enqueue(new TextEncoder().encode(": still here\n\n")); } catch { clearInterval(beat); } }, BEAT_MS);
+      entry.end = () => { clearInterval(beat); c.close(); };
       init.signal!.addEventListener("abort", () => { if (!entry.aborted) { entry.aborted = true; c.error(new DOMException("aborted", "AbortError")); } });
     },
   });

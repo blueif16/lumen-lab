@@ -37,15 +37,24 @@ export async function respond(run: () => unknown | Promise<unknown>): Promise<Re
 }
 
 /**
+ * How often a stream says that it's still there while there is nothing to tell: a comment, which every reader skips. The page
+ * takes a longer silence for a dead connection (lib/client/ask-stream.ts, SILENCE_MS). Until Dec 22 nothing was sent while
+ * the model was thinking, so a page whose connection had died waited 45 s for an answer that was saved after two.
+ */
+export const BEAT_MS = 2000;
+const BEAT = new TextEncoder().encode(": still here\n\n");
+
+/**
  * Server-Sent Events, for work that outlives its request. If the student leaves, `send` throws: whoever calls it ignores
  * that, and the work is still finished and saved.
  */
 export function eventStream<E extends { type: string }>(start: (send: (e: E) => void) => Promise<void>): Response {
   const encoder = new TextEncoder();
   let controller!: ReadableStreamDefaultController<Uint8Array>;
-  const stream = new ReadableStream<Uint8Array>({ start(c) { controller = c; } });
+  const beat = setInterval(() => { try { controller.enqueue(BEAT); } catch { clearInterval(beat); } }, BEAT_MS);
+  const stream = new ReadableStream<Uint8Array>({ start(c) { controller = c; }, cancel() { clearInterval(beat); } });
   const send = (e: E) => controller.enqueue(encoder.encode(`event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`));
-  start(send).then(() => controller.close()).catch(() => {});
+  start(send).then(() => controller.close()).catch(() => {}).finally(() => clearInterval(beat));
   return new Response(stream, {
     headers: {
       "Content-Type": "text/event-stream; charset=utf-8",

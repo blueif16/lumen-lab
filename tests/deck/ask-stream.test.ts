@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { AskError, createSseParser, parseAskEvent, streamAsk, type SseMessage } from "../../lib/client/ask-stream";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { AskError, createSseParser, parseAskEvent, streamAsk, type SseMessage, readAll } from "../../lib/client/ask-stream";
 import type { AskStreamEvent } from "../../lib/types";
 import { askOn } from "./fixtures";
 
@@ -107,5 +107,51 @@ describe("asking", () => {
       }));
     }, 30);
     expect(r.kind).toBe("lost");
+  });
+
+  describe("while the server thinks", () => {
+    beforeEach(() => { vi.useFakeTimers(); });
+    afterEach(() => { vi.useRealTimers(); });
+    /** Sends what it's told to, at that second, and is never closed. */
+    const timed = (init: RequestInit, plan: [seconds: number, text: string][]) => new Response(new ReadableStream<Uint8Array>({
+      start(c) {
+        init.signal!.addEventListener("abort", () => c.error(new DOMException("aborted", "AbortError")));
+        for (const [at, text] of plan) setTimeout(() => { if (!init.signal!.aborted) c.enqueue(bytes(text)); }, at * 1000);
+      },
+    }));
+    const beats = (n: number): [number, string][] => Array.from({ length: n }, (_, i) => [2 * (i + 1), ": still here\n\n"]);
+    const ends = async (asked: ReturnType<typeof run>) => {
+      const t0 = Date.now();
+      let r: Awaited<typeof asked> | null = null;
+      void asked.then((x) => { r = x; });
+      while (!r && Date.now() - t0 < 60_000) await vi.advanceTimersByTimeAsync(100);
+      return { ...r!, after: Math.round((Date.now() - t0) / 1000) };
+    };
+
+    it("waits as long as it takes when the server says that it's still there", async () => {
+      const r = await ends(run(async (init) => timed(init, [[0, wire(events[0])], ...beats(14), [29, wire(events.at(-1)!)]])));
+      expect(r).toMatchObject({ error: null, seen: ["accepted", "done"], after: 29 });
+    });
+
+    it("says lost 6 s after the last sign of life, though nobody closed the connection", async () => {
+      expect(await ends(run(async (init) => timed(init, [[0, wire(events[0])], ...beats(2)])))).toMatchObject({ kind: "lost", after: 10 });
+    });
+
+    it("gives a server that has to start first longer than that", async () => {
+      const r = await ends(run(async (init) => { await new Promise((next) => setTimeout(next, 15_000)); return timed(init, [[0, wire(events[0])], [1, wire(events.at(-1)!)]]); }));
+      expect(r).toMatchObject({ error: null, after: 16 });
+    });
+  });
+});
+
+describe("reading a stream to its end (the board)", () => {
+  it("throws when it goes silent or breaks, and ends when it's closed", async () => {
+    const got: number[] = [];
+    const push = (x: Uint8Array) => void got.push(x.length);
+    const stream = (then: (c: ReadableStreamDefaultController<Uint8Array>) => void) => new ReadableStream<Uint8Array>({ start(c) { c.enqueue(bytes("abc")); then(c); } });
+    await expect(readAll(stream(() => {}), push, 20)).rejects.toThrow("The connection broke.");
+    await expect(readAll(stream((c) => c.error(new TypeError("network error"))), push, 20)).rejects.toThrow("network error");
+    await expect(readAll(stream((c) => c.close()), push, 20)).resolves.toBeUndefined();
+    expect(got).toEqual([3, 3]);
   });
 });

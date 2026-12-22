@@ -89,29 +89,48 @@ export class AskError extends Error {
   }
 }
 
-/** Longer than any model timeout plus its retry. Silence past this means the connection is dead. */
-const SILENCE_MS = 45_000;
+/** For the answer to begin: a server that has to start first takes a few seconds. */
+const BEGIN_MS = 45_000;
+/**
+ * From then on the server says something at least every 2 s (lib/sessions.ts, BEAT_MS). Silence past this means that the
+ * connection is dead, also when nobody closed it. On production 2 of 93 answers were saved and never came (Dec 21).
+ */
+const SILENCE_MS = 6000;
+
+/** Hands on what comes in until the stream ends. Throws when the connection has died: it broke, or it went silent. */
+export async function readAll(body: ReadableStream<Uint8Array>, push: (chunk: Uint8Array) => void, silenceMs = SILENCE_MS): Promise<void> {
+  const reader = body.getReader();
+  for (;;) {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const silence = new Promise<never>((_, no) => { timer = setTimeout(() => no(new Error("The connection broke.")), silenceMs); });
+    const { value, done } = await Promise.race([reader.read(), silence]).finally(() => clearTimeout(timer))
+      .catch((e: unknown) => { void reader.cancel().catch(() => {}); throw e; });
+    if (done) return;
+    push(value);
+  }
+}
 
 interface PostOptions {
   /** Says whether this was the last one. */
   onMessage: (m: SseMessage) => boolean;
   signal?: AbortSignal;
   fetch?: typeof fetch;
+  /** For both: until the answer begins, and between two signs of life. */
   silenceMs?: number;
 }
 /** POSTs, and reads the events until the last one. Resolves to the status and whether that one came. Throws when the connection breaks. */
-export async function postForEvents(url: string, body: unknown, { onMessage, signal, fetch: send = fetch, silenceMs = SILENCE_MS }: PostOptions): Promise<{ status: number; finished: boolean }> {
+export async function postForEvents(url: string, body: unknown, { onMessage, signal, fetch: send = fetch, silenceMs }: PostOptions): Promise<{ status: number; finished: boolean }> {
   const abort = new AbortController();
   const stop = () => abort.abort();
   signal?.addEventListener("abort", stop);
   if (signal?.aborted) stop();
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const heard = () => {
+  const heard = (next = silenceMs ?? SILENCE_MS) => {
     clearTimeout(timer);
-    timer = setTimeout(stop, silenceMs);
+    timer = setTimeout(stop, next);
   };
   try {
-    heard();
+    heard(silenceMs ?? BEGIN_MS);
     const res = await send(url, {
       method: "POST",
       headers: { "content-type": "application/json", accept: "text/event-stream" },
@@ -119,6 +138,7 @@ export async function postForEvents(url: string, body: unknown, { onMessage, sig
       signal: abort.signal,
     });
     if (!res.ok || !res.body) return { status: res.ok ? 502 : res.status, finished: false };
+    heard();
     let finished = false;
     const parser = createSseParser((m) => { if (!finished) finished = onMessage(m); });
     const reader = res.body.getReader();

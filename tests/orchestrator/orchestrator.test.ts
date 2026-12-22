@@ -122,6 +122,24 @@ describe("sessions", () => {
     await lib.warmedUp(s.id);
   });
 
+  it("says on every stream that it's still there while there is nothing to tell, and stops when the work or the listener is gone", async () => {
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    try {
+      const work = Promise.withResolvers<void>();
+      const res = lib.eventStream((send) => { send({ type: "accepted" }); return work.promise; });
+      vi.advanceTimersByTime(2 * lib.BEAT_MS);
+      work.resolve();
+      expect(await res.text()).toBe(`event: accepted\ndata: {"type":"accepted"}\n\n${": still here\n\n".repeat(2)}`);
+      expect(vi.getTimerCount()).toBe(0);
+      const left = lib.eventStream(() => new Promise<void>(() => {}));
+      expect(vi.getTimerCount()).toBe(1);
+      await left.body!.cancel();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("offers slides that were added, and leaves the choice to the student", async () => {
     const pack = await seedCourse("grown", biology, SLIDE_TEMPLATES_MD);
     const s = await lib.createSession("grown");

@@ -343,6 +343,8 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 
 /** After a lost connection, or a reload before anything had started: how long to wait for a first trace of the question. */
 const RECOVER_MS = 30_000;
+/** The session is asked for again when it hasn't come by then. */
+const SYNC_MS = 5000;
 
 type Asked = Pick<SavedAsk, "nodeId" | "preset" | "question" | "selection">;
 /** The same question again. The text isn't compared: the server fills that in from the shapes under a box. */
@@ -974,9 +976,9 @@ export function createSessionStore(sessionId: string): SessionStore {
     },
   });
 
-  async function api<T>(url: string, body?: unknown): Promise<T> {
+  async function api<T>(url: string, body?: unknown, signal?: AbortSignal): Promise<T> {
     const res = await fetch(url, body === undefined
-      ? { cache: "no-store" }
+      ? { cache: "no-store", signal }
       : { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
     if (!res.ok) throw new Error(`${url} answered ${res.status}`);
     return (await res.json()) as T;
@@ -1007,7 +1009,8 @@ export function createSessionStore(sessionId: string): SessionStore {
   }
 
   async function sync() {
-    const view = await api<SessionView>(`${path}/tree`).catch(() => null);
+    // It may go out on the connection that has just died, where nothing would ever answer it. The next one is tried on another.
+    const view = await api<SessionView>(`${path}/tree`, undefined, AbortSignal.timeout(SYNC_MS)).catch(() => null);
     if (view && !stopped) dispatch({ type: "synced", view, now: Date.now() });
   }
 

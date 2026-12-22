@@ -8,7 +8,7 @@
 import { chromium, webkit } from "playwright";
 import { newPage } from "../remote";
 
-const [base = "http://localhost:3111", course = "c_c78ejs2amrtx"] = process.argv.slice(2);
+const [base = "http://localhost:3111", course = "c_fg5nnk27ymum"] = process.argv.slice(2);
 const ASKS = ["What is the most important idea on this slide?", "Can you say that with an example from a kitchen?", "Why does that matter in real life?", "What do people usually get wrong about it?"];
 /** What to say about a miss: when the answer's stream came in, and what the page made of it (its store, found through React). */
 const REPORT = `(() => {
