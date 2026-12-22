@@ -32,6 +32,7 @@ export async function getMap(courseId: string): Promise<CourseMap | null> {
   return json<CourseMap>(res);
 }
 
+export const joinMailingList = (email: string) => send<null>("/api/mailing-list", post({ email }));
 export const getMe = () => send<Me>("/api/me", { cache: "no-store" });
 export const signUp = (name: string, email: string, password: string) => send<Me>("/api/account/signup", post({ name, email, password }));
 export const signIn = (email: string, password: string) => send<Me>("/api/account/signin", post({ email, password }));

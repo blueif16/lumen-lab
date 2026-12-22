@@ -25,7 +25,7 @@ export function answerWith(person: Person, request: Request, token?: string, sta
 }
 
 const name = z.string().trim().min(1, words.needName).max(60, words.needName);
-const email = z.string().trim().max(254, words.badEmail).pipe(z.email(words.badEmail));
+export const email = z.string().trim().max(254, words.badEmail).pipe(z.email(words.badEmail));
 
 export const signUpSchema = z.object({
   name,

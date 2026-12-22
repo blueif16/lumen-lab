@@ -83,3 +83,16 @@
 .road-line { transform-origin: top; animation: road-draw 1.4s cubic-bezier(0.2, 0.7, 0.1, 1) both; }
 /* The box shows its own focus; globals.css's outline is unlayered, so it's overridden here, also unlayered. */
 .search-box input:focus-visible { outline: none; }
+
+/* From page to page (PageSlide.tsx): both move together by one window's width, for everyone (docs/UI.md). */
+::view-transition { pointer-events: none; background: var(--color-paper); }
+::view-transition-old(.page-forward) { animation: page-to-left var(--page-slide) both; }
+::view-transition-new(.page-forward) { animation: page-from-right var(--page-slide) both; }
+::view-transition-old(.page-back) { animation: page-to-right var(--page-slide) both; }
+::view-transition-new(.page-back) { animation: page-from-left var(--page-slide) both; }
+::view-transition-old(.page-forward), ::view-transition-new(.page-forward), ::view-transition-old(.page-back), ::view-transition-new(.page-back) { mix-blend-mode: normal; }
+:root { --page-slide: 700ms cubic-bezier(0.6, 0, 0.15, 1); }
+@keyframes page-to-left { to { translate: -100vw 0; } }
+@keyframes page-from-right { from { translate: 100vw 0; } }
+@keyframes page-to-right { to { translate: 100vw 0; } }
+@keyframes page-from-left { from { translate: -100vw 0; } }

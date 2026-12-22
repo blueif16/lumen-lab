@@ -4,10 +4,11 @@ import { CourseCard } from "@/components/front/CourseCard";
 import { courseFill } from "@/components/front/fills";
 import { front } from "@/components/front/font";
 import { ImportBox } from "@/components/front/ImportBox";
-import { Name } from "@/components/front/Name";
 import { SidePiles } from "@/components/front/SidePiles";
+import { Top } from "@/components/front/Top";
+import { PageSlide } from "@/components/site/PageSlide";
 import { Shell } from "@/components/site/Shell";
-import { viewerId } from "@/lib/account";
+import { currentUser } from "@/lib/account";
 import { demoCourses, ownCourses } from "@/lib/collection";
 import { copy } from "@/lib/copy";
 import { timedPage } from "@/lib/timing";
@@ -17,12 +18,12 @@ export const metadata: Metadata = { title: `${words.title} · ${copy.app.name}` 
 
 const note = (c: { done: number; slides: number }) => (c.done ? copy.collection.progress(c.done, c.slides) : copy.explore.slides(c.slides));
 
-/** In the front page's look: the name, one big box for their own slides, our own courses, and the ones they made. No bar at
+/** In the front page's look: the name between the way back and who they are, one big box for their own slides, our own courses, and the ones they made. No bar at
  *  the top and no footer (docs/design/courses.md). */
 export default async function Courses() {
   await connection(); // read the database for each visit, not once at build time
   await timedPage("/courses"); // where its time goes, in the log (lib/timing.ts)
-  const who = await viewerId();
+  const me = await currentUser(), who = me?.id ?? null;
   const [demos, own] = await Promise.all([demoCourses(who), ownCourses(who)]);
   const ours = (
     <section key="ours" aria-labelledby="ours">
@@ -42,14 +43,14 @@ export default async function Courses() {
     </section>
   );
   return (
-    <Shell at={null} corners={false} footer={false} className={`front ${front.variable}`}>
+    <PageSlide><Shell at={null} corners={false} footer={false} className={`front ${front.variable}`}>
       <main className="c-page">
-        <Name />
+        <Top back={{ href: "/", word: words.back, label: words.backLabel }} me={me} />
         <ImportBox id="import" />
         {/* Once they've made courses, those come first. */}
         {own.length ? [yours, ours] : [ours, yours]}
       </main>
       <SidePiles />
-    </Shell>
+    </Shell></PageSlide>
   );
 }

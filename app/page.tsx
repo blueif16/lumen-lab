@@ -8,6 +8,7 @@ import { HimCursor } from "@/components/front/HimCursor";
 import { Rest } from "@/components/front/Rest";
 import { Shapes } from "@/components/front/Shapes";
 import { LiveFrame } from "@/components/site/LiveFrame";
+import { PageSlide } from "@/components/site/PageSlide";
 import { Shell } from "@/components/site/Shell";
 import { copy } from "@/lib/copy";
 
@@ -21,11 +22,12 @@ export const metadata: Metadata = { title: copy.front.title };
 const VIDEO = "/video/demo.mp4";
 
 /** The front page: him as the logo beside the name; the live demo, which he leads them to; then the tutorial or the video;
- *  then the three things he does, and the way in again. No footer: the page ends on its own pile (docs/design/front.md). */
+ *  then the three things he does, and an email for the day it's out. The courses are the page to its right (PageSlide). No
+ *  footer: the page ends on its own pile (docs/design/front.md). */
 export default function Front() {
   const video = existsSync(path.join(process.cwd(), "public", VIDEO)) ? VIDEO : null;
   return (
-    <Shell at={null} corners={false} footer={false} className={`front ${front.variable}`}>
+    <PageSlide><Shell at={null} corners={false} footer={false} className={`front ${front.variable}`}>
       <main>
         <FrontTop>
           <section className="f-first px-5 sm:px-10 lg:px-14">
@@ -41,6 +43,6 @@ export default function Front() {
         <Rest />
       </main>
       <HimCursor video={video !== null} />
-    </Shell>
+    </Shell></PageSlide>
   );
 }

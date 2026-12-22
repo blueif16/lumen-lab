@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { SlideStill } from "@/components/site/Pictures";
+import { FORWARD } from "@/components/site/PageSlide";
 import { addFromLibrary } from "@/lib/client/start-course";
 import { copy } from "@/lib/copy";
 
@@ -20,7 +21,7 @@ export function CourseCard({ id, slug, title, note, cover, fill }: {
     if (!slug || state === "opening") return;
     setState("opening");
     try {
-      router.push(`/courses/${await addFromLibrary(slug)}`);
+      router.push(`/courses/${await addFromLibrary(slug)}`, { transitionTypes: FORWARD });
     } catch {
       setState("failed");
     }
@@ -39,6 +40,6 @@ export function CourseCard({ id, slug, title, note, cover, fill }: {
     </>
   );
   return id
-    ? <Link href={`/courses/${id}`} className="c-card" style={{ background: fill }}>{inside}</Link>
+    ? <Link href={`/courses/${id}`} transitionTypes={FORWARD} className="c-card" style={{ background: fill }}>{inside}</Link>
     : <button type="button" onClick={add} aria-busy={state === "opening"} className="c-card" style={{ background: fill }}>{inside}</button>;
 }

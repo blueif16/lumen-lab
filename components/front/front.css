@@ -27,6 +27,20 @@
 .front:is([data-him="out"], [data-him="in"], [data-him="away"]) .f-place { opacity: 1; }
 .front:is([data-him="out"], [data-him="in"], [data-him="away"]) .f-logo > svg:not(.f-place) { visibility: hidden; }
 
+/* The way to the courses, the page to the right: a pill from the pile, as yellow and as big as the box for slides there. */
+.front .f-courses {
+  position: absolute; top: clamp(1.25rem, 3.6vh, 2.25rem); right: clamp(1.25rem, 2.8vw, 2.75rem);
+  display: flex; align-items: center; gap: 20px; height: 76px; padding: 0 11px 0 32px; border-radius: 99px;
+  background: var(--color-you); color: var(--color-navy); font-size: 1.5rem; font-weight: 600; letter-spacing: -0.015em;
+}
+.front .f-courses:focus-visible { outline: 3px solid var(--color-navy); outline-offset: 4px; }
+.front .f-courses-go { display: grid; place-items: center; width: 54px; height: 54px; border-radius: 50%; background: var(--color-navy); color: var(--color-paper); }
+.front .f-courses-go > svg { transition: translate 350ms var(--ease); }
+.front .f-courses:hover .f-courses-go > svg { translate: 4px 0; }
+@media (width < 64rem) { .front .f-courses { height: 60px; gap: 14px; padding: 0 9px 0 24px; font-size: 1.2rem; } .front .f-courses-go { width: 42px; height: 42px; } }
+/* On a phone the name needs the whole row, so it starts below. */
+@media (width < 48rem) { .front .f-hero { padding-top: 7.25rem; } }
+
 /* ---------- the demo, in a soft glow of our colours ---------- */
 
 .front .f-demo { position: relative; isolation: isolate; width: min(100%, 58rem, calc((100svh - 26rem) * 16 / 9.6 + 18px)); margin-inline: auto; }
@@ -51,12 +65,17 @@
 /* He takes the arrow's place: the computer's own is hidden while his tip is on it, except in the video's window. */
 .front[data-cursor], .front[data-cursor] *:not(dialog, dialog *) { cursor: none !important; }
 
+/* While they type in a field he's out of the way, until the mouse moves. */
+.front[data-typing][data-him] :is(.f-him, .f-light) { visibility: hidden; }
+
 /* A soft light in his colours on the empty paper around him. */
 .front .f-light {
   left: -24rem; top: -24rem; width: 48rem; height: 48rem; z-index: -1; opacity: 0; transition: opacity 600ms ease;
   background: radial-gradient(closest-side, color-mix(in oklab, var(--color-companion) 42%, transparent), color-mix(in oklab, var(--color-answer) 22%, transparent) 45%, transparent);
 }
 .front[data-him="out"] .f-light { opacity: 1; }
+/* It goes out on the button to the courses: the page slides away with him, and the light would end in a hard edge there. */
+.front[data-him="out"]:has(.f-courses:hover) .f-light { opacity: 0; transition-duration: 250ms; }
 
 /* The way he shows: dots that run from his tip to the thing, and a ring on it. */
 .front .f-way { inset: 0; width: 100%; height: 100%; z-index: 55; opacity: 0; transition: opacity 300ms ease; }
@@ -107,7 +126,8 @@
 /* ---------- the pile of shapes beside the demo (Shapes.tsx: matter-js drops them, GSAP lifts the pile on scroll) ---------- */
 
 .front .f-first { position: relative; }
-.front .f-pile { position: absolute; inset: 0; z-index: 0; pointer-events: none; }
+/* Cut off at the window's sides, where a tilted shape's corner would otherwise let the page scroll sideways. */
+.front .f-pile { position: absolute; inset: 0; z-index: 0; pointer-events: none; overflow-x: clip; }
 /* Until the first drop is placed, nothing shows, so no piece flashes at the top left. */
 .front .f-pile:not([data-ready]) { visibility: hidden; }
 .front .f-piece { position: absolute; left: 0; top: 0; will-change: transform; }
@@ -123,7 +143,7 @@
 /* The name, the demo and the buttons always sit above the pile. */
 .front .f-hero, .front .f-demo, .front [data-front="choices"] { position: relative; z-index: 1; }
 
-/* ---------- under the first view (Rest.tsx): the three things, then the way in; GSAP moves them with the scroll ---------- */
+/* ---------- under the first view (Rest.tsx): the three things, then the email; GSAP moves them with the scroll ---------- */
 
 .front .r-rest { font-family: var(--font-front), var(--font-sans); color: var(--color-navy); }
 .front .r-title {
@@ -192,8 +212,26 @@
 .front .r-step { display: inline-flex; align-items: center; gap: 10px; border-radius: 22px; padding: 14px 18px; font-size: 1.05rem; font-weight: 600; }
 .front .r-step b { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; background: var(--color-navy); color: var(--color-paper); font-size: 0.9rem; }
 
-/* The end: the way in, and a pile lying on the page's floor. */
-.front .r-end .r-body { margin-inline: auto; }
+/* The small slide in a title: he underlines it again and again. */
+.front .r-icon { display: inline-block; width: 1.12em; height: 0.91em; margin: 0 0.2em 0 0.06em; vertical-align: -0.12em; rotate: -8deg; animation: r-icon 4.2s var(--ease) infinite; }
+.front .r-icon-line { fill: none; stroke: var(--color-companion); stroke-width: 6; stroke-linecap: round; stroke-dasharray: 1 2; animation: r-icon-line 4.2s var(--ease) infinite; }
+@keyframes r-icon { 0%, 12%, 88%, 100% { rotate: -8deg; } 30%, 75% { rotate: 4deg; } }
+@keyframes r-icon-line { 0%, 12% { stroke-dashoffset: 1.2; } 34%, 78% { stroke-dashoffset: 0; opacity: 1; } 88% { stroke-dashoffset: 0; opacity: 0; } 89%, 100% { stroke-dashoffset: 1.2; opacity: 0; } }
+
+/* The end: an email for the day it's out, and a pile lying on the page's floor. */
+.front .r-end .r-title { text-wrap: balance; }
+.front .r-end .r-body { margin-inline: auto; text-wrap: balance; }
+.front .r-mail { width: min(100%, 36rem); margin-top: 2.25rem; }
+.front .r-join { display: flex; gap: 8px; padding: 8px; border-radius: 99px; background: var(--color-you); }
+.front .r-join > input { flex: 1; min-width: 0; height: 60px; padding: 0 26px; border-radius: 99px; background: var(--color-paper-raised); font-size: 1.2rem; color: var(--color-navy); }
+.front .r-join > input::placeholder { color: var(--color-navy-soft); }
+.front .r-join > input:focus-visible { outline: 3px solid var(--color-navy); outline-offset: -3px; }
+.front .r-join > button { flex: none; height: 60px; padding: 0 30px; border-radius: 99px; background: var(--color-navy); color: var(--color-paper); font-size: 1.15rem; font-weight: 600; letter-spacing: -0.01em; cursor: pointer; transition: scale 300ms var(--ease); }
+.front .r-join > button:not(:disabled):hover { scale: 1.04; }
+.front .r-join > button:disabled { opacity: 0.6; cursor: default; }
+.front .r-joined { display: grid; place-items: center; min-height: 76px; padding: 14px 30px; border-radius: 38px; background: var(--color-slide); font-size: 1.2rem; font-weight: 600; letter-spacing: -0.01em; text-wrap: balance; }
+.front .r-why { min-height: 1.5rem; margin-top: 0.75rem; font-size: 1.05rem; font-weight: 600; }
+@media (width < 30rem) { .front .r-join > input { padding-left: 20px; font-size: 1.08rem; } .front .r-join > button { padding-inline: 22px; } }
 
 /* ---------- the folder tabs (Moves.tsx): bands of one meaning colour stacked in layers, the one in front shows its clip ---------- */
 

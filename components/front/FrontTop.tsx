@@ -4,10 +4,13 @@
 //
 // The references give the style only: the warm ground, soft gradients in our meaning colours (docs/UI.md), rounded pills.
 // Every element keeps data-front="<name>" for the GSAP step.
+import Link from "next/link";
 import type { ReactNode } from "react";
 import { BODIES } from "@/components/guide/alive";
 import { Mascot } from "@/components/guide/Mascot";
+import { FORWARD } from "@/components/site/PageSlide";
 import { copy } from "@/lib/copy";
+import { Arrow } from "./Arrow";
 import "./front.css";
 
 const { d, shift } = BODIES.drop;
@@ -23,6 +26,10 @@ export function FrontTop({ children }: { children: ReactNode }) {
           </button>
           <span data-front="wordmark">{copy.front.title}</span>
         </h1>
+        {/* The courses are the page to the right of this one, and this is the way there. */}
+        <Link href="/courses" transitionTypes={FORWARD} className="f-courses r-hop" data-front="courses" data-help="courses">
+          {copy.front.courses}<span className="f-courses-go"><Arrow size={24} /></span>
+        </Link>
       </header>
       {children}
     </div>

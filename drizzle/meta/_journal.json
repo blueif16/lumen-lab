@@ -36,6 +36,13 @@
       "when": 1797881621065,
       "tag": "0004_users_check_run",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797928731030,
+      "tag": "0005_mailing_list",
+      "breakpoints": true
     }
   ]
 }

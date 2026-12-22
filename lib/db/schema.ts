@@ -485,6 +485,12 @@ export const images = lumen.table(
   (t) => [index("images_session").on(t.sessionId, t.key), index("images_board").on(t.boardId)],
 );
 
+/** Who asked on the front page to hear when Lumen Lab is out (lib/mailing-list.ts). Only the address, trimmed and lower case. */
+export const mailingList = lumen.table("mailing_list", {
+  email: text("email").primaryKey(),
+  createdAt: ms("created_at").notNull(),
+});
+
 /* ---------- what the servers share (lib/db/shared.ts) ---------- */
 
 /** Rate limits: when each recent try under a key was, ms. Old ones are dropped as new ones come in. */

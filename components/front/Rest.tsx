@@ -1,17 +1,18 @@
 "use client";
 // The front page under its first view (docs/design/front.md, Dec 20): the three things the page sells, each with pieces in
-// the first view's family (flat shapes and pills in the meaning colours, docs/UI.md), then the way in over a pile on the
-// page's floor. Shapes run down the whole page, and everything moves with the scroll (GSAP ScrollTrigger, scrubbed): shapes
+// the first view's family (flat shapes and pills in the meaning colours, docs/UI.md), then an email for the day it's out, over a
+// pile on the page's floor. Shapes run down the whole page, and everything moves with the scroll (GSAP ScrollTrigger, scrubbed): shapes
 // drift and turn, the sections and their pieces slide in, he goes from line to line, and the last pile falls into place.
 // The visitor's cursor is him (HimCursor.tsx), so no section draws one of its own; what he says about a piece is its data-help.
 // It moves for everyone (docs/UI.md).
-import Link from "next/link";
 import { useRef, type CSSProperties, type ReactNode } from "react";
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 import { useGSAP } from "@gsap/react";
 import { copy } from "@/lib/copy";
+import { MailingList } from "./MailingList";
 import { Moves, showMove, type MoveId } from "./Moves";
+import { SlideIcon } from "./SlideIcon";
 import { Teach } from "./Teach";
 import { grad, Look, type Kind } from "./Look";
 
@@ -86,7 +87,7 @@ function Drifts({ set }: { set: Drift[] }) {
 }
 
 /** One of the three things: the words on one side, its pieces on the other. */
-function Part({ i, title, body, children }: { i: number; title: string; body: string; children: ReactNode }) {
+function Part({ i, title, body, children }: { i: number; title: ReactNode; body: string; children: ReactNode }) {
   return (
     <section className="r-part relative overflow-hidden px-5 py-28 sm:px-10 sm:py-36">
       <Drifts set={DRIFT[i]} />
@@ -136,7 +137,7 @@ export function Rest() {
   return (
     <div ref={scope} className="r-rest">
       {/* 1. He teaches with his cursor and his voice. */}
-      <Part i={0} title={r.teach.title} body={r.teach.body}>
+      <Part i={0} title={<>{r.teach.title} <span className="whitespace-nowrap"><SlideIcon />{r.teach.titleEnd}</span></>} body={r.teach.body}>
         <Teach />
       </Part>
 
@@ -176,14 +177,14 @@ export function Rest() {
         <Moves />
       </section>
 
-      {/* The way in, over a pile on the page's floor. */}
-      <section className="r-end relative overflow-hidden px-5 pt-28 sm:px-10">
-        <div className="relative z-10 mx-auto flex max-w-3xl flex-col items-center text-center">
-          <h2 className="r-title">{r.end.title}</h2>
-          <p className="r-body">{r.end.body}</p>
-          <Link href="/tour" className="f-go f-go-on mt-10" data-help="start">{copy.front.tutorial}</Link>
+      {/* An email for the day it's out, over a pile that lies on the page's floor from one edge of the window to the other. */}
+      <section className="r-end relative overflow-hidden pt-28">
+        <div className="relative z-10 mx-auto flex max-w-3xl flex-col items-center px-5 text-center">
+          <h2 className="r-title">{copy.front.mail.title}</h2>
+          <p className="r-body">{copy.front.mail.body}</p>
+          <MailingList />
         </div>
-        <div aria-hidden className="mt-16 flex items-end justify-center gap-2 overflow-hidden sm:gap-3">
+        <div aria-hidden className="mt-16 flex items-end justify-center gap-2 sm:gap-3">
           {END.map((p, k) => <Shape key={k} kind={p.kind} fill={p.fill} w={p.w} h={p.h} className="r-fall shrink-0" />)}
         </div>
       </section>

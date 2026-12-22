@@ -2,15 +2,15 @@
 // One course, outside the lesson: what it is, how far the student is, and its parts. Imported slides show as a gallery of
 // pictures; a course made from a course map shows as its roadmap of units (docs/design/explore.md, "The course page"). It
 // looks like the front page and /courses: the name on top, then a field in the course's colour (docs/design/courses.md).
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, type DragEvent } from "react";
-import { Name } from "@/components/front/Name";
+import { Top } from "@/components/front/Top";
 import { Mascot } from "@/components/guide/Mascot";
 import { EntryArt } from "@/components/site/EntryArt";
 import { SlideStill } from "@/components/site/Pictures";
 import { Constellation, Fan, Line } from "./Figures";
 import * as site from "@/components/site/api";
+import type { Me } from "@/lib/account/types";
 import type { Subject } from "@/lib/catalog";
 import { sendCourseFiles } from "@/lib/client/uploads";
 import { copy } from "@/lib/copy";
@@ -25,7 +25,7 @@ const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).jo
 type SlideItem = CourseDetail["slides"][number];
 const settled = (s: SlideItem) => s.status === "ready" || s.status === "failed";
 
-export function CourseView({ initial, progress, subject, catalog = null, fill }: { initial: CourseDetail; progress: CourseProgress; subject: Subject | null; catalog?: string | null; fill: string }) {
+export function CourseView({ me, initial, progress, subject, catalog = null, fill }: { me: Me | null; initial: CourseDetail; progress: CourseProgress; subject: Subject | null; catalog?: string | null; fill: string }) {
   const router = useRouter();
   const [detail, setDetail] = useState(initial);
   const [map, setMap] = useState<CourseMap | null | undefined>(undefined);
@@ -68,13 +68,9 @@ export function CourseView({ initial, progress, subject, catalog = null, fill }:
 
   return (
     <main className="c-page">
-      <Name />
+      <Top back={{ href: "/courses", word: words.back, label: words.back }} me={me} />
       <header className="c-head" style={{ background: fill }}>
         <div className="min-w-0">
-          <Link href="/courses" className="c-back">
-            <svg aria-hidden viewBox="0 0 20 20" width="18" height="18"><path d="M16 10H4.5M9.5 4.5 4 10l5.5 5.5" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" /></svg>
-            {words.back}
-          </Link>
           <h1 className="c-title">{course.title}</h1>
           <p className="c-lede">
             {isMap ? (map.status === "planning" ? map.progress?.note ?? words.planning : map.status === "failed" ? map.error ?? words.planFailed : words.planned(map.units.length, map.sources.length)) : slides.length ? words.finished(progress.done.length, slides.length) : ""}

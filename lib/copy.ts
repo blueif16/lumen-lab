@@ -122,6 +122,16 @@ export const copy = {
     elsewhere: "Signing in only works from this app.",
     badName: "A name can be up to 60 characters long.",
     badAvatar: "That avatar isn't one you can pick.",
+    /** The button and the card on the course pages (components/front/Account.tsx). */
+    card: {
+      open: "Log in or sign up",
+      logIn: "Log in",
+      logOut: "Log out",
+      why: "Then your courses are there on any computer.",
+      next: "Continue",
+      noAccount: "No account yet?",
+      haveAccount: "Have an account?",
+    },
   },
   /** The front page (/): the name, the shapes, him, the live demo and the two ways in (docs/design/front.md). */
   front: {
@@ -137,7 +147,7 @@ export const copy = {
         tutorial: "This opens it full screen, and I'll walk you through a whole lesson, one step at a time.",
         video: "Or watch the demo video first.",
         videoSoon: "The demo video is coming soon. The tutorial works now.",
-        start: "This one starts the whole lesson, and I walk you through it one step at a time.",
+        courses: "This is where you bring your own slides, or open one of our courses.",
         /** The keys in "You can take over any time". The ones with a recording further down take them to it. */
         next: "Press this when you're ready, and I go on to my next step. Click it here to watch.",
         ask: "This stops me, and you can type whatever you want to know. Click it here to watch.",
@@ -168,11 +178,12 @@ export const copy = {
         keys: "These are the things you can do while I teach. Point at one and I'll tell you about it.",
         know: "Point at these and I'll tell you what I do with what you say to me.",
         tabs: "Try one of these tabs. Each one shows something we can do together.",
-        end: "That's everything on this page. The green button starts the whole lesson.",
+        end: "That's everything on this page. Leave your email here if you'd like to hear when it's out.",
       },
       /** The first time they roll a shape. */
       space: "You can push these around. Click an empty spot and another one falls.",
     },
+    courses: "Courses",
     tutorial: "Enter the tutorial",
     video: "Watch the demo video",
     videoTitle: "The Lumen Lab demo",
@@ -181,7 +192,9 @@ export const copy = {
     /** Under the first view: the three things, then the way in (components/front/Rest.tsx). */
     rest: {
       teach: {
-        title: "He teaches right on your slide",
+        /** A small slide is drawn between the two (components/front/SlideIcon.tsx). */
+        title: "He teaches right on your",
+        titleEnd: "slide",
         body: "He talks you through each slide a few lines at a time. As he speaks, his cursor moves to the part he means and underlines it, so you always know where to look.",
         slide: "Why gradients vanish",
         lines: ["Each layer multiplies the gradient by its slope", "A sigmoid's slope is never above 0.25", "Ten layers: at most 0.25¹⁰, about a millionth"],
@@ -216,10 +229,18 @@ export const copy = {
         play: "Play",
         pause: "Pause",
       },
-      end: {
-        title: "See him teach a whole lesson",
-        body: "The tutorial opens full screen, and he walks you through a lesson one step at a time.",
-      },
+    },
+    /** The end of the page: an email for the day it's out, and for news (components/front/MailingList.tsx). */
+    mail: {
+      title: "Want to know when it's out?",
+      body: "We'll email you on the day, and now and then with news.",
+      field: "Your email",
+      join: "Tell me",
+      joining: "One moment",
+      joined: "Thanks! We'll write to you when it's out.",
+      failed: "That didn't go through. Try again.",
+      tooMany: "That was a lot of tries. Wait ten minutes, then try again.",
+      elsewhere: "This only works from our own page.",
     },
   },
   landing: {
@@ -487,6 +508,9 @@ export const copy = {
   /** /courses: the name, one big box for their own slides, our own courses, and theirs (docs/design/courses.md). */
   courses: {
     title: "Courses",
+    /** Top left, to the front page. */
+    back: "Back",
+    backLabel: "Back to Lumen Lab",
     heading: "Learn from your own slides",
     body: "Drop a PowerPoint, PDF or HTML file in this box. The instructor reads it, then goes through it with you one slide at a time.",
     choose: "Choose files",

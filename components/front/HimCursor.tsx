@@ -41,7 +41,7 @@ const HINTS: { id: Hint; at: () => DOMRect | null }[] = [
   { id: "keys", at: () => visible('[data-hints="keys"] [data-help]') },
   { id: "know", at: () => visible('[data-hints="know"] [data-help]') },
   { id: "tabs", at: () => visible('[role="tab"][aria-selected="false"]') },
-  { id: "end", at: () => visible('[data-help="start"]') },
+  { id: "end", at: () => visible('[data-help="email"]') },
 ];
 function visible(selector: string) {
   for (const el of document.querySelectorAll(selector)) { const r = el.getBoundingClientRect(); if (r.width && within(r)) return r; }
@@ -68,7 +68,7 @@ export function HimCursor({ video }: { video: boolean }) {
     const demo = () => root.querySelector<HTMLIFrameElement>('[data-help="demo"] iframe');
 
     // home: in the logo. out: he's the cursor, or flying to it. in: in the demo. away: over the video, which has its own arrow.
-    let phase: "home" | "out" | "in" | "away" = "home", parked = false, met = false;
+    let phase: "home" | "out" | "in" | "away" = "home", parked = false, met = false, typing = false;
     const mouse = { x: 0, y: 0 }, at = { x: 0, y: 0 }, lag = { x: 0, y: 0 }, soft = { x: 0, y: 0 };
     let fly: { x: number; y: number; scale: number; from: number; home: boolean } | null = null;
     let frame = 0, lean = 0, scale = 1, press = false, hot = false, side = 1, quietSince = 0, saying = false;
@@ -97,6 +97,9 @@ export function HimCursor({ video }: { video: boolean }) {
     };
     /** The computer's own arrow: hidden only while he is exactly on it. */
     const own = (on: boolean) => root.toggleAttribute("data-cursor", !on);
+
+    /** While they type he and his words are out of the way, as a computer's own arrow is, until the mouse moves again. */
+    const aside = (on: boolean) => { if (typing === on) return; typing = on; root.toggleAttribute("data-typing", on); quiet(); };
 
     /** The logo's tip and size on the screen, where he leaves from and goes back to. */
     const place = () => { const r = logo.getBoundingClientRect(); return { x: r.left + r.width / 16, y: r.top + r.height / 16, scale: r.width / SIZE }; };
@@ -143,7 +146,7 @@ export function HimCursor({ video }: { video: boolean }) {
       glow.style.transform = `translate3d(${soft.x}px, ${soft.y}px, 0)`;
 
       if (phase === "out" && !fly) {
-        if (!saying && !help && now - quietSince > LOST) {
+        if (!saying && !help && !typing && now - quietSince > LOST) {
           const next = HINTS.find((h) => !shown.has(h.id) && h.at());
           if (next) { shown.add(next.id); setFace("curious"); say(w.hints[next.id], 6500, next); }
           else quietSince = now;
@@ -179,6 +182,7 @@ export function HimCursor({ video }: { video: boolean }) {
     const onMove = (e: PointerEvent) => {
       if (e.pointerType !== "mouse") return;
       mouse.x = e.clientX; mouse.y = e.clientY;
+      aside(false);
       clearTimeout(back);
       stepAside();
       const target = e.target instanceof Element ? e.target : null;
@@ -203,7 +207,9 @@ export function HimCursor({ video }: { video: boolean }) {
       if (!el || !over || over === "demo") { setFace("attentive"); quietSince = performance.now(); return; }
       shown.add((el.closest<HTMLElement>("[data-hints]")?.dataset.hints ?? over) as Hint);
       setFace("pleased");
-      if (over in w.help) say(over === "video" && !video ? w.help.videoSoon : w.help[over as Help]);
+      // On the email box he keeps quiet: its title says it all, and his words would lie over its button.
+      if (over === "email") quiet();
+      else if (over in w.help) say(over === "video" && !video ? w.help.videoSoon : w.help[over as Help]);
       else { quiet(); talk(2400); }
     };
     // The page can move under a still mouse, by scrolling or when a folder comes to the front: once it's still, he looks again.
@@ -231,6 +237,7 @@ export function HimCursor({ video }: { video: boolean }) {
     // Not over his other words: the next push of a shape asks again.
     let toldSpace = false;
     const onTouched = () => { if (phase === "out" && !fly && !saying && !help && met && !toldSpace) { toldSpace = true; say(w.space, 5200); } };
+    const onType = () => aside(true);
     const frameEl = demo(), onLoad = () => mark(phase);
 
     window.addEventListener("pointermove", onMove, { passive: true });
@@ -239,6 +246,7 @@ export function HimCursor({ video }: { video: boolean }) {
     window.addEventListener("pointerup", onUp);
     window.addEventListener("scroll", onScroll, { passive: true });
     window.addEventListener(TOUCHED, onTouched);
+    root.addEventListener("input", onType);
     document.documentElement.addEventListener("mouseleave", onOut);
     logo.addEventListener("click", onLogo);
     // The demo's page may load after this: it's told again then where he is.
@@ -250,13 +258,14 @@ export function HimCursor({ video }: { video: boolean }) {
       window.removeEventListener("pointerup", onUp);
       window.removeEventListener("scroll", onScroll);
       window.removeEventListener(TOUCHED, onTouched);
+      root.removeEventListener("input", onType);
       document.documentElement.removeEventListener("mouseleave", onOut);
       logo.removeEventListener("click", onLogo);
       root.removeEventListener("load", onLoad, true);
       frameEl?.contentDocument?.documentElement.removeAttribute("data-him-in");
       cancelAnimationFrame(frame);
       for (const t of timers) clearTimeout(t);
-      own(true); delete root.dataset.him;
+      own(true); delete root.dataset.him; root.removeAttribute("data-typing");
     };
   }, [video]);
 
