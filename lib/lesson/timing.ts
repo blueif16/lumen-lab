@@ -184,6 +184,23 @@ export function alignWords(ours: string[], heard: Heard[], duration: number): { 
   return { times: out, matched };
 }
 
+// How fast he talks, over 2,438 recordings in our voices (Dec 21): a word takes this long for each of its letters and two more,
+// a comma five more, after a short silence at the start and before one at the end.
+const GUESS = { LETTER_S: 0.05, WORD: 2, COMMA: 5, QUIET_S: 0.11 };
+/**
+ * About when each word of a sentence is said, for the seconds before its recording has been heard back. On those recordings a
+ * word in the first 2 s begins 0.15 s from here on average. Later ones drift (0.4 s), and by then the real times are there.
+ */
+export function guessTimes(words: string[]): { times: Timed[]; duration: number } {
+  let at = GUESS.QUIET_S;
+  const times = words.map((word) => {
+    const start = at;
+    at += (word.replace(/[^\p{L}\p{N}]/gu, "").length + GUESS.WORD + (/[,;:—]$/.test(word) ? GUESS.COMMA : 0)) * GUESS.LETTER_S;
+    return { start, end: at };
+  });
+  return { times, duration: at + GUESS.QUIET_S };
+}
+
 /** The word being said at this moment of a sentence's recording, counted from 0. -1 before the first one starts. */
 export function wordAt(times: Timed[], t: number): number {
   let i = -1;

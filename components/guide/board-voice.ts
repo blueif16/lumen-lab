@@ -3,51 +3,15 @@
 // first first, plays one sentence after the other at the student's speed, and stops at once with a fade of 60 ms.
 //
 // It is a Speech too, so play mode's Caption and the microphone's echo guard work with it as they do on a slide. The playing
-// itself follows lib/client/speech.ts, which keeps its helpers to itself (asked for in the lane's report).
+// itself follows lib/client/speech.ts, and a line's voice comes to both the same way (lib/client/line-voice.ts): a sentence
+// starts while the rest of it is still being recorded.
 import type { Line, PlayerVoice } from "@/lib/client/board-player";
+import { AT_ONCE, dropVoice, ECHO_MS, fade, loadVoice, READ_S, release, silentVoice, TICK_MS, WAIT_MS, type Voice } from "@/lib/client/line-voice";
 import type { Speech, SpeechState } from "@/lib/client/speech";
-import { tokensOf, wordAt, type Timed } from "@/lib/lesson/timing";
-import type { Spoken, SpeechRequest } from "@/lib/types";
+import { tokensOf, wordAt } from "@/lib/lesson/timing";
+import type { SpeechRequest } from "@/lib/types";
 import { DEFAULT_VOICE, type VoiceId } from "@/lib/voices";
 import { watchStall, type StallWatch } from "@/lib/client/stall";
-
-interface Clip { url: string | null; from: number; words: Timed[]; duration: number }
-interface Voice { clips: Clip[] }
-
-/** As in play mode: the fade, how long a line waits for its voice, the clock, voices asked for at once, reading pace. */
-const FADE_MS = 60;
-const WAIT_MS = 6000;
-const TICK_MS = 30;
-const AT_ONCE = 2;
-const READ_S = 0.28;
-const TAIL_S = 1.2;
-const ECHO_MS = 1500;
-
-function release(audio: HTMLAudioElement) {
-  audio.onended = null;
-  audio.pause();
-  audio.removeAttribute("src");
-  audio.load();
-}
-
-function silentVoice(text: string): Voice {
-  const tokens = tokensOf(text);
-  if (!tokens.length) return { clips: [] };
-  const words = tokens.map((_, i) => ({ start: i * READ_S, end: (i + 1) * READ_S }));
-  return { clips: [{ url: null, from: 0, words, duration: tokens.length * READ_S + TAIL_S }] };
-}
-
-function voiceOf(spoken: Spoken, text: string): Voice {
-  const total = tokensOf(text).length;
-  const words = spoken.clips.reduce((n, c) => n + c.words.length, 0);
-  if (!spoken.voice || !spoken.clips.length || words !== total) return silentVoice(text);
-  return {
-    clips: spoken.clips.map((c) => {
-      const bytes = Uint8Array.from(atob(c.audio), (ch) => ch.charCodeAt(0));
-      return { url: URL.createObjectURL(new Blob([bytes], { type: "audio/mpeg" })), from: c.from, words: c.words, duration: c.duration };
-    }),
-  };
-}
 
 function requestOf(line: Line, voice: VoiceId): { url: string; body: unknown } {
   const s = line.source;
@@ -56,7 +20,7 @@ function requestOf(line: Line, voice: VoiceId): { url: string; body: unknown } {
   return { url: `/api/sessions/${encodeURIComponent(s.session)}/speech`, body };
 }
 
-/** When each line's voice was asked for, came, started and ended, for the measurements of the board's checks. stalled: when its
+/** When each line's voice was asked for, came (enough of it to start), started and ended, for the measurements of the board's checks. stalled: when its
  *  sound froze. */
 export interface VoiceTiming {
   key: string; asked: number; came: number | null; started: number | null; ended: number | null; silent: boolean; stalled: number | null;
@@ -78,6 +42,10 @@ interface Playing {
   entry: Entry;
   voice: Voice | null;
   clip: number;
+  /** As in Play: this sentence's sound isn't here yet, he waits for it until `by`, and whether he has said anything of the line. */
+  waiting: boolean;
+  by: number;
+  begun: boolean;
   audio: HTMLAudioElement | null;
   ahead: HTMLAudioElement | null;
   began: number;
@@ -128,19 +96,15 @@ export function createBoardVoice(initialRate = 1, initialVoice: VoiceId = DEFAUL
     entry.timing.asked = performance.now();
     running++;
     const { url, body } = requestOf(entry.line, entry.speaker);
-    const { signal } = entry.abort;
-    let voice: Voice | null = null;
-    for (let tries = 0; tries < 2 && !voice && !disposed && !signal.aborted; tries++) {
-      const res = await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal }).catch(() => null);
-      if (res?.ok) voice = voiceOf(await res.json() as Spoken, entry.line.text);
-      else if (res?.status === 404 && !tries) await new Promise((next) => setTimeout(next, 800));
-      else break;
-    }
-    entry.voice = voice ?? silentVoice(entry.line.text);
-    entry.timing.came = performance.now();
-    entry.timing.silent = !entry.voice.clips.some((c) => c.url);
-    entry.state = "ready";
-    entry.resolve(entry.voice);
+    await loadVoice({ url, body, text: entry.line.text, signal: entry.abort.signal }, (voice) => {
+      entry.voice = voice;
+      entry.state = "ready";
+      const first = voice.clips[0]?.sound;
+      const came = (sound: boolean) => { entry.timing.came = performance.now(); entry.timing.silent = !sound; };
+      if (first) void first.ready().then(came);
+      else came(false);
+      entry.resolve(voice);
+    });
     running--;
     pump();
   }
@@ -166,32 +130,42 @@ export function createBoardVoice(initialRate = 1, initialVoice: VoiceId = DEFAUL
     return left / rate;
   }
 
-  /** Its sound froze: the rest of the line in words only, at reading pace, from the next word on. */
+  /** Its sound froze or didn't come: the rest of the line in words only, at reading pace, from the next word on. */
   function goQuiet(p: Playing) {
     if (p.audio) release(p.audio);
     if (p.ahead) release(p.ahead);
     p.audio = p.ahead = null;
+    p.waiting = false;
+    p.begun = true;
     p.voice = silentVoice(p.line.text);
     p.clip = 0;
     p.began = performance.now();
     p.offset = Math.max(0, state.word + 1) * READ_S;
-    p.entry.timing.stalled ??= performance.now();
     set({ speaking: false });
   }
 
   function update(p: Playing) {
-    if (now !== p || !p.voice) return;
-    if (p.audio && !p.audio.paused && p.stall.stalled(p.audio.currentTime, performance.now())) goQuiet(p);
+    if (now !== p || !p.voice || p.waiting) return;
+    if (p.audio && !p.audio.paused && p.stall.stalled(p.audio.currentTime, performance.now())) {
+      p.entry.timing.stalled ??= performance.now();
+      goQuiet(p);
+    }
     const clip = p.voice.clips[p.clip];
     const t = p.audio ? p.audio.currentTime : ((performance.now() - p.began) / 1000) * rate + p.offset;
     const at = wordAt(clip.words, t);
-    const word = at < 0 ? clip.from - 1 : clip.from + at;
+    // Never back: the real times of the words may come while he's saying them, and be a little later than the first ones.
+    const word = Math.max(state.word, at < 0 ? clip.from - 1 : clip.from + at);
     set({ word });
     if (word > p.told) {
       p.told = word;
       p.on.word(word, leftOf(p, t));
     }
-    if (!p.audio && t >= clip.duration) playClip(p, p.clip + 1);
+    if (!p.audio && t >= clip.duration) goOn(p);
+  }
+
+  function goOn(p: Playing) {
+    p.by = performance.now() + WAIT_MS;
+    playClip(p, p.clip + 1);
   }
 
   function playClip(p: Playing, i: number) {
@@ -199,23 +173,36 @@ export function createBoardVoice(initialRate = 1, initialVoice: VoiceId = DEFAUL
     if (p.audio) release(p.audio);
     p.audio = null;
     if (i >= clips.length) return finish(p);
-    const clip = clips[i];
     p.clip = i;
+    const { sound } = clips[i];
+    if (!sound || p.ahead || sound.playable) return startClip(p);
+    p.waiting = true;
+    set({ speaking: false });
+    void sound.ready(Math.max(0, p.by - performance.now())).then((ok) => {
+      if (now !== p || p.clip !== i || !p.waiting) return;
+      if (ok) startClip(p);
+      else goQuiet(p);
+    });
+  }
+
+  function startClip(p: Playing) {
+    const { clips } = p.voice!;
+    const i = p.clip;
+    p.waiting = false;
+    p.begun = true;
     p.began = performance.now();
     p.offset = 0;
-    const ready = p.ahead;
-    if (clip.url && ready?.src === clip.url) p.audio = ready;
-    else {
-      if (ready) release(ready);
-      p.audio = clip.url ? new Audio(clip.url) : null;
-    }
-    p.ahead = clips[i + 1]?.url ? new Audio(clips[i + 1].url!) : null;
     p.stall = watchStall();
+    p.audio = p.ahead ?? clips[i].sound?.open() ?? null;
+    p.ahead = null;
+    const next = clips[i + 1]?.sound;
+    if (next?.playable) p.ahead = next.open();
+    else void next?.ready().then((ok) => { if (ok && now === p && p.voice!.clips === clips && p.clip === i && !p.ahead) p.ahead = next.open(); });
     const audio = p.audio;
     if (audio) {
       audio.preservesPitch = true;
       audio.playbackRate = rate;
-      audio.onended = () => { if (now === p && p.audio === audio) playClip(p, i + 1); };
+      audio.onended = () => { if (now === p && p.audio === audio) goOn(p); };
       audio.play().then(
         () => {
           if (now !== p || p.audio !== audio) return;
@@ -241,20 +228,6 @@ export function createBoardVoice(initialRate = 1, initialVoice: VoiceId = DEFAUL
     p.on.end();
   }
 
-  function fade(audio: HTMLAudioElement) {
-    audio.onended = null;
-    const from = audio.volume;
-    const t0 = performance.now();
-    const timer = setInterval(() => {
-      const k = (performance.now() - t0) / FADE_MS;
-      if (k < 1) audio.volume = from * (1 - k);
-      else {
-        clearInterval(timer);
-        release(audio);
-      }
-    }, 10);
-  }
-
   return {
     want(line) {
       const entry = entryOf(line);
@@ -267,7 +240,7 @@ export function createBoardVoice(initialRate = 1, initialVoice: VoiceId = DEFAUL
         queue = queue.filter((e) => e !== entry);
         void load(entry);
       }
-      const p: Playing = { stall: watchStall(), line, entry, voice: null, clip: -1, audio: null, ahead: null, began: 0, offset: 0, timer: null, on, told: from - 1 };
+      const p: Playing = { stall: watchStall(), line, entry, voice: null, clip: -1, waiting: false, by: performance.now() + WAIT_MS, begun: false, audio: null, ahead: null, began: 0, offset: 0, timer: null, on, told: from - 1 };
       now = p;
       set({ key: line.key, word: from - 1, speaking: false });
       void Promise.race([entry.promise, new Promise<Voice>((done) => setTimeout(() => done(silentVoice(line.text)), WAIT_MS))]).then((voice) => {
@@ -287,7 +260,7 @@ export function createBoardVoice(initialRate = 1, initialVoice: VoiceId = DEFAUL
       if (p.timer) clearInterval(p.timer);
       if (p.audio) fade(p.audio);
       if (p.ahead) release(p.ahead);
-      if (p.audio || p.voice) last = { text: p.line.text, at: performance.now() };
+      if (p.begun) last = { text: p.line.text, at: performance.now() };
       set({ speaking: false });
     },
 
@@ -306,8 +279,8 @@ export function createBoardVoice(initialRate = 1, initialVoice: VoiceId = DEFAUL
       for (const [key, entry] of entries) {
         if (entry.speaker === next || entry === now?.entry || entry.said) continue;
         entries.delete(key);
-        if (entry.state === "loading") entry.abort.abort();
-        for (const c of entry.voice?.clips ?? []) if (c.url) URL.revokeObjectURL(c.url);
+        entry.abort.abort();
+        dropVoice(entry.voice);
         again.push(entry.line);
       }
       queue = [];
@@ -337,7 +310,10 @@ export function createBoardVoice(initialRate = 1, initialVoice: VoiceId = DEFAUL
       this.stop();
       disposed = true;
       queue = [];
-      for (const e of entries.values()) for (const c of e.voice?.clips ?? []) if (c.url) URL.revokeObjectURL(c.url);
+      for (const e of entries.values()) {
+        e.abort.abort();
+        dropVoice(e.voice);
+      }
       entries.clear();
     },
   };

@@ -4,17 +4,19 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Spoken } from "../../lib/types";
+import type { SpeechStreamEvent } from "../../lib/types";
 import { biology } from "../orchestrator/courses";
+import { eventsOf } from "./voice-events";
 
 process.env.LEARNEASE_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "learnease-board-voice-"));
 vi.mock("../../lib/fireworks", () => import("../orchestrator/fake-model"));
 const spoken: { text: string; lang: string; voice?: string }[] = [];
 vi.mock("../../lib/speech", async (real) => ({
   ...(await real<typeof import("../../lib/speech")>()),
-  speak: async (text: string, lang: string, voice?: string): Promise<Spoken> => {
+  speak: async (text: string, lang: string, send: (e: SpeechStreamEvent) => void, voice?: string) => {
     spoken.push(voice ? { text, lang, voice } : { text, lang });
-    return { lang, voice: "test-voice", clips: [{ audio: "", from: 0, words: [{ start: 0, end: 0.3 }], duration: 0.4 }], made: [] };
+    send({ type: "voice", lang, voice: "test-voice", clips: [{ from: 0, words: [{ start: 0, end: 0.3 }], duration: 0.4 }] });
+    send({ type: "done" });
   },
 }));
 
@@ -50,9 +52,10 @@ describe("POST /api/boards/:id/voice", () => {
   it("speaks the line the server has, by its id", async () => {
     const res = await route.POST(ann.req({ sayId: "t1.1" }), params(BOARD));
     expect(res.status).toBe(200);
-    const body = (await res.json()) as Spoken;
-    expect(body.voice).toBe("test-voice");
-    expect(body.clips).toHaveLength(1);
+    expect(res.headers.get("content-type")).toContain("text/event-stream");
+    const events = await eventsOf(res);
+    expect(events.map((e) => e.type)).toEqual(["voice", "done"]);
+    expect(events[0]).toMatchObject({ voice: "test-voice", clips: [{ from: 0 }] });
     expect(spoken).toEqual([{ text: "A cell is the smallest living thing.", lang: "en", voice: "hermes" }]);
   });
 

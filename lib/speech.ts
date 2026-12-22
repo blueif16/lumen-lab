@@ -2,12 +2,17 @@
 // because the voice comes without times and the caption needs the moment each word is said. Server-side only. The page asks
 // for a step by its id (app/api/sessions/[id]/speech), so our key never speaks words that aren't his.
 //
+// The page gets the sound while it is still being made: Deepgram's first piece comes after about 0.2 s and the whole of an
+// average sentence after 1.7 s, and it is made two to three times as fast as it is said (measured Dec 21). Until the
+// recording has been heard back, the words go by about when they're said (guessTimes).
+//
 // Every sentence is kept in our storage (lib/storage) under its voice and its words, so saying it again costs nothing.
 import { createHash } from "node:crypto";
-import { alignWords, partsOf, speakable, tokensOf, type Heard } from "./lesson/timing";
+import { waitUntil } from "@vercel/functions";
+import { alignWords, guessTimes, partsOf, speakable, tokensOf, type Heard, type Timed } from "./lesson/timing";
 import { getText, storage } from "./storage";
-import { note } from "./timing";
-import type { Spoken, SpokenClip } from "./types";
+import { mark, note } from "./timing";
+import type { SpeechStreamEvent } from "./types";
 import { DEFAULT_VOICE, SPOKEN, voiceFor, type VoiceId } from "./voices";
 
 // Which voice: the student's choice (Settings → Play), one of ours in every language (lib/voices.ts). A language that isn't
@@ -70,9 +75,43 @@ interface Kept {
 }
 
 const fileOf = (hash: string, ext: "mp3" | "json") => `speech/${hash}.${ext}`;
+
+/** One sentence's recording. Anyone can listen from its start while it is still being made. */
+class Recording {
+  private pieces: Uint8Array[] = [];
+  private over: "whole" | { error: unknown } | null = null;
+  private more = Promise.withResolvers<void>();
+  private heard = Promise.withResolvers<{ kept: Kept; isNew: boolean }>();
+  /** What was heard in it, once it has been heard back. Rejects when it couldn't be made. */
+  readonly times = this.heard.promise;
+
+  constructor() {
+    this.times.catch(() => {}); // whoever waits for it is told; nobody waiting is no crash
+  }
+  private ring() {
+    this.more.resolve();
+    this.more = Promise.withResolvers();
+  }
+  add(piece: Uint8Array) { this.pieces.push(piece); this.ring(); }
+  whole(): Buffer { this.over = "whole"; this.ring(); return Buffer.concat(this.pieces); }
+  hear(kept: Kept, isNew: boolean) { this.heard.resolve({ kept, isNew }); }
+  fail(error: unknown) {
+    this.over ??= { error };
+    this.heard.reject(error);
+    this.ring();
+  }
+  async *listen(): AsyncGenerator<Uint8Array> {
+    for (let i = 0; ;) {
+      while (i < this.pieces.length) yield this.pieces[i++];
+      if (this.over === "whole") return;
+      if (this.over) throw this.over.error;
+      await this.more.promise;
+    }
+  }
+}
+
 // Route bundles and hot reloads can load this module more than once.
-const making: Map<string, Promise<{ audio: Buffer; kept: Kept; made: boolean }>> =
-  ((globalThis as unknown as { __learneaseSpeech?: Map<string, Promise<{ audio: Buffer; kept: Kept; made: boolean }>> }).__learneaseSpeech ??= new Map());
+const making: Map<string, Recording> = ((globalThis as unknown as { __lumenRecordings?: Map<string, Recording> }).__lumenRecordings ??= new Map());
 
 function key(): string {
   const value = process.env.DEEPGRAM_API_KEY;
@@ -80,13 +119,17 @@ function key(): string {
   return value;
 }
 
-async function say(text: string, voice: string): Promise<Buffer> {
+/** The voice's mp3, piece by piece as it is made. */
+async function* say(text: string, voice: string): AsyncGenerator<Uint8Array> {
   const version = voice.startsWith("flux-") ? "v2" : "v1";
   const res = await fetch(`${API}/${version}/speak?model=${encodeURIComponent(voice)}`, {
     method: "POST", headers: { Authorization: `Token ${key()}`, "Content-Type": "application/json" }, body: JSON.stringify({ text: text.slice(0, MAX_CHARS) }),
   });
-  if (!res.ok) throw new Error(`Deepgram speak answered ${res.status}: ${(await res.text()).slice(0, 200)}`);
-  return Buffer.from(await res.arrayBuffer());
+  if (!res.ok || !res.body) throw new Error(`Deepgram speak answered ${res.status}: ${(await res.text()).slice(0, 200)}`);
+  let any = false;
+  // Node's streams can be read like this; the browser's types don't say so.
+  for await (const piece of res.body as unknown as AsyncIterable<Uint8Array>) if (piece.length) { any = true; yield piece; }
+  if (!any) throw new Error("Deepgram speak sent no sound");
 }
 
 async function hear(audio: Buffer, lang: string): Promise<{ heard: Heard[]; duration: number | null }> {
@@ -100,17 +143,25 @@ async function hear(audio: Buffer, lang: string): Promise<{ heard: Heard[]; dura
   return { heard: words.map(({ word, start, end }) => ({ word, start, end })), duration: body.metadata?.duration ?? null };
 }
 
-/** The recording of one sentence and what was heard in it, kept from before or made now. */
-function sentence(text: string, voice: string, lang: string): Promise<{ audio: Buffer; kept: Kept; made: boolean }> {
+/** The recording of one sentence, kept from before or being made now. It is finished and kept also when nobody listens any more. */
+function sentence(text: string, voice: string, lang: string): Recording {
   const hash = createHash("sha256").update(`${voice}\n${text}`).digest("hex").slice(0, 32);
   const running = making.get(hash);
   if (running) return running;
+  const recording = new Recording();
+  making.set(hash, recording);
   const work = (async () => {
     const [audio, json] = await Promise.all([storage().get(fileOf(hash, "mp3")).catch(() => null), getText(fileOf(hash, "json")).catch(() => null)]);
-    if (audio && json) return { audio, kept: JSON.parse(json) as Kept, made: false };
+    if (audio && json) {
+      recording.hear(JSON.parse(json) as Kept, false);
+      recording.add(audio);
+      recording.whole();
+      return;
+    }
     // performance.now(): the wall clock can step back while we wait (it did, under WSL), and a time can't be negative.
     const t0 = performance.now();
-    const spoken = await say(text, voice);
+    for await (const piece of say(text, voice)) recording.add(piece);
+    const spoken = recording.whole();
     const t1 = performance.now();
     // Without what was heard, the words still get times, spread over the recording.
     const back = await hear(spoken, lang).catch((e: unknown) => {
@@ -120,40 +171,60 @@ function sentence(text: string, voice: string, lang: string): Promise<{ audio: B
     const kept: Kept = { voice, text, duration: back.duration ?? spoken.length / MP3_BYTES_A_SECOND, heard: back.heard, ms: { tts: Math.round(t1 - t0), stt: Math.round(performance.now() - t1) } };
     note("tts", kept.ms.tts);
     note("stt", kept.ms.stt);
+    recording.hear(kept, true);
     // A reader takes the sentence only when it finds both. Keeping it is for next time: if that fails, he still speaks now.
     await Promise.all([storage().put(fileOf(hash, "mp3"), spoken, { type: "audio/mpeg" }), storage().put(fileOf(hash, "json"), JSON.stringify(kept), { type: "application/json" })])
       .catch((e: unknown) => console.error("speech: keeping a sentence failed:", e instanceof Error ? e.message : e));
-    return { audio: spoken, kept, made: true };
-  })().finally(() => making.delete(hash));
-  making.set(hash, work);
-  return work;
+  })().catch((e: unknown) => recording.fail(e)).finally(() => making.delete(hash));
+  // On Vercel the answer is over before the sentence is kept, and the server may only stop after that.
+  waitUntil(work);
+  return recording;
 }
 
 /* ---------- a whole line ---------- */
 
+const round = (times: Timed[]) => times.map((w) => ({ start: Math.round(w.start * 1000) / 1000, end: Math.round(w.end * 1000) / 1000 }));
+
 /**
- * A line he says, recorded one sentence at a time and all of them at once, so a long step takes as long as its longest
- * sentence. Each of our words gets the time it's said, counted in its own sentence's recording. choice: the student's voice;
- * anything that isn't one of ours is the default, so nothing is ever said in a voice we didn't choose.
+ * A line he says, recorded one sentence at a time and all of them at once, and sent while it is recorded (SpeechStreamEvent).
+ * Each of our words gets the time it's said, counted in its own sentence's recording. choice: the student's voice; anything
+ * that isn't one of ours is the default, so nothing is ever said in a voice we didn't choose. Resolves when all of it is
+ * sent, and never rejects: a sentence that can't be made is said to have failed.
  */
-export async function speak(text: string, lang: string, choice: VoiceId = DEFAULT_VOICE): Promise<Spoken> {
+export async function speak(text: string, lang: string, send: (e: SpeechStreamEvent) => void, choice: VoiceId = DEFAULT_VOICE): Promise<void> {
+  // They may have left. The recording is still finished and kept.
+  const tell = (e: SpeechStreamEvent) => { try { send(e); } catch { /* nobody listens */ } };
   const voice = voiceFor(lang, choice);
-  if (!voice) return { lang, voice: null, clips: [], made: [] };
+  if (!voice) {
+    tell({ type: "voice", lang, voice: null, clips: [] });
+    return tell({ type: "done" });
+  }
   const tokens = tokensOf(text);
-  const parts = partsOf(text);
-  const made: Spoken["made"] = [];
-  const clips = await Promise.all(parts.map(async (part): Promise<SpokenClip> => {
+  const parts = partsOf(text).map((part) => ({ ...part, words: tokens.slice(part.from, part.to).map((t) => text.slice(t.from, t.to)) }));
+  tell({ type: "voice", lang, voice, clips: parts.map(({ from, words }) => {
+    const { times, duration } = guessTimes(words);
+    return { from, words: round(times), duration };
+  }) });
+  await Promise.all(parts.map(async (part, clip) => {
     const said = speakable(part.text);
-    const { audio, kept, made: isNew } = await sentence(said, voice, lang);
-    const ours = tokens.slice(part.from, part.to).map((t) => text.slice(t.from, t.to));
-    const { times, matched } = alignWords(ours, kept.heard, kept.duration);
-    if (isNew) {
-      made.push({ ...kept.ms, matched, words: ours.length });
-      const last = times.at(-1)?.end ?? 0;
-      console.log(`speech: ${voice} tts ${kept.ms.tts} ms, stt ${kept.ms.stt} ms, ${matched}/${ours.length} words matched, last word ends ${last.toFixed(2)} s of ${kept.duration.toFixed(2)} s: "${said.slice(0, 60)}"`);
-    }
-    const round = (x: number) => Math.round(x * 1000) / 1000;
-    return { audio: audio.toString("base64"), from: part.from, words: times.map((w) => ({ start: round(w.start), end: round(w.end) })), duration: round(kept.duration) };
+    const recording = sentence(said, voice, lang);
+    const sound = async () => {
+      for await (const piece of recording.listen()) {
+        mark("sound");
+        tell({ type: "sound", clip, audio: Buffer.from(piece).toString("base64") });
+      }
+      tell({ type: "whole", clip });
+    };
+    const times = async () => {
+      const { kept, isNew } = await recording.times;
+      const { times: at, matched } = alignWords(part.words, kept.heard, kept.duration);
+      tell({ type: "times", clip, words: round(at), duration: kept.duration });
+      if (isNew) console.log(`speech: ${voice} tts ${kept.ms.tts} ms, stt ${kept.ms.stt} ms, ${matched}/${part.words.length} words matched, last word ends ${(at.at(-1)?.end ?? 0).toFixed(2)} s of ${kept.duration.toFixed(2)} s: "${said.slice(0, 60)}"`);
+    };
+    await Promise.all([sound(), times()]).catch((e: unknown) => {
+      console.error("speech:", e instanceof Error ? e.message : e);
+      tell({ type: "failed", clip });
+    });
   }));
-  return { lang, voice, clips, made };
+  tell({ type: "done" });
 }

@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createBoardVoice } from "../../components/guide/board-voice";
 import type { Line } from "../../lib/client/board-player";
 import { STALL_MS, watchStall } from "../../lib/client/stall";
+import { keptVoice } from "./voice-events";
 
 /** An audio element that plays only as far as the test moves its clock. */
 class FakeAudio {
@@ -29,7 +30,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "performance", "Date"] });
   FakeAudio.made = [];
   vi.stubGlobal("Audio", FakeAudio);
-  vi.stubGlobal("fetch", vi.fn(async () => Response.json({ lang: "en", voice: "hermes", made: [], clips: [{ audio: btoa("mp3"), from: 0, words, duration: 1.3 }] })));
+  vi.stubGlobal("fetch", vi.fn(async () => keptVoice([{ from: 0, words, duration: 1.3 }])));
 });
 afterEach(() => {
   vi.useRealTimers();

@@ -447,11 +447,24 @@ export const speechRequestSchema = z.object({
   voice: z.enum(VOICE_IDS).catch(DEFAULT_VOICE).optional(),
 });
 export type SpeechRequest = z.infer<typeof speechRequestSchema>;
-/** One sentence of it, recorded. from: its first word, counted in the whole line. words: when each of its words is said, in seconds. */
-export interface SpokenClip { audio: string; from: number; words: { start: number; end: number }[]; duration: number }
-/** What comes back. voice null: there is no voice for this language, so the page shows the words at reading pace. made: how
- * long the voice and the listening took for each new sentence, in ms; empty when all of it was kept from before. */
-export interface Spoken { lang: string; voice: string | null; clips: SpokenClip[]; made: { tts: number; stt: number; matched: number; words: number }[] }
+/** One sentence of it. from: its first word, counted in the whole line. words: when each of its words is said, in seconds. */
+export interface SpokenClip { from: number; words: { start: number; end: number }[]; duration: number }
+/**
+ * What comes back, as Server-Sent Events: his voice while it is still being recorded (lib/speech.ts).
+ * voice:  first, and at once: the line's sentences, with about when each word is said. voice null: there is no voice for this
+ *         language, so the page shows the words at reading pace.
+ * sound:  the next piece of a sentence's mp3, in base64. clip: which sentence, from 0. The sentences come side by side.
+ * whole:  that was all of its sound.
+ * times:  when its words are really said, once the recording has been heard back. They take the place of the first ones.
+ * failed: no (more) sound will come for it.
+ */
+export type SpeechStreamEvent =
+  | { type: "voice"; lang: string; voice: string | null; clips: SpokenClip[] }
+  | { type: "sound"; clip: number; audio: string }
+  | { type: "whole"; clip: number }
+  | ({ type: "times"; clip: number } & Pick<SpokenClip, "words" | "duration">)
+  | { type: "failed"; clip: number }
+  | { type: "done" };
 
 /** One move in a quiz or a game. */
 export const playSchema = z.object({

@@ -1,12 +1,14 @@
 // His voice in Play mode (docs/TEACHING.md, "Play mode"). What he's about to say is asked for as soon as its words are here,
-// so the voice is ready when it's needed. It plays one sentence after the other at the student's speed, and stops at once
+// so the voice is ready when it's needed, and a sentence starts while the rest of it is still being recorded
+// (./line-voice.ts). It plays one sentence after the other at the student's speed, and stops at once
 // (a fade of 60 ms) whenever the loop says he shouldn't be talking, which is whenever the student does something. Where it
 // stopped goes to the loop, and the loop says where he goes on (lib/lesson/loop.ts, voiceNow).
 import { useSyncExternalStore } from "react";
 import { lineKey, linesAhead, voiceNow, type Line } from "../lesson/loop";
-import { tokensOf, wordAt, type Timed } from "../lesson/timing";
-import type { Spoken, SpeechRequest } from "../types";
+import { tokensOf, wordAt } from "../lesson/timing";
+import type { SpeechRequest } from "../types";
 import { DEFAULT_VOICE, voiceIdOf, type VoiceId } from "../voices";
+import { AT_ONCE, dropVoice, ECHO_MS, fade, FADE_MS, loadVoice, READ_S, release, silentVoice, TAIL_S, TICK_MS, WAIT_MS, type Voice } from "./line-voice";
 import { shownNodes, type SessionStore } from "./session-store";
 import { watchStall, type StallWatch } from "./stall";
 
@@ -71,97 +73,17 @@ export function savePlay(prefs: PlayPrefs, sessionId?: string) {
 
 /* ---------- the voice of a line ---------- */
 
-/** One sentence of a line. url null: there's no recording, so its words come at reading pace. */
-interface Clip {
-  url: string | null; from: number; words: Timed[]; duration: number;
-  /** How loud the recording is, 0 to 1, in steps of 1/LOUD_RATE s, once it has been read. The companion moves with it. */
-  loud?: Float32Array;
-}
-
-/** Steps per second of a clip's loudness. */
-const LOUD_RATE = 100;
-let reader: OfflineAudioContext | null = null;
-/**
- * The loudness of a recording, read from its own bytes, so his mouth and the rings around him follow the real voice without
- * routing the sound through Web Audio. Decibels map to 0–1 as (dB + 48) / 34, as in Freefall's buddy.
- */
-async function loudnessOf(bytes: Uint8Array): Promise<Float32Array | undefined> {
-  if (typeof OfflineAudioContext === "undefined") return undefined;
-  reader ??= new OfflineAudioContext(1, 1, 44100);
-  const sound = await reader.decodeAudioData(bytes.slice().buffer);
-  const samples = sound.getChannelData(0);
-  const step = Math.max(1, Math.round(sound.sampleRate / LOUD_RATE));
-  const loud = new Float32Array(Math.ceil(samples.length / step));
-  for (let i = 0; i < loud.length; i++) {
-    let sum = 0;
-    const end = Math.min(samples.length, (i + 1) * step);
-    for (let j = i * step; j < end; j++) sum += samples[j] * samples[j];
-    const db = 20 * Math.log10(Math.sqrt(sum / Math.max(1, end - i * step)) || 1e-6);
-    loud[i] = Math.min(1, Math.max(0, (db + 48) / 34));
-  }
-  return loud;
-}
-interface Voice { clips: Clip[] }
-
-/** Stopping takes this long, so it doesn't click. */
-const FADE_MS = 60;
-/** The line he's to say now waits this long for its voice. After that he says it in words only, at reading pace. */
-const WAIT_MS = 6000;
-const TICK_MS = 30;
-/** Voices asked for at the same time, so slides and questions still have connections of their own. */
-const AT_ONCE = 2;
 const MOST_KEPT = 150;
-/** Words without a voice: as long as each word takes to read in Step mode, and a moment after the last one. */
-const READ_S = 0.28;
-const TAIL_S = 1.2;
-/** His voice can still come back through the microphone this long after it stopped. */
-const ECHO_MS = 1500;
 
-/**
- * Lets go of a sound that's over. A browser keeps every audio element that has a source ready to play, and with a few dozen
- * of those held the ones that are playing begin to stall (measured in Chromium, Dec 20: a sentence stopped at 0.8 s and
- * never went on).
- */
-function release(audio: HTMLAudioElement) {
-  audio.onended = null;
-  audio.pause();
-  audio.removeAttribute("src");
-  audio.load();
-}
-
-/** The words of a line at reading pace, one sentence after the other. */
-function silentVoice(text: string): Voice {
-  const tokens = tokensOf(text);
-  if (!tokens.length) return { clips: [] };
-  const words = tokens.map((_, i) => ({ start: i * READ_S, end: (i + 1) * READ_S }));
-  return { clips: [{ url: null, from: 0, words, duration: tokens.length * READ_S + TAIL_S }] };
-}
-
-/** The same sentences in words only, at reading pace: for a sound that froze, so where each sentence starts stays known. */
+/** The same sentences in words only, at reading pace: for a sound that froze or never came, so where each sentence starts stays known. */
 function silentLike(voice: Voice): Voice {
   const last = voice.clips.length - 1;
   return {
     clips: voice.clips.map((c, i) => ({
-      url: null, from: c.from,
+      sound: null, from: c.from,
       words: c.words.map((_, k) => ({ start: k * READ_S, end: (k + 1) * READ_S })),
       duration: c.words.length * READ_S + (i === last ? TAIL_S : 0),
     })),
-  };
-}
-
-function voiceOf(spoken: Spoken, text: string): Voice {
-  const total = tokensOf(text).length;
-  const words = spoken.clips.reduce((n, c) => n + c.words.length, 0);
-  // A language without a voice, or words that don't add up: the words alone.
-  if (!spoken.voice || !spoken.clips.length || words !== total) return silentVoice(text);
-  return {
-    clips: spoken.clips.map((c) => {
-      const bytes = Uint8Array.from(atob(c.audio), (ch) => ch.charCodeAt(0));
-      const clip: Clip = { url: URL.createObjectURL(new Blob([bytes], { type: "audio/mpeg" })), from: c.from, words: c.words, duration: c.duration };
-      // Until it's read, he moves with the beat of the words as before.
-      loudnessOf(bytes).then((loud) => { clip.loud = loud; }, () => {});
-      return clip;
-    }),
   };
 }
 
@@ -203,6 +125,11 @@ interface Playing {
   from: number;
   voice: Voice | null;
   clip: number;
+  /** This sentence's sound isn't here yet, and he's needed to say it: until `by`. */
+  waiting: boolean;
+  by: number;
+  /** He has said something of it, with or without sound. */
+  begun: boolean;
   audio: HTMLAudioElement | null;
   /** The next sentence's sound, made ahead so it starts without a gap. */
   ahead: HTMLAudioElement | null;
@@ -214,7 +141,7 @@ interface Playing {
   stall: StallWatch;
 }
 
-/** One line's voice, in one of the voices they can choose. */
+/** One line's voice, in one of the voices they can choose. ready: its sentences are known, and their sound is here or on its way. */
 type Entry = {
   key: string; line: Line; speaker: VoiceId; state: "queued" | "loading" | "ready"; promise: Promise<Voice>; resolve: (v: Voice) => void;
   voice?: Voice; abort: AbortController;
@@ -244,7 +171,7 @@ export function createSpeech(store: SessionStore, sessionId: string, initialSpee
   let queue: Entry[] = [];
   let running = 0;
 
-  const revoke = (entry: Entry) => { for (const c of entry.voice?.clips ?? []) if (c.url) URL.revokeObjectURL(c.url); };
+  const drop = (entry: Entry) => { entry.abort.abort(); dropVoice(entry.voice); };
 
   function entryOf(line: Line): Entry {
     // With its words, since a lesson that was rewritten may say something else under the same step, and the voice it's in.
@@ -263,7 +190,7 @@ export function createSpeech(store: SessionStore, sessionId: string, initialSpee
       if (entries.size <= MOST_KEPT) break;
       if (old.state !== "ready" || old === now?.entry) continue;
       entries.delete(k);
-      revoke(old);
+      drop(old);
     }
     return entry;
   }
@@ -273,20 +200,13 @@ export function createSpeech(store: SessionStore, sessionId: string, initialSpee
     running++;
     const { lessonId, stepId, part } = entry.line;
     const body: SpeechRequest = { lessonId, stepId, part, voice: entry.speaker };
-    const { signal } = entry.abort;
-    let voice: Voice | null = null;
-    for (let tries = 0; tries < 2 && !voice && !signal.aborted; tries++) {
-      const res = await fetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal }).catch(() => null);
-      if (res?.ok) voice = await res.json().then((spoken: Spoken) => voiceOf(spoken, entry.line.text), () => null);
-      // A step that has only just been written may not be on the server's disk yet.
-      else if (res?.status === 404 && !tries) await new Promise((next) => setTimeout(next, 800));
-      else break;
-    }
-    entry.voice = voice ?? silentVoice(entry.line.text);
-    entry.state = "ready";
-    entry.resolve(entry.voice);
+    await loadVoice({ url: path, body, text: entry.line.text, signal: entry.abort.signal, withLoudness: true }, (voice) => {
+      entry.voice = voice;
+      entry.state = "ready";
+      entry.resolve(voice);
+    });
     // Dropped while it was on its way (another voice was chosen), and nobody is saying it.
-    if (entries.get(entry.key) !== entry && entry !== now?.entry) revoke(entry);
+    if (entries.get(entry.key) !== entry && entry !== now?.entry) drop(entry);
     running--;
     pump();
   }
@@ -315,11 +235,13 @@ export function createSpeech(store: SessionStore, sessionId: string, initialSpee
 
   /* playing */
 
-  /** The sound froze: the rest of the line in words only, from the next word, as for a voice that never came. */
+  /** The sound froze or didn't come: the rest of the line in words only, from the next word. */
   function goQuiet(p: Playing) {
     if (p.audio) release(p.audio);
     if (p.ahead) release(p.ahead);
     p.audio = p.ahead = null;
+    p.waiting = false;
+    p.begun = true;
     const from = p.voice!.clips[p.clip].from;
     p.voice = silentLike(p.voice!);
     p.began = performance.now();
@@ -328,13 +250,19 @@ export function createSpeech(store: SessionStore, sessionId: string, initialSpee
   }
 
   function update(p: Playing) {
-    if (now !== p || !p.voice) return;
+    if (now !== p || !p.voice || p.waiting) return;
     if (p.audio && !p.audio.paused && p.stall.stalled(p.audio.currentTime, performance.now())) goQuiet(p);
     const clip = p.voice.clips[p.clip];
     const t = p.audio ? p.audio.currentTime : ((performance.now() - p.began) / 1000) * rate + p.offset;
     const at = wordAt(clip.words, t);
-    set({ word: at < 0 ? clip.from - 1 : clip.from + at });
-    if (!p.audio && t >= clip.duration) playClip(p, p.clip + 1);
+    // Never back: the real times of the words may come while he's saying them, and be a little later than the first ones.
+    set({ word: Math.max(state.word, at < 0 ? clip.from - 1 : clip.from + at) });
+    if (!p.audio && t >= clip.duration) goOn(p);
+  }
+
+  function goOn(p: Playing) {
+    p.by = performance.now() + WAIT_MS;
+    playClip(p, p.clip + 1);
   }
 
   function playClip(p: Playing, i: number) {
@@ -342,23 +270,36 @@ export function createSpeech(store: SessionStore, sessionId: string, initialSpee
     if (p.audio) release(p.audio);
     p.audio = null;
     if (i >= clips.length) return finish(p);
-    const clip = clips[i];
     p.clip = i;
+    const { sound } = clips[i];
+    if (!sound || p.ahead || sound.playable) return startClip(p);
+    p.waiting = true;
+    set({ speaking: false });
+    void sound.ready(Math.max(0, p.by - performance.now())).then((ok) => {
+      if (now !== p || p.clip !== i || !p.waiting) return;
+      if (ok) startClip(p);
+      else goQuiet(p);
+    });
+  }
+
+  function startClip(p: Playing) {
+    const { clips } = p.voice!;
+    const i = p.clip;
+    p.waiting = false;
+    p.begun = true;
     p.began = performance.now();
     p.offset = 0;
     p.stall = watchStall();
-    const ready = p.ahead;
-    if (clip.url && ready?.src === clip.url) p.audio = ready;
-    else {
-      if (ready) release(ready);
-      p.audio = clip.url ? new Audio(clip.url) : null;
-    }
-    p.ahead = clips[i + 1]?.url ? new Audio(clips[i + 1].url!) : null;
+    p.audio = p.ahead ?? clips[i].sound?.open() ?? null;
+    p.ahead = null;
+    const next = clips[i + 1]?.sound;
+    if (next?.playable) p.ahead = next.open();
+    else void next?.ready().then((ok) => { if (ok && now === p && p.voice!.clips === clips && p.clip === i && !p.ahead) p.ahead = next.open(); });
     const audio = p.audio;
     if (audio) {
       audio.preservesPitch = true;
       audio.playbackRate = rate;
-      audio.onended = () => { if (now === p && p.audio === audio) playClip(p, i + 1); };
+      audio.onended = () => { if (now === p && p.audio === audio) goOn(p); };
       audio.play().then(
         () => { if (now === p && p.audio === audio) set({ speaking: true }); },
         // The browser didn't let it play: he says this sentence in words only, and tries the sound again with the next one.
@@ -370,7 +311,7 @@ export function createSpeech(store: SessionStore, sessionId: string, initialSpee
 
   async function begin(line: Line, from: number) {
     const key = lineKey(line);
-    const p: Playing = { key, line, entry: null, from, voice: null, clip: -1, audio: null, ahead: null, began: 0, offset: 0, timer: null, stall: watchStall() };
+    const p: Playing = { key, line, entry: null, from, voice: null, clip: -1, waiting: false, by: performance.now() + WAIT_MS, begun: false, audio: null, ahead: null, began: 0, offset: 0, timer: null, stall: watchStall() };
     now = p;
     set({ key, word: from - 1, speaking: false });
     p.entry = urgent(line);
@@ -387,7 +328,7 @@ export function createSpeech(store: SessionStore, sessionId: string, initialSpee
   /** A line said in a voice they no longer want: its sounds go once nothing plays them. */
   function letGo(p: Playing) {
     const entry = p.entry;
-    if (entry && entries.get(entry.key) !== entry && entry.state === "ready") setTimeout(() => revoke(entry), FADE_MS * 2);
+    if (entry && entries.get(entry.key) !== entry && entry.state === "ready") setTimeout(() => drop(entry), FADE_MS * 2);
   }
 
   function finish(p: Playing) {
@@ -401,20 +342,6 @@ export function createSpeech(store: SessionStore, sessionId: string, initialSpee
     tell(p.key, "done");
   }
 
-  function fade(audio: HTMLAudioElement) {
-    audio.onended = null;
-    const from = audio.volume;
-    const t0 = performance.now();
-    const timer = setInterval(() => {
-      const k = (performance.now() - t0) / FADE_MS;
-      if (k < 1) audio.volume = from * (1 - k);
-      else {
-        clearInterval(timer);
-        release(audio);
-      }
-    }, 10);
-  }
-
   /** cut: the student stopped him, so the loop hears where. seek: the loop asked for another place in the same line. */
   function halt(why: "cut" | "seek") {
     const p = now;
@@ -424,9 +351,9 @@ export function createSpeech(store: SessionStore, sessionId: string, initialSpee
     if (p.audio) fade(p.audio);
     if (p.ahead) release(p.ahead);
     letGo(p);
-    if (p.audio || p.voice) last = { text: p.line.text, at: performance.now() };
+    if (p.begun) last = { text: p.line.text, at: performance.now() };
     set({ speaking: false });
-    if (why === "cut" && p.voice && p.clip >= 0) tell(p.key, p.voice.clips[p.clip].from);
+    if (why === "cut" && p.begun) tell(p.key, p.voice!.clips[p.clip].from);
   }
 
   /** After every change in the store: is he to say something else now, or nothing? */
@@ -478,8 +405,7 @@ export function createSpeech(store: SessionStore, sessionId: string, initialSpee
       for (const [k, entry] of entries) {
         if (entry.speaker === next || entry === now?.entry) continue;
         entries.delete(k);
-        if (entry.state === "loading") entry.abort.abort();
-        else if (entry.state === "ready") revoke(entry);
+        drop(entry);
       }
       queue = [];
       sync();
@@ -491,8 +417,7 @@ export function createSpeech(store: SessionStore, sessionId: string, initialSpee
     level() {
       const audio = now?.audio;
       if (!audio || audio.paused || !state.speaking) return 0;
-      const loud = now?.voice?.clips[now.clip]?.loud;
-      return loud ? loud[Math.min(loud.length - 1, Math.floor(audio.currentTime * LOUD_RATE))] : undefined;
+      return now?.voice?.clips[now.clip]?.sound?.loudAt(audio.currentTime);
     },
   };
 }

@@ -4,6 +4,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Line } from "../../lib/lesson/loop";
 import { STALL_MS } from "../../lib/client/stall";
+import { keptVoice } from "./voice-events";
 
 let wanted: { line: Line; from: number } | null = null;
 vi.mock("../../lib/lesson/loop", async (real) => ({
@@ -34,10 +35,9 @@ const other: Line = { ...line, stepId: "s2", text: "Five six." };
 const spoken = (text: string) => {
   const n = text.split(" ").length;
   // One clip a sentence of two words, each word 0.3 s with 0.1 s between.
-  const clips = Array.from({ length: n / 2 }, (_, i) => ({
-    audio: btoa("mp3"), from: i * 2, words: [{ start: 0, end: 0.3 }, { start: 0.4, end: 0.7 }], duration: 0.9,
-  }));
-  return { lang: "en", voice: "aura-2-hermes-en", clips, made: [] };
+  return keptVoice(Array.from({ length: n / 2 }, (_, i) => ({
+    from: i * 2, words: [{ start: 0, end: 0.3 }, { start: 0.4, end: 0.7 }], duration: 0.9,
+  })));
 };
 
 let listener: () => void = () => {};
@@ -56,7 +56,7 @@ beforeEach(() => {
   vi.stubGlobal("Audio", FakeAudio);
   vi.stubGlobal("fetch", vi.fn(async (_url: string, init: RequestInit) => {
     const { stepId } = JSON.parse(init.body as string) as { stepId: string };
-    return Response.json(spoken(stepId === "s1" ? line.text : other.text));
+    return spoken(stepId === "s1" ? line.text : other.text);
   }));
 });
 afterEach(() => {

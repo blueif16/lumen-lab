@@ -4,14 +4,21 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
-import { DEFAULT_VOICE, SPOKEN, VOICE_IDS, VOICES, voiceFor, voiceIdOf } from "../../lib/voices";
-import { speechRequestSchema } from "../../lib/types";
+import { DEFAULT_VOICE, SPOKEN, VOICE_IDS, VOICES, voiceFor, voiceIdOf, type VoiceId } from "../../lib/voices";
+import { speechRequestSchema, type SpeechStreamEvent } from "../../lib/types";
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "learnease-voices-"));
 process.env.LEARNEASE_DATA_DIR = dir;
 afterAll(() => fs.rmSync(dir, { recursive: true, force: true }));
 const { speak } = await import("../../lib/speech");
 const { readPlay } = await import("../../lib/client/speech");
+
+/** A line, and everything that was sent for it. */
+async function said(text: string, lang: string, choice?: VoiceId) {
+  const events: SpeechStreamEvent[] = [];
+  await speak(text, lang, (e) => events.push(e), choice);
+  return { events, voice: events[0].type === "voice" ? events[0].voice : undefined };
+}
 
 /** Aura-2 records about twice as fast, so the languages it has stay on it; Flux has the others. */
 const AURA = ["en", "es", "de", "fr", "it", "nl", "ja"];
@@ -90,9 +97,9 @@ describe("speaking a line", () => {
 
   it("records in the voice chosen, and in the default without one", async () => {
     const asked = deepgram();
-    expect((await speak("This one is Iris.", "en", "iris")).voice).toBe("aura-2-iris-en");
-    expect((await speak("This one is the default.", "en")).voice).toBe("aura-2-hermes-en");
-    expect((await speak("Это Полина.", "ru", "iris")).voice).toBe("flux-polina-ru");
+    expect((await said("This one is Iris.", "en", "iris")).voice).toBe("aura-2-iris-en");
+    expect((await said("This one is the default.", "en")).voice).toBe("aura-2-hermes-en");
+    expect((await said("Это Полина.", "ru", "iris")).voice).toBe("flux-polina-ru");
     const speaks = asked.filter((u) => u.includes("/speak"));
     expect(speaks.map(voiceIn)).toEqual(["aura-2-iris-en", "aura-2-hermes-en", "flux-polina-ru"]);
     expect(speaks[2]).toContain("/v2/speak");
@@ -100,16 +107,91 @@ describe("speaking a line", () => {
 
   it("never speaks in a voice that isn't ours, even when the caller's types are bypassed", async () => {
     const asked = deepgram();
-    const spoken = await speak("Someone asked for Zeus.", "en", "aura-2-zeus-en" as never);
+    const spoken = await said("Someone asked for Zeus.", "en", "aura-2-zeus-en" as never);
     expect(spoken.voice).toBe("aura-2-hermes-en");
     expect(asked.filter((u) => u.includes("/speak")).map(voiceIn)).toEqual(["aura-2-hermes-en"]);
   });
 
   it("keeps each voice's recording apart: the same words in another voice are recorded again", async () => {
     const asked = deepgram();
-    await speak("The same words twice.", "en", "aries");
-    await speak("The same words twice.", "en", "aries");
-    await speak("The same words twice.", "en", "selene");
+    await said("The same words twice.", "en", "aries");
+    await said("The same words twice.", "en", "aries");
+    await said("The same words twice.", "en", "selene");
     expect(asked.filter((u) => u.includes("/speak")).map(voiceIn)).toEqual(["aura-2-aries-en", "aura-2-selene-en"]);
+  });
+
+  /** A pretend Deepgram whose sound comes when the test says so. */
+  const slowly = () => {
+    let sound!: ReadableStreamDefaultController<Uint8Array>;
+    const asked = { speak: 0, listen: 0 };
+    vi.stubEnv("DEEPGRAM_API_KEY", "x");
+    vi.stubGlobal("fetch", async (url: string) => {
+      if (url.includes("/speak")) {
+        asked.speak++;
+        return new Response(new ReadableStream<Uint8Array>({ start(c) { sound = c; } }));
+      }
+      asked.listen++;
+      return Response.json({ metadata: { duration: 0.9 }, results: { channels: [{ alternatives: [{ words: [{ word: "slow", start: 0.1, end: 0.4 }, { word: "words", start: 0.5, end: 0.8 }] }] }] } });
+    });
+    return { asked, begun: () => vi.waitFor(() => expect(sound).toBeDefined()), piece: (n: number) => sound.enqueue(new Uint8Array(n).fill(7)), close: () => sound.close(), breaks: () => sound.error(new Error("cut")) };
+  };
+  const kinds = (events: SpeechStreamEvent[]) => events.map((e) => e.type);
+
+  it("sends the sound while it's still being recorded, and the real times once it has been heard back", async () => {
+    const deep = slowly();
+    const events: SpeechStreamEvent[] = [];
+    const all = speak("Slow words.", "en", (e) => events.push(e));
+    // The words have times at once, before there is any sound.
+    expect(events).toMatchObject([{ type: "voice", voice: "aura-2-hermes-en", clips: [{ from: 0, words: [{}, {}] }] }]);
+    await deep.begun();
+    deep.piece(100);
+    await vi.waitFor(() => expect(kinds(events)).toEqual(["voice", "sound"]));
+    expect(deep.asked.listen).toBe(0);
+    // Someone who asks for the same sentence now gets its sound from the start, from the same recording.
+    const second: SpeechStreamEvent[] = [];
+    const also = speak("Slow words.", "en", (e) => second.push(e));
+    await vi.waitFor(() => expect(kinds(second)).toEqual(["voice", "sound"]));
+    deep.piece(50);
+    deep.close();
+    await Promise.all([all, also]);
+    expect(kinds(events)).toEqual(["voice", "sound", "sound", "whole", "times", "done"]);
+    expect(events[4]).toEqual({ type: "times", clip: 0, words: [{ start: 0.1, end: 0.4 }, { start: 0.5, end: 0.8 }], duration: 0.9 });
+    expect(kinds(second)).toEqual(kinds(events));
+    expect(deep.asked).toEqual({ speak: 1, listen: 1 });
+  });
+
+  it("finishes and keeps the recording also when they leave in the middle of it", async () => {
+    const deep = slowly();
+    const all = speak("Nobody hears this.", "en", () => { throw new Error("closed"); });
+    await deep.begun();
+    deep.piece(100);
+    deep.close();
+    await all;
+    // Kept in a moment, and then it comes from what was kept: Deepgram isn't asked again.
+    await vi.waitFor(() => expect(fs.readdirSync(path.join(dir, "speech")).filter((f) => f.endsWith(".json")).some((f) => fs.readFileSync(path.join(dir, "speech", f), "utf8").includes("Nobody hears this"))).toBe(true));
+    expect(kinds((await said("Nobody hears this.", "en")).events).sort()).toEqual(["done", "sound", "times", "voice", "whole"]);
+    expect(deep.asked.speak).toBe(1);
+  });
+
+  it("says a sentence failed when its sound breaks off, and keeps nothing of it", async () => {
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+    const deep = slowly();
+    const events: SpeechStreamEvent[] = [];
+    const all = speak("This one breaks.", "en", (e) => events.push(e));
+    await deep.begun();
+    deep.piece(100);
+    await vi.waitFor(() => expect(events).toHaveLength(2));
+    deep.breaks();
+    await all;
+    expect(kinds(events)).toEqual(["voice", "sound", "failed", "done"]);
+    deepgram();
+    expect(kinds((await said("This one breaks.", "en")).events)).toContain("whole");
+    quiet.mockRestore();
+  });
+
+  it("has no sound for a language without a voice", async () => {
+    const asked = deepgram();
+    expect((await said("Привіт.", "uk")).events).toEqual([{ type: "voice", lang: "uk", voice: null, clips: [] }, { type: "done" }]);
+    expect(asked).toEqual([]);
   });
 });
