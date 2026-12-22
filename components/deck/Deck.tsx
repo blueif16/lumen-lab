@@ -283,7 +283,7 @@ function Study({ store }: { store: SessionStore }) {
 
   return (
     <div className="decor-dots flex h-dvh flex-col overflow-hidden">
-      <Rail course={info.courseTitle} nodes={nodes} currentId={current.id} onJump={jump} />
+      <Rail course={info.courseTitle} courseId={info.courseId} nodes={nodes} currentId={current.id} onJump={jump} />
       <div className="relative flex min-h-0 flex-1">
         <TreeDrawer nodes={nodes} currentId={current.id} course={info.courseTitle} open={treeOpen}
           onClose={() => dispatch({ type: "panel", panel: "tree", open: false })}

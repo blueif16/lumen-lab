@@ -1,41 +1,44 @@
 "use client";
-// One of our own courses on /courses. The whole card is one button: it goes straight into the lesson, a new one or the one
-// they left (docs/design/courses.md). The cards' colours only tell the courses apart, as course covers may (docs/UI.md).
+// A course on /courses: one of ours, or one they made. The whole card opens the course's own page, where its slides are and
+// where they start (docs/design/courses.md).
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { SlideStill } from "@/components/site/Pictures";
-import { startFromLibrary } from "@/lib/client/start-course";
-import type { DemoCourse } from "@/lib/collection";
+import { addFromLibrary } from "@/lib/client/start-course";
 import { copy } from "@/lib/copy";
 
 const words = copy.courses;
-const FILLS = ["var(--color-answer)", "var(--color-companion)", "var(--color-slide)"];
 
-export function CourseCard({ course, index }: { course: DemoCourse; index: number }) {
+export function CourseCard({ id, slug, title, note, cover, fill }: {
+  /** null: one of ours that nobody has opened yet, so its slides still have to be read. */
+  id: string | null; slug?: string; title: string; note: string; cover: string | null; fill: string;
+}) {
   const router = useRouter();
-  const [state, setState] = useState<"idle" | "opening" | "preparing" | "failed">("idle");
-  const busy = state === "opening" || state === "preparing";
-  const open = async () => {
-    if (busy) return;
+  const [state, setState] = useState<"idle" | "opening" | "failed">("idle");
+  const add = async () => {
+    if (!slug || state === "opening") return;
     setState("opening");
     try {
-      router.push(`/learn/${course.sessionId ?? await startFromLibrary(course.slug, () => setState("preparing"))}`);
+      router.push(`/courses/${await addFromLibrary(slug)}`);
     } catch {
       setState("failed");
     }
   };
-  const label = state === "opening" ? copy.course.starting : state === "preparing" ? words.preparing : course.sessionId ? words.keepGoing : words.start;
-  return (
-    <button type="button" onClick={open} aria-busy={busy} className="c-card" style={{ background: FILLS[index % FILLS.length] }}>
-      <SlideStill id={course.cover} title={course.title} className="c-cover" />
+  const inside = (
+    <>
+      <SlideStill id={cover} title={title} className="c-cover" />
       <span className="c-card-foot">
         <span className="min-w-0">
-          <span className="c-card-title">{course.title}</span>
-          <span className="c-card-note">{course.done ? copy.collection.progress(course.done, course.slides) : copy.explore.slides(course.slides)}</span>
+          <span className="c-card-title">{title}</span>
+          <span className="c-card-note">{note}</span>
         </span>
-        <span className="c-go">{label}</span>
+        <span className="c-go">{state === "opening" ? copy.course.starting : words.open}</span>
       </span>
-      {state === "failed" && <span role="alert" className="c-card-note block">{copy.course.startFailed}</span>}
-    </button>
+      {state === "failed" && <span role="alert" className="c-card-note">{words.openFailed}</span>}
+    </>
   );
+  return id
+    ? <Link href={`/courses/${id}`} className="c-card" style={{ background: fill }}>{inside}</Link>
+    : <button type="button" onClick={add} aria-busy={state === "opening"} className="c-card" style={{ background: fill }}>{inside}</button>;
 }

@@ -1,36 +1,55 @@
 import type { Metadata } from "next";
 import { connection } from "next/server";
 import { CourseCard } from "@/components/front/CourseCard";
+import { courseFill } from "@/components/front/fills";
 import { front } from "@/components/front/font";
 import { ImportBox } from "@/components/front/ImportBox";
 import { Name } from "@/components/front/Name";
+import { SidePiles } from "@/components/front/SidePiles";
 import { Shell } from "@/components/site/Shell";
 import { viewerId } from "@/lib/account";
-import { demoCourses } from "@/lib/collection";
+import { demoCourses, ownCourses } from "@/lib/collection";
 import { copy } from "@/lib/copy";
 import { timedPage } from "@/lib/timing";
 
 const words = copy.courses;
 export const metadata: Metadata = { title: `${words.title} · ${copy.app.name}` };
 
-/** In the front page's look: the name, one big box for their own slides, and our own courses under it. No bar at the top and
- *  no footer (docs/design/courses.md). */
+const note = (c: { done: number; slides: number }) => (c.done ? copy.collection.progress(c.done, c.slides) : copy.explore.slides(c.slides));
+
+/** In the front page's look: the name, one big box for their own slides, our own courses, and the ones they made. No bar at
+ *  the top and no footer (docs/design/courses.md). */
 export default async function Courses() {
   await connection(); // read the database for each visit, not once at build time
   await timedPage("/courses"); // where its time goes, in the log (lib/timing.ts)
-  const demos = await demoCourses(await viewerId());
+  const who = await viewerId();
+  const [demos, own] = await Promise.all([demoCourses(who), ownCourses(who)]);
+  const ours = (
+    <section key="ours" aria-labelledby="ours">
+      <h2 id="ours" className="c-ours">{words.ours}</h2>
+      <ul className="c-cards">
+        {demos.map((c) => <li key={c.slug}><CourseCard id={c.id} slug={c.slug} title={c.title} note={note(c)} cover={c.cover} fill={courseFill(c.slug)} /></li>)}
+      </ul>
+    </section>
+  );
+  const yours = (
+    <section key="yours" aria-labelledby="yours">
+      <h2 id="yours" className="c-ours">{words.yours}</h2>
+      {own.length
+        ? <ul className="c-cards">{own.map((c) => <li key={c.id}><CourseCard id={c.id} title={c.title} note={c.cover ? note(c) : words.preparing} cover={c.cover} fill={courseFill(null)} /></li>)}</ul>
+        // Their place, before there are any.
+        : <div className="c-cards"><p className="c-slot">{words.yoursEmpty}</p><span aria-hidden className="c-slot" /></div>}
+    </section>
+  );
   return (
     <Shell at={null} corners={false} footer={false} className={`front ${front.variable}`}>
       <main className="c-page">
         <Name />
         <ImportBox id="import" />
-        <section aria-labelledby="ours">
-          <h2 id="ours" className="c-ours">{words.ours}</h2>
-          <ul className="c-cards">
-            {demos.map((c, i) => <li key={c.slug}><CourseCard course={c} index={i} /></li>)}
-          </ul>
-        </section>
+        {/* Once they've made courses, those come first. */}
+        {own.length ? [yours, ours] : [ours, yours]}
       </main>
+      <SidePiles />
     </Shell>
   );
 }

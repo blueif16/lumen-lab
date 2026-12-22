@@ -4,16 +4,18 @@
 // the first view, on the demo's frame and on each other: pills lying and standing, circles, rounded squares, rings, domes and
 // clovers, flat or with a gradient from one meaning colour into the next (docs/UI.md). The two buttons under the demo are
 // pieces of the same pile: they drop a little onto a bed of pieces under them, and pieces fill the room beside them, so
-// everything rests on something. The drop is seeded, so the pile comes to rest the same way on every visit. The shapes
-// carry no content.
+// everything rests on something. The drop is seeded, so the pile comes to rest the same way on every visit. After that it
+// answers the visitor (pile.ts): the shapes roll away from the pointer, and a click on an empty spot drops one more. The
+// buttons stay where they came to rest, so they can always be pressed. The shapes carry no content.
 //
 // Like things that really fell, no two neighbours are the same: the pieces under the demo never repeat a kind or a colour
 // next to each other, their sizes jump, and the gaps between them vary. How big the side pieces are follows the room beside
-// the demo, so the pile fills about the same share of it on every screen. With reduced motion the simulation runs to its end
-// at once and the pile just stands there.
+// the demo, so the pile fills about the same share of it on every screen. It falls for everyone, whatever the computer's own
+// setting for movement (user, Dec 17, 2026: docs/UI.md).
 import { useEffect, useRef } from "react";
 import Matter from "matter-js";
 import { grad, Look, type Kind } from "./Look";
+import { answer as answerTo, bodyFor, clock, drawItems, newEngine, seeded, SOFT, type Item } from "./pile";
 
 type Where = "left" | "right" | "mid";
 /** Sizes are in units of u. */
@@ -21,16 +23,6 @@ interface Piece { kind: Kind; w: number; h?: number; fill: string; where: Where 
 
 const you = "var(--color-you)", him = "var(--color-companion)", answer = "var(--color-answer)", slide = "var(--color-slide)";
 const COLOURS = [you, him, answer, slide];
-
-/** A small seeded random, so the pile is the same on every visit. */
-function seeded(seed: number) {
-  return () => {
-    seed |= 0; seed = (seed + 0x6d2b79f5) | 0;
-    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
 
 const SIDE: Omit<Piece, "where">[][] = [
   [
@@ -89,6 +81,12 @@ const ALL: Piece[] = [
   ...SIDE[1].map((p) => ({ ...p, where: "right" as const })),
   ...UNDER.map((p) => ({ ...p, where: "mid" as const })),
 ];
+/** Kept out of sight for the clicks on an empty spot. */
+const SPARE: Piece[] = [
+  { kind: "circle", w: 0.8, fill: you }, { kind: "clover", w: 0.85, fill: answer }, { kind: "pill", w: 1.5, h: 0.62, fill: grad(him, answer) }, { kind: "ring", w: 0.8, fill: slide },
+  { kind: "square", w: 0.75, fill: him }, { kind: "dome", w: 1.3, h: 0.65, fill: you }, { kind: "circle", w: 0.6, fill: slide }, { kind: "pill", w: 1.4, h: 0.6, fill: grad(you, him) },
+].map((x) => ({ ...x, where: "mid" as const }) as Piece);
+
 /** How much of its box each kind fills, to size the pile to its room. */
 const FILLS: Record<Kind, number> = { circle: 0.79, ring: 0.79, pill: 0.9, stand: 0.9, square: 0.95, dome: 0.79, clover: 0.9 };
 const UNITS = SIDE.map((side) => side.reduce((sum, p) => sum + p.w * (p.h ?? p.w) * FILLS[p.kind], 0));
@@ -98,16 +96,17 @@ const FILL = 0.58;
 export function Shapes() {
   const scope = useRef<HTMLDivElement>(null);
   const els = useRef<(HTMLDivElement | null)[]>([]);
+  const spares = useRef<(HTMLDivElement | null)[]>([]);
 
   useEffect(() => {
     const layer = scope.current;
     const section = layer?.parentElement;
     if (!layer || !section) return;
     const buttons = [...section.querySelectorAll<HTMLElement>('[data-front="tutorial"], [data-front="video"]')];
-    let frame = 0, alive = true;
+    let undo = () => {};
 
     const build = (animate: boolean) => {
-      cancelAnimationFrame(frame);
+      undo();
       for (const b of buttons) b.style.transform = "";
       if (getComputedStyle(layer).display === "none") return; // no pile on narrow screens; the buttons stay as laid out
       const box = section.getBoundingClientRect();
@@ -125,7 +124,7 @@ export function Shapes() {
       const u = Math.max(30, Math.min(130, room.w / 2.75, Math.sqrt((FILL * room.w * room.h) / Math.max(...UNITS))));
 
       const { Engine, Bodies, Composite, Body } = Matter;
-      const engine = Engine.create({ enableSleeping: true, gravity: { x: 0, y: 1, scale: 0.0016 } });
+      const engine = newEngine();
       const still = { isStatic: true, friction: 0.8 };
       Composite.add(engine.world, [
         Bodies.rectangle(W / 2, floor + 40, W * 3, 80, still),
@@ -134,20 +133,6 @@ export function Shapes() {
         Bodies.rectangle(demo.x + demo.w / 2, demo.y + demo.h / 2, demo.w, demo.h, still),
       ]);
       const rand = seeded(20261220);
-      const soft = { friction: 0.6, frictionStatic: 0.9, restitution: 0.1 };
-      /** A body for a piece whose box is w by h centred on (x, y), and where its box's centre sits from the body's own centre
-       *  (a dome's centre of mass is lower than its box's), so the piece is drawn where the body is. */
-      const shape = (p: Piece, x: number, y: number, w: number, h: number, angle: number) => {
-        const body = p.kind === "pill" || p.kind === "stand" ? Bodies.rectangle(x, y, w, h, { ...soft, chamfer: { radius: Math.min(w, h) / 2 } })
-          : p.kind === "square" ? Bodies.rectangle(x, y, w, h, { ...soft, chamfer: { radius: Math.min(w, h) * 0.24 } })
-          : p.kind === "dome" ? Bodies.rectangle(x, y, w, h, { ...soft, chamfer: { radius: [h * 0.98, h * 0.98, 0, 0] } })
-          : Bodies.circle(x, y, (p.kind === "clover" ? 0.47 : 0.5) * w, soft);
-        const off = { x: (body.bounds.min.x + body.bounds.max.x) / 2 - body.position.x, y: (body.bounds.min.y + body.bounds.max.y) / 2 - body.position.y };
-        Body.setPosition(body, { x: x - off.x, y: y - off.y });
-        Body.setAngle(body, angle);
-        return { body, off };
-      };
-
       // Under the demo, in rows from the floor up: a bed under the buttons across the demo's width, then the room beside the
       // buttons. Each piece takes its own size, never close to its neighbour's, the gaps vary, and each drops a little into
       // its place, so the buttons land on an uneven bed and lean.
@@ -193,57 +178,55 @@ export function Shapes() {
       row(hi + gap, demo.x + demo.w, btnBottom, beside);
 
       const count = { left: 0, right: 0 };
-      const pieces = ALL.map((p, i) => {
+      const pieces: Item[] = ALL.map((p, i) => {
         const el = els.current[i];
         if (p.where === "mid") {
           const slot = slots[pool.findIndex((q) => q.i === i)];
           if (!slot) { if (el) el.style.display = "none"; return null; }
           if (el) el.style.display = "";
-          return { ...shape(p, slot.x, slot.y, slot.w, slot.h, slot.angle), w: slot.w, h: slot.h, el };
+          return { ...bodyFor(p.kind, slot.x, slot.y, slot.w, slot.h, slot.angle), w: slot.w, h: slot.h, el };
         }
         const size = 0.85 + rand() * 0.3;
         const w = p.w * u * size, h = (p.h ?? p.w) * u * size;
         const span = p.where === "left" ? [gap + w / 2, demo.x - gap - w / 2] : [demo.x + demo.w + gap + w / 2, W - gap - w / 2];
         const x = span[1] > span[0] ? span[0] + rand() * (span[1] - span[0]) : (span[0] + span[1]) / 2;
         const y = -140 - count[p.where]++ * 1.6 * u;
-        const made = shape(p, x, y, w, h, (rand() - 0.5) * 0.9);
+        const made = bodyFor(p.kind, x, y, w, h, (rand() - 0.5) * 0.9);
         Body.setVelocity(made.body, { x: 0, y: 2 + rand() * 2 });
         return { ...made, w, h, el };
       }).filter((p) => p !== null);
 
       // The buttons: the same family, dropped a little from where they are laid out onto the bed, where they lean as it lets them.
       const keys = btns.map((b, i) => {
-        const body = Bodies.rectangle(b.x + b.w / 2, b.y + b.h / 2 - 12, b.w, b.h, { ...soft, angle: (i ? 1 : -1) * 0.04, chamfer: { radius: b.h / 2 } });
+        const body = Bodies.rectangle(b.x + b.w / 2, b.y + b.h / 2 - 12, b.w, b.h, { ...SOFT, angle: (i ? 1 : -1) * 0.04, chamfer: { radius: b.h / 2 } });
         return { body, at: { x: b.x + b.w / 2, y: b.y + b.h / 2 }, el: buttons[i] };
       });
       Composite.add(engine.world, [...pieces.map((p) => p.body), ...keys.map((k) => k.body)]);
 
       const draw = () => {
-        for (const { body, off, w, h, el } of pieces) {
-          if (!el) continue;
-          const c = Math.cos(body.angle), s = Math.sin(body.angle);
-          const x = body.position.x + off.x * c - off.y * s, y = body.position.y + off.x * s + off.y * c;
-          el.style.width = `${w}px`; el.style.height = `${h}px`;
-          el.style.transform = `translate(${x - w / 2}px, ${y - h / 2}px) rotate(${body.angle}rad)`;
-        }
+        drawItems(pieces);
         for (const { body, at, el } of keys) el.style.transform = `translate(${body.position.x - at.x}px, ${body.position.y - at.y}px) rotate(${body.angle}rad)`;
         layer.dataset.ready = "";
       };
-      if (!animate) { for (let i = 0; i < 900; i++) Engine.update(engine, 1000 / 60); draw(); return; }
-      const t0 = performance.now();
-      const tick = () => {
-        if (!alive) return;
-        Engine.update(engine, 1000 / 60);
-        draw();
-        const done = [...pieces, ...keys].every(({ body }) => body.isSleeping) || performance.now() - t0 > 9000;
-        if (!done) frame = requestAnimationFrame(tick);
+      const time = clock(engine, draw);
+      // The buttons have come to rest by now. From here they stay put, and the pile answers the visitor.
+      let off = () => {};
+      const open = () => {
+        for (const k of keys) Body.setStatic(k.body, true);
+        off = answerTo({
+          layer, engine, items: pieces, wake: time.wake, size: u,
+          spare: SPARE.flatMap((x, i) => { const el = spares.current[i]; return el ? [{ el, kind: x.kind, w: x.w, h: x.h ?? x.w }] : []; }),
+          room: (x, y) => x > 0 && x < W && y > 0 && y < floor && !(x > demo.x - 20 && x < demo.x + demo.w + 20 && y > demo.y - 20 && y < demo.y + demo.h + 20),
+        });
       };
-      frame = requestAnimationFrame(tick);
+      let wait: ReturnType<typeof setTimeout> | undefined;
+      if (animate) { time.wake(); wait = setTimeout(open, 2200); }
+      else { for (let i = 0; i < 900; i++) Engine.update(engine, 1000 / 60); draw(); open(); }
+      undo = () => { clearTimeout(wait); time.stop(); off(); };
     };
 
-    const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
     // Once the demo has its size, the pile falls. A new width builds it again, settled at once.
-    const start = setTimeout(() => build(!calm), 350);
+    const start = setTimeout(() => build(true), 350);
     let last = section.getBoundingClientRect().width, wait: ReturnType<typeof setTimeout> | undefined;
     const ro = new ResizeObserver(() => {
       const width = section.getBoundingClientRect().width;
@@ -254,7 +237,7 @@ export function Shapes() {
     });
     ro.observe(section);
     return () => {
-      alive = false; clearTimeout(start); clearTimeout(wait); cancelAnimationFrame(frame); ro.disconnect();
+      clearTimeout(start); clearTimeout(wait); undo(); ro.disconnect();
       for (const b of buttons) b.style.transform = "";
     };
   }, []);
@@ -263,6 +246,9 @@ export function Shapes() {
     <div ref={scope} className="f-pile" aria-hidden data-front="shapes">
       {ALL.map((p, i) => (
         <div key={i} ref={(el) => { els.current[i] = el; }} className="f-piece" data-where={p.where}><Look p={p} /></div>
+      ))}
+      {SPARE.map((p, i) => (
+        <div key={i} ref={(el) => { spares.current[i] = el; }} className="f-piece" style={{ display: "none" }}><Look p={p} /></div>
       ))}
     </div>
   );

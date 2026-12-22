@@ -2,7 +2,7 @@
 // Read from the course's sessions, `places` (one row per slide and session; `done` once its lesson was finished) and the
 // trail (append-only, so its last row is the last thing they did). Shown on cards, the course page and search results.
 import { and, asc, inArray } from "drizzle-orm";
-import { visibleTo, type OwnerId } from "./account/owner";
+import { ownedBy, visibleTo, type OwnerId } from "./account/owner";
 import { db, nodes, places, sessions, slides, trail } from "./db";
 
 export interface CourseProgress {
@@ -93,4 +93,8 @@ export async function progressOfAll(courseIds: string[], who: OwnerId = null, wh
   return out;
 }
 
-export const progressOf = async (courseId: string, who: OwnerId = null): Promise<CourseProgress> => (await progressOfAll([courseId], who))[courseId] ?? NONE;
+export const progressOf = async (courseId: string, who: OwnerId = null, whose = visibleTo): Promise<CourseProgress> => (await progressOfAll([courseId], who, whose))[courseId] ?? NONE;
+
+/** Whose lessons count in a course. A library course is one course for everyone, so in it only their own do: a lesson without
+ *  an owner, from before accounts, would be every new visitor's to go on with. */
+export const whoseIn = (course: { catalog: string | null }) => (course.catalog ? ownedBy : visibleTo);

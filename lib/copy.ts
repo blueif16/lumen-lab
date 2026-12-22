@@ -127,16 +127,27 @@ export const copy = {
   front: {
     title: "Lumen Lab",
     him: {
-      label: "The instructor. Point at him and he'll show you round.",
-      hello: "Hi, I'm your instructor. Let me show you around.",
-      cursor: "Now I'm your cursor. Point at a button and I'll tell you what it does.",
-      /** What he says at each stop of the round, and when the pointer arrives on that thing later. */
+      label: "The instructor. Click to send him back here, or to have him as your cursor again.",
+      hello: "Hi, I'm your instructor, and I'm your cursor now. Point at something and I'll tell you what it does.",
+      /** On a touch screen, where there's no mouse to be. */
+      touch: "Hi, I'm your instructor. Tap the green button and I'll take you through a whole lesson.",
+      /** What he says when they point at a thing. */
       help: {
-        demo: "This is me teaching a real slide. Click it and press → for my next step.",
+        logo: "This is my place. Click it if you'd like your own arrow back.",
         tutorial: "This opens it full screen, and I'll walk you through a whole lesson, one step at a time.",
         video: "Or watch the demo video first.",
         videoSoon: "The demo video is coming soon. The tutorial works now.",
+        tabs: "Each tab is one way to work with me. Click one to see it.",
       },
+      /** Where he leads them when they don't point at anything for a while, one after another, each only once. */
+      hints: {
+        demo: "That's a real lesson over there. Go in and press Start, and I'll teach you the first slide.",
+        tutorial: "The green button takes you through the whole lesson.",
+        more: "There's more further down. Scroll, and I'll come with you.",
+        tabs: "Try one of these tabs. Each one shows something we can do together.",
+      },
+      /** The first time they roll a shape. */
+      space: "You can push these around. Click an empty spot and another one falls.",
     },
     tutorial: "Enter the tutorial",
     video: "Watch the demo video",
@@ -259,7 +270,7 @@ export const copy = {
   },
   /** One course: its slides or its course map, and how far the student is (docs/design/explore.md, "The course page"). */
   course: {
-    back: "My courses",
+    back: "All courses",
     slidesLine: (n: number) => (n === 1 ? "1 slide" : `${n} slides`),
     finished: (done: number, total: number) => (done === 0 ? "You haven't finished a slide yet." : done === total ? "You've finished every slide." : `You've finished ${done} of ${total} slides.`),
     keepStudying: "Keep studying",
@@ -448,7 +459,7 @@ export const copy = {
     exploreAll: "Explore all courses",
     fromCatalog: "From the course library",
   },
-  /** /courses: the name, one big box for their own slides, and our own courses under it (docs/design/courses.md). */
+  /** /courses: the name, one big box for their own slides, our own courses, and theirs (docs/design/courses.md). */
   courses: {
     title: "Courses",
     heading: "Learn from your own slides",
@@ -458,8 +469,11 @@ export const copy = {
     paste: "Paste what you want to learn",
     nameLater: "Name it, or we'll pick a name",
     ours: "Or start with one of our courses",
-    start: "Start",
-    keepGoing: "Keep going",
+    yours: "Your courses",
+    /** In their place, before there are any. */
+    yoursEmpty: "The courses you make from your own slides will be here.",
+    open: "Open",
+    openFailed: "The course didn't open. Try again.",
     preparing: "Getting it ready",
   },
   importer: {
@@ -581,6 +595,7 @@ export const copy = {
     newSlides: "Your course has new slides.",
     refresh: "Refresh course",
     backToCourses: "All courses",
+    backToCourse: "Back to the course page",
     loadFailed: "This study session couldn't be opened.",
   },
   /** What an icon stands for. */

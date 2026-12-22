@@ -1,10 +1,12 @@
 "use client";
 // One course, outside the lesson: what it is, how far the student is, and its parts. Imported slides show as a gallery of
-// pictures; a course made from a course map shows as its roadmap of units (docs/design/explore.md, "The course page").
+// pictures; a course made from a course map shows as its roadmap of units (docs/design/explore.md, "The course page"). It
+// looks like the front page and /courses: the name on top, then a field in the course's colour (docs/design/courses.md).
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState, type DragEvent } from "react";
-import { Star } from "@/components/site/Marks";
+import { Name } from "@/components/front/Name";
+import { Mascot } from "@/components/guide/Mascot";
 import { EntryArt } from "@/components/site/EntryArt";
 import { SlideStill } from "@/components/site/Pictures";
 import { Constellation, Fan, Line } from "./Figures";
@@ -23,7 +25,7 @@ const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).jo
 type SlideItem = CourseDetail["slides"][number];
 const settled = (s: SlideItem) => s.status === "ready" || s.status === "failed";
 
-export function CourseView({ initial, progress, subject, catalog = null }: { initial: CourseDetail; progress: CourseProgress; subject: Subject | null; catalog?: string | null }) {
+export function CourseView({ initial, progress, subject, catalog = null, fill }: { initial: CourseDetail; progress: CourseProgress; subject: Subject | null; catalog?: string | null; fill: string }) {
   const router = useRouter();
   const [detail, setDetail] = useState(initial);
   const [map, setMap] = useState<CourseMap | null | undefined>(undefined);
@@ -65,74 +67,76 @@ export function CourseView({ initial, progress, subject, catalog = null }: { ini
   const titleOf = new Map(slides.map((s) => [s.id, s.title]));
 
   return (
-    <div>
-      <header className="paper-ground grain relative overflow-hidden">
-        <div className="relative mx-auto grid max-w-[90rem] lg:min-h-[min(40rem,78svh)] items-center gap-10 px-5 pt-28 pb-16 sm:px-10 lg:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)]">
-          <div className="out-rise" style={{ animationDuration: "900ms" }}>
-            <Link href="/courses" className="corner-link text-[15px] text-navy/80">{words.back}</Link>
-            <h1 className="mt-6 font-display text-[clamp(2.6rem,5.4vw,4.8rem)] leading-[1.02] tracking-[-0.01em] text-balance [overflow-wrap:anywhere]">{course.title}</h1>
-            <p className="mt-5 max-w-xl font-display text-[21px] leading-snug text-navy/80">
-              {isMap ? (map.status === "planning" ? map.progress?.note ?? words.planning : map.status === "failed" ? map.error ?? words.planFailed : words.planned(map.units.length, map.sources.length)) : slides.length ? words.finished(progress.done.length, slides.length) : ""}
-            </p>
-            {!isMap && slides.length > 0 && <Line items={slides.map((s) => ({ key: s.id, state: done.has(s.id) ? "done" : progress.started.includes(s.id) ? "started" : "todo", here: progress.at?.slideId === s.id }))} />}
-            {isMap && map.units.length > 0 && <Line items={map.units.map((u) => ({ key: String(u.n), state: u.status === "ready" ? "done" : u.status === "making" ? "making" : "todo", here: false }))} />}
-            {!isMap && map !== undefined && slides.length > 0 && (
-              <div className="mt-9 flex flex-wrap items-center gap-x-7 gap-y-3">
-                <button type="button" disabled={!ready || start === "starting"} onClick={() => study()}
-                  className="leaf h-[3.25rem] cursor-pointer rounded-full px-7 text-[16px] font-semibold text-navy disabled:cursor-default disabled:opacity-50">
-                  {start === "starting" ? words.starting : lastSession ? words.keepStudying : words.start}
-                </button>
-                {lastSession && ready && <button type="button" onClick={() => study(true)} className="corner-link cursor-pointer text-[15px]">{words.startNew}</button>}
-                {!ready && <p className="text-[15px] text-navy/70">{words.notReady}</p>}
-                {start === "failed" && <p role="alert" className="w-full text-[15px] text-byrne-red-ink">{words.startFailed}</p>}
-              </div>
-            )}
-          </div>
-          <div className="relative hidden h-full min-h-[22rem] lg:block" data-alive>
-            {!isMap && slides.length > 0 ? <Fan slides={slides.slice(0, 3)} />
-              : isMap && map.units.length > 0 ? <Constellation units={map.units} seed={course.id} />
-              : <EntryArt slug={catalog} subject={subject} className="absolute inset-0 h-full w-full" />}
-          </div>
+    <main className="c-page">
+      <Name />
+      <header className="c-head" style={{ background: fill }}>
+        <div className="min-w-0">
+          <Link href="/courses" className="c-back">
+            <svg aria-hidden viewBox="0 0 20 20" width="18" height="18"><path d="M16 10H4.5M9.5 4.5 4 10l5.5 5.5" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" /></svg>
+            {words.back}
+          </Link>
+          <h1 className="c-title">{course.title}</h1>
+          <p className="c-lede">
+            {isMap ? (map.status === "planning" ? map.progress?.note ?? words.planning : map.status === "failed" ? map.error ?? words.planFailed : words.planned(map.units.length, map.sources.length)) : slides.length ? words.finished(progress.done.length, slides.length) : ""}
+          </p>
+          {!isMap && slides.length > 0 && <Line items={slides.map((s) => ({ key: s.id, state: done.has(s.id) ? "done" : progress.started.includes(s.id) ? "started" : "todo", here: progress.at?.slideId === s.id }))} />}
+          {isMap && map.units.length > 0 && <Line items={map.units.map((u) => ({ key: String(u.n), state: u.status === "ready" ? "done" : u.status === "making" ? "making" : "todo", here: false }))} />}
+          {!isMap && map !== undefined && slides.length > 0 && (
+            <div className="c-start">
+              <button type="button" disabled={!ready || start === "starting"} onClick={() => study()} className="c-go c-go-big">
+                {start === "starting" ? words.starting : lastSession ? words.keepStudying : words.start}
+              </button>
+              {lastSession && ready && <button type="button" onClick={() => study(true)} className="c-quiet">{words.startNew}</button>}
+              {!ready && <p className="c-note">{words.notReady}</p>}
+              {start === "failed" && <p role="alert" className="c-note w-full">{words.startFailed}</p>}
+            </div>
+          )}
+        </div>
+        <div className="relative hidden h-full min-h-[21rem] lg:block" data-alive>
+          {!isMap && slides.length > 0 ? <Fan slides={slides.slice(0, 3)} />
+            : isMap && map.units.length > 0 ? <Constellation units={map.units} seed={course.id} />
+            : <EntryArt slug={catalog} subject={subject} className="absolute inset-0 h-full w-full" />}
         </div>
       </header>
 
-      <main className="mx-auto max-w-[90rem] px-5 pt-16 pb-24 sm:px-10">
+      <div className="c-below">
         {map === undefined ? null : isMap
           ? <Roadmap map={map} titleOf={titleOf} done={done} onStudy={() => study()} onChanged={() => { void loadMap(); void refresh(); }} starting={start === "starting"} />
-          : <Gallery detail={detail} progress={progress} onAdded={refresh} />}
-      </main>
-    </div>
+          // One of our own courses is everyone's, so nobody adds slides to it (lib/ingest/courses.ts, canAddSlides).
+          : <Gallery detail={detail} progress={progress} onAdded={catalog ? null : refresh} />}
+      </div>
+    </main>
   );
 }
 
 const STATUS_LINE = { pending: "w-0", extracting: "w-1/3", digesting: "w-3/4", ready: "w-full", failed: "w-0" } as const;
 
 /** Imported slides: every slide as a picture, in order, with what's finished and where they stopped. */
-function Gallery({ detail, progress, onAdded }: { detail: CourseDetail; progress: CourseProgress; onAdded: () => Promise<void> }) {
+function Gallery({ detail, progress, onAdded }: { detail: CourseDetail; progress: CourseProgress; onAdded: (() => Promise<void>) | null }) {
   const { slides } = detail;
   const done = new Set(progress.done);
   return (
     <section aria-labelledby="slides-h">
-      {slides.length > 0 && <h2 id="slides-h" className="font-display text-[34px] leading-tight">{words.theSlides}</h2>}
-      <ol className={cx("mt-8 grid gap-x-6 gap-y-9", slides.length ? "grid-cols-[repeat(auto-fill,minmax(min(100%,17rem),1fr))]" : "max-w-2xl")}>
+      {slides.length > 0 && <h2 id="slides-h" className="c-ours">{words.theSlides}</h2>}
+      <ol className={cx("mt-8 grid gap-x-6 gap-y-9", slides.length ? "grid-cols-[repeat(auto-fill,minmax(min(100%,17rem),1fr))]" : "mx-auto max-w-2xl")}>
         {slides.map((s, i) => {
           const here = progress.at?.slideId === s.id;
           return (
             <li key={s.id} className="out-rise" style={{ animationDelay: `${Math.min(i, 12) * 45}ms`, animationDuration: "700ms" }}>
               <div className={cx("relative transition-transform duration-500 hover:-translate-y-1", s.status === "failed" && "opacity-60")}>
                 <SlideStill id={s.status === "ready" ? s.id : null} title={s.title || copy.home.status[s.status]} done={done.has(s.id)} here={here}
-                  className={cx("shadow-[0_18px_40px_rgb(21_24_58/0.16)]", s.status !== "ready" && "!bg-paper-raised/80")} />
-                {s.status !== "ready" && s.status !== "failed" && <span aria-hidden className={cx("absolute bottom-0 left-0 h-[3px] rounded-full bg-byrne-blue transition-[width] duration-700", STATUS_LINE[s.status])} />}
+                  className={cx("!rounded-[20px] shadow-[0_18px_40px_-14px_rgb(21_24_58/0.26)]", s.status !== "ready" && "!bg-paper-raised/80")} />
+                {s.status !== "ready" && s.status !== "failed" && <span aria-hidden className={cx("absolute bottom-0 left-0 h-[3px] rounded-full bg-navy transition-[width] duration-700", STATUS_LINE[s.status])} />}
               </div>
-              <p className="mt-3 flex items-baseline gap-3 text-[15px]">
-                <span className="font-display text-[17px] text-byrne-blue italic">{s.order}</span>
-                <span className="min-w-0 flex-1 truncate text-navy/85">{s.status === "ready" ? s.title : copy.home.status[s.status]}</span>
-                {here && <span className="shrink-0 text-[13px] text-byrne-blue">{words.stoppedHere}</span>}
+              <p className="mt-3 flex items-baseline gap-2.5 px-1 text-[16px]">
+                <span className="text-navy-soft tabular-nums">{s.order}</span>
+                <span className="min-w-0 flex-1 truncate">{s.status === "ready" ? s.title : copy.home.status[s.status]}</span>
+                {here && <span className="shrink-0 text-[14.5px] text-navy-soft">{words.stoppedHere}</span>}
               </p>
             </li>
           );
         })}
-        <li><AddSlides courseId={detail.course.id} big={!slides.length} onAdded={onAdded} /></li>
+        {onAdded && <li><AddSlides courseId={detail.course.id} big={!slides.length} onAdded={onAdded} /></li>}
       </ol>
     </section>
   );
@@ -161,8 +165,8 @@ function AddSlides({ courseId, big, onAdded }: { courseId: string; big: boolean;
       <label onDragEnter={(e) => { if (has(e)) { e.preventDefault(); depth.current++; setOver(true); } }} onDragOver={(e) => { if (has(e)) e.preventDefault(); }}
         onDragLeave={(e) => { if (has(e) && --depth.current <= 0) { depth.current = 0; setOver(false); } }}
         onDrop={(e) => { if (!has(e)) return; e.preventDefault(); depth.current = 0; setOver(false); void add([...e.dataTransfer.files]); }}
-        className={cx("flex aspect-video cursor-pointer flex-col justify-center gap-2 rounded-[8px] border-[1.5px] border-dashed p-6 transition-colors duration-300 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-byrne-blue",
-          over ? "border-byrne-blue bg-byrne-yellow/15" : "border-navy/25 hover:border-byrne-blue/70", big && "p-10")}>
+        className={cx("flex aspect-video cursor-pointer flex-col justify-center gap-2 rounded-[20px] border-2 border-dashed p-6 transition-colors duration-300 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-navy",
+          over ? "border-navy bg-[var(--color-you)]" : "border-navy/30 hover:border-navy/70", big && "p-10")}>
         <span className={cx("font-display", big ? "text-[30px]" : "text-[22px]")}>{state.busy ? words.uploading : words.addSlides}</span>
         <span className="text-[14px] leading-snug text-navy/65">{words.dropHint}</span>
         <input type="file" multiple accept=".pptx,.html,.htm" disabled={state.busy} className="sr-only"
@@ -236,7 +240,7 @@ function UnitRow({ unit, index, map, now, titleOf, done, onStudy, onChanged, sta
     <li className="out-rise relative pb-16 pl-14" style={delay}>
       <span aria-hidden className={cx("absolute top-0.5 left-0 grid size-8 place-items-center rounded-full",
         unit.status === "ready" ? "bg-byrne-yellow text-navy" : unit.status === "making" ? "border border-byrne-blue bg-paper text-byrne-blue" : unit.status === "failed" ? "border border-byrne-red bg-paper text-byrne-red-ink" : "border border-navy/25 bg-paper text-navy/65")}>
-        {unit.status === "making" ? <Star size={15} className="animate-spin [animation-duration:3s]" /> : unit.status === "ready" ? <Star size={15} /> : locked ? <Lock /> : <span className="text-[13px]">{unit.n}</span>}
+        {unit.status === "making" ? <Mascot face="thinking" size={22} /> : unit.status === "ready" ? <Tick /> : locked ? <Lock /> : <span className="text-[13px]">{unit.n}</span>}
       </span>
       <p className={cx("text-[14px]", unit.status === "ready" ? "text-byrne-blue" : "text-navy/65")}>
         {words.unit(unit.n)}
@@ -278,11 +282,11 @@ function UnitRow({ unit, index, map, now, titleOf, done, onStudy, onChanged, sta
         )}
         {unit.status === "ready" && (
           <>
-            <button type="button" onClick={onStudy} disabled={starting} className="leaf h-12 cursor-pointer rounded-full px-6 text-[15.5px] font-semibold text-navy disabled:opacity-60">{starting ? words.starting : words.study(unit.n)}</button>
+            <button type="button" onClick={onStudy} disabled={starting} className="c-go">{starting ? words.starting : words.study(unit.n)}</button>
             {unit.slideIds.length > 0 && <span className="text-navy/65">{words.unitDone(made, unit.slideIds.length)}</span>}
           </>
         )}
-        {canMake && <button type="button" onClick={make} disabled={busy === "working"} className="leaf h-12 cursor-pointer rounded-full px-6 text-[15.5px] font-semibold text-navy disabled:opacity-60">{busy === "working" ? words.makingNow : words.make(unit.n)}</button>}
+        {canMake && <button type="button" onClick={make} disabled={busy === "working"} className="c-go">{busy === "working" ? words.makingNow : words.make(unit.n)}</button>}
         {locked && <span className="flex items-center gap-2 text-navy/65">{unit.opensAt ? words.opens(whenText(unit.opensAt, now)) : words.after(unit.n - 1)}</span>}
         {unit.status === "failed" && (
           <>
@@ -294,6 +298,10 @@ function UnitRow({ unit, index, map, now, titleOf, done, onStudy, onChanged, sta
       </div>
     </li>
   );
+}
+
+function Tick() {
+  return <svg viewBox="0 0 16 16" width="15" height="15" aria-hidden><path d="M3 8.5 6.5 12 13 4.5" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" /></svg>;
 }
 
 function Lock() {

@@ -1,5 +1,5 @@
 "use client";
-// The rail across the top, on the canvas: the way back to all courses, which course this is, where in it the student is,
+// The rail across the top, on the canvas: the way back to the course's own page, which course this is, where in it the student is,
 // and how far along. What can be done is in the dock at the bottom.
 import Link from "next/link";
 import { Breadcrumbs } from "@/components/tree/Breadcrumbs";
@@ -9,12 +9,12 @@ import type { TreeNode } from "@/lib/types";
 import { Progress } from "./Progress";
 import { Icon } from "./ui";
 
-interface Props { course: string; nodes: TreeNode[]; currentId: string; onJump: (nodeId: string) => void }
+interface Props { course: string; courseId: string; nodes: TreeNode[]; currentId: string; onJump: (nodeId: string) => void }
 
-export function Rail({ course, nodes, currentId, onJump }: Props) {
+export function Rail({ course, courseId, nodes, currentId, onJump }: Props) {
   return (
     <header data-rail className="relative z-20 flex h-12 shrink-0 items-center gap-3 pl-3.5 pr-4 pt-1">
-      <Link href="/courses" aria-label={copy.deck.backToCourses} title={copy.deck.backToCourses}
+      <Link href={`/courses/${courseId}`} aria-label={copy.deck.backToCourse} title={copy.deck.backToCourse}
         className="key grid size-8 shrink-0 place-items-center rounded-[9px] bg-card text-ink hover:bg-soft">
         <Icon name="courses" size={16} />
       </Link>

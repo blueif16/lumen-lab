@@ -4,6 +4,7 @@ import type { Metadata } from "next";
 import { Choices } from "@/components/front/Choices";
 import { front } from "@/components/front/font";
 import { FrontTop } from "@/components/front/FrontTop";
+import { HimCursor } from "@/components/front/HimCursor";
 import { Rest } from "@/components/front/Rest";
 import { Shapes } from "@/components/front/Shapes";
 import { LiveFrame } from "@/components/site/LiveFrame";
@@ -26,7 +27,7 @@ export default function Front() {
   return (
     <Shell at={null} corners={false} footer={false} className={`front ${front.variable}`}>
       <main>
-        <FrontTop video={video !== null}>
+        <FrontTop>
           <section className="f-first px-5 sm:px-10 lg:px-14">
             {/* Shapes that fall and come to rest beside the demo, on the floor of the first view. */}
             <Shapes />
@@ -39,6 +40,7 @@ export default function Front() {
         </FrontTop>
         <Rest />
       </main>
+      <HimCursor video={video !== null} />
     </Shell>
   );
 }

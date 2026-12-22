@@ -1,10 +1,16 @@
-/* /courses, in the front page's look (docs/design/courses.md): warm paper, big rounded fields of one flat colour, navy for the
+/* /courses and a course's own page, in the front page's look (docs/design/courses.md): warm paper, big rounded fields of one flat colour, navy for the
    one thing to press. Scoped to .front, whose type and shape corners are in front.css. */
 
 .front .c-page {
   width: min(100%, 76rem); margin-inline: auto; padding: clamp(1.5rem, 3.5vh, 2.5rem) clamp(1rem, 3vw, 2rem) 5rem;
   font-family: var(--font-front), var(--font-sans); color: var(--color-navy);
+  /* What the course page shares with the older pages is set in this type too. */
+  --font-display: var(--font-front), var(--font-sans);
 }
+/* Where there can be shapes at the sides (SidePiles.tsx), the page always leaves them room. They stay with the window. */
+@media (width >= 75rem) { .front .c-page { width: min(100% - 9rem, 76rem); } }
+.front .c-sides { position: fixed; inset: 0; z-index: -1; overflow: hidden; pointer-events: none; }
+@media (width < 75rem) { .front .c-sides { display: none; } }
 .front .c-name { display: flex; align-items: center; justify-content: center; gap: 10px; width: fit-content; margin-inline: auto; border-radius: 16px; }
 .front .c-name .f-name { font-size: clamp(2.1rem, 3.6vw, 3rem); }
 
@@ -83,6 +89,8 @@
 
 .front .c-ours { margin-top: clamp(2.5rem, 6vh, 4rem); text-align: center; font-size: clamp(1.6rem, 2.6vw, 2.2rem); line-height: 1.1; letter-spacing: -0.025em; font-weight: 500; font-variation-settings: "ROND" 40, "opsz" 144; }
 .front .c-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 21rem), 1fr)); gap: clamp(1rem, 2vw, 1.75rem); margin-top: 1.75rem; }
+/* One course alone keeps the size it has beside another. */
+@media (width >= 48rem) { .front .c-cards:has(> :only-child) { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .front .c-card { display: block; width: 100%; height: 100%; padding: clamp(0.9rem, 1.5vw, 1.4rem); border-radius: clamp(28px, 3vw, 42px); text-align: left; cursor: pointer; }
 .front .c-card:focus-visible { outline: 3px solid var(--color-navy); outline-offset: 4px; }
 .front .c-cover { border-radius: clamp(16px, 1.8vw, 26px); transition: transform 500ms var(--ease); }
@@ -90,3 +98,29 @@
 .front .c-card-foot { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 1.2rem 0.4rem 0.3rem; }
 .front .c-card-title { display: block; font-size: clamp(1.35rem, 2vw, 1.75rem); line-height: 1.1; letter-spacing: -0.02em; font-weight: 600; }
 .front .c-card-note { display: block; margin-top: 5px; font-size: 1.02rem; }
+/* The place of their own courses, before there are any. */
+.front .c-slot {
+  display: grid; place-items: center; min-height: 13rem; padding: 2rem; border: 2.5px dashed color-mix(in srgb, var(--color-navy) 24%, transparent); border-radius: clamp(28px, 3vw, 42px);
+  text-align: center; text-wrap: balance; font-size: 1.15rem; line-height: 1.45; color: var(--color-navy-soft);
+}
+.front .c-slot[aria-hidden] { border-color: color-mix(in srgb, var(--color-navy) 12%, transparent); }
+@media (width < 48rem) { .front .c-slot[aria-hidden] { display: none; } }
+
+/* ---------- a course's own page ---------- */
+
+.front .c-head {
+  --line: var(--color-navy);
+  display: grid; align-items: center; gap: 2.5rem; margin-top: clamp(1.25rem, 3vh, 2rem); padding: clamp(1.6rem, 3.6vw, 3.4rem);
+  border-radius: clamp(32px, 4vw, 52px);
+}
+@media (width >= 64rem) { .front .c-head { grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); min-height: min(30rem, 56svh); } }
+.front .c-head .c-title { max-width: none; margin-top: 1.4rem; font-size: clamp(2.3rem, 4.2vw, 3.8rem); line-height: 1.04; overflow-wrap: anywhere; }
+.front .c-lede { margin-top: 1rem; max-width: 34rem; font-size: clamp(1.08rem, 1.5vw, 1.25rem); line-height: 1.45; }
+.front .c-back { display: inline-flex; align-items: center; gap: 8px; margin-left: -4px; padding: 4px; border-radius: 10px; font-size: 1.05rem; font-weight: 500; }
+.front .c-back > svg { transition: translate 300ms var(--ease); }
+.front .c-back:hover > svg { translate: -4px 0; }
+.front .c-start { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem 1rem; margin-top: 2.2rem; }
+.front .c-start .c-quiet { margin-top: 0; }
+.front .c-note { font-size: 1.02rem; }
+.front .c-below { padding-bottom: 2rem; }
+.front .c-below > div { margin-top: clamp(2.5rem, 6vh, 4rem); }

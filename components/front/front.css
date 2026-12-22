@@ -19,9 +19,13 @@
   font-variation-settings: "ROND" 40, "opsz" 144;
   color: var(--color-navy);
 }
-.front .f-logo { position: relative; flex: none; width: 0.86em; height: 0.86em; }
-/* His place as the logo. He sits on it at the start; when he's out, a dotted outline keeps it. */
-.front .f-logo[data-away] { border: 2px dashed color-mix(in srgb, var(--color-companion) 70%, transparent); border-radius: 50% 50% 50% 8% / 50% 50% 50% 8%; transform: scaleX(-1); }
+.front .f-logo { position: relative; flex: none; width: 0.86em; height: 0.86em; padding: 0; border: 0; background: none; cursor: pointer; }
+.front .f-logo > svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+/* His place as the logo. He sits on it at the start; when he's out, a dotted outline of his own shape keeps it. */
+.front .f-place { overflow: visible; opacity: 0; transition: opacity 250ms ease; }
+.front .f-place path { fill: color-mix(in srgb, var(--color-companion) 10%, transparent); stroke: var(--color-companion); stroke-width: 2.4; stroke-dasharray: 0.1 5.4; stroke-linecap: round; stroke-linejoin: round; }
+.front:is([data-him="out"], [data-him="in"], [data-him="away"]) .f-place { opacity: 1; }
+.front:is([data-him="out"], [data-him="in"], [data-him="away"]) .f-logo > svg:not(.f-place) { visibility: hidden; }
 
 /* ---------- the demo, in a soft glow of our colours ---------- */
 
@@ -38,32 +42,44 @@
 
 /* ---------- him ---------- */
 
-.front .f-layer { position: absolute; inset: 0; pointer-events: none; z-index: 30; }
-.front .f-him {
-  position: absolute; left: 0; top: 0;
-  pointer-events: auto; cursor: pointer;
-  transition: transform 1100ms var(--ease);
-  background: none; border: 0; padding: 0;
+/* Over the whole page, not only the first screen: he goes wherever the mouse goes. The light lies under everything. */
+.front { isolation: isolate; }
+.front .f-layer { position: static; }
+.front .f-him, .front .f-bubble, .front .f-light, .front .f-way, .front .f-bit { position: fixed; pointer-events: none; }
+.front .f-him { left: 0; top: 0; z-index: 60; will-change: transform; visibility: hidden; }
+.front[data-him="out"] .f-him { visibility: visible; }
+/* He takes the arrow's place: the computer's own is hidden while his tip is on it, except in the video's window. */
+.front[data-cursor], .front[data-cursor] *:not(dialog, dialog *) { cursor: none !important; }
+
+/* A soft light in his colours on the empty paper around him. */
+.front .f-light {
+  left: -24rem; top: -24rem; width: 48rem; height: 48rem; z-index: -1; opacity: 0; transition: opacity 600ms ease;
+  background: radial-gradient(closest-side, color-mix(in oklab, var(--color-companion) 42%, transparent), color-mix(in oklab, var(--color-answer) 22%, transparent) 45%, transparent);
 }
-/* As their cursor he's quicker, and he never takes a click from the page. While he shows them round, clicks go through too. */
-.front [data-phase="cursor"] .f-him { pointer-events: none; transition: transform 320ms var(--ease), opacity 250ms ease; }
-.front [data-phase="guide"] .f-him, .front [data-phase="hello"] .f-him { pointer-events: none; }
-/* In the demo there's a him already: this one goes in and only that one shows. */
-.front [data-inside] .f-him { opacity: 0; }
-.front .f-him:focus-visible { outline: 2px solid var(--color-byrne-blue); outline-offset: 4px; border-radius: 12px; }
+.front[data-him="out"] .f-light { opacity: 1; }
+
+/* The way he shows: dots that run from his tip to the thing, and a ring on it. */
+.front .f-way { inset: 0; width: 100%; height: 100%; z-index: 55; opacity: 0; transition: opacity 300ms ease; }
+.front [data-hint] .f-way { opacity: 1; }
+.front .f-way path { fill: none; stroke: var(--color-navy); stroke-width: 7; stroke-linecap: round; stroke-dasharray: 0.1 18; animation: f-way 700ms linear infinite; }
+.front .f-way circle { fill: color-mix(in srgb, var(--color-you) 55%, transparent); stroke: var(--color-navy); stroke-width: 4; transform-box: fill-box; transform-origin: center; animation: f-goal 900ms ease-in-out infinite alternate; }
+@keyframes f-way { to { stroke-dashoffset: -18.1; } }
+@keyframes f-goal { from { transform: scale(0.85); } to { transform: scale(1.3); } }
+.front .f-bit { z-index: 50; }
+
+/* The loose shapes step aside from him, and come back slowly. */
+.front .r-shy { display: block; width: 100%; height: 100%; transition: translate 700ms var(--ease), rotate 700ms var(--ease); }
 
 .front .f-bubble {
-  position: absolute; left: 0; top: 0;
-  width: min(21rem, calc(100vw - 2rem));
-  pointer-events: none;
+  left: 0; top: 0; z-index: 58;
+  width: max-content; max-width: min(20rem, calc(100vw - 2rem));
   border-radius: 22px;
   background: var(--color-paper-raised);
-  box-shadow: 0 1px 0 rgb(21 24 58 / 0.06), 0 14px 40px -12px rgb(21 24 58 / 0.22);
-  padding: 14px 18px;
-  font-size: 17px; line-height: 1.45; color: var(--color-navy);
-  transition: transform 1100ms var(--ease), opacity 300ms ease;
+  box-shadow: 0 1px 0 rgb(21 24 58 / 0.06), 0 14px 40px -12px rgb(21 24 58 / 0.28);
+  padding: 13px 18px; font-family: var(--font-front), var(--font-sans);
+  font-size: 17px; line-height: 1.42; color: var(--color-navy);
+  transition: opacity 250ms ease;
 }
-.front [data-phase="cursor"] .f-bubble { transition: transform 380ms var(--ease), opacity 300ms ease; }
 .front .f-bubble[data-hidden] { opacity: 0; }
 .front .f-word { display: inline-block; animation: f-word 420ms var(--ease) both; white-space: pre; }
 @keyframes f-word { from { opacity: 0; transform: translateY(5px); } }

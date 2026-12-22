@@ -1,7 +1,7 @@
 // Study sessions: the branch tree in the database, and the session path (P2) that goes into prompts.
 import { copy } from "./copy";
 import { and, asc, desc, eq, isNull, lt, or, sql } from "drizzle-orm";
-import { canSee, visibleTo, type OwnerId } from "./account/owner";
+import { canSee, type OwnerId } from "./account/owner";
 import { shelve } from "./account/shelf";
 import { currentLessons, placesIn } from "./agents/lesson-store";
 import { answers, courses, db, events, first, lessons, nodes, sessions, slides, type Executor, type Tx } from "./db";
@@ -13,6 +13,7 @@ import { warmRun } from "./sessions-flow";
 import { getPack, latestPack } from "./ingest/pack";
 import { childLabel } from "./labels";
 import { getPrefs, learningOf } from "./prefs";
+import { whoseIn } from "./progress";
 import { buildSystem } from "./prompts/build";
 import type { Answer, ApiError, SavedAsk, SessionView, TemplateName, TreeNode } from "./types";
 
@@ -334,8 +335,10 @@ export async function refreshSession(id: string): Promise<SessionView> {
 
 /** `who`'s study sessions in this course, newest first. */
 export async function listSessions(courseId: string, who: OwnerId = null) {
+  const course = await first(db.select({ catalog: courses.catalog }).from(courses).where(eq(courses.id, courseId)).limit(1));
+  if (!course) return [];
   return db.select({ id: sessions.id, createdAt: sessions.createdAt }).from(sessions)
-    .where(and(eq(sessions.courseId, courseId), visibleTo(sessions.ownerId, who))).orderBy(desc(sessions.createdAt), desc(sessions.seq));
+    .where(and(eq(sessions.courseId, courseId), whoseIn(course)(sessions.ownerId, who))).orderBy(desc(sessions.createdAt), desc(sessions.seq));
 }
 
 async function savedAsks(sessionId: string): Promise<SavedAsk[]> {

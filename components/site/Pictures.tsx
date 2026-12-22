@@ -4,7 +4,7 @@
 // movements", "covers that come alive on hover").
 import { useCallback, useState, type ReactNode } from "react";
 import type { Subject } from "@/lib/catalog";
-import { Star } from "./Marks";
+import { Mascot } from "@/components/guide/Mascot";
 
 const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(" ");
 
@@ -38,7 +38,7 @@ export function SlideStill({ id, title, n, className, done = false, here = false
           className={cx("absolute inset-0 h-full w-full object-cover transition-opacity duration-500", state === "shown" ? "opacity-100" : "opacity-0")} />
       )}
       {done && <span aria-hidden className="absolute right-2 bottom-2 grid size-6 place-items-center rounded-full bg-byrne-yellow text-navy shadow-[0_2px_8px_rgb(21_24_58/0.15)]"><Tick /></span>}
-      {here && <span aria-hidden className="absolute top-2 left-2 text-byrne-red drop-shadow-[0_1px_3px_rgb(21_24_58/0.3)]"><Star size={20} /></span>}
+      {here && <span aria-hidden className="absolute top-3 left-3"><Mascot face="pleased" size={40} /></span>}
     </span>
   );
 }

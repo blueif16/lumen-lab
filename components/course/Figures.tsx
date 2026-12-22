@@ -1,6 +1,6 @@
 // Pictures of a course that the course page and the course cards share: its progress as a line, its first slides as a
 // fan, and a course map as a constellation of its units.
-import { Star } from "@/components/site/Marks";
+import { Mascot } from "@/components/guide/Mascot";
 import { SlideStill } from "@/components/site/Pictures";
 import type { Unit } from "@/lib/roadmap/types";
 import type { CourseDetail } from "@/lib/types";
@@ -8,16 +8,17 @@ import type { CourseDetail } from "@/lib/types";
 const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(" ");
 type SlideItem = CourseDetail["slides"][number];
 
-/** The thin line of the course: one segment per slide (or unit), blue when done, a red star where they stopped. */
+/** The thin line of the course: one segment per slide (or unit), filled when done, with him pointing at where they
+ *  stopped. Its colour is --line, for a line on a coloured field. */
 export function Line({ items, className = "mt-7 max-w-xl" }: { items: { key: string; state: "done" | "started" | "making" | "todo"; here: boolean }[]; className?: string }) {
   return (
     <ol aria-hidden className={cx("flex items-center gap-[3px]", className)}>
       {items.map((it, i) => (
         <li key={it.key} className="relative h-6 min-w-[4px] flex-1">
           <span className={cx("absolute inset-x-0 top-1/2 h-[3px] -translate-y-1/2 rounded-full origin-left",
-            it.state === "done" ? "bg-byrne-blue" : it.state === "started" ? "bg-byrne-blue/40" : it.state === "making" ? "line-making bg-byrne-blue/25" : "bg-navy/15")}
+            it.state === "done" ? "bg-[var(--line,var(--color-byrne-blue))]" : it.state === "started" ? "bg-[color-mix(in_srgb,var(--line,var(--color-byrne-blue))_45%,transparent)]" : it.state === "making" ? "line-making bg-byrne-blue/25" : "bg-navy/15")}
             style={{ animation: `out-grow 700ms ${i * 40}ms cubic-bezier(0.2,0.7,0.1,1) both` }} />
-          {it.here && <span className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 text-byrne-red"><Star size={18} /></span>}
+          {it.here && <span className="absolute top-1/2 left-1/2 z-10 -translate-x-[2px]"><Mascot face="pleased" size={24} /></span>}
         </li>
       ))}
     </ol>
@@ -39,7 +40,7 @@ export function Fan({ slides, className }: { slides: Pick<SlideItem, "id" | "tit
   );
 }
 
-/** A course map drawn as a constellation: a star for each unit, bright once made, faint until it opens. */
+/** A course map drawn as its units along a dotted way: a circle for each, bright once made, faint until it opens. */
 export function Constellation({ units, seed = "" }: { units: Unit[]; seed?: string }) {
   const n = units.length;
   // Each course gets its own shape, the same every time.
@@ -63,21 +64,11 @@ export function Constellation({ units, seed = "" }: { units: Unit[]; seed?: stri
         return (
           <g key={u.n} className="out-fade" style={{ animationDelay: `${300 + i * 160}ms`, transformOrigin: `${x}px ${y}px` }}>
             {(lit || making) && <circle cx={x} cy={y} r={r * 3.2} fill={`url(#unit-glow-${seed})`} className={making ? "animate-pulse" : undefined} />}
-            <path d={starD(x, y, r)} fill={lit || making ? "var(--color-byrne-yellow)" : "none"} stroke="var(--color-navy)" strokeOpacity={lit || making ? 0.7 : 0.5} strokeWidth={1.2}
-              className={making ? "origin-center animate-spin [animation-duration:9s] [transform-box:fill-box]" : undefined} />
+            <circle cx={x} cy={y} r={r} fill={lit || making ? "var(--color-byrne-yellow)" : "none"} stroke="var(--color-navy)" strokeOpacity={lit || making ? 0.7 : 0.5} strokeWidth={2} />
             <text x={x} y={y + r + 24} textAnchor="middle" fontSize={15} fill="var(--color-navy)" opacity={lit || making ? 0.85 : 0.4} className="font-display italic">{u.n}</text>
           </g>
         );
       })}
     </svg>
   );
-}
-
-function starD(x: number, y: number, r: number) {
-  const p: string[] = [];
-  for (let i = 0; i < 16; i++) {
-    const rr = i % 2 ? r * 0.42 : r, a = (i * Math.PI) / 8 - Math.PI / 2;
-    p.push(`${(x + Math.cos(a) * rr).toFixed(1)} ${(y + Math.sin(a) * rr).toFixed(1)}`);
-  }
-  return `M${p.join(" L")} Z`;
 }

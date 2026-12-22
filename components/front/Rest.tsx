@@ -3,7 +3,7 @@
 // the first view's family (flat shapes and pills in the meaning colours, docs/UI.md), then the way in over a pile on the
 // page's floor. Shapes run down the whole page, and everything moves with the scroll (GSAP ScrollTrigger, scrubbed): shapes
 // drift and turn, the sections and their pieces slide in, he moves from line to line, and the last pile falls into place.
-// With reduced motion nothing moves.
+// It moves for everyone (docs/UI.md).
 import Link from "next/link";
 import { useRef, type CSSProperties, type ReactNode } from "react";
 import gsap from "gsap";
@@ -65,11 +65,12 @@ const STEP_FILLS = [answer, slide, you];
 function Shape({ kind, fill, w, h, className, style }: { kind: Kind; fill: string; w: number; h?: number; className?: string; style?: CSSProperties }) {
   return (
     <div aria-hidden className={className} style={{ width: w, height: h ?? w, ...style }}>
-      <Look p={{ kind, fill }} />
+      <span data-shy className="r-shy"><Look p={{ kind, fill }} /></span>
     </div>
   );
 }
 
+/** The scroll moves each shape; inside that it also steps aside from the pointer (HimCursor.tsx, data-shy). */
 function Drifts({ set }: { set: Drift[] }) {
   return (
     <div aria-hidden className="pointer-events-none absolute inset-0 hidden md:block">
@@ -102,7 +103,7 @@ export function Rest() {
 
   useGSAP(() => {
     const mm = gsap.matchMedia();
-    mm.add("(prefers-reduced-motion: no-preference)", () => {
+    mm.add("all", () => { // for everyone, whatever the computer's own setting for movement (docs/UI.md)
       const on = (trigger: Element, start: string, end: string) => ({ trigger, start, end, scrub: 0.8 });
       // The first view's pile sinks a little as the page leaves it, so the top slides into what follows.
       const pile = document.querySelector('[data-front="shapes"]'), stage = document.querySelector(".f-stage");

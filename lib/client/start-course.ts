@@ -1,4 +1,4 @@
-// From a library course to a lesson in it, for the tour and the course cards on /courses.
+// Library courses: opening one, for the course cards on /courses, and waiting for its slides, for the tour.
 
 /** A course added from the library has its slides read first; a lesson can start once they're done (CourseDetail.ready). */
 export async function untilReady(id: string, waiting: () => void) {
@@ -11,14 +11,9 @@ export async function untilReady(id: string, waiting: () => void) {
   throw new Error("the course never got ready");
 }
 
-const made = async (res: Response) => {
+/** Puts a library course in their courses; the first time anyone does, its slides are read. Gives the course's id. */
+export async function addFromLibrary(slug: string): Promise<string> {
+  const res = await fetch(`/api/catalog/${slug}`, { method: "POST" });
   if (!res.ok) throw new Error(String(res.status));
   return ((await res.json()) as { id: string }).id;
-};
-
-/** Puts a library course in their courses and starts a lesson in it. Gives the lesson's id. */
-export async function startFromLibrary(slug: string, waiting: () => void): Promise<string> {
-  const courseId = await made(await fetch(`/api/catalog/${slug}`, { method: "POST" }));
-  await untilReady(courseId, waiting);
-  return made(await fetch("/api/sessions", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ courseId }) }));
 }

@@ -59,7 +59,7 @@ export function Moves() {
 
   useGSAP(() => {
     const mm = gsap.matchMedia();
-    mm.add("(prefers-reduced-motion: no-preference)", () => {
+    mm.add("all", () => { // for everyone, whatever the computer's own setting for movement (docs/UI.md)
       // The bands come up one after another, the back one first, as the stack scrolls in.
       const bands = gsap.utils.toArray<HTMLElement>(".m-folder").sort((a, b) => Number(a.dataset.slot) - Number(b.dataset.slot))
         .map((f) => f.querySelector(".m-band"));
@@ -70,7 +70,7 @@ export function Moves() {
   }, { scope });
 
   return (
-    <div ref={scope} className="m-stack" role="tablist" aria-label={m.title} style={{ "--n": n } as CSSProperties}>
+    <div ref={scope} className="m-stack" data-help="tabs" role="tablist" aria-label={m.title} style={{ "--n": n } as CSSProperties}>
       {m.tabs.map((t) => {
         const slot = order.indexOf(t.id), on = t.id === front;
         return (
