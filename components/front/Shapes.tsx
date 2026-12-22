@@ -13,15 +13,14 @@
 // at once and the pile just stands there.
 import { useEffect, useRef } from "react";
 import Matter from "matter-js";
+import { grad, Look, type Kind } from "./Look";
 
-export type Kind = "circle" | "pill" | "stand" | "square" | "ring" | "dome" | "clover";
 type Where = "left" | "right" | "mid";
 /** Sizes are in units of u. */
-export interface Piece { kind: Kind; w: number; h?: number; fill: string; where: Where }
+interface Piece { kind: Kind; w: number; h?: number; fill: string; where: Where }
 
 const you = "var(--color-you)", him = "var(--color-companion)", answer = "var(--color-answer)", slide = "var(--color-slide)";
 const COLOURS = [you, him, answer, slide];
-export const grad = (a: string, b: string) => `linear-gradient(90deg in oklab, ${a}, ${b})`;
 
 /** A small seeded random, so the pile is the same on every visit. */
 function seeded(seed: number) {
@@ -95,21 +94,6 @@ const FILLS: Record<Kind, number> = { circle: 0.79, ring: 0.79, pill: 0.9, stand
 const UNITS = SIDE.map((side) => side.reduce((sum, p) => sum + p.w * (p.h ?? p.w) * FILLS[p.kind], 0));
 /** The share of the room beside the demo the pile fills. */
 const FILL = 0.58;
-
-const flat = (fill: string) => fill.match(/var\(--[a-z-]+\)/)?.[0] ?? fill;
-
-export function Look({ p }: { p: Piece }) {
-  if (p.kind === "clover") {
-    return (
-      // An SVG fill takes one colour, so a clover given a gradient takes its first colour.
-      <svg viewBox="0 0 100 100" width="100%" height="100%" aria-hidden style={{ color: flat(p.fill), display: "block" }}>
-        <g fill="currentColor"><circle cx="28" cy="28" r="28" /><circle cx="72" cy="28" r="28" /><circle cx="28" cy="72" r="28" /><circle cx="72" cy="72" r="28" /><rect x="22" y="22" width="56" height="56" /></g>
-      </svg>
-    );
-  }
-  // A ring is a disc with its middle cut out, so its thickness follows its size.
-  return <span className="f-prim-body" data-kind={p.kind} style={{ background: p.kind === "ring" ? `radial-gradient(closest-side, transparent 60%, ${flat(p.fill)} 61%)` : p.fill }} />;
-}
 
 export function Shapes() {
   const scope = useRef<HTMLDivElement>(null);

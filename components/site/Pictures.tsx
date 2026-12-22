@@ -2,7 +2,7 @@
 // Pictures on the outside pages: a slide as it looks (its still, from /api/slides/:id/still), and the art of a subject for a
 // course that has no slides yet. Both stand still until pointed at, then come alive (the user: "you got to see some
 // movements", "covers that come alive on hover").
-import { useState, type ReactNode } from "react";
+import { useCallback, useState, type ReactNode } from "react";
 import type { Subject } from "@/lib/catalog";
 import { Star } from "./Marks";
 
@@ -20,6 +20,8 @@ export function SlideStill({ id, title, n, className, done = false, here = false
   here?: boolean;
 }) {
   const [state, setState] = useState<"loading" | "shown" | "none">(id ? "loading" : "none");
+  // The page comes from the server with the picture in it, so it's often loaded before React listens for that: look once.
+  const look = useCallback((img: HTMLImageElement | null) => { if (img?.complete && img.naturalWidth > 0) setState("shown"); }, []);
   return (
     <span className={cx("relative block aspect-video overflow-hidden rounded-[6px] bg-paper-raised text-navy", className)}>
       <span className={cx("absolute inset-0 flex flex-col p-[7%] transition-opacity duration-500", state === "shown" && "opacity-0")}>
@@ -32,7 +34,7 @@ export function SlideStill({ id, title, n, className, done = false, here = false
       </span>
       {id && state !== "none" && (
         // eslint-disable-next-line @next/next/no-img-element -- a picture made on request, at whatever size the slide has
-        <img src={`/api/slides/${id}/still`} alt="" loading="lazy" decoding="async" onLoad={() => setState("shown")} onError={() => setState("none")}
+        <img ref={look} src={`/api/slides/${id}/still`} alt="" loading="lazy" decoding="async" onLoad={() => setState("shown")} onError={() => setState("none")}
           className={cx("absolute inset-0 h-full w-full object-cover transition-opacity duration-500", state === "shown" ? "opacity-100" : "opacity-0")} />
       )}
       {done && <span aria-hidden className="absolute right-2 bottom-2 grid size-6 place-items-center rounded-full bg-byrne-yellow text-navy shadow-[0_2px_8px_rgb(21_24_58/0.15)]"><Tick /></span>}

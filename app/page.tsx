@@ -1,20 +1,14 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
 import type { Metadata } from "next";
-import { Google_Sans_Flex } from "next/font/google";
 import { Choices } from "@/components/front/Choices";
+import { front } from "@/components/front/font";
 import { FrontTop } from "@/components/front/FrontTop";
 import { Rest } from "@/components/front/Rest";
 import { Shapes } from "@/components/front/Shapes";
 import { LiveFrame } from "@/components/site/LiveFrame";
 import { Shell } from "@/components/site/Shell";
 import { copy } from "@/lib/copy";
-
-/**
- * The front page's own type: Google Sans Flex, under the SIL Open Font License 1.1 (google/fonts, ofl/googlesansflex,
- * checked Dec 20, 2026), self-hosted by next/font. Only this page uses it (docs/design/front.md).
- */
-const front = Google_Sans_Flex({ variable: "--font-front", subsets: ["latin"], axes: ["ROND", "opsz"], display: "swap" });
 
 export const metadata: Metadata = { title: copy.front.title };
 

@@ -6,6 +6,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { playInSession } from "@/lib/client/speech";
+import { untilReady } from "@/lib/client/start-course";
 import { copy } from "@/lib/copy";
 import { startTour } from "@/lib/tour/steps";
 import { tourStore } from "@/lib/tour/store";
@@ -23,17 +24,6 @@ async function sampleCourse(): Promise<string | null> {
   if (mine) return mine.id;
   const res = await fetch(`/api/catalog/${SAMPLE_ENTRY}`, { method: "POST" });
   return res.ok ? ((await res.json()) as { id: string }).id : null;
-}
-
-/** A course added from the library has its slides read first; a lesson can start once they're done (CourseDetail.ready). */
-async function untilReady(id: string, waiting: () => void) {
-  for (let tries = 0; tries < 160; tries++) {
-    const res = await fetch(`/api/courses/${id}`, { cache: "no-store" });
-    if (res.ok && ((await res.json()) as { ready: boolean }).ready) return;
-    if (tries === 0) waiting();
-    await new Promise((r) => setTimeout(r, 1500));
-  }
-  throw new Error("the sample course never got ready");
 }
 
 async function begin(waiting: () => void): Promise<string | "noSample"> {

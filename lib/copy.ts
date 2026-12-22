@@ -448,6 +448,20 @@ export const copy = {
     exploreAll: "Explore all courses",
     fromCatalog: "From the course library",
   },
+  /** /courses: the name, one big box for their own slides, and our own courses under it (docs/design/courses.md). */
+  courses: {
+    title: "Courses",
+    heading: "Learn from your own slides",
+    body: "Drop a PowerPoint, PDF or HTML file in this box. The instructor reads it, then goes through it with you one slide at a time.",
+    choose: "Choose files",
+    name: "Give your course a name",
+    paste: "Paste what you want to learn",
+    nameLater: "Name it, or we'll pick a name",
+    ours: "Or start with one of our courses",
+    start: "Start",
+    keepGoing: "Keep going",
+    preparing: "Getting it ready",
+  },
   importer: {
     heading: "Import slides",
     choose: "Drop PowerPoint (.pptx), HTML or PDF files here, or click to choose them",

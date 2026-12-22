@@ -14,6 +14,9 @@ export type OwnerId = string | null;
 /** Rows `who` may see: their own, and the install's own. */
 export const visibleTo = (column: PgColumn, who: OwnerId): SQL => (who ? or(eq(column, who), isNull(column))! : isNull(column));
 
+/** Rows that are `who`'s and nobody else's: without the install's own, which every visitor would share. */
+export const ownedBy = (column: PgColumn, who: OwnerId): SQL => (who ? eq(column, who) : isNull(column));
+
 /** Whether a row with this owner is open to `who`. */
 export const canSee = (owner: OwnerId, who: OwnerId) => owner === null || owner === who;
 

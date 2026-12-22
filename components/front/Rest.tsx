@@ -12,7 +12,7 @@ import { useGSAP } from "@gsap/react";
 import { Mascot } from "@/components/guide/Mascot";
 import { copy } from "@/lib/copy";
 import { Moves } from "./Moves";
-import { grad, Look, type Kind } from "./Shapes";
+import { grad, Look, type Kind } from "./Look";
 
 gsap.registerPlugin(useGSAP, ScrollTrigger);
 
@@ -65,7 +65,7 @@ const STEP_FILLS = [answer, slide, you];
 function Shape({ kind, fill, w, h, className, style }: { kind: Kind; fill: string; w: number; h?: number; className?: string; style?: CSSProperties }) {
   return (
     <div aria-hidden className={className} style={{ width: w, height: h ?? w, ...style }}>
-      <Look p={{ kind, fill, w: 1, where: "mid" }} />
+      <Look p={{ kind, fill }} />
     </div>
   );
 }

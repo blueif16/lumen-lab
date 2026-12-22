@@ -68,11 +68,11 @@ export function progressFrom(input: ProgressInput): CourseProgress {
 }
 
 /** Progress for each of these courses, read in a few queries. */
-/** Only `who`'s own study sessions count (and the install's own, from before accounts: lib/account). */
-export async function progressOfAll(courseIds: string[], who: OwnerId = null): Promise<Record<string, CourseProgress>> {
+/** Only `who`'s own study sessions count (and the install's own, from before accounts: lib/account; `ownedBy` leaves those out). */
+export async function progressOfAll(courseIds: string[], who: OwnerId = null, whose: typeof visibleTo = visibleTo): Promise<Record<string, CourseProgress>> {
   if (!courseIds.length) return {};
   const allSlides = await db.select({ id: slides.id, courseId: slides.courseId, order: slides.order }).from(slides).where(inArray(slides.courseId, courseIds));
-  const allSessions = await db.select({ id: sessions.id, courseId: sessions.courseId, createdAt: sessions.createdAt }).from(sessions).where(and(inArray(sessions.courseId, courseIds), visibleTo(sessions.ownerId, who)));
+  const allSessions = await db.select({ id: sessions.id, courseId: sessions.courseId, createdAt: sessions.createdAt }).from(sessions).where(and(inArray(sessions.courseId, courseIds), whose(sessions.ownerId, who)));
   const sessionIds = allSessions.map((s) => s.id);
   const allNodes = sessionIds.length
     ? await db.select({ id: nodes.id, sessionId: nodes.sessionId, parentId: nodes.parentId, kind: nodes.kind, slideId: nodes.slideId }).from(nodes).where(inArray(nodes.sessionId, sessionIds))
