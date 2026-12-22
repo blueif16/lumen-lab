@@ -58,13 +58,14 @@ const WATCH = `(() => {
       ev.push({ t: performance.now(), n: el.__n, e, src: (el.src || "").slice(-6), at: el.currentTime, sounding, board: open, boards: mine });
     });
   };
-  // For the stall case: window.__freeze() stops the clock of every sound playing now, as a frozen sound output does.
+  // For the stall case: window.__freeze() stops the clock of every sound playing now, as a frozen sound output does. A frozen
+  // sound never ends or pauses either, so it goes round until the player lets go of it.
   const time = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, "currentTime");
   Object.defineProperty(HTMLMediaElement.prototype, "currentTime", {
     get() { return this.__frozen ?? time.get.call(this); },
     set(v) { time.set.call(this, v); },
   });
-  window.__freeze = () => { for (const a of all) if (!a.paused && !a.ended) a.__frozen = time.get.call(a); };
+  window.__freeze = () => { for (const a of all) if (!a.paused && !a.ended) { a.__frozen = time.get.call(a); a.loop = true; } };
   const A = window.Audio;
   window.Audio = function (src) { const el = new A(src); watch(el); return el; };
   window.Audio.prototype = A.prototype;
@@ -112,7 +113,10 @@ async function round(kind: "early" | "mid", n: number): Promise<string> {
       assert(lessonAsked, "the lesson never asked for its voice");
       assert(!(await ev()).some((x) => x.e === "playing"), "the lesson's voice was already playing");
     } else {
-      // In the middle of a sentence: past its second word and not at its end.
+      // A new session waits for them before he talks (docs/TEACHING.md, "Play mode"). Then in the middle of a sentence: past its
+      // second word and not at its end.
+      await page.waitForSelector("[data-says] [data-say]", { timeout: 30_000 });
+      await page.keyboard.press("Space");
       await page.waitForFunction(() => (window as unknown as W).__ev.some((x) => x.e === "playing"), null, { timeout: 40_000 });
       await page.waitForFunction(() => {
         const say = document.querySelector("[data-says] [data-say]");
