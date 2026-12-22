@@ -276,14 +276,22 @@ async function warmUp(session: SessionRow) {
   }
 }
 
-/** The warm-up's step: tries the keys and keeps the fastest on the session. */
+/**
+ * The warm-up's step: tries the keys and keeps the fastest on the session. The first key that answers is kept at once: a key
+ * also decides which model the router gives us, and a new session's first lesson starts before all keys are tried. Until
+ * Dec 21 it went out on key 0 whatever that was: on production 5 of the last 13 got a slower model, and for 4 of them a
+ * key on the usual one had already answered.
+ */
 export async function warmSession(sessionId: string) {
   const session = await first(db.select().from(sessions).where(eq(sessions.id, sessionId)).limit(1));
   if (!session) return;
   const call = { role: "warmup" as const, system: await systemFor(session), user: "ROLE: warmup", packVersion: session.packVersion };
+  const keep = (n: number) => db.update(sessions).set({ cacheKey: n }).where(eq(sessions.id, session.id));
+  let kept: number | null = null;
   const time = async (n: number) => {
     const once = () => callModel({ ...call, affinityKey: affinityKey(session, n) });
     await once(); // fills the cache, so it says little about the key
+    if (kept === null) await keep(kept = n);
     return { n, ms: (await once()).record.totalMs };
   };
   const tried = await Promise.allSettled(Array.from({ length: CACHE_KEYS }, (_, n) => time(n)));
@@ -291,7 +299,7 @@ export async function warmSession(sessionId: string) {
   for (const t of tried) if (t.status === "rejected") console.error("prompt warm-up failed:", (t.reason as Error).message);
   if (!worked.length) return;
   const best = worked.reduce((a, b) => (b.ms < a.ms ? b : a));
-  await db.update(sessions).set({ cacheKey: best.n }).where(eq(sessions.id, session.id));
+  if (best.n !== kept) await keep(best.n);
 }
 /** For tests: settles when the warm-ups started here are over. */
 export const warmedUp = async (sessionId: string) => {

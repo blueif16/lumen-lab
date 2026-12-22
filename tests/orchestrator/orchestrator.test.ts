@@ -82,6 +82,22 @@ describe("sessions", () => {
     expect(lib.affinityKey(await lib.getSession(cold.id))).toBe(`bio:${cold.id}`);
   });
 
+  it("uses the first key that answers while the others are still being tried, and the fastest once they are", async () => {
+    const goOn = Promise.withResolvers<void>();
+    // Key 1 answers at once, the others and its own second call only later. Key 3 turns out to be the fastest.
+    fake.script.warmup = async (o) => {
+      const again = fake.of("warmup").filter((c) => c.affinityKey === o.affinityKey).length > 1;
+      if (again || !o.affinityKey.endsWith(":1")) await goOn.promise;
+      return "";
+    };
+    fake.totalMs = (o) => (o.affinityKey.endsWith(":3") ? 50 : 100);
+    const s = await lib.createSession("bio");
+    await vi.waitFor(async () => expect(lib.affinityKey(await lib.getSession(s.id))).toBe(`bio:${s.id}:1`));
+    goOn.resolve();
+    await lib.warmedUp(s.id);
+    expect(lib.affinityKey(await lib.getSession(s.id))).toBe(`bio:${s.id}:3`);
+  });
+
   it("warms up again only when a session is opened after a long time", async () => {
     const before = fake.of("warmup").length;
     await view();
