@@ -2,16 +2,17 @@
 // The front page under its first view (docs/design/front.md, Dec 20): the three things the page sells, each with pieces in
 // the first view's family (flat shapes and pills in the meaning colours, docs/UI.md), then the way in over a pile on the
 // page's floor. Shapes run down the whole page, and everything moves with the scroll (GSAP ScrollTrigger, scrubbed): shapes
-// drift and turn, the sections and their pieces slide in, he moves from line to line, and the last pile falls into place.
+// drift and turn, the sections and their pieces slide in, he goes from line to line, and the last pile falls into place.
+// The visitor's cursor is him (HimCursor.tsx), so no section draws one of its own; what he says about a piece is its data-help.
 // It moves for everyone (docs/UI.md).
 import Link from "next/link";
 import { useRef, type CSSProperties, type ReactNode } from "react";
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 import { useGSAP } from "@gsap/react";
-import { Mascot } from "@/components/guide/Mascot";
 import { copy } from "@/lib/copy";
-import { Moves } from "./Moves";
+import { Moves, showMove, type MoveId } from "./Moves";
+import { Teach } from "./Teach";
 import { grad, Look, type Kind } from "./Look";
 
 gsap.registerPlugin(useGSAP, ScrollTrigger);
@@ -60,6 +61,8 @@ const END: { kind: Kind; fill: string; w: number; h?: number }[] = [
 
 /** The keys' colours, by what each one starts (docs/UI.md): going on, asking, a new slide, talking to him, the board, his widgets. */
 const KEY_FILLS = [slide, you, grad(answer, slide), grad(you, him), answer, him];
+/** What he says about each key, and the folder tab with a recording of it, if there is one: a click goes there. */
+const KEYS: { help: string; tab?: MoveId }[] = [{ help: "next", tab: "teach" }, { help: "ask", tab: "ask" }, { help: "slide" }, { help: "talk" }, { help: "board", tab: "board" }, { help: "game", tab: "game" }];
 const STEP_FILLS = [answer, slide, you];
 
 function Shape({ kind, fill, w, h, className, style }: { kind: Kind; fill: string; w: number; h?: number; className?: string; style?: CSSProperties }) {
@@ -123,18 +126,6 @@ export function Rest() {
         const bits = part.querySelectorAll(".r-bit");
         if (bits.length) gsap.from(bits, { y: 80, rotation: (k) => (k % 2 ? 10 : -10), autoAlpha: 0, stagger: 0.12, ease: "back.out(1.6)", scrollTrigger: on(part, "top 70%", "center 50%") });
       }
-      // He moves from line to line on the slide, as he does while he talks, and marks each line.
-      const teach = document.querySelector<HTMLElement>(".r-teach");
-      const cursor = teach?.querySelector(".r-cursor");
-      if (teach && cursor) {
-        const lines = teach.querySelectorAll<HTMLElement>(".r-line"), marks = teach.querySelectorAll<HTMLElement>(".r-mark");
-        const tl = gsap.timeline({ scrollTrigger: on(teach, "top 75%", "bottom 30%") });
-        tl.set(marks, { scaleX: 0 }, 0);
-        lines.forEach((line, k) => {
-          tl.to(cursor, { x: line.offsetLeft + line.offsetWidth * 0.6, y: line.offsetTop + line.offsetHeight - 8, duration: 1, ease: "power2.inOut" }, k * 2);
-          tl.to(marks[k], { scaleX: 1, duration: 0.8 }, k * 2 + 0.9);
-        });
-      }
       // The pile at the end falls into place as the end arrives.
       const end = document.querySelector(".r-end");
       if (end) gsap.from(end.querySelectorAll(".r-fall"), { y: (k) => -460 - (k % 4) * 90, rotation: (k) => (k % 2 ? 40 : -40), ease: "bounce.out", stagger: 0.05, scrollTrigger: on(end, "top 85%", "bottom bottom") });
@@ -146,44 +137,30 @@ export function Rest() {
     <div ref={scope} className="r-rest">
       {/* 1. He teaches with his cursor and his voice. */}
       <Part i={0} title={r.teach.title} body={r.teach.body}>
-        <div className="r-teach r-sheet relative">
-          <p className="r-slide-title">{r.teach.slide}</p>
-          <ul className="mt-6 grid gap-5">
-            {r.teach.lines.map((line) => (
-              <li key={line} className="r-line relative w-fit">
-                {line}
-                <span aria-hidden className="r-mark" />
-              </li>
-            ))}
-          </ul>
-          <div aria-hidden className="r-cursor"><Mascot face="attentive" side="right" size={52} /></div>
-          <p className="r-voice"><span aria-hidden className="r-wave"><i /><i /><i /><i /><i /></span>{r.teach.voice}</p>
-        </div>
+        <Teach />
       </Part>
 
       {/* 2. The student starts things. */}
       <Part i={1} title={r.lead.title} body={r.lead.body}>
-        <ul className="flex flex-wrap items-end justify-center gap-3 sm:gap-4">
-          {r.lead.keys.map(([key, what], k) => (
-            <li key={what} className="r-bit r-key" style={{ background: KEY_FILLS[k % KEY_FILLS.length] }}>
-              {key && <kbd className="r-cap">{key}</kbd>}{what}
-            </li>
-          ))}
+        {/* GSAP moves the list's items, so what answers the pointer is inside them. */}
+        <ul className="flex flex-wrap items-end justify-center gap-3 sm:gap-4" data-hints="keys">
+          {r.lead.keys.map(([key, what], k) => {
+            const { help, tab } = KEYS[k], look = { className: "r-key r-hop", "data-help": help, style: { background: KEY_FILLS[k] } };
+            const inside = <>{key && <kbd className="r-cap">{key}</kbd>}{what}</>;
+            return <li key={what} className="r-bit">{tab ? <button type="button" onClick={() => showMove(tab)} {...look}>{inside}</button> : <span {...look}>{inside}</span>}</li>;
+          })}
         </ul>
       </Part>
 
       {/* 3. He gets to know them, and plans from how they learn. */}
       <Part i={2} title={r.know.title} body={r.know.body}>
-        <div className="grid gap-4">
-          <p className="r-bit r-say r-say-you">{r.know.wish}</p>
-          <div className="r-bit flex items-start gap-3">
-            <Mascot face="pleased" side="right" size={44} />
-            <p className="r-say r-say-him">{r.know.reply}</p>
-          </div>
-          <p className="r-bit r-note">{r.know.remembered}</p>
-          <ol className="mt-2 flex flex-wrap gap-3">
+        <div className="grid gap-4" data-hints="know">
+          <div className="r-bit justify-self-end"><p className="r-say r-say-you r-hop" data-help="wish">{r.know.wish}</p></div>
+          <div className="r-bit justify-self-start"><p className="r-say r-say-him r-hop" data-help="reply">{r.know.reply}</p></div>
+          <div className="r-bit justify-self-start"><p className="r-note r-hop" data-help="kept">{r.know.remembered}</p></div>
+          <ol className="mt-2 flex flex-wrap gap-3" data-help="plan">
             {r.know.plan.map((step, k) => (
-              <li key={step} className="r-bit r-step" style={{ background: STEP_FILLS[k % STEP_FILLS.length] }}><b>{k + 1}</b>{step}</li>
+              <li key={step} className="r-bit"><span className="r-step r-hop" style={{ background: STEP_FILLS[k % STEP_FILLS.length] }}><b>{k + 1}</b>{step}</span></li>
             ))}
           </ol>
         </div>
@@ -204,7 +181,7 @@ export function Rest() {
         <div className="relative z-10 mx-auto flex max-w-3xl flex-col items-center text-center">
           <h2 className="r-title">{r.end.title}</h2>
           <p className="r-body">{r.end.body}</p>
-          <Link href="/tour" className="f-go f-go-on mt-10" data-help="tutorial">{copy.front.tutorial}</Link>
+          <Link href="/tour" className="f-go f-go-on mt-10" data-help="start">{copy.front.tutorial}</Link>
         </div>
         <div aria-hidden className="mt-16 flex items-end justify-center gap-2 overflow-hidden sm:gap-3">
           {END.map((p, k) => <Shape key={k} kind={p.kind} fill={p.fill} w={p.w} h={p.h} className="r-fall shrink-0" />)}

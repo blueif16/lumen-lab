@@ -137,14 +137,38 @@ export const copy = {
         tutorial: "This opens it full screen, and I'll walk you through a whole lesson, one step at a time.",
         video: "Or watch the demo video first.",
         videoSoon: "The demo video is coming soon. The tutorial works now.",
-        tabs: "Each tab is one way to work with me. Click one to see it.",
+        start: "This one starts the whole lesson, and I walk you through it one step at a time.",
+        /** The keys in "You can take over any time". The ones with a recording further down take them to it. */
+        next: "Press this when you're ready, and I go on to my next step. Click it here to watch.",
+        ask: "This stops me, and you can type whatever you want to know. Click it here to watch.",
+        slide: "When a few sentences aren't enough, ask me and I'll draw you a new slide.",
+        talk: "Hold V and just say it. I listen for as long as you hold it.",
+        board: "This is where we work something out together. Click it here to see one.",
+        game: "I can turn a slide into a quiz or a game for you. Click it here to see one.",
+        /** "He gets to know how you learn". */
+        wish: "You tell me something like this, in your own words.",
+        reply: "Then I change how I teach you, starting with the next step.",
+        kept: "I write it down, so I still know it in your next course.",
+        plan: "And this is how I'd go through your next slide.",
+        /** The folder tabs, each while it isn't in front, and the recording in the one that is. */
+        "tab-teach": "Click this one to watch me go through a slide.",
+        "tab-ask": "Click this one to see how you ask me something.",
+        "tab-point": "Click this one to see how you drag me onto part of a slide.",
+        "tab-draw": "Click this one to see how you circle something and ask about it.",
+        "tab-game": "Click this one to see a slide that became a game.",
+        "tab-board": "Click this one to see a heart you can turn and cut open.",
+        clip: "This was recorded in the real app. Click it to stop it, and click again to go on.",
       },
       /** Where he leads them when they don't point at anything for a while, one after another, each only once. */
       hints: {
         demo: "That's a real lesson over there. Go in and press Start, and I'll teach you the first slide.",
         tutorial: "The green button takes you through the whole lesson.",
         more: "There's more further down. Scroll, and I'll come with you.",
+        lines: "Point at one of these lines and I'll explain it, the way I do on your slides.",
+        keys: "These are the things you can do while I teach. Point at one and I'll tell you about it.",
+        know: "Point at these and I'll tell you what I do with what you say to me.",
         tabs: "Try one of these tabs. Each one shows something we can do together.",
+        end: "That's everything on this page. The green button starts the whole lesson.",
       },
       /** The first time they roll a shape. */
       space: "You can push these around. Click an empty spot and another one falls.",
@@ -161,7 +185,8 @@ export const copy = {
         body: "He talks you through each slide a few lines at a time. As he speaks, his cursor moves to the part he means and underlines it, so you always know where to look.",
         slide: "Why gradients vanish",
         lines: ["Each layer multiplies the gradient by its slope", "A sigmoid's slope is never above 0.25", "Ten layers: at most 0.25¹⁰, about a millionth"],
-        voice: "And this number is small. For a sigmoid it's 0.25 at most.",
+        /** What he says about each line. */
+        voices: ["On its way back, the gradient is multiplied once in every layer it passes.", "And this number is small. For a sigmoid it's 0.25 at most.", "So after ten layers, about a millionth of it is left."],
       },
       lead: {
         title: "You can take over any time",

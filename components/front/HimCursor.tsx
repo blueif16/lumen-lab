@@ -2,7 +2,8 @@
 // On the front page he is the visitor's cursor (docs/design/front.md, "He is the cursor"). He sits in the logo until the mouse
 // first moves; then he flies to it and takes its place: the computer's own arrow is hidden, and his tip is exactly where it
 // pointed. He says what a thing does when they point at it, and when they don't know where to go he shows the way: a line of
-// dots from his tip to the next thing worth trying. In the demo there's a him already, so when the mouse goes in, he goes in,
+// dots from his tip to the next thing worth trying. He is the only cursor on the page: where a section needs one, as on the
+// slide in "He teaches right on your slide" (Teach.tsx), he does it himself. In the demo there's a him already, so when the mouse goes in, he goes in,
 // and only that one shows. A click on his place in the logo gives them their own arrow back. On a touch screen he stays home.
 //
 // The page answers too: a soft light follows him over the empty paper, the loose shapes step aside, a click on an empty spot
@@ -32,11 +33,15 @@ const limit = (x: number, most: number) => Math.max(-most, Math.min(most, x));
 const within = (r: DOMRect) => r.bottom > 60 && r.top < innerHeight - 60;
 
 /** The next things worth trying, in order: when each makes sense, and where its dots lead. */
-const HINTS: { id: Hint; at: () => DOMRect | null; help?: Help }[] = [
+const HINTS: { id: Hint; at: () => DOMRect | null }[] = [
   { id: "demo", at: () => visible('[data-help="demo"]') },
-  { id: "tutorial", help: "tutorial", at: () => visible('[data-help="tutorial"]') },
+  { id: "tutorial", at: () => visible('[data-help="tutorial"]') },
   { id: "more", at: () => (scrollY < 200 && document.documentElement.scrollHeight > innerHeight * 1.5 ? new DOMRect(innerWidth / 2 - 14, innerHeight - 46, 28, 28) : null) },
-  { id: "tabs", help: "tabs", at: () => visible('[role="tab"][aria-selected="false"]') },
+  { id: "lines", at: () => visible('[data-hints="lines"] button[aria-pressed="false"]') },
+  { id: "keys", at: () => visible('[data-hints="keys"] [data-help]') },
+  { id: "know", at: () => visible('[data-hints="know"] [data-help]') },
+  { id: "tabs", at: () => visible('[role="tab"][aria-selected="false"]') },
+  { id: "end", at: () => visible('[data-help="start"]') },
 ];
 function visible(selector: string) {
   for (const el of document.querySelectorAll(selector)) { const r = el.getBoundingClientRect(); if (r.width && within(r)) return r; }
@@ -53,6 +58,8 @@ export function HimCursor({ video }: { video: boolean }) {
   const [line, setLine] = useState<{ n: number; text: string } | null>(null);
   const [face, setFace] = useState<Face>("attentive");
   const [speaking, setSpeaking] = useState(false);
+  /** Counts what he says, in his bubble or on the slide: he talks again at each. */
+  const [said, setSaid] = useState(0);
 
   useEffect(() => {
     const root = layer.current?.closest<HTMLElement>(".front"), me = him.current, words = bubble.current, glow = light.current, path = dots.current, ring = goal.current;
@@ -75,13 +82,13 @@ export function HimCursor({ video }: { video: boolean }) {
     /** The dots belong to the words that go with them: other words, or none, take them away. */
     const lead = (to: typeof hint) => { hint = to; layer.current?.toggleAttribute("data-hint", !!to); };
     const say = (text: string, stay = 4600, to: typeof hint = null) => {
-      clearTimeout(hush); clearTimeout(mute);
+      clearTimeout(hush);
       lead(to);
-      setLine({ n: ++n, text }); setSpeaking(true); saying = true;
-      mute = later(1500, () => setSpeaking(false));
+      setLine({ n: ++n, text }); saying = true; talk(1500);
       hush = later(stay, quiet);
       run();
     };
+    const talk = (ms: number) => { clearTimeout(mute); setSaid((x) => x + 1); setSpeaking(true); mute = later(ms, () => setSpeaking(false)); };
     const quiet = () => { clearTimeout(hush); setLine(null); saying = false; quietSince = performance.now(); lead(null); };
     const mark = (to: typeof phase) => {
       phase = to;
@@ -142,6 +149,8 @@ export function HimCursor({ video }: { video: boolean }) {
           else quietSince = now;
         }
         const r = hint?.at();
+        // They scrolled on: where he was leading is out of sight.
+        if (hint && !r) quiet();
         if (r) {
           // The dots go from his tip to the nearest point a little inside the thing, in a slight bow.
           const x = Math.max(r.left + Math.min(24, r.width / 2), Math.min(r.right - Math.min(24, r.width / 2), at.x)), y = Math.max(r.top + Math.min(24, r.height / 2), Math.min(r.bottom - Math.min(24, r.height / 2), at.y));
@@ -178,19 +187,28 @@ export function HimCursor({ video }: { video: boolean }) {
       else if (phase === "in" || phase === "away") { mark("out"); own(false); setFace("attentive"); quietSince = performance.now(); }
       else if (fly?.home && !parked) fly = { ...at, scale, from: performance.now(), home: false };
       if (phase !== "out") return;
-      hot = !!target?.closest('a, button, [role="tab"]');
-      const over = target?.closest<HTMLElement>("[data-help]")?.dataset.help ?? null;
-      // Not while he's still flying to the mouse: he says it when he's there.
-      if (over !== help && !fly) {
-        help = over;
-        if (over && over !== "demo") {
-          shown.add(over as Hint);
-          setFace("pleased");
-          if (over in w.help) say(over === "video" && !video ? w.help.videoSoon : w.help[over as Help]);
-        } else { setFace("attentive"); quietSince = performance.now(); }
-      }
+      look(target);
       run();
     };
+    /** What he's on: he says what it does, or, on the slide, talks about the line, whose words are in the slide's own caption. */
+    const look = (target: Element | null, moved = false) => {
+      // He grows over a thing to press; not over a line on the slide, where he'd cover the next one.
+      hot = !!target?.closest("a, button:not(.r-line), [data-press]");
+      const el = target?.closest<HTMLElement>("[data-help]"), over = el?.dataset.help ?? null;
+      // Not while he's still flying to the mouse: he says it when he's there.
+      if (over === help || fly) return;
+      // What he said was about the thing he has now left. They get a moment to finish reading, unless the page took it away.
+      if (help && saying) { if (moved) quiet(); else { clearTimeout(hush); hush = later(1400, quiet); } }
+      help = over;
+      if (!el || !over || over === "demo") { setFace("attentive"); quietSince = performance.now(); return; }
+      shown.add((el.closest<HTMLElement>("[data-hints]")?.dataset.hints ?? over) as Hint);
+      setFace("pleased");
+      if (over in w.help) say(over === "video" && !video ? w.help.videoSoon : w.help[over as Help]);
+      else { quiet(); talk(2400); }
+    };
+    // The page can move under a still mouse, by scrolling or when a folder comes to the front: once it's still, he looks again.
+    let still: ReturnType<typeof setTimeout> | undefined;
+    const lookAgain = (ms: number) => { clearTimeout(still); still = later(ms, () => { if (phase === "out") look(document.elementFromPoint(mouse.x, mouse.y), true); }); };
     // The page hears nothing from inside the demo's frame, only that the mouse went onto it.
     const onOver = (e: PointerEvent) => {
       if (e.pointerType !== "mouse" || e.target !== demo() || phase !== "out" || fly?.home) return;
@@ -201,8 +219,8 @@ export function HimCursor({ video }: { video: boolean }) {
       if (!isEmptySpace(e.target) || e.button !== 0) return;
       burst(layer.current!, e.clientX, e.clientY);
     };
-    const onUp = () => { press = false; };
-    const onScroll = () => { if (phase !== "home") { stepAside(); run(); } if (scrollY > 200) shown.add("more"); };
+    const onUp = () => { press = false; lookAgain(750); };
+    const onScroll = () => { if (phase !== "home") { stepAside(); run(); lookAgain(160); } if (scrollY > 200) shown.add("more"); };
     /** The mouse left the window: after a moment he goes back to his place. */
     const onOut = () => { if (phase === "out") back = later(700, goHome); };
     const onLogo = () => {
@@ -247,7 +265,7 @@ export function HimCursor({ video }: { video: boolean }) {
       <div ref={light} aria-hidden className="f-light" />
       <svg aria-hidden className="f-way"><path ref={dots} /><circle ref={goal} r="13" /></svg>
       <div ref={him} aria-hidden className="f-him" style={{ width: SIZE, height: SIZE, transformOrigin: `${TIP}px ${TIP}px` }}>
-        <Mascot face={face} side="right" size={SIZE} speaking={speaking} sentence={line?.n} />
+        <Mascot face={face} side="right" size={SIZE} speaking={speaking} sentence={said} />
       </div>
       <div ref={bubble} role="status" aria-live="polite" className="f-bubble" data-hidden={!line || undefined}>
         {line && <p key={line.n}>{line.text.split(/(\s+)/).map((word, i) => <span key={i} className="f-word" style={{ animationDelay: `${i * 22}ms` }}>{word}</span>)}</p>}

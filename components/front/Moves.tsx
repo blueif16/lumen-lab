@@ -3,7 +3,8 @@
 // one meaning colour across the page, with its tab sticking up at its top left, a little further right than the one behind it.
 // The folder in front shows its recording from the real app (public/front/clips/, made by tools/front-clips/). A click pulls
 // that folder out to the front, and the others move back one place. Until they pick one, each clip hands on to the next when
-// it ends. The clips play muted while the stack is in view. GSAP slides the bands in, one after another, as the stack arrives.
+// it ends. The clips play muted while the stack is in view; a click on one stops it and starts it again. The keys further up
+// the page lead here too (showMove). GSAP slides the bands in, one after another, as the stack arrives.
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
@@ -14,6 +15,11 @@ gsap.registerPlugin(useGSAP, ScrollTrigger);
 
 const m = copy.front.rest.moves;
 type Id = (typeof m.tabs)[number]["id"];
+export type MoveId = Id;
+
+const SHOW = "lumen:show-move";
+/** Goes to the folder tabs and brings this one to the front. */
+export const showMove = (id: Id) => window.dispatchEvent(new CustomEvent<Id>(SHOW, { detail: id }));
 
 /** Each folder's colour, by what the interaction is about (docs/UI.md): him, the student asking or pointing, an answer, a new slide. */
 const FILL: Record<Id, string> = {
@@ -57,6 +63,24 @@ export function Moves() {
     return () => io.disconnect();
   }, []);
 
+  useEffect(() => {
+    let go: gsap.core.Tween | undefined;
+    const stop = () => go?.kill();
+    const onShow = (e: Event) => {
+      const el = scope.current;
+      if (!el) return;
+      setPicked(true); setPaused(false);
+      // The stack in the middle of the window, or its top at the top when it's taller. GSAP scrolls, so it moves for everyone
+      // (docs/UI.md); their own wheel takes over.
+      const box = el.getBoundingClientRect(), at = { y: window.scrollY }, y = at.y + box.top - Math.max(24, (window.innerHeight - box.height) / 2);
+      stop();
+      go = gsap.to(at, { y, duration: 1, ease: "power2.inOut", onUpdate: () => window.scrollTo(0, at.y), onComplete: () => bring((e as CustomEvent<Id>).detail) });
+    };
+    window.addEventListener(SHOW, onShow);
+    window.addEventListener("wheel", stop, { passive: true });
+    return () => { stop(); window.removeEventListener(SHOW, onShow); window.removeEventListener("wheel", stop); };
+  }, []);
+
   useGSAP(() => {
     const mm = gsap.matchMedia();
     mm.add("all", () => { // for everyone, whatever the computer's own setting for movement (docs/UI.md)
@@ -70,7 +94,7 @@ export function Moves() {
   }, { scope });
 
   return (
-    <div ref={scope} className="m-stack" data-help="tabs" role="tablist" aria-label={m.title} style={{ "--n": n } as CSSProperties}>
+    <div ref={scope} className="m-stack" data-hints="tabs" role="tablist" aria-label={m.title} style={{ "--n": n } as CSSProperties}>
       {m.tabs.map((t) => {
         const slot = order.indexOf(t.id), on = t.id === front;
         return (
@@ -79,7 +103,7 @@ export function Moves() {
             {/* GSAP moves the band, never the folder: the folder's place in the stack is its CSS translate. */}
             <div className="m-band">
             <div className="m-inner">
-              <button type="button" role="tab" id={`m-tab-${t.id}`} aria-selected={on} aria-controls={`m-panel-${t.id}`} className="m-tab"
+              <button type="button" role="tab" id={`m-tab-${t.id}`} aria-selected={on} aria-controls={`m-panel-${t.id}`} className="m-tab" data-help={on ? undefined : `tab-${t.id}`}
                 onClick={() => { setPicked(true); setPaused(false); bring(t.id); }}>
                 <svg aria-hidden viewBox="0 0 240 48" preserveAspectRatio="none" className="m-tab-shape">
                   <path d="M0 48V16Q0 0 16 0H176Q186 0 192 8L222 42Q227 48 240 48Z" />
@@ -99,7 +123,8 @@ export function Moves() {
                     </button>
                   )}
                 </div>
-                <div className="m-screen">
+                {/* The Pause button beside it does the same from the keyboard. */}
+                <div className="m-screen" data-press data-help="clip" onClick={() => setPaused((p) => !p)}>
                   <video ref={(v) => { if (v) videos.current.set(t.id, v); else videos.current.delete(t.id); }}
                     src={`/front/clips/${t.id}.mp4`} poster={`/front/clips/${t.id}.jpg`} muted playsInline preload={on ? "auto" : "none"}
                     onEnded={(e) => {
