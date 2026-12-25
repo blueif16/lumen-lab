@@ -2,9 +2,9 @@
 // it, in the boxes a board gives it. Checks typing, the clue after a miss, the keys, a drag, the round that comes back, the end,
 // what he is told, and what he can do. Screenshots go to the folder given.
 //
-//   pnpm tsx tests/widgets/drive-cards.ts <screenshot folder> [http://localhost:3111]
+//   pnpm tsx tests/widgets/drive-cards.ts <screenshot folder>
 //
-// A dev server has to be running, for the frame's own files. Nothing here calls a model.
+// The frame's own files are read from public/, so no server has to run. Nothing here calls a model.
 import { mkdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { chromium, type Frame, type Page } from "playwright";
@@ -14,7 +14,8 @@ import { buildWidgetDoc } from "../../lib/widgets/srcdoc";
 
 const shots = process.argv[2];
 if (!shots) throw new Error("Name a folder for the screenshots.");
-const base = process.argv[3] ?? "http://localhost:3111";
+const base = "http://cards.test";
+const TYPES: Record<string, string> = { ".css": "text/css", ".js": "text/javascript", ".woff2": "font/woff2" };
 mkdirSync(shots, { recursive: true });
 
 let failed = 0;
@@ -28,10 +29,14 @@ type Listening = Window & { heard: Heard };
 const TOKEN = "drive";
 const browser = await chromium.launch();
 
-async function open(name: string, [width, height]: [number, number]) {
+async function open(name: string, [width, height]: [number, number], touch = false) {
   const spec = checkWidget(JSON.parse(readFileSync(path.join(import.meta.dirname, "fixtures", `${name}.json`), "utf8")));
   if (!spec.ok) throw new Error(spec.issues.join("; "));
-  const page = await browser.newPage({ viewport: { width, height } });
+  const page = await browser.newPage({ viewport: { width, height }, hasTouch: touch });
+  await page.route(`${base}/**`, (route) => {
+    const file = path.join(import.meta.dirname, "../../public", new URL(route.request().url()).pathname);
+    return route.fulfill({ body: readFileSync(file), contentType: TYPES[path.extname(file)], headers: { "access-control-allow-origin": "*" } });
+  });
   await page.goto(`${base}/widget-frame/house.css`); // any page of the same origin
   await page.evaluate((doc) => {
     const heard: Heard = { state: {}, marks: [], failed: null, ready: false };
@@ -133,6 +138,39 @@ const shot = (page: Page, name: string) => page.screenshot({ path: path.join(sho
   await page.close();
 }
 
+/* By touch: a tap turns it, a swipe takes it to a box, and a small move leaves it where it is. */
+{
+  const { page, heard } = await open("flashcards-words", [420, 360], true);
+  const touch = await page.context().newCDPSession(page);
+  const swipe = async (dx: number, dy: number) => {
+    const at = (k: number) => [{ x: 210 + dx * k, y: 130 + dy * k }];
+    await touch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: at(0) });
+    for (let i = 1; i <= 6; i++) await touch.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: at(i / 6) });
+    await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await page.waitForTimeout(MOVED);
+  };
+  for (const [dx, dy] of [[-120, 5], [4, 110], [130, 0]]) {
+    await page.touchscreen.tap(210, 90);
+    await page.waitForTimeout(MOVED);
+    await swipe(18, -4);
+    await swipe(dx, dy);
+  }
+  check("swipes to the left, down and to the right", (await heard()).state.grades === "1 2 3 - - -", (await heard()).state.grades);
+  await page.close();
+}
+
+/* By keys alone: without anything typed no box is chosen for them, and Enter twice doesn't grade a card. */
+{
+  const { page, frame, heard } = await open("flashcards-gaps", [700, 450]);
+  await input(frame).focus();
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(MOVED);
+  await page.keyboard.press("Enter");
+  await page.waitForTimeout(MOVED);
+  check("Enter turns a card and never says how it went", (await heard()).state.side === "back" && (await heard()).state.grades === "- - - - -", (await heard()).state);
+  await page.close();
+}
+
 /* Gaps in a large box; pictures and Chinese only have to come up whole. */
 {
   const { page, frame, heard } = await open("flashcards-gaps", [1200, 750]);
@@ -141,7 +179,7 @@ const shot = (page: Page, name: string) => page.screenshot({ path: path.join(sho
   await shot(page, "6-gap");
   await page.close();
 }
-for (const name of ["flashcards", "flashcards-words", "flashcards-gaps", "flashcards-chinese", "flashcards-pictures"]) {
+for (const name of ["flashcards", "flashcards-words", "flashcards-gaps", "flashcards-chinese", "flashcards-pictures", "flashcards-long"]) {
   for (const box of [[420, 360], [700, 450], [1200, 750]] as [number, number][]) {
     const { page, frame, heard } = await open(name, box);
     const cards = Number((await heard()).state.cards);

@@ -1,6 +1,6 @@
 // The flashcards: what a deck may hold (lib/widgets/kinds/flashcards.ts), how a typed answer is judged against a card
 // (public/widget-frame/cards.js, the part that only computes), and that he is told of what the frame really has.
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { runInThisContext } from "node:vm";
 import { describe, expect, it } from "vitest";
@@ -11,7 +11,7 @@ interface Answer { text: string; maths: boolean; calc: boolean }
 interface Verdict { verdict: string; accents?: boolean; other?: number; letters?: { at: number | null; off: boolean }[]; clue?: Record<string, unknown> | null }
 interface Logic {
   answersOf(text: string, more?: string[]): Answer[];
-  judge(typed: string, answers: Answer[], full: string, others?: { n: number; answers: Answer[] }[]): Verdict | null;
+  judge(typed: string, answers: Answer[], full: string, others?: { n: number; answers: Answer[] }[], asked?: string): Verdict | null;
   gapIn(front: string): { before: string; word: string; after: string } | null;
   plain(text: string): string;
   sizeOf(text: string): string;
@@ -78,6 +78,45 @@ describe("a typed answer", () => {
     expect(judge("水", "氧气")!.clue).toBeNull();
   });
 
+  // Typed exactly as the card has it, or as anybody would write it.
+  it.each([
+    ["3:1", "3:1"], ["7:30", "7:30"], ["60-100", "60 - 100"], ["Ca(OH)2", "Ca(OH)2"], ["St Petersburg", "St. Petersburg"], ["J. S. Bach", "J. S. Bach"], ["E coli", "E. coli"], ["no", "No. It melts at 0 °C."],
+    ["1/2", "0.5"], ["0.5", "½"], ["2 1/2", "2.5"], ["1.000", "1000"], ["1.000.000", "1,000,000"], ["3x10^8 m/s", "300,000,000 m/s"], ["10^-3", "0.001"], ["100 C", "100 °C"], ["ca. 70", "70"], ["大约70次", "70次"],
+    ["cat", "the cat"], ["run", "to run"], ["red, green, blue", "red, green and blue"], ["80", "70", ["60 to 100"]], ["3.5 m", "about 3 m", ["2–4 m"]],
+  ] as [string, string, string[]?][])("%s counts for %s", (typed, back, more) => {
+    expect(verdict(typed, back, more)).toBe("right");
+  });
+  // Right or wrong, only they can tell: the page never says "not that one" to these.
+  it.each([
+    ["0.5 l", "500 ml"], ["1 km", "1,000 m"], ["70 percent", "70%"], ["four", "4"], ["4", "four"], ["10 mg", "10 kg"], ["80", "60-100"], ["8 May 1945", "May 8, 1945"], ["blue, green and red", "red, green and blue"], ["man bites dog", "dog bites man"],
+    ["it gets bigger", "It doubles in size"], ["kneading dough by hand", "To work dough with your hands"], ["in chloroplasts", "The chloroplasts"], ["Mount Everest", "Mt. Everest"], ["USA", "the United States of America"],
+    ["因为吸收光", "因为它们吸收光能"], ["guanghe zuoyong", "光合作用"], ["ねこ", "猫"], ["stalactite", "stalagmite"], ["acomodate", "accommodate"],
+  ])("%s for %s is left to them", (typed, back) => {
+    expect(verdict(typed, back)).toBe("unsure");
+  });
+  it.each([
+    ["-5", "5"], ["x^2", "2"], ["nitrogen-14", "Carbon-14"], ["Apollo 13", "Voyager 13"], ["Vitamin C", "Vitamin D"], ["B6", "B12"], ["right ventricle", "left ventricle"], ["pulmonary vein", "pulmonary artery"], ["呼吸作用", "光合作用"],
+    // One or two letters from the answer, and its opposite.
+    ["endothermic", "exothermic"], ["hypotonic solution", "hypertonic solution"], ["afferent", "efferent"], ["abduction", "adduction"], ["symmetric", "asymmetric"], ["irreversible", "reversible"], ["unlöslich", "löslich"], ["microscopic", "macroscopic"],
+  ])("%s isn't %s", (typed, back) => {
+    expect(verdict(typed, back)).toBe("different");
+  });
+  it("tells the wrong article, and a word the question already had, from a part of the answer", () => {
+    expect(verdict("die Messer", "das Messer")).toBe("nearly");
+    expect(verdict("Messer", "das Messer")).toBe("part");
+    expect(verdict("chloroplast", "In the chloroplasts")).toBe("part");
+    const back = "The mitral valve: it has two flaps";
+    const asked = (typed: string) => C.judge(typed, C.answersOf(back), back, [], "Which valve lies between the left atrium and the left ventricle?");
+    expect(asked("mitral")!.verdict).toBe("part");
+    expect(asked("the valve")).toEqual({ verdict: "different", clue: { starts: "The m" } });
+  });
+  it("says more or less only when both are in the same unit, with the sign counted", () => {
+    expect(judge("-10", "5")!.clue).toEqual({ more: true });
+    expect(judge("10", "-5")!.clue).toEqual({ more: false });
+    expect(judge("110", "70", ["60 to 100"])!.clue).toEqual({ more: false });
+    expect(verdict("20 °F", "100 °C")).toBe("unsure");
+  });
+
   it("is nothing when nothing was typed", () => {
     expect(judge("  ", "x")).toBeNull();
     expect(judge("?!", "x")).toBeNull();
@@ -94,6 +133,27 @@ describe("a typed formula", () => {
   ])("%s says the same as %s", (typed, back) => {
     expect(verdict(typed, back)).toBe("right");
   });
+  // An equation is the same however it's solved, a formula may have words for letters, and brackets left out are read as meant.
+  it.each([
+    ["c = sqrt(a^2+b^2)", "$a^2 + b^2 = c^2$"], ["P = nRT/V", "$PV = nRT$"], ["PV/nRT = 1", "$PV = nRT$"], ["f = bg/(b+g)", "$\\frac{1}{f} = \\frac{1}{g} + \\frac{1}{b}$"], ["m = (y-b)/x", "$y = mx + b$"],
+    ["A = pi r^2", "$\\pi r^2$"], ["area = pi r^2", "$A = \\pi r^2$"], ["2pir", "$C = 2\\pi r$"], ["-b/2a", "$x = -\\frac{b}{2a}$"], ["mcdeltaT", "$Q = mc\\Delta T$"], ["f(x) = 2x", "$f(x) = 2x$"], ["2x", "$f'(x) = 2x$"],
+    ["2x", "$\\frac{d}{dx}x^2 = 2x$"], ["n(n+1)/2", "$\\sum_{i=1}^{n} i = \\frac{n(n+1)}{2}$"], ["a^2+2ab+b^2", "$(a+b)^2 = a^2 + 2ab + b^2$"], ["sin^2(x)+cos^2(x)=1", "$\\sin^2 x + \\cos^2 x = 1$"], ["sqrt(c*c-b*b)", "$a = \\sqrt{c^2-b^2}$"],
+    ["distance / time", "speed = distance ÷ time"], ["distance = speed x time", "speed = distance / time"], ["acceleration * mass", "force = mass × acceleration"], ["time * speed = distance", "$\\text{speed} = \\frac{\\text{distance}}{\\text{time}}$"],
+  ])("%s is %s in other words", (typed, back) => {
+    expect(verdict(typed, back)).toBe("right");
+  });
+  it.each([
+    ["(a-b)^2", "$(a+b)^2$"], ["c = a + b", "$a^2+b^2=c^2$"], ["P = nRTV", "$PV = nRT$"], ["f = b+g", "$\\frac{1}{f} = \\frac{1}{g} + \\frac{1}{b}$"], ["a = a", "$a^2 + b^2 = c^2$"], ["a^2+ab+b^2", "$(a+b)^2 = a^2 + 2ab + b^2$"],
+    ["n(n-1)/2", "$\\sum_{i=1}^{n} i = \\frac{n(n+1)}{2}$"], ["speed*time", "speed = distance / time"],
+  ])("%s isn't %s", (typed, back) => {
+    expect(verdict(typed, back)).toBe("different");
+  });
+  it.each([["s = v t", "$d = vt$"], ["1.41", "$\\sqrt{2}$"], ["3.14", "$\\pi$"], ["mass times gravity", "$W = mg$"]])("%s for %s is theirs to compare", (typed, back) => {
+    expect(verdict(typed, back)).toBe("unsure");
+  });
+  it("is never broken by half a formula", () => {
+    for (const typed of ["((((", "a+", "*/", "=", "a^^b", "\\", "$"]) expect(() => judge(typed, "$a + b = c$")).not.toThrow();
+  });
   it("tells V from v when the card has both", () => {
     expect(verdict("m/V", "$v = \\frac{m}{V}$")).toBe("right");
     expect(verdict("m/v", "$v = \\frac{m}{V}$")).not.toBe("right");
@@ -107,6 +167,15 @@ describe("a typed formula", () => {
   it("keeps a card's only letter to itself, and leaves what it can't work out to them", () => {
     expect(judge("r", "$A$")).toEqual({ verdict: "different", clue: null });
     expect(verdict("sum of x", "$\\sum_{i} x_i$")).toBe("unsure");
+  });
+});
+
+describe("the decks in the gallery", () => {
+  const decks = readdirSync(path.join(import.meta.dirname, "fixtures")).filter((f) => f.startsWith("flashcards"));
+  it.each(decks)("%s: every answer it lists is right on its own card, and only there", (file) => {
+    const { cards } = JSON.parse(readFileSync(path.join(import.meta.dirname, "fixtures", file), "utf8")).data as FlashcardsData;
+    const sides = cards.map((c, n) => { const full = C.gapIn(c.front)?.word ?? c.back!; return { n, full, answers: C.answersOf(full, c.answers) }; });
+    for (const { n, full, answers } of sides) for (const a of answers) expect([a.text, C.judge(a.text, answers, full, sides.filter((x) => x.n !== n))?.verdict]).toEqual([a.text, "right"]);
   });
 });
 

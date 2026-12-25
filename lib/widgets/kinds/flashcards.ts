@@ -62,7 +62,7 @@ const GUIDE = `### flashcards
 2 to 12 cards for what has to be known by heart: words, terms, formulas, dates. They answer each one first (they say it, think it or type it), turn it over and put it into a box: forgot, hard or knew it. Forgotten cards come back until they're known, and the end shows which ones to see again.
 - A card has a \`front\` (the question, up to 200 characters) and a \`back\` (the answer, up to 400). Ask for one thing. An answer of a few words, a number or a formula can be typed and is checked by the page; what explains it goes after a colon.
 - Or its front is a sentence with one gap, \`"The {{yeast}} makes bread rise."\`: the words in double braces are left out and asked for. It needs no \`back\`.
-- Small slips and formulas written another way are fine. \`answers\` lists other right answers, when there are any.
+- \`answers\` lists the other right answers: a synonym, a short form, for a number a range (\`"60 to 100"\`: anything in it counts). Give them all, because another word than the card's is told "not that one". Small slips and a formula written another way count without it.
 - \`example\` (the word in a sentence, a case with numbers) and \`hook\` (a way to remember it), up to 200 characters each, wait on the back until they ask for them.
 - \`"both": true\` on the deck lets them also go from back to front: for words in two languages, or terms and their meanings.
 

@@ -30,7 +30,7 @@ main.cards {
 .deck > * { grid-area: 1 / 1; min-width: 0; min-height: 0; }
 .sizer { display: grid; grid-template-columns: minmax(0, 1fr); overflow: hidden; visibility: hidden; }
 .sizer > .face { grid-area: 1 / 1; }
-.sizer > .face { --z: 0.68; } /* the last of STEPS in cards.js */
+.sizer > .face { --z: 0.56; } /* the last of STEPS in cards.js */
 
 .card { display: grid; perspective: 1400px; translate: 0 calc(var(--k) * var(--peek) * -1); scale: calc(1 - var(--k) * 0.007 * min(1, 4 / var(--n))) 1; transition: translate var(--travel) var(--ease), scale var(--travel) var(--ease), rotate var(--travel) var(--ease); }
 .card[hidden] { display: none; }
@@ -59,17 +59,30 @@ main.cards {
 .card.up .face.front > * { animation: come-up 0.2s ease-out backwards; }
 @keyframes come-up { from { opacity: 0; } }
 
-/* What a side says: a word or a formula stands large, a paragraph reads like one. */
+/* What a side says: a word or a formula stands large, a paragraph reads like one, from the left. What comes with it (the
+   question again, a note, an example, what they wrote) never gets as small as a big word may. */
+.face { --y: max(var(--z), 0.72); }
 .asks, .says { display: flex; flex: 1; padding: 0.3rem 0; flex-direction: column; align-items: center; justify-content: center; gap: 0.55rem; min-width: 0; text-align: center; }
 .words { max-width: 100%; font-weight: 500; line-height: 1.28; text-wrap: balance; }
-.words.huge { font-size: calc(min(3rem, 9.5cqi) * var(--z)); line-height: 1.15; letter-spacing: -0.01em; }
-.words.big { font-size: calc(min(2rem, 6.6cqi) * var(--z)); line-height: 1.2; }
-.words.middle { font-size: calc(min(1.7rem, 5cqi) * var(--z)); }
-.words.small { font-size: calc(1.08rem * var(--z)); font-weight: 400; line-height: 1.4; }
-.picture { max-width: 100%; height: calc(6.2rem * var(--z)); object-fit: contain; }
+.words.huge { font-size: calc(min(3.8rem, 9cqi) * var(--z)); line-height: 1.15; letter-spacing: -0.01em; }
+.words.big { font-size: calc(min(2.7rem, 6.8cqi) * var(--z)); line-height: 1.2; }
+.words.middle { font-size: calc(min(2.1rem, 5.2cqi) * var(--z)); }
+.words.small { max-width: min(100%, 40em / var(--z)); font-size: calc(1.2rem * max(var(--z), 0.6)); font-weight: 400; line-height: 1.45; text-wrap: pretty; }
+.picture { max-width: 100%; height: calc(min(9rem, 26cqi) * var(--z)); object-fit: contain; }
 /* The question again, over its answer: two lines of it are enough. */
-.asked { display: -webkit-box; flex: none; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; color: var(--muted); font-size: calc(0.95rem * var(--z)); line-height: 1.3; text-align: center; text-wrap: balance; }
-.note { color: var(--muted); font-size: calc(0.98rem * var(--z)); line-height: 1.35; text-wrap: balance; }
+.asked { display: -webkit-box; flex: none; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; color: var(--muted); font-size: calc(0.95rem * var(--y)); line-height: 1.3; text-align: center; text-wrap: balance; }
+.note { color: var(--muted); font-size: calc(1rem * var(--y)); line-height: 1.35; text-wrap: balance; }
+.face.tight { gap: 0.35rem; padding-block: 0.6rem; }
+.tight > .asked { -webkit-line-clamp: 1; }
+/* A side that says a paragraph (cards.js, asParagraph) stands on the left, with everything it has. */
+.reads > :is(.asks, .says) { align-items: flex-start; text-align: left; }
+.reads .picture { align-self: center; }
+.reads > :is(.asked, .clue) { text-align: left; text-wrap: pretty; }
+.reads > .reply { max-width: none; justify-content: flex-start; }
+.reads > :is(.wrote, .more) { justify-content: flex-start; }
+.scrolls > :is(.asks, .says) { position: relative; min-height: 0; justify-content: safe center; overflow: auto; touch-action: pan-y; }
+.scrolls > :not(.asks, .says) { flex: none; }
+.scrolls > .wrote:has(+ .more > .said) .chip { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* The word that was missing, in his blue. */
 .filled { padding: 0 0.16em; border-radius: 0.2em; background: var(--answer); box-decoration-break: clone; -webkit-box-decoration-break: clone; }
 
@@ -97,15 +110,17 @@ main.cards {
 /* ---------- the back ---------- */
 
 :is(.wrote, .more):empty { display: none; }
-.wrote { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0.2rem 0.5rem; font-size: 0.95rem; }
+.face:focus { outline: none; }
+.wrote { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0.2rem 0.5rem; font-size: calc(0.95rem * var(--y)); }
 .who { color: var(--muted); }
-.chip { padding: 0.08rem 0.5rem; border-radius: 0.35rem; background: var(--you); overflow-wrap: anywhere; }
+.chip { max-width: 100%; padding: 0.08rem 0.5rem; border-radius: 0.35rem; background: var(--you); overflow-wrap: anywhere; }
 .chip mark { margin: 0 0.03em; padding: 0 0.06em; border-radius: 0.15em; background: var(--miss); color: inherit; }
 .chip mark.missing { display: inline-block; width: 0.42em; height: 0.95em; vertical-align: -0.12em; }
 .wrote .line.good { color: var(--good-ink); font-weight: 600; }
 .more { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0.5rem; }
 .more .btn.quiet { min-height: 2rem; font-size: 0.92rem; font-weight: 500; }
-.more .said { width: 100%; font-size: calc(0.95rem * var(--z)); background: var(--surface); text-align: center; }
+.more { flex: none; }
+.more .said { max-width: 100%; font-size: calc(0.95rem * var(--y)); background: var(--surface); }
 
 /* ---------- the boxes ---------- */
 
@@ -144,7 +159,7 @@ main.cards {
 .end header p { margin-top: 0.2rem; color: var(--muted); }
 .end ul { position: relative; margin: 0; padding: 0; overflow-y: auto; border-top: 1.5px solid var(--border); border-bottom: 1.5px solid var(--border); list-style: none; }
 /* There is more of it further down. */
-.end ul.goes-on { mask-image: linear-gradient(#000 calc(100% - 1.6rem), transparent); }
+.goes-on { mask-image: linear-gradient(#000 calc(100% - 1.6rem), transparent); }
 .end li { display: grid; grid-template-columns: 4.9rem minmax(0, 1fr) minmax(0, 1.15fr); gap: 0.15rem 0.9rem; align-items: baseline; padding: 0.5rem 0.1rem; animation: come var(--travel) calc(var(--i) * 0.04s) var(--ease) backwards; }
 .end li + li { border-top: 1px solid var(--border); }
 .grade { justify-self: start; padding: 0.1rem 0.5rem; border-radius: 0.35rem; font-size: var(--t-small); font-weight: 600; white-space: nowrap; }
@@ -152,7 +167,9 @@ main.cards {
 [data-grade="hard"] > .grade { background: #b9e8c2; }
 [data-grade="knew"] > .grade { background: var(--good-soft); color: var(--good-ink); }
 [data-grade="unseen"] > .grade { background: var(--border); }
-.end :is(.q, .a) { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 4; }
+.end li:not(.open) :is(.q, .a, .whole) { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
+.end li > .plain { grid-column: 2 / -1; justify-self: start; font-size: var(--t-small); }
+.end ul:focus { outline: none; }
 .end .q { font-weight: 600; }
 .end .whole { grid-column: 2 / -1; font-size: 1rem; font-weight: 400; }
 .end .blank { display: inline-block; width: 3.5em; margin: 0 0.15em; border-bottom: 1.5px solid var(--ink); }
@@ -160,9 +177,9 @@ main.cards {
 .typed-then { grid-column: 2 / -1; color: var(--muted); font-size: var(--t-small); }
 .typed-then .chip { background: var(--you-soft); color: var(--ink); }
 .end footer { justify-content: flex-start; flex-wrap: wrap; gap: 0.6rem; padding-bottom: 3px; }
-@container (max-width: 30rem) {
+@container (max-width: 34rem) {
   .end li { grid-template-columns: 4.7rem minmax(0, 1fr); gap: 0.05rem 0.7rem; }
   .end .a { grid-column: 2; }
-  .end .btn { padding: 0 0.65rem; }
+  .end .btn { padding: 0 0.65rem; font-size: 0.92rem; }
   .end footer { gap: 0.45rem; }
 }

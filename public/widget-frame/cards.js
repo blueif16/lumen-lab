@@ -15,6 +15,7 @@
     check: "Check",
     firstAsk: "Say it or type it, then turn the card.",
     firstBack: "How did it go? Tap a box, or drag the card there.",
+    firstBackKeys: "How did it go? Pick a box, drag the card, or press\u00a0←\u00a0↓\u00a0→.",
     left: (n) => (n === 1 ? "Last card" : `${n} cards to go`),
     backAgain: (n) => (n === 1 ? "Once more, the one you forgot" : `Once more, the ${n} you forgot`),
     stop: "Stop here",
@@ -39,8 +40,8 @@
     starts: (start) => `Not that one. It starts with “${start}”.`,
     more: "It's more than that.",
     less: "It's less than that.",
-    alsoHas: (x) => `There's also $${x}$ in it.`,
-    hasNo: (x) => `There's no $${x}$ in it.`,
+    alsoHas: (x) => `There's also ${x} in it.`,
+    hasNo: (x) => `There's no ${x} in it.`,
     builtOther: "Those are the right letters. They go together another way.",
     notThat: "Not that one.",
     // The end.
@@ -54,11 +55,12 @@
     practise: (n) => (n === 1 ? "Practise this one" : `Practise these ${n}`),
     goOn: (n) => (n === 1 ? "Go on with this one" : `Go on with these ${n}`),
     again: "Start again",
+    whole: "Read it all",
   };
 
   /** Its own marks, which the spec can replace with ones of the same id. The notes are his, never the student's. */
   const MARKS = [
-    { id: "done", when: null, note: "They went through {seen} of {cards} cards, {way}. Grades in card order (1 forgot, 2 hard, 3 knew it): {grades}. To see again: {see_again}." },
+    { id: "done", when: null, note: "They went through {seen} of {cards} cards, {way}. To see again: {see_again}. Every try, card by card (1 forgot, 2 hard, 3 knew it): {grades}" },
     { id: "stuck", when: null, note: "They forgot {stuck_on} again. A picture, a link or an example from you may help more than another try." },
   ];
 
@@ -96,23 +98,24 @@
       .replace(/([\p{L}\p{N}]?)\\([a-zA-Z]+)\s*(?=([\p{L}\p{N}\u0001]?))/gu, (_, before, name, after) => `${before}${before && " "}${COMMANDS[name] ?? name}${after && " "}`)
       .replace(/[{}\u0001]/g, "").replace(/\s+/g, " ").trim();
   }
-  /** Commands a formula can be worked out with. One with a sum or an integral in it is theirs to compare. */
+  /** Commands a formula can be worked out with. One with a sum, an integral or a derivative in it is theirs to compare. */
   const KNOWN = new Set(["left", "right", "displaystyle", "quad", "qquad", "text", "mathrm", "mathbf", "mathit", "operatorname", "frac", "dfrac", "tfrac", "sqrt", "sin", "cos", "tan", "log", "ln", "exp", ...Object.keys(COMMANDS)]);
-  const canWorkOut = (tex) => (tex.match(/\\[a-zA-Z]+/g) ?? []).every((c) => KNOWN.has(c.slice(1)));
+  const DERIVATIVE = /\\[dt]?frac\s*\{\s*(?:d|\\mathrm\s*\{d\})[^{}]*\}\s*\{\s*(?:d|\\mathrm\s*\{d\})\s*[a-zA-Z]\s*\}/;
+  const canWorkOut = (tex) => !DERIVATIVE.test(tex) && (tex.match(/\\[a-zA-Z]+/g) ?? []).every((c) => KNOWN.has(c.slice(1)));
   /** A side of a card as plain words, its maths as somebody would type it. */
   const plain = (text) => P.splitText(text).map((p) => (p.kind === "maths" ? untex(p.text) : p.text)).join("").replace(/\s+/g, " ").trim();
 
+  /** Signs as a keyboard has them: × and an x between two things or numbers are *, ÷ is /, every dash is -. */
+  const signs = (text) => text.replace(/[×·⋅∙]/g, "*").replace(/(?<=[\p{L}\p{N})]) x (?=[\p{L}\p{N}(])|(?<=\d)x(?=\d)/gu, "*").replace(/[÷⁄∕]/g, "/").replace(/[‐-―−]/g, "-");
+  const powers = (text) => text.replace(/[⁰¹²³⁴⁵⁶⁷⁸⁹]+/g, (m) => `^${[...m].map((c) => SUPER.indexOf(c)).join("")}`).replace(/[₀-₉]/g, (c) => SUB.indexOf(c));
   /** The same words however they were typed: small letters, one kind of quote and dash, 1,000 as 1000, 3,14 as 3.14, ö as oe. */
   const key = (text) => level(text).replace(/ä/g, "ae").replace(/ö/g, "oe").replace(/ü/g, "ue").replace(/ß/g, "ss");
   /** And without any accents, for somebody whose keyboard has none: Löffel is loffel. */
   const bare = (text) => level(text).normalize("NFD").replace(/\p{M}/gu, "").normalize("NFC").replace(/ß/g, "ss");
   function level(text) {
-    return text
-      .replace(/[⁰¹²³⁴⁵⁶⁷⁸⁹]+/g, (m) => `^${[...m].map((c) => SUPER.indexOf(c)).join("")}`)
-      .replace(/[₀-₉]/g, (c) => SUB.indexOf(c))
-      .normalize("NFKC").toLowerCase()
-      .replace(/[‘’`´]/g, "'").replace(/[“”„«»]/g, '"').replace(/[‐-―−]/g, "-").replace(/[×·⋅]/g, "*")
-      .replace(/(?<![\d.,])([1-9]\d{0,2})((?:[, ]\d{3})+)(?!\d)/g, (_, a, b) => a + b.replace(/\D/g, ""))
+    return signs(powers(text).normalize("NFKC")).toLowerCase()
+      .replace(/[‘’`´]/g, "'").replace(/[“”„«»]/g, '"')
+      .replace(/(?<![\d.,])([1-9]\d{0,2})((?:[, ]\d{3})+|(?:\.\d{3}){2,})(?![\d])/g, (_, a, b) => a + b.replace(/\D/g, ""))
       .replace(/(\d),(?=\d)/g, "$1.")
       .replace(/\p{L}+/gu, (w) => GREEK[w] ?? w)
       .replace(/\s+/g, " ").trim();
@@ -152,14 +155,19 @@
 
   /* A formula is judged by what it works out to, so v = d/t, d/t and d = v·t are all right on a card that says v = d/t. */
   const FUNCTIONS = { sqrt: Math.sqrt, sin: Math.sin, cos: Math.cos, tan: Math.tan, log: Math.log10, ln: Math.log, exp: Math.exp };
-  /** One side of a formula: `at(values)` works it out, `names` are its letters. null when it isn't one. */
-  function side(text) {
+  const NAMED = "sqrt|sin|cos|tan|log|ln|exp";
+  /**
+   * One side of a formula: `at(values)` works it out, `names` are its letters. null when it isn't one. `tight` reads "b/2a" as
+   * b over all of 2a, which is what somebody who types it usually means.
+   */
+  function side(text, tight) {
     const src = text.replace(/√/g, "sqrt");
     const names = new Set();
-    const tokens = src.match(/\d+(?:\.\d+)?|sqrt|sin|cos|tan|log|ln|exp|\p{L}(?:_[\p{L}\p{N}]+|\p{N}+)?|[-+*/^()]/gu) ?? [];
+    const tokens = src.match(new RegExp(`\\d+(?:\\.\\d+)?|${NAMED}|\\p{L}(?:_[\\p{L}\\p{N}]+|\\p{N}+)?|[-+*/^()]`, "gu")) ?? [];
     if (!tokens.length || tokens.join("") !== src.replace(/\s/g, "")) return null;
     let i = 0;
     const eat = (t) => tokens[i] === t && ++i;
+    const times = (a, b) => (v) => a(v) * b(v);
     function sum() {
       let left = product();
       for (;;) {
@@ -175,8 +183,10 @@
       while (i < tokens.length && !/^[-+)]$/.test(tokens[i])) {
         const by = eat("/");
         if (!by) eat("*");
-        const a = left, b = power();
-        left = by ? (v) => a(v) / b(v) : (v) => a(v) * b(v);
+        const a = left;
+        let b = power();
+        while (by && tight && i < tokens.length && !/^[-+*/)]$/.test(tokens[i])) b = times(b, power());
+        left = by ? (v) => a(v) / b(v) : times(a, b);
       }
       return left;
     }
@@ -194,57 +204,170 @@
         if (!eat(")")) throw new SyntaxError("a bracket isn't closed");
         return inner;
       }
-      if (FUNCTIONS[t]) { const f = FUNCTIONS[t], of = power(); return (v) => f(of(v)); }
+      if (FUNCTIONS[t]) {
+        const f = FUNCTIONS[t];
+        const up = eat("^") ? atom() : () => 1; // sin²x
+        const of = power();
+        return (v) => f(of(v)) ** up(v);
+      }
       if (/^\d/.test(t ?? "")) return () => Number(t);
       if (!t || !/^\p{L}/u.test(t)) throw new SyntaxError("something is missing");
-      if (t === "π") { names.add(t); return () => Math.PI; }
       names.add(t);
-      return (v) => v(t);
+      return t === "π" ? () => Math.PI : (v) => v(t);
     }
     try {
       const at = sum();
-      return i === tokens.length ? { at, names, alone: tokens.length === 1 && names.size === 1 ? tokens[0] : null } : null;
+      return i === tokens.length ? { at, names, uses: new Set(tokens.filter((t) => FUNCTIONS[t])), alone: tokens.length === 1 && names.size === 1 ? tokens[0] : null } : null;
     } catch {
       return null;
     }
   }
-  /** One or two sides, in small letters unless the card tells V from v. Five letters in a row are a word, not a product. */
-  function formula(text, keepCase) {
-    const plainText = (keepCase ? text : text.toLowerCase())
-      .replace(/[⁰¹²³⁴⁵⁶⁷⁸⁹]+/g, (m) => `^${[...m].map((c) => SUPER.indexOf(c)).join("")}`).replace(/[₀-₉]/g, (c) => SUB.indexOf(c))
-      .replace(/[×·⋅]/g, "*").replace(/÷/g, "/").replace(/[‐-―−]/g, "-").replace(/(\d),(?=\d)/g, "$1.")
-      .replace(/\p{L}+/gu, (w) => GREEK[w] ?? GREEK[w.toLowerCase()] ?? w);
-    if (/\p{L}{5,}/u.test(plainText.replace(/sqrt|sin|cos|tan|log|exp/g, " "))) return null;
-    const sides = plainText.split("=").map(side);
-    return sides.length > 2 || sides.some((s) => !s) ? null : sides;
+
+  /** The words a formula is made of, "speed = distance / time": each stands for one thing, as a letter does. */
+  function namesIn(text, maths) {
+    const list = [];
+    const take = (part, least) => {
+      for (const [run] of part.matchAll(new RegExp(`(?<![\\p{L}_])(?!(?:${NAMED})(?!\\p{L}))\\p{L}{2,}(?: (?!(?:${NAMED})(?!\\p{L}))\\p{L}{2,})*`, "gu"))) {
+        if (!GREEK[run] && (run.includes(" ") || (run.length >= least && /[aeiouyäöü]/i.test(run) && /^.\p{Ll}+$/u.test(run)))) list.push(run);
+      }
+    };
+    if (maths) {
+      for (const [, said] of text.matchAll(/(?<!_\{?\s*)\\(?:text|mathrm|operatorname)\s*\{([^{}]*)\}/g)) for (const [run] of said.matchAll(/\p{L}{2,}(?: \p{L}{2,})*/gu)) list.push(run);
+      // Letters side by side are a product, "mgh", until there are too many of them.
+      const bare = untex(text).replace(/\\?[a-zA-Z]+\{/g, " ");
+      if (new RegExp(`(?<!\\p{L})(?!${NAMED})\\p{L}{5,}`, "u").test(bare.replace(/\p{L}+/gu, (w) => (GREEK[w] || list.includes(w) ? " " : w)))) take(bare, 4);
+    } else take(text, 3);
+    return [...new Set(list)].sort((a, b) => b.length - a.length);
+  }
+  const stands = (i) => String.fromCodePoint(0xa000 + i); // one letter for a word, from a script nobody types here
+
+  /**
+   * One or two sides, or null. `card` says how the card writes it: {keepCase} when it tells V from v, its {words}, and for what
+   * they typed its {letters}: "pir^2" has a π in it, and four letters in a row the card doesn't have are a word, not a product.
+   */
+  function formula(text, { keepCase, words = [], letters }, tight) {
+    let s = signs(letters?.has("x") ? text.replace(/ x /g, "  x  ") : text);
+    for (const [i, w] of words.entries()) s = s.replace(new RegExp(`(?<![\\p{L}_])${w.replace(/ /g, "\\s+")}(?!\\p{L})`, "giu"), stands(i));
+    s = powers(keepCase ? s : s.toLowerCase()).replace(/(\d),(?=\d)/g, "$1.").replace(/\p{L}+/gu, (w) => GREEK[w] ?? GREEK[w.toLowerCase()] ?? w)
+      .replace(/^\s*(\p{L})['′]*\(\p{L}(?:,\s*\p{L})*\)\s*=/u, "$1 ="); // f(x) = … is called f
+    if (letters) {
+      const greek = Object.entries(GREEK).filter(([, g]) => letters.has(g) || letters.has(g.toLowerCase())).sort(([a], [b]) => b.length - a.length);
+      s = s.replace(/\p{L}{3,}/gu, (run) => greek.reduce((r, [name, g]) => r.replace(new RegExp(name, "g"), keepCase ? g : g.toLowerCase()), run));
+    }
+    const runs = s.replace(new RegExp(NAMED, "g"), " ").match(/\p{L}{4,}/gu) ?? [];
+    if (letters ? runs.some((r) => [...r].some((c) => !letters.has(c))) : runs.some((r) => r.length > 4)) return null;
+    const sides = s.split("=").map((x) => side(x, tight));
+    return sides.length > 2 || sides.some((x) => !x) ? null : sides;
   }
   const close = (a, b) => Math.abs(a - b) <= 1e-9 * Math.max(1, Math.abs(a), Math.abs(b));
-  /** null when either isn't a formula; otherwise whether they say the same, and the letters only one of them has. */
-  function sameFormula(typed, answer) {
-    const keepCase = [...new Set(answer.match(/\p{L}/gu) ?? [])].some((c, _, all) => c !== c.toLowerCase() && all.includes(c.toLowerCase()));
-    const [t, a] = [formula(typed, keepCase), formula(answer, keepCase)];
-    if (!t || !a) return null;
-    // On "v = d/t" the letter that stands alone is worked out from the rest, so any way of writing it can be checked.
-    const [name, rest] = a.length < 2 ? [null, a[0]] : a[0].alone ? [a[0].alone, a[1]] : a[1].alone ? [a[1].alone, a[0]] : [null, null];
-    const solved = name && !rest.names.has(name);
-    const same = [0.37, 0.61, 0.83].every((salt) => {
+  const SALTS = [0.37, 0.61, 0.83, 0.19, 0.53, 0.71, 0.97, 0.29];
+  const isNumber = (sides) => sides.length === 1 && [...sides[0].names].every((n) => n === "π");
+
+  /**
+   * null when either isn't a formula. Otherwise `same`: whether they say the same (null when nobody but them can tell), and the
+   * letters only one of them has.
+   */
+  function sameFormula(typed, answer, words = []) {
+    const all = [...new Set(answer.match(/\p{L}/gu) ?? [])];
+    const card = { words, keepCase: all.some((c) => c !== c.toLowerCase() && all.includes(c.toLowerCase())) };
+    const a = formula(answer, card);
+    if (!a) return null;
+    const names = (sides) => new Set(sides.flatMap((s) => [...s.names]));
+    card.letters = new Set([...names(a)].flatMap((n) => [...n]));
+    const t = formula(typed, card);
+    if (!t) {
+      // "area = pi r^2": what they call it doesn't matter when the rest is right.
+      const rest = /^\s*\p{L}[\p{L}\s]{2,}=([^=]+)$/u.exec(typed)?.[1];
+      const named = rest && formula(rest, card);
+      return named && says(named, a) ? { same: true } : null;
+    }
+    if (says(t, a) || says(formula(typed, card, true), a)) return { same: true };
+    // Another letter for the same thing, s = vt for d = vt, and a number that's as good as the card's: theirs to compare.
+    const own = (sides) => (sides.length < 2 ? null : sides[0].alone ? sides : sides[1].alone ? [sides[1], sides[0]] : null);
+    const [x, y] = [own(t), own(a)];
+    const otherName = x && y && x[0].alone !== y[0].alone && !y[1].names.has(x[0].alone) && says([x[1]], [y[1]]);
+    const none = () => 0;
+    const nearby = isNumber(t) && isNumber(a) && Math.abs(t[0].at(none) - a[0].at(none)) <= 0.01 * Math.abs(a[0].at(none));
+    const [has, needs] = [names(t), names(t.length === 1 && y && !y[1].names.has(y[0].alone) ? [y[1]] : a)];
+    // As the card writes it: m and not M, whatever they typed; and a word as the word it is.
+    const written = new Map([...names(formula(answer, { words, keepCase: true }) ?? [])].map((n) => [n.toLowerCase(), n]));
+    const back = (n) => words[n.codePointAt(0) - 0xa000] ?? written.get(n) ?? n;
+    return { same: otherName || nearby ? null : false, missing: [...needs].filter((n) => !has.has(n)).map(back), extra: [...has].filter((n) => !needs.has(n)).map(back), letters: needs.size };
+  }
+
+  /** Whether what they typed (one or two sides) is true whenever the card's formula is, tried with several sets of numbers. */
+  function says(t, a) {
+    if (!t) return false;
+    const letters = [...new Set(a.flatMap((s) => [...s.names]))];
+    let tried = 0;
+    for (const salt of SALTS) {
       const known = new Map();
       const values = (n) => {
         if (!known.has(n)) known.set(n, 1 + 2 * ((([...n].reduce((h, c) => (h * 31 + c.codePointAt(0)) % 9973, 7) * salt) % 1 + 1) % 1));
         return known.get(n);
       };
-      if (solved) known.set(name, rest.at(values));
-      if (t.length === 1) return !!rest && !t[0].alone === !rest.alone && close(t[0].at(values), rest.at(values));
-      if (!solved) return a.length === 2 && [1, -1].some((s) => close(t[0].at(values) - t[1].at(values), s * (a[0].at(values) - a[1].at(values))));
-      if (!close(t[0].at(values), t[1].at(values))) return false;
-      known.set(name, known.get(name) * 1.37); // and it isn't true whatever the letters are
-      return !close(t[0].at(values), t[1].at(values));
-    });
-    const all = (sides) => new Set(sides.flatMap((s) => [...s.names]));
-    const [has, needs] = [all(t), all(t.length === 1 && solved ? [rest] : a)];
-    // As the card writes it: m and not M, whatever they typed.
-    const written = new Map([...all(formula(answer, true) ?? [])].map((n) => [n.toLowerCase(), n]));
-    return { same, missing: [...needs].filter((n) => !has.has(n)).map((n) => written.get(n) ?? n), extra: [...has].filter((n) => !needs.has(n)), letters: needs.size };
+      const off = (sides) => sides[0].at(values) - sides[1].at(values);
+      const fits = (sides) => close(sides[0].at(values), sides[1].at(values));
+      if (a.length < 2) {
+        // Only one side on the card: "A = pi r^2" is right on a card that says πr².
+        const one = t.length < 2 ? t[0] : t[0].alone && !a[0].names.has(t[0].alone) ? t[1] : t[1].alone && !a[0].names.has(t[1].alone) ? t[0] : null;
+        if (!one || (!!one.alone !== !!a[0].alone)) return false;
+        const want = a[0].at(values);
+        if (!Number.isFinite(want)) continue; // a root of something below zero
+        if (!close(one.at(values), want)) return false;
+        tried++;
+        continue;
+      }
+      // Always true, whatever the letters are, as (a+b)² = a² + 2ab + b² is: what they typed has to be that too, from the same things.
+      if (fits(a)) {
+        const uses = (sides) => [...new Set(sides.flatMap((s) => [...s.uses]))].sort().join();
+        if (t.length < 2 ? !close(t[0].at(values), a[1].at(values)) || t[0].names.size < a[1].names.size : !fits(t) || uses(t) !== uses(a)) return false;
+        tried++;
+        continue;
+      }
+      // The letter that stands alone is worked out from the rest, v on v = d/t. Without one, some letter is looked for: a² + b² = c².
+      const [name, rest] = a[0].alone && !a[1].names.has(a[0].alone) ? [a[0].alone, a[1]] : a[1].alone && !a[0].names.has(a[1].alone) ? [a[1].alone, a[0]] : [null, null];
+      if (t.length < 2) {
+        if (!rest || !!t[0].alone !== !!rest.alone) return false;
+        const want = rest.at(values);
+        if (!Number.isFinite(want)) continue;
+        if (!close(t[0].at(values), want)) return false;
+        tried++;
+        continue;
+      }
+      let free = name;
+      if (name) known.set(name, rest.at(values));
+      else free = letters.find((n) => n !== "π" && root(n, () => off(a), known, values));
+      if (!free || !Number.isFinite(known.get(free))) continue;
+      const scale = Math.max(1, Math.abs(t[0].at(values)), Math.abs(t[1].at(values)));
+      if (!(Math.abs(off(t)) <= 1e-7 * scale)) return false;
+      known.set(free, known.get(free) * 1.37); // and it isn't true whatever the letters are
+      if (Math.abs(off(t)) <= 1e-7 * scale) return false;
+      tried++;
+    }
+    return tried > 1;
+  }
+  /** Sets the letter `n` to a number between 1/100 and 100 at which `off()` is 0, if there is one. */
+  function root(n, off, known, values) {
+    const kept = values(n);
+    const at = (x) => { known.set(n, x); return off(); };
+    for (let k = -27, lo = 0, before = NaN; k <= 27; k++) {
+      const x = 2 ** (k / 4);
+      const now = at(x);
+      if (before * now <= 0) {
+        let [a, b] = [lo, x];
+        for (let i = 0; i < 80; i++) {
+          const m = (a + b) / 2;
+          if (before * at(m) <= 0) b = m;
+          else a = m;
+        }
+        if (Math.abs(at(b)) < 1e-6 * Math.max(1, Math.abs(before))) return true; // and not a jump, as of 1/x
+      }
+      lo = x;
+      before = now;
+    }
+    known.set(n, kept);
+    return false;
   }
 
   /** The gap in a front, and what's around it: "The {{yeast}} makes it rise". null without one. Maths is stepped over. */
@@ -262,17 +385,38 @@
    */
   function answersOf(text, more = []) {
     let core = "";
+    let early = null; // "No" in "No. It melts." and "St" in "St. Petersburg": both ways of reading it count
     for (const p of P.splitText(text)) {
       if (p.kind === "maths") { core += `$${p.text}$`; continue; }
-      const cut = p.text.search(/[:;(：；（]|\s[–—-]\s|[.。](?:\s|$)/);
+      let cut = -1;
+      // Not in "3:1", "Ca(OH)2" or "60 - 100".
+      for (const m of p.text.matchAll(/[:;：；](?!\d)|\s\(|(?<=[\u3400-\u9fff])\(|（|(?<!\d)\s[–—-]\s|\s[–—-]\s(?!\d)|\.(?=\s|$)|。/g)) {
+        if (m[0] === "." && /(?<!\p{L})\p{L}{1,3}$/u.test(p.text.slice(0, m.index)) && p.text.slice(m.index + 1).trim()) { early ??= core + p.text.slice(0, m.index); continue; }
+        cut = m.index;
+        break;
+      }
       core += cut < 0 ? p.text : p.text.slice(0, cut);
       if (cut >= 0 && core.trim()) break;
     }
     const first = P.splitText(text.trim())[0];
-    const list = [...core.split(/\s\/\s/), ...(first?.kind === "maths" ? [`$${first.text}$`] : []), ...more].map((t) => {
+    const list = [...core.split(/[=×÷*·]/.test(core) ? /$^/ : /\s\/\s/), ...(early ? [early] : []), ...(first?.kind === "maths" ? [`$${first.text}$`] : []), ...more].flatMap((t) => {
       const maths = /^\s*\$[^$]*\$\s*$/.test(t);
-      return { text: plain(t), maths, calc: maths && canWorkOut(t) };
+      const says = plain(t);
+      if (!maths) {
+        const words = /[=×÷*·]/.test(says) ? namesIn(says, false) : [];
+        return [{ text: says, maths, calc: /[=×÷*·]/.test(says) && !!formula(says, { words }), words }];
+      }
+      const words = namesIn(t, true);
+      if (canWorkOut(t) && formula(says, { words })) return [{ text: says, maths, calc: true, words }];
+      // What it comes to can still be checked: 2x on a card that says d/dx x² = 2x.
+      const last = t.replace(/\$/g, "").split(/=(?![^{]*\})/).slice(1).at(-1);
+      const comes = last && canWorkOut(last) && plain(`$${last}$`);
+      return [{ text: says, maths, calc: false, words }, ...(comes && formula(comes, { words }) ? [{ text: comes, maths, calc: true, words, last: true }] : [])];
     });
+    for (const a of list) {
+      const range = more.some((m) => plain(m) === a.text) && rangeIn(a.text);
+      if (range) a.range = range;
+    }
     const seen = new Set();
     return list.filter(({ text: t }) => {
       const fits = t && [...t].length <= (CJK.test(t) ? 24 : 60) && t.split(" ").length <= 8 && !seen.has(t);
@@ -282,55 +426,166 @@
   }
 
   const sameWords = (a, b) => squeeze(key(a)) === squeeze(key(b));
-  /** "About 240 ml" is answered by "240 ml": what comes before the only number doesn't have to be typed. */
-  const fromNumber = (k) => (numbersIn(k).length === 1 ? squeeze(k.slice(k.search(/\d/))) : null);
+
+  /* "About 1,000 m" is an amount: a number and its unit. What only says that it's rough doesn't have to be typed. */
+  const NAME = /^\p{L}(?:_?[\p{L}\d]{1,3})?\s*[=≈]\s*(?=[-+~≈]?\s*\d)/u;
+  const ROUGH = /^(?:(?:about|around|approximately|approx|roughly|circa|ca|etwa|ungefaehr|rund|zirka|environ|unos|unas|aproximadamente|cerca de|omkring|ongeveer)\.?\s+|(?:大约|大概|约|約|およそ|약|[≈~])\s*)+(?=[-+]?\d)/;
+  function amount(text) {
+    const t = key(text).replace(NAME, "").replace(ROUGH, "");
+    const m = /^([-+]?)\s*(?:(\d+) (?=\d+\/\d))?(\d+(?:\.\d+)?)(?:\s*\/\s*(\d+)|\^\(?(-?\d+)\)?)?(?:\s*\*\s*10\^\(?(-?\d+)\)?)?(.*)$/.exec(t);
+    if (!m) return null;
+    const rest = m[7].replace(/[()[\].,;!?'"]/g, " ").replace(/°\s*(?=[cf]\b)/, "").replace(/\s*([/^*])\s*/g, "$1").replace(/\s+/g, " ").trim();
+    if (/\d/.test(rest.replace(/\p{L}\d|\^-?\d+/gu, "")) || /^[-+*/:=<>^]/.test(rest)) return null; // 60-100 and 3:1 are no single number
+    const value = (m[1] === "-" ? -1 : 1) * (Number(m[2] ?? 0) + Number(m[3]) ** Number(m[5] ?? 1) / Number(m[4] ?? 1)) * 10 ** Number(m[6] ?? 0);
+    // 1.500 is a thousand and a half in half of Europe.
+    return { value, rest, or: /^[1-9]\d{0,2}\.\d{3}$/.test(m[3]) ? value * 1000 : null };
+  }
+  /** An answer beside the card's own that is a range, "60 to 100 ml": whatever lies in it is right. */
+  function rangeIn(text) {
+    const [, from, to] = /^(.*?\d)\s*(?:-|to|bis|a|à|至|到|~)\s*([-+]?\d.*)$/.exec(key(text)) ?? [];
+    const [a, b] = [from && amount(from), to && amount(to)];
+    return a && b && a.value < b.value && (!a.rest || a.rest === b.rest) ? [a.value, b.value, b.rest] : null;
+  }
+  const inRange = (t, [lo, hi, rest]) => !!t && t.value >= lo && t.value <= hi && (!t.rest || t.rest === rest);
+  /** What they typed against the card, as amounts: "right", "part" (the unit is missing), "unsure" (another unit), {more}, or null. */
+  function weigh(t, a) {
+    if (!t || !a) return null;
+    const same = [t.value, t.or].some((x) => x !== null && [a.value, a.or].some((y) => y !== null && close(x, y)));
+    if (t.rest === a.rest) return same ? "right" : t.or || a.or ? null : { more: a.value > t.value };
+    const short = !t.rest || a.rest.startsWith(`${t.rest} `);
+    if (same) return short ? "part" : "unsure";
+    return (short || !a.rest) && !t.or && !a.or && t.rest !== "%" ? { more: a.value > t.value } : "unsure";
+  }
+
+  /** The small word before a noun or a verb. In English it doesn't matter; in the others it's half of what they learn. */
+  const FREE = /^(?:the|an?|to)\s+(?=\S{2})/;
+  const ARTICLE = /^(?:(?:der|die|das|den|dem|ein|eine|einen|el|la|los|las|un|una|le|les|une|il|lo|gli|i|o|os|as|um|uma|de|het|een|en|ett)\s+|l'\s*)(?=\S{2})/;
+  const JOINS = new Set(["and", "und", "et", "y", "och", "og"]);
+  const SCRIPTS = ["Latin", "Cyrillic", "Greek", "Han", "Hiragana", "Katakana", "Hangul", "Arabic", "Hebrew", "Devanagari", "Thai"].map((s) => new RegExp(`\\p{Script=${s}}`, "u"));
+
+  const allowedIn = (word) => { const n = (word.match(/\p{L}/gu) ?? []).length; return CJK.test(word) ? (n < 4 ? 0 : 1) : n < 4 ? 0 : n < 12 ? 1 : 2; };
+  /* A letter or two can turn a word into its opposite, and those are the pairs a deck is made for. The beginnings are Greek and
+     Latin, so they hold in most languages; the ones after "" turn the word they stand before round. */
+  const OPPOSITES = [["hypo", "hyper"], ["endo", "exo"], ["endo", "ecto"], ["intra", "inter"], ["micro", "macro"], ["mikro", "makro"], ["ab", "ad"], ["af", "ef"], ["in", "ex"], ["en", "ex"], ["in", "de"], ["im", "ex"], ["ana", "cata"], ["ana", "kata"], ["pre", "post"], ["pro", "anti"], ["homo", "hetero"], ["mono", "poly"], ["sub", "super"],
+    ...["a", "an", "in", "im", "ir", "il", "un", "non", "dis", "de", "anti"].map((x) => ["", x])];
+  const opposed = (a, b) => OPPOSITES.some(([x, y]) => [[a, b], [b, a]].some(([v, w]) => {
+    const [p, q] = [v.slice(x.length), w.slice(y.length)];
+    return v.startsWith(x) && w.startsWith(y) && p.length > 3 && (p === q || (x !== "" && slips(p, q).count < 2));
+  }));
+  /** One word for another: a slip, or another ending (chloroplast, chloroplasts). */
+  const kin = (a, b) => a === b || (!opposed(a, b) && Math.min(a.length, b.length) >= 4 && !/\d/.test(a + b) && (slips(a, b).count <= Math.min(allowedIn(a), allowedIn(b)) || (Math.min(a.length, b.length) >= 5 && Math.abs(a.length - b.length) <= 3 && (a.startsWith(b) || b.startsWith(a)))));
+
+  const wordsIn = (text) => key(text).replace(FREE, "").replace(ARTICLE, "").split(/[^\p{L}\p{N}°%^']+/u).filter((w) => w && !JOINS.has(w));
+  /** "valve" is no part of the answer when the question already says it: "Which valve …" */
+  const onlyAsked = (typed, asked) => {
+    const said = wordsIn(asked);
+    const long = wordsIn(typed).filter((w) => w.length >= 4);
+    return !CJK.test(typed) && long.length > 0 && long.every((w) => said.some((x) => kin(w, x)));
+  };
+
+  /**
+   * An answer of several words, compared word by word, since it can be said in many ways: "right", "part", "unsure", or null when
+   * it's clearly something else. The page says "not that one" only of a name or a term, never of a sentence put differently.
+   */
+  function meaning(typed, answer) {
+    const [T, A] = [wordsIn(typed), wordsIn(answer)];
+    if (CJK.test(answer) && A.length < 3) return squeeze(key(answer)).length > 6 ? "unsure" : null;
+    if (T.join(" ") === A.join(" ")) return "right";
+    const initials = (list, least) => list.filter((w) => w.length >= least).map((w) => w[0]).join("");
+    for (const [short, long] of [[T, A], [A, T]]) if (short.length === 1 && long.length > 1 && [1, 3, 4].some((n) => initials(long, n) === short[0])) return "unsure";
+    // "Mt." is Mount, and "J. S. Bach" is Johann Sebastian.
+    const cutShort = new Set([...`${key(typed)} ${key(answer)}`.matchAll(/(?<!\p{L})(\p{L}{1,3})\.(?=\s)/gu)].map((m) => m[1]));
+    const free = [...A];
+    const at = T.map((w) => { const i = free.findIndex((x) => x && (kin(w, x) || ((cutShort.has(w) || cutShort.has(x)) && w[0] === x[0]))); if (i >= 0) free[i] = null; return i; });
+    const found = at.filter((i) => i >= 0);
+    const long = (w) => w.length >= 4 || /\d/.test(w);
+    if (found.length === T.length && T.some(long)) {
+      const inOrder = found.every((x, i) => !i || x > found[i - 1]);
+      return inOrder && free.some(Boolean) && T.join("").length * 6 >= A.join("").length ? "part" : "unsure";
+    }
+    if (A.length > 3) return "unsure";
+    if (!found.some((i) => long(A[i]))) return null;
+    // Each has a word the other hasn't: "left ventricle" and "right ventricle", vitamin C and vitamin D.
+    const [more, less] = [T.filter((_, i) => at[i] < 0), free.filter(Boolean)];
+    return more.length && less.length && [...more, ...less].some((w) => long(w) || w.length === 1) ? null : "unsure";
+  }
+
+  /** The same thing, said the same way. */
+  function matches(typed, a) {
+    if (a.range && inRange(amount(typed), a.range)) return true;
+    if (sameWords(typed, a.text) || squeeze(key(typed).replace(FREE, "")) === squeeze(key(a.text).replace(FREE, ""))) return true;
+    const f = a.calc ? sameFormula(a.last ? typed.split("=").at(-1) : typed, a.text, a.words) : null;
+    return f ? f.same === true : weigh(amount(typed), amount(a.text)) === "right";
+  }
+  const matchesBare = (typed, text) => squeeze(bare(typed).replace(FREE, "")) === squeeze(bare(text).replace(FREE, ""));
 
   /**
    * What they typed, judged. verdict: "right" (with `accents` when only those differ), "nearly" (a slip or two, `letters` says
    * where), "part", "unsure" (nobody but them can tell), "other" (it answers the card `other`) or "different", with a clue in
    * `clue`: {starts}, {more: true | false}, {has} or {hasNo} a letter, or {built: true}.
-   * `others`: the answers of the deck's other cards, [{n, answers}].
+   * A right answer called wrong costs more than a wrong one they have to look at themselves, so "different" is only for what
+   * the page can tell. `others`: the answers of the deck's other cards, [{n, answers}]; `asked`: the question.
    */
-  function judge(typed, answers, full, others = []) {
+  function judge(typed, answers, full, others = [], asked = "") {
     const t = key(typed);
     const s = squeeze(t);
     if (!s) return null;
-    if (answers.some((a) => sameWords(typed, a.text))) return { verdict: "right" };
-    const number = fromNumber(t);
-    if (number && answers.some((a) => fromNumber(key(a.text)) === number)) return { verdict: "right" };
-    const formulas = answers.filter((a) => a.calc).map((a) => sameFormula(typed, a.text)).filter(Boolean);
-    if (formulas.some((f) => f.same)) return { verdict: "right" };
-    const other = others.find((o) => o.answers.some((a) => sameWords(typed, a.text) || squeeze(bare(typed)) === squeeze(bare(a.text)) || (a.calc && sameFormula(typed, a.text)?.same)));
+    const whole = plain(full);
+    if (sameWords(typed, whole) || answers.some((a) => matches(typed, a))) return { verdict: "right" };
+    const other = others.find((o) => o.answers.some((a) => matches(typed, a) || matchesBare(typed, a.text)));
     if (other) return { verdict: "other", other: other.n };
-    const plainly = squeeze(bare(typed));
-    if (answers.some((a) => plainly === squeeze(bare(a.text)))) return { verdict: "right", accents: true };
+    if (answers.some((a) => matchesBare(typed, a.text))) return { verdict: "right", accents: true };
+    const raw = typed.trim().toLowerCase();
+    /** Which letters are off, against the way of writing it that's nearest to theirs: Löffel, Loeffel, Loffel. */
+    const marked = (text) => ({ verdict: "nearly", letters: [text.toLowerCase(), key(text), bare(text)].map((x) => slips(raw, x)).reduce((a, b) => (b.count < a.count ? b : a)).letters });
+    let doubtful = false;
     for (const a of answers) {
       if (a.maths) continue;
-      // With and without a short first word: the article of "der Löffel", the "to" of "to stir".
+      const [mine, own] = [ARTICLE.exec(t)?.[0], ARTICLE.exec(key(a.text))?.[0]];
+      if (own && matchesBare(t.slice(mine?.length ?? 0), key(a.text).slice(own.length))) return mine ? marked(a.text) : { verdict: "part" };
+      // With and without a short first word: the article of "der Löffel".
       for (const text of [a.text, a.text.replace(/^\p{L}{1,4}[\s']\s*/u, "")]) {
         const k = key(text);
-        const size = [...squeeze(k)].length;
-        const allowed = CJK.test(k) ? (size < 4 ? 0 : 1) : size < 4 ? 0 : size < 10 ? 1 : 2;
-        const off = Math.min(slips(s, squeeze(k)).count, slips(plainly, squeeze(bare(text))).count);
-        if (off && off <= allowed && numbersIn(t).join() === numbersIn(k).join()) return { verdict: "nearly", letters: slips(typed.trim().toLowerCase(), text.toLowerCase()).letters };
+        const off = Math.min(slips(s, squeeze(k)).count, slips(squeeze(bare(typed)), squeeze(bare(text))).count);
+        // A word more is no slip, and a short one has no letter to spare: vitamin C isn't nearly vitamin D.
+        const [T, A] = [t.split(" "), k.split(" ")];
+        if (T.length !== A.length || T.some((w, i) => opposed(w, A[i]) || (w !== A[i] && !allowedIn(A[i]) && bare(w) !== bare(A[i])))) continue;
+        // Two letters off in a word of ten: accommodate with one c and one m, or a stalactite for a stalagmite.
+        if (off === 2 && !CJK.test(k) && !/\d/.test(k) && allowedIn(squeeze(k)) === 1 && [...squeeze(k)].length > 9) doubtful = true;
+        if (off && off <= allowedIn(squeeze(k)) && numbersIn(t).join() === numbersIn(k).join()) return marked(text);
       }
     }
-    const whole = plain(full);
-    const holds = (long, short) => (CJK.test(short) ? long.includes(short) : ` ${long.replace(/[,;:.()]/g, " ").replace(/\s+/g, " ")} `.includes(` ${short} `));
+    const formulas = answers.filter((a) => a.calc).map((a) => sameFormula(a.last ? typed.split("=").at(-1) : typed, a.text, a.words)).filter(Boolean);
+    const spaced = (k) => ` ${k.replace(/(?<=[\p{L}\d])-|[/,;:.()]/gu, " ").replace(/\s+/g, " ").trim()} `;
+    const holds = (long, short) => (CJK.test(short) ? long.includes(short) : spaced(long).includes(spaced(short)));
     const core = answers[0] ? squeeze(key(answers[0].text)).length : Infinity;
-    if (answers.length && !formulas.length && (holds(key(whole), t) || holds(bare(whole), bare(typed))) && s.length * 6 >= Math.min(core, squeeze(key(whole)).length) && (s.length > 2 || CJK.test(s) || /\d/.test(s))) return { verdict: "part" };
-    if (!answers.length || answers.some((a) => holds(t, key(a.text)))) return { verdict: "unsure" };
+    if (answers.length && !formulas.length && (holds(key(whole), t) || holds(bare(whole), bare(typed))) && s.length * 6 >= Math.min(core, squeeze(key(whole)).length) && (s.length > 2 || CJK.test(s) || /\d/.test(s)) && !onlyAsked(typed, asked)) return { verdict: "part" };
+    if (!answers.length || doubtful || answers.some((a) => holds(t, key(a.text)))) return { verdict: "unsure" };
     // Not it. What the page can say about why, without giving it away.
     const f = formulas[0];
-    if (f) return { verdict: "different", clue: f.letters < 2 ? null : f.missing.length ? { has: f.missing[0] } : f.extra.length ? { hasNo: f.extra[0] } : { built: true } };
+    if (f) return f.same === null ? { verdict: "unsure" } : { verdict: "different", clue: f.letters < 2 ? null : f.missing.length ? { has: f.missing[0] } : f.extra.length ? { hasNo: f.extra[0] } : { built: true } };
     // A formula it can't work out is theirs to compare.
     if (answers[0].maths) return { verdict: "unsure" };
-    const [n, m] = [numbersIn(t), numbersIn(key(answers[0].text))];
-    if (n.length === 1 && m.length === 1 && n[0] !== m[0] && /^[-+≈~]?\d/.test(t)) return { verdict: "different", clue: { more: Number(m[0]) > Number(n[0]) } };
+    const mineIs = amount(typed);
+    if (mineIs && answers.some((a) => { const r = a.range ?? rangeIn(a.text); return r && mineIs.value >= r[0] && mineIs.value <= r[1]; })) return { verdict: "unsure" };
+    const weighed = answers.map((a) => weigh(amount(typed), amount(a.text))).filter(Boolean);
+    for (const verdict of ["part", "unsure"]) if (weighed.includes(verdict)) return { verdict };
+    if (weighed.length) return { verdict: "different", clue: weighed[0] };
+    // "four" for 4, and another alphabet: they know what it means, the page doesn't.
+    const scripts = (text) => SCRIPTS.filter((r) => r.test(text));
+    const [mine, theirs] = [scripts(t), scripts(key(answers[0].text))];
+    if (/\d/.test(t) !== /\d/.test(answers[0].text) && (amount(typed) || amount(answers[0].text))) return { verdict: "unsure" };
+    if (mine.length && theirs.length && !mine.some((r) => theirs.includes(r))) return { verdict: "unsure" };
+    const meant = answers.filter((a) => !a.maths).map((a) => meaning(typed, a.text));
+    for (const verdict of ["right", "part", "unsure"]) if (meant.includes(verdict) && !(verdict === "part" && onlyAsked(typed, asked))) return { verdict };
     const letters = [...answers[0].text];
+    const typedLetters = [...typed.trim()];
+    const small = answers[0].text.toLowerCase();
+    const lead = (FREE.exec(small) ?? ARTICLE.exec(small))?.[0].length ?? 0; // the letters of a small word give nothing away
     let shared = 0;
-    while (shared < letters.length && bare(letters[shared]) === bare([...typed.trim()][shared] ?? "")) shared++;
-    return { verdict: "different", clue: letters.length > 3 && shared + 1 <= letters.length / 2 && !m.length ? { starts: letters.slice(0, shared + 1).join("") } : null };
+    while (shared < Math.min(letters.length, typedLetters.length) && level(letters[shared]) === level(typedLetters[shared])) shared++;
+    const shown = Math.max(shared, lead) + 1;
+    return { verdict: "different", clue: letters.length - lead > 3 && shown - lead <= (letters.length - lead) / 2 && !/\d/.test(answers[0].text) ? { starts: letters.slice(0, shown).join("") } : null };
   }
 
   /** How big a side's words stand: a word or a formula fills the card, a paragraph reads like one. */
@@ -408,6 +663,10 @@
       img.alt = c.picture.alt;
       return img;
     };
+    /** A side that says a paragraph stands on the left with everything it has; one with a word or a formula is centred. */
+    const asParagraph = (face) => face.classList.toggle("reads", !!face.querySelector(":is(.asks, .says) > .words.small"));
+    /** A fade at the lower edge while there's more of it further down. Measured without the way things move in. */
+    const fade = (el) => el.classList.toggle("goes-on", el.lastElementChild.offsetTop + el.lastElementChild.offsetHeight > el.scrollTop + el.clientHeight + 4);
     function frontSide(c) {
       const input = make("input", "typed");
       Object.assign(input, { type: "text", maxLength: 160, autocomplete: "off", spellcheck: false, placeholder: c.gap ? "" : WORDS.type });
@@ -416,6 +675,7 @@
       input.setAttribute("aria-label", WORDS.type);
       const turn = button("btn turn-over", WORDS.turn, (e) => answer(e.isTrusted));
       const clue = make("p", "clue");
+      clue.setAttribute("aria-live", "polite");
       if (c.gap) input.style.width = `${P.clamp(longestGap * 0.62 + 1.6, 4.5, 13)}em`;
       const el = make(
         "div", "face front",
@@ -423,6 +683,7 @@
         make("div", `reply${c.gap ? " alone" : ""}`, c.gap ? null : input, turn),
         clue,
       );
+      asParagraph(el);
       input.addEventListener("input", () => { turn.textContent = input.value.trim() ? WORDS.check : WORDS.turn; });
       input.addEventListener("keydown", (e) => {
         if (e.key !== "Enter" || e.isComposing) return;
@@ -437,6 +698,8 @@
       const answerEl = c.gap ? sentence(c, filled(c)) : words(answerOf(c));
       const note = c.gap && c.back ? words(c.back, "note") : null;
       const el = make("div", "face back", c.gap ? null : words(askOf(c), "asked"), make("div", "says", answerEl, note), wrote, more);
+      asParagraph(el);
+      el.tabIndex = -1; // it takes the focus when no box is any likelier than the others
       return { el, wrote, more, answer: answerEl };
     }
     /** The buttons for more, or what they asked for in their place. */
@@ -490,6 +753,7 @@
     main.style.setProperty("--n", cards.length);
     document.body.append(main);
 
+    const hasKeys = window.matchMedia("(hover: hover) and (pointer: fine)").matches;
     let up = null; // the sides of the card on top
     let pending = null; // what happens once the last card has landed
     let timer = 0;
@@ -511,25 +775,37 @@
       sizer.replaceChildren(...ids.flatMap((n) => {
         const c = cards[n];
         const f = frontSide(c);
-        f.clue.textContent = WORDS.starts("Mmm");
+        f.clue.textContent = `${WORDS.starts("Mmmm")} ${WORDS.turn}`;
         const b = backSide(c);
         fillWrote(b.wrote, answerOf(c).length > 24 ? "Mm" : plain(answerOf(c)), { verdict: "nearly" });
         const longest = ["example", "hook"].filter((k) => c[k]).sort((x, y) => c[y].length - c[x].length)[0];
         fillMore(b.more, c, longest);
+        for (const el of [f.el, b.el]) el.classList.add("tight");
         return [f.el, b.el];
       }));
     }
     /** How small a side may set its own words, in steps down from the deck's size. The deck is fitted at the last one (.sizer in cards.css). */
-    const STEPS = [1, 0.92, 0.84, 0.76, 0.68];
-    /** The card in view: each side takes the biggest step at which what it holds now fits. */
+    const STEPS = [1, 0.92, 0.84, 0.76, 0.68, 0.62, 0.56];
+    /**
+     * The card in view: each side takes the biggest step at which what it holds now fits. When none does (a long answer of
+     * theirs over a long example), the question over it takes one line, and after that what the card says scrolls.
+     */
     function squeezed() {
       for (const el of up ? [up.frontEl, up.back.el] : []) {
-        for (const z of STEPS) {
-          el.style.setProperty("--z", z);
+        const says = el.querySelector(".asks, .says");
+        const fits = () => {
           const last = [...el.children].findLast((x) => x.offsetHeight);
           const room = el.clientHeight - parseFloat(getComputedStyle(el).paddingBottom);
-          if ((!last || last.offsetTop + last.offsetHeight <= room + 1) && el.scrollWidth <= el.clientWidth + 1) break;
-        }
+          return (!last || last.offsetTop + last.offsetHeight <= room + 1) && says.scrollWidth <= says.clientWidth + 1;
+        };
+        el.classList.remove("tight", "scrolls");
+        const step = STEPS.some((z) => { el.style.setProperty("--z", z); return fits(); });
+        if (step) continue;
+        el.classList.add("tight");
+        if (fits()) continue;
+        el.classList.add("scrolls");
+        fade(says);
+        says.onscroll = () => fade(says);
       }
     }
 
@@ -610,7 +886,7 @@
         trays[g].tabIndex = on ? 0 : -1;
         trays[g].classList.toggle("likely", g === hint);
       }
-      lineText.textContent = on && !first.size && !record[way].some(Boolean) ? WORDS.firstBack : round > 1 ? WORDS.backAgain(deck.length) : WORDS.left(deck.length);
+      lineText.textContent = on && !first.size && !record[way].some(Boolean) ? (hasKeys ? WORDS.firstBackKeys : WORDS.firstBack) : round > 1 ? WORDS.backAgain(deck.length) : WORDS.left(deck.length);
       lineButton.hidden = !up || !(canTurnDeck() ? !turned : first.size > 0);
       lineButton.textContent = canTurnDeck() ? WORDS.otherWay : WORDS.stop;
       parts();
@@ -629,7 +905,7 @@
     function judgeIt() {
       const c = up.card;
       const others = everyCard().filter((n) => n !== c.n).map((n) => ({ n, answers: answers(cards[n]) }));
-      judged = judge(typed, answers(c), answerOf(c), others);
+      judged = judge(typed, answers(c), answerOf(c), others, c.gap ? `${c.gap.before} ${c.gap.after}` : askOf(c));
     }
 
     /** The button, Enter or a tap on the card: what they typed is checked first, and a first miss gets a clue and another try. */
@@ -646,9 +922,10 @@
           if (!missedOnce) {
             missedOnce = true;
             const k = judged.clue;
+            const named = (x) => (/^\p{L}{2,}$/u.test(x.replace(/ /g, "")) ? x : `$${x}$`);
             const line = judged.verdict === "other" ? WORDS.other(nameOf(cards[judged.other]))
               : !k ? WORDS.notThat : k.starts ? WORDS.starts(k.starts) : k.more !== undefined ? (k.more ? WORDS.more : WORDS.less)
-                : k.has ? WORDS.alsoHas(k.has) : k.hasNo ? WORDS.hasNo(k.hasNo) : WORDS.builtOther;
+                : k.has ? WORDS.alsoHas(named(k.has)) : k.hasNo ? WORDS.hasNo(named(k.hasNo)) : WORDS.builtOther;
             tex(up.clue, line);
             up.clue.classList.add("miss");
             up.clue.append(" ", button("plain", WORDS.turn, (e) => turnOver(e.isTrusted)));
@@ -678,7 +955,8 @@
       squeezed();
       if (judged && judged.verdict !== "right" && judged.verdict !== "unsure" && !misses.has(up.card.n)) misses.set(up.card.n, typed);
       refresh();
-      if (byHand) trays[suggested() ?? "knew"].focus({ preventScroll: true });
+      // Enter puts it into the box their typing points to. Without one no box is ready: they have to say how it went.
+      if (byHand) (trays[suggested()] ?? up.back.el).focus({ preventScroll: true });
       tell();
     }
 
@@ -790,10 +1068,22 @@
       const practise = again.length > 0 && button("btn", (unseen ? WORDS.goOn : WORDS.practise)(again.length), (e) => start(again.slice().sort((a, b) => a - b), e.isTrusted));
       const other = both && button(practise ? "btn quiet" : "btn", WORDS.otherWay, (e) => otherWay(e.isTrusted));
       const all = again.length < ids.length || !practise ? button("btn quiet", WORDS.again, (e) => start(everyCard(), e.isTrusted)) : null;
-      const below = () => list.classList.toggle("goes-on", list.lastChild.offsetTop + list.lastChild.offsetHeight > list.scrollTop + list.clientHeight + 4);
-      list.addEventListener("scroll", () => { below(); parts(); });
+      const below = () => { fade(list); parts(); };
+      list.addEventListener("scroll", below);
       end.replaceChildren(make("header", null, title, under && make("p", null, under)), list, make("footer", null, practise, other, all));
       main.classList.add("over");
+      // The list is to see at a glance which ones: a long text shows its first lines, and the rest when they ask.
+      for (const li of list.children) {
+        if (![...li.querySelectorAll(".q, .a, .whole")].some((x) => x.scrollHeight > x.clientHeight + 2)) continue;
+        const open = button("plain", WORDS.whole, (e) => {
+          li.classList.add("open");
+          open.remove();
+          if (e.isTrusted) list.focus({ preventScroll: true });
+          below();
+        });
+        li.append(open);
+      }
+      list.tabIndex = -1;
       below();
       if (byHand) end.querySelector("footer button").focus({ preventScroll: true });
       tell();
@@ -853,8 +1143,9 @@
 
     host.onSet((v) => {
       const n = Number(v.card) - 1;
-      if (!Number.isInteger(n) || !cards[n] || (way && cards[n].gap)) return;
+      if (!Number.isInteger(n) || !cards[n]) return;
       settle();
+      if (way && cards[n].gap) way = 0; // a sentence with a gap has only the one way
       if (over || !ids.includes(n)) start(everyCard(), false);
       // It comes to the top from wherever it is, a box as well.
       for (const g of GRADES) boxes[g] = boxes[g].filter((x) => x !== n);

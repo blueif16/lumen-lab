@@ -1,0 +1,21 @@
+{
+  "kind": "flashcards",
+  "title": "Dampfschiffe auf der Donau: lange Antworten",
+  "data": {
+    "both": true,
+    "cards": [
+      {
+        "front": "Warum mussten die Schiffe der Donaudampfschifffahrtsgesellschaft bei Niedrigwasser langsamer fahren, und was hieß das für die Fracht zwischen Regensburg und Wien?",
+        "back": "Je schneller ein Dampfer fährt, desto tiefer sinkt sein Heck. Bei Niedrigwasser schlug die Schraube deshalb auf den Kies, und eine Reparatur dauerte Wochen. Die langsamen Fahrten kosteten Zeit und Kohle, sodass viele Kaufleute ihre Fracht lieber der Eisenbahn gaben, die inzwischen auf fast der ganzen Strecke neben dem Fluss fuhr und auch im Winter kam, wenn die Donau wochenlang zugefroren war.",
+        "example": "In einem trockenen Sommer lagen vor Wien mehrere Schiffe fest, bis der Regen kam. Die Ladung, meist Getreide, musste auf Pferdewagen umgeladen werden, und die waren teuer und selten zu bekommen.",
+        "hook": "Denk an ein Fahrrad im Sand: Je fester du trittst, desto tiefer gräbt sich das Hinterrad ein, und am Ende schiebst du."
+      },
+      {
+        "front": "Wie heißt das Wort für die Mütze des Kapitäns, das gern als längstes deutsches Wort genannt wird?",
+        "back": "Donaudampfschifffahrtsgesellschaftskapitänsmütze",
+        "hook": "Von hinten lesen: eine **Mütze**, die einem **Kapitän** gehört, der bei einer **Gesellschaft** arbeitet."
+      },
+      { "front": "Was treibt ein Schraubendampfer an?", "back": "die Schiffsschraube", "answers": ["der Propeller", "die Schraube"] }
+    ]
+  }
+}
