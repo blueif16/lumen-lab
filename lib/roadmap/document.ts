@@ -267,28 +267,21 @@ export class NoMaterial extends Error {
 /** `text`: what they pasted. When that is nothing but a link, it stands for the page behind it. */
 export type Given = { file: { name: string; type?: string; data: Uint8Array } } | { link: URL } | { text: string };
 
-// COPY: under the import box, when no course can be made from what they gave.
-const NOT_THIS = {
-  tooLarge: "That file is larger than 50 MB, which is more than we can read.",
-  linkTooLarge: "What is behind that link is larger than 20 MB, and we can't open that much from a link. Download it, and give us the file instead.",
-  oldWord: "That's an old Word file, or one with a password. Open it in Word, save it as .docx without a password, and give us that one.",
-  kind: "We can't read that kind of file. A PDF, a Word file (.docx), a text file or a saved web page works.",
-  link: "We couldn't open that link. If you have to sign in to see the page, save it as a PDF and give us the file.",
-  linkEmpty: "There is hardly any text behind that link. Copy the part you want to learn and paste it here, or save the page as a PDF.",
-};
-
 /** "week-3_tides.pdf" → "Week 3 tides" */
 const nameOf = (file: string) => {
   const base = file.replace(/\.[^.]+$/, "").replace(/[-_.]+/g, " ").replace(/\s+/g, " ").trim();
   return (base.charAt(0).toUpperCase() + base.slice(1)).slice(0, 120);
 };
 
-function refusal(e: BadFile, link: boolean): NoMaterial {
-  if (/too large/.test(e.message)) return new NoMaterial(413, link ? NOT_THIS.linkTooLarge : NOT_THIS.tooLarge, e.message);
-  if (/^the link gave nothing/.test(e.message)) return new NoMaterial(422, NOT_THIS.link, e.message);
-  if (e.message === "protected by a password") return new NoMaterial(415, copy.documents.locked, e.message);
-  if (/old Word file/.test(e.message)) return new NoMaterial(415, NOT_THIS.oldWord, e.message);
-  return new NoMaterial(415, link ? NOT_THIS.linkEmpty : NOT_THIS.kind, e.message);
+/** `size`: of the file as they gave it. One that is small and too much for us once unpacked is one we can't open. */
+function refusal(e: BadFile, link: boolean, size = 0): NoMaterial {
+  const words = copy.documents;
+  if (link ? /too large/.test(e.message) : size > PDF_LIMITS.bytes) return new NoMaterial(413, link ? words.linkTooBig : words.tooBig, e.message);
+  if (/^the link gave nothing/.test(e.message)) return new NoMaterial(422, words.link, e.message);
+  if (e.message === "protected by a password") return new NoMaterial(415, words.locked, e.message);
+  if (/old Word file/.test(e.message)) return new NoMaterial(415, words.oldWord, e.message);
+  if (link) return new NoMaterial(415, words.linkEmpty, e.message);
+  return new NoMaterial(415, /^(not something to read|no document inside)/.test(e.message) ? words.kind : words.broken, e.message);
 }
 
 async function fromText(given: string, owner: string, title: string): Promise<string> {
@@ -312,11 +305,11 @@ export async function createMapFrom(given: Given, { owner, title = "" }: { owner
     if ("file" in given && given.file.data.length > PDF_LIMITS.bytes) throw new BadFile("too large");
     read = "file" in given ? await readMaterial(given.file.data, given.file.name, given.file.type) : await readLink(link!);
   } catch (e) {
-    throw e instanceof BadFile ? refusal(e, !!link) : e;
+    throw e instanceof BadFile ? refusal(e, !!link, "file" in given ? given.file.data.length : 0) : e;
   }
   const { doc, form } = read;
   const chars = doc.blocks.reduce((n, b) => n + b.text.length, 0);
-  if (chars < TEXT_LIMITS.min && !doc.look.some((l) => l.bare)) throw new NoMaterial(422, link ? NOT_THIS.linkEmpty : copy.documents.notTeachable, `${chars} characters`);
+  if (chars < TEXT_LIMITS.min && !doc.look.some((l) => l.bare)) throw new NoMaterial(422, link ? copy.documents.linkEmpty : copy.documents.notTeachable, `${chars} characters`);
   const called = "file" in given ? nameOf(given.file.name) : link!.hostname;
   const name = doc.title || called || "Document";
   return createDocumentMap({

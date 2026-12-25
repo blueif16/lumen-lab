@@ -71,15 +71,19 @@ export const copy = {
       noSlide: "There's no picture of this slide, because the slide doesn't exist or isn't read yet.",
     },
   },
-  /** Courses made from the student's own material: a PDF or text they pasted (lib/roadmap/document.ts). */
+  /** Courses made from the student's own material: a file, a link or a text they pasted (lib/roadmap/document.ts). Why there is none. */
   documents: {
-    empty: "Add a PDF, or paste some text to learn from.",
+    empty: "Choose a file, or paste a text or a link to learn from.",
     tooShort: (min: number) => `That's too little to make a course from. Paste at least ${min} characters, or search for the subject instead.`,
     tooLong: (max: number) => `That's more than ${max.toLocaleString("en")} characters, which is the most one course can take. Paste the part you want to learn first.`,
-    pdfTooBig: "That PDF is larger than 50 MB, which is more than we can read.",
-    notPdf: "That file isn't a PDF we can open. Check that it opens on your computer, then try again.",
+    tooBig: "That file is larger than 50 MB, which is more than we can read.",
+    linkTooBig: "What is behind that link is larger than 20 MB, and we can't open that much from a link. Download it, then choose the file here.",
+    kind: "We can't read that kind of file. A PDF, a Word file (.docx), a text file or a web page you saved works.",
+    broken: "We couldn't open that file. If it opens on your computer, save it as a PDF there and choose the PDF here.",
+    oldWord: "That's an old Word file, or one with a password. Open it in Word, save it as .docx without a password, and choose that one here.",
     locked: "That PDF is locked with a password. Save a copy without one and try again.",
-    scanned: "That PDF is made of pictures of pages, so it has no text for us to read. A PDF where you can select the text works.",
+    link: "We couldn't open that link. If you have to sign in to see the page, save it as a PDF and choose the file here.",
+    linkEmpty: "We found hardly any text behind that link. Copy the part you want to learn and paste it here, or save the page as a PDF and choose the file.",
     notTeachable: "We couldn't find anything to teach in that. Try notes, an article or a chapter: text that explains something.",
   },
   /** The pages around the slides: the landing page, My courses, Explore and the import box. */

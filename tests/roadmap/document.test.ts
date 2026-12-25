@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { makeDocx, p, styled } from "../fixtures/make-docx";
 import { makePdf, TIDES } from "../fixtures/make-pdf";
 
 // Stands in for the model. Wikipedia must never be asked for a course of the student's own material. The import is the
@@ -214,13 +215,13 @@ describe("a course from a PDF", () => {
     expect(calls.find((c) => c.nodeKey === "brief")!.user).toContain("The student brought a PDF of 2 pages");
   }, 60_000);
 
-  it("refuses a file that isn't a PDF, and says so when a PDF is only pictures of pages", async () => {
-    const bad = await post(pdfForm(Buffer.from("<html>no</html>"), "notes.pdf"));
-    expect([bad.status, (await bad.json()).error]).toEqual([415, copy.documents.notPdf]);
-    const scan = makePdf({ pages: [[{ kind: "picture", px: [300, 400], pt: 560 }]] });
-    const scanned = await post(pdfForm(scan, "scan.pdf"));
-    expect([scanned.status, (await scanned.json()).error]).toEqual([422, copy.documents.scanned]);
-  });
+  it("takes a PDF that is only pictures of pages: they are read before the plan", async () => {
+    const res = await post(pdfForm(makePdf({ pages: [[{ kind: "scan" }], [{ kind: "scan" }]] }), "scan.pdf"));
+    expect(res.status).toBe(201);
+    const { courseId } = await res.json();
+    expect(documentOf((await mapRow(courseId)).material)!.document).toMatchObject({ form: "pdf", pages: 2, look: [{ page: 1, bare: true }, { page: 2, bare: true }] });
+    await finished(courseId);
+  }, 60_000);
 
   it("after a restart, reads its brief from the material again, not from Wikipedia", async () => {
     const courseId = await doc.createDocumentMap({ owner: "v_test0000000000z", title: "Seasons", named: true, topic: "Seasons", article: () => doc.textArticle(NOTES, "Seasons") });
@@ -229,6 +230,57 @@ describe("a course from a PDF", () => {
     expect(calls.find((c) => c.nodeKey === "brief")!.user).toContain("tilted by about 23.5 degrees");
     expect((await readMap(courseId))!.status).toBe("ready");
   }, 60_000);
+});
+
+describe("any other material, through the same route", () => {
+  const words = "The Moon pulls the water on the near side harder than the Earth under it, and so there are two tides a day. ".repeat(3);
+  const send = (name: string, data: Uint8Array | string, title?: string) => {
+    const form = new FormData();
+    form.append("file", new File([typeof data === "string" ? data : new Uint8Array(data)], name));
+    if (title) form.append("title", title);
+    return post(form);
+  };
+  const said = async (res: Response) => [res.status, (await res.json()).error];
+
+  it("a Word file, Markdown, plain text and a saved web page each make a course named after what they say themselves", async () => {
+    const files: [string, Uint8Array | string, string, string][] = [
+      ["lecture 3.docx", await makeDocx({ body: styled("Titel", "Tides, by the Moon") + styled("berschrift1", "Two bulges") + p(words) }), "docx", "Tides, by the Moon"],
+      ["w3.md", `# Tides and boats\n\n${words}`, "markdown", "Tides and boats"],
+      ["week-3_tides.txt", words, "text", "Week 3 tides"],
+      ["saved.html", `<!doctype html><html><head><title>Tides, explained</title></head><body><article><h1>Tides, explained</h1><p>${words}</p></article></body></html>`, "web", "Tides, explained"],
+    ];
+    for (const [name, data, form, title] of files) {
+      const res = await send(name, data);
+      expect(res.status, name).toBe(201);
+      const { courseId } = await res.json();
+      expect(documentOf((await mapRow(courseId)).material), name).toMatchObject({ title, document: { form, named: false } });
+      expect((await mapRow(courseId)).topic).toBe(name);
+      await finished(courseId);
+      // The brief's title, because they gave it none.
+      expect((await courseRow(courseId)).title, name).toBe("How the tides work");
+    }
+    const { courseId } = await (await send("w3.md", `# Tides\n\n${words}`, "My own name")).json();
+    await finished(courseId);
+    expect((await courseRow(courseId)).title).toBe("My own name");
+  }, 120_000);
+
+  it("says what is the matter with what can't be read, and gives today's course back", async () => {
+    const { db: rows, spending } = await import("../../lib/db");
+    const before = (await rows.select().from(maps)).length;
+    await rows.delete(spending);
+    const bytes = (s: string) => new Uint8Array(Buffer.from(s, "latin1"));
+    expect(await said(await send("old.doc", bytes("\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1")))).toEqual([415, copy.documents.oldWord]);
+    expect(await said(await send("tides.pdf", bytes("\x89PNG\r\n\x1a\n\0\0")))).toEqual([415, copy.documents.kind]);
+    expect(await said(await send("tides.pdf", "%PDF-1.7 and then nothing of a PDF"))).toEqual([415, copy.documents.broken]);
+    expect(await said(await send("tides.docx", bytes("PK\x03\x04 and then nothing of a zip")))).toEqual([415, copy.documents.broken]);
+    expect(await said(await send("tides.txt", "Too little."))).toEqual([422, copy.documents.notTeachable]);
+    // A pasted text that is nothing but a link is opened, and never one into our own network.
+    expect(await said(await post(JSON.stringify({ text: " http://127.0.0.1:1/ " }), true))).toEqual([422, copy.documents.link]);
+    expect((await rows.select().from(maps)).length).toBe(before);
+    expect((await rows.select().from(spending)).map((s) => s.amount).filter((n) => n !== 0)).toEqual([]);
+  }, 60_000);
+
+  it("may take five minutes, because a long book is read before the answer", () => expect(route.maxDuration).toBe(300));
 });
 
 describe("a slide that shows one of the PDF's pictures", () => {

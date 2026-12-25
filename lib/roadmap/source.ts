@@ -72,3 +72,4 @@ export const documentOf = (articles: Article[] | null | undefined): DocumentArti
 export const TEXT_LIMITS = { min: 120, max: 60_000 };
 /** The files a course can be written from, for a box's `accept`. Slides (.pptx, .html decks) are imported as they are instead. */
 export const MATERIAL_FILES = [".pdf", ".docx", ".md", ".markdown", ".txt", ".html", ".htm"];
+export const isMaterialFile = (name: string) => MATERIAL_FILES.some((ending) => name.toLowerCase().endsWith(ending));

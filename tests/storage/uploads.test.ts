@@ -17,6 +17,7 @@ const { createCourse, getCourse } = await import("../../lib/ingest/courses");
 const { ingestionDone } = await import("../../lib/ingest/pipeline");
 const { stagedKey, isStaged } = await import("../../lib/ingest/files");
 const { storage } = await import("../../lib/storage");
+const { copy } = await import("../../lib/copy");
 const sign = (await import("../../app/api/courses/[id]/uploads/sign/route")).POST;
 const uploads = (await import("../../app/api/courses/[id]/uploads/route")).POST;
 
@@ -91,29 +92,36 @@ describe("taking files that are already in storage", () => {
   });
 });
 
-describe("a PDF to make a course from", () => {
+describe("a document to make a course from", () => {
   it("is checked before it's sent, then read from storage into a course and removed there", async () => {
     const { makePdf, TIDES } = await import("../fixtures/make-pdf");
-    const { stagedPdfKey } = await import("../../lib/ingest/files");
+    const { stagedDocumentKey } = await import("../../lib/ingest/files");
     const signPdf = (await import("../../app/api/maps/document/sign/route")).POST;
     const fromPdf = (await import("../../app/api/maps/document/route")).POST;
     expect(await (await signPdf(json({ name: "tides.pdf", size: 1000 }))).json()).toEqual({ upload: null });
-    expect((await signPdf(json({ name: "tides.txt", size: 1000 }))).status).toBe(415);
+    for (const name of ["tides.docx", "Tides.MD", "tides.txt", "saved.html"]) expect(await (await signPdf(json({ name, size: 1000 }))).json(), name).toEqual({ upload: null });
+    for (const name of ["tides.pptx", "tides.png", "pdf"]) expect((await signPdf(json({ name, size: 1000 }))).status, name).toBe(415);
     expect((await signPdf(json({ name: "big.pdf", size: 51 * 1024 * 1024 }))).status).toBe(413);
     expect((await signPdf(json({ name: "tides.pdf", size: 1000 }, { "sec-fetch-site": "cross-site" }))).status).toBe(403);
 
-    const path = stagedPdfKey("install"); // a visitor without a cookie asks as the install
+    const path = stagedDocumentKey("install"); // a visitor without a cookie asks as the install
     await storage().put(path, makePdf(TIDES));
     const res = await fromPdf(json({ staged: { path, name: "week-4 tides.pdf" } }));
     expect(res.status).toBe(201);
     expect((await res.json()).courseId).toMatch(/^c_/);
     expect(await storage().get(path)).toBeNull();
+    // One that can't be read is refused with the reason, and doesn't stay in storage either.
+    const bad = stagedDocumentKey("install");
+    await storage().put(bad, Buffer.from("%PDF-1.7 and then nothing of a PDF"));
+    const no = await fromPdf(json({ staged: { path: bad, name: "x.pdf" } }));
+    expect([no.status, (await no.json()).error]).toEqual([415, copy.documents.broken]);
+    expect(await storage().get(bad)).toBeNull();
     // Someone else's, one that isn't there, and one that isn't a place we made.
-    const theirs = stagedPdfKey("v_someone0000");
+    const theirs = stagedDocumentKey("v_someone0000");
     await storage().put(theirs, makePdf(TIDES));
     expect((await fromPdf(json({ staged: { path: theirs, name: "x.pdf" } }))).status).toBe(400);
     expect(await storage().get(theirs)).not.toBeNull();
-    expect((await fromPdf(json({ staged: { path: stagedPdfKey("install"), name: "x.pdf" } }))).status).toBe(400);
+    expect((await fromPdf(json({ staged: { path: stagedDocumentKey("install"), name: "x.pdf" } }))).status).toBe(400);
     expect((await fromPdf(json({ staged: { path: "learnease.db", name: "x.pdf" } }))).status).toBe(400);
   }, 60_000);
 });

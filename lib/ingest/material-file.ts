@@ -10,6 +10,8 @@ import { decodeText, readText } from "./text";
 import { readWebPage } from "./webpage";
 import type { DocumentForm } from "../roadmap/source";
 
+export { linkIn } from "./link";
+
 export interface ReadFile { doc: ReadDocument; form: DocumentForm }
 
 const ZIP = 0x04034b50;
@@ -29,14 +31,6 @@ export async function readMaterial(data: Uint8Array, name: string, type = ""): P
   const wide = (data[0] === 0xff && data[1] === 0xfe) || (data[0] === 0xfe && data[1] === 0xff);
   if (!wide && data.subarray(0, 4096).some((b) => b === 0 || (b < 9) || (b > 13 && b < 27))) throw new BadFile("not something to read");
   return { form: /\.(md|markdown)$/i.test(name) || /markdown/i.test(type) ? "markdown" : "text", doc: readText(decodeText(data)) };
-}
-
-/** "example.org/notes" → its address, or null when it isn't one. */
-export function linkIn(text: string): URL | null {
-  const t = text.trim();
-  if (/\s/.test(t) || t.length > 2_000) return null;
-  const url = URL.canParse(t) ? new URL(t) : /^[\w-]+(\.[\w-]+)*\.[a-z]{2,}(\/\S*)?$/i.test(t) && URL.canParse(`https://${t}`) ? new URL(`https://${t}`) : null;
-  return url && /^https?:$/.test(url.protocol) && url.hostname.includes(".") ? url : null;
 }
 
 const lastPart = (url: URL) => { const s = url.pathname.split("/").at(-1) ?? ""; try { return decodeURIComponent(s).slice(0, 200); } catch { return s.slice(0, 200); } };

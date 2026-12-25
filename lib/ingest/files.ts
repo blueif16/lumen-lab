@@ -82,13 +82,16 @@ export function stagedKey(courseId: string, ext: "pptx" | "html"): string {
 /** A key stagedKey made for this course, and no other. */
 export const isStaged = (courseId: string, key: string) => STAGED.exec(key)?.[1] === courseId;
 
-/** A PDF to make a course from (POST /api/maps/document) has no course yet, so it waits under the asker's id. */
-const STAGED_PDF = /^incoming\/([a-z0-9_-]{1,48})\/[0-9a-v]{16}\.pdf$/;
-export function stagedPdfKey(asker: string): string {
+/**
+ * A document to make a course from (POST /api/maps/document) has no course yet, so it waits under the asker's id. Its key has
+ * no ending: what kind of file it is shows in its bytes (./material-file.ts).
+ */
+const STAGED_DOCUMENT = /^incoming\/([a-z0-9_-]{1,48})\/[0-9a-v]{16}$/;
+export function stagedDocumentKey(asker: string): string {
   if (!/^[a-z0-9_-]{1,48}$/.test(asker)) throw new Error("bad asker id");
-  return `incoming/${asker}/${fresh()}.pdf`;
+  return `incoming/${asker}/${fresh()}`;
 }
-export const isStagedPdf = (asker: string, key: string) => STAGED_PDF.exec(key)?.[1] === asker;
+export const isStagedDocument = (asker: string, key: string) => STAGED_DOCUMENT.exec(key)?.[1] === asker;
 
 /* ---------- extracted files ---------- */
 
