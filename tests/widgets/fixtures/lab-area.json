@@ -54,7 +54,7 @@
         "digits": 1
       }
     ],
-    "script": "const speed = (t) => 8 * (1 - Math.exp(-t / 3)); // m/s, pulling away from a light\ngrip('end', (end) => [end, speed(end)]);\ndraw((v) => {\n  axes({ x: 'time (s)', y: 'speed (m/s)' });\n  const far = area(speed, 0, v.end, { opacity: 0.12 });\n  const sum = area(speed, 0, v.end, { strips: v.strips });\n  plot(speed, { label: 'speed' });\n  show('sum', sum);\n  show('far', far);\n  show('off', far - sum);\n});"
+    "script": "const speed = (t) => 8 - 6 * Math.exp(-t / 3); // m/s, from a slow roll up to speed\ngrip('end', (end) => [end, speed(end)]);\ndraw((v) => {\n  axes({ x: 'time (s)', y: 'speed (m/s)' });\n  const far = area(speed, 0, v.end, { opacity: 0.12 });\n  const sum = area(speed, 0, v.end, { strips: v.strips });\n  plot(speed, { label: 'speed' });\n  show('sum', sum);\n  show('far', far);\n  show('off', far - sum);\n});"
   },
   "marks": []
 }

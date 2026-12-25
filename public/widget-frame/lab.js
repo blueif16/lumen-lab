@@ -35,6 +35,8 @@
   const SWEEP_MS = 1300;
   /** Key presses this close together, in ms, are one change: the trace is of what was there before the first of them. */
   const SAME_CHANGE_MS = 1500;
+  /** After the last arrow key it stays still this long, in ms, before what they set with the keys counts as a try. */
+  const CALM_MS = 900;
   /** The places along the drawing where a drawn guess keeps its height. */
   const GUESS_POINTS = 96;
   const LINE = {
@@ -122,6 +124,13 @@
       return value < lo - slack ? "low" : value > hi + slack ? "high" : "hit";
     };
 
+    /** The same for a value as they read it, so 33.96 that shows as 34.0 isn't told to be 0.0 too low for 34 to 36. */
+    const judgeSeen = (value, between, digits) => {
+      const how = judge(value, between);
+      if (how === "hit" || digits === undefined) return how;
+      return judge(Number.isInteger(digits) ? Number(value.toFixed(Math.min(10, digits))) : Number(value.toPrecision(3)), between) === "hit" ? "hit" : how;
+    };
+
     /** How far a drawn guess is from what came: the average gap, and the place where they are furthest apart. */
     function compare(guess, truth) {
       let sum = 0;
@@ -180,7 +189,7 @@
      * and off the lines (points along them). `keep` is where it was, which it leaves only for a clearly better place, so a
      * name doesn't jump about while things move.
      */
-    function pickSpot(spots, { names, dots, room, keep = -1 }) {
+    function pickSpot(spots, { names, dots, room, keep = -1, air = 0 }) {
       const over = (a, b) => Math.max(0, Math.min(a[2], b[2]) - Math.max(a[0], b[0])) * Math.max(0, Math.min(a[3], b[3]) - Math.max(a[1], b[1]));
       let best = 0;
       let least = Infinity;
@@ -194,7 +203,7 @@
           if (part > 0.01) cost += 5 + 12 * part; // words over words can't be read, whatever else is in the way
         }
         let hit = 0;
-        for (const [x, y] of dots) if (x > b[0] && x < b[2] && y > b[1] && y < b[3]) hit++;
+        for (const [x, y] of dots) if (x > b[0] - air && x < b[2] + air && y > b[1] && y < b[3]) hit++;
         cost += Math.min(6, hit * 0.8);
         if (i === keep) cost -= 1.2;
         if (cost < least - 1e-9) [best, least] = [i, cost];
@@ -448,14 +457,14 @@
       return { world, opt, bodies, links, step };
     }
 
-    return { seeded, chances, widen, integral, bins, judge, compare, along, nearest, pickSpot, makeWorld };
+    return { seeded, chances, widen, integral, bins, judge, judgeSeen, compare, along, nearest, pickSpot, makeWorld };
   })();
 
   /* COPY: every word the kit itself says to a student. The rest comes from the lab's data. */
   const COPY = {
     start: "Start", pause: "Pause", goOn: "Go on", again: "Again", showMe: "Show me", next: "Next",
     step: "One small step", slow: "Slow motion", reset: "Put everything back",
-    guess: "Your guess", drawHere: "Draw your line here", read: "Read the curves", now: "now", before: "before",
+    guess: "Your guess", drawHere: "Draw your line here", read: "Read the curves", body: "Take hold of it", now: "now", before: "before",
     was: (x) => `was ${x}`,
     aim: (lo, hi) => (lo === hi ? `aim for ${lo}` : `aim for ${lo} to ${hi}`),
     dragFlag: (go) => `Drag the yellow marker to where you think it ends up, then press ${go}.`,
@@ -477,6 +486,10 @@
 
   const r2 = (n) => Math.round(n * 100) / 100;
   const withUnit = (text, unit) => (!unit ? text : MONEY.test(unit) ? (text.startsWith("-") ? `-${unit}${text.slice(1)}` : unit + text) : TIGHT.test(unit) ? text + unit : `${text} ${unit}`);
+  /** How far apart two values are: between 43% and 15% there are 28 points, not 28%. */
+  const gapOf = (text, unit) => (unit === "%" ? `${text.replace(/%$/, "")} points` : text);
+  /** A number as the lab's data has it, to all its decimals: 0.58, 20. */
+  const asWritten = (n) => P.fmt(n, P.decimalsOf(Math.abs(n)));
   /** "time (s)" is measured in "s". */
   const unitOf = (name) => /\(([^()]{1,16})\)\s*$/.exec(String(name ?? ""))?.[1] ?? null;
 
@@ -592,10 +605,17 @@
         input.setAttribute("aria-valuetext", say(x));
         first.classList.toggle("on", typeof c.value === "number" && Math.abs(x - c.value) > c.step / 2);
       };
-      input.addEventListener("pointerdown", () => { el.classList.add("held"); hear.start?.(); });
+      // A press ends when the hand lets go, wherever that is, and also when it moved nothing: then no "change" comes.
+      let pressed = false;
+      const letGo = () => {
+        el.classList.remove("held");
+        if (pressed) hear.end?.();
+        pressed = false;
+      };
+      input.addEventListener("pointerdown", () => { pressed = true; el.classList.add("held"); hear.start?.(); });
+      for (const type of ["pointerup", "pointercancel"]) window.addEventListener(type, () => { if (pressed) host.frame(letGo); }, true);
       input.addEventListener("input", () => hear.move(Number(input.value)));
-      input.addEventListener("change", () => { el.classList.remove("held"); hear.end?.(); });
-      for (const type of ["pointerup", "pointercancel"]) input.addEventListener(type, () => el.classList.remove("held"));
+      input.addEventListener("change", () => (pressed ? letGo() : hear.keys?.()));
       // Twice on the knob puts it back where it started.
       input.addEventListener("dblclick", () => { if (typeof c.value === "number") { hear.start?.(); hear.move(c.value); hear.end?.(); } });
       const was = (x) => {
@@ -621,6 +641,7 @@
           start: () => begin(c.id),
           move: (x) => { begin(c.id, true); values[c.id] = x; s.show(x); changed(c.id); },
           end: () => release(),
+          keys: () => settleSoon(),
         });
         s.show(c.value);
         panel.append(s.el);
@@ -782,10 +803,12 @@
     const drawn = predict?.draw ?? null;
     const guessPane = drawn && graphPane && new RegExp(`\\btrack\\(\\s*(["'\`])${drawn.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\1`).test(data.script) ? graphPane : mainPane;
     const guessSlider = predict?.of && !predict.along
-      ? makeSlider({ min: predict.range[0], max: predict.range[1], step: predict.step, value: null, unit: null }, make("span", "name", COPY.guess), { move: (x) => setGuess(x) }) : null;
-    if (guessSlider) guessSlider.el.append(make("span", "ends", make("span", null, sayNumber(predict.of, predict.range[0])), make("span", null, sayNumber(predict.of, predict.range[1]))));
+      ? makeSlider({ min: predict.range[0], max: predict.range[1], step: predict.step, value: null, unit: null }, make("span", "name", COPY.guess), { move: (x) => setGuess(x), end: () => { if (guess.value === null) setGuess(Number(guessSlider.input.value)); } }) : null;
+    if (guessSlider) guessSlider.el.append(make("span", "ends", ...predict.range.map((n) => make("span", null, withUnit(asWritten(n), readouts.get(predict.of)?.r.unit)))));
     let askEls = [];
+    /** Where the kit says something: {advice, answer}. */
     let said = null;
+    const askWords = () => (drawn ? COPY.drawGuess : predict.along ? COPY.dragFlag : COPY.slideGuess)(runWord);
     let nextButton = null;
     let far = null;
     if (task) {
@@ -795,48 +818,62 @@
         tex(p, q.ask);
         return p;
       });
-      // Room for the longest thing that can be said here from the start, so the drawing doesn't move when it is said.
-      const room = make("div", "stack says");
-      const reserve = (text) => {
-        const p = make("p", "said");
-        tex(p, text);
-        room.append(p);
+      // Two places for what is said, each with room for its longest text from the start, so the drawing doesn't move when it
+      // is said: a line of advice under the question, and the answer, which under the drawing takes the question's place.
+      const place = (name) => {
+        const el = make("p", "said");
+        el.setAttribute("aria-live", "polite");
+        return { el, box: make("div", `stack says ${name}`, el), spare: (text) => { const p = make("p", "said"); tex(p, text); return p; } };
       };
-      if (predict) reserve(`${drawn ? COPY.drew("0000 000", "0000", "0000") : COPY.guessed("000.0 000", "000.0 000")} ${predict.why}`);
-      for (const g of goals) for (const text of [`${COPY.low("000.0 000", "000.0 000", g.along)} ${g.low ?? ""}`, `${COPY.high("000.0 000", "000.0 000", g.along)} ${g.high ?? ""}`, `${COPY.hit("000.0 000")} ${g.why}`]) reserve(text);
-      said = make("p", "said on");
-      said.setAttribute("aria-live", "polite");
-      room.append(said);
+      said = { advice: place("advice"), answer: place("answer") };
+      const reserve = (where, text) => said[where].box.append(said[where].spare(text));
+      if (predict) {
+        reserve("advice", askWords());
+        reserve("answer", `${drawn ? COPY.drew("0000 000", "0000", "0000") : COPY.guessed("000.0 000", "000.0 000")} ${predict.why}`);
+      }
+      for (const g of goals) {
+        if (g.hint) reserve("advice", g.hint);
+        reserve("advice", `${COPY.low("000.0 000", "000.0 000", g.along)} ${g.low ?? ""}`);
+        reserve("advice", `${COPY.high("000.0 000", "000.0 000", g.along)} ${g.high ?? ""}`);
+        reserve("answer", `${COPY.hit("000.0 000")} ${g.why}`);
+      }
       nextButton = goals.length + (predict ? 1 : 0) > 1 ? make("button", "tool words next-one off", COPY.next) : null;
       if (nextButton) {
         nextButton.type = "button";
         nextButton.addEventListener("click", () => nextAsk());
       }
       far = goals.length > 1 ? make("div", "far", ...goals.map(() => make("span"))) : null;
-      task.append(...[make("div", "asks", make("div", "stack", ...askEls), far, nextButton), guessSlider?.el, room].filter(Boolean));
+      task.append(...[make("div", "stack asks", ...askEls), far, guessSlider?.el, said.advice.box, said.answer.box, nextButton].filter(Boolean));
       const own = [];
       if (predict) own.push({ id: "guess", when: null, note: "{guess_said}" });
       goals.forEach((_, i) => own.push({ id: i ? `goal${i + 1}` : "goal", when: null, note: "{goal_said}" }));
       if (goals.length) own.push({ id: "stuck", when: null, note: "{goal_said}" });
       host.marks(own);
     }
-    const say = (text, how = "") => {
+    /** `answer`: it came out, or they are there. Anything else is advice on the way. */
+    const say = (text, how = "", answer = false) => {
       if (!said) return;
-      said.className = `said on ${how}`;
-      tex(said, text);
+      task.classList.toggle("answered", answer);
+      for (const [name, { el }] of Object.entries(said)) {
+        const on = (name === "answer") === answer;
+        el.className = on ? `said on ${how}` : "said";
+        tex(el, on ? text : "");
+      }
+      // Where not everything fits (`tight`), what is said comes into sight.
+      if (how !== "hint" && main.classList.contains("tight")) task.scrollIntoView({ block: "nearest", behavior: "smooth" });
     };
     function showAsk() {
       if (!task) return;
       const at = asking === "guess" ? 0 : asking + (predict ? 1 : 0);
       askEls.forEach((el, i) => el.classList.toggle("on", i === at));
-      if (asking === "guess") say((drawn ? COPY.drawGuess : predict.along ? COPY.dragFlag : COPY.slideGuess)(runWord), "hint");
+      if (asking === "guess") say(askWords(), "hint");
       else {
         const g = goals[asking];
         say(g.hint ?? "", "hint");
         // What to bring it to stands under the number itself, unless it is a place in the drawing.
         for (const [id, r] of readouts) {
           r.aim?.remove();
-          r.aim = id === g.of && !g.along ? make("span", "aim", COPY.aim(P.fmt(g.between[0]), sayNumber(g.of, g.between[1]))) : null;
+          r.aim = id === g.of && !g.along ? make("span", "aim", COPY.aim(asWritten(g.between[0]), withUnit(asWritten(g.between[1]), r.r.unit))) : null;
           if (r.aim) r.row.append(r.aim);
         }
         [...(far?.children ?? [])].forEach((el, i) => el.classList.toggle("now", i === asking));
@@ -870,10 +907,29 @@
       redraw();
     }
 
+    /**
+     * The question is about the lab as it was written, and so is the reason they read afterwards: until they have guessed,
+     * what would change it waits, grey, and the guess is the one thing to take hold of.
+     */
+    let locked = false;
+    function lock(on) {
+      locked = on;
+      main.classList.toggle("waiting", on);
+      for (const { c, el } of controls.values()) {
+        const input = c.type === "button" ? null : el?.querySelector("input");
+        if (input) input.disabled = on;
+      }
+      for (const { g } of knobs.values()) {
+        g.setAttribute("aria-disabled", String(on));
+        g.setAttribute("tabindex", on ? -1 : 0);
+      }
+    }
+
     /** What came, beside what they said: in the drawing, in words, and to him. */
     function reveal() {
       if (revealed) return;
       revealed = true;
+      lock(false);
       for (const r of readouts.values()) writeReadout(r);
       if (!clock) go.classList.add("off");
       if (drawn && !clock) {
@@ -917,12 +973,12 @@
             const off = guess.value - truth;
             close = Math.abs(off) <= (predict.range[1] - predict.range[0]) * 0.04;
             words = COPY.guessed(sayNumber(predict.of, guess.value), said);
-            note = `Their guess for "${q}": ${sayNumber(predict.of, guess.value)}. It came out at ${said}, so ${close ? "they were about right" : `they were ${sayNumber(predict.of, Math.abs(off))} too ${off > 0 ? "high" : "low"}`}.`;
+            note = `Their guess for "${q}": ${sayNumber(predict.of, guess.value)}. It came out at ${said}, so ${close ? "they were about right" : `they were ${gapOf(sayNumber(predict.of, Math.abs(off)), readouts.get(predict.of)?.r.unit)} too ${off > 0 ? "high" : "low"}`}.`;
             kitState("guess_off", off);
           }
         }
       }
-      say(`${words} ${predict.why}`.trim(), close ? "good come" : "come");
+      say(`${words} ${predict.why}`.trim(), close ? "good come" : "come", true);
       kitState("guess_said", clip(note, 199));
       host.mark("guess");
       if (goals.length) nextButton?.classList.remove("off");
@@ -953,21 +1009,21 @@
       if (typeof x !== "number" || !Number.isFinite(x) || (!clock && x === judged)) return;
       acted = false;
       judged = x;
-      const how = pure.judge(x, g.between);
+      const how = pure.judgeSeen(x, g.between, readouts.has(g.of) ? readouts.get(g.of).r.digits : undefined);
       const text = sayNumber(g.of, x);
       tries.push({ x, how, text });
       const list = tries.slice(-6).map((t) => t.text).join(", ");
       const q = clip(g.ask, 80);
       if (how === "hit") {
         g.done = true;
-        say(`${COPY.hit(text)} ${g.why}`, "good come");
+        say(`${COPY.hit(text)} ${g.why}`, "good come", true);
         far?.children[asking]?.classList.add("done");
         kitState("goal_said", clip(`They reached "${q}" on try ${tries.length}: ${list}. With ${settingsNow()}.`, 199));
         if (asking < goals.length - 1) nextButton?.classList.remove("off");
         tellAsk();
         host.mark(asking ? `goal${asking + 1}` : "goal");
       } else {
-        const gap = sayNumber(g.of, how === "low" ? g.between[0] - x : x - g.between[1]);
+        const gap = gapOf(sayNumber(g.of, how === "low" ? g.between[0] - x : x - g.between[1]), readouts.get(g.of)?.r.unit ?? controls.get(g.of)?.c.unit);
         say(`${COPY[how](text, gap, g.along)} ${g[how] ?? ""}`.trim(), "miss come");
         tellAsk();
         if (tries.length % 3 === 0) {
@@ -1069,11 +1125,19 @@
       return ways.reduce((a, b) => (b.score > a.score ? b : a));
     }
 
-    /** The type the frame gives this box (runtime.js), and what of it a lab with much to say takes, down to half. */
+    /**
+     * The type the frame gives this box (runtime.js), and what of it a lab with much to say takes. It never gets smaller than
+     * one can read: what doesn't fit then scrolls (`tight`), while the drawing stays where it is.
+     */
     let typeSize = 16;
-    const LESS = [1, 0.95, 0.9, 0.85, 0.8, 0.74, 0.68, 0.6, 0.5];
+    const LESS = [1, 0.95, 0.9, 0.85, 0.8, 0.76];
+    const TIGHT_TYPE = 0.85;
     const setType = (k) => (document.documentElement.style.fontSize = `${typeSize * k}px`);
     const over = () => main.scrollHeight > main.clientHeight + 1 || main.scrollWidth > main.clientWidth + 1;
+
+    /** Whether there is more below, in a box where not everything fits. */
+    const tellMore = () => document.body.classList.toggle("more", main.classList.contains("tight") && main.scrollTop + main.clientHeight < main.scrollHeight - 12);
+    if (!deep) main.addEventListener("scroll", tellMore, { passive: true });
 
     /** The drawing takes the room it has. The controls go beside it or under it, whichever leaves the drawing bigger. */
     function layout() {
@@ -1087,20 +1151,33 @@
         main.classList.toggle("side", hasPanel && area(true) > area(false) * 1.04);
         return three.layout();
       }
-      const tries2 = (hasPanel || task ? [false, true] : [false]).map((side) => {
+      panel.classList.remove("two-rows");
+      const look = (side, tight) => {
         main.classList.toggle("side", side);
-        // Whatever box it gets, all of it fits: the type gets smaller before anything is cut off.
-        const k = LESS.find((n) => { setType(n); return !over(); }) ?? LESS.at(-1);
+        main.classList.toggle("tight", tight);
+        const k = tight ? TIGHT_TYPE : LESS.find((n) => { setType(n); return !over(); });
+        if (!k) return null;
+        setType(k);
         rem = typeSize * k;
         const r = stage.getBoundingClientRect();
         const way = arrange(r.width, r.height);
-        return { side, k, r, way, score: way.score * k * k };
-      });
-      const best = tries2.reduce((a, b) => (b.score > a.score * 1.04 ? b : a));
+        // Beside the drawing a question and its answer both stay in sight, so with a task that way counts for more.
+        return { side, tight, k, r, way, score: way.score * k * k * (side && task ? 1.15 : 1) };
+      };
+      const sides = hasPanel || task ? [false, true] : [false];
+      let ways = sides.map((side) => look(side, false)).filter(Boolean);
+      if (!ways.length) ways = sides.map((side) => look(side, true));
+      const best = ways.reduce((a, b) => (b.score > a.score * 1.04 ? b : a));
       main.classList.toggle("side", best.side);
+      main.classList.toggle("tight", best.tight);
       setType(best.k);
       if (rem !== typeSize * best.k || lastRem !== rem) measured.clear();
       rem = lastRem = typeSize * best.k;
+      kept.clear(); // in another room every name looks for its place again
+      const numbers = panel.querySelector(".readouts");
+      const above = numbers?.previousElementSibling;
+      panel.classList.toggle("two-rows", !!above && !best.side && numbers.getBoundingClientRect().top >= above.getBoundingClientRect().bottom - 1);
+      tellMore();
       size = { width: Math.floor(best.r.width), height: Math.floor(best.r.height) };
       apply(svg, { width: size.width, height: size.height, viewBox: `0 0 ${size.width} ${size.height}` });
       panes.forEach((p, i) => {
@@ -1437,13 +1514,16 @@
     const inSheet = (p) => ({ "clip-path": `url(#kit-sheet-${p.n})` });
     const inBox = (p) => ({ "clip-path": `url(#kit-curves-${p.n})` });
 
-    /** Points along the lines of this drawing, in pixels, which names keep off. */
+    /** Points along the lines of this drawing, in pixels, which names keep off, and the round things in it. */
     let dots = [];
+    let discs = [];
     const DOTS = 3000;
     const dotLine = (x1, y1, x2, y2) => {
       const n = Math.min(60, Math.max(1, Math.round(Math.hypot(x2 - x1, y2 - y1) / 7)));
       for (let i = 0; i <= n && dots.length < DOTS; i++) dots.push([x1 + ((x2 - x1) * i) / n, y1 + ((y2 - y1) * i) / n]);
     };
+    /** Names go around them only while nothing moves: a name that dodged each ball flying by would be restless. */
+    const disc = (x, y, r) => { if (discs.length < 200 && !moving()) discs.push([x - r, y - r, x + r, y + r]); };
     const dotPath = (pts, p) => {
       let from = null;
       for (const [x, y] of pts) {
@@ -1538,6 +1618,7 @@
         case "point": {
           const [x, y] = s.at;
           if (!ok(x, y)) return null;
+          disc(X(x), Y(y), 0.36 * rem * sizeOf(o.size));
           return { tag: "circle", attrs: { cx: X(x), cy: Y(y), r: r2(0.36 * rem * sizeOf(o.size)), fill: colour(o.color, "accent", FILL), stroke: "var(--surface)", "stroke-width": r2(rem / 10), opacity: see(o), ...inSheet(p) } };
         }
         case "points": {
@@ -1577,7 +1658,7 @@
           let d = "";
           const zero = Y(P.clamp(0, p.view.y[0], p.view.y[1]));
           s.tops.forEach((top, i) => {
-            if (!Number.isFinite(top) || top === 0) return;
+            if (!Number.isFinite(top) || (top === 0 && s.brick)) return; // a strip of no height is still one of the strips: a flat line
             const x = p.scale.px(s.from + i * s.wide) + gap / 2;
             const y = p.scale.py(top);
             const box = (y1, y2) => `M${r2(x)} ${r2(y1)}h${r2(px - gap)}V${r2(y2)}h${r2(gap - px)}Z`;
@@ -1639,6 +1720,7 @@
           if (!ok(x, y)) return null;
           const held = !!s.grab;
           const size = Math.max(0.34 * rem, r * p.scale.sx);
+          disc(X(x), Y(y), size);
           return { tag: "circle", attrs: { cx: X(x), cy: Y(y), r: r2(size), fill: held ? "var(--you)" : colour(o.color, "primary", FILL), stroke: held ? "var(--text)" : "none", "stroke-width": held ? r2(rem / 8) : null, ...inSheet(p) } };
         }
         case "axes":
@@ -1735,8 +1817,10 @@
       counted.set(key, n);
       return `${key}|${n}`;
     };
-    const spotFor = (key, spots, room, dotsToo) => {
-      const i = pure.pickSpot(spots, { names: occupied, dots: dotsToo ? dots : [], room, keep: kept.get(key) ?? -1 });
+    const spotFor = (key, spots, room, dotsToo, own = null) => {
+      // Its own thing isn't in its way: the places are worked out to be beside it.
+      const round = !dotsToo ? [] : own ? discs.filter((d) => own[0] < d[0] || own[0] > d[2] || own[1] < d[1] || own[1] > d[3]) : discs;
+      const i = pure.pickSpot(spots, { names: round.length ? occupied.concat(round) : occupied, dots: dotsToo ? dots : [], room, keep: kept.get(key) ?? -1, air: 0.22 * rem });
       kept.set(key, i);
       return spots[i];
     };
@@ -1776,7 +1860,12 @@
             ne: [ax + near, ay - near - h / 2, 0], se: [ax + near, ay + near + h / 2, 0.1], nw: [ax - near - w, ay - near - h / 2, 0.15], sw: [ax - near - w, ay + near + h / 2, 0.2],
           };
           const spots = Object.entries(sides).map(([name, [left, mid, cost]]) => ({ box: boxAt(left, mid), cost: s.sides ? (name === s.sides ? 0 : 2 + cost) : cost }));
-          spot = spotFor(keyOf("beside", words), spots, room, true);
+          if (p.axes) {
+            // It may hang over the edge of the axes a little, where their numbers leave room, but not stand among them.
+            [room[0], room[3]] = [p.sheet.left + 0.3 * rem, p.sheet.top + p.sheet.height - 0.3 * rem];
+            for (const q of spots) q.cost += 4 * Math.min(1, Math.max(0, p.box.left - q.box[0]) / w + Math.max(0, q.box[3] - p.box.top - p.box.height) / h);
+          }
+          spot = spotFor(keyOf("beside", words), spots, room, true, [p.scale.px(x), p.scale.py(y)]);
         } else {
           const anchor = ANCHOR[String(o.align ?? "left").toLowerCase()] ?? "start";
           const left = P.clamp(anchor === "middle" ? ax - w / 2 : anchor === "end" ? ax - w : ax, room[0], Math.max(room[0], room[2] - w));
@@ -1921,6 +2010,7 @@
     }
     function render(all) {
       dots = [];
+      discs = [];
       curves = [];
       occupied = [];
       counted = new Map();
@@ -1987,6 +2077,9 @@
       if (o.ticks !== false) {
         const xd = P.decimalsOf(xs.step);
         const yd = P.decimalsOf(ys.step);
+        const [tall, wide] = [0.55 * rem, (t, d) => widthOf(P.fmt(t, d), small)];
+        p.numbers = [...xs.ticks.map((t) => [X(t) - wide(t, xd) / 2, bottom + 0.85 * rem - tall, X(t) + wide(t, xd) / 2, bottom + 0.85 * rem + tall]),
+          ...ys.ticks.map((t) => [p.box.left - 0.45 * rem - wide(t, yd), Y(t) - tall, p.box.left - 0.45 * rem, Y(t) + tall])];
         for (const t of xs.ticks) add("text", { x: X(t), y: r2(bottom + 0.85 * rem), "font-size": small, "text-anchor": "middle", "dominant-baseline": "central", class: "number" }, P.fmt(t, xd));
         for (const t of ys.ticks) add("text", { x: r2(p.box.left - 0.45 * rem), y: Y(t), "font-size": small, "text-anchor": "end", "dominant-baseline": "central", class: "number" }, P.fmt(t, yd));
       }
@@ -2038,7 +2131,7 @@
       handleLayer.append(g);
       let grab = null;
       g.addEventListener("pointerdown", (e) => {
-        if (!host.interactive || e.button !== 0 || dead) return;
+        if (!host.interactive || e.button !== 0 || dead || (locked && kind !== "flag")) return;
         e.preventDefault();
         e.stopPropagation();
         const at = where();
@@ -2074,7 +2167,7 @@
       g.addEventListener("pointercancel", drop);
       g.addEventListener("keydown", (e) => {
         const step = ARROWS[e.key];
-        if (!step || !host.interactive) return;
+        if (!step || !host.interactive || (locked && kind !== "flag")) return;
         e.preventDefault();
         g.classList.add("keys");
         keys(step[0], step[1], e.shiftKey);
@@ -2130,7 +2223,7 @@
       const knob = makeKnob("free", c.label, {
         where: () => [values[c.id].x, values[c.id].y],
         start: () => begin(c.id),
-        end: (key) => (key ? settleKeys() : release()),
+        end: (key) => (key ? settleSoon() : release()),
         move: (x, y) => { begin(c.id, true); values[c.id] = controls.get(c.id).put(x, y); changed(c.id); },
         keys: (dx, dy, big) => {
           const k = big ? 0.1 : 0.02;
@@ -2163,7 +2256,7 @@
         knobs.set(id, makeKnob("grip", c.label, {
           where: () => at(values[id]),
           start: () => begin(id),
-          end: (key) => (key ? settleKeys() : release()),
+          end: (key) => (key ? settleSoon() : release()),
           move: (_x, _y, px, py) => {
             const best = pure.nearest((x) => { const p = at(x); return p && [mainPane.scale.px(p[0]), mainPane.scale.py(p[1])]; }, [px, py], c);
             if (best === null || best === values[id]) return;
@@ -2194,6 +2287,7 @@
       flag = makeKnob("flag", COPY.guess, {
         where: spot,
         move: (px, py) => setGuess(x ? px : py),
+        end: () => { if (guess.value === null) setGuess(middle); },
         keys: (dx, dy, big) => setGuess((guess.value ?? middle) + (dx || dy) * predict.step * (big ? 10 : 1)),
         words: () => (guess.value === null ? "?" : sayNumber(predict.of, guess.value)),
       });
@@ -2201,6 +2295,7 @@
 
     /** Names keep clear of what lies on the drawing: the knobs, and the lines of a guess and of what came. */
     function keepClear() {
+      for (const p of panes) occupied.push(...(p.numbers ?? []));
       const guessing = !!flag && asking === "guess";
       for (const knob of [...knobs.values(), ...(guessing ? [flag] : [])]) {
         const box = knob.disc();
@@ -2239,6 +2334,7 @@
           apply(knob.was, { cx: at ? r2(p.scale.px(at[0])) : 0, cy: at ? r2(p.scale.py(at[1])) : 0, r: at && ok(at[0], at[1]) ? r2(0.34 * rem) : 0 });
         }
       }
+      placeHolds();
       flag?.place();
       flag?.g.classList.toggle("unset", guess.value === null);
       flag?.g.classList.toggle("told", revealed);
@@ -2389,7 +2485,9 @@
           const { left, top, width, height } = q.box;
           add.push(["text", { x: r2(left + width / 2), y: r2(top + height / 2), "font-size": r2(rem), "text-anchor": "middle", "dominant-baseline": "central", class: "invite" }, COPY.drawHere]);
         }
-        apply(guess.pad, { x: r2(q.box.left), y: r2(q.box.top), width: r2(q.box.width), height: r2(q.box.height) });
+        // A little past the axes, so that a line can start right on them, where the curve starts.
+        const more = 0.9 * rem;
+        apply(guess.pad, { x: r2(q.box.left - more), y: r2(q.box.top - more), width: r2(q.box.width + 2 * more), height: r2(q.box.height + 2 * more) });
         guess.pad.classList.toggle("off", revealed);
       }
       for (const [layer, list, keep] of [[goalLayer, marks, null], [guessLayer, add, guess.pad ?? null]]) {
@@ -2474,7 +2572,9 @@
       };
       svg.addEventListener("pointermove", (e) => { if (host.interactive && !grabbed) at(e); });
       svg.addEventListener("pointerdown", (e) => { if (host.interactive && !grabbed) at(e); });
-      svg.addEventListener("pointerleave", () => { if (!reading?.stay) readAt(null); });
+      // Under a finger the numbers can't be seen, so they stay when it lifts, until the next touch somewhere else.
+      svg.addEventListener("pointerleave", (e) => { if (!reading?.stay && e.pointerType !== "touch") readAt(null); });
+      window.addEventListener("pointerdown", (e) => { if (e.pointerType === "touch" && !svg.contains(e.target)) readAt(null); }, true);
       readPad.addEventListener("focus", () => { if (readPad.matches(":focus-visible") && !reading) { const p = readable(); if (p) readAt({ pane: p, x: (p.view.x[0] + p.view.x[1]) / 2, stay: true }); } });
       readPad.addEventListener("blur", () => readAt(null));
       readPad.addEventListener("keydown", (e) => {
@@ -2493,6 +2593,7 @@
     let grabbed = null;
     if (!deep) {
       const bodyAt = (q) => {
+        if (locked) return null;
         let best = null;
         for (const w of worlds) for (const b of w.bodies) {
           if (!b.grab) continue;
@@ -2515,6 +2616,8 @@
         readAt(null);
         acted = true;
       }, true);
+      // A finger would scroll the page up and down (touch-action), and take the body out of their hand.
+      svg.addEventListener("touchstart", (e) => { if (grabbed) e.preventDefault(); }, { passive: false });
       svg.addEventListener("pointermove", (e) => {
         if (!grabbed) {
           svg.classList.toggle("can-grab", !!bodyAt(pointAt(e)));
@@ -2535,6 +2638,47 @@
       };
       svg.addEventListener("pointerup", drop);
       svg.addEventListener("pointercancel", drop);
+    }
+    /** The bodies that can be grabbed, for the keys: a ring around each to go to, arrows to carry it, Enter to let go. */
+    const holds = [];
+    const MOST_HOLDS = 8;
+    function placeHolds() {
+      const all = worlds.flatMap((w) => w.bodies).filter((b) => b.grab).slice(0, MOST_HOLDS);
+      while (holds.length < all.length) {
+        const i = holds.length;
+        const el = svgEl("circle", { class: "hold", tabindex: 0, role: "slider" });
+        const letGo = () => {
+          const { body: b } = holds[i];
+          if (!b?.held || grabbed) return;
+          Object.assign(b, { held: false, vx: 0, vy: 0 });
+          redraw();
+        };
+        el.addEventListener("keydown", (e) => {
+          const { body: b } = holds[i];
+          if (!host.interactive || locked || !b) return;
+          if (e.key === "Enter" || e.key === " ") return letGo();
+          const step = ARROWS[e.key];
+          if (!step) return;
+          e.preventDefault();
+          b.held = true;
+          acted = true;
+          changedAt = performance.now();
+          const by = (e.shiftKey ? 0.1 : 0.025) * (view.y[1] - view.y[0]);
+          b.x = P.clamp(b.x + step[0] * by, mainPane.view.x[0], mainPane.view.x[1]);
+          b.y = P.clamp(b.y + step[1] * by, mainPane.view.y[0], mainPane.view.y[1]);
+          el.setAttribute("aria-valuetext", `${P.fmt(b.x)}, ${P.fmt(b.y)}`);
+          redraw();
+        });
+        el.addEventListener("blur", letGo);
+        handleLayer.append(el);
+        holds.push({ el, body: null });
+      }
+      holds.forEach((h, i) => {
+        h.body = all[i] ?? null;
+        apply(h.el, all[i]
+          ? { cx: r2(mainPane.scale.px(all[i].x)), cy: r2(mainPane.scale.py(all[i].y)), r: r2(Math.max(0.34 * rem, all[i].r * mainPane.scale.sx) + 0.35 * rem), "aria-label": named(all[i]) ? String(all[i].label) : COPY.body, display: null }
+          : { display: "none" });
+      });
     }
 
     /* ---------- a change, and what was there before it ---------- */
@@ -2571,9 +2715,20 @@
         settle();
       }
     }
-    /** After an arrow key on a knob is let go. */
-    function settleKeys() {
-      if (!moving()) settle();
+    /** What they set with the keys counts once they have stopped pressing: ten presses to get somewhere are one try. */
+    let soon = false;
+    const calm = () => performance.now() - changedAt > CALM_MS;
+    function settleSoon() {
+      if (soon || dead) return;
+      soon = true;
+      const look = () => {
+        if (!calm()) return host.frame(look);
+        soon = false;
+        if (dead || moving()) return;
+        pass();
+        settle();
+      };
+      host.frame(look);
     }
     /** Every control back where it started, and the clock with it. */
     function putBack() {
@@ -2581,7 +2736,13 @@
       glideTo(back, () => {
         trace = null;
         lastRun = null;
+        acted = false;
         if (clock) setBack();
+        // What was said about the setting they left goes with it.
+        if (typeof asking === "number" && !goals[asking].done) {
+          judged = undefined;
+          showAsk();
+        }
         redraw();
       });
     }
@@ -2675,9 +2836,10 @@
       landGlide();
       if (predict && !revealed && !guess.ready && by === "student") {
         // It waits for their guess: the line that says so answers the press.
-        said?.classList.remove("nudge");
-        void said?.offsetWidth;
-        said?.classList.add("nudge");
+        const line = said.advice.el;
+        line.classList.remove("nudge");
+        void line.offsetWidth;
+        line.classList.add("nudge");
         return;
       }
       if (!clock) {
@@ -2690,6 +2852,7 @@
         runCount++;
         runBy = by;
         kitState("run", runCount);
+        if (predict && !revealed) say("", "hint");
       }
       setStatus("running");
       acted = true;
@@ -2848,7 +3011,7 @@
         const x = typeof asking === "number" ? numberOf(goals[asking].of) : undefined;
         steadyFor = x === steadyAt ? steadyFor + 1 : 0;
         steadyAt = x;
-        if (steadyFor === 24) settle();
+        if (steadyFor >= 24 && acted && calm()) settle();
       }
       // The usual frame counts, not the slowest: a computer busy with something else is not the lab's doing.
       cost.push(performance.now() - started);
@@ -3092,6 +3255,7 @@
         showGo();
         showAsk();
         tellAsk();
+        if (predict) lock(true);
         guessSlider?.el.classList.add("unset");
         if (guessSlider) {
           guessSlider.show((predict.range[0] + predict.range[1]) / 2);

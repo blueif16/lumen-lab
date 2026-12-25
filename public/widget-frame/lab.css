@@ -16,6 +16,19 @@ main.lab.side:not(.in-3d) > .stage { grid-area: 1 / 1 / -1 / 2; }
 main.lab.side:not(.in-3d):has(> .task) > .panel { grid-area: 2 / 2; justify-content: flex-end; }
 .stage:not(.deep) { position: relative; display: block; }
 
+/* Too much for this box at a type one can read: everything but the drawing scrolls past it. */
+main.lab.tight:not(.in-3d) { height: calc(100% - 0.6rem); margin: 0 0 0.6rem; padding: 0.55rem 0.7rem 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: var(--border) transparent; align-content: start; }
+main.lab.tight:not(.in-3d) > .stage { position: sticky; top: 0; z-index: 1; height: 48vh; background: var(--bg); }
+main.lab.tight:not(.in-3d), main.lab.tight:not(.in-3d):has(> .task) { grid-template-rows: auto; }
+main.lab.side.tight:not(.in-3d), main.lab.side.tight:not(.in-3d):has(> .task) { grid-template-rows: auto auto; }
+main.lab.side.tight:not(.in-3d) > .stage { height: calc(100vh - 1.75rem); background: none; }
+main.lab.side.tight:not(.in-3d):has(> .task) > .panel { justify-content: flex-start; }
+.tight .says > .said:not(.on) { display: none; }
+/* There is more below. */
+body::after { content: ""; position: fixed; z-index: 2; right: 0; bottom: 0; left: 0; height: 2.2rem; background: linear-gradient(transparent, var(--bg) 85%); opacity: 0; pointer-events: none; transition: opacity var(--quick); }
+body:has(> main.side)::after { left: 67%; }
+body.more::after { opacity: 1; }
+
 /* ---------- the drawing ---------- */
 
 .drawing { position: absolute; inset: 0; display: block; font-family: var(--font-body); user-select: none; -webkit-user-select: none; touch-action: pan-y; }
@@ -44,6 +57,8 @@ main.lab.side:not(.in-3d):has(> .task) > .panel { grid-area: 2 / 2; justify-cont
 .handle.held .area, .handle.keys .area { opacity: 0.75; }
 .handle .was { fill: none; stroke: var(--you-ink); stroke-width: 1.5; stroke-dasharray: 3 3; opacity: 0.7; pointer-events: none; }
 .handle-label { fill: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; pointer-events: none; }
+.hold { fill: none; outline: none; pointer-events: none; }
+.hold:focus-visible { stroke: var(--text); stroke-width: 2; stroke-dasharray: 3 3; }
 .can-grab { cursor: grab; }
 .grabbing { cursor: grabbing; }
 
@@ -79,7 +94,7 @@ main.lab.side:not(.in-3d):has(> .task) > .panel { grid-area: 2 / 2; justify-cont
 /* ---------- the panel ---------- */
 
 .panel { display: flex; flex-wrap: wrap; align-items: end; align-content: start; gap: 0.55rem 1.3rem; min-width: 0; }
-.side .panel { flex-direction: column; flex-wrap: nowrap; align-items: stretch; justify-content: center; overflow-y: auto; padding: 4px; } /* room for the focus ring, which the scrolling would cut */
+.side .panel { flex-direction: column; flex-wrap: nowrap; align-items: stretch; justify-content: safe center; overflow-y: auto; padding: 4px; } /* room for the focus ring, which the scrolling would cut */
 .lab:not(.in-3d) .panel { position: relative; align-items: center; gap: 0.6rem 1.4rem; }
 .side:not(.in-3d) .panel { align-items: stretch; gap: 0.95rem; padding: 0.15rem; overflow: visible; }
 
@@ -144,7 +159,10 @@ main.lab.side:not(.in-3d):has(> .task) > .panel { grid-area: 2 / 2; justify-cont
 .lab .control.button.go.on-hold { background: var(--surface); }
 .lab .control.button.go[aria-disabled="true"] { border-color: var(--border); box-shadow: none; background: var(--surface); color: var(--muted); }
 .lab .control.button.off { display: none; }
+/* Alone under a drawing, it leaves its room, so the drawing stays where it is while the answer comes. */
+.lab:not(.side) .panel:not(:has(> :not(.tools))) .go.off { display: inline-flex; visibility: hidden; }
 .side .control.button { align-self: flex-start; }
+.lab:not(.in-3d) .control.button { max-width: 100%; padding-block: 0.3rem; overflow-wrap: anywhere; hyphens: auto; }
 .go .stack > * { text-align: center; white-space: nowrap; }
 .tools { display: flex; align-items: center; gap: 0.4rem; padding-bottom: 3px; }
 .tool { display: inline-flex; align-items: center; justify-content: center; min-width: 2.1rem; height: 2.1rem; padding: 0; border: 1.5px solid transparent; border-radius: 0.5rem; background: none; color: var(--muted); font-weight: 600; font-size: 0.85rem; cursor: pointer; transition: color var(--quick), border-color var(--quick), background var(--quick); }
@@ -156,6 +174,21 @@ main.lab.side:not(.in-3d):has(> .task) > .panel { grid-area: 2 / 2; justify-cont
 .reset { position: absolute; z-index: 1; min-width: 2rem; height: 1.9rem; }
 
 .readouts { display: grid; gap: 0.2rem; margin: 0; font-size: 0.9rem; }
+/* Before they have guessed, only the guess is theirs to move: the rest is there to see, and grey. */
+.waiting .panel .control:not(.button) { color: var(--muted); cursor: default; }
+.waiting .panel .control .head output { font-weight: 500; }
+.waiting .panel .rail::after { background: #b9c4dd; box-shadow: none; }
+.waiting .panel .rail input { cursor: default; }
+.waiting .panel .rail input::-webkit-slider-thumb { border-color: #8a94b8; background: var(--surface); box-shadow: none; cursor: default; transform: none; }
+.waiting .panel .rail input::-moz-range-thumb { border-color: #8a94b8; background: var(--surface); box-shadow: none; cursor: default; }
+.waiting .panel .toggle .track { border-color: #8a94b8; }
+.waiting .panel .toggle .track::after { background: #8a94b8; }
+.waiting .panel .toggle input:checked + .track { background: var(--border); }
+.waiting .handle:not(.flag) { cursor: default; }
+.waiting .handle:not(.flag) .hit { pointer-events: none; }
+.waiting .handle:not(.flag) .ring { fill: var(--surface); stroke: #8a94b8; }
+.waiting .handle:not(.flag) .handle-label { fill: var(--muted); }
+
 /* Under the drawing, the readouts run in a row and wrap when there are more than fit, rather than run off the edge. */
 .lab:not(.side) .readouts { display: flex; flex-wrap: wrap; gap: 0.2rem 1.3rem; }
 .readouts div { display: flex; align-items: baseline; justify-content: space-between; gap: 0.75rem; }
@@ -171,6 +204,7 @@ main.lab.side:not(.in-3d):has(> .task) > .panel { grid-area: 2 / 2; justify-cont
 /* In a 2D lab they read as an instrument's: the name small, the number large, what it was before small beside it. */
 .lab:not(.in-3d) .readouts { display: flex; flex-wrap: wrap; gap: 0.35rem 1.5rem; }
 .lab:not(.in-3d):not(.side) .readouts { margin-left: auto; }
+.lab:not(.in-3d):not(.side) .two-rows .readouts { width: 100%; margin-left: 0; }
 .side:not(.in-3d) .readouts { gap: 0.6rem 1.6rem; padding-top: 0.7rem; border-top: 1.5px solid var(--border); }
 .lab:not(.in-3d) .readouts div { display: block; }
 .lab:not(.in-3d) .readouts dt { max-width: 14rem; font-size: 0.8rem; line-height: 1.2; }
@@ -184,26 +218,34 @@ main.lab.side:not(.in-3d):has(> .task) > .panel { grid-area: 2 / 2; justify-cont
 
 /* ---------- what it asks ---------- */
 
-.task { display: grid; gap: 0.3rem; min-width: 0; }
-.side .task { gap: 0.45rem; }
+/* The question, one line of advice under it, the scale of a guess, and the answer. Under the drawing's own width the answer
+   takes the question's place, so the drawing keeps the room; in a column beside it both stay. */
+.task { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-content: start; gap: 0.3rem 0; min-width: 0; }
+.task > .asks { grid-area: 1 / 1; }
+.task > .advice { grid-area: 2 / 1; }
+.task > .answer { grid-area: 1 / 1 / span 2 / 2; }
+.task > .slider { grid-area: 3 / 1 / 4 / -1; max-width: none; }
+.task > .far { grid-area: 1 / 2; align-self: start; margin: 0.5rem 0 0 0.9rem; }
+.task > .next-one { grid-area: 1 / 2 / span 2 / 3; align-self: end; margin-left: 0.9rem; }
+.lab:not(.side) .task.answered > :is(.asks, .advice) { visibility: hidden; }
+.lab:not(.side) .task.answered .asks > .on { visibility: hidden; }
 /* With room, a guess on its own scale stands beside the words that ask for it. */
 @media (min-width: 36rem) {
-  .lab:not(.side) .task:has(> .slider) { grid-template-columns: minmax(0, 1fr) minmax(12rem, 18rem); column-gap: 1.6rem; }
-  .lab:not(.side) .task:has(> .slider) > .asks { grid-column: 1 / -1; }
-  .lab:not(.side) .task > .slider { grid-area: 2 / 2; }
+  .lab:not(.side) .task:has(> .slider) { grid-template-columns: minmax(0, 1fr) minmax(12rem, 22rem) auto; }
+  .lab:not(.side) .task > .slider { grid-area: 1 / 2 / span 2 / 3; margin-left: 1.6rem; }
+  .lab:not(.side) .task:has(> .slider) > .far { grid-column: 3; }
+  .lab:not(.side) .task:has(> .slider) > .next-one { grid-column: 3 / 4; }
 }
-.asks { display: flex; align-items: start; gap: 0.9rem; }
-.asks > .stack { flex: 1; }
-/* Beside the drawing the column is narrow, so what goes with the question stands over and under it, not next to it. */
-.side .asks { display: contents; }
-.side .task > *, .side .asks > * { order: 1; }
-.side .asks > .far { order: 0; margin: 0.2rem 0 0; }
-.side .asks > .next-one { order: 2; justify-self: start; }
+.side .task { grid-template-columns: minmax(0, 1fr); gap: 0; }
+.side .task > .far { grid-area: 1 / 1; margin: 0.2rem 0 0.5rem; }
+.side .task > .asks { grid-area: 2 / 1; }
+.side .task > .slider { grid-area: 3 / 1; margin-top: 0.6rem; }
+.side .task > :is(.advice, .answer) { grid-area: 4 / 1; margin-top: 0.45rem; }
+.side .task > .next-one { grid-area: 5 / 1; justify-self: start; margin: 0.5rem 0 0; }
 .ask { font-size: 1.05rem; font-weight: 600; line-height: 1.3; text-wrap: pretty; }
-.asks .far { flex: none; margin-top: 0.55rem; }
-.asks .far > * { width: 1.1rem; }
+.task .far > * { width: 1.1rem; }
 .tool.words { padding: 0 0.6rem; }
-.next-one { flex: none; border-color: var(--ink); background: var(--surface); color: var(--ink); }
+.next-one { border-color: var(--ink); background: var(--surface); color: var(--ink); }
 .says > .said { align-self: start; padding: 0.4rem 0.65rem; font-size: 0.9rem; line-height: 1.35; }
 .says > .said.hint { padding-left: 0; padding-right: 0; background: none; color: var(--muted); }
 .said.come { animation: come var(--travel) var(--ease) backwards; }

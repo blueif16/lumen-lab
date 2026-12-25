@@ -174,10 +174,11 @@ interface LabPure {
   integral(f: (x: number) => number, a: number, b: number): number;
   bins(list: number[], lo: number, hi: number, n: number): number[];
   judge(value: number, between: Range): "low" | "high" | "hit";
+  judgeSeen(value: number, between: Range, digits?: number | null): "low" | "high" | "hit";
   compare(guess: Range[], truth: (x: number) => number): { mean: number; worst: { x: number; guess: number; truth: number }; n: number } | null;
   along(pts: Range[], x: number): number;
   nearest(place: (v: number) => Range, at: Range, c: { min: number; max: number; step: number }): number;
-  pickSpot(spots: { box: number[]; cost?: number }[], o: { names: number[][]; dots: number[][]; room: number[]; keep?: number }): number;
+  pickSpot(spots: { box: number[]; cost?: number }[], o: { names: number[][]; dots: number[][]; room: number[]; keep?: number; air?: number }): number;
   makeWorld(o?: Record<string, unknown>): { world: World; step(dt: number): void };
 }
 const LAB = (() => {
@@ -306,6 +307,12 @@ describe("a lab's numbers", () => {
     expect([33.9, 34, 35, 36, 36.1].map((x) => LAB.judge(x, [34, 36]))).toEqual(["low", "hit", "hit", "hit", "high"]);
     expect(LAB.judge(0.1 + 0.2, [0.1, 0.3])).toBe("hit");
   });
+  it("judges the number they see, so 33.96 that shows as 34.0 isn't too low for 34 to 36", () => {
+    expect([33.96, 33.94, 36.04, 36.06, 34.02].map((x) => LAB.judgeSeen(x, [34, 36], 1))).toEqual(["hit", "low", "hit", "high", "hit"]);
+    expect([LAB.judgeSeen(33.96, [34, 36], null), LAB.judgeSeen(33.94, [34, 36], null)]).toEqual(["hit", "low"]); // three figures
+    expect(LAB.judgeSeen(33.96, [34, 36])).toBe("low"); // a slider's own value, which shows all it has
+    expect(LAB.judgeSeen(34.02, [34.01, 34.04], 1)).toBe("hit"); // finer than what shows
+  });
   it("finds where a drawn guess is furthest off", () => {
     const guess: Range[] = [[0, 0], [1, 1], [2, 2], [3, 3]];
     expect(LAB.compare(guess, (x) => x * x)).toMatchObject({ mean: 2, worst: { x: 3, guess: 3, truth: 9 }, n: 4 });
@@ -333,6 +340,8 @@ describe("a lab's numbers", () => {
     expect(LAB.pickSpot(spots, { names: [[9, 0, 15, 10]], dots: [[22, 5], [24, 5], [26, 5]], room })).toBe(1);
     expect(LAB.pickSpot(spots, { names: [], dots: [[5, 5], [6, 5], [7, 5]], room })).toBe(1);
     expect(LAB.pickSpot([{ box: [-8, 0, 2, 10] }, spots[1]], { names: [], dots: [], room })).toBe(1);
+    // A line right beside a name reads as a part of it.
+    expect(LAB.pickSpot(spots, { names: [], dots: [[11, 5], [11, 6]], room, air: 3 })).toBe(1);
   });
 });
 
