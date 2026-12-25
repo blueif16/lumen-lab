@@ -278,7 +278,7 @@ describe.each(CARD_GAMES)("%s", (name) => {
     await said();
     await me.finished();
     const { x, y } = await frameOf().evaluate((card) => { // its name, because at the end a card also says why
-      const r = [...document.querySelectorAll(".card b")].find((b) => b.textContent!.replace(/\s+/g, " ").trim() === card)!.getBoundingClientRect();
+      const r = [...document.querySelectorAll(".card b:not(.ghost)")].find((b) => b.textContent!.replace(/\s+/g, " ").trim() === card)!.getBoundingClientRect();
       return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
     }, moves[0].card);
     await page.mouse.click(x * SCALE, y * SCALE);
