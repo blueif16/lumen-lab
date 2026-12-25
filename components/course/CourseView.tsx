@@ -3,7 +3,7 @@
 // pictures; a course made from a course map shows as its roadmap of units (docs/design/explore.md, "The course page"). It
 // looks like the front page and /courses: the name on top, then a field in the course's colour (docs/design/courses.md).
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useRef, useState, type DragEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type DragEvent, type FormEvent } from "react";
 import { Top } from "@/components/front/Top";
 import { Mascot } from "@/components/guide/Mascot";
 import { EntryArt } from "@/components/site/EntryArt";
@@ -16,9 +16,10 @@ import { sendCourseFiles } from "@/lib/client/uploads";
 import { copy } from "@/lib/copy";
 import type { CourseProgress } from "@/lib/progress";
 import type { CourseMap, Unit } from "@/lib/roadmap/types";
-import type { CourseDetail, SessionView } from "@/lib/types";
+import type { ApiError, CourseDetail, SessionView } from "@/lib/types";
 import { whenText } from "@/lib/when";
 import { api } from "./ui";
+import { words as own, type Failure } from "./words";
 
 const words = copy.course;
 const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(" ");
@@ -27,10 +28,20 @@ type SlideItem = CourseDetail["slides"][number];
 type Start = { state: "idle" | "starting" | "failed"; unit?: number };
 const settled = (s: SlideItem) => s.status === "ready" || s.status === "failed";
 
+/** The course map, and why it couldn't be planned if it failed. No map: imported slides, or it can't be reached. */
+async function readPlan(courseId: string): Promise<{ map: CourseMap | null; why: Failure | null }> {
+  const map = await site.getMap(courseId).catch(() => null);
+  if (map?.status !== "failed") return { map, why: null };
+  const why = await api<Failure | null>(`/api/maps/${courseId}/again`, { cache: "no-store" }).catch(() => null);
+  return { map, why: why ?? { fault: "ours", error: map.error ?? words.planFailed, topic: null } };
+}
+
 export function CourseView({ me, initial, progress, subject, catalog = null, fill }: { me: Me | null; initial: CourseDetail; progress: CourseProgress; subject: Subject | null; catalog?: string | null; fill: string }) {
   const router = useRouter();
   const [detail, setDetail] = useState(initial);
   const [map, setMap] = useState<CourseMap | null | undefined>(undefined);
+  /** Why it couldn't be planned. The map's own `error` is what they were told then, which wasn't always so (./failed.ts). */
+  const [why, setWhy] = useState<Failure | null>(null);
   const [lastSession, setLastSession] = useState<string | null>(progress.at?.sessionId ?? null);
   const [start, setStart] = useState<Start>({ state: "idle" });
   const { course, slides, ready } = detail;
@@ -39,7 +50,7 @@ export function CourseView({ me, initial, progress, subject, catalog = null, fil
   const working = slides.length > 0 && !ready && !(slides.every(settled) && !slides.some((s) => s.status === "ready"));
   const mapBusy = !!map && (map.status === "planning" || map.units.some((u) => u.status === "making"));
   const refresh = useCallback(() => api<CourseDetail>(url).then(setDetail, () => {}), [url]);
-  const loadMap = useCallback(() => site.getMap(course.id).then(setMap, () => setMap(null)), [course.id]);
+  const loadMap = useCallback(() => readPlan(course.id).then((now) => { setWhy(now.why); setMap(now.map); }), [course.id]);
 
   useEffect(() => { void refresh(); void loadMap(); }, [refresh, loadMap]);
   useEffect(() => {
@@ -76,9 +87,10 @@ export function CourseView({ me, initial, progress, subject, catalog = null, fil
         <div className="min-w-0">
           <h1 className="c-title">{course.title}</h1>
           <p className="c-lede">
-            {isMap ? (map.status === "planning" ? map.progress?.note ?? words.planning : map.status === "failed" ? map.error ?? words.planFailed : words.planned(map.units.length, map.sources.length)) : slides.length ? words.finished(progress.done.length, slides.length) : ""}
+            {isMap ? (map.status === "planning" ? map.progress?.note ?? words.planning : map.status === "failed" ? why?.error : words.planned(map.units.length, map.sources.length)) : slides.length ? words.finished(progress.done.length, slides.length) : ""}
           </p>
           {!isMap && slides.length > 0 && <Line items={slides.map((s) => ({ key: s.id, state: done.has(s.id) ? "done" : progress.started.includes(s.id) ? "started" : "todo", here: progress.at?.slideId === s.id }))} />}
+          {isMap && why && <PlanAgain courseId={course.id} why={why} onStarted={loadMap} />}
           {isMap && map.units.length > 0 && <Line items={map.units.map((u) => ({ key: String(u.n), state: u.status === "ready" ? "done" : u.status === "making" ? "making" : "todo", here: false }))} />}
           {!isMap && map !== undefined && slides.length > 0 && (
             <div className="c-start">
@@ -99,7 +111,7 @@ export function CourseView({ me, initial, progress, subject, catalog = null, fil
       </header>
 
       <div className="c-below">
-        {map === undefined ? null : isMap
+        {map === undefined ? null : isMap && map.status === "failed" ? <AskedFor map={map} className="mx-auto max-w-2xl text-center" /> : isMap
           ? <Roadmap map={map} titleOf={titleOf} done={done} onStudy={(unit) => study({ unit })} onChanged={() => { void loadMap(); void refresh(); }} start={start} />
           // One of our own courses is everyone's, so nobody adds slides to it (lib/ingest/courses.ts, canAddSlides).
           : <Gallery detail={detail} progress={progress} onAdded={catalog ? null : refresh} />}
@@ -107,6 +119,42 @@ export function CourseView({ me, initial, progress, subject, catalog = null, fil
     </main>
   );
 }
+
+/** The way out of a course that couldn't be planned: the same course, from what they gave us. Their words can be put differently when that's what stood in the way. */
+function PlanAgain({ courseId, why, onStarted }: { courseId: string; why: Failure; onStarted: () => Promise<void> }) {
+  const [topic, setTopic] = useState(why.topic ?? "");
+  const [state, setState] = useState<{ busy: boolean; error?: string }>({ busy: false });
+  const asks = why.fault === "topic" && why.topic !== null;
+  const again = async (e: FormEvent) => {
+    e.preventDefault();
+    if (state.busy) return;
+    setState({ busy: true });
+    try {
+      const res = await fetch(`/api/maps/${courseId}/again`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(asks ? { topic } : {}) });
+      if (!res.ok) return setState({ busy: false, error: ((await res.json().catch(() => null)) as ApiError | null)?.error ?? own.notSent });
+      await onStarted();
+      setState({ busy: false });
+    } catch {
+      setState({ busy: false, error: own.notSent });
+    }
+  };
+  return (
+    <form className="c-start" onSubmit={again}>
+      {asks && (
+        <label className="flex w-full max-w-xl flex-col gap-2">
+          <span className="c-note">{own.topicLabel}</span>
+          <input value={topic} onChange={(e) => setTopic(e.target.value)} required maxLength={200} autoComplete="off" className="c-field !flex-none" />
+        </label>
+      )}
+      <button type="submit" disabled={state.busy || (asks && !topic.trim())} className="c-go c-go-big">{state.busy ? words.makingNow : own.again}</button>
+      {state.error && <p role="alert" className="c-note w-full">{state.error}</p>}
+    </form>
+  );
+}
+
+/** What they asked for, in their words, or what they gave us. */
+const AskedFor = ({ map, className }: { map: CourseMap; className?: string }) =>
+  <p className={cx("font-display text-[17px] leading-snug text-navy/70 italic", className)}>{map.from ? words.madeFrom(map.from, map.topic) : words.asked(map.topic)}</p>;
 
 const STATUS_LINE = { pending: "w-0", extracting: "w-1/3", digesting: "w-3/4", ready: "w-full", failed: "w-0" } as const;
 
@@ -203,8 +251,8 @@ function Roadmap({ map, titleOf, done, onStudy, onChanged, start }: {
                 : <span className="text-[15px] [overflow-wrap:anywhere]">{s.title}</span>}</li>
             ))}
           </ul>
-        ) : <p className="mt-3 text-[15px] leading-relaxed text-navy/65">{map.status === "failed" ? map.error ?? words.planFailed : words.sourcesNone}</p>}
-        <p className="mt-8 font-display text-[17px] leading-snug text-navy/70 italic">{map.from ? words.madeFrom(map.from, map.topic) : words.asked(map.topic)}</p>
+        ) : <p className="mt-3 text-[15px] leading-relaxed text-navy/65">{words.sourcesNone}</p>}
+        <AskedFor map={map} className="mt-8" />
       </aside>
     </div>
   );
@@ -291,7 +339,7 @@ function UnitRow({ unit, index, map, now, titleOf, done, onStudy, onChanged, sta
         {unit.status === "failed" && (
           <>
             <span className="text-byrne-red-ink">{unit.error ?? words.failed}</span>
-            <button type="button" onClick={make} className="corner-link cursor-pointer">{words.tryAgain}</button>
+            <button type="button" onClick={make} disabled={busy === "working"} className="corner-link cursor-pointer">{busy === "working" ? words.makingNow : words.tryAgain}</button>
           </>
         )}
         {typeof busy === "object" && <span role="alert" className="text-byrne-red-ink">{busy.opensAt ? words.opens(whenText(busy.opensAt, now)) : busy.error}</span>}
