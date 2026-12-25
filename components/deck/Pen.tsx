@@ -7,6 +7,7 @@ import { inkPath, tidyStroke } from "@/lib/ink";
 import { CANVAS, type Stroke } from "@/lib/types";
 import { fitCanvas, type Size } from "./place";
 import { cx, Icon } from "./ui";
+import { useUndoKey } from "./undo";
 
 /** After this long without a new line, the question box opens. Long enough to draw a ring and then an arrow. */
 const PAUSE_MS = 800;
@@ -43,6 +44,7 @@ export function Pen({ stage, strokes, onStroke, onPause, onUndo, onDone }: Props
   const points = useRef<Stroke>([]);
   const pause = useEffectEvent(onPause);
   const drawing = line !== null;
+  useUndoKey(true, onUndo);
 
   useEffect(() => {
     if (drawing || !strokes.length) return;
