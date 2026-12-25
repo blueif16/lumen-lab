@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { notNow, pay, payerOf } from "@/lib/budget";
+import { giveBack, notNow, pay, payerOf } from "@/lib/budget";
 import { copy } from "@/lib/copy";
 import { mapsPerDay } from "@/lib/roadmap/limits";
 import { startMap } from "@/lib/roadmap/pipeline";
@@ -37,9 +37,11 @@ async function handlePOST(request: Request) {
 
   // Before anything is made or counted: what they typed stays in the box, and today's course is still theirs.
   if (await modelAway()) return answer({ error: copy.maps.error.modelDown } satisfies ApiError, 503);
-  const no = await pay(payerOf(request, ownerOf(asker.id)), "course");
+  const payer = payerOf(request, ownerOf(asker.id));
+  const no = await pay(payer, "course", 1, now);
   if (no) return notNow(no);
   const started = await startMap({ ...parsed.data, owner: asker.id });
+  if ("error" in started || !started.created) await giveBack(payer, "course", 1, now); // nothing is planned
   if ("error" in started) return answer({ error: started.error === "unknown" ? copy.error.noCatalog : copy.maps.error.catalogHasSlides } satisfies ApiError, started.error === "unknown" ? 404 : 409);
   return answer({ courseId: started.courseId }, started.created ? 201 : 200);
 }

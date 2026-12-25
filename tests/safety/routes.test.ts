@@ -6,13 +6,17 @@ import path from "node:path";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { biology } from "../orchestrator/courses";
 import { fake } from "../orchestrator/fake-model";
+import { makePptx } from "../fixtures/make-pptx";
 
 process.env.LEARNEASE_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "learnease-budget-routes-"));
 vi.mock("../../lib/fireworks", () => import("../orchestrator/fake-model"));
+// The slides of a file are counted and paid for here; reading them, in a real browser, is tests/ingest's.
+vi.mock("../../lib/ingest/flow", () => ({ ingestRun: async () => {} }));
 vi.mock("../../lib/picture", () => ({ readPicture: async () => null, startPicture: () => "pic_x", keepingPicture: async () => {} }));
 vi.mock("../../lib/speech", async (real) => ({ ...(await real<object>()), speak: async (_: string, __: string, send: (e: unknown) => void) => send({ type: "done" }) }));
 
-const { db, events, spending } = await import("../../lib/db");
+const { courses, db, events, spending } = await import("../../lib/db");
+const { getCourse } = await import("../../lib/ingest/courses");
 const { seedCourse } = await import("../orchestrator/seed");
 const { SLIDE_TEMPLATES_MD } = await import("../../lib/slide-kit/templates");
 const { COOKIE, newToken } = await import("../../lib/account/cookie");
@@ -28,9 +32,11 @@ const r = {
   pictures: await import("../../app/api/sessions/[id]/pictures/route"),
   uploads: await import("../../app/api/courses/[id]/uploads/route"),
   sign: await import("../../app/api/courses/[id]/uploads/sign/route"),
+  courses: await import("../../app/api/courses/route"),
 };
 
 const browser = (token = newToken()) => ({
+  cookie: `${COOKIE}=${token}`,
   post: (body: unknown) => new Request("http://localhost/x", { method: "POST", headers: { cookie: `${COOKIE}=${token}`, "content-type": "application/json" }, body: JSON.stringify(body) }),
   get: () => new Request("http://localhost/x", { headers: { cookie: `${COOKIE}=${token}` } }),
   id: async () => (await personFor(token)).id,
@@ -81,6 +87,53 @@ describe("starting something", () => {
   });
 });
 
+describe("a file with many slides", () => {
+  const PARTS = 4;
+  const send = async (course: string) => {
+    const deck = await makePptx(Array.from({ length: PARTS }, (_, i) => ({ items: [{ kind: "title", lines: [`Slide ${i + 1}`] }] })));
+    const form = new FormData();
+    form.append("files", new File([new Uint8Array(deck)], "deck.pptx"));
+    const body = new Response(form), bytes = await body.arrayBuffer();
+    return r.uploads.POST(new Request("http://localhost/x", { method: "POST", headers: { cookie: ann.cookie, "content-type": body.headers.get("content-type")!, "content-length": String(bytes.byteLength) }, body: bytes }), of(course));
+  };
+  const own = async () => (await (await r.courses.POST(ann.post({ title: "Mine" }))).json() as { id: string }).id;
+
+  it("is paid for by the slide, and is taken out again, file and all, when there are too many to pay for", async () => {
+    const course = await own();
+    const res = await send(course);
+    expect(res.status).toBe(202);
+    const { slideIds } = await res.json() as { slideIds: string[] };
+    expect(slideIds).toHaveLength(PARTS);
+    expect(await spent()).toBeCloseTo((PAID.upload.cents + PARTS * PAID.readSlide.cents) * 1000);
+
+    // Room to begin, but not for all that is in it: as if each slide cost far more, so that four are too many.
+    const many = await own(), price = PAID.readSlide as { cents: number }, { cents } = price;
+    await db.delete(spending);
+    vi.stubEnv("LEARNEASE_BUDGET", "person.day=0.51");
+    price.cents = 30;
+    try {
+      const no = await send(many);
+      expect(no.status).toBe(429);
+      expect((await no.json() as { opensAt: number }).opensAt).toBeGreaterThan(Date.now());
+    } finally {
+      price.cents = cents;
+      vi.unstubAllEnvs();
+    }
+    expect((await getCourse(many, await ann.id()))!.slides).toEqual([]);
+    expect(fs.existsSync(path.join(process.env.LEARNEASE_DATA_DIR!, "courses", many, "uploads"))
+      ? fs.readdirSync(path.join(process.env.LEARNEASE_DATA_DIR!, "courses", many, "uploads")) : []).toEqual([]);
+    expect(await spent()).toBe(PAID.upload.cents * 1000); // the slides that aren't read aren't paid for
+  });
+  it("isn't asked for when today is used up, so no empty course is left behind", async () => {
+    await used(DAY);
+    const before = (await db.select().from(courses)).length;
+    const res = await r.courses.POST(ann.post({ title: "Mine" }));
+    expect(res.status).toBe(429);
+    expect((await res.json() as { error: string }).error).toMatch(/lesson/);
+    expect(await db.select().from(courses)).toHaveLength(before);
+  });
+});
+
 describe("a session they are in", () => {
   it("still answers near the limit, and stops at it", async () => {
     const nodeId = session.nodes[0].id;
@@ -115,5 +168,11 @@ describe("taking a question back", () => {
     const old = newId("e");
     await db.insert(events).values({ ...mine[0], id: old, createdAt: Date.now() - 10 * 60_000 });
     expect((await ask({ replaces: old })).status).toBe(429);
+  }, 20_000); // thirteen real questions, on a machine that may be busy
+  it("isn't paid for when it isn't answered: asking in a loop doesn't use up what is there for everybody", async () => {
+    while (await lib.takeAskSlot(session.id)); // the minute's questions are used
+    await used(7);
+    for (let i = 0; i < 5; i++) expect((await ask()).status).toBe(429);
+    expect(await spent()).toBe(7000);
   });
 });

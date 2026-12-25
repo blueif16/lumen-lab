@@ -1,6 +1,6 @@
 // The budget (lib/budget.ts) on a real Postgres: what is counted for whom, what is refused, and that a lesson goes on.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { addressOf, dropOld, LESSON_CENTS, limitsNow, PAID, pay, roomFor, waitWords, type Payer } from "../../lib/budget";
+import { addressOf, dropOld, giveBack, LESSON_CENTS, limitsNow, PAID, pay, roomFor, waitWords, type Payer } from "../../lib/budget";
 import { db, spending } from "../../lib/db";
 
 const HOUR = 3600_000, DAY = 24 * HOUR;
@@ -8,6 +8,8 @@ const HOUR = 3600_000, DAY = 24 * HOUR;
 const NOW = Date.UTC(2027, 0, 5, 10);
 const kim: Payer = { who: "u_kim", address: "home" }, lee: Payer = { who: "u_lee", address: "home" }, far: Payer = { who: "u_far", address: "away" };
 const set = (amounts: string) => vi.stubEnv("LEARNEASE_BUDGET", amounts);
+/** What a question costs, in cents, and the limit in dollars that lets just this many be asked. */
+const Q = PAID.question.cents, questions = (n: number) => (n * Q) / 100;
 const amounts = async () => Object.fromEntries((await db.select().from(spending)).map((r) => [r.key, r.amount / 1000]));
 
 beforeEach(async () => {
@@ -30,30 +32,30 @@ describe("paying", () => {
     expect(await pay(lee, "question", 2, NOW)).toBeNull();
     expect(await pay({ who: "u_kim", address: null }, "question", 1, NOW)).toBeNull();
     expect(await amounts()).toEqual({
-      "person:u_kim:day": 0.4, "person:u_lee:day": 0.4, "address:home:hour": 0.6, "address:home:day": 0.6, "app:hour": 0.8, "app:day": 0.8,
+      "person:u_kim:day": 2 * Q, "person:u_lee:day": 2 * Q, "address:home:hour": expect.closeTo(3 * Q), "address:home:day": expect.closeTo(3 * Q), "app:hour": 4 * Q, "app:day": 4 * Q,
     });
   });
 
   it("refuses a question past the person's day, says when it opens, and counts nothing for it", async () => {
-    set("person.day=0.01");
+    set(`person.day=${questions(5)}`);
     for (let i = 0; i < 5; i++) expect(await pay(kim, "question", 1, NOW)).toBeNull();
     const no = await pay(kim, "question", 1, NOW);
     expect(no).toMatchObject({ scope: "person", opensAt: Date.UTC(2027, 0, 6) });
     expect(no!.error).toContain("in 14 hours");
-    expect(await amounts()).toMatchObject({ "person:u_kim:day": 1, "app:day": 1, "address:home:hour": 1 });
+    expect(await amounts()).toMatchObject({ "person:u_kim:day": 5 * Q, "app:day": 5 * Q, "address:home:hour": 5 * Q });
     expect(await pay(lee, "question", 1, NOW)).toBeNull(); // only theirs is used up
     expect(await pay(kim, "question", 1, NOW + DAY)).toBeNull(); // and it opens again
   });
 
   it("holds when many ask at once", async () => {
-    set("person.day=0.01");
+    set(`person.day=${questions(5)}`);
     const got = await Promise.all(Array.from({ length: 20 }, () => pay(kim, "question", 1, NOW)));
     expect(got.filter((r) => r === null)).toHaveLength(5);
-    expect(await amounts()).toMatchObject({ "person:u_kim:day": 1, "app:day": 1 });
+    expect(await amounts()).toMatchObject({ "person:u_kim:day": 5 * Q, "app:day": 5 * Q });
   });
 
   it("isn't reset by a new cookie: the address counts on", async () => {
-    set("address.hour=0.01");
+    set(`address.hour=${questions(5)}`);
     const visitors = Array.from({ length: 8 }, (_, i) => ({ who: `u_new${i}`, address: "home" }));
     const got = [];
     for (const v of visitors) got.push(await pay(v, "question", 1, NOW));
@@ -63,13 +65,24 @@ describe("paying", () => {
   });
 
   it("stops everyone when the whole app's amount is used, and tells us in the log before and then", async () => {
-    set("app.hour=0.01");
+    set(`app.hour=${questions(5)}`);
     const log = vi.mocked(console.error);
     for (let i = 0; i < 4; i++) await pay(kim, "question", 1, NOW);
-    expect(log.mock.calls.flat().join(" ")).toMatch(/app\.hour has reached \$0\.01 of \$0\.01/);
+    expect(log.mock.calls.flat().join(" ")).toMatch(/app\.hour has reached \$0\.02 of \$0\.02/);
     await pay(kim, "question", 1, NOW);
     expect((await pay(far, "question", 1, NOW))?.scope).toBe("app");
     expect(log.mock.calls.flat().join(" ")).toMatch(/app\.hour is used up/);
+  });
+});
+
+describe("what was paid for and then not done", () => {
+  it("comes off everywhere it was counted, and never below nothing", async () => {
+    await pay(kim, "question", 1, NOW);
+    await pay(lee, "course", 1, NOW);
+    await giveBack(lee, "course", 1, NOW);
+    expect(await amounts()).toMatchObject({ "person:u_kim:day": Q, "person:u_lee:day": 0, "address:home:hour": Q, "app:day": Q });
+    await giveBack(kim, "course", 1, NOW);
+    expect(Object.values(await amounts())).toEqual(Object.values(await amounts()).map(() => 0));
   });
 });
 
@@ -89,7 +102,7 @@ describe("a lesson that has begun", () => {
     set("person.day=1");
     let steps = 0;
     while (steps < 2000 && !(await pay(kim, "lesson", 10, NOW))) steps++;
-    expect(steps).toBe(75); // 1.50 dollars at 2 cents each
+    expect(steps).toBe(Math.floor(150 / (10 * PAID.lesson.cents))); // half as much again as the limit
   });
 });
 

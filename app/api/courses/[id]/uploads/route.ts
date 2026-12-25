@@ -1,16 +1,33 @@
+import { and, eq, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { askerId } from "@/lib/account";
 import { notNow, pay, payerOf, type Payer } from "@/lib/budget";
 import { copy } from "@/lib/copy";
-import { isStaged } from "@/lib/ingest/files";
+import { db, slides } from "@/lib/db";
+import { isStaged, parseSrcPath } from "@/lib/ingest/files";
 import { storage } from "@/lib/storage";
 import { canAddSlides, courseOpenTo } from "../../../../../lib/ingest/courses";
-import { addUploads, UPLOAD_LIMITS, type UploadFile } from "../../../../../lib/ingest/pipeline";
+import { addUploads, UPLOAD_LIMITS, type UploadFile, type UploadResult } from "../../../../../lib/ingest/pipeline";
 import type { ApiError } from "../../../../../lib/types";
 import { timed } from "@/lib/timing";
 
 const refuse = (status: number, error: string) => Response.json({ error } satisfies ApiError, { status });
 const stagedBody = z.object({ staged: z.array(z.object({ name: z.string().max(400), path: z.string().max(200) })).min(1) });
+
+/**
+ * Adds the files and pays for the slides in them. How many there are is only known once a file has been opened, and then the
+ * first of them are being read already. Slides far past what may be spent are taken out again with their files, so that a few
+ * files of 300 slides each can't cost without an end (lib/budget.ts).
+ */
+async function add(id: string, files: UploadFile[], payer: Payer): Promise<UploadResult | Response> {
+  const result = await addUploads(id, files);
+  const no = result.slideIds.length ? await pay(payer, "readSlide", result.slideIds.length) : null;
+  if (!no) return result;
+  const gone = await db.delete(slides).where(and(eq(slides.courseId, id), inArray(slides.id, result.slideIds))).returning({ src: slides.srcPath });
+  await storage().remove([...new Set(gone.map((s) => parseSrcPath(s.src).file))].flatMap((f) => [f, `${f}.json`]))
+    .catch((e: unknown) => console.error("[uploads] removing what won't be read:", (e as Error).message));
+  return notNow(no);
+}
 
 /**
  * multipart `files`, or JSON `{staged: [{name, path}]}` for files the browser already put in storage (POST …/uploads/sign)
@@ -35,7 +52,8 @@ async function handlePOST(request: Request, { params }: { params: Promise<{ id: 
   if (files.length > UPLOAD_LIMITS.files) return refuse(413, copy.error.uploadTooBig);
   const no = await pay(payer, "upload", files.length);
   if (no) return notNow(no);
-  const result = await addUploads(id, await Promise.all(files.map(async (f) => ({ name: f.name, data: Buffer.from(await f.arrayBuffer()) }))));
+  const result = await add(id, await Promise.all(files.map(async (f) => ({ name: f.name, data: Buffer.from(await f.arrayBuffer()) }))), payer);
+  if (result instanceof Response) return result;
   return Response.json(result, { status: result.slideIds.length ? 202 : 415 });
 }
 
@@ -68,7 +86,8 @@ async function fromStorage(id: string, request: Request, payer: Payer) {
       if (data) files.push({ name, data, staged: path });
       else skipped.push(name);
     }
-    const result = files.length ? await addUploads(id, files) : { slideIds: [], skipped: [] };
+    const result = files.length ? await add(id, files, payer) : { slideIds: [], skipped: [] };
+    if (result instanceof Response) return result;
     result.skipped = [...skipped, ...result.skipped];
     return Response.json(result, { status: result.slideIds.length ? 202 : 415 });
   } finally {

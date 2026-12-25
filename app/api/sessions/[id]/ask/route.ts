@@ -1,6 +1,6 @@
 import { and, eq, gt } from "drizzle-orm";
 import { askerId } from "@/lib/account";
-import { notNow, pay, payerOf } from "@/lib/budget";
+import { giveBack, notNow, pay, payerOf } from "@/lib/budget";
 import { copy } from "@/lib/copy";
 import { db, events, first } from "@/lib/db";
 import { startAsk } from "@/lib/orchestrator";
@@ -22,8 +22,13 @@ const handlePOST = (req: Request, { params }: { params: Promise<{ id: string }> 
   await ownSession(id, who);
   // One that takes the place of another has its slot too: somebody who goes on talking hasn't asked twice. It's still paid for,
   // because it's another call.
-  const [mayAsk, no] = await Promise.all([takesBack(id, ask.data.replaces).then((back) => back || takeAskSlot(id)), pay(payerOf(req, who), "question")]);
-  if (!mayAsk) throw new HttpError(429, copy.error.tooMany);
+  const payer = payerOf(req, who), now = Date.now();
+  const [mayAsk, no] = await Promise.all([takesBack(id, ask.data.replaces).then((back) => back || takeAskSlot(id)), pay(payer, "question", 1, now)]);
+  if (!mayAsk) {
+    // Nobody pays for a question that isn't answered, or asking in a loop would use up what is there for everybody.
+    if (!no) await giveBack(payer, "question", 1, now);
+    throw new HttpError(429, copy.error.tooMany);
+  }
   if (no) return notNow(no);
   return checkedStream<AskStreamEvent>((send) => startAsk(id, ask.data, send));
 });

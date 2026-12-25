@@ -25,20 +25,24 @@ type Asks = "start" | "more" | "finish";
 
 /**
  * What one of each costs us, in cents, and how it may be asked for. From our own recorded calls (Dec 24, 2026: tokens for each
- * role in `calls`, at the providers' list prices), rounded up.
+ * role in `calls`, at the providers' list prices), rounded up. The second look at questions, answers and slides came after
+ * those calls: it is in here at what a short call on the same prompt costs, until there are calls to count.
  */
 export const PAID = {
   /** Opening a session puts its prompt in the cache: about ten calls. */
   session: { cents: 0.7, asks: "start" },
-  /** Planning a course from a topic or a document. */
-  course: { cents: 3, asks: "start" },
-  /** A unit's slides, written and read. */
+  /** Planning a course from a topic or a document, and its first unit, which is made at once. */
+  course: { cents: 8, asks: "start" },
+  /** One more unit's slides, written and read. */
   unit: { cents: 5, asks: "start" },
-  /** One uploaded file: opened in the browser, its slides described. A deck has about ten. */
-  upload: { cents: 2, asks: "start" },
-  question: { cents: 0.2, asks: "more" },
+  /** One uploaded file, opened in our own browser. How many slides are in it isn't known before. */
+  upload: { cents: 0.5, asks: "start" },
+  /** Each slide in it, read and described by the model: one file may hold 300. */
+  readSlide: { cents: 0.15, asks: "finish" },
+  /** With the look that goes over the answer, and now and then a search of the web. */
+  question: { cents: 0.4, asks: "more" },
   /** A slide made for them, made again, or made from an answer. */
-  slide: { cents: 0.3, asks: "more" },
+  slide: { cents: 0.5, asks: "more" },
   boardTurn: { cents: 0.4, asks: "more" },
   /** What a turn put on the board, written by a call of its own or looked up on the web. */
   widget: { cents: 1, asks: "more" },
@@ -48,14 +52,14 @@ export const PAID = {
   listening: { cents: 0.8, asks: "more" },
   /** What they circled, drawn in our own browser: no provider's bill, but processor time. */
   picture: { cents: 0.05, asks: "more" },
-  /** The steps on one slide. */
-  lesson: { cents: 0.2, asks: "finish" },
+  /** The steps on one slide, with their questions answered blind. */
+  lesson: { cents: 0.45, asks: "finish" },
   /** 100 characters of his voice, with the times of its words. */
   voice: { cents: 0.4, asks: "finish" },
 } as const satisfies Record<string, { cents: number; asks: Asks }>;
 export type Paid = keyof typeof PAID;
 
-/** A lesson of ten slides with his voice, ten questions and ten minutes of the microphone. */
+/** About what a lesson of ten slides with his voice, ten questions and ten minutes of the microphone comes to. */
 export const LESSON_CENTS = 50;
 /** How far past a limit a lesson that has begun may go. */
 const RESERVE = 1.5;
@@ -167,14 +171,8 @@ export async function pay(payer: Payer, what: Paid, times = 1, now = Date.now())
       watch(rows, paid, cost / MILLI);
       return null;
     }
-    // It isn't done, so the rows that had room get it back. Held in the same order as above.
-    const held = rows.filter((r) => paid.has(r.key));
-    if (held.length) {
-      await db.execute(sql`
-        WITH held AS (SELECT key, starts FROM lumen.spending WHERE (key, starts) IN (${sql.join(held.map((r) => sql`(${r.key}::text, ${r.starts}::bigint)`), sql`, `)}) ORDER BY key FOR UPDATE)
-        UPDATE lumen.spending AS s SET amount = s.amount - ${cost}::bigint FROM held WHERE s.key = held.key AND s.starts = held.starts`)
-        .catch((e: unknown) => console.error("[budget] couldn't give back:", (e as Error).message));
-    }
+    // It isn't done, so the rows that had room get it back.
+    await takeOff(rows.filter((r) => paid.has(r.key)), cost);
     const longest = full.reduce((a, b) => (b.until > a.until ? b : a));
     if (longest.scope === "app") complain(`${longest.name} is used up (${dollars(longest.limit)}, from ${new Date(longest.starts).toISOString()}): "${what}" was refused.`);
     return { error: wordsFor(longest.scope, asks, longest.until - now), opensAt: longest.until, scope: longest.scope, asks };
@@ -182,6 +180,22 @@ export async function pay(payer: Payer, what: Paid, times = 1, now = Date.now())
     console.error("[budget] couldn't count:", (e as Error).message);
     return null;
   }
+}
+
+/**
+ * What was paid for and then cost nothing: it was refused for another reason, or it was there already. `now`: when it was paid,
+ * so that it comes off the same hour and day. Never rejects.
+ */
+export async function giveBack(payer: Payer, what: Paid, times = 1, now = Date.now()): Promise<void> {
+  await takeOff(rowsFor(payer, now, limitsNow()), Math.ceil(PAID[what].cents * times * MILLI));
+}
+/** The rows are held in the same order as when paying. */
+async function takeOff(rows: Row[], cost: number) {
+  if (!rows.length) return;
+  await db.execute(sql`
+    WITH held AS (SELECT key, starts FROM lumen.spending WHERE (key, starts) IN (${sql.join(rows.map((r) => sql`(${r.key}::text, ${r.starts}::bigint)`), sql`, `)}) ORDER BY key FOR UPDATE)
+    UPDATE lumen.spending AS s SET amount = GREATEST(0, s.amount - ${cost}::bigint) FROM held WHERE s.key = held.key AND s.starts = held.starts`)
+    .catch((e: unknown) => console.error("[budget] couldn't give back:", (e as Error).message));
 }
 
 const dollars = (cents: number) => `$${(cents / 100).toFixed(2)}`;
