@@ -110,7 +110,7 @@ const L = {
   sclera: eye.look("#efe9dc", { rough: 0.5 }),
   choroid: eye.look("#7a2f2a", { rough: 0.7 }),
   retina: eye.look("#f0a35e", { rough: 0.6 }),
-  cornea: eye.look("#a9d6ee", { rough: 0.08, opacity: 0.42 }),
+  cornea: eye.look("#a9d6ee", { rough: 0.08, opacity: 0.62 }), // clear, but still a thing to see and tap: the lab counts anything under 0.6 as out of sight
   iris: eye.look("#ffffff", { rough: 0.55 }),
   lens: eye.look("#f6e3a8", { rough: 0.12, opacity: 0.72 }),
   ciliary: eye.look("#b4574a", { rough: 0.6 }),
