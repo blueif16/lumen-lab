@@ -5,10 +5,11 @@ import { Choices } from "@/components/front/Choices";
 import { front } from "@/components/front/font";
 import { FrontTop } from "@/components/front/FrontTop";
 import { HimCursor } from "@/components/front/HimCursor";
+import { LessonBox } from "@/components/front/LessonBox";
 import { Rest } from "@/components/front/Rest";
 import { Shapes } from "@/components/front/Shapes";
-import { LiveFrame } from "@/components/site/LiveFrame";
 import { PageSlide } from "@/components/site/PageSlide";
+import { RoomLine } from "@/components/site/RoomStrip";
 import { Shell } from "@/components/site/Shell";
 import { copy } from "@/lib/copy";
 
@@ -21,13 +22,13 @@ export const metadata: Metadata = { title: copy.front.title };
  */
 const VIDEO = "/video/demo.mp4";
 
-/** The front page: him as the logo beside the name; the live demo, which he leads them to; then the tutorial or the video;
+/** The front page: him as the logo beside the name; a lesson to try, which he leads them to; then the tutorial or the video;
  *  then the three things he does, and an email for the day it's out. The courses are the page to its right (PageSlide). No
  *  footer: the page ends on its own pile (docs/design/front.md). */
 export default function Front() {
   const video = existsSync(path.join(process.cwd(), "public", VIDEO)) ? VIDEO : null;
   return (
-    <PageSlide><Shell at={null} corners={false} footer={false} className={`front ${front.variable}`}>
+    <><RoomLine /><PageSlide><Shell at={null} corners={false} footer={false} className={`front ${front.variable}`}>
       <main>
         <FrontTop>
           <section className="f-first px-5 sm:px-10 lg:px-14">
@@ -35,7 +36,7 @@ export default function Front() {
             <Shapes />
             <div className="f-demo" data-front="demo">
               <div className="f-glow" aria-hidden />
-              <div data-help="demo"><LiveFrame bare /></div>
+              <div data-help="demo"><LessonBox /></div>
             </div>
             <div className="mt-5"><Choices video={video} /></div>
           </section>
@@ -43,6 +44,6 @@ export default function Front() {
         <Rest />
       </main>
       <HimCursor video={video !== null} />
-    </Shell></PageSlide>
+    </Shell></PageSlide></>
   );
 }

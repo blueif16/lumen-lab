@@ -1,15 +1,14 @@
 "use client";
-// The top of the landing page: LearnEase itself in a frame, with sample answers in place of the model (/showcase). On a
-// phone the deck would be too small to use there, so the phone gets the scene of him teaching and a way to open the sample.
+// On the about page: Lumen Lab itself in a frame, with sample answers in place of the model (/showcase). On a phone the deck
+// would be too small to use there, so the phone gets the scene of him teaching and a way to open the sample. The front page's
+// box is the tour itself (components/front/LessonBox.tsx).
 import Link from "next/link";
-import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { framesForbidden } from "@/components/frame/navigation";
 import { copy } from "@/lib/copy";
 import { Keycap } from "./Decor";
 import { TeachScene } from "./Scenes";
-
-const WIDE = "(min-width: 768px)";
-const watch = (on: () => void) => { const m = matchMedia(WIDE); m.addEventListener("change", on); return () => m.removeEventListener("change", on); };
-const useWide = () => useSyncExternalStore(watch, () => matchMedia(WIDE).matches, () => true);
+import { useWide } from "./wide";
 
 /** Starts the sample once the frame is close to the screen, so the page's own pictures come first. */
 function useNear() {
@@ -25,28 +24,10 @@ function useNear() {
   return [ref, near] as const;
 }
 
-/**
- * Once a lesson's slide has been shown in this tab, the page carries a policy that no frame may load by address
- * (forbidFrameNavigation in components/frame/SlideFrame.tsx), and it can't be lifted. Arriving here from a lesson without a
- * reload, the sample can't load in its frame, so the scene and the button to open it take its place, as on a phone.
- */
-const framesForbidden = () => typeof document !== "undefined" && !!document.head.querySelector("meta[data-slide-frame]");
-
-/** `bare`: only the frame, for a page that puts its own words and buttons under it (the front page). */
-/** How wide the app inside the front page's demo thinks the screen is. */
-const ZOOM = 1180;
-
-export function LiveFrame({ bare = false }: { bare?: boolean } = {}) {
+export function LiveFrame() {
+  // Arriving here from a lesson without a reload, the sample can't load in its frame, so the scene and the button to open it
+  // take its place, as on a phone.
   const [forbidden] = useState(framesForbidden);
-  const box = useRef<HTMLDivElement>(null);
-  const [scale, setScale] = useState(0.6);
-  useEffect(() => {
-    const el = box.current;
-    if (!el || !bare) return;
-    const ro = new ResizeObserver(([e]) => setScale(e.contentRect.width / ZOOM));
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [bare]);
   const wide = useWide() && !forbidden;
   const [ref, near] = useNear();
   const l = copy.landing;
@@ -56,27 +37,17 @@ export function LiveFrame({ bare = false }: { bare?: boolean } = {}) {
       <li>{l.drag}</li>
     </ul>
   );
-  const frame = (
+  return (
+    <div>
       <div ref={ref} className="deck-stack mr-[18px] mb-[18px]">
         {wide
           ? (
-            <div ref={box} className="relative aspect-[16/9.6] overflow-hidden rounded-[14px] border-[3px] border-ink bg-ground">
-              {near && (bare
-                // The real tutorial (/tour: the heart lesson with him, step by step), laid out as on a desktop screen (ZOOM
-                // wide) and scaled down to the box, so the app inside looks as it does full size and nothing in it is cut off.
-                // ?embed=1: the tour marks its page as sitting in the front page's box, once React has it (components/tour/tour.css).
-                ? <iframe src="/tour?embed=1" title={l.sampleTitle} className="absolute top-0 left-0 origin-top-left"
-                    style={{ width: ZOOM, height: (ZOOM * 9.6) / 16, transform: `scale(${scale})` }} />
-                : <iframe src="/showcase" title={l.sampleTitle} className="absolute inset-0 h-full w-full" />)}
+            <div className="relative aspect-[16/9.6] overflow-hidden rounded-[14px] border-[3px] border-ink bg-ground">
+              {near && <iframe src="/showcase" title={l.sampleTitle} className="absolute inset-0 h-full w-full" />}
             </div>
           )
           : <TeachScene className="max-w-none! rounded-[14px] border-[3px]" />}
       </div>
-  );
-  if (bare) return frame;
-  return (
-    <div>
-      {frame}
       <div className="mt-6 grid gap-4 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-start">
         <div className="grid gap-3">
           <p className="max-w-2xl text-[16px] leading-relaxed">{wide ? l.frame : l.framePhone}</p>

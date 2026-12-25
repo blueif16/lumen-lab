@@ -34,6 +34,7 @@ const r = {
   uploads: await import("../../app/api/courses/[id]/uploads/route"),
   sign: await import("../../app/api/courses/[id]/uploads/sign/route"),
   courses: await import("../../app/api/courses/route"),
+  room: await import("../../app/api/room/route"),
 };
 
 const browser = (token = newToken()) => ({
@@ -66,6 +67,17 @@ beforeEach(async () => {
 });
 
 describe("starting something", () => {
+  it("is known to be refused before it's asked for, also on the front page, which is made once for everybody", async () => {
+    const words = async (who: typeof ann) => ((await (await r.room.GET(who.get())).json()) as { words: string | null }).words;
+    expect(await words(ann)).toBeNull();
+    await used(DAY);
+    expect(await words(ann)).toMatch(/You can start something new in /);
+    // Somebody who only looks: nothing is counted, and there's room.
+    const before = await db.select().from(spending);
+    expect(await words(browser())).toBeNull();
+    expect(await db.select().from(spending)).toEqual(before);
+  });
+
   it("is refused while there isn't room for a whole lesson, with when it opens", async () => {
     await used(DAY - 20);
     const res = await r.sessions.POST(ann.post({ courseId: "bio" }));

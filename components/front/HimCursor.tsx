@@ -13,6 +13,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Mascot, tipOf } from "@/components/guide/Mascot";
 import { copy } from "@/lib/copy";
+import { TOUR_READY } from "@/lib/tour/box";
 import type { Face } from "@/lib/types";
 import { isEmptySpace, TOUCHED } from "./pile";
 import "./front.css";
@@ -216,9 +217,11 @@ export function HimCursor({ video }: { video: boolean }) {
     let still: ReturnType<typeof setTimeout> | undefined;
     const lookAgain = (ms: number) => { clearTimeout(still); still = later(ms, () => { if (phase === "out") look(document.elementFromPoint(mouse.x, mouse.y), true); }); };
     // The page hears nothing from inside the demo's frame, only that the mouse went onto it.
-    const onOver = (e: PointerEvent) => {
-      if (e.pointerType !== "mouse" || e.target !== demo() || phase !== "out" || fly?.home) return;
+    const onOver = (e: PointerEvent) => { if (e.pointerType === "mouse" && e.target === demo() && phase === "out" && !fly?.home) goIn(); };
+    // The keys the lesson names are the lesson's, so it has the keyboard while he's in it, unless they were in the middle of something here.
+    const goIn = () => {
       fly = null; help = "demo"; shown.add("demo"); quiet(); own(true); mark("in");
+      if (document.activeElement === document.body) demo()?.focus({ preventScroll: true });
     };
     const onDown = (e: PointerEvent) => {
       press = true;
@@ -238,7 +241,7 @@ export function HimCursor({ video }: { video: boolean }) {
     let toldSpace = false;
     const onTouched = () => { if (phase === "out" && !fly && !saying && !help && met && !toldSpace) { toldSpace = true; say(w.space, 5200); } };
     const onType = () => aside(true);
-    const frameEl = demo(), onLoad = () => mark(phase);
+    const onLoad = () => mark(phase);
 
     window.addEventListener("pointermove", onMove, { passive: true });
     document.addEventListener("pointerover", onOver, { passive: true });
@@ -249,8 +252,10 @@ export function HimCursor({ video }: { video: boolean }) {
     root.addEventListener("input", onType);
     document.documentElement.addEventListener("mouseleave", onOut);
     logo.addEventListener("click", onLogo);
-    // The demo's page may load after this: it's told again then where he is.
+    // The lesson's page loads after this: it's told again then where he is. Once it's drawn he's in it, teaching, also for
+    // somebody with a finger or only the keyboard.
     root.addEventListener("load", onLoad, true);
+    root.addEventListener(TOUR_READY, goIn);
     return () => {
       window.removeEventListener("pointermove", onMove);
       document.removeEventListener("pointerover", onOver);
@@ -262,7 +267,8 @@ export function HimCursor({ video }: { video: boolean }) {
       document.documentElement.removeEventListener("mouseleave", onOut);
       logo.removeEventListener("click", onLogo);
       root.removeEventListener("load", onLoad, true);
-      frameEl?.contentDocument?.documentElement.removeAttribute("data-him-in");
+      root.removeEventListener(TOUR_READY, goIn);
+      demo()?.contentDocument?.documentElement.removeAttribute("data-him-in");
       cancelAnimationFrame(frame);
       for (const t of timers) clearTimeout(t);
       own(true); delete root.dataset.him; root.removeAttribute("data-typing");

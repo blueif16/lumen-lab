@@ -15,6 +15,7 @@ import { gateMs, HINT_MS, IMPORT_PAGE, needsHint, shownIn, type TourState } from
 import { tourStore, useTour } from "@/lib/tour/store";
 import { Card, goButton, plainButton, Said } from "./Card";
 import { Ghost } from "./Ghost";
+import { InBox } from "./InBox";
 import { Ring, type Rect } from "./Ring";
 
 const words = copy.tour;
@@ -56,7 +57,13 @@ function reader() {
   };
 }
 
-export function TourInDeck({ store, home }: { store: SessionStore; home: RefObject<HTMLDivElement | null> }) {
+interface Place { store: SessionStore; home: RefObject<HTMLDivElement | null> }
+
+export function TourInDeck(place: Place) {
+  return <><InBox store={place.store} /><Tour {...place} /></>;
+}
+
+function Tour({ store, home }: Place) {
   const tour = useTour();
   const sessionId = useStore(store, (s) => s.info?.id);
   const [closing, setClosing] = useState<string | null>(null);

@@ -8,6 +8,7 @@ import { parseFrameMessage, type FrameMessage } from "@/lib/slide-kit/messages";
 import { buildSrcdoc } from "@/lib/slide-kit/srcdoc";
 import { tokenVars } from "@/lib/slide-kit/tokens";
 import { CANVAS, type BBox, type FrameReport, type FrameSnapshot, type FrameTarget, type SlideFrameProps } from "@/lib/types";
+import { forbidFrameNavigation } from "./navigation";
 
 const REPORT_TIMEOUT_MS = 1500;
 const STEP_MS = 100;
@@ -53,19 +54,6 @@ export function SlideFrame(props: Props) {
 
 function newToken(): string {
   return Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
-}
-
-/**
- * A frame's own policy can't stop it from leaving for another address (`location = …`): only the page that holds it can.
- * This policy says that nothing on the page may load a frame by URL. Slides are srcdoc, which it doesn't apply to.
- */
-function forbidFrameNavigation() {
-  if (document.head.querySelector("meta[data-slide-frame]")) return;
-  const meta = document.createElement("meta");
-  meta.httpEquiv = "Content-Security-Policy";
-  meta.content = "frame-src 'none'";
-  meta.dataset.slideFrame = "";
-  document.head.append(meta);
 }
 
 function Frame({
