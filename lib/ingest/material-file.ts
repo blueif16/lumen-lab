@@ -12,13 +12,10 @@ import type { DocumentForm } from "../roadmap/source";
 
 export interface ReadFile { doc: ReadDocument; form: DocumentForm }
 
-/** What the box can take, for its `accept`. Slides (.pptx, .html decks) are imported as they are instead. */
-export const MATERIAL_FILES = [".pdf", ".docx", ".md", ".markdown", ".txt", ".html", ".htm"];
-
 const ZIP = 0x04034b50;
 const starts = (data: Uint8Array, bytes: string, within = 1) => Buffer.from(data.buffer, data.byteOffset, Math.min(data.length, bytes.length + within)).includes(bytes, 0, "latin1");
 
-/** Throws BadFile: "not something to read" for a kind we can't, and the readers' own reasons. Its text is made one kind of space and script. */
+/** Throws BadFile: "not something to read" for a kind we can't, and the readers' own reasons. */
 export async function readMaterial(data: Uint8Array, name: string, type = ""): Promise<ReadFile> {
   if (starts(data, "%PDF-", 1024)) return { form: "pdf", doc: await readPdf(data) };
   if (data.length > 4 && Buffer.from(data.buffer, data.byteOffset, 4).readUInt32LE(0) === ZIP) return { form: "docx", doc: await readDocx(data) };
@@ -42,12 +39,14 @@ export function linkIn(text: string): URL | null {
   return url && /^https?:$/.test(url.protocol) && url.hostname.includes(".") ? url : null;
 }
 
+const lastPart = (url: URL) => { const s = url.pathname.split("/").at(-1) ?? ""; try { return decodeURIComponent(s).slice(0, 200); } catch { return s.slice(0, 200); } };
+
 /**
  * What is behind a link: a page, a PDF or any other file we read. It goes through the same fetch as everything else an
  * upload names, which reaches public addresses only, after every redirect too (./browser.ts).
  */
 export async function readLink(url: URL): Promise<ReadFile & { link: string }> {
   const { body, contentType } = await fetchPublic(url).catch((e: Error) => { throw new BadFile(`the link gave nothing: ${e.message}`); });
-  const read = await readMaterial(new Uint8Array(body.buffer, body.byteOffset, body.length), decodeURIComponent(url.pathname.split("/").at(-1) ?? "").slice(0, 200), contentType);
+  const read = await readMaterial(new Uint8Array(body.buffer, body.byteOffset, body.length), lastPart(url), contentType);
   return { ...read, link: url.href };
 }

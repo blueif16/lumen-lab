@@ -58,7 +58,7 @@ export async function readUpload(file: string): Promise<Buffer> {
 
 /**
  * A learner's own document as they gave it, kept with its course (and deleted with it) so that pages without text can be
- * looked at as pictures (lib/roadmap/pictures.ts).
+ * looked at as pictures (lib/passages/look.ts).
  */
 export async function saveOriginal(courseId: string, data: Uint8Array, ext: "pdf"): Promise<string> {
   const key = `${courseDir(courseId, "uploads")}/original.${ext}`;

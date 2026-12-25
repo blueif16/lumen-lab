@@ -112,6 +112,10 @@ describe("the part of a prompt", () => {
     expect(part).not.toContain("p. 4");
     expect(pagesOnSlide("Quelle: „Heat pumps“, S. 4–5", "Heat pumps", 6)).toEqual([4, 5]);
     expect(pagesOnSlide("In 2020 sales rose 12 %.", "Heat pumps", 6)).toEqual([]);
+    // The source line may shorten the document's name.
+    expect(pagesOnSlide("Page 2 of 6 is a drawing.\nSource: the brochure, pp. 4–5", "Heat pumps", 6)).toEqual([4, 5]);
+    expect(pagesOnSlide("来源：手册，第3页", "Heat pumps", 6)).toEqual([3]);
+    expect(pagesOnSlide("At stop 4 the pump holds 3 litres.", "Heat pumps", 6)).toEqual([]);
   });
 
   it("says which pages nobody could read", async () => {
@@ -136,6 +140,14 @@ describe("the part of a prompt", () => {
   it("is empty for a course that isn't made from a document, and for one nothing fits in", async () => {
     expect(await documentPart({ courseId: "c_nobody00001", question: "heat" })).toBe("");
     expect(await documentPart({ courseId: await make(read(HEAT)), question: "Who painted the Mona Lisa?" })).toBe("");
+  });
+
+  it("tells him when a question finds nothing there, so that he can say so", async () => {
+    const user = "ROLE: live\n{}\n\nWrite in English.";
+    const asked = await withDocument(user, await make(read(HEAT)), { question: "Who painted the Mona Lisa?" });
+    expect(asked).toMatch(/“Heat pumps”.*\. Nothing in it was found by the words of this question/);
+    expect(asked).not.toContain("These places");
+    expect(asked.endsWith("\n\nWrite in English.")).toBe(true);
   });
 
   it("names headings where a text has no pages", async () => {

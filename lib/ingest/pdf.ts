@@ -11,7 +11,7 @@
 //   pictures    images drawn big enough to be content, placed before the first paragraph below them, with their caption
 // Some pages can't be read this way: a scan is a picture of a page, some pages are drawings with no text at all, and a page
 // of formulas loses what stands above and below what. They are listed in `look`, for whoever can look at the page itself
-// (lib/roadmap/pictures.ts).
+// (lib/passages/look.ts).
 import { createHash } from "node:crypto";
 import sharp from "sharp";
 import { extractImages, extractOutline, getDocumentProxy, getMeta, getResolvedPDFJS } from "unpdf";

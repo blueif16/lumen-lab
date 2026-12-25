@@ -17,7 +17,7 @@ import { db, maps } from "../db";
 import { createCourse } from "../ingest/courses";
 import type { ReadDocument } from "../ingest/document";
 import { saveAsset, saveOriginal } from "../ingest/files";
-import { readLink, readMaterial, type ReadFile } from "../ingest/material-file";
+import { linkIn, readLink, readMaterial, type ReadFile } from "../ingest/material-file";
 import { PDF_LIMITS } from "../ingest/pdf";
 import { BadFile } from "../ingest/pptx";
 import { cleanText, readText } from "../ingest/text";
@@ -237,14 +237,15 @@ export async function createDocumentMap(opts: {
   return course.id;
 }
 
-/* ---------- a file or a link ---------- */
+/* ---------- a file, a link or a text ---------- */
 
 /** Why no course was made from it, in words the student can read. `status`: for the route's answer. */
 export class NoMaterial extends Error {
-  constructor(readonly status: 413 | 415 | 422, readonly student: string, detail: string) { super(detail); }
+  constructor(readonly status: 400 | 413 | 415 | 422, readonly student: string, detail: string) { super(detail); }
 }
 
-export type Given = { file: { name: string; type?: string; data: Uint8Array } } | { link: URL };
+/** `text`: what they pasted. When that is nothing but a link, it stands for the page behind it. */
+export type Given = { file: { name: string; type?: string; data: Uint8Array } } | { link: URL } | { text: string };
 
 // COPY: under the import box, when no course can be made from what they gave.
 const NOT_THIS = {
@@ -269,16 +270,26 @@ function refusal(e: BadFile, link: boolean): NoMaterial {
   return new NoMaterial(415, link ? NOT_THIS.linkEmpty : NOT_THIS.kind, e.message);
 }
 
+async function fromText(given: string, owner: string, title: string): Promise<string> {
+  const { min, max } = TEXT_LIMITS;
+  const text = cleanText(given);
+  if (text.length < min) throw new NoMaterial(400, copy.documents.tooShort(min), `${text.length} characters`);
+  if (text.length > max) throw new NoMaterial(413, copy.documents.tooLong(max), `${text.length} characters`);
+  const name = title || text.split("\n")[0].replace(/^#+\s*/, "").slice(0, 80);
+  return createDocumentMap({ owner, title: name, named: !!title, topic: name, article: () => textArticle(text, name) });
+}
+
 /**
- * Makes the course and its map from any file we read (lib/ingest/material-file.ts) or from what is behind a link, ready to
- * be planned. Throws NoMaterial. A PDF of scanned pages is taken too: they are read as pictures before the plan is made.
+ * Makes the course and its map from any file we read (lib/ingest/material-file.ts), from what is behind a link or from a
+ * pasted text, ready to be planned (planInBackground). Throws NoMaterial. A PDF of scanned pages is taken too: they are read as pictures before the plan is made.
  */
 export async function createMapFrom(given: Given, { owner, title = "" }: { owner: string; title?: string }): Promise<string> {
-  const link = "link" in given ? given.link : null;
+  const link = "link" in given ? given.link : "text" in given ? linkIn(given.text) : null;
+  if ("text" in given && !link) return fromText(given.text, owner, title);
   let read: ReadFile;
   try {
     if ("file" in given && given.file.data.length > PDF_LIMITS.bytes) throw new BadFile("too large");
-    read = "file" in given ? await readMaterial(given.file.data, given.file.name, given.file.type) : await readLink(given.link);
+    read = "file" in given ? await readMaterial(given.file.data, given.file.name, given.file.type) : await readLink(link!);
   } catch (e) {
     throw e instanceof BadFile ? refusal(e, !!link) : e;
   }

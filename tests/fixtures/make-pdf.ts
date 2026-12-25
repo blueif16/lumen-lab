@@ -8,8 +8,8 @@ export type PdfItem =
   | { kind: "title" | "h1" | "h2" | "p" | "caption"; text: string }
   /** `px`: the picture's own size; `pt`: how wide it is drawn on the page. */
   | { kind: "picture"; px: [number, number]; pt: number; tint?: [number, number, number] }
-  /** A picture of a page and no text: what a scanner makes. */
-  | { kind: "scan"; tint?: [number, number, number] }
+  /** A picture of a page and no text: what a scanner makes. `image`: the page itself, three bytes a pixel. */
+  | { kind: "scan"; tint?: [number, number, number]; image?: { width: number; height: number; rgb: Uint8Array } }
   /** PDF drawing operators at places of their own, such as a formula, a table or a chart. F3 is the Symbol font. */
   | { kind: "draw"; ops: string };
 
@@ -101,10 +101,11 @@ export function makePdf(spec: PdfSpec): Buffer {
       if (item.kind === "draw") { ops.push(item.ops); continue; }
       if (item.kind === "picture" || item.kind === "scan") {
         const full = item.kind === "scan";
-        const px: [number, number] = full ? [W, H] : item.px;
+        const page = full ? item.image : undefined;
+        const px: [number, number] = page ? [page.width, page.height] : full ? [W, H] : item.px;
         const [pw, ph] = px;
         const drawnH = full ? H : Math.round((item.pt * ph) / pw);
-        const data = zlib.deflateSync(picturePixels(px, item.tint ?? [40, 110, 200]));
+        const data = zlib.deflateSync(page?.rgb ?? picturePixels(px, item.tint ?? [40, 110, 200]));
         const id = add(Buffer.concat([
           Buffer.from(`<< /Type /XObject /Subtype /Image /Width ${pw} /Height ${ph} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /FlateDecode /Length ${data.length} >>\nstream\n`),
           data, Buffer.from("\nendstream"),
@@ -125,7 +126,7 @@ export function makePdf(spec: PdfSpec): Buffer {
       }
       y -= style.after;
     }
-    const content = Buffer.from(ops.join("\n"));
+    const content = Buffer.from(ops.join("\n"), "latin1");
     const contentId = add(Buffer.concat([Buffer.from(`<< /Length ${content.length} >>\nstream\n`), content, Buffer.from("\nendstream")]));
     const xobjects = Object.entries(images).map(([n, id]) => `/${n} ${id} 0 R`).join(" ");
     pageIds.push(add(`<< /Type /Page /Parent ${pagesId} 0 R /MediaBox [0 0 ${W} ${H}] /Resources << /Font << /F1 ${f1} 0 R /F2 ${f2} 0 R /F3 ${f3} 0 R >>${xobjects ? ` /XObject << ${xobjects} >>` : ""} >> /Contents ${contentId} 0 R >>`));

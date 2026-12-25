@@ -3,7 +3,7 @@
 
 /**
  * text: part of what the document says. aside: its reference lists and thanks, kept to be found but not taught from.
- * seen: read off a picture of its page by the model (lib/roadmap/pictures.ts), because the page had no text or its
+ * seen: read off a picture of its page by the model (lib/passages/look.ts), because the page had no text or its
  * formulas came apart.
  */
 export type PassageKind = "text" | "aside" | "seen";

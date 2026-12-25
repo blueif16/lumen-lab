@@ -90,6 +90,8 @@ describe("other kinds of files", () => {
     expect(word.text).toBe(`## Two bulges\n\n${words.trim()}`);
     const notes = await read(await createMapFrom({ file: { name: "week-3_tides.md", data: new TextEncoder().encode(`## Two bulges\n\n${words}\n\n## Boats\n\n${words}`) } }, { owner }));
     expect(notes).toMatchObject({ title: "Week 3 tides", document: { form: "markdown" } });
+    const pasted = await read(await createMapFrom({ text: `# Two bulges\n${words}` }, { owner }));
+    expect(pasted).toMatchObject({ title: "Two bulges", document: { form: "text" } });
   });
 
   it("say what's wrong when they can't", async () => {
@@ -98,7 +100,9 @@ describe("other kinds of files", () => {
     await expect(no("a.doc", bytes("\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"))).rejects.toMatchObject({ status: 415, student: expect.stringContaining("old Word file") });
     await expect(no("a.png", bytes("\x89PNG\r\n\x1a\n\0\0"))).rejects.toMatchObject({ status: 415, student: expect.stringContaining("can't read that kind") });
     await expect(no("a.txt", bytes("Too little."))).rejects.toMatchObject({ status: 422 });
-    await expect(createMapFrom({ link: new URL("http://127.0.0.1:1/") }, { owner })).rejects.toMatchObject({ status: 422, student: expect.stringContaining("couldn't open that link") });
+    // A pasted text that is only a link stands for the page behind it.
+    for (const link of [{ link: new URL("http://127.0.0.1:1/") }, { text: " http://127.0.0.1:1/ \n" }]) await expect(createMapFrom(link, { owner })).rejects.toMatchObject({ status: 422, student: expect.stringContaining("couldn't open that link") });
+    await expect(createMapFrom({ text: "photosynthesis" }, { owner })).rejects.toMatchObject({ status: 400 });
     // A scan is taken: its pages are read before the plan.
     const id = await no("scan.pdf", new Uint8Array(makePdf({ pages: [[{ kind: "scan" }], [{ kind: "scan" }]] })));
     expect((await read(id)).document).toMatchObject({ pages: 2, look: [{ page: 1, bare: true }, { page: 2, bare: true }], file: expect.stringContaining("/uploads/original.pdf") });

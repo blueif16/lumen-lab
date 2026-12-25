@@ -68,3 +68,5 @@ export const documentOf = (articles: Article[] | null | undefined): DocumentArti
 
 /** Pasted text: below `min` it is a topic, which the search box takes; `max` is what the prompts get in full. */
 export const TEXT_LIMITS = { min: 120, max: 60_000 };
+/** The files a course can be written from, for a box's `accept`. Slides (.pptx, .html decks) are imported as they are instead. */
+export const MATERIAL_FILES = [".pdf", ".docx", ".md", ".markdown", ".txt", ".html", ".htm"];
