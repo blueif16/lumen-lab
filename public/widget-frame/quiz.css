@@ -188,6 +188,7 @@ main.quiz { display: grid; grid-template-rows: minmax(0, 1fr) auto; height: 100%
 .gap { display: inline-grid; align-items: center; min-width: 3em; margin: 0 0.18em; border: 2px dashed color-mix(in srgb, var(--ink) 45%, transparent); border-radius: 0.5em; background: rgb(29 35 80 / 0.045); font: 400 1rem/1.42 var(--font-body); font-size: inherit; line-height: 1.3; vertical-align: baseline; transition: border-color 0.15s, background 0.15s; }
 .katex .gap { font-size: 0.86em; }
 .gap > * { grid-area: 1 / 1; }
+.joined { white-space: nowrap; }
 .gap.open { border-color: var(--ink); cursor: pointer; }
 .gap.over { border-color: var(--ink); background: var(--you-soft); }
 .gap.missed { border-color: var(--miss-ink); background: var(--miss-soft); }

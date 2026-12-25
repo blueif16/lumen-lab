@@ -62,6 +62,18 @@ const button = (frame: Frame, name: string) => frame.getByRole("button", { name,
 /** What has the keyboard, as "what it's in: its class". */
 const focused = (frame: Frame) => frame.evaluate(() => { const e = document.activeElement; return `${e?.closest(".zone, .floor") ? e.closest(".zone") ? "zone" : "floor" : "elsewhere"}: ${e?.className}`; });
 
+/** The texts after a gap whose punctuation begins the next line, instead of standing behind the gap. */
+const astray = (frame: Frame) => frame.locator(".gap").evaluateAll((gaps) => gaps.flatMap((gap) => {
+  const next = document.createTreeWalker(gap.closest(".sentence")!, NodeFilter.SHOW_TEXT);
+  let text = next.nextNode();
+  while (text && !(gap.compareDocumentPosition(text) & Node.DOCUMENT_POSITION_FOLLOWING && !gap.contains(text))) text = next.nextNode();
+  if (!text || !/^[.,;:!?…。，]/.test(text.textContent!)) return [];
+  const range = document.createRange();
+  range.setStart(text, 0);
+  range.setEnd(text, 1);
+  return range.getBoundingClientRect().left < gap.getBoundingClientRect().right - 2 ? [text.textContent!.slice(0, 20)] : [];
+}));
+
 describe("a quiz", () => {
   /** Puts the cards of an order as `want`, with the keyboard. */
   async function lay(frame: Frame, want: string[]) {
@@ -134,6 +146,15 @@ describe("a quiz", () => {
       await page.close();
     }
     expect([...kinds].toSorted()).toEqual(["gaps", "many", "match", "mistake", "number", "one", "order", "place", "type"]);
+  }, 60_000);
+
+  it("keeps the comma or the full stop after a gap on its line, at any width", async () => {
+    const { frame } = await open(quiz({ question: "Fill in what happens.", text: "In the first minutes the gas [[expands]], so the loaf grows. At about 60 °C the yeast [[dies]], and the crust turns [[brown]].", extra: ["freezes"], why: "It does." }));
+    for (let width = 300; width <= 420; width += 8) {
+      await page.setViewportSize({ width, height: 520 });
+      await still(frame);
+      expect(await astray(frame), `${width} px`).toEqual([]);
+    }
   }, 60_000);
 
   it("keeps inside its frame on a phone, at every question, after a try and at the review", async () => {

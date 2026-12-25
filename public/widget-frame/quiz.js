@@ -1295,7 +1295,9 @@
     while (walker.nextNode()) texts.push(walker.currentNode);
     for (const node of texts) {
       if (!/[\ua500-\ua510]/.test(node.data)) continue;
-      node.replaceWith(...node.data.split(/([\ua500-\ua510])/).filter(Boolean).map((s) => (/^[\ua500-\ua510]$/.test(s) ? gaps[s.charCodeAt(0) - HOLE].el : document.createTextNode(s))));
+      // The comma or the full stop after a gap stays with it, or it would begin the next line.
+      node.replaceWith(...[...node.data.matchAll(/([\ua500-\ua510])([.,;:!?…。，、；：！？”’»)」』）]*)|[^\ua500-\ua510]+/g)].map(([text, hole, end]) =>
+        (!hole ? text : end ? make("span", "joined", gaps[hole.charCodeAt(0) - HOLE].el, end) : gaps[hole.charCodeAt(0) - HOLE].el)));
     }
     // A sentence and its words share a left edge; a formula stands in the middle.
     const el = make("div", `filling${P.splitText(holed).filter((p) => p.kind !== "maths").map((p) => p.text).join("").trim().length > 16 ? " prose" : ""}`, sentence, bank);
