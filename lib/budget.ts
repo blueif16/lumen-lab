@@ -1,9 +1,9 @@
 // What Lumen Lab may spend, and the one place that decides it. Every route that costs money asks here first.
 //
-// Everything is counted in cents, at what a call costs on average (COSTS), because one sum can hold a question, a minute of
+// Everything is counted in cents, at what a call costs on average (PAID), because one sum can hold a question, a minute of
 // listening and a course against each other, and because a bill is what this is for. Each payment is counted five times: for
 // the person's day, for their address's hour and day (a new cookie makes a new person, not a new address), and for the whole
-// app's hour and day. The amounts are LIMITS; the environment variable LEARNEASE_BUDGET changes any of them, in dollars:
+// app's hour and day. The amounts are in one line below; the environment variable LEARNEASE_BUDGET changes any of them, in dollars:
 //
 //   LEARNEASE_BUDGET="person.day=3 address.hour=12 address.day=25 app.hour=20 app.day=50"
 //
