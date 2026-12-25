@@ -343,12 +343,12 @@ section[data-slide].pop_quiz > h1 { color: var(--muted); font-weight: 500; lette
 .solved .option:not(.in) { translate: 0 26px; background: #f4f8fd; box-shadow: inset 0 0 0 4px var(--faint), 0 4px 0 var(--faint); color: var(--muted); }
 .solved .option.tried:not(.in)::after { scale: 0.8; }
 /* On to the next question: at the end of the sentence they have just read. */
-.body .foot .next { display: grid; place-items: center; flex: none; width: 92px; min-height: 76px; padding: 0; border: 0; border-radius: 20px; background: #5fce73; box-shadow: inset 0 0 0 5px var(--line), 0 8px 0 var(--line); color: var(--line); visibility: hidden; transition: translate 0.18s, box-shadow 0.18s; }
-.body .foot .next.on { visibility: visible; animation: pop 0.36s var(--pop); }
-.body .foot .next:hover { translate: 0 -3px; background: #5fce73; box-shadow: inset 0 0 0 5px var(--line), 0 11px 0 var(--line); color: var(--line); }
-.body .foot .next:active { translate: 0 6px; box-shadow: inset 0 0 0 5px var(--line), 0 2px 0 var(--line); }
+section[data-slide] .body .next { display: grid; place-items: center; flex: none; width: 92px; min-height: 76px; padding: 0; border: 0; border-radius: 20px; background: #5fce73; box-shadow: inset 0 0 0 5px var(--line), 0 8px 0 var(--line); color: var(--line); visibility: hidden; transition: translate 0.18s, box-shadow 0.18s; }
+section[data-slide] .body .next.on { visibility: visible; animation: pop 0.36s var(--pop); }
+section[data-slide] .body .next:hover { translate: 0 -3px; background: #5fce73; box-shadow: inset 0 0 0 5px var(--line), 0 11px 0 var(--line); color: var(--line); }
+section[data-slide] .body .next:active { translate: 0 6px; box-shadow: inset 0 0 0 5px var(--line), 0 2px 0 var(--line); }
 @keyframes pop { from { scale: 0.4; } }
-.body .next svg { width: 44px; }
+section[data-slide] .body .next svg { width: 44px; height: 44px; }
 .next path { fill: none; stroke: currentColor; stroke-width: 3.4; stroke-linecap: round; stroke-linejoin: round; }
 
 .pop_quiz .cloth.done { grid-template: none; grid-auto-rows: minmax(min-content, 170px); align-content: space-evenly; padding-bottom: var(--lift); gap: 18px; }
@@ -361,7 +361,7 @@ section[data-slide].pop_quiz > h1 { color: var(--muted); font-weight: 500; lette
 /* ---------- spot the mistake: a stack of lines, and one of them comes out ---------- */
 
 .kept { position: absolute; inset: 0; overflow: hidden; visibility: hidden; pointer-events: none; }
-.game_spot .cloth { --lift: 22px; grid-template-columns: minmax(0, 1fr); grid-auto-rows: minmax(min-content, 142px); align-content: end; gap: 18px; padding: 0 64px var(--lift) 0; }
+.game_spot .cloth { --lift: 22px; grid-template-columns: minmax(0, 1fr); grid-auto-rows: minmax(min-content, 142px); align-content: safe end; gap: 18px; padding: 0 64px var(--lift) 0; }
 .game_spot .count { display: none; } /* there is one thing to find */
 .strip { grid-template-columns: auto minmax(0, 1fr); gap: calc(var(--gap) * 0.9); padding: calc(var(--g) * 0.5) calc(var(--gap) * 1.1) calc(var(--g) * 0.5) calc(var(--gap) * 0.8); text-align: left; text-wrap: pretty; cursor: pointer; }
 .strip > * { grid-area: auto; }
@@ -369,7 +369,7 @@ section[data-slide].pop_quiz > h1 { color: var(--muted); font-weight: 500; lette
 .nr { display: grid; place-items: center; width: 56px; height: 56px; border-radius: 50%; background: center / 30px no-repeat var(--mark, none) #eaf2fb; box-shadow: inset 0 0 0 4px var(--line); font: 700 26px/1 var(--font-body); font-variant-numeric: lining-nums tabular-nums; transition: background-color 0.2s; }
 .nr::before { content: attr(data-n); }
 .strip[role]:hover { translate: 22px 0; }
-.strip.tried .nr::before { content: none; }
+.strip.tried .nr::before, .cloth.done .strip:not(.found) .nr::before { content: none; }
 .strip.tried, .cloth.done .strip:not(.found) { --mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%231d2350' stroke-width='4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4.5 12.5l5 5 10-11'/%3E%3C/svg%3E"); }
 .strip.tried { background: #f4f8fd; box-shadow: inset 0 0 0 4px var(--faint), 0 4px 0 var(--faint); color: var(--muted); }
 .strip.tried .nr { box-shadow: inset 0 0 0 4px var(--faint); }
@@ -379,7 +379,7 @@ section[data-slide].pop_quiz > h1 { color: var(--muted); font-weight: 500; lette
 .strip del { text-decoration: none; border-radius: 8px; background: linear-gradient(#ff8270, #ff8270) 0 56% / 0 0.16em no-repeat; box-decoration-break: clone; transition: background-size 0.36s cubic-bezier(0.5, 0, 0.3, 1), background-color 0.3s, color 0.3s; }
 .strip del.struck { background-size: 100% 0.16em; color: var(--muted); }
 .room { display: inline-block; max-width: 100%; vertical-align: baseline; white-space: nowrap; }
-.strip ins { display: inline-block; margin-left: 0.34em; padding: 0 0.42em 0.04em; border-radius: 12px; background: #5fce73; box-shadow: inset 0 0 0 4px var(--line); font-weight: 600; text-decoration: none; white-space: normal; }
+.strip ins { display: inline-block; padding: 0 0.42em 0.04em; border-radius: 12px; background: #5fce73; box-shadow: inset 0 0 0 4px var(--line); font-weight: 600; text-decoration: none; white-space: normal; }
 
 .game_spot .cloth.done { grid-template: none; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); grid-auto-rows: minmax(min-content, 170px); align-content: space-evenly; gap: 16px 1.3em; padding: 0 0 var(--lift); }
 .game_spot .done .strip { translate: 0 0; cursor: auto; user-select: auto; }
@@ -391,17 +391,23 @@ section[data-slide].game_spot .done > .tell { align-self: center; }
 
 .game_guess .cloth { --lift: 26px; grid-template: repeat(var(--rows), minmax(min-content, 330px)) / minmax(0, 1fr); align-content: space-evenly; gap: 14px; padding-bottom: var(--lift); }
 .ask { --flag: calc(var(--t-body) * 1.02); display: grid; align-content: space-evenly; gap: 6px; min-width: 0; font-size: var(--t-body); }
+.game_guess .cloth:not(.done) .ask:only-child { font-size: calc(var(--t-body) * 1.24); --flag: calc(var(--t-body) * 1.24); }
+.game_guess .only .ask { font-size: calc(var(--t-body) * 1.24); --flag: calc(var(--t-body) * 1.24); }
+/* Three of them lie flat: the question beside its scale. */
+.game_guess .cloth[style*="--rows: 3"] .ask { grid-template-columns: minmax(0, 0.62fr) minmax(0, 1.5fr); align-items: center; gap: 0 1.6em; }
+.body .cloth[style*="--rows: 3"] .ask > h3 { font-size: 1.04em; }
 .body .ask > h3 { max-width: 1560px; font: 600 calc(1em * 1.26)/1.28 var(--font-body); text-wrap: pretty; }
 .scale { display: flex; align-items: center; gap: 26px; padding: calc(var(--flag) * 2 + 16px) 0 calc(var(--flag) * 2 + 10px); }
 .end { flex: none; font-size: 0.86em; font-weight: 500; font-variant-numeric: lining-nums tabular-nums; }
 .track { position: relative; flex: 1; min-width: 0; height: 40px; border-radius: 14px; background: repeating-linear-gradient(90deg, transparent 0 calc(10% - 3px), #c3d3ec calc(10% - 3px) 10%) #fff; box-shadow: inset 0 0 0 4px var(--line), 0 6px 0 var(--line); }
 .bar { position: absolute; inset: 0 auto 0 0; width: 0; border-radius: 14px; background: #5fce73; box-shadow: inset 0 0 0 4px var(--line); }
 /* The real slider lies over the scale and over the flag, unseen: a finger, the mouse and the arrow keys all work by themselves. */
-.body .slide { position: absolute; z-index: 2; inset: calc(var(--flag) * -2 - 16px) -60px -16px; width: calc(100% + 120px); height: auto; margin: 0; opacity: 0; cursor: grab; appearance: none; touch-action: none; }
+.body input.slide[type="range"] { position: absolute; z-index: 2; inset: calc(var(--flag) * -2 - 16px) -60px -16px; width: calc(100% + 120px); height: calc(100% + var(--flag) * 2 + 32px); margin: 0; opacity: 0; cursor: grab; appearance: none; touch-action: none; }
 .slide:active { cursor: grabbing; }
-.slide::-webkit-slider-runnable-track { height: 100%; }
-.slide::-webkit-slider-thumb { appearance: none; width: 120px; height: 100%; }
-.slide::-moz-range-thumb { width: 120px; height: 100%; border: 0; }
+.body input.slide[type="range"]::-webkit-slider-runnable-track { height: 100%; }
+.body input.slide[type="range"]::-webkit-slider-thumb { width: 120px; height: 100%; margin: 0; border: 0; }
+.body input.slide[type="range"]::-moz-range-track { height: 100%; }
+.body input.slide[type="range"]::-moz-range-thumb { width: 120px; height: 100%; border: 0; }
 .flag { position: absolute; bottom: calc(100% + 15px); left: calc(var(--at) * 100%); display: grid; place-items: center; min-width: 96px; height: calc(var(--flag) * 1.7); padding: 0 0.6em; translate: -50% 0; border-radius: 14px; background: #ffcc3e; box-shadow: inset 0 0 0 4px var(--line); font-size: var(--flag); font-weight: 700; font-variant-numeric: lining-nums tabular-nums; line-height: 1; white-space: nowrap; pointer-events: none; }
 /* Its point goes right across the scale. */
 .flag::after { content: ""; position: absolute; top: calc(100% - 4px); left: calc(50% - 5px); width: 10px; height: 62px; border-radius: 0 0 5px 5px; background: var(--line); }
@@ -411,10 +417,14 @@ section[data-slide].game_spot .done > .tell { align-self: center; }
 .slide:active ~ .mine { scale: 1.1; }
 .mine { transform-origin: 50% 130%; transition: scale 0.22s var(--pop); }
 .slide:focus-visible ~ .mine { outline: 5px solid var(--accent-ink); outline-offset: 5px; }
-.body .scale .go { order: 0; }
 
-.game_guess .cloth.done:not(.only) { grid-template: none; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); grid-auto-rows: minmax(min-content, 330px); align-content: space-evenly; gap: 10px 2.2em; }
+.game_guess .cloth.done:not(.only) { grid-template: none; grid-template-columns: minmax(0, 1.9fr) minmax(0, 1fr); grid-auto-rows: minmax(min-content, 330px); align-content: space-evenly; gap: 10px 2.2em; }
+/* Side by side, a question, its scale and the reason share the line. */
+.game_guess .cloth.done[style*="--rows: 3"] { grid-template-columns: minmax(0, 2.5fr) minmax(0, 1fr); gap: 10px 1.6em; }
 .done:not(.only) .ask { --flag: calc(var(--type) * 0.94); font-size: var(--type); }
 .body .done:not(.only) .ask > h3 { font-size: 1.05em; }
 .done .go { display: none; }
+/* Until the flag has been moved there is only the place for the button. */
+section[data-slide] .body .go:not(.on) { visibility: visible; background: #d5e2f5; box-shadow: inset 0 0 0 3px var(--faint), inset 0 10px 0 rgb(29 35 80 / 0.09); color: #b9c8e4; translate: 0 0; cursor: default; }
+section[data-slide] .body .shown .go { visibility: hidden; }
 section[data-slide].game_guess .done > .tell { align-self: center; }

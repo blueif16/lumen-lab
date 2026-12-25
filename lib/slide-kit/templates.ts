@@ -1,6 +1,8 @@
-// The slide skeletons, as the model reads them. This goes into every prompt (about 3,000 tokens), so each line has to
+// The slide skeletons, as the model reads them. This goes into every prompt (about 5,500 tokens), so each line has to
 // earn its place. The classes are defined in public/slide-frame/slide.css: change the two together.
 // The examples come from everyday subjects on purpose, so that nothing in them leaks into a course.
+
+import { SCENES_MD } from "./scenes";
 
 export const SLIDE_TEMPLATES_MD = `Every slide is one fragment in this frame. The template name is the class of the section.
 
@@ -69,7 +71,9 @@ A drawing with up to 3 points beside it, each \`<p>\` up to 15 words. Leave out 
 - \`key\` marks the one box the slide is about. \`accent\` marks boxes of a second kind.
 - \`group\` draws a named frame around boxes that belong together.
 
-**A picture**, when the thing has a shape, a place or a scale: a cell, a map, a curve, a chart. The \`<figure>\` then holds:
+${SCENES_MD}
+
+**A picture**, only for a thing that no scene can show, such as a map, a machine or a building. The \`<figure>\` then holds:
 
 \`\`\`html
 <svg viewBox="0 0 1000 600" role="img"><title>Water stands 3 m high in the tank</title>
@@ -132,7 +136,7 @@ One question of up to 30 words, with 3 or 4 options of up to 12 words. Exactly o
 For an open question, use a single \`<details><summary>Show the answer</summary><p>…</p></details>\` in \`.options\`.
 
 ### Quizzes and card games
-The student plays the six templates below. The page runs them: it shuffles the cards, judges each try and counts, so they have no script. You write every card where it belongs, and that is how the page knows the answer.
+The student plays the eight templates below. The page runs them: it shuffles the cards, judges each try and counts, so they have no script. You write every card where it belongs, and that is how the page knows the answer.
 
 - The lead says what to do, such as "Put the steps in order, from first to last." A \`pop_quiz\` has no lead.
 - \`<b>\` is what a card says, 1 to 5 words. Each card says something else and fits in one place only.
@@ -213,6 +217,32 @@ Boxes and arrows as in concept_diagram, up to 8, with 3 to 6 names for the stude
 <li data-from="filter" data-to="tap">now clean</li>
 </ul>
 </div>
+</div>
+\`\`\`
+
+### game_spot
+3 to 6 lines that belong together: something worked out step by step, or claims about one thing. One line has a mistake in it, the kind students really make. \`<del>\` holds its wrong words, and \`<ins>\` right after it what belongs in their place, so that the line is true with it. Every other line is true by itself and doesn't go on with the wrong result. Each \`<p>\` says why its line holds, or what went wrong in it. The lines keep their order, and nothing in them hints at the mistake.
+
+\`\`\`html
+<div class="body">
+<ol>
+<li>The recipe is for 4 people. It takes 2 eggs and 300 g of flour.<p>That's what is written on the card.</p></li>
+<li>For 6 people we need 6 ÷ 4 = 1.5 times as much.<p>All 4 once, and half of them again, makes 6.</p></li>
+<li>So the 2 eggs become <del>4 eggs</del><ins>3 eggs</ins>.<p>Two more people don't need two more eggs. It's 2 × 1.5 = 3.</p></li>
+<li>The 300 g of flour become 450 g.<p>300 × 1.5 is 450.</p></li>
+</ol>
+</div>
+\`\`\`
+
+### game_guess
+1 to 3 questions with a number for an answer. The student puts a flag on a scale before they're told. In \`<data>\`, \`value\` is the number, \`data-min\` and \`data-max\` are the ends of the scale, and the text is the answer with its unit. The ends are round numbers and leave open where the answer lies. Each \`<p>\` is one sentence, up to 20 words, on why it's that much.
+
+\`\`\`html
+<div class="body">
+<ul>
+<li><h3>How long does sunlight take to reach us?</h3><data value="8" data-min="0" data-max="60">8 minutes</data><p>Light covers 300,000 km every second, and the Sun is 150 million km away.</p></li>
+<li><h3>How much of the Earth's surface is under water?</h3><data value="71" data-min="0" data-max="100">71 %</data><p>Seen from above the Pacific, you hardly find any land at all.</p></li>
+</ul>
 </div>
 \`\`\`
 

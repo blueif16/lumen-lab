@@ -1182,6 +1182,8 @@
       fixed?.remove();
       const number = make("i", "nr");
       number.dataset.n = i + 1;
+      // The wrong words stay together on one line, as the right ones will.
+      if (wrong && wrong.textContent.length < 18) for (const n of wrong.childNodes) if (n.data) n.data = n.data.replace(/ /g, "\u00a0");
       const words = make("b", "line", ...li.childNodes);
       return { el: make("div", "card strip", number, words), says: textOf(words), why, wrong, fixed, tried: false };
     });
@@ -1209,6 +1211,7 @@
       refresh();
       if (found) {
         if (byKey) document.activeElement?.blur();
+        foot.fill(1, "tone-3");
         repair();
         later(2600, finish);
       }
@@ -1220,7 +1223,7 @@
       later(380, () => wrong.classList.add("struck"));
       later(800, () => {
         const room = make("span", "room", fixed);
-        wrong.after(room);
+        wrong.after(" ", room);
         const width = room.offsetWidth;
         room.animate([{ width: 0 }, { width: `${width}px` }], { duration: 260, easing: GLIDE });
         fixed.animate([
@@ -1262,12 +1265,14 @@
       /** As large as it fits, with the right words in it as well: nothing may have to shrink when they drop in. */
       settle() {
         if (found) return;
-        if (answer) answer.wrong.after(answer.fixed);
-        for (const size of [1.4, 1.3, 1.2, 1.1, 1, 0.9]) {
+        if (answer) answer.wrong.after(" ", answer.fixed);
+        for (const size of [1.4, 1.3, 1.2, 1.1, 1, 0.92, 0.84, 0.76]) {
           cloth.style.setProperty("--grow", size);
           if (cloth.scrollHeight <= cloth.clientHeight) break;
         }
-        if (answer) kept.append(answer.fixed);
+        if (!answer) return;
+        kept.append(answer.fixed);
+        answer.wrong.nextSibling.remove(); // the space
       },
     };
   }
@@ -1280,7 +1285,10 @@
     const plain = token.replace("−", "-").replace(/['\s]/g, "");
     const comma = Number(plain.replace(/\./g, "").replace(",", "."));
     const point = Number(plain.replace(/,/g, ""));
-    const [read, isComma] = point !== value && comma === value ? [comma, true] : [point, false];
+    // "1.500" and "1,5" can mean two things each. The right one is the value itself, or the value in thousands or millions.
+    const steps = (read) => (read && value ? Math.log10(value / read) / 3 : 0);
+    const isComma = !Number.isNaN(comma) && Math.abs(steps(comma) - Math.round(steps(comma))) < 1e-6 && Math.abs(steps(point) - Math.round(steps(point))) > 1e-6;
+    const read = isComma ? comma : point;
     const unit = token && read && value ? value / read : 1; // "3 million" for 3000000
     const digits = clamp(Math.ceil(-Math.log10(step / Math.abs(unit)) - 1e-9), 0, 4);
     const locale = isComma ? "de" : /,\d{3}/.test(token) ? "en" : lang || "en";
@@ -1314,6 +1322,7 @@
       go.type = "button";
       go.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l5 5 9.5-11"/></svg>';
       go.setAttribute("aria-label", "OK");
+      go.disabled = true;
       const el = make("div", "ask", heading, make("div", "scale", make("span", "end", write(low)), track, make("span", "end", write(high)), go));
       const ask = { el, says: textOf(heading), why, answer, value, low, high, write, slider, mine, bar, track, go, guess: null };
       ask.part = (x) => clamp((x - low) / (high - low), 0, 1);
@@ -1333,6 +1342,7 @@
       ask.slider.setAttribute("aria-valuetext", text);
       ask.mine.style.setProperty("--at", ask.part(ask.guess));
       ask.go.classList.add("on");
+      ask.go.disabled = false;
     }
     function answer(ask) {
       if (ask.guess === null || ask.shown) return;
@@ -1342,7 +1352,8 @@
       document.activeElement?.blur();
       ask.slider.remove();
       ask.go.classList.remove("on");
-      ask.el.classList.add("told-now");
+      ask.el.classList.add("shown");
+      ask.go.disabled = true;
       const to = ask.part(ask.value);
       const from = ask.part(clamp(0, ask.low, ask.high)); // a bar grows from nothing, and on some scales that's in the middle
       const real = make("div", "flag real", make("span", "", ask.write(ask.value)));

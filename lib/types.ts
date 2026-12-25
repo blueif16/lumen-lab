@@ -125,14 +125,14 @@ export const TEMPLATES = [
   "concept_bullets", "concept_diagram", "worked_example", "comparison", "check_question",
 ] as const;
 /** Quizzes and card games. They are slides like any other, but the page runs them: see docs/TEACHING.md. */
-export const GAME_TEMPLATES = ["pop_quiz", "game_order", "game_sort", "game_match", "game_gap", "game_label"] as const;
+export const GAME_TEMPLATES = ["pop_quiz", "game_order", "game_sort", "game_match", "game_gap", "game_label", "game_spot", "game_guess"] as const;
 export type GameTemplate = (typeof GAME_TEMPLATES)[number];
 export type TemplateName = (typeof TEMPLATES)[number] | GameTemplate;
 
 /** Everything a question can turn into, as the student switches it on and off. lib/formats.ts says what each one is. */
 export const FORMATS = [
   "answer", "show", "points", "comparison", "drawing", "worked_example",
-  "question", "pop_quiz", "order", "sort", "match", "gap", "label",
+  "question", "pop_quiz", "order", "sort", "match", "gap", "label", "spot", "guess",
   /** Not a slide: he opens a board and teaches it there, live (docs/design/board.md). */
   "board",
 ] as const;

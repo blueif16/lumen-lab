@@ -6,6 +6,7 @@ import data from "./games.json";
 
 const NAMES: Partial<Record<TemplateName, string>> = {
   game_order: "Put in order", game_sort: "Sort into groups", game_match: "Match pairs", game_gap: "Fill the gap", game_label: "Label the drawing", pop_quiz: "Pop quiz",
+  game_spot: "Spot the mistake", game_guess: "Guess first",
 };
 const tokens = data.tokens as StyleTokens;
 

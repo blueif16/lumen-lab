@@ -31,6 +31,8 @@ const FORMAT_BRIEF: Record<Format, string> = {
   match: "The student wants to practise. Make pairs out of this, such as a term and what it does, to be matched.",
   gap: "The student wants to practise. Write sentences about this, with the words that carry the idea left out.",
   label: "The student wants to practise. Draw what this is about, with the names taken out, to be put back.",
+  spot: "The student wants to practise. Work a case through line by line with one real mistake in it, the kind students make here, for them to find.",
+  guess: "The student wants to guess before they're told. Ask for one to three amounts that show how this really is, best where a first guess is usually off.",
   board: "The student wants to be taught this live, step by step, on a board. Open one with the act board, and say in a sentence what you'll do there.",
 };
 // COPY: what the companion says when a button or a chosen format starts a slide.
@@ -40,6 +42,7 @@ const MAKING: Partial<Record<Format, string>> = {
   drawing: "I'm drawing this for you.", worked_example: "I'm working out an example for you.", question: "I'm writing a question for you.",
   pop_quiz: "I'm writing a short quiz for you.", order: "I'm making cards for you to put in order.", sort: "I'm making cards for you to sort.",
   match: "I'm making pairs for you to match.", gap: "I'm writing sentences with gaps for you to fill.", label: "I'm making a drawing for you to label.",
+  spot: "I'm working something out for you, with a mistake in it to find.", guess: "I'm making a scale for you to put your guess on.",
 };
 
 const placeholderTitle = (what: string, slideTitle: string) => `${what}: ${slideTitle}`;

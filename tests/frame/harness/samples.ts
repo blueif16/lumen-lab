@@ -55,13 +55,15 @@ const QUIZ_MORE = `<li><h3>Where does most of the salt in the sea come from?</h3
 <li><b>Nothing changes</b><p>Moving heat from the front to the back takes electricity, and that turns into heat too.</p></li>
 </ul></li>`;
 
-/** The six games exactly as the model reads them. */
+/** The games exactly as the model reads them. */
 export const GAMES: Record<GameTemplate, string> = {
   game_order: slide("game_order", example("game_order"), { title: "How a letter gets on its way", lead: "Put the steps in order, from first to last." }),
   game_sort: slide("game_sort", example("game_sort"), { title: "What floats and what sinks?", lead: "Put each thing where it ends up in a bowl of water." }),
   game_match: slide("game_match", example("game_match"), { title: "What do kitchen tools measure?", lead: "Join each tool to what it tells you." }),
   game_gap: slide("game_gap", example("game_gap"), { title: "What yeast does in the dough", lead: "Fill each gap with the word that fits. Two words are left over." }),
   game_label: slide("game_label", example("game_label"), { title: "From the roof to the watering can", lead: "The names have come off the drawing. Put them back." }),
+  game_spot: slide("game_spot", example("game_spot"), { title: "The recipe for six", lead: "One line has a mistake in it. Find it." }),
+  game_guess: slide("game_guess", example("game_guess"), { title: "How far, how much?", lead: "Put the flag where you think the answer is." }),
   pop_quiz: slide("pop_quiz", example("pop_quiz").replace(/<!-- 2 to 4 more .*? -->/, QUIZ_MORE), { title: "Water and heat at home" }).replace(/<p class="lead">.*?<\/p>\n/, ""),
 };
 
@@ -118,6 +120,8 @@ export const filledGames = (k: number): Record<GameTemplate, string> => {
     game_match: slide("game_match", `<ul>${repeat(5, (i) => `<li>${card(i)}${card(i + 7)}${why(i)}</li>`)}</ul>`, head),
     game_gap: slide("game_gap", `<ul>${repeat(5, (i) => `<li>${sentence(n(8), i * 3).slice(0, -1)} <b>${missing(i * 4)}</b> ${words(n(5), i)}.${why(i)}</li>`)}</ul><p class="extra"><b>${missing(21)}</b><b>${missing(25)}</b></p>`, head),
     game_label: slide("game_label", `<div class="flow">${repeat(8, (i) => `<div class="box" id="b${i}"><b>${boxes[i] ?? `shelf ${i}`}</b>${i < 6 ? why(i) : `<small>${words(n(4), i)}</small>`}</div>`)}<ul class="arrows">${repeat(7, (i) => `<li data-from="b${Math.max(0, i - (i % 3 === 2 ? 1 : 0))}" data-to="b${i + 1}">${words(n(3), i * 2)}</li>`)}</ul></div>`, head),
+    game_spot: slide("game_spot", `<ol>${repeat(6, (i) => `<li>${sentence(n(9), i * 4).slice(0, -1)} ${i === 4 ? `<del>${missing(i)}</del><ins>${missing(i + 9)}</ins>` : words(n(2), i)} ${words(n(3), i * 2)}.${why(i)}</li>`)}</ol>`, head),
+    game_guess: slide("game_guess", `<ul>${repeat(3, (i) => `<li><h3>${sentence(n(18), i * 5)}</h3><data value="${[1500000, 1914, 12400][i]}" data-min="${[0, 1700, 0][i]}" data-max="${[4000000, 2000, 20000][i]}">${["1.5 million", "1914", "12,400 kilometres"][i]}</data><p>${sentence(n(20), i * 7)}</p></li>`)}</ul>`, head),
     pop_quiz: slide("pop_quiz", `<ol>${repeat(5, (q) => `<li><h3>${sentence(n(20), q * 3)}</h3><ul>${repeat(4, (i) => `<li${i === 1 ? ' class="right"' : ""}><b>${sentence(n(8), q + i * 4)}</b><p>${sentence(n(20), q + i)}</p></li>`)}</ul></li>`)}</ol>`, head),
   };
 };
@@ -130,6 +134,8 @@ export const GAMES_ZH: Record<GameTemplate, string> = {
   game_match: zh("game_match", "这些工具是量什么的？", "把工具和它量的东西连起来。", `<ul><li><b>温度计</b><b>有多热</b><p>里面的液体遇热会膨胀，顺着管子往上升。</p></li><li><b>厨房秤</b><b>有多重</b><p>东西放上去，会把里面的弹簧压下去。</p></li><li><b>量杯</b><b>占多大地方</b><p>看液面到了哪条线就知道了。</p></li></ul>`),
   game_gap: zh("game_gap", "酵母在面团里做了什么", "把合适的词填进空格，会多出一个词。", `<ul><li>酵母吃掉面粉里的<b>糖</b>，慢慢长大。<p>它是甜的。</p></li><li>面包里的小孔是被<b>气体</b>撑开的。<p>想想什么东西能把面团从里面吹起来。</p></li><li>放进冰箱以后，酵母会<b>变慢</b>，所以面团第二天才发好。<p>天冷的时候，酵母没那么有力气。</p></li></ul><p class="extra"><b>盐</b></p>`),
   game_label: zh("game_label", "雨水怎么流到菜园", "图上的名字掉了，把它们放回去。", `<div class="flow"><div class="box" id="rain"><b>雨水</b></div><div class="box key" id="tank"><b>水箱</b><p>它装得下好几个星期的水。</p><small>能装两千升</small></div><div class="box" id="filter"><b>过滤器</b><p>它把脏东西拦下来。</p></div><div class="box" id="tap"><b>菜园水龙头</b><p>浇水壶就在这里接水。</p></div><ul class="arrows"><li data-from="rain" data-to="tank">顺着屋檐流下来</li><li data-from="tank" data-to="filter">水泵抽上去</li><li data-from="filter" data-to="tap">已经干净了</li></ul></div>`),
+  game_spot: zh("game_spot", "六个人的菜谱", "有一行写错了，把它找出来。", `<ol><li>这份菜谱是四个人的，用 2 个鸡蛋和 300 克面粉。<p>菜谱上就是这么写的。</p></li><li>六个人要用 6 ÷ 4 = 1.5 倍的量。<p>四个人的份再加一半，正好是六个人的。</p></li><li>所以 2 个鸡蛋变成<del>4 个</del><ins>3 个</ins>。<p>多两个人，不等于多两个鸡蛋。2 × 1.5 = 3。</p></li><li>300 克面粉变成 450 克。<p>300 × 1.5 就是 450。</p></li></ol>`),
+  game_guess: zh("game_guess", "有多远，有多少？", "先猜一猜，把旗子放到你觉得对的地方。", `<ul><li><h3>太阳光要多久才能照到地球？</h3><data value="8" data-min="0" data-max="60">8 分钟</data><p>光一秒钟走三十万公里，太阳离我们有一亿五千万公里。</p></li><li><h3>地球表面有多少被水盖着？</h3><data value="71" data-min="0" data-max="100">71 %</data><p>从太平洋上空往下看，几乎看不到陆地。</p></li></ul>`),
   pop_quiz: zh("pop_quiz", "厨房里的水和热", "", `<ol>${[
     ["水已经烧开了，再把火开大，水温会怎么变？", "继续往上升", "多出来的热都拿去把水变成水蒸气了，水温没有变。", "还是一百度", "对。火开大只会让水干得更快。", "会降一点", "水蒸气确实带走热量，可炉子又补上了同样多。"],
     ["冬天从外面进屋，眼镜为什么会起雾？", "屋里的灰尘粘上去了", "灰尘一直都在，可只有冷的镜片才会起雾。", "水汽碰到冷镜片变成小水珠", "对。屋里的空气里有水汽，碰到冷的东西就变回水。", "镜片自己出水", "玻璃里没有水，水是从空气里来的。"],

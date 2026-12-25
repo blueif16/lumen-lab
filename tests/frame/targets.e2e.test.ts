@@ -169,6 +169,10 @@ describe("the list", () => {
       const t = await targetsOf(html);
       const right = solutionOf(html);
       const kind = name === "pop_quiz" ? "option" : "card";
+      if (name === "game_guess") { // a scale for each question, and no answer anywhere
+        expect(of(t, "text").join(" ") + of(t, "control").join(" ")).toContain("How long does sunlight take to reach us?");
+        return expect(t.map((x) => x.text).join(" ")).not.toMatch(/8 minutes|71 %/);
+      }
       expect(of(t, kind).length).toBeGreaterThan(1);
       if (name !== "pop_quiz") for (const { card } of right) expect(of(t, "card")).toContain(card);
       // Everything else on the slide keeps quiet about the cards, also the sizes of places and the ends of arrows.

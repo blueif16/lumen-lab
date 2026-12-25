@@ -23,6 +23,8 @@ export const FORMAT_INFO: Record<Format, FormatInfo> = {
   match: { group: "play", template: "game_match" },
   gap: { group: "play", template: "game_gap" },
   label: { group: "play", template: "game_label" },
+  spot: { group: "play", template: "game_spot" },
+  guess: { group: "play", template: "game_guess" },
   board: { group: "see", template: null },
 };
 

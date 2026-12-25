@@ -52,7 +52,7 @@ describe("what a step does", () => {
   it("keeps its sentence when it can't be done", async () => {
     const make = step({ type: "make", format: "gap", title: "T", brief: "B" });
     expect((await playable(make, { isOn: without("gap"), make: async ({ format }) => `n_${format}` })).act).toEqual({ type: "make", nodeId: "n_match" });
-    for (const doing of [{ isOn: on }, { isOn: on, make: async () => null }, { isOn: without("order", "sort", "match", "gap", "label"), make: async () => "n_1" }]) {
+    for (const doing of [{ isOn: on }, { isOn: on, make: async () => null }, { isOn: without("order", "sort", "match", "gap", "label", "spot", "guess"), make: async () => "n_1" }]) {
       expect(await playable(make, doing)).toMatchObject({ say: "x" });
       expect(await playable(make, doing)).not.toHaveProperty("act");
     }

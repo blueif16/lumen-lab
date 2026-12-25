@@ -3,14 +3,14 @@ import type { Browser, BrowserContextOptions, Page } from "playwright";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { CANVAS, GAME_TEMPLATES, playSchema, type FrameReport, type FrameSelection, type Play, type SlideFrameProps } from "../../lib/types";
 import type { Harness } from "./harness/main";
-import { player, solutionOf } from "./harness/player";
+import { asksOf, linesOf, player, solutionOf } from "./harness/player";
 import { DECKS, filledGames, GAMES, GAMES_ZH, SHORT, slide } from "./harness/samples";
 import { launch, startHarness } from "./harness/server";
 
 type Win = Window & { harness: Harness };
 const VIEW = { width: 1280, height: 720 };
 const SCALE = VIEW.width / CANVAS.width;
-const CARD_GAMES = GAME_TEMPLATES.filter((t) => t !== "pop_quiz");
+const CARD_GAMES = GAME_TEMPLATES.filter((t) => !["pop_quiz", "game_spot", "game_guess"].includes(t));
 
 // Each test plays whole games, with the cards moving.
 vi.setConfig({ testTimeout: 60_000 });
@@ -61,7 +61,7 @@ const look = (p = page) => frameOf(p).evaluate(() => ({
 }));
 /** What stands on the slide at the end: every piece of text that can be seen, and whether it's inside its box and on the slide. */
 const ending = (p = page) => frameOf(p).evaluate(() => {
-  const pieces = [...document.querySelectorAll<HTMLElement>(".card > b:not(.ghost), .tell, .told > h3, .note > b")].filter((el) => getComputedStyle(el).visibility === "visible" && el.offsetWidth > 0);
+  const pieces = [...document.querySelectorAll<HTMLElement>(".card > b:not(.ghost), .tell, .told > h3, .ask > h3, .note > b")].filter((el) => getComputedStyle(el).visibility === "visible" && el.offsetWidth > 0);
   const out = pieces.filter((el) => {
     const [r, box] = [el, el.closest(".card") ?? document.body].map((x) => x.getBoundingClientRect());
     return r.left < box.left - 2 || r.right > box.right + 2 || r.top < box.top - 2 || r.bottom > box.bottom + 2 || r.bottom > 1080 || el.scrollWidth > el.clientWidth + 2;
@@ -107,7 +107,7 @@ describe("the games fit", () => {
   });
 
   it("too much is caught by the checks that were there already", async () => {
-    for (const name of ["game_order", "game_sort", "game_match", "game_gap", "pop_quiz"] as const) {
+    for (const name of ["game_order", "game_sort", "game_match", "game_gap", "game_spot", "game_guess", "pop_quiz"] as const) {
       const report = await show(filledGames(6)[name]);
       expect(report.issues[0]?.message, name).toMatch(/too much on the slide/);
       expect(report.issues.every((i) => i.kind === "layout")).toBe(true);
@@ -127,7 +127,7 @@ describe("the games fit", () => {
 describe("the order on screen", () => {
   const shown = () => frameOf().evaluate(() => [...document.querySelectorAll(".home .card, .options.on .option")].map((c) => c.querySelector("b:not(.ghost)")!.textContent));
   it("is the same every time, never the one it's written in, and different for other words", async () => {
-    for (const name of GAME_TEMPLATES) {
+    for (const name of [...CARD_GAMES, "pop_quiz"] as const) {
       await show(GAMES[name]);
       const first = await shown();
       await show(GAMES[name]);
@@ -401,7 +401,7 @@ describe("more about cards", () => {
       await show(html, { tokens });
       seen.add(await frameOf().evaluate(() => {
         const of = (selector: string) => getComputedStyle(document.querySelector(selector)!);
-        return [of("section").backgroundColor, of(".card b:not(.ghost)").color, of(".card").fontFamily].join(" / ");
+        return [of("section").backgroundColor, of(".cloth").color, of(".cloth").fontFamily].join(" / ");
       }));
     }
     expect([...seen]).toEqual(["rgb(234, 242, 251) / rgb(29, 35, 80) / Lexend, system-ui, sans-serif"]);
@@ -473,6 +473,141 @@ describe("pop_quiz", () => {
     expect(keys).toEqual(Array(total * 2).fill("ArrowRight"));
     await page.keyboard.press(" ");
     expect((await said()).keys).toEqual([" "]);
+  });
+});
+
+describe("game_spot", () => {
+  const html = GAMES.game_spot;
+  const lines = linesOf(html);
+  const wrong = lines.find((l) => l.wrong)!;
+  const [first, second] = lines.filter((l) => !l.wrong);
+  const seen = () => frameOf().evaluate(() => document.querySelector("section")!.innerText);
+
+  it("a line that holds says why it does, and the one with the mistake is put right", async () => {
+    await show(html);
+    expect(await seen()).not.toContain(wrong.right);
+    const start = await look();
+    await me.tap(first.says);
+    expect((await look()).reason).toEqual([first.why]);
+    await me.tap(first.says); // reading it again
+    await me.tap(second.says);
+    expect((await said()).plays).toEqual([first, second].map((l, i) => ({ item: l.says, right: false, tries: i + 1, got: 0, total: 1, done: false })));
+    await me.rest();
+    expect((await look()).fixed).toEqual(start.fixed);
+    await me.tap(wrong.says);
+    expect((await look()).reason).toEqual([wrong.why]);
+    const { plays, selections } = await said();
+    expect(plays).toEqual([{ item: wrong.says, right: true, tries: 3, got: 1, total: 1, done: true }]);
+    expect(selections).toEqual([]);
+    await me.finished();
+    const { says, out, loose } = await ending();
+    expect(says).toHaveLength(lines.length * 2);
+    for (const l of lines) expect(says).toContain(l.why);
+    expect(says.find((s) => s.includes(wrong.right))).toBeTruthy();
+    expect(out).toEqual([]);
+    expect(loose).toBe(0);
+  });
+
+  it("is played with the keyboard, and the arrow keys stay the deck's", async () => {
+    await show(html);
+    await me.key(first.says);
+    await page.keyboard.press("ArrowRight");
+    await me.key(wrong.says, " ");
+    await page.keyboard.press("ArrowRight");
+    const { plays, keys } = await said();
+    expect(plays.map((p) => [p.item, p.right])).toEqual([[first.says, false], [wrong.says, true]]);
+    expect(keys).toEqual(["ArrowRight", "ArrowRight"]);
+  });
+
+  it("what belongs there never shows before, not even to a screen reader, and has room when it drops in", async () => {
+    for (const html of [GAMES.game_spot, filledGames(1).game_spot, GAMES_ZH.game_spot]) {
+      expect((await show(html)).issues).toEqual([]);
+      const { right, says } = linesOf(html).find((l) => l.wrong)!;
+      expect(await frameOf().evaluate(() => [...document.querySelectorAll(".strip")].map((s) => s.textContent).join(" "))).not.toContain(right);
+      await me.tap(says);
+      await page.waitForTimeout(1500);
+      expect(await frameOf().evaluate(() => {
+        const [strips, cloth] = [[...document.querySelectorAll(".strip")], document.querySelector(".cloth")!].map((x) => (Array.isArray(x) ? x : [x]).map((el) => el.getBoundingClientRect()));
+        return strips.every((r) => r.top >= cloth[0].top - 2 && r.bottom <= cloth[0].bottom + 2);
+      })).toBe(true);
+    }
+  });
+});
+
+describe("game_guess", () => {
+  const html = GAMES.game_guess;
+  const asks = asksOf(html);
+  const total = asks.length;
+  const flags = () => frameOf().evaluate(() => [...document.querySelectorAll(".flag")].map((f) => f.textContent!.trim()));
+
+  it("takes a guess on each scale, and only then runs up to the answer and says why", async () => {
+    await show(html);
+    expect(await flags()).toEqual(Array(total).fill("?"));
+    await me.set(0); // nothing is set yet
+    expect((await said()).plays).toEqual([]);
+    for (const [i, a] of asks.entries()) {
+      const near = i === 1;
+      await me.guess(i, near ? (a.value - a.low) / (a.high - a.low) + 0.04 : 0.8);
+      const mine = (await flags())[i * 2];
+      expect(mine).toMatch(near ? /^75 %$/ : /^48 minutes$/);
+      expect((await look()).reason).toEqual(i ? [asks[i - 1].why] : []);
+      await me.set(i);
+      await expect.poll(async () => (await look()).reason, { timeout: 4000 }).toEqual([a.why]);
+      const { plays, selections } = await said();
+      expect(plays).toEqual([{ item: `${a.asks} → ${mine}`, right: near, tries: 1, got: i + 1, total, done: i + 1 === total }]);
+      expect(selections).toEqual([]);
+      expect(await flags()).toContain(a.says);
+      expect(await frameOf().evaluate(() => { // the answer's flag stands where the answer is
+        const track = [...document.querySelectorAll(".ask.shown .track")].at(-1)!;
+        const [t, f] = [track, track.querySelector(".real")!].map((el) => el.getBoundingClientRect());
+        return Math.round(((f.left + f.width / 2 - t.left) / t.width) * 100);
+      })).toBe(Math.round(((a.value - a.low) / (a.high - a.low)) * 100));
+    }
+    await me.finished();
+    const { says, out, loose } = await ending();
+    for (const a of asks) for (const s of [a.asks, a.why]) expect(says).toContain(s);
+    expect(out).toEqual([]);
+    expect(loose).toBe(0);
+  });
+
+  it("is played with the keyboard: the arrows move the flag while it has the focus, and are the deck's again after", async () => {
+    await show(html);
+    await page.keyboard.press("ArrowRight");
+    for (let i = 0; i < 20 && !(await frameOf().evaluate(() => document.activeElement?.matches(".slide"))); i++) await page.keyboard.press("Tab");
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.press("ArrowRight");
+    expect((await flags())[0]).toBe("32 minutes");
+    await page.keyboard.press("Enter");
+    await expect.poll(async () => (await said()).plays.map((p) => p.item), { timeout: 4000 }).toEqual([`${asks[0].asks} → 32 minutes`]);
+    await page.keyboard.press("ArrowRight");
+    expect((await said()).keys).toEqual(["ArrowRight"]);
+  });
+
+  it("writes a guess the way the answer is written", async () => {
+    const ask = (value: number, low: number, high: number, says: string) => `<li><h3>How much?</h3><data value="${value}" data-min="${low}" data-max="${high}">${says}</data><p>Because.</p></li>`;
+    for (const [value, low, high, says, want, lang] of [
+      [71, 0, 100, "71 %", "25 %", "en"], [1500000, 0, 4000000, "1,5 Millionen", "1 Millionen", "de"], [1.5, 0, 5, "1,5 m", "1,25 m", "de"], [1914, 1800, 2000, "1914", "1850", "en"],
+      [12400, 0, 20000, "12,400 km", "5,000 km", "en"], [-20, -80, 40, "−20 °C", "-50 °C", "en"], [0.8, 0, 2, "about 0.8 of it", "about 0.5 of it", "en"],
+    ] as const) {
+      await show(slide("game_guess", `<ul>${ask(value, low, high, says)}</ul>`).replace("data-slide", `data-slide lang="${lang}"`));
+      await me.guess(0, 0.25);
+      expect((await flags())[0], says).toBe(want);
+    }
+  });
+
+  it("works with a finger, and with one question the floor keeps the reason", async () => {
+    const touch = await open({ hasTouch: true });
+    const one = html.replace(/<li><h3>How much[\s\S]*?<\/li>/, "");
+    await show(one, {}, touch);
+    const at = (selector: string) => frameOf(touch).evaluate((s) => { const r = document.querySelector(s)!.getBoundingClientRect(); return { x: r.left + r.width * 0.2, y: r.top + r.height / 2 }; }, selector);
+    const track = await at(".track");
+    await touch.touchscreen.tap(track.x * SCALE, track.y * SCALE);
+    const go = await at(".go");
+    await touch.touchscreen.tap(go.x * SCALE, go.y * SCALE);
+    await expect.poll(async () => (await said(touch)).plays.map((p) => p.item), { timeout: 4000 }).toEqual([`${asks[0].asks} → 12 minutes`]);
+    await touch.waitForTimeout(300);
+    expect((await look(touch)).reason).toEqual([asks[0].why]);
+    await touch.close();
   });
 });
 

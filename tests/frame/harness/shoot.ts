@@ -3,7 +3,7 @@
 // Games are shot at the start, after a wrong try, halfway and when they're done.
 import { GAME_TEMPLATES, type GameTemplate } from "../../../lib/types";
 import type { Harness } from "./main";
-import { player, solutionOf } from "./player";
+import { asksOf, linesOf, player, solutionOf } from "./player";
 import { DECKS, filled, filledGames, GAMES, GAMES_ZH, SHORT, SLIDER } from "./samples";
 import { launch, startHarness } from "./server";
 
@@ -36,6 +36,20 @@ async function shootGame(name: string, html: string) {
       await me.tap(options.find((o) => o[1])![2]);
       if (i === 0) await shoot("3-half");
       if (i < questions.length - 1) await me.next();
+    }
+  } else if (name.startsWith("game_spot")) {
+    const lines = linesOf(html);
+    await me.tap(lines.find((l) => !l.wrong)!.says);
+    await shoot("2-wrong");
+    await me.tap(lines.find((l) => l.wrong)!.says);
+    await page.waitForTimeout(1700);
+    await shoot("3-half");
+  } else if (name.startsWith("game_guess")) {
+    for (const [i, { value, low, high }] of asksOf(html).entries()) {
+      await me.guess(i, i ? (value - low) / (high - low) : 0.35);
+      if (!i) await shoot("2-guess");
+      await me.set(i);
+      await shoot("3-half");
     }
   } else {
     const moves = solutionOf(html);

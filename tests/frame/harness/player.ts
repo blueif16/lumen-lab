@@ -14,8 +14,16 @@ export function solutionOf(html: string): { card: string; place: number }[] {
   if (html.includes('class="game_label"')) {
     return html.split('<div class="box').slice(1).filter((box) => box.split("</div>")[0].includes("<p>")).map((box, place) => ({ card: tags(box, "b")[0], place }));
   }
+  if (html.includes('class="game_spot"')) return linesOf(html).filter((l) => l.wrong).map((l) => ({ card: l.says, place: 0 }));
   return tags(html.split('<p class="extra">')[0], "b").map((card, place) => ({ card, place }));
 }
+
+/** The lines of game_spot as the student first reads them, with the reason of each. */
+export const linesOf = (html: string) => [...html.matchAll(/<li>([\s\S]*?)<p>([\s\S]*?)<\/p><\/li>/g)].map(([, line, why]) =>
+  ({ says: strip(line.replace(/<ins>[\s\S]*?<\/ins>/, "")), wrong: line.includes("<del>"), right: strip(/<ins>([\s\S]*?)<\/ins>/.exec(line)?.[1] ?? ""), why: strip(why) }));
+/** The questions of game_guess. */
+export const asksOf = (html: string) => [...html.matchAll(/<h3>(.*?)<\/h3><data value="(.*?)" data-min="(.*?)" data-max="(.*?)">(.*?)<\/data><p>(.*?)<\/p>/g)].map(([, asks, value, low, high, says, why]) =>
+  ({ asks, value: Number(value), low: Number(low), high: Number(high), says, why }));
 
 export function player(getPage: () => Page) {
   const frame = (): Frame => getPage().frames().find((f) => f !== getPage().mainFrame())!;
@@ -55,12 +63,32 @@ export function player(getPage: () => Page) {
         const focused = await frame().evaluate((what) => {
           const el = document.activeElement;
           if (typeof what === "number") return el === document.querySelectorAll(".place")[what];
-          return (el?.querySelector("b:not(.ghost)")?.textContent ?? "").replace(/\s+/g, " ").trim() === what;
+          return el !== document.body && (el?.querySelector("b:not(.ghost)")?.textContent ?? "").replace(/\s+/g, " ").trim() === what;
         }, what);
         if (focused) return getPage().keyboard.press(press);
         await getPage().keyboard.press("Tab");
       }
       throw new Error(`Tab never gets to ${what}`);
+    },
+    /** Drags the flag of the nth question from where it stands to `part` of its scale, from 0 to 1. */
+    async guess(n: number, part: number) {
+      const { x, y, to } = await frame().evaluate(([n, part]) => {
+        const ask = document.querySelectorAll(".ask")[n];
+        const [flag, track] = [".mine", ".track"].map((s) => ask.querySelector(s)!.getBoundingClientRect());
+        return { x: flag.left + flag.width / 2, y: flag.top + flag.height / 2, to: track.left + track.width * part };
+      }, [n, part] as const);
+      await getPage().mouse.move(x * scale(), y * scale());
+      await getPage().mouse.down();
+      await getPage().mouse.move(to * scale(), y * scale(), { steps: 5 });
+      await getPage().mouse.up();
+    },
+    /** The button that says: that's my guess. */
+    async set(n: number) {
+      const { x, y } = await frame().evaluate((n) => {
+        const r = document.querySelectorAll(".ask")[n].querySelector(".go")!.getBoundingClientRect();
+        return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+      }, n);
+      await getPage().mouse.click(x * scale(), y * scale());
     },
     async next() {
       const { x, y } = await frame().evaluate(() => {

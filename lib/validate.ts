@@ -3,6 +3,7 @@
 import { createHash } from "node:crypto";
 import vm from "node:vm";
 import { parseFragment, type DefaultTreeAdapterTypes } from "parse5";
+import { checkScene, sceneWords } from "./slide-kit/scenes";
 import { GAME_TEMPLATES, TEMPLATES, type FrameIssue, type GameTemplate, type TemplateName } from "./types";
 
 type Element = DefaultTreeAdapterTypes.Element;
@@ -63,9 +64,12 @@ export function textBlocks(html: string, skip: (el: Element) => boolean = () => 
   const out: string[] = [];
   const page = parseFragment(html);
   const names = new Map<string, string>();
+  const langs = new Map<Element, string>();
   for (const el of walk(page)) {
     const name = (hasClass(el, "box") || hasClass(el, "group")) && [...walk(el)].find((c) => c.tagName === "b" || c.tagName === "h3");
     if (name) names.set(attr(el, "id") ?? "", rawText(name).trim());
+    const lang = el.tagName === "section" && attr(el, "lang");
+    if (lang) for (const c of walk(el)) langs.set(c, lang);
   }
   let line = "";
   const flush = () => {
@@ -80,12 +84,15 @@ export function textBlocks(html: string, skip: (el: Element) => boolean = () => 
         line += c.value;
         if (c.value.trim()) before = null;
       } else if (isElement(c)) {
+        // A drawing the page works out: its names, and what each step says.
+        if (c.tagName === "script" && hasClass(c, "scene") && !skip(c)) { flush(); out.push(...sceneWords(rawText(c), langs.get(c))); continue; }
         if (SKIP_TEXT.has(c.tagName) || (inSvg && (c.tagName === "title" || c.tagName === "desc")) || skip(c)) continue;
         if (c.tagName === "br") { line += " "; continue; }
         const block = BLOCKS.has(c.tagName);
         if (block) flush();
         if (c.tagName === "small" && line.trim()) line += ": ";
         if (c.tagName === "b" && before?.tagName === "b") line += " · "; // two cards, side by side
+        if (c.tagName === "ins" && before?.tagName === "del") line += " → "; // a mistake and what belongs there
         const [from, to] = ["data-from", "data-to"].map((a) => names.get(attr(c, a) ?? ""));
         if (from && to) line = `${from} → ${to}${rawText(c).trim() && ": "}`;
         visit(c, inSvg || c.tagName === "svg");
@@ -370,6 +377,38 @@ function checkGame(section: Element, template: GameTemplate, add: (m: string) =>
 
     case "game_label": return checkLabelGame(body, { add, count, distinct });
 
+    case "game_spot": {
+      const lines = readLines(body);
+      count(lines.length, 3, 6, "lines", `Add a line that is true, as another <li> with a <p>. ${ONLY_REAL}`);
+      lines.forEach((l, i) => {
+        if (!l.wrote) add(`Line ${i + 1} says nothing. Write the line in the <li>, before its <p>.`);
+        if (!l.why) add(`Line ${i + 1} has no <p>. After the line, write why it holds, or what went wrong in it.`);
+      });
+      const wrong = lines.filter((l) => l.wrong.length || l.fixed.length);
+      if (wrong.length !== 1) return add(`${wrong.length ? `${wrong.length} lines have` : "No line has"} a mistake marked in it, and game_spot needs exactly one. Put its wrong words in <del>, and the right ones in <ins> directly after it.`);
+      const [{ wrong: [bad], fixed: [good] }] = wrong;
+      if (wrong[0].wrong.length !== 1 || wrong[0].fixed.length !== 1 || !bad || !good) add("The line with the mistake needs one <del> with the wrong words, and one <ins> after it with what belongs in their place.");
+      else if (sameText(bad) === sameText(good)) add(`<del> and <ins> both say "${bad}", so nothing is wrong. Put the mistake in <del> and the right words in <ins>.`);
+      return distinct(lines.map((l) => l.wrote), "The line", "Take one out, or say something else in it.");
+    }
+
+    case "game_guess": {
+      const asks = readGuesses(body);
+      count(asks.length, 1, 3, "questions", 'Write each as <li> with a <h3>, a <data> and a <p>.');
+      const said = [...walk(section)].filter((el) => el.tagName === "h1" || el.tagName === "h3" || hasClass(el, "lead")).map(textOf);
+      asks.forEach(({ name, answer, value, low, high, why }, i) => {
+        const where = `Question ${i + 1}`;
+        if (!name) add(`${where} has no <h3> with the question.`);
+        if (!why) add(`${where} has no <p>. After the <data>, write why it's that much.`);
+        if (![value, low, high].every(Number.isFinite)) return add(`${where} needs <data value="…" data-min="…" data-max="…"> with three plain numbers, such as value="71" data-min="0" data-max="100".`);
+        if (!(low < value && value < high)) add(`The answer to question ${i + 1} is ${value}, and its scale goes from ${low} to ${high}. Choose round ends with the answer between them.`);
+        if (!/\p{N}/u.test(answer)) add(`${where} doesn't write its answer out. Put the number with its unit into the <data>, such as "71 %".`);
+        const spoilt = answer && said.find((t) => says(t, answer));
+        if (spoilt) add(`"${spoilt}" already says "${answer}", which is the answer to question ${i + 1}. Say it without the number.`);
+      });
+      return distinct(asks.map((a) => a.name), "The question", "Ask something else, or take it out.");
+    }
+
     case "pop_quiz":
       if (groups.some((g) => g.name === null)) add("There are options before the first question. Start each question with a <h3>, and put its options in the list after it.");
       count(groups.length, 3, 5, "questions", "Add another <li> with a <h3> and a list of options.");
@@ -384,6 +423,22 @@ function checkGame(section: Element, template: GameTemplate, add: (m: string) =>
       return distinct(groups.map((g) => g.name ?? ""), "The question", "Ask something else, or take it out.");
   }
 }
+
+/** The lines of game_spot. `wrote`: as the student first sees it. */
+const readLines = (root: ParentNode) => inside(root, "li").map((li) => {
+  const why = inside(li, "p").at(-1);
+  const read = (skip: string) => {
+    const out = (node: ParentNode): string => node.childNodes.map((c) => ("value" in c ? c.value : !isElement(c) || c === why || c.tagName === skip ? "" : out(c))).join("");
+    return plain(out(li));
+  };
+  return { wrote: read("ins"), repaired: read("del"), wrong: inside(li, "del").map(textOf), fixed: inside(li, "ins").map(textOf), why: textOf(why) };
+});
+/** The questions of game_guess. */
+const readGuesses = (root: ParentNode) => inside(root, "li").map((li) => {
+  const data = inside(li, "data")[0];
+  const [value, low, high] = ["value", "data-min", "data-max"].map((name) => (data && attr(data, name)?.trim() ? Number(attr(data, name)) : NaN));
+  return { name: textOf(inside(li, "h3")[0]), answer: textOf(data), value, low, high, why: textOf(inside(li, "p").at(-1)) };
+});
 
 interface LabelBox { id: string; name: string; note: string; why: string; group: string }
 function readBoxes(root: ParentNode): LabelBox[] {
@@ -493,6 +548,8 @@ export function readGame(html: string): {
     case "game_match": return told(cards.map((c) => [c.words[0], c.words[1] ?? ""]));
     case "game_gap": return told(cards.filter((c) => c.around !== "___").map((c) => ["", c.words.reduce((text, w) => text.replace("___", w), c.around)]));
     case "game_label": return told(readBoxes(section).map((b) => [b.name, b.why || b.note]));
+    case "game_spot": return told(readLines(section).map((l) => ["", l.repaired]));
+    case "game_guess": return told(readGuesses(section).map((a) => [a.name, a.answer]));
   }
 }
 
@@ -532,7 +589,10 @@ export function checkSlide(raw: string, { title, template: asked, truncated = fa
       if (a.name.startsWith("on") && a.value.trim()) checkScript(`(function(event){${a.value}\n})`, `The ${a.name} handler on <${tag}>`, add);
     }
     if (tag === "style") checkCss(rawText(el), add);
-    if (tag === "script") {
+    if (tag === "script" && hasClass(el, "scene")) {
+      if (attr(el, "type")?.trim().toLowerCase() !== "application/json") add('The scene\'s <script> needs type="application/json".');
+      checkScene(rawText(el), attr(section, "lang")).slice(0, 8).forEach((m) => add(`In the scene: ${m}`));
+    } else if (tag === "script") {
       if (attr(el, "type")?.trim().toLowerCase() === "module") add("The script is a module. Use a plain inline script.");
       else if (isClassic(el)) checkScript(rawText(el), "The script", add);
     }
@@ -596,6 +656,10 @@ export function questionsOf(html: string): SlideQuestion[] | null {
       const spare = [...walk(section)].filter((el) => hasClass(el, "extra")).flatMap((el) => inside(el, "b").map(textOf)).filter(Boolean);
       const all = [...words.filter((w) => !spare.includes(w)), ...spare];
       return cards.filter((c) => c.around.includes("___") && !spare.includes(c.words[0])).map((c) => ({ ask: `Which word is missing here? ${c.around}`, options: all, right: [all.indexOf(c.words[0])] }));
+    }
+    case "game_spot": {
+      const lines = readLines(section);
+      return [{ ask: "Exactly one of these lines has a mistake in it. Which one?", options: lines.map((l) => l.wrote), right: lines.flatMap((l, i) => (l.wrong.length ? [i] : [])) }];
     }
     default: return null;
   }

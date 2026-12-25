@@ -108,19 +108,19 @@ describe("game.js", () => {
 });
 
 describe("the kit", () => {
-  const css = readFileSync(new URL("../../public/slide-frame/slide.css", import.meta.url), "utf8");
+  const [css, games] = ["slide.css", "games.css"].map((file) => readFileSync(new URL(`../../public/slide-frame/${file}`, import.meta.url), "utf8"));
   it("has a skeleton for every template the router can name", () => {
     for (const name of [...TEMPLATES, ...GAME_TEMPLATES]) expect(SLIDE_TEMPLATES_MD).toContain(`### ${name}\n`);
   });
   it("styles every class it tells the model to use", () => {
     const used = new Set([...SLIDE_TEMPLATES_MD.matchAll(/class="([^"]+)"/g)].flatMap((m) => m[1].split(" ")).filter((c) => c !== "TEMPLATE"));
-    for (const c of used) expect(css + build(""), c).toMatch(new RegExp(`\\.${c}[^\\w-]`));
+    for (const c of used) expect(css + games + build(""), c).toMatch(new RegExp(`\\.${c}[^\\w-]`));
   });
   it("takes every colour from the deck", () => {
     expect(css.match(/#[0-9a-f]{3,8}\b|rgb\(|hsl\(/gi)).toBe(null);
   });
-  it("stays near 3,200 tokens, because it's in every prompt: 2,000 for the slides and 1,200 for the six games", () => {
-    expect(SLIDE_TEMPLATES_MD.length / 3.6).toBeLessThan(3300);
+  it("stays near 4,000 tokens, because it's in every prompt: 2,000 for the slides and 2,000 for the eight games", () => {
+    expect(SLIDE_TEMPLATES_MD.length / 3.6).toBeLessThan(4000);
   });
   it("ships the installed version of KaTeX, with no font left to fetch", () => {
     const { version } = JSON.parse(readFileSync(new URL("../../node_modules/katex/package.json", import.meta.url), "utf8"));

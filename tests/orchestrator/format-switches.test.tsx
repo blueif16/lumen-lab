@@ -25,7 +25,7 @@ function flip(name: string, from = value) {
 describe("FormatSwitches", () => {
   it("has a switch for teaching and one for each format, in the state they're in", () => {
     const all = switches(FormatSwitches({ value, onChange: () => {} }));
-    expect(Object.keys(all)).toEqual(["Teach me on each slide", ...["answer", "points", "comparison", "drawing", "worked_example", "board", "question", "pop_quiz", "order", "sort", "match", "gap", "label"].map((f) => FORMAT_NAMES[f as Format])]);
+    expect(Object.keys(all)).toEqual(["Teach me on each slide", ...["answer", "points", "comparison", "drawing", "worked_example", "board", "question", "pop_quiz", "order", "sort", "match", "gap", "label", "spot", "guess"].map((f) => FORMAT_NAMES[f as Format])]);
     expect(Object.values(all).filter((s) => !s.on)).toHaveLength(1);
     const html = renderToStaticMarkup(<FormatSwitches value={value} onChange={() => {}} />);
     expect(html.match(/role="switch"/g)).toHaveLength(FORMATS.length); // "show" has none, and the teaching has one
@@ -46,7 +46,7 @@ describe("the nearest format that's on", () => {
   const on = (...off: Format[]) => (f: Format) => !off.includes(f);
   it("stays in its group, and is a written answer when nothing in it is on", () => {
     for (const f of FORMATS) expect(nearestOn(f, on())).toBe(f);
-    expect(nearestOn("label", on("label", "gap"))).toBe("match");
+    expect(nearestOn("label", on("label", "gap", "spot"))).toBe("match");
     expect(nearestOn("show", on("show"))).toBe("drawing");
     expect(nearestOn("question", on("question", "pop_quiz"))).toBe("answer");
     expect(nearestOn("comparison", on("comparison", "points"))).toBe("answer");

@@ -216,6 +216,34 @@ describe("quizzes and card games", () => {
     });
   });
 
+  it("game_spot: 3 to 6 lines, and exactly one with a mistake and what belongs there", () => {
+    const line = (says: string, why = "Why.") => `<li>${says}${why && `<p>${why}</p>`}</li>`;
+    const spot = (...lines: string[]) => told("game_spot", `<ol>${lines.join("")}</ol>`);
+    const bad = line("2 + 2 = <del>5</del><ins>4</ins>.");
+    expect(spot(line("a"), line("b"), bad)).toEqual([]);
+    expect(spot(line("a"), bad)).toEqual([expect.stringMatching(/^There are 2 lines, and game_spot needs 3 to 6/)]);
+    expect(spot(line("a"), line("b"), line("c"))).toEqual([expect.stringMatching(/^No line has a mistake marked in it/)]);
+    expect(spot(line("a"), bad, line("1 + 1 = <del>3</del><ins>2</ins>."))).toEqual([expect.stringMatching(/^2 lines have a mistake/)]);
+    expect(spot(line("a"), line("b"), line("2 + 2 = <del>5</del>"))).toEqual([expect.stringMatching(/needs one <del>.*and one <ins>/)]);
+    expect(spot(line("a"), line("b"), line("2 + 2 = <del>4</del><ins>4.</ins>"))).toEqual([expect.stringMatching(/both say "4", so nothing is wrong/)]);
+    expect(spot(line("a"), line("b", ""), bad)).toEqual([expect.stringMatching(/^Line 2 has no <p>/)]);
+    expect(spot(line("a"), line("A."), bad)).toEqual([expect.stringMatching(/^The line "A\." is there twice/)]);
+  });
+
+  it("game_guess: 1 to 3 questions, each with a number on a scale that nothing else gives away", () => {
+    const ask = ({ name = "How much?", value = "71", low = "0", high = "100", says = "71 %", why = "Why." } = {}) =>
+      `<li><h3>${name}</h3><data value="${value}" data-min="${low}" data-max="${high}">${says}</data>${why && `<p>${why}</p>`}</li>`;
+    const guess = (...asks: string[]) => told("game_guess", `<ul>${asks.join("")}</ul>`);
+    expect(guess(ask())).toEqual([]);
+    expect(guess()).toEqual([expect.stringMatching(/^There are no questions, and game_guess needs 1 to 3/)]);
+    expect(guess(...["a", "b", "c", "d"].map((name) => ask({ name })))).toEqual([expect.stringMatching(/^There are 4 questions/)]);
+    expect(guess(ask({ value: "71 %" }))).toEqual([expect.stringMatching(/three plain numbers/)]);
+    expect(guess(ask({ value: "120" }))).toEqual([expect.stringMatching(/^The answer to question 1 is 120, and its scale goes from 0 to 100/)]);
+    expect(guess(ask({ says: "most of it" }))).toEqual([expect.stringMatching(/doesn't write its answer out/)]);
+    expect(guess(ask({ why: "" }))).toEqual([expect.stringMatching(/^Question 1 has no <p>/)]);
+    expect(guess(ask({ name: "Is it 71 %?" }))).toEqual([expect.stringMatching(/already says "71 %", which is the answer to question 1/)]);
+  });
+
   it("pop_quiz: 3 to 5 questions with one right option each, and feedback for all", () => {
     const option = (says: string, right = false, why = "Why.") => `<li${right ? ' class="right"' : ""}><b>${says}</b>${why && `<p>${why}</p>`}</li>`;
     const ask = (name: string, ...options: string[]) => `<li><h3>${name}</h3><ul>${options.length ? options.join("") : option("a") + option("b", true) + option("c")}</ul></li>`;
@@ -242,6 +270,8 @@ describe("quizzes and card games", () => {
     expect(lines("game_match")).toEqual(["Thermometer", "How warm it is", "Kitchen scale"]);
     expect(lines("game_gap")).toEqual(["Yeast feeds on the sugar in the flour.", "The holes in bread are made by gas.", "From slide 4"]);
     expect(lines("game_label")).toEqual(["Tank", "It is big enough to hold water for weeks.", "Filter"]);
+    expect(lines("game_spot")[2]).toBe("So the 2 eggs become 3 eggs.");
+    expect(lines("game_guess")).toEqual(["How long does sunlight take to reach us?", "8 minutes", "How much of the Earth's surface is under water?"]);
     // A question that has no right option is left out, and the next whole one is asked.
     expect(lines("pop_quiz", GAMES.pop_quiz.replace('class="right"', ""))[0]).toBe("Where does most of the salt in the sea come from?");
     expect(plain("pop_quiz", '<section data-slide class="pop_quiz"><h1>x</h1><div class="body"></div></section>')).toBeNull();
@@ -250,6 +280,7 @@ describe("quizzes and card games", () => {
 
   it("read as text with the two cards of a pair apart", () => {
     expect(textBlocks(GAMES.game_match)).toContain("Thermometer · How warm it is");
+    expect(textBlocks(GAMES.game_spot)).toContain("So the 2 eggs become 4 eggs → 3 eggs.");
     expect(textBlocks("<p><b>a</b> and <b>b</b></p>")).toEqual(["a and b"]);
   });
 });

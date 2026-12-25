@@ -26,6 +26,11 @@ const ASKS: { course: CourseName; slide: number; want: Format; thin?: string; qu
   { course: "history", slide: 5, want: "sort", thin: "nothing to group", question: "give me cards to sort about this slide" },
   { course: "history", slide: 2, want: "gap", question: "I have to know the terms of the treaty, give me sentences with holes in them" },
   { course: "history", slide: 4, want: "pop_quiz", question: "ask me some questions about this, exam tomorrow" },
+  { course: "vla", slide: 4, want: "spot", question: "give me something with a mistake in it that I have to find" },
+  { course: "biology", slide: 3, want: "spot", question: "can I play spot the mistake with this?" },
+  { course: "statistics", slide: 2, want: "spot", question: "Rechne mir was dazu vor und bau einen Fehler ein, den ich finden muss" },
+  { course: "history", slide: 1, want: "guess", question: "let me guess some numbers about this before you tell me" },
+  { course: "vla", slide: 2, want: "guess", question: "let me guess first how big these numbers are" },
   { course: "statistics", slide: 1, want: "match", question: "用配对游戏帮我记住这些符号" },
   { course: "statistics", slide: 2, want: "pop_quiz", question: "考考我贝叶斯公式" },
 ];
