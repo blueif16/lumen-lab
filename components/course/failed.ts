@@ -8,9 +8,13 @@ import { and, desc, eq, gte } from "drizzle-orm";
 import { copy } from "@/lib/copy";
 import { calls, db, first } from "@/lib/db";
 import { documentOf } from "@/lib/roadmap/source";
+import { helpIn } from "@/lib/roadmap/help";
 import { getMapRow, viewMap, type MapRow } from "@/lib/roadmap/store";
 import { awayFrom, meaning } from "@/lib/service";
-import { HELP_AT, words, type Failure, type Plan } from "./words";
+import type { Failure, Plan } from "./words";
+
+/** What rows from before Dec 25, 2026 hold where it now says `planFailed`. It wasn't their words, and there is no box to write more in. */
+const ASKED_FOR_MORE = "The plan for this course didn't come together. Try again, perhaps with a few more words about what you'd like to learn.";
 
 /** Whether a call didn't come through because of the model, and not because of what we sent. `error`: the provider's words ("402 …"). */
 export function wasAway(call: { status: string; error: string | null } | undefined): boolean {
@@ -21,10 +25,10 @@ export function wasAway(call: { status: string; error: string | null } | undefin
 }
 
 /** null: it didn't fail. */
-export async function whyFailed(map: Pick<MapRow, "courseId" | "status" | "error" | "topic" | "material" | "catalog" | "createdAt">): Promise<Failure | null> {
+export async function whyFailed(map: Pick<MapRow, "courseId" | "status" | "error" | "topic" | "brief" | "material" | "catalog" | "createdAt">): Promise<Failure | null> {
   if (map.status !== "failed") return null;
   const { error } = copy.maps;
-  if (map.error?.includes(HELP_AT)) return { fault: "danger", error: map.error, topic: null };
+  if (map.brief?.danger) return { fault: "danger", error: helpIn(map.brief.language).words, topic: null };
   // What they gave us, when it can be put differently: not their own document, and not a course of the library.
   const topic = map.catalog || documentOf(map.material) ? null : map.topic;
   if (map.error === error.notTeachable || map.error === copy.documents.notTeachable) return { fault: "topic", error: map.error, topic };
@@ -32,8 +36,7 @@ export async function whyFailed(map: Pick<MapRow, "courseId" | "status" | "error
   const last = await first(db.select({ status: calls.status, error: calls.error }).from(calls)
     .where(and(eq(calls.affinityKey, `${map.courseId}:map`), eq(calls.role, "map_plan"), gte(calls.createdAt, map.createdAt))).orderBy(desc(calls.createdAt)).limit(1));
   if (wasAway(last)) return { fault: "ours", error: error.modelDown, topic };
-  // `planFailed` asks for more words about the topic. The plan is what didn't hold, and there is no box to write them in.
-  return { fault: "ours", error: map.error && map.error !== error.planFailed ? map.error : words.planFailed, topic };
+  return { fault: "ours", error: map.error && map.error !== ASKED_FOR_MORE ? map.error : error.planFailed, topic };
 }
 
 /**

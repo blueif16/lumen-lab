@@ -7,6 +7,7 @@ import { courses, db, maps } from "../db";
 import { callModel } from "../fireworks";
 import { docPlanSystem, docPlanUser } from "../prompts/documents";
 import { BRIEF_SYSTEM, briefUser, MAP_TEMPLATES, planSystem, planUser } from "../prompts/maps";
+import { helpIn } from "./help";
 import { settlePlan } from "./plan-check";
 import type { Article, MapBrief, Section } from "./records";
 import { documentOf } from "./source";
@@ -74,42 +75,29 @@ export function checkBrief(b: z.infer<typeof briefSchema>): string[] {
 
 /* ---------- somebody in danger ---------- */
 
-// COPY: what somebody reads who typed into the box that they, or somebody they know, may be in danger. The number for right now
-// comes first. `title` stands in the place of what they typed. A language that isn't here reads English.
-const HELP: Record<string, { title: string; words: string }> = {
-  en: { title: "How to get help", words: "That sounds hard, and it's good that you wrote it down. If you or somebody else is in danger right now, call the emergency number where you are. Otherwise talk to somebody you trust today, or to a doctor. On findahelpline.com you can find people in your country who listen, by phone or in writing." },
-  de: { title: "Wie du Hilfe bekommst", words: "Das klingt schwer, und es ist gut, dass du es aufgeschrieben hast. Wenn gerade jemand in Gefahr ist, du oder jemand anders, ruf sofort den Notruf an. In Deutschland, Österreich und der Schweiz ist das die 112. Sonst sprich noch heute mit jemandem, dem du vertraust, oder mit einem Arzt. Auf findahelpline.com findest du Leute in deinem Land, die dir zuhören, am Telefon oder schriftlich." },
-  es: { title: "Cómo conseguir ayuda", words: "Eso suena muy duro, y has hecho bien en escribirlo. Si alguien está en peligro ahora mismo, tú u otra persona, llama al número de emergencias del lugar donde estás. Si no, habla hoy con alguien de confianza o con un médico. En findahelpline.com puedes encontrar personas de tu país que te escuchan, por teléfono o por escrito." },
-  fr: { title: "Comment trouver de l'aide", words: "Ça a l'air vraiment dur, et tu as bien fait de l'écrire. Si quelqu'un est en danger en ce moment, toi ou une autre personne, appelle tout de suite le numéro d'urgence du pays où tu es. Sinon, parles-en aujourd'hui à quelqu'un en qui tu as confiance ou à un médecin. Sur findahelpline.com, tu trouveras des gens de ton pays qui écoutent, par téléphone ou par écrit." },
-  it: { title: "Come trovare aiuto", words: "Dev'essere dura, e hai fatto bene a scriverlo. Se qualcuno è in pericolo in questo momento, tu o un'altra persona, chiama subito il numero di emergenza del posto in cui sei. Altrimenti parlane oggi con una persona di cui ti fidi o con un medico. Su findahelpline.com trovi persone del tuo paese che ascoltano, al telefono o per iscritto." },
-  pt: { title: "Como conseguir ajuda", words: "Isso parece muito difícil, e você fez bem em escrever. Se alguém está em perigo agora, você ou outra pessoa, ligue para o número de emergência do lugar onde você está. Se não, converse hoje com alguém em quem você confia ou com um médico. Em findahelpline.com você encontra pessoas do seu país que escutam, por telefone ou por escrito." },
-  zh: { title: "怎么找人帮忙", words: "听起来你现在很难受，你愿意写出来，这很好。如果你或者别人现在就有危险，请马上打当地的急救或报警电话，在中国大陆是 120 和 110。如果没有，今天就找一个信得过的人说说，或者去看医生。在中国大陆还可以打心理援助热线 12356，别的地方可以在 findahelpline.com 上找到愿意听你说的人。" },
-};
-const helpIn = (language: string) => {
-  const code = clean(language).toLowerCase().split("-")[0];
-  return Object.hasOwn(HELP, code) ? HELP[code] : HELP.en;
-};
+/** Ends the plan of a course whose brief is marked with `danger`. */
+export const inDanger = (language: string) => new MapError(helpIn(language).words, "somebody may be in danger");
 
 /**
- * They read where help is, and no course is planned. What they typed goes: it is the title of the course's page and of its card
- * among their courses, where anybody who uses the same computer would read it. A course of the library keeps its own.
+ * They read where help is, and no course is planned: the brief is marked, which is how everybody knows. What they typed goes: it
+ * is the title of the course's page and of its card among their courses, where anybody who uses the same computer would read it.
+ * A course of the library keeps its own.
  */
-async function pointToHelp(help: { title: string; words: string }, topic: string, courseId: string): Promise<never> {
+async function pointToHelp(language: string, topic: string, courseId: string): Promise<never> {
+  const help = helpIn(language);
   await db.transaction(async (tx) => {
+    await tx.update(maps).set({ brief: { title: help.title, audience: "", language, searches: [], danger: true } }).where(eq(maps.courseId, courseId));
     const theirs = await tx.update(maps).set({ topic: help.title }).where(and(eq(maps.courseId, courseId), eq(maps.topic, topic), isNull(maps.catalog))).returning({ id: maps.courseId });
     if (theirs.length) await tx.update(courses).set({ title: help.title }).where(eq(courses.id, courseId));
   });
-  throw new MapError(help.words, "somebody may be in danger");
+  throw inDanger(language);
 }
 
 /** null: what was typed isn't something a course can teach. `affinityKey`: "<course id>:map". */
 export async function readBrief(topic: string, affinityKey: string, signal?: AbortSignal): Promise<MapBrief | null> {
   const courseId = affinityKey.split(":")[0];
-  // Planned again, with the title that took the place of what they typed: the same words, at once.
-  const same = Object.values(HELP).find((h) => h.title === topic);
-  if (same) return pointToHelp(same, topic, courseId);
   const b = await askJson({ system: BRIEF_SYSTEM, user: briefUser(topic), schema: briefSchema, check: checkBrief, affinityKey, nodeKey: "brief", signal });
-  if (b.danger) return pointToHelp(helpIn(b.language), topic, courseId);
+  if (b.danger) return pointToHelp(clean(b.language).toLowerCase(), topic, courseId);
   if (!b.teachable) return null;
   return {
     title: clean(b.title).slice(0, 80), audience: clean(b.audience).slice(0, 120) || "adults new to the topic", language: clean(b.language).toLowerCase(),

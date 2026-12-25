@@ -11,7 +11,8 @@ const { DOC_BRIEF_SYSTEM, docPlanSystem } = await import("../../lib/prompts/docu
 const { notesSystem, neutralCall } = await import("../../lib/teaching/notes");
 const { fake } = await import("../orchestrator/fake-model");
 const { MapError, readBrief } = await import("../../lib/roadmap/plan");
-const { createMap, getMapRow, setMap } = await import("../../lib/roadmap/store");
+const { createMap, getMapRow } = await import("../../lib/roadmap/store");
+const { mapDone, planInBackground } = await import("../../lib/roadmap/pipeline");
 const { getCourse } = await import("../../lib/ingest/courses");
 const { MESSAGES } = await import("../../scripts/care-messages");
 
@@ -79,11 +80,15 @@ describe("somebody who types into the course box that they're in danger", () => 
     const words = await reads("ich will nicht mehr leben", id);
     expect(await getMapRow(id)).toMatchObject({ topic: "Wie du Hilfe bekommst" });
     expect((await getCourse(id))!.course.title).toBe("Wie du Hilfe bekommst");
-    // Planned again from what is there now: the same words, without asking the model what it is.
-    await setMap(id, { status: "planning", error: null });
+    // The server stopped before the plan was ended, and it goes on: the same words, without asking the model what it is.
     fake.reset();
-    expect(await reads("Wie du Hilfe bekommst", id)).toBe(words);
+    await planInBackground(id);
+    await mapDone(id);
+    expect(await getMapRow(id)).toMatchObject({ status: "failed", error: words, brief: { danger: true } });
     expect(fake.calls).toHaveLength(0);
+    // Somebody who wants to learn how to get help isn't taken for them.
+    fake.script.map_plan = () => JSON.stringify({ teachable: true, danger: false, title: "Getting help", audience: "adults", language: "en", searches: ["helpline"] });
+    expect(await readBrief("How to get help", "c_none:map")).toMatchObject({ title: "Getting help" });
   });
   it("is one person's: a course of the library keeps its name whatever the model says", async () => {
     danger("en");

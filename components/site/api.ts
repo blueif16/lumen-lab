@@ -1,23 +1,24 @@
 // The outside pages' calls to the course-map pipeline and the accounts (lib/roadmap/types.ts, lib/account/types.ts).
 import type { Me } from "@/lib/account/types";
-import type { CourseMap, NotToday, SearchResult } from "@/lib/roadmap/types";
+import type { CourseMap, SearchResult } from "@/lib/roadmap/types";
+import type { ApiError } from "@/lib/types";
 
 const json = async <T>(res: Response) => (await res.json().catch(() => null)) as T;
 
-/** A route said no: its own words for why, and when a closed unit opens. */
-export type Refused = { ok: false; error: string; opensAt: number | null };
+/** A route said no: its own words for why, which also say when it can be done if that is all that's in the way. null: it had none. */
+export type Refused = { ok: false; error: string | null };
 
 async function send<T>(url: string, init?: RequestInit): Promise<{ ok: true; body: T } | Refused> {
   const res = await fetch(url, init);
-  const body = await json<T & Partial<NotToday>>(res);
+  const body = await json<T & Partial<ApiError>>(res);
   if (res.ok) return { ok: true, body: body as T };
-  return { ok: false, error: body?.error ?? String(res.status), opensAt: typeof body?.opensAt === "number" ? body.opensAt : null };
+  return { ok: false, error: body?.error ?? null };
 }
 const post = (body?: unknown): RequestInit => ({ method: "POST", headers: { "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
 
 export async function searchFor(q: string): Promise<SearchResult> {
   const r = await send<SearchResult>(`/api/search?q=${encodeURIComponent(q)}`);
-  if (!r.ok) throw new Error(r.error);
+  if (!r.ok) throw new Error(r.error ?? "The search failed");
   return r.body;
 }
 

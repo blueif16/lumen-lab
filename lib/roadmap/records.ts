@@ -12,6 +12,8 @@ export interface MapBrief {
   language: string;
   /** What to look up, one to three searches for an encyclopaedia, in that language. */
   searches: string[];
+  /** What they typed says that somebody may be in danger. No course is planned, the rest is empty, and they read ./help.ts. */
+  danger?: true;
 }
 
 /** One article the plan and the slides are written from. */

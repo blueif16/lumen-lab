@@ -4,11 +4,12 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { Constellation, Fan, Line } from "@/components/course/Figures";
+import { readPlan } from "@/components/course/plan";
+import { failedLine, type Plan } from "@/components/course/words";
 import { hasSlides, type CatalogEntry } from "@/lib/catalog";
 import type { CollectionItem } from "@/lib/collection";
 import { copy } from "@/lib/copy";
 import type { CourseMap } from "@/lib/roadmap/types";
-import * as api from "./api";
 import { Star } from "./Marks";
 import { EntryArt } from "./EntryArt";
 
@@ -16,21 +17,22 @@ const words = copy.collection;
 const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(" ");
 
 /** A course with no slides may be a course map; only the map can say (the stand-in keeps maps in this browser). */
-function useMap(item: CollectionItem) {
-  const [map, setMap] = useState<CourseMap | null>(null);
+function usePlan(item: CollectionItem): Plan {
+  const [plan, setPlan] = useState<Plan>({ map: null, why: null });
   const empty = item.slides.length === 0;
   useEffect(() => {
     if (!empty) return;
     let live = true;
-    api.getMap(item.id).then((m) => { if (live) setMap(m); }).catch(() => {});
+    readPlan(item.id).then((p) => { if (live) setPlan(p); }).catch(() => {});
     return () => { live = false; };
   }, [item.id, empty]);
-  return map;
+  return plan;
 }
 
-function status(item: CollectionItem, map: CourseMap | null): string {
+export function statusOf(item: Pick<CollectionItem, "slides" | "ready" | "progress">, { map, why }: Plan): string {
   if (map) {
     if (map.status === "planning") return words.planning;
+    if (map.status === "failed") return failedLine(why);
     const making = map.units.find((u) => u.status === "making");
     if (making) return words.unitMaking(making.n);
     return words.unitsReady(map.units.filter((u) => u.status === "ready").length, map.units.length);
@@ -47,7 +49,8 @@ function topics(item: CollectionItem, map: CourseMap | null): string[] {
 }
 
 export function CourseTile({ item, index = 0, wide = false }: { item: CollectionItem; index?: number; wide?: boolean }) {
-  const map = useMap(item);
+  const plan = usePlan(item);
+  const { map } = plan;
   const href = `/courses/${item.id}`;
   const done = new Set(item.progress.done);
   const list = topics(item, map);
@@ -81,7 +84,7 @@ export function CourseTile({ item, index = 0, wide = false }: { item: Collection
         {line.length > 0 && <Line items={line} className={wide ? "mt-6 max-w-md" : "mt-3"} />}
         <span className="mt-2 flex items-center gap-2 text-[14px] text-navy/65">
           {map && <span className="text-byrne-blue"><Star size={13} /></span>}
-          {status(item, map)}
+          {statusOf(item, plan)}
         </span>
         {wide && item.progress.at && <Link href={`/learn/${item.progress.at.sessionId}`} className="leaf mt-7 inline-flex h-12 items-center rounded-full px-7 text-[16px] font-semibold text-navy">{copy.course.keepStudying}</Link>}
       </span>

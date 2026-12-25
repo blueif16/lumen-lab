@@ -43,7 +43,7 @@ vi.mock("../../lib/roadmap/slides", async (real) => ({
 const { db, calls, courses, maps, services, spending } = await import("../../lib/db");
 const { startMap, mapDone } = await import("../../lib/roadmap/pipeline");
 const { ingestionDone } = await import("../../lib/ingest/pipeline");
-const { createMap, readMap, setMap, startsOf } = await import("../../lib/roadmap/store");
+const { createMap, getMapRow, readMap, setMap, startsOf } = await import("../../lib/roadmap/store");
 const { forgetServices } = await import("../../lib/service");
 const { PAID } = await import("../../lib/budget");
 const { createCourse } = await import("../../lib/ingest/courses");
@@ -93,8 +93,10 @@ describe("a course that couldn't be planned", () => {
   it("before the reason was kept: what they were told was wrong, and the calls of that plan say what happened", async () => {
     const id = await createMap({ topic: "tides", title: "tides", owner: "install", catalog: null });
     await setMap(id, { status: "failed", error: copy.maps.error.planFailed });
-    // What they were told asks for more words about the topic. There is no box to write them in, and it wasn't their words.
-    expect(await why(id)).toMatchObject({ fault: "ours", error: words.planFailed });
+    expect(await why(id)).toMatchObject({ fault: "ours", error: copy.maps.error.planFailed });
+    // What rows from before Dec 25 hold asks for more words about the topic. There is no box to write them in, and it wasn't their words.
+    await setMap(id, { error: "The plan for this course didn't come together. Try again, perhaps with a few more words about what you'd like to learn." });
+    expect(await why(id)).toMatchObject({ fault: "ours", error: copy.maps.error.planFailed });
     const now = Date.now(), call = { role: "map_plan" as const, servedModel: "", totalMs: 1, reasoningEffort: "none", retries: 0 };
     await db.insert(calls).values([
       { ...call, id: newId("call"), createdAt: now + 1, affinityKey: `${id}:map`, status: "ok" },
@@ -114,7 +116,7 @@ describe("a course that couldn't be planned", () => {
     const { planInBackground } = await import("../../lib/roadmap/pipeline");
     await planInBackground(id);
     await mapDone(id);
-    expect(await why(id)).toMatchObject({ fault: "ours", error: words.planFailed });
+    expect(await why(id)).toMatchObject({ fault: "ours", error: copy.maps.error.planFailed });
     model = "works";
     asked.length = 0;
     expect((await again(id)).status).toBe(202);
@@ -164,6 +166,14 @@ describe("a course that couldn't be planned", () => {
     expect(page!.why).toEqual(said);
     expect(JSON.stringify(page)).not.toContain(typed);
     expect(lineOf({ map: page!.map, why: page!.why, slides: [], reading: false, progress: NONE, due: 0 })).toBe(words.card.danger);
+    // It is known by its mark, not by what it says: an ordinary course's reason may name the same place, and this one stays what
+    // it is when the plan was cut off and ended in other words.
+    expect((await getMapRow(id))!.brief).toMatchObject({ danger: true });
+    await setMap(id, { error: copy.maps.error.stopped });
+    expect(await why(id)).toEqual(said);
+    const other = await createMap({ topic: "helplines", title: "helplines", owner: "install", catalog: null });
+    await setMap(other, { status: "failed", error: `Try ${HELP_AT}` });
+    expect(await why(other)).toMatchObject({ fault: "ours" });
     // A page that was open before still has the button. It costs nothing and changes nothing.
     asked.length = 0;
     await db.delete(spending);

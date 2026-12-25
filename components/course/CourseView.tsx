@@ -20,6 +20,7 @@ import type { CourseMap, Unit } from "@/lib/roadmap/types";
 import type { ApiError, CourseDetail, SessionView } from "@/lib/types";
 import { whenText } from "@/lib/when";
 import { skippedKey } from "./picked";
+import { readPlan } from "./plan";
 import { api } from "./ui";
 import { HELP_AT, words as own, type Failure, type Plan } from "./words";
 
@@ -35,21 +36,13 @@ const settled = (s: SlideItem) => s.status === "ready" || s.status === "failed";
 /** While a plan or its slides are being made, and while the server can't be reached: this long after the last look comes the next. */
 const LOOK_AGAIN_MS = 2000;
 
-/** The course map, and why it couldn't be planned if it failed. No map: imported slides. Throws when it can't be reached. */
-async function readPlan(courseId: string): Promise<Plan> {
-  const map = await site.getMap(courseId);
-  if (map?.status !== "failed") return { map, why: null };
-  const why = await api<Failure | null>(`/api/maps/${courseId}/again`, { cache: "no-store" }).catch(() => null);
-  return { map, why: why ?? { fault: "ours", error: map.error ?? words.planFailed, topic: null } };
-}
-
 /** `plan`: what the server knows of it (./failed.ts, planAtFirst). null: it isn't known yet. */
 export function CourseView({ me, initial, progress, subject, catalog = null, fill, plan }: {
   me: Me | null; initial: CourseDetail; progress: CourseProgress; subject: Subject | null; catalog?: string | null; fill: string; plan: Plan | null;
 }) {
   const router = useRouter();
   const [detail, setDetail] = useState(initial);
-  /** undefined: not known yet. `why`: the map's own `error` is what they were told then, which wasn't always so (./failed.ts). */
+  /** undefined: not known yet. */
   const [{ map, why }, setPlan] = useState<Partial<Plan>>(plan ?? {});
   /** The server didn't answer. What the page has stays, and it looks again until it does. */
   const [lost, setLost] = useState(false);
@@ -314,7 +307,7 @@ function Roadmap({ map, titleOf, done, onStudy, onChanged, start }: {
 function UnitRow({ unit, index, map, now, titleOf, done, onStudy, onChanged, start }: {
   unit: Unit | null; index: number; map: CourseMap; now: number; titleOf: Map<string, string>; done: Set<string>; onStudy: (unit: number) => void; onChanged: () => void; start: Start;
 }) {
-  const [busy, setBusy] = useState<"idle" | "working" | { error: string; opensAt: number | null }>("idle");
+  const [busy, setBusy] = useState<"idle" | "working" | { error: string }>("idle");
   const delay = { animationDelay: `${index * 110}ms`, animationDuration: "800ms" };
   if (!unit) {
     // Planning: the shape of a unit, waiting for its words.
@@ -332,8 +325,8 @@ function UnitRow({ unit, index, map, now, titleOf, done, onStudy, onChanged, sta
   const locked = unit.status === "planned" && !canMake;
   const make = async () => {
     setBusy("working");
-    const r = await site.makeUnit(map.courseId, unit.n).catch(() => ({ ok: false as const, error: words.failed, opensAt: null }));
-    if (r.ok) { setBusy("idle"); onChanged(); } else setBusy({ error: r.error, opensAt: r.opensAt });
+    const r = await site.makeUnit(map.courseId, unit.n).catch(() => ({ ok: false as const, error: null }));
+    if (r.ok) { setBusy("idle"); onChanged(); } else setBusy({ error: r.error ?? words.failed });
   };
   const made = unit.slideIds.filter((id) => done.has(id)).length;
   return (
@@ -395,7 +388,7 @@ function UnitRow({ unit, index, map, now, titleOf, done, onStudy, onChanged, sta
             <button type="button" onClick={make} disabled={busy === "working"} className="corner-link cursor-pointer">{busy === "working" ? words.makingNow : words.tryAgain}</button>
           </>
         )}
-        {typeof busy === "object" && <span role="alert" className="text-byrne-red-ink">{busy.opensAt ? words.opens(whenText(busy.opensAt, now)) : busy.error}</span>}
+        {typeof busy === "object" && <span role="alert" className="text-byrne-red-ink">{busy.error}</span>}
       </div>
     </li>
   );

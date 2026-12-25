@@ -51,7 +51,8 @@ export const copy = {
     error: {
       topic: "Type what you'd like to learn, in up to 200 characters.",
       notTeachable: "We couldn't tell what to teach from that. Try a subject or a question, such as \"how volcanoes work\".",
-      planFailed: "The plan for this course didn't come together. Try again, perhaps with a few more words about what you'd like to learn.",
+      /** The plan we made didn't hold, twice. */
+      planFailed: "The plan for this course didn't come together. That was our mistake, and nothing is wrong with what you gave us.",
       // COPY: also what a course's page says when its plan or a unit couldn't be written.
       modelDown: "We can't write a course right now, because the service we write them with isn't working. Nothing is wrong with what you gave us, so try the same again later. The courses that are already made still open.",
       unitFailed: "This unit's slides couldn't be made. Try again.",
@@ -418,9 +419,8 @@ export const copy = {
     making: "Planning your course",
     closest: "The closest we have",
     alsoMake: (q: string) => `Or plan a new course on \u201c${q}\u201d`,
-    // COPY: for whatever went wrong, so it has to be true of all of it.
+    // COPY: for whatever went wrong when the server had no words for it, so it has to be true of all of it.
     failed: "We couldn't start this course just now. Nothing is wrong with your topic, so try it again later.",
-    notToday: (when: string) => `You can plan your next course ${when}.`,
     progress: (done: number, total: number) => `${done} of ${total} done`,
     more: "What is LearnEase?",
     yourCourses: "Your courses",

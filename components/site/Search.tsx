@@ -7,7 +7,6 @@ import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { SUBJECTS, type Subject } from "@/lib/catalog";
 import { copy } from "@/lib/copy";
 import type { SearchHit, SearchResult } from "@/lib/roadmap/types";
-import { whenText } from "@/lib/when";
 import { planMap, searchFor } from "./api";
 import { Star } from "./Marks";
 import { EntryArt } from "./EntryArt";
@@ -34,7 +33,7 @@ export function Search({ query: given, onQuery, className, size = "big" }: {
   const [failedFor, setFailedFor] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(-1);
-  const [plan, setPlan] = useState<{ state: "idle" | "working" | "failed" } | { state: "later"; opensAt: number }>({ state: "idle" });
+  const [plan, setPlan] = useState<{ state: "idle" | "working" } | { state: "refused"; error: string }>({ state: "idle" });
   const q = query.trim();
 
   // Look as they type, a moment after the last key.
@@ -66,9 +65,9 @@ export function Search({ query: given, onQuery, className, size = "big" }: {
     try {
       const r = await planMap(q);
       if (r.ok) router.push(`/courses/${r.body.courseId}`);
-      else setPlan(r.opensAt ? { state: "later", opensAt: r.opensAt } : { state: "failed" });
+      else setPlan({ state: "refused", error: r.error ?? words.failed });
     } catch {
-      setPlan({ state: "failed" });
+      setPlan({ state: "refused", error: words.failed });
     }
   };
 
@@ -85,6 +84,7 @@ export function Search({ query: given, onQuery, className, size = "big" }: {
   };
 
   const big = size === "big";
+  const refused = plan.state === "refused" && <p role="alert" className="mt-3 max-w-[36rem] text-[14px] leading-relaxed text-byrne-red-ink">{plan.error}</p>;
   return (
     <div ref={wrap} className={cx("relative", className)}>
       <div className={cx("search-box group/box relative flex items-center rounded-full bg-paper-raised text-navy shadow-[0_0_0_1px_rgb(21_24_58/0.14),0_24px_60px_rgb(21_24_58/0.16)] transition-shadow duration-300 focus-within:shadow-[0_0_0_4px_rgb(36_89_168/0.35),0_24px_60px_rgb(21_24_58/0.18)]",
@@ -115,8 +115,7 @@ export function Search({ query: given, onQuery, className, size = "big" }: {
                 <Star size={15} className={cx("shrink-0", plan.state === "working" && "animate-spin [animation-duration:2s]")} />
                 <span className="line-clamp-2 [overflow-wrap:anywhere]">{plan.state === "working" ? words.making : words.make(q)}</span>
               </button>
-              {plan.state === "failed" && <p role="alert" className="mt-3 text-[14px] text-byrne-red-ink">{words.failed}</p>}
-              {plan.state === "later" && <p role="alert" className="mt-3 text-[14px] text-byrne-blue">{words.notToday(whenText(plan.opensAt))}</p>}
+              {refused}
             </div>
           )}
           {hits.length > 0 && (
@@ -128,9 +127,12 @@ export function Search({ query: given, onQuery, className, size = "big" }: {
             </>
           )}
           {close && (
-            <button type="button" onClick={make} disabled={plan.state === "working"} className="mt-1 mb-1 ml-4 cursor-pointer py-2 text-[14px] text-navy-soft hover:text-byrne-blue">
-              {plan.state === "working" ? words.making : words.alsoMake(q)}
-            </button>
+            <div className="px-4 pt-1 pb-2">
+              <button type="button" onClick={make} disabled={plan.state === "working"} className="cursor-pointer py-2 text-[14px] text-navy-soft hover:text-byrne-blue">
+                {plan.state === "working" ? words.making : words.alsoMake(q)}
+              </button>
+              {refused}
+            </div>
           )}
         </div>
       )}

@@ -11,7 +11,7 @@ import { viewMap } from "@/lib/roadmap/store";
 import type { CourseMap } from "@/lib/roadmap/types";
 import type { SlideStatus } from "@/lib/types";
 import { whyFailed } from "./failed";
-import { words, type Failure } from "./words";
+import { failedLine, words, type Failure } from "./words";
 
 export interface CourseNow {
   /** null: made from their own slides, without a course map. */
@@ -50,8 +50,7 @@ function mapLine(map: CourseMap, { why, slides, progress }: CourseNow, now: numb
   const { card } = words;
   const later = (text: string): Line => ({ text, studied: false }), say = (text: string): Line => ({ text, studied: true });
   if (map.status === "planning") return later(card.planning);
-  if (map.status === "failed" && why?.fault === "danger") return later(card.danger);
-  if (map.status === "failed") return later(why?.fault !== "topic" ? card.failed : why.topic === null ? card.failedOwn : card.failedTopic);
+  if (map.status === "failed") return later(failedLine(why));
 
   const read = new Set(slides.filter((s) => s.status === "ready").map((s) => s.id));
   const done = new Set(progress.done), opened = new Set([...progress.done, ...progress.started]);

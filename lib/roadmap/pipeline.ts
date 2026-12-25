@@ -22,7 +22,7 @@ import { courseLearning } from "../prefs";
 import { readDocumentBrief, unitArticles } from "./document";
 import { mapRun, unitRun } from "./flow";
 import { findMaterial } from "./material";
-import { MapError, makePlan, readBrief } from "./plan";
+import { inDanger, MapError, makePlan, readBrief } from "./plan";
 import { storage } from "../storage";
 import { makeUnitSlides, unitDir } from "./slides";
 import { documentOf } from "./source";
@@ -166,6 +166,8 @@ async function planStage(courseId: string, map: NonNullable<Awaited<ReturnType<t
     return false;
   }
   const brief = map.brief;
+  // Marked, and then the server stopped before the plan was ended.
+  if (brief.danger) throw inDanger(brief.language);
   if (!map.material) {
     await setMap(courseId, { progress: { done: 0.25, note: copy.maps.notes.reading(brief.title) } });
     await setMap(courseId, { material: await findMaterial(brief.searches, brief.language) });
