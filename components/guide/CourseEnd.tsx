@@ -54,11 +54,11 @@ export function CourseEnd({ sessionId, courseId, nodeId, end, isSent, onOpen, on
     if (!(await onUnit(n))) setOpening("failed");
   };
   return (
-    <div data-course-end className="grid gap-1.5">
+    <div data-course-end className="grid grid-cols-1 gap-1.5">
       {open.length === 0 ? unit === null && <p>{w.finished(slides, slides)}</p> : (
         <div data-open-slides>
           <p>{w.finished(slides - open.length, slides)}</p>
-          <ul className="mt-0.5 grid justify-items-start gap-0.5 pl-3 text-[0.92em]">
+          <ul className="mt-0.5 grid grid-cols-1 justify-items-start gap-0.5 pl-3 text-[0.92em]">
             {named.map((n) => <li key={n.id} className="max-w-full"><button type="button" onClick={() => onOpen(n.id)} className={`${link} block max-w-full cursor-pointer truncate`}>{n.title}</button></li>)}
             {named.length < open.length && <li><button type="button" onClick={() => setShowsAll(true)} className="cursor-pointer text-ink-dim hover:text-ink">{w.more(open.length - named.length)}</button></li>}
           </ul>
