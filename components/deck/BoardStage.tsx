@@ -23,6 +23,7 @@ import type { Board, BoardEvent, BoardLayout } from "@/lib/board/types";
 import type { StyleTokens, TreeNode } from "@/lib/types";
 import type { VoiceId } from "@/lib/voices";
 import { isPressed, isTyping } from "./keys";
+import { onlyOnce } from "./once";
 import { IconButton } from "./ui";
 
 /**
@@ -244,7 +245,7 @@ function Board({ live, open, node, tokens, rects, onRects, note }: {
         <BoardView board={board} things={things} layout={layout} speaking={at} pointing={at} early={early} arriving={making}
           slide={node && <SlideFrame html={node.html} source={node.kind === "trunk" ? "upload" : "generated"} tokens={tokens} title={node.title} interactive={false} />}
           onEvent={onEvent} onRects={onRects} onPen={pen.set} widgets={store.widgets}
-          onReturn={() => store.close()}
+          onReturn={() => { onlyOnce(); store.close(); }}
           onLayout={(l: BoardLayout) => store.setLayout(l)}
           onTouch={(id) => store.touched(id)} />
       </div>

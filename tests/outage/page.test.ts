@@ -508,6 +508,25 @@ it("on a board, that they've asked all they may isn't a failure, and goes with t
   expect([board.getState().notice, board.getState().asked]).toEqual([null, "Why?"]);
 });
 
+it.each([["at the day's limit", () => Response.json({ error: "You've asked as much today as one person can." }, { status: 429 })],
+  ["while he can't think", () => sse([{ type: "accepted", turn: 2 }, { type: "error", message: "Something went wrong on the board.", away: "refused" }, { type: "done", turn: 2 }])],
+])("on a board, somebody who finishes a widget %s has asked for nothing and hears nothing of it", async (_, answer) => {
+  const lab = { type: "item", item: { type: "widget", id: "w1", place: { where: "next", of: null, col: null, row: null, w: 6, h: 8 }, widget: { kind: "lab", title: "Tank", data: {} }, turn: 1, seq: 1 } };
+  let turns = 0;
+  const board = boardOn((nth) => { turns++; return nth === 1 ? answer() : nth ? sse([{ type: "accepted", turn: 3 }, { type: "error", message: "x", away: "refused" }]) : sse([{ type: "accepted", turn: 1 }, lab, { type: "done", turn: 1 }]); });
+  await wait();
+  board.event({ type: "widget", id: "w1", state: "ready", error: null });
+  board.widgets.event("w1", { type: "mark", mark: "full", note: "The tank is full." });
+  await wait(3_000);
+  expect([turns, board.getState().notice, board.getState().writing]).toEqual([2, null, false]);
+  // What he has said about something they did ask for stays, whatever they do in the widget meanwhile.
+  board.send({ source: "typed", text: "Why?" });
+  await wait();
+  board.widgets.event("w1", { type: "mark", mark: "empty", note: "The tank is empty." });
+  await wait(12_000);
+  expect([turns, board.getState().notice]).toEqual([4, { text: copy.away.board, failed: false }]);
+});
+
 it("on a board, a turn that broke off is told in plain words, never in the browser's", async () => {
   model = "working";
   const board = boardOn(() => { throw new TypeError("Failed to fetch"); });

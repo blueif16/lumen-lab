@@ -533,8 +533,10 @@ export function createBoardStore(boardId: string, deps: BoardStoreDeps): BoardSt
   async function turn(input: BoardTurn["input"], by: string[] = []) {
     const mine = ++latest;
     let isWaitedFor = true;
+    /** They asked for it. What a mark calls for they never did, so when that comes to nothing he says nothing about it. */
+    const isAsked = !by.length;
     /** In place of an answer, unless they've asked for something else since. */
-    const instead = (notice: Notice) => { if (mine === latest) say(notice); };
+    const instead = (notice: Notice) => { if (isAsked && mine === latest) say(notice); };
     let failure: Promise<void> | null = null;
     const failed = (message: string) => { failure = boardNotice(message).then(instead); };
     // As on a slide: if he can't think at all he says so by now, not when the last try has run out. What still comes is shown.
@@ -545,8 +547,11 @@ export function createBoardStore(boardId: string, deps: BoardStoreDeps): BoardSt
     if (timer !== null) cancel(timer);
     timer = null;
     running++;
-    waiting();
-    set({ writing: true, notice: null });
+    if (isAsked) {
+      waiting();
+      set({ notice: null });
+    }
+    set({ writing: true });
     let n: number | null = null;
     deps.onTiming?.(`sent ${input.source}`, null);
     try {
