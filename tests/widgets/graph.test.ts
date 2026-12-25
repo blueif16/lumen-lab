@@ -62,6 +62,15 @@ describe("formulas", () => {
   });
 });
 
+describe("a formula in pieces, as maths", () => {
+  const tex = (f: string) => M.toTex(M.parse(f));
+  it("says where each piece holds", () => {
+    expect(tex("if(x<0, -1, if(x<2, x^2, 5))")).toBe(String.raw`\begin{cases}-1&x< 0\\x^{2}&0 \le x< 2\\5&x \ge 2\end{cases}`);
+    expect(tex("if(x>=3, 1, 0)")).toBe(String.raw`\begin{cases}1&x\ge 3\\0&x < 3\end{cases}`);
+  });
+  it("claims nothing it can't say in one line", () => expect(tex("if(x>5, 1, if(x<0, 2, 3))")).toBe(String.raw`\begin{cases}1&x> 5\\2&x< 0\\3\end{cases}`));
+});
+
 describe("what is on a curve", () => {
   it("zeros, also where it only touches", () => {
     expect(M.zeros((x) => x * x - 4, -5, 5)).toEqual([-2, 2]);

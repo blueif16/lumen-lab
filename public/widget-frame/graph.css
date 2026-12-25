@@ -155,7 +155,7 @@ main.graph.side:not(.over) .table { max-width: none; margin-top: 0.8rem; }
 .sliders { grid-area: sliders; margin-top: 0.4rem; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--least, 10rem)), 1fr)); gap: 0.25rem 1.6rem; }
 .graph.side .sliders { grid-template-columns: minmax(0, 1fr); gap: 0.5rem; margin-top: 0.8rem; }
 .graph.side .slider:has(.name) { grid-template-columns: minmax(0, 1fr) auto; row-gap: 0; }
-.graph.side .slider:has(.name) input { grid-column: 1 / -1; grid-row: 2; height: 1.5rem; margin-top: -0.15rem; }
+.graph.side .slider:has(.name) input { grid-column: 1 / -1; grid-row: 2; height: 1.5rem; margin-top: 0.08rem; }
 .graph.side .slider:has(.name) .who { max-width: none; }
 .slider { display: grid; grid-template-columns: auto minmax(4rem, 1fr) auto; align-items: center; gap: 0.65rem; min-height: 1.9rem; margin: 0 -0.4rem; padding: 0 0.4rem; border-radius: 0.4rem; transition: background var(--travel); }
 .slider .who { display: flex; align-items: baseline; gap: 0.45rem; min-width: 0; max-width: 9.5rem; font-size: 0.92rem; line-height: 1.15; }

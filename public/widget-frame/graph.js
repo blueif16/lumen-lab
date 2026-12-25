@@ -444,10 +444,21 @@
           else if (t[1] === "log" || t[1] === "log2") s = `\\log_{${t[1] === "log" ? 10 : 2}}${inside}`;
           else if (/^a(sin|cos|tan)$/.test(t[1])) s = `\\arc${t[1].slice(1)}${inside}`;
           else if (t[1] === "if") {
+            // Every row says where it holds, as in a book: "x < 0", then "0 ≤ x < 2", and the last "x ≥ 2".
             const rows = [];
             let rest = t;
-            while (rest[0] === "call" && rest[1] === "if") { rows.push(`${go(rest[2][1])}&${go(rest[2][0])}`); rest = rest[2][2]; }
-            s = `\\begin{cases}${[...rows, go(rest)].join("\\\\")}\\end{cases}`;
+            let had = null; // the row before, when it is a plain "x < 2" or "x > 2"
+            const plainRel = (c) => (c[0] === "rel" && /^[<>]=?$/.test(c[1]) && c[2][0] === "var" && c[2][1] === "x" ? c : null);
+            const FLIP = { "<": "\\le", "<=": "<", ">": "\\ge", ">=": ">" };
+            const NOT = { "<": "\\ge", "<=": ">", ">": "\\le", ">=": "<" };
+            while (rest[0] === "call" && rest[1] === "if") {
+              const c = plainRel(rest[2][0]);
+              rows.push(`${go(rest[2][1])}&${c && had && c[1][0] === had[1][0] ? `${go(had[3])} ${FLIP[had[1]]} ${go(c)}` : go(rest[2][0])}`);
+              had = rows.length === 1 || had ? c && (!had || c[1][0] === had[1][0]) ? c : null : null;
+              rest = rest[2][2];
+            }
+            rows.push(`${go(rest)}${had ? `&x ${NOT[had[1]]} ${go(had[3])}` : ""}`);
+            s = `\\begin{cases}${rows.join("\\\\")}\\end{cases}`;
           } else s = `${NAMED[t[1]] ? `\\${t[1]}` : `\\operatorname{${t[1]}}`}${wrap(args.join(",\\,"))}`;
           break;
         }
@@ -1164,6 +1175,15 @@
         e.same = same;
         e.el.className = `word ${className}`;
         tex(e.el, /^(name|note)/.test(className) ? hyphened(text, Math.min((/narrow/.test(className) ? 7 : 15) * rem, wideWords) - 0.5 * rem, 0.86 * rem, 600) : text);
+        e.el.style.width = "";
+        if (/^(name|note)/.test(className) && e.el.offsetHeight > 1.6 * rem) {
+          // Words over several lines are only as wide as their longest line: the empty rest would cover points and curves.
+          const all = document.createRange();
+          all.selectNodeContents(e.el);
+          const spare = e.el.clientWidth - all.getBoundingClientRect().width;
+          const pad = parseFloat(getComputedStyle(e.el).paddingLeft) * 2;
+          if (spare > pad + 4) e.el.style.width = `${Math.ceil(e.el.offsetWidth - spare + pad) + 1}px`;
+        }
         e.w = e.el.offsetWidth;
         e.h = e.el.offsetHeight;
       }
@@ -1993,6 +2013,9 @@
     let dot = null; // the place being read: {key, x, y?}
     let probe = null; // a point tried in a region
     let taken = []; // boxes with words in them already
+    let stands = []; // where a point stands, [x, y, how bad it is to cover it]: his points weigh more than the small dots on a curve
+    /** What it costs to lay a word there over points that they then can't see. */
+    const hidden = (b) => stands.reduce((sum, [x, y, bad]) => sum + (x > b[0] - 0.15 * rem && x < b[2] + 0.15 * rem && y > b[1] - 0.15 * rem && y < b[3] + 0.15 * rem ? bad : 0), 0);
     let bodies = []; // the bars of a histogram: words lie better beside them than on them
     let held = null; // the handle in their hand
     let binAt = -1;
@@ -2009,6 +2032,7 @@
       if (b[1] < Y(0) && b[3] > Y(0)) c += rem * 3;
       for (const t of taken) c += across(b, t) * 40;
       for (const t of bodies) c += across(b, t) * 4;
+      c += hidden(b);
       if (overCurves) for (const curve of [...shownCurves, ...rulers]) {
         if (!curve.heights) continue;
         for (let px = b[0]; px <= b[2]; px += 4) {
@@ -2225,14 +2249,21 @@
       if (shade.label) words2 = `${shade.label} ${words2.replace(`${WORDS.area} `, "")}`;
       if (!pts.length) return;
       // The number goes into the area where it is highest, or beside it when it is too low to hold a word.
+      const e = label("area", "sum", words2);
       let bestAt = null;
       for (const k of [0.5, 0.4, 0.6, 0.3, 0.7, 0.2, 0.8]) {
         const x = a + (b - a) * k;
         const [p, q] = [clamp(Y(f.f(x)), box.t, box.t + box.h), clamp(Y(under(x)), box.t, box.t + box.h)];
         const tall = Math.abs(p - q);
-        if (finite(tall) && (!bestAt || tall > bestAt.tall * 1.25)) bestAt = { tall, x, y: (p + q) / 2 };
+        if (!finite(tall)) continue;
+        const cx = clamp(X(x), box.l + e.w / 2 + 2, box.l + box.w - e.w / 2 - 2);
+        // Lower down or higher up in the same place, where it covers no point.
+        for (const up of tall > e.h * 1.3 ? [0, -0.25, 0.25] : [0]) {
+          const y = (p + q) / 2 + up * Math.max(0, tall - e.h * 1.3);
+          const good = tall - Math.abs(up) * 4 - (hidden([cx - e.w / 2, y - e.h / 2, cx + e.w / 2, y + e.h / 2]) ? tall * 0.6 : 0);
+          if (!bestAt || good > bestAt.good * 1.25 || (bestAt.good <= 0 && good > bestAt.good)) bestAt = { tall, good, x, y };
+        }
       }
-      const e = label("area", "sum", words2);
       if (bestAt && bestAt.tall > e.h * 1.3 && Math.abs(X(b) - X(a)) > e.w * 0.9) {
         const cx = clamp(X(bestAt.x), box.l + e.w / 2 + 2, box.l + box.w - e.w / 2 - 2);
         moveTo(e, cx, bestAt.y);
@@ -2433,8 +2464,6 @@
     }
 
     function drawFindings() {
-      const now = `${sig}${phase}${shownCurves.length}`;
-      if (now !== foundFor) { foundFor = now; found = matching && phase !== "done" ? [] : findings(); }
       const crowd = (c) => found.filter((f) => f.curve === c).length > 18;
       pins = pins.map((p) => {
         // A place that was tapped goes along when the curve moves.
@@ -2728,6 +2757,7 @@
       grips.clear();
       taken = [];
       bodies = [];
+      stands = [];
       rulers = [];
       headline();
       if (isBars) drawBars();
@@ -2739,6 +2769,11 @@
         for (const c of shownCurves) if (c.sig !== sig) { look(c); c.sig = sig; }
         if (matching && phase === "do") { off = distance(); offAtFirst ??= off; panel(); }
         if (drawn.some(finite)) rulers.push({ heights: Array.from({ length: Math.floor(box.w / 4) + 2 }, (_, i) => { const k = Math.round(((unX(box.l + i * 4) - stretch[0]) / (stretch[1] - stretch[0])) * COLUMNS); return drawn[k] === undefined ? NaN : Y(drawn[k]); }) });
+        const now = `${sig}${phase}${shownCurves.length}`;
+        if (now !== foundFor) { foundFor = now; found = matching && phase !== "done" ? [] : findings(); }
+        for (const f of found) stands.push([X(f.x), Y(f.y), 600]);
+        for (const p of marks) { const at2 = [X(p.x.get()), Y(p.y.get())]; if (at2.every(finite)) stands.push([...at2, 8000]); }
+        for (const s of dots) if (!s.line && !(s === target && phase === "do") && s.points.length <= 60) for (const q of s.points) stands.push([X(q[0]), Y(q[1]), 3000]);
         drawGround();
         if (regions.length) drawRegions();
         if (bins) drawBins();
