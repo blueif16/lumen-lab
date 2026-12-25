@@ -11,7 +11,6 @@ import type { Browser, Frame } from "playwright";
 import { CANVAS } from "../types";
 import { timePart } from "../timing";
 import { fetchPublic, openStage, within, type Stage } from "./browser";
-import { decodeText } from "./encoding";
 import { shimTag, type Drive, type ShimConfig } from "./shim";
 
 export type Method = "whole" | "live" | "live-full" | "snapshot";
@@ -28,9 +27,7 @@ const stage = (browser: Browser, html: string) => openStage(browser, FRAME_HEAD 
 
 /* ---------- the source text ---------- */
 
-/** Bytes to text, by the encoding its server named (`said`) or the page's own. */
-export const decodeHtml = (data: Buffer, said?: string): string =>
-  decodeText(data, said ?? /<meta[^>]+charset\s*=\s*["']?\s*([\w-]+)/i.exec(data.toString("latin1", 0, 4096))?.[1]);
+export { decodeHtml } from "./encoding";
 
 type El = DefaultTreeAdapterTypes.Element;
 interface SourceElement {

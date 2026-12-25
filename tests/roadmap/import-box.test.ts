@@ -1,5 +1,5 @@
 // The import box, the part before anything is sent: which files are slides, which are something to read, what is left out, and
-// that a name goes along only when they typed one. How it looks and works in a browser: tests/ui/import.drive.ts.
+// that a name goes along only when they typed one. How it looks and works in a browser: tests/roadmap/import.drive.ts.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ACCEPT, pick } from "../../components/course/picked";
 import { sendDocument } from "../../lib/client/uploads";

@@ -2,6 +2,7 @@
 // are, as many as there are. A document, which is anything else we read, becomes a course of its own whose slides are written
 // from it (POST /api/maps/document). Browser only.
 import { isArticle } from "@/lib/ingest/article";
+import { decodeHtml } from "@/lib/ingest/encoding";
 import { isMaterialFile, MATERIAL_BYTES, MATERIAL_FILES } from "@/lib/roadmap/source";
 
 const SLIDES = /\.(pptx|html?)$/i;
@@ -28,7 +29,7 @@ export async function pick(list: File[]): Promise<Picked> {
   const left = names(sorted.filter((f) => !isOurs(f)));
   // An article saved from the web is something to read. As a slide it would be a picture of its menu.
   const toRead = new Set<File>();
-  await Promise.all(good.filter((f) => /\.html?$/i.test(f.name) && f.size <= MATERIAL_BYTES).map(async (f) => { if (isArticle(await f.text().catch(() => ""))) toRead.add(f); }));
+  await Promise.all(good.filter((f) => /\.html?$/i.test(f.name) && f.size <= MATERIAL_BYTES).map(async (f) => { if (isArticle(await f.arrayBuffer().then((b) => decodeHtml(new Uint8Array(b)), () => ""))) toRead.add(f); }));
   // Pages chosen together with slides belong to them, also the one that has much text on it.
   const withSlides = good.some((f) => SLIDES.test(f.name) && !toRead.has(f));
   const document = good.find((f) => !SLIDES.test(f.name) || (!withSlides && toRead.has(f))) ?? null;

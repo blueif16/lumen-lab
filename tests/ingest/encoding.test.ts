@@ -1,8 +1,8 @@
 // A text file from an older computer: which country's letters it is in shows only in its words. Each text here is turned into
 // the bytes such a file has, by asking the platform's decoder which bytes make which letter.
 import { describe, expect, it } from "vitest";
-import { decodeText } from "../../lib/ingest/encoding";
-import { decodeHtml } from "../../lib/ingest/html";
+import { pick } from "../../components/course/picked";
+import { decodeHtml, decodeText } from "../../lib/ingest/encoding";
 import { readMaterial } from "../../lib/ingest/material-file";
 
 const tables = new Map<string, Map<string, number[]>>();
@@ -47,7 +47,13 @@ describe("a text file that isn't UTF-8", () => {
   it("becomes a course's text, and a saved page that doesn't name its letters does too", async () => {
     const [encoding, text] = TEXTS[0];
     expect((await readMaterial(written(text.repeat(4), encoding), "光合成.txt")).doc.blocks.map((b) => b.text).join("")).toBe(text.repeat(4));
-    expect(decodeHtml(Buffer.from(written(`<p>${text}</p>`, encoding)))).toBe(`<p>${text}</p>`);
+    expect(decodeHtml(written(`<p>${text}</p>`, encoding))).toBe(`<p>${text}</p>`);
+  });
+
+  it("is something to read for the import box too, and no slide, when it is a short article saved from the web", async () => {
+    const [encoding, text] = TEXTS[1];
+    const page = `<!doctype html><meta charset="${encoding}"><article>${`<p>${text.repeat(3)}</p>`.repeat(11)}</article>`;
+    expect((await pick([new File([written(page, encoding)], "潮汐.html")])).document?.name).toBe("潮汐.html");
   });
 });
 

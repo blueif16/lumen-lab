@@ -1,6 +1,7 @@
-// Bytes → text. Nearly everything is UTF-8 today, but a text file from an older computer is in the letters of its own
-// country, and nothing in it says which: read by the wrong ones, a Japanese text comes out as Chinese nonsense that looks like
-// a text to everybody but its reader. So the text is read by each of them, and the one it makes ordinary words in is it.
+// Bytes → text, on the server and in the import box. Nearly everything is UTF-8 today, but a text file from an older computer
+// is in the letters of its own country, and nothing in it says which: read by the wrong ones, a Japanese text comes out as
+// Chinese nonsense that looks like a text to everybody but its reader. So the text is read by each of them, and the one it
+// makes ordinary words in is it.
 
 /**
  * The letters people write most in a language, and how much of what isn't ASCII they make up in an ordinary text. Languages
@@ -56,3 +57,7 @@ export function decodeText(data: Uint8Array, said?: string): string {
   }
   return new TextDecoder(best.encoding).decode(data);
 }
+
+/** A web page's bytes, by the encoding its server named (`said`) or the page's own. */
+export const decodeHtml = (data: Uint8Array, said?: string): string =>
+  decodeText(data, said ?? /<meta[^>]+charset\s*=\s*["']?\s*([\w-]+)/i.exec(new TextDecoder("latin1").decode(data.subarray(0, 4096)))?.[1]);
