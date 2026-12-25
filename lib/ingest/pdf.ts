@@ -52,6 +52,8 @@ const MATH = /^(cm(mi|sy|ex|bsy|mib)|msam|msbm|eu[fsr]m|rsfs|symbol|mt(mi|sy|ex)
 /** TeX's italic letters for formulas, where some PDFs don't say which character a few of its codes stand for. */
 const TEX_ITALIC = /^cm(mi|bmi|mib)/i;
 const fromTex = (s: string) => s.replace(/[\u000b-\u001f`]/g, (c) => (c === "`" ? "ℓ" : "αβγδϵζηθικλμνξπρστυφχ"[c.charCodeAt(0) - 0x0b]));
+/** TeX's font of signs has no digits: a "6" in it is the stroke through ≠. */
+const TEX_SIGNS = /^(cmb?sy|mtsy|[tp]xsy)/i;
 const TALL = /^(cmex|mtex|euex|[tp]xex)|(size[1-4]|siz\w*sym)/i;
 
 /* ---------- running headers, footers and page numbers ---------- */
@@ -92,6 +94,8 @@ interface Para { lines: Line[]; text: string; size: number; bold: boolean; page:
 
 /** A bullet of any shape, or "1." or "(a)". */
 const LIST_ITEM = /^([^\p{L}\p{N}\s"'(“‘\[]|\(?\d{1,2}[.)]|\(?[a-z][.)])\s/u;
+/** No bullet: a formula whose line begins with a large sign. */
+const OPERATOR_FIRST = /^[∑∏∐∫∮⋃⋂√]/u;
 const median = (xs: number[]) => (xs.length ? [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)] : 0);
 
 /** The size most of the characters have. */
@@ -140,7 +144,7 @@ export function toParagraphs(lines: Line[]): Para[] {
     const carriesOn = p && l.size <= body * 1.08 && l.page === p.pageEnd + 1 && sameLook && !ENDS_SENTENCE.test(p.text);
     // Or from the foot of one column to the top of the next.
     const nextColumn = p && l.size <= body * 1.08 && l.page === p.pageEnd && sameLook && l.y > p.bottom + 4 * l.size && l.x > p.lines.at(-1)!.x + 6 * l.size && !ENDS_SENTENCE.test(p.text);
-    const goesOn = p && sameLook && !l.table && !l.drawing && !p.lines.at(-1)!.table && !LIST_ITEM.test(l.text) && (carriesOn || nextColumn || (l.page === p.pageEnd && gap > 0 && gap <= limit(l.size)));
+    const goesOn = p && sameLook && !l.table && !l.drawing && !p.lines.at(-1)!.table && !(LIST_ITEM.test(l.text) && !OPERATOR_FIRST.test(l.text)) && (carriesOn || nextColumn || (l.page === p.pageEnd && gap > 0 && gap <= limit(l.size)));
     if (p && goesOn) {
       p.lines.push(l);
       p.text = join(p.text, l.text);
@@ -286,12 +290,12 @@ export async function readPdf(data: Uint8Array, limits = PDF_LIMITS): Promise<Pd
       const shapes = drawn && shapesOf(drawn, OPS, { width: w, height: h }, turned);
       if (shapes) drawings.set(n, shapes.drawings);
       const boundsOf = ({ x, y, width, height }: Found["bounds"]) => { const b = boxOf(turned, [x, y, x + width, y + height]); return { x: b.x, y: b.y, width: b.end - b.x, height: b.top - b.y }; };
-      const fonts = new Map<string, { bold: boolean; math: boolean; tall: boolean; tex: boolean }>();
+      const fonts = new Map<string, { bold: boolean; math: boolean; tall: boolean; tex: boolean; signs: boolean }>();
       const fontOf = (font: string) => {
         if (!fonts.has(font)) {
           const face = page.commonObjs.has(font) ? (page.commonObjs.get(font) as { name?: string; bold?: boolean; black?: boolean }) : null;
           const name = (face?.name ?? "").replace(/^[A-Z]{6}\+/, "");
-          fonts.set(font, { bold: !!face && (!!face.bold || !!face.black || BOLD.test(name)), math: MATH.test(name), tall: TALL.test(name), tex: TEX_ITALIC.test(name) });
+          fonts.set(font, { bold: !!face && (!!face.bold || !!face.black || BOLD.test(name)), math: MATH.test(name), tall: TALL.test(name), tex: TEX_ITALIC.test(name), signs: TEX_SIGNS.test(name) });
         }
         return fonts.get(font)!;
       };
@@ -299,8 +303,8 @@ export async function readPdf(data: Uint8Array, limits = PDF_LIMITS): Promise<Pd
       const pieces: Piece[] = texts.flatMap((it) => {
         const t = times(matrix, it.transform as Matrix);
         if (Math.abs(t[1]) + Math.abs(t[2]) >= 0.1 * Math.abs(t[0])) return [];
-        const { tex, ...font } = fontOf(it.fontName);
-        return [{ str: tex ? fromTex(it.str) : it.str, x: t[4], y: t[5], width: it.width, eol: it.hasEOL, size: Math.hypot(t[2], t[3]) || it.height, ...font }];
+        const { tex, signs, ...font } = fontOf(it.fontName);
+        return [{ str: tex ? fromTex(it.str) : signs ? it.str.replaceAll("6", "\u0338") : it.str, x: t[4], y: t[5], width: it.width, eol: it.hasEOL, size: Math.hypot(t[2], t[3]) || it.height, ...font }];
       });
       const formulas: Formulas = { stacked: 0, scraps: 0, apart: 0 };
       const own = toLines(right ? mirrored(pieces, w) : pieces, n, h, formulas, shapes ?? {});

@@ -17,7 +17,7 @@ const level = (p: Piece, h: Piece) => Math.abs(p.y - h.y) <= 0.12 * h.size;
 /** Within the height of a line: a raised or lowered part of it stands there. */
 const near = (p: Piece, h: Piece) => Math.abs(p.y - h.y) <= 0.8 * h.size;
 /** What is lowered hangs no deeper than this. The next cell of a table row, set halfway between two lines, does. */
-const DEEPEST = 0.4;
+export const DEEPEST = 0.4;
 const tooDeep = (p: Piece, h: Piece) => h.y - p.y > DEEPEST * h.size;
 /** `p` begins where `h` ends, give or take so much of the text's size. */
 const follows = (p: Piece, h: Piece, by: number) => near(p, h) && Math.abs(p.x - end(h)) <= by * h.size;
@@ -54,7 +54,7 @@ export function lateInPlace(pieces: Piece[], bars: Box[]): Piece[] {
     return i >= 0 ? behind(i).at : find((h) => on(h) && h.x - to > -0.1 * h.size && h.x - to < 0.5 * h.size && !taken(x, h.x - 0.1 * h.size, h));
   };
   /** Before the letter it belongs to, where a line begins with it: the number of a footnote or an isotope. */
-  const ahead = (p: Piece) => find((h) => small(p, h) && !level(p, h) && near(p, h) && h.x - end(p) > -0.1 * h.size && h.x - end(p) < 0.35 * h.size
+  const ahead = (p: Piece) => find((h) => small(p, h) && !level(p, h) && near(p, h) && !tooDeep(p, h) && h.x - end(p) > -0.1 * h.size && h.x - end(p) < 0.35 * h.size
     && !out.some((n) => hasText(n) && near(n, h) && n.x < p.x && end(n) > p.x - 0.5 * h.size && Math.abs(end(n) - end(p)) > 0.1 * h.size));
 
   /** The last piece with text in it, whether it went back, the plain text it hangs on then, and the blanks since. */

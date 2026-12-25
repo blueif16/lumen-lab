@@ -5,13 +5,16 @@
 //   grids     the borders of a table: straight lines alone, that make at least two columns and two rows. They say which
 //             cell a word is in where its position alone doesn't, as when the cells of a row are centred.
 //   bars      short level lines: with something above and something below, that is a fraction.
-//   roots     what lies under the bar of a root sign that is drawn with lines.
+//   roots     what lies under the bar of a root sign that is drawn with lines, or as one shape: KaTeX has a root whose bar goes
+//             on far beyond the page, and cuts it off where the root ends.
 
 export interface Box { x: number; y: number; end: number; top: number }
+/** What stands under a root, and where its sign begins. */
+export interface Root extends Box { from: number }
 
 interface Operators { fnArray: number[]; argsArray: unknown[] }
 export type Matrix = [number, number, number, number, number, number];
-type Ops = Record<"save" | "restore" | "transform" | "paintFormXObjectBegin" | "paintFormXObjectEnd" | "constructPath" | "endPath", number>;
+type Ops = Record<"save" | "restore" | "transform" | "paintFormXObjectBegin" | "paintFormXObjectEnd" | "constructPath" | "endPath" | "clip" | "eoClip" | "paintSolidColorImageMask", number>;
 
 export const times = (m: Matrix, n: Matrix): Matrix => [
   m[0] * n[0] + m[2] * n[1], m[1] * n[0] + m[3] * n[1], m[0] * n[2] + m[2] * n[3], m[1] * n[2] + m[3] * n[3],
@@ -38,6 +41,22 @@ function isShaped(path: ArrayLike<number>): boolean {
     i += 3;
   }
   return false;
+}
+
+const common = (a: Box, b: Box): Box => ({ x: Math.max(a.x, b.x), y: Math.max(a.y, b.y), end: Math.min(a.end, b.end), top: Math.min(a.top, b.top) });
+
+/** What lies under a root drawn as one shape: everything of it that goes on beyond `cut` runs along its top. null for any other shape, such as a long arrow. */
+function rootOf(path: ArrayLike<number>, m: Matrix, whole: Box, cut: Box): Root | null {
+  const high = whole.top - whole.y;
+  if (whole.end < cut.end + 1_000 || high < 8) return null;
+  const at: { x: number; y: number }[] = [];
+  for (let i = 0; i < path.length;) {
+    const n = path[i] === 4 ? 0 : path[i] === 2 ? 6 : path[i] === 3 ? 4 : 2;
+    if (n) { const p = boxOf(m, [path[i + n - 1], path[i + n], path[i + n - 1], path[i + n]]); at.push({ x: p.x, y: p.y }); }
+    i += n + 1;
+  }
+  const top = at.filter((p) => p.y > whole.top - 0.15 * high);
+  return top.length && at.every((p) => p.x < cut.end || top.includes(p)) ? { ...common(whole, cut), y: Math.max(whole.y, cut.y) - 2, x: Math.min(...top.map((p) => p.x)), from: whole.x } : null;
 }
 
 /** How close two shapes lie to belong to one drawing, in points. */
@@ -92,23 +111,37 @@ function gridOf(g: Box & { of: Shape[] }): Grid | null {
 }
 
 /** The drawings and the tables' borders on a page, in PDF units from its bottom left. `from`: how the page is turned (./upright.ts). */
-export function shapesOf(list: Operators, ops: Ops, page: { width: number; height: number }, from: Matrix = [1, 0, 0, 1, 0, 0]): { drawings: Box[]; grids: Grid[]; bars: Box[]; roots: Box[] } {
+export function shapesOf(list: Operators, ops: Ops, page: { width: number; height: number }, from: Matrix = [1, 0, 0, 1, 0, 0]): { drawings: Box[]; grids: Grid[]; bars: Box[]; roots: Root[] } {
   let now = from;
-  const kept: Matrix[] = [];
+  /** Outside of this nothing is seen. */
+  let cut: Box = { x: 0, y: 0, end: page.width, top: page.height };
+  const kept: { now: Matrix; cut: Box }[] = [];
   const shapes: Shape[] = [];
+  const whole: Root[] = [];
+  const add = (drawn: Box, shaped: boolean) => {
+    const box = common(drawn, cut);
+    // A background, and what isn't seen.
+    if ((box.end - box.x) * (box.top - box.y) > 0.6 * page.width * page.height || box.end < box.x || box.top < box.y) return;
+    shapes.push({ ...box, shaped });
+  };
   for (let i = 0; i < list.fnArray.length && shapes.length < MOST_SHAPES; i++) {
     const f = list.fnArray[i];
     const args = list.argsArray[i] as unknown[];
-    if (f === ops.save) kept.push(now);
-    else if (f === ops.restore || f === ops.paintFormXObjectEnd) now = kept.pop() ?? now;
+    if (f === ops.save) kept.push({ now, cut });
+    else if (f === ops.restore || f === ops.paintFormXObjectEnd) ({ now, cut } = kept.pop() ?? { now, cut });
     else if (f === ops.transform) now = times(now, args as unknown as Matrix);
-    else if (f === ops.paintFormXObjectBegin) { kept.push(now); if (args?.[0]) now = times(now, args[0] as Matrix); }
-    else if (f === ops.constructPath && args[0] !== ops.endPath && args[2]) {
+    else if (f === ops.paintFormXObjectBegin) { kept.push({ now, cut }); if (args?.[0]) now = times(now, args[0] as Matrix); }
+    else if (f === ops.constructPath && args[2]) {
       const box = boxOf(now, args[2] as Float32Array);
-      // A background, and what is drawn off the page.
-      if ((box.end - box.x) * (box.top - box.y) > 0.6 * page.width * page.height || box.end < 0 || box.top < 0 || box.x > page.width || box.y > page.height) continue;
-      shapes.push({ ...box, shaped: isShaped((args[1] as ArrayLike<number>[])[0] ?? []) });
+      if (args[0] === ops.endPath) { if ([ops.clip, ops.eoClip].includes(list.fnArray[i - 1])) cut = common(cut, box); continue; }
+      const path = (args[1] as ArrayLike<number>[])[0] ?? [];
+      const shaped = isShaped(path);
+      const root = shaped && rootOf(path, now, box, cut);
+      if (root) whole.push(root);
+      else add(box, shaped);
     }
+    // One dot of colour, stretched: many papers written in TeX have the bars of their fractions and roots as that.
+    else if (f === ops.paintSolidColorImageMask) add(boxOf(now, [0, 0, 1, 1]), false);
   }
   const bars = shapes.filter((s) => !s.shaped && s.top - s.y <= 1.5 && s.end - s.x >= 2 && s.end - s.x <= 300);
   return {
@@ -117,9 +150,9 @@ export function shapesOf(list: Operators, ops: Ops, page: { width: number; heigh
     grids: groups(shapes.filter((s) => !s.shaped), 1.5).map(gridOf).filter((g) => g !== null),
     bars,
     // The last stroke of a root sign goes up to where its bar begins.
-    roots: bars.flatMap((b) => {
+    roots: whole.concat(bars.flatMap((b) => {
       const stroke = shapes.find((s) => s.shaped && s.end - s.x < 14 && s.top - s.y >= 5 && Math.abs(s.end - b.x) < 1 && Math.abs(s.top - b.y) < 1.5);
-      return stroke ? [{ x: b.x, end: b.end, y: stroke.y - 2, top: b.y }] : [];
-    }),
+      return stroke ? [{ x: b.x, end: b.end, y: stroke.y - 2, top: b.y, from: stroke.x }] : [];
+    })),
   };
 }

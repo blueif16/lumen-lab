@@ -11,9 +11,9 @@
 //   order       a line drawn after the text it stands above goes back to where it stands (browsers draw headings late)
 // What stays out of reach is what isn't text: formulas and charts that are drawings (lib/ingest/pdf.ts says which pages).
 
-import type { Box, Grid } from "./drawings";
-import { lateInPlace } from "./late";
-import { wholeBrackets, withRoots } from "./signs";
+import type { Box, Grid, Root } from "./drawings";
+import { DEEPEST, lateInPlace } from "./late";
+import { signsLevel, wholeBrackets, withAccents, withRoots } from "./signs";
 
 export interface Piece {
   str: string;
@@ -130,10 +130,13 @@ interface Open extends Level { text: string; sizes: Map<number, number>; bold: n
 
 const wrapped = (s: string) => ([...s.trim()].length === 1 ? s.trim() : `{${s.trim()}}`);
 const inBrackets = (s: string) => (/^√?[\p{L}\p{N}.,]+$|^√\([^()]*\)$/u.test(s.trim()) ? s.trim() : `(${s.trim()})`);
+/** Below a bar, 2T needs its brackets: n/2T could be half of n, times T. */
+const asFraction = (top: string, below: string) => `${inBrackets(top)}/${/^\d[\p{N}.,]*\p{L}/u.test(below.trim()) ? `(${below.trim()})` : inBrackets(below)}`;
 /** Raised by their own shape or by being set higher, they are written the same. */
 const PRIMES = /^[′″‴]+$/;
 
-const isScript = (r: Run, size: number) => !r.tall && r.size <= SMALLER * size;
+/** Words in much smaller type are the caption of a large number, and only a mark such as * is set as small. */
+const isScript = (r: Run, size: number) => !r.tall && r.size <= SMALLER * size && (r.size >= 0.4 * size || r.chars <= 4);
 
 /** The line itself, what hangs on its end, what hangs on that, and so on. */
 const levels = (l: Level): Level[] => [l, ...(l.hung.length ? levels(l.hung.at(-1)!) : [])];
@@ -182,9 +185,12 @@ function hang(line: Level, r: Run, size = line.size, far = false): boolean {
     const l = path[k];
     const [dy, gap, S] = [r.y - l.y, r.x - l.end, l.size];
     if (k && Math.abs(dy) <= 0.12 * S && Math.abs(r.size - S) <= 0.12 * S && gap > -0.35 * S && gap <= 0.5 * size) { goOn(l, (r.spaced ? " " : "") + r.text); return wider(k); }
-    const [reach, back, on] = far && !k ? [2, 2, 1.7] : [0.8, 0.35, 0.5];
+    // The power of a bracket that is drawn larger, around a fraction, stands higher.
+    const [reach, back, on] = far && !k ? [2, 2, 1.7] : [/[)\]]$/.test(l.plain) ? 1 : 0.8, 0.35, 0.5];
     const sign = dy > 0 ? "^" : "_";
-    if (isScript(r, S) && Math.abs(dy) > 0.12 * S && Math.abs(dy) <= reach * S && r.x >= (l.hung[0]?.x ?? l.end) - back * S && gap <= on * S && !l.hung.some((s) => s.sign === sign)) { hangOn(l, script(sign)); return wider(k); }
+    // What begins under a power isn't the text that goes on after it, however little it is lowered.
+    const least = l.hung.length && dy < 0 && r.x < l.end - 0.2 * S ? 0.05 : 0.12;
+    if (isScript(r, S) && Math.abs(dy) > least * S && Math.abs(dy) <= reach * S && r.x >= (l.hung[0]?.x ?? l.end) - back * S && gap <= on * S && !l.hung.some((s) => s.sign === sign)) { hangOn(l, script(sign)); return wider(k); }
   }
   // There the height alone says that it hangs on the last one.
   const l = path.at(-1)!;
@@ -202,13 +208,10 @@ function limitsLast(runs: Run[]): Run[] {
     if (!OPERATOR.test(o.text) || count(o.text) !== 1) continue;
     let from = i;
     while (from > 0 && isScript(out[from - 1], o.size)) from--;
-    // Of the small runs before it, those that stand over it: a power that ends before it isn't one of them.
-    while (from < i) {
-      const [x, end] = [Math.min(...out.slice(from, i).map((r) => r.x)), Math.max(...out.slice(from, i).map((r) => r.end))];
-      if ((x + end) / 2 > o.x - 0.1 * o.size && (x + end) / 2 < o.end + 0.1 * o.size) break;
-      from++;
-    }
-    if (from < i) out.splice(from, i - from + 1, o, ...out.slice(from, i));
+    // Of the small runs before it, those that have their middle over its own: a power that ends before it isn't one of them.
+    const off = (k: number) => Math.abs(Math.min(...out.slice(k, i).map((r) => r.x)) + Math.max(...out.slice(k, i).map((r) => r.end)) - o.x - o.end) / 2;
+    for (let k = from + 1; k < i; k++) if (off(k) < off(from)) from = k;
+    if (from < i && off(from) < (o.end - o.x) / 2 + 0.1 * o.size) out.splice(from, i - from + 1, o, ...out.slice(from, i));
   }
   return out;
 }
@@ -223,7 +226,7 @@ function side(runs: Run[], i: number, bars: Box[] | undefined, size: number) {
     const gap = r.x - l.end;
     if (r.tall || gap > 0.6 * first.size) break;
     const small = isScript(r, first.size) && fraction(runs, j, l, bars);
-    if (small) { putFraction(l, small); j = small.next; continue; }
+    if (small && small.on) { putFraction(l, small); j = small.next; continue; }
     if (Math.abs(r.y - first.y) <= 0.12 * first.size && !isScript(r, first.size) && gap >= -0.6 * first.size) goOn(l, (r.spaced ? " " : "") + r.text);
     else if (!hang(l, r, size)) break;
     l.end = Math.max(l.end, r.end);
@@ -242,7 +245,7 @@ interface Fraction { text: string; x: number; end: number; y: number; next: numb
  */
 function fraction(runs: Run[], i: number, open: Level | null, bars: Box[] | undefined): Fraction | null {
   const size = runs[i].size;
-  const small = !!open && Math.abs(size - open.size) > 0.12 * open.size;
+  const small = !!open && open.size - size > 0.12 * open.size;
   if (runs[i].tall || i + 1 >= runs.length || (small && !(bars && isScript(runs[i], open.size)))) return null;
   const first = side(runs, i, bars, open?.size ?? size);
   const second = runs[first.next];
@@ -257,15 +260,15 @@ function fraction(runs: Run[], i: number, open: Level | null, bars: Box[] | unde
   const between = (y: number) => y > below.y + 0.2 * size && y < top.y - 0.2 * size;
   const bar = bars?.find((b) => b.y > below.y + 0.3 * size && b.y < top.y + 0.1 * size && b.x < x + 0.5 * size && b.end > end - 0.5 * size && b.end - b.x < wide + 1.5 * size);
   if (bars && !bar) return null;
-  const is = { text: `${inBrackets(top.text)}/${inBrackets(below.text)}`, x, end, next: then.next };
+  const is = { text: asFraction(top.text, below.text), x, end, next: then.next };
   if (small) {
     // The bar goes through the middle of the letters it stands beside, or as high as a power's.
     const beside = levels(open).reverse().filter((l) => size <= 1.12 * l.size && x - l.end >= -0.35 * l.size && x - l.end <= 1.5 * size);
     const high = (l: Level) => (bar!.y - l.y) / l.size;
-    const on = beside.find((l) => high(l) > 0.1 && high(l) < 0.45);
+    const on = beside.find((l) => high(l) > -0.05 && high(l) < 0.45);
     if (on) return { ...is, y: on.y, on };
     const base = beside.find((l) => !l.hung.length && high(l) >= 0.45 && high(l) < 1 && x - l.end < 0.5 * l.size);
-    return base ? { ...is, y: bar!.y - 0.25 * size, on: base, raised: true } : null;
+    if (base) return { ...is, y: bar!.y - 0.25 * size, on: base, raised: true };
   }
   const next = runs[then.next];
   const beside = open && between(open.y) && x - open.end < 1.5 * size && x - open.end > -0.3 * size ? open.y
@@ -285,7 +288,7 @@ function baseOf(runs: Run[], i: number): Run | null {
   const j = runs.findIndex((r, k) => k > i && isScript(runs[i], r.size));
   if (j < 0 || j > i + 2) return null;
   const [b, before] = [runs[j], runs.slice(i, j)];
-  const near = (r: Run) => !r.tall && r.chars <= 4 && isScript(r, b.size) && Math.abs(r.y - b.y) > 0.12 * b.size && Math.abs(r.y - b.y) <= 0.8 * b.size;
+  const near = (r: Run) => !r.tall && r.chars <= 4 && isScript(r, b.size) && Math.abs(r.y - b.y) > 0.12 * b.size && r.y - b.y <= 0.8 * b.size && b.y - r.y <= DEEPEST * b.size;
   return !b.tall && before.every(near) && b.x >= runs[i].x && b.x - Math.max(...before.map((r) => r.end)) < 0.5 * b.size ? b : null;
 }
 
@@ -330,7 +333,7 @@ function build(drawn: Run[], formulas: Formulas, bars?: Box[]): Open[] {
       i = f.next - 1;
       if (open && f.on) { putFraction(open, f); note(open, as); open.big = false; continue; }
       if (!open || Math.abs(open.y - f.y) >= 0.2 * r.size || f.x < open.end - 0.6 * r.size) open = start(as);
-      add(open, as, `${/\s$|^$/.test(open.text) ? "" : " "}${f.text}`);
+      add(open, as, `${/[\s([{]$|^$/.test(open.text) ? "" : " "}${f.text}`);
       open.over = true;
       continue;
     }
@@ -369,9 +372,10 @@ function build(drawn: Run[], formulas: Formulas, bars?: Box[]): Open[] {
         continue;
       }
     }
-    const base = baseOf(runs, i);
+    // A line begins at the height of its text, also where a sign of a footnote or a large operator stands before that.
+    const base = baseOf(runs, i) ?? (r.tall ? runs.slice(i + 1, i + 6).find((q) => !q.tall && q.size > SMALLER * r.size && Math.abs(q.y - r.y) < 2.6 * r.size && q.x > r.x && q.x - r.end < 6 * r.size) : null);
     open = start(base ? { ...base, x: r.x } : r);
-    if (base && hang(open, r)) note(open, r);
+    if (base && !r.tall && hang(open, r)) note(open, r);
     else add(open, r, r.text);
     open.big = open.tall = r.tall;
   }
@@ -384,6 +388,10 @@ const BULLET = /^\s*([^\p{L}\p{N}\s]|\(?\d{1,3}[.)]|\(?[a-z][.)]|(\d{1,2}\.)+\d{
 /** Signs that only a formula has, and marks that stand raised in any text. */
 const FORMULA = /[=≈≠≤≥±√∑∏∫∂∞∈⇌⏞⏟]|[\u{1d400}-\u{1d7ff}]/u;
 const MARK = /^[*†‡§¶™®©°\s]+$/;
+/** What some publishers' fonts give for signs they have no letters for: "ð1 þ xÞ" is (1 + x), and the bar of a root is "ffiffiffi". No word begins with ð. */
+const GARBLED = /(ffi){3}|(?<![\p{L}\p{M}])ð\S/u;
+/** A part of a formula that stands above or below the rest of it has no more characters than this. */
+const LONGEST_PART = 24;
 /** What has parts over and under it. */
 const LARGE = /[∑∏⏞⏟]|(?<!\p{L})(lim|max|min|sup|inf)(?!\p{L})/u;
 
@@ -409,11 +417,12 @@ function apart(all: Open[], drawings: Box[]): number {
     if (far <= 0.12 * S) return (o.math || l.math) && (small || !l.text.includes(o.text));
     // "max" and "min" stand in prose too.
     const large = l.tall || (LARGE.test(l.text) && (formula(o) || formula(l)));
-    const reached = (large ? small || formula(o) : small && o.math) && o.x > l.x - S && o.end < l.end + S;
-    // What is lowered hangs no deeper than 0.4 of the size: below that it is the next cell of a row, set between two lines.
-    const over = !(small && l.y - o.y > 0.4 * S) && Math.min(o.y + 0.7 * o.size, l.y + 0.7 * S) - Math.max(o.y - 0.2 * o.size, l.y - 0.2 * S) > 0.1 * Math.min(o.size, S);
+    // One of the line's own size begins within the line and says nothing whole by itself: else it is the next line of the text.
+    const reached = (small ? large || o.math : large && formula(o) && o.chars <= LONGEST_PART && !WHOLE.test(o.text)) && o.x > l.x + (small ? -1 : 0.3) * S && o.end < l.end + S;
+    // What is lowered hangs no deeper than that: below it stands the next cell of a row, set between two lines.
+    const over = !(small && l.y - o.y > DEEPEST * S) && Math.min(o.y + 0.7 * o.size, l.y + 0.7 * S) - Math.max(o.y - 0.2 * o.size, l.y - 0.2 * S) > 0.1 * Math.min(o.size, S);
     if (!over && !reached) return false;
-    return small ? o.size >= 0.4 * S && o.chars <= 24 && (S <= 1.3 * body || formula(l)) : formula(o) || formula(l);
+    return small ? o.size >= 0.4 * S && o.chars <= LONGEST_PART && (S <= 1.3 * body || formula(l)) : formula(o) || formula(l);
   })).length;
 }
 
@@ -584,12 +593,12 @@ function gridTable(pieces: Piece[], { xs, ys }: Grid, page: number, pageHeight: 
 }
 
 /** The lines of a page in the order they are drawn (inReadingOrder puts them right). `formulas` is added to when given; `grids` are the borders of its tables, `bars` its short lines, `roots` what is under a root, `drawings` where the words are labels. */
-export function toLines(drawn: Piece[], page: number, pageHeight: number, formulas: Formulas = { stacked: 0, scraps: 0, apart: 0 }, { drawings = [], grids = [], bars, roots }: { drawings?: Box[]; grids?: Grid[]; bars?: Box[]; roots?: Box[] } = {}): Line[] {
-  const all = withRoots(wholeBrackets(lateInPlace(drawn, bars ?? [])), bars ?? [], roots ?? []);
+export function toLines(drawn: Piece[], page: number, pageHeight: number, formulas: Formulas = { stacked: 0, scraps: 0, apart: 0 }, { drawings = [], grids = [], bars, roots }: { drawings?: Box[]; grids?: Grid[]; bars?: Box[]; roots?: Root[] } = {}): Line[] {
+  const all = withRoots(wholeBrackets(lateInPlace(signsLevel(withAccents(drawn)), bars ?? [])), bars ?? [], roots ?? []);
   const tables = grids.map((g) => gridTable(all, g, page, pageHeight, bars)).filter((t) => t !== null);
   const pieces = tables.length ? all.filter((p) => !tables.some((t) => t.own.has(p))) : all;
   const open = build(toRuns(pieces), formulas, bars).filter((o) => o.text.trim());
-  formulas.apart += apart(open, drawings) + tables.reduce((n, t) => n + t.apart, 0);
+  formulas.apart += apart(open, drawings) + open.filter((o) => GARBLED.test(o.text)).length + tables.reduce((n, t) => n + t.apart, 0);
   formulas.scraps += open.filter((o) => o.chars <= SCRAP && (o.math || o.chars === 0) && !WHOLE.test(o.text)).length;
   const plain = (o: Open, c: { text: string; x: number; end: number } = o): Line => ({
     text: c.text.replace(/\s+/g, " ").trim(), page, x: c.x, end: c.end, y: o.y, size: usual(o), bold: o.bold > o.chars * 0.6, pageHeight,
@@ -603,8 +612,9 @@ export function toLines(drawn: Piece[], page: number, pageHeight: number, formul
       continue;
     }
     const cells = t.rows.flatMap((r) => r.cells);
-    if (t.columns.length === 2 && t.rows.length >= 4 && t.rows.every((r) => r.cells.length <= 2) && cells.reduce((n, c) => n + c.text.length, 0) / cells.length >= 25) {
-      // Prose drawn straight across two columns.
+    const long = (own: Cell[], least: number) => own.reduce((n, c) => n + c.text.length, 0) >= least * own.length;
+    if (t.columns.length === 2 && t.rows.length >= 4 && t.rows.every((r) => r.cells.length <= 2) && long(cells, 25) && t.columns.every((k) => long(cells.filter((c) => overlap(c, k) > 0), 12))) {
+      // Prose drawn straight across two columns. The numbers beside equations are short.
       const own = open.slice(i, t.next);
       for (const k of t.columns) for (const o of own) for (const c of o.cells) if (overlap(c, k) > 0) lines.push(plain(o, c));
     } else {
