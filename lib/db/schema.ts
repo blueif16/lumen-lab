@@ -9,11 +9,12 @@
  * - An integer primary key numbered by the database is an identity column.
  */
 import {
-  bigint, boolean, doublePrecision, index, integer, json, pgSchema, primaryKey, text, unique, uniqueIndex,
+  bigint, boolean, customType, doublePrecision, index, integer, json, pgSchema, primaryKey, text, unique, uniqueIndex,
 } from "drizzle-orm/pg-core";
 import type { Avatar } from "../account/types";
 import type { Learning } from "../learning";
 import type { Asking } from "../recall/types";
+import type { PassageKind } from "../passages/types";
 import type { PreparedFor, PreparedStep, TeachingNotes } from "../teaching/types";
 import type {
   AskEvent, CallRole, Digest, Format, Lesson, LessonStep, MascotLook, PackJson, Plan, Preset, Selection, Shape, SlideStatus, SourceKind, TemplateName,
@@ -29,6 +30,8 @@ export const lumen = pgSchema("lumen");
 const ms = (name: string) => bigint(name, { mode: "number" });
 /** The order rows were made in. */
 const seq = () => integer("seq").generatedByDefaultAsIdentity();
+/** A text as Postgres searches it (to_tsvector). Written with an expression and only ever matched against, never read back. */
+const searchable = customType<{ data: string }>({ dataType: () => "tsvector" });
 
 export const courses = lumen.table("courses", {
   id: text("id").primaryKey(),
@@ -354,6 +357,32 @@ export const mapUnits = lumen.table(
     progress: json("progress").$type<Progress | null>(),
     error: text("error"),
     resumed: integer("resumed").notNull().default(0),
+  },
+  (t) => [primaryKey({ columns: [t.courseId, t.n] })],
+);
+
+/**
+ * A learner's own document, whole (lib/passages, docs/design/material.md): its text in passages of about a paragraph or two,
+ * each with its own page and section, so nothing that is cut or picked out of it can lose where it stands.
+ */
+export const passages = lumen.table(
+  "passages",
+  {
+    courseId: text("course_id").notNull(),
+    /** Their order in the document, with room between two for what is read off a page's picture later. */
+    n: integer("n").notNull(),
+    /** The page it starts on and the one it ends on. null for a document without pages. */
+    page: integer("page"),
+    pageEnd: integer("page_end"),
+    /** The headings it stands under, from the top one down. "" before the first. */
+    section: text("section").notNull().default(""),
+    /** 1 to 3 when it is the first of its section: how deep that section's heading is. */
+    level: integer("level"),
+    text: text("text").notNull(),
+    kind: text("kind").$type<PassageKind>().notNull().default("text"),
+    /** The text search configuration its words were read with, such as "english": a question is read with the same one. */
+    language: text("language").notNull(),
+    words: searchable("words").notNull(),
   },
   (t) => [primaryKey({ columns: [t.courseId, t.n] })],
 );
