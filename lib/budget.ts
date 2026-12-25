@@ -240,6 +240,12 @@ export function waitWords(ms: number): string {
   return minutes <= 75 ? "in about an hour" : `in ${Math.round(minutes / 60)} hours`;
 }
 const wordsFor = (scope: Scope, asks: Asks, wait: number) => WORDS[asks === "start" ? "start" : "more"][scope](waitWords(wait));
+const WAIT = /^in (?:a minute|\d\d? minutes|about an hour|\d\d? hours)$/;
+/** Whether these are the words of a refusal, with any wait. */
+export const isRefusalWords = (text: string): boolean => [WORDS.start, WORDS.more].flatMap((w) => Object.values(w)).some((say) => {
+  const [before, after] = say("|").split("|");
+  return text.startsWith(before) && text.endsWith(after) && WAIT.test(text.slice(before.length, text.length - after.length));
+});
 
 /** The answer to a request that can't be paid for: 429, with the words and when it opens again. */
 export const notNow = (no: Refusal, now = Date.now()) => Response.json({ error: no.error, opensAt: no.opensAt }, {

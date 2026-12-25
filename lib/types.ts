@@ -443,14 +443,18 @@ export type LessonStreamEvent =
   | { type: "lesson.failed"; nodeId: string; lessonId?: string };
 
 /** Body of POST /api/sessions/:id/speech: one line he says out loud. part: the step's sentence, what he says to a right or a
- * wrong tap, or what he says to the answer they picked (its number). The server reads the words itself. */
-export const speechRequestSchema = z.object({
+ * wrong tap, or what he says to the answer they picked (its number). The server reads the words itself.
+ * own: a line that is only on the page, about an outage or a used-up day. The server says it when it's word for word one of ours (lib/own-lines.ts). */
+const spokenIn = {
+  /** The voice the student chose (lib/voices.ts). Left out: the default. Anything that isn't one of ours is the default too. */
+  voice: z.enum(VOICE_IDS).catch(DEFAULT_VOICE).optional(),
+};
+export const speechRequestSchema = z.union([z.object({
   lessonId: z.string().max(60),
   stepId: z.string().max(20),
   part: z.union([z.enum(["say", "right", "wrong"]), z.number().int().min(0).max(3)]),
-  /** The voice the student chose (lib/voices.ts). Left out: the default. Anything that isn't one of ours is the default too. */
-  voice: z.enum(VOICE_IDS).catch(DEFAULT_VOICE).optional(),
-});
+  ...spokenIn,
+}), z.object({ own: z.string().max(400), ...spokenIn })]);
 export type SpeechRequest = z.infer<typeof speechRequestSchema>;
 /** One sentence of it. from: its first word, counted in the whole line. words: when each of its words is said, in seconds. */
 export interface SpokenClip { from: number; words: { start: number; end: number }[]; duration: number }

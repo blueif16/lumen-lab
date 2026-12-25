@@ -16,6 +16,8 @@ vi.mock("../../lib/lesson/loop", async (real) => ({
   voiceNow: () => wanted,
 }));
 vi.mock("../../lib/client/session-store", () => ({ shownNodes: () => [] }));
+let away: string | null = null;
+vi.mock("../../lib/client/away", async (real) => ({ ...(await real<object>()), awayNow: () => away }));
 const { createSpeech } = await import("../../lib/client/speech");
 
 class FakeAudio {
@@ -157,6 +159,26 @@ describe("Play: a sentence that is still being recorded", () => {
     listener();
     await tick();
     expect(told()).toEqual([]);
+  });
+});
+
+describe("a line that is only on the page, about an outage", () => {
+  const own: Line = { ...line, lessonId: "here:away:ask:1", stepId: "away:ask:1" };
+  const asked = () => vi.mocked(fetch).mock.calls.map(([, init]) => JSON.parse(String(init!.body)));
+  it("is asked for by its words, because it's in no lesson", async () => {
+    wanted = { line: own, from: 0 };
+    away = "refused";
+    await play();
+    expect(asked()).toEqual([{ own: line.text, voice: "hermes" }]);
+  });
+  it("isn't asked for when the server is what he can't reach: he says it in words", async () => {
+    wanted = { line: own, from: 0 };
+    away = "offline";
+    const speech = await play();
+    expect(asked()).toEqual([]);
+    await tick(2 * 280 + 20);
+    expect(speech.getState()).toMatchObject({ word: 2, speaking: false });
+    away = null;
   });
 });
 

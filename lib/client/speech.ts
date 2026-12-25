@@ -4,10 +4,11 @@
 // (a fade of 60 ms) whenever the loop says he shouldn't be talking, which is whenever the student does something. Where it
 // stopped goes to the loop, and the loop says where he goes on (lib/lesson/loop.ts, voiceNow).
 import { useSyncExternalStore } from "react";
-import { lineKey, linesAhead, voiceNow, type Line } from "../lesson/loop";
+import { isLocal, lineKey, linesAhead, voiceNow, type Line } from "../lesson/loop";
 import { tokensOf, wordAt } from "../lesson/timing";
 import type { SpeechRequest } from "../types";
 import { DEFAULT_VOICE, voiceIdOf, type VoiceId } from "../voices";
+import { awayNow } from "./away";
 import { AT_ONCE, dropVoice, ECHO_MS, fade, FADE_MS, loadVoice, READ_S, release, silentVoice, TAIL_S, TICK_MS, WAIT_MS, type Voice } from "./line-voice";
 import { shownNodes, type SessionStore } from "./session-store";
 import { watchStall, type StallWatch } from "./stall";
@@ -198,13 +199,18 @@ export function createSpeech(store: SessionStore, sessionId: string, initialSpee
   async function load(entry: Entry) {
     entry.state = "loading";
     running++;
-    const { lessonId, stepId, part } = entry.line;
-    const body: SpeechRequest = { lessonId, stepId, part, voice: entry.speaker };
-    await loadVoice({ url: path, body, text: entry.line.text, signal: entry.abort.signal, withLoudness: true }, (voice) => {
+    const { lessonId, stepId, part, text } = entry.line;
+    const onVoice = (voice: Voice) => {
       entry.voice = voice;
       entry.state = "ready";
       entry.resolve(voice);
-    });
+    };
+    // What he says about an outage or a used-up day is only on the page, so its words go along (lib/own-lines.ts). When it's the
+    // server he can't reach, nobody can say it.
+    const isOwn = isLocal(lessonId);
+    const body: SpeechRequest = isOwn ? { own: text, voice: entry.speaker } : { lessonId, stepId, part, voice: entry.speaker };
+    if (isOwn && awayNow() === "offline") onVoice(silentVoice(text));
+    else await loadVoice({ url: path, body, text, signal: entry.abort.signal, withLoudness: true }, onVoice);
     // Dropped while it was on its way (another voice was chosen), and nobody is saying it.
     if (entries.get(entry.key) !== entry && entry !== now?.entry) drop(entry);
     running--;
