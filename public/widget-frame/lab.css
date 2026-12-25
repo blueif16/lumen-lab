@@ -1,38 +1,159 @@
-/* The widget kind "lab": its layout. What it shares with the others is in house.css. */
+/* The widget kind "lab": an instrument (docs/design/lab2d.md). The drawing is a white sheet that takes the room there is;
+   what they move sits on it or right beside it, yellow with a dark edge, as everything they may take hold of (house.css). */
 
 main.lab { display: grid; grid-template-rows: minmax(0, 1fr) auto; grid-template-columns: minmax(0, 1fr); gap: 0.55rem 1rem; height: 100%; padding: 0.5rem 0.75rem 0.65rem; }
 main.lab.side { grid-template-rows: minmax(0, 1fr); grid-template-columns: minmax(0, 1fr) minmax(10.5rem, 15rem); }
 .stage { display: flex; align-items: center; justify-content: center; min-width: 0; min-height: 0; overflow: hidden; }
-.drawing { display: block; overflow: visible; font-family: var(--font-body); user-select: none; -webkit-user-select: none; }
+
+/* The 2D lab: what it asks, the drawing, the controls. */
+body:has(> main.lab:not(.in-3d)) { display: flow-root; overflow: clip; }
+main.lab:not(.in-3d) { gap: 0.6rem 1.1rem; height: calc(100% - 1.25rem); min-height: 0; margin: 0.55rem 0.7rem 0.7rem; padding: 0; grid-template-rows: minmax(44vh, 1fr) auto; }
+main.lab:not(.in-3d):has(> .task) { grid-template-rows: auto minmax(44vh, 1fr) auto; }
+main.lab.side:not(.in-3d) { grid-template-columns: minmax(0, 1fr) clamp(12rem, 33%, 18rem); grid-template-rows: minmax(0, 1fr); }
+main.lab.side:not(.in-3d):has(> .task) { grid-template-rows: auto minmax(min-content, 1fr); }
+main.lab.side:not(.in-3d) > .task { grid-area: 1 / 2; }
+main.lab.side:not(.in-3d) > .stage { grid-area: 1 / 1 / -1 / 2; }
+main.lab.side:not(.in-3d):has(> .task) > .panel { grid-area: 2 / 2; justify-content: flex-end; }
+.stage:not(.deep) { position: relative; display: block; }
+
+/* ---------- the drawing ---------- */
+
+.drawing { position: absolute; inset: 0; display: block; font-family: var(--font-body); user-select: none; -webkit-user-select: none; touch-action: pan-y; }
+.drawing foreignObject { overflow: visible; }
 .drawing .label { display: inline-block; white-space: nowrap; line-height: 1.15; }
+.ground { position: absolute; inset: 0; width: 100%; height: 100%; display: none; }
+.ground.on { display: block; }
+.paper { fill: var(--surface); stroke: var(--border); stroke-width: 1.5; }
+.paper.clear { fill: none; }
+.grid { stroke: #e6edf6; }
+.zero { stroke: #97a1c4; }
+.number { fill: var(--muted); font-variant-numeric: tabular-nums; }
+.axis-name { fill: var(--text); font-weight: 500; }
+/* Words in a drawing keep a rim of the paper, so a line running behind them doesn't cross them out. */
+.drawing .scene text, .handle-label { paint-order: stroke; stroke: var(--surface); stroke-width: 0.28em; stroke-linejoin: round; }
+
+.handle { cursor: grab; outline: none; touch-action: none; }
+.handle.off { display: none; }
+.handle.held { cursor: grabbing; }
+.handle .hit { fill: transparent; }
+.handle .ring { fill: var(--you); stroke: var(--text); transition: r var(--quick) var(--ease); }
+.handle:hover .ring { fill: #ffd766; }
+.handle.held .ring { fill: #ffc21f; }
+.handle.keys .hit { stroke: var(--text); stroke-width: 2; stroke-dasharray: 3 3; }
+.handle .area { fill: var(--you); fill-opacity: 0.08; stroke: var(--you-ink); stroke-dasharray: 5 5; opacity: 0; pointer-events: none; transition: opacity 0.2s; }
+.handle.held .area, .handle.keys .area { opacity: 0.75; }
+.handle .was { fill: none; stroke: var(--you-ink); stroke-width: 1.5; stroke-dasharray: 3 3; opacity: 0.7; pointer-events: none; }
+.handle-label { fill: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; pointer-events: none; }
+.can-grab { cursor: grab; }
+.grabbing { cursor: grabbing; }
+
+/* The guess: theirs, so yellow, with a dark edge that shows it on white. */
+.guess-line { fill: none; stroke: var(--you-ink); stroke-linecap: round; stroke-linejoin: round; }
+.guess-core { fill: none; stroke: var(--you); stroke-linecap: round; stroke-linejoin: round; }
+.handle.flag.unset .ring { fill: var(--surface); stroke-dasharray: 4 3; }
+.handle.flag.told { pointer-events: none; }
+.truth-line { fill: none; stroke: var(--text); }
+.gap { fill: none; stroke: var(--text); stroke-linecap: round; stroke-linejoin: round; }
+.gap-end { fill: var(--surface); stroke: var(--text); stroke-width: 2; }
+.start { fill: var(--you); stroke: var(--text); stroke-width: 2; }
+.invite { fill: var(--you-ink); font-weight: 500; }
+.pad { fill: transparent; cursor: crosshair; outline: none; touch-action: none; }
+.pad:focus-visible { stroke: var(--text); stroke-width: 2; stroke-dasharray: 3 3; }
+.pad.off { display: none; }
+.goal { fill: var(--good-soft); }
+.goal-edge { fill: none; stroke: var(--good); }
+.goal-edge.done { stroke: var(--good-ink); }
+
+/* The line under the finger, and what each curve says there. */
+.read-pad { fill: none; pointer-events: none; outline: none; }
+.read-pad.off { display: none; }
+.read-pad:focus-visible { stroke: var(--primary-line); stroke-width: 2; }
+.reading { pointer-events: none; }
+.hair { fill: none; stroke: var(--text); opacity: 0.55; }
+.dot { stroke: var(--surface); stroke-width: 2; }
+.chip { fill: var(--text); }
+.chip.pale { fill: var(--surface); stroke: var(--border); stroke-width: 1.5; }
+.chip-text, .chip.at-text { fill: #fff; font-weight: 600; font-variant-numeric: tabular-nums; }
+.chip.pale-text { fill: var(--muted); font-weight: 600; font-variant-numeric: tabular-nums; }
+
+/* ---------- the panel ---------- */
+
 .panel { display: flex; flex-wrap: wrap; align-items: end; align-content: start; gap: 0.55rem 1.3rem; min-width: 0; }
 .side .panel { flex-direction: column; flex-wrap: nowrap; align-items: stretch; justify-content: center; overflow-y: auto; padding: 4px; } /* room for the focus ring, which the scrolling would cut */
+.lab:not(.in-3d) .panel { position: relative; align-items: center; gap: 0.6rem 1.4rem; }
+.side:not(.in-3d) .panel { align-items: stretch; gap: 0.95rem; padding: 0.15rem; overflow: visible; }
 
-.control.slider { display: grid; flex: 1 1 10rem; gap: 0.05rem; min-width: 9rem; max-width: 22rem; }
-.side .control.slider { max-width: none; flex: none; }
-.control .head { display: flex; align-items: baseline; justify-content: space-between; gap: 0.6rem; font-size: 0.9rem; }
-.control output { font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.control input[type="range"] { width: 100%; height: 1.5rem; margin: 0; accent-color: var(--primary); cursor: pointer; }
-
-.control.toggle { display: flex; align-items: center; gap: 0.55rem; font-size: 0.9rem; cursor: pointer; }
-.control.toggle input { position: absolute; opacity: 0; width: 1px; height: 1px; }
-.control.toggle .track { position: relative; flex: none; width: 2.2rem; height: 1.25rem; border-radius: 1rem; background: var(--border); transition: background 0.15s; }
-.control.toggle .track::after {
-  content: "";
-  position: absolute;
-  top: 0.17rem;
-  left: 0.17rem;
-  width: 0.91rem;
-  height: 0.91rem;
-  border-radius: 50%;
-  background: var(--surface);
-  box-shadow: 0 1px 2px rgb(0 0 0 / 0.25);
-  transition: transform 0.15s;
+.control.slider { display: grid; flex: 1 1 10rem; align-self: start; gap: 0.1rem; min-width: 9rem; max-width: 26rem; cursor: pointer; }
+.side .control.slider { align-self: stretch; max-width: none; flex: none; }
+.control .head { display: flex; align-items: baseline; justify-content: space-between; gap: 0.6rem; font-size: 0.9rem; line-height: 1.25; }
+.control output { border-radius: 0.1rem; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; transition: background var(--quick); }
+.control .head > :first-child, .readouts dt, .control.toggle, .task p { min-width: 0; overflow-wrap: anywhere; hyphens: auto; }
+.control.held output { background: var(--you); box-shadow: 0 0 0 0.25rem var(--you); }
+/* The rail runs under the knob: yellow as far as they have set it, from the left or from 0. */
+.rail { --k: 1.3rem; --now: 0; position: relative; display: block; height: 1.7rem; }
+.rail::before, .rail::after { content: ""; position: absolute; top: 50%; height: 0.4rem; margin-top: -0.2rem; border-radius: 1rem; pointer-events: none; }
+.rail::before { left: 0; right: 0; background: var(--border); }
+.rail::after {
+  left: calc(var(--k) / 2 + min(var(--zero), var(--now)) * (100% - var(--k)));
+  width: calc(max(var(--now) - var(--zero), var(--zero) - var(--now)) * (100% - var(--k)));
+  background: var(--you); box-shadow: inset 0 0 0 1px rgb(122 86 0 / 0.35);
 }
-.control.toggle input:checked + .track { background: var(--primary); }
-.control.toggle input:checked + .track::after { transform: translateX(0.95rem); }
+.rail input { position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; margin: 0; background: none; appearance: none; -webkit-appearance: none; cursor: pointer; outline: none; }
+.rail input::-webkit-slider-runnable-track { height: 1.7rem; background: none; }
+.rail input::-moz-range-track { height: 1.7rem; background: none; }
+.rail input::-webkit-slider-thumb { -webkit-appearance: none; width: 1.3rem; height: 1.3rem; margin-top: 0.2rem; border: 2px solid var(--text); border-radius: 50%; background: var(--you); box-shadow: 0 2px 0 var(--text); cursor: grab; transition: transform var(--quick) var(--ease), box-shadow var(--quick) var(--ease); }
+.rail input::-moz-range-thumb { box-sizing: border-box; width: 1.3rem; height: 1.3rem; border: 2px solid var(--text); border-radius: 50%; background: var(--you); box-shadow: 0 2px 0 var(--text); cursor: grab; }
+.rail input:hover::-webkit-slider-thumb { transform: translateY(-1px); box-shadow: 0 3px 0 var(--text); }
+.rail input:active::-webkit-slider-thumb { transform: translateY(2px); box-shadow: 0 0 0 var(--text); cursor: grabbing; }
+.rail input:focus-visible::-webkit-slider-thumb { outline: 2px solid var(--primary-line); outline-offset: 2px; }
+.rail input:focus-visible::-moz-range-thumb { outline: 2px solid var(--primary-line); outline-offset: 2px; }
+.rail.low::after { left: 0; width: calc(var(--k) / 2 + var(--now) * (100% - var(--k))); }
+/* Where it started (a notch) and where it was before the last change (a ring). */
+.rail .tick { position: absolute; top: 50%; left: calc(var(--k) / 2 + var(--at, 0) * (100% - var(--k))); opacity: 0; pointer-events: none; transition: opacity var(--quick); }
+.rail .tick.on { opacity: 1; }
+.rail .tick.covered { opacity: 0; }
+.rail .first { width: 2px; height: 0.95rem; margin: -0.475rem 0 0 -1px; background: var(--muted); }
+.rail .before { box-sizing: border-box; width: 0.8rem; height: 0.8rem; margin: -0.4rem 0 0 -0.4rem; border: 2px solid var(--you-ink); border-radius: 50%; background: var(--you-soft); }
+/* The guess on its own rail, and what came. */
+.task .rail::after { display: none; }
+.unset .rail input::-webkit-slider-thumb { background: var(--surface); }
+.unset .rail input::-moz-range-thumb { background: var(--surface); }
+.rail .truth { position: absolute; z-index: 2; top: 50%; left: calc(var(--k) / 2 + var(--truth, 0) * (100% - var(--k))); width: 0.9rem; height: 0.9rem; margin: -0.45rem 0 0 -0.45rem; background: var(--text); transform: rotate(45deg); pointer-events: none; animation: come var(--travel) var(--ease) backwards; }
+.rail.told::after {
+  display: block; background: var(--text); opacity: 0.8; box-shadow: none; height: 0.16rem; margin-top: -0.08rem;
+  left: calc(var(--k) / 2 + min(var(--truth), var(--now)) * (100% - var(--k)));
+  width: calc(max(var(--now) - var(--truth), var(--truth) - var(--now)) * (100% - var(--k)));
+}
+.rail input:disabled { cursor: default; }
+.ends { display: flex; justify-content: space-between; margin-top: -0.25rem; color: var(--muted); font-size: 0.78rem; line-height: 1.2; font-variant-numeric: tabular-nums; }
+
+.control.toggle { display: flex; align-items: center; gap: 0.55rem; font-size: 0.9rem; line-height: 1.25; cursor: pointer; }
+.control.toggle input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.control.toggle .track { position: relative; flex: none; width: 2.3rem; height: 1.3rem; border: 2px solid var(--text); border-radius: 1rem; background: var(--surface); transition: background 0.15s; }
+.control.toggle .track::after { content: ""; position: absolute; top: 50%; left: 0.16rem; width: 0.75rem; height: 0.75rem; margin-top: -0.375rem; border-radius: 50%; background: var(--text); transition: transform 0.15s var(--ease); }
+.control.toggle input:checked + .track { background: var(--you); }
+.control.toggle input:checked + .track::after { transform: translateX(0.98rem); }
 .control.toggle input:focus-visible + .track { outline: 2px solid var(--primary-line); outline-offset: 2px; }
+
+/* Buttons: one way on, in green; everything else is quiet. */
+.lab .control.button { min-height: 2.3rem; padding: 0 1rem; border: 1.5px solid var(--border); border-radius: var(--round); background: var(--surface); color: var(--ink); font-size: 0.95rem; font-weight: 600; line-height: 1.15; cursor: pointer; transition: transform var(--quick) var(--ease), box-shadow var(--quick) var(--ease), background var(--quick), border-color var(--quick); }
+.lab .control.button:hover { filter: none; border-color: var(--ink); }
+.lab .control.button.first { min-height: 2.45rem; border: var(--edge); box-shadow: var(--lift); background: var(--good); }
+.lab .control.button.first:hover { transform: translateY(-1px); box-shadow: 0 4px 0 var(--ink); }
+.lab .control.button.first:active { transform: translateY(3px); box-shadow: 0 0 0 var(--ink); }
+.lab .control.button.go.on-hold { background: var(--surface); }
+.lab .control.button.go[aria-disabled="true"] { border-color: var(--border); box-shadow: none; background: var(--surface); color: var(--muted); }
+.lab .control.button.off { display: none; }
 .side .control.button { align-self: flex-start; }
+.go .stack > * { text-align: center; white-space: nowrap; }
+.tools { display: flex; align-items: center; gap: 0.4rem; padding-bottom: 3px; }
+.tool { display: inline-flex; align-items: center; justify-content: center; min-width: 2.1rem; height: 2.1rem; padding: 0; border: 1.5px solid transparent; border-radius: 0.5rem; background: none; color: var(--muted); font-weight: 600; font-size: 0.85rem; cursor: pointer; transition: color var(--quick), border-color var(--quick), background var(--quick); }
+.tool:hover { border-color: var(--border); background: var(--surface); color: var(--ink); }
+.tool[aria-pressed="true"] { border-color: var(--ink); background: var(--you); color: var(--ink); }
+.tool .icon { width: 1.15rem; height: 1.15rem; }
+.icon path { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.tool.off, .tools .tool.off { visibility: hidden; }
+.reset { position: absolute; z-index: 1; min-width: 2rem; height: 1.9rem; }
 
 .readouts { display: grid; gap: 0.2rem; margin: 0; font-size: 0.9rem; }
 /* Under the drawing, the readouts run in a row and wrap when there are more than fit, rather than run off the edge. */
@@ -45,15 +166,41 @@ main.lab.side { grid-template-rows: minmax(0, 1fr); grid-template-columns: minma
 .readouts .unit { margin-left: 0.25em; font-weight: 400; }
 .readouts .unit.tight, .readouts .unit.money { margin-left: 0; }
 .readouts .unit.money + .value { min-width: 0; }
+.readouts .was { display: none; }
 
-.handle { cursor: grab; outline: none; touch-action: none; }
-.handle.held { cursor: grabbing; }
-.handle .hit { fill: transparent; }
-.handle .ring { fill: var(--bg); stroke: var(--accent-line); transition: r 0.12s; }
-.handle .dot { fill: var(--accent); pointer-events: none; }
-.handle .area { fill: none; stroke: var(--accent-line); stroke-dasharray: 5 5; opacity: 0; pointer-events: none; transition: opacity 0.2s; }
-.handle.held .area, .handle:focus-visible .area { opacity: 0.55; }
-.handle:focus-visible .ring { stroke: var(--text); }
-.handle-label { fill: var(--accent-ink); font-weight: 600; pointer-events: none; }
-/* Words in a drawing keep a rim of the background, so a line running behind them doesn't cross them out. */
-.drawing text { paint-order: stroke; stroke: var(--bg); stroke-width: 0.25em; stroke-linejoin: round; }
+/* In a 2D lab they read as an instrument's: the name small, the number large, what it was before small beside it. */
+.lab:not(.in-3d) .readouts { display: flex; flex-wrap: wrap; gap: 0.35rem 1.5rem; }
+.lab:not(.in-3d):not(.side) .readouts { margin-left: auto; }
+.side:not(.in-3d) .readouts { gap: 0.6rem 1.6rem; padding-top: 0.7rem; border-top: 1.5px solid var(--border); }
+.lab:not(.in-3d) .readouts div { display: block; }
+.lab:not(.in-3d) .readouts dt { max-width: 14rem; font-size: 0.8rem; line-height: 1.2; }
+.lab:not(.in-3d) .readouts dd { font-size: 1.3rem; line-height: 1.25; }
+.lab:not(.in-3d) .readouts .value { min-width: 0; text-align: left; }
+.lab:not(.in-3d) .readouts div { min-width: 5.6rem; }
+.lab:not(.in-3d) .readouts .empty .unit { display: none; }
+.lab:not(.in-3d) .readouts .aim { display: block; color: var(--good-ink); font-size: 0.8rem; font-weight: 500; line-height: 1.2; }
+.lab:not(.in-3d) .readouts .unit { font-size: 0.95rem; }
+.lab:not(.in-3d) .readouts .was { display: inline-block; margin-left: 0.45rem; color: var(--muted); font-size: 0.8rem; font-weight: 400; }
+
+/* ---------- what it asks ---------- */
+
+.task { display: grid; gap: 0.3rem; min-width: 0; }
+.side .task { gap: 0.45rem; }
+/* With room, a guess on its own scale stands beside the words that ask for it. */
+@media (min-width: 36rem) {
+  .lab:not(.side) .task:has(> .slider) { grid-template-columns: minmax(0, 1fr) minmax(12rem, 18rem); column-gap: 1.6rem; }
+  .lab:not(.side) .task:has(> .slider) > .asks { grid-column: 1 / -1; }
+  .lab:not(.side) .task > .slider { grid-area: 2 / 2; }
+}
+.asks { display: flex; align-items: start; gap: 0.9rem; }
+.asks > .stack { flex: 1; }
+.ask { font-size: 1.05rem; font-weight: 600; line-height: 1.3; text-wrap: pretty; }
+.asks .far { flex: none; margin-top: 0.55rem; }
+.asks .far > * { width: 1.1rem; }
+.tool.words { padding: 0 0.6rem; }
+.next-one { flex: none; border-color: var(--ink); background: var(--surface); color: var(--ink); }
+.says > .said { align-self: start; padding: 0.4rem 0.65rem; font-size: 0.9rem; line-height: 1.35; }
+.says > .said.hint { padding-left: 0; padding-right: 0; background: none; color: var(--muted); }
+.said.come { animation: come var(--travel) var(--ease) backwards; }
+@keyframes nudge { 30% { transform: translateX(0.35rem); } 65% { transform: translateX(-0.2rem); } }
+.said.nudge { color: var(--ink); animation: nudge 0.32s var(--ease); }

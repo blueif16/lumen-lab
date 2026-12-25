@@ -1,0 +1,56 @@
+{
+  "kind": "lab",
+  "title": "The average of many dice",
+  "data": {
+    "view": {
+      "x": [
+        0.5,
+        6.5
+      ],
+      "y": [
+        0,
+        500
+      ],
+      "aspect": 2
+    },
+    "controls": [
+      {
+        "type": "slider",
+        "id": "dice",
+        "label": "Dice in one throw",
+        "min": 1,
+        "max": 36,
+        "step": 1,
+        "value": 2
+      },
+      {
+        "type": "button",
+        "id": "many",
+        "label": "Throw 2,000 times"
+      }
+    ],
+    "readouts": [
+      {
+        "id": "spread",
+        "label": "Usual distance from 3.5",
+        "digits": 2
+      }
+    ],
+    "goals": [
+      {
+        "ask": "Two dice are usually 1.2 away from 3.5. Bring that down to half.",
+        "of": "spread",
+        "between": [
+          0.58,
+          0.63
+        ],
+        "hint": "Choose how many dice, then throw 2,000 times.",
+        "low": "That's closer than half, so take fewer dice.",
+        "high": "Take more dice, so that high and low ones even out.",
+        "why": "Half the distance took four times as many dice, because it shrinks with the square root of how many you average."
+      }
+    ],
+    "script": "let averages = [];\nconst throwDice = (n) => {\n  averages = [];\n  for (let i = 0; i < 2000; i++) {\n    let sum = 0;\n    for (let d = 0; d < n; d++) sum += Math.floor(random(1, 7));\n    averages.push(sum / n);\n  }\n  show('spread', Math.sqrt(averages.reduce((s, a) => s + (a - 3.5) ** 2, 0) / 2000));\n};\nthrowDice(v.dice);\non('dice', () => { averages = []; show('spread', '–'); });\non('many', () => throwDice(v.dice));\ndraw((v) => {\n  axes({ x: 'average of one throw', y: 'how many throws' });\n  const wide = Math.ceil(v.dice / 6) / v.dice; // averages come in steps of 1 / dice\n  const bins = Math.round(5 / wide) + 1;\n  histogram(averages, { from: 1 - wide / 2, to: 1 - wide / 2 + bins * wide, bins });\n  line(3.5, 0, 3.5, 500, { dash: true, width: 2 });\n});"
+  },
+  "marks": []
+}

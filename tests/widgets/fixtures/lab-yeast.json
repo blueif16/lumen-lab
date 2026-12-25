@@ -1,0 +1,26 @@
+{
+  "kind": "lab",
+  "title": "Yeast in a jar",
+  "data": {
+    "view": {
+      "x": [
+        0,
+        18
+      ],
+      "y": [
+        0,
+        1000
+      ],
+      "aspect": 1.7
+    },
+    "controls": [],
+    "readouts": [],
+    "predict": {
+      "ask": "Yeast starts with 10 mg in a jar of sugar water. How does it grow over 18 hours?",
+      "draw": "yeast",
+      "why": "It doubles again and again while there's plenty of sugar, grows fastest when it's halfway, and stops near 660 mg, when the jar has no more to give."
+    },
+    "script": "// Carlson's yeast of 1913, as Pearl fitted it in 1927\nconst measured = [9.6, 18.3, 29, 47.2, 71.1, 119.1, 174.6, 257.3, 350.7, 441, 513.3, 559.7, 594.8, 629.4, 640.8, 651.1, 655.9, 659.6, 661.8];\nconst yeast = (t) => 665 / (1 + Math.exp(4.16 - 0.531 * t));\ndraw(() => {\n  axes({ x: 'time (hours)', y: 'yeast (mg)' });\n  plot(yeast, { label: 'yeast' });\n  points(measured.map((y, t) => [t, y]), { color: 'ink', size: 0.7, answer: true });\n  line(7.83, 0, 7.83, 332.5, { color: 'muted', dash: true, answer: true });\n  point(7.83, 332.5, { label: 'grows fastest here', answer: true });\n});"
+  },
+  "marks": []
+}

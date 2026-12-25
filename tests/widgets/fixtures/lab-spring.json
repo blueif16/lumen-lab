@@ -1,0 +1,62 @@
+{
+  "kind": "lab",
+  "title": "A weight on a spring",
+  "data": {
+    "view": {
+      "x": [
+        -0.8,
+        0.8
+      ],
+      "y": [
+        -2.9,
+        0.3
+      ]
+    },
+    "clock": {
+      "label": "Let go",
+      "until": 6
+    },
+    "graph": {
+      "y": [
+        -2.9,
+        0.3
+      ],
+      "names": [
+        "time (s)",
+        "height (m)"
+      ]
+    },
+    "controls": [
+      {
+        "type": "slider",
+        "id": "mass",
+        "label": "Weight",
+        "min": 0.5,
+        "max": 4,
+        "step": 0.5,
+        "value": 4,
+        "unit": "kg"
+      }
+    ],
+    "readouts": [
+      {
+        "id": "swing",
+        "label": "Once down and up",
+        "unit": "s",
+        "digits": 1
+      }
+    ],
+    "predict": {
+      "ask": "1 kg goes down and up again in 1 second. How long will 4 kg take?",
+      "of": "swing",
+      "range": [
+        0.5,
+        5
+      ],
+      "step": 0.1,
+      "why": "Four times the weight is pulled back no harder, so it's slower. But the time grows with the square root, and four times the weight only doubles it."
+    },
+    "script": "const k = 39.5, g = 9.8; // N/m: 1 kg takes one second\nconst rest = (m) => -1 - m * g / k; // where it would hang still\nlet bob, up;\nstart((v) => {\n  const w = world({ gravity: g });\n  bob = w.body(0, rest(v.mass) + 0.5, { mass: v.mass, r: 0.08 + 0.03 * v.mass, label: v.mass + ' kg', part: 'weight' });\n  w.spring([0, 0], bob, { k, length: 1 });\n  up = [];\n});\nlet before = 0;\nloop((dt, t) => {\n  track('height', bob.y);\n  if (before > 0 && bob.vy <= 0) up.push(t);\n  before = bob.vy;\n  if (up.length === 1) show('swing', up[0]);\n});\ndraw((v) => {\n  if (v.mass !== 1) plot((t) => rest(1) + 0.5 * Math.cos(2 * Math.PI * t), { on: 'graph', color: 'muted', width: 2, label: '1 kg' });\n});"
+  },
+  "marks": []
+}

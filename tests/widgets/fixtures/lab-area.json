@@ -1,0 +1,60 @@
+{
+  "kind": "lab",
+  "title": "How far did the bike go?",
+  "data": {
+    "view": {
+      "x": [
+        0,
+        10
+      ],
+      "y": [
+        0,
+        10
+      ],
+      "aspect": 1.7
+    },
+    "controls": [
+      {
+        "type": "slider",
+        "id": "strips",
+        "label": "Strips",
+        "min": 1,
+        "max": 40,
+        "step": 1,
+        "value": 4
+      },
+      {
+        "type": "slider",
+        "id": "end",
+        "label": "Until",
+        "min": 2,
+        "max": 10,
+        "step": 0.5,
+        "value": 8,
+        "unit": "s"
+      }
+    ],
+    "readouts": [
+      {
+        "id": "sum",
+        "label": "All strips together",
+        "unit": "m",
+        "digits": 1
+      },
+      {
+        "id": "far",
+        "label": "Really ridden",
+        "unit": "m",
+        "digits": 1
+      },
+      {
+        "id": "off",
+        "label": "Missing",
+        "unit": "m",
+        "digits": 1
+      }
+    ],
+    "script": "const speed = (t) => 8 * (1 - Math.exp(-t / 3)); // m/s, pulling away from a light\ngrip('end', (end) => [end, speed(end)]);\ndraw((v) => {\n  axes({ x: 'time (s)', y: 'speed (m/s)' });\n  const far = area(speed, 0, v.end, { opacity: 0.12 });\n  const sum = area(speed, 0, v.end, { strips: v.strips });\n  plot(speed, { label: 'speed' });\n  show('sum', sum);\n  show('far', far);\n  show('off', far - sum);\n});"
+  },
+  "marks": []
+}
