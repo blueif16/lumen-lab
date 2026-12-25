@@ -50,6 +50,7 @@ async function shootGame(name: string, html: string) {
     for (const m of moves.slice(half)) await me.place(m.card, m.place);
   }
   await page.mouse.move(1, 1);
+  await me.finished();
   await shoot("4-done");
 }
 

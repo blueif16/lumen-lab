@@ -51,7 +51,7 @@ const said = async (p = page) => {
 };
 /** What the slide looks like to the student: where everything lies, and the reason that shows. */
 const look = (p = page) => frameOf(p).evaluate(() => ({
-  fixed: [...document.querySelectorAll("h1, .lead, .place, .home, .card.option, .foot, .count, .count > i, .flow .box, .arrows > li")].map((el) => {
+  fixed: [...document.querySelectorAll<HTMLElement>("h1, .lead, .place, .home, .options, .foot, .count, .count > i, .flow .box, .arrows > li")].map((el) => {
     const r = el.getBoundingClientRect();
     return [r.left, r.top, r.width, r.height].map(Math.round).join(" ");
   }),
@@ -59,6 +59,15 @@ const look = (p = page) => frameOf(p).evaluate(() => ({
   squares: document.querySelectorAll(".count > i.on").length,
   loose: [...document.querySelectorAll(".card.loose")].length,
 }));
+/** What stands on the slide at the end: every piece of text that can be seen, and whether it's inside its box and on the slide. */
+const ending = (p = page) => frameOf(p).evaluate(() => {
+  const pieces = [...document.querySelectorAll<HTMLElement>(".card > b:not(.ghost), .tell, .told > h3, .note > b")].filter((el) => getComputedStyle(el).visibility === "visible" && el.offsetWidth > 0);
+  const out = pieces.filter((el) => {
+    const [r, box] = [el, el.closest(".card") ?? document.body].map((x) => x.getBoundingClientRect());
+    return r.left < box.left - 2 || r.right > box.right + 2 || r.top < box.top - 2 || r.bottom > box.bottom + 2 || r.bottom > 1080 || el.scrollWidth > el.clientWidth + 2;
+  });
+  return { says: pieces.map((el) => el.textContent!.replace(/\s+/g, " ").trim()), out: out.map((el) => el.textContent), loose: document.querySelectorAll(".card.loose, .place, [role=button], [tabindex]").length };
+});
 const reasonOf = (html: string, card: string) => html.split(`<b>${card}</b>`)[1].split("<p>")[1].split("</p>")[0];
 const me = player(() => page);
 
@@ -164,6 +173,7 @@ describe.each(CARD_GAMES)("%s", (name) => {
       expect(plays).toEqual([{ item: card, right: true, tries: i ? 1 : 3, got: i + 1, total, done: i + 1 === total }]);
       expect(playSchema.safeParse(plays[0]).success).toBe(true);
       expect(selections).toEqual([]);
+      if (i + 1 === total) break;
       await me.rest();
       const now = await look();
       expect(now).toEqual({ ...start, reason: [], squares: i + 1, loose: now.loose });
@@ -183,9 +193,24 @@ describe.each(CARD_GAMES)("%s", (name) => {
     }
   });
 
+  it("ends with the finished thing to read: every card in its place, and why it belongs there", async () => {
+    for (const [length, html] of Object.entries({ short: GAMES[name], full: filledGames(1)[name], zh: GAMES_ZH[name] })) {
+      await show(html);
+      const moves = solutionOf(html);
+      for (const { card, place } of moves) await me.place(card, place);
+      await me.finished();
+      const { says, out, loose } = await ending();
+      expect(out, length).toEqual([]);
+      expect(loose, length).toBe(0);
+      for (const { card } of moves) {
+        expect(says, length).toContain(card);
+        if (name !== "game_gap") expect(says, length).toContain(reasonOf(html, card)); // the sentences there are what's worth reading
+      }
+    }
+  });
+
   it("is played by dragging", async () => {
     await show(html);
-    const start = await look();
     await me.drag(wrong.card, wrong.place);
     expect((await said()).plays).toEqual([{ item: wrong.card, right: false, tries: 1, got: 0, total, done: false }]);
     await me.rest();
@@ -194,8 +219,6 @@ describe.each(CARD_GAMES)("%s", (name) => {
     expect(plays.map((p) => [p.item, p.right, p.tries])).toEqual(moves.map((m, i) => [m.card, true, i ? 1 : 2]));
     expect(plays.at(-1)).toMatchObject({ got: total, done: true });
     expect(selections).toEqual([]);
-    await me.rest();
-    expect((await look()).fixed).toEqual(start.fixed);
   });
 
   it("is played with the keyboard, and the arrow keys stay the deck's", async () => {
@@ -230,8 +253,12 @@ describe.each(CARD_GAMES)("%s", (name) => {
     await show(html);
     for (const { card, place } of moves) await me.place(card, place);
     await said();
-    await me.rest(); // the sort game goes once through the whole board when it's done
-    await me.tap(moves[0].card);
+    await me.finished();
+    const { x, y } = await frameOf().evaluate((card) => { // its name, because at the end a card also says why
+      const r = [...document.querySelectorAll(".card b")].find((b) => b.textContent!.replace(/\s+/g, " ").trim() === card)!.getBoundingClientRect();
+      return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    }, moves[0].card);
+    await page.mouse.click(x * SCALE, y * SCALE);
     const after = await said();
     expect(after.plays).toEqual([]);
     expect(after.selections).toHaveLength(1);
@@ -368,7 +395,18 @@ describe("more about cards", () => {
     }
     await calm.close();
   });
-  it("the sort game has our colours and letters in every deck, and a card takes its bin's colour", async () => {
+  it("every game has our colours and letters, whatever the deck looks like", async () => {
+    const seen = new Set<string>();
+    for (const tokens of Object.values(DECKS)) for (const html of Object.values(GAMES)) {
+      await show(html, { tokens });
+      seen.add(await frameOf().evaluate(() => {
+        const of = (selector: string) => getComputedStyle(document.querySelector(selector)!);
+        return [of("section").backgroundColor, of(".card b:not(.ghost)").color, of(".card").fontFamily].join(" / ");
+      }));
+    }
+    expect([...seen]).toEqual(["rgb(234, 242, 251) / rgb(29, 35, 80) / Lexend, system-ui, sans-serif"]);
+  });
+  it("in the sort game a card takes its bin's colour", async () => {
     const seen = new Set<string>();
     for (const tokens of Object.values(DECKS)) {
       await show(GAMES.game_sort, { tokens });
@@ -408,10 +446,17 @@ describe("pop_quiz", () => {
       const { plays, selections } = await said();
       expect(plays).toEqual([{ item: q.right.says, right: true, tries: 3, got: i + 1, total, done: i + 1 === total }]);
       expect(selections).toEqual([]);
+      if (i + 1 === total) break;
       expect((await look()).fixed).toEqual(start.fixed);
-      if (i + 1 < total) await me.next();
+      await me.next();
+      await me.rest();
     }
     expect(await frameOf().evaluate(() => document.querySelectorAll(".next.on").length)).toBe(0);
+    await me.finished();
+    const { says, out, loose } = await ending();
+    expect(says).toEqual(questions.flatMap((q) => [q.asks, q.right.says, q.right.why]));
+    expect(out).toEqual([]);
+    expect(loose).toBe(0);
   });
 
   it("is played with the keyboard, and the arrow keys stay the deck's", async () => {

@@ -26,7 +26,7 @@ export function player(getPage: () => Page) {
     const el = typeof what === "number" ? shown[what] : shown.find((c) => (c.querySelector("b:not(.ghost)")?.textContent ?? "").replace(/\s+/g, " ").trim() === what);
     if (!el) throw new Error(`There is no ${what} here`);
     const r = el.getBoundingClientRect();
-    return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+    return { x: Math.round((r.left + r.width / 2) * 10) / 10, y: Math.round((r.top + r.height / 2) * 10) / 10 };
   }, what);
   const move = async (what: string | number) => {
     const { x, y } = await find(what);
@@ -69,8 +69,16 @@ export function player(getPage: () => Page) {
       });
       await getPage().mouse.click(x * scale(), y * scale());
     },
-    /** Until every card lies still. */
-    rest: () => frame().evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished.catch(() => null))).then(() => undefined)),
+    /** Until everything lies still, also what only starts to move when something else lands. */
+    async rest() {
+      do await frame().evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished.catch(() => null))).then(() => new Promise<void>((done) => setTimeout(done, 60))));
+      while (await frame().evaluate(() => document.getAnimations().some((a) => a.playState === "running")));
+    },
+    /** Until the game has shown its end. */
+    async finished() {
+      await frame().waitForFunction(() => document.querySelector(".cloth.done"), undefined, { timeout: 8000 });
+      await me.rest();
+    },
   };
   return me;
 }
