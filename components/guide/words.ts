@@ -44,11 +44,11 @@ export const words = {
     noMicrophone: "I can't get any sound from your microphone. Check that it's connected and that the browser may use it here, then press V again.",
     failed: "I lost the connection, so I can't hear you right now. Press V to try again.",
   },
-  /** The same for somebody with a finger and no keys (lib/client/touch.ts). */
+  /** The same for somebody with a finger and no keys (lib/client/touch.ts): the button to talk has a microphone on it, beside a slide and on a board. */
   problemTouch: <Record<string, string>>{
-    quiet: "I haven't heard anything for five minutes, so I stopped listening. Press Talk when you want to say something.",
-    noMicrophone: "I can't get any sound from your microphone. Check that it's connected and that the browser may use it here, then press Talk again.",
-    failed: "I lost the connection, so I can't hear you right now. Press Talk to try again.",
+    quiet: "I haven't heard anything for five minutes, so I stopped listening. Press the microphone when you want to talk.",
+    noMicrophone: "I can't get any sound from your microphone. Check that it's connected and that the browser may use it here, then try again.",
+    failed: "I lost the connection, so I can't hear you right now. Press the microphone to try again.",
   },
   /** In the chat: how a question was asked, when it wasn't typed. */
   asked: { voice: "Spoken", option: "Picked", drop: "Dropped on the slide" },
