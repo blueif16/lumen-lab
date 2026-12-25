@@ -562,8 +562,8 @@ export const mailingList = lumen.table("mailing_list", {
 /* ---------- what was checked: see docs/design/checks.md ---------- */
 
 /**
- * One row for each thing that was looked at again: a question, a finished slide, a course's plan, or something a student said
- * is wrong. What was found, what became of it and what it cost, so the checks themselves can be measured and a wrong slide can
+ * One row for each thing that was looked at again: a question, up to three steps of an answer, a finished slide, a course's
+ * plan, or something a student said is wrong. What was found, what became of it and what it cost, so the checks themselves can be measured and a wrong slide can
  * be read next to its correction. lib/agents/checks-store.ts writes them.
  */
 export const checks = lumen.table(
@@ -571,7 +571,7 @@ export const checks = lumen.table(
   {
     id: integer("id").primaryKey().generatedByDefaultAsIdentity(),
     createdAt: ms("created_at").notNull(),
-    kind: text("kind").$type<"question" | "slide" | "plan" | "report">().notNull(),
+    kind: text("kind").$type<"question" | "answer" | "slide" | "plan" | "report">().notNull(),
     courseId: text("course_id"),
     sessionId: text("session_id"),
     /** The slide in the session it is about. null for a course that is still being made. */
@@ -584,7 +584,7 @@ export const checks = lumen.table(
     found: text("found").notNull().default(""),
     /** kept: nothing was changed. fixed: put right. redrawn: as boxes and arrows. plain: words only. left_out: taken away. noted: ours to look at. */
     outcome: text("outcome").$type<"kept" | "fixed" | "redrawn" | "plain" | "left_out" | "noted">().notNull(),
-    /** What it was before it was changed: a slide's HTML, or a question as JSON. */
+    /** What it was before it was changed: a slide's HTML, a question as JSON, or what he had said in an answer. */
     before: text("before"),
     /** Only a report: what the student wrote, and what they were told. */
     said: text("said"),

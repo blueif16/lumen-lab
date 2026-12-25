@@ -15,7 +15,8 @@ import { affinityKey, getNode, getSession, systemFor, toAnswer, whileAsked } fro
 import type { AskEvent, AskStreamEvent, Lesson, LessonStep, Target } from "../types";
 import { playable } from "./acts";
 import { asOffer, compareSteps, doesInWords, whatIsSo, type Compared } from "./answer-check";
-import { questionGuard, questionOf } from "./check";
+import { noCost, questionGuard, questionOf } from "./check";
+import { saveCheck } from "./checks-store";
 import { inOrder, type AgentContext } from "./context";
 import { writeSteps, type NewStep } from "./lesson";
 import { saveLesson, stepIds } from "./lesson-store";
@@ -164,13 +165,23 @@ export async function openAside(
     const steps = [...wrote];
     const made = steps.flatMap((s) => (s.act?.type === "make" ? [s.act.nodeId] : []));
     const briefs = made.length ? await db.select({ id: nodes.id, title: nodes.title, brief: nodes.brief }).from(nodes).where(inArray(nodes.id, made)).catch(() => []) : [];
+    const cost = noCost();
     const { steps: verdicts, look } = await compareSteps(by.call, {
       where: `Slide ${by.label}`, asked: askedIn(ask), which, found: list,
       steps: steps.map((s, i) => {
         const { act } = s;
         return { say: s.say, added: s.added, said: i === 0, does: doesInWords(s, act?.type === "make" ? briefs.find((b) => b.id === act.nodeId) : null) };
       }),
-    });
+    }, cost);
+    // Nobody waits for the record. It says how often he's wrong, and what was put right (lib/agents/checks-store.ts).
+    const no = verdicts.flatMap((v, i) => (v.verdict === "wrong" ? [{ ...v, said: steps[which[i] - 1].say }] : []));
+    if (!gone) {
+      void saveCheck({
+        kind: "answer", courseId: by.call.affinityKey.split(":")[0], sessionId, nodeId: ask.nodeId, about: `Slide ${by.label}, ${which.length > 1 ? `steps ${which[0]} to ${which.at(-1)}` : `step ${which[0]}`} of ${eventId}`,
+        verdict: no.length ? "wrong" : verdicts.some((v) => v.verdict === "unchecked") ? "unchecked" : "holds", outcome: no.length ? "fixed" : "kept",
+        found: no.map((v) => `${v.record ? `${v.record} ` : ""}→ ${v.fix}`).join("\n"), before: no.map((v) => v.said).join("\n") || null,
+      }, cost);
+    }
     // The search runs while they read what he has said so far.
     if (look) looking ??= { query: look, found: lookUp(look) };
     return verdicts;

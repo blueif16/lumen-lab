@@ -14,7 +14,7 @@ vi.mock("../../lib/fireworks", () => import("../orchestrator/fake-model"));
 const search = vi.hoisted(() => vi.fn());
 vi.mock("../../lib/web/search", () => ({ webSearch: search }));
 
-const { db, answers, sessions } = await import("../../lib/db");
+const { db, answers, sessions, checks: checkRows } = await import("../../lib/db");
 const { seedCourse } = await import("../orchestrator/seed");
 const { SLIDE_TEMPLATES_MD } = await import("../../lib/slide-kit/templates");
 const lib = await import("../../lib/sessions");
@@ -86,6 +86,9 @@ describe("an answer compared with the course", () => {
     expect(await transcript()).toBe(`${FIX}\n\nThat's why sea water doesn't help thirst.`);
     expect(await path2()).toContain(FIX);
     expect(await path2()).not.toContain(WRONG);
+    // How often he's wrong can be counted, and read with its correction.
+    const kept = await vi.waitFor(async () => { const rows = await db.select().from(checkRows); expect(rows.filter((r) => r.sessionId === sessionId)).toHaveLength(2); return rows.filter((r) => r.sessionId === sessionId); });
+    expect(kept.map((r) => [r.kind, r.verdict, r.outcome, r.before, r.calls])).toEqual(expect.arrayContaining([["answer", "wrong", "fixed", WRONG, 1], ["answer", "holds", "kept", null, 1]]));
   });
 
   it("never shows a later step that is wrong: it is said right the first time", async () => {
