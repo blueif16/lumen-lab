@@ -1,0 +1,45 @@
+{
+ "kind": "graph",
+ "title": "Finding a place on the map",
+ "data": {
+  "points": [
+   {
+    "id": "P",
+    "x": 0,
+    "y": 0,
+    "drag": true
+   },
+   {
+    "x": 4,
+    "y": 3,
+    "label": "bakery"
+   },
+   {
+    "x": -5,
+    "y": 2,
+    "label": "school"
+   }
+  ],
+  "x": {
+   "range": [
+    -8,
+    8
+   ]
+  },
+  "y": {
+   "range": [
+    -6,
+    6
+   ]
+  },
+  "task": {
+   "do": "place",
+   "to": {
+    "P": [
+     -3,
+     4
+    ]
+   }
+  }
+ }
+}

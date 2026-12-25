@@ -1,0 +1,52 @@
+{
+ "kind": "graph",
+ "title": "Water through a tap",
+ "data": {
+  "curves": [
+   {
+    "f": "6 - (x-3)^2/2",
+    "label": "flow"
+   }
+  ],
+  "area": {
+   "from": 0,
+   "to": "b",
+   "strips": "n"
+  },
+  "sliders": [
+   {
+    "id": "b",
+    "label": "until minute",
+    "min": 1,
+    "max": 6,
+    "value": 6,
+    "step": 0.5
+   },
+   {
+    "id": "n",
+    "label": "strips",
+    "min": 1,
+    "max": 40,
+    "value": 6,
+    "step": 1
+   }
+  ],
+  "x": {
+   "label": "time",
+   "unit": "min",
+   "range": [
+    0,
+    7
+   ]
+  },
+  "y": {
+   "label": "flow",
+   "unit": "l/min",
+   "range": [
+    0,
+    8
+   ]
+  },
+  "notice": "The area under the flow is the water in the bucket, in litres. More strips fit it better."
+ }
+}

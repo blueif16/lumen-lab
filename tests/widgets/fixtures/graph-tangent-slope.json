@@ -1,0 +1,36 @@
+{
+ "kind": "graph",
+ "title": "A curve and its slope",
+ "data": {
+  "curves": [
+   {
+    "f": "x^3/3 - 2x",
+    "name": "f"
+   },
+   {
+    "f": "f'(x)",
+    "name": "g",
+    "label": "slope of $f$"
+   }
+  ],
+  "tangent": {
+   "on": "f",
+   "at": -1
+  },
+  "x": {
+   "range": [
+    -4,
+    4
+   ]
+  },
+  "y": {
+   "range": [
+    -6,
+    8
+   ]
+  },
+  "show": [
+   "extremes"
+  ]
+ }
+}

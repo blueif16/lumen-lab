@@ -1,0 +1,37 @@
+{
+ "kind": "graph",
+ "title": "What makes a tone loud or high",
+ "data": {
+  "curves": [
+   "a*sin(b*x)"
+  ],
+  "sliders": [
+   {
+    "id": "a",
+    "label": "Loudness",
+    "min": 0,
+    "max": 3,
+    "value": 1.5
+   },
+   {
+    "id": "b",
+    "label": "Pitch",
+    "min": 0.5,
+    "max": 4,
+    "value": 2
+   }
+  ],
+  "x": {
+   "label": "time",
+   "unit": "ms",
+   "range": [
+    0,
+    8
+   ]
+  },
+  "y": {
+   "label": "air pressure"
+  },
+  "notice": "The taller the wave, the louder the tone. The closer the waves, the higher it sounds."
+ }
+}

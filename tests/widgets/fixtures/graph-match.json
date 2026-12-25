@@ -1,0 +1,56 @@
+{
+ "kind": "graph",
+ "title": "Hit the hoop",
+ "data": {
+  "curves": [
+   "a*(x-b)^2+c"
+  ],
+  "sliders": [
+   {
+    "id": "a",
+    "min": -2,
+    "max": 0,
+    "value": -0.4,
+    "step": 0.05
+   },
+   {
+    "id": "b",
+    "min": 0,
+    "max": 6,
+    "value": 2
+   },
+   {
+    "id": "c",
+    "min": 0,
+    "max": 6,
+    "value": 3
+   }
+  ],
+  "x": {
+   "label": "distance",
+   "unit": "m",
+   "range": [
+    0,
+    8
+   ]
+  },
+  "y": {
+   "label": "height",
+   "unit": "m",
+   "range": [
+    0,
+    7
+   ]
+  },
+  "notice": "$b$ and $c$ are the top of the throw, $a$ is how sharply it bends.",
+  "task": {
+   "do": "match",
+   "to": {
+    "a": -0.25,
+    "b": 3.4,
+    "c": 4.6
+   },
+   "ask": "The dashed throw goes in. Move your throw onto it."
+  }
+ }
+}

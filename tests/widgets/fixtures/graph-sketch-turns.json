@@ -1,0 +1,24 @@
+{
+ "kind": "graph",
+ "title": "Sketch a cubic",
+ "data": {
+  "curves": [
+   "x^3/4 - 3x"
+  ],
+  "x": {
+   "range": [
+    -5,
+    5
+   ]
+  },
+  "y": {
+   "range": [
+    -10,
+    10
+   ]
+  },
+  "task": {
+   "do": "sketch"
+  }
+ }
+}

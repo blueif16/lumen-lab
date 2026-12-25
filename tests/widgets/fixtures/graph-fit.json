@@ -1,0 +1,103 @@
+{
+ "kind": "graph",
+ "title": "Ice cream and warm days",
+ "data": {
+  "curves": [
+   {
+    "f": "m*x+b",
+    "label": "your line"
+   }
+  ],
+  "data": [
+   {
+    "label": "one day each",
+    "points": [
+     [
+      14,
+      42
+     ],
+     [
+      16,
+      60
+     ],
+     [
+      17,
+      48
+     ],
+     [
+      19,
+      71
+     ],
+     [
+      20,
+      85
+     ],
+     [
+      22,
+      78
+     ],
+     [
+      23,
+      102
+     ],
+     [
+      25,
+      98
+     ],
+     [
+      26,
+      121
+     ],
+     [
+      28,
+      117
+     ],
+     [
+      29,
+      140
+     ],
+     [
+      31,
+      133
+     ]
+    ]
+   }
+  ],
+  "sliders": [
+   {
+    "id": "m",
+    "label": "per degree",
+    "min": 0,
+    "max": 10,
+    "value": 2
+   },
+   {
+    "id": "b",
+    "label": "at 0 °C",
+    "min": -80,
+    "max": 80,
+    "value": 40,
+    "step": 1
+   }
+  ],
+  "x": {
+   "label": "warmest hour",
+   "unit": "°C",
+   "range": [
+    10,
+    35
+   ]
+  },
+  "y": {
+   "label": "cones sold",
+   "range": [
+    0,
+    160
+   ]
+  },
+  "task": {
+   "do": "match",
+   "to": "data"
+  }
+ }
+}

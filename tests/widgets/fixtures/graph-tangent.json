@@ -1,0 +1,29 @@
+{
+ "kind": "graph",
+ "title": "How fast is the bike at one moment?",
+ "data": {
+  "curves": [
+   {
+    "f": "x^2/4",
+    "label": "distance ridden"
+   }
+  ],
+  "secant": {
+   "from": 2,
+   "to": 6
+  },
+  "x": {
+   "label": "time",
+   "unit": "s",
+   "range": [
+    0,
+    8
+   ]
+  },
+  "y": {
+   "label": "distance",
+   "unit": "m"
+  },
+  "notice": "Slide the second point towards the first. The slope between them turns into the speed at that moment."
+ }
+}

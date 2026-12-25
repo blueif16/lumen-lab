@@ -1,0 +1,31 @@
+{
+ "kind": "graph",
+ "title": "Where a formula has no value",
+ "data": {
+  "curves": [
+   "(x^2-4)/((x-2)(x+1))",
+   {
+    "f": "floor(x/2)",
+    "label": "steps"
+   }
+  ],
+  "x": {
+   "range": [
+    -6,
+    6
+   ]
+  },
+  "y": {
+   "range": [
+    -6,
+    8
+   ]
+  },
+  "lines": [
+   {
+    "y": 1,
+    "label": "$y=1$"
+   }
+  ]
+ }
+}

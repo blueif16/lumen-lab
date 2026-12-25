@@ -1,1 +1,185 @@
-/* The widget kind "graph": its layout only. What it shares with the others is in house.css. */
+/* The widget kind "graph": its layout, and how things in the plane look. What it shares with the others is in house.css.
+   In the plane: ink is the axes and what is worked out, a curve has its own hue, yellow with a dark edge is the student's
+   (what they drew, moved or are holding), coral is where a try was off, green where it was right. */
+
+main.graph {
+  --bar: #4a97dc;
+  display: grid; height: 100%; user-select: none; -webkit-user-select: none; padding: 0.7rem 0.85rem 0.75rem; column-gap: 0.75rem;
+  grid-template: "top top" auto "formulas tools" auto "plot plot" minmax(6.5rem, 1fr) "sliders sliders" auto "foot foot" auto / minmax(0, 1fr) auto;
+}
+main.graph.bare { grid-template-areas: "top tools" "formulas formulas" "plot plot" "sliders sliders" "foot foot"; }
+main.graph.tabled { grid-template-areas: "top top" "formulas tools" "plot table" "sliders sliders" "foot foot"; }
+main.graph.bare.tabled { grid-template-areas: "top tools" "formulas formulas" "plot table" "sliders sliders" "foot foot"; }
+/* In a wide box: the plane on the left, and beside it what one moves and reads. */
+main.graph.side {
+  column-gap: 1.1rem;
+  grid-template: "top top tools" auto "plot formulas formulas" auto "plot sliders sliders" auto "plot table table" minmax(0, 1fr) "plot foot foot" auto / minmax(0, 1fr) clamp(2.6rem, 30vw - 8.6rem, 10rem) 7.8rem;
+}
+main.graph.side.mute { grid-template-areas: "plot tools tools" "plot formulas formulas" "plot sliders sliders" "plot table table" "plot foot foot"; grid-template-rows: auto auto auto minmax(0, 1fr) auto; }
+main.graph [hidden] { display: none !important; }
+.graph > .top { grid-area: top; font-size: 1rem; line-height: 1.35; text-wrap: pretty; color: var(--ink); }
+.graph > .top.ask { font-size: var(--t-head); font-weight: 600; line-height: 1.28; }
+.graph :is(.bar, .middle):is(div) { display: contents; }
+
+/* ---------- the formulas, and the few tools ---------- */
+
+.graph .formulas { grid-area: formulas; display: flex; flex-wrap: wrap; align-items: center; align-self: center; gap: 0.2rem 1.4rem; min-width: 0; }
+.graph.side .formulas { flex-direction: column; align-items: flex-start; gap: 0.6rem; padding-top: 0.35rem; }
+.formula { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0.15rem 0.5rem; min-width: 0; font-size: 1.02rem; line-height: 1.2; }
+.formula .key { flex: none; width: 1.15rem; height: 0.2rem; border-radius: 1rem; background: currentColor; }
+.formula .key.dot { width: 0.6rem; height: 0.6rem; }
+.formula .key.patch { width: 0.95rem; height: 0.8rem; border: 0.13rem solid currentColor; border-radius: 0.2rem; background: color-mix(in srgb, currentColor 18%, transparent); }
+.formula .key.you { height: 0.34rem; border: 1.5px solid var(--ink); background: var(--you); }
+.formula .now { font-variant-numeric: tabular-nums; }
+.formula .now:empty { display: none; }
+.graph .tools { grid-area: tools; display: flex; align-items: center; align-self: start; justify-self: end; gap: 0.1rem; margin-right: -0.35rem; }
+.tool { display: grid; place-items: center; width: 1.85rem; height: 1.85rem; padding: 0; border: 0; border-radius: 0.4rem; background: none; color: var(--muted); cursor: pointer; transition: background var(--quick), color var(--quick); }
+.tool:hover { background: #e6eef8; color: var(--ink); }
+.tool[aria-pressed="true"] { background: var(--ink); color: #fff; }
+.tool svg { width: 1.1rem; height: 1.1rem; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.tools:not(.moved) > .tool:first-child:not(:last-child) { visibility: hidden; }
+
+/* ---------- the plane ---------- */
+
+.plot { grid-area: plot; position: relative; min-width: 0; min-height: 0; margin-top: 0.4rem; overflow: hidden; outline: none; touch-action: none; user-select: none; -webkit-user-select: none; cursor: grab; }
+.plot.near { cursor: pointer; }
+.plot.panning { cursor: grabbing; }
+.keys .plot:focus .plane { stroke: var(--primary-line); stroke-width: 2px; }
+.graph .drawing { position: absolute; inset: 0; display: block; font-family: var(--font-body); }
+.plane { fill: var(--surface); }
+.gridline, .fine { fill: none; stroke: #dbe5f1; stroke-width: 1px; shape-rendering: crispEdges; }
+.fine { stroke: #eef3f9; }
+.axis { fill: none; stroke: var(--ink); stroke-width: 0.095rem; }
+.tick { fill: var(--muted); font-variant-numeric: tabular-nums; }
+.axis-name { fill: var(--ink); font-weight: 500; }
+.axis-name.letter { font-family: KaTeX_Math, "Times New Roman", serif; font-style: italic; font-weight: 400; paint-order: stroke; stroke: var(--surface); stroke-width: 0.25rem; stroke-linejoin: round; }
+
+.curve { fill: none; stroke-width: 0.18rem; stroke-linecap: round; stroke-linejoin: round; }
+.curve.thin { stroke-width: 0.14rem; }
+.curve.goal { stroke-width: 0.17rem; }
+.yours-edge { fill: none; stroke: var(--ink); stroke-width: 0.42rem; stroke-linecap: round; stroke-linejoin: round; }
+.yours { fill: none; stroke: var(--you); stroke-width: 0.23rem; stroke-linecap: round; stroke-linejoin: round; }
+.dots { stroke: var(--surface); stroke-width: 0.11rem; }
+.point { fill: var(--ink); stroke: var(--surface); stroke-width: 0.12rem; }
+.open { fill: var(--surface); stroke-width: 0.13rem; }
+.full { stroke-width: 0.13rem; }
+.asymptote, .guide { fill: none; stroke: var(--muted); stroke-width: 0.1rem; stroke-dasharray: 0.35rem 0.3rem; }
+.edge { fill: none; stroke-width: 0.15rem; }
+.region { stroke: none; }
+.region.all { fill: #cbe3fa; }
+.strips { fill-opacity: 0.2; stroke-width: 1px; stroke-opacity: 0.75; }
+.limit { fill: none; stroke: var(--ink); stroke-width: 0.1rem; }
+.misses { fill: none; stroke: var(--muted); stroke-width: 0.1rem; }
+.between { fill: var(--muted); opacity: 0.13; }
+.ruler { fill: none; stroke: var(--ink); stroke-width: 0.13rem; }
+.legs { fill: none; stroke: var(--ink); stroke-width: 0.1rem; stroke-dasharray: 0.22rem 0.2rem; }
+.bar:is(rect), .graph rect.bar { fill: var(--bar); }
+.graph rect.bar.on { fill: #2676c4; }
+
+/* what they draw */
+.todo { fill: var(--you); opacity: 0.2; }
+.pencil { fill: var(--you); stroke: var(--ink); stroke-width: 0.13rem; pointer-events: none; }
+.off { fill: var(--miss); opacity: 0.32; }
+.off.good { fill: var(--good); opacity: 0.4; }
+.way { fill: var(--miss); opacity: 0.15; }
+.spot { stroke: var(--ink); stroke-width: 0.12rem; }
+.spot.theirs { fill: var(--you); }
+.spot.its { fill: var(--surface); }
+.arrow { fill: none; stroke: var(--miss-ink); stroke-width: 0.15rem; stroke-linecap: round; stroke-linejoin: round; }
+.graph rect.guessed { fill: var(--you-soft); }
+
+/* reading */
+.found { fill: var(--c); stroke: var(--surface); stroke-width: 0.1rem; transition: r var(--quick) var(--ease); }
+.hairs { fill: none; stroke: var(--ink); stroke-width: 1px; stroke-dasharray: 0.2rem 0.2rem; }
+.dot:is(circle) { fill: var(--you); stroke: var(--ink); stroke-width: 0.13rem; }
+.dot.yes { fill: var(--good); }
+.dot.no { fill: var(--miss); }
+.chip { fill: var(--you); stroke: var(--ink); stroke-width: 1.5px; }
+.chip-text { fill: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+
+/* things to take hold of */
+.grip { cursor: grab; outline: none; touch-action: none; }
+.grip.held { cursor: grabbing; }
+.grip .hit { fill: transparent; }
+.grip .under { fill: var(--ink); }
+.grip .knob { fill: var(--you); stroke: var(--ink); stroke-width: 0.13rem; transition: transform var(--quick) var(--ease), fill var(--quick); }
+.grip:hover .knob { transform: translateY(-0.06rem); }
+.grip.held .knob { transform: translateY(0.12rem); }
+.keys .grip:focus .hit { stroke: var(--primary-line); stroke-width: 2px; }
+.grip.missed .knob { fill: var(--miss); }
+.grip.right .knob { fill: var(--good); }
+
+/* words in the plane: a little of the ground behind them, so a line that passes doesn't cross them out */
+.words { position: absolute; inset: 0; pointer-events: none; }
+.word { position: absolute; top: 0; left: 0; width: max-content; max-width: 16rem; padding: 0.06rem 0.22rem; border-radius: 0.3rem; background: rgb(255 255 255 / 0.84); font-size: 0.86rem; line-height: 1.25; white-space: nowrap; }
+.word.name, .word.note { max-width: min(15rem, var(--wide)); white-space: normal; text-wrap: balance; overflow-wrap: anywhere; line-height: 1.15; }
+.word.name { font-weight: 600; }
+.word.name.dark { color: var(--ink); }
+.word.note { color: var(--muted); font-weight: 500; }
+.word.leg { padding: 0 0.15rem; font-size: 0.8rem; font-variant-numeric: tabular-nums; }
+.word.tagged, .word.sum { font-size: 0.95rem; }
+.word.tagged b, .word.sum b { font-weight: 600; }
+.word.pin { padding: 0.12rem 0.42rem; border: 1.5px solid var(--ink); background: #fff; font-weight: 500; font-variant-numeric: tabular-nums; }
+.word.pin.lines { max-width: none; white-space: pre; line-height: 1.45; }
+.word.tag { padding: 0.1rem 0.42rem; border: 1.5px solid var(--ink); background: var(--you); font-weight: 600; }
+.word.value { background: none; font-size: 0.92rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+.word.bar-name { padding: 0; background: none; font-size: 0.85rem; }
+.word.bar-name.row { white-space: normal; text-align: right; line-height: 1.15; overflow-wrap: break-word; }
+.word.bar-name.called { font-weight: 700; }
+
+/* ---------- the table ---------- */
+
+.graph .table { grid-area: table; min-height: 0; max-width: 46vw; margin-top: 0.4rem; overflow: auto; border-radius: 0.3rem; background: var(--surface); font-size: 0.88rem; }
+.graph table { border-collapse: collapse; min-width: 100%; font-variant-numeric: tabular-nums; }
+.graph :is(th, td) { padding: 0.24rem 0.7rem; text-align: right; }
+.graph th { position: sticky; top: 0; max-width: 9rem; border-bottom: 1.5px solid var(--ink); background: var(--surface); font-weight: 600; vertical-align: bottom; line-height: 1.2; }
+.graph td { border-bottom: 1px solid #e8eff7; white-space: nowrap; }
+.graph td:first-child, .graph th:first-child { color: var(--muted); }
+.graph tbody tr { cursor: pointer; }
+.graph tbody tr:hover { background: #f1f6fc; }
+.graph tbody tr.on { background: var(--you-soft); }
+
+.graph.side .table { max-width: none; margin-top: 0.8rem; }
+
+/* ---------- the sliders ---------- */
+
+.sliders { grid-area: sliders; margin-top: 0.4rem; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--least, 10rem)), 1fr)); gap: 0.25rem 1.6rem; }
+.graph.side .sliders { grid-template-columns: minmax(0, 1fr); gap: 0.5rem; margin-top: 0.8rem; }
+.graph.side .slider:has(.name) { grid-template-columns: minmax(0, 1fr) auto; row-gap: 0; }
+.graph.side .slider:has(.name) input { grid-column: 1 / -1; grid-row: 2; height: 1.5rem; margin-top: -0.15rem; }
+.graph.side .slider:has(.name) .who { max-width: none; }
+.slider { display: grid; grid-template-columns: auto minmax(4rem, 1fr) auto; align-items: center; gap: 0.65rem; min-height: 1.9rem; margin: 0 -0.4rem; padding: 0 0.4rem; border-radius: 0.4rem; transition: background var(--travel); }
+.slider .who { display: flex; align-items: baseline; gap: 0.45rem; min-width: 0; max-width: 9.5rem; font-size: 0.92rem; line-height: 1.15; }
+.slider .letter { font-size: 1.08rem; }
+.slider .name { overflow-wrap: anywhere; hyphens: auto; text-wrap: balance; }
+.slider output { text-align: right; font-size: 0.95rem; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.slider input { --k: 50%; appearance: none; -webkit-appearance: none; width: 100%; height: 1.7rem; margin: 0; background: none; cursor: grab; outline: none; }
+.slider input:active { cursor: grabbing; }
+.slider input::-webkit-slider-runnable-track { height: 0.3rem; border-radius: 1rem; background: linear-gradient(to right, var(--ink) var(--k), #cfdbea var(--k)); }
+.slider input::-moz-range-track { height: 0.3rem; border-radius: 1rem; background: linear-gradient(to right, var(--ink) var(--k), #cfdbea var(--k)); }
+.slider input::-webkit-slider-thumb { -webkit-appearance: none; width: 1.15rem; height: 1.15rem; margin-top: -0.46rem; border: 0.13rem solid var(--ink); border-radius: 50%; background: var(--you); box-shadow: 0 0.14rem 0 var(--ink); }
+.slider input::-moz-range-thumb { box-sizing: border-box; width: 1.15rem; height: 1.15rem; border: 0.13rem solid var(--ink); border-radius: 50%; background: var(--you); box-shadow: 0 0.14rem 0 var(--ink); }
+.slider input:active::-webkit-slider-thumb { box-shadow: none; }
+.slider input:focus-visible::-webkit-slider-thumb { outline: 2px solid var(--primary-line); outline-offset: 2px; }
+.slider input:focus-visible::-moz-range-thumb { outline: 2px solid var(--primary-line); outline-offset: 2px; }
+.slider.pointed { background: var(--you-soft); }
+
+/* ---------- how it went ---------- */
+
+.graph .foot { grid-area: foot; margin-top: 0.4rem; display: flex; align-items: center; justify-content: space-between; gap: 0.9rem; min-height: 2.9rem; }
+.graph .verdict { flex: 1; min-width: 0; font-size: 0.95rem; line-height: 1.32; text-wrap: pretty; }
+.graph .verdict:not(.said) { color: var(--muted); }
+.graph .buttons { display: flex; flex: none; align-items: center; gap: 0.55rem; padding-bottom: 3px; }
+.graph .buttons .btn { white-space: nowrap; }
+.graph.side .foot { min-height: auto; flex-direction: column; align-items: stretch; justify-content: flex-end; gap: 0.6rem; margin-top: 0.8rem; }
+.graph.side .verdict { flex: none; }
+.graph.side .buttons { justify-content: flex-end; }
+/* …and where even that is too much: the formula only with its numbers, and everything closer together. */
+.graph.side.tight .formulas { gap: 0.25rem; padding-top: 0; }
+.graph.side.tight .formula { flex-wrap: nowrap; font-size: 0.92rem; }
+.graph.side.tight .formula .text:has(+ .now:not(:empty)) { display: none; }
+.graph.side.tight .sliders { gap: 0; margin-top: 0.3rem; }
+.graph.side.tight .slider { min-height: 1.6rem; }
+.graph.side.tight .foot { gap: 0.4rem; margin-top: 0.3rem; }
+.graph.side.tight .verdict { font-size: 0.88rem; line-height: 1.25; }
+.graph.side.tight .verdict.said { padding: 0.4rem 0.6rem; }

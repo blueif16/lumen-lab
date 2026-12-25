@@ -1,0 +1,27 @@
+{
+ "kind": "graph",
+ "title": "What 12 € buys at the market",
+ "data": {
+  "regions": [
+   "2x + 3y <= 12",
+   "y > x - 2"
+  ],
+  "x": {
+   "label": "apples",
+   "unit": "kg",
+   "range": [
+    0,
+    8
+   ]
+  },
+  "y": {
+   "label": "cherries",
+   "unit": "kg",
+   "range": [
+    0,
+    6
+   ]
+  },
+  "notice": "Tap anywhere to try a basket: how many kilos of each, and whether both rules hold."
+ }
+}

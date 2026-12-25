@@ -1,0 +1,40 @@
+{
+ "kind": "graph",
+ "title": "Three handles on one parabola",
+ "data": {
+  "curves": [
+   "a(x-h)^2+k"
+  ],
+  "sliders": [
+   {
+    "id": "a",
+    "min": -3,
+    "max": 3,
+    "value": 1
+   },
+   {
+    "id": "h",
+    "min": -5,
+    "max": 5,
+    "value": 1
+   },
+   {
+    "id": "k",
+    "min": -5,
+    "max": 5,
+    "value": -4
+   }
+  ],
+  "points": [
+   {
+    "x": "h",
+    "y": "k",
+    "label": "vertex"
+   }
+  ],
+  "show": [
+   "zeros"
+  ],
+  "notice": "Drag the vertex, or move $a$, and watch where the curve meets the x axis."
+ }
+}

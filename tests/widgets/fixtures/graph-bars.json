@@ -1,0 +1,36 @@
+{
+ "kind": "graph",
+ "title": "Wofür der Strom im Haushalt draufgeht",
+ "data": {
+  "bars": [
+   [
+    "Kühl- und Gefrierkombination",
+    17
+   ],
+   [
+    "Waschmaschine und Wäschetrockner",
+    14
+   ],
+   [
+    "Unterhaltungselektronik",
+    28
+   ],
+   [
+    "Warmwasserbereitung",
+    24
+   ],
+   [
+    "Beleuchtung",
+    9
+   ],
+   [
+    "Geschirrspüler",
+    8
+   ]
+  ],
+  "y": {
+   "label": "Anteil am Verbrauch",
+   "unit": "%"
+  }
+ }
+}

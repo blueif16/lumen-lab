@@ -1,0 +1,39 @@
+{
+ "kind": "graph",
+ "title": "How fast tea cools",
+ "data": {
+  "curves": [
+   {
+    "f": "20+65*e^(-x/18)",
+    "label": "tea in a mug"
+   }
+  ],
+  "x": {
+   "label": "time",
+   "unit": "min",
+   "range": [
+    0,
+    60
+   ]
+  },
+  "y": {
+   "label": "temperature",
+   "unit": "°C",
+   "range": [
+    0,
+    100
+   ]
+  },
+  "lines": [
+   {
+    "y": 20,
+    "label": "the room"
+   }
+  ],
+  "notice": "It cools fast while it's much hotter than the room, and slower and slower as it gets close.",
+  "task": {
+   "do": "sketch",
+   "ask": "A mug of tea starts at 85 °C. Draw how it cools over an hour."
+  }
+ }
+}
