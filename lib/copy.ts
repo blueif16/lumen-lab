@@ -55,7 +55,7 @@ export const copy = {
       planFailed: "The plan for this course didn't come together. That was our mistake, and nothing is wrong with what you gave us.",
       // COPY: also what a course's page says when its plan or a unit couldn't be written.
       modelDown: "We can't write a course right now, because the service we write them with isn't working. Nothing is wrong with what you gave us, so try the same again later. The courses that are already made still open.",
-      unitFailed: "This unit's slides couldn't be made. Try again.",
+      unitFailed: "This unit's slides couldn't be made.",
       noSlides: "None of this unit's slides could be read, so the unit is empty. Try making it again.",
       stopped: "The server stopped twice while this was being made. Try again.",
       noMap: "This course wasn't made from a course map.",

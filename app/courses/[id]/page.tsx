@@ -18,7 +18,8 @@ import { timedPage } from "@/lib/timing";
 
 export async function generateMetadata({ params }: PageProps<"/courses/[id]">): Promise<Metadata> {
   const detail = await getCourse((await params).id, await viewerId());
-  return { title: detail ? `${detail.course.title} · ${copy.app.name}` : copy.app.name };
+  if (!detail) notFound(); // the tab says so too (app/not-found.tsx)
+  return { title: `${detail.course.title} · ${copy.app.name}` };
 }
 
 /** The step between /courses and a lesson: all the course's slides, how far they are, and where they start. In the front
