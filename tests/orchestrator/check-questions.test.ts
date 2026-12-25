@@ -167,7 +167,11 @@ describe("watching a lesson's questions", () => {
   });
 
   /** The model takes the call and never answers. */
-  const never = (o: { signal?: AbortSignal }) => new Promise<string>((_, no) => { o.signal?.addEventListener("abort", () => no(new Error("given up"))); });
+  const never = (o: { signal?: AbortSignal }) => new Promise<string>((_, no) => {
+    const giveUp = () => no(new Error("given up"));
+    if (o.signal?.aborted) giveUp(); // a busy machine may get here only after the time is over
+    else o.signal?.addEventListener("abort", giveUp);
+  });
 
   it("holds a question only for so long when the model hangs: one nobody could check goes out, one found wrong doesn't", async () => {
     fake.script.router = never;

@@ -65,7 +65,11 @@ describe("a plan against its articles", () => {
     expect(await settle()).toMatchObject({ verdict: "unchecked", outcome: "kept", plan: plan() });
   });
   it("gives up in time when the model hangs, so the step that makes the plan doesn't end with it", async () => {
-    fake.script.map_plan = (o) => new Promise<string>((_, no) => { o.signal!.addEventListener("abort", () => no(new Error("given up"))); });
+    fake.script.map_plan = (o) => new Promise<string>((_, no) => {
+      const giveUp = () => no(new Error("given up"));
+      if (o.signal!.aborted) giveUp();
+      else o.signal!.addEventListener("abort", giveUp);
+    });
     expect(await settlePlan(plan(), { articles, firstUnit: null, affinityKey: "t", courseId: COURSE, withinMs: 50 })).toMatchObject({ verdict: "unchecked", outcome: "kept", plan: plan() });
   });
   it("notes a line that is false twice in a unit with no slide to spare", async () => {

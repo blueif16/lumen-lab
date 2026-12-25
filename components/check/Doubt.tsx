@@ -7,127 +7,170 @@ import "@/components/decor/decor.css";
 import type { Correction, Corrections } from "@/app/api/sessions/[id]/corrections/route";
 import type { ReportReply } from "@/lib/agents/report";
 import { checkWords as words } from "@/lib/check-words";
+import { copy } from "@/lib/copy";
 
-/** Where the lesson keeps the slide they're on (lib/client/session-store.ts): it is written at every move. */
+/** The label of the slide in front of them, from the path at the top: "4.a". Another tab may be on another slide of the same lesson, so what the browser keeps for both of them doesn't say it. */
+const slideNow = () => /\d[\w.]*$/.exec(document.querySelector(`nav[aria-label="${copy.tree.path}"] [aria-current="page"]`)?.textContent?.trim() ?? "")?.[0] ?? null;
+
+/** Where the lesson keeps the slide it opens on (lib/client/session-store.ts). */
 const placeKey = (sessionId: string) => `learnease:position:${sessionId}`;
-const placeNow = (sessionId: string) => { try { return localStorage.getItem(placeKey(sessionId)); } catch { return null; } };
+/** The newest correction they've been told about in this browser. */
+const toldKey = (sessionId: string) => `learnease:told:${sessionId}`;
+const read = (key: string) => { try { return localStorage.getItem(key); } catch { return null; } };
+const write = (key: string, value: string) => { try { localStorage.setItem(key, value); } catch { /* private mode */ } };
 
-/** After a slide he made is first shown, or he said he's fixing one: when to ask whether it was corrected. */
-const LOOKS_AFTER_MS = { shown: [4_000, 9_000, 18_000], fixing: [3_000, 6_000, 10_000, 15_000, 25_000, 40_000] };
+/** When to ask whether a slide was corrected. opened: after the lesson has had the first moments to itself. */
+const ASK_MS = { opened: 2_000, made: 4_000, again: 4_000 };
+/** After he said that he's fixing one, it's asked for this long. */
+const FIXING_MS = 60_000;
 
-type Open = { nodeId: string; said: string; busy: boolean; error: string | null; answer: ReportReply | null };
+/** On an upright phone it stands above the slide, where there's room: below, it would lie on what he is saying there, and the keyboard on it. */
+const PANEL = "tile w-[min(360px,calc(100vw-28px))] p-4 text-[15px] leading-snug text-pretty text-ink max-sm:portrait:fixed max-sm:portrait:top-[60px] max-sm:portrait:left-3.5";
+
+/** One doubt, from the moment they press the button until they've read what came of it. */
+interface OneDoubt { slide: string; said: string; at: "writing" | "checking" | "answered"; error: string | null; answer: ReportReply | null }
 
 export function Doubt({ sessionId }: { sessionId: string }) {
-  const [open, setOpen] = useState<Open | null>(null);
-  const [fixed, setFixed] = useState<Correction | null>(null);
-  const told = useRef(new Set<number>());
-  const timers = useRef(new Set<ReturnType<typeof setTimeout>>());
+  const [doubt, setDoubt] = useState<OneDoubt | null>(null);
+  const [open, setOpen] = useState(false);
+  const [news, setNews] = useState<Correction[]>([]);
   const button = useRef<HTMLButtonElement>(null);
+  const panel = useRef<HTMLElement>(null);
+  /** They were waiting at the panel when his answer came. */
+  const waited = useRef(false);
   const id = useId();
 
-  const lookFor = useCallback((nodeId: string, after: number[]) => {
-    let done = false;
-    for (const ms of after) {
-      const timer = setTimeout(async () => {
-        timers.current.delete(timer);
-        if (done) return;
-        const res = await fetch(`/api/sessions/${encodeURIComponent(sessionId)}/corrections?node=${encodeURIComponent(nodeId)}`, { cache: "no-store" }).catch(() => null);
-        const { list } = res?.ok ? ((await res.json()) as Corrections) : { list: [] };
-        const news = list.filter((c) => !told.current.has(c.id)).at(-1);
-        if (!news || done) return;
-        done = true;
-        for (const c of list) told.current.add(c.id);
-        setFixed(news);
-      }, ms);
-      timers.current.add(timer);
-    }
-  }, [sessionId]);
+  /* ---------- the news of a corrected slide ---------- */
 
-  // The lesson says once for each slide he made that it's on the screen (POST /api/nodes/:id/shown). From then on a
-  // correction of it is news. This corner is beside the lesson and not in it, so it reads that from the page's own record.
-  useEffect(() => {
-    const pending = timers.current;
-    const seen = new PerformanceObserver((entries) => {
-      for (const e of entries.getEntries()) {
-        const nodeId = /\/api\/nodes\/([^/]+)\/shown$/.exec(e.name)?.[1];
-        if (nodeId) lookFor(decodeURIComponent(nodeId), LOOKS_AFTER_MS.shown);
+  const told = useRef(0);
+  /** Until when he may still be fixing a slide they reported. */
+  const until = useRef(0);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const url = `/api/sessions/${encodeURIComponent(sessionId)}`;
+  const askSoon = useCallback((ms: number) => {
+    timer.current ??= setTimeout(async () => {
+      const got = await fetch(`${url}/corrections`, { cache: "no-store" }).then((r) => (r.ok ? r.json() as Promise<Corrections> : null)).catch(() => null);
+      timer.current = null;
+      const fresh = got?.list.filter((c) => c.id > told.current) ?? [];
+      if (fresh.length) {
+        until.current = 0;
+        setNews((now) => (now.length === fresh.length && now.every((c, i) => c.id === fresh[i].id) ? now : fresh));
       }
+      if (got?.looking || Date.now() < until.current) askSoon(ASK_MS.again);
+    }, ms);
+  }, [url]);
+
+  // Asked once as the lesson opens, because a slide can be corrected after they've left. Then each time the lesson got a slide
+  // he made. This corner is beside the lesson and not in it, so it reads that from the page's own record of its requests.
+  useEffect(() => {
+    told.current = Number(read(toldKey(sessionId))) || 0;
+    askSoon(ASK_MS.opened);
+    const seen = new PerformanceObserver((entries) => {
+      if (entries.getEntries().some((e) => /\/api\/(?:nodes\/[^/]+\/(?:shown|repair)|answers\/[^/]+\/promote)$/.test(e.name))) askSoon(ASK_MS.made);
     });
     seen.observe({ type: "resource" });
-    return () => { seen.disconnect(); for (const t of pending) clearTimeout(t); pending.clear(); };
-  }, [lookFor]);
+    return () => { seen.disconnect(); if (timer.current) clearTimeout(timer.current); timer.current = null; };
+  }, [askSoon, sessionId]);
 
-  const close = () => { setOpen(null); button.current?.focus(); };
+  /** They've read it. The others wait their turn. */
+  function heard(c: Correction) {
+    told.current = Math.max(told.current, c.id);
+    write(toldKey(sessionId), String(told.current));
+    setNews((now) => now.filter((x) => x.id > c.id));
+  }
+  function show(c: Correction) {
+    heard(c);
+    write(placeKey(sessionId), c.nodeId);
+    location.reload();
+  }
+
+  /* ---------- a doubt of theirs ---------- */
 
   function start() {
-    const nodeId = placeNow(sessionId);
-    if (!nodeId) return;
-    setFixed(null);
-    setOpen({ nodeId, said: "", busy: false, error: null, answer: null });
+    const slide = slideNow();
+    // What they've begun to write, what he's checking and what he found stay until they've put it away.
+    if (!doubt || (doubt.at === "writing" && (!doubt.said.trim() || doubt.slide !== slide))) {
+      if (!slide) return;
+      setDoubt({ slide, said: "", at: "writing", error: null, answer: null });
+    }
+    setOpen(true);
+  }
+  /** `away`: it's over. Otherwise it's only out of sight. */
+  function close(away: boolean) {
+    if (away) setDoubt(null);
+    setOpen(false);
+    button.current?.focus();
   }
 
   async function send(e: FormEvent) {
     e.preventDefault();
-    if (!open || open.busy) return;
-    setOpen({ ...open, busy: true, error: null });
-    const res = await fetch(`/api/nodes/${encodeURIComponent(open.nodeId)}/report`, {
-      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ said: open.said }),
-    }).catch(() => null);
+    if (!doubt || doubt.at !== "writing") return;
+    const { slide, said } = doubt;
+    setDoubt({ ...doubt, at: "checking", error: null });
+    const res = await fetch(`${url}/reports`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ slide, said }) }).catch(() => null);
     const got = await res?.json().catch(() => null) as (ReportReply & { error?: string }) | null;
-    if (!res?.ok || !got) return setOpen((now) => now && { ...now, busy: false, error: got?.error ?? words.failed });
-    setOpen((now) => now && { ...now, busy: false, answer: got });
-    if (got.slide === "correcting") lookFor(open.nodeId, LOOKS_AFTER_MS.fixing);
+    const lost = !res?.ok || !got;
+    setDoubt({ slide, said, ...(lost ? { at: "writing", error: got?.error ?? words.failed, answer: null } : { at: "answered", error: null, answer: got }) });
+    // They may have closed it and gone on. Then it comes back by itself, and the keyboard stays where they are.
+    waited.current = !!panel.current;
+    setOpen(true);
+    if (!lost && got.slide === "correcting") {
+      until.current = Date.now() + FIXING_MS;
+      askSoon(ASK_MS.made);
+    }
   }
 
-  function show(nodeId: string) {
-    try { localStorage.setItem(placeKey(sessionId), nodeId); } catch { /* it opens where they were */ }
-    location.reload();
-  }
+  const answer = doubt?.answer;
+  // The box they were typing in is gone, so the keyboard goes to what came instead of it, or back to the box when nothing came.
+  const failed = doubt?.error;
+  useEffect(() => {
+    if ((answer || failed) && waited.current && document.activeElement === document.body) panel.current?.querySelector<HTMLElement>(answer ? "button" : "textarea")?.focus();
+  }, [answer, failed]);
+  const [first] = news;
 
-  const answer = open?.answer;
   return (
     // Only while there is a lesson: not on its loading page, and not when it couldn't be opened.
     <div className="fixed bottom-5 left-3.5 z-40 flex flex-col items-start gap-3 max-lg:bottom-[84px] [body:not(:has(footer))_&]:hidden">
-      {fixed && (
-        <section role="status" className="tile w-[min(340px,calc(100vw-28px))] p-4 text-[15px] leading-snug text-ink">
-          <p className="font-semibold">{fixed.taken ? words.taken(fixed.label) : words.corrected(fixed.label)}</p>
-          {fixed.what && <p className="mt-1.5 text-ink-dim">{fixed.what}</p>}
+      {first && !open && (
+        <section role="status" className={PANEL}>
+          <p className="font-semibold">{(first.taken ? words.taken : words.corrected)(first.title)}</p>
+          {first.what && <p className="mt-1.5 text-ink-dim">{first.what}</p>}
           <div className="mt-3 flex gap-2">
-            {!fixed.taken && <button type="button" onClick={() => show(fixed.nodeId)} className="key h-9 cursor-pointer rounded-[10px] bg-slide px-3 text-sm font-semibold text-ink">{words.show}</button>}
-            <button type="button" onClick={() => setFixed(null)} className="h-9 cursor-pointer rounded-[10px] px-3 text-sm text-ink-dim hover:bg-soft hover:text-ink">{words.close}</button>
+            {!first.taken && <button type="button" onClick={() => show(first)} className="key h-9 cursor-pointer rounded-[10px] bg-slide px-3 text-sm font-semibold text-ink">{words.show}</button>}
+            <button type="button" onClick={() => heard(first)} className="h-9 cursor-pointer rounded-[10px] px-3 text-sm text-ink-dim hover:bg-soft hover:text-ink">{words.close}</button>
           </div>
         </section>
       )}
-      {open && (
-        <section role="dialog" aria-labelledby={`${id}h`} className="tile w-[min(360px,calc(100vw-28px))] p-4 text-[15px] leading-snug text-ink"
-          onKeyDown={(e) => { e.stopPropagation(); if (e.key === "Escape") close(); }}>
+      {open && doubt && (
+        <section ref={panel} role="dialog" aria-labelledby={`${id}h`} className={PANEL}
+          onKeyDown={(e) => { e.stopPropagation(); if (e.key === "Escape") close(!!answer); }}>
           {answer ? (
             <div aria-live="polite">
-              <h2 id={`${id}h`} className="font-semibold">{answer.verdict ? words.verdict[answer.verdict] : words.later}</h2>
-              {answer.reply && <p className="mt-1.5 max-h-[40dvh] overflow-y-auto">{answer.reply}</p>}
+              <h2 id={`${id}h`} className="font-semibold">{answer.verdict ? words.verdict[answer.verdict] : answer.reply ? words.kept : words.later}</h2>
+              <p className="mt-1.5 max-h-[40dvh] overflow-y-auto">{answer.reply || words.laterWhy}</p>
               {answer.slide && <p className="mt-2 text-ink-dim">{answer.slide === "correcting" ? words.correcting : words.teachers}</p>}
-              <button type="button" autoFocus onClick={close} className="key mt-3 h-9 cursor-pointer rounded-[10px] bg-card px-3 text-sm font-semibold text-ink hover:bg-soft">{words.close}</button>
+              <button type="button" onClick={() => close(true)} className="key mt-3 h-9 cursor-pointer rounded-[10px] bg-card px-3 text-sm font-semibold text-ink hover:bg-soft">{words.close}</button>
             </div>
           ) : (
             <form onSubmit={(e) => void send(e)}>
               <h2 id={`${id}h`} className="font-semibold">{words.heading}</h2>
               <p className="mt-1 text-sm text-ink-dim">{words.hint}</p>
-              <textarea autoFocus rows={3} maxLength={1200} value={open.said} disabled={open.busy} placeholder={words.placeholder} aria-labelledby={`${id}h`}
-                onChange={(e) => setOpen({ ...open, said: e.target.value })}
+              <textarea autoFocus rows={3} maxLength={1200} value={doubt.said} disabled={doubt.at === "checking"} placeholder={words.placeholder} aria-labelledby={`${id}h`}
+                onChange={(e) => setDoubt({ ...doubt, said: e.target.value })}
                 onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) void send(e); }}
-                className="mt-2.5 w-full resize-none rounded-[10px] border-[1.5px] border-ink/20 bg-card p-2.5 text-[15px] placeholder:text-ink-dim/70 disabled:opacity-60" />
-              {open.error && <p role="alert" className="mt-1.5 text-sm text-failed-ink">{open.error}</p>}
+                className="mt-2.5 w-full resize-none rounded-[10px] border-[1.5px] border-ink/20 bg-card p-2.5 text-[15px] max-sm:text-base placeholder:text-ink-dim/70 disabled:opacity-60" />
+              {doubt.error && <p role="alert" className="mt-1.5 text-sm text-failed-ink">{doubt.error}</p>}
               <div className="mt-2.5 flex items-center gap-2">
-                {open.busy
+                {doubt.at === "checking"
                   ? <p role="status" className="flex h-9 items-center text-sm text-ink-dim">{words.checking}</p>
                   : <button type="submit" className="key h-9 cursor-pointer rounded-[10px] bg-you px-3 text-sm font-semibold text-ink hover:brightness-[1.04]">{words.send}</button>}
-                <button type="button" onClick={close} className="h-9 cursor-pointer rounded-[10px] px-3 text-sm text-ink-dim hover:bg-soft hover:text-ink">{open.busy ? words.close : words.cancel}</button>
+                <button type="button" onClick={() => close(doubt.at === "writing")} className="h-9 cursor-pointer rounded-[10px] px-3 text-sm text-ink-dim hover:bg-soft hover:text-ink">{doubt.at === "checking" ? words.close : words.cancel}</button>
               </div>
             </form>
           )}
         </section>
       )}
-      <button ref={button} type="button" aria-expanded={!!open} aria-label={words.doubt} title={words.doubt} onClick={() => (open ? close() : start())}
+      <button ref={button} type="button" aria-expanded={open} aria-label={words.doubt} title={words.doubt} onClick={() => (open ? close(!!answer) : start())}
         className="flex h-10 cursor-pointer items-center gap-2 rounded-[10px] px-2.5 text-sm text-ink-dim hover:bg-soft hover:text-ink aria-expanded:bg-soft aria-expanded:text-ink max-lg:bg-card/80">
         <svg aria-hidden viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
           <path d="M5 17.5V3M5 3.8c3-1.6 5.6 1.6 9.8 0v7.4c-4.2 1.6-6.8-1.6-9.8 0" />

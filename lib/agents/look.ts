@@ -5,11 +5,14 @@
 // What is found goes into the usual repair. A drawing that is still wrong is told with boxes and arrows, which the page
 // places itself and which were right 36 times out of 39. What doesn't hold then either isn't shown.
 import { randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
+import path from "node:path";
 import type { Browser } from "playwright-core";
 import sharp from "sharp";
 import { z } from "zod";
 import { callModel } from "../fireworks";
 import { FAKE_ORIGIN, openPage, within } from "../ingest/browser";
+import { fallbackFontDirs } from "../ingest/fonts";
 import { repairUser } from "../prompts/build";
 import { lookUser, redrawUser } from "../prompts/check";
 import { buildSrcdoc } from "../slide-kit/srcdoc";
@@ -70,6 +73,24 @@ export async function renderSlide(browser: Browser, fragment: string, title: str
   }
 }
 
+/**
+ * What the look is given to see. A label game shows empty places and shuffled names until it's solved, which says nothing
+ * about whether it's right, so it is drawn with every name where the slide says it belongs: as the student has it in the end.
+ */
+export const asSolved = (html: string) => html.replace(/(<section\b[^>]*\bclass=["'][^"']*)\bgame_label\b/i, "$1concept_diagram");
+
+/** On Vercel only the routes named in next.config.ts (DRAWS) carry the fonts for arrows, maths and Chinese. */
+const lettersMissing = () => !!process.env.VERCEL && fallbackFontDirs().some((dir) => !existsSync(path.join(/*turbopackIgnore: true*/ process.cwd(), "node_modules", dir)));
+
+/** renderSlide for a slide that is going to be looked at. */
+export async function showSlide(browser: Browser, fragment: string, title: string, tokens: StyleTokens): Promise<Shown> {
+  const shown = await renderSlide(browser, fragment, title, tokens);
+  // With empty boxes for its arrows and letters, a true slide would be called false and changed.
+  if (lettersMissing()) return { ...shown, picture: null };
+  const solved = asSolved(fragment);
+  return solved === fragment || !shown.picture ? shown : { ...shown, picture: (await renderSlide(browser, solved, title, tokens)).picture };
+}
+
 /* ---------- looking ---------- */
 
 export interface Finding { what: string; why: string; fix: string }
@@ -108,18 +129,22 @@ export function inPieces(text: string): FrameIssue[] {
 /** Goes over one finished slide. Never throws. `picture`: from renderSlide. */
 export async function examineSlide(call: Call, s: AboutSlide & { html: string; picture: string | null }, cost: Cost = noCost()): Promise<Seen> {
   const questions = questionsOf(s.html);
+  // A picture from the course's material counts too: what is said about it was written by someone who never saw it.
+  const drawn = drawingIn(s.html) !== null || /<img\b/i.test(s.html);
+  if (drawn && !s.picture) return { verdict: "unchecked", reason: "there is no picture of it" };
+  const picture = drawn ? s.picture : null;
   if (questions) {
-    const verdicts = await checkQuestions(call, questions, s.where, [], cost);
+    const verdicts = await checkQuestions(call, questions, s.where, [], cost, picture);
     const bad = verdicts.flatMap((v, i) => (v.verdict === "wrong" ? inPieces(`The question "${questions[i].ask}" doesn't hold. ${v.reason}`) : []));
     if (bad.length) return { verdict: "wrong", issues: bad, told: "" };
     const open = verdicts.find((v) => v.verdict === "unchecked");
-    return open?.verdict === "unchecked" ? { verdict: "unchecked", reason: open.reason } : { verdict: "holds" };
+    if (open?.verdict === "unchecked") return { verdict: "unchecked", reason: open.reason };
+    if (!drawn) return { verdict: "holds" };
+    // A question asked about a drawing can have the right key and a false drawing, so that is looked at as well.
   }
-  const drawn = drawingIn(s.html) !== null;
-  if (drawn && !s.picture) return { verdict: "unchecked", reason: "there is no picture of it" };
   try {
     const { wrong } = await askCheck(call, {
-      name: s.where, schema: looked, cost, picture: drawn ? s.picture : null,
+      name: s.where, schema: looked, cost, picture,
       user: lookUser({ where: s.where, point: s.point, claims: claimsOf(s.html), drawn, source: s.source }),
     });
     if (!wrong.length) return { verdict: "holds" };

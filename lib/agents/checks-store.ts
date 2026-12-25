@@ -2,6 +2,9 @@
 import { checks, db } from "../db";
 import type { Cost } from "./check";
 
+/** Whether slides made in a lesson are looked at (./second-look.ts). LEARNEASE_SECOND_LOOK=off switches it off. Tests that aren't about it run without it: it opens a browser. */
+export const looksOn = () => (process.env.LEARNEASE_SECOND_LOOK ?? (process.env.VITEST ? "off" : "on")) !== "off";
+
 type Row = Omit<typeof checks.$inferInsert, "id" | "createdAt" | "calls" | "tokensIn" | "tokensOut" | "ms">;
 
 /** Never throws: a record that couldn't be kept is no reason for the student to go without the slide. */

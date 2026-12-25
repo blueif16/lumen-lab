@@ -7,7 +7,7 @@ import { fake } from "../orchestrator/fake-model";
 import { checkAnswers, drawingAsked } from "../stand-in/checks";
 
 vi.mock("../../lib/fireworks", () => import("../orchestrator/fake-model"));
-const { examineSlide, inPieces } = await import("../../lib/agents/look");
+const { asSolved, examineSlide, inPieces } = await import("../../lib/agents/look");
 
 const { slides } = JSON.parse(readFileSync(path.resolve(import.meta.dirname, "../fixtures/checks/slides.json"), "utf8")) as { slides: { id: string; set: string; title: string; html: string; wrong: string | null }[] };
 const slide = (id: string) => slides.find((s) => s.id === id)!;
@@ -77,6 +77,43 @@ describe("what goes to the repair", () => {
     const seen = await examineSlide({ system: "s", affinityKey: "a" }, { where: "slide 1", title: "t", point: "", source: "The slide records", html: slide("67c71c4b").html, picture: null });
     expect(seen.verdict).toBe("unchecked");
     expect(fake.calls).toEqual([]);
+  });
+});
+
+describe("a question about something drawn", () => {
+  const PICTURE = "data:image/webp;base64,AA";
+  const asked = (html: string, picture: string | null) => examineSlide({ system: "s", affinityKey: "a" }, { where: "slide 1", title: "t", point: "", source: "The slide records", html, picture });
+  const drawnQuestion = slides.find((s) => s.set === "quiz" && drawingIn(s.html) === "free")!;
+  /** Says of every question what its key says, as the model does when it holds. */
+  const right = (html: string) => (user: string) => {
+    const qs = questionsOf(html)!;
+    return JSON.stringify({ answers: user.split("\n## Question ").slice(1).map((part, i) => ({ n: i + 1, because: "x", fits: [Number(new RegExp(`^(\\d+)\\. ${qs[i].options[qs[i].right[0]].replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "m").exec(part)![1])] })) });
+  };
+
+  it("is answered with the drawing in sight, and the drawing is looked at as well", async () => {
+    fake.reset();
+    const answer = right(drawnQuestion.html);
+    fake.script.router = (o) => (o.user.startsWith("ROLE: check_slide") ? JSON.stringify({ shows: "x", wrong: [{ what: "The arrow points in.", why: "It points out.", fix: "Turn it." }] }) : answer(o.user));
+    expect((await asked(drawnQuestion.html, PICTURE)).verdict).toBe("wrong");
+    expect(fake.calls.map((c) => c.picture)).toEqual([PICTURE, PICTURE]);
+    expect((await asked(drawnQuestion.html, null)).verdict).toBe("unchecked");
+  });
+  it("is no reason to look at a picture when it has none", async () => {
+    fake.reset();
+    const { html } = slide("56b03870");
+    fake.script.router = (o) => right(html)(o.user);
+    await asked(html, PICTURE);
+    expect(fake.calls.every((c) => c.picture === null && c.user.startsWith("ROLE: check_question"))).toBe(true);
+  });
+  it("counts a picture from their own material as one", async () => {
+    fake.reset();
+    fake.script.router = () => JSON.stringify({ shows: "x", wrong: [] });
+    await asked('<section data-slide class="concept_bullets"><h1>The heart</h1><p>It has four chambers.</p><img src="data:image/png;base64,AA" alt="The heart"></section>', PICTURE);
+    expect(fake.calls[0].picture).toBe(PICTURE);
+  });
+  it("looks at a label game with its names in place, because an unsolved one shows none", () => {
+    expect(asSolved('<section data-slide class="game_label" lang="en">')).toBe('<section data-slide class="concept_diagram" lang="en">');
+    expect(asSolved(drawnQuestion.html)).toBe(drawnQuestion.html);
   });
 });
 

@@ -3,25 +3,25 @@
 // after that, and the student is told what was wrong (app/api/sessions/[id]/corrections).
 import { waitUntil } from "@vercel/functions";
 import { and, eq, isNull, notExists } from "drizzle-orm";
-import { db, first, lessons, nodes, packs, places, sessions } from "../db";
+import { wantedBy } from "../buttons";
+import { answers, db, first, lessons, nodes, packs, places, sessions } from "../db";
 import { sleep } from "../db/shared";
+import { isGame } from "../formats";
 import { warmBrowser } from "../picture";
 import { oneLine } from "../prompts/build";
 import { appendPath, type NodeRow } from "../sessions";
-import { DEFAULT_TOKENS, type StyleTokens } from "../types";
+import { DEFAULT_TOKENS, FORMATS, PRESETS, type StyleTokens } from "../types";
 import { checkSlide } from "../validate";
-import { saveCheck } from "./checks-store";
+import type { Cost } from "./check";
+import { looksOn, saveCheck } from "./checks-store";
 import type { AgentContext } from "./context";
-import { renderSlide, settleSlide, type Bench, type Seen } from "./look";
+import { examineSlide, settleSlide, showSlide, type AboutSlide, type Bench, type Seen } from "./look";
 import { plainSlide, type BuiltSlide, type SlideJob } from "./slide-builder";
-
-/** LEARNEASE_SECOND_LOOK=off switches it off. Tests that aren't about it run without it: it opens a browser. */
-const on = () => (process.env.LEARNEASE_SECOND_LOOK ?? (process.env.VITEST ? "off" : "on")) !== "off";
 
 /** Starts the look and returns at once. `point`: what the slide was meant to get across. */
 export function lookLater(ctx: AgentContext, job: SlideJob, built: BuiltSlide, point: string): void {
   // A plain slide is made of words that have been checked, or of nothing else than its brief.
-  if (!on() || !ctx.call.eventId || built.fallback) return;
+  if (!looksOn() || !ctx.call.eventId || built.fallback) return;
   waitUntil(lookAtMade(ctx, job, built, point).catch((e) => console.error(`second look at slide ${job.label}:`, (e as Error).message)));
 }
 
@@ -42,6 +42,30 @@ export async function styleOf(sessionId: string): Promise<StyleTokens> {
   return row?.json.style ?? DEFAULT_TOKENS;
 }
 
+/** What a button or a format stands for, which is what a slide made at the press of one was ordered with (lib/buttons.ts). */
+const ORDERS = [...PRESETS.map((preset) => wantedBy({ question: null, preset }, null)!), ...FORMATS.map((format) => wantedBy({ question: null, preset: null, format }, null)!)];
+/**
+ * What the slide was to say, in words that can stand on a plain one. null when there are none: "The student wants to test
+ * themselves" and "An ordering game with seven cards" are for whoever builds the slide, and no student should read them.
+ */
+async function ordered(node: NodeRow, job: SlideJob): Promise<string | null> {
+  const answer = await first(db.select({ text: answers.text }).from(answers).where(eq(answers.promotedNodeId, node.id)).limit(1));
+  if (answer) return answer.text;
+  if (isGame(job.template)) return null;
+  return job.plainText && !ORDERS.some((order) => job.plainText!.startsWith(order)) ? job.plainText : null;
+}
+
+/** The plain slide that takes a false one's place. Its words are checked as well: the mistake may have been in the order already. */
+async function plainly(bench: Bench, about: AboutSlide, node: NodeRow, job: SlideJob, told: string, cost: Cost): Promise<BuiltSlide | null> {
+  const make = (plainText: string) => plainSlide({ ...job, title: job.title ?? node.title, plainText, summary: undefined }, "");
+  const words = await ordered(node, job);
+  if (words) {
+    const plain = make(words);
+    if ((await examineSlide(bench.call, { ...about, html: plain.html, picture: null }, cost)).verdict === "holds") return plain;
+  }
+  return told ? make(told) : null;
+}
+
 export type Corrected = { outcome: "kept" | "fixed" | "redrawn" | "plain" | "left_out"; html: string } | null;
 
 export interface Subject { node: NodeRow; job: SlideJob; point: string }
@@ -60,7 +84,7 @@ export async function correctSlide(from: AgentContext["call"], { node, job, poin
     // to something else, which is no reason to leave a false slide standing.
     call: { ...from, eventId: undefined, picture: null, signal: undefined }, label: node.label,
     read: (reply, truncated, template) => checkSlide(reply, { title: job.title, template: template ?? job.template, truncated }),
-    show: async (html) => renderSlide(await warmBrowser(), html, node.title, tokens),
+    show: async (html) => showSlide(await warmBrowser(), html, node.title, tokens),
   };
   const about = { where: `slide ${node.label}`, title: node.title, point, source: "The slide records" as const };
   const t0 = performance.now();
@@ -81,10 +105,9 @@ export async function correctSlide(from: AgentContext["call"], { node, job, poin
     outcome = settled.outcome;
     set = { html: slide.html, title: job.title ?? slide.heading ?? node.title, summary: slide.summary ?? node.title, template: slide.template, repairs: 1 };
   } else {
-    // Its own words may be the false ones, so the plain slide has only what is known to be so.
-    const text = job.plainText ?? (settled.told || null);
-    if (text) {
-      const { html, title, summary, template, repairs, fallback } = plainSlide({ ...job, title: job.title ?? node.title, plainText: text, summary: undefined }, "");
+    const plain = await plainly(bench, about, node, job, settled.told, settled.cost);
+    if (plain) {
+      const { html, title, summary, template, repairs, fallback } = plain;
       outcome = "plain";
       set = { html, title, summary, template, repairs, fallback };
     } else {

@@ -5,6 +5,7 @@ import { waitUntil } from "@vercel/functions";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { db, first, slides } from "../db";
+import { within } from "../ingest/browser";
 import { warmBrowser } from "../picture";
 import { oneLine } from "../prompts/build";
 import { reportUser } from "../prompts/check";
@@ -15,7 +16,7 @@ import { claimsOf, questionsOf } from "../validate";
 import { askCheck, noCost } from "./check";
 import { saveCheck } from "./checks-store";
 import { soFar } from "./lesson-store";
-import { inPieces, renderSlide } from "./look";
+import { inPieces, showSlide } from "./look";
 import { correctSlide, styleOf } from "./second-look";
 import type { SlideJob } from "./slide-builder";
 
@@ -24,15 +25,27 @@ const answered = z.object({ work: z.string(), verdict: z.enum(["wrong", "holds",
 export interface ReportReply {
   /** null: it couldn't be checked now. The report is kept. */
   verdict: "wrong" | "holds" | "unsure" | null;
-  /** To the student, by him. "" when verdict is null. */
+  /** To the student, by him. With verdict null: why not and when again, or "" when the model is away. */
   reply: string;
   /** correcting: the slide is being made right, and GET corrections says when. teachers: it's wrong, and it isn't ours to change. */
   slide: "correcting" | "teachers" | null;
 }
 
+/** They're waiting for his answer. It takes about 1 s to picture the slide; after this he answers from its words. */
+const PICTURE_MS = 8_000;
+
 const spoken = (s: LessonStep & { did?: string }) => `${s.say}${s.did ? ` (${s.did})` : ""}`;
 /** A question he asked, with the answer that counts as right: that may be what they doubt. */
 const keyOf = (s: LessonStep) => (s.act?.type === "choose" ? [`${oneLine(s.say, 200)} Right: ${s.act.options.filter((o) => o.right).map((o) => `"${o.label}"`).join(" and ")}`] : []);
+
+const aboutReport = (session: SessionRow, node: NodeRow, said: string) =>
+  ({ kind: "report" as const, sessionId: session.id, courseId: session.courseId, nodeId: node.id, about: `${node.label} ${node.title}`, said });
+
+/** A doubt that can't be looked into now, because they've used up what they may ask. `why`: to the student. */
+export async function keepReport(session: SessionRow, node: NodeRow, said: string, why: string): Promise<ReportReply> {
+  await saveCheck({ ...aboutReport(session, node, said), verdict: "unchecked", found: "not looked into: they had asked all they may for now", outcome: "noted", reply: why }, noCost());
+  return { verdict: null, reply: why, slide: null };
+}
 
 /** `node`: a slide of this session that is ready. Never throws because of the model. */
 export async function recheck(session: SessionRow, node: NodeRow, said: string): Promise<ReportReply> {
@@ -40,13 +53,14 @@ export async function recheck(session: SessionRow, node: NodeRow, said: string):
   const cost = noCost();
   const slide = node.slideId ? await first(db.select({ html: slides.html, text: slides.text }).from(slides).where(eq(slides.id, node.slideId)).limit(1)) : undefined;
   const html = own ? node.html : slide?.html ?? "";
-  const about = { kind: "report" as const, sessionId: session.id, courseId: session.courseId, nodeId: node.id, about: `${node.label} ${node.title}`, said, before: html.slice(0, 200_000) };
+  // The teacher's slide stays as it is and can be read where it is.
+  const about = { ...aboutReport(session, node, said), before: own ? html : null };
   try {
     const picture = own
-      ? styleOf(session.id).then(async (tokens) => renderSlide(await warmBrowser(), html, node.title, tokens)).then((s) => s.picture)
+      ? styleOf(session.id).then(async (tokens) => showSlide(await warmBrowser(), html, node.title, tokens)).then((s) => s.picture)
       : slideStill(node.slideId!).then((s) => (Buffer.isBuffer(s) ? `data:image/webp;base64,${s.toString("base64")}` : null));
     const [seen, lesson, system] = await Promise.all([
-      picture.catch((e) => { console.error("picturing a doubted slide failed:", (e as Error).message); return null; }), soFar(session.id, node.id, undefined), systemFor(session),
+      within(picture, PICTURE_MS, `picturing slide ${node.label}`).catch((e) => { console.error("picturing a doubted slide failed:", (e as Error).message); return null; }), soFar(session.id, node.id, undefined), systemFor(session),
     ]);
     const steps = lesson.before;
     const call = { system, affinityKey: affinityKey(session), packVersion: session.packVersion };
