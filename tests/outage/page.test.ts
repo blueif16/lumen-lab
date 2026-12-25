@@ -5,7 +5,7 @@ import type { FrameHandle } from "../../components/frame/SlideFrame";
 import { boardWords, forgetAway } from "../../lib/client/away";
 import { combine, createSessionStore, exchanges, outcome, speaking } from "../../lib/client/session-store";
 import { copy } from "../../lib/copy";
-import { currentStep, streamOf } from "../../lib/lesson/loop";
+import { currentStep } from "../../lib/lesson/loop";
 import type { AskStreamEvent, LessonStreamEvent, SessionView, TrailRequest } from "../../lib/types";
 import { askOn, branch, node, view } from "../deck/fixtures";
 import { lesson, target } from "../lesson/fixtures";

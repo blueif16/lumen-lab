@@ -10,9 +10,9 @@
 // A change is written to Postgres (`services`) under a lock, so all servers see the same one, and whoever wrote it tells the
 // owner once: a line in the log, and a call to SERVICE_WEBHOOK_URL when that is set. What the student is told is chosen in
 // the page (lib/client/away.ts); GET /api/health says the state to both. Server-side only.
-import { eq } from "drizzle-orm";
+import { eq, max } from "drizzle-orm";
 import { waitUntil } from "@vercel/functions";
-import { db, services } from "./db";
+import { calls, db, services } from "./db";
 import { locked, takeLease } from "./db/shared";
 
 export const SERVICES = ["model", "speechIn", "speechOut", "pictures", "search"] as const;
@@ -101,7 +101,7 @@ export const known = (name: ServiceName): ServiceState | null => mine(name).stat
 export const forgetServices = () => { g.__lumenServices = {}; };
 
 /** On Vercel a server may stop once its answer is over: this keeps it until `work` is done. */
-const inBackground = (work: Promise<unknown>) => waitUntil(work.catch((e: unknown) => console.error("[service] keeping the state failed:", e instanceof Error ? e.message : e)));
+const inBackground = (work: Promise<unknown>) => waitUntil(work.catch((e: unknown) => console.error("[service] what comes after a call failed:", e instanceof Error ? e.message : e)));
 
 /** A call came through. began: when it was made (ms), took: how long until it began to answer. Never waits and never throws. */
 export function worked(name: ServiceName, began: number, took?: number): void {
@@ -145,7 +145,7 @@ async function settle(name: ServiceName, state: ServiceState, { began, now, stat
   // Said here first: more calls may end while this is being written.
   Object.assign(m, { state, noted: now, since: state === m.state ? m.since : now });
   const away = isAway(state);
-  let was: ServiceHealth | null;
+  let was: ServiceHealth | null, lastWorked: number | null = null;
   try {
     was = await locked(`service:${name}`, async (tx) => {
       const [row] = await tx.select().from(services).where(eq(services.name, name));
@@ -154,12 +154,15 @@ async function settle(name: ServiceName, state: ServiceState, { began, now, stat
         Object.assign(m, { state: row.state, since: row.since });
         return null;
       }
+      // From before this was counted here, every model call is in `calls`.
+      const lastCall = name === "model" && away && !row?.lastWorked ? (await tx.select({ at: max(calls.createdAt) }).from(calls).where(eq(calls.status, "ok")))[0]?.at ?? null : null;
       const next = {
         state, since: row?.state === state ? row.since : now,
-        lastWorked: away ? row?.lastWorked ?? null : now, lastFailed: away ? now : row?.lastFailed ?? null, status: away ? status ?? null : null,
+        lastWorked: away ? row?.lastWorked ?? lastCall : now, lastFailed: away ? now : row?.lastFailed ?? null, status: away ? status ?? null : null,
       };
       await tx.insert(services).values({ name, ...next }).onConflictDoUpdate({ target: services.name, set: next });
       m.since = next.since;
+      lastWorked = next.lastWorked;
       return row ?? null;
     });
   } catch (e) {
@@ -167,8 +170,10 @@ async function settle(name: ServiceName, state: ServiceState, { began, now, stat
     if (before.state !== state) announce(name, before.state, state, { now, lastWorked: null, text });
     throw e;
   }
+  // Slides that were read in while it was away get a proper digest now. Also the first time: nobody knows what was before.
+  if (name === "model" && !away && (!was || isAway(was.state))) inBackground(import("./ingest/redigest").then((m) => m.digestAgain()));
   // The first time it's seen working is no news.
-  if (was ? was.state !== state : away) announce(name, was?.state ?? null, state, { now, lastWorked: was?.lastWorked ?? null, text });
+  if (was ? was.state !== state : away) announce(name, was?.state ?? null, state, { now, lastWorked, text });
 }
 
 /* ---------- telling the owner ---------- */
