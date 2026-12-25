@@ -1,0 +1,228 @@
+"use client";
+// The lesson on a phone. deck.css lays it out: the slide across the top (or on the left, when the phone lies on its side), his
+// words under or beside it, one row of tools. Here is what CSS can't do: bringing close what he points at, one tap back to the
+// whole slide, and keeping the box they type in above the on-screen keyboard.
+// It lives in the toolbar and reads the page, the same page the student sees: his marks, where his tip is, and what the slide
+// says is on it. The slide is made larger and scrolled, not transformed, so his marks and he himself stay as sharp and as big
+// as they are, everything on it can still be tapped, and a finger moves it around.
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { parseFrameMessage } from "@/lib/slide-kit/messages";
+import type { FrameTarget } from "@/lib/types";
+import { around, BY_HAND, closeness, keyboardHeight, pointedAt, windowOn } from "./near";
+import type { Rect } from "./place";
+
+/** The same two as in deck.css: upright, and on its side. Never a computer: its pointer isn't a finger. */
+export const PHONE = "(pointer: coarse) and (max-width: 599px) and (orientation: portrait), (pointer: coarse) and (max-height: 499px) and (orientation: landscape)";
+
+// COPY:
+const words = { closer: "Closer", whole: "Whole slide" };
+
+/** A new slide is shown whole first, so they know where they are. */
+const WHOLE_FIRST_MS = 1200;
+/** Between two of his sentences there may be nothing marked for a moment. That isn't a reason to go back. */
+const LET_GO_MS = 600;
+const MOVE_MS = 280;
+
+const watchPhone = (tell: () => void) => { const q = matchMedia(PHONE); q.addEventListener("change", tell); return () => q.removeEventListener("change", tell); };
+export const usePhone = () => useSyncExternalStore(watchPhone, () => matchMedia(PHONE).matches, () => false);
+
+interface Follow { toggle: () => void; stop: () => void }
+
+/** Follows what he points at in this lesson. `tell` hears whether the slide is close. */
+function follow(lesson: HTMLElement, tell: (close: boolean) => void): Follow | null {
+  const view = lesson.querySelector<HTMLElement>("main"), stage = view?.querySelector<HTMLElement>(":scope > .quiet-focus");
+  if (!view || !stage) return null;
+  const listed = new WeakMap<object, FrameTarget[]>();
+  /** What is shown now. */
+  let now = { close: 1, part: null as Rect | null };
+  let sentence: Element | null = null, slide: Window | null = null, wholeUntil = 0;
+  /** What they asked for themselves. It holds until he says the next thing. */
+  let asked: "close" | "whole" | null = null;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+
+  const show = (close: number, part: Rect | null, moves = true) => {
+    clearTimeout(timer);
+    const was = stage.getBoundingClientRect();
+    const isSame = Math.abs(close - now.close) < 0.02;
+    if (isSame && close === 1 && now.close === 1) return;
+    now = { close, part };
+    tell(close > 1);
+    const at = windowOn(part ?? { x: 0, y: 0, w: 1, h: 1 }, close);
+    const to = { left: at.x * close * view.clientWidth, top: stage.offsetTop + at.y * close * (view.clientHeight - stage.offsetTop) };
+    if (close === 1) to.top = 0;
+    const still = !moves || matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (isSame) return view.scrollTo({ ...to, behavior: still ? "instant" : "smooth" });
+    lesson.style.setProperty("--close", String(close));
+    view.scrollTo({ ...to, behavior: "instant" });
+    if (still) return;
+    // It is already where it goes. What they see gets there from where it was.
+    const is = stage.getBoundingClientRect();
+    const from = `translate(${was.x - is.x}px, ${was.y - is.y}px) scale(${was.width / is.width}, ${was.height / is.height})`;
+    for (const el of stage.querySelectorAll<HTMLElement>(":scope > :not(.guide), :scope > .guide > svg, :scope > .guide > [data-trail]")) {
+      if (getComputedStyle(el).position === "fixed") continue;
+      el.animate([{ transform: from, transformOrigin: "0 0" }, { transform: "none", transformOrigin: "0 0" }], { duration: MOVE_MS, easing: "cubic-bezier(0.3, 0, 0.2, 1)" });
+    }
+  };
+
+  /** What he points at and everything he has marked, in fractions of the slide. */
+  const pointed = (guide: Element, marks: SVGSVGElement): { part: Rect; on: FrameTarget | null } | null => {
+    const size = { w: stage.clientWidth, h: stage.clientHeight };
+    const parts: Rect[] = [];
+    for (const g of marks.querySelectorAll<SVGGElement>(":scope > g")) {
+      const b = g.getBBox();
+      // Everything else made darker: that is drawn over the whole slide.
+      if ((b.width || b.height) && b.width < size.w * 0.95) parts.push({ x: b.x / size.w, y: b.y / size.h, w: b.width / size.w, h: b.height / size.h });
+    }
+    const he = guide.querySelector<HTMLElement>("[data-guide]"), at = he?.parentElement?.style.transform.match(/translate\((-?[\d.]+)px, (-?[\d.]+)px\)/);
+    const several = parts.length > 1;
+    let on: FrameTarget | null = null;
+    if (he && at) {
+      const [x, y, w] = [Number(at[1]), Number(at[2]), he.offsetWidth];
+      const tips = [1 / 16, 15 / 16].map((side) => ({ x: x + w * side, y: y + w / 16 }));
+      on = pointedAt(tips, (slide && listed.get(slide)) ?? [], size);
+      if (on) parts.push({ x: on.bbox[0], y: on.bbox[1], w: on.bbox[2] - on.bbox[0], h: on.bbox[3] - on.bbox[1] });
+      else if (!parts.length) parts.push({ x: x / size.w, y: y / size.h, w: w / size.w, h: w / size.h });
+    }
+    const part = around(parts);
+    return part && { part, on: several ? null : on };
+  };
+
+  const look = () => {
+    const frame = stage.querySelector<HTMLIFrameElement>(":scope > div:not([inert]) iframe")?.contentWindow ?? null;
+    if (frame !== slide) {
+      slide = frame;
+      asked = null;
+      wholeUntil = performance.now() + WHOLE_FIRST_MS;
+      show(1, null, false);
+    }
+    const guide = stage.querySelector(":scope > .guide"), marks = guide?.querySelector<SVGSVGElement>(":scope > svg[data-move]") ?? null;
+    // They're drawing, asking about something or carrying him: the slide stays under their finger as it is.
+    if (!guide || (!marks && guide.querySelector("textarea, .cursor-grabbing"))) return clearTimeout(timer);
+    if (marks !== sentence) {
+      sentence = marks;
+      if (marks) asked = null;
+    }
+    if (asked) return;
+    clearTimeout(timer);
+    if (!marks) return void (now.close > 1 && (timer = setTimeout(() => show(1, null), LET_GO_MS)));
+    const early = wholeUntil - performance.now();
+    if (early > 0) return void (timer = setTimeout(look, early));
+    const he = pointed(guide, marks);
+    if (!he) return;
+    const close = closeness(he.part, he.on, { w: view.clientWidth, h: view.clientWidth * 9 / 16 });
+    // The same thing again, a hair off because the slide has another size now.
+    if (now.part && Math.abs(close - now.close) < 0.05 && Math.abs(he.part.x - now.part.x) + Math.abs(he.part.y - now.part.y) < 0.02) return;
+    show(close, he.part);
+  };
+
+  let waiting = 0;
+  const soon = () => { waiting ||= requestAnimationFrame(() => { waiting = 0; look(); }); };
+  // He moves by his own style, his marks come and go as elements, and another slide shows by who isn't inert.
+  const moved = new MutationObserver(soon);
+  const watch = () => {
+    moved.disconnect();
+    const he = stage.querySelector(":scope > .guide [data-guide]")?.parentElement;
+    if (he) moved.observe(he, { attributes: true, attributeFilter: ["style"] });
+    for (const layer of stage.children) if (layer.querySelector("iframe")) moved.observe(layer, { attributes: true, attributeFilter: ["inert"] });
+  };
+  const came = new MutationObserver(() => { watch(); soon(); });
+  came.observe(stage, { childList: true, subtree: true });
+  const hear = (e: MessageEvent) => {
+    const token = (e.data as { token?: unknown } | null)?.token;
+    const said = e.source && typeof token === "string" ? parseFrameMessage(e.data, token) : null;
+    if (said?.type !== "targets") return;
+    listed.set(e.source!, said.targets);
+    if (e.source === slide) soon();
+  };
+  window.addEventListener("message", hear);
+  // Turned on its side, or the browser's bars came or went.
+  let width = view.clientWidth;
+  const turned = new ResizeObserver(() => {
+    if (view.clientWidth === width) return;
+    width = view.clientWidth;
+    now = { close: 1, part: null };
+    lesson.style.removeProperty("--close");
+    view.scrollTo(0, 0);
+    tell(false);
+    soon();
+  });
+  turned.observe(view);
+  watch();
+  soon();
+
+  return {
+    toggle() {
+      if (now.close > 1) { asked = "whole"; return show(1, null); }
+      asked = "close";
+      const guide = stage.querySelector(":scope > .guide"), marks = guide?.querySelector<SVGSVGElement>(":scope > svg[data-move]");
+      const part = (guide && marks && pointed(guide, marks)?.part) || { x: 0.5, y: 0.5, w: 0, h: 0 };
+      show(BY_HAND, part);
+    },
+    stop() {
+      clearTimeout(timer);
+      cancelAnimationFrame(waiting);
+      moved.disconnect();
+      came.disconnect();
+      turned.disconnect();
+      window.removeEventListener("message", hear);
+      lesson.style.removeProperty("--close");
+    },
+  };
+}
+
+/** On a phone only, in the toolbar, whose parent is the lesson. */
+export function OnPhone() {
+  const own = useRef<HTMLButtonElement>(null);
+  const [close, setClose] = useState(false);
+  const following = useRef<Follow | null>(null);
+
+  useEffect(() => {
+    const lesson = own.current!.closest("footer")!.parentElement!;
+    following.current = follow(lesson, setClose);
+    return () => { following.current?.stop(); following.current = null; };
+  }, []);
+
+  // The words end where the toolbar begins, and it is higher at the end of a branch, where it also has the ways out.
+  useLayoutEffect(() => {
+    const el = own.current!.closest("footer")!, lesson = el.parentElement!;
+    const observer = new ResizeObserver(() => lesson.style.setProperty("--foot", `${el.offsetHeight}px`));
+    observer.observe(el);
+    return () => { observer.disconnect(); lesson.style.removeProperty("--foot"); };
+  }, []);
+
+  // The keyboard lies over the page and moves nothing in it. The browser only says how much of the page can still be seen.
+  useEffect(() => {
+    const lesson = own.current!.closest("footer")!.parentElement!, seen = window.visualViewport;
+    if (!seen) return;
+    let was = 0;
+    const measure = () => {
+      const keys = keyboardHeight(document.documentElement.clientHeight, seen);
+      if (keys === was) return;
+      lesson.style.setProperty("--keys", `${keys}px`);
+      lesson.toggleAttribute("data-keys", keys > 0);
+      if (keys && !was) requestAnimationFrame(() => { const el = document.activeElement; if (el && lesson.contains(el)) el.scrollIntoView({ block: "nearest" }); });
+      was = keys;
+    };
+    measure();
+    seen.addEventListener("resize", measure);
+    seen.addEventListener("scroll", measure);
+    return () => {
+      seen.removeEventListener("resize", measure);
+      seen.removeEventListener("scroll", measure);
+      lesson.style.removeProperty("--keys");
+      lesson.removeAttribute("data-keys");
+    };
+  }, []);
+
+  const label = close ? words.whole : words.closer;
+  return (
+    <button ref={own} type="button" data-close={close} onClick={() => following.current?.toggle()} aria-label={label}
+      className="phone-closer fixed z-[25] grid size-11 cursor-pointer place-items-center text-ink">
+      <span className="grid size-8 place-items-center rounded-full border-[1.5px] border-ink bg-card/90">
+        <svg aria-hidden viewBox="0 0 20 20" width={17} height={17} fill="none" stroke="currentColor" strokeWidth={1.7} strokeLinecap="round">
+          <path d={`M13 13l4 4M8.5 14a5.5 5.5 0 1 0 0-11 5.5 5.5 0 0 0 0 11zM6 8.5h5${close ? "" : "M8.5 6v5"}`} />
+        </svg>
+      </span>
+    </button>
+  );
+}

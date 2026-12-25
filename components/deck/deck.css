@@ -52,3 +52,110 @@
 
 @keyframes bubble-in { from { opacity: 0; transform: translateY(4px); } }
 .bubble-in { animation: bubble-in 160ms ease-out; }
+
+/*
+ * The lesson on a phone (phone.tsx has the part that moves). A phone, not a narrow window: nothing here ever applies to a page
+ * that is used with a mouse. Upright, the slide is across the top at the full width, his words are under it and the tools are one
+ * row at the foot. On its side, the slide is on the left, and the words and the tools are in a column on the right.
+ *   --close  how many times larger the slide is shown now, with main as the window on it
+ *   --foot   how high the tools are, --keys how much the on-screen keyboard covers
+ */
+@media (pointer: coarse) and (max-width: 599px) and (orientation: portrait), (pointer: coarse) and (max-height: 499px) and (orientation: landscape) {
+  .decor-dots:has(> [data-rail]) {
+    --rail: 44px; --bar: 0px; --gap: 8px;
+    --slide-w: 100vw; --slide-h: calc(var(--slide-w) * 9 / 16);
+    /* Where the words are: from where, how wide, and from which height down to which. */
+    --words-x: 8px; --words-w: calc(100vw - 16px);
+    --words-top: calc(var(--rail) + var(--bar) + var(--slide-h) + var(--gap));
+    --words-end: calc(var(--foot, 60px) + 6px);
+    position: relative;
+  }
+  .decor-dots:has(> [data-rail]):has(main > .quiet-focus:not(:first-child)) { --bar: 36px; }
+
+  /* The way back, which course, and how far along. The slide's number is in the progress already, so the path only shows in a branch. */
+  [data-rail] { height: var(--rail); gap: 8px; padding: 2px 10px 0 4px; }
+  [data-rail] > a { width: 40px; height: 36px; }
+  [data-rail] > p { flex: 1 1 0; max-width: none; }
+  [data-rail] > span, [data-rail] > div:has(li:only-child), [data-rail]:has(> div li + li) > p { display: none; }
+  [data-rail] > nav { width: 40vw; max-width: 260px; }
+
+  .decor-dots:has(> [data-rail]) > div { align-items: flex-start; }
+  .decor-dots:has(> [data-rail]) main {
+    flex: none; display: block; width: var(--slide-w); height: calc(var(--slide-h) + var(--bar));
+    overflow: auto; overscroll-behavior: contain; scrollbar-width: none;
+  }
+  main > .quiet-focus:not(:first-child) { min-height: 0; }
+  main > :not(.quiet-focus) { position: sticky; left: 0; width: var(--slide-w); height: var(--bar); }
+  main > .quiet-focus { margin: 0; width: calc(var(--slide-w) * var(--close, 1)); height: calc(var(--slide-h) * var(--close, 1)); }
+  main .sheet > * { display: none; }
+
+  /* His bubble. Where it would stand beside him it would cover the slide, so its place is the same for everything he says. */
+  main [data-bubble] {
+    position: fixed; left: var(--words-x) !important; top: var(--words-top) !important; width: var(--words-w) !important;
+    max-height: calc(100dvh - var(--words-top) - var(--words-end)); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none;
+    padding-bottom: 4px; font-size: 17px !important; transition: none !important;
+  }
+  /* As many lines as there's room for, and always as many, so that nothing jumps from step to step. pages.ts cuts a long step by it. */
+  main [data-says] { min-height: 0 !important; }
+  main [data-says] .flex-1.overflow-hidden { min-height: clamp(5em, calc(100dvh - var(--words-top) - var(--words-end) - 134px), 14em); }
+  /* With a box to type in under them, the words take only what they need. */
+  main [data-says]:has(textarea) .flex-1.overflow-hidden { min-height: 0; }
+  main [data-bubble] button { min-width: 40px; min-height: 40px; }
+  /* Under 16 pixels an iPhone zooms into the page as soon as someone types. */
+  .decor-dots:has(> [data-rail]) :is(textarea, input) { font-size: 16px; }
+
+  /* What else opens over the lesson takes the same place, and lies over the slide only where it needs to. */
+  main > .quiet-focus > .tile {
+    position: fixed; left: auto !important; right: 8px; top: auto !important; bottom: var(--words-end); width: min(360px, var(--words-w)) !important;
+    max-height: calc(100dvh - var(--rail) - var(--words-end) - 4px) !important;
+  }
+  main > .quiet-focus > .tile[data-card] { left: var(--words-x) !important; top: var(--words-top) !important; bottom: auto; width: var(--words-w) !important; max-height: calc(100dvh - var(--words-top) - var(--words-end)) !important; }
+  main > .quiet-focus > .bg-you[aria-hidden] { display: none; }
+  /* The pen's own row, and the line about new slides. */
+  main > .quiet-focus > .tile.h-11 { left: calc(var(--words-x) + var(--words-w) / 2) !important; right: auto; width: max-content !important; }
+  main > .quiet-focus > [role="status"].inset-x-3 { position: fixed; left: 0; right: auto; width: var(--slide-w); top: calc(var(--words-top) - 60px); bottom: auto; }
+  main [data-tour-corner] { position: fixed; left: var(--words-x); top: auto; bottom: var(--words-end); transform: none !important; }
+
+  .decor-dots:has(> [data-rail]) main ~ aside { inset: 4px 8px 4px 8px; bottom: max(4px, calc(var(--keys, 0px) - var(--foot, 60px) + 4px)); width: auto; }
+
+  /* One row of tools for a thumb. */
+  .dock { display: block; height: auto; z-index: auto; padding: 0 6px 8px; }
+  .dock-tray { flex-wrap: wrap; width: 100%; height: auto; gap: 2px; padding: 3px; }
+  .dock-tray > button { flex: 1 1 0; justify-content: center; min-width: 0; height: 44px; margin: 0; padding: 0; }
+  .dock-name, .dock .keycap { display: none; }
+  .dock-ask { flex-grow: 1.7 !important; }
+  .dock-ask .dock-name { display: inline; }
+  .dock-middle:not(:empty) { display: flex; flex: 1 0 100%; order: -1; justify-content: center; padding: 5px 4px; }
+  .dock [data-more] { right: 8px; bottom: var(--words-end); min-width: 190px; }
+  .dock [data-more] > button { height: 46px; padding: 0 14px; font-size: 16px; color: var(--color-ink); }
+  .dock [data-more] .dock-name { display: inline; }
+  .phone-closer { left: calc(var(--slide-w) - 46px); top: calc(var(--rail) + var(--bar) + 1px); }
+  /* While a panel lies over the slide there is nothing to bring close. */
+  .decor-dots:has(> [data-rail] ~ div [data-overlay]) .phone-closer, .decor-dots:has(main ~ aside) .phone-closer, .decor-dots[data-keys] .phone-closer { display: none; }
+
+  /* Someone is typing: the box stands on the keyboard. */
+  .decor-dots[data-keys] main [data-bubble] { top: auto !important; bottom: calc(var(--keys) + 4px); max-height: calc(100dvh - var(--keys) - var(--rail) - 8px); }
+
+  /* "I think this is wrong" (components/check) stands in the lesson's free corner. Here that corner is taken, so it comes with the others. */
+  .decor-dots:has(> [data-rail]) ~ .fixed.bottom-5 { left: 8px; bottom: calc(60px + 6px); }
+  .decor-dots:has(> [data-rail]):not(:has([data-more])) ~ .fixed.bottom-5 > button { display: none; }
+  .decor-dots:has(> [data-rail]) ~ .fixed.bottom-5 > button { height: 46px; padding: 0 14px; font-size: 16px; color: var(--color-ink); background: var(--color-card); border: 1.5px solid var(--color-ink); box-shadow: 0 3px 0 var(--color-ink); }
+  .decor-dots:has(> [data-rail]) ~ .fixed.bottom-5 > button > span { display: inline; }
+}
+@media (pointer: coarse) and (max-height: 499px) and (orientation: landscape) {
+  .decor-dots:has(> [data-rail]) {
+    --rail: 38px; --side: clamp(250px, 34vw, 320px);
+    --slide-w: min(100vw - var(--side) - 12px, (100dvh - var(--rail) - var(--bar) - 6px) * 16 / 9);
+    --words-x: calc(var(--slide-w) + 6px); --words-w: calc(100vw - var(--slide-w) - 12px);
+    --words-top: calc(var(--rail) + 2px);
+  }
+  [data-rail] > a { height: 32px; }
+  main [data-bubble] { font-size: 16px !important; }
+  /* The four things they can always ask for, in one row. */
+  main [data-bubble] > [role="group"] > button { padding: 0 7px; }
+  .dock { position: absolute; right: 0; bottom: 0; width: calc(var(--words-w) + 8px); padding: 0 6px 5px 2px; }
+  main > .quiet-focus > [role="status"].inset-x-3 { top: calc(var(--rail) + var(--slide-h) - 52px); }
+  .decor-dots:has(> [data-rail]) aside:has(~ main) { left: 6px; width: min(380px, var(--slide-w) - 12px); }
+  .decor-dots:has(> [data-rail]) main ~ aside { left: auto; width: max(var(--words-w), 340px); bottom: max(calc(var(--foot, 60px) + 4px), calc(var(--keys, 0px) + 4px)); }
+}
+@media (pointer: coarse) and (max-height: 499px) and (max-width: 739px) and (orientation: landscape) { .dock-ask .dock-name { display: none; } }
