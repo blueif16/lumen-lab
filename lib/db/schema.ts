@@ -13,6 +13,7 @@ import {
 } from "drizzle-orm/pg-core";
 import type { Avatar } from "../account/types";
 import type { Learning } from "../learning";
+import type { PreparedFor, PreparedStep, TeachingNotes } from "../teaching/types";
 import type {
   AskEvent, CallRole, Digest, Format, Lesson, LessonStep, MascotLook, PackJson, Plan, Preset, Selection, Shape, SlideStatus, SourceKind, TemplateName,
   EventTimings, TrailEvent,
@@ -72,6 +73,42 @@ export const packs = lumen.table(
     tokenEstimate: integer("token_estimate").notNull(),
   },
   (t) => [primaryKey({ columns: [t.courseId, t.version] })],
+);
+
+/** Teaching notes: what he has to say about a slide beyond what is on it (lib/teaching/notes.ts). One row per slide, once written. */
+export const slideNotes = lumen.table(
+  "slide_notes",
+  {
+    slideId: text("slide_id").primaryKey(),
+    courseId: text("course_id").notNull(),
+    /** Which instructions wrote them (NOTES_VERSION): older ones are written again. */
+    version: integer("version").notNull(),
+    /** null: there is nothing on the slide to teach. */
+    notes: json("notes").$type<TeachingNotes | null>(),
+    createdAt: ms("created_at").notNull(),
+  },
+  (t) => [index("slide_notes_course").on(t.courseId)],
+);
+
+/** One checked lesson per slide that says nothing about any student, for when the model can't write one (lib/teaching/prepared.ts). */
+export const preparedLessons = lumen.table(
+  "prepared_lessons",
+  {
+    slideId: text("slide_id").primaryKey(),
+    courseId: text("course_id").notNull(),
+    /** Which instructions it was written by (PREPARED_VERSION). */
+    version: integer("version").notNull(),
+    /** What the page found on the slide when a lesson was asked for. */
+    targets: json("targets").$type<PreparedFor>().notNull(),
+    /** null: not written yet. */
+    steps: json("steps").$type<PreparedStep[] | null>(),
+    /** When it had passed its checks. Only then is it played. */
+    checkedAt: ms("checked_at"),
+    /** What the checks found wrong with the last try. */
+    problems: json("problems").$type<string[]>().notNull().default([]),
+    createdAt: ms("created_at").notNull(),
+  },
+  (t) => [index("prepared_lessons_course").on(t.courseId)],
 );
 
 export const sessions = lumen.table("sessions", {
