@@ -18,6 +18,27 @@ export const words = {
   topicLabel: "What would you like to learn?",
   /** To a page that was left open while the course was planned in another tab. */
   isPlanned: "This course has its plan by now. Load the page again to see it.",
+  /** The one line on a course's card: what is new in it, or what waits for them. ./news.ts picks. */
+  card: {
+    planning: "We're planning it now",
+    failed: "We couldn't plan it. Open it to try again",
+    failedTopic: "We couldn't tell what to teach here. Open it to say it another way",
+    failedOwn: "We couldn't find anything to teach in this",
+    making: (n: number) => `We're making unit ${n} now`,
+    unitFailed: (n: number) => `Unit ${n} couldn't be made. Open the course to try again`,
+    unitReady: (n: number) => `Unit ${n} is ready for you`,
+    canMake: (n: number) => `You can make unit ${n} now`,
+    opens: (n: number, wait: string) => `Unit ${n} opens ${wait}`,
+    inUnit: (n: number, done: number, total: number) => `Unit ${n}: ${done} of ${total} slides finished`,
+    allUnits: (n: number) => (n === 1 ? "You've finished it" : n === 2 ? "You've finished both units" : `You've finished all ${n} units`),
+    reading: (done: number, total: number) => (total === 1 ? "We're reading the slide" : `We're reading the slides, ${done} of ${total} so far`),
+    noneRead: "None of the slides could be read",
+    empty: "No slides in it yet",
+    allSlides: "You've finished every slide",
+    /** Added to the line when questions from an earlier lesson are due. */
+    due: (n: number) => (n === 1 ? "a question from last time is waiting" : `${n} questions from last time are waiting`),
+    also: (line: string, more: string) => `${line}, and ${more}`,
+  },
   /** What a page says when a press didn't get through at all. */
   notSent: "That didn't reach us. Check your connection and press it again.",
 };
