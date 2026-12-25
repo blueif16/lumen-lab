@@ -15,7 +15,7 @@ import type { PackJson } from "../lib/types";
 
 onPglite(); // what the calls write goes to a database in memory that ends with the run
 
-/** `kind`: what a scene for it is most likely called. The first six are ones the model got wrong when it drew by hand. */
+/** `kind`: what a scene for it is most likely called. The first three are of the sort it got wrong when it drew by hand (the audit of Dec 24). */
 const BRIEFS: { id: string; kind: string; title: string; brief: string; lang?: string }[] = [
   { id: "moon", kind: "orbit", title: "Why the moon has phases", brief: "Show the moon going round the earth in the sunlight, with what we see of it from the earth at new moon, first quarter, full moon and last quarter." },
   { id: "water", kind: "light", title: "Light bends when it goes into water", brief: "Show a ray going from air into water, with the angle on either side of the normal, for a steep and a flat ray." },

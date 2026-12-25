@@ -1,9 +1,12 @@
 // Scenes: is what is drawn true? The shapes of every gallery scene are measured, in pixels, and held against the physics or the
 // mathematics worked out here a second time, so a wrong sign in the engine can't agree with itself.
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { SCENES, slideOf } from "@/app/design/scenes/examples";
 import { checkScene, sceneEngine, SCENES_MD, sceneWords, type SceneDrawing, type SceneShape } from "@/lib/slide-kit/scenes";
 import { checkSlide, textBlocks } from "@/lib/validate";
+
+// Every state of every scene is drawn at several sizes: seconds of work, and more while other things run on the machine.
+vi.setConfig({ testTimeout: 60_000 });
 
 type P = number[];
 const RAD = Math.PI / 180;

@@ -122,6 +122,7 @@ describe("scenes in the browser", () => {
     await calm.goto(harness.url);
     await calm.waitForFunction(() => "harness" in window);
     await show(slide("throw"), {}, calm);
+    await frame(calm).waitForSelector(".scene-steps.live > li:nth-child(3)");
     const drawn = await frame(calm).evaluate(() => {
       (document.querySelectorAll(".scene-steps > li")[2] as HTMLElement).click();
       return document.querySelector(".scene-view > svg")!.innerHTML;

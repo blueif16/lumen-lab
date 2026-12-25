@@ -125,7 +125,7 @@
   transition: background-color 0.2s, color 0.2s;
 }
 .scene-steps.live > li { cursor: pointer; }
-.scene-steps.live > li:hover::before { background: var(--primary-soft); }
+.scene-steps.live > li:not(.on):hover::before { background: var(--primary-soft); }
 .scene-steps > li.on::before { background: var(--primary-line); color: var(--bg); }
 .scene-steps > li.off :is(h3, p) { color: var(--muted); }
 /* Under the drawing, when there are points beside it. */
