@@ -3243,14 +3243,20 @@ uniform vec4 kitSpotTint;`;
       if (card.hidden) return;
       const rem = host.rem();
       card.style.marginBottom = "";
+      // What flows has two lines of names in one step and one in the next: the bar keeps the height it had.
+      if (clock.on) {
+        if (seat.w !== size.w) Object.assign(seat, { play: 0, w: size.w });
+        playRow.style.minHeight = "";
+        seat.play = Math.max(seat.play, playRow.offsetHeight);
+        playRow.style.minHeight = `${seat.play}px`;
+      }
       if (!wide() || foot.hidden || !foot.offsetHeight) return;
       const pad = 0.75 * rem;
       const beside = bar.hidden || size.w - card.offsetWidth - bar.offsetWidth > 3 * pad;
-      if (clock.on) seat.play = Math.max(seat.play, playRow.offsetHeight);
       const under = Math.max(seat.play, beside ? 0 : bar.offsetHeight);
       card.style.marginBottom = `${Math.round((under ? under + 2 * pad : pad) - foot.offsetHeight)}px`;
     }
-    const seat = { play: 0 };
+    const seat = { play: 0, w: 0 };
     const heading = (text) => {
       const h = make("h2");
       tex(h, text);
