@@ -1563,7 +1563,7 @@
           let to = typeof s.to === "number" ? s.to : p.view.x[1];
           if (!ok(from, to) || from === to) return null;
           if (sweep && o.of === drawn) to = from + (to - from) * sweep.k;
-          const n = Math.min(600, Math.max(12, Math.round(Math.abs(p.scale.px(to) - p.scale.px(from)) / 3)));
+          const n = Math.min(900, Math.max(24, Math.round(Math.abs(p.scale.px(to) - p.scale.px(from)) / 1.5)));
           const parts = P.sample(s.f, from, to, n, p.view.y[0], p.view.y[1]);
           const base = P.clamp(0, p.view.y[0], p.view.y[1]);
           const d = parts.map((q) => `${through([[q[0][0], base], ...q, [q.at(-1)[0], base]], p)}Z`).join("");

@@ -57,7 +57,7 @@ The kit, inside the script:
 
 \`\`\`json
 {"kind": "lab", "title": "Crossing a river", "data": {
-  "view": {"x": [0, 60], "y": [0, 30]},
+  "view": {"x": [0, 60], "y": [0, 36]},
   "clock": {"label": "Set off", "until": 12},
   "controls": [
     {"type": "handle", "id": "aim", "label": "Steer", "x": 20, "y": 9, "area": {"x": [12, 28], "y": [6, 9]}},
