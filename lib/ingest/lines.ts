@@ -49,6 +49,8 @@ export interface Line {
   row?: string;
   /** Stands for a drawing: "[drawing]", with the words in it. */
   drawing?: boolean;
+  /** It holds signs or letters of a formula. */
+  formula?: boolean;
 }
 
 /**
@@ -390,6 +392,9 @@ const FORMULA = /[=≈≠≤≥±√∑∏∫∂∞∈⇌⏞⏟]|[\u{1d400}-\u{1
 const MARK = /^[*†‡§¶™®©°\s]+$/;
 /** What some publishers' fonts give for signs they have no letters for: "ð1 þ xÞ" is (1 + x), and the bar of a root is "ffiffiffi". No word begins with ð. */
 const GARBLED = /(ffi){3}|(?<![\p{L}\p{M}])ð\S/u;
+/** Arrows stand in any text. Between ions or with the numbers of atoms, one belongs to a reaction. */
+const REACTION = /[_^].*→|→.*[_^]/;
+const formula = (o: { math: boolean; text: string }) => o.math || FORMULA.test(o.text);
 /** A part of a formula that stands above or below the rest of it has no more characters than this. */
 const LONGEST_PART = 24;
 /** What has parts over and under it. */
@@ -408,7 +413,6 @@ function apart(all: Open[], drawings: Box[]): number {
   const body = [...chars].sort((a, b) => b[1] - a[1])[0]?.[0] ?? 0;
   // So many are the labels of a map or a chart.
   if (lines.length > 3_000) return 0;
-  const formula = (o: Open) => o.math || FORMULA.test(o.text);
   return lines.filter((o) => lines.some((l) => {
     const [far, S] = [Math.abs(o.y - l.y), l.size];
     // Before a line stands at most the number of an isotope or a footnote. A longer text there is the cell beside it.
@@ -511,15 +515,32 @@ const sameColumn = (a: Line, b: Line) => {
 /**
  * Lines in the order they are drawn, with those drawn late put back where they stand. A line below the one drawn before it
  * goes on after that, past what is there already and stands above it too. Any other goes before the nearest line below it
- * in its column; with none there it begins a new column. For the lines of one page. A word or two far below, such as a page
+ * in its column; with none there it begins a new column. A formula of its own, in the middle of the page, goes between the
+ * two lines it stands between, also where these end before it begins. For the lines of one page. A word or two far below, such as a page
  * number drawn first, says nothing about order.
  */
 export function inReadingOrder(lines: Line[]): Line[] {
   const above = (a: Line, b: Line) => a.y > b.y + 0.5 * Math.min(a.size, b.size) && sameColumn(a, b);
   const out: Line[] = [];
   let before = -1;
+  /** Whether another column goes past a line. */
+  const beside = (l: Line) => lines.some((o) => o !== l && Math.abs(o.y - l.y) < 0.8 * Math.max(o.size, l.size) && !sameColumn(l, o));
+  const nearest = (l: Line, up: boolean) => lines.filter((o) => (up ? above(o, l) : above(l, o))).sort((a, b) => Math.abs(a.y - l.y) - Math.abs(b.y - l.y))[0];
+  /** The place between two lines of plain text, one right above `l` and one right below it. -1 when there is none, or where the page has columns. */
+  const between = (l: Line) => {
+    const at = out.findIndex((b, i) => {
+      const a = out[i - 1];
+      if (!a || a.formula || b.formula || a.y - l.y < 0.8 * l.size || l.y - b.y < 0.8 * b.size || !sameColumn(a, b)) return false;
+      const column = out.filter((o) => Math.abs(o.x - b.x) < o.size || Math.abs(o.x - a.x) < o.size).map(width);
+      return l.x > Math.min(...column.map((w) => w.x)) - l.size && width(l).end < Math.max(...column.map((w) => w.end)) + l.size;
+    });
+    return at >= 0 && ![l, nearest(l, true), nearest(l, false)].some((o) => o && beside(o)) ? at : -1;
+  };
   for (const l of lines) {
-    const below = before >= 0 && above(out[before], l) ? [] : out.filter((o) => above(l, o) && (width(o).end - o.x >= 8 * o.size || l.y - o.y < 6 * l.size));
+    const goesOn = before >= 0 && above(out[before], l);
+    const into = goesOn || !l.formula ? -1 : between(l);
+    if (into >= 0) { out.splice(into, 0, l); before = into; continue; }
+    const below = goesOn ? [] : out.filter((o) => above(l, o) && (width(o).end - o.x >= 8 * o.size || l.y - o.y < 6 * l.size));
     let at = before + 1;
     if (below.length) {
       const top = Math.max(...below.map((o) => o.y));
@@ -601,7 +622,7 @@ export function toLines(drawn: Piece[], page: number, pageHeight: number, formul
   formulas.apart += apart(open, drawings) + open.filter((o) => GARBLED.test(o.text)).length + tables.reduce((n, t) => n + t.apart, 0);
   formulas.scraps += open.filter((o) => o.chars <= SCRAP && (o.math || o.chars === 0) && !WHOLE.test(o.text)).length;
   const plain = (o: Open, c: { text: string; x: number; end: number } = o): Line => ({
-    text: c.text.replace(/\s+/g, " ").trim(), page, x: c.x, end: c.end, y: o.y, size: usual(o), bold: o.bold > o.chars * 0.6, pageHeight,
+    text: c.text.replace(/\s+/g, " ").trim(), page, x: c.x, end: c.end, y: o.y, size: usual(o), bold: o.bold > o.chars * 0.6, pageHeight, ...((formula(o) || REACTION.test(o.text)) && { formula: true }),
   });
   const lines: Line[] = [];
   for (let i = 0; i < open.length;) {

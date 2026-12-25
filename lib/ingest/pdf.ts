@@ -174,10 +174,15 @@ function outlineLevels(items: Outline[], depth = 1, out = new Map<string, number
 /** What a formula has of letters beside each other: indices such as E_{kin}, and the names of functions. */
 const NO_WORDS = /[_^]\{[^{}]*\}|(?<!\p{L})(a?(sin|cos|tan)h?|log|ln|exp|lim|max|min|sup|inf|det)(?!\p{L})/gu;
 
+/** What says that something is something, and the words there are beside it when that is more than a formula: mgh and nRT are none. */
+const RELATION = /[=≈≠≤≥→⇌]/u, WORDS = /\p{L}{4}|\p{Lo}{2}|\p{L}{3}\s+\p{L}{3}/u;
+/** Whether text says something in words. */
+const hasWords = (s: string) => (RELATION.test(s) ? WORDS : /\p{L}{2}/u).test(s.replace(NO_WORDS, " "));
+
 /** Which paragraphs are headings, at which level, and which one is the title. */
 export function findHeadings(paras: Para[], outline: Map<string, number> = new Map()): { title: string | null; blocks: (PdfBlock & { para: Para })[] } {
   const body = bodySize(paras.flatMap((p) => p.lines));
-  const wordy = (p: Para) => p.lines.length <= 3 && p.text.length <= 160 && /\p{L}{2}/u.test(p.text.replace(NO_WORDS, " ")) && !p.lines[0].table && !p.lines[0].drawing;
+  const wordy = (p: Para) => p.lines.length <= 3 && p.text.length <= 160 && hasWords(p.text) && !p.lines[0].table && !p.lines[0].drawing;
   const short = (p: Para) => wordy(p) && !LIST_ITEM.test(p.text);
   // "1. Introduction" looks like a list item. It's a heading when it is larger than the text, or as bold as the others and
   // has text of its own under it, which the items of a list don't: the next item follows at once.

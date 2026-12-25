@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { at, makePdf } from "../fixtures/make-pdf";
 
 const { readPdf } = await import("../../lib/ingest/pdf");
-const { toLines } = await import("../../lib/ingest/lines");
+const { inReadingOrder, toLines } = await import("../../lib/ingest/lines");
 type Piece = Parameters<typeof toLines>[0][number];
 type On = NonNullable<Parameters<typeof toLines>[4]>;
 
@@ -137,4 +137,25 @@ it.each(["the sum ð1 þ xÞ is small", "of ffiffiffiffiffi 2 and more"])("count
   expect(lines([piece(text, 72, 700)]).apart).toBeGreaterThan(0);
   // Icelandic has the letter too, but within its words.
   expect(lines([piece("Það var góður staður í síðasta sinn", 72, 700)]).apart).toBe(0);
+});
+
+describe("a formula on a line of its own that a browser has drawn after the text", () => {
+  const PROSE = "How long a swing takes depends on how long the thread is, and not on the weight of what hangs on it.";
+  const line = (text: string, y: number, x: number, end: number, more = {}) => ({ text, y, x, end, size: 12, bold: false, page: 1, pageHeight: 842, ...more });
+
+  it("goes between the lines it stands between, also where these are too short to reach under it", () => {
+    const drawn = [line(PROSE, 700, 72, 520), line("So we write", 680, 72, 140), line("and this holds here.", 620, 72, 180), line(PROSE, 600, 72, 520), line("T = 2π√(l/g)", 650, 270, 330, { formula: true, size: 14 })];
+    expect(inReadingOrder(drawn).map((l) => l.text)).toEqual([PROSE, "So we write", "T = 2π√(l/g)", "and this holds here.", PROSE]);
+  });
+
+  it("begins the second column where the page has two, also beside a gap in the first", () => {
+    const column = (x: number, y: number, n: number, more = {}) => Array.from({ length: n }, (_, i) => line(`${x}-${y - i * 14}`, y - i * 14, x, x + 200, more));
+    const drawn = [line("A title over both", 760, 72, 520), ...column(72, 730, 2), ...column(72, 680, 4), line("y = 2x", 698, 300, 360, { formula: true }), ...column(300, 684, 3)];
+    expect(inReadingOrder(drawn)).toEqual(drawn);
+  });
+
+  it("isn't a heading, though it is set larger, and a heading with a formula in it still is", async () => {
+    const doc = await read(at(72, 740, "Why V = RI holds in wires", 16), at(72, 700, PROSE.slice(0, 80)), at(260, 670, "E = mgh", 14), at(72, 640, "and this holds here."), at(260, 610, "pV = nRT", 14), BODY);
+    expect([doc.title, ...doc.blocks.filter((b) => b.kind === "heading").map((b) => b.text)]).toEqual(["Why V = RI holds in wires"]);
+  });
 });
