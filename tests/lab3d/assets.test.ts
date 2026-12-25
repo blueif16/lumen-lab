@@ -17,6 +17,7 @@ const { SHARED_ASSETS, SHARED_FOLDER } = await import("../../lib/assets/shared")
 const { ASSET_LIMITS, kindOfType, sniffType } = await import("../../lib/assets/types");
 const { PARTS_LIMITS, readPartsFile } = await import("../../lib/assets/parts");
 const { labAssetIssues, listAssets } = await import("../../lib/assets/store");
+const { assetListMd } = await import("../../lib/widgets/guide3d");
 const { creditsOf, licenceUrl, OUR_OWN } = await import("../../lib/assets/credit");
 const { fetchLabAssets } = await import("../../lib/assets/client");
 const { storage } = await import("../../lib/storage");
@@ -123,6 +124,23 @@ describe("who made them", () => {
     } finally {
       vi.unstubAllGlobals();
     }
+  });
+});
+
+describe("the list for whoever writes a lab", () => {
+  it("has every part and path of every model, and its label or a name that says it", async () => {
+    const all = await listAssets(null), lines = assetListMd(all).split("\n");
+    for (const a of all) {
+      const line = lines.find((l) => l.startsWith(`- \`${a.name}\``))!;
+      for (const [name, p] of [...Object.entries(a.parts?.points ?? {}), ...Object.entries(a.parts?.paths ?? {})]) {
+        const inWords = `${name[0].toUpperCase()}${name.slice(1).replaceAll("_", " ")}`;
+        if (p.label === inWords) expect(line).toMatch(new RegExp(` ${name}(,|\\.| \\(along it)`));
+        else expect(line).toContain(` ${name} (${p.label}`);
+      }
+      for (const p of Object.values(a.parts?.paths ?? {})) if (p.carries) expect(line).toContain(`along it: ${p.carries}`);
+    }
+    // A label that only says the name again isn't written out: it made the list a quarter longer.
+    expect(lines.find((l) => l.startsWith("- `heart`"))).toContain("Parts: aorta, superior_vena_cava, pulmonary_trunk,");
   });
 });
 

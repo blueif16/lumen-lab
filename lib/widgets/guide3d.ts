@@ -130,17 +130,23 @@ view('front');
 
 const mb = (bytes: number) => (bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`);
 
+/** left_ventricle: "Left ventricle". */
+const inWords = (name: string) => name.charAt(0).toUpperCase() + name.slice(1).replaceAll("_", " ");
+
 /** The assets a 3D lab may name, for the job's message: each with what it is and, for a model, its parts, its paths and whether it comes apart. */
 export function assetListMd(assets: readonly AssetInfo[]): string {
   if (!assets.length) return "Assets you can use: none yet, so build from shapes.";
+  // Most labels only say the name again, and he reads those off the name (tests/lab3d/assets.test.ts reads all of them back).
+  const called = (name: string, label: string) => (label === inWords(name) ? "" : label);
   const lines = assets.map((a) => {
     const head = `- \`${a.name}\` (${a.kind}, ${mb(a.bytes)}): ${a.title}.`;
     if (a.kind !== "model" || !a.parts) return head;
     const { points, paths } = a.parts;
-    const names = Object.entries(points).map(([n, p]) => `${n} (${p.label})`);
-    const ways = Object.entries(paths).map(([n, p]) => `${n} (${p.label}${p.carries ? `; along it: ${p.carries}` : ""})`);
+    const withWords = (n: string, ...words: string[]) => (words.some(Boolean) ? `${n} (${words.filter(Boolean).join("; ")})` : n);
+    const names = Object.entries(points).map(([n, p]) => withWords(n, called(n, p.label)));
+    const ways = Object.entries(paths).map(([n, p]) => withWords(n, called(n, p.label), p.carries ? `along it: ${p.carries}` : ""));
     const pieces = new Set(Object.values(points).flatMap((p) => (p.node ? [p.node] : []))).size;
     return `${head}${names.length ? ` Parts: ${names.join(", ")}.` : ""}${ways.length ? ` Paths: ${ways.join(", ")}.` : ""}${pieces > 1 ? " It comes apart." : names.length ? " It is one piece: its parts are places on it, and it doesn't come apart." : ""}`;
   });
-  return `Assets you can use (a model by its name in \`explore\`, or any of them in \`assets\` for a script):\n${lines.join("\n")}`;
+  return `Assets you can use (a model by its name in \`explore\`, or any of them in \`assets\` for a script). A part's label is in brackets; where there is none it is the name in words: \`left_ventricle\` is "Left ventricle".\n${lines.join("\n")}`;
 }
