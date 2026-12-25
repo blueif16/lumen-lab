@@ -11,7 +11,7 @@ process.env.LEARNEASE_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "learneas
 vi.mock("../../lib/fireworks", () => import("../orchestrator/fake-model"));
 vi.mock("../../lib/picture", () => ({ readPicture: async () => null, startPicture: () => "pic_x", keepingPicture: async () => {} }));
 
-const { db, courses, nodes, answers } = await import("../../lib/db");
+const { db, courses, nodes, answers, users } = await import("../../lib/db");
 const { seedCourse } = await import("../orchestrator/seed");
 const { SLIDE_TEMPLATES_MD } = await import("../../lib/slide-kit/templates");
 const { COOKIE, newToken } = await import("../../lib/account/cookie");
@@ -174,9 +174,16 @@ describe("catalog courses", () => {
 describe("the account routes", () => {
   it("give a guest, sign up keeping its course, sign out to a new guest, and sign back in", async () => {
     const cy = browser();
-    const me = await json(r.me.GET(cy.req()));
-    expect(me).toMatchObject({ guest: true, name: null, email: null, avatar: { preset: null } });
+    const people = async () => (await db.select({ id: users.id }).from(users)).length;
+    const before0 = await people();
+    const visitor = await json(r.me.GET(cy.req()));
+    expect(visitor).toMatchObject({ guest: true, name: null, email: null, avatar: { preset: null } });
+    expect(await json(r.courses.GET(cy.req()))).toEqual([]);
+    expect(await people()).toBe(before0); // looking around writes nobody down
     const course = await json(r.courses.POST(cy.req("POST", { title: "Cy's" })));
+    expect(await people()).toBe(before0 + 1);
+    const me = await json(r.me.GET(cy.req()));
+    expect(me).toMatchObject({ guest: true, avatar: visitor.avatar });
 
     const bad = await r.signup.POST(cy.req("POST", { name: "Cy", email: "not an email", password: "12345678" }));
     expect(bad.status).toBe(400);
@@ -219,7 +226,7 @@ describe("the account routes", () => {
     expect((await r.me.PATCH(eve.req("PATCH", { name: "E" }, elsewhere))).status).toBe(403);
   });
 
-  it("make a guest for a request without the cookie, and send the cookie back", async () => {
+  it("send the cookie to a request without it, and make nobody", async () => {
     const res = await r.me.GET(new Request("http://localhost/x"));
     expect(res.headers.get("set-cookie")).toMatch(new RegExp(`^${COOKIE}=[\\w-]{43}; Path=/`));
     expect(await res.json()).toMatchObject({ guest: true });

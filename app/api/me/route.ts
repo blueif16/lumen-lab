@@ -1,16 +1,16 @@
 import { currentUser } from "@/lib/account";
-import { tokenFrom } from "@/lib/account/cookie";
+import { newToken } from "@/lib/account/cookie";
 import { answerWith, changeSchema, firstProblem, fromElsewhere, refuse } from "@/lib/account/http";
-import { makeGuest, personFor, updatePerson } from "@/lib/account/people";
+import { updatePerson, visitorOf } from "@/lib/account/people";
 import { copy } from "@/lib/copy";
 import { timed } from "@/lib/timing";
 
-/** Who this browser is. There is always someone: without our cookie, a guest is made here and the cookie comes back with it. */
+/** Who this browser is. There is always someone: without our cookie, it comes back with the answer. Asking writes nothing down. */
 async function handleGET(request: Request) {
-  const token = tokenFrom(request);
-  if (token) return answerWith(await personFor(token), request);
-  const guest = await makeGuest();
-  return answerWith(guest.person, request, guest.token);
+  const me = await currentUser(request);
+  if (me) return answerWith(me, request);
+  const token = newToken();
+  return answerWith(visitorOf(token), request, token);
 }
 
 /** { name?, avatar? } → Me. A guest may give a name and pick a colour too. */

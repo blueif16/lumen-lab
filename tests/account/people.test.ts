@@ -22,6 +22,29 @@ const session = async (courseId: string, ownerId: string | null) =>
   db.insert(sessions).values({ id: `s_${Math.random().toString(36).slice(2)}`, courseId, packVersion: 1, createdAt: Date.now(), ownerId });
 const ownerOf = async (id: string) => (await db.select().from(courses).where(eq(courses.id, id)).limit(1))[0].ownerId;
 
+describe("visitors", () => {
+  it("are nobody in the database, and keep their id and colour while they look around", async () => {
+    const token = newToken(), me = people.visitorOf(token);
+    expect(me).toMatchObject({ guest: true, name: null, email: null });
+    expect(me.id).toMatch(/^v_/);
+    expect(people.visitorOf(token)).toEqual(me);
+    expect(people.visitorOf(newToken()).id).not.toBe(me.id);
+    expect(await db.select().from(users)).toHaveLength(0);
+    const guest = await people.personFor(token);
+    expect(guest.avatar).toEqual(me.avatar); // the same face once they are a guest
+    expect(guest.id).toMatch(/^u_/);
+  });
+
+  it("can't become whoever used their token before", async () => {
+    const token = newToken();
+    await people.personFor(token);
+    const out = await people.signUp({ name: "A", email: "a@x.io", password: "12345678" }, token);
+    if (out === "taken") throw new Error("taken");
+    expect(people.visitorOf(token).id).not.toBe(out.person.id);
+    expect((await people.personFor(token)).id).not.toBe(out.person.id);
+  });
+});
+
 describe("guests", () => {
   it("are made the first time a token is seen, once", async () => {
     const token = newToken();
@@ -203,13 +226,14 @@ describe("signing in", () => {
 });
 
 describe("signing out", () => {
-  it("ends the account's sign-in on this browser, and a new guest takes over", async () => {
+  it("ends the account's sign-in on this browser, which is a visitor's again", async () => {
     const out = await people.signUp({ name: "A", email: "a@x.io", password: "12345678" }, newToken());
     if (out === "taken") throw new Error("taken");
     const next = await people.signOut(out.token);
-    expect(next?.person).toMatchObject({ guest: true });
     expect(await people.findPerson(out.token)).toBeNull();
-    expect((await people.findPerson(next!.token))?.id).toBe(next!.person.id);
+    expect(next).not.toBe(out.token);
+    expect(await people.findPerson(next!)).toBeNull(); // nobody is written down until they do something
+    expect(await people.signOut(next)).toBeNull();
   });
 
   it("leaves a guest as it is, because it would lose what it made", async () => {

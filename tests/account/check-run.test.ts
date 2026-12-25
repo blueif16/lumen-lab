@@ -32,12 +32,10 @@ beforeEach(async () => {
 });
 
 describe("a check's guest", () => {
-  it("keeps the run's label, made on a first visit or for a request without a cookie", async () => {
+  it("keeps the run's label", async () => {
     request = fromCheck();
     const visit = await people.personFor(newToken());
-    const bare = await people.makeGuest();
     expect((await rowOf(visit.id)).checkRun).toBe(RUN);
-    expect((await rowOf(bare.person.id)).checkRun).toBe(RUN);
     expect(visit).toMatchObject({ guest: true, checkRun: RUN, beforeMark: false });
   });
 
@@ -72,8 +70,7 @@ describe("a real person", () => {
     const visitor = await people.personFor(newToken());
     request = null;
     const outside = await people.personFor(newToken());
-    const bare = await people.makeGuest();
-    for (const id of [visitor.id, outside.id, bare.person.id]) expect(await rowOf(id)).toMatchObject({ checkRun: null, beforeMark: false });
+    for (const id of [visitor.id, outside.id]) expect(await rowOf(id)).toMatchObject({ checkRun: null, beforeMark: false });
   });
 });
 

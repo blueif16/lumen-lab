@@ -1,9 +1,11 @@
 // People: guests, accounts and who is signed in where (docs/design/accounts.md).
 //
-// Every browser has a token in its cookie (lib/account/cookie.ts). The first time a token is seen, a guest is made for it,
-// so there is always someone. Signing up turns that guest into an account and keeps everything it made. Signing in from a
-// guest moves what the guest made to the account. Both give the browser a new token. Signing in with Google does whichever
-// of the two fits (signInWithGoogle, at the end).
+// Every browser has a token in its cookie (lib/account/cookie.ts). Somebody who only looks is a visitor (visitorOf): nothing
+// is written down about them, because most requests that come without our cookie are crawlers and scripts that never come
+// back. The first thing they do makes a guest for the token (personFor; ./index.ts says what counts as doing something).
+// Signing up turns that guest into an account and keeps everything it made. Signing in from a guest moves what the guest
+// made to the account. Both give the browser a new token. Signing in with Google does whichever of the two fits
+// (signInWithGoogle, at the end).
 import { createHash, randomInt } from "node:crypto";
 import { and, eq, isNull } from "drizzle-orm";
 import { courses, db, first, logins, maps, sessions, shelf, users, type Executor, type Tx } from "../db";
@@ -29,7 +31,7 @@ export const AVATAR_PRESETS: readonly string[] = [];
 const ACCOUNT_IDLE_MS = 90 * 24 * 3600_000;
 const DAY_MS = 24 * 3600_000;
 
-export const toMe = ({ id, name, email, avatar, guest }: Person): Me => ({ id, name, email, avatar, guest });
+export const toMe = ({ id, name, email, avatar, guest }: Me): Me => ({ id, name, email, avatar, guest });
 const hashOf = (token: string) => createHash("sha256").update(token).digest("hex");
 export const normalEmail = (email: string) => email.trim().toLowerCase();
 
@@ -41,9 +43,19 @@ async function addLogin(userId: string, now: number, ex: Executor): Promise<stri
   return token;
 }
 
+/** A browser's colour comes from its token, so it's the same before and after the guest is made. */
+const colorOf = (token: string): Avatar => ({ color: AVATAR_COLORS[parseInt(hashOf(`colour:${token}`).slice(0, 8), 16) % AVATAR_COLORS.length], preset: null });
+
+/**
+ * Whoever holds this token and hasn't done anything yet, as the pages show them. Nothing is written. The id is this browser's
+ * alone and nobody's in the database: no guest or account ever has one that begins with `v_`, so what they see is what
+ * everyone may see.
+ */
+export const visitorOf = (token: string): Me => ({ id: `v_${hashOf(`visitor:${token}`).slice(0, 24)}`, name: null, email: null, avatar: colorOf(token), guest: true });
+
 /** `checkRun`: the label of the check making it (./check.ts), null for a real person. */
-async function insertGuest(now: number, checkRun: string | null, ex: Executor): Promise<Person> {
-  const avatar: Avatar = { color: AVATAR_COLORS[randomInt(AVATAR_COLORS.length)], preset: null };
+async function insertGuest(token: string, now: number, checkRun: string | null, ex: Executor): Promise<Person> {
+  const avatar = colorOf(token);
   const [guest] = await ex.insert(users).values({ id: newId("u"), name: null, email: null, passwordHash: null, avatar, guest: true, createdAt: now, checkRun }).returning();
   return guest;
 }
@@ -66,9 +78,9 @@ export async function findPerson(token: string, now = Date.now(), ex: Executor =
 }
 
 /**
- * Whose this token is. A token seen for the first time gets a new guest: that is how a first visit makes one (proxy.ts sets
- * the cookie). Requests with the same token take turns, so two at once can't both make one. A new guest made for one of our
- * checks keeps its run label (`checkRun`, or the request's x-lumen-check header when left out; ./check.ts).
+ * Whose this token is. A token without anyone gets a new guest: the first thing somebody does makes them one. Requests with
+ * the same token take turns, so two at once can't both make one. A new guest made for one of our checks keeps its run label
+ * (`checkRun`, or the request's x-lumen-check header when left out; ./check.ts).
  */
 export async function personFor(token: string, now = Date.now(), checkRun?: string | null): Promise<Person> {
   const known = await findPerson(token, now);
@@ -78,18 +90,9 @@ export async function personFor(token: string, now = Date.now(), checkRun?: stri
     await lock(tx, `login:${hashOf(token)}`);
     const there = await findPerson(token, now, tx);
     if (there) return there;
-    const guest = await insertGuest(now, mark, tx);
+    const guest = await insertGuest(token, now, mark, tx);
     await tx.insert(logins).values({ tokenHash: hashOf(token), userId: guest.id, createdAt: now, seenAt: now });
     return guest;
-  });
-}
-
-/** A new guest with a new token: after signing out, or for a request that came without a cookie. `checkRun` as in personFor. */
-export async function makeGuest(now = Date.now(), checkRun?: string | null): Promise<{ person: Person; token: string }> {
-  const mark = await markOf(checkRun);
-  return db.transaction(async (tx) => {
-    const person = await insertGuest(now, mark, tx);
-    return { person, token: await addLogin(person.id, now, tx) };
   });
 }
 
@@ -189,35 +192,40 @@ export async function signUp({ name, email, password }: SignUp, token: string | 
   });
 }
 
-// Tries for each email, counted in Postgres so every server counts the same ones (lib/db/shared.ts).
-const TRIES = 10, TRY_WINDOW_MS = 10 * 60_000;
-const triesKey = (email: string) => `sign-in:${email}`;
+// Tries at an email's password, counted in Postgres so every server counts the same ones (lib/db/shared.ts). Counted for each
+// address they come from, so somebody trying from elsewhere can't lock its owner out, and for the email as a whole, so that
+// many addresses together can't guess for long either.
+const TRIES = 10, TRIES_IN_ALL = 100, TRY_WINDOW_MS = 10 * 60_000;
+export const triesKeys = (email: string, address: string | null = null) => ({ here: `sign-in:${email}${address ? `:${address}` : ""}`, all: `sign-in:${email}:all` });
 
-/** Counts a try, or says there were too many lately. */
-export const takeTry = (email: string, now = Date.now()): Promise<boolean> => takeLimited(triesKey(email), TRIES, TRY_WINDOW_MS, now);
+/** Counts a try, or says there were too many lately. `address`: where from, as lib/budget.ts hashes it. */
+export async function takeTry(email: string, now = Date.now(), address: string | null = null): Promise<boolean> {
+  const { here, all } = triesKeys(email, address);
+  return (await takeLimited(here, TRIES, TRY_WINDOW_MS, now)) && takeLimited(all, TRIES_IN_ALL, TRY_WINDOW_MS, now);
+}
 
 /**
  * Signs this browser in to an account. A guest that was here gives the account everything it made, and goes. Someone
- * signed in to another account just switches; nothing moves between two accounts.
+ * signed in to another account just switches; nothing moves between two accounts. `from`: the address asking, hashed.
  */
-export async function signIn(email: string, password: string, token: string | null, now = Date.now()): Promise<Outcome | "wrong" | "tooMany"> {
+export async function signIn(email: string, password: string, token: string | null, now = Date.now(), from: string | null = null): Promise<Outcome | "wrong" | "tooMany"> {
   const address = normalEmail(email);
-  if (!(await takeTry(address, now))) return "tooMany";
+  if (!(await takeTry(address, now, from))) return "tooMany";
   const found = await first(db.select().from(users).where(and(eq(users.email, address), eq(users.guest, false))).limit(1));
   if (!(await checkPassword(password, found?.passwordHash ?? null)) || !found) return "wrong";
-  await clearTries(triesKey(address));
+  await clearTries(triesKeys(address, from).here);
   return takingTurns((tx) => enter(found, token, now, tx));
 }
 
 /**
- * Ends this browser's sign-in, and a new guest takes over. A guest can't sign out (it would lose what it made), so a guest
- * stays as it is and null comes back.
+ * Ends this browser's sign-in and gives it a new token, whose holder is a visitor until they do something. A guest can't sign
+ * out (it would lose what it made), so a guest stays as it is and null comes back, as for a visitor.
  */
-export async function signOut(token: string | null, now = Date.now()): Promise<{ person: Person; token: string } | null> {
+export async function signOut(token: string | null, now = Date.now()): Promise<string | null> {
   const current = token ? await findPerson(token, now) : null;
-  if (current?.guest) return null;
-  if (token) await db.delete(logins).where(eq(logins.tokenHash, hashOf(token)));
-  return makeGuest(now);
+  if (!token || !current || current.guest) return null;
+  await db.delete(logins).where(eq(logins.tokenHash, hashOf(token)));
+  return newToken();
 }
 
 export async function updatePerson(id: string, change: { name?: string | null; avatar?: Avatar }): Promise<Person> {

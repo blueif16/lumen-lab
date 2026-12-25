@@ -4,7 +4,8 @@ import { copy } from "../copy";
 import type { ApiError } from "../types";
 import { isHttps, setCookie } from "./cookie";
 import { PASSWORD } from "./password";
-import { AVATAR_PRESETS, toMe, type Person } from "./people";
+import { AVATAR_PRESETS, toMe } from "./people";
+import type { Me } from "./types";
 
 const words = copy.account;
 
@@ -18,10 +19,10 @@ export const refuse = (status: number, error: string) =>
   Response.json({ error } satisfies ApiError, { status, headers: { "Cache-Control": "no-store" } });
 
 /** The person as the pages see them, and the new cookie when there is one. Never cached: it's about this browser. */
-export function answerWith(person: Person, request: Request, token?: string, status = 200): Response {
+export function answerWith(person: Me, request: Request, token?: string, status = 200): Response {
   const headers = new Headers({ "Cache-Control": "no-store" });
   if (token) headers.append("Set-Cookie", setCookie(token, isHttps(request)));
-  return Response.json(toMe(person), { status, headers });
+  return Response.json(toMe(person), { status, headers }); // only what the pages may know, whatever else came along
 }
 
 const name = z.string().trim().min(1, words.needName).max(60, words.needName);
