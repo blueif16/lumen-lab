@@ -50,6 +50,32 @@ export const words = {
   droppedOn: "What about this?",
   resume: "We stopped here last time. Shall we go on?",
   goOn: "Go on",
+  /** They're back on another day, and questions from earlier are due. */
+  welcomeBack: (n: number) => (n === 1
+    ? "Welcome back. Before we go on, I'd like to ask you one question from last time, to see if it stayed."
+    : `Welcome back. Before we go on, I'd like to ask you ${n} questions from last time, to see what stayed.`),
+  askDue: "Ask me",
+  notNow: "Not now",
+  /** Under a question from another slide. */
+  fromSlide: (order: number, title: string) => `This one is from slide ${order}: ${title}`,
+  /** On the last step of a slide: what happens with its questions. open: missed, or only right with help. */
+  slideEnd: ({ open, alone }: { open: number; alone: number }) => (open
+    ? open === 1 ? "You didn't get one of the questions here on your own yet, so I'll ask you that one again on another day."
+      : `You didn't get ${open} of the questions here on your own yet, so I'll ask you those again on another day.`
+    : alone === 1 ? "You got the question here right on your own. I'll ask you again in a few days, to see if it stays."
+      : "You got the questions here right on your own. I'll ask you again in a few days, to see if they stay."),
+  /** At the end of a course. */
+  courseEnd: {
+    finished: (n: number, of: number) => `You finished ${n} of ${of} slides.`,
+    solid: (n: number) => (n === 1 ? "One answer has stayed: you still knew it on a later day." : `${n} answers have stayed: you still knew them on a later day.`),
+    shaky: (n: number) => (n === 1 ? "One question isn't sure yet:" : `${n} questions aren't sure yet:`),
+    more: (n: number) => (n === 1 ? "and one more" : `and ${n} more`),
+    fresh: (n: number) => (n === 1 ? "You got one right just after I explained it, so I'll ask it again on another day." : `You got ${n} right just after I explained them, so I'll ask those again on another day.`),
+    askMissed: "Ask me the ones I missed",
+    see: "See what you know",
+  },
+  /** In the settings, and at the end of a course: the page that lists it all (app/recall). */
+  whatYouKnow: "What you know, and what I'll ask you again",
   anotherWay: "Show it another way",
   whichWay: "How would you like to see it?",
   shownOnSlide: "I showed you this on the slide.",

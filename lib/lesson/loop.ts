@@ -339,16 +339,16 @@ export function askedBefore(s: LoopState): { order: number; title: string } | nu
   return (step && s.recall && s.recall.phase !== "asking" && s.recall.about[step.id]) || null;
 }
 /**
- * At the last step of a slide's lesson: how their questions there went on this visit. missed: the first answer was wrong, or
- * came after help. null: nothing was asked, or they aren't there.
+ * At the last step of a slide's lesson: how the questions there that can come back went on this visit. open: the first answer
+ * was wrong, or came after help. null: nothing was asked, or they aren't there.
  */
-export function slideEnd(s: LoopState): { missed: number; alone: number } | null {
+export function slideEnd(s: LoopState): { open: number; alone: number } | null {
   const step = currentStep(s);
   const own = s.nodeId ? s.lessons[s.nodeId] : undefined;
   if (!step || !own || !isOver(own) || own.steps.length < 2 || own.steps.at(-1) !== step || step.check || step.act?.type === "choose") return null;
-  const firsts = own.steps.flatMap((x) => s.firsts[solvedKey(own.nodeId, x.id)] ?? []);
+  const firsts = own.steps.flatMap((x) => (x.act?.type === "choose" && s.firsts[solvedKey(own.nodeId, x.id)]) || []);
   const alone = firsts.filter((f) => f.right && !f.helped).length;
-  return firsts.length ? { missed: firsts.length - alone, alone } : null;
+  return firsts.length ? { open: firsts.length - alone, alone } : null;
 }
 
 const isReady = (c: LoopContext, id: string | null) => c.nodes.find((n) => n.id === id)?.status === "ready";
@@ -1232,13 +1232,14 @@ function act(s: LoopState, a: LoopAction, c: LoopContext): LoopState {
     case "askAgain":
       return s.recall?.phase === "going" ? s : { ...s, recall: { phase: "asking", why: "end" } };
     case "recall": {
-      const r = s.recall;
-      if (r?.phase !== "asking") return s;
       const { stream } = a;
+      // It took too long, so he isn't waiting for it any more. It's still in time while he is waiting for them, or for the lesson.
+      const isLate = !s.recall && !!stream && (s.resumes || s.wants === "start");
+      if (s.recall?.phase !== "asking" && !isLate) return s;
       // The lesson has begun meanwhile, or they're somewhere else: they aren't called back from there.
-      if (!stream || stream.lesson.nodeId !== s.nodeId || (r.why === "back" && currentStep(s))) return settle({ ...s, recall: null }, c);
+      if (!stream || stream.lesson.nodeId !== s.nodeId || (stream.why === "back" && currentStep(s))) return settle({ ...s, recall: null }, c);
       const offered: LoopState = { ...s, recall: { ...stream, phase: "offered" } };
-      return r.why === "end" ? beginRecall(offered, c) : { ...offered, resumes: true, wants: null, late: false };
+      return stream.why === "end" ? beginRecall(offered, c) : { ...offered, resumes: true, wants: null, late: false };
     }
     case "skipRecall": {
       if (s.recall?.phase !== "offered") return s;

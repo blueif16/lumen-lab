@@ -14,6 +14,8 @@ interface Props {
   /** The last page, which has everything else the step does. The others keep it too, hidden, so it can be measured. */
   isLast?: boolean;
   step: LessonStep | null;
+  /** A quiet line under the words: the slide a question is from, or how the questions of this slide went. */
+  note?: string | null;
   /** What came of their tap or their pick. */
   reply: { text: string; right: boolean } | null;
   /** It waits for a tap on the slide. */
@@ -28,13 +30,14 @@ interface Props {
 export const revealMs = (say: string) => Math.round(Math.min(1600, Math.max(450, say.split(/\s+/).length * 40)));
 
 /** From top to bottom, and what comes later is always further down, so nothing that's being read moves away. */
-export function StepView({ say, isLast = true, step, reply, isAsking, act, caption, replyCaption }: Props) {
+export function StepView({ say, isLast = true, step, note, reply, isAsking, act, caption, replyCaption }: Props) {
   return (
     // His voice brings the words in, so with a caption they don't also come line by line.
     <div className="guide-step grid content-start gap-2 px-3.5 pt-2.5" style={{ "--reveal": `${caption ? 0 : revealMs(say)}ms` } as CSSProperties}>
       <div key={say} data-say className={caption ? undefined : "guide-words"}>{caption ?? <Markdown text={say} streaming={false} />}</div>
       <div data-act hidden={!isLast} className="guide-after grid gap-2 empty:hidden">
         {step?.added && <p data-added className="-mt-1 text-[0.82em] leading-snug text-ink-dim">{words.notInSlides(step.added)}</p>}
+        {note && <p data-note className="-mt-1 text-[0.82em] leading-snug text-ink-dim">{note}</p>}
         {act && <div className="text-[0.95em]">{act}</div>}
         {isAsking && !reply && <p data-tap className="flex items-center gap-1.5 text-[0.88em] text-ink-dim"><Icon name="pointer" size={16} />{words.tapIt}</p>}
         {reply && (

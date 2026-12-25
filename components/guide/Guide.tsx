@@ -12,7 +12,7 @@ import { isGame } from "@/lib/formats";
 import { useSpeech, type Speech } from "@/lib/client/speech";
 import type { Talk } from "@/lib/client/talk";
 import { useStore, WHOLE_SLIDE, type Exchange, type News, type NewsLine, type Pager, type SessionStore } from "@/lib/client/session-store";
-import { aimOf, currentStep, findTarget, isAsking, isCountingDown, lineKey, lineNow, playClock, replyTo, voiceNow, standing, stepsAt, streamOf, trackOf, upcoming, type Aim, type LoopState } from "@/lib/lesson/loop";
+import { aimOf, askedBefore, currentStep, findTarget, goesBack, isAsking, isCountingDown, lineKey, lineNow, playClock, replyTo, slideEnd, voiceNow, standing, stepsAt, streamOf, trackOf, upcoming, type Aim, type LoopState } from "@/lib/lesson/loop";
 import { sentenceStart, tokensOf } from "@/lib/lesson/timing";
 import type { BBox, Face, FrameSelection, FrameTarget, Preset, TreeNode } from "@/lib/types";
 import { Act } from "./Act";
@@ -21,6 +21,7 @@ import type { AroundContext } from "./around";
 import { AskBox } from "./AskBox";
 import { Caption, Countdown } from "./Caption";
 import { useCarry } from "./carry";
+import { CourseEnd } from "./CourseEnd";
 import { useDoing } from "./doing";
 import "./guide.css";
 import { Dots, useHeard, useTalk, You } from "./Listening";
@@ -118,7 +119,13 @@ export function Guide({ store, stage, node, nodes, talk, voice, speech, onPlay, 
   /* what it says */
 
   // Over a thing of their own there's only the question about it.
-  const says = covered || isQuiet || at?.bbox ? null : loop.ended ? copy.deck.endOfCourse : step ? step.say : loop.resumes ? words.resume : null;
+  // While he looks whether questions from earlier are due, he doesn't say yet how they'll go on.
+  const isLooking = !step && loop.recall?.phase === "asking" && loop.recall.why === "back";
+  const due = !step && loop.recall?.phase === "offered" ? loop.recall.lesson.steps.length : 0;
+  const says = covered || isQuiet || at?.bbox ? null : loop.ended ? copy.deck.endOfCourse : step ? step.say
+    : due ? words.welcomeBack(due) : loop.resumes && !isLooking ? words.resume : null;
+  const from = askedBefore(loop), went = slideEnd(loop);
+  const note = from ? words.fromSlide(from.order, from.title) : went && words.slideEnd(went);
   const reply = says ? replyTo(loop) : null;
   // The step says that this slide is being made, and has the button that opens it.
   const making = says && step?.act?.type === "make" ? step.act.nodeId : null;
@@ -135,7 +142,7 @@ export function Guide({ store, stage, node, nodes, talk, voice, speech, onPlay, 
 
   // It waits: the buttons that come up around it are simply there.
   const noHover = useNoHover();
-  const isWaiting = !covered && !spot && !says && !isQuiet && (now === "waiting" || now === "noLesson");
+  const isWaiting = !covered && !spot && !says && !isQuiet && !isLooking && (now === "waiting" || now === "noLesson");
   const bar = !covered && !spot && !isQuiet && (isWaiting || noHover);
   const hasBubble = !!says || !!spot || bar || lines.length > 0 || hasYou;
 
@@ -318,7 +325,7 @@ export function Guide({ store, stage, node, nodes, talk, voice, speech, onPlay, 
   const playing = loop.play && !loop.paused && !!step;
   const countdown = loop.play && isCountingDown(loop);
   // An answer that is over has no way forward. What's left is the way back to the lesson.
-  const canNext = morePages || (!loop.ended && (!stream?.aside || (track.more && !!upcoming(loop))));
+  const canNext = morePages || (!loop.ended && (!stream?.aside || goesBack(loop) || (track.more && !!upcoming(loop))));
   const isWriting = !!stream?.aside && stream.status === "writing" && !upcoming(loop);
 
   const openNotes = () => store.dispatch({ type: "panel", panel: "settings", open: true });
@@ -403,11 +410,17 @@ export function Guide({ store, stage, node, nodes, talk, voice, speech, onPlay, 
               {says && page !== null && (
                 <Fragment key={sentence.replace(String(loop.reply), "")}>
                   <div ref={region} className="min-h-0 flex-1 overflow-hidden">
-                    <StepView say={page} isLast={pageTo >= parts.length} step={loop.ended ? null : step} isAsking={asksTap && !spot}
+                    <StepView say={page} isLast={pageTo >= parts.length} step={loop.ended ? null : step} note={loop.ended ? null : note} isAsking={asksTap && !spot}
                       caption={sayKey && page ? <Caption text={page} offset={pageWords[pages.at] ?? 0} line={sayKey} voiced={sayVoiced} speech={speech} /> : undefined}
                       replyCaption={replyLine && reply ? <Caption text={reply} offset={0} line={lineKey(replyLine)} voiced={loop.voiced[lineKey(replyLine)]} speech={speech} /> : undefined}
                       reply={reply && loop.reply ? { text: reply, right: loop.reply === "right" } : null}
-                      act={loop.resumes && !step ? <button type="button" onClick={goOn} className="h-9 cursor-pointer rounded-md bg-slide px-3.5 font-semibold hover:bg-slide/70">{words.goOn}</button>
+                      act={loop.ended ? <CourseEnd sessionId={store.getState().info!.id} nodeId={node.id} nodes={nodes} places={loop.places} onAgain={loop.recall ? undefined : () => store.teach({ type: "askAgain" })} />
+                        : due ? (
+                          <div className="flex gap-1.5">
+                            <button type="button" onClick={goOn} className="h-9 cursor-pointer rounded-md bg-slide px-3.5 font-semibold hover:bg-slide/70">{words.askDue}</button>
+                            <button type="button" onClick={() => store.teach({ type: "skipRecall" })} className="h-9 cursor-pointer rounded-md px-3 font-medium text-ink-dim hover:bg-soft">{words.notNow}</button>
+                          </div>
+                        ) : loop.resumes && !step ? <button type="button" onClick={goOn} className="h-9 cursor-pointer rounded-md bg-slide px-3.5 font-semibold hover:bg-slide/70">{words.goOn}</button>
                         : act && !spot ? <Act act={act} nodes={nodes} picked={loop.picked} onChoose={(option) => store.teach({ type: "choose", option })} onOffer={store.pick} onOpen={open} onGo={goOn} onRetry={store.retry} onNotes={openNotes} /> : null} />
                   </div>
                   {isReply && pageTo >= parts.length && (

@@ -5,7 +5,7 @@ import {
   LATE_MS, lessonsToAsk, memoryOf, standing, STAYED_MS, stayMs, currentStep,
   type LoopAction, type LoopContext, type LoopMemory, type LoopState,
 } from "../lesson/loop";
-import type { RecallRequest, RecallStream } from "../recall/types";
+import type { RecallRequest, RecallStream, RecallWhy } from "../recall/types";
 import type { FrameTarget, LessonStreamEvent, TrailRequest } from "../types";
 import { LessonError, streamLesson } from "./ask-stream";
 
@@ -210,20 +210,24 @@ export function createTeaching({ sessionId, get, act, connect }: World) {
 
   /* questions that come back */
 
-  let looking: AbortController | null = null;
-  /** Asks once for each time the loop wants to know. No answer in time is the same as none: today's lesson goes on. */
+  let looking: { why: RecallWhy; abort: AbortController } | null = null;
+  /**
+   * Asks once for each time the loop wants to know. The lesson waits RECALL_MS for it and no longer. An answer that comes later
+   * is still good while nothing has begun.
+   */
   function lookForDue() {
     const { recall, nodeId } = get().loop;
-    if (recall?.phase !== "asking") return looking?.abort();
-    if (looking || !nodeId) return;
-    const abort = looking = new AbortController();
-    const body: RecallRequest = { nodeId, why: recall.why, midnight: new Date().setHours(0, 0, 0, 0) };
-    // They asked for the ones at the end themselves, so those may take longer.
-    const timer = recall.why === "back" ? setTimeout(() => abort.abort(), RECALL_MS) : undefined;
-    void fetch(`${path}/recall`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal: abort.signal })
-      .then(async (res) => (res.ok ? ((await res.json()) as { stream?: RecallStream | null }).stream ?? null : null), () => null).catch(() => null)
+    if (recall?.phase !== "asking" || !nodeId || looking?.why === recall.why) return;
+    looking?.abort.abort();
+    const mine = looking = { why: recall.why, abort: new AbortController() };
+    const body: RecallRequest = { nodeId, why: mine.why, midnight: new Date().setHours(0, 0, 0, 0) };
+    // They asked for the ones at the end themselves, so nothing else is waiting.
+    const timer = mine.why === "back" ? setTimeout(() => { if (!stopped) act({ type: "recall", stream: null }); }, RECALL_MS) : undefined;
+    void fetch(`${path}/recall`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal: mine.abort.signal })
+      .then(async (res) => (res.ok ? ((await res.json()) as { stream?: RecallStream | null }).stream ?? null : null)).catch(() => null)
       .then((stream) => {
         clearTimeout(timer);
+        if (looking !== mine) return;
         looking = null;
         if (!stopped) act({ type: "recall", stream });
       });
@@ -314,7 +318,7 @@ export function createTeaching({ sessionId, get, act, connect }: World) {
       for (const clock of [auto, late, stayed]) clock(null);
       if (sending) clearTimeout(sending);
       sending = null;
-      looking?.abort();
+      looking?.abort.abort();
       looking = null;
       for (const abort of lessons.values()) abort.abort();
       lessons.clear();

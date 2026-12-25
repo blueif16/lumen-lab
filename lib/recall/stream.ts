@@ -2,8 +2,8 @@
 // an aside on the slide they're on, one step for each question, with its own words from when it was first asked. No model is
 // called, so it's there at once and also works while the model is away.
 import { createHash } from "node:crypto";
-import { and, eq, inArray } from "drizzle-orm";
-import { db, recall } from "../db";
+import { inArray } from "drizzle-orm";
+import { recall } from "../db";
 import { locked } from "../db/shared";
 import { newId } from "../ids";
 import { currentLesson, placesIn, saveLesson } from "../agents/lesson-store";
@@ -73,14 +73,4 @@ export const toItem = (row: KnownRow): RecallItem => ({
 export async function courseStanding(session: SessionRow, nodeId: string | null): Promise<CourseStanding> {
   const [rows, slideId] = await Promise.all([recallOf(session.ownerId, session.courseId), nodeId ? slideOf(nodeId) : null]);
   return { items: rows.map(toItem), again: Math.min(MOST_END, rows.filter((r) => isOpen(r) && canAsk(r, slideId)).length) };
-}
-
-/** How many questions wait in each of these courses today: for "3 to go over" beside a course. */
-export async function dueIn(courseIds: string[], who: string | null, now = Date.now()): Promise<Record<string, number>> {
-  if (!courseIds.length) return {};
-  const mine = await db.select({ courseId: recall.courseId, dueAt: recall.dueAt, lastAt: recall.lastAt, offeredAt: recall.offeredAt }).from(recall)
-    .where(and(inArray(recall.courseId, courseIds), who ? eq(recall.ownerId, who) : undefined));
-  const day = dayOf(undefined, now), out: Record<string, number> = {};
-  for (const r of mine) if (isDue({ ...r, offeredAt: null }, day)) out[r.courseId] = (out[r.courseId] ?? 0) + 1;
-  return out;
 }

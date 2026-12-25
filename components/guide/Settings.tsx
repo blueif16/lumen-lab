@@ -1,6 +1,7 @@
 "use client";
 // The panel over the corner keys with the student's own choices: how they want to be taught, what helps them learn, teaching
 // on or off, the formats, and the companion's look. A tile on the canvas, its parts split by his dashed path.
+import Link from "next/link";
 import { useEffect, useEffectEvent } from "react";
 import { FormatSwitches } from "@/components/deck/FormatSwitches";
 import { CloseButton } from "@/components/deck/ui";
@@ -53,6 +54,7 @@ export function Settings({ prefs, onChange, onFresh, onClose, play, onPlay }: Pr
       <div className="min-h-0 overflow-y-auto px-3 py-3">
         <Wishes value={prefs.wishes ?? ""} onChange={(wishes) => onChange({ wishes })} />
         <div className={`mt-4 pt-3 ${PATH}`}><LearningChoices value={prefs.learning ?? DEFAULT_LEARNING} off={prefs.off} onChange={(learning) => onChange({ learning })} /></div>
+        <p className="mt-3 px-2"><Link href="/recall" target="_blank" className="text-sm underline decoration-ink/30 underline-offset-4 hover:decoration-ink">{words.whatYouKnow}</Link></p>
         <div className={`mt-4 pt-3 ${PATH}`}><PlaySettings value={play} onChange={onPlay} /></div>
         {/* Without the wishes: the companion may have noted something since, and an old copy would wipe it out. */}
         <div className={`mt-4 pt-3 ${PATH}`}><FormatSwitches value={prefs} onChange={({ teaching, off }) => onChange({ teaching, off })} /></div>

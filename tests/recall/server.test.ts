@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { eq } from "drizzle-orm";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Lesson, LessonStreamEvent, Target, TrailEvent, TreeNode } from "../../lib/types";
+import type { Lesson, LessonStep, LessonStreamEvent, Target, TrailEvent, TreeNode } from "../../lib/types";
 import { biology } from "../orchestrator/courses";
 import { fake, liveJson, say } from "../orchestrator/fake-model";
 
@@ -33,9 +33,9 @@ const options = [
   { label: "Water flows out", right: false, reply: "It goes to where there is more salt." },
   { label: "Water flows in", right: true, reply: "Yes, towards the salt." },
 ];
-const plain = { detour: false, move: "none", at: null, to: null, face: "curious", pace: "press", check: null, anchors: [] } as const;
-const asks = { ...plain, id: "s2", say: "Which way does the water go?", act: { type: "choose" as const, options } };
-const taps = { ...plain, id: "s3", say: "Tap the membrane.", pace: "click" as const, check: { n: 2, right: "That's it.", wrong: "Look at the thin line." }, anchors: [targets[1]] };
+const plain = { detour: false, move: "none", at: null, to: null, face: "curious", pace: "press", check: null, anchors: [] } satisfies Omit<LessonStep, "id" | "say">;
+const asks: LessonStep = { ...plain, id: "s2", say: "Which way does the water go?", act: { type: "choose", options } };
+const taps: LessonStep = { ...plain, id: "s3", say: "Tap the membrane.", pace: "click", check: { n: 2, right: "That's it.", wrong: "Look at the thin line." }, anchors: [targets[1]] };
 
 let sessionId = "";
 let trunk: TreeNode[] = [];
@@ -154,7 +154,7 @@ describe("it comes back", () => {
     expect(fake.calls).toEqual([]);
     expect(await comeBack()).toBeNull(); // today's have been offered
     // It's one of the session's streams now, so a reload has it.
-    expect((await lib.sessionView(sessionId)).lessons.some((x) => x.id === stream.lesson.id)).toBe(true);
+    expect((await lib.sessionView(sessionId)).lessons!.some((x) => x.id === stream.lesson.id)).toBe(true);
   });
 
   it("not on the day it was answered, and a tap only on its own slide", async () => {
@@ -297,5 +297,14 @@ describe("the next lesson takes up the last answer", () => {
     expect(await open(trunk[2])).toMatchObject({ version: 1, status: "ready" });
     vi.restoreAllMocks();
     expect((await db.select().from(lessons).where(eq(lessons.nodeId, trunk[2].id)))).toHaveLength(1);
+  });
+});
+
+describe("beside a course", () => {
+  it("says how many questions wait there today", async () => {
+    const { progressOf } = await import("../../lib/progress");
+    expect(await progressOf("bio")).not.toHaveProperty("due");
+    await did(await lessonOn(trunk[1]), 2, [["step", "s2"], ["chose", "s2", false], ["step", "s3"], ["tapped", "s3", true]]);
+    expect((await progressOf("bio")).due).toBe(1);
   });
 });

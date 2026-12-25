@@ -24,6 +24,14 @@ describe("coming back", () => {
     expect(me.do({ type: "recall", stream: null }).at).toBe("n1 s1");
   });
 
+  it("still offers them when they come late, as long as nothing has begun", () => {
+    const waiting = student(nodes, []).do({ type: "look" }, { type: "recall", stream: null }, { type: "recall", stream: stream() });
+    expect(waiting.s.recall?.phase).toBe("offered");
+    const begun = back().do({ type: "recall", stream: null }, { type: "recall", stream: stream() });
+    expect(begun.s.recall).toBeNull();
+    expect(begun.at).toBe("n1 s1");
+  });
+
   it("offers them, asks one at a time, and then the lesson begins", () => {
     const me = back().do({ type: "recall", stream: stream() });
     expect(me.at).toBe("n1");
@@ -130,6 +138,6 @@ describe("what the next lesson hears", () => {
   it("says at the last step how the questions went", () => {
     const me = wrong().do({ type: "choose", option: 0 });
     expect(slideEnd(me.s)).toBeNull();
-    expect(slideEnd(me.do("next").s)).toEqual({ missed: 1, alone: 0 });
+    expect(slideEnd(me.do("next").s)).toEqual({ open: 1, alone: 0 });
   });
 });

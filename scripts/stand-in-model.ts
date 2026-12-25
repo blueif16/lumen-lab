@@ -14,6 +14,7 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import path from "node:path";
+import { checkAnswers, drawingAsked } from "../tests/stand-in/checks";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 const FOLDERS = ["tests/widgets/fixtures", "tests/lab3d/fixtures"];
@@ -37,7 +38,7 @@ function stops(user: string, most = 3): string[] {
 function lesson(user: string) {
   const at = stops(user);
   return {
-    missed: "stand-in", stops: at, try: "stand-in",
+    missed: "stand-in", ask: "stand-in", stops: at, alone: "stand-in",
     steps: [
       step("This is the stand-in talking, because the model is away.", null, { face: "curious" }),
       ...at.map((a, i) => step(`This is stop number ${i + 1} on this slide.`, a)),
@@ -53,15 +54,30 @@ function lesson(user: string) {
   };
 }
 
+/** What he has to say beyond a slide (lib/teaching/notes.ts). */
+function notes(user: string) {
+  const question = (use: "first" | "fresh", ask: string) => ({
+    use, ask, working: "stand-in", right: { label: "The second one", reply: "Yes, that's the one." },
+    wrong: ["The first one", "The third one"].map((label) => ({ label, belief: "stand-in", nudge: "That's the one beside it." })),
+  });
+  return {
+    why: `The stand-in's reason behind "${/^Slide \d+: (.*)$/m.exec(user)?.[1] ?? "this slide"}".`, everyday: null, mistake: null, terms: [], before: [],
+    questions: [question("first", "The stand-in asks before it explains. Which one is it?"), question("fresh", "The stand-in asks once more at the end. Which one is it?")], beyond: [],
+  };
+}
+
 const field = (user: string, name: string) => new RegExp(`"${name}": "((?:[^"\\\\]|\\\\.)*)"`).exec(user)?.[1] ?? "";
 
 function live(user: string) {
   const asked = field(user, "question");
   const board = /\bboard\b/i.test(`${asked} ${field(user, "wants")}`);
+  const drawing = drawingAsked(asked);
+  if (drawing) return { want: "stand-in", steps: [step("The stand-in is drawing this for you.", null, { act: drawing })], said: [], rest: null };
   const act = board ? { type: "board", board: "new", layout: "full", topic: asked.slice(0, 60) || "Stand-in board" } : null;
   return {
     want: "stand-in",
-    steps: board
+    // What it was told about them (lib/recall/learner.ts), so it can be seen that it gets there.
+    steps: /\bwrong\b/i.test(asked) && /^- .*Right is/m.test(user) ? [step(`The stand-in was told this about you. ${/^- (.*Right is[^\n]*)/m.exec(user)![1]}`)] : board
       ? [step("Let's go to the board for this.", null, { act })]
       : [step("I heard your question. This answer comes from the stand-in.", stops(user, 1)[0] ?? null), step("With the model back, the real answer would be here.")],
     said: [], rest: null,
@@ -110,8 +126,10 @@ function digest(user: string) {
 }
 
 const ANSWERS: Record<string, (user: string) => unknown> = {
-  warmup: () => "ok", lesson, live, board: boardTurn, digest,
+  ...checkAnswers, // a slide of his own, and the checks: "draw it with a mistake" (tests/stand-in/checks.ts)
+  warmup: () => "ok", lesson, live, board: boardTurn, digest, notes,
   lesson_change: () => ({ steps: [step("The game is over. This comment is the stand-in's.")] }),
+  opening: (user) => ({ steps: [step(`Before this slide, the stand-in was told that you picked "${field(user, "picked")}". The right one was "${field(user, "right")}".`, stops(user, 1)[0] ?? null)] }),
   course_summary: (user) => ({ goal: "Stand-in summary.", conceptMap: [...user.matchAll(/^Slide \d+: (.*)$/gm)].map((m) => ({ text: m[1], level: 0 })), misconceptions: [], tone: "Plain." }),
 };
 

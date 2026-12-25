@@ -1,13 +1,13 @@
 // What each person was asked and how it went: written where an answer comes in, read for his prompts, for the questions that
 // come back, and for the page where they see and change it (docs/design/memory.md).
 import { createHash } from "node:crypto";
-import { and, asc, eq, isNull, sql } from "drizzle-orm";
-import { ownedBy, type OwnerId } from "../account/owner";
+import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { ownedBy, type OwnerId, type visibleTo } from "../account/owner";
 import { boards, courses, db, first, nodes, recall, sessions, slides, type Executor, type Tx } from "../db";
 import { locked } from "../db/shared";
 import { newId } from "../ids";
 import type { LessonStep, StepAct } from "../types";
-import { DAY_MS, gapAfter, LATER_MS } from "./schedule";
+import { DAY_MS, dayOf, gapAfter, isDue, LATER_MS } from "./schedule";
 import type { AskedAt, Asking } from "./types";
 
 export type RecallRow = typeof recall.$inferSelect;
@@ -164,6 +164,16 @@ export async function recallOf(who: OwnerId, courseId?: string, ex: Executor = d
     .innerJoin(courses, eq(courses.id, recall.courseId)).leftJoin(slides, eq(slides.id, recall.slideId))
     .where(and(ownedBy(recall.ownerId, who), courseId ? eq(recall.courseId, courseId) : undefined)).orderBy(asc(slides.order), asc(recall.seq));
   return rows.map(({ row, order, title, course }) => ({ ...row, course, slide: order === null ? null : { order, title: title ?? "" } }));
+}
+
+/** How many questions wait today in each of these courses: for "3 to go over" beside a course. Courses with none are left out. */
+export async function dueIn(courseIds: string[], who: OwnerId, whose: typeof visibleTo = ownedBy, now = Date.now()): Promise<Record<string, number>> {
+  if (!courseIds.length) return {};
+  const rows = await db.select({ courseId: recall.courseId, dueAt: recall.dueAt, lastAt: recall.lastAt, offeredAt: recall.offeredAt }).from(recall)
+    .where(and(inArray(recall.courseId, courseIds), whose(recall.ownerId, who)));
+  const day = dayOf(undefined, now), out: Record<string, number> = {};
+  for (const r of rows) if (isDue(r, day)) out[r.courseId] = (out[r.courseId] ?? 0) + 1;
+  return out;
 }
 
 /* ---------- they put it right ---------- */

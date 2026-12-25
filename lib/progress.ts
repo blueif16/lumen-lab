@@ -4,6 +4,7 @@
 import { and, asc, inArray } from "drizzle-orm";
 import { ownedBy, visibleTo, type OwnerId } from "./account/owner";
 import { db, nodes, places, sessions, slides, trail } from "./db";
+import { dueIn } from "./recall/store";
 
 export interface CourseProgress {
   /** The teacher's slides. */
@@ -16,6 +17,8 @@ export interface CourseProgress {
   at: { slideId: string; sessionId: string } | null;
   /** When they last studied the course (ms since the epoch). */
   lastAt: number | null;
+  /** Questions from earlier that wait for them today (lib/recall). Missing: none. */
+  due?: number;
 }
 
 export interface ProgressInput {
@@ -71,6 +74,8 @@ export function progressFrom(input: ProgressInput): CourseProgress {
 /** Only `who`'s own study sessions count (and the install's own, from before accounts: lib/account; `ownedBy` leaves those out). */
 export async function progressOfAll(courseIds: string[], who: OwnerId = null, whose: typeof visibleTo = visibleTo): Promise<Record<string, CourseProgress>> {
   if (!courseIds.length) return {};
+  const waiting = dueIn(courseIds, who, whose);
+  waiting.catch(() => {}); // whoever waits for it below hears of it
   const allSlides = await db.select({ id: slides.id, courseId: slides.courseId, order: slides.order }).from(slides).where(inArray(slides.courseId, courseIds));
   const allSessions = await db.select({ id: sessions.id, courseId: sessions.courseId, createdAt: sessions.createdAt }).from(sessions).where(and(inArray(sessions.courseId, courseIds), whose(sessions.ownerId, who)));
   const sessionIds = allSessions.map((s) => s.id);
@@ -90,6 +95,7 @@ export async function progressOfAll(courseIds: string[], who: OwnerId = null, wh
       trail: allTrail.filter((e) => mine.has(e.sessionId)).map((e) => ({ id: e.id, sessionId: e.sessionId, nodeId: e.nodeId, at: "at" in e.event ? e.event.at : null })),
     });
   }
+  for (const [courseId, due] of Object.entries(await waiting)) out[courseId].due = due;
   return out;
 }
 
