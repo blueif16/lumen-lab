@@ -31,7 +31,7 @@ async function begin(waiting: () => void): Promise<string | "noSample"> {
   if (!sampleId) return "noSample";
   await untilReady(sampleId, waiting);
   const sample = { id: sampleId };
-  const res = await fetch("/api/sessions", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ courseId: sample.id }) });
+  const res = await fetch("/api/sessions", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ courseId: sample.id, tour: true }) });
   if (!res.ok) throw new Error(String(res.status));
   const session = (await res.json()) as { id: string };
   // The board the tour opens on slide 2 (lib/tour/board.ts). Without it the tour still runs; that step can be skipped.

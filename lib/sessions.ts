@@ -316,14 +316,14 @@ export const warmedUp = async (sessionId: string) => {
   await runsSettled();
 };
 
-/** The session is `who`'s. Studying a catalog course also puts it in their collection. */
-export async function createSession(courseId: string, who: OwnerId = null): Promise<SessionView> {
+/** The session is `who`'s. Studying a catalog course also puts it in their collection. `tour`: it's for the tour (lib/progress.ts says what that means). */
+export async function createSession(courseId: string, who: OwnerId = null, tour = false): Promise<SessionView> {
   await failStale();
   const course = await first(db.select({ ownerId: courses.ownerId, catalog: courses.catalog }).from(courses).where(eq(courses.id, courseId)).limit(1));
   if (!course || !canSee(course.ownerId, who)) throw new HttpError(404, "This course doesn't exist.");
   const pack = await packFor(courseId);
   const [session] = await db.insert(sessions)
-    .values({ id: newId("s"), courseId, packVersion: pack.version, p2: "", createdAt: Date.now(), ownerId: who }).returning();
+    .values({ id: newId("s"), courseId, packVersion: pack.version, p2: "", createdAt: Date.now(), ownerId: who, tour }).returning();
   if (course.catalog && who) await shelve(courseId, who);
   await addTrunk(session.id, courseId);
   await warmUp(session);
@@ -341,12 +341,12 @@ export async function refreshSession(id: string): Promise<SessionView> {
   return sessionView(id);
 }
 
-/** `who`'s study sessions in this course, newest first. */
+/** `who`'s study sessions in this course, newest first. Without the tour's: those aren't where they go on studying. */
 export async function listSessions(courseId: string, who: OwnerId = null) {
   const course = await first(db.select({ catalog: courses.catalog }).from(courses).where(eq(courses.id, courseId)).limit(1));
   if (!course) return [];
   return db.select({ id: sessions.id, createdAt: sessions.createdAt }).from(sessions)
-    .where(and(eq(sessions.courseId, courseId), whoseIn(course)(sessions.ownerId, who))).orderBy(desc(sessions.createdAt), desc(sessions.seq));
+    .where(and(eq(sessions.courseId, courseId), eq(sessions.tour, false), whoseIn(course)(sessions.ownerId, who))).orderBy(desc(sessions.createdAt), desc(sessions.seq));
 }
 
 async function savedAsks(sessionId: string): Promise<SavedAsk[]> {

@@ -129,6 +129,9 @@ export const sessions = lumen.table("sessions", {
   createdAt: ms("created_at").notNull(),
   /** Whose study session it is (users.id). null: the install's own, from before accounts, which the first account takes. */
   ownerId: text("owner_id"),
+  /** Made by the tour (/tour, and the box on the front page), not by "Start studying". It counts for how far they are only once they
+   *  finished a slide in it, and never takes the place of a session they studied in (lib/progress.ts). */
+  tour: boolean("tour").notNull().default(false),
 });
 
 export const nodes = lumen.table("nodes", {

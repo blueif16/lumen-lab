@@ -1,6 +1,7 @@
 // How far a student is in a course: which slides' lessons they finished, which they opened, and where they were last.
 // Read from the course's sessions, `places` (one row per slide and session; `done` once its lesson was finished) and the
 // trail (append-only, so its last row is the last thing they did). Shown on cards, the course page and search results.
+// Looking isn't studying: what the tour opened counts only once they finished a slide in it (docs/design/tour.md).
 import { and, asc, inArray } from "drizzle-orm";
 import { ownedBy, visibleTo, type OwnerId } from "./account/owner";
 import { db, nodes, places, sessions, slides, trail } from "./db";
@@ -24,7 +25,8 @@ export interface CourseProgress {
 export interface ProgressInput {
   /** The course's slides, in order. */
   slideIds: string[];
-  sessions: { id: string; createdAt: number }[];
+  /** `tour`: made by the tour, not by "Start studying". */
+  sessions: { id: string; createdAt: number; tour?: boolean }[];
   nodes: { id: string; sessionId: string; parentId: string | null; kind: "trunk" | "branch"; slideId: string | null }[];
   places: { sessionId: string; nodeId: string; done: boolean }[];
   /** In the order written (by id). `at`: when, for the events that carry it. */
@@ -33,7 +35,15 @@ export interface ProgressInput {
 
 export const NONE: CourseProgress = { total: 0, done: [], started: [], at: null, lastAt: null };
 
-export function progressFrom(input: ProgressInput): CourseProgress {
+/**
+ * What counts is what they studied. Opening the tour isn't studying: its session counts once they finished a slide in it. And
+ * the place to go on from is never the tour's while there is a session of their own, however long ago that was.
+ */
+export function progressFrom(all: ProgressInput): CourseProgress {
+  const isTour = new Set(all.sessions.filter((s) => s.tour).map((s) => s.id));
+  const finishedIn = new Set(all.places.filter((p) => p.done).map((p) => p.sessionId));
+  const counts = ({ sessionId }: { sessionId: string }) => !isTour.has(sessionId) || finishedIn.has(sessionId);
+  const input = { ...all, places: all.places.filter(counts), trail: all.trail.filter(counts) };
   const byId = new Map(input.nodes.map((n) => [n.id, n]));
   // A slide he made for them belongs to the teacher's slide it grew from.
   const slideOf = (nodeId: string): string | null => {
@@ -53,7 +63,8 @@ export function progressFrom(input: ProgressInput): CourseProgress {
     else opened.add(n.slideId);
   }
   let at: CourseProgress["at"] = null, lastAt: number | null = null;
-  for (const e of [...input.trail].sort((a, b) => a.id - b.id)) {
+  const inTour = (e: { sessionId: string }) => Number(isTour.has(e.sessionId));
+  for (const e of [...input.trail].sort((a, b) => inTour(b) - inTour(a) || a.id - b.id)) {
     const slideId = slideOf(e.nodeId);
     if (!slideId || !own.has(slideId)) continue;
     at = { slideId, sessionId: e.sessionId };
@@ -77,7 +88,7 @@ export async function progressOfAll(courseIds: string[], who: OwnerId = null, wh
   const waiting = dueIn(courseIds, who, whose);
   waiting.catch(() => {}); // whoever waits for it below hears of it
   const allSlides = await db.select({ id: slides.id, courseId: slides.courseId, order: slides.order }).from(slides).where(inArray(slides.courseId, courseIds));
-  const allSessions = await db.select({ id: sessions.id, courseId: sessions.courseId, createdAt: sessions.createdAt }).from(sessions).where(and(inArray(sessions.courseId, courseIds), whose(sessions.ownerId, who)));
+  const allSessions = await db.select({ id: sessions.id, courseId: sessions.courseId, createdAt: sessions.createdAt, tour: sessions.tour }).from(sessions).where(and(inArray(sessions.courseId, courseIds), whose(sessions.ownerId, who)));
   const sessionIds = allSessions.map((s) => s.id);
   const allNodes = sessionIds.length
     ? await db.select({ id: nodes.id, sessionId: nodes.sessionId, parentId: nodes.parentId, kind: nodes.kind, slideId: nodes.slideId }).from(nodes).where(inArray(nodes.sessionId, sessionIds))

@@ -4,7 +4,8 @@ import { notNow, pay, payerOf } from "@/lib/budget";
 import { createSession, HttpError, listSessions, respond } from "@/lib/sessions";
 import { timed } from "@/lib/timing";
 
-const body = z.object({ courseId: z.string().min(1) });
+/** `tour`: the session is for the tour, with its board on slide 2 (lib/tour/board.ts). */
+const body = z.object({ courseId: z.string().min(1), tour: z.boolean().optional() });
 
 const handlePOST = (req: Request) => respond(async () => {
   const parsed = body.safeParse(await req.json().catch(() => null));
@@ -12,7 +13,7 @@ const handlePOST = (req: Request) => respond(async () => {
   const who = await askerId(req);
   // Only while there's room for a whole lesson: one that has begun is always finished.
   const no = await pay(payerOf(req, who), "session");
-  return no ? notNow(no) : createSession(parsed.data.courseId, who);
+  return no ? notNow(no) : createSession(parsed.data.courseId, who, parsed.data.tour);
 });
 
 const handleGET = (req: Request) => respond(async () => {
