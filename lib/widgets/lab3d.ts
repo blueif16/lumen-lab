@@ -22,7 +22,7 @@ export const KIT_3D = [
   "v", "draw", "loop", "on", "show", "set", "deg", "rad", "clamp", "lerp", "report", "mark", "action",
   "THREE", "scene", "camera", "orbit", "view", "look", "ground", "model", "part", "path", "label", "flow", "process",
   "material", "paint", "cut", "sound", "texture",
-  "tap", "box", "ball", "rod", "cone", "group", "line", "arrow", "vec", "color",
+  "tap", "box", "ball", "rod", "cone", "gear", "group", "line", "arrow", "vec", "color",
 ] as const;
 
 /** What it takes of ./schemas.ts, handed in so the two files don't import each other. */
@@ -51,7 +51,8 @@ type KitControl = Kit & (
 
 const words = (max: number) => z.string().trim().min(1, "can't be empty").max(max, `at most ${max} characters`);
 /** A part or path by the name its parts file or the script gives it. A name written as words ("Left ventricle") becomes one. */
-const partName = words(LAB3D_LIMITS.label).transform((n) => (/^[A-Za-z_][A-Za-z0-9_]*$/.test(n) ? n : n.toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/[^\p{L}\p{N}]+/gu, "_").replace(/^_+|_+$/g, "") || n));
+const plainName = (n: string) => (/^[A-Za-z_][A-Za-z0-9_]*$/.test(n) ? n : n.toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/[^\p{L}\p{N}]+/gu, "_").replace(/^_+|_+$/g, "") || n);
+const partName = words(LAB3D_LIMITS.label).transform(plainName);
 const cssColor = words(40);
 /** How far, in percent. true is the tool's own (half open, all apart), and a share from 0 to 1 is one too. */
 const percent = (whole: number) => z.union([z.boolean(), z.number().min(0, "0 or more").max(100, "at most 100, in percent")]).nullish()
@@ -122,7 +123,7 @@ function kitOf(lab: { script: string; controls: Control[]; explore: Explore3d | 
     controls.push({ type: "toggle", id: "playing", label: "Playing", value: false });
   }
   const names = explore?.parts.length ? explore.parts.map((p) => ({ name: p.name, label: p.label ?? p.name }))
-    : [...new Set([...tour.flatMap((s) => (s.look ? [s.look] : [])), ...(explore?.practice.map((q) => q.part) ?? []), ...[...script.matchAll(/\bpart\(\s*(["'`])([A-Za-z_][A-Za-z0-9_]*)\1/g)].map((m) => m[2])])].map((name) => ({ name, label: name }));
+    : [...new Set([...tour.flatMap((s) => (s.look ? [s.look] : [])), ...(explore?.practice.map((q) => q.part) ?? []), ...[...script.matchAll(/\bpart\(\s*(["'`])((?:(?!\1).){1,60})\1/g)].map((m) => plainName(m[2]))])].map((name) => ({ name, label: name }));
   const buttons: KitControl[] = [];
   if (explore?.practice.length) buttons.push({ type: "button", id: "find", label: "Start the practice" });
   if (names.length) buttons.push({ type: "button", id: "whole", label: "See it whole" });

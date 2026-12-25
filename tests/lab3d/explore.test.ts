@@ -55,6 +55,12 @@ describe("what he can do with it", () => {
     expect(Object.keys(o.settable)).toEqual(["xray"]);
     expect(o.actions).toEqual(["whole", "look_mandible"]);
   });
+  it("means the same part by a name written as words, in explore and in the script", () => {
+    const spec = checked({ explore: { parts: ["Small gear"] }, script: "part('Small gear', gear(12));" });
+    expect(spec.data.explore!.parts[0].name).toBe("small_gear");
+    expect(offersOf(spec).actions).toEqual(["whole", "look_small_gear"]);
+    expect(offersOf(checked({ assets: ["skull"], script: "model('skull'); part('Left eye socket');" })).actions).toEqual(["whole", "look_left_eye_socket"]);
+  });
   it("leaves a lab of shapes alone, and a name the lab has itself is the lab's", () => {
     expect(offersOf(checked({ script: "box(1);" }))).toMatchObject({ settable: {}, actions: [], state: [] });
     const spec = checked({ explore: { model: "eye" }, controls: [{ type: "slider", id: "cut", label: "My cut", min: 0, max: 5 }] });

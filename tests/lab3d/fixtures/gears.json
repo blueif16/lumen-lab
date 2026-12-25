@@ -1,0 +1,41 @@
+{
+  "kind": "lab",
+  "title": "A small gear turns a big one",
+  "data": {
+    "stage": "3d",
+    "controls": [
+      {
+        "type": "slider",
+        "id": "small",
+        "label": "Teeth on the small gear",
+        "min": 8,
+        "max": 24,
+        "step": 1,
+        "value": 12
+      },
+      {
+        "type": "slider",
+        "id": "big",
+        "label": "Teeth on the big gear",
+        "min": 24,
+        "max": 60,
+        "step": 1,
+        "value": 36
+      },
+      {
+        "type": "toggle",
+        "id": "run",
+        "label": "Turning",
+        "value": true
+      }
+    ],
+    "readouts": [
+      {
+        "id": "ratio",
+        "label": "Turns of the small gear for one of the big",
+        "digits": 2
+      }
+    ],
+    "script": "const a = gear(12, { tooth: 0.14, color: 'accent', thick: 0.22 });\nconst b = gear(36, { tooth: 0.14, color: 'primary', thick: 0.22 });\nconst onA = ball(0.035, { parent: a, color: 'ink' }), onB = ball(0.05, { parent: b, color: 'ink' });\npart('small gear', a, { label: 'Small gear', about: 'It is the one that is driven. Every tooth it moves on moves the big gear on by one tooth.' });\npart('big gear', b, { label: 'Big gear', about: 'It has more teeth, so it turns more slowly, but with more force.' });\nlet turn = 0;\nloop((dt) => { if (v.run) turn += dt * 1.2; });\ndraw((v) => {\n  a.teeth = v.small;\n  b.teeth = v.big;\n  a.position.x = -b.radius;\n  b.position.x = a.radius;\n  a.rotation.z = turn;\n  b.follow(a);\n  onA.position.set(0, a.radius * 0.62, 0.13);\n  onB.position.set(0, b.radius * 0.8, 0.13);\n  show('ratio', v.big / v.small);\n});\nview('front', { distance: 1.15 });"
+  }
+}

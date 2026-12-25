@@ -193,11 +193,12 @@
     return edges.size ? open / edges.size : 1;
   }
 
-  /** A name as the kit knows it, from one written loosely: "Left ventricle" → left_ventricle. null when there is none. */
+  /** Words as a name: "Left ventricle" → left_ventricle. The same as in lib/widgets/lab3d.ts, so `explore` and a script mean one part. */
+  const plain = (s) => String(s ?? "").toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/[^\p{L}\p{N}]+/gu, "_").replace(/^_+|_+$/g, "");
+  /** A name as the kit knows it, from one written loosely, by its label too. null when there is none. */
   function nameLike(wanted, names, labelOf) {
     if (typeof wanted !== "string") return null;
     if (names.includes(wanted)) return wanted;
-    const plain = (s) => String(s ?? "").toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/[^\p{L}\p{N}]+/gu, "_").replace(/^_+|_+$/g, "");
     return names.find((n) => plain(n) === plain(wanted) || plain(labelOf(n)) === plain(wanted)) ?? null;
   }
 
@@ -453,6 +454,7 @@
       let y = null;
       let wanted = true;
       /** A lab that made its own floor or table needs no stand under it: a wide flat thing at the bottom, under nearly all the rest. */
+      let has = null;
       const ownFloor = (box) => {
         const all = box.getSize(new THREE.Vector3());
         return census.meshes.some((x) => {
@@ -468,7 +470,9 @@
         set on(x) { wanted = !!x; },
         get on() { return wanted; },
         update(box, moved) {
-          plate.visible = wanted && !box.isEmpty() && !ownFloor(box);
+          // Settled at the first look: an arm that dips below its table doesn't take the table's place.
+          if (!box.isEmpty()) has ??= ownFloor(box);
+          plate.visible = wanted && !box.isEmpty() && !has;
           if (!plate.visible) return;
           const size = box.getSize(new THREE.Vector3());
           const mid = box.getCenter(new THREE.Vector3());
@@ -804,6 +808,57 @@ uniform vec4 kitSpotTint;`;
       making("cone()");
       if (!(r > 0) || !(height > 0)) throw new TypeError(`cone() needs a radius and a height, two numbers above 0.`);
       return mesh(new THREE.ConeGeometry(r, height, 40).translate(0, height / 2, 0), opts(o));
+    }
+    /**
+     * A toothed wheel facing the front. Two with the same `tooth` fit each other when their middles are a.radius + b.radius
+     * apart, and b.follow(a) in draw turns b as a turns it, tooth into gap. `.teeth` can change at any time.
+     */
+    function gear(teeth, o) {
+      making("gear()");
+      o = opts(o);
+      if (!(teeth >= 3)) throw new TypeError(`gear() needs how many teeth it has, 3 or more, and got ${describe(teeth)}.`);
+      const tooth = o.tooth > 0 ? Number(o.tooth) : 0.1;
+      const g = mesh(new THREE.BufferGeometry(), o);
+      let n = 0;
+      const build = (count) => {
+        count = Math.min(400, Math.max(3, Math.round(count)));
+        if (!Number.isFinite(count) || count === n) return;
+        n = count;
+        const r = (n * tooth) / Math.PI / 2; // `tooth` is one tooth and one gap along the circle where two gears meet
+        const tall = tooth / Math.PI;
+        const thick = o.thick > 0 ? Number(o.thick) : tooth * 1.6;
+        const outline = [];
+        const root = Math.max(r * 0.3, r - 1.2 * tall);
+        for (let i = 0; i < n; i++) {
+          for (const [turn, far] of [[-0.33, root], [-0.235, r], [-0.12, r + tall], [0.12, r + tall], [0.235, r], [0.33, root]]) {
+            const a = ((i + turn) / n) * 2 * Math.PI;
+            outline.push(new THREE.Vector2(Math.cos(a) * far, Math.sin(a) * far));
+          }
+        }
+        const shape = new THREE.Shape(outline);
+        const hole = o.hole === false ? 0 : Math.min(root * 0.6, o.hole > 0 ? Number(o.hole) : r * 0.18);
+        if (hole > 0) shape.holes.push(new THREE.Path().absarc(0, 0, hole, 0, 2 * Math.PI, true));
+        const edge = Math.min(tall, thick) * 0.12;
+        g.geometry.dispose();
+        g.geometry = new THREE.ExtrudeGeometry(shape, { depth: thick - 2 * edge, bevelEnabled: true, bevelSize: edge, bevelThickness: edge, bevelOffset: -edge, bevelSegments: 2, curveSegments: 40 }).translate(0, 0, edge - thick / 2);
+        changed();
+      };
+      build(teeth);
+      Object.defineProperties(g, {
+        teeth: { get: () => n, set: build },
+        radius: { get: () => (n * tooth) / Math.PI / 2 },
+        follow: {
+          value: (by) => {
+            if (!by?.follow) throw new TypeError("gear.follow() needs the gear that turns it.");
+            const way = Math.atan2(g.position.y - by.position.y, g.position.x - by.position.x);
+            // Where `by` has a tooth towards this one, this one has a gap.
+            const at = ((way - by.rotation.z) * by.teeth) / (2 * Math.PI);
+            g.rotation.z = way + Math.PI + ((at + 0.5) * 2 * Math.PI) / n;
+            return g;
+          },
+        },
+      });
+      return g;
     }
     function group(o) {
       making("group()");
@@ -1213,10 +1268,13 @@ uniform vec4 kitSpotTint;`;
      * student can tap it.
      */
     function part(name, thing, o) {
-      if (typeof name !== "string" || !/^[A-Za-z_][A-Za-z0-9_]{0,39}$/.test(name)) throw new TypeError(`part() needs a name of letters, digits and _, such as 'left_ventricle', and got ${describe(name)}.`);
+      const said = name;
+      if (typeof name !== "string" || !plain(name) || name.length > 60) throw new TypeError(`part() needs a short name, such as 'left_ventricle', and got ${describe(name)}.`);
+      if (thing === undefined) name = nameLike(name, [...parts.keys(), ...models.flatMap((m) => [...Object.keys(m.parts.points), ...Object.keys(m.parts.paths)])], (n) => parts.get(n)?.label ?? n) ?? name;
+      else if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) name = plain(name);
       if (thing !== undefined) {
         o = opts(o);
-        const words = { label: typeof o.label === "string" ? o.label : undefined, about: typeof o.about === "string" ? o.about : undefined };
+        const words = { label: typeof o.label === "string" ? o.label : said === name ? undefined : said, about: typeof o.about === "string" ? o.about : undefined };
         if (isPart(thing)) return makePart(name, { ...thing, label: words.label ?? thing.label, about: words.about ?? thing.about });
         if (thing instanceof THREE.Object3D) return makePart(name, { object: thing, label: words.label ?? opts(thing.userData).label, about: words.about });
         const at = point(thing, `part('${name}', …)`);
@@ -1281,7 +1339,10 @@ uniform vec4 kitSpotTint;`;
       if (!entry.pathCache.has(name)) entry.pathCache.set(name, makePath(def.points, def.closed, entry.inner, { name, ...def }));
       return entry.pathCache.get(name);
     }
-    /** path('blood_flow'): a path from a model's parts file. path([[x, y, z], …], {closed}): one of the script's own. */
+    /**
+     * path('blood_flow'): a path from a model's parts file. path([[x, y, z], …], {closed}): one of the script's own.
+     * path({r, at, turn}): a circle, lying flat unless it is turned: an orbit, the rim of a wheel.
+     */
     function path(what, o) {
       o = opts(o);
       if (what?.kitPath) return what;
@@ -1291,7 +1352,16 @@ uniform vec4 kitSpotTint;`;
         const known = [...new Set(models.flatMap((m) => Object.keys(m.parts.paths)))];
         throw new Error(`path('${what}'): no model made so far has a path "${what}"${known.length ? `. They have: ${known.join(", ")}` : models.length ? ", and their parts files name none" : "; make the model first"}.`);
       }
-      if (!Array.isArray(what) || what.length < 2) throw new TypeError(`path() needs a name from a parts file, or a list of at least 2 points, and got ${describe(what)}.`);
+      if (what && typeof what === "object" && !Array.isArray(what) && what.r > 0) {
+        making("path()");
+        const turned = place(new THREE.Object3D(), { at: what.at, turn: what.turn });
+        turned.updateMatrix();
+        turned.removeFromParent();
+        // Round the way the planets go, seen from above.
+        const ring = Array.from({ length: 72 }, (_, i) => new THREE.Vector3(Math.cos((i / 36) * Math.PI) * what.r, 0, -Math.sin((i / 36) * Math.PI) * what.r).applyMatrix4(turned.matrix).toArray());
+        return makePath(ring, true, scene, { name: typeof o.name === "string" ? o.name : null, label: o.label });
+      }
+      if (!Array.isArray(what) || what.length < 2) throw new TypeError(`path() needs a name from a parts file, a list of at least 2 points, or {r} for a circle, and got ${describe(what)}.`);
       making("path()");
       const pts = what.map((p, i) => point(p, `path(), point ${i + 1},`).toArray());
       return makePath(pts, o.closed === true, scene, { name: typeof o.name === "string" ? o.name : null, label: o.label });
@@ -1500,7 +1570,11 @@ uniform vec4 kitSpotTint;`;
       const inRow = l.side && namesAt === "rows";
       const key = `${rem}|${size.w}|${inRow}`;
       if (l.size?.key === key) return l.size;
-      l.el.style.maxWidth = inRow ? `${Math.round(Math.min(10 * rem, size.w * 0.45))}px` : l.side ? `${Math.round(Math.min(11 * rem, size.w * 0.27))}px` : `${Math.round(Math.min(13 * rem, size.w * 0.5))}px`;
+      // As narrow as the stage asks for, but a long word stays whole while there is any room for it.
+      Object.assign(l.el.style, { maxWidth: "", width: "min-content", whiteSpace: "", overflowWrap: "normal" });
+      const word = Math.min(l.el.offsetWidth + 1, size.w * 0.42);
+      l.el.style.overflowWrap = "";
+      l.el.style.maxWidth = inRow ? `${Math.round(Math.max(word, Math.min(10 * rem, size.w * 0.45)))}px` : l.side ? `${Math.round(Math.max(word, Math.min(11 * rem, size.w * 0.27)))}px` : `${Math.round(Math.min(13 * rem, size.w * 0.5))}px`;
       // A name on two lines is as wide as its longer line, not as the room it had to break in.
       l.el.style.width = l.el.style.whiteSpace = "";
       const line = l.el.firstChild.getBoundingClientRect().width;
@@ -2208,7 +2282,7 @@ uniform vec4 kitSpotTint;`;
     function aimAt(g, { now = false } = {}) {
       goal = g;
       theirs = false;
-      const to = g.exact ? { ...g.exact, shift: shiftNow() } : fitted({ dir: g.dir, corners: g.what(), distance: g.distance });
+      const to = g.exact ? { ...g.exact, shift: shiftNow() } : whenThere(() => fitted({ dir: g.dir, corners: g.what(), distance: g.distance }));
       const radius = to.from.distanceTo(to.to);
       const whole = census.whole.radius;
       orbit.minDistance = Math.min(radius * 0.35, whole * 0.5);
@@ -2263,7 +2337,7 @@ uniform vec4 kitSpotTint;`;
     };
     /** Back to where the lab began, with all of it in sight. */
     function wholeView(o) {
-      aimAt(home?.exact ? home : { dir: home?.dir ?? new THREE.Vector3(...VIEWS["three-quarter"]), what: cornersApart, distance: home?.distance }, o);
+      aimAt(home?.exact ? home : { dir: home?.dir ?? new THREE.Vector3(...VIEWS["three-quarter"]), what: () => sight(content()), distance: home?.distance }, o);
     }
     function stepTween() {
       if (!tween) return false;
@@ -2335,9 +2409,9 @@ uniform vec4 kitSpotTint;`;
       }
       const name = isPart(which) ? which.name : which;
       if (typeof name !== "string") throw new TypeError("tap() needs a part or its name, and a function: tap('aorta', (part) => { … }).");
-      if (!parts.has(name)) part(name);
       if (typeof fn !== "function") throw new TypeError(`tap('${name}', …) needs a function.`);
-      taps.set(name, [...(taps.get(name) ?? []), fn]);
+      const known = part(name).name;
+      taps.set(known, [...(taps.get(known) ?? []), fn]);
     }
 
     const ray = new THREE.Raycaster();
@@ -2529,27 +2603,30 @@ uniform vec4 kitSpotTint;`;
       if (pieces.k === pieces.to) return false;
       const d = pieces.to - pieces.k;
       pieces.k = Math.abs(d) < 0.002 ? pieces.to : pieces.k + d * (1 - Math.exp(-dt * 9));
-      for (const q of readyPieces()) {
+      readyPieces();
+      putPieces(pieces.k);
+      return true;
+    }
+    /** Puts every piece at k of its way: 0 in its place, 1 all the way out. */
+    function putPieces(k) {
+      for (const q of pieces.list) {
         if (!q.way) continue;
         // Its holder's own numbers are the parent's, which may be turned and scaled.
         const inverse = new THREE.Matrix4().copy(q.parent.matrixWorld).invert();
         const o = new THREE.Vector3().applyMatrix4(inverse);
-        q.holder.position.copy(q.way.clone().multiplyScalar(pieces.k).applyMatrix4(inverse).sub(o));
+        q.holder.position.copy(q.way.clone().multiplyScalar(k).applyMatrix4(inverse).sub(o));
+        q.holder.updateWorldMatrix(false, true);
       }
-      return true;
     }
-    /** The corners of everything with the pieces out as far as they are going, so the camera can make room at once. */
-    function cornersApart() {
-      const was = pieces.k;
-      if (!pieces.list || was === pieces.to) return sight(content());
-      const out = [];
-      const moving = new Set(pieces.list.filter((q) => q.way).map((q) => q.holder));
-      for (const q of pieces.list) if (q.way) out.push(...cornersOf([q.holder]).map((c) => c.addScaledVector(q.way, pieces.to - was)));
-      const hidden = [...moving].filter((h) => h.visible);
-      for (const h of hidden) h.visible = false;
-      out.push(...cornersOf(content()));
-      for (const h of hidden) h.visible = true;
-      return out.length ? out : sight(content());
+    /** What fn works out with the pieces where they are going, so the camera can set off at once for where they will be. */
+    function whenThere(fn) {
+      if (!pieces.list || pieces.k === pieces.to) return fn();
+      putPieces(pieces.to);
+      try {
+        return fn();
+      } finally {
+        putPieces(pieces.k);
+      }
     }
 
     /* ---------- things that flow, and time ---------- */
@@ -2808,7 +2885,7 @@ uniform vec4 kitSpotTint;`;
           r.t += h;
           r.b += h;
         } else if (w && !card.hidden) r.l = Math.max(r.l, w + 2.6 * rem);
-        else if (w) for (const s of ["l", "r"]) r[s] = Math.max(r[s], Math.min(w + 2.6 * rem, size.w * 0.31));
+        else if (w) for (const s of ["l", "r"]) r[s] = Math.max(r[s], Math.min(w + 2.6 * rem, Math.max(size.w * 0.31, w + 1.6 * rem)));
       }
       return r;
     }
@@ -2818,7 +2895,7 @@ uniform vec4 kitSpotTint;`;
       stage.classList.remove("tight");
       if (!tools.isConnected || tools.hidden) return;
       const rem = host.rem();
-      const need = [[tools, 0], [playRow, 13 * rem], [ways, 0]].filter(([el]) => !el.hidden && el.isConnected).reduce((sum, [el, w]) => sum + (w || el.scrollWidth) + 0.6 * rem, -0.6 * rem);
+      const need = [[tools, 0], [playRow, 17 * rem], [ways, 0]].filter(([el]) => !el.hidden && el.isConnected).reduce((sum, [el, w]) => sum + (w || el.scrollWidth) + 0.6 * rem, -0.6 * rem);
       stage.classList.toggle("tight", need > tray.clientWidth);
     }
 
@@ -2855,6 +2932,7 @@ uniform vec4 kitSpotTint;`;
     /** Flies to a part, or (null) back to the whole. look('aorta') from a script, a tap, the list, his call. */
     function lookAt(p, { say = true } = {}) {
       if (!p) {
+        if (step.n) resetTools(); // what a step of the walk did to the thing goes with the walk
         const was = looks.focus;
         Object.assign(looks, { focus: null, through: false });
         closeCard();
@@ -2868,15 +2946,17 @@ uniform vec4 kitSpotTint;`;
       setHover(null);
       if (say) partCard(p);
       partState(p);
-      aimAt({ dir: wayTo(p), what: () => cornersFor(p), distance: isPiece(p) ? 1.22 : 1.12 });
+      aimAt({ dir: whenThere(() => wayTo(p)), what: () => cornersFor(p), distance: isPiece(p) ? 1.22 : 1.12 });
       if (!isPiece(p) && !p.path) {
         // A place inside the model, or behind something: the model turns clear, so it shows.
-        const from = tween ? new THREE.Vector3().setFromSpherical(tween.b).add(tween.aimTo) : camera.position.clone();
-        const at = middleOf(p);
-        const way = at.clone().sub(from);
-        ray.set(from, way.clone().normalize());
-        const hit = ray.intersectObjects(content(), true).find((h) => h.object.isMesh && !h.object.userData.kitHelper && !cutAway(h.object, h.point) && !clear(h));
-        looks.through = !!hit && hit.distance < way.length() - reachOf(p) * 0.55;
+        whenThere(() => {
+          const from = tween ? new THREE.Vector3().setFromSpherical(tween.b).add(tween.aimTo) : camera.position.clone();
+          const at = middleOf(p);
+          const way = at.clone().sub(from);
+          ray.set(from, way.clone().normalize());
+          const hit = ray.intersectObjects(content(), true).find((h) => h.object.isMesh && !h.object.userData.kitHelper && !cutAway(h.object, h.point) && !clear(h));
+          looks.through = !!hit && hit.distance < way.length() - reachOf(p) * 0.55;
+        });
       }
       changed();
     }
@@ -2960,7 +3040,7 @@ uniform vec4 kitSpotTint;`;
       options();
       dials.get("apart")?.put(percent);
       if (looks.focus) aimAt({ ...goal });
-      else aimAt({ dir: firstView ? wayNow() : home.dir, what: cornersApart });
+      else aimAt({ dir: firstView ? wayNow() : home.dir, what: () => sight(content()) });
     }
     /** The tool's own cut: where it is going, which side, and how far. */
     const saw = { c: null, side: "front", k: 0, to: 0, on: false };
@@ -3166,7 +3246,7 @@ uniform vec4 kitSpotTint;`;
         step.n = n;
       } else {
         partState(null);
-        aimAt({ dir: s.view ? new THREE.Vector3(...VIEWS[s.view]) : s.cut ? new THREE.Vector3(...{ front: [0.62, 0.34, 1], side: [1, 0.34, 0.62], top: [0.45, 0.95, 0.9] }[saw.side]) : (home?.dir ?? wayNow()).clone(), what: cornersApart });
+        aimAt({ dir: s.view ? new THREE.Vector3(...VIEWS[s.view]) : s.cut ? new THREE.Vector3(...{ front: [0.62, 0.34, 1], side: [1, 0.34, 0.62], top: [0.45, 0.95, 0.9] }[saw.side]) : (home?.dir ?? wayNow()).clone(), what: () => sight(content()) });
       }
       if (s.part && s.view) aimAt({ ...goal, dir: new THREE.Vector3(...VIEWS[s.view]) });
     }
@@ -3572,6 +3652,23 @@ uniform vec4 kitSpotTint;`;
     let lastTime = null;
     let lastDrawn = null;
     let castWas = "";
+    /**
+     * A control can make the thing bigger than the stage, or much smaller: then the camera makes room for it, unless the student
+     * chose where to look from. Only when a control changed, so a planet on its way round doesn't pull the camera along.
+     */
+    let valuesWere = null;
+    function keepInSight() {
+      const now_ = JSON.stringify(lab.v);
+      if (now_ === valuesWere) return;
+      const first = valuesWere === null;
+      valuesWere = now_;
+      if (first || theirs || !goal || goal.exact || looks.focus || !census.corners.length) return;
+      const o = whenThere(() => outline(sight(content())));
+      const out = o.l < 0 || o.t < 0 || o.r > size.w || o.b > size.h - (foot.hidden ? 0 : foot.offsetHeight * 0.5);
+      const small = Math.max((o.r - o.l) / size.w, (o.b - o.t) / size.h) < 0.4;
+      if ((out || small) && !tween) aimAt(goal);
+      else if (out || small) valuesWere = ""; // on its way already: looked at again once it is there
+    }
     function render(time) {
       if (released) return;
       if (typeof time === "number") {
@@ -3592,6 +3689,7 @@ uniform vec4 kitSpotTint;`;
       let moving = stepPieces(dt);
       moving = stepSaw(dt) || moving;
       takeCensus();
+      if (firstView) keepInSight();
       moving = stepClock(dt) || moving;
       moving = stepLooks(dt) || moving;
       if (tween) {
@@ -3725,7 +3823,7 @@ uniform vec4 kitSpotTint;`;
         lab.redraw();
         return null;
       },
-      api: { THREE, scene, camera, orbit, view, look, ground, model, part, path, label, flow, process, material, paint, cut, sound, texture, tap, box, ball, rod, cone, group, line, arrow, vec, color },
+      api: { THREE, scene, camera, orbit, view, look, ground, model, part, path, label, flow, process, material, paint, cut, sound, texture, tap, box, ball, rod, cone, gear, group, line, arrow, vec, color },
     };
   }
 
