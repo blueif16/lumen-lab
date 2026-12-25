@@ -5,6 +5,7 @@ import { eq } from "drizzle-orm";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AskEvent, AskStreamEvent, Lesson, LessonRequest, LessonStreamEvent, Play, Target, TrailEvent, TreeNode, WrittenStep } from "../../lib/types";
 import { biology } from "./courses";
+import { GAMES } from "../frame/harness/samples";
 import { fake, liveJson, making, say, tick, type Written } from "./fake-model";
 
 process.env.LEARNEASE_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "learnease-lessons-"));
@@ -488,6 +489,23 @@ describe("after a quiz or a game", () => {
     const again = await teachOn({ nodeId: quiz.id, reason: "played" });
     expect(again.seen).toEqual([{ type: "lesson.ready", lesson: after }]);
     expect(fake.of("lesson_change")).toHaveLength(1);
+  });
+
+  it("on a guess he hears how far off it was, with the answer, and never that it was wrong", async () => {
+    await db.update(nodes).set({ html: GAMES.game_guess }).where(eq(nodes.id, quiz.id));
+    await teachOn({ nodeId: quiz.id });
+    await post(route.trail, played(
+      play("How long does sunlight take to reach us? → 35 minutes", false),
+      play("How much of the Earth's surface is under water? → 68 %", true, { got: 2, done: true }),
+    ));
+    await teachOn({ nodeId: quiz.id, reason: "played" });
+    const { user } = fake.of("lesson_change")[0];
+    expect(user).toContain(`No guess is a mistake: go by how far off it was, and by the idea that leads there.
+- How long does sunlight take to reach us? They guessed 35 minutes, far off. It is 8 minutes, on a scale from 0 to 60.
+- How much of the Earth's surface is under water? They guessed 68 %, close. It is 71 %, on a scale from 0 to 100.
+
+Close: 1 of 2`);
+    expect(user).not.toMatch(/went wrong|wrong place|wrong choice|first try/);
   });
 
   it("changes nothing when the game isn't over or the steps don't come", async () => {

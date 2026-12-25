@@ -8,6 +8,7 @@ import { getPack } from "../ingest/pack";
 import { FORMAT_NAMES, SWITCHES_TITLE } from "../interactions";
 import type { SeenStep, SoFar } from "../agents/lesson-store";
 import { learnerNow } from "../recall/current";
+import { guessesOf } from "../validate";
 import type { AskEvent, Format, FrameIssue, Handoff, Play, Preset, Target } from "../types";
 
 let p0: string | undefined;
@@ -226,8 +227,21 @@ const MAX_WRONG = 20;
 /** The words and marks of a slide without what only draws it, so the right places can be read off it. */
 const source = (html: string) => html.replace(/<(script|style|svg)\b[\s\S]*?<\/\1>/gi, "").replace(/<!--[\s\S]*?-->/g, "").replace(/\s+/g, " ").slice(0, MAX_SOURCE);
 
+/** The text of a guess as the slide sends it (public/slide-frame/game.js): the question, shortened when it's long, and what they said. */
+const GUESSED = /^([\s\S]*) → ([\s\S]*)$/;
+/** How the round went. A guess on a scale is neither right nor wrong: there it matters how far off it was. */
+function roundOf(html: string, plays: Play[]): string {
+  const guesses = guessesOf(html);
+  if (!guesses) return `What went wrong, in order:\n${
+    plays.filter((p) => !p.right).slice(0, MAX_WRONG).map((p) => `- "${oneLine(p.item, 120)}" in the wrong place, or the wrong choice (try ${p.tries})`).join("\n") || "(nothing)"
+  }\n\nRight at the first try: ${plays.filter((p) => p.right && p.tries === 1).length} of ${plays.at(-1)!.total}`;
+  return `What they guessed before they were told. No guess is a mistake: go by how far off it was, and by the idea that leads there.\n${plays.map((p) => {
+    const [, asked, guess] = GUESSED.exec(p.item) ?? [null, p.item, null];
+    const g = guesses.find((q) => q.name.replace(/\s+/g, " ").startsWith(asked.replace(/\s+/g, " ").trim()));
+    return `- ${oneLine(asked, 160)}${guess === null ? "" : ` They guessed ${guess}`}, ${p.right ? "close" : "far off"}.${g ? ` It is ${g.answer}, on a scale from ${g.low} to ${g.high}.` : ""}`;
+  }).join("\n")}\n\nClose: ${plays.filter((p) => p.right).length} of ${plays.at(-1)!.total}`;
+}
+
 export const reviewUser = (s: LessonSlide & { targets: Target[]; html: string; plays: Play[] }) =>
   `ROLE: lesson_change\n${slideHead(s, { kind: "a quiz or game the student has just finished" })}\n\nOn the slide:\n${numbered(s.targets)}\n\nThe slide's source, with the right answers:\n${
-    source(s.html)}\n\nWhat went wrong, in order:\n${
-    s.plays.filter((p) => !p.right).slice(0, MAX_WRONG).map((p) => `- "${oneLine(p.item, 120)}" in the wrong place, or the wrong choice (try ${p.tries})`).join("\n") || "(nothing)"
-  }\n\nRight at the first try: ${s.plays.filter((p) => p.right && p.tries === 1).length} of ${s.plays.at(-1)!.total}${wishing(s)}\n\nWrite every step in ${inLanguage(s)}.`;
+    source(s.html)}\n\n${roundOf(s.html, s.plays)}${wishing(s)}\n\nWrite every step in ${inLanguage(s)}.`;

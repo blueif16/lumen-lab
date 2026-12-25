@@ -456,6 +456,12 @@ const readGuesses = (root: ParentNode) => inside(root, "li").map((li) => {
   return { name: textOf(inside(li, "h3")[0]), answer: textOf(data), value, low, high, why: textOf(inside(li, "p").at(-1)) };
 });
 
+/** What the student guesses on this slide, with the answers; null when it's anything but a `game_guess`. */
+export function guessesOf(html: string): { name: string; answer: string; low: number; high: number }[] | null {
+  const section = inside(parseFragment(html), "section")[0];
+  return section && hasClass(section, "game_guess") ? readGuesses(section) : null;
+}
+
 interface LabelBox { id: string; name: string; note: string; why: string; group: string }
 function readBoxes(root: ParentNode): LabelBox[] {
   const groups = [...walk(root)].filter((el) => hasClass(el, "group"));
