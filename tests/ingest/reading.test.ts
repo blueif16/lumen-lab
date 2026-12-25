@@ -117,6 +117,14 @@ describe("other parts of formulas", () => {
     expect(readLines([piece("1", 72, 704, 7), piece("Measured in May.", 78, 700), piece("14", 72, 664, 7), piece("6", 75.5, 657, 7), piece("C decays.", 80, 660)])).toEqual(["^1 Measured in May.", "^{14}_6C decays."]);
   });
 
+  it.each([["Lead, and this is read", "by all"], ["Lead, read", "by all of the others"]])("takes a cell in small type, set halfway between the two lines beside it, for no part of them: %s", (one, two) => {
+    const x = 72 + Math.max(one.length, two.length) * 5 + 2;
+    const row = [piece(one, 72, 700, 10, { eol: true }), piece(two, 72, 688.8), piece("lib/a.ts", x, 694.4, 8), piece(", and all", x + 32, 694.4)];
+    const formulas = { stacked: 0, scraps: 0, apart: 0 };
+    expect(toLines(row, 1, 842, formulas).map((l) => l.text).join(" ")).not.toMatch(/[\^_]/);
+    expect(formulas.apart).toBe(0);
+  });
+
   it("reads small fractions by their bar, on the line and in a power", async () => {
     expect((await texts(at(72, 700, "y ="), at(93, 704, "1", 7), rule(92, 702.8, 98, 702.8), at(93, 696, "2", 7), at(100, 700, "x + a"), at(127, 708, "m", 5), rule(126.5, 706.8, 132, 706.8), at(128, 702, "n", 5), at(136, 700, "is so"), BODY))[0])
       .toBe("y = 1/2 x + a^{m/n} is so");
@@ -147,7 +155,8 @@ describe("a formula that came apart", () => {
       at(72, 760, "42%", 28), at(134, 772, "of all visitors", 9), at(134, 760, "came from abroad", 9),
       at(72, 720, "The room has 20 m"), at(162, 724, "2", 7), at(168, 720, "and was shown before"), at(273, 724, "3", 7), at(278, 720, ", in May."),
       at(72, 700, "Plan"), at(200, 700, "Price"), at(72, 684, "Basic"), at(200, 684, "9 euros"), at(236, 688, "1", 7),
-      ...PROSE, at(72, 440, "3", 6), at(76, 437, "See the letter of May.", 8), at(420, 720.5, "*", 9))]);
+      at(72, 664, "Bread, 40 min at most"), at(76, 651, "and then it rests", 8),
+      ...PROSE.slice(2), at(72, 440, "3", 6), at(76, 437, "See the letter of May.", 8), at(420, 720.5, "*", 9))]);
     expect(doc.look).toEqual([]);
   });
 });

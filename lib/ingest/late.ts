@@ -16,6 +16,9 @@ const small = (p: Piece, h: Piece) => p.size <= 0.88 * h.size;
 const level = (p: Piece, h: Piece) => Math.abs(p.y - h.y) <= 0.12 * h.size;
 /** Within the height of a line: a raised or lowered part of it stands there. */
 const near = (p: Piece, h: Piece) => Math.abs(p.y - h.y) <= 0.8 * h.size;
+/** What is lowered hangs no deeper than this. The next cell of a table row, set halfway between two lines, does. */
+const DEEPEST = 0.4;
+const tooDeep = (p: Piece, h: Piece) => h.y - p.y > DEEPEST * h.size;
 /** `p` begins where `h` ends, give or take so much of the text's size. */
 const follows = (p: Piece, h: Piece, by: number) => near(p, h) && Math.abs(p.x - end(h)) <= by * h.size;
 /** A limit over or under a large sign, or under lim. */
@@ -59,7 +62,7 @@ export function lateInPlace(pieces: Piece[], bars: Box[]): Piece[] {
   /** Where a piece goes, or -1 when it stays where it was drawn. */
   const placeOf = (p: Piece): number => {
     if (!last || (!went && follows(p, last, 0.5))) return -1;
-    const on = p.tall ? -1 : find((h) => isLimit(p, h) || (!h.tall && small(p, h) && !level(p, h) && follows(p, h, 0.35) && !taken(p.x + 0.1 * h.size, end(p) - 0.35 * h.size, h)));
+    const on = p.tall ? -1 : find((h) => isLimit(p, h) || (!h.tall && small(p, h) && !level(p, h) && !tooDeep(p, h) && follows(p, h, 0.35) && !taken(p.x + 0.1 * h.size, end(p) - 0.35 * h.size, h)));
     if (on >= 0) {
       if (!host || !small(out[on], host)) host = out[on];
       return behind(on).at;

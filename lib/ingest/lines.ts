@@ -352,8 +352,11 @@ function build(drawn: Run[], formulas: Formulas, bars?: Box[]): Open[] {
       const word = WORD_OPERATOR.exec(open.plain);
       const under = !!word && !open.hung.length && isScript(r, S) && dy < -0.4 * S && dy > -1.4 * S && r.chars <= 20 && Math.abs((r.x + r.end) / 2 - open.end + 0.27 * S * word[1].length) < 0.6 * S;
       if (under) { hangOn(open, { sign: "_", plain: r.text, x: r.x, end: r.end, y: r.y, size: r.size }); note(open, r); continue; }
+      // Text of the line's size goes on at its height: it isn't raised or lowered, but the next cell, which begins in small type.
+      const next = runs[i + 1];
+      const begins = !!next && !next.tall && Math.abs(dy) > 0.12 * S && isScript(r, next.size) && next.size >= 0.95 * S && Math.abs(next.y - r.y) <= 0.12 * S && Math.abs(next.x - r.end) < 0.5 * S;
       const alone = !open.hung.length;
-      if (hang(open, r, S, open.big || OPERATOR.test(open.plain))) {
+      if (!begins && hang(open, r, S, open.big || OPERATOR.test(open.plain))) {
         if (alone && open.hung.length) open.hung[0].loose = r.spaced && gap > 0.15 * S;
         note(open, r);
         continue;
@@ -400,11 +403,15 @@ function apart(all: Open[], drawings: Box[]): number {
   const formula = (o: Open) => o.math || FORMULA.test(o.text);
   return lines.filter((o) => lines.some((l) => {
     const [far, S] = [Math.abs(o.y - l.y), l.size];
-    if (o === l || far > 2.2 * S || o.size > 1.12 * S || !l.cells.some((c) => overlap(o, c) > -0.5 * S)) return false;
+    // Before a line stands at most the number of an isotope or a footnote. A longer text there is the cell beside it.
+    if (o === l || far > 2.2 * S || o.size > 1.12 * S || !o.cells.some((k) => l.cells.some((c) => overlap(k, c) > -0.5 * S && (o.chars <= 4 || k.end > c.x + 0.1 * S)))) return false;
     const small = o.size <= SMALLER * S;
     if (far <= 0.12 * S) return (o.math || l.math) && (small || !l.text.includes(o.text));
-    const reached = (l.tall || LARGE.test(l.text) ? small || formula(o) : small && o.math) && o.x > l.x - S && o.end < l.end + S;
-    const over = Math.min(o.y + 0.7 * o.size, l.y + 0.7 * S) - Math.max(o.y - 0.2 * o.size, l.y - 0.2 * S) > 0.1 * Math.min(o.size, S);
+    // "max" and "min" stand in prose too.
+    const large = l.tall || (LARGE.test(l.text) && (formula(o) || formula(l)));
+    const reached = (large ? small || formula(o) : small && o.math) && o.x > l.x - S && o.end < l.end + S;
+    // What is lowered hangs no deeper than 0.4 of the size: below that it is the next cell of a row, set between two lines.
+    const over = !(small && l.y - o.y > 0.4 * S) && Math.min(o.y + 0.7 * o.size, l.y + 0.7 * S) - Math.max(o.y - 0.2 * o.size, l.y - 0.2 * S) > 0.1 * Math.min(o.size, S);
     if (!over && !reached) return false;
     return small ? o.size >= 0.4 * S && o.chars <= 24 && (S <= 1.3 * body || formula(l)) : formula(o) || formula(l);
   })).length;
