@@ -21,6 +21,7 @@ import { getPrefs, savePrefs } from "../prefs";
 import { INSTALL } from "../roadmap/visitor";
 import { languageOf } from "../speech";
 import { storage } from "../storage";
+import { teachingOf } from "../teaching/prepared";
 import type { LessonStep } from "../types";
 import { VOICE_IDS, voiceFor } from "../voices";
 import { eraseLateRun } from "./erase-flow";
@@ -110,6 +111,18 @@ function recordingsOf(text: string, slideLang: string | null): string[] {
     return [`speech/${name}.mp3`, `speech/${name}.json`];
   }));
 }
+/**
+ * What he says to everybody on these slides, before he knows anything of them: the prepared lessons. Their recordings stay when
+ * one student's session goes, so that the next one hears him at once. Slides that go with their course have nothing to keep.
+ */
+async function saidToAll(taught: { slideId: string | null; lang: string | null }[]): Promise<string[]> {
+  const out: string[] = [];
+  for (const [slideId, lang] of new Map(taught.map((t) => [t.slideId, t.lang]))) {
+    const steps = (await teachingOf(slideId))?.prepared ?? [];
+    out.push(...(steps as unknown as LessonStep[]).flatMap(linesOf).flatMap((t) => recordingsOf(t, lang)));
+  }
+  return out;
+}
 const langOf = (html: string | undefined) => html?.match(/<section\b[^>]*\slang=["']?([\w-]+)/i)?.[1] ?? null;
 const PICTURE = /^pic_[0-9a-z]{6,40}$/, IMAGE = /img_[0-9a-z]{12}/g;
 
@@ -127,7 +140,7 @@ async function filesOf(gone: Gone, kept: string[] = []): Promise<{ keys: string[
     markedIn(gone.sessions),
     ofSessions ? db.select({ nodeId: lessons.nodeId, steps: lessons.steps }).from(lessons).where(inArray(lessons.sessionId, gone.sessions)) : [],
     gone.boards.length ? db.select({ text: boardSaid.text, nodeId: boards.nodeId }).from(boardSaid).innerJoin(boards, eq(boards.id, boardSaid.boardId)).where(inArray(boardSaid.boardId, gone.boards)) : [],
-    ofSessions ? db.select({ id: nodes.id, html: nodes.html }).from(nodes).where(inArray(nodes.sessionId, gone.sessions)) : [],
+    ofSessions ? db.select({ id: nodes.id, html: nodes.html, slideId: nodes.slideId, courseId: sessions.courseId }).from(nodes).innerJoin(sessions, eq(sessions.id, nodes.sessionId)).where(inArray(nodes.sessionId, gone.sessions)) : [],
     gone.courses.length ? db.select({ id: slides.id }).from(slides).where(inArray(slides.courseId, gone.courses)) : [],
   ]);
   const langs = new Map(theirs.map((n) => [n.id, langOf(n.html)]));
@@ -135,6 +148,8 @@ async function filesOf(gone: Gone, kept: string[] = []): Promise<{ keys: string[
     ...taught.flatMap((l) => (l.steps as LessonStep[]).flatMap(linesOf).flatMap((t) => recordingsOf(t, langs.get(l.nodeId) ?? null))),
     ...said.flatMap((s) => recordingsOf(s.text, langs.get(s.nodeId ?? "") ?? null)),
   ]);
+  const heard = new Set(taught.map((l) => l.nodeId));
+  for (const file of await saidToAll(theirs.filter((n) => heard.has(n.id) && !gone.courses.includes(n.courseId)).map((n) => ({ slideId: n.slideId, lang: langs.get(n.id) ?? null })))) spoken.delete(file);
   const marked = [...asked.map((e) => (e.ask as { selection?: { picture?: unknown } }).selection?.picture), ...left].filter((p): p is string => typeof p === "string" && PICTURE.test(p));
   return {
     keys: [

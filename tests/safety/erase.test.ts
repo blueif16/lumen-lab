@@ -17,7 +17,7 @@ vi.mock("workflow", async (real) => ({ ...(await real<object>()), sleep: () => s
 let slept = Promise.resolve();
 
 const schema = await import("../../lib/db/schema");
-const { db, boardSaid, boardThings, calls, courses, events, images, lessons, library, limits, mailingList, maps, nodes, recall, sessions, shelf, slides, spending, users } = await import("../../lib/db");
+const { db, boardSaid, boardThings, calls, courses, events, images, lessons, library, limits, mailingList, maps, nodes, preparedLessons, recall, sessions, shelf, slides, spending, users } = await import("../../lib/db");
 const { seedCourse } = await import("../orchestrator/seed");
 const { SLIDE_TEMPLATES_MD } = await import("../../lib/slide-kit/templates");
 const { COOKIE, newToken } = await import("../../lib/account/cookie");
@@ -140,6 +140,24 @@ describe("an account", () => {
     for (const word of [ann.who, ann.own, ...Object.values(ann.pictures), `pic_${ann.inBio.id.slice(2).toLowerCase()}`]) expect(left).not.toContain(word);
     for (const word of [bob.who, bob.own, ...Object.values(bob.pictures)]) expect(left).toContain(word);
     expect(left.match(/speech\/.*mp3/g)).toHaveLength(2); // Bob's own sentences: the shared one is recorded again when it's next said
+  });
+
+  it("leaves the recordings of what he says to everybody in a course that stays", async () => {
+    const [slide] = await db.select().from(slides).where(eq(slides.courseId, "bio")).orderBy(slides.order).limit(1);
+    const toAll = "The heart is a pump with two sides.", toHer = "You asked about goldfish, and theirs has only one.";
+    await db.insert(preparedLessons).values({ slideId: slide.id, courseId: "bio", version: 1, targets: [], steps: [{ say: toAll }], checkedAt: 1, createdAt: 1 });
+    const b = browser(), session = await lib.createSession("bio", await b.id());
+    await lib.warmedUp(session.id);
+    const node = session.nodes.find((n) => n.slideId === slide.id)!;
+    await db.insert(lessons).values({ id: newId("l"), version: 1, sessionId: session.id, nodeId: node.id, status: "ready", createdAt: Date.now(), steps: [{ id: "s1", say: toAll }, { id: "s2", say: toHer }] as never });
+    const before = files();
+    for (const say of [toAll, toHer]) await new Promise<void>((done) => { void speak(say, languageOf(say, null), (e) => { if (e.type === "done") done(); }); });
+    const recorded = (kind: string) => files().filter((f) => !before.includes(f) && f.startsWith("speech/") && f.endsWith(kind));
+    await vi.waitFor(() => expect(recorded(".json")).toHaveLength(2)); // kept beside saying it
+    await r.account.DELETE(b.req("DELETE"));
+    await runsSettled();
+    expect([recorded(".mp3").length, recorded(".json").length]).toEqual([1, 1]);
+    await db.delete(preparedLessons).where(eq(preparedLessons.slideId, slide.id));
   });
 
   it("is gone over once more, for what was still being written", async () => {
