@@ -110,6 +110,11 @@ describe("names and outlines", () => {
     const there = at.filter((r) => r !== null);
     there.forEach((a, i) => there.slice(i + 1).forEach((b) => expect(cut(a, b)).toBe(false)));
   });
+  it("keeps clear of the zoom buttons", () => {
+    const [free] = names([{ x: 460, y: 380 }], [{ w: 90, h: 20 }], room, 14), [beside] = names([{ x: 460, y: 380 }], [{ w: 90, h: 20 }], room, 14, { x: 500, y: 350, w: 100, h: 50 });
+    expect(free!.x).toBeGreaterThan(460);
+    expect(beside!.x + 90).toBeLessThan(460);
+  });
   it("leaves a name out where there is no room", () => {
     expect(names([{ x: 30, y: 10 }], [{ w: 90, h: 20 }], { x: 0, y: 0, w: 60, h: 20 }, 14)).toEqual([null]);
   });

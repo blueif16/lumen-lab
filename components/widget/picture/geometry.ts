@@ -148,19 +148,22 @@ export function nearest(p: Point, boxes: (Box | undefined)[], natural: Size): { 
 
 /**
  * Where each name goes: beside its mark, on the first side with room, or nowhere (null: it shows when the mark is pointed at).
- * A name never covers a mark or another name, and never runs out of the part of the picture in view (`room`).
+ * A name never covers a mark or another name, and never runs out of the part of the picture in view (`room`)
+ * or under the zoom buttons (`full`).
  */
-export function names(marks: (Point | null)[], sizes: (Size | undefined)[], room: Rect, dot: number): (Rect | null)[] {
+export function names(marks: (Point | null)[], sizes: (Size | undefined)[], room: Rect, dot: number, full?: Rect | null): (Rect | null)[] {
   const gap = dot * 0.5 + 3;
   const cut = (a: Rect, b: Rect) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
   const dots = marks.map((m) => m && { x: m.x - dot * 0.7, y: m.y - dot * 0.7, w: dot * 1.4, h: dot * 1.4 });
-  const taken: Rect[] = [];
+  const taken: Rect[] = full ? [full] : [];
   return marks.map((m, i) => {
     const s = sizes[i];
     if (!m || !s) return null;
+    // Above and below, it may stand to one side, as long as it still touches the line up or down from its mark.
+    const along = Math.min(room.x + room.w - 4 - s.w, Math.max(room.x + 4, m.x - s.w / 2));
     for (const at of [
       { x: m.x + gap, y: m.y - s.h / 2 }, { x: m.x - gap - s.w, y: m.y - s.h / 2 },
-      { x: m.x - s.w / 2, y: m.y + gap }, { x: m.x - s.w / 2, y: m.y - gap - s.h },
+      { x: along, y: m.y + gap }, { x: along, y: m.y - gap - s.h },
     ]) {
       const r = { ...at, w: s.w, h: s.h };
       if (r.x < room.x + 4 || r.y < room.y + 4 || r.x + r.w > room.x + room.w - 4 || r.y + r.h > room.y + room.h - 4) continue;

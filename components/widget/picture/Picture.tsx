@@ -526,7 +526,10 @@ export function Picture({ data, id, marks, interactive, rem, scale, box, state, 
   const points = spots.map((s, i) => (on && s.at && shownMark(i) && open?.i !== i ? toStage(middle(s.at), on) : null));
   const dot = rem * 0.95;
   const inView = on && pane && { x: Math.max(0, on.x), y: Math.max(0, on.y), w: Math.min(pane.w, on.x + on.w) - Math.max(0, on.x), h: Math.min(pane.h, on.y + on.h) - Math.max(0, on.y) };
-  const places = inView && !moving && !open ? names(points, spots.map((_, i) => tags[i]), inView, dot) : points.map(() => null);
+  const zoomedIn = view.k > 1.01;
+  const buttonsW = rem * (zoomedIn ? 7.6 : 5.4);
+  const buttons = pane && { x: pane.w - buttonsW, y: pane.h - rem * 3, w: buttonsW, h: rem * 3 };
+  const places = inView && !moving && !open ? names(points, spots.map((_, i) => tags[i]), inView, dot, buttons) : points.map(() => null);
   const ring = open && on && spots[open.i].at ? ringOf(spots[open.i].at!, on, rem * 2.4) : null;
   // The zoom buttons stand in the lower right corner, and go up when the opened spot is there.
   const inCorner = (y: number) => !!ring && !!pane && ring.x + ring.w > pane.w - rem * 7.6 && ring.y + ring.h > y && ring.y < y + rem * 3;
@@ -538,7 +541,6 @@ export function Picture({ data, id, marks, interactive, rem, scale, box, state, 
   const line = compare && pane && now && on && !apart ? (() => { const r = reach(now); return { x: r.from + divider * (r.to - r.from), ...r, top: Math.max(0, on.y), bottom: Math.min(pane.h, on.y + on.h) }; })() : null;
   const at = (r: Rect): CSSProperties => ({ left: r.x, top: r.y, width: r.w, height: r.h });
   const contain: CSSProperties = { inset: 0, width: "100%", height: "100%", objectFit: "contain" };
-  const zoomedIn = view.k > 1.01;
   const web = data.source === "web" ? { referrerPolicy: "no-referrer" as const } : { width: data.width, height: data.height };
   const picture = (which: "a" | "b") => {
     const ref = which === "a" ? imgA : imgB;

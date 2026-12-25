@@ -49,7 +49,7 @@
 .pic-mark:hover::before { scale: 1.25; background: var(--you); }
 .pic-mark[data-tone="good"]:hover::before, .pic-mark[data-tone="answer"]:hover::before { background: var(--tone); }
 .pic-tag { position: absolute; width: max-content; max-width: calc(var(--r) * 14); padding: calc(var(--r) * 0.16) calc(var(--r) * 0.5); border-radius: calc(var(--r) * 0.3); background: #fff; color: var(--ink);
-  font-size: calc(var(--r) * 0.86); font-weight: 500; line-height: 1.25; text-wrap: balance; text-align: left; opacity: 0; pointer-events: none; transition: opacity 0.16s; }
+  font-size: calc(var(--r) * 0.86); font-weight: 500; line-height: 1.25; text-wrap: balance; text-align: center; opacity: 0; pointer-events: none; transition: opacity 0.16s; }
 .pic-tag[data-on] { opacity: 1; pointer-events: auto; cursor: pointer; }
 .pic-tag[data-tone] { background: var(--tone); font-weight: 600; cursor: inherit; }
 
@@ -90,6 +90,10 @@
 .pic-stack .pic-head + p:not(.pic-quiet) { margin-top: 0.2em; }
 .pic-said { width: fit-content; padding: 0.4em 0.7em; border-radius: calc(var(--r) * 0.5); background: #ffe9e5; }
 .pic-said + .pic-quiet { margin-top: 0.35em; }
+/* Text that goes on below fades out there, until they have scrolled to its end. */
+@property --fade { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@keyframes pic-more { from, 90% { --fade: 2.2em; } to { --fade: 0px; } }
+.pic-read { mask-image: linear-gradient(#000 calc(100% - var(--fade)), transparent); animation: pic-more linear; animation-timeline: scroll(self); }
 /* Everything that can stand here takes its room from the start, so the picture never changes size. */
 .pic-stack { display: grid; grid-template-columns: minmax(0, 1fr); }
 .pic-stack > div { grid-area: 1 / 1; visibility: hidden; }
