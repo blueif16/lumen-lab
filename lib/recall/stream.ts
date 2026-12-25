@@ -6,7 +6,7 @@ import { currentLesson, placesIn, saveLesson } from "../agents/lesson-store";
 import { readyNode, type SessionRow } from "../sessions";
 import type { Lesson, LessonStep } from "../types";
 import { dayOf, standingOf, todays } from "./schedule";
-import { answerOf, isAnywhere, recallOf, slideOf, type KnownRow } from "./store";
+import { answerOf, isAnywhere, isNumbered, recallOf, slideOf, type KnownRow } from "./store";
 import { RECALL, type CourseStanding, type RecallItem, type RecallRequest, type RecallStream } from "./types";
 
 /** After the course, the ones they missed: still one at a time, and still not a wall. */
@@ -18,7 +18,7 @@ const hash = (...parts: unknown[]) => createHash("sha256").update(parts.join("\n
 /** The options in another order than last time, so that the place of the right one isn't what they remember. */
 function asked(row: KnownRow, id: string): LessonStep {
   const { act } = row.step;
-  if (act?.type !== "choose") return { ...row.step, id };
+  if (act?.type !== "choose" || isNumbered(act.options)) return { ...row.step, id };
   const rank = (label: string) => hash(row.askings.length, label);
   return { ...row.step, id, act: { ...act, options: act.options.toSorted((a, b) => (rank(a.label) < rank(b.label) ? -1 : 1)) } };
 }
@@ -55,8 +55,11 @@ export async function bringBack(session: SessionRow, { nodeId, why, midnight }: 
 
 /* ---------- what they see of it ---------- */
 
+/** The question as it can be read alone: a working comes with its lines. */
+const readAlone = ({ say, act }: LessonStep): string => (act?.type === "choose" && isNumbered(act.options) ? [say, ...act.options.map((o) => o.label)].join(" ") : say);
+
 export const toItem = (row: KnownRow): RecallItem => ({
-  id: row.id, courseId: row.courseId, course: row.course, slide: row.slide, question: row.step.say, answer: answerOf(row.step),
+  id: row.id, courseId: row.courseId, course: row.course, slide: row.slide, question: readAlone(row.step), answer: answerOf(row.step),
   picked: row.askings.findLast((a) => !a.right)?.picked ?? null, onSlide: !isAnywhere(row.step), standing: standingOf(row), lastAt: row.lastAt, dueAt: row.dueAt,
 });
 

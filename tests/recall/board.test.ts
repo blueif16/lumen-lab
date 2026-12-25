@@ -17,6 +17,7 @@ const { DEFAULT_TOKENS } = await import("../../lib/types");
 const { checkWidget } = await import("../../lib/widgets");
 const { DAY_MS } = await import("../../lib/recall/schedule");
 const { recallOf } = await import("../../lib/recall/store");
+const { toItem } = await import("../../lib/recall/stream");
 const r = {
   events: await import("../../app/api/boards/[id]/events/route"),
   library: await import("../../app/api/library/route"),
@@ -67,6 +68,16 @@ describe("a try on a board", () => {
     expect(rows[0].step.say).toBe("When it's summer in Europe, which season is it in Australia?");
     expect(rows[0]).toMatchObject({ courseId: "c_1", dueAt: at + rows[0].gap * DAY_MS });
     expect(rows[0].askings).toEqual([expect.objectContaining({ at, picked: "Spring", right: false, solved: true, tries: 2, sure: true, helped: true, from: { sessionId: "s_1", boardId: "b_1", thingId: "quiz1" } })]);
+  });
+  it("keeps a working whole: every line, also after the third, and with the question where it's read alone", async () => {
+    await put("trip1", spec("quiz-trip"));
+    await send(answered("trip1", Date.now() - HOUR, { q: "q3", picked: "(1) The ride: $d = 18$ km, $t = 1$ h 30 min", right: false }));
+    const [row] = await kept();
+    expect(row.step.act).toMatchObject({ options: [{ label: "(1) The ride: d = 18 km, t = 1 h 30 min" }, { label: "(2) t = 1.3 h", right: true }, { label: "(3) v = d / t = 18 / 1.3" }, { label: "(4) v ≈ 13.8 km/h" }] });
+    expect(toItem(row)).toMatchObject({
+      question: "This is how Tom worked it out. Which line has the mistake? (1) The ride: d = 18 km, t = 1 h 30 min (2) t = 1.3 h (3) v = d / t = 18 / 1.3 (4) v ≈ 13.8 km/h",
+      picked: "(1) The ride: d = 18 km, t = 1 h 30 min", answer: "(2) t = 1.3 h",
+    });
   });
   it("counts once when it is sent twice, and in one row when the page is loaded again and its count starts over", async () => {
     const at = Date.now() - HOUR;

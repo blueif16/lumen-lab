@@ -36,10 +36,28 @@ describe("a quiz", () => {
   it("asks for the whole set where several are right, and never offers a part of it as wrong", () => {
     expect(ask(fixture("quiz-bread"), "q4")).toMatchObject({ right: ["A warmer kitchen; More yeast"], wrong: ["More yeast; More salt", "A warmer kitchen; Dough straight from the fridge"] });
   });
-  it("asks for an order by whole orders, and keeps every step readable", () => {
-    const { right, wrong } = ask(fixture("quiz-chinese"), "q2")!;
-    expect(right[0].split(" → ")).toHaveLength(5);
-    expect(new Set([...right, ...wrong].map((l) => l.split(" → ").toSorted().join())).size).toBe(1); // the same steps every time
+  it("names one of those that fit where the whole set is too long for a button, so nothing that counts is cut off", () => {
+    const long = (n: number) => `Something that fits, number ${n}, said in a good many words`;
+    const made = ask(quiz({ question: "Which of these fit?", type: "many", options: [1, 2, 3].map((n) => ({ text: long(n), right: true, why: "It fits." })).concat([{ text: "This one", right: false, why: "It doesn't." }]) }), "q1")!;
+    expect(made).toMatchObject({ right: [long(1)], wrong: ["This one"] });
+  });
+  it("asks for one place of an order, after the things that come before it, each in full", () => {
+    expect(ask(fixture("quiz-bread"), "q2.3")).toMatchObject({
+      text: "Put the steps in the order a baker does them. Mix flour, water, yeast and salt → Knead the dough → ___", right: ["Let it rise"], wrong: ["Shape the loaf", "Bake it"], why: "The yeast needs time, and a net to blow up.",
+    });
+    expect(ask(fixture("quiz-bread"), "q2.1")).toMatchObject({ text: "Put the steps in the order a baker does them. ___ → Knead the dough", right: ["Mix flour, water, yeast and salt"], wrong: ["Let it rise", "Shape the loaf", "Bake it"] });
+    expect(ask(fixture("quiz-bread"), "q2.5")).toBeNull(); // the last one follows by itself
+  });
+  it("shows the whole working where one line of it is wrong, numbered and in its order", () => {
+    const made = questionOf(fixture("quiz-trip"), { ...missedIt, q: "q3" })!;
+    expect(made.options.map((o) => [o.label, o.right])).toEqual([["(1) The ride: d = 18 km, t = 1 h 30 min", false], ["(2) t = 1.3 h", true], ["(3) v = d / t = 18 / 1.3", false], ["(4) v ≈ 13.8 km/h", false]]);
+    expect(made.options[1].reply).toBe("t = 1.5 h. 30 minutes are half an hour, so 1 h 30 min is 1.5 h. With that the speed is 12 km/h.");
+    const lines = Array.from({ length: 7 }, (_, i) => ({ text: `$a = ${i}$`, wrong: i === 5 }));
+    expect(questionOf(quiz({ question: "Which line is wrong?", lines, why: "It is." }), { ...missedIt, q: "q1" })!.options).toHaveLength(7);
+    expect(ask(quiz({ question: "Which line is wrong?", lines: [...lines.slice(3), { text: "A line that is far too long for a button, so nobody could read what stands at its end" }], why: "It is." }), "q1")).toBeNull();
+  });
+  it("puts a full stop between two reasons, and no space where the language has none", () => {
+    expect(ask(fixture("quiz-chinese"), "q3")!.why).toBe("红茶是全发酵的，所以汤色偏红。乌龙茶只发酵一部分，味道在绿茶和红茶之间。");
   });
   it("asks for the one pair or gap they got wrong", () => {
     expect(ask(fixture("quiz-trip"), "q5.1")).toMatchObject({ text: "Match each trip with its usual speed. Walking", right: ["5 km/h"], wrong: ["18 km/h", "50 km/h", "300 km/h"] });
@@ -61,16 +79,20 @@ describe("a quiz", () => {
     expect(ask(bare, "q1", { picked: "Sydney" })).toMatchObject({ right: ["Canberra"], wrong: ["Sydney"] });
     expect(ask(bare, "q1", { picked: "Canberra", right: true, nth: 2, missed: ["Sydney"] })).toMatchObject({ right: ["Canberra"], wrong: ["Sydney"] });
   });
-  it("asks for a place on a drawing by the names the drawing gives", () => {
-    expect(ask(fixture("quiz-mountain"), "q1")).toMatchObject({ right: ["The side facing the wind"], wrong: ["The far side", "The sea", "The valley"] });
+  it("asks for no place on a drawing or a number line, because neither is there on another day", () => {
+    expect(ask(fixture("quiz-mountain"), "q1", { picked: "The far side" })).toBeNull();
+    expect(ask(fixture("quiz-trip"), "q4", { picked: "0.5" })).toBeNull();
   });
 });
 
 describe("cards", () => {
   it("asks for the back, or the word of a gap", () => {
-    expect(ask(fixture("flashcards-words"), "card2")).toMatchObject({ text: "the knife", right: ["das Messer"] });
-    expect(ask(fixture("flashcards-words"), "back2")).toMatchObject({ text: "das Messer", right: ["the knife"] });
+    expect(ask(fixture("flashcards-chinese"), "card3")).toMatchObject({ text: "光合作用放出的气体是什么？", right: ["氧气（O₂）"] });
     expect(ask(fixture("flashcards-gaps"), "card1")).toMatchObject({ text: "Blood comes back from the body into the right ___.", right: ["atrium"] });
+  });
+  it("says what the deck is about where a card has only a word on it", () => {
+    expect(ask(fixture("flashcards-words"), "card2")).toMatchObject({ text: "In der Küche: German kitchen words: the knife", right: ["das Messer"] });
+    expect(ask(fixture("flashcards-words"), "back2")).toMatchObject({ text: "In der Küche: German kitchen words: das Messer", right: ["the knife"] });
   });
   it("keeps none that shows a picture, which isn't there on another day", () => {
     expect(ask(fixture("flashcards-pictures"), "card1")).toBeNull();
@@ -87,13 +109,19 @@ describe("steps, a timeline and a map", () => {
     expect(ask(fixture("steps-code"), "p1.l4")).toBeNull();
     expect(ask(fixture("steps-physics"), "p1.l1")).toBeNull();
   });
+  it("asks nothing where the problem doesn't fit beside the line, because its numbers would be missing", () => {
+    const long = structuredClone(fixture("steps-physics"));
+    long.data.problem = `${long.data.problem} ${"It is a long story. ".repeat(12)}`;
+    expect(ask(long, "p1.l4")).toBeNull();
+  });
   it("asks where an event goes among its neighbours", () => {
     expect(ask(fixture("timeline-moon"), "event.fire")).toMatchObject({
-      text: "From a promise to the Moon: The Apollo 1 fire?", right: ["Kennedy's promise → The Apollo 1 fire → Apollo 8 circles the Mo…"],
+      text: "From a promise to the Moon: ___ → The Apollo 1 fire → ___", right: ["Kennedy's promise → The Apollo 1 fire → Apollo 8 circles the Mo…"],
     });
   });
   it("asks for the link between two ideas, or the idea that was left open", () => {
     expect(ask(fixture("concepts-bread"), "link2")).toMatchObject({ text: "Yeast ___ Gas bubbles", right: ["gives off"], wrong: ["needs", "is made of"] });
+    expect(ask(fixture("concepts-bread"), "link6", { picked: "Yeast → Gas bubbles" })).toBeNull(); // "Draw that link."
   });
 });
 
@@ -121,7 +149,7 @@ describe("whatever the widget", () => {
   };
   const all = fs.readdirSync(DIR).map((f) => f.replace(/\.json$/, "")).filter((f) => checkWidget(JSON.parse(fs.readFileSync(path.join(DIR, `${f}.json`), "utf8"))).ok);
 
-  it("has one right answer, one to three wrong ones, and words a button and a voice can say", () => {
+  it("has one right answer, one to three wrong ones or all the lines of a working, and words a button and a voice can say", () => {
     let made = 0;
     for (const name of all) for (const q of refs(fixture(name))) {
       const got = questionOf(fixture(name), { ...missedIt, q });
@@ -130,7 +158,7 @@ describe("whatever the widget", () => {
       const at = `${name} ${q}`, labels = got.options.map((o) => o.label);
       expect(got.options.filter((o) => o.right), at).toHaveLength(1);
       expect(labels.length, at).toBeGreaterThan(1);
-      expect(labels.length, at).toBeLessThan(5);
+      expect(labels.length, at).toBeLessThan(labels[0].startsWith("(1) ") ? 8 : 5);
       expect(new Set(labels.map((l) => l.toLowerCase())).size, at).toBe(labels.length);
       expect(Math.max(...labels.filter(() => !/^(card|back)/.test(q)).map((l) => l.length), 0), at).toBeLessThanOrEqual(80);
       expect([got.text, ...labels, ...got.options.map((o) => o.reply)].join(" "), at).not.toMatch(/\$|\\|\*\*|\{\{|\[\[/);

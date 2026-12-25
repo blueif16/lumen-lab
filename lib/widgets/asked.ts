@@ -1,9 +1,11 @@
 // The question behind a try at a widget (docs/design/memory.md, "Boards and widgets"): the frame only names it ("q2", "card3",
 // "p1.l2"), and here it is made again from the widget's own data, as one that can be asked by itself on another day: a sentence
-// with one right answer and a few wrong ones. null: it can't be asked again that way, because nothing wrong could be picked, or
-// because it means nothing without the drawing, the code or the graph it stood in. For the server, as lib/recall is.
+// with one right answer and a few wrong ones, which somebody can answer who sees nothing else. So whatever the widget showed
+// with it comes along: the lines of the working, the things to put in order, what a deck is about. null: it can't be asked
+// again that way, because nothing wrong could be picked, or because it means nothing without the drawing, the scale line, the
+// code or the graph it stood in. For the server, as lib/recall is.
 //
-// No words of ours go into it: a course may be in any language. What the writer wrote is put together with →, ___ and ?.
+// No words of ours go into it: a course may be in any language. What the writer wrote is put together with →, ___, (1) and ?.
 import type { Try, WidgetSpec } from "../board/types";
 import { cardQuestion, type Question } from "../recall/store";
 import { partLike, type Lab3dData } from "./lab3d";
@@ -19,6 +21,12 @@ const LABEL = 80, ASK = 320;
 const ARROW = " → ";
 const same = (a: string, b: string) => a.normalize("NFKC").toLowerCase().replace(/\s+/g, " ").trim() === b.normalize("NFKC").toLowerCase().replace(/\s+/g, " ").trim();
 const clip = (s: string, max: number) => ([...s].length > max ? `${[...s].slice(0, max - 1).join("").trimEnd()}…` : s);
+/** One sentence after the other, each with its full stop: "t = 1.5 h" and "30 minutes are …" would run into each other. */
+const sentences = (list: (string | null | undefined)[]) => list.filter((s): s is string => !!s).reduce((all, s) => {
+  if (!all) return s;
+  const wide = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}。！？…：；][”」』）]*$/u.test(all);
+  return `${all}${/[.!?…:;。！？：；।؟][”"’'»“)」』）]*$/u.test(all) ? "" : wide ? "。" : "."}${wide ? "" : " "}${s}`;
+}, "");
 
 interface Answer { text: string; why?: string | null }
 /** `theirs`: what they answered wrongly themselves, for a question that has too few wrong answers of its own. */
@@ -40,13 +48,14 @@ function made(ask: string, right: Answer, wrong: Answer[], theirs: string[] = []
 /* ---------- a quiz ---------- */
 
 type QuizQuestion = QuizData["questions"][number];
-const joined = (list: { why?: string | null }[]) => list.map((o) => o.why).filter(Boolean).join(" ");
 
-/** The order as one line, each thing cut to its share of a button. null when two would read the same. */
-function inOrder(things: string[], order: number[]): string | null {
-  const share = Math.floor((LABEL - ARROW.length * (things.length - 1)) / things.length);
-  const short = things.map((t) => clip(plainText(t) ?? "", share));
-  return short.some((s) => !s) || new Set(short.map((s) => s.toLowerCase())).size < things.length ? null : order.map((i) => short[i]).join(ARROW);
+/** Somebody's working, its lines numbered and in their order (isNumbered in lib/recall/store.ts keeps them so): the mistake can only
+ *  be found by who sees all of them, whole. */
+function fromLines(q: Extract<QuizQuestion, { lines: unknown }>): Question | null {
+  const text = plainText(q.question), lines = q.lines.map((l, i) => `(${i + 1}) ${plainText(l.text) ?? ""}`);
+  if (!text || text.length > ASK || q.lines.some((l) => !plainText(l.text)) || lines.some((l) => [...l].length > LABEL)) return null;
+  const off = q.lines.find((l) => l.wrong)!, why = plainText(sentences([off.fix, q.why])) ?? plainText(q.why) ?? lines[q.lines.indexOf(off)];
+  return { text, options: q.lines.map((l, i) => ({ label: lines[i], right: l === off, reply: l === off ? why : plainText(l.why ?? "") || why })) };
 }
 
 /** Numbers along the scale that are clearly not it, the nearest first. */
@@ -65,30 +74,26 @@ function fromQuiz(q: QuizQuestion, part: number, theirs: string[]): Question | n
     if (rights.length === 1) return made(q.question, rights[0], wrongs);
     // Several are right: which of these sets is it? In each wrong one, one that doesn't fit stands in for one that does.
     const set = (list: { text: string }[]) => q.options.filter((o) => list.includes(o)).map((o) => o.text).join("; ");
-    return made(q.question, { text: set(rights), why: joined(rights) }, wrongs.map((w, i) => ({ text: set([...rights.filter((_, k) => k !== i % rights.length), w]), why: w.why })));
+    const all = set(rights), sets = wrongs.map((w, i) => ({ text: set([...rights.filter((_, k) => k !== i % rights.length), w]), why: w.why }));
+    // A set that has to be cut for its button can't be told from another: then it's one that fits, among those that don't.
+    const whole = [all, ...sets.map((x) => x.text)].every((t) => [...(plainText(t) ?? "")].length <= LABEL);
+    return whole ? made(q.question, { text: all, why: sentences(rights.map((o) => o.why)) }, sets) : made(q.question, rights[0], wrongs);
   }
   if ("order" in q) {
-    const things = q.order.map((o) => o.text), n = things.length, at = things.map((_, i) => i);
-    const swap = (a: number, b: number) => at.with(a, b).with(b, a);
-    const line = inOrder(things, at);
-    if (!line) return null;
-    const others = n > 3 ? [swap(0, 1), swap(n - 2, n - 1), swap(1, 2)] : [swap(0, 1), swap(1, 2), swap(0, 2)];
-    return made(q.question, { text: line, why }, others.map((o) => ({ text: inOrder(things, o)!, why })));
+    // One place of it, as one pair of a match: what follows on those before it, or what the second one follows on.
+    const right = q.order[part - 1], before = q.order.slice(0, Math.max(0, part - 1)).map((o) => o.text), after = q.order.slice(part);
+    if (!right) return null;
+    const ask = (line: string[]) => made(`${q.question} ${line.join(ARROW)}`, { text: right.text, why: right.why ?? why }, before.length ? after : after.slice(1));
+    return before.length ? ask([...before, HOLE]) ?? ask([before.at(-1)!, HOLE]) : after.length ? ask([HOLE, after[0].text]) : null;
   }
   if ("pairs" in q) {
     const pair = q.pairs[part - 1];
     return pair ? made(`${q.question} ${pair.left}`, { text: pair.right, why: pair.why ?? why }, q.pairs.filter((p) => p !== pair).map((p) => ({ text: p.right, why: pair.why ?? why }))) : null;
   }
-  if ("lines" in q) {
-    const off = q.lines.find((l) => l.wrong);
-    return off ? made(q.question, { text: off.text, why: [off.fix, why].filter(Boolean).join(" ") }, q.lines.filter((l) => l !== off)) : null;
-  }
+  if ("lines" in q) return fromLines(q);
   if ("mistakes" in q) return made(q.question, { text: q.answer[0], why }, q.mistakes.map((m) => ({ text: m.answer, why: m.why })), theirs);
-  if ("spots" in q) {
-    // The drawing isn't there on another day, so only places with names can be asked for.
-    const right = q.spots.find((s) => s.right && s.name);
-    return right ? made(q.question, { text: right.name!, why }, q.spots.filter((s) => !s.right && s.name).map((s) => ({ text: s.name!, why: s.why }))) : null;
-  }
+  // "Where on this line …?", "Tap the place …": there's nothing to point at on another day.
+  if ("spots" in q || "line" in q) return null;
   if ("text" in q) {
     let n = 0, want = "";
     const others: Answer[] = [];
@@ -99,14 +104,17 @@ function fromQuiz(q: QuizQuestion, part: number, theirs: string[]): Question | n
     });
     return want ? made(`${q.question} ${sentence}`, { text: want, why }, [...q.extra, ...others]) : null;
   }
-  const range = "scale" in q ? q.scale : q.line, unit = q.unit ?? "";
+  const unit = q.unit ?? "";
   const say = (v: number) => (!unit ? String(v) : /^[°%′″]($|[^\p{L}])/u.test(unit) ? `${v}${unit}` : `${v} ${unit}`);
-  return made(q.question, { text: say(q.answer), why }, [...theirs.map((t) => ({ text: t })), ...otherNumbers(range, q.answer, q.within).map((v) => ({ text: say(v), why: v < q.answer ? q.low : q.high }))]);
+  return made(q.question, { text: say(q.answer), why }, [...theirs.map((t) => ({ text: t })), ...otherNumbers(q.scale, q.answer, q.within).map((v) => ({ text: say(v), why: v < q.answer ? q.low : q.high }))]);
 }
 
 /* ---------- cards ---------- */
 
-function fromCards(data: FlashcardsData, n: number, turned: boolean): Question | null {
+/** It says by itself what is asked: a question or a sentence, also one with a gap. "The spoon" doesn't. */
+const isSentence = (s: string) => /___|[.!?…:。！？：।؟][”"’'»“)」』）]*$/u.test(s);
+
+function fromCards(title: string, data: FlashcardsData, n: number, turned: boolean): Question | null {
   // "Which tree has a leaf like this?" needs its picture.
   if (data.cards[n - 1]?.picture) return null;
   const sides = data.cards.map((c) => {
@@ -116,10 +124,13 @@ function fromCards(data: FlashcardsData, n: number, turned: boolean): Question |
     return { front: plainText(a), back: plainText(b), gap: !!word };
   });
   const card = sides[n - 1];
-  if (!card?.front || !card.back || card.front.length > ASK) return null;
+  if (!card?.front || !card.back) return null;
+  // Only a word or a name: what the deck is about says what to do with it.
+  const front = isSentence(card.front) ? card.front : plainText(`${title}: ${card.front}`) ?? card.front;
+  if (front.length > ASK) return null;
   const readable = sides.flatMap((s) => (s.front && s.back ? [{ front: s.front, back: s.back, gap: s.gap }] : []));
   // A gap is filled with a word, so other words are offered first.
-  return cardQuestion({ front: card.front, back: card.back }, [...readable.filter((s) => s.gap === card.gap), ...readable.filter((s) => s.gap !== card.gap)]);
+  return cardQuestion({ front, back: card.back }, [...readable.filter((s) => s.gap === card.gap), ...readable.filter((s) => s.gap !== card.gap)]);
 }
 
 /* ---------- steps ---------- */
@@ -135,9 +146,8 @@ function fromSteps(data: StepsData, p: number, l: number, theirs: string[]): Que
   const did = how === "do" || !line.do ? "" : ` (${line.do})`;
   const gaps = stepsLogic.gapsOf(line.line);
   const asked = how === "fill" ? gaps.reduce((s, g) => s.replace(`[[${g.answer}]]`, () => HOLE), line.line) : "?";
-  const short = `${filled}${did}${ARROW}${asked}`;
-  const whole = `${problem.problem} ${short}`;
-  const ask = (plainText(whole)?.length ?? Infinity) <= ASK ? whole : short;
+  // The numbers of a line are often only in the problem, so where the two are too long together it isn't asked.
+  const ask = `${problem.problem} ${filled}${did}${ARROW}${asked}`;
   if (how !== "fill") return made(ask, { text: (how === "do" ? line.do : line.line) ?? "", why: line.why }, (line.wrong ?? []).map((w) => ({ text: w[how] ?? "", why: w.why })));
   const maths = (g: { answer: string; where: string }, text: string) => (g.where === "maths" && !text.includes("$") ? `$${text}$` : text);
   const wrong = gaps.length === 1 ? (line.wrong ?? []).flatMap((w) => (w.answer ? [{ text: maths(gaps[0], w.answer), why: w.why }] : [])) : [];
@@ -159,12 +169,14 @@ function fromTimeline(title: string, data: TimelineData, id: string): Question |
   const wrong = others.map((_, i) => i).concat(others.length)
     .filter((gap) => gap !== at && others.slice(Math.min(gap, at), Math.max(gap, at)).some((e) => apart(e, event)))
     .sort((a, b) => Math.abs(a - at) - Math.abs(b - at));
-  return made(`${title}: ${event.name}?`, { text: between(at), why: [event.when ?? (event.at === null ? null : typeof event.at === "string" ? `${event.at}.` : null), event.why ?? event.clue ?? event.text].filter(Boolean).join(" ") }, wrong.map((gap) => ({ text: between(gap), why: event.clue })));
+  // A date as the student read it, or a plain year. "-221" and "1835-12-07" are how the data has it.
+  const when = event.when ?? (typeof event.at === "string" && /^[1-9]\d{2,3}$/.test(event.at) ? event.at : null);
+  return made(`${title}: ${[HOLE, event.name, HOLE].join(ARROW)}`, { text: between(at), why: sentences([when, event.why ?? event.clue ?? event.text]) }, wrong.map((gap) => ({ text: between(gap), why: event.clue })));
 }
 
 /* ---------- a map of ideas ---------- */
 
-function fromConcepts({ ideas, links }: ConceptsData, kind: "idea" | "link", which: string, theirs: string[]): Question | null {
+function fromConcepts({ ideas, links }: ConceptsData, kind: "idea" | "link", which: string): Question | null {
   const name = (id: string) => ideas.find((x) => x.id === id)?.name ?? "";
   if (kind === "idea") {
     const idea = ideas.find((x) => x.id === which);
@@ -174,9 +186,8 @@ function fromConcepts({ ideas, links }: ConceptsData, kind: "idea" | "link", whi
   }
   const link = links[Number(which) - 1];
   if (!link) return null;
-  if (link.not.length) return made(`${name(link.from)} ${HOLE} ${name(link.to)}`, { text: link.says, why: link.why }, link.not);
-  // A link they had to find: its question, and which two ideas it joins.
-  return link.find ? made(link.find, { text: `${name(link.from)}${ARROW}${name(link.to)}`, why: link.why ?? `${name(link.from)} ${link.says} ${name(link.to)}` }, [], theirs) : null;
+  // One they had to find is drawn, and only on the map.
+  return link.not.length ? made(`${name(link.from)} ${HOLE} ${name(link.to)}`, { text: link.says, why: link.why }, link.not) : null;
 }
 
 /* ---------- a 3D lab's practice ---------- */
@@ -205,13 +216,13 @@ export function questionOf(widget: WidgetSpec, { q, picked, right, missed = [] }
         return name === "q" && question ? fromQuiz(question, Number(more ?? 1), theirs) : null;
       }
       case "flashcards":
-        return name === "card" || name === "back" ? fromCards(widget.data as FlashcardsData, n, name === "back") : null;
+        return name === "card" || name === "back" ? fromCards(widget.title, widget.data as FlashcardsData, n, name === "back") : null;
       case "steps":
         return name === "p" ? fromSteps(widget.data as StepsData, n, Number(more?.slice(1)), theirs) : null;
       case "timeline":
         return name === "event" && more ? fromTimeline(widget.title, widget.data as unknown as TimelineData, more) : null;
       case "concepts":
-        return name === "idea" && more ? fromConcepts(widget.data as ConceptsData, "idea", more, theirs) : name === "link" ? fromConcepts(widget.data as ConceptsData, "link", at, theirs) : null;
+        return name === "idea" && more ? fromConcepts(widget.data as ConceptsData, "idea", more) : name === "link" ? fromConcepts(widget.data as ConceptsData, "link", at) : null;
       case "lab":
         return name === "find" && widget.data.stage === "3d" ? fromPractice(widget.data as unknown as Lab3dData, n, labelOf, theirs) : null;
       default:

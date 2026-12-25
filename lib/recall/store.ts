@@ -50,6 +50,9 @@ const clip = (text: string, max: number) => {
 };
 const isStep = (q: LessonStep | Question): q is LessonStep => "say" in q;
 
+/** The lines of a working, "(1) …", "(2) …" (lib/widgets/asked.ts): they make sense only all together and in their order. */
+export const isNumbered = (options: Pick<Option, "label">[]): boolean => options.length > 0 && options.every((o, i) => o.label.startsWith(`(${i + 1}) `));
+
 /** As a step that stands on its own: nothing it pointed at but the thing to tap. null: it asks nothing that can be judged. */
 function keptStep(q: LessonStep | Question): LessonStep | null {
   const bare = { id: "", detour: false, move: "none", at: null, to: null, face: "curious" } as const;
@@ -60,7 +63,7 @@ function keptStep(q: LessonStep | Question): LessonStep | null {
   const all = isStep(q) ? (q.act?.type === "choose" ? q.act.options : []) : q.options;
   const options = all.map((o) => ({ label: clip(o.label, 80), right: o.right, reply: clip(o.reply || o.label, 240) })).filter((o) => o.label);
   const right = options.find((o) => o.right);
-  const wrong = options.filter((o) => !o.right).slice(0, 3);
+  const wrong = options.filter((o) => !o.right).slice(0, isNumbered(options) ? options.length : 3);
   const say = clip(isStep(q) ? q.say : q.text, 320);
   if (!say || !right || !wrong.length) return null;
   // In the order it was written, without what is too much for a step.
