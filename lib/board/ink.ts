@@ -141,6 +141,13 @@ export function penSketch(id: string, rect: Rect, stroke: PenStroke, old?: { ske
   };
 }
 
+/** Every line of the student's pen there is, by its thing: MOST_PEN_LINES at most (types.ts). */
+export const penLines = (things: readonly BoardThing[]): { thing: string; stroke: string }[] =>
+  things.flatMap((t) => [
+    ...(t.item.marks ?? []).flatMap((m) => (m.by === "student" ? [{ thing: t.id, stroke: m.id }] : [])),
+    ...(t.item.type === "sketch" ? t.item.strokes.flatMap((s) => (s.draw === "pen" && !s.rubbed ? [{ thing: t.id, stroke: s.id }] : [])) : []),
+  ]);
+
 /** The thing after a line was drawn on it or rubbed out of it. null: nothing is left of it. */
 export function penOn(item: AnyThing, e: Extract<BoardEvent, { type: "drew" | "rubbed" }>, rect: Rect | null): AnyThing | null {
   if (e.type === "drew") {

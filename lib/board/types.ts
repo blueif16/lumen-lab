@@ -193,22 +193,28 @@ export const strokeSchema = z.object({
 });
 export type Stroke = z.infer<typeof strokeSchema>;
 
-/** A line of the student's own pen, in the units of the sketch it's in, or in board pixels from the corner of the thing it's on. */
-export interface PenStroke {
-  id: string;
-  draw: "pen";
-  path: number[][];
-  /** What it looks like and where, as the page made it out: "a ring around ball". */
-  seen: string;
-  /** On a text, a formula or a widget: what it was drawn on, so that it stays there when that is laid out anew. */
-  on?: PenAnchor;
-}
 /** The words a line of the student's is about, as they read (null: all that is written there), which of the places they stand at,
  *  counted from 0, and the box they had when it was drawn, [x, y, w, h]. */
-export interface PenAnchor { words: string | null; nth: number; box: number[] }
-/** A stroke on the board. n: which addition to the sketch it came with, so later ones don't move its label. rubbed: it was rubbed
- *  out, and the first addition that came without it. */
+const penAnchorSchema = z.object({ words: z.string().max(200).nullable(), nth: z.number().int().min(0), box: z.array(z.number()).length(4) });
+export type PenAnchor = z.infer<typeof penAnchorSchema>;
+/** A line of the student's own pen, in the units of the sketch it's in, or in board pixels from the corner of the thing it's on. */
+const penLineSchema = z.object({
+  id: itemId,
+  path: z.array(z.array(z.number()).length(2)).min(1).max(200),
+  /** What it looks like and where, as the page made it out: "a ring around ball". */
+  seen: z.string().max(200),
+  /** On a text, a formula or a widget: what it was drawn on, so that it stays there when that is laid out anew. */
+  on: penAnchorSchema.optional(),
+});
+export type PenStroke = z.infer<typeof penLineSchema> & { draw: "pen" };
+/** n: which addition to the sketch it came with, so later ones don't move its label. rubbed: it was rubbed out, and the first
+ *  addition that came without it. */
+const since = { n: z.number().int().optional(), rubbed: z.number().int().optional() };
+/** A stroke on the board. */
+export const drawnStrokeSchema = z.discriminatedUnion("draw", [penLineSchema.extend({ draw: z.literal("pen"), ...since }), strokeSchema.extend(since)]);
 export type DrawnStroke = (Stroke | PenStroke) & { n?: number; rubbed?: number };
+/** Lines of the student's pen on one board, those rubbed out aside. He reads what each of them looks like in every turn that follows. */
+export const MOST_PEN_LINES = 200;
 
 /** How he marks what is on the board already. arrow: from the marked thing to `to`. */
 export const MARKINGS = ["underline", "ring", "strike", "highlight", "arrow"] as const;
@@ -386,10 +392,7 @@ export const boardEventSchema = z.discriminatedUnion("type", [
    */
   z.object({
     type: z.literal("drew"), id: itemId, rect: rectSchema.nullable(),
-    stroke: z.object({
-      id: itemId, path: z.array(z.array(z.number()).length(2)).min(1).max(200), seen: z.string().max(200),
-      on: z.object({ words: z.string().max(200).nullable(), nth: z.number().int().min(0), box: z.array(z.number()).length(4) }).optional(),
-    }),
+    stroke: penLineSchema,
   }),
   /** They rubbed out a line of their own. */
   z.object({ type: z.literal("rubbed"), id: itemId, stroke: itemId }),

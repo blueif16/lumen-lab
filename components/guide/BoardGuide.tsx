@@ -1,6 +1,6 @@
 "use client";
-// The companion on a board (docs/design/board.md). He stays on the board the whole time: at the thing his line is about while
-// he says it, and where he last was when he's done. A click on him (or /) opens what the student can do: go on or pause him,
+// The companion on a board (docs/design/board.md). He stays on the board the whole time: at the tip of his pen while he draws, at
+// the thing his line is about while he says it, and where he last was when he's done. A click on him (or /) opens what the student can do: go on or pause him,
 // talk (V), type, or ask with one press. His words are a quiet caption at the bottom of the screen, word by word with his
 // voice as in Play, and nothing else sits below the board (user, Dec 20: "remove the whole bottom thing", "the cursor always
 // stays, and it gives us control").
@@ -40,12 +40,18 @@ export function usePlayer<T>(store: BoardStore, read: (s: PlayerState) => T): T 
   return useSyncExternalStore(player.subscribe, () => read(player.getState()), () => read(player.getState()));
 }
 
+export interface Spot { x: number; y: number }
+/** The tip of his pen on the screen, while he draws. */
+export interface PenTip { get: () => Spot | null; set: (at: Spot | null) => void; subscribe: (f: () => void) => () => void }
+
 interface Props {
   store: BoardStore;
   voice: BoardVoice;
   talk: Talk;
   /** Where each thing on the board is on the screen now. */
   rects: Record<string, DOMRect>;
+  /** He goes along with the line he draws. */
+  pen: PenTip;
   /** The student starts typing: he stops talking. */
   onTyping: () => void;
   /** They typed something and put it away without sending it. */
@@ -57,7 +63,7 @@ interface Props {
 // COPY: the link after a widget was saved to their library.
 const OPEN_SAVED = "Open it";
 
-export function BoardGuide({ store, voice, talk, rects, onTyping, onDropped, note }: Props) {
+export function BoardGuide({ store, voice, talk, rects, pen, onTyping, onDropped, note }: Props) {
   const doing = usePlayer(store, (s) => s.doing);
   const line = usePlayer(store, (s) => s.line);
   const asked = useBoard(store, (s) => s.asked);
@@ -85,7 +91,9 @@ export function BoardGuide({ store, voice, talk, rects, onTyping, onDropped, not
   const rect = (about && rects[about]) || (stay && rects[stay]) || Object.values(rects)[0];
   // His body is on the left of his tip, so he never covers the words he points at.
   const tip = tipOf("left");
-  const at = rect
+  const nib = useSyncExternalStore(pen.subscribe, pen.get, pen.get);
+  const drawing = open ? null : nib; // what they opened under him stays where it is
+  const at = drawing ? { left: drawing.x - SIZE * tip.x, top: drawing.y - SIZE * tip.y } : rect
     ? { left: Math.max(EDGE, rect.left - SIZE * tip.x - 4), top: Math.max(EDGE, rect.top + Math.min(rect.height / 2, 24) - SIZE * tip.y) }
     : START;
 
@@ -139,7 +147,7 @@ export function BoardGuide({ store, voice, talk, rects, onTyping, onDropped, not
 
   return (
     <>
-      <div className="pointer-events-none fixed z-[70] transition-[left,top] duration-500 ease-out" style={{ left: at.left, top: at.top }}>
+      <div data-drawing={drawing ? "" : undefined} className={cx("pointer-events-none fixed z-[70]", !drawing && "transition-[left,top] duration-500 ease-out")} style={{ left: at.left, top: at.top }}>
         <button ref={him} type="button" data-board-guide aria-expanded={open} aria-label={PLACEHOLDER} title={PLACEHOLDER}
           onMouseDown={(e) => e.preventDefault()} onClick={() => (open ? close() : setOpen(true))}
           className="pointer-events-auto relative block cursor-pointer rounded-full">

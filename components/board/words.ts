@@ -29,10 +29,12 @@ export const words = {
   /** The student's own pen on the board. */
   pen: "Draw",
   penHint: "Draw on the board. He sees what you circle, underline or point at.",
+  /** Their pen has drawn as much as one board takes. */
+  penFull: "This board is full of your lines. Rub some out to draw more.",
   rubOut: "Rub out",
   undo: "Undo",
   penDone: "Stop drawing",
-  /** What a screen reader calls a drawing of his, and one of the student's. */
+  /** A drawing of his, and one of the student's: what a screen reader calls it, and its name where it has no words on it. */
   drawing: "Drawing",
   yourDrawing: "Your drawing",
   /** What a screen reader calls each thing on the board. */

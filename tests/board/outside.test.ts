@@ -4,7 +4,9 @@ import { describe, expect, it } from "vitest";
 import { makeRoom, overlaps, resizeRect, type Placed } from "@/lib/board/place";
 import { sizeOf, stepSize, TYPE_SCALE } from "@/lib/board/sizes";
 import { TEXT_SIZES } from "@/lib/board/types";
-import { canonical, kindOf, savedOf, titleOf } from "@/lib/widgets/saved";
+import { layoutSketch } from "@/lib/board/sketch";
+import type { Sketch } from "@/lib/board/types";
+import { canonical, kindOf, savedOf, sketchOf, titleOf } from "@/lib/widgets/saved";
 
 const at = (id: string, col: number, row: number, w: number, h: number): Placed => ({ id, rect: { col, row, w, h } });
 
@@ -67,6 +69,15 @@ describe("what the library keeps of a thing", () => {
     expect(savedOf({ type: "write", id: "f1", place, kind: "formula", text: "E = mc^2", size: "xl" })).toEqual({ type: "write", kind: "formula", text: "E = mc^2", size: "xl" });
     const widget = { kind: "quiz" as const, title: "Q", data: {} };
     expect(savedOf({ type: "widget", id: "q1", place: { ...place, h: 8 }, widget })).toEqual({ type: "widget", widget });
+  });
+  it("is every stroke of a drawing, which can be drawn again as it was", () => {
+    const sketch: Sketch = { type: "sketch", kind: "sketch", id: "s1", place: { ...place, w: 7 }, units: [12, 7], size: "l", marks: [{ by: "him", how: "ring", part: "ball", words: null, to: null }], strokes: [{ id: "ball", draw: "circle", at: [4, 3], r: 1, label: "a **ball**", n: 0 }] };
+    const saved = savedOf(sketch);
+    expect(saved).toEqual({ type: "sketch", kind: "sketch", units: [12, 7], w: 7, size: "l", strokes: sketch.strokes });
+    expect(kindOf(saved)).toBe("sketch");
+    expect(titleOf(saved)).toBe("a ball");
+    if (saved.type !== "sketch") throw new Error("not a drawing");
+    expect(layoutSketch(sketchOf(saved)).lines).toEqual(layoutSketch(sketch).lines);
   });
   it("is written the same way every time, m the same as no size", () => {
     expect(JSON.stringify(canonical({ size: "m", text: "a", kind: "note", type: "write" } as never))).toBe(JSON.stringify({ type: "write", kind: "note", text: "a" }));

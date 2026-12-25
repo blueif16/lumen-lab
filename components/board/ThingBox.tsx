@@ -135,8 +135,6 @@ export const ThingBox = memo(function ThingBox(props: Props) {
   const flag = (b: boolean) => (b ? "" : undefined);
   // A widget that isn't working yet has nothing to save or open.
   const working = item.type !== "widget" || widgetState === "ready";
-  // Drawings can't be kept in the library yet.
-  const keepable = working && item.type !== "sketch";
   const smaller = stepSize(size, -1), bigger = stepSize(size, 1);
 
   return (
@@ -178,11 +176,9 @@ export const ThingBox = memo(function ThingBox(props: Props) {
               {working && (
                 <>
                   <span className="bd-tools-gap" aria-hidden />
-                  {keepable && (
-                    <button type="button" aria-label={words.save} title={words.save} onClick={() => on.save(id)}>
-                      <ToolIcon name="save" />
-                    </button>
-                  )}
+                  <button type="button" aria-label={words.save} title={words.save} onClick={() => on.save(id)}>
+                    <ToolIcon name="save" />
+                  </button>
                   <button type="button" aria-label={words.alone} title={words.alone} onClick={() => on.focus(id)}>
                     <ToolIcon name="alone" />
                   </button>

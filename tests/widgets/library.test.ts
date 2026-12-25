@@ -160,6 +160,37 @@ describe("saving what he wrote", () => {
   });
 });
 
+describe("saving a drawing", () => {
+  const his = {
+    type: "sketch", kind: "sketch", units: [12, 7], w: 7,
+    strokes: [
+      { id: "ground", draw: "line", points: [[1, 6], [11, 6]], n: 0 }, { id: "ball", draw: "circle", rests: "ground.30%", r: 1, label: "ball", n: 0 },
+      { id: "push", draw: "arrow", points: ["ball.right", "ball.right+3"], label: "$F_1$", color: "coral", n: 1, rubbed: 2 },
+      { id: "pull", draw: "arrow", points: ["ball.left", "ball.left+3"], label: "$F_2$", n: 2 }, { id: "pen1", draw: "pen", path: [[1, 1], [2, 2]], seen: "a ring around s1.ball", n: 3 },
+    ],
+  };
+  // Bob's, so that what Ann has saved stays what the list below says.
+  it("keeps every stroke, the student's own too, names it by its words, and opens it again", async () => {
+    const { status, body } = await save(bob, { thing: his });
+    expect(status).toBe(200);
+    const one = await (await r.one.GET(bob.req(), params(body.id))).json();
+    expect(one).toMatchObject({ kind: "sketch", title: "ball, F₂", thing: his });
+    expect((await (await r.library.GET(bob.req())).json()).widgets[0]).toMatchObject({ id: body.id, kind: "sketch" });
+    expect((await r.one.DELETE(new Request("http://x", { method: "DELETE", headers: bob.req().headers }), params(body.id))).status).toBe(204);
+  });
+  it("keeps one they drew themselves, which has no words to be named by", async () => {
+    const { body } = await save(bob, { thing: { type: "sketch", kind: "pen", units: [200, 120], w: 2, strokes: [{ id: "pen1", draw: "pen", path: [[10, 10], [60, 60]], seen: "a line" }] } });
+    expect(await (await r.one.GET(bob.req(), params(body.id))).json()).toMatchObject({ kind: "sketch", title: "", thing: { kind: "pen" } });
+    await r.one.DELETE(new Request("http://x", { method: "DELETE", headers: bob.req().headers }), params(body.id));
+  });
+  it("refuses one with nothing to see, or that isn't drawn the way drawings are", async () => {
+    const all = his.strokes.map((s) => ({ ...s, rubbed: 4 }));
+    expect((await save(bob, { thing: { ...his, strokes: all } })).status).toBe(400);
+    expect((await save(bob, { thing: { ...his, strokes: [] } })).status).toBe(400);
+    expect((await save(bob, { thing: { ...his, strokes: [{ id: "x", draw: "photo" }] } })).status).toBe(400);
+  });
+});
+
 describe("reading", () => {
   it("lists only the asker's own, newest first, text and widgets alike", async () => {
     const annList = (await (await r.library.GET(ann.req())).json()).widgets;

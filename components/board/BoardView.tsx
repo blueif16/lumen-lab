@@ -22,12 +22,12 @@ import {
   useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore,
   type KeyboardEvent, type PointerEvent, type ReactNode, type Ref,
 } from "react";
-import { cellsAround, headFor, joinRects, lookOf, seenAs, thin, type Near } from "@/lib/board/ink";
+import { cellsAround, headFor, joinRects, lookOf, penLines, seenAs, thin, type Near } from "@/lib/board/ink";
 import { boardRows, bottom, makeRoom, placeWidth, rectPx, resizeRect, resolvePlace, rowsFor, settle, snap, stack, type Placed, type Shown, type Stack } from "@/lib/board/place";
 import { sizeOf, stepSize } from "@/lib/board/sizes";
 import { boxOf, layoutSketch, SKETCH_PAD, splitPart, type Box, type Pt } from "@/lib/board/sketch";
 import {
-  BOARD_COLUMNS, COLUMN_PX, ROW_PX,
+  BOARD_COLUMNS, COLUMN_PX, MOST_PEN_LINES, ROW_PX,
   type AnyThing, type Board, type BoardEvent, type BoardLayout, type BoardThing, type Rect, type TextSize, type WidgetEvent, type WidgetSpec,
 } from "@/lib/board/types";
 import type { StyleTokens } from "@/lib/types";
@@ -145,11 +145,7 @@ type Tall = ReadonlyMap<string, number>;
 /** A thing whose height is its own: text as tall as its words, a drawing as tall as its width makes it. */
 const ownHeight = (t: BoardThing) => t.item.type !== "widget";
 /** Every line of the student's pen on the board, in the order they were drawn. */
-const inkIn = (things: readonly BoardThing[]) =>
-  things.flatMap((t) => [
-    ...(t.item.marks ?? []).flatMap((m) => (m.by === "student" ? [{ thing: t.id, stroke: m.id }] : [])),
-    ...(t.item.type === "sketch" ? t.item.strokes.flatMap((s) => (s.draw === "pen" && !s.rubbed ? [{ thing: t.id, stroke: s.id }] : [])) : []),
-  ]).sort((a, b) => numberIn(a.stroke) - numberIn(b.stroke));
+const inkIn = (things: readonly BoardThing[]) => penLines(things).sort((a, b) => numberIn(a.stroke) - numberIn(b.stroke));
 const numberIn = (id: string) => Number(/\d+$/.exec(id)?.[0] ?? 0);
 const thingOf = (target: EventTarget | null) => (target instanceof Element ? target.closest<HTMLElement>("[data-thing]") : null);
 const ARROWS: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
@@ -414,6 +410,7 @@ export function BoardView(props: BoardViewProps) {
     /** They drew a line: on the thing it is mostly on, else on the board, together with what they drew right beside it. */
     const drew = (raw: Pt[]) => {
       const path = thin(raw), pens = inkIn(L.things), last = L.lastLine;
+      if (pens.length >= MOST_PEN_LINES) return; // the bar says why
       const placed = L.shown.flatMap((t) => { const rect = seenAt(t); return rect ? [{ t, rect }] : []; });
       // The head of the arrow they have just drawn the line of, or a line of its own.
       const arrow = last && pens.some((p) => p.stroke === last.id) ? headFor(path, last) : null;
@@ -829,7 +826,7 @@ export function BoardView(props: BoardViewProps) {
   const ghost = drag && rectPx(drag.target);
   const focused = shown.find((t) => t.id === (focus ?? alone));
   const talked = speaking ? splitPart(speaking) : null, pointed = pointing ? splitPart(pointing) : null;
-  const mine = pen ? inkIn(things) : [];
+  const mine = pen ? inkIn(things) : [], isFull = mine.length >= MOST_PEN_LINES;
 
   return (
     <WidgetChannel value={widgets}>
@@ -842,7 +839,7 @@ export function BoardView(props: BoardViewProps) {
           <h2 className="bd-title">{board.title}</h2>
           {pen && (
             <>
-              <p className="bd-pen-hint">{words.penHint}</p>
+              <p className="bd-pen-hint" data-full={isFull ? "" : undefined} role={isFull ? "status" : undefined}>{isFull ? words.penFull : words.penHint}</p>
               <div className="bd-pen-tools" role="toolbar" aria-label={words.pen}>
                 <button type="button" disabled={!mine.length} onClick={() => { const last = mine.at(-1); if (last) api.rubbed(last.thing, last.stroke); }}>{words.undo}</button>
                 <button type="button" aria-pressed={pen === "rub"} disabled={!mine.length && pen !== "rub"} onClick={() => setPen(pen === "rub" ? "draw" : "rub")}>{words.rubOut}</button>

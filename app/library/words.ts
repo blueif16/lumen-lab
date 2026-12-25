@@ -9,7 +9,7 @@ export const WORDS = {
   back: "Back to what you saved",
   savedOn: (date: string) => `Saved ${date}`,
   kind: {
-    heading: "Heading", text: "Text", formula: "Formula", note: "Note", lab: "Lab", quiz: "Quiz", flashcards: "Cards", image: "Picture",
+    heading: "Heading", text: "Text", formula: "Formula", note: "Note", sketch: "Drawing", lab: "Lab", quiz: "Quiz", flashcards: "Cards", image: "Picture",
     steps: "Steps", graph: "Graph", timeline: "Timeline", concepts: "Concept map",
   } satisfies Record<ThingKind, string>,
 } as const;

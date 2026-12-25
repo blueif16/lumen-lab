@@ -1,15 +1,15 @@
 // A person's library of things saved from boards (docs/design/widgets.md, "Decided": every thing on the board can be saved,
-// text and formulas as well as widgets): saving one, listing theirs, and opening one alone in the look of the course it came
+// text, formulas and drawings as well as widgets): saving one, listing theirs, and opening one alone in the look of the course it came
 // from. Server only: the routes and the pages use it. The shape is in ./saved.ts.
 import { and, desc, eq } from "drizzle-orm";
 import { customAlphabet } from "nanoid";
-import type { WidgetSpec } from "../board/types";
 import { canSee, type OwnerId } from "../account/owner";
+import { layoutSketch } from "../board/sketch";
 import { boards, db, first, library, sessions } from "../db";
 import { getPack } from "../ingest/pack";
 import { DEFAULT_TOKENS, type StyleTokens } from "../types";
 import { checkWidget } from "./index";
-import { canonical, kindOf, savedThingSchema, titleOf, type SavedThing, type ThingKind } from "./saved";
+import { canonical, kindOf, savedThingSchema, sketchOf, titleOf, type SavedThing, type ThingKind } from "./saved";
 
 /** One saved thing in a list: enough to show its name, its kind and where it came from. */
 export interface SavedItem {
@@ -40,19 +40,10 @@ const newLibraryId = () => `w_${make()}`;
 
 /* ---------- the table ---------- */
 
-// The table (lib/db, the lead's) was made for widgets alone: its `kind` is typed "widget" and its JSON column `widget` a
-// widget's spec. It keeps every thing now: `kind` is the thing's type ("widget" or "write") and the JSON column holds the
-// SavedThing. Rows saved before that hold a bare spec. Only these two functions touch those columns, so the casts stay here.
 type Row = typeof library.$inferSelect;
 
-function columnsOf(thing: SavedThing): Pick<Row, "kind" | "widget"> {
-  return { kind: thing.type, widget: thing } as unknown as Pick<Row, "kind" | "widget">;
-}
-
-function thingOf(row: Row): SavedThing {
-  const json = row.widget as unknown as SavedThing | WidgetSpec;
-  return "type" in json && (json.type === "write" || json.type === "widget") ? json : { type: "widget", widget: json as WidgetSpec };
-}
+/** Rows saved when only widgets could be hold a bare spec, which has no `type`. */
+const thingOf = ({ widget: json }: Row): SavedThing => ("type" in json ? json : { type: "widget", widget: json });
 
 /* ---------- saving ---------- */
 
@@ -72,13 +63,17 @@ function check(input: { thing?: unknown; widget?: unknown }): SavedThing {
   }
   const thing = parsed.data;
   if (thing.type === "write") return canonical(thing);
+  if (thing.type === "sketch") {
+    if (!layoutSketch(sketchOf(thing)).lines.length) throw new LibraryError(400, "This can't be saved: there's nothing to see in this drawing.");
+    return canonical(thing);
+  }
   const widget = checkWidget(thing.widget);
   if (!widget.ok) throw new LibraryError(400, `This widget doesn't pass its check: ${widget.issues.join("; ")}`);
   return canonical({ type: "widget", widget: widget.spec, size: thing.size });
 }
 
 /**
- * Saves a thing for `who` and gives its id: `thing` is a SavedThing (text or a widget), or `widget` a widget's spec alone.
+ * Saves a thing for `who` and gives its id: `thing` is a SavedThing (text, a drawing or a widget), or `widget` a widget's spec alone.
  * Saving the same thing from the same place on the same board twice gives back the first one, so a second click doesn't
  * make a copy; a thing that changed since (its words, its widget or its type size) is saved anew.
  */
@@ -97,7 +92,7 @@ export async function saveThing(input: { thing?: unknown; widget?: unknown; boar
   if (earlier) return { id: earlier.id };
 
   const id = newLibraryId();
-  await db.insert(library).values({ id, ownerId: who, title: titleOf(thing), boardId, thingId, createdAt: Date.now(), ...columnsOf(thing) });
+  await db.insert(library).values({ id, ownerId: who, title: titleOf(thing), boardId, thingId, createdAt: Date.now(), kind: thing.type, widget: thing });
   return { id };
 }
 

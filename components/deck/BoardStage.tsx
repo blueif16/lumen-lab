@@ -6,7 +6,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { BoardView } from "@/components/board/BoardView";
 import { SlideFrame } from "@/components/frame/SlideFrame";
-import { BoardGuide } from "@/components/guide/BoardGuide";
+import { words } from "@/components/board/words";
+import { BoardGuide, type PenTip, type Spot } from "@/components/guide/BoardGuide";
 import { createBoardVoice, type BoardVoice } from "@/components/guide/board-voice";
 import { WidgetFrame } from "@/components/widget/WidgetFrame";
 import { createBoardStore, useBoard, type BoardStore } from "@/lib/client/board-store";
@@ -14,6 +15,7 @@ import type { Line } from "@/lib/client/board-player";
 import type { SessionStore } from "@/lib/client/session-store";
 import { createTalk, type Talk, type TalkStore } from "@/lib/client/talk";
 import { copy } from "@/lib/copy";
+import { savedOf, saveThing } from "@/lib/widgets/saved";
 import { initialLoop, type OpenBoard } from "@/lib/lesson/loop";
 import type { Board, BoardEvent, BoardLayout } from "@/lib/board/types";
 import type { StyleTokens, TreeNode } from "@/lib/types";
@@ -46,12 +48,20 @@ interface Props {
   voice: VoiceId;
 }
 
+/** Where the tip of his pen is while he draws. Only he moves with it (BoardGuide), at every frame, and the board isn't drawn again. */
+function createPen(): PenTip {
+  let at: Spot | null = null;
+  const all = new Set<() => void>();
+  return {
+    get: () => at,
+    set: (next) => { at = next; for (const f of all) f(); },
+    subscribe: (f) => { all.add(f); return () => all.delete(f); },
+  };
+}
+
 interface Live { store: BoardStore; voice: BoardVoice; talk: Talk }
 type Note = { text: string; href?: string };
 
-// COPY: after a widget on the board was saved to their library, or wasn't.
-const SAVED = "Saved to your library.";
-const NOT_SAVED = "That didn't save. Try it again.";
 const NOTE_MS = 6000;
 
 /**
@@ -92,8 +102,8 @@ export function BoardStage({ session, open, sessionId, node, tokens, speed, voic
     const check: Check = { marks: [], voice: () => [], sound: () => null, doing: () => "", things: () => [], said: () => [], fail: () => {} };
     const mark = (what: string, turn: number | null) => check.marks.push({ what, turn, at: Math.round(performance.now()) });
     const voice = createBoardVoice(speedRef.current, speakerRef.current);
-    // Saving a widget, his `save` or their button: once for each thing as it is, and again only once he has written it anew.
-    const saved = new Map<string, { spec: string; libraryId: string }>();
+    // Saving a thing, his `save` or their button: once for each as it is, and again only once it has changed.
+    const saved = new Map<string, { as: string; libraryId: string }>();
     let noteTimer: ReturnType<typeof setTimeout> | undefined;
     const tell = (next: Note) => {
       clearTimeout(noteTimer);
@@ -102,18 +112,12 @@ export function BoardStage({ session, open, sessionId, node, tokens, speed, voic
     };
     const save = async (id: string) => {
       const thing = store.getState().things.find((t) => t.id === id);
-      if (thing?.item.type !== "widget") return;
-      const spec = JSON.stringify(thing.item.widget);
-      const had = saved.get(id);
-      if (had?.spec === spec) return tell({ text: SAVED, href: `/library/${had.libraryId}` });
-      const res = await fetch("/api/library", {
-        method: "POST", headers: { "content-type": "application/json" },
-        body: JSON.stringify({ widget: thing.item.widget, boardId: open.boardId, thingId: id }),
-      }).catch(() => null);
-      const body = res?.ok ? await res.json().catch(() => null) as { id?: string } | null : null;
-      if (!body?.id) return tell({ text: NOT_SAVED });
-      saved.set(id, { spec, libraryId: body.id });
-      tell({ text: SAVED, href: `/library/${body.id}` });
+      if (!thing) return;
+      const as = JSON.stringify(savedOf(thing.item)), had = saved.get(id);
+      const libraryId = had?.as === as ? had.libraryId : await saveThing(thing.item, { boardId: open.boardId, thingId: id }).catch(() => null);
+      if (!libraryId) return tell({ text: words.notSaved });
+      saved.set(id, { as, libraryId });
+      tell({ text: words.saved, href: `/library/${libraryId}` });
     };
     const store = createBoardStore(open.boardId, { voice, onTiming: mark, onSave: (id) => void save(id) });
     const talk = boardTalk(session, store, voice);
@@ -160,6 +164,7 @@ function Board({ live, open, node, tokens, rects, onRects, note }: {
   live: Live; open: OpenBoard; node: TreeNode | null; tokens: StyleTokens; rects: Record<string, DOMRect>; onRects: (r: Record<string, DOMRect>) => void; note: Note | null;
 }) {
   const { store, voice, talk } = live;
+  const [pen] = useState(createPen);
   const loaded = useBoard(store, (s) => s.board);
   const things = useBoard(store, (s) => s.things);
   const layout = useBoard(store, (s) => s.layout);
@@ -228,12 +233,12 @@ function Board({ live, open, node, tokens, rects, onRects, note }: {
       <div className="min-h-0 flex-1">
         <BoardView board={board} things={things} layout={layout} tokens={tokens} speaking={at} pointing={at} early={early} arriving={making}
           slide={node && <SlideFrame html={node.html} source={node.kind === "trunk" ? "upload" : "generated"} tokens={tokens} title={node.title} interactive={false} />}
-          onEvent={onEvent} onRects={onRects} widgets={store.widgets}
+          onEvent={onEvent} onRects={onRects} onPen={pen.set} widgets={store.widgets}
           onReturn={() => store.close()}
           onLayout={(l: BoardLayout) => store.setLayout(l)}
           onTouch={() => store.player.hold()} />
       </div>
-      <BoardGuide store={store} voice={voice} talk={talk} rects={rects} onTyping={() => store.player.hold()} onDropped={() => store.player.goOn()} note={note} />
+      <BoardGuide store={store} voice={voice} talk={talk} rects={rects} pen={pen} onTyping={() => store.player.hold()} onDropped={() => store.player.goOn()} note={note} />
       {focused?.item.type === "widget" && (
         <div data-board-focus className="fixed inset-0 z-[80] grid place-items-center bg-ink/30 p-10" onPointerDown={(e) => { if (e.target === e.currentTarget) store.setFocus(null); }}>
           <div className="relative h-[min(80vh,760px)] w-[min(90vw,1200px)] overflow-hidden rounded-[10px] bg-card shadow-[var(--shadow-card)]">

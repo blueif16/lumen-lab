@@ -22,7 +22,8 @@ import type {
 } from "../types";
 import type { Article, MapBrief, MapPhase, Progress, Section, UnitPhase } from "../roadmap/records";
 import type { ServiceName, ServiceState } from "../service";
-import type { BoardLayout, JobProgress, JobState, Place, Rect, Thing, WidgetKind, WidgetSpec } from "../board/types";
+import type { AnyThing, BoardLayout, JobProgress, JobState, Place, Rect, WidgetKind, WidgetSpec } from "../board/types";
+import type { SavedThing } from "../widgets/saved";
 
 export const lumen = pgSchema("lumen");
 
@@ -419,7 +420,7 @@ export const boardThings = lumen.table(
     boardId: text("board_id").notNull(),
     id: text("id").notNull(),
     seq: seq(),
-    item: json("item").$type<Thing>().notNull(),
+    item: json("item").$type<AnyThing>().notNull(),
     rect: json("rect").$type<Rect | null>(),
     status: text("status").$type<"building" | "ready" | "failed">().notNull(),
     error: text("error"),
@@ -454,9 +455,11 @@ export const library = lumen.table(
     seq: seq(),
     /** The person, as lib/account names them. */
     ownerId: text("owner_id").notNull(),
-    kind: text("kind").$type<"widget">().notNull(),
+    /** What it is; its own kind (a quiz, a formula) is in it. */
+    kind: text("kind").$type<SavedThing["type"]>().notNull(),
     title: text("title").notNull(),
-    widget: json("widget").$type<WidgetSpec>().notNull(),
+    /** The whole thing. Rows from when only widgets could be saved hold a widget's spec alone. */
+    widget: json("widget").$type<SavedThing | WidgetSpec>().notNull(),
     /** Where it came from. */
     boardId: text("board_id"),
     thingId: text("thing_id"),

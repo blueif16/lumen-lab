@@ -6,7 +6,6 @@ import { useEffect, useRef } from "react";
 import type { BoardThing, TextSize, Try } from "@/lib/board/types";
 import type { StyleTokens } from "@/lib/types";
 import { savedOf } from "@/lib/widgets/saved";
-import { Drawing } from "./Drawing";
 import { ThingAlone } from "./ThingAlone";
 import { labelOf } from "./ThingBox";
 import { words } from "./words";
@@ -32,9 +31,7 @@ export function Focused({ thing, size, tokens, onClose, onTry }: Props) {
         <button type="button" className="bd-focus-close" aria-label={words.close} title={words.close} onClick={onClose}>
           <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" aria-hidden><path d="M5 5l10 10M15 5 5 15" /></svg>
         </button>
-        {item.type === "sketch"
-          ? <div className="bd-alone"><div className="bd-alone-sheet bd-sketch"><div className="bd-content"><Drawing sketch={{ ...item, size }} /></div></div></div>
-          : <ThingAlone thing={{ ...savedOf(item), size }} id={`${thing.id}-alone`} tokens={tokens} onTry={onTry} />}
+        <ThingAlone thing={{ ...savedOf(item), size }} id={`${thing.id}-alone`} tokens={tokens} onTry={onTry} />
       </div>
     </div>
   );

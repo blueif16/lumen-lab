@@ -5,7 +5,7 @@ import { LibraryError, listSaved, saveThing } from "@/lib/widgets/library";
 import { timed } from "@/lib/timing";
 
 const saveSchema = z.object({
-  /** A SavedThing (lib/widgets/saved.ts): text he wrote, or a widget. */
+  /** A SavedThing (lib/widgets/saved.ts): text he wrote, a drawing, or a widget. */
   thing: z.unknown().optional(),
   /** A widget's spec alone: the same as `thing: {type: "widget", widget}`. */
   widget: z.unknown().optional(),
@@ -26,7 +26,7 @@ const handlePOST = (req: Request) => respond(async () => {
 
 /**
  * What the asker has saved, newest first: `{widgets: SavedItem[]}`. Everything on a board is a widget with one outside
- * (docs/design/widgets.md), so text he wrote is listed here too, with its own kind (heading, text, formula, note).
+ * (docs/design/widgets.md), so text he wrote and drawings are listed here too, with their own kind (heading, text, formula, note, sketch).
  */
 const handleGET = (req: Request) => respond(async () => ({ widgets: await listSaved(await askerId(req)) }));
 

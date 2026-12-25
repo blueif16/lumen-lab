@@ -4,7 +4,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Sketch, StreamItem, WrittenItem } from "../../lib/board/types";
+import { penLines } from "../../lib/board/ink";
+import { MOST_PEN_LINES, type Sketch, type StreamItem, type WrittenItem } from "../../lib/board/types";
 import { biology } from "../orchestrator/courses";
 import { fake } from "../orchestrator/fake-model";
 import { next, reply, say, write } from "./items";
@@ -129,6 +130,18 @@ describe("the student's pen", () => {
     expect(await read({ type: "draw", id: "s1", strokes: [{ id: "pen1", draw: "line", points: [[1, 1], [2, 2]] }] })).toContain("a line of the student's");
     expect(await read({ type: "draw", id: "yours1", strokes: [push] })).toContain("isn't a sketch of yours");
   });
+
+  it("stops at the most one board takes, and goes on when something is rubbed out", async () => {
+    const drawn = (n: number) => ({ type: "drew" as const, id: n % 2 ? "s1" : "t1", rect: null, stroke: { id: `pen${n}`, path: [[n, 1], [n, 2]], seen: "a line" } });
+    await store.applyEvents(boardId, Array.from({ length: MOST_PEN_LINES }, (_, i) => drawn(i + 1)));
+    const there = async () => penLines(await store.thingsOn(boardId)).map((l) => l.stroke);
+    expect(await there()).toHaveLength(MOST_PEN_LINES);
+    await store.applyEvents(boardId, [drawn(901)]);
+    expect(await there()).not.toContain("pen901");
+    expect(await readLog(boardId)).not.toContain("pen901");
+    await store.applyEvents(boardId, [{ type: "rubbed", id: "s1", stroke: "pen1" }, drawn(902)]);
+    expect(await there()).toContain("pen902");
+  }, 30_000);
 
   it("isn't lost when they draw on what he is drawing on", async () => {
     const drawn = (n: number) => ({ type: "drew" as const, id: "s1", rect: null, stroke: { id: `pen${n}`, path: [[n, 1], [n, 2]], seen: "a line" } });

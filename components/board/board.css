@@ -227,6 +227,8 @@
 .bd-pen-tools button:disabled { color: var(--color-ink-dim); opacity: 0.55; cursor: default; }
 .bd-pen-tools button[aria-pressed="true"] { background: var(--color-you); }
 .bd-pen-hint { display: none; flex: 1; min-width: 0; font-size: 13px; line-height: 1.35; color: var(--color-ink-dim); text-wrap: pretty; }
+.bd-pen-hint[data-full] { display: block; font-weight: 600; color: var(--color-ink); }
+.bd-pane[data-pen]:has(.bd-pen-hint[data-full]) .bd-title { display: none; }
 @container pane (min-width: 1040px) {
   .bd-pane[data-pen] .bd-title { display: none; }
   .bd-pen-hint { display: block; }

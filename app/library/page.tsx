@@ -1,5 +1,5 @@
 // Their library: everything they saved from their boards, newest first, each opening alone at /library/<id>. An outside page,
-// in Construction's colourway like the others (docs/UI.md); what he wrote is shown as he wrote it, and a widget by its kind
+// in Construction's colourway like the others (docs/UI.md); what he wrote or drew is shown as it was, and a widget by its kind
 // and title (a picture by the picture itself).
 import type { Metadata } from "next";
 import Link from "next/link";
@@ -45,7 +45,7 @@ export default async function Library() {
                           // A generated picture from our own route; a web picture from its own address, as on the board.
                           // eslint-disable-next-line @next/next/no-img-element
                           <img src={picture.source === "generated" ? `/api/images/${picture.asset}` : picture.url} alt={picture.alt} referrerPolicy="no-referrer" className="absolute inset-0 h-full w-full object-cover" />
-                        ) : s.thing.type === "write" ? (
+                        ) : s.thing.type !== "widget" ? (
                           <span className="absolute inset-0 overflow-hidden bg-paper-raised px-6 py-5"><Preview thing={s.thing} /></span>
                         ) : (
                           <span className="absolute inset-0 flex flex-col justify-end bg-paper-raised px-6 py-5">

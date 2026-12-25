@@ -1,6 +1,6 @@
 "use client";
 // The thing fills the window. A widget is playable, with its own frame: its title, and what it says while it gets ready or if
-// it fails; what they answer in it counts as on the board. It is already saved and already alone, so the frame offers neither. What he wrote sits on a sheet of the board's.
+// it fails; what they answer in it counts as on the board. It is already saved and already alone, so the frame offers neither. What he wrote or drew sits on a sheet of the board's.
 import Link from "next/link";
 import { useState } from "react";
 import { ThingAlone } from "@/components/board/ThingAlone";
