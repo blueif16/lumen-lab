@@ -10,7 +10,7 @@ type Q = QuizData["questions"][number];
 interface Logic {
   judgeTyped(typed: string, q: { question: string; answer: string[]; mistakes: { answer: string; why: string }[] }): { verdict: string; why?: string; near?: string; slip?: string };
   unitOf(text: string): { factor: number; dims: string } | null;
-  standing(now: number[]): Set<number>;
+  standing(now: number[]): { right: number[]; off: number[] };
   scaleStep(range: [number, number], answer: number, within: number, given: number | null): number;
   judgePlace(at: [number, number], spots: { at: [number, number]; r: number; right: boolean; why?: string }[]): { right: boolean; near?: boolean; ways?: string[]; spot?: { why?: string } };
   truth(q: Q): string;
@@ -169,10 +169,25 @@ describe("a typed answer", () => {
 });
 
 describe("the other types", () => {
-  it("order: keeps the most cards that already stand right among themselves", () => {
-    expect([...L.standing([0, 3, 1, 2])].sort()).toEqual([0, 1, 2]);
-    expect(L.standing([0, 1, 2, 3]).size).toBe(4);
-    expect(L.standing([2, 1, 0]).size).toBe(1);
+  it("order: only a card at its own number is right, and what is merely shifted isn't one that has to move", () => {
+    expect(L.standing([0, 1, 2, 3])).toEqual({ right: [0, 1, 2, 3], off: [] });
+    // The first one lies last: the others are in order, but none at its number.
+    expect(L.standing([1, 2, 3, 4, 0])).toEqual({ right: [], off: [0] });
+    expect(L.standing([0, 3, 1, 2])).toEqual({ right: [0], off: [3] });
+    // Mix, Shape, Let it rise, Bake, Knead: rising really is third, shaping isn't second.
+    expect(L.standing([0, 3, 2, 4, 1])).toEqual({ right: [0, 2], off: [1, 3] });
+    expect(L.standing([2, 1, 0])).toEqual({ right: [1], off: [0, 2] });
+  });
+  it("order: names one that has to move whenever anything is wrong, and never one at its number", () => {
+    const orders = (list: number[]): number[][] => (list.length < 2 ? [list] : list.flatMap((x, i) => orders(list.toSpliced(i, 1)).map((rest) => [x, ...rest])));
+    for (const now of orders([0, 1, 2, 3, 4, 5])) {
+      const { right, off } = L.standing(now);
+      expect(right, now.join()).toEqual(now.filter((v, i) => v === i));
+      expect(off.length > 0, now.join()).toBe(right.length < now.length);
+      expect(off.some((v) => right.includes(v)), now.join()).toBe(false);
+      // Where only one is named, moving that one is really all it takes.
+      if (off.length === 1) expect(now.filter((v) => v !== off[0]).toSpliced(off[0], 0, off[0]), now.join()).toEqual(now.toSorted());
+    }
   });
   it("scale: about a hundred round stops, one of which counts as right", () => {
     expect(L.scaleStep([0, 100], 37, 5, null)).toBe(1);

@@ -15,7 +15,6 @@
     unsure: "Check, not sure",
     check: "Check",
     hint: "Hint",
-    noHint: "There's no hint left. Just try it.",
     show: "Show the answer",
     next: "Next question",
     review: "See how it went",
@@ -44,6 +43,8 @@
     order: {
       later: (a) => `“${a}” comes later than that.`,
       earlier: (a) => `“${a}” comes earlier than that.`,
+      onlyLater: (a) => `Only “${a}” has to move. It comes later.`,
+      onlyEarlier: (a) => `Only “${a}” has to move. It comes earlier.`,
       hint: (a) => `“${a}” comes first.`,
     },
     match: {
@@ -459,14 +460,26 @@
     return { verdict: "wrong" };
   }
 
-  /** The most cards that already stand right among themselves (their places in the right order, as they lie now). */
+  /**
+   * How the cards of an order lie: `now` has the right place of each, from 0. `right` are at their own number. `off` have to
+   * move, the first of the order first: they are neither at their number nor among the most that are in order with each other.
+   * The rest are only shifted, and come right by themselves once those have moved. With one card wrong there's always one in `off`.
+   */
   function standing(now) {
-    const best = now.map(() => 1);
-    const from = now.map(() => -1);
-    now.forEach((v, i) => { for (let j = 0; j < i; j++) if (now[j] < v && best[j] + 1 > best[i]) { best[i] = best[j] + 1; from[i] = j; } });
+    // The longest run in order that ends with each, and of equally long ones the one with the most at their own number.
+    const runs = now.map(() => null);
+    const better = (a, b) => !b || a.length > b.length || (a.length === b.length && a.home > b.home);
+    now.forEach((v, i) => {
+      const home = Number(v === i);
+      runs[i] = { length: 1, home, from: null, v };
+      for (let j = 0; j < i; j++) {
+        const longer = { length: runs[j].length + 1, home: runs[j].home + home, from: runs[j], v };
+        if (now[j] < v && better(longer, runs[i])) runs[i] = longer;
+      }
+    });
     const keep = new Set();
-    for (let i = best.indexOf(Math.max(...best)); i >= 0; i = from[i]) keep.add(now[i]);
-    return keep;
+    for (let run = runs.reduce((a, b) => (better(b, a) ? b : a)); run; run = run.from) keep.add(run.v);
+    return { right: now.filter((v, i) => v === i), off: now.filter((v, i) => v !== i && !keep.has(v)).sort((a, b) => a - b) };
   }
 
   /** A step for a scale: about a hundred stops on round numbers, fine enough to get within what counts as right. */
@@ -604,9 +617,11 @@
        has()     whether there is an answer to check (and a new one, after a try that didn't work)
        text()    that answer in words
        check()   judges it, shows on the thing itself how it went, and gives {right, nearly?, note}, and where it asks several
-                 things at once (pairs, gaps) `parts`: how each went, {n, said, right}
+                 things at once (pairs, gaps, the places of an order) `parts`: how each went, {n, said, right}
        show()    puts the right answer in place
-       help()    a hint of our own, when the writer gave none: gives a little away, and says so
+       help()    a hint of our own, when the writer gave none: what gives a little away and says so, or null when there is none
+                 (any more)
+       focus()   puts the keyboard where they answer
        parts()   what he can point at, by name
        set(v)    his `pick` and `value`, as if they had done it
      `ctx` is the page's side: make and rich for elements, changed() when the answer changed, say() to put a line on the floor,
@@ -696,6 +711,7 @@
     el.setAttribute("role", many ? "group" : "radiogroup");
     let done = false;
     let fresh = false;
+    let counted = false; // they know how many fit
 
     function draw() {
       const stop = items.find((o) => o.on && !o.how) ?? items.find((o) => !o.how);
@@ -755,19 +771,21 @@
         const got = rights.length - left;
         // Every right one is there, only a wrong one too: with that one gone the answer stands.
         if (wrong.length && !left) { finish(); for (const o of wrong) o.how = "missed"; draw(); return { right: false, ends: true, note: wrong[0].why }; }
+        counted ||= !wrong.length;
         return { right: false, note: wrong.length ? `${got ? `${WORDS.many.some(got)} ` : ""}${wrong[0].why}` : WORDS.many.missing(left) };
       },
       show() { finish(); return reason(); },
       help() {
-        if (many) return WORDS.many.hint(rights.length);
+        if (many) return counted ? null : () => { counted = true; return WORDS.many.hint(rights.length); };
         const open = items.filter((o) => !o.how && !o.right);
-        if (open.length < 2) return null;
-        open[0].how = "out";
-        open[0].on = false;
-        fresh = items.some((o) => o.on);
-        draw();
-        ctx.changed();
-        return WORDS.one.hint;
+        return open.length < 2 ? null : () => {
+          open[0].how = "out";
+          open[0].on = false;
+          fresh = items.some((o) => o.on);
+          draw();
+          ctx.changed();
+          return WORDS.one.hint;
+        };
       },
       parts: () => Object.fromEntries(items.map((o) => [`option${o.n}`, o.el])),
       set({ pick: n }) { const o = items.find((x) => x.n === Math.round(n)); if (o && !o.how && !done && !o.on) pick(o); },
@@ -789,6 +807,7 @@
     let held = null; // tapped, and waiting to be told where it goes
     let done = false;
     let fresh = false;
+    let begun = false; // they know which one comes first
     const el = ctx.make("ol", "deck", ...now.map((c) => c.el));
 
     const number = () => now.forEach((c, i) => {
@@ -863,22 +882,22 @@
     number();
     return {
       el, task: WORDS.task.order,
-      notes: [q.why, ...cards.map((c) => because(q, WORDS.order.earlier(quoted(c.text)), c.why))],
+      notes: [q.why, ...cards.map((c) => because(q, WORDS.order.onlyEarlier(quoted(c.text)), c.why))],
       has: () => fresh,
       text: () => now.map((c) => c.text).join(" → "),
       check() {
         fresh = false;
-        const keep = standing(now.map((c) => c.i));
-        if (keep.size === now.length) return { right: true, note: finish() };
-        for (const c of now) c.el.classList.add(keep.has(c.i) ? "ok" : "missed");
-        const off = now.filter((c) => !keep.has(c.i));
-        off.forEach((c) => nudge(c.el));
-        const c = off.sort((a, b) => a.i - b.i)[0];
-        const earlier = now.slice(0, now.indexOf(c)).some((x) => keep.has(x.i) && x.i > c.i);
-        return { right: false, note: because(q, WORDS.order[earlier ? "earlier" : "later"](quoted(c.text)), c.why) };
+        const { right, off } = standing(now.map((c) => c.i));
+        const parts = now.map((c, i) => ({ n: i + 1, said: c.text, right: c.i === i }));
+        if (right.length === now.length) return { right: true, parts, note: finish() };
+        for (const c of cards) { if (right.includes(c.i)) c.el.classList.add("ok"); if (off.includes(c.i)) { c.el.classList.add("missed"); nudge(c.el); } }
+        begun ||= right.includes(0);
+        const c = cards.find((x) => x.i === off[0]);
+        const [earlier, later] = off.length > 1 ? ["earlier", "later"] : ["onlyEarlier", "onlyLater"];
+        return { right: false, parts, note: because(q, WORDS.order[now.indexOf(c) > c.i ? earlier : later](quoted(c.text)), c.why) };
       },
       show: finish,
-      help() { const first = cards.find((c) => c.i === 0); moveTo(first, 0); return WORDS.order.hint(quoted(first.text)); },
+      help: () => (begun ? null : () => { begun = true; const first = cards.find((c) => c.i === 0); moveTo(first, 0); return WORDS.order.hint(quoted(first.text)); }),
       parts: () => Object.fromEntries(cards.map((c) => [`card${c.i + 1}`, c.el])),
       set() {},
       focus: () => focusOn(now[0].el),
@@ -1026,11 +1045,13 @@
         const l = left.find((x) => x.how !== "got" && x.to?.i !== x.i);
         // Never so many that the rest follows by itself.
         if (!l || left.filter((x) => x.how !== "got").length < 3) return null;
-        const r = right.find((x) => x.i === l.i);
-        link(l, r);
-        l.how = "got";
-        draw();
-        return WORDS.match.hint(quoted(l.text), quoted(r.text));
+        return () => {
+          const r = right.find((x) => x.i === l.i);
+          link(l, r);
+          l.how = "got";
+          draw();
+          return WORDS.match.hint(quoted(l.text), quoted(r.text));
+        };
       },
       parts: () => Object.fromEntries([...left.map((c) => [`left${c.i + 1}`, c.el]), ...right.map((c) => [`right${c.i + 1}`, c.el])]),
       set() {},
@@ -1080,18 +1101,19 @@
       },
       show: () => finish(q.answer[0]),
       help() {
-        if (hinted) return null;
-        hinted = true;
         const answer = plain(q.answer[0]);
         const letters = [...answer];
         const n = quantity(answer) && /\d[\d.,]*/.exec(answer)?.[0].replace(/\D/g, "");
-        if (n) return /\d\s*[/:]\s*\d/.test(answer) ? WORDS.type.hintFraction : n.length < 2 ? WORDS.type.hintDigit : WORDS.type.hintNumber(n[0]);
-        return letters.length > 1 ? WORDS.type.hint(letters[0], letters.length) : null;
+        if (hinted || (!n && letters.length < 2)) return null;
+        return () => {
+          hinted = true;
+          if (!n) return WORDS.type.hint(letters[0], letters.length);
+          return /\d\s*[/:]\s*\d/.test(answer) ? WORDS.type.hintFraction : n.length < 2 ? WORDS.type.hintDigit : WORDS.type.hintNumber(n[0]);
+        };
       },
       parts: () => ({ answer: el.firstElementChild }),
       set() {},
       focus: () => focusOn(input),
-      ready: true, // it takes the keyboard as soon as they get to it
     };
   }
 
@@ -1227,10 +1249,11 @@
       help() {
         // Takes away the bigger part of what can't be right, up to halfway to the answer.
         const [below, above] = [q.answer - reach - min, max - reach - q.answer];
-        if (Math.max(below, above) < (hi - lo) * 0.08) return null;
-        if (below > above) min += below * 0.6; else max -= above * 0.6;
-        draw();
-        return WORDS.number.hint;
+        return Math.max(below, above) < (hi - lo) * 0.08 ? null : () => {
+          if (below > above) min += below * 0.6; else max -= above * 0.6;
+          draw();
+          return WORDS.number.hint;
+        };
       },
       parts: () => ({ marker: tag, ...(done && { answer: real }) }),
       set({ value: v }) { if (typeof v === "number") put(between(v, lo, hi)); },
@@ -1399,18 +1422,21 @@
         // The last open gap is theirs: there a word goes that fits nowhere.
         if (gaps.filter((x) => !x.got).length < 2) {
           const spare = tiles.filter((x) => !x.out && !x.in && !wants.some((w) => same(w, x.text)));
-          if (spare.length < 2) return null;
-          spare[0].out = true;
-          spare[0].el.disabled = true;
-          draw();
-          return WORDS.gaps.out;
+          return spare.length < 2 ? null : () => {
+            spare[0].out = true;
+            spare[0].el.disabled = true;
+            draw();
+            return WORDS.gaps.out;
+          };
         }
-        const t = tiles.find((x) => same(x.text, g.want) && !x.in?.got && !(x.in && same(x.in.want, x.text)));
-        put(t, g);
-        g.got = true;
-        draw();
-        ctx.changed();
-        return WORDS.gaps.hint(plain(g.want));
+        return () => {
+          const t = tiles.find((x) => same(x.text, g.want) && !x.in?.got && !(x.in && same(x.in.want, x.text)));
+          put(t, g);
+          g.got = true;
+          draw();
+          ctx.changed();
+          return WORDS.gaps.hint(plain(g.want));
+        };
       },
       parts: () => Object.fromEntries([["text", sentence], ...gaps.map((g, i) => [`gap${i + 1}`, g.el])]),
       set() {},
@@ -1559,9 +1585,7 @@
           { free: right.every((p) => p[1] > 0.55), style: { left: 0, top: 0, width: "100%", height: "50%" } }, { free: right.every((p) => p[1] < 0.45), style: { left: 0, bottom: 0, width: "100%", height: "50%" } },
         ];
         const half = halves.find((h) => h.free);
-        if (!half) return null;
-        Object.assign(shade.style, half.style);
-        return WORDS.place.hint;
+        return half ? () => { Object.assign(shade.style, half.style); return WORDS.place.hint; } : null;
       },
       parts: () => ({ drawing: paper, pin }),
       set() {},
@@ -1614,7 +1638,7 @@
       el, task: WORDS.task.mistake,
       notes: [q.why, WORDS.mistake.hint, ...items.map((l) => l.why ?? because(q, WORDS.mistake.fine))],
       has: () => fresh,
-      text: () => (on ? `${on.n}: ${on.text}` : ""),
+      text: () => (on ? `(${on.n}) ${on.text}` : ""),
       check() {
         fresh = false;
         if (on.wrong) return { right: true, note: finish() };
@@ -1628,10 +1652,7 @@
       show: finish,
       help() {
         const open = items.filter((l) => !l.how && !l.wrong && l !== on);
-        if (open.length < 2) return null;
-        open[Math.floor(open.length / 2)].how = "out";
-        draw();
-        return WORDS.mistake.hint;
+        return open.length < 2 ? null : () => { open[Math.floor(open.length / 2)].how = "out"; draw(); return WORDS.mistake.hint; };
       },
       parts: () => Object.fromEntries(items.map((l) => [`line${l.n}`, l.el])),
       set({ pick: n }) { const l = items[Math.round(n) - 1]; if (l && !l.how && !done) pick(l); },
@@ -1670,6 +1691,7 @@
     far.setAttribute("role", "img");
     const zone = make("div", "zone");
     const asked = make("p", "question");
+    asked.tabIndex = -1;
     const body = make("div", "top", make("div", "page", far, asked, zone));
     sheet = { el: body, frame: host.frame, unframe: host.unframe };
     const note = make("p", "note");
@@ -1713,8 +1735,8 @@
       }
       // How sure they are is asked once, with the first answer: after a try they know how it went.
       const first = round === 1 && now.tries === 0 && now.sure === null;
-      only(hint, ...(now.tries || now.close ? [show] : []), ...(first ? [unsure, sure] : [check]));
-      hint.setAttribute("aria-disabled", String(now.hints > 1 || now.stuck === true));
+      only(...(now.helps ? [hint] : []), ...(now.tries || now.close ? [show] : []), ...(first ? [unsure, sure] : [check]));
+      hint.setAttribute("aria-disabled", String(!nextHint()));
       canCheck(view.has());
     }
 
@@ -1779,6 +1801,8 @@
       // What is still sliding in would count as too wide, and the type would shrink for it and stay small.
       for (const moving of main.getAnimations({ subtree: true })) moving.finish();
       main.classList.add("fitting"); // everything that comes later counts as there
+      ways();
+      if (phase === "ask") only(...(now.helps ? [hint] : []), ...(round === 1 ? [unsure, sure] : [show, check])); // the longest row to come
       grow(1);
       main.classList.remove("short", "tight");
       const sizeAt = (height) => { main.style.height = height; host.fit(); return host.rem(); };
@@ -1797,6 +1821,7 @@
         }
       }
       main.classList.remove("fitting");
+      ways();
       view?.sized?.();
       fitting = false;
       goesOn();
@@ -1828,6 +1853,7 @@
       view = null;
       const v = VIEWS[r.q.type](r.q, ctx);
       view = v;
+      now.helps ??= !!nextHint(); // some questions have none to give, and then there's no button for it
       asked.hidden = false;
       tex(asked, r.q.question);
       zone.className = `zone ${r.q.type}${v.fill ? " fill" : ""}`;
@@ -1840,6 +1866,8 @@
       body.scrollTop = 0;
       if (come) for (const e of [asked, zone]) e.animate([{ opacity: 0, translate: "1.2em 0" }, { opacity: 1, translate: "0 0" }], { duration: TRAVEL, easing: EASE, fill: "backwards" });
       refresh();
+      // What had the keyboard is gone, with the question before it.
+      if (sized) { if (r.done) focusOn(next); else view.focus(); }
     }
 
     function judge(isSure) {
@@ -1894,11 +1922,13 @@
       if (list.every((r) => r.done)) host.mark("done");
     }
 
+    /** What the next hint is: the writer's own first, two at most. null: there is none left, and "Hint" is off. */
+    const nextHint = () => (now.hints > 1 ? null : now.hints === 0 && now.q.hint && !now.told ? () => now.q.hint : view.help());
     function giveHint() {
-      if (phase !== "ask" || now.stuck) return;
-      const text = now.hints === 0 && now.q.hint && !now.told ? now.q.hint : view.help();
-      if (text) now.hints++; else now.stuck = true;
-      say("plain", text ?? WORDS.noHint);
+      const give = phase === "ask" ? nextHint() : null;
+      if (!give) return;
+      now.hints++;
+      say("plain", give());
       refresh();
     }
 
@@ -1907,7 +1937,7 @@
       if (!now.first && round === 1) now.first = { text: "", rich: "", right: false, sure: null, hinted: now.hints > 0, shown: true };
       now.shown = true;
       // They didn't know it. After a try that's known already, and when he shows it, it says nothing about them.
-      if (byThem && !now.tries) keep({ right: false, parts: ["match", "gaps"].includes(now.q.type) ? [{ n: now.part ?? 1, said: null, right: false }] : null }, null);
+      if (byThem && !now.tries) keep({ right: false, parts: ["match", "gaps", "order"].includes(now.q.type) ? [{ n: now.part ?? 1, said: null, right: false }] : null }, null);
       settle("plain", view.show());
     }
 
@@ -1917,10 +1947,9 @@
       const todo = [...list.slice(from + 1), ...list.slice(0, Math.max(0, from))].find((r) => !r.done);
       if (!todo) return end();
       open(todo);
-      if (view.ready) view.focus();
     }
 
-    const fresh = (r) => Object.assign(r, { done: false, right: false, sure: null, tries: 0, hints: 0, shown: false, stuck: false, close: false, told: false });
+    const fresh = (r) => Object.assign(r, { done: false, right: false, sure: null, tries: 0, hints: 0, shown: false, close: false, told: false });
     function restart() {
       for (const r of records) Object.assign(fresh(r), { first: null, fixed: false });
       round = 1;
@@ -1978,6 +2007,7 @@
       body.scrollTop = 0;
       zone.querySelectorAll(".seen").forEach((e, i) => e.animate([{ opacity: 0, translate: "0 0.5em" }, { opacity: 1, translate: "0 0" }], { duration: TRAVEL, delay: 60 * i, easing: EASE, fill: "backwards" }));
       refresh();
+      focusOn(asked); // the arrow keys read on from here
     }
 
     /* ---------- his hands ---------- */

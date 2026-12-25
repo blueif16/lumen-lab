@@ -10,6 +10,7 @@ main.quiz { display: grid; grid-template-rows: minmax(0, 1fr) auto; height: 100%
 .quiz .far { grid-row: 1; margin-bottom: 0.85em; }
 .quiz .far > i { width: 1.6em; height: 0.3em; }
 .question { grid-row: 2; max-width: 44em; font-size: 1.28em; font-weight: 600; line-height: 1.28; letter-spacing: -0.005em; text-wrap: pretty; }
+.question:focus { outline: none; } /* the review begins here for the keyboard; nothing to press */
 .zone { grid-row: 3; display: grid; grid-template-columns: minmax(0, 1fr); align-content: safe center; min-height: 0; padding-top: 1em; }
 .zone.fill { align-content: stretch; }
 
@@ -29,7 +30,10 @@ main.quiz { display: grid; grid-template-rows: minmax(0, 1fr) auto; height: 100%
 .tight { overflow-wrap: anywhere; }
 .note { max-width: 62em; line-height: 1.42; text-wrap: pretty; }
 .floor[data-tone="idle"] .note { color: var(--muted); }
-.ways { display: flex; align-items: center; justify-content: space-between; gap: 0.6em; }
+/* One row, and the type is as big as lets it stay one (fit). Where a button more would go over the edge, a second. */
+.ways { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.6em; }
+.fitting .ways { flex-wrap: nowrap; }
+.ways > .on { margin-left: auto; }
 .ways > div { display: flex; gap: 0.5em; }
 .quiz .btn { min-height: 2.55em; padding: 0.3em 1em; border-radius: 0.6em; white-space: nowrap; }
 .quiz .btn.quiet { min-height: 2.55em; padding: 0.3em 0.8em; border-color: transparent; background: none; }
