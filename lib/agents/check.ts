@@ -14,6 +14,7 @@ import { z } from "zod";
 import { callModel, type CallOptions } from "../fireworks";
 import { rewriteQuestionUser, solveUser, type AskedBlind } from "../prompts/check";
 import type { CallRole, Target } from "../types";
+import { saveCheck } from "./checks-store";
 import type { AgentContext } from "./context";
 import { writeSteps, type NewStep, type StepRules } from "./lesson";
 
@@ -153,8 +154,14 @@ export function questionGuard(call: Call, o: StepRules & { label: string; onChec
   async function settle(step: NewStep, question: Question, before: string[]): Promise<NewStep | null> {
     const cost = noCost();
     const t0 = performance.now();
-    const tell = (c: Omit<QuestionChecked, "cost" | "step">) => o.onChecked?.({ ...c, step, cost: { ...cost, ms: Math.round(performance.now() - t0) } });
     const where = `Slide ${o.label}`;
+    const tell = (c: Omit<QuestionChecked, "cost" | "step">) => {
+      const spent = { ...cost, ms: Math.round(performance.now() - t0) };
+      o.onChecked?.({ ...c, step, cost: spent });
+      // The student doesn't wait for the record. A session's calls all carry its course and its own id (affinityKey in lib/sessions.ts).
+      const [courseId, sessionId] = call.affinityKey.split(":");
+      void saveCheck({ kind: "question", courseId, sessionId: sessionId ?? null, about: `${where}: ${step.say}`, ...c, before: c.verdict === "wrong" ? asWritten(step, o.targets) : null }, spent);
+    };
     const [first] = await checkQuestions(call, [question], where, before, cost);
     if (first.verdict !== "wrong") {
       tell({ verdict: first.verdict, found: "", outcome: "kept" });

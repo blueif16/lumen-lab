@@ -77,8 +77,8 @@ describe("asking the model", () => {
     expect(asked[0].user).toMatch(/Unit 1 is already decided[\s\S]*- Magma and lava/);
   });
   it("checks the brief's fields", () => {
-    expect(checkBrief({ teachable: true, title: "", audience: "", language: "english", searches: [""] })).toHaveLength(3);
-    expect(checkBrief({ teachable: false, title: "", audience: "", language: "", searches: [] })).toEqual([]);
+    expect(checkBrief({ teachable: true, danger: false, title: "", audience: "", language: "english", searches: [""] })).toHaveLength(3);
+    expect(checkBrief({ teachable: false, danger: false, title: "", audience: "", language: "", searches: [] })).toEqual([]);
   });
 });
 

@@ -1,4 +1,5 @@
 // A question is answered without its key before a student gets it: what a disagreement says, and what becomes of the step.
+import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Target } from "../../lib/types";
 import { fake, say, tick } from "./fake-model";
@@ -6,6 +7,7 @@ import { fake, say, tick } from "./fake-model";
 vi.mock("../../lib/fireworks", () => import("./fake-model"));
 
 const { checkQuestions, disagreement, noCost, questionGuard, questionOf } = await import("../../lib/agents/check");
+const { checks, db } = await import("../../lib/db");
 type NewStep = import("../../lib/agents/lesson").NewStep;
 type Checked = import("../../lib/agents/check").QuestionChecked;
 
@@ -108,6 +110,9 @@ describe("watching a lesson's questions", () => {
     expect(await guarded(done)(bad)).toMatchObject({ say: "Which writes one token for each joint?" });
     expect(fake.of("lesson_change")[0].user).toMatch(/More than one answer can be right: "FAST" as well as "Bins"/);
     expect(done).toMatchObject([{ verdict: "wrong", outcome: "fixed", cost: { calls: 3 } }]);
+    // The record keeps the question as it was, and says whose session it was in.
+    await vi.waitFor(async () => expect(await db.select().from(checks).where(eq(checks.outcome, "fixed"))).toMatchObject([
+      { kind: "question", courseId: "c", sessionId: "s", verdict: "wrong", calls: 3, before: expect.stringContaining("FAST"), about: expect.stringContaining("Slide 2: ") }]));
   });
 
   it("leaves it out when it's still wrong, or comes back without a question", async () => {
