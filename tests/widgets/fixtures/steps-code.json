@@ -1,0 +1,27 @@
+{
+  "kind": "steps",
+  "title": "What does this loop print?",
+  "data": {
+    "problem": "Trace the program by hand. What does it print?",
+    "code": "total = 0\nfor n in [4, 1, 5]:\n    if n > 2:\n        total = total + n\nprint(total)",
+    "lines": [
+      { "line": "`total = 0`", "at": 1 },
+      { "do": "The loop starts with the first number", "line": "`total = 0, n = 4`", "at": 2 },
+      { "do": "4 is more than 2, so it is added", "line": "`total = 4, n = 4`", "at": 4, "why": "The right side is worked out first, 0 + 4, and the result goes back into total." },
+      { "do": "The next number", "line": "`total = 4, n = [[1]]`", "at": 2, "hint": "Look at the list in line 2.", "why": "n takes the numbers of the list one after another. total isn't touched here." },
+      {
+        "do": "Line 3 asks whether n is more than 2",
+        "line": "`total = 4, n = 1`",
+        "at": 3,
+        "hint": "Is 1 more than 2?",
+        "why": "1 isn't more than 2, so line 4 is skipped and total stays as it was.",
+        "wrong": [
+          { "line": "`total = 5, n = 1`", "why": "That adds the 1. Line 4 only runs when n is more than 2." },
+          { "line": "`total = 1, n = 1`", "why": "total is never set to n. Line 4 adds to it, and this time line 4 doesn't even run." }
+        ]
+      },
+      { "do": "The last number is added", "line": "`total = [[9]], n = 5`", "at": 4, "hint": "5 is more than 2, so line 4 runs: what was in total, plus 5.", "wrong": [{ "answer": "5", "why": "That puts n into total. Line 4 adds n to what was there." }, { "answer": "10", "why": "That adds the 1 as well, and the 1 was skipped." }], "why": "The list is used up, so the loop ends and line 5 prints 9." }
+    ]
+  },
+  "marks": []
+}

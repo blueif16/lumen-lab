@@ -1,0 +1,17 @@
+{
+  "kind": "steps",
+  "title": "Turning a sentence round",
+  "data": {
+    "problem": "“If it rains, the ground is wet.” Show that this says the same as “It isn't raining, or the ground is wet”, and find its opposite.",
+    "lines": [
+      { "line": "$r \\to w$" },
+      { "do": "Write if … then with not and or", "line": "$\\neg r \\lor w$", "why": "The promise only breaks when it rains and the ground stays dry. In every other case one of the two sides is true." },
+      { "do": "Put a not in front of all of it", "line": "$\\neg(\\neg r \\lor w)$", "why": "The opposite of a sentence is true exactly when the sentence is false." },
+      { "do": "Move the not inside: each part is turned round, and or becomes and", "line": "$\\neg\\neg r \\land \\neg w$", "hint": "“Not (a or b)” means neither of them.", "why": "If it's wrong that at least one is true, then both are false.", "wrong": [
+        { "line": "$\\neg\\neg r \\lor \\neg w$", "why": "The or has to turn into an and. Not one or the other means neither." },
+        { "line": "$\\neg r \\land w$", "why": "The not has to go to both parts, and here it went to none." } ] },
+      { "do": "Two nots cancel", "line": "$[[r \\land \\neg w]]$", "hint": "Not not r is r.", "why": "It rains and the ground isn't wet: that's the one case in which the sentence was wrong." }
+    ]
+  },
+  "marks": []
+}

@@ -1,0 +1,32 @@
+{
+  "kind": "steps",
+  "title": "Vom Aktiv ins Passiv",
+  "data": {
+    "problem": "Setze den Satz ins Passiv: „Die Straßenbahngesellschaft renoviert den Hauptbahnhof.“",
+    "lines": [
+      { "line": "Die Straßenbahngesellschaft renoviert den Hauptbahnhof." },
+      { "do": "Das Objekt wird zum Subjekt und steht im Nominativ", "line": "Der Hauptbahnhof …", "why": "Im Passiv geht es um das, womit etwas geschieht. Aus „den Hauptbahnhof“ (wen?) wird „der Hauptbahnhof“ (wer oder was?)." },
+      {
+        "do": "Das Verb wird zu „werden“ und Partizip",
+        "line": "Der Hauptbahnhof wird renoviert.",
+        "why": "„Werden“ steht in der Zeit des Aktivsatzes, hier im Präsens. Das Partizip kommt ans Ende.",
+        "hint": "Der Aktivsatz steht im Präsens.",
+        "wrong": [
+          { "line": "Der Hauptbahnhof wurde renoviert.", "why": "Das ist Präteritum. „Renoviert“ im Aktivsatz ist Präsens, also bleibt es auch im Passiv Präsens." },
+          { "line": "Der Hauptbahnhof hat renoviert.", "why": "Mit „hat“ wäre es Perfekt im Aktiv, und der Bahnhof würde selbst renovieren." }
+        ]
+      },
+      { "do": "Wer es tut, kommt mit „von“ dazu", "line": "Der Hauptbahnhof wird [[von der]] Straßenbahngesellschaft renoviert.", "hint": "„Von“ verlangt den Dativ. Wie heißt „die“ im Dativ?", "wrong": [{ "answer": "von die", "why": "Nach „von“ steht der Dativ, und aus „die“ wird dann „der“." }], "why": "Der Täter ist im Passiv freiwillig: Ohne ihn ist der Satz genauso richtig." }
+    ],
+    "again": {
+      "problem": "Jetzt du: „Der Bäcker verkaufte die Brötchen.“",
+      "lines": [
+        { "line": "Der Bäcker verkaufte die Brötchen." },
+        { "do": "Objekt zum Subjekt, Verb zu „werden“ und Partizip", "line": "Die Brötchen [[wurden]] verkauft.", "hint": "Der Aktivsatz steht im Präteritum, und „die Brötchen“ sind viele.", "wrong": [{ "answer": "werden", "why": "Das ist Präsens. „Verkaufte“ ist Präteritum." }, { "answer": "wurde", "why": "Die Zeit stimmt, aber „die Brötchen“ stehen in der Mehrzahl." }] },
+        { "do": "Der Täter kommt dazu", "line": "Die Brötchen wurden [[von dem|vom]] Bäcker verkauft.", "hint": "„Von“ und der Dativ von „der“." }
+      ]
+    },
+    "end": "Erst das Objekt nach vorn, dann „werden“ in der Zeit des Aktivsatzes, das Partizip ans Ende."
+  },
+  "marks": []
+}

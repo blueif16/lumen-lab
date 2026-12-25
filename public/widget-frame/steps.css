@@ -1,1 +1,165 @@
-/* The widget kind "steps": its layout only. What it shares with the others is in house.css. */
+/* The widget kind "steps": its layout. What it shares with the others is in house.css.
+   A sheet of working on the plain ground: the lines are what one looks at, so they carry the size and nothing has a card of
+   its own but what can be taken hold of (an answer to pick, the box to type in). steps.js puts the lines in their places. */
+
+main.steps { display: grid; grid-template: minmax(0, 1fr) auto / minmax(0, 1fr); gap: 0.6rem; height: 100%; max-width: 62rem; margin: 0 auto; padding: 0.95rem 1.25rem 0.85rem; }
+/* Room at the edges for the focus ring and the buttons' lower edge. */
+.steps > .body { position: relative; min-height: 0; overflow: hidden auto; margin: -0.3rem; padding: 0.3rem; overscroll-behavior: contain; }
+/* Scrolled, the lines above fade out instead of being cut in two. */
+.steps > .body.scrolled { -webkit-mask-image: linear-gradient(transparent, #000 1.6rem); mask-image: linear-gradient(transparent, #000 1.6rem); }
+.steps .problem { max-width: 46rem; margin-bottom: 1.05rem; font-size: 1.12rem; font-weight: 500; line-height: 1.4; text-wrap: pretty; }
+
+/* ---------- the lines ---------- */
+
+.sheet { position: relative; --line: 1.6rem; }
+.sheet > .marks { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.line, .step, .panel { position: absolute; top: 0; left: 0; }
+.line {
+  width: max-content;
+  font-size: var(--line);
+  line-height: 1.35;
+  border-radius: 0.3rem;
+  outline-offset: 0.25rem;
+  transition: transform var(--travel) var(--ease), opacity 0.2s;
+}
+/* Words are read at reading size; maths carries more in less, so it is larger. */
+.line.prose { font-size: max(1.12rem, calc(var(--line) * 0.72)); font-weight: 500; line-height: 1.5; text-wrap: pretty; }
+.line.prose .katex { font-size: 1.12em; }
+.line[role="button"]:not(.now) { cursor: pointer; }
+.line .katex { font-size: 1em; }
+.line .maths { white-space: nowrap; }
+.stacked .line .maths { white-space: normal; }
+.piece { position: relative; }
+.steps code { font-family: var(--font-mono); font-size: 0.94em; font-variant-ligatures: none; }
+
+.step { font-size: 0.98rem; line-height: 1.38; transition: transform var(--travel) var(--ease), opacity 0.2s; }
+.sayline { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.1rem 0.7rem; }
+.step .says { color: var(--muted); text-wrap: pretty; transition: color 0.2s; }
+.step.now .says { color: var(--ink); font-weight: 500; }
+.whybutton { padding: 0.1rem 0; border: 0; background: none; color: var(--answer-ink); font-size: 0.92rem; font-weight: 600; cursor: pointer; text-decoration: underline; text-decoration-thickness: 1.5px; text-underline-offset: 0.22em; }
+.whybutton:hover { text-decoration-thickness: 2.5px; }
+.whybutton[hidden], .reason[hidden] { display: none; }
+.reason { margin-top: 0.3rem; padding: 0.45rem 0.7rem; border-radius: var(--round); background: var(--answer-soft); font-size: 0.93rem; line-height: 1.42; text-wrap: pretty; }
+/* Lines still to come, and those after the one they went back to. */
+.line.off, .step.off { opacity: 0; visibility: hidden; transition: none; }
+.line.later, .step.later { opacity: 0.32; }
+
+.marks .went { fill: var(--answer-soft); }
+.marks .new { fill: #bfe2fd; }
+.marks .new.mine { fill: var(--you); opacity: 0.62; }
+.marks .thread { fill: none; stroke: var(--answer); stroke-width: 2.25; }
+.marks .tip { fill: var(--answer); }
+.marks .bracket, .marks .head { fill: none; stroke: #b4c3d8; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+.marks .now { stroke: var(--ink); }
+
+/* ---------- the box in a line ---------- */
+
+.gap {
+  height: 1.75em;
+  margin: 0 0.08em;
+  padding: 0 0.35em;
+  border: 2px solid var(--ink);
+  border-radius: 0.35rem;
+  background: var(--you-soft);
+  color: var(--ink);
+  font: 500 0.82em/1.2 var(--font-body);
+  text-align: center;
+  transition: background var(--quick), border-color var(--quick), width var(--quick);
+}
+.gap.maths { height: 1.9em; }
+.gap.words { font-size: 1em; }
+.gap.code { font-family: var(--font-mono); font-size: 0.95em; }
+.gap:focus { outline: 3px solid var(--you); outline-offset: 1px; }
+.gap.off { border-color: var(--miss); background: var(--miss-soft); }
+.gap.fine { border-color: var(--good-ink); background: var(--good-soft); }
+
+/* ---------- a question ---------- */
+
+.panel { transition: none; }
+.panel[hidden] { display: none; }
+.asked { margin-bottom: 0.65rem; font-size: 1.05rem; line-height: 1.4; }
+.asked { display: flex; flex-wrap: wrap; gap: 0 0.8rem; font-weight: 600; }
+.asked b { font-weight: 600; }
+.asked span:not(.piece, .maths, .maths *) { color: var(--muted); font-weight: 400; }
+.options { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.6rem 0.7rem; align-items: start; padding-bottom: 4px; }
+.options.short { grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr)); }
+.options.mid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); }
+.option {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 0.35rem;
+  min-height: 2.9rem;
+  padding: 0.5rem 0.9rem;
+  border: var(--edge);
+  border-radius: var(--round);
+  box-shadow: var(--lift);
+  background: var(--surface);
+  text-align: left;
+  font-weight: 500;
+  line-height: 1.35;
+  text-wrap: balance;
+  cursor: pointer;
+  transition: transform var(--quick) var(--ease), box-shadow var(--quick) var(--ease), background var(--quick);
+}
+.lines .words .maths { font-size: 1.28rem; }
+.short .words .maths { white-space: nowrap; }
+.option:hover { transform: translateY(-1px); box-shadow: 0 4px 0 var(--ink); }
+.option:active { transform: translateY(3px); box-shadow: 0 0 0 var(--ink); }
+.option.missed { border-color: var(--miss); box-shadow: none; background: var(--miss-soft); cursor: default; transform: none; }
+.option.missed .words { color: var(--muted); }
+.because { font-size: 0.93rem; font-weight: 400; line-height: 1.42; text-wrap: pretty; }
+.answer > .said { width: fit-content; max-width: 40rem; margin-top: 0.7rem; }
+.answer:first-child > .said, .reads:empty:first-child + .answer > .said { margin-top: 0; }
+.keys { display: flex; flex-wrap: wrap; gap: 0.35rem; }
+.key { min-width: 2.2rem; height: 2.2rem; padding: 0 0.5rem; border: 1.5px solid var(--border); border-radius: 0.4rem; background: var(--surface); font-size: 1.05rem; line-height: 1; cursor: pointer; }
+.key:hover { border-color: var(--ink); }
+.reads { margin-top: 0.5rem; color: var(--muted); font-size: 0.95rem; }
+.reads:empty { display: none; }
+.reads .maths { margin-left: 0.25rem; color: var(--ink); font-size: 1.15rem; }
+
+/* ---------- a program traced by hand ---------- */
+
+.traced { display: grid; grid-template-columns: minmax(0, auto) minmax(0, 1fr); gap: 2rem; align-items: start; }
+.program { position: sticky; top: 0; padding: 0.55rem 0; border-radius: var(--round); background: var(--surface); box-shadow: inset 0 0 0 1.5px var(--border); font-size: 0.95rem; line-height: 1.7; overflow: auto; }
+/* The program stays in view while the working beside it scrolls, below where the top fades. */
+.scrolled .program { top: 1.5rem; }
+.codeline { position: relative; display: flex; gap: 0.85rem; padding: 0 1.1rem 0 0.75rem; }
+.codeline code { white-space: pre; font-size: 1em; }
+.codeline .number { flex: none; width: 1.1rem; color: var(--muted); font-size: 0.8em; text-align: right; user-select: none; }
+.strip { position: absolute; top: 0; left: 0; right: 0; height: 0; background: var(--answer-soft); border-left: 3px solid var(--answer); opacity: 0; transition: transform var(--travel) var(--ease), opacity 0.2s; }
+.strip.on { opacity: 1; }
+.listing { margin: 0 0 0.9rem; padding: 0.5rem 0.75rem; border-radius: var(--round); background: var(--surface); box-shadow: inset 0 0 0 1.5px var(--border); font: 0.86rem/1.55 var(--font-mono); overflow: auto; }
+@container frame (max-width: 38rem) { .traced { grid-template-columns: minmax(0, 1fr); gap: 0.9rem; } .program, .scrolled .program { position: relative; top: 0; } .program { max-height: 9.5rem; font-size: 0.88rem; line-height: 1.55; } }
+body { container: frame / inline-size; }
+
+/* ---------- the finished page ---------- */
+
+.ended .body > .problem { font-size: 1.25rem; font-weight: 600; }
+.end { max-width: 46rem; margin-bottom: 1.3rem; }
+.pages { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.8rem 3rem; }
+.pages.two { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.pages article + article { padding-top: 1.6rem; border-top: 1.5px solid var(--border); }
+.pages.two article + article { padding: 0 0 0 3rem; border: 0; border-left: 1.5px solid var(--border); }
+.pages.two { gap: 3rem; }
+.pages .problem { margin-bottom: 0.8rem; font-size: 1rem; }
+.whole .step { font-size: 0.92rem; }
+.whole .step .says { color: var(--ink); }
+.whole .step.yours .says { padding: 0 0.3rem; margin-left: -0.3rem; border-radius: 0.28rem; background: #ffe08a; }
+.slip { position: relative; margin-top: 0.25rem; padding-left: 0.9rem; color: var(--muted); font-size: 0.88rem; line-height: 1.42; text-wrap: pretty; }
+.slip::before { content: ""; position: absolute; top: 0.45em; left: 0; width: 0.5rem; height: 0.5rem; border-radius: 50%; background: var(--miss); }
+
+/* ---------- the row below ---------- */
+
+.steps footer { gap: 0.6rem; min-height: 2.9rem; padding-bottom: 3px; }
+.steps footer .space { flex: 1; }
+.steps footer [hidden] { display: none; }
+.steps .far { flex: 0 1 auto; overflow: hidden; min-width: 0; gap: 0.9rem; }
+.far > .group { display: flex; flex: 0 1 auto; gap: 0.3rem; width: auto; min-width: 0; height: auto; background: none; }
+.far .group > span { flex: 0 1 1.5rem; width: 1.5rem; min-width: 0.4rem; height: 0.3rem; border-radius: 1rem; background: var(--border); transition: background var(--travel); }
+.far .group > .now { background: var(--ink); }
+.far .group > .done { background: var(--good); }
+.far .group > .missed { background: var(--miss); }
+.steps footer .btn { flex: none; }
+@container frame (min-width: 58rem) { .steps .body > .problem { font-size: 1.22rem; } .step { font-size: 1.06rem; } }
+@container frame (max-width: 30rem) { main.steps { padding: 0.75rem 0.9rem 0.6rem; } .steps footer { gap: 0.45rem; } .steps footer .btn { padding: 0 0.75rem; } }

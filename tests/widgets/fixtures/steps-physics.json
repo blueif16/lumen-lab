@@ -1,0 +1,25 @@
+{
+  "kind": "steps",
+  "title": "How far a braking car still rolls",
+  "data": {
+    "problem": "A car drives at 20 m/s and brakes at 5 m/s². How far does it go before it stands still?",
+    "lines": [
+      { "do": "Start from what links speed, braking and distance", "line": "$v^2 = 2as$" },
+      { "do": "Divide by 2a, so that s is on its own", "line": "$s = \\frac{v^2}{2a}$", "why": "s is multiplied by 2a, and dividing undoes that. The formula is turned round before any number goes in, so it works for every car.", "hint": "What is s multiplied by?" },
+      { "do": "Put in the speed and the braking", "line": "$s = \\frac{20^2}{2 \\cdot 5}$", "hint": "v stands at the top and is squared. a stands at the bottom.", "why": "Each letter gives way to its number, and the shape of the formula stays.", "wrong": [
+        { "line": "$s = \\frac{20}{2 \\cdot 5}$", "why": "The square got lost. The speed counts twice over, which is why fast cars need so much more room." },
+        { "line": "$s = \\frac{5^2}{2 \\cdot 20}$", "why": "The two numbers have swapped places. 20 is the speed v, 5 is the braking a." } ] },
+      { "do": "Work it out", "line": "$s = [[40]]\\,\\text{m}$", "hint": "400 divided by 10.", "wrong": [{ "answer": "4", "why": "20 squared is 400, not 40." }, { "answer": "1000", "why": "That multiplies by 5. The whole of 2 · 5 stands under the line." }], "why": "Metres squared per second squared, divided by metres per second squared, leaves metres." }
+    ],
+    "again": {
+      "problem": "The same car at 30 m/s. How far does it go now?",
+      "lines": [
+        { "line": "$v^2 = 2as$" },
+        { "do": "Get s on its own", "line": "$s = [[\\frac{v^2}{2a}]]$", "hint": "Divide both sides by everything that multiplies s.", "wrong": [{ "answer": "v^2 - 2a", "why": "2a multiplies s, so it takes a division to undo it." }] },
+        { "do": "Put in 30 and 5, and work it out", "line": "$s = [[90]]\\,\\text{m}$", "hint": "30 squared is 900.", "wrong": [{ "answer": "60", "why": "Half as fast again, so half as far again? The speed is squared, so it's more than that." }] }
+      ]
+    },
+    "end": "Half as fast again takes more than twice the road: 90 m instead of 40 m, because the speed is squared."
+  },
+  "marks": []
+}

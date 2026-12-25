@@ -1,0 +1,40 @@
+{
+  "kind": "steps",
+  "title": "What one ticket costs",
+  "data": {
+    "problem": "Three friends each buy a cinema ticket and a 2 € drink. Together they pay 27 €. What does one ticket cost?",
+    "lines": [
+      { "line": "$3(t + 2) = 27$" },
+      { "do": "Multiply out the bracket", "line": "$3t + 6 = 27$", "why": "Three tickets and three drinks: the 3 counts both things in the bracket, so the drinks come to 6 €." },
+      {
+        "do": "Take 6 from both sides",
+        "line": "$3t = 27 - 6$",
+        "why": "The $+\\,6$ on the left goes when 6 is taken away. The right side has to lose the same 6, or the two sides stop being equal.",
+        "hint": "Which number stands between you and the 3t?",
+        "wrong": [
+          { "do": "Divide both sides by 3", "why": "You can, but the 6 has to be divided too, and it's easy to forget. Get the 6 out of the way first." },
+          { "do": "Add 6 to both sides", "why": "That makes $3t + 12$ on the left. To undo $+\\,6$, 6 has to come off." }
+        ]
+      },
+      { "do": "Work out the right side", "line": "$3t = [[21]]$", "why": "What's left is the price of the three tickets alone.", "hint": "What is 27 take away 6?", "wrong": [{ "answer": "33", "why": "That adds the 6. The drinks come off the 27." }] },
+      { "do": "Divide both sides by 3", "line": "$t = [[7]]$", "why": "Three tickets cost 21 €, so one costs a third of that.", "hint": "3t means 3 times t. What undoes times 3?", "wrong": [{ "answer": "18", "why": "That takes 3 away. The 3 multiplies the t, so it takes a division to undo it." }] }
+    ],
+    "again": {
+      "problem": "Four friends each buy a pizza and a 3 € juice. Together they pay 48 €. What does one pizza cost?",
+      "lines": [
+        { "line": "$4(p + 3) = 48$" },
+        {
+          "do": "Multiply out the bracket",
+          "line": "$[[4p + 12]] = 48$",
+          "exact": true,
+          "hint": "The 4 counts the pizza and the juice: 4 times p, and 4 times 3.",
+          "wrong": [{ "answer": "4p + 3", "why": "The 4 went to the pizza only. Four friends buy four juices as well." }]
+        },
+        { "do": "Take 12 from both sides", "line": "$4p = [[36]]$", "hint": "48 take away 12.", "why": "The four juices are off the bill now." },
+        { "do": "Divide both sides by 4", "line": "$[[p = 9]]$", "hint": "Write what p is, on its own.", "why": "Four pizzas cost 36 €, so one costs 9 €." }
+      ]
+    },
+    "end": "Whatever was done to the unknown, undo it on both sides. What was done last comes off first."
+  },
+  "marks": []
+}
