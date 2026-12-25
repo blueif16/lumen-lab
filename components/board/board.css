@@ -213,21 +213,24 @@
 .bd-pen .bd-grip, .bd-pen .bd-corner, .bd-pen[data-selected] .bd-tools { pointer-events: auto; }
 .bd-pen:not(:hover, :focus-within, [data-selected]) :is(.bd-grip, .bd-corner) { pointer-events: none; }
 
-.bd-pen-layer { position: absolute; inset: calc(-40px) calc(-64px) calc(-72px); z-index: 20; cursor: crosshair; touch-action: none; }
+.bd-pen-layer { position: absolute; inset: calc(-40px) calc(-1 * var(--pad)) calc(-72px); z-index: 20; cursor: crosshair; touch-action: none; }
 .bd-pen-layer[data-board-pen="rub"] { cursor: cell; }
-.bd-pen-layer > .bd-marks { left: 64px; top: 40px; }
+.bd-pen-layer > .bd-marks { left: var(--pad); top: 40px; }
 .bd-draw-button { display: flex; flex: none; align-items: center; gap: 7px; height: 36px; padding: 0 12px; border-radius: 10px; background: var(--color-card); box-shadow: 0 0 0 1px var(--color-line); font-size: 13.5px; font-weight: 600; cursor: pointer; transition: background-color 0.15s, box-shadow 0.15s; }
 .bd-draw-button:hover { box-shadow: 0 0 0 1.5px var(--color-ink); }
-.bd-draw-button[aria-pressed="true"] { background: var(--color-you); box-shadow: 0 0 0 1.5px var(--color-ink); }
-.bd-pen-bar { position: absolute; left: 50%; top: 68px; z-index: 12; display: flex; align-items: center; gap: 4px; max-width: calc(100% - 24px); height: 44px; padding: 0 6px 0 16px; translate: -50% 0; white-space: nowrap;
-  border-radius: 10px; background: var(--color-card); box-shadow: var(--shadow-card); font-size: 14px; }
-.bd-pen-bar p { overflow: hidden; margin-right: 8px; text-overflow: ellipsis; color: var(--color-ink-dim); }
-.bd-pen-bar button { flex: none; height: 32px; padding: 0 12px; border-radius: 8px; font-weight: 600; cursor: pointer; }
-.bd-pen-bar button:hover:not(:disabled) { background: var(--color-soft); }
-.bd-pen-bar button:disabled { opacity: 0.4; cursor: default; }
-.bd-pen-bar button[aria-pressed="true"] { background: var(--color-you); }
-.bd-pen-bar .bd-pen-done { background: var(--color-ink); color: var(--color-card); }
-.bd-pen-bar .bd-pen-done:hover { background: var(--color-ink); opacity: 0.88; }
+.bd-draw-button[data-on] { background: var(--color-you); box-shadow: 0 0 0 1.5px var(--color-ink); }
+/* The pen's own tools stand in the bar, left of the button that took it up, so that button doesn't move and nothing lies over
+   the board that they might want to draw on. What the pen is for takes the title's place, where there is room to read it. */
+.bd-pen-tools { display: flex; flex: none; gap: 2px; padding: 3px; border-radius: 10px; background: var(--color-card); box-shadow: 0 0 0 1px var(--color-line); }
+.bd-pen-tools button { height: 30px; padding: 0 11px; border-radius: 7px; font-size: 13.5px; font-weight: 600; white-space: nowrap; cursor: pointer; transition: background-color 0.15s; }
+.bd-pen-tools button:hover:not(:disabled) { background: var(--color-soft); }
+.bd-pen-tools button:disabled { color: var(--color-ink-dim); opacity: 0.55; cursor: default; }
+.bd-pen-tools button[aria-pressed="true"] { background: var(--color-you); }
+.bd-pen-hint { display: none; flex: 1; min-width: 0; font-size: 13px; line-height: 1.35; color: var(--color-ink-dim); text-wrap: pretty; }
+@container pane (min-width: 1040px) {
+  .bd-pane[data-pen] .bd-title { display: none; }
+  .bd-pen-hint { display: block; }
+}
 
 /* ---------- a narrow board ---------- */
 /* The words of the buttons go first, then the paper; what they do is still in their names. */
@@ -239,13 +242,16 @@
   .bd-bar { gap: 8px; padding: 0 16px; }
   .bd-return span { display: none; }
   .bd-return { padding: 0 10px; }
-  .bd-pen-bar { padding-left: 6px; }
-  .bd-pen-bar p { display: none; }
 }
 @container pane (max-width: 520px) {
   .bd-papers { display: none; }
   .bd-draw-button span { display: none; }
   .bd-draw-button { padding: 0 10px; }
+  .bd-pane[data-pen] .bd-title { visibility: hidden; }
 }
+/* So narrow that the things are shown one below another (BoardView, `stack`): they have no place of their own to be moved to,
+   and the paper goes nearly to the edges. */
+.bd-pane[data-narrow] .bd-scroll { padding: 0 10px; }
+.bd-pane[data-narrow] :is(.bd-grip, .bd-corner) { display: none; }
 
 @keyframes bd-stroke { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }

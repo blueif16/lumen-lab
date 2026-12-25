@@ -3,9 +3,9 @@
 // of it, on some words or on one term of a formula, and the lines of the student's pen. They are measured from what is on the
 // page, so they stay on their words when the text wraps anew. Arrows go from thing to thing: Arrows.tsx.
 import { useLayoutEffect, useState, type RefObject } from "react";
-import { byHand, layoutSketch, pathOf, type Box, type Pt } from "@/lib/board/sketch";
+import { along, byHand, layoutSketch, lengthOf, pathOf, type Box, type Pt } from "@/lib/board/sketch";
 import type { AnyThing, ThingMark } from "@/lib/board/types";
-import { around, inkOf, termIn, wordsIn } from "./measure";
+import { around, inkOf, movedWith, termIn, wordsIn } from "./measure";
 
 type His = Extract<ThingMark, { by: "him" }>;
 export const markKey = (m: ThingMark) => (m.by === "him" ? `${m.how} ${m.part ?? ""} ${m.words ?? ""} ${m.to ?? ""}` : m.id);
@@ -35,16 +35,27 @@ export function strokeBox(item: Extract<AnyThing, { type: "sketch" }>, content: 
   return { x: sheet.offsetLeft + (b.x - layout.box.x) * k, y: sheet.offsetTop + (b.y - layout.box.y) * k, w: b.w * k, h: b.h * k };
 }
 
-/** Where the words of a sketch are. */
-export function labelBoxes(item: Extract<AnyThing, { type: "sketch" }>, content: HTMLElement): Box[] {
+/** Where the words of a sketch are, and the stroke they belong to. */
+export function labelBoxes(item: Extract<AnyThing, { type: "sketch" }>, content: HTMLElement): { stroke: string; text: string; box: Box }[] {
   const layout = layoutSketch(item), sheet = content.querySelector<HTMLElement>(".bd-draw-sheet");
   if (!sheet) return [];
   const k = sheet.offsetWidth / layout.fit;
-  return layout.lines.flatMap((l) => l.labels.map(({ box: b }) => ({ x: sheet.offsetLeft + (b.x - layout.box.x) * k, y: sheet.offsetTop + (b.y - layout.box.y) * k, w: b.w * k, h: b.h * k })));
+  return layout.lines.flatMap((l) => l.labels.map(({ text, box: b }) => ({ stroke: l.id, text, box: { x: sheet.offsetLeft + (b.x - layout.box.x) * k, y: sheet.offsetTop + (b.y - layout.box.y) * k, w: b.w * k, h: b.h * k } })));
 }
 
-/** How far outside its words a ring runs. */
-const roomRound = (b: Box) => ({ x: Math.min(16, 7 + b.h * 0.12), y: Math.min(12, 5 + b.h * 0.08) });
+/** The lines of a sketch as points, about one every 12 pixels, but for the stroke named. */
+export function pointsOf(item: Extract<AnyThing, { type: "sketch" }>, content: HTMLElement, except: string | null): Pt[] {
+  const layout = layoutSketch(item), sheet = content.querySelector<HTMLElement>(".bd-draw-sheet");
+  if (!sheet) return [];
+  const k = sheet.offsetWidth / layout.fit;
+  return layout.lines.filter((l) => l.id !== except && l.kind !== "hatch").flatMap((l) => l.runs.flatMap((run) => {
+    const n = Math.max(1, Math.round(lengthOf(run) / 12));
+    return Array.from({ length: n + 1 }, (_, i) => along(run, i / n).at);
+  })).map(([x, y]) => [sheet.offsetLeft + (x - layout.box.x) * k, sheet.offsetTop + (y - layout.box.y) * k]);
+}
+
+/** How far outside its words a ring runs: a long one is flat and stays close to them, a round one needs more room at its corners. */
+const roomRound = (b: Box) => ({ x: Math.min(12, 6 + b.h * 0.06), y: Math.min(12, 5 + b.h * 0.08) });
 /** A box with the ring that is round it, if there is one: an arrow starts and ends at the ring, not inside it. */
 export function withRing(b: Box, item: AnyThing, m: { part: string | null; words: string | null }): Box {
   if (!item.marks?.some((x) => x.by === "him" && x.how === "ring" && x.part === m.part && x.words === m.words)) return b;
@@ -91,7 +102,8 @@ export function Marks({ item, content, pace }: Props) {
     const el = content.current;
     if (!el || !marks.length) return;
     const measure = () => {
-      const lines = Object.fromEntries(marks.flatMap((m, i) => (m.by === "him" && m.how !== "arrow" ? [[markKey(m), linesFor(m.how, markedBoxes(item, el, m, i), markKey(m), item.type === "write" && item.kind === "formula")]] : [])));
+      const lines = Object.fromEntries(marks.flatMap((m, i) => (m.by === "student" ? [[m.id, [{ d: pathOf(movedWith(m.path as Pt[], m.on, item, el)), width: 4 }]]]
+        : m.how !== "arrow" ? [[markKey(m), linesFor(m.how, markedBoxes(item, el, m, i), markKey(m), item.type === "write" && item.kind === "formula")]] : [])));
       const sig = JSON.stringify(lines);
       setDrawn((was) => (was.sig === sig ? was : { sig, lines }));
     };
@@ -108,7 +120,7 @@ export function Marks({ item, content, pace }: Props) {
     <svg className="bd-marks" aria-hidden>
       {marks.map((m) => {
         if (m.by === "student") {
-          const d = pathOf(m.path as Pt[]);
+          const d = drawn.lines[m.id]?.[0]?.d ?? "";
           return (
             <g key={m.id} data-stroke={m.id} data-color="you">
               <path className="bd-edge" d={d} /><path className="bd-line" d={d} strokeWidth={4} /><path className="bd-hit" d={d} data-ink={m.id} />

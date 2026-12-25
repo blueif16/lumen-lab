@@ -1,6 +1,7 @@
 // Where things are inside a thing on the board: its words, the terms of a formula, the strokes of a sketch. Everything is in the
 // board's own pixels, from the corner of the element asked about, however the board is scaled on the screen.
-import type { Box } from "@/lib/board/sketch";
+import type { Box, Pt } from "@/lib/board/sketch";
+import type { AnyThing, PenAnchor } from "@/lib/board/types";
 import { linesOf } from "./writeIn";
 
 const scaleOf = (el: HTMLElement) => (el.offsetWidth ? el.getBoundingClientRect().width / el.offsetWidth : 1) || 1;
@@ -40,8 +41,11 @@ function piecesOf(el: HTMLElement): Piece[] {
   return out;
 }
 
-/** Where some words of a text are, one box a line. They are found as they read: spaces, bold and the $ of maths don't count. */
-export function wordsIn(el: HTMLElement, words: string): Box[] {
+/** Where some words of a text are, one box a line. */
+export const wordsIn = (el: HTMLElement, words: string): Box[] => everyPlaceOf(el, words)[0] ?? [];
+
+/** Every place some words stand at in a text. They are found as they read: spaces, bold and the $ of maths don't count. */
+function everyPlaceOf(el: HTMLElement, words: string): Box[][] {
   const bare = (s: string) => s.replace(/\*\*|\$/g, "").toLowerCase();
   const want = bare(words).replace(/\s+/g, "");
   const pieces = piecesOf(el), at: { piece: number; offset: number }[] = [];
@@ -55,24 +59,25 @@ export function wordsIn(el: HTMLElement, words: string): Box[] {
   });
   if (!want) return [];
   // A word is meant as a word: "rate" isn't in "separate" while it stands alone further on.
-  let from = -1;
+  const found: number[] = [], whole: number[] = [];
   for (let i = all.indexOf(want); i >= 0; i = all.indexOf(want, i + 1)) {
     const a = at[i], z = at[i + want.length - 1];
     const before = pieces[a.piece].text[a.offset - 1] ?? "", after = pieces[z.piece].text[z.offset + 1] ?? "";
-    if (from < 0) from = i;
-    if (!/[\p{L}\p{N}]/u.test(before) && !/[\p{L}\p{N}]/u.test(after)) { from = i; break; }
+    found.push(i);
+    if (!/[\p{L}\p{N}]/u.test(before) && !/[\p{L}\p{N}]/u.test(after)) whole.push(i);
   }
-  if (from < 0) return [];
-  const a = at[from], z = at[from + want.length - 1], rects: DOMRect[] = [];
-  for (let i = a.piece; i <= z.piece; i++) {
-    const { node } = pieces[i];
-    if (node instanceof HTMLElement) { rects.push(...boxesOfMaths(node)); continue; }
-    const range = document.createRange();
-    range.setStart(node, i === a.piece ? a.offset : 0);
-    range.setEnd(node, i === z.piece ? z.offset + 1 : node.data.length);
-    rects.push(...range.getClientRects());
-  }
-  return toBoxes(el, rects);
+  return (whole.length ? whole : found).map((from) => {
+    const a = at[from], z = at[from + want.length - 1], rects: DOMRect[] = [];
+    for (let i = a.piece; i <= z.piece; i++) {
+      const { node } = pieces[i];
+      if (node instanceof HTMLElement) { rects.push(...boxesOfMaths(node)); continue; }
+      const range = document.createRange();
+      range.setStart(node, i === a.piece ? a.offset : 0);
+      range.setEnd(node, i === z.piece ? z.offset + 1 : node.data.length);
+      rects.push(...range.getClientRects());
+    }
+    return toBoxes(el, rects);
+  });
 }
 
 /** The rects of what a piece of maths shows. Its own box is as tall as its line, and its MathML twin isn't seen. */
@@ -95,8 +100,36 @@ export function termIn(el: HTMLElement, index: number): Box[] {
 /** A glyph's box is as tall as its font's line; the ink in it is about the middle two thirds. */
 const tightened = (b: Box): Box => ({ x: b.x, y: b.y + b.h * 0.1, w: b.w, h: b.h * 0.8 });
 
+/** All that is written or shown in a thing, as one box. */
+const wholeOf = (item: AnyThing, el: HTMLElement): Box | null => (item.type === "widget" ? { x: 0, y: 0, w: el.offsetWidth, h: el.offsetHeight } : around(inkOf(el)));
+
+/** What a line of the student's is on, when these are the places it could mean words at: the words if there are some, else all of
+ *  the thing. It stays on that when the text is laid out anew, at another width or size. */
+export function anchorAt(item: AnyThing, el: HTMLElement, looks: readonly Box[]): PenAnchor | undefined {
+  const whole = wholeOf(item, el);
+  if (!whole) return undefined;
+  const as = (b: Box) => [b.x, b.y, b.w, b.h].map((n) => Math.round(n * 10) / 10);
+  // A formula is never wrapped, so all of it does; what stands in it isn't words.
+  if (item.type === "write" && item.kind !== "formula") for (const look of looks) {
+    const w = wordsAt(el, look, Infinity);
+    if (!w || w.text.length > 200) continue;
+    const places = everyPlaceOf(el, w.text).map((p) => around(p)), off = (b: Box | null) => (b ? Math.hypot(b.x - w.box.x, b.y - w.box.y) : Infinity);
+    const nth = places.reduce((best, p, i) => (off(p) < off(places[best]) ? i : best), 0), at = places[nth];
+    if (at) return { words: w.text, nth, box: as(at) };
+  }
+  return { words: null, nth: 0, box: as(whole) };
+}
+
+/** A line of the student's where what it was drawn on is now. */
+export function movedWith(path: readonly Pt[], on: PenAnchor | undefined, item: AnyThing, el: HTMLElement): Pt[] {
+  const now = on && (on.words ? around(everyPlaceOf(el, on.words)[on.nth] ?? []) ?? wholeOf(item, el) : wholeOf(item, el));
+  if (!on || !now) return [...path];
+  const [x, y, w, h] = on.box, by = (a: number, b: number) => Math.min(3, Math.max(0.35, a > 1 && b > 1 ? b / a : 1)), kx = by(w, now.w), ky = by(h, now.h);
+  return path.map(([px, py]) => [now.x + (px - x) * kx, now.y + (py - y) * ky]);
+}
+
 /** The words that lie in a box, as they read, and where they are. Of a formula, its glyphs. */
-export function wordsAt(el: HTMLElement, box: Box): { text: string; box: Box } | null {
+export function wordsAt(el: HTMLElement, box: Box, most = 80): { text: string; box: Box } | null {
   const o = el.getBoundingClientRect(), k = scaleOf(el);
   const hits: { text: string; box: Box }[] = [];
   const look = (text: string, r: DOMRect) => {
@@ -130,5 +163,5 @@ export function wordsAt(el: HTMLElement, box: Box): { text: string; box: Box } |
     const apart = last && (h.box.x - last.box.x - last.box.w > last.box.h * 0.12 || h.box.y > last.box.y + last.box.h * 0.7);
     text += (apart && !display ? " " : "") + h.text;
   });
-  return { text: text.length > 80 ? `${text.slice(0, 77)}...` : text, box: around(hits.map((h) => h.box))! };
+  return { text: text.length > most ? `${text.slice(0, most - 3)}...` : text, box: around(hits.map((h) => h.box))! };
 }

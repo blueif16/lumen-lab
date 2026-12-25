@@ -2,7 +2,8 @@
 // dev server:  pnpm tsx tests/board/drive-pen.ts http://localhost:3111 /some/folder
 // Checks: their lines are seen for what they are (a ring round a word, a line under a stroke, a drawing of their own), undo,
 // rubbing out and Escape work, one stroke of a drawing can be picked, a drawing moves and grows as a whole with the keyboard,
-// it opens alone, a finger draws like a mouse, and nothing in the bar is cut off on a narrow board.
+// it opens alone, a finger draws like a mouse and two scroll, an arrow may come in two strokes, nothing in the bar is cut off
+// on a narrow board, and what is drawn on a phone is on the same words on a wide screen.
 import { strict as assert } from "node:assert";
 import { mkdirSync } from "node:fs";
 import { chromium, type Page } from "playwright";
@@ -18,7 +19,7 @@ const things = (page: Page) => page.evaluate(() => window.__board!.things as Boa
 const drewLast = async (page: Page) => { const e = (await events(page)).filter((x) => x.type === "drew").at(-1); assert.ok(e?.type === "drew"); return e; };
 
 async function put(page: Page, n: number) {
-  await page.goto(`${base}/dev/board?case=draw`);
+  await page.goto(`${base}/dev/board?case=draw`, { timeout: 90000 });
   await page.waitForFunction(() => !!window.__board?.put, null, { timeout: 60000 });
   await page.evaluate((list) => window.__board!.put!(list), BOARDS[n].items as never);
   await page.waitForTimeout(1200);
@@ -117,16 +118,44 @@ async function main() {
     for (const width of [1200, 700, 420]) {
       await page.setViewportSize({ width: Math.round(side + width), height: 900 });
       await page.waitForTimeout(500);
-      if (await page.locator(".bd-pen-bar").count() === 0) await pen.click();
+      if (await page.locator(".bd-pen-tools").count() === 0) await pen.click();
       await page.waitForTimeout(200);
       const pane = await at(page, ".bd-pane");
-      for (const css of [".bd-bar > *", ".bd-pen-bar", ".bd-pen-bar > button"]) for (const b of await page.locator(css).all()) {
+      for (const css of [".bd-bar > *", ".bd-pen-tools > button"]) for (const b of await page.locator(css).all()) {
         const r = await b.boundingBox();
         if (r && r.width) assert.ok(r.x >= pane.x - 1 && r.x + r.width <= pane.x + pane.width + 1, `${css} is cut off at ${width}: ${JSON.stringify(r)} in ${JSON.stringify(pane)}`);
       }
       await page.locator(".bd-pane").screenshot({ path: `${out}/5-bar-${width}.png` });
     }
-    ok("the bar and the pen's own bar fit at 1200, 700 and 420 pixels");
+    ok("the bar with the pen's tools in it fits at 1200, 700 and 420 pixels");
+
+    // On a phone the things stand one below another, big enough to read, and what they draw stays on what it was drawn on.
+    await page.locator(".bd-scroll").evaluate((el) => el.scrollTo(0, 0));
+    const word = page.locator('[data-thing="t1"] strong');
+    await line(page, round(await at(page, '[data-thing="t1"] strong'), 6));
+    assert.match((await drewLast(page)).stroke.seen, /friction/);
+    const size = await word.evaluate((el: HTMLElement) => parseFloat(getComputedStyle(el).fontSize) * (el.getBoundingClientRect().width / el.offsetWidth));
+    assert.ok(size >= 14, `text is ${size}px at 420`);
+    const rects = JSON.stringify((await things(page)).map((x) => [x.id, x.rect]));
+    await page.screenshot({ path: `${out}/6-phone.png` });
+    await page.setViewportSize({ width: 1560, height: 1000 });
+    await page.waitForTimeout(800);
+    const lines = page.locator('[data-thing="t1"] .bd-marks [data-color="you"] .bd-line'), mark = (await lines.first().boundingBox())!, now = await at(page, '[data-thing="t1"] strong');
+    assert.ok(Math.abs(mark.x + mark.width / 2 - now.x - now.width / 2) < 8 && Math.abs(mark.y + mark.height / 2 - now.y - now.height / 2) < 8, JSON.stringify([mark, now]));
+    assert.equal(JSON.stringify((await things(page)).map((x) => [x.id, x.rect])), rects);
+    ok(`at 420 pixels the text is ${size.toFixed(1)} px, and a ring drawn there is round its word on a wide board too`);
+
+    // An arrow in two goes, as people draw one.
+    await page.locator('[data-thing="s1"]').evaluate((el) => el.scrollIntoView({ block: "center" }));
+    await page.waitForTimeout(200);
+    const s = await at(page, '[data-thing="s1"] [data-label="up"]'), tip = await at(page, '[data-thing="s1"] [data-label="weight"]');
+    const a: [number, number] = [s.x + s.width / 2, s.y + s.height + 6], z: [number, number] = [tip.x + tip.width / 2, tip.y - 6];
+    await line(page, [a, z]);
+    const shaft = await drewLast(page), back = Math.atan2(a[1] - z[1], a[0] - z[0]), barb = (r: number): [number, number] => [z[0] + 18 * Math.cos(back + r), z[1] + 18 * Math.sin(back + r)];
+    await line(page, [barb(0.6), z, barb(-0.6)]);
+    e = await drewLast(page);
+    assert.ok(e.stroke.seen.startsWith(`the head of ${shaft.stroke.id}, which makes it an arrow from`), `${shaft.stroke.seen} / ${e.stroke.seen}`);
+    ok(`an arrow in two strokes: "${shaft.stroke.seen}", then "${e.stroke.seen}"`);
     await context.close();
 
     // A finger draws like a mouse: the board doesn't scroll away under it.
@@ -143,6 +172,17 @@ async function main() {
     e = await drewLast(tab);
     assert.match(e.stroke.seen, /s1\.n/);
     ok(`a finger draws too: ${e.id}, "${e.stroke.seen}"`);
+    // Two fingers scroll the board, and leave no line.
+    const drew = (await events(tab)).filter((x) => x.type === "drew").length, pane = await at(tab, ".bd-scroll"), finger = (y: number) => [0, 1].map((id) => ({ id, x: pane.x + 200 + id * 80, y }));
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: finger(pane.y + 500).slice(0, 1) });
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: finger(pane.y + 500) });
+    for (let y = 490; y > 380; y -= 10) await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: finger(pane.y + y) });
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await tab.waitForTimeout(200);
+    const top = await tab.locator(".bd-scroll").evaluate((el) => el.scrollTop);
+    assert.ok(top > 60, `scrolled ${top}px`);
+    assert.equal((await events(tab)).filter((x) => x.type === "drew").length, drew);
+    ok(`two fingers scroll it (${Math.round(top)} px) and draw nothing`);
     assert.deepEqual(problems, []);
   } finally {
     await browser.close();

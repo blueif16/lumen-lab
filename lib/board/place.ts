@@ -112,6 +112,48 @@ export function makeRoom(fixed: Placed, others: readonly Placed[]): Placed[] {
   return moved;
 }
 
+/* ---------- a narrow screen ---------- */
+
+export interface Shown extends Placed { kind: "write" | "sketch" | "pen" | "widget" }
+export interface Stack {
+  /** Where each thing is shown. */
+  rects: Map<string, Rect>;
+  /** Where on the board something belongs that was put on an empty part of the stack. */
+  onBoard: (shown: Rect) => Rect;
+}
+/**
+ * The same board for a narrow screen, such as a phone: its things one below another in reading order, `columns` wide in all, so
+ * that what is written stays big enough to read. Only how they are shown; their rects on the board stay as they are, and he
+ * reads those. `rowsOf`: how tall a thing is in the width it gets here. A drawing of the student's own stays as far below what
+ * is above it as they drew it, and in its columns.
+ */
+export function stack(things: readonly Shown[], columns: number, rowsOf: (id: string, w: number) => number): Stack {
+  const rects = new Map<string, Rect>();
+  // Below each thing: the last row shown so far, and the last row the same things cover on the board.
+  const lows = [{ shown: 0, board: 0 }];
+  let shown = 0, board = 0;
+  for (const { id, rect, kind } of readingOrder(things)) {
+    const low = lows[lows.length - 1], w = kind === "write" || kind === "widget" ? columns : Math.min(columns, rect.w), h = rowsOf(id, w);
+    if (kind === "pen") {
+      const at = { col: Math.min(rect.col, columns - w + 1), row: low.shown + Math.max(rect.row - low.board, rects.size ? 2 : 1), w, h };
+      rects.set(id, at);
+      shown = Math.max(shown, bottom(at));
+      board = Math.max(board, bottom(rect));
+      continue;
+    }
+    // Things that stood side by side get a row between them; a gap he left stays, but never more than one row.
+    const gap = !rects.size ? 0 : rect.row <= board ? 1 : Math.min(1, rect.row - board - 1);
+    rects.set(id, { col: 1, row: shown + gap + 1, w, h });
+    shown += gap + h;
+    board = Math.max(board, bottom(rect));
+    lows.push({ shown, board });
+  }
+  return {
+    rects,
+    onBoard: (r) => { const low = lows.findLast((l) => l.shown < r.row) ?? lows[0]; return { ...r, row: low.board + r.row - low.shown }; },
+  };
+}
+
 /** The most rows a thing can be tall, as the companion may give it (placeSchema's h). */
 export const MAX_THING_ROWS = 40;
 

@@ -62,6 +62,34 @@ export const CARDS: WidgetSpec = {
   },
 };
 
+/** The steps on the curve L = w squared, from where they put the start. */
+const STEPS_LAB: WidgetSpec = {
+  kind: "lab", title: "Steps down a curve",
+  data: {
+    view: { x: [-3, 3], y: [0, 9], aspect: 1.7 },
+    controls: [
+      { type: "slider", id: "start", label: "Start", min: -2.9, max: 2.9, step: 0.1, value: 2.5 },
+      { type: "slider", id: "rate", label: "Learning rate", min: 0.05, max: 0.95, step: 0.05, value: 0.2 },
+    ],
+    readouts: [{ id: "first", label: "First step", digits: 2 }, { id: "last", label: "Eighth step", digits: 2 }],
+    script: `const loss = (w) => w * w, slope = (w) => 2 * w;
+grip('start', (w) => [w, loss(w)]);
+draw((v) => {
+  axes({ x: 'w', y: 'L' });
+  plot(loss);
+  let w = v.start;
+  for (let i = 0; i < 8; i++) {
+    const next = w - v.rate * slope(w);
+    line(w, loss(w), next, loss(next), { color: 'accent' });
+    point(next, loss(next), { color: 'accent' });
+    if (i === 0) show('first', Math.abs(next - w));
+    if (i === 7) show('last', Math.abs(next - w));
+    w = next;
+  }
+});`,
+  },
+};
+
 export const TURNS: Turn[] = [
   {
     source: "open",
@@ -79,7 +107,7 @@ export const TURNS: Turn[] = [
       { type: "say", text: "Here's a curve you can try it on. I'm setting it up now.", at: "t1" },
       {
         type: "widget", id: "lab1", place: { where: "below", of: "t1", w: 8, h: 9 }, late: 3500,
-        widget: { kind: "lab", title: "Steps down a curve", data: { curve: "x^2", start: 2.5, rate: 0.3, steps: 8 } },
+        widget: STEPS_LAB,
       },
       { type: "say", text: "Drag the starting point up the slope, and watch the steps get shorter as they reach the bottom.", at: "lab1" },
     ],

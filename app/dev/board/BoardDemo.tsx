@@ -355,7 +355,7 @@ export function BoardDemo({ pace: initialPace, autoplay, scene }: { pace: number
           </p>
         )}
         {(drawing ?? cursor) && open && (
-          <svg aria-hidden viewBox="0 0 20 20" width="26" height="26" className={`pointer-events-none fixed z-30 ${drawing ? "transition-[left,top] duration-75 ease-linear" : "transition-[left,top] duration-500 ease-out"}`}
+          <svg aria-hidden viewBox="0 0 20 20" width="26" height="26" className={`pointer-events-none fixed z-30 ${drawing ? "" : "transition-[left,top] duration-500 ease-out"}`}
             style={drawing ? { left: drawing.x - 4, top: drawing.y - 3 } : { left: cursor!.x - 22, top: cursor!.y - 4 }}>
             <path d="M4 3l4.6 13 2-5.4L16 8.6z" fill="var(--color-companion)" stroke="var(--color-ink)" strokeWidth="1.4" strokeLinejoin="round" />
           </svg>

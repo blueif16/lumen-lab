@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { boardRows, overlaps, placeWidth, readingOrder, rectPx, resolvePlace, rowsFor, settle, snap, type Placed } from "@/lib/board/place";
+import { boardRows, overlaps, placeWidth, readingOrder, rectPx, resolvePlace, rowsFor, settle, snap, stack, type Placed, type Shown } from "@/lib/board/place";
 import { COLUMN_PX, placeSchema, type Place, type Rect } from "@/lib/board/types";
 
 const place = (p: Partial<Place> & Pick<Place, "where">): Place => ({ of: null, col: null, row: null, w: 12, h: null, ...p });
@@ -179,5 +179,28 @@ describe("helpers", () => {
     expect(boardRows(placed)).toBe(5);
     expect(boardRows([])).toBe(0);
     expect(readingOrder(placed).map((p) => p.id)).toEqual(["a", "b", "c"]);
+  });
+});
+
+describe("on a narrow screen", () => {
+  const at = (id: string, kind: Shown["kind"], col: number, row: number, w: number, h: number): Shown => ({ id, kind, rect: { col, row, w, h } });
+  const board = [at("s1", "sketch", 7, 3, 5, 10), at("h1", "write", 1, 1, 12, 2), at("t1", "write", 1, 3, 6, 2), at("t2", "write", 1, 8, 6, 2), at("lab", "widget", 1, 13, 12, 8)];
+  const shown = stack(board, 6, (id) => ({ h1: 3, t1: 4, t2: 1, s1: 9, lab: 14 })[id] ?? 2);
+
+  it("shows everything one below another in reading order, as wide as it can be", () => {
+    expect([...shown.rects]).toEqual([
+      ["h1", { col: 1, row: 1, w: 6, h: 3 }], ["t1", { col: 1, row: 4, w: 6, h: 4 }], ["s1", { col: 1, row: 9, w: 5, h: 9 }],
+      ["t2", { col: 1, row: 19, w: 6, h: 1 }], ["lab", { col: 1, row: 20, w: 6, h: 14 }],
+    ]);
+  });
+  it("keeps a drawing of theirs where they drew it, whatever the width", () => {
+    // Drawn two rows below the last thing shown: below everything on the board too, and shown there again.
+    const drawn = { col: 3, row: 36, w: 2, h: 3 }, rect = shown.onBoard(drawn);
+    expect(rect).toEqual({ col: 3, row: 23, w: 2, h: 3 });
+    const second = { col: 1, row: 37, w: 2, h: 2 };
+    const again = stack([...board, { id: "yours1", kind: "pen", rect }, { id: "yours2", kind: "pen", rect: shown.onBoard(second) }], 6, (id) => ({ h1: 3, t1: 4, t2: 1, s1: 9, lab: 14, yours1: 3 })[id] ?? 2);
+    expect(again.rects.get("yours1")).toEqual(drawn);
+    expect(again.rects.get("yours2")).toEqual(second);
+    expect(stack([], 6, () => 1).onBoard(drawn)).toEqual(drawn);
   });
 });

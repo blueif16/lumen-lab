@@ -22,12 +22,12 @@ import {
   useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore,
   type KeyboardEvent, type PointerEvent, type ReactNode, type Ref,
 } from "react";
-import { cellsAround, joinRects, lookOf, seenAs, thin, type Near } from "@/lib/board/ink";
-import { boardRows, bottom, makeRoom, rectPx, resizeRect, resolvePlace, rowsFor, settle, snap, type Placed } from "@/lib/board/place";
+import { cellsAround, headFor, joinRects, lookOf, seenAs, thin, type Near } from "@/lib/board/ink";
+import { boardRows, bottom, makeRoom, placeWidth, rectPx, resizeRect, resolvePlace, rowsFor, settle, snap, stack, type Placed, type Shown, type Stack } from "@/lib/board/place";
 import { sizeOf, stepSize } from "@/lib/board/sizes";
 import { boxOf, layoutSketch, SKETCH_PAD, splitPart, type Box, type Pt } from "@/lib/board/sketch";
 import {
-  BOARD_COLUMNS, BOARD_WIDTH_PX, COLUMN_PX, ROW_PX,
+  BOARD_COLUMNS, COLUMN_PX, ROW_PX,
   type AnyThing, type Board, type BoardEvent, type BoardLayout, type BoardThing, type Rect, type TextSize, type WidgetEvent, type WidgetSpec,
 } from "@/lib/board/types";
 import type { StyleTokens } from "@/lib/types";
@@ -37,8 +37,8 @@ import { Arrows } from "./Arrows";
 import "./board.css";
 import { Focused } from "./Focused";
 import { BoardIcon } from "./icons";
-import { strokeBox } from "./Marks";
-import { around, inkOf, wordsAt } from "./measure";
+import { labelBoxes, strokeBox } from "./Marks";
+import { anchorAt, around, inkOf, wordsAt } from "./measure";
 import { PenLayer } from "./PenLayer";
 import { ThingBox, type ThingHandlers } from "./ThingBox";
 import type { WidgetState } from "./WidgetSlot";
@@ -133,7 +133,15 @@ const placedOf = (things: readonly BoardThing[], own: OwnMap, except?: string): 
     return rect ? [{ id: t.id, rect }] : [];
   });
 /** Fitted to the pane, and never above 1: on a wide screen the sheet stays its own size, in the middle. */
-const scaleFor = (width: number) => Math.min(1, Math.max(0.05, (width - 2 * GUTTER) / (BOARD_WIDTH_PX + 2 * PAD.x)));
+const scaleFor = (width: number, columns = BOARD_COLUMNS, padX = PAD.x, gutter = GUTTER) => Math.min(1, Math.max(0.05, (width - 2 * gutter) / (columns * COLUMN_PX + 2 * padX)));
+/** Below this scale all twelve columns side by side are too small to read, as on a phone: the things are shown one below
+ *  another instead (`stack`), on fewer columns, with less paper round them. */
+const NARROW = { scale: 0.42, columns: [6, 8], columnPx: 58, padX: 30, gutter: 10 };
+const columnsFor = (width: number) => (scaleFor(width) >= NARROW.scale ? BOARD_COLUMNS
+  : Math.min(NARROW.columns[1], Math.max(NARROW.columns[0], Math.floor((width - 2 * NARROW.gutter) / NARROW.columnPx))));
+const kindOf = (item: AnyThing): Shown["kind"] => (item.type === "sketch" && item.kind === "pen" ? "pen" : item.type);
+/** How tall each thing was at the width it is shown in, on a narrow board. */
+type Tall = ReadonlyMap<string, number>;
 /** A thing whose height is its own: text as tall as its words, a drawing as tall as its width makes it. */
 const ownHeight = (t: BoardThing) => t.item.type !== "widget";
 /** Every line of the student's pen on the board, in the order they were drawn. */
@@ -173,9 +181,11 @@ export function BoardView(props: BoardViewProps) {
   const { board, things, layout, slide, speaking = null, pointing = null, tokens, arriving, focus = null, early, widgets = null, ref } = props;
   const scroller = useRef<HTMLDivElement>(null);
   const sheet = useRef<HTMLDivElement>(null);
-  const [scale, setScale] = useState(0);
-  const [viewHeight, setViewHeight] = useState(0);
+  const [pane, setPane] = useState({ width: 0, height: 0 });
+  const columns = columnsFor(pane.width), narrow = columns < BOARD_COLUMNS, padX = narrow ? NARROW.padX : PAD.x;
+  const scale = pane.width ? (narrow ? scaleFor(pane.width, columns, padX, NARROW.gutter) : scaleFor(pane.width)) : 0, viewHeight = pane.height;
   const [own, setOwn] = useState<OwnMap>(() => new Map());
+  const [tall, setTall] = useState<Tall>(() => new Map());
   const [sizes, setSizes] = useState<SizeMap>(() => new Map());
   const [drag, setDrag] = useState<Drag | null>(null);
   const [selected, setSelected] = useState<{ id: string; part: string | null } | null>(null);
@@ -203,18 +213,35 @@ export function BoardView(props: BoardViewProps) {
     return () => clearTimeout(t);
   }, [leaving]);
 
+  // On a narrow board: where each thing is shown, and a drawing laid out anew for the width it gets there, its words as big as ever.
+  const shown = useMemo(() => (!narrow ? things : things.map((t) => (t.item.type === "sketch" && t.item.kind === "sketch" && placeWidth(t.item.place) > columns
+    ? { ...t, item: { ...t.item, place: { ...t.item.place, where: "next" as const, w: columns } } } : t))), [things, narrow, columns]);
+  const view = useMemo((): Stack | null => {
+    if (!narrow) return null;
+    const placed = things.flatMap((t): Shown[] => { const rect = early?.includes(t.id) ? null : rectNow(t, own); return rect ? [{ id: t.id, rect, kind: kindOf(t.item) }] : []; });
+    const rects = new Map(placed.map((p) => [p.id, p]));
+    return stack(placed, columns, (id, w) => {
+      const { rect, kind } = rects.get(id)!;
+      // A widget gets the height on the screen that it has on a wide one, as long as all of it can be seen at once.
+      if (kind === "widget") return Math.max(rect.h, Math.min(Math.ceil(rect.h / scale), Math.floor((viewHeight - 40) / scale / ROW_PX)));
+      return tall.get(id) ?? Math.max(1, Math.ceil((rect.h * rect.w) / w));
+    });
+  }, [narrow, things, own, early, columns, scale, viewHeight, tall]);
+
   // What the handlers read. They run outside rendering, so they read the newest values from here.
   const live = useRef({
-    props, things, own, sizes, drag, said, scale, selected: { id: null as string | null, text: null as string | null },
+    props, things, own, sizes, drag, said, scale, shown, view, tall, columns, selected: { id: null as string | null, text: null as string | null },
     /** The rows the student pulled text to, above what its words need. Kept while its words are the same. */
     floors: new Map<string, { kind: string; text: string; h: number }>(),
     /** The highest number the student's lines and drawings had, so no name is used twice. */
     inkNo: { pen: 0, yours: 0 },
+    /** The last line they drew, in the canvas's own pixels: the head of an arrow may come after it. */
+    lastLine: null as { id: string; path: Pt[]; seen: string } | null,
     /** The size each thing was last shown at, and when it last changed. */
     shownSizes: new Map<string, TextSize>(),
     sizedAt: new Map<string, number>(),
   });
-  useLayoutEffect(() => { Object.assign(live.current, { props, things, scale }); });
+  useLayoutEffect(() => { Object.assign(live.current, { props, things, scale, shown, view, tall, columns }); });
   const boxes = useRef(new Map<string, HTMLElement>());
   const contents = useRef(new Map<string, HTMLElement>());
   const grow = useRef<ResizeObserver | null>(null);
@@ -228,6 +255,10 @@ export function BoardView(props: BoardViewProps) {
     const putOwn = (next: OwnMap) => { L.own = next; setOwn(next); };
     const putDrag = (next: Drag | null) => { L.drag = next; setDrag(next); };
     const putSizes = (next: SizeMap) => { L.sizes = next; setSizes(next); };
+    /** Where a thing is shown: its rect, or its place in the stack of a narrow board. */
+    const seenAt = (t: BoardThing): Rect | null => (L.view ? L.view.rects.get(t.id) ?? null : rectNow(t, L.own));
+    /** A thing as it is shown: a drawing on a narrow board is laid out for that. */
+    const itemOf = (id: string) => L.shown.find((t) => t.id === id)?.item;
     /** Applies new rects of the board's own, and tells the page: `moved` for the one the student moved, `placed` for the rest. */
     const putRects = (rects: Placed[], movedId: string | null, base: OwnMap = L.own) => {
       const next = new Map(base);
@@ -254,14 +285,31 @@ export function BoardView(props: BoardViewProps) {
       return rows;
     };
 
+    /** The same at the width it has on the board, also while a narrow board shows it at another one. */
+    const boardRowsOf = (t: BoardThing, w: number, el: HTMLElement) => {
+      if (!L.view) return rowsFor(el.offsetHeight);
+      if (t.item.type !== "sketch") return rowsAt(t.id, w);
+      const { box, fit } = layoutSketch({ ...t.item, size: sizeNow(t, L.sizes) });
+      return rowsFor(((w * COLUMN_PX - 2 * SKETCH_PAD.x) * box.h) / fit + 2 * SKETCH_PAD.y);
+    };
+    /** On a narrow board: how tall each thing is at the width it is shown in. */
+    const measureTall = () => {
+      if (!L.view) return;
+      const next = new Map<string, number>();
+      for (const [id, el] of contents.current) if (L.view.rects.has(id) && !("measuring" in (boxes.current.get(id)?.dataset ?? {}))) next.set(id, rowsFor(el.offsetHeight));
+      if (next.size === L.tall.size && [...next].every(([id, h]) => L.tall.get(id) === h)) return;
+      L.tall = next;
+      setTall(next);
+    };
+
     const collect = () => {
       const out: Record<string, DOMRect> = {};
       for (const [id, el] of boxes.current) if (!("measuring" in el.dataset) && !("leaving" in el.dataset)) out[id] = el.getBoundingClientRect();
       // The stroke he is talking about has a place of its own, for him to stand at.
       for (const at of new Set([L.props.speaking, L.props.pointing])) {
-        const { id, part } = splitPart(at ?? ""), t = part ? L.things.find((x) => x.id === id) : undefined, el = contents.current.get(id);
-        if (!part || !out[id] || t?.item.type !== "sketch" || !el) continue;
-        const b = strokeBox(t.item, el, part), r = el.getBoundingClientRect();
+        const { id, part } = splitPart(at ?? ""), item = part ? itemOf(id) : undefined, el = contents.current.get(id);
+        if (!part || !out[id] || item?.type !== "sketch" || !el) continue;
+        const b = strokeBox(item, el, part), r = el.getBoundingClientRect();
         if (b) out[at!] = new DOMRect(r.left + b.x * L.scale, r.top + b.y * L.scale, b.w * L.scale, b.h * L.scale);
       }
       return out;
@@ -287,7 +335,7 @@ export function BoardView(props: BoardViewProps) {
     const span = (id: string) => {
       const sc = scroller.current, sh = sheet.current;
       const t = L.things.find((x) => x.id === id);
-      const rect = t && rectNow(t, L.own);
+      const rect = t && seenAt(t);
       if (!sc || !sh || !rect) return null;
       const px = rectPx(rect);
       const top = sh.offsetTop + (PAD.top + px.top) * L.scale;
@@ -330,27 +378,32 @@ export function BoardView(props: BoardViewProps) {
 
     /* the student's pen */
 
+    /** Where the words are that a line of theirs could mean: those it goes round or under, or that it starts and ends at. */
+    const looksOf = (path: Pt[]): Box[] => {
+      const b = boxOf(path), look = lookOf(path), small = ([x, y]: Pt): Box => ({ x: x - 26, y: y - 24, w: 52, h: 48 });
+      if (look === "ring") return [b];
+      return look === "line" && b.w > b.h * 3.5 ? [{ x: b.x, y: b.y - 40, w: b.w, h: b.h + 56 }] : [small(path[0]), small(path.at(-1)!)];
+    };
+    const moved = (b: Box, by: { left: number; top: number }, k: 1 | -1): Box => ({ ...b, x: b.x + k * by.left, y: b.y + k * by.top });
     /** What a line of theirs could be about, near where it is: things, strokes and words, in the canvas's own pixels. */
     const nearTo = (path: Pt[]): Near[] => {
-      const b = boxOf(path), look = lookOf(path), wide = look === "line" && b.w > b.h * 3.5, out: Near[] = [];
-      const small = ([x, y]: Pt): Box => ({ x: x - 26, y: y - 24, w: 52, h: 48 });
-      for (const t of L.things) {
-        const rect = rectNow(t, L.own), el = contents.current.get(t.id);
+      const out: Near[] = [];
+      for (const t of L.shown) {
+        const rect = seenAt(t), el = contents.current.get(t.id), { item } = t;
         if (!rect) continue;
-        const px = rectPx(rect), on = (x: Box): Box => ({ ...x, x: x.x + px.left, y: x.y + px.top }), off = (x: Box): Box => ({ ...x, x: x.x - px.left, y: x.y - px.top });
-        if (t.item.type === "widget" || !el) { out.push({ name: t.id, box: { x: px.left, y: px.top, w: px.width, h: px.height } }); continue; }
-        if (t.item.type === "sketch") {
-          const parts = layoutSketch(t.item).lines.flatMap((l) => { const at = strokeBox(t.item as Extract<AnyThing, { type: "sketch" }>, el, l.id); return at ? [{ name: `${t.id}.${l.id}`, box: on(at) }] : []; });
+        const px = rectPx(rect), on = (x: Box) => moved(x, px, 1);
+        if (item.type === "widget" || !el) { out.push({ name: t.id, box: { x: px.left, y: px.top, w: px.width, h: px.height } }); continue; }
+        if (item.type === "sketch") {
+          const parts = layoutSketch(item).lines.flatMap((l) => { const at = strokeBox(item, el, l.id); return at ? [{ name: `${t.id}.${l.id}`, box: on(at), theirs: l.kind === "pen" }] : []; });
           const all = around(parts.map((p) => p.box));
-          if (all) out.push({ name: t.id, box: all }, ...parts);
+          // The strokes he drew, and the words on them by themselves: a line under a label is about the label.
+          if (all) out.push({ name: t.id, box: all }, ...parts.filter((p) => !p.theirs), ...labelBoxes(item, el).map((l) => ({ name: `"${l.text}" on ${t.id}.${l.stroke}`, box: on(l.box) })));
           continue;
         }
         const ink = around(inkOf(el));
         if (!ink) continue;
         out.push({ name: t.id, box: on(ink) });
-        // The words it goes round or under, or that it starts and ends at.
-        const looks = look === "ring" ? [b] : wide ? [{ x: b.x, y: b.y - 40, w: b.w, h: b.h + 56 }] : [small(path[0]), small(path.at(-1)!)];
-        for (const l of looks) { const w = wordsAt(el, off(l)); if (w) out.push({ name: `"${w.text}" in ${t.id}`, box: on(w.box) }); }
+        for (const l of looksOf(path)) { const w = wordsAt(el, moved(l, px, -1)); if (w) out.push({ name: `"${w.text}" in ${t.id}`, box: on(w.box) }); }
       }
       return out;
     };
@@ -360,13 +413,18 @@ export function BoardView(props: BoardViewProps) {
     };
     /** They drew a line: on the thing it is mostly on, else on the board, together with what they drew right beside it. */
     const drew = (raw: Pt[]) => {
-      const path = thin(raw), seen = seenAs(path, nearTo(path)).slice(0, 200);
-      const placed = L.things.flatMap((t) => { const rect = rectNow(t, L.own); return rect ? [{ t, rect }] : []; });
-      const pens = inkIn(L.things);
+      const path = thin(raw), pens = inkIn(L.things), last = L.lastLine;
+      const placed = L.shown.flatMap((t) => { const rect = seenAt(t); return rect ? [{ t, rect }] : []; });
+      // The head of the arrow they have just drawn the line of, or a line of its own.
+      const arrow = last && pens.some((p) => p.stroke === last.id) ? headFor(path, last) : null;
+      const seen = (arrow ? `the head of ${last!.id}, which makes it ${arrow}` : seenAs(path, nearTo(path))).slice(0, 200);
       L.inkNo.pen = Math.max(L.inkNo.pen, ...L.things.flatMap((t) => (t.item.type === "sketch" ? t.item.strokes.flatMap((s) => (s.draw === "pen" ? [numberIn(s.id)] : [])) : [])), ...pens.map((p) => numberIn(p.stroke))) + 1;
       const id = `pen${L.inkNo.pen}`, b = boxOf(path);
-      const own = (x: { t: BoardThing }) => x.t.item.type === "sketch" && x.t.item.kind === "pen";
-      const on = placed.filter((x) => shareIn(path, x.rect, own(x) ? 0 : 20) >= 0.6).sort((x, y) => x.rect.w * x.rect.h - y.rect.w * y.rect.h)[0];
+      if (!arrow) L.lastLine = { id, path, seen };
+      const own = (x: { t: BoardThing }) => kindOf(x.t.item) === "pen";
+      // On a narrow board a thing has its rows to itself.
+      const room = (x: { t: BoardThing; rect: Rect }): Rect => (L.view && !own(x) ? { ...x.rect, col: 1, w: L.columns } : x.rect);
+      const on = placed.filter((x) => shareIn(path, room(x), own(x) ? 0 : 20) >= 0.6).sort((x, y) => x.rect.w * x.rect.h - y.rect.w * y.rect.h)[0];
       const round = (p: Pt): [number, number] => [Math.round(p[0] * 100) / 100, Math.round(p[1] * 100) / 100];
       const from = (left: number, top: number, k = 1) => path.map(([x, y]) => round([(x - left) / k, (y - top) / k]));
       if (on) {
@@ -376,15 +434,18 @@ export function BoardView(props: BoardViewProps) {
           const units = path.map(([x, y]) => round([((x - px.left - sheetEl.offsetLeft) / k + box.x) / unit, ((y - px.top - sheetEl.offsetTop) / k + box.y) / unit]));
           return emit({ type: "drew", id: t.id, rect: null, stroke: { id, path: units, seen } });
         }
-        return emit({ type: "drew", id: t.id, rect: null, stroke: { id, path: from(px.left, px.top), seen } });
+        const inside = el ?? boxes.current.get(t.id), about = inside && anchorAt(t.item, inside, looksOf(path).map((l) => moved(l, px, -1)));
+        return emit({ type: "drew", id: t.id, rect: null, stroke: { id, path: from(px.left, px.top), seen, ...(about && { on: about }) } });
       }
       // Beside a drawing of theirs that is still its own size: more of the same drawing.
       const cells = cellsAround(b);
       const beside = placed.filter((x) => own(x) && x.t.item.type === "sketch" && x.t.item.units[0] === x.rect.w * COLUMN_PX - 2 * SKETCH_PAD.x && shareIn(path, x.rect, 90) > 0.5).at(-1);
       const rect = beside ? joinRects(beside.rect, cells) : cells;
       const px = rectPx(rect);
+      // Where that is on the board, when a narrow one shows it elsewhere.
+      const there = beside && rectNow(beside.t, L.own), onBoard = !L.view ? rect : there ? { ...rect, col: Math.max(1, rect.col + there.col - beside.rect.col), row: Math.max(1, rect.row + there.row - beside.rect.row) } : L.view.onBoard(rect);
       if (!beside) L.inkNo.yours = Math.max(L.inkNo.yours, ...L.things.map((t) => (t.id.startsWith("yours") ? numberIn(t.id) : 0))) + 1;
-      emit({ type: "drew", id: beside?.t.id ?? `yours${L.inkNo.yours}`, rect, stroke: { id, path: from(px.left + SKETCH_PAD.x, px.top + SKETCH_PAD.y), seen } });
+      emit({ type: "drew", id: beside?.t.id ?? `yours${L.inkNo.yours}`, rect: onBoard, stroke: { id, path: from(px.left + SKETCH_PAD.x, px.top + SKETCH_PAD.y), seen } });
     };
     const rubbed = (id: string, stroke: string) => {
       if (inkIn(L.things).some((x) => x.thing === id && x.stroke === stroke)) emit({ type: "rubbed", id, stroke });
@@ -479,6 +540,7 @@ export function BoardView(props: BoardViewProps) {
      *  moves down only if it would now overlap something. Nothing else moves. When its type was just made bigger on purpose,
      *  by him or the student, it keeps its corner and makes room instead: what it now covers moves down. */
     const regrow: ResizeObserverCallback = (entries) => {
+      measureTall();
       let next = L.own;
       const placed: Placed[] = [];
       const put = (id: string, rect: Rect) => {
@@ -493,7 +555,7 @@ export function BoardView(props: BoardViewProps) {
         if (!id || !t || !ownHeight(t) || L.drag?.id === id) continue;
         const now = rectNow(t, next);
         if (!now) continue;
-        const rows = Math.max(rowsFor(el.offsetHeight), t.item.place.h ?? 1, floorOf(t));
+        const rows = Math.max(boardRowsOf(t, now.w, el), t.item.place.h ?? 1, floorOf(t));
         if (rows === now.h) continue;
         // So does a drawing he adds to: it stays where it is, and what it now covers moves down.
         if (t.item.type !== "sketch" && performance.now() - (L.sizedAt.get(id) ?? -Infinity) > SIZED_MS) {
@@ -567,7 +629,8 @@ export function BoardView(props: BoardViewProps) {
         }
         // The arrows move it; with Shift they resize it from its corner.
         const step = ARROWS[e.key];
-        if (!step) return;
+        // On a narrow board things have no place of their own to move to: the arrows scroll it.
+        if (!step || L.view) return;
         e.preventDefault();
         const mode = e.shiftKey ? "resize" : "move";
         if (d && d.mode !== mode) { drop(id); d = null; }
@@ -614,7 +677,7 @@ export function BoardView(props: BoardViewProps) {
       drew, rubbed,
       elements: (id: string) => { const box = boxes.current.get(id); return box ? { box, content: contents.current.get(id) ?? box } : null; },
       penAt: (at: { x: number; y: number } | null) => L.props.onPen?.(at),
-      on, collect, pumpRects, reveal, followSoon, select, putOwn, regrow,
+      on, collect, pumpRects, reveal, followSoon, select, putOwn, regrow, measureTall,
       /** The board changed size (the layout switch): once the newest thing is in view, it is followed again. */
       recheck: () => {
         const newest = follow.current.newest;
@@ -661,7 +724,7 @@ export function BoardView(props: BoardViewProps) {
   useLayoutEffect(() => {
     const sc = scroller.current;
     if (!sc) return;
-    const measure = () => { setScale(scaleFor(sc.clientWidth)); setViewHeight(sc.clientHeight); };
+    const measure = () => setPane((was) => (was.width === sc.clientWidth && was.height === sc.clientHeight ? was : { width: sc.clientWidth, height: sc.clientHeight }));
     measure();
     const ro = new ResizeObserver(() => { measure(); api.pumpRects(0); requestAnimationFrame(api.recheck); });
     ro.observe(sc);
@@ -689,6 +752,9 @@ export function BoardView(props: BoardViewProps) {
     events.forEach((e) => L.props.onEvent(e));
     api.followSoon(todo[todo.length - 1].id);
   }, [things, own, api, early]);
+
+  // On a narrow board each thing is as tall as it came out at the width it got.
+  useLayoutEffect(() => { api.measureTall(); });
 
   // When a thing's type size changes, his or the student's: for a moment, its text growing is that change (see regrow).
   useLayoutEffect(() => {
@@ -742,11 +808,11 @@ export function BoardView(props: BoardViewProps) {
     reveal: (id) => api.reveal(id),
   }), [api]);
 
-  const placedNow = placedOf(things, own);
+  const placedNow = view ? [...view.rects].map(([id, rect]) => ({ id, rect })) : placedOf(things, own);
   const fill = scale ? Math.floor(((viewHeight - 24) / scale - PAD.top - PAD.bottom) / ROW_PX) - SPARE_ROWS : 0;
   const rows = Math.max(boardRows(placedNow), drag ? bottom(drag.target) : 0, fill) + SPARE_ROWS;
-  const list: { thing: BoardThing; gone: Rect | null }[] = things.map((thing) => ({ thing, gone: null }));
-  for (const l of leaving) {
+  const list: { thing: BoardThing; gone: Rect | null }[] = shown.map((thing) => ({ thing, gone: null }));
+  if (!view) for (const l of leaving) {
     const i = l.after ? list.findIndex((x) => x.thing.id === l.after) + 1 : 0;
     list.splice(i, 0, { thing: l.thing, gone: l.rect });
   }
@@ -765,12 +831,21 @@ export function BoardView(props: BoardViewProps) {
       <section className="bd-slide" inert={layout !== "half"} aria-label={words.slide}>
         {slide && <div className="bd-slide-box">{slide}</div>}
       </section>
-      <section className="bd-pane" aria-label={board.title}>
+      <section className="bd-pane" aria-label={board.title} data-narrow={narrow ? "" : undefined} data-pen={pen ?? undefined}>
         <header className="bd-bar">
           <h2 className="bd-title">{board.title}</h2>
-          <button type="button" className="bd-draw-button" aria-pressed={!!pen} title={words.penHint} aria-label={words.pen}
+          {pen && (
+            <>
+              <p className="bd-pen-hint">{words.penHint}</p>
+              <div className="bd-pen-tools" role="toolbar" aria-label={words.pen}>
+                <button type="button" disabled={!mine.length} onClick={() => { const last = mine.at(-1); if (last) api.rubbed(last.thing, last.stroke); }}>{words.undo}</button>
+                <button type="button" aria-pressed={pen === "rub"} disabled={!mine.length && pen !== "rub"} onClick={() => setPen(pen === "rub" ? "draw" : "rub")}>{words.rubOut}</button>
+              </div>
+            </>
+          )}
+          <button type="button" className="bd-draw-button" data-on={pen ? "" : undefined} title={pen ? words.penDone : words.penHint} aria-label={pen ? words.penDone : words.pen}
             onClick={() => { setPen(pen ? null : "draw"); if (!pen) api.touchNothing(); }}>
-            <BoardIcon name="pen" /><span>{words.pen}</span>
+            <BoardIcon name="pen" /><span>{pen ? words.penDone : words.pen}</span>
           </button>
           <div className="bd-switch bd-papers" role="group" aria-label={words.paper}>
             {PAPERS.map((p) => (
@@ -793,10 +868,10 @@ export function BoardView(props: BoardViewProps) {
         <div ref={scroller} className="bd-scroll">
           {scale > 0 && (
             <div ref={sheet} className="bd-sheet" data-paper={paper}
-              style={{ width: (BOARD_WIDTH_PX + 2 * PAD.x) * scale, height: (PAD.top + rows * ROW_PX + PAD.bottom) * scale,
-                ["--row" as string]: `${ROW_PX * scale}px`, ["--ox" as string]: `${PAD.x * scale}px`, ["--oy" as string]: `${PAD.top * scale}px` }}>
+              style={{ width: (columns * COLUMN_PX + 2 * padX) * scale, height: (PAD.top + rows * ROW_PX + PAD.bottom) * scale,
+                ["--row" as string]: `${ROW_PX * scale}px`, ["--ox" as string]: `${padX * scale}px`, ["--oy" as string]: `${PAD.top * scale}px` }}>
               <div className="bd-canvas" data-dragging={drag ? "" : undefined}
-                style={{ width: BOARD_WIDTH_PX, height: rows * ROW_PX, ["--col" as string]: `${COLUMN_PX}px`, transform: `translate(${PAD.x * scale}px, ${PAD.top * scale}px) scale(${scale})`, ["--s" as string]: scale }}
+                style={{ width: columns * COLUMN_PX, height: rows * ROW_PX, ["--col" as string]: `${COLUMN_PX}px`, ["--pad" as string]: `${padX}px`, transform: `translate(${padX * scale}px, ${PAD.top * scale}px) scale(${scale})`, ["--s" as string]: scale }}
                 onPointerDown={api.touch} onPointerUp={api.released}>
                 <div className="bd-columns" aria-hidden />
                 {ghost && <div className="bd-ghost" aria-hidden style={{ transform: `translate(${ghost.left}px, ${ghost.top}px)`, width: ghost.width, height: ghost.height }} />}
@@ -804,7 +879,7 @@ export function BoardView(props: BoardViewProps) {
                   const dragged = drag?.id === thing.id ? drag : null;
                   const resizing = dragged?.mode === "resize";
                   return (
-                    <ThingBox key={thing.id} thing={thing} rect={gone ?? (resizing ? dragged.target : rectNow(thing, own))}
+                    <ThingBox key={thing.id} thing={thing} rect={gone ?? (resizing ? dragged.target : view ? view.rects.get(thing.id) ?? null : rectNow(thing, own))}
                       at={dragged && !resizing ? { x: dragged.x, y: dragged.y } : null} size={sizeNow(thing, sizes)} scale={scale}
                       widgetState={stateOf(thing)} arriving={!!arriving?.includes(thing.id)} selected={!gone && selected?.id === thing.id}
                       part={talked?.id === thing.id ? talked.part : pointed?.id === thing.id ? pointed.part : null} picked={selected?.id === thing.id ? selected.part : null}
@@ -812,20 +887,12 @@ export function BoardView(props: BoardViewProps) {
                       resizing={resizing} leaving={!!gone} tokens={tokens} on={api.on} onPen={api.penAt} />
                   );
                 })}
-                <Arrows things={things} elements={api.elements} scale={scale} />
+                <Arrows things={shown} elements={api.elements} scale={scale} />
                 {pen && <PenLayer mode={pen} scale={scale} onStart={api.touchNothing} onLine={api.drew} onRub={api.rubbed} />}
               </div>
             </div>
           )}
         </div>
-        {pen && (
-          <div className="bd-pen-bar" role="toolbar" aria-label={words.pen}>
-            <p>{words.penHint}</p>
-            <button type="button" disabled={!mine.length} onClick={() => { const last = mine.at(-1); if (last) api.rubbed(last.thing, last.stroke); }}>{words.undo}</button>
-            <button type="button" aria-pressed={pen === "rub"} disabled={!mine.length && pen !== "rub"} onClick={() => setPen(pen === "rub" ? "draw" : "rub")}>{words.rubOut}</button>
-            <button type="button" className="bd-pen-done" onClick={() => setPen(null)}>{words.penDone}</button>
-          </div>
-        )}
         {unseen && (
           <button type="button" className="bd-newest" onClick={() => {
             follow.current.on = true;
