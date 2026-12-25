@@ -64,6 +64,14 @@ describe("a plan against its articles", () => {
     fake.script.map_plan = () => new Error("402 no money");
     expect(await settle()).toMatchObject({ verdict: "unchecked", outcome: "kept", plan: plan() });
   });
+  it("gives up in time when the model hangs, so the step that makes the plan doesn't end with it", async () => {
+    fake.script.map_plan = (o) => new Promise<string>((_, no) => { o.signal!.addEventListener("abort", () => no(new Error("given up"))); });
+    expect(await settlePlan(plan(), { articles, firstUnit: null, affinityKey: "t", courseId: COURSE, withinMs: 50 })).toMatchObject({ verdict: "unchecked", outcome: "kept", plan: plan() });
+  });
+  it("notes a line that is false twice in a unit with no slide to spare", async () => {
+    fake.script.map_plan = () => JSON.stringify({ wrong: [finding({ at: "2.1", quote: "", instead: "Still false" })] });
+    expect((await settle()).outcome).toBe("noted");
+  });
   it("points out the numbers no article has, however they are written", () => {
     expect(strangeNumbers("In 1,500 km and 24 hours 50", [{ text: "1500 km, 24 h" }])).toEqual(["50"]);
   });

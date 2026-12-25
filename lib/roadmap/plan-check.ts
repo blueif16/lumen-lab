@@ -65,6 +65,12 @@ function put(p: RawPlan, f: PlanFinding): RawPlan {
   };
 }
 
+/**
+ * How long the whole check may take. It takes about 10 s; a call that hangs may take 45 s and is tried again, and the step
+ * of the workflow it's part of ends after 300 s, with the plan in it.
+ */
+const CHECK_MS = 60_000;
+
 export interface CheckedPlan {
   plan: RawPlan;
   verdict: "holds" | "wrong" | "unchecked";
@@ -77,10 +83,12 @@ export interface CheckedPlan {
  * Checks a plan and puts it right. Never throws: a plan that couldn't be checked stays as it is. `firstUnit`: the titles
  * unit 1 must have, which come from our own list of courses and aren't the plan's to change.
  */
-export async function settlePlan(p: RawPlan, o: { articles: Article[]; firstUnit: string[] | null; affinityKey: string; courseId?: string; signal?: AbortSignal }): Promise<CheckedPlan> {
+export async function settlePlan(p: RawPlan, o: { articles: Article[]; firstUnit: string[] | null; affinityKey: string; courseId?: string; signal?: AbortSignal; withinMs?: number }): Promise<CheckedPlan> {
   const cost = noCost();
+  const late = AbortSignal.timeout(o.withinMs ?? CHECK_MS);
+  const signal = o.signal ? AbortSignal.any([o.signal, late]) : late;
   const ask = async (plan: RawPlan, only?: Set<string>) => usable((await askCheck(
-    { system: CHECK_PLAN_SYSTEM, affinityKey: `${o.affinityKey}:check`, signal: o.signal },
+    { system: CHECK_PLAN_SYSTEM, affinityKey: `${o.affinityKey}:check`, signal },
     { name: "plan", role: "map_plan", schema: found, cost, user: checkPlanUser(planLines(plan, o.articles, only), o.articles) },
   )).wrong, plan, o.articles);
   const id = (f: PlanFinding) => `${f.at} ${f.part}`;
@@ -131,5 +139,6 @@ export async function settlePlan(p: RawPlan, o: { articles: Article[]; firstUnit
     plan = { ...plan, units: plan.units.map((u, k) => (k === i ? { ...u, sections: u.sections.filter((_, l) => l !== j) } : u)) };
     left = true;
   }
-  return done("wrong", left ? "left_out" : "fixed");
+  // Without a slide to leave out, the wording that was found false twice is still there in its latest form.
+  return done("wrong", left ? "left_out" : "noted");
 }
