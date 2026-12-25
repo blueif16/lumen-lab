@@ -211,6 +211,11 @@ export const copy = {
         title: "You can take over any time",
         body: "Press → when you're ready for his next step. Type a question, or hold V and just say it. Ask for a new slide, open the board to work something out, or get a quiz you can play.",
         keys: [["→", "Next step"], ["/", "Type a question"], ["", "A new slide"], ["V", "Hold and talk"], ["", "The board"], ["", "A quiz or a game"]] as [string, string][],
+        /** For somebody with a finger and no keys (lib/client/touch.ts). */
+        touch: {
+          body: "Press the arrow when you're ready for his next step. Type a question, or press Talk and just say it. Ask for a new slide, open the board to work something out, or get a quiz you can play.",
+          keys: [["", "Next step"], ["", "Type a question"], ["", "A new slide"], ["", "Talk to him"], ["", "The board"], ["", "A quiz or a game"]] as [string, string][],
+        },
       },
       know: {
         title: "He gets to know how you learn",
@@ -225,10 +230,10 @@ export const copy = {
         title: "How you work with him",
         body: "Each tab is a short recording from the real app. Pick one to see how it's done.",
         tabs: [
-          { id: "teach", label: "He teaches", how: "Press → and he goes on. His pointer shows the part he's talking about." },
-          { id: "ask", label: "Ask him", how: "Press / and type your question. He answers right on the slide." },
+          { id: "teach", label: "He teaches", how: "Press → and he goes on. His pointer shows the part he's talking about.", touch: "Press the arrow and he goes on. His pointer shows the part he's talking about." },
+          { id: "ask", label: "Ask him", how: "Press / and type your question. He answers right on the slide.", touch: "Press Ask and type your question. He answers right on the slide." },
           { id: "point", label: "Point with him", how: "Drag him onto any part of the slide, and he tells you about it." },
-          { id: "draw", label: "Draw on it", how: "Press D, circle the part you mean, and ask about it." },
+          { id: "draw", label: "Draw on it", how: "Press D, circle the part you mean, and ask about it.", touch: "Press Draw, circle the part you mean, and ask about it." },
           { id: "game", label: "Play a game", how: "He can turn a slide into a game. Drag each card to where it goes." },
           { id: "board", label: "The board in 3D", how: "Tap a part to see its name. Drag to turn the heart, and slide Cut open to look inside." },
         ],
@@ -817,6 +822,8 @@ export const copy = {
    */
   tour: {
     name: "Tour",
+    /** The box on the front page, for somebody who can't see it. */
+    box: "A real lesson about the heart, with your instructor",
     stepOf: (n: number, total: number) => `Step ${n} of ${total}`,
     skip: "Skip this step",
     leave: "Leave the tour",
@@ -917,6 +924,41 @@ export const copy = {
       goHome: "Go to My courses",
       course: "Drop your .pptx or .html files on the Add slides box, or click it to pick them.",
       done: "I'm reading your slides now. When they're ready, press Start studying.",
+    },
+    /** The lines above that name a key or the mouse, for somebody with a finger (lib/tour/words.ts). */
+    touch: {
+      listen: {
+        task: "I'll talk you through these slides. Press Start when you're ready.",
+        hint: "The play button by my words starts me too.",
+        listening: "The arrows by my words skip to my next step or go back one. The arrows in the bar at the bottom change the slide.",
+        stepMode: "Right now you go through my steps yourself. Press the play button in the bar at the bottom and I'll read them out to you.",
+        done: "If you'd rather go at your own pace, press the first button in the bar at the bottom. Then I wait for you after each step.",
+      },
+      ask: {
+        task: "Stop me whenever you like: press Ask and type, press Talk and say it, or drag me onto the drawing with your finger.",
+        hint: "The quickest way: press Ask, type your question and send it.",
+      },
+      board: {
+        task: "This slide has a board of its own, where I can put things for you. Press the button, or press Talk and say \"open my board\".",
+        hint: "Press Open my board below and I'll take it as if you'd asked me.",
+      },
+      make: {
+        task: "On the board you can ask me for things. Press a button, or press Talk and say \"show me the heart in 3D\".",
+        hint: "Press Show it in 3D and I'll take it as if you'd asked me.",
+      },
+      game: {
+        task: "I can turn any slide into a game. Press the button, or press Talk and say \"let me practise the order\".",
+        hint: "Press Make me a game and I'll take it as if you'd asked me.",
+      },
+      map: {
+        task: "The button with the branches in the bar opens the map of your course: every slide, and the ones I've made for you.",
+        hint: "Press Show me the map and I'll open it for you.",
+        done: "Tap any slide on the map to go there. The button with the branches closes it again.",
+      },
+      import: {
+        home: "Tap this box to choose a file. Then press Create course.",
+        course: "Tap the Add slides box to choose your .pptx or .html files.",
+      },
     },
   },
 } as const;
