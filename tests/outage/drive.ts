@@ -77,14 +77,22 @@ try {
 
   const other = await context.newPage();
   other.on("pageerror", (e) => broken.push(e.message));
+  const pasted = "Volcanoes let hot rock out of the ground. ".repeat(40).trim();
   const [topic, text] = await Promise.all([
     context.request.post(`${base}/api/maps`, { data: { topic: "Volcanoes of Iceland" } }),
-    context.request.post(`${base}/api/maps/document`, { data: { text: "Volcanoes let hot rock out of the ground. ".repeat(40) } }),
+    context.request.post(`${base}/api/maps/document`, { data: { text: pasted } }),
   ]);
   assert.deepEqual([topic.status(), await topic.json(), text.status(), await text.json()], [503, { error: copy.maps.error.modelDown }, 503, { error: copy.maps.error.modelDown }]);
-  await other.goto(`${base}/courses?q=x`);
+  ok("a course on a topic and one from pasted text: both routes refuse with the same true words");
+  await other.goto(`${base}/courses`);
+  await other.getByRole("button", { name: copy.importer.paste }).first().click();
+  await other.locator("textarea").first().fill(pasted);
+  await other.locator('form:has(textarea) button[type="submit"]').first().click();
+  await other.getByText(copy.maps.error.modelDown).first().waitFor({ timeout: 15_000 });
+  assert.equal(await other.locator("textarea").first().inputValue(), pasted);
+  await other.screenshot({ path: `${out}/4-import.png` });
   await other.close();
-  ok("a course on a topic and one from pasted text: refused with the same true words, and nothing is made");
+  ok("the import box says so too, and the pasted text is still in it");
 
   /* ---------- it works again ---------- */
   // All he says from here on, as a step may be over before the next check looks.
