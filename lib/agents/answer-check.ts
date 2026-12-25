@@ -27,6 +27,7 @@ const reply = z.object({
   steps: z.array(z.object({
     n: z.number().int(), record: z.string(), holds: z.enum(["yes", "beyond", "no"]), beyond: z.string().nullable(), fix: z.string().nullable(), open: z.boolean(),
   })),
+  look: z.string().nullable(),
 });
 
 /** The limits of a step (writtenStepSchema and `added` in lib/agents/lesson.ts). */
@@ -43,12 +44,18 @@ export function doesInWords({ act, check, anchors }: Pick<LessonStep, "act" | "c
   }
 }
 
-/** One verdict for each number in `which`, in that order. Never rejects. */
-export async function compareSteps(call: AgentContext["call"], o: Parameters<typeof checkAnswerUser>[0], cost: Cost = noCost()): Promise<Compared[]> {
-  if (!o.which.length) return [];
+export interface Comparison {
+  /** One verdict for each number in `which`, in that order. */
+  steps: Compared[];
+  /** What he has just said he's looking up, as a search for the web. */
+  look: string | null;
+}
+
+/** Never rejects. */
+export async function compareSteps(call: AgentContext["call"], o: Parameters<typeof checkAnswerUser>[0], cost: Cost = noCost()): Promise<Comparison> {
   try {
-    const { steps } = await askCheck(call, { name: `answer ${o.where}`, user: checkAnswerUser(o), schema: reply, cost });
-    return o.which.map((n) => {
+    const { steps, look } = await askCheck(call, { name: `answer ${o.where}`, user: checkAnswerUser(o), schema: reply, cost });
+    return { look: look?.trim() || null, steps: o.which.map((n) => {
       const found = steps.find((s) => s.n === n);
       if (!found) return unchecked();
       const [record, open] = [found.record.trim(), found.open];
@@ -56,10 +63,10 @@ export async function compareSteps(call: AgentContext["call"], o: Parameters<typ
       // Something is wrong with it, and nobody knows what is so: that helps the student as little as no check.
       if (found.holds === "no") return fix && [...fix].length <= MAX_SAY ? { verdict: "wrong", beyond: null, fix, record, open } : unchecked(record);
       return found.holds === "beyond" && beyond ? { verdict: "beyond", beyond: beyond.slice(0, MAX_ADDED), fix: null, record, open } : { verdict: "holds", beyond: null, fix: null, record, open };
-    });
+    }) };
   } catch (e) {
     if (!call.signal?.aborted) console.error(`check of an answer on ${o.where}:`, (e as Error).message);
-    return o.which.map(() => unchecked());
+    return { steps: o.which.map(() => unchecked()), look: null };
   }
 }
 

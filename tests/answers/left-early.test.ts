@@ -1,7 +1,6 @@
 // An answer they leave early must not cost them steps of the lesson. When an answer has said what some steps to come would
-// have said, the server takes those steps out (changeAhead) as soon as the answer is written, and the page drops them there
-// and then (change in lib/lesson/loop.ts). What the student hears of the answer after that is up to them. Leaving it closes
-// it, so the rest of the answer is never said, and the steps it stood in for are gone as well.
+// have said, the server takes those out as soon as the answer is written (changeAhead). The page keeps them until the answer
+// has been heard to its end (`spared` in lib/lesson/loop.ts), because leaving it means the rest of it is never said.
 //
 // The real server path, from startAsk to its events, and the page's own reducer.
 import fs from "node:fs";
@@ -33,8 +32,8 @@ beforeEach(async () => {
   sessionId = view.id;
   nodeId = view.nodes[2].id;
   await lib.warmedUp(sessionId);
-  const plain = { move: "none", at: null, to: null, face: "attentive", pace: "press", check: null, detour: false, anchors: [] } as const;
-  lesson = { id: newId("l"), nodeId, version: 1, status: "ready", steps: OWN.map((id) => ({ id, say: `Words of ${id}.`, ...plain })) };
+  const plain = { move: "none", at: null, to: null, face: "attentive", pace: "press", check: null, detour: false } as const;
+  lesson = { id: newId("l"), nodeId, version: 1, status: "ready", steps: OWN.map((id) => ({ id, say: `Words of ${id}.`, anchors: [], ...plain })) };
   await saveLesson(sessionId, lesson);
 });
 
@@ -53,7 +52,7 @@ async function askedAtS2() {
   };
   me.do({ type: "asking", on: true });
   const { finished } = await startAsk(sessionId, {
-    nodeId, selection: { kind: "slide", bbox: null, text: "" }, preset: null, question: "Why?", source: "popover", lesson: { lessonId: lesson.id, stepId: "s2" },
+    nodeId, selection: { kind: "slide", bbox: null, text: "" }, preset: null, question: "Why?", source: "popover", lesson: { lessonId: lesson.id, version: 1, stepId: "s2" },
   }, (e) => { me.do(...page(e)); });
   await finished;
   return me;
