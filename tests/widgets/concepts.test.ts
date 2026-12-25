@@ -106,16 +106,18 @@ describe("what a map offers him", () => {
 interface Rect { x: number; y: number; w: number; h: number }
 type Point = [number, number];
 interface Line { segments: [Point, Point, Point, Point][]; tip: Point; dir: Point; name: Rect }
-interface Laid { em: number; ideas: Rect[]; links: Line[]; crossings: number; order: number[]; shape: "down" | "across" | "wheel" | "ring"; hub: number | null }
+interface Laid { em: number; ideas: Rect[]; links: Line[]; crossings: number; order: number[]; shape: "down" | "across" | "wheel" | "ring" | "rows"; hub: number | null }
 interface Sizes { ideas: { w: number; h: number }[]; names: { w: number; h: number }[] }
 interface Known { is: string; link?: { says: string } }
 interface Pure {
   layout(n: number, links: Point[], variants: Sizes[], box: { w: number; h: number; most: number }): Laid;
-  between(a: Rect, b: Rect, others: Rect[], size: { w: number; h: number }): Line;
+  between(a: Rect, b: Rect, others: Rect[], size: { w: number; h: number }, lines?: Point[][], half?: Point): Line;
   judge(links: { from: number; to: number; says: string; here: boolean }[], from: number, to: number, says?: string): Known;
   way(n: number, links: Point[], a: number, b: number): { ideas: number[]; links: number[] };
   overlap(a: Rect, b: Rect, room?: number): number;
   onCurve(curve: Line["segments"][0], t: number): Point;
+  trace(segments: Line["segments"]): Point[];
+  meets(a: Point[], b: Point[]): number;
 }
 // Run as the frame runs them: classic scripts, one after the other.
 const frame: Record<string, unknown> = {};
@@ -194,6 +196,23 @@ describe("the layout, on 80 random maps in three boxes", () => {
     expect(crossings.reduce((a, b) => a + b, 0) / links).toBeLessThan(0.05);
   });
 
+  it("crosses no more lines than its order of ideas asks for, however they bend", () => {
+    for (const { laid } of all.filter((a) => a.laid.crossings === 0)) {
+      const paths = laid.links.map((l) => pure.trace(l.segments));
+      paths.forEach((p, i) => paths.slice(i + 1).forEach((q) => expect(pure.meets(p, q)).toBe(0)));
+    }
+  });
+
+  it("points each arrowhead the way its line arrives, and starts it where the line stops", () => {
+    for (const { laid } of all) for (const { segments, tip, dir } of laid.links) {
+      const [, , , end] = segments.at(-1)!;
+      const [dx, dy] = [tip[0] - end[0], tip[1] - end[1]];
+      const far = Math.hypot(dx, dy);
+      expect(far).toBeCloseTo(0.5, 1);
+      expect((dx * dir[0] + dy * dir[1]) / far).toBeGreaterThan(0.999);
+    }
+  });
+
   it("draws the same map the same way every time", () => {
     const { m, box, laid } = all[4];
     expect(own(pure.layout(m.n, m.links, m.variants, box))).toEqual(own(laid));
@@ -216,6 +235,27 @@ describe("the shape follows from the links", () => {
   });
   it("a cycle is a ring", () => {
     expect(lay(5, [[0, 1], [1, 2], [2, 3], [3, 4], [4, 0]]).shape).toBe("ring");
+  });
+  it("the links of a cycle bow outwards, along the ring", () => {
+    const laid = lay(5, [[0, 1], [1, 2], [2, 3], [3, 4], [4, 0]]);
+    laid.links.forEach((l, i) => {
+      const [a, b] = [laid.ideas[i], laid.ideas[(i + 1) % 5]];
+      expect(Math.hypot(l.name.x, l.name.y)).toBeGreaterThan(Math.hypot((a.x + b.x) / 2, (a.y + b.y) / 2));
+    });
+  });
+  it("a long chain goes in rows, there and back again, in type one can read", () => {
+    const chain = Array.from({ length: 11 }, (_, i): Point => [i, i + 1]);
+    const laid = lay(12, chain);
+    expect(laid.shape).toBe("rows");
+    expect(laid.em).toBeGreaterThan(14);
+    // Each idea stands right beside or right below the one before it.
+    for (let i = 1; i < 12; i++) expect(Math.min(Math.abs(laid.ideas[i].x - laid.ideas[i - 1].x), Math.abs(laid.ideas[i].y - laid.ideas[i - 1].y))).toBeLessThan(0.01);
+    const rects = [...laid.ideas, ...laid.links.map((l) => l.name)];
+    rects.forEach((a, i) => rects.slice(i + 1).forEach((b) => expect(pure.overlap(a, b)).toBeLessThan(0)));
+  });
+  it("a short chain, or one with a side branch, stays in one line", () => {
+    expect(["down", "across"]).toContain(lay(4, [[0, 1], [1, 2], [2, 3]]).shape);
+    expect(["down", "across"]).toContain(lay(6, [[0, 1], [1, 2], [2, 3], [3, 4], [5, 2]]).shape);
   });
   it("a cycle inside a bigger map goes down one side and up the other", () => {
     const laid = lay(5, [[0, 1], [1, 2], [2, 3], [3, 4], [4, 1]]);
@@ -260,5 +300,13 @@ describe("what the map knows about a link they drew", () => {
     const line = pure.between(a, b, [middle], { w: 4, h: 1.2 });
     for (let k = 0; k <= 20; k++) { const [x, y] = pure.onCurve(line.segments[0], k / 20); expect(pure.overlap(middle, { x, y, w: 0, h: 0 })).toBeLessThan(0); }
     for (const r of [a, b, middle]) expect(pure.overlap(r, line.name)).toBeLessThan(0);
+  });
+  it("crosses none of the map's lines where there is a way round, and stays on the map", () => {
+    const [a, b] = [{ x: -8, y: 0, w: 4, h: 2 }, { x: 8, y: 0, w: 4, h: 2 }];
+    const wall = pure.trace([[[0, -1], [0, 0], [0, 2], [0, 8]]]);
+    const line = pure.between(a, b, [], { w: 3, h: 1.2 }, [wall], [14, 8]);
+    const path = pure.trace(line.segments);
+    expect(pure.meets(path, wall)).toBe(0);
+    for (const [x, y] of path) expect(Math.abs(x) < 14 && Math.abs(y) < 8).toBe(true);
   });
 });

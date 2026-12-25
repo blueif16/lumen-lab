@@ -1,0 +1,33 @@
+{
+  "kind": "concepts",
+  "title": "How you hear a guitar string",
+  "data": {
+    "ideas": [
+      { "id": "string", "name": "A plucked string", "about": "It swings to and fro a few hundred times a second." },
+      { "id": "air", "name": "The air around it", "about": "The air itself stays about where it is. Only the push travels, at about 340 metres a second." },
+      { "id": "drum", "name": "Your eardrum", "about": "A thin skin at the end of the ear canal.", "example": "On a plane it bulges a little, and you feel it pop." },
+      { "id": "bones", "name": "Three tiny bones", "about": "They work as levers, so a weak push on the eardrum arrives much stronger." },
+      { "id": "fluid", "name": "Fluid in the inner ear" },
+      { "id": "hairs", "name": "Hair cells", "about": "Each one answers best to one pitch, high or low." },
+      { "id": "nerve", "name": "The hearing nerve" },
+      { "id": "brain", "name": "Your brain", "about": "Only here does it become a sound to you." }
+    ],
+    "links": [
+      { "from": "string", "to": "air", "says": "pushes" },
+      { "from": "air", "to": "drum", "says": "shakes" },
+      { "from": "drum", "to": "bones", "says": "moves" },
+      { "from": "bones", "to": "fluid", "says": "press on" },
+      {
+        "from": "fluid", "to": "hairs", "says": "bends",
+        "why": "The fluid moves to and fro and takes the tips of the hair cells with it.",
+        "not": {
+          "warms up": "Nothing gets warmer here. What arrives is movement.",
+          "tears off": "Only very loud noise damages them like that, and then they don't grow back."
+        }
+      },
+      { "from": "hairs", "to": "nerve", "says": "send signals into" },
+      { "from": "nerve", "to": "brain", "says": "carries them to" }
+    ],
+    "end": "A shaking string shakes one thing after the other, until the hair cells turn the movement into signals for the brain."
+  }
+}

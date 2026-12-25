@@ -128,12 +128,12 @@ export const conceptsDataSchema = z
 export type ConceptsData = z.infer<typeof conceptsDataSchema>;
 
 const guide = `### concepts
-A map of 3 to 16 ideas in boxes and up to 24 named links between them. Make one when how things hang together is the lesson: what causes what, what something is made of, all that belongs to one idea. The page lays it out: along the links from top to bottom or left to right, around one idea, or in a ring for a cycle.
+A map of 3 to 16 ideas in boxes and up to 24 named links between them. Make one when how things hang together is the lesson: what causes what, what something is made of, all that belongs to one idea. The page lays it out: along the links from top to bottom or left to right, in rows for a long chain, around one idea, or in a ring for a cycle.
 
 - \`ideas\`: \`id\` (a short name for the links and for you: letters, digits and _), \`name\` (a few words, up to 60 characters) and, if there is more to say, \`about\` (one sentence) and \`example\`, which open when they press the idea.
 - \`links\`: \`from\`, \`to\` and \`says\` (up to 40 characters), so that the three read as a sentence: yeast *gives off* gas. \`why\`, one sentence on why it holds, may be left out. The map reads along the links, so start from the cause or from the whole.
-- \`"not": {"wrong word": "why it doesn't hold here"}\` with 1 to 3 wrong words, on a link or an idea, leaves its \`says\` or \`name\` open: they choose between it and these. Take words a beginner would really pick. One to four open places are enough.
-- \`"find": "a question"\` on a link keeps it off the map until they draw it themselves, from one idea to another.
+- \`"not": {"wrong word": "why it doesn't hold here"}\` with 1 to 3 wrong words, on a link or an idea, leaves its \`says\` or \`name\` open: they choose between it and these. Take words a beginner would really pick, that read well in the sentence and are clearly wrong there, and don't give the right one away anywhere else on the map. One to four open places are enough.
+- \`"find": "a question"\` on a link keeps it off the map until they draw it themselves, from one idea to another. The map knows it when they do, also the wrong way round.
 - \`start\`: how many ideas are there at first, in the order you list them; all if left out. Give 1 or 2 when you want to build the map while you talk. \`end\`: the one sentence the finished map says, shown when all open places are filled.
 
 \`\`\`json
@@ -146,9 +146,9 @@ A map of 3 to 16 ideas in boxes and up to 24 named links between them. Make one 
   "end": "Yeast eats sugar and gives off the gas that lifts the loaf."}, "marks": []}
 \`\`\`
 
-- State: \`shown\` of \`ideas\`, \`filled\` of \`places\`, \`right\` (at the first try), \`mistakes\` (what they picked wrongly), \`looking\` (what they have open), \`link\` (the last link they drew) and \`done\`. Its mark \`done\` fires when all places are filled.
-- \`call\`: \`next\` brings the next idea with its links, \`open_yeast\` opens an idea, \`ask\` opens the next open place for them, \`fill\` fills it in yourself, \`clear\` closes what's open. \`set {"yeast": true}\` brings an idea if it isn't there and lights it up; two set in one go light up the way between them. \`set {"all": true}\` brings them all. Point at an idea by its id, at a link as \`yeast-gas\`.
-- They can always draw a link of their own and name it. If the map doesn't have it, the mark \`link\` tells you what they claim: say whether it holds and why, and \`set {"link_holds": true}\` or false, which keeps it or takes it off.`;
+- State: \`shown\` of \`ideas\`, \`filled\` of \`places\`, \`right\` (at the first try), \`mistakes\` (what they picked wrongly), \`looking\` (what they have open), \`link\` (what they last said in words of their own) and \`done\`. Its mark \`done\` fires when all places are filled.
+- \`call\`: \`next\` brings the next idea with its links, \`open_yeast\` opens an idea, \`ask\` opens the next open place for them, \`fill\` fills it in yourself, \`clear\` closes what's open and puts the light out. \`set {"yeast": true}\` brings an idea if it isn't there and lights it up; two set in one go light up the way from the first to the second. \`set {"all": true}\` brings them all. Point at an idea by its id, at a link as \`yeast-gas\`.
+- They can always draw a link of their own and name it. If the map doesn't have it, or says it in other words, the mark \`link\` tells you what they claim, and the map leaves the judging to you: say whether it holds and why, and \`set {"link_holds": true}\` or false. True turns it green; false takes it off, or counts their word as a miss.`;
 
 export const concepts: Kind = {
   schema: conceptsDataSchema,

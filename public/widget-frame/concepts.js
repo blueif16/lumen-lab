@@ -214,6 +214,97 @@
     for (const p of pools) for (let k = 0; k < p.n; k++, i++) layer[i].x = p.s / p.w + off[i];
   }
 
+  /** Spots in a row, each as near to its wish as the room between them and the two ends allow. `wishes` come in order. */
+  function inARow(wishes, step, lo, hi) {
+    const pools = [];
+    wishes.forEach((x, i) => {
+      pools.push({ s: x - i * step, n: 1 });
+      while (pools.length > 1 && pools.at(-2).s / pools.at(-2).n >= pools.at(-1).s / pools.at(-1).n) { const b = pools.pop(); pools.at(-1).s += b.s; pools.at(-1).n += b.n; }
+    });
+    const most = Math.max(lo, hi - (wishes.length - 1) * step);
+    return pools.flatMap((p) => Array(p.n).fill(P.clamp(p.s / p.n, lo, most))).map((x, i) => x + i * step);
+  }
+
+  /* ---------- lines ---------- */
+
+  const onCurve = ([a, b, c, d], t) => {
+    const s = 1 - t;
+    return [0, 1].map((k) => s * s * s * a[k] + 3 * s * s * t * b[k] + 3 * s * t * t * c[k] + t * t * t * d[k]);
+  };
+  /** The part of a curve up to `t` (de Casteljau). */
+  const upTo = ([a, b, c, d], t) => {
+    const mix = (p, q) => [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t];
+    const [ab, bc, cd] = [mix(a, b), mix(b, c), mix(c, d)];
+    const [abc, bcd] = [mix(ab, bc), mix(bc, cd)];
+    return [a, ab, abc, mix(abc, bcd)];
+  };
+  /** A line as dots close enough to tell what it touches. */
+  const trace = (segments) => segments.flatMap((s, i) => {
+    const n = Math.ceil(P.clamp(Math.hypot(s[3][0] - s[0][0], s[3][1] - s[0][1]) / 0.5, 4, 40));
+    return range(n + (i ? 0 : 1)).map((k) => onCurve(s, (k + (i ? 1 : 0)) / n));
+  });
+  const span = (path) => {
+    const box = [Infinity, Infinity, -Infinity, -Infinity];
+    for (const [x, y] of path) {
+      if (x < box[0]) box[0] = x;
+      if (y < box[1]) box[1] = y;
+      if (x > box[2]) box[2] = x;
+      if (y > box[3]) box[3] = y;
+    }
+    return box;
+  };
+  /** How often two traced lines cross. Plain numbers, since it runs over every pair of lines of a map. */
+  function meets(p, q) {
+    const [l, t, r, b] = span(q);
+    let n = 0;
+    for (let i = 1; i < p.length; i++) {
+      const ax = p[i - 1][0], ay = p[i - 1][1], bx = p[i][0], by = p[i][1];
+      const x0 = ax < bx ? ax : bx, x1 = ax < bx ? bx : ax, y0 = ay < by ? ay : by, y1 = ay < by ? by : ay;
+      if (x1 < l || x0 > r || y1 < t || y0 > b) continue;
+      for (let j = 1; j < q.length; j++) {
+        const cx = q[j - 1][0], cy = q[j - 1][1], dx = q[j][0], dy = q[j][1];
+        if ((cx < x0 && dx < x0) || (cx > x1 && dx > x1) || (cy < y0 && dy < y0) || (cy > y1 && dy > y1)) continue;
+        const c = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax);
+        const d = (bx - ax) * (dy - ay) - (by - ay) * (dx - ax);
+        const e = (dx - cx) * (ay - cy) - (dy - cy) * (ax - cx);
+        const f = (dx - cx) * (by - cy) - (dy - cy) * (bx - cx);
+        if (c * d < 0 && e * f < 0) n++;
+      }
+    }
+    return n;
+  }
+  /** Two slopes as one: none where the line turns back, else nearer to the gentler one, so that it never swings past. */
+  const together = (a, b) => (a * b > 0 ? (2 * a * b) / (a + b) : 0);
+  /** One easy bend through these places [x, y], from the top down. Slopes (x per y) up to `most`, at its two ends up to `end`. */
+  function bend(places, most, end) {
+    const slopes = range(places.length - 1).map((k) => (places[k + 1][0] - places[k][0]) / Math.max(1e-6, places[k + 1][1] - places[k][1]));
+    const m = places.map((_, k) => (k && k < slopes.length ? P.clamp(together(slopes[k - 1], slopes[k]), -most, most) : 0));
+    const free = (own, next) => { const s = 1.5 * own - 0.5 * next; return P.clamp(s * own > 0 ? s : 0, -end, end); };
+    m[0] = free(slopes[0], m[1]);
+    m[m.length - 1] = free(slopes.at(-1), m.at(-2));
+    return slopes.map((_, k) => {
+      const [p, q] = [places[k], places[k + 1]];
+      const third = (q[1] - p[1]) / 3;
+      return [p, [p[0] + m[k] * third, p[1] + third], [q[0] - m[k + 1] * third, q[1] - third], q];
+    });
+  }
+  /** A line that ends in an arrowhead: it stops where that begins, and the head points the way it arrives. */
+  function headed(segments) {
+    const tip = segments.at(-1)[3];
+    const under = ([x, y]) => Math.hypot(x - tip[0], y - tip[1]) < HEAD * 0.8;
+    let whole = segments.length;
+    while (whole > 1 && under(segments[whole - 1][0])) whole--;
+    const last = segments[whole - 1];
+    const near = (t) => under(onCurve(last, t));
+    let [t, step] = [1, 0.05];
+    while (t > step && near(t)) t -= step;
+    // Then the exact spot, so that on a long line too it meets the head.
+    for (let k = 0; k < 6; k++) { step /= 2; t += near(t + step) ? 0 : step; }
+    const from = onCurve(last, t);
+    const far = Math.hypot(tip[0] - from[0], tip[1] - from[1]) || 1;
+    return { segments: [...segments.slice(0, whole - 1), upTo(last, t)], tip, dir: [(tip[0] - from[0]) / far, (tip[1] - from[1]) / far] };
+  }
+
   /**
    * An arrangement in numbers. `sizes` has each idea's and each name's width and height; `across` lays the layers from left
    * to right instead of from top to bottom; more `turns` pull the lines straighter. The result is centred on 0, 0.
@@ -257,15 +348,18 @@
       for (const layer of turn % 2 ? [...layers].reverse() : layers) settle(layer, wish, (v) => weights.get(v), extent);
       chains.forEach(straighten);
     }
+    /** How far from its middle an idea can still be reached: not right at a corner. */
+    const shore = (v) => Math.max(0, extent(v) / 2 - (across ? 0.7 : 1.15));
     // The layers one after the other. Where lines go far sideways, a little more room makes them gentle.
     const thick = layers.map((l) => Math.max(...l.map(depth)));
     let y = 0;
     const mid = layers.map((layer, l) => {
       if (l) {
-        const far = Math.max(0, ...layers[l - 1].flatMap((u) => u.down.map((d) => Math.abs(d.x - u.x))));
+        const under = (v) => (v.kind === "box" ? shore(v) : 0);
+        const far = Math.max(0, ...layers[l - 1].flatMap((u) => u.down.map((d) => Math.abs(d.x - u.x) - under(u) - under(d))));
         const boxes = l % 2 ? l - 1 : l; // the ideas' side of this gap: an arrowhead may stand there
         const tip = layers[boxes].some((v) => chains.some((c, e) => (turned[e] ? c[0] : c.at(-1)) === v && (l % 2 ? turned[e] : !turned[e])));
-        y += (tip ? HEAD + 0.55 : 0.6) + Math.min(1.5, far * 0.13);
+        y += (tip ? HEAD + 0.55 : 0.6) + Math.min(1.8, far * 0.17);
       }
       y += thick[l];
       return y - thick[l] / 2;
@@ -279,58 +373,96 @@
     const point = (a, d) => (across ? [d, a] : [a, d]);
     const rect = (v, a, d) => { const [x, yy] = point(a, d); return { x, y: yy, w: wide(v).w, h: wide(v).h }; };
 
-    /** Everything in its place, spread by these factors to use the room of the box. */
-    const spread = (sa, sd) => {
+    /**
+     * Everything in its place, spread by these factors to use the room of the box. `drawn`: with the lines as they are
+     * drawn in the end; without, the plain ones that are quick to work out.
+     */
+    const spread = (sa, sd, drawn = false) => {
       const at = (v) => xs.get(v) * sa;
       const dd = (l) => deep[l] * sd;
-      // Each link leaves and reaches an idea at a spot of its own, in the order of where it goes.
-      const spot = (v, other, near) => {
-        const list = [...near].sort((a, b) => xs.get(a) - xs.get(b) || a.i - b.i);
-        const step = Math.min(1.1, Math.max(0, extent(v) - 1) / list.length);
-        return at(v) + (list.indexOf(other) - (list.length - 1) / 2) * step;
-      };
-      const paths = chains.map((chain, e) => {
-        const a = chain[0];
-        const b = chain.at(-1);
-        const x0 = spot(a, chain[1], a.down);
-        const x1 = spot(b, chain.at(-2), b.up);
-        const y0 = dd(a.layer) + depth(a) / 2;
-        const y1 = dd(b.layer) - depth(b) / 2;
+      // Each link leaves and reaches an idea at a spot of its own, as near as can be to where it goes: straight on if it can.
+      const spots = new Map();
+      for (const v of ideas) for (const side of ["up", "down"]) {
+        const list = [...v[side]].sort((a, b) => xs.get(a) - xs.get(b) || a.i - b.i);
+        const reach = shore(v);
+        const step = Math.min(1.1, (2 * reach) / Math.max(1, list.length - 1));
+        const wishes = list.map((u) => P.clamp(at(u) - at(v), -reach, reach));
+        spots.set(v[side], new Map(inARow(wishes, step, -reach, reach).map((x, i) => [list[i], at(v) + x])));
+      }
+      const ends = chains.map((chain) => {
+        const [a, b] = [chain[0], chain.at(-1)];
+        return [[spots.get(a.down).get(chain[1]), dd(a.layer) + depth(a) / 2], [spots.get(b.up).get(chain.at(-2)), dd(b.layer) - depth(b) / 2]];
+      });
+      const names = chains.map((chain) => { const v = chain.find((u) => u.kind === "name"); return rect(v, at(v), dd(v.layer)); });
+      const boxes = ideas.map((v) => rect(v, at(v), dd(v.layer)));
+
+      /** The sure way: straight past the ideas and through its own name no wider than that is. It never touches anything. */
+      const sure = (chain, e) => {
+        const [[x0, y0], [x1, y1]] = ends[e];
         const top = (l) => dd(l) - thick[l] / 2;
         const bottom = (l) => dd(l) + thick[l] / 2;
-        // The spots it goes through, each with its slope there: straight on at an idea and past one, and through its own
-        // name at a slant, as far as it stays under the name. The line stops where its arrowhead begins.
-        const from = y0 + (turned[e] ? HEAD * 0.8 : 0);
-        const to = y1 - (turned[e] ? 0 : HEAD * 0.8);
-        const pts = [[x0, from, 0], [x0, Math.max(from, bottom(a.layer)), 0]];
+        const pts = [[x0, y0, 0], [x0, bottom(chain[0].layer), 0]];
         chain.slice(1, -1).forEach((v, k) => {
           if (v.layer % 2 === 0) return pts.push([at(v), top(v.layer), 0], [at(v), bottom(v.layer), 0]);
           const [p, q] = [chain[k], chain[k + 2]];
           const half = thick[v.layer] / 2;
           // Slanted only when it goes on the same way after its name, and gently enough not to swing back (a monotone curve).
-          const before = (at(v) - (p === a ? x0 : at(p))) / (dd(v.layer) - dd(p.layer));
-          const after = ((q === b ? x1 : at(q)) - at(v)) / (dd(q.layer) - dd(v.layer));
-          const slant = before * after > 0 ? (2 * before * after) / (before + after) : 0;
+          const before = (at(v) - (k ? at(p) : x0)) / (dd(v.layer) - dd(p.layer));
+          const after = ((q.kind === "box" ? x1 : at(q)) - at(v)) / (dd(q.layer) - dd(v.layer));
           const most = (v.kind === "name" ? extent(v) * 0.4 : 0.2) / half;
-          const m = P.clamp(slant, -most, most);
+          const m = P.clamp(together(before, after), -most, most);
           pts.push([at(v) - m * half, top(v.layer), m], [at(v) + m * half, bottom(v.layer), m]);
         });
-        pts.push([x1, Math.min(to, top(b.layer)), 0], [x1, to, 0]);
-        let segments = [];
+        pts.push([x1, top(chain.at(-1).layer), 0], [x1, y1, 0]);
+        const out = [];
         for (let k = 1; k < pts.length; k++) {
           const [p, q] = [pts[k - 1], pts[k]];
           const down = q[1] - p[1];
           if (down < 1e-6) continue;
           const reach = down * (k % 2 ? 1 / 3 : 0.5); // odd ones are straight, inside a layer
-          segments.push([[p[0], p[1]], [p[0] + p[2] * reach, p[1] + reach], [q[0] - q[2] * reach, q[1] - reach], [q[0], q[1]]].map(([x, y]) => point(x, y)));
+          out.push([[p[0], p[1]], [p[0] + p[2] * reach, p[1] + reach], [q[0] - q[2] * reach, q[1] - reach], [q[0], q[1]]]);
         }
-        const end = turned[e] ? [x0, y0] : [x1, y1];
-        if (turned[e]) segments = segments.reverse().map((s) => [...s].reverse());
-        const way = turned[e] ? -1 : 1;
-        const name = chain.find((v) => v.kind === "name");
-        return { segments, tip: point(...end), dir: point(0, way), name: rect(name, at(name), dd(name.layer)) };
+        return out;
+      };
+      const lines = chains.map(sure);
+      if (drawn) {
+        // The fair ones: one easy bend through the name, wherever that touches nothing and crosses no more than the sure way.
+        const flat = (r) => (across ? { x: r.y, y: r.x, w: r.h, h: r.w } : r);
+        const [stones, words] = [boxes.map(flat), names.map(flat)];
+        const dots = lines.map((l) => trace(l));
+        const clear = (path, e) => {
+          const [a, b] = [chains[e][0].i, chains[e].at(-1).i];
+          return path.every(([x, y]) => {
+            const dot = { x, y, w: 0, h: 0 };
+            return stones.every((r, i) => overlap(r, dot, i === a || i === b ? -0.02 : 0.45) <= 0) && words.every((r, j) => j === e || overlap(r, dot, 0.3) <= 0);
+          });
+        };
+        const cuts = (path, e) => sum(dots.map((d, j) => (j === e ? 0 : meets(path, d))));
+        const fair = chains.map((chain, e) => {
+          const middle = chain.slice(1, -1).map((v) => [at(v), dd(v.layer)]);
+          const own = [at(chain.find((v) => v.kind === "name")), dd(chain.find((v) => v.kind === "name").layer)];
+          const through = middle.length > 1 ? [[own], middle] : [middle];
+          return through.flatMap((m) => [[9, 1.5], [3, 1.2], [1.5, 0.9]].map(([most, end]) => bend([ends[e][0], ...m, ends[e][1]], most, end)));
+        });
+        const settled = new Set();
+        for (let pass = 0; pass < 2; pass++) for (const e of range(chains.length)) {
+          if (settled.has(e)) continue;
+          const now = cuts(dots[e], e);
+          for (const line of fair[e]) {
+            const path = trace(line);
+            if (!clear(path, e) || cuts(path, e) > now) continue;
+            lines[e] = line;
+            dots[e] = path;
+            settled.add(e);
+            break;
+          }
+        }
+      }
+      const paths = lines.map((line, e) => {
+        const turnedRound = turned[e] ? [...line].reverse().map((s) => [...s].reverse()) : line;
+        return { ...headed(turnedRound.map((s) => s.map(([x, y]) => point(x, y)))), name: names[e] };
       });
-      return { ideas: ideas.map((v) => rect(v, at(v), dd(v.layer))), links: paths };
+      return { ideas: boxes, links: paths };
     };
     return { spread, crossings: arranged.crossings, order: arranged.levels, across, back: turned.filter(Boolean).length };
   }
@@ -384,6 +516,8 @@
     return { hub, order };
   }
 
+  /** How far a link on the rim bows out from the straight way towards the rim itself. */
+  const RIM = 0.8;
   /** The wheel in numbers, for a box `ratio` times as wide as tall: as small as lets nothing touch. */
   function wheel({ hub, order }, links, sizes, ratio) {
     const at = (rx, ry) => {
@@ -395,16 +529,21 @@
       });
       const paths = links.map(([a, b], e) => {
         const [A, B] = [ideas[a], ideas[b]];
-        const p = border(A, B.x, B.y);
-        const tip = border(B, A.x, A.y);
-        const long = Math.hypot(tip[0] - p[0], tip[1] - p[1]) || 1e-6;
+        const mid = [(A.x + B.x) / 2, (A.y + B.y) / 2];
+        // A spoke is straight. A link between two neighbours on the rim follows the rim, so a cycle looks like one.
+        const out = Math.hypot(mid[0] / rx, mid[1] / ry) || 1;
+        const top = a === hub || b === hub ? mid : mid.map((c) => c + (c / out - c) * RIM);
+        const q = top.map((c, k) => 2 * c - mid[k]); // the bend that takes the curve through `top`
+        const [p, tip] = [border(A, q[0], q[1]), border(B, q[0], q[1])];
+        const curve = [p, p.map((c, k) => c + ((q[k] - c) * 2) / 3), tip.map((c, k) => c + ((q[k] - c) * 2) / 3), tip];
+        const line = headed([curve]);
+        const [x, y] = onCurve(line.segments[0], 0.5);
+        const long = Math.hypot(line.tip[0] - p[0], line.tip[1] - p[1]) || 1e-6;
         const dir = [(tip[0] - p[0]) / long, (tip[1] - p[1]) / long];
-        const q = [tip[0] - dir[0] * HEAD * 0.8, tip[1] - dir[1] * HEAD * 0.8];
-        const mid = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2];
         const size = sizes.names[e];
         // How much of the line its name covers, so that enough of it shows on both sides.
         const covered = Math.min(size.w / Math.max(1e-6, Math.abs(dir[0])), size.h / Math.max(1e-6, Math.abs(dir[1])));
-        return { segments: [[p, p.map((c, k) => c + (q[k] - c) / 3), p.map((c, k) => c + ((q[k] - c) * 2) / 3), q]], tip, dir, name: { x: mid[0], y: mid[1], ...size }, free: long - HEAD - covered, facing: (tip[0] - p[0]) * (B.x - A.x) + (tip[1] - p[1]) * (B.y - A.y) > 0 };
+        return { ...line, name: { x, y, ...size }, free: long - HEAD - covered, facing: (tip[0] - p[0]) * (B.x - A.x) + (tip[1] - p[1]) * (B.y - A.y) > 0 };
       });
       return { ideas, links: paths };
     };
@@ -417,10 +556,10 @@
         for (let j = i + 1; j < names.length; j++) if (overlap(names[i], names[j], 0.35) > 0) return false;
       }
       return paths.every((l, e) => {
-        const [p, , , q] = l.segments[0];
         for (let k = 0; k <= 30; k++) {
-          const dot = { x: p[0] + ((q[0] - p[0]) * k) / 30, y: p[1] + ((q[1] - p[1]) * k) / 30, w: 0, h: 0 };
-          if (ideas.some((r, i) => !links[e].includes(i) && overlap(r, dot, 0.3) > 0)) return false;
+          const [x, y] = onCurve(l.segments[0], k / 30);
+          const dot = { x, y, w: 0, h: 0 };
+          if (ideas.some((r, i) => overlap(r, dot, links[e].includes(i) ? -0.02 : 0.3) > 0)) return false;
           if (names.some((r, j) => j !== e && overlap(r, dot, 0.2) > 0)) return false;
         }
         return true;
@@ -435,6 +574,65 @@
     /** Spread only as far as everything still stands clear. */
     const spread = (sx, sy) => { const wider = at(ry * ratio * sx, ry * sy); return fine(wider) ? wider : at(ry * ratio, ry); };
     return { spread, crossings: 0, order: turns, hub, round: true };
+  }
+
+  /* ---------- a chain in rows ---------- */
+
+  /** The ideas of a map that is one long chain, from its start to its end; null for any other map. */
+  function chainOf(n, links) {
+    if (n < 5 || links.length !== n - 1) return null;
+    const near = range(n).map(() => []);
+    for (const [a, b] of links) { near[a].push(b); near[b].push(a); }
+    if (near.some((l) => l.length > 2)) return null;
+    const ends = range(n).filter((v) => near[v].length === 1);
+    const order = [ends.find((v) => links.some((l) => l[0] === v)) ?? ends[0]];
+    while (order.length < n) {
+      const next = near[order.at(-1)].find((u) => u !== order.at(-2));
+      if (next === undefined) return null;
+      order.push(next);
+    }
+    return order;
+  }
+  /** A chain too long for one line or column: in rows of `most` ideas, there and back again, so each step stays short. */
+  function rows(order, links, sizes, most) {
+    const [boxes, names] = [sizes.ideas, sizes.names];
+    const cell = (i) => { const r = Math.floor(i / most); const k = i % most; return { r, c: r % 2 ? most - 1 - k : k }; };
+    const linkAt = range(order.length - 1).map((i) => links.findIndex(([a, b]) => (a === order[i] && b === order[i + 1]) || (b === order[i] && a === order[i + 1])));
+    const line = HEAD + 0.55; // the least there is of a line on each side of its name
+    const wide = range(most).map((c) => Math.max(0, ...order.map((v, i) => (cell(i).c === c ? boxes[v].w : 0))));
+    const tall = range(Math.ceil(order.length / most)).map((r) => Math.max(...order.map((v, i) => (cell(i).r === r ? boxes[v].h : 0))));
+    const between = range(most - 1).map(() => 0);
+    const under = tall.slice(1).map(() => 0);
+    linkAt.forEach((e, i) => {
+      const [p, q] = [cell(i), cell(i + 1)];
+      if (p.r === q.r) between[Math.min(p.c, q.c)] = Math.max(between[Math.min(p.c, q.c)], names[e].w + 2 * line);
+      else under[p.r] = names[e].h + 2 * line;
+    });
+    const places = (list, gaps, k) => {
+      const at = [list[0] / 2];
+      for (let i = 1; i < list.length; i++) at.push(at[i - 1] + (list[i - 1] + list[i]) / 2 + gaps[i - 1]);
+      const all = at.at(-1) + list.at(-1) / 2;
+      return at.map((x) => (x - all / 2) * k);
+    };
+    const spread = (sx, sy) => {
+      const [xs, ys] = [places(wide, between, sx), places(tall, under, sy)];
+      const ideas = [];
+      order.forEach((v, i) => { const { r, c } = cell(i); ideas[v] = { x: xs[c], y: ys[r], ...boxes[v] }; });
+      const paths = links.map(([a, b], e) => {
+        const [A, B] = [ideas[a], ideas[b]];
+        const level = Math.abs(A.y - B.y) < 1e-6;
+        const [p, tip] = level
+          ? [[A.x + (Math.sign(B.x - A.x) * A.w) / 2, A.y], [B.x - (Math.sign(B.x - A.x) * B.w) / 2, B.y]]
+          : [[A.x, A.y + (Math.sign(B.y - A.y) * A.h) / 2], [B.x, B.y - (Math.sign(B.y - A.y) * B.h) / 2]];
+        const mix = (k) => p.map((c, i) => c + (tip[i] - c) * k);
+        const [x, y] = mix(0.5);
+        return { ...headed([[p, mix(1 / 3), mix(2 / 3), tip]]), name: { x, y, ...names[e] } };
+      });
+      return { ideas, links: paths };
+    };
+    const place = [];
+    order.forEach((v, i) => (place[v] = i));
+    return { spread, crossings: 0, order: place, rows: true };
   }
 
   /* ---------- the best of them for this box ---------- */
@@ -477,58 +675,69 @@
     const circle = round(n, links);
     const ratio = box.w / box.h;
     if (circle) variants.forEach((sizes, v) => { for (const k of [0.75, 1, 1.3, 1.7]) { const w = wheel(circle, links, sizes, P.clamp(ratio * k, 0.6, 3)); if (w) tries.push({ v, make: () => w }); } });
-    // Bigger type first. A crossing costs a tenth of it, a link against the reading direction half of that; a wheel or a ring says more than layers do, so it may be smaller.
+    const chain = chainOf(n, links);
+    const made = {};
+    if (chain) variants.forEach((sizes, v) => { for (let most = 2; most <= n / 2; most++) tries.push({ v, make: () => made[`${v} ${most}`] ??= rows(chain, links, sizes, most) }); });
+    // Bigger type first. A crossing costs a tenth of it, a link against the reading direction half of that; a wheel or a ring says more than layers do, so it may be smaller. Rows are harder to follow than one line, so they must be worth it.
     const rate = ({ v, make }, turns) => {
       const t = make(turns);
       const plain = t.spread(1, 1);
       const { w, h } = reach(plain);
       const em = Math.min(box.w / w, box.h / h, box.most);
       const filled = Math.min(1, (w * h * em * em) / (box.w * box.h));
-      return { t, v, make, em, plain, score: em * 0.9 ** t.crossings * 0.95 ** (t.back ?? 0) * (t.round ? 1.3 : 1) * (1 - 0.02 * v) * (0.88 + 0.12 * filled) };
+      return { t, v, make, em, plain, score: em * 0.9 ** t.crossings * 0.95 ** (t.back ?? 0) * (t.round ? 1.3 : t.rows ? 0.85 : 1) * (1 - 0.02 * v) * (0.88 + 0.12 * filled) };
     };
     // A quick look at all of them, then the best few drawn with care.
     const best = tries.map((t) => rate(t, 6)).sort((a, b) => b.score - a.score).slice(0, 3).map((t) => rate(t, 160)).sort((a, b) => b.score - a.score)[0];
     const { t, v, em, plain } = best;
     const sx = P.clamp(roomFor(plain, "x", "w", box.w / em / 2), 1, 1.6);
     const sy = P.clamp(roomFor(plain, "y", "h", box.h / em / 2), 1, 1.6);
-    const drawn = t.round ? t.spread(sx, sy) : t.across ? t.spread(sy, sx) : t.spread(sx, sy);
-    return { em, variant: v, ...drawn, crossings: t.crossings, order: t.order, hub: t.hub ?? null, shape: t.round ? (t.hub === null ? "ring" : "wheel") : t.across ? "across" : "down" };
+    const drawn = t.round || t.rows ? t.spread(sx, sy) : t.across ? t.spread(sy, sx, true) : t.spread(sx, sy, true);
+    return { em, variant: v, ...drawn, crossings: t.crossings, order: t.order, hub: t.hub ?? null, shape: t.round ? (t.hub === null ? "ring" : "wheel") : t.rows ? "rows" : t.across ? "across" : "down" };
   }
 
   /* ---------- a link the student draws ---------- */
 
-  const onCurve = ([a, b, c, d], t) => {
-    const s = 1 - t;
-    return [0, 1].map((k) => s * s * s * a[k] + 3 * s * s * t * b[k] + 3 * s * t * t * c[k] + t * t * t * d[k]);
-  };
-
-  /** A curve from one idea to another that passes by the rest as well as it can, with a spot on it for its name. */
-  function between(a, b, others, size) {
+  /**
+   * A curve from one idea to another that passes by the rest as well as it can, with a spot on it for its name. `lines`: the
+   * ones that are there, traced, so it crosses few of them; `half`: half the map's width and height, which it stays inside.
+   */
+  function between(a, b, others, size, lines = [], half = [Infinity, Infinity]) {
     let best = null;
     const far = Math.hypot(b.x - a.x, b.y - a.y) || 1;
     const side = [-(b.y - a.y) / far, (b.x - a.x) / far];
-    for (const bend of [0, 0.14, -0.14, 0.28, -0.28, 0.45, -0.45, 0.65, -0.65]) {
-      const m = [(a.x + b.x) / 2 + side[0] * bend * far, (a.y + b.y) / 2 + side[1] * bend * far];
-      const p = border(a, m[0], m[1]);
-      const tip = border(b, m[0], m[1]);
-      const l = Math.hypot(tip[0] - m[0], tip[1] - m[1]) || 1;
-      const dir = [(tip[0] - m[0]) / l, (tip[1] - m[1]) / l];
-      const q = [tip[0] - dir[0] * HEAD * 0.8, tip[1] - dir[1] * HEAD * 0.8];
-      const curve = [p, p.map((c, k) => c + ((m[k] - c) * 2) / 3), q.map((c, k) => c + ((m[k] - c) * 2) / 3), q];
-      let cost = Math.abs(bend) * 2;
-      for (let k = 1; k < 20; k++) {
-        const [x, y] = onCurve(curve, k / 20);
-        for (const r of others) cost += Math.max(0, overlap(r, { x, y, w: 0, h: 0 }, 0.4)) * 1.5;
+    const bends = others.length || lines.length ? [0, 0.16, -0.16, 0.34, -0.34, 0.56, -0.56, 0.85, -0.85] : [0];
+    const tries = [];
+    for (const u of bends) for (const v of bends) {
+      const [c, d] = [[u, 1 / 3], [v, 2 / 3]].map(([bow, k]) => [a.x + (b.x - a.x) * k + side[0] * bow * far, a.y + (b.y - a.y) * k + side[1] * bow * far]);
+      const [p, tip] = [border(a, c[0], c[1]), border(b, d[0], d[1])];
+      // Pulled in to where it really starts and ends, so that it leaves and arrives the way it goes.
+      const curve = [p, [c[0] + (p[0] - a.x) / 2, c[1] + (p[1] - a.y) / 2], [d[0] + (tip[0] - b.x) / 2, d[1] + (tip[1] - b.y) / 2], tip];
+      let cost = (Math.abs(u) + Math.abs(v)) * 1.5 + Math.abs(u - v) * 1.5;
+      for (let k = 1; k < 24; k++) {
+        const [x, y] = onCurve(curve, k / 24);
+        const dot = { x, y, w: 0, h: 0 };
+        for (const r of others) cost += Math.max(0, overlap(r, dot, 0.4)) * 2;
+        if (k > 1 && k < 23) for (const r of [a, b]) cost += Math.max(0, overlap(r, dot, 0.1)) * 2;
+        cost += Math.max(0, Math.abs(x) - half[0] + 0.4, Math.abs(y) - half[1] + 0.4) * 2;
       }
+      tries.push({ curve, cost });
+    }
+    // Which lines it crosses, and where its name fits, only for those that could still win.
+    tries.sort((p, q) => p.cost - q.cost);
+    for (const { curve, cost } of tries) {
+      if (best && cost >= best.total) break;
+      const path = trace([curve]);
+      const crossed = cost + sum(lines.map((l) => meets(path, l))) * 0.7;
       for (const t of [0.5, 0.42, 0.58, 0.34, 0.66, 0.26, 0.74]) {
         const [x, y] = onCurve(curve, t);
         const name = { x, y, ...size };
         const hit = sum([a, b, ...others].map((r) => { const o = overlap(r, name, 0.3); return o > 0 ? 2 + o * 4 : 0; }));
-        const total = cost + hit + Math.abs(t - 0.5) * 2;
-        if (!best || total < best.total) best = { total, segments: [curve], tip, dir, name };
+        const total = crossed + hit + Math.abs(t - 0.5) * 2 + Math.max(0, Math.abs(x) + size.w / 2 - half[0], Math.abs(y) + size.h / 2 - half[1]) * 4;
+        if (!best || total < best.total) best = { total, curve, name };
       }
     }
-    return best;
+    return { ...headed([best.curve]), name: best.name };
   }
 
   const plainWords = (s) => String(s).normalize("NFKC").toLowerCase().replace(/[\s.,;:!?'"“”‘’…。，！？]+/g, " ").trim();
@@ -568,7 +777,7 @@
     return walk(a, b, false) ?? back() ?? walk(a, b, true) ?? { ideas: [a, b], links: [] };
   }
 
-  const pure = { layout, between, judge, way, forwardOrder, overlap, onCurve };
+  const pure = { layout, between, judge, way, forwardOrder, overlap, onCurve, meets, trace };
 
   /* ================================ the map on the screen ================================ */
 
@@ -583,8 +792,10 @@
     close: "Close",
     fill: (n) => (n === 1 ? "One word is missing. Press the yellow place." : `${n} words are missing. Press a yellow place.`),
     read: "Press an idea to read more about it.",
+    see: "Press an idea to see what it goes with.",
     penFrom: "Press the idea your link starts from.",
     penTo: "Now press the idea it leads to.",
+    penDrop: "Let go on the idea it leads to.",
     find: "Two ideas here belong together, and nobody has joined them yet. Which two?",
     whichIdea: "Which idea belongs here?",
     whichWord: "How do these two go together?",
@@ -599,7 +810,8 @@
     turned: "You've got the right two, and the right word. Read it aloud, though: it goes the other way round.",
     ownDone: "This one is yours, so it stays yellow. The map doesn't say anything about these two.",
     notYet: (idea) => `The link the map is missing has to do with “${idea}”.`,
-    otherWords: (said, map) => `You've found it. You said “${said}”, and the map says “${map}”.`,
+    wayRound: (from, to) => `You've got the right two. The link goes the other way, though: from “${from}” to “${to}”.`,
+    otherWords: (said, map) => `You've got the right two. You said “${said}”, and the map says “${map}”.`,
     takeOff: "Take it off",
     complete: "Nothing is missing any more.",
     missing: "a word is missing here",
@@ -608,14 +820,14 @@
 
   /** Its own marks. The notes are his, never the student's. */
   const DONE = { id: "done", when: null, note: "Every open place on the map is filled, {right} of {places} by them at the first try. What they picked wrongly: {mistakes}." };
-  const LINK = { id: "link", when: null, note: "They drew a link of their own: {link}. Say whether it holds." };
+  const LINK = { id: "link", when: null, note: "They drew a link in words of their own: {link}. Say whether it holds." };
+  /** The runtime folds the same mark within 10 s into one, so a second link of theirs waits this long before he hears of it. */
+  const QUIET_MS = 10200;
 
   /** The ways to break the words into lines: how wide an idea and a link's name may get, in their own em. */
   const WIDTHS = [[12.5, 10], [9.2, 7.5], [6.6, 5.6]];
   /** What a box adds round its words. */
   const ROUND = { idea: [1.7, 1.2], name: [0.62, 0.26] };
-  /** How far a box stands off the ground (concepts.css): the dark edge under it belongs to it, so a line stops there. */
-  const LIFT = 0.17;
   const NAME_SIZE = 0.82;
   const MAX_OWN = 8;
   const SVG = "http://www.w3.org/2000/svg";
@@ -645,8 +857,12 @@
 
     /* ---------- the things on it ---------- */
 
-    /** A place left open: an idea's name, a link's words, or a link they have to find. */
-    const place = (kind, not) => ({ kind, not, filled: null, missed: [], tried: false });
+    /**
+     * A place left open: an idea's name, a link's words, or a link they have to find. `missed` says for him what they picked
+     * wrongly, `out` are those choices, and `claimed` means it's filled in words of theirs that he hasn't judged yet.
+     */
+    const fresh0 = () => ({ filled: null, missed: [], out: new Set(), tried: false, claimed: false });
+    const place = (kind, not) => ({ kind, not, ...fresh0() });
     const ideas = spec.data.ideas.map((it, i) => ({ ...it, i, here: i < start, place: it.not.length ? place("idea", it.not) : null, el: button("idea") }));
     const indexOf = new Map(ideas.map((x) => [x.id, x.i]));
     const links = spec.data.links.map((l, e) => ({
@@ -736,15 +952,17 @@
       const [l, half] = [HEAD, HEAD * 0.44];
       tip.setAttribute("d", `M${dot([x, y])}L${dot([x - a * l - b * half, y - b * l + a * half])}L${dot([x - a * l + b * half, y - b * l - a * half])}Z`);
     }
-    function put(el, r, lift = 0) {
+    function put(el, r) {
       const b = px(r);
-      Object.assign(el.style, { left: `${b.x - b.w / 2}px`, top: `${b.y - b.h / 2}px`, width: `${b.w}px`, height: `${b.h - lift * L.em}px` });
+      Object.assign(el.style, { left: `${b.x - b.w / 2}px`, top: `${b.y - b.h / 2}px`, width: `${b.w}px` });
+      el.style.setProperty("--h", `${b.h}px`); // concepts.css takes the edge under a raised one off it
     }
 
-    /** A line for a link of their own, past the ideas and names that are there. */
+    /** A line for a link of their own, past the ideas and names, also those that are still to come. */
     function curveOf(o) {
-      const others = [...L.ideas.filter((_, i) => i !== o.from && i !== o.to), ...L.links.filter((_, e) => links[e].found).map((l) => l.name), ...own.filter((x) => x !== o && x.curve).map((x) => x.curve.name)];
-      return between(L.ideas[o.from], L.ideas[o.to], others, o.size ?? { w: 2, h: 1.2 });
+      const others = [...L.ideas.filter((_, i) => i !== o.from && i !== o.to), ...L.links.map((l) => l.name), ...own.filter((x) => x !== o && x.curve).map((x) => x.curve.name)];
+      const lines = [...L.links.filter((_, e) => links[e].found), ...own.filter((x) => x !== o && x.curve).map((x) => x.curve)].map((l) => trace(l.segments));
+      return between(L.ideas[o.from], L.ideas[o.to], others, o.size ?? { w: 2, h: 1.2 }, lines, [W / L.em / 2, H / L.em / 2]);
     }
     function lay() {
       W = map.clientWidth;
@@ -754,7 +972,7 @@
       L = layout(ideas.length, pairs, variants, { w: W, h: H, most: host.rem() * 1.08 });
       world.style.fontSize = `${L.em}px`;
       for (const x of ideas) {
-        put(x.el, L.ideas[x.i], LIFT);
+        put(x.el, L.ideas[x.i]);
         x.el.style.setProperty("--most", `${L.ideas[x.i].w - ROUND.idea[0]}em`);
         x.el.classList.toggle("hub", L.hub === x.i);
       }
@@ -788,11 +1006,15 @@
     let litOrder = new Map(); // idea or link → its turn on the way
     let panel = null; // what's open: {thing, kind, el, ...}
     let pen = null; // {from, at} while they draw a link
-    let claim = null; // the last link of their own that he hasn't judged
+    let spot = null; // an idea they pressed that has nothing more to read: what it's joined to stays in the light
+    let claims = []; // what they said in words of their own and he hasn't heard yet: {spoken, own, place}
+    let told = null; // the one he heard last, which his `link_holds` is about
+    let toldAt = -Infinity;
     let finished = false;
+    let ended = false; // what the finished map says is there; it waits until they have read why the last word is right
     let lastLink = "none";
 
-    const atOnce = (p) => p.filled === "them" && !p.tried;
+    const atOnce = (p) => p.filled === "them" && !p.tried && !p.claimed;
     const canDraw = () => ideas.every((x) => x.here) && own.filter((o) => !o.gone).length < MAX_OWN;
     const isDone = () => places.length > 0 && places.every((p) => p.filled) && ideas.every((x) => x.here);
     function tell() {
@@ -800,7 +1022,7 @@
       const values = {
         shown: ideas.filter((x) => x.here).length, ideas: ideas.length, places: places.length,
         filled: places.filter((p) => p.filled).length, right: places.filter(atOnce).length,
-        mistakes: mistakes || "nothing", looking: panel?.says ?? "nothing", link: lastLink, done: isDone(),
+        mistakes: mistakes || "nothing", looking: panel?.says ?? (spot ? plain(spot.name) : "nothing"), link: lastLink, done: isDone(),
       };
       for (const x of ideas) if (lit.has(x.i) || x.id in host.values()) values[x.id] = lit.has(x.i);
       host.state(values);
@@ -816,10 +1038,11 @@
 
     function sync() {
       const steps = lit.size > 1;
-      map.classList.toggle("dim", steps || !!panel?.around);
+      const beside = spot && new Set(around(spot));
+      map.classList.toggle("dim", steps || !!panel?.around || !!spot);
       map.classList.toggle("drawing", !!pen);
       map.classList.toggle("asks", !pen && !panel && waiting()[0]?.kind === "find" && !waiting()[0].of.found);
-      const near = (t) => panel?.around?.has(t) || litOrder.has(t);
+      const near = (t) => panel?.around?.has(t) || litOrder.has(t) || !!beside?.has(t);
       for (const x of ideas) {
         face(x, x.name);
         const c = x.el.classList;
@@ -832,9 +1055,9 @@
         c.toggle("fresh", fresh.includes(x));
         c.toggle("lit", lit.has(x.i) || litOrder.has(x));
         c.toggle("near", near(x));
-        c.toggle("on", panel?.thing === x || (!!pen && (pen.from === x.i || pen.to === x.i)));
+        c.toggle("on", panel?.thing === x || spot === x || (!!pen && (pen.from === x.i || pen.to === x.i)));
         x.el.style.setProperty("--turn", litOrder.get(x) ?? 0);
-        x.el.tabIndex = x.here && (open || readable(x) || pen) ? 0 : -1;
+        x.el.tabIndex = x.here && !(pen && open) ? 0 : -1;
         x.el.setAttribute("aria-label", open ? WORDS.missing : plain(x.name));
       }
       for (const l of links) {
@@ -866,6 +1089,7 @@
         const c = bars.children[i].classList;
         c.toggle("done", atOnce(p));
         c.toggle("missed", p.filled === "them" && p.tried);
+        c.toggle("theirs", p.claimed);
         c.toggle("his", p.filled === "him");
         c.toggle("now", !p.filled && panel?.thing === p.of);
       });
@@ -888,7 +1112,7 @@
       let under = "";
       const set = [];
       if (pen) {
-        text = pen.from === null ? WORDS.penFrom : WORDS.penTo;
+        text = pen.from === null ? WORDS.penFrom : pen.drag ? WORDS.penDrop : WORDS.penTo;
         if (find) [text, under, kind] = [find.of.find || WORDS.find, text, "hint question"];
         set.push(["quiet", WORDS.cancel, () => stopPen()]);
       } else if (more) {
@@ -901,19 +1125,20 @@
         text = find.of.find || WORDS.find;
         kind = "hint question";
         set.push(["", WORDS.drawIt, () => startPen()]);
-      } else {
+      } else if (!isDone() || ended || !panel) {
         if (isDone()) {
+          ended = true;
           text = end ?? WORDS.complete;
           kind = "said";
           set.push(["quiet", WORDS.again, () => restart()]);
-        } else if (end) { text = end; kind = "said"; } else if (ideas.some(readable)) text = WORDS.read;
+        } else if (end) { text = end; kind = "said"; } else text = ideas.some(readable) ? WORDS.read : WORDS.see;
         if (canDraw()) set.push(["quiet", WORDS.draw, () => startPen()]);
       }
       const key = JSON.stringify([text, under, kind, set.map((s) => s.slice(0, 2))]);
       if (key === shownFoot) return;
       shownFoot = key;
       const hadFocus = buttons.contains(document.activeElement);
-      said.className = kind;
+      said.className = ended && kind === "said" ? "said come" : kind;
       tex(said, text);
       said.hidden = !text;
       also.textContent = under;
@@ -949,6 +1174,8 @@
       if (!L) return;
       if (still) map.classList.add("still");
       cam = whole();
+      // Where the map is too small to read, the view comes closer to what they pressed.
+      if (spot && L.em * cam.z < host.rem() * 0.72) cam = viewOf(around(spot).map(rectOf), room(), 1);
       if (panel) placePanel();
       world.style.transform = `translate(${cam.x.toFixed(2)}px, ${cam.y.toFixed(2)}px) scale(${cam.z.toFixed(4)})`;
       if (still) {
@@ -1015,8 +1242,11 @@
       Object.assign(el.style, { left: `${best.x}px`, top: `${Math.max(GAP / 2, best.y)}px` });
     }
 
-    /** Opens a panel. `about`: the thing first, then what must stay in sight with it. */
-    function open(thing, says, about, content, { around = null, focus = true } = {}) {
+    /**
+     * Opens a panel. `says`: what it is, for him; `label`: the same for a reader who hears it, where that would give the
+     * answer away. `about`: the thing first, then what must stay in sight with it.
+     */
+    function open(thing, says, about, content, { around = null, focus = true, label = says } = {}) {
       closePanel(false);
       stopPen(false);
       putOut();
@@ -1025,11 +1255,11 @@
       x.setAttribute("aria-label", WORDS.close);
       const el = make("div", "panel come", x, ...content);
       el.setAttribute("role", "group");
-      el.setAttribute("aria-label", says);
+      el.setAttribute("aria-label", label);
       map.append(el);
       panel = { thing, says, about, around: new Set(around ?? about), el };
       sync();
-      if (focus) (el.querySelector(".choice, input") ?? el.querySelector(".btn") ?? x).focus({ preventScroll: true });
+      if (focus) (el.querySelector('.choice:not([aria-disabled="true"]), input') ?? el.querySelector(".btn") ?? x).focus({ preventScroll: true });
     }
     function closePanel(redraw = true) {
       if (!panel) return;
@@ -1052,7 +1282,7 @@
 
     function openIdea(x, o) {
       if (openPlace(x)) return choose(x.place, o);
-      if (!readable(x)) return;
+      if (!readable(x)) return lookAt(x);
       const head = make("h2");
       tex(head, x.name);
       const about = x.about && make("p", "about");
@@ -1060,6 +1290,16 @@
       const example = x.example && make("div", "example", make("span", "label", WORDS.example), make("p"));
       if (x.example) tex(example.lastChild, x.example);
       open(x, plain(x.name), [x], [head, about, example], { ...o, around: around(x) });
+    }
+    /** Nothing more to read in it: what it's joined to stays in the light, until it's pressed again. */
+    function lookAt(x) {
+      const again = spot === x;
+      closePanel(false);
+      stopPen(false);
+      putOut();
+      fresh = [];
+      spot = again ? null : x;
+      sync();
     }
     function openLink(l, o) {
       if (openPlace(l)) return choose(l.place, o);
@@ -1076,6 +1316,7 @@
       const t = p.of;
       const isIdea = p.kind === "idea";
       const right = isIdea ? t.name : t.says;
+      const first = o?.first ? reason(o.first, "miss") : null;
       const gaps = [];
       const gap = () => { const b = blank(); gaps.push(b); return b; };
       const told = (l) => { const m = make("span", "says"); tex(m, l.says); return openPlace(l) ? blank() : m; };
@@ -1085,32 +1326,46 @@
       const list = make("div", "choices");
       const all = P.shuffled([{ text: right, right: true, why: isIdea ? t.about : t.why }, ...p.not], (c) => c.text);
       const fillGaps = (text, state) => gaps.forEach((g) => { g.className = `blank ${state}`; tex(g, text); });
+      /** A choice that missed stays, with why, also when they come back to this place later. */
+      const crossOut = (b, c) => {
+        b.classList.add("missed");
+        b.setAttribute("aria-disabled", "true");
+        const why = reason(c.why, "miss");
+        b.after(why);
+        return why;
+      };
       for (const c of all) {
         const b = button("choice", words(c.text), (e) => {
           // The second half of a double press on the place itself, which the panel has just come under.
           if (e.detail > 1 || p.filled || b.getAttribute("aria-disabled") === "true") return;
           fillGaps(c.text, c.right ? "good" : "miss");
           if (c.right) return got(c);
-          b.classList.add("missed");
-          b.setAttribute("aria-disabled", "true");
-          b.after(reason(c.why, "miss"));
+          const why = crossOut(b, c);
           p.tried = true;
+          p.out.add(c.text);
           p.missed.push(isIdea ? `“${plain(c.text)}” for “${plain(right)}”` : `${nameOf(t.from)} “${plain(c.text)}” ${nameOf(t.to)}`);
-          b.parentElement.querySelector('.choice:not([aria-disabled="true"])')?.focus({ preventScroll: true });
+          list.querySelector('.choice:not([aria-disabled="true"])')?.focus({ preventScroll: true });
           sync();
+          // In a small box the panel scrolls: far enough for the whole reason, but never past the choice it's about.
+          const box = why.closest(".panel");
+          const below = why.offsetTop + why.offsetHeight + 8 - box.clientHeight;
+          if (below > box.scrollTop) box.scrollTop = Math.min(below, b.offsetTop - 6);
         });
         list.append(b);
+        if (p.out.has(c.text)) crossOut(b, c).classList.remove("come");
       }
       const got = (c) => {
         // The sentence is whole now and says it all, so the choices make room for the reason.
         const why = make("div", "content", c.why ? reason(c.why, "good") : null);
+        first?.remove();
         list.replaceWith(why);
         fill(p, "them");
         goOn(why);
       };
       const about = isIdea ? [t] : [t, ideas[t.from], ideas[t.to]];
       open(t, isIdea ? `the open idea “${plain(t.name)}”` : `the open link ${nameOf(t.from)} – ${nameOf(t.to)}`, about,
-        [make("p", "lead", isIdea ? WORDS.whichIdea : WORDS.whichWord), ...sentences, list], { ...o, around: isIdea ? around(t) : null });
+        [make("p", "lead", isIdea ? WORDS.whichIdea : WORDS.whichWord), ...sentences, first, list],
+        { ...o, label: isIdea ? WORDS.whichIdea : WORDS.whichWord, around: isIdea ? around(t) : null });
     }
     /** The way on from a place that's filled: the next one, or the whole map. */
     function goOn(under) {
@@ -1118,6 +1373,7 @@
       const b = button("btn", !following ? WORDS.whole : following.kind === "find" && !following.of.found ? WORDS.drawIt : WORDS.nextPlace, () => (following ? goTo(following) : closePanel()));
       under.after(b);
       b.focus({ preventScroll: true });
+      panel.el.scrollTop = 0;
       look();
     }
     function goTo(p, o) {
@@ -1152,8 +1408,10 @@
       closePanel(false);
       putOut();
       fresh = [];
-      pen = { from, to: null };
+      pen = { from, to: null, drag: from !== null };
       sync();
+      // By keyboard the next thing to press is an idea, not the button that gives up.
+      if (from === null) ideas.find((x) => x.el.tabIndex === 0)?.el.focus({ preventScroll: true });
     }
     function stopPen(redraw = true) {
       if (!pen) return;
@@ -1165,6 +1423,7 @@
       if (openPlace(ideas[i])) return;
       if (pen.from === null || pen.from === i) {
         pen.from = pen.from === i ? null : i;
+        penLine.g.classList.remove("here");
         return sync();
       }
       joinUp(pen.from, i);
@@ -1179,7 +1438,10 @@
       if (known.is === "found" && known.link.not.length) {
         const l = links[known.link.e];
         l.found = true;
-        return choose(l.place);
+        if (l.from === from) return choose(l.place);
+        l.place.tried = true;
+        l.place.missed.push(`the link from ${nameOf(from)} to ${nameOf(to)}, the wrong way round`);
+        return choose(l.place, { first: WORDS.wayRound(nameOf(l.from), nameOf(l.to)) });
       }
       nameLink(from, to);
     }
@@ -1237,12 +1499,8 @@
         const middle = make("span", "says");
         tex(middle, l.says);
         const other = known.is === "other";
-        fillFound(l, [sentence(bold(l.from), middle, bold(l.to)), other ? reason(WORDS.otherWords(plain(text), plain(l.says)), "good") : null, l.why ? reason(l.why, other ? "" : "good") : null]);
-        if (other) {
-          lastLink = `${spoken} (the map says “${plain(l.says)}”)`;
-          tell();
-          host.mark("link");
-        }
+        fillFound(l, [sentence(bold(l.from), middle, bold(l.to)), other ? make("p", "about", WORDS.otherWords(plain(text), plain(l.says))) : null, l.why ? reason(l.why, other ? "" : "good") : null], other);
+        if (other) claim({ spoken: `${spoken} (the map says ${nameOf(l.from)} “${plain(l.says)}” ${nameOf(l.to)})`, place: l.place });
       }
       open(probe, `a new link ${nameOf(from)} – ${nameOf(to)}`, [probe, ideas[from], ideas[to]], [make("p", "lead", WORDS.nameIt), head, tools, said]);
       Object.assign(panel, { redraw: line, line: () => probe.curve, then: () => penLine.g.classList.remove("here") });
@@ -1251,9 +1509,10 @@
       line();
       look();
     }
-    function fillFound(l, content) {
+    function fillFound(l, content, claimed) {
       const holder = make("div", "content", ...content);
       l.found = true;
+      l.place.claimed = claimed;
       open(l, `the link ${nameOf(l.from)} – ${nameOf(l.to)}`, [l, ideas[l.from], ideas[l.to]], [holder]);
       fill(l.place, "them");
       goOn(holder);
@@ -1279,10 +1538,36 @@
       void o.el.offsetWidth;
       for (const c of [o.el.classList, o.line.g.classList]) c.add("here");
       if (find) find.tried = true;
-      claim = o;
-      lastLink = spoken;
       openOwn(o, find ? WORDS.notYet(nameOf(from === find.of.from || to === find.of.from ? find.of.to : find.of.from)) : null);
+      claim({ spoken, own: o });
+    }
+    /** Something they said in words of their own: he hears of one after the other, and judges the one he heard last. */
+    function claim(what) {
+      claims.push(what);
+      if (claims.length === 1) tellClaims();
+    }
+    function tellClaims() {
+      if (!claims.length) return;
+      if (performance.now() - toldAt < QUIET_MS) return host.frame(tellClaims);
+      told = claims.shift();
+      toldAt = performance.now();
+      lastLink = told.spoken;
+      tell();
       host.mark("link");
+      if (claims.length) host.frame(tellClaims);
+    }
+    function verdict(holds) {
+      const { own: o, place: p, spoken } = told ?? {};
+      told = null;
+      if (o && !o.gone) {
+        if (panel?.thing === o) closePanel(false);
+        if (holds) o.held = true;
+        else takeOff(o, true);
+      }
+      if (p?.claimed) {
+        p.claimed = false;
+        if (!holds) { p.tried = true; p.missed.push(spoken); }
+      }
     }
     function openOwn(o, more = null) {
       const middle = make("span", "says yours");
@@ -1297,7 +1582,8 @@
     function takeOff(o, slowly = false) {
       if (o.gone) return;
       if (panel?.thing === o) closePanel(false);
-      if (claim === o) claim = null;
+      if (told?.own === o) told = null;
+      claims = claims.filter((c) => c.own !== o);
       o.gone = true;
       const away = () => { o.el.remove(); o.line.g.remove(); own = own.filter((x) => x !== o); sync(); };
       if (!slowly) return away();
@@ -1329,6 +1615,7 @@
       sync();
     }
     function putOut() {
+      spot = null;
       lit = new Set();
       litOrder = new Map();
     }
@@ -1354,12 +1641,14 @@
       putOut();
       for (const o of own) { o.el.remove(); o.line.g.remove(); }
       own = [];
-      claim = null;
+      claims = [];
+      told = null;
       lastLink = "none";
       finished = false;
+      ended = false;
       fresh = [];
       map.classList.remove("hop");
-      for (const p of places) { Object.assign(p, { filled: null, missed: [], tried: false }); }
+      for (const p of places) Object.assign(p, fresh0());
       for (const l of links) l.found = l.find === null;
       for (const x of ideas) x.here = x.i < start;
       sync();
@@ -1367,6 +1656,22 @@
 
     /* ---------- hands on it ---------- */
 
+    /** The line from an idea to the pointer, or to the idea it is on. */
+    function aim(x, e) {
+      const b = map.getBoundingClientRect();
+      const finger = { x: e.clientX - b.left, y: e.clientY - b.top };
+      const over = ideas.find((q) => q !== x && q.here && !openPlace(q) && overlap(seen(L.ideas[q.i]), { ...finger, w: 0, h: 0 }, 6) > 0);
+      const to = over ? over.i : null;
+      const at = { x: ((finger.x - cam.x) / cam.z - W / 2) / L.em, y: ((finger.y - cam.y) / cam.z - H / 2) / L.em, w: 0, h: 0 };
+      if (overlap(L.ideas[x.i], at, 0.2) > 0) penLine.g.classList.remove("here");
+      else {
+        stroke(penLine, over ? between(L.ideas[x.i], L.ideas[to], [], { w: 0, h: 0 }) : between(L.ideas[x.i], { ...at, w: 0.1, h: 0.1 }, [], { w: 0, h: 0 }));
+        penLine.g.classList.add("here");
+      }
+      if (pen.to !== to) { pen.to = to; sync(); }
+    }
+    // Between the two presses the line follows the mouse, as it does under a finger.
+    map.addEventListener("pointermove", (e) => { if (pen && !pen.drag && pen.from !== null && e.pointerType === "mouse") aim(ideas[pen.from], e); });
     for (const x of ideas) {
       let hold = null;
       let dragged = false;
@@ -1382,17 +1687,7 @@
           startPen(x.i);
           x.el.setPointerCapture(e.pointerId);
         }
-        const b = map.getBoundingClientRect();
-        const spot = { x: e.clientX - b.left, y: e.clientY - b.top };
-        const over = ideas.find((q) => q !== x && !openPlace(q) && overlap(seen(L.ideas[q.i]), { ...spot, w: 0, h: 0 }, 6) > 0);
-        const to = over ? over.i : null;
-        const at = { x: ((spot.x - cam.x) / cam.z - W / 2) / L.em, y: ((spot.y - cam.y) / cam.z - H / 2) / L.em, w: 0, h: 0 };
-        if (overlap(L.ideas[x.i], at, 0.2) > 0) penLine.g.classList.remove("here");
-        else {
-          stroke(penLine, over ? between(L.ideas[x.i], L.ideas[to], [], { w: 0, h: 0 }) : between(L.ideas[x.i], { ...at, w: 0.1, h: 0.1 }, [], { w: 0, h: 0 }));
-          penLine.g.classList.add("here");
-        }
-        if (pen.to !== to) { pen.to = to; sync(); }
+        aim(x, e);
       });
       const drop = (e, cancelled) => {
         if (!hold || e.pointerId !== hold.id) return;
@@ -1412,13 +1707,17 @@
       });
     }
     for (const l of links) l.el.addEventListener("click", () => (pen ? null : panel?.thing === l ? closePanel() : openLink(l)));
-    map.addEventListener("click", (e) => { if (e.target === map || e.target === world || lines.contains(e.target)) { if (panel) closePanel(); else stopPen(); } });
+    /** Closes what's open: the panel, the pen, or the light on an idea. */
+    function stepBack() {
+      if (panel) return closePanel();
+      if (pen) return stopPen();
+      if (spot) { putOut(); sync(); }
+    }
+    map.addEventListener("click", (e) => { if (e.target === map || e.target === world || lines.contains(e.target)) stepBack(); });
     document.addEventListener("keydown", (e) => {
-      if (e.key === "Escape" && (panel || pen)) {
+      if (e.key === "Escape" && (panel || pen || spot)) {
         e.preventDefault();
-        if (panel) closePanel();
-        else stopPen();
-        return;
+        return stepBack();
       }
       // The arrow keys go from idea to idea, the way they lie.
       const x = ideas.find((q) => q.el === document.activeElement);
@@ -1452,20 +1751,20 @@
       if (readable(x) || x.place) host.action(`open_${x.id}`, () => { bring([x]); openIdea(x, quietly); });
     }
     host.onSet((values) => {
-      closePanel(false);
-      stopPen(false);
-      fresh = [];
-      const wanted = ideas.filter((x) => typeof values[x.id] === "boolean");
-      if (values.all === true) bring(ideas);
-      bring(wanted.filter((x) => values[x.id]));
-      if (wanted.some((x) => values[x.id])) fresh = [];
-      for (const x of wanted) { lit.delete(x.i); if (values[x.id]) lit.add(x.i); }
-      light();
-      if (typeof values.link_holds === "boolean" && claim) {
-        const o = claim;
-        claim = null;
-        if (values.link_holds) o.held = true;
-        else takeOff(o, true);
+      if (typeof values.link_holds === "boolean") verdict(values.link_holds);
+      // In the order he names them, since that is the way the light goes.
+      const wanted = Object.keys(values).map((id) => ideas[indexOf.get(id)]).filter((x) => x && typeof values[x.id] === "boolean");
+      // A word on their link leaves what they are doing alone; ideas and light need the map to themselves.
+      if (wanted.length || values.all === true) {
+        closePanel(false);
+        stopPen(false);
+        fresh = [];
+        spot = null;
+        if (values.all === true) bring(ideas);
+        bring(wanted.filter((x) => values[x.id]));
+        if (wanted.some((x) => values[x.id])) fresh = [];
+        for (const x of wanted) { lit.delete(x.i); if (values[x.id]) lit.add(x.i); }
+        light();
       }
       sync();
     });
