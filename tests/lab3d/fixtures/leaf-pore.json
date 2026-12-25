@@ -10,14 +10,10 @@
       "model": "leaf",
       "view": "front",
       "parts": [
-        "cuticle",
         "palisade_mesophyll",
-        "chloroplasts",
-        "spongy_mesophyll",
-        "air_space",
-        "guard_cells",
         "xylem",
-        "phloem"
+        "phloem",
+        "guard_cells"
       ],
       "practice": [
         {
@@ -53,18 +49,18 @@
     ],
     "readouts": [
       {
-        "id": "pore",
-        "label": "Pore"
-      },
-      {
         "id": "sugar",
         "label": "Sugar"
+      },
+      {
+        "id": "lost",
+        "label": "Water lost"
       },
       {
         "id": "why",
         "label": "Why"
       }
     ],
-    "script": "// The pore is the only way in for carbon dioxide and the way out for water. Shutting it saves water and nearly stops the sugar.\nconst leaf = model('leaf');\nconst cells = [leaf.node('guard_cell_left'), leaf.node('guard_cell_right')];\nconst ways = Object.fromEntries(['light', 'carbon_dioxide', 'oxygen', 'water', 'vapour', 'sugar'].map((n) => [n, flow(n, { seconds: 7 })]));\nprocess({ seconds: 7 }, () => {}); // time for what flows\nlet open = 1, wanted = 1;\nconst bend = () => cells.forEach((c, i) => { c.position.x = (i ? -1 : 1) * 4.6 * (1 - open); });\ndraw((v) => {\n  wanted = v.sun && !v.dry ? 1 : 0;\n  const makes = wanted === 1;\n  ways.light.show(v.sun);\n  for (const n of ['carbon_dioxide', 'oxygen', 'vapour', 'water', 'sugar']) ways[n].show(makes);\n  show('pore', wanted ? 'open' : 'shut');\n  show('sugar', makes ? 'being made' : v.sun ? 'almost none' : 'none');\n  show('why', makes ? 'light, water and carbon dioxide are all there' : v.dry ? 'shut to save water, so hardly any carbon dioxide gets in' : \"no light, so there's nothing to open for\");\n});\nloop((dt) => {\n  if (Math.abs(open - wanted) < 0.002) return;\n  open += (wanted - open) * (1 - Math.exp(-dt * 5));\n  bend();\n});\nview('front');"
+    "script": "// The pore is the only way in for carbon dioxide and the way out for water. Shutting it saves water and nearly stops the sugar.\nconst leaf = model('leaf');\nconst cells = [leaf.node('guard_cell_left'), leaf.node('guard_cell_right')];\n// What flows, each with its name where it comes in or goes out.\nconst ways = Object.fromEntries([['light', 'Light', 0], ['carbon_dioxide', 'Carbon dioxide', 0], ['vapour', 'Water vapour', 1], ['water', 'Water', 1], ['sugar', 'Sugar', 0]].map(([name, words, end]) => {\n  const way = path(name), stream = flow(name, { seconds: 7 });\n  const said = label(group({ at: way.at(end ? 0.96 : 0.04).toArray() }), words, { place: 'side', color: way.color });\n  return [name, (on) => { stream.show(on); said.show(on); }];\n}));\nconst pore = label('stoma', 'Pore open', { place: 'side' });\nprocess({ seconds: 7, stops: [{ at: 0, label: 'What goes in and out' }] }, () => {}); // time for what flows\nlet open = 1, wanted = 1;\nconst bend = () => cells.forEach((c, i) => { c.position.x = (i ? -1 : 1) * 4.6 * (1 - open); });\ndraw((v) => {\n  const makes = v.sun && !v.dry;\n  wanted = makes ? 1 : 0;\n  ways.light(v.sun);\n  for (const n of ['carbon_dioxide', 'vapour', 'water', 'sugar']) ways[n](makes);\n  pore.text(makes ? 'Pore open' : 'Pore shut');\n  show('sugar', makes ? 'being made' : v.sun ? 'almost none' : 'none');\n  show('lost', makes ? 'a lot' : 'hardly any');\n  show('why', makes ? 'light, water and carbon dioxide' : v.sun ? 'hardly any carbon dioxide gets in' : 'there is no light');\n});\nloop((dt) => {\n  if (Math.abs(open - wanted) < 0.002) return;\n  open += (wanted - open) * (1 - Math.exp(-dt * 5));\n  bend();\n});\nview('front');"
   }
 }
