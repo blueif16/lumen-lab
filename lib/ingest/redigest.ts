@@ -3,8 +3,9 @@
 // students go wrong. Once the model works again (lib/service.ts) those slides are read again and the course's pack is
 // written anew. Sessions move to it by themselves (upToDate in lib/sessions.ts).
 //
-// Which ones they are is read from the slides, not kept beside them: a digest that says exactly what fallbackDigest makes of
-// the slide, and names no concept, prerequisite or confusion, came from there. So decks from past outages are found as well.
+// Which ones they are is read from the slides, not kept beside them: a digest that says nothing but the slide's own words, and
+// names no concept, prerequisite or confusion, is no reading of it, wherever it came from. So decks from past outages are found
+// as well. What comes back no better than that is never written in its place.
 import { randomUUID } from "node:crypto";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { courses, db, first, slides } from "../db";
@@ -31,9 +32,14 @@ const WAIT_MS = 120_000;
 
 type Row = Pick<typeof slides.$inferSelect, "id" | "courseId" | "order" | "title" | "text" | "notes" | "digest">;
 
-/** Whether this digest is only the slide's own words. A slide without a title was given its first line as one, so both are tried. */
+const letters = (s: string) => s.replace(/[^\p{L}\p{N}]+/gu, "").toLowerCase();
+
+/** Whether this digest is only the slide's own words: passages of its text, or what fallbackDigest puts together from it. */
 export function isFallback({ order, title, text, notes, digest: d }: Omit<Row, "id" | "courseId">): boolean {
   if (!d || !text.trim() || d.concepts.length || d.prerequisites.length || d.likelyConfusions.length) return false;
+  const own = letters(text);
+  if ([d.summary, ...d.keyPoints].every((said) => own.includes(letters(said)))) return true;
+  // It leaves out the title and the buttons, so its summary needn't be one passage. A slide without a title was given its first line as one, so both are tried.
   return [title, ""].some((t) => {
     const own = fallbackDigest({ order, title: t, text, notes, before: [] });
     return own.summary === d.summary && own.keyPoints.join("\n") === d.keyPoints.join("\n");
@@ -88,7 +94,7 @@ export async function redigestTurn(holder: string, after: Place | null): Promise
         const { order, title, text, notes } = row;
         const input: SlideInput = { order, title, text, notes, before: titles.filter((s) => s.order < order && s.title).slice(-3).map((s) => s.title) };
         const { digest, fallback } = await digestSlide(courseId, course.title, input);
-        if (!fallback) made.set(row.id, digest);
+        if (!fallback && !isFallback({ ...row, digest })) made.set(row.id, digest);
       }
     }));
     // The pack first. Until the slides have their digests too they still count as waiting, so whatever stops this in between

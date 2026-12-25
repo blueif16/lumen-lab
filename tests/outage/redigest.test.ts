@@ -10,6 +10,8 @@ import { makePptx } from "../fixtures/make-pptx";
 let away = true;
 /** Called with each role before it is answered: where a test lets something happen in the middle. */
 let before: (role: string) => unknown = () => {};
+/** It answers, but only repeats the slide, as our stand-in model does. */
+let parrots = false;
 const asked: string[] = [];
 let server: Server;
 beforeAll(async () => {
@@ -22,7 +24,9 @@ beforeAll(async () => {
     asked.push(role === "digest" ? `digest ${n}` : role);
     await before(role);
     if (away) return void res.writeHead(402, { "content-type": "application/json" }).end(JSON.stringify({ error: { message: "Your plan has ended" } }));
-    const text = role === "digest"
+    const text = role === "digest" && parrots
+      ? JSON.stringify({ title: "T", keyPoints: ["It rises."], concepts: [], prerequisites: [], likelyConfusions: [], summary: user.split("Text on the slide:\n")[1].replace(/\s+/g, " ").slice(0, 25) })
+      : role === "digest"
       ? JSON.stringify({ title: "T", keyPoints: ["k"], concepts: ["c"], prerequisites: ["p"], likelyConfusions: ["They think it falls."], summary: `What slide ${n} is for.` })
       : JSON.stringify({ goal: "They can explain it.", conceptMap: [{ text: "A", level: 0 }], misconceptions: ["m"], tone: "Plain and friendly." });
     res.writeHead(200, { "content-type": "text/event-stream" });
@@ -153,4 +157,22 @@ it("what was left over is looked for now and then, not with every call", async (
   await digestAgain();
   await runsSettled();
   expect(await waits(second)).toEqual([false]);
+}, 60_000);
+
+it("a model that only repeats the slides isn't taken for having read them: nothing is written, and the real one still finds them", async () => {
+  const id = await readWhileAway("Air", "Wind", "Storms");
+  const version = (await getPack(id))!.version;
+  parrots = true;
+  await worksAgain();
+  expect(asked.filter((a) => a.startsWith("digest")).sort()).toEqual(["digest 1", "digest 2"]);
+  expect([await waits(id), (await getPack(id))!.version]).toEqual([[true, true], version]);
+  // A deck it read in itself is found as well.
+  const { id: other } = await createCourse("Read by it");
+  await addUploads(other, [{ name: "a.pptx", data: await deck("Clouds") }]);
+  await ingestionDone(other);
+  expect(await waits(other)).toEqual([true]);
+  parrots = false;
+  await digestAgain();
+  await runsSettled();
+  expect([await waits(id), await waits(other)]).toEqual([[false, false], [false]]);
 }, 60_000);
