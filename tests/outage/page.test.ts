@@ -209,6 +209,62 @@ describe("a question", () => {
     expect(says()).toBe(copy.away.back);
   });
 
+  it("refused because the day is used up: it isn't offered before it can be asked again, also after the page was loaded, and then it is", async () => {
+    model = "working";
+    await open();
+    spent = "You've asked as much today as one person can.";
+    await question();
+    expect(says()).toBe(spent);
+    stop(); forgetAway(); await open();
+    await wait(1800_000);
+    expect(news()).toEqual([]);
+    spent = null;
+    await wait(1800_000);
+    expect(news()).toEqual(["failed 1"]);
+  });
+
+  it("the hour comes while his words about it are still there: he asks whether they want the answer now", async () => {
+    model = "working";
+    await open();
+    spent = "You've asked as much today as one person can.";
+    await question();
+    spent = null;
+    await wait(3600_000);
+    const step = currentStep(state().loop)!;
+    expect(step.say).toBe(copy.away.open);
+    if (step.act?.type === "offer") store.pick(step.act.options[1]);
+    await wait(50);
+    expect([says(), news()]).toEqual(["Words of s2", []]); // the lesson goes on
+  });
+
+  it("the model goes away a moment after the page has heard that it works: he still says why the question failed", async () => {
+    await open();
+    model = "working";
+    await wait(20_000);
+    expect(says()).toBe("Words of s1");
+    model = "refused";
+    await question();
+    expect(says()).toBe(copy.away.question);
+  });
+
+  it("a slide they try to have made once more, while he can't: he says why, and offers it when he can", async () => {
+    failing = [
+      { type: "accepted", eventId: "e1" }, { type: "slide.started", node: branch("b1", "n1", "1.a", 1, { eventId: "e1" }) },
+      { type: "slide.failed", node: branch("b1", "n1", "1.a", 1, { eventId: "e1", status: "failed" }) }, { type: "done", eventId: "e1" },
+    ];
+    await open();
+    await question();
+    await next();
+    expect(says()).not.toBe(copy.away.question);
+    vi.stubGlobal("fetch", ((real) => async (path: string, init?: RequestInit) => path.endsWith("/repair") && model !== "working" ? new Response(null, { status: 503 }) : real(path, init))(fetch));
+    store.retry("b1");
+    await wait(100);
+    expect([says(), state().nodes.find((n) => n.id === "b1")?.status]).toEqual([copy.away.question, "failed"]);
+    model = "working";
+    await wait(20_000);
+    expect(says()).toBe(copy.away.back);
+  });
+
   it("a slide that couldn't be made comes back the same way, and only that slide is made again", async () => {
     failing = [
       { type: "accepted", eventId: "e1" }, { type: "slide.started", node: branch("b1", "n1", "1.a", 1, { eventId: "e1" }) },
@@ -260,15 +316,50 @@ describe("the page is loaded again", () => {
     expect(browser.has("learnease:kept:s")).toBe(false);
   });
 
-  it("he can think again by then: he says so at once, and once", async () => {
+  it("he can think again by then: he offers the answer at once, and after every load until they say yes or not now", async () => {
     await open();
     store.ask(askOn("n1", { question: "Why is it steep?" }));
     await wait(100);
     model = "working";
+    for (let i = 0; i < 2; i++) {
+      await again();
+      expect([chat(), news()]).toEqual([[["Why is it steep?", "failed"]], ["failed 1"]]);
+      store.dispatch({ type: "hush" });
+      expect(news()).toEqual(["failed 1"]);
+    }
+    store.dispatch({ type: "notNow" });
+    expect(news()).toEqual([]);
     await again();
-    expect([chat(), news()]).toEqual([[["Why is it steep?", "failed"]], ["failed 1"]]);
+    expect([chat(), news()]).toEqual([[["Why is it steep?", "failed"]], []]); // still there in the chat, with its button
+  });
+
+  it("the offer that was on the slide when the page went is made again, and so is one they went on past", async () => {
+    await open();
+    store.ask(askOn("n1", { question: "Why is it steep?" }));
+    await wait(100);
+    model = "working";
+    await wait(20_000);
+    expect([says(), news()]).toEqual([copy.away.back, []]);
+    await next();
+    expect([says(), news()]).toEqual(["Words of s1", ["failed 1"]]);
     await again();
-    expect([chat(), news()]).toEqual([[["Why is it steep?", "failed"]], []]);
+    expect(news()).toEqual(["failed 1"]);
+  });
+
+  it("a slide of an answer that couldn't be made is offered again too, and not once it's there", async () => {
+    const slide = branch("b1", "n1", "1.a", 1, { eventId: "e1", status: "failed" });
+    failing = [{ type: "accepted", eventId: "e1" }, { type: "slide.started", node: { ...slide, status: "pending" } }, { type: "slide.failed", node: slide }, { type: "done", eventId: "e1" }];
+    await open();
+    store.ask(askOn("n1", { question: "Draw it" }));
+    await wait(100);
+    const { nodeId, selection, preset, question, source } = askOn("n1", { question: "Draw it" });
+    tree = { ...tree, nodes: [...trunk, slide], asks: [{ eventId: "e1", nodeId, selection, preset, question, source, createdAt: Date.now() - 100 }] };
+    model = "working";
+    await again();
+    expect(news()).toEqual(["failed 1"]);
+    tree = { ...tree, nodes: [...trunk, { ...slide, status: "ready", html: "<p>made</p>" }] };
+    await again();
+    expect(news()).toEqual([]);
   });
 
   it("one that was answered meanwhile, in another tab, isn't asked about any more", async () => {

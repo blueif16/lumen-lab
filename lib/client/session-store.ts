@@ -13,8 +13,8 @@ import {
   currentStep, initialLoop, isLeading, isLocal, localStep, loop, openAside, streamOf, trackOf, type Begins, type LoopAction, type LoopContext, type LoopState,
 } from "../lesson/loop";
 import { copy } from "../copy";
-import { AskError, streamAsk } from "./ask-stream";
-import { awayNow, lessonWords, look as lookAway, onAway, questionWords, takeNotNow } from "./away";
+import { AskError, notNowOf, streamAsk, type NotNow } from "./ask-stream";
+import { awayNow, lessonWords, look as lookAway, onAway, pressWords, questionWords, takeNotNow, type Away } from "./away";
 import { createTeaching, readMemory, type Memory } from "./teaching";
 import { flatten } from "./tree";
 import type { FrameHandle } from "@/components/frame/SlideFrame";
@@ -32,8 +32,13 @@ export interface AskRun {
   nodeIds: string[];
   /** The answer is steps, and they have begun to come: the companion shows it on the slide. */
   shown?: boolean;
-  /** away: he couldn't think (./away.ts), or they've asked all they may for now, and he has said so. It's kept, and offered again once he can think. */
-  error: "tooMany" | "failed" | "away" | null;
+  /**
+   * away: he couldn't think (./away.ts), or they've asked all they may for now, and he has said so. It's kept, and offered again
+   * once he can answer. offered: that's now, and the offer stays until they say yes or not now, also over a reload.
+   */
+  error: "tooMany" | "failed" | "away" | "offered" | null;
+  /** error "away", for the day's limit: when it can be asked again (ms since the epoch). */
+  until?: number;
 }
 
 /** Something finished while the student was looking at something else. */
@@ -148,7 +153,11 @@ export type Action =
   | { type: "askFailed"; key: string; reason: "tooMany" | "failed" }
   | { type: "askLost"; key: string }
   /** He can't answer now, and says why on the slide. ended: nothing more comes for this question. */
-  | { type: "askAway"; key: string; say: string; ended: boolean }
+  | { type: "askAway"; key: string; say: string; ended: boolean; until?: number }
+  /** Something else they pressed didn't work, and he says why. */
+  | { type: "cannot"; say: string }
+  /** They don't want the answer to this one any more. It stays in the chat. */
+  | { type: "declined"; key: string }
   /** He can think again. */
   | { type: "thinksAgain" }
   | { type: "checked"; nodeId: string; html: string }
@@ -254,9 +263,9 @@ function isAwaited(s: SessionState): boolean {
   return !s.nodes.some((n) => n.answers.some((a) => a.eventId === run.eventId && (a.text || s.live[a.id])));
 }
 
-/** Something he says about a question on this page alone, on the slide where they are by now. It goes under the question's key. */
-const sayOf = (s: SessionState, run: AskRun, id: string, step: LessonStep, now: number): SessionState =>
-  teach(s, { type: "lesson", lesson: { id: `here:${id}:${run.key}`, nodeId: s.currentId ?? run.event.nodeId, aside: { eventId: run.key, after: null }, version: 1, status: "ready", steps: [step] } }, now);
+/** Something he says about a question on this page alone, on the slide where they are by now. It goes under the question's key. Said again later, it's new. */
+const sayOf = (s: SessionState, run: { key: string; event: Pick<AskEvent, "nodeId"> }, id: string, step: LessonStep, now: number): SessionState =>
+  teach(s, { type: "lesson", lesson: { id: `here:${id}:${run.key}:${now}`, nodeId: s.currentId ?? run.event.nodeId, aside: { eventId: run.key, after: null }, version: 1, status: "ready", steps: [step] } }, now);
 /** What he said about it here isn't needed any more. */
 function unsayOf(s: SessionState, key: string, now: number): SessionState {
   let next = s;
@@ -271,22 +280,32 @@ function keptQuestion(s: SessionState): AskRun | undefined {
 }
 
 /**
- * He can think again: the lessons are asked for once more, and the questions he couldn't answer come back. If he's still
- * talking about one of them he asks whether they want it now; the others are told as news, with a button each.
+ * He can think again: the lessons are asked for once more, and the questions he couldn't answer come back, but none before the
+ * hour at which it can be asked. If he's still talking about one of them he asks whether they want it now.
  */
 function thinksAgain(s: SessionState, now: number): SessionState {
-  const kept = s.asks.filter((r) => r.error === "away" && !s.news.some((n) => n.kind === "failed" && n.key === r.key && n.state !== "read"));
+  const canAnswer = (r: AskRun) => r.error === "away" && !(r.until && r.until > now);
   const here = keptQuestion(s);
-  let next: SessionState = { ...s, asks: s.asks.map((r) => (r.error === "away" ? { ...r, error: "failed" } : r)) };
-  next = teach(next, { type: "again" }, now);
-  if (here) {
-    const option = (label: string): OfferOption => ({ question: null, label, format: null });
-    next = sayOf(next, here, "back", localStep(`back:${here.key}`, copy.away.back, { type: "offer", options: [option(copy.away.yes), option(copy.away.no)] }), now);
-  }
-  const last = exchanges(next).at(-1)?.key;
-  const news = kept.filter((r) => r !== here).map((r): News => ({ id: `failed:${r.key}:back`, key: r.key, kind: "failed", slides: [], by: "companion", state: next.chatOpen ? "read" : "new", after: last ?? r.key }));
-  return news.length ? { ...next, news: [...next.news, ...news] } : next;
+  const next = teach({ ...s, asks: s.asks.map((r): AskRun => (canAnswer(r) ? { ...r, error: "offered" } : r)) }, { type: "again" }, now);
+  if (!here || !canAnswer(here)) return next;
+  const option = (label: string): OfferOption => ({ question: null, label, format: null });
+  return sayOf(next, here, "back", localStep(`back:${here.key}`, here.until ? copy.away.open : copy.away.back, { type: "offer", options: [option(copy.away.yes), option(copy.away.no)] }), now);
 }
+/**
+ * Every question he offers to answer is in sight until they say yes or not now: he's asking about it on the slide, or it's a
+ * line of news with a button. In the chat it stands with its own button.
+ */
+function keepOffering(s: SessionState): SessionState {
+  if (s.chatOpen || !s.asks.some((r) => r.error === "offered")) return s;
+  const here = keptQuestion(s);
+  const isTold = (r: AskRun) => s.news.some((n) => n.kind === "failed" && n.key === r.key && n.state !== "read");
+  const untold = s.asks.filter((r) => r.error === "offered" && r !== here && !isTold(r));
+  if (!untold.length) return s;
+  const last = exchanges(s).at(-1)!.key;
+  const news = untold.map((r): News => ({ id: `failed:${r.key}:back`, key: r.key, kind: "failed", slides: [], by: "companion", state: "new", after: last }));
+  return { ...s, news: [...s.news.filter((n) => !news.some((x) => x.id === n.id)), ...news] };
+}
+const isOffer = (s: SessionState, n: News) => n.kind === "failed" && s.asks.some((r) => r.key === n.key && r.error === "offered");
 
 /** No more steps will come for this question. */
 function endAside(s: SessionState, run: AskRun | undefined, now: number): SessionState {
@@ -413,15 +432,23 @@ function askedAgain(s: Pick<SessionState, "nodes" | "asks" | "saved" | "shown">,
  * A question that isn't on the server's record yet, or that got no answer. Only the page knows of it, so it's kept in the
  * browser as well: somebody who can't get through loads the page again, and he has just told them that he has kept it.
  */
-export type KeptAsk = Pick<AskRun, "key" | "event" | "eventId" | "at" | "phase" | "error">;
-const toKeep = (r: AskRun) => r.phase === "failed" || (!r.eventId && isUnfinished(r));
+export type KeptAsk = Pick<AskRun, "key" | "event" | "eventId" | "at" | "phase" | "error" | "until">;
+const toKeep = (r: AskRun) => r.phase === "failed" || (!r.eventId && isUnfinished(r)) || (r.phase === "done" && (r.error === "away" || r.error === "offered"));
 /** Those the page takes up again after it was loaded: the slide is still there, nothing came of them, and they weren't asked again since. */
 function stillKept(s: SessionState, kept: KeptAsk[], saved: SavedAsk[]): AskRun[] {
   const known = { ...s, saved };
+  const made = (k: KeptAsk) => s.nodes.filter((n) => k.eventId && n.eventId === k.eventId);
   return kept.filter(({ key, event: { nodeId, selection, preset, question, source }, eventId, at }) =>
     find(s, nodeId) && !askedAgain(known, { eventId: eventId ?? key, nodeId, selection, preset, question, source, createdAt: at }))
-    // It was on its way when the page went. The server may have taken it, which shows in the session.
-    .map((k) => ({ ...k, phase: k.phase === "failed" ? "failed" : "recovering", error: k.error === "tooMany" ? "failed" : k.error, nodeIds: [], shown: false }));
+    // Only a slide of its answer couldn't be made. It may be there by now.
+    .filter((k) => k.phase !== "done" || made(k).some((n) => n.status === "failed"))
+    .map((k) => ({
+      ...k, nodeIds: k.phase === "done" ? made(k).map((n) => n.id) : [], shown: false,
+      // It was on its way when the page went. The server may have taken it, which shows in the session.
+      phase: k.phase === "failed" || k.phase === "done" ? k.phase : "recovering",
+      // Whether he can answer what he offered to answer is looked at anew.
+      error: k.error === "tooMany" ? "failed" : k.error === "offered" ? "away" : k.error,
+    }));
 }
 
 /** Match this page's questions with the server's record, and follow the recent ones that nobody is following. */
@@ -629,10 +656,14 @@ function step(s: SessionState, a: Action, now: number): SessionState {
       if (s.chatOpen) return toggleChat(s, false);
       return s;
     case "hush":
-      // A slide they asked for waits for them, until they open it or say not now.
-      return setNews(s, "unread", (n) => n.state === "new" && n.kind !== "slides");
-    case "notNow":
-      return markRead(s, () => true);
+      // A slide they asked for waits for them, until they open it or say not now. So does an answer he offers.
+      return setNews(s, "unread", (n) => n.state === "new" && n.kind !== "slides" && !isOffer(s, n));
+    case "notNow": {
+      const said = new Set(speaking(s).map((n) => n.key));
+      return markRead({ ...s, asks: s.asks.map((r) => (r.error === "offered" && said.has(r.key) ? { ...r, error: "failed" } : r)) }, () => true);
+    }
+    case "declined":
+      return patchRun(s, a.key, () => ({ error: "failed" }));
     case "closeBanner":
       return { ...s, bannerClosed: true };
 
@@ -671,8 +702,12 @@ function step(s: SessionState, a: Action, now: number): SessionState {
     case "askAway": {
       const run = s.asks.find((r) => r.key === a.key);
       if (!run || run.error === "away") return run && a.ended ? patchRun(s, a.key, () => ({ phase: "failed" })) : s;
-      const next = patchRun(a.ended ? endAside(s, run, now) : s, a.key, () => ({ error: "away", ...(a.ended && { phase: "failed" }) }));
+      const next = patchRun(a.ended ? endAside(s, run, now) : s, a.key, () => ({ error: "away", until: a.until, ...(a.ended && { phase: "failed" }) }));
       return sayOf(next, run, "away", localStep(`away:${a.key}`, a.say), now);
+    }
+    case "cannot": {
+      const nodeId = s.currentId;
+      return nodeId ? sayOf(s, { key: "press", event: { nodeId } }, "cannot", localStep(`cannot:${now}`, a.say), now) : s;
     }
     case "thinksAgain":
       return thinksAgain(s, now);
@@ -688,6 +723,8 @@ function step(s: SessionState, a: Action, now: number): SessionState {
       return {
         ...s,
         busy: withId(s.busy, a.nodeId),
+        // That's their yes to it, if he had offered to make it again.
+        asks: a.retry ? s.asks.map((r) => (r.nodeIds.includes(a.nodeId) && (r.error === "away" || r.error === "offered") ? { ...r, error: "failed" } : r)) : s.asks,
         passed: seen ? { ...s.passed, [node.id]: node.html } : s.passed,
         nodes: a.retry ? s.nodes.map((n) => (n.id === a.nodeId ? { ...n, status: "pending", error: null } : n)) : s.nodes,
       };
@@ -724,7 +761,7 @@ function step(s: SessionState, a: Action, now: number): SessionState {
 
 /** The rules above, and then: has anything finished that the student should hear about? Only the loop ever changes the slide. */
 export function reduce(s: SessionState, a: Action, now = Date.now()): SessionState {
-  return inform(s, tell(s, step(s, a, now)), now);
+  return keepOffering(inform(s, tell(s, step(s, a, now)), now));
 }
 
 /* ---------- what's new ---------- */
@@ -1066,6 +1103,11 @@ export interface Pager { next(): boolean; back(): boolean }
 /** A place they opened on purpose, in place of the one where they were last. `begins`: null when they have been there already. */
 export interface StartHere { nodeId: string; begins: Begins | null }
 
+/** The server said no, with its words when it was about how much they may ask for. */
+class Refused extends Error {
+  constructor(message: string, readonly notNow?: NotNow) { super(message); }
+}
+
 /** `startsAt`: asked once the page is there, because it may depend on what only the browser knows. */
 export function createSessionStore(sessionId: string, startsAt?: (() => StartHere) | null): SessionStore {
   let state = initialState;
@@ -1110,8 +1152,14 @@ export function createSessionStore(sessionId: string, startsAt?: (() => StartHer
     const res = await fetch(url, body === undefined
       ? { cache: "no-store", signal }
       : { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
-    if (!res.ok) throw new Error(`${url} answered ${res.status}`);
+    if (!res.ok) throw new Refused(`${url} answered ${res.status}`, await notNowOf(res));
     return (await res.json()) as T;
+  }
+  /** Something they pressed didn't work. What he can say about why, when it isn't about the thing itself: their day is used up, or he can't think at all. */
+  async function whyNot(e: unknown): Promise<{ limit?: NotNow; away?: Away } | null> {
+    if (e instanceof Refused && e.notNow) return { limit: e.notNow };
+    const away = await lookAway();
+    return away && { away };
   }
 
   function dispatch(action: Action) {
@@ -1120,7 +1168,7 @@ export function createSessionStore(sessionId: string, startsAt?: (() => StartHer
     const before = state;
     state = next;
     if (next.currentId && next.currentId !== before.currentId) savePosition(sessionId, next.currentId);
-    if (next.asks !== before.asks) keep(before.asks, next.asks);
+    if (next.asks !== before.asks) { keep(before.asks, next.asks); waitToOffer(); }
     for (const id of next.checking) if (!before.checking.includes(id)) watchReport(id);
     if (awayNow() && currentStep(next.loop)?.say === lessonWords(awayNow(), false)) told = true;
     if (action.type === "checked" && before.checking.includes(action.nodeId)) reportShown(action.nodeId);
@@ -1132,7 +1180,7 @@ export function createSessionStore(sessionId: string, startsAt?: (() => StartHer
   }
 
   function keep(before: AskRun[], now: AskRun[]) {
-    const kept = (asks: AskRun[]) => asks.filter(toKeep).map(({ key, event, eventId, at, phase, error }): KeptAsk => ({ key, event, eventId, at, phase, error }));
+    const kept = (asks: AskRun[]) => asks.filter(toKeep).map(({ key, event, eventId, at, phase, error, until }): KeptAsk => ({ key, event, eventId, at, phase, error, ...(until && { until }) }));
     const [was, mine] = [kept(before), kept(now)];
     if (same(was, mine)) return;
     const own = new Set(mine.map((k) => k.key));
@@ -1146,11 +1194,25 @@ export function createSessionStore(sessionId: string, startsAt?: (() => StartHer
       const view = await api<SessionView>(`${path}/tree`);
       const start = startsAt?.();
       dispatch({ type: "loaded", view, at: start?.nodeId ?? readPosition(sessionId), begins: start?.begins, now: Date.now(), memory: readMemory(sessionId), kept: readKept(sessionId) });
-      // He has promised to ask about these when he can think again, and that may have been while the page was closed.
-      if (state.asks.some((r) => r.error === "away") && !(await lookAway()) && !stopped) dispatch({ type: "thinksAgain" });
+      await offerKept();
     } catch {
       dispatch({ type: "loadFailed" });
     }
+  }
+
+  /** He has promised to ask about these when he can answer them, and that may have been while the page was closed. */
+  async function offerKept() {
+    const canAsk = () => state.asks.some((r) => r.error === "away" && !(r.until && r.until > Date.now()));
+    if (canAsk() && !(await lookAway()) && !stopped && canAsk()) dispatch({ type: "thinksAgain" });
+  }
+  /** The next hour at which a question that was refused for the day can be asked. */
+  let nextOffer: { at: number; timer: ReturnType<typeof setTimeout> } | null = null;
+  function waitToOffer() {
+    const now = Date.now();
+    const at = Math.min(...state.asks.flatMap((r) => (r.error === "away" && r.until && r.until > now ? [r.until] : [])));
+    if (nextOffer?.at === at) return;
+    clearTimeout(nextOffer?.timer);
+    nextOffer = Number.isFinite(at) ? { at, timer: setTimeout(() => { nextOffer = null; void offerKept(); waitToOffer(); }, Math.min(at - now, 86_400_000)) } : null;
   }
 
   async function sync() {
@@ -1304,7 +1366,7 @@ export function createSessionStore(sessionId: string, startsAt?: (() => StartHer
       if (kind === "lost") {
         lostAt.set(key, Date.now());
         dispatch({ type: "askLost", key });
-      } else if (err instanceof AskError && err.words) dispatch({ type: "askAway", key, say: err.words, ended: true });
+      } else if (err instanceof AskError && err.notNow) dispatch({ type: "askAway", key, say: err.notNow.words, ended: true, until: err.notNow.opensAt });
       else if (kind === "tooMany") dispatch({ type: "askFailed", key, reason: "tooMany" });
       else gaveUp(key);
     });
@@ -1315,6 +1377,8 @@ export function createSessionStore(sessionId: string, startsAt?: (() => StartHer
     if (!nodeId) return;
     const kept = label === copy.away.yes ? keptQuestion(state) : undefined;
     if (kept) return void askKept(kept);
+    const declined = label === copy.away.no ? keptQuestion(state) : undefined;
+    if (declined) dispatch({ type: "declined", key: declined.key });
     if (!question && !format) return dispatch({ type: "teach", what: { type: "next" } });
     // The question they were offered this for, and what that was about.
     const step = currentStep(loop);
@@ -1389,10 +1453,16 @@ export function createSessionStore(sessionId: string, startsAt?: (() => StartHer
     const body: RepairRequest = { reason: "retry", issues: [] };
     try {
       dispatch({ type: "nodeArrived", node: await api<TreeNode>(`/api/nodes/${encodeURIComponent(nodeId)}/repair`, body) });
-    } catch {
+    } catch (e) {
+      const why = await whyNot(e);
       // A plain version can still be read, so it comes back. A slide that had failed has failed again.
       if (before.status === "ready") dispatch({ type: "nodeArrived", node: before });
       else dispatch({ type: "nodeFailed", nodeId });
+      if (!why) return;
+      // The question it came from is kept, as when it failed the first time.
+      const run = before.status === "ready" ? undefined : state.asks.find((r) => r.nodeIds.includes(nodeId));
+      if (run) dispatch({ type: "askAway", key: run.key, say: why.limit?.words ?? questionWords(why.away!), ended: false, until: why.limit?.opensAt });
+      else dispatch({ type: "cannot", say: why.limit?.words ?? pressWords(why.away!) });
     }
   }
 
@@ -1401,8 +1471,10 @@ export function createSessionStore(sessionId: string, startsAt?: (() => StartHer
     dispatch({ type: "promoting", answerId });
     try {
       dispatch({ type: "promoted", answerId, node: await api<TreeNode>(`/api/answers/${encodeURIComponent(answerId)}/promote`, {}) });
-    } catch {
+    } catch (e) {
+      const why = await whyNot(e);
       dispatch({ type: "promoteFailed", answerId });
+      if (why) dispatch({ type: "cannot", say: why.limit?.words ?? pressWords(why.away!) });
     }
   }
 
@@ -1454,6 +1526,8 @@ export function createSessionStore(sessionId: string, startsAt?: (() => StartHer
         teaching.stop();
         if (pollTimer) clearTimeout(pollTimer);
         pollTimer = null;
+        clearTimeout(nextOffer?.timer);
+        nextOffer = null;
       };
     },
     load, report, look, setPrefs,

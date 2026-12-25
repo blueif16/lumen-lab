@@ -7,7 +7,7 @@ import { copy } from "../copy";
 export type Away = "refused" | "limited" | "unreachable" | "offline";
 const STATES: string[] = ["refused", "limited", "unreachable"] satisfies Away[];
 
-/** An answer this young still counts: a slide's lesson and a question often fail together. */
+/** That he's away, heard this short a time ago, still counts: a slide's lesson and a question often fail together. */
 const FRESH_MS = 2_000;
 /** The server may ask the model first, which takes it 5 s at most (lib/fireworks.ts). */
 const LIMIT_MS = 8_000;
@@ -37,11 +37,17 @@ async function ask(): Promise<Away | null> {
   }
 }
 
-/** Looks whether he can think. Never throws. */
-export function look(): Promise<Away | null> {
-  if (asking) return asking;
-  if (performance.now() - askedAt < FRESH_MS) return Promise.resolve(away);
-  return (asking = ask().then((now) => { asking = null; found(now); return now; }));
+/**
+ * Looks whether he can think. Never throws. That he can't is still true a moment later. That he could says nothing about what
+ * has failed since, so then it's asked once more, also when a look was under way already.
+ */
+export async function look(): Promise<Away | null> {
+  if (away && performance.now() - askedAt < FRESH_MS) return away;
+  if (asking) {
+    const before = await asking;
+    if (before) return before;
+  }
+  return (asking ??= ask().then((now) => { asking = null; found(now); return now; }));
 }
 function found(now: Away | null) {
   askedAt = performance.now();
@@ -107,6 +113,8 @@ export function takeNotNow(nodeId: string): string | undefined {
 export const lessonWords = (why: Away | null, again: boolean): string =>
   !why ? copy.away.lessonOnce : again ? copy.away.lessonAgain : why === "offline" ? copy.away.lessonOffline : copy.away.lesson;
 export const questionWords = (why: Away): string => (why === "offline" ? copy.away.questionOffline : copy.away.question);
+/** About something else they pressed, which isn't kept: a slide once more, an answer made into a slide. */
+export const pressWords = (why: Away): string => (why === "offline" ? copy.away.pressOffline : copy.away.press);
 /** What he says on a board in place of an answer. failed: it went wrong. Otherwise it's how things stand, said like anything else he says. */
 export interface Notice { text: string; failed: boolean }
 /** About a turn that came to nothing: that he can't think at all, or else the server's line. */

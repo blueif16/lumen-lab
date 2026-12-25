@@ -165,7 +165,8 @@ export function ChatPanel({ store, list, noted, voice, news, nodes, current, onO
                   <SlideCards x={x} onOpen={onOpen} className="mt-3" />
                   <div className="mt-3 empty:hidden"><ExchangeFooter store={store} x={x} onOpen={onOpen} /></div>
                 </article>
-                {news.filter((n) => n.by === "companion" && n.after === x.key).map((n) => (
+                {/* A question that got no answer says so itself, with its own button. */}
+                {news.filter((n) => n.by === "companion" && n.after === x.key && n.kind !== "failed").map((n) => (
                   <div key={n.id} data-news={n.kind} className="flex items-center gap-2.5 border-b border-dashed border-ink/20 bg-soft py-2 pl-3.5 pr-3">
                     <Mascot face="attentive" size={28} />
                     <p className="min-w-0 flex-1 text-sm leading-snug [overflow-wrap:anywhere]">{wordsFor(combine([n])[0], { talk: list, nodes })}</p>

@@ -84,7 +84,7 @@ export function parseAskEvent(m: SseMessage): AskStreamEvent | null {
  */
 export type AskErrorKind = "tooMany" | "rejected" | "lost";
 export class AskError extends Error {
-  constructor(readonly kind: AskErrorKind, message: string, readonly words?: string) {
+  constructor(readonly kind: AskErrorKind, message: string, readonly notNow?: NotNow) {
     super(message);
     this.name = "AskError";
   }
@@ -119,18 +119,20 @@ interface PostOptions {
   /** For both: until the answer begins, and between two signs of life. */
   silenceMs?: number;
 }
-/** What the server says to the student when they've used up what they may ask for now (NotToday, lib/budget.ts). */
-export async function notNowWords(res: Response): Promise<string | undefined> {
+/** What the server says to the student when they've used up what they may ask for now, and when they can ask again (NotToday, lib/budget.ts). */
+export interface NotNow { words: string; opensAt: number }
+export async function notNowOf(res: Response): Promise<NotNow | undefined> {
   if (res.status !== 429) return undefined;
   const body = (await res.json().catch(() => null)) as { error?: unknown; opensAt?: unknown } | null;
-  return typeof body?.error === "string" && typeof body.opensAt === "number" ? body.error : undefined;
+  return typeof body?.error === "string" && typeof body.opensAt === "number" ? { words: body.error, opensAt: body.opensAt } : undefined;
 }
+export const notNowWords = async (res: Response): Promise<string | undefined> => (await notNowOf(res))?.words;
 
 /**
  * POSTs, and reads the events until the last one. Resolves to the status and whether that one came, with `notNow` when the
  * server said why not now. Throws when the connection breaks.
  */
-export async function postForEvents(url: string, body: unknown, { onMessage, signal, fetch: send = fetch, silenceMs }: PostOptions): Promise<{ status: number; finished: boolean; notNow?: string }> {
+export async function postForEvents(url: string, body: unknown, { onMessage, signal, fetch: send = fetch, silenceMs }: PostOptions): Promise<{ status: number; finished: boolean; notNow?: NotNow }> {
   const abort = new AbortController();
   const stop = () => abort.abort();
   signal?.addEventListener("abort", stop);
@@ -148,7 +150,7 @@ export async function postForEvents(url: string, body: unknown, { onMessage, sig
       body: JSON.stringify(body),
       signal: abort.signal,
     });
-    if (!res.ok || !res.body) return { status: res.ok ? 502 : res.status, finished: false, notNow: await notNowWords(res) };
+    if (!res.ok || !res.body) return { status: res.ok ? 502 : res.status, finished: false, notNow: await notNowOf(res) };
     heard();
     let finished = false;
     const parser = createSseParser((m) => { if (!finished) finished = onMessage(m); });
@@ -249,7 +251,7 @@ export async function streamLesson(sessionId: string, request: LessonRequest, { 
       throw err;
     });
   if (notNow) {
-    noteNotNow(request.nodeId, notNow);
+    noteNotNow(request.nodeId, notNow.words);
     throw new LessonError(true, "Not now");
   }
   if (failure || !finished) await look();

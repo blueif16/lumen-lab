@@ -716,8 +716,13 @@ export const copy = {
     lessonOnce: "I couldn't work out how to explain this slide. When you come back to it I'll try again. For now you can go on to the next one.",
     question: "I can't answer that right now, because the service I think with isn't working. I've kept your question, and when it works again I'll ask if you still want the answer.",
     questionOffline: "I can't answer that right now, because I can't reach our server. I've kept your question, and as soon as I get through I'll ask if you still want the answer.",
+    /** Something they pressed that isn't a question: a slide once more, or an answer made into a slide. */
+    press: "I can't do that right now, because the service I think with isn't working. Try it again in a while.",
+    pressOffline: "I can't do that right now, because I can't reach our server. Maybe your internet is gone. Try it again in a while.",
     /** It works again, and his question to them has these two buttons. */
     back: "I can think again. Shall I answer your question now?",
+    /** The same, when they had asked all they may for that day, and can ask again. */
+    open: "You can ask me things again. Shall I answer your question now?",
     yes: "Yes, answer it",
     no: "Not now",
     board: "I can't put anything on the board right now, because the service I think with isn't working. Everything that's here stays, and you can still use it. Ask me again in a while.",

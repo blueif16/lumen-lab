@@ -17,7 +17,7 @@ import { createSpeech, PAUSE_MS, readPlay, savePlay, SPEED, type PlayPrefs } fro
 import { createTalk } from "@/lib/client/talk";
 import { branchExit, nextId, parentId, prevId, slideAfter, slideBefore } from "@/lib/client/tree";
 import { copy } from "@/lib/copy";
-import { currentStep, isLeading, isTalking, tapMeans } from "@/lib/lesson/loop";
+import { isLeading, isTalking, tapMeans } from "@/lib/lesson/loop";
 import type { BBox, FrameSelection, FrameTap, Selection } from "@/lib/types";
 import { AnswerCard, tryAgain } from "./AnswerCard";
 import { BoardStage } from "./BoardStage";
