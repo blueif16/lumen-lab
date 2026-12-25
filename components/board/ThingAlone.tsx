@@ -7,6 +7,7 @@ import type { Try } from "@/lib/board/types";
 import { sketchOf, type SavedThing } from "@/lib/widgets/saved";
 import "./board.css";
 import { Drawing } from "./Drawing";
+import { fits } from "./fits";
 import { Written } from "./Written";
 
 interface Props {
@@ -24,7 +25,7 @@ export function ThingAlone({ thing, id, onTry }: Props) {
   return (
     <div className="bd-alone" data-alone={id}>
       <div className={`bd-alone-sheet bd-${thing.type === "sketch" ? "sketch" : thing.kind}`} style={{ ["--ts" as string]: TYPE_SCALE[size] }}>
-        <div className="bd-content">
+        <div ref={thing.type === "write" ? fits : undefined} className="bd-content">
           {thing.type === "sketch"
             ? <Drawing sketch={sketchOf(thing)} />
             : <Written item={{ type: "write", id, kind: thing.kind, text: thing.text, place: { where: "next", of: null, col: null, row: null, w: 12, h: null } }} />}

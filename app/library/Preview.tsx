@@ -4,6 +4,7 @@
 import "@/components/board/board.css";
 import "./library.css";
 import { Drawing } from "@/components/board/Drawing";
+import { fits } from "@/components/board/fits";
 import { Written } from "@/components/board/Written";
 import { Markdown } from "@/components/deck/Markdown";
 import { layoutSketch } from "@/lib/board/sketch";
@@ -25,7 +26,9 @@ export function Preview({ thing }: { thing: Shown }) {
   }
   return (
     <span className="l-in l-write" data-kind={thing.kind}>
-      <Written item={{ type: "write", id: "preview", kind: thing.kind, text: thing.text, place: { where: "next", of: null, col: null, row: null, w: 12, h: null } }} />
+      <span ref={fits} className="block w-full">
+        <Written item={{ type: "write", id: "preview", kind: thing.kind, text: thing.text, place: { where: "next", of: null, col: null, row: null, w: 12, h: null } }} />
+      </span>
     </span>
   );
 }

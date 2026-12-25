@@ -4,12 +4,17 @@
 /* What goes on below fades out instead of being cut through a line. */
 .l-write, .l-words, .l-asked, .l-events, .l-chain { mask-image: linear-gradient(to bottom, #000 calc(100% - 14cqw), transparent calc(100% - 3cqw)); }
 
-.l-write { font-size: 4.8cqw; line-height: 1.45; }
+/* A long word or a formula makes it smaller (components/board/fits.ts), and is only divided when that isn't enough. */
+.l-write { font-size: 4.8cqw; line-height: 1.45; overflow-wrap: break-word; }
 .l-write[data-kind="heading"] { font-size: 9cqw; line-height: 1.12; letter-spacing: -0.02em; font-weight: 500; }
 .l-write[data-kind="note"] { color: var(--color-navy-soft); }
-.l-write[data-kind="formula"] { display: grid; place-items: center; font-size: 6.4cqw; }
+.l-write[data-kind="formula"] { display: grid; grid-template-columns: minmax(0, 1fr); align-items: center; font-size: 6.4cqw; }
 .l-in .katex-display { margin: 0; }
 .l-in .md { font-size: inherit; line-height: inherit; }
+.l-in .md > * + * { margin-top: 0.5em; }
+.l-in .md :is(ul, ol) { padding-left: 1.2em; }
+.l-in .md ul { list-style: disc; }
+.l-in .md ol { list-style: decimal; }
 .l-words { font-size: 7cqw; line-height: 1.18; letter-spacing: -0.015em; font-weight: 500; }
 
 /* A card on the rest of its deck. */

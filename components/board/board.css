@@ -156,8 +156,8 @@
 .bd-focus-close { position: absolute; right: 8px; top: 8px; z-index: 2; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 8px; color: var(--color-ink-dim); background: var(--color-card); cursor: pointer; }
 .bd-focus-close:hover { background: var(--color-soft); color: var(--color-ink); }
 .bd-focus-close svg { width: 18px; height: 18px; }
-.bd-alone { display: grid; place-items: center; height: 100%; overflow: auto; padding: 48px clamp(8px, 5%, 56px); }
-.bd-alone-sheet { width: 100%; max-width: 980px; color: var(--color-ink); }
+.bd-alone { display: grid; grid-template-columns: minmax(0, 1fr); place-items: center; height: 100%; overflow: auto; padding: 48px clamp(8px, 5%, 56px); }
+.bd-alone-sheet { width: 100%; max-width: min(100%, 980px); color: var(--color-ink); }
 /* A formula alone stands in the middle, as a line of text doesn't. */
 .bd-alone-sheet.bd-formula { width: auto; }
 
