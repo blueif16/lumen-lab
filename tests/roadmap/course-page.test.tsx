@@ -16,6 +16,8 @@ import { givenAs, type DocumentInfo } from "../../lib/roadmap/source";
 import type { CourseMap } from "../../lib/roadmap/types";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: () => {}, refresh: () => {} }), usePathname: () => "/courses/c_1" }));
+// Next makes the font when it builds.
+vi.mock("@/components/front/font", () => ({ front: { variable: "" } }));
 const { CourseView } = await import("../../components/course/CourseView");
 const { stillOf } = await import("../../components/site/Pictures");
 const { CourseTile } = await import("../../components/site/CourseTile");
