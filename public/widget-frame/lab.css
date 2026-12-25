@@ -161,6 +161,7 @@ body.more::after { opacity: 1; }
 .lab .control.button.off { display: none; }
 /* Alone under a drawing, it leaves its room, so the drawing stays where it is while the answer comes. */
 .lab:not(.side) .panel:not(:has(> :not(.tools))) .go.off { display: inline-flex; visibility: hidden; }
+.lab .go.off .stack > .on { visibility: hidden; } /* its words set their own visibility */
 .side .control.button { align-self: flex-start; }
 .lab:not(.in-3d) .control.button { max-width: 100%; padding-block: 0.3rem; overflow-wrap: anywhere; hyphens: auto; }
 .go .stack > * { text-align: center; white-space: nowrap; }
