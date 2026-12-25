@@ -49,6 +49,10 @@ describe("the board's system prompt", () => {
     }
   });
 
+  it("says that a drawing can be saved for them as well, his and theirs", () => {
+    expect(getBoardMd().split("\n").find((l) => l.includes('"type": "save"'))).toMatch(/a widget, a drawing, yours or theirs, or something you wrote/);
+  });
+
   it("names nothing from a course and no ids of ours, so it works for any subject", () => {
     const own = (getBoardMd() + boardSystem("", "")).toLowerCase();
     const terms = [...biology.slides, ...history.slides].flatMap((s) => s.digest.concepts.map((c) => c.toLowerCase()));

@@ -39,7 +39,7 @@ const layoutText = (layout: BoardLayout) => (layout === "half" ? "half, with the
  */
 export function widgetText(w: WidgetSpec): string {
   const inside = insideOf(w);
-  return `a ${w.kind} "${oneLine(w.title, 80)}"${inside ? `; ${inside}` : `: ${oneLine(JSON.stringify(w.data) ?? "", 300)}`}${w.marks?.length ? `; marks: ${joinAnd(w.marks.map((m) => m.id))}` : ""}`;
+  return `${w.kind === "image" ? "an" : "a"} ${w.kind} "${oneLine(w.title, 80)}"${inside ? `; ${inside}` : `: ${oneLine(JSON.stringify(w.data) ?? "", 300)}`}${w.marks?.length ? `; marks: ${joinAnd(w.marks.map((m) => m.id))}` : ""}`;
 }
 
 const pointText = (p: SketchPoint) => (typeof p === "string" ? p : Array.isArray(p) ? `[${p.join(", ")}]` : `${p.dx} right and ${p.dy} down of ${p.of}`);

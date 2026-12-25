@@ -66,6 +66,10 @@ describe("a widget in the log", () => {
     expect(biggest).toMatch(/ and \d+ more/);
   });
 
+  it("is a picture with what it shows", () => {
+    expect(putUp(read("image-years"))).toContain(": an image \"The Aral Sea in 2000 and in 2018\"; \"The Aral Sea from space");
+  });
+
   it("quotes data that was never checked, cut short, instead of failing", () => {
     expect(widgetText({ kind: "concepts", title: "A map", data: { ideas: "none" } })).toBe('a concepts "A map": {"ideas":"none"}');
     expect(widgetText({ kind: "steps", title: "x", data: { problem: "p".repeat(900) } }).length).toBeLessThan(330);
