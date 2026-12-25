@@ -50,6 +50,7 @@ function mapLine(map: CourseMap, { why, slides, progress }: CourseNow, now: numb
   const { card } = words;
   const later = (text: string): Line => ({ text, studied: false }), say = (text: string): Line => ({ text, studied: true });
   if (map.status === "planning") return later(card.planning);
+  if (map.status === "failed" && why?.fault === "danger") return later(card.danger);
   if (map.status === "failed") return later(why?.fault !== "topic" ? card.failed : why.topic === null ? card.failedOwn : card.failedTopic);
 
   const read = new Set(slides.filter((s) => s.status === "ready").map((s) => s.id));

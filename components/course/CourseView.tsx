@@ -3,7 +3,7 @@
 // pictures; a course made from a course map shows as its roadmap of units (docs/design/explore.md, "The course page"). It
 // looks like the front page and /courses: the name on top, then a field in the course's colour (docs/design/courses.md).
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useRef, useState, type DragEvent, type FormEvent } from "react";
+import { startTransition, useCallback, useEffect, useRef, useState, type DragEvent, type FormEvent } from "react";
 import { Top } from "@/components/front/Top";
 import { Mascot } from "@/components/guide/Mascot";
 import { EntryArt } from "@/components/site/EntryArt";
@@ -19,7 +19,7 @@ import type { CourseMap, Unit } from "@/lib/roadmap/types";
 import type { ApiError, CourseDetail, SessionView } from "@/lib/types";
 import { whenText } from "@/lib/when";
 import { api } from "./ui";
-import { words as own, type Failure } from "./words";
+import { HELP_AT, words as own, type Failure, type Plan } from "./words";
 
 const words = copy.course;
 const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(" ");
@@ -28,20 +28,27 @@ type SlideItem = CourseDetail["slides"][number];
 type Start = { state: "idle" | "starting" | "failed"; unit?: number };
 const settled = (s: SlideItem) => s.status === "ready" || s.status === "failed";
 
-/** The course map, and why it couldn't be planned if it failed. No map: imported slides, or it can't be reached. */
-async function readPlan(courseId: string): Promise<{ map: CourseMap | null; why: Failure | null }> {
-  const map = await site.getMap(courseId).catch(() => null);
+/** While a plan or its slides are being made, and while the server can't be reached: this long after the last look comes the next. */
+const LOOK_AGAIN_MS = 2000;
+
+/** The course map, and why it couldn't be planned if it failed. No map: imported slides. Throws when it can't be reached. */
+async function readPlan(courseId: string): Promise<Plan> {
+  const map = await site.getMap(courseId);
   if (map?.status !== "failed") return { map, why: null };
   const why = await api<Failure | null>(`/api/maps/${courseId}/again`, { cache: "no-store" }).catch(() => null);
   return { map, why: why ?? { fault: "ours", error: map.error ?? words.planFailed, topic: null } };
 }
 
-export function CourseView({ me, initial, progress, subject, catalog = null, fill }: { me: Me | null; initial: CourseDetail; progress: CourseProgress; subject: Subject | null; catalog?: string | null; fill: string }) {
+/** `plan`: what the server knows of it (./failed.ts, planAtFirst). null: it isn't known yet. */
+export function CourseView({ me, initial, progress, subject, catalog = null, fill, plan }: {
+  me: Me | null; initial: CourseDetail; progress: CourseProgress; subject: Subject | null; catalog?: string | null; fill: string; plan: Plan | null;
+}) {
   const router = useRouter();
   const [detail, setDetail] = useState(initial);
-  const [map, setMap] = useState<CourseMap | null | undefined>(undefined);
-  /** Why it couldn't be planned. The map's own `error` is what they were told then, which wasn't always so (./failed.ts). */
-  const [why, setWhy] = useState<Failure | null>(null);
+  /** undefined: not known yet. `why`: the map's own `error` is what they were told then, which wasn't always so (./failed.ts). */
+  const [{ map, why }, setPlan] = useState<Partial<Plan>>(plan ?? {});
+  /** The server didn't answer. What the page has stays, and it looks again until it does. */
+  const [lost, setLost] = useState(false);
   const [lastSession, setLastSession] = useState<string | null>(progress.at?.sessionId ?? null);
   const [start, setStart] = useState<Start>({ state: "idle" });
   const { course, slides, ready } = detail;
@@ -50,30 +57,48 @@ export function CourseView({ me, initial, progress, subject, catalog = null, fil
   const working = slides.length > 0 && !ready && !(slides.every(settled) && !slides.some((s) => s.status === "ready"));
   const mapBusy = !!map && (map.status === "planning" || map.units.some((u) => u.status === "making"));
   const refresh = useCallback(() => api<CourseDetail>(url).then(setDetail, () => {}), [url]);
-  const loadMap = useCallback(() => readPlan(course.id).then((now) => { setWhy(now.why); setMap(now.map); }), [course.id]);
+  const loadMap = useCallback(() => readPlan(course.id).then((now) => { setPlan(now); setLost(false); }, () => setLost(true)), [course.id]);
 
-  useEffect(() => { void refresh(); void loadMap(); }, [refresh, loadMap]);
+  // Imported slides have no plan, and never get one.
+  const isPlanned = map !== null;
+  useEffect(() => { void (isPlanned ? loadMap().then(refresh) : refresh()); }, [isPlanned, refresh, loadMap]);
+  // What they typed may have been taken off the page since (lib/roadmap/plan.ts, pointToHelp): the tab's own title is made on the server.
+  const inDanger = why?.fault === "danger" && !plan;
+  useEffect(() => { if (inDanger) router.refresh(); }, [inDanger, router]);
   useEffect(() => {
     if (progress.at) return;
     api<{ id: string }[]>(`/api/sessions?courseId=${course.id}`).then((all) => setLastSession(all[0]?.id ?? null), () => {});
   }, [course.id, progress.at]);
-  // While slides are read or a unit is made, look again every second or two.
+  // While slides are read or a unit is made, look again every second or two, one look after the other. The slides and the name
+  // come after the map: once it says that something is over, nobody looks again, and they have to be from after that.
   useEffect(() => {
-    if (!working && !mapBusy) return;
-    const timer = setInterval(() => { if (working) void refresh(); if (mapBusy) { void loadMap(); void refresh(); } }, working ? 1000 : 2000);
-    return () => clearInterval(timer);
-  }, [working, mapBusy, refresh, loadMap]);
+    if (!working && !mapBusy && !lost) return;
+    let timer: ReturnType<typeof setTimeout>, over = false;
+    const look = async () => {
+      if (mapBusy || lost) await loadMap();
+      await refresh();
+      if (!over) timer = setTimeout(look, wait);
+    };
+    const wait = working ? LOOK_AGAIN_MS / 2 : LOOK_AGAIN_MS;
+    timer = setTimeout(look, wait);
+    return () => { over = true; clearTimeout(timer); };
+  }, [working, mapBusy, lost, refresh, loadMap]);
 
   /** On a course map with the unit they pressed: the lesson takes in its slides and opens there (app/learn/[sessionId]/unit.ts). */
   const study = async ({ fresh = false, unit }: { fresh?: boolean; unit?: number } = {}) => {
-    const open = (session: string) => router.push(`/learn/${session}${unit ? `?unit=${unit}` : ""}`);
-    if (!fresh && lastSession) return open(lastSession);
     setStart({ state: "starting", unit });
+    let session = fresh ? null : lastSession;
     try {
-      open((await api<SessionView>("/api/sessions", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ courseId: course.id }) })).id);
+      session ??= (await api<SessionView>("/api/sessions", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ courseId: course.id }) })).id;
     } catch {
-      setStart({ state: "failed", unit });
+      return setStart({ state: "failed", unit });
     }
+    // The button says "Opening" until the lesson's page is there: the two changes go together.
+    startTransition(() => {
+      router.push(`/learn/${session}${unit ? `?unit=${unit}` : ""}`);
+      setLastSession(session);
+      setStart({ state: "idle" });
+    });
   };
 
   const done = new Set(progress.done);
@@ -87,10 +112,10 @@ export function CourseView({ me, initial, progress, subject, catalog = null, fil
         <div className="min-w-0">
           <h1 className="c-title">{course.title}</h1>
           <p className="c-lede">
-            {isMap ? (map.status === "planning" ? map.progress?.note ?? words.planning : map.status === "failed" ? why?.error : words.planned(map.units.length, map.sources.length)) : slides.length ? words.finished(progress.done.length, slides.length) : ""}
+            {isMap ? (map.status === "planning" ? map.progress?.note ?? words.planning : map.status === "failed" ? <Reason why={why} /> : words.planned(map.units.length, map.sources.length)) : slides.length ? words.finished(progress.done.length, slides.length) : ""}
           </p>
           {!isMap && slides.length > 0 && <Line items={slides.map((s) => ({ key: s.id, state: done.has(s.id) ? "done" : progress.started.includes(s.id) ? "started" : "todo", here: progress.at?.slideId === s.id }))} />}
-          {isMap && why && <PlanAgain courseId={course.id} why={why} onStarted={loadMap} />}
+          {isMap && why && why.fault !== "danger" && <PlanAgain courseId={course.id} why={why} onStarted={loadMap} />}
           {isMap && map.units.length > 0 && <Line items={map.units.map((u) => ({ key: String(u.n), state: u.status === "ready" ? "done" : u.status === "making" ? "making" : "todo", here: false }))} />}
           {!isMap && map !== undefined && slides.length > 0 && (
             <div className="c-start">
@@ -111,13 +136,20 @@ export function CourseView({ me, initial, progress, subject, catalog = null, fil
       </header>
 
       <div className="c-below">
-        {map === undefined ? null : isMap && map.status === "failed" ? <AskedFor map={map} className="mx-auto max-w-2xl text-center" /> : isMap
+        {lost && <p role="status" className="mx-auto max-w-2xl text-center text-[17px] text-navy/75">{own.unreached}</p>}
+        {map === undefined ? null : isMap && map.status === "failed" ? why?.fault !== "danger" && <AskedFor map={map} className="mx-auto max-w-2xl text-center" /> : isMap
           ? <Roadmap map={map} titleOf={titleOf} done={done} onStudy={(unit) => study({ unit })} onChanged={() => { void loadMap(); void refresh(); }} start={start} />
           // One of our own courses is everyone's, so nobody adds slides to it (lib/ingest/courses.ts, canAddSlides).
           : <Gallery detail={detail} progress={progress} onAdded={catalog ? null : refresh} />}
       </div>
     </main>
   );
+}
+
+/** Why it couldn't be planned. The place where somebody in danger finds help can be pressed. */
+function Reason({ why }: { why?: Failure | null }) {
+  const [before, ...rest] = why?.error.split(HELP_AT) ?? [];
+  return <>{before}{rest.map((after, i) => <span key={i}><a href={`https://${HELP_AT}`} target="_blank" rel="noreferrer" className="font-semibold underline underline-offset-4">{HELP_AT}</a>{after}</span>)}</>;
 }
 
 /** The way out of a course that couldn't be planned: the same course, from what they gave us. Their words can be put differently when that's what stood in the way. */
@@ -131,7 +163,8 @@ function PlanAgain({ courseId, why, onStarted }: { courseId: string; why: Failur
     setState({ busy: true });
     try {
       const res = await fetch(`/api/maps/${courseId}/again`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(asks ? { topic } : {}) });
-      if (!res.ok) return setState({ busy: false, error: ((await res.json().catch(() => null)) as ApiError | null)?.error ?? own.notSent });
+      // 409: another tab has planned it meanwhile, so this page only has to look again.
+      if (!res.ok && res.status !== 409) return setState({ busy: false, error: ((await res.json().catch(() => null)) as ApiError | null)?.error ?? own.notSent });
       await onStarted();
       setState({ busy: false });
     } catch {

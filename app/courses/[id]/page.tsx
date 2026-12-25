@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { CourseView } from "@/components/course/CourseView";
+import { planAtFirst } from "@/components/course/failed";
 import { courseFill } from "@/components/front/fills";
 import { front } from "@/components/front/font";
 import { SidePiles } from "@/components/front/SidePiles";
@@ -29,10 +30,11 @@ export default async function CoursePage({ params }: PageProps<"/courses/[id]">)
   const me = await currentUser(), who = me?.id ?? null;
   const [detail, row] = await Promise.all([getCourse(id, who), courseOpenTo(id, who)]); // someone else's course is a 404
   if (!detail || !row) notFound();
+  const [progress, plan] = await Promise.all([progressOf(id, who, whoseIn(row)), planAtFirst(id)]);
   const slug = row.catalog;
   return (
     <><RoomNote who={who} /><PageSlide><Shell at={null} corners={false} footer={false} className={`front ${front.variable}`}>
-      <CourseView me={me} initial={detail} progress={await progressOf(id, who, whoseIn(row))} subject={slug ? findEntry(slug)?.subject ?? null : null} catalog={slug} fill={courseFill(slug)} />
+      <CourseView me={me} initial={detail} progress={progress} plan={plan} subject={slug ? findEntry(slug)?.subject ?? null : null} catalog={slug} fill={courseFill(slug)} />
       <SidePiles />
     </Shell></PageSlide></>
   );

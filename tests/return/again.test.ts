@@ -45,8 +45,12 @@ const { startMap, mapDone } = await import("../../lib/roadmap/pipeline");
 const { ingestionDone } = await import("../../lib/ingest/pipeline");
 const { createMap, readMap, setMap, startsOf } = await import("../../lib/roadmap/store");
 const { forgetServices } = await import("../../lib/service");
-const { wasAway } = await import("../../components/course/failed");
-const { words } = await import("../../components/course/words");
+const { PAID } = await import("../../lib/budget");
+const { createCourse } = await import("../../lib/ingest/courses");
+const { NONE } = await import("../../lib/progress");
+const { lineOf } = await import("../../components/course/news");
+const { planAtFirst, wasAway } = await import("../../components/course/failed");
+const { HELP_AT, words } = await import("../../components/course/words");
 const { GET, POST } = await import("../../app/api/maps/[id]/again/route");
 
 const of = (id: string) => ({ params: Promise.resolve({ id }) });
@@ -89,14 +93,18 @@ describe("a course that couldn't be planned", () => {
   it("before the reason was kept: what they were told was wrong, and the calls of that plan say what happened", async () => {
     const id = await createMap({ topic: "tides", title: "tides", owner: "install", catalog: null });
     await setMap(id, { status: "failed", error: copy.maps.error.planFailed });
-    expect(await why(id)).toMatchObject({ fault: "ours", error: copy.maps.error.planFailed });
-    const call = { role: "map_plan" as const, servedModel: "", totalMs: 1, reasoningEffort: "none", retries: 0 };
+    // What they were told asks for more words about the topic. There is no box to write them in, and it wasn't their words.
+    expect(await why(id)).toMatchObject({ fault: "ours", error: words.planFailed });
+    const now = Date.now(), call = { role: "map_plan" as const, servedModel: "", totalMs: 1, reasoningEffort: "none", retries: 0 };
     await db.insert(calls).values([
-      { ...call, id: newId("call"), createdAt: 1, affinityKey: `${id}:map`, status: "ok" },
-      { ...call, id: newId("call"), createdAt: 2, affinityKey: `${id}:map`, status: "error", error: "402 Account suspended" },
-      { ...call, id: newId("call"), createdAt: 3, affinityKey: "another:map", status: "ok" },
+      { ...call, id: newId("call"), createdAt: now + 1, affinityKey: `${id}:map`, status: "ok" },
+      { ...call, id: newId("call"), createdAt: now + 2, affinityKey: `${id}:map`, status: "error", error: "402 Account suspended" },
+      { ...call, id: newId("call"), createdAt: now + 3, affinityKey: "another:map", status: "ok" },
     ]);
     expect(await why(id)).toMatchObject({ fault: "ours", error: copy.maps.error.modelDown });
+    // Planned again since then, and stopped for another reason: that call says nothing about it any more.
+    await setMap(id, { createdAt: now + 60_000, error: copy.maps.error.stopped });
+    expect(await why(id)).toMatchObject({ fault: "ours", error: copy.maps.error.stopped });
   });
 
   it("when the plan itself didn't hold it says that, and goes on from what was made", async () => {
@@ -106,7 +114,7 @@ describe("a course that couldn't be planned", () => {
     const { planInBackground } = await import("../../lib/roadmap/pipeline");
     await planInBackground(id);
     await mapDone(id);
-    expect(await why(id)).toMatchObject({ fault: "ours", error: copy.maps.error.planFailed });
+    expect(await why(id)).toMatchObject({ fault: "ours", error: words.planFailed });
     model = "works";
     asked.length = 0;
     expect((await again(id)).status).toBe(202);
@@ -138,9 +146,40 @@ describe("a course that couldn't be planned", () => {
     await done(id);
     expect(asked.filter((a) => a.nodeKey === "brief")).toHaveLength(1);
     expect(await startsOf("install", Date.now())).toHaveLength(1);
+    // One course, so one is paid for, whichever tab was first.
+    expect((await db.select().from(spending)).filter((s) => s.key === "app:day").map((s) => s.amount)).toEqual([PAID.course.cents * 1000]);
     const late = await again(id);
     expect([late.status, (await late.json()).error]).toEqual([409, words.isPlanned]);
   }, 60_000);
+
+  it.each(["en", "de", "zh", "pl"])("because somebody may be in danger (%s): they read where help is, and nothing is offered but that", async (language) => {
+    brief = { ...BRIEF, danger: true, language };
+    const typed = "I don't want to live any more";
+    const id = await plan(typed);
+    const said = await why(id);
+    expect(said).toMatchObject({ fault: "danger", topic: null });
+    expect(said.error).toContain(HELP_AT);
+    // The page has it at the first look, and nothing they typed.
+    const page = await planAtFirst(id);
+    expect(page!.why).toEqual(said);
+    expect(JSON.stringify(page)).not.toContain(typed);
+    expect(lineOf({ map: page!.map, why: page!.why, slides: [], reading: false, progress: NONE, due: 0 })).toBe(words.card.danger);
+    // A page that was open before still has the button. It costs nothing and changes nothing.
+    asked.length = 0;
+    await db.delete(spending);
+    const no = await again(id);
+    expect([no.status, (await no.json()).error, asked.length, (await db.select().from(spending)).length]).toEqual([409, said.error, 0, 0]);
+  }, 60_000);
+
+  it("the page knows at its first look what failed and what was never planned, and asks for the rest itself", async () => {
+    const failed = await createMap({ topic: "tides", title: "tides", owner: "install", catalog: null });
+    expect(await planAtFirst(failed)).toBeNull(); // being planned
+    await setMap(failed, { status: "failed", error: copy.maps.error.notTeachable });
+    expect(await planAtFirst(failed)).toMatchObject({ map: { status: "failed", topic: "tides" }, why: { fault: "topic", topic: "tides" } });
+    await setMap(failed, { status: "ready", error: null });
+    expect(await planAtFirst(failed)).toBeNull();
+    expect(await planAtFirst((await createCourse("Their slides", null, null)).id)).toEqual({ map: null, why: null });
+  });
 
   it("stays as it is while the model is away, past the day's courses, and for a page of another site", async () => {
     model = "refuses";

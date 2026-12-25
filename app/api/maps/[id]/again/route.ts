@@ -3,7 +3,7 @@ import { z } from "zod";
 import { whyFailed } from "@/components/course/failed";
 import { words } from "@/components/course/words";
 import { askerId } from "@/lib/account";
-import { notNow, pay, payerOf } from "@/lib/budget";
+import { giveBack, notNow, pay, payerOf } from "@/lib/budget";
 import { copy } from "@/lib/copy";
 import { db, maps, mapUnits } from "@/lib/db";
 import { markBusy } from "@/lib/ingest/busy";
@@ -43,6 +43,7 @@ async function handlePOST(request: Request, { params }: RouteContext<"/api/maps/
   if (map.status === "planning") return new Response(null, { status: 202 });
   const why = await whyFailed(map);
   if (!why) return refuse(409, words.isPlanned);
+  if (why.fault === "danger") return refuse(409, why.error);
   const parsed = body.safeParse(await request.json().catch(() => ({})));
   if (!parsed.success) return refuse(400, copy.maps.error.topic);
   const topic = why.topic !== null && parsed.data.topic !== why.topic ? parsed.data.topic : undefined;
@@ -53,7 +54,8 @@ async function handlePOST(request: Request, { params }: RouteContext<"/api/maps/
   if (at !== null) return Response.json({ error: copy.maps.error.tooMany(starts.length, copy.maps.wait(at - now)), opensAt: at } satisfies NotToday, { status: 429 });
   // Before anything changes: the course stays as it is, with its button.
   if (await modelAway()) return refuse(503, copy.maps.error.modelDown);
-  const no = await pay(payerOf(request, await askerId(request)), "course");
+  const payer = payerOf(request, await askerId(request));
+  const no = await pay(payer, "course", 1, now);
   if (no) return notNow(no);
 
   // Marked busy first, so that no server takes a plan without a run for one that was cut off (lib/ingest/busy.ts).
@@ -61,7 +63,9 @@ async function handlePOST(request: Request, { params }: RouteContext<"/api/maps/
   const taken = await db.update(maps)
     .set({ status: "planning", error: null, progress: null, resumed: 0, createdAt: now, owner: asker.id, ...(topic && { topic, brief: null, material: null }) })
     .where(and(eq(maps.courseId, id), eq(maps.status, "failed"), notExists(db.select({ one: sql`1` }).from(mapUnits).where(eq(mapUnits.courseId, id))))).returning({ id: maps.courseId });
-  if (taken.length) {
+  // Another tab was first, so this one planned nothing.
+  if (!taken.length) await giveBack(payer, "course", 1, now);
+  else {
     if (topic) await setCourseTitle(id, topic);
     await planInBackground(id);
   }
