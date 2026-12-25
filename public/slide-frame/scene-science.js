@@ -271,6 +271,7 @@
       const { w, h } = pen;
       const [f, u, tall] = [s.f, s.object?.at, s.object?.height ?? 1];
       if (!f || !(u > 0)) wrong("A lens needs f, its focal length (negative for one that spreads light), and object.at, a distance above 0.");
+      if (!(tall > 0)) wrong(`object.height is ${tall}. It is how tall the object stands, so it has to be above 0.`);
       const cap = 4.2 * Math.abs(f);
       const image = (x) => imageOf(x.f, x.object.at);
       const left = maxOf(all, (x) => Math.max(x.object.at, 2 * Math.abs(x.f), image(x) < 0 ? Math.min(-image(x), cap) : 0)) * 1.12;
@@ -373,7 +374,7 @@
       let before = null;
       for (const s of states) if (s.body) {
         let x = placeOn(s.body.at);
-        if (before !== null) while (x < before - 1e-9) x += 360;
+        if (before !== null && x < before - 1e-9) x += 360 * Math.ceil((before - 1e-9 - x) / 360);
         before = s.body.at = x;
       }
     },
@@ -387,7 +388,9 @@
       const both = seen && marks.length > 0; // the phases stand outside, next to the moons
       const big = seen && !both;
       const room = big ? Math.min(w * 0.6, h * 1.1) : w;
-      const r = Math.min(h / 2 - (both ? 112 : marks.length ? 78 : 62), room / 2 - (both ? 150 : 110));
+      // Where the phases stand outside, they and their distance grow with the circle until a moon is 42 across.
+      const [high, side] = both ? [Math.max((h / 2 - 14) / 1.555, h / 2 - 170), 150] : [h / 2 - (marks.length ? 78 : 62), 110];
+      const r = Math.min(high, room / 2 - side);
       const sunRoom = inner ? 0 : 60;
       const c = [inner || w - room > 10 ? room / 2 : w / 2 + (right ? -sunRoom : sunRoom), h / 2];
       if (big && !right) c[0] = w - room / 2;
@@ -401,12 +404,14 @@
         const dir = right ? -1 : 1;
         const wide = big ? 0 : 1;
         if (wide) {
-          const R = h * 0.9;
-          pen.area(g.arc([x - dir * (R - 46), h / 2], R, (right ? 180 : 0) - 32, (right ? 180 : 0) + 32), "sun", { soft: true });
+          // As high as the picture, and no wider than its edge: beside it stands the text.
+          const R = (h * h) / 8 / 46 + 23;
+          const half = Math.asin(h / 2 / R) / RAD;
+          pen.area(g.arc([x - dir * (R - 46), h / 2], R, (right ? 180 : 0) - half, (right ? 180 : 0) + half, half / 20), "sun", { soft: true });
         }
         const from = wide ? x + dir * 62 : c[0] - dir * (r + size + 100);
         for (const k of [-0.66, 0, 0.66]) pen.line([[from, h / 2 + k * r], [from + dir * 74, h / 2 + k * r]], "sunlight w2", { arrow: true });
-        pen.label(s.sun?.name, wide ? { at: [from, h / 2 + 0.33 * r], dir: [90], gap: 2 } : { at: [from + dir * 37, h / 2 + 0.66 * r], dir: [270, 90], gap: 8 }); // under its arrows: over them it runs into the name of the view
+        pen.label(s.sun?.name, wide ? { at: [from + dir * 44, h / 2 + 0.33 * r], dir: [90], gap: 2 } : { at: [from + dir * 37, h / 2 + 0.66 * r], dir: [270, 90], gap: 8 }); // under its arrows: over them it runs into the name of the view
       }, { back: true });
       pen.in("way", () => {
         pen.circle(c, r, "ln quiet w1 dash", { soft: true });
@@ -543,6 +548,8 @@
       const long = h * 0.33 / (most || 1);
       const side = clamp(h * 0.17, 70, 112);
       let c = [w / 2, h * 0.5];
+      // A gentle ramp stands higher, or the weight would reach out of the picture under it.
+      const foot = (wide) => Math.min(h * 0.86, h - 48 - h * 0.33 + side / 2 + wide * 0.52 * Math.tan(tilt * RAD));
 
       if (isObject(s.surface) || s.surface === "ground") pen.in("surface", () => {
         if (tilt < 0.5) {
@@ -552,19 +559,22 @@
           c = [w / 2, y - side / 2];
         } else {
           const wide = Math.min(w * 0.72, (h * 0.6) / Math.tan(tilt * RAD));
-          const [x0, y0] = [(w - wide) / 2, h * 0.86];
+          const x0 = (w - wide) / 2;
+          const y0 = foot(wide);
           const top = [x0 + wide, y0 - wide * Math.tan(tilt * RAD)];
           pen.area([[x0, y0], [x0 + wide, y0], top], "quiet tint");
           pen.line([[x0, y0], top], "ink w2");
           pen.line([[x0, y0], [x0 + wide, y0]], "ink w1");
           const r = clamp(wide * 0.2, 54, 96);
           pen.line(g.arc([x0, y0], r, 0, tilt), "ink w1");
-          pen.angle(deg(pen, tilt), [x0, y0], r, 0, tilt, { cls: "small" });
+          // Between the sides of a gentle ramp there is no room for a number.
+          if (tilt < 14) pen.label(deg(pen, tilt), { at: [x0, y0], dir: [180], gap: 10, cls: "small" });
+          else pen.angle(deg(pen, tilt), [x0, y0], r, 0, tilt, { cls: "small" });
           c = add(mix([x0, y0], top, 0.52), off, side / 2);
         }
         const wide = Math.min(w * 0.72, (h * 0.6) / Math.tan(Math.max(tilt, 0.5) * RAD));
         if (tilt < 0.5) pen.label(s.surface.name, { spots: [[w * 0.8, h * 0.64 + 50], [w * 0.2, h * 0.64 + 50]] });
-        else pen.label(s.surface.name, { spots: [0.8, 0.7, 0.88].map((k) => [(w - wide) / 2 + wide * k, h * 0.86 - wide * k * Math.tan(tilt * RAD) * 0.36]) });
+        else pen.label(s.surface.name, { spots: [0.8, 0.7, 0.88].map((k) => [(w - wide) / 2 + wide * k, foot(wide) - wide * k * Math.tan(tilt * RAD) * 0.36]) });
       }, { back: true });
       if (s.surface === "rope") pen.in("surface", () => {
         pen.line([[w / 2 - 90, 20], [w / 2 + 90, 20]], "ink w3");
@@ -627,6 +637,8 @@
       const n = Math.round(s.ropes ?? 1);
       if (!(n >= 1 && n <= 6)) wrong(`ropes is ${s.ropes}: how many ropes hold up the load, from 1 to 6.`);
       const load = s.load?.size ?? 100;
+      if (!(load > 0)) wrong(`load.size is ${load}. It is what the load weighs, so it has to be above 0.`);
+      if (!((s.lift ?? 0) >= 0)) wrong(`lift is ${s.lift}. It is how far the load has gone up, from 0.`);
       const pull = load / n;
       if (s.pull?.size !== undefined && Math.abs(s.pull.size - pull) > pull * 0.02) wrong(`With ${n} ropes holding ${load}, the pull is ${pen.n(pull)}, not ${s.pull.size}. Leave pull.size out, and it's worked out.`);
       const unitOf = s.unit ? ` ${s.unit}` : "";
@@ -692,6 +704,7 @@
     const [v, a, y0, grav] = [s.speed, (s.angle ?? 45) * RAD, s.from ?? 0, s.g ?? 9.8];
     if (!(v > 0)) wrong("A path needs speed, in metres a second, above 0.");
     if (!(grav > 0)) wrong(`g is ${s.g}. It is how much faster a thing falls every second: 9.8 on the earth, 1.6 on the moon.`);
+    if (!(y0 >= 0)) wrong(`from is ${y0}. It is how high above the ground the throw starts, from 0.`);
     if (!(Math.abs(s.angle ?? 45) <= 90)) wrong(`angle is ${s.angle}. It is measured from the ground up, from -90 to 90 degrees. The throw goes to the right.`);
     if (s.g === undefined && /^(k|c|m|d)m$|^(ft|feet|foot|yd|yards?|in|mi|miles?)$/i.test(s.unit ?? "")) wrong(`"unit" is "${s.unit}", and gravity is 9.8 in metres. Give everything in m, or "g" in ${s.unit}/s² as well.`);
     const [vx, vy] = [v * Math.cos(a), v * Math.sin(a)];
@@ -708,9 +721,22 @@
       const others = all.map(flight);
       const reach = Math.max(...others.map((o) => o.x(o.end)));
       const high = Math.max(...others.map((o) => o.y(o.top)));
-      // One scale both ways, or the angle would be wrong.
-      const k = Math.min((w - 190) / Math.max(reach, 1e-9), (h - 170) / Math.max(high, 1e-9));
-      const [x0, ground] = [(w - reach * k) / 2, h - 58];
+      // How long the arrow of the velocity is, in pixels for each m/s.
+      const long = (h * 0.2) / Math.max(...others.map((o) => Math.hypot(o.vx, Math.max(Math.abs(o.vy), Math.abs(o.vy - o.grav * o.end)))));
+      // Where it stands at the ball in each state. As the ball lands it points below the ground, and it needs room there.
+      const arrows = all.flatMap((x, i) => {
+        if (!x.velocity) return [];
+        const [o, now] = [others[i], clamp(x.time ?? 0, 0, others[i].end)];
+        return [{ x: o.x(now), y: o.y(now), across: o.vx * long, down: (o.grav * now - o.vy) * long }];
+      });
+      let [k, under, right] = [0, 58, 95];
+      for (let i = 0; i < 4; i++) {
+        // One scale both ways, or the angle would be wrong.
+        k = Math.min((w - 95 - right) / Math.max(reach, 1e-9), (h - 112 - under) / Math.max(high, 1e-9));
+        under = Math.max(58, ...arrows.map((a) => a.down - a.y * k + 44));
+        right = Math.max(95, ...arrows.map((a) => a.across - (reach - a.x) * k + 100));
+      }
+      const [x0, ground] = [95 + (w - 95 - right - reach * k) / 2, h - under];
       const to = (t) => [x0 + f.x(t) * k, ground - f.y(t) * k];
       const u = s.unit ?? "m";
       const t = clamp(s.time ?? 0, 0, f.end);
@@ -724,7 +750,7 @@
         if (t > 0) pen.line(curve(0, t), "main w3");
         // Where it is after equal times: close together where it's slow.
         const every = s.every ?? f.end / 8;
-        for (let i = 0; i * every <= f.end + 1e-6 && i < 40; i++) pen.dot(to(i * every), "main", 4);
+        for (let i = 0; i * every <= f.end * 1.000001 && i < 40; i++) pen.dot(to(i * every), "main", 4);
         pen.label(s.name, { along: [to(f.end * 0.72), to(f.end * 0.8)] });
       }, { back: true });
       pen.in("angle", () => {
@@ -745,16 +771,17 @@
       }, { of: s.lands });
       const p = to(t);
       const v = [f.vx, -(f.vy - f.grav * t)];
-      const long = (h * 0.2) / Math.max(...others.map((o) => Math.hypot(o.vx, Math.max(Math.abs(o.vy), Math.abs(o.vy - o.grav * o.end)))));
       if (s.velocity) {
         const names = isObject(s.velocity) ? s.velocity : { name: s.velocity };
-        pen.in("velocity.across", () => {
+        // A name goes as its arrow gets too short to stand beside.
+        const seen = (x) => Math.abs(x) * long > 30;
+        if (Math.abs(v[0]) * long > 4) pen.in("velocity.across", () => {
           pen.line([p, add(p, [v[0], 0], long)], "accent w2", { arrow: true });
-          pen.label(names.across, { along: [p, add(p, [v[0], 0], long)], side: v[1] < 0 ? -1 : 1, cls: "small" });
+          if (seen(v[0])) pen.label(names.across, { along: [p, add(p, [v[0], 0], long)], side: v[1] < 0 ? -1 : 1, cls: "small" });
         }, { kind: "arrow", of: names });
         if (Math.abs(v[1]) * long > 4) pen.in("velocity.up", () => {
           pen.line([p, add(p, [0, v[1]], long)], "accent w2", { arrow: true });
-          pen.label(names.up, { along: [p, add(p, [0, v[1]], long)], side: 1, cls: "small" });
+          if (seen(v[1])) pen.label(names.up, { along: [p, add(p, [0, v[1]], long)], side: 1, cls: "small" });
         }, { kind: "arrow", of: names });
         pen.in("velocity", () => {
           const tip = add(p, v, long);
@@ -796,7 +823,7 @@
     for (const [shell, room] of order) { const n = Math.min(left, room); shells[shell - 1] += n; left -= n; }
     // Chromium and copper move one down to half fill or fill the 3d.
     if (z === 24 || z === 29) { shells[2]++; shells[3]--; }
-    for (let i = 0; i < charge; i++) shells[shells.findLastIndex((n) => n > 0)]--;
+    for (let i = 0; i < Math.min(charge, z); i++) shells[shells.findLastIndex((n) => n > 0)]--;
     return shells.slice(0, shells.findLastIndex((n) => n > 0) + 1);
   }
 
@@ -807,12 +834,13 @@
       if (!z) wrong(`"${s.of}" isn't an element from H to Kr. Write its symbol, such as "Na".`);
       const charge = Math.round(s.ion ?? 0);
       if (z - charge < 0 || Math.abs(charge) > 4) wrong(`ion is ${charge}. It's the charge as a whole number, from -4 to 4, and no more than the electrons there are.`);
-      const shells = shellsOf(z, Math.round(charge));
+      const shells = shellsOf(z, charge);
       const rings = Math.max(...all.map((x) => shellsOf(SYMBOLS.indexOf(x.of) + 1, Math.round(x.ion ?? 0)).length));
       const c = [w / 2, h / 2];
       const core = clamp(h * 0.1, 46, 70);
       const gap = Math.min(100, (h / 2 - 26 - core) / rings);
-      const neutrons = s.neutrons ?? NEUTRONS[z - 1];
+      const neutrons = Math.round(s.neutrons ?? NEUTRONS[z - 1]);
+      if (neutrons < 0 || neutrons > 3 * z + 2) wrong(`neutrons is ${neutrons}, and the usual ${s.of} has ${NEUTRONS[z - 1]}. Give a number near that, or leave it out.`);
       pen.in("nucleus", () => {
         pen.circle(c, core, "fl accent full", { soft: true });
         pen.label(`${z} p⁺\n${neutrons} n`, { spots: [c], cls: "small on-accent", on: true, wide: core * 2 });
@@ -1111,7 +1139,9 @@
       pen.in(`${opts.id ?? ""}${names[i]}`, () => {
         pen.circle(p[i], r(i), `fl atom-${/^(H|C|N|O|S|P|F|Cl|Br|Na|K|Mg|Ca)$/.test(a.el) ? a.el : "x"}`, { solid: !a.h });
         const text = `${a.el}${a.h ? `H${a.h > 1 ? small(a.h) : ""}` : ""}${superscript(a.charge)}`;
-        if (bond >= 46) pen.label(text, { spots: [p[i]], on: true, cls: `atom${/^(H|S)$/.test(a.el) ? " dark" : ""}${bond < 90 ? " small" : bond > 140 ? " big" : ""}`, gap: 0 });
+        const cls = `atom${/^(H|S)$/.test(a.el) ? " dark" : ""}`;
+        const fits = (size) => pen.size(text, `${cls}${size}`).w <= 2 * r(i) + 2;
+        if (bond >= 46) pen.label(text, { spots: [p[i]], on: true, cls: `${cls}${bond > 140 && fits(" big") ? " big" : bond < 90 || !fits("") ? " small" : ""}`, gap: 0 });
       }, { back: opts.plain });
       if (opts.pairs) {
         const n = lonePairs(m, i);

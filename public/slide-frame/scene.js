@@ -254,7 +254,12 @@
       return parts.get(id);
     };
     const full = () => wrong("This is more than one drawing can show. Leave out what the slide's point doesn't need.");
-    const put = (shape) => { if (shapes.length > MOST.shapes) full(); shapes.push({ part: now, ...shape }); return shape; };
+    const put = (shape) => {
+      if (shapes.length > MOST.shapes) full();
+      if (![...(shape.points ?? []), ...(shape.c ? [shape.c, [shape.r, 0]] : [])].every((p) => Number.isFinite(p[0]) && Number.isFinite(p[1]))) wrong(`"${now}" can't be drawn with these numbers. One of them is 0, or far too large or small.`);
+      shapes.push({ part: now, ...shape });
+      return shape;
+    };
     const pen = {
       ...size, lang,
       /**
@@ -352,10 +357,19 @@
     return { x, y, w: Math.max(...boxes.map((b) => b.x + b.w)) - x, h: Math.max(...boxes.map((b) => b.y + b.h)) - y };
   };
 
-  /** Every line as points a few pixels apart. */
-  function trail(shapes) {
+  /** Every line as points a few pixels apart, as far as it is in the picture: with odd numbers one can be a million pixels long. */
+  function trail(shapes, w, h) {
     const out = [];
-    const walk = (a, b, weight) => {
+    const walk = (p, q, weight) => {
+      let [t0, t1] = [0, 1];
+      for (const [k, end] of [w, h].entries()) {
+        const d = q[k] - p[k];
+        const at = [(-40 - p[k]) / d, (end + 40 - p[k]) / d].sort((x, y) => x - y);
+        if (d) [t0, t1] = [Math.max(t0, at[0]), Math.min(t1, at[1])];
+        else if (p[k] < -40 || p[k] > end + 40) return;
+      }
+      if (!(t0 <= t1)) return;
+      const [a, b] = [t0 > 0 ? g.mix(p, q, t0) : p, t1 < 1 ? g.mix(p, q, t1) : q];
       const n = Math.max(1, Math.ceil(g.far(a, b) / 9));
       for (let i = 0; i <= n; i++) out.push([a[0] + ((b[0] - a[0]) * i) / n, a[1] + ((b[1] - a[1]) * i) / n, weight]);
     };
@@ -424,7 +438,7 @@
   /** Puts every label on a free place near what it names, then lets each look again now that the others are down. */
   function placeLabels(drawing) {
     const { labels, shapes, w, h } = drawing;
-    const points = trail(shapes);
+    const points = trail(shapes, w, h);
     const solids = shapes.filter((s) => s.solid).map((s) => ({ ...boxOf(s), shape: s }));
     const placed = labels.map(() => null);
     const options = labels.map((l) => [...placesFor(l)].map((p) => {
@@ -466,7 +480,7 @@
     return labels.map((l, i) => {
       const p = placed[i];
       const free = p.total < BAD;
-      const out = { ...l, x: clamp(p.x, 0, Math.max(0, w - l.w)), y: clamp(p.y, 0, Math.max(0, h - l.h)), free };
+      const out = { ...l, lead: null, x: clamp(p.x, 0, Math.max(0, w - l.w)), y: clamp(p.y, 0, Math.max(0, h - l.h)), free };
       if (!p.lead) return out;
       // A thin line from the thing to its name, when the name had to go further away.
       const [from, r] = p.lead;

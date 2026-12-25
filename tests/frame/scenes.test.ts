@@ -572,6 +572,74 @@ describe("what an ordinary request brings", () => {
   });
 });
 
+/** How far the drawing reaches out of the picture, in pixels. */
+const outside = (d: SceneDrawing) => Math.max(0, ...d.shapes.flatMap((s) => [...(s.points ?? []), ...(s.c ? [[s.c[0] - s.r!, s.c[1] - s.r!], [s.c[0] + s.r!, s.c[1] + s.r!]] : [])]).flatMap(([x, y]) => [-x, -y, x - d.w, y - d.h]));
+
+describe("numbers of every size", () => {
+  it.each([1, 5, 10, 25, 45, 60, 75])("keep the arrows on a slope of %d degrees in the picture", (slope) => {
+    const d = made({ draw: "forces", surface: { slope, name: "Ramp" }, block: { name: "Box", mass: 10 }, unit: "N", split: { of: "weight", along: "Along", into: "Into" }, forces: [{ is: "weight", name: "Weight" }, { is: "normal", name: "Normal force" }, { is: "friction", name: "Friction" }] });
+    expect(outside(d)).toBeLessThan(1);
+    expect(angle(line(d, "weight").d, DOWN)).toBeCloseTo(0, 3);
+  });
+  it.each([[15, 45, 0], [10, 75, 0], [15, 0, 20], [40, 5, 0], [15, 90, 0]])("keep the speed of a throw at %d m/s and %d degrees from %d m in the picture until it lands", (speed, angle, from) => {
+    for (const time of [0, 1, 99]) {
+      const d = made({ draw: "path", speed, angle, from, time, velocity: { name: "Speed", across: "sideways", up: "up or down" } });
+      expect(outside(d), `at ${time} s`).toBeLessThan(1);
+    }
+  });
+  it.each([[5, 12], [7, 24], [9, 40]])("find a place for the number of each square on the sides %d and %d", (AC, BC) => {
+    const d = made({ draw: "geometry", triangle: { AC, BC, C: 90 }, squares: ["AC", "BC", "AB"], unit: "cm" });
+    expect(texts(d)).toEqual(expect.arrayContaining([AC * AC, BC * BC, AC * AC + BC * BC].map((n) => `${n.toLocaleString("en")} cm²`)));
+    for (const l of d.labels) expect(l.lead === null || l.lead.length === 2, l.text).toBe(true);
+  });
+  it("leave the phases of the moon and the edge of the sun in the picture", () => {
+    const marks = ["new", "waxing crescent", "first quarter", "waxing gibbous", "full", "waning gibbous", "last quarter", "waning crescent"].map((at) => ({ at, name: at }));
+    for (const size of [SIZE, { w: 1110, h: 640 }, { w: 900, h: 700 }]) {
+      const d = sceneEngine.drawAll(plain({ draw: "orbit", sun: { name: "Sunlight" }, centre: { name: "Earth" }, marks, seen: true }), size)[0];
+      expect(outside(d), `${size.w} x ${size.h}`).toBeLessThan(1);
+      expect(d.labels.filter((l) => !l.free).map((l) => l.text)).toEqual([]);
+    }
+  });
+  it("count in quarters where the line does", () => {
+    const d = made({ draw: "numberline", from: 0, to: 2, every: "1/4", points: [{ id: "p", at: "3/4", name: "3/4" }], jumps: [{ id: "j", from: "3/4", by: "1/2" }] });
+    expect(texts(d)).toContain("+1/2");
+    expect(facts(d)).toMatchObject({ j: { to: "5/4", by: "1/2" }, p: { at: "3/4" } });
+  });
+  it("either come back with a reason or draw something that is in the picture", () => {
+    let seed = 7;
+    const chance = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    const pick = <T,>(from: T[]) => from[Math.floor(chance() * from.length)];
+    const numbers = (x: unknown, out: { of: Record<string, unknown>; key: string }[] = []) => {
+      if (x && typeof x === "object") for (const [key, v] of Object.entries(x)) if (typeof v === "number") out.push({ of: x as Record<string, unknown>, key }); else numbers(v, out);
+      return out;
+    };
+    let drew = 0;
+    for (let i = 0; i < 700; i++) {
+      const s = SCENES[i % SCENES.length];
+      const copy = structuredClone(s.scene);
+      const all = numbers(copy);
+      for (let k = 0; all.length && k < 2; k++) {
+        const { of, key } = pick(all);
+        const was = of[key] as number;
+        of[key] = pick([0, -1, 0.001, 1e6, 1e8, 45, 90, 180, 360, -was, was * 2, was / 3, was * 10, was + 1]);
+      }
+      const text = JSON.stringify(copy);
+      const start = performance.now();
+      const answer = checkScene(text, s.lang).join("\n");
+      expect(performance.now() - start, text).toBeLessThan(4000);
+      expect(answer, text).not.toMatch(/NaN|undefined|Infinity|∞|not a function|Cannot read|not iterable/);
+      if (answer) continue;
+      drew++;
+      for (const d of sceneEngine.drawAll(copy, SIZE, undefined, s.lang ?? "en")) {
+        expect(outside(d), text).toBeLessThan(3);
+        expect(texts(d).join(), text).not.toMatch(/NaN|undefined|Infinity|∞/);
+        for (const l of d.labels) expect(l.lead === null || Array.isArray(l.lead), text).toBe(true);
+      }
+    }
+    expect(drew).toBeGreaterThan(100);
+  });
+});
+
 describe("a scene that would show something false", () => {
   const pool = { draw: "light", body: { shape: "pool", n: 1.33 } };
   const box = { draw: "forces", surface: "ground", block: { mass: 10 }, unit: "N" };
@@ -605,6 +673,8 @@ describe("whatever a model writes", () => {
   const many = (n: number, f: (i: number) => unknown) => Array.from({ length: n }, (_, i) => f(i));
   it.each<[string, Record<string, unknown>]>([
     ["a billion rectangles", { draw: "plot", curves: [{ id: "f", y: "x" }], areas: [{ under: "f", blocks: 1e9 }] }],
+    ["an ion that lost a hundred million electrons, a step later", { draw: "atom", of: "Na", steps: [1, 2, 3].map((n) => ({ name: "a", line: "b", set: { ion: n === 3 ? 1e8 : 0 } })) }],
+    ["a load that goes down when it is lifted", { draw: "pulley", ropes: 2, lift: 0, steps: [1, 2, 3].map(() => ({ name: "a", line: "b", set: { lift: -1 } })) }],
     ["a billion parts", { draw: "inside", body: { name: "c" }, parts: [{ name: "a", many: 1e9, size: "tiny" }] }],
     ["a hundred kinds of parts", { draw: "inside", body: { name: "c" }, parts: many(100, (i) => ({ name: `p${i}`, many: 24, size: "tiny" })) }],
     ["five hundred names", { draw: "orbit", marks: many(500, (i) => ({ at: i, name: `m${i}` })) }],
@@ -617,6 +687,11 @@ describe("whatever a model writes", () => {
     const start = performance.now();
     expect(said(parts)).not.toBe("");
     expect(performance.now() - start).toBeLessThan(5000);
+  });
+  it("finds the way back from a moon that went round a million million times", () => {
+    const start = performance.now();
+    said({ draw: "orbit", body: { id: "moon", name: "Moon", at: 0 }, steps: [1e20, 0, 45].map((at) => ({ name: "a", line: "b", set: { moon: { at } } })) });
+    expect(performance.now() - start).toBeLessThan(4000);
   });
   it("is only ever read as data", () => {
     const text = JSON.stringify(plain({ draw: "light", body: { shape: "pool", n: 1.33 }, rays: [{ id: "ray", angle: 30 }] })).replace('"line":"x"', '"line":"x","set":{"ray":{"__proto__":{"polluted":"yes"}}}');

@@ -194,8 +194,8 @@
           // At its end if there is room, or else somewhere along it.
           const long = parts.reduce((a, b) => (b.length > a.length ? b : a));
           const beside = [0.86, 0.7, 0.55, 0.4, 0.25, 0.1].flatMap((t) => {
-            const k = clamp(Math.round(t * (long.length - 1)), 1, long.length - 2);
-            const d = g.deg(sub(to(long[k + 1] ?? long[k]), to(long[k - 1])));
+            const [k, last] = [Math.round(t * (long.length - 1)), long.length - 1];
+            const d = g.deg(sub(to(long[Math.min(k + 1, last)]), to(long[Math.max(k - 1, 0)])));
             return [[to(long[k]), d + 90], [to(long[k]), d - 90]];
           });
           pen.label(c.name, { at: to(end.at(-1)), dir: [100, 180, 135, 260, 225], beside, gap: 10, lead: false, cls: toneOf(c, i) });
@@ -480,7 +480,11 @@
       for (const { x, id, on, corners, area } of squares) pen.in(id, () => {
         pen.area(corners.map(to), "accent tint", { soft: true });
         if (s.values !== false) needsSize(`The square on ${on}`);
-        pen.label([nameOf(x), s.values === false ? "" : `${pen.n(area)}${areaUnit}`].filter((t) => t && t !== x).join("\n"), { spots: [to(mix(corners[0], corners[2]))] });
+        pen.label([nameOf(x), s.values === false ? "" : `${pen.n(area)}${areaUnit}`].filter((t) => t && t !== x).join("\n"), {
+          // A square that is too small for its number has it outside, on the side away from the figure.
+          spots: [to(mix(corners[0], corners[2]))], at: to(mix(corners[0], corners[2])), r: (far(corners[0], corners[1]) * k) / 2, lead: true, gap: 12,
+          dir: [0, 25, -25].map((off) => g.deg(sub(to(mix(corners[2], corners[3])), to(mix(corners[0], corners[1])))) + off),
+        });
         measure(id, { area: `${pen.n(area)}${areaUnit}` });
       }, { of: isObject(x) ? x : undefined });
       for (const { id, x, c, r } of circles) {
@@ -573,6 +577,9 @@
       const every = s.every === undefined ? nice(to - from, 12) : numberOf(s.every);
       if (!(every > 0) || (to - from) / every > 60) wrong(`every is ${s.every}: the distance between two marks, which makes at most 60 of them here.`);
       const cut = /\/\s*(\d+)/.exec(String(s.every ?? ""))?.[1];
+      const isWhole = (v) => Math.abs(v - Math.round(v)) < 1e-9;
+      // Quarters are counted as quarters: 2/4 stays 2/4, so that each mark is one more. Everything else on the line goes by them too.
+      const said = (v, digits) => (cut && !isWhole(v) && isWhole(v * cut) ? `${pen.n(Math.round(v * cut))}/${cut}` : pen.n(v, digits));
       const y = h * (list(s.jumps).length ? 0.64 : 0.54);
       const x = (v) => 60 + ((v - from) / (to - from)) * (w - 120);
       const spot = (v, what) => { const n = numberOf(v); if (!Number.isFinite(n)) wrong(`${what} is "${v}", which isn't a number. Write 0.75 or "3/4".`); if (n < from - 1e-9 || n > to + 1e-9) wrong(`${what} is ${v}, outside the line, which goes from ${pen.n(from)} to ${pen.n(to)}.`); return n; };
@@ -583,12 +590,11 @@
         const marks = Math.floor((to - from) / every + 1e-6);
         for (let i = 0; i <= marks; i++) {
           const v = from + i * every;
-          const whole = Math.abs(v - Math.round(v)) < 1e-9;
+          const whole = isWhole(v);
           const tall = cut ? whole : i % often === 0;
           pen.line([[x(v), y - (tall ? 13 : 8)], [x(v), y + (tall ? 13 : 8)]], "ink w2", { ghost: true });
           if (i % often) continue;
-          // Quarters are counted as quarters: 2/4 stays 2/4, so that each mark is one more.
-          pen.label(cut && !whole ? `${pen.n(Math.round(v * cut))}/${cut}` : pen.mark(v), { spots: [[x(v), y + 36]], on: true, cls: whole || !cut ? "" : "small quiet" });
+          pen.label(cut ? said(v) : pen.mark(v), { spots: [[x(v), y + 36]], on: true, cls: whole || !cut ? "" : "small quiet" });
         }
         pen.label(s.unit, { right: [w - 20, y - 26], on: true, cls: "quiet small" });
       }, { back: true });
@@ -602,15 +608,17 @@
         const id = j.id ?? `jump${i + 1}`;
         const p = spot(j.from, `jumps[${i}].from`);
         const by = numberOf(j.by);
+        // Half a pizza more is "+1/2" when it was given like that.
+        const step = typeof j.by === "string" ? j.by.replace(/^\s*[+-]?\s*|\s+$/g, "") : said(Math.abs(by));
         const q = spot(p + by, `The end of jump ${i + 1}`);
         pen.in(id, () => {
           const [a, b] = [x(p), x(q)];
           const high = Math.min(h * 0.38, Math.abs(b - a) * 0.42);
           const bow = Array.from({ length: 33 }, (_, k) => { const t = k / 32; return [a + (b - a) * t, y - 16 - high * 4 * t * (1 - t)]; });
           pen.line(bow, "accent w3", { arrow: true });
-          pen.label(j.name ?? `${by > 0 ? "+" : ""}${pen.n(by)}`, { at: [(a + b) / 2, y - 16 - high], dir: [90], gap: 8, cls: "accent" });
+          pen.label(j.name ?? `${by < 0 ? "−" : "+"}${step}`, { at: [(a + b) / 2, y - 16 - high], dir: [90], gap: 8, cls: "accent" });
         }, { kind: "arrow", of: j });
-        pen.fact(id, { to: pen.n(q), by: pen.n(by) });
+        pen.fact(id, { to: said(q), by: `${by < 0 ? "−" : ""}${step}` });
       });
       list(s.points).forEach((o, i) => {
         const id = o.id ?? `point${i + 1}`;
@@ -619,7 +627,7 @@
           pen.dot([x(v), y], "main", 11);
           pen.label(o.name, { at: [x(v), y], r: 11, dir: [90, 75, 105, 270], gap: 12, cls: "strong" });
         }, { of: o });
-        pen.fact(id, { at: pen.n(v, 4) });
+        pen.fact(id, { at: said(v, 4) });
       });
     },
   };

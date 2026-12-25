@@ -9,7 +9,7 @@ import "../../public/slide-frame/scene-maths.js";
 type Scene = Record<string, unknown> & { draw: string };
 /** What a drawing is made of. tests/frame/scenes.test.ts measures these. */
 export interface SceneShape { part: string | null; cls: string; points?: number[][]; c?: number[]; r?: number; arrow?: boolean; closed?: boolean; ghost?: boolean; hole?: number }
-export interface SceneLabel { part: string | null; text: string; cls: string; x: number; y: number; w: number; h: number; free: boolean }
+export interface SceneLabel { part: string | null; text: string; cls: string; x: number; y: number; w: number; h: number; free: boolean; /** A thin line from the thing to its name. */ lead: number[][] | null }
 export interface SceneDrawing { w: number; h: number; shapes: SceneShape[]; labels: SceneLabel[]; parts: Map<string, { id: string; kind: string }>; facts: Record<string, Record<string, string>>; wrongs: string[] }
 interface Engine {
   kinds: Record<string, unknown>;
@@ -29,8 +29,8 @@ export const sceneEngine = (globalThis as unknown as { slideScene: Engine }).sli
 
 /* ---------- what each kind takes ---------- */
 
-const N = "a number", T = "a text", F = "true or false", ANY = "anything";
-type Kind = typeof N | typeof T | typeof F | typeof ANY;
+const N = "a number", W = "a whole number", T = "a text", F = "true or false", ANY = "anything";
+type Kind = typeof N | typeof W | typeof T | typeof F | typeof ANY;
 interface Fields { [name: string]: What }
 /** One of several texts, a list of things, one of several forms, or an object with these fields. */
 type What = Kind | { oneOf: string[] } | { list: What } | { either: What[] } | { fields: Fields; more?: What };
@@ -47,7 +47,7 @@ const PART: What = either(N, T, of({ size: either(N, T), name: T }));
 const KINDS: Record<string, Fields> = {
   light: {
     body: of({ shape: oneOf("pool", "slab", "prism", "drop", "mirror", "fibre"), n: N, name: T, apex: N }), around: of({ n: N, name: T }), normal: T, angles: F, turn: F, spread: of({ times: N, note: T }),
-    rays: list(of({ angle: N, height: N, from: oneOf("body"), bounces: N, colour: oneOf("main", "accent", "ink", "white", "red", "orange", "yellow", "green", "blue", "indigo", "violet"), in: T, inside: T, back: T, out: T, reflected: either(T, F) })),
+    rays: list(of({ angle: N, height: N, from: oneOf("body"), bounces: W, colour: oneOf("main", "accent", "ink", "white", "red", "orange", "yellow", "green", "blue", "indigo", "violet"), in: T, inside: T, back: T, out: T, reflected: either(T, F) })),
   },
   lens: { f: N, unit: T, name: T, object: of({ at: N, height: N, name: T }), image: NAMED, rays: of({ names: list(T) }) },
   orbit: { light: oneOf("left", "right"), sun: NAMED, centre: of({ name: T, shines: F }), body: of({ name: T, at: either(N, T), tilt: N }), marks: list(of({ at: either(N, T), name: T })), seen: either(T, F, of({ name: T, from: oneOf("north", "south") })) },
@@ -55,29 +55,29 @@ const KINDS: Record<string, Fields> = {
     surface: either(oneOf("ground", "rope", "nothing"), of({ slope: N, name: T })), block: of({ name: T, mass: N }), still: F, unit: T, g: N, net: either(T, NAMED), split: either(T, of({ of: T, along: T, into: T })),
     forces: list(of({ is: oneOf("weight", "normal", "friction", "tension"), size: N, mu: N, toward: oneOf("up", "down", "left", "right", "uphill", "downhill"), angle: N, name: T })),
   },
-  pulley: { ropes: N, lift: N, unit: T, lengthUnit: T, load: of({ size: N, name: T }), pull: of({ size: N, name: T }), wheels: NAMED, rope: NAMED },
+  pulley: { ropes: W, lift: N, unit: T, lengthUnit: T, load: of({ size: N, name: T }), pull: of({ size: N, name: T }), wheels: NAMED, rope: NAMED },
   path: { speed: N, angle: N, from: N, g: N, time: N, every: N, unit: T, name: T, velocity: either(T, of({ name: T, across: T, up: T })), top: either(T, NAMED), lands: either(T, NAMED), ball: NAMED },
-  atom: { of: T, ion: N, neutrons: N, name: T, nucleus: either(T, NAMED), outer: either(T, NAMED), shells: list(T) },
+  atom: { of: T, ion: W, neutrons: W, name: T, nucleus: either(T, NAMED), outer: either(T, NAMED), shells: list(T) },
   molecule: { of: T, formula: T, name: T, hydrogens: F, angle: either(F, of({})), charges: either(F, of({})), pairs: either(F, NAMED) },
-  reaction: { from: list(of({ n: N, of: T, name: T })), to: list(of({ n: N, of: T, name: T })) },
+  reaction: { from: list(of({ n: W, of: T, name: T })), to: list(of({ n: W, of: T, name: T })) },
   circuit: { battery: of({ volts: N, name: T }), loop: list({ fields: {} }) },
   layers: { shape: oneOf("ball", "stack"), unit: T, zero: oneOf("top", "bottom"), values: F, layers: list(of({ size: N, name: T })), marks: list(of({ at: N, name: T })) },
-  inside: { body: of({ name: T, shape: oneOf("round", "box"), wall: T }), parts: list(of({ name: T, shape: oneOf("round", "oval", "bean", "stack", "folds"), size: oneOf("large", "medium", "small", "tiny"), many: N, where: oneOf("middle", "edge"), in: T })) },
+  inside: { body: of({ name: T, shape: oneOf("round", "box"), wall: T }), parts: list(of({ name: T, shape: oneOf("round", "oval", "bean", "stack", "folds"), size: oneOf("large", "medium", "small", "tiny"), many: W, where: oneOf("middle", "edge"), in: T })) },
   cycle: { middle: T, start: F, stages: list(of({ name: T, note: T, next: T })) },
   plot: {
     x: AXIS, y: AXIS, let: { fields: {}, more: N }, grid: F, curves: list(of({ y: T, name: T, from: N, to: N, dash: F, colour: COLOUR })),
     points: list(of({ on: T, x: N, y: N, cross: list(T), near: N, top: T, bottom: T, name: T, guides: F })), lines: list(of({ tangent: T, x: N, at: T, through: list(T), name: T, rise: either(F, of({ across: T, up: T })) })),
-    areas: list(of({ under: T, above: T, from: N, to: N, blocks: N, name: T })), data: list(of({ points: list(list(N)), name: T, join: F, fit: either(F, T, NAMED), colour: COLOUR })),
+    areas: list(of({ under: T, above: T, from: N, to: N, blocks: W, name: T })), data: list(of({ points: list(list(N)), name: T, join: F, fit: either(F, T, NAMED), colour: COLOUR })),
   },
   bars: { unit: T, bars: list(of({ name: T, value: N, key: F })) },
   geometry: {
-    unit: T, letters: F, values: F, points: { fields: {}, more: list(N) }, triangle: { fields: {}, more: N }, parallelogram: { fields: { corners: T }, more: N }, polygon: of({ corners: T, sides: N, side: N }), circle: of({ centre: T, r: N, name: T, points: { fields: {}, more: N } }),
+    unit: T, letters: F, values: F, points: { fields: {}, more: list(N) }, triangle: { fields: {}, more: N }, parallelogram: { fields: { corners: T }, more: N }, polygon: of({ corners: T, sides: W, side: N }), circle: of({ centre: T, r: N, name: T, points: { fields: {}, more: N } }),
     parallels: of({ angle: N, names: F }), also: list(of({ point: T, middle: T, foot: T, on: T, cross: list(T), balance: T, along: T, part: either(N, T) })),
     lines: list(either(T, of({ line: T, name: T, dash: F }))), circles: list(of({ centre: T, r: N, through: T, around: T, within: T, point: T, name: T })),
     angles: list(either(T, of({ at: T, name: T, value: F }))), lengths: list(either(T, of({ of: T, name: T, value: F }))), squares: list(either(T, of({ on: T, name: T }))),
   },
   numberline: { from: either(N, T), to: either(N, T), every: either(N, T), unit: T, points: list(of({ at: either(N, T), name: T })), jumps: list(of({ from: either(N, T), by: either(N, T), name: T })), spans: list(of({ from: either(N, T), to: either(N, T), name: T })) },
-  fractions: { shape: oneOf("bar", "circle"), bars: list(of({ cut: N, take: N, name: T })) },
+  fractions: { shape: oneOf("bar", "circle"), bars: list(of({ cut: W, take: N, name: T })) },
   area: { across: list(PART), down: list(PART), unit: T, grid: F, cells: ANY },
 };
 /** The parts of a circuit stand in one another, so they are written as a function of themselves. */
@@ -99,6 +99,7 @@ function look(value: unknown, what: What, path: string, add: (m: string) => void
   const no = () => add(`${path} is ${quote(value)}. It has to be ${say(what)}.`);
   if (value === null || what === ANY) return;
   if (what === N) { if (typeof value !== "number" || !Number.isFinite(value)) no(); return; }
+  if (what === W) { if (!Number.isInteger(value)) no(); return; }
   if (what === T) { if (typeof value !== "string" && typeof value !== "number") no(); return; }
   if (what === F) { if (typeof value !== "boolean") no(); return; }
   if ("oneOf" in what) { if (typeof value !== "string" || !what.oneOf.includes(value)) no(); return; }
