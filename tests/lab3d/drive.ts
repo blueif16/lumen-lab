@@ -336,10 +336,14 @@ try {
     // A space between the parts, such as the chamber the fuel burns in.
     const engine = await open(context, "model:engine");
     const pointsAt = async (part: string) => part in (await engine.said()).parts;
-    const whole = await pointsAt("combustion_chamber");
+    /** On a busy computer the pieces take longer than their second to come to rest. */
+    const soon = async (part: string, there: boolean) => {
+      for (const end = Date.now() + 15_000; Date.now() < end; await engine.page.waitForTimeout(200)) if ((await pointsAt(part)) === there) return true;
+      return false;
+    };
+    const whole = await soon("combustion_chamber", true);
     await engine.set({ apart: 100 });
-    await engine.page.waitForTimeout(3500);
-    check("a chamber is there while the engine is whole, and gone while it is in pieces", whole && !(await pointsAt("combustion_chamber")) && (await pointsAt("piston")));
+    check("a chamber is there while the engine is whole, and gone while it is in pieces", whole && (await soon("combustion_chamber", false)) && (await soon("piston", true)));
     await engine.frame.locator(".tool3d.parts").click();
     await engine.frame.locator(".row3d", { hasText: "Combustion chamber" }).click();
     check("going to the chamber puts the engine back together", await engine.until((s) => s.part === "combustion_chamber" && s.apart === 0));
