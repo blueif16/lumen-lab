@@ -230,6 +230,16 @@ try {
   }
 
   if (which.includes("his")) {
+    const heart = await open(context, "heart-twice");
+    const pointsAt = async (part: string) => part in (await heart.said()).parts;
+    const whole = await pointsAt("left_ventricle");
+    await heart.set({ apart: 100 });
+    await heart.page.waitForTimeout(3500);
+    check("a chamber is there while the heart is whole, and gone while it is in pieces", whole && !(await pointsAt("left_ventricle")) && (await pointsAt("right_atrium")));
+    await heart.call("look_left_ventricle");
+    check("going to the chamber puts the heart back together", await heart.until((s) => s.part === "left_ventricle" && s.apart === 0));
+    await heart.page.close();
+
     const walk = await open(context, "lantern-walk");
     await walk.set({ step: 2 });
     check("he sets the step of the walk", await walk.until((s) => s.step === 2));

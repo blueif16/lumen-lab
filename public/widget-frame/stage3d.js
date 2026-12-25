@@ -1715,13 +1715,16 @@ uniform vec4 kitSpotTint;`;
       const placed = all.map((p) => ({ p, ids: new Set(all.flatMap((o, i) => (inside(o.object, p.object) ? [i + 1] : []))), world: p.object.matrixWorld.clone(), pin: pinOf(p), solid: solids.some((x) => inside(x, p.object)) }));
       const read = (px) => {
         const v = new THREE.Vector3();
+        /** How much of a piece shows round a place, of the 9 by 9 pixels there; 0 when it doesn't show at the place itself. */
         const shows = (at, ids) => {
           v.copy(at).applyMatrix4(lens);
           const x = Math.round(((v.x + 1) / 2) * w - 0.5), y = Math.round(((v.y + 1) / 2) * h - 0.5);
-          if (x < 0 || y < 0 || x >= w || y >= h) return false;
+          const is = (i, j) => i >= 0 && j >= 0 && i < w && j < h && ids.has(px[(j * w + i) * 4]);
           // One pixel around it counts too: a chain is thinner than this picture is fine.
-          for (const [dx, dy] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) if (x + dx >= 0 && x + dx < w && ids.has(px[((y + dy) * w + x + dx) * 4])) return true;
-          return false;
+          if (!is(x, y) && !is(x + 1, y) && !is(x - 1, y) && !is(x, y + 1) && !is(x, y - 1)) return 0;
+          let n = 0;
+          for (let i = -4; i <= 4; i++) for (let j = -4; j <= 4; j++) if (is(x + i, y + j)) n++;
+          return n;
         };
         for (const { p, ids, world, pin, solid } of placed) {
           const back = world.clone().invert();
@@ -1730,9 +1733,13 @@ uniform vec4 kitSpotTint;`;
           else {
             const points = [];
             eachMesh(p.object, (x) => points.push(...samplesOf(x.geometry).map((s) => s.clone().applyMatrix4(x.matrixWorld))));
-            // The place it had, if it still shows; its own; or the nearest to its own that does.
+            // Where most of it shows, so a corner seen through a gap doesn't get the name. The place it had stays while it is nearly
+            // as good, and so does its own.
+            let best = 0;
+            const good = points.map((c) => ({ c, n: shows(c, ids), d: c.distanceToSquared(pin) }));
+            for (const g of good) best = Math.max(best, g.n);
             const had = sightOf.get(p)?.clone().applyMatrix4(world);
-            at = [had, pin].filter(Boolean).find((c) => shows(c, ids)) ?? points.filter((c) => shows(c, ids)).sort((c, d) => c.distanceToSquared(pin) - d.distanceToSquared(pin))[0] ?? null;
+            at = [had, pin].find((c) => c && shows(c, ids) > best * 0.6) ?? good.filter((g) => g.n && g.n >= best * 0.8).sort((g, k) => g.d - k.d)[0]?.c ?? null;
           }
           sightOf.set(p, at ? at.clone().applyMatrix4(back) : null);
         }
@@ -1763,7 +1770,7 @@ uniform vec4 kitSpotTint;`;
         const away = l.owner?.model ? cutAway(l.owner.anchor, p) : false;
         const ownName = l.owner && !l.kit ? l.owner.name : null;
         const lit = !!l.owner && (l.owner === looks.hover || glowing.has(l.owner.name));
-        const ok = l.wanted && l.text && shown(l.obj.parent) && !away && !(sight_ === null && !lit) && !(ownName && said.has(ownName)) && !(quiet && (l.owner?.model || l.owner && explorer)) && !(l.owner && l.owner === looks.focus);
+        const ok = l.wanted && l.text && !(l.owner && isGone(l.owner)) && shown(l.obj.parent) && !away && !(sight_ === null && !lit) && !(ownName && said.has(ownName)) && !(quiet && (l.owner?.model || l.owner && explorer)) && !(l.owner && l.owner === looks.focus);
         if (!ok) {
           hide(l);
           continue;
@@ -2476,7 +2483,7 @@ uniform vec4 kitSpotTint;`;
       const slack = census.whole.radius * 0.12;
       let best = null;
       for (const p of parts.values()) {
-        if (p.path || isPiece(p) || !shown(p.anchor)) continue;
+        if (p.path || isPiece(p) || !shown(p.anchor) || isGone(p)) continue;
         // A place deep inside is asked for by where it is: near it on the stage is right.
         const at = middleOf(p);
         if (p.model && cutAway(p.anchor, at)) continue;
@@ -2555,7 +2562,9 @@ uniform vec4 kitSpotTint;`;
 
     /* ---------- taking it apart ---------- */
 
-    const pieces = { list: null, k: 0, to: 0 };
+    const pieces = { list: null, k: 0, to: 0, spaces: new Set() };
+    /** A space between the pieces, while they are apart: there is nothing to see, name or tap. */
+    const isGone = (p) => pieces.to > 0.03 && pieces.spaces.has(p);
     /** The parts that are pieces of their own and lie in no other piece: what comes apart. */
     const loose = () => {
       const all = [...parts.values()].filter((p) => isPiece(p) && !(p.object.isGroup && models.some((m) => m.fit === p.object)));
@@ -2582,15 +2591,30 @@ uniform vec4 kitSpotTint;`;
         const vertices = [];
         eachMesh(p.object, (x) => {
           const pos = x.geometry.attributes.position;
-          for (let k = 0; k < pos.count; k += Math.max(1, Math.floor(pos.count / 800))) vertices.push(new THREE.Vector3().fromBufferAttribute(pos, k).applyMatrix4(x.matrixWorld));
+          for (let k = 0; k < pos.count; k += Math.max(1, Math.floor(pos.count / 6000))) vertices.push(new THREE.Vector3().fromBufferAttribute(pos, k).applyMatrix4(x.matrixWorld));
         });
         return { p, way, holder, parent, vertices };
       });
-      // A place on a piece goes with it: the pupil with the iris.
+      // A place on a piece goes with it, as the equator does with the Earth's crust. A place that is a space between pieces (a
+      // chamber of the heart, the pupil) is on none of them, and is gone while they are apart: its name must not end up on one.
+      const r = census.whole.radius || 1;
       for (const s of strays) {
         const at = middleOf(s);
-        const near = pieces.list.map((q) => [q, Math.min(...q.vertices.map((v) => v.distanceToSquared(at)))]).sort((a, b) => a[1] - b[1])[0];
-        near?.[0].holder.attach(s.anchor);
+        const near = pieces.list.map((q) => {
+          const ways = new Set();
+          let d2 = Infinity;
+          for (const v of q.vertices) {
+            const x = v.x - at.x, y = v.y - at.y, z = v.z - at.z;
+            d2 = Math.min(d2, x * x + y * y + z * z);
+            const m = Math.max(Math.abs(x), Math.abs(y), Math.abs(z)) || 1;
+            ways.add(Math.round(x / m) * 9 + Math.round(y / m) * 3 + Math.round(z / m));
+          }
+          return { q, d: Math.sqrt(d2) / r, round: ways.size }; // how near it comes, and from how many sides it lies round the place
+        }).sort((x, y) => x.d - y.d);
+        const [first, second] = near;
+        // Right on a piece, or just off it with the piece on at least half of the 26 sides, as it is for anything on a surface.
+        if (first && (first.d < 0.003 || (first.d < 0.015 && first.round >= 13 && !(second?.d < first.d * 1.5)))) first.q.holder.attach(s.anchor);
+        else pieces.spaces.add(s);
       }
       for (const q of pieces.list) {
         q.holder.attach(q.p.object);
@@ -2621,11 +2645,14 @@ uniform vec4 kitSpotTint;`;
     /** What fn works out with the pieces where they are going, so the camera can set off at once for where they will be. */
     function whenThere(fn) {
       if (!pieces.list || pieces.k === pieces.to) return fn();
+      const were = flows.map((f) => f.things.map((t) => t.visible));
       putPieces(pieces.to);
+      for (const f of flows) for (const t of f.things) t.visible = f.on && pieces.to < 0.03;
       try {
         return fn();
       } finally {
         putPieces(pieces.k);
+        flows.forEach((f, i) => f.things.forEach((t, j) => (t.visible = were[i][j])));
       }
     }
 
@@ -2941,6 +2968,7 @@ uniform vec4 kitSpotTint;`;
         return was;
       }
       if (practice.on) endPractice();
+      if (isGone(p)) setApart(0);
       takeCensus();
       Object.assign(looks, { focus: p, through: false });
       setHover(null);
@@ -3388,7 +3416,8 @@ uniform vec4 kitSpotTint;`;
       // What lies inside can only be tapped once it is out, or seen through what is round it.
       practice.through = false;
       if (explorer.hidden.size) {
-        if (explorer.loose) setApart(100);
+        if (explorer.loose) readyPieces();
+        if (explorer.loose && !all.some((q) => pieces.spaces.has(q.part))) setApart(100);
         else practice.through = true;
       }
       if (practice.through) setXray(true);
@@ -3754,7 +3783,7 @@ uniform vec4 kitSpotTint;`;
       const out = {};
       const r = canvas.getBoundingClientRect();
       for (const [name, p] of parts) {
-        if (!shown(p.path ? p.path.object : p.object)) continue;
+        if (!shown(p.path ? p.path.object : p.object) || isGone(p)) continue;
         let box = null;
         if (p.path) box = p.path.points;
         else if (isPiece(p)) box = cornersOf([p.object]);
