@@ -8,7 +8,7 @@ import { getPrefs, ownerOfSession } from "../prefs";
 import { lessonUser, reviewUser, type LessonSlide } from "../prompts/build";
 import { affinityKey, getSession, readyNode, systemFor, type NodeRow, type SessionRow } from "../sessions";
 import { withNotes } from "../teaching/notes";
-import { isNoted, onSlide, prepare, teachingOf, type Teaching } from "../teaching/prepared";
+import { goesOnWith, isNoted, onSlide, prepare, teachingOf, type Teaching } from "../teaching/prepared";
 import type { Lesson, LessonRequest, LessonStep, LessonStreamEvent, Target } from "../types";
 import { playable, type Doing } from "./acts";
 import { questionGuard } from "./check";
@@ -109,11 +109,12 @@ async function afterPlay(session: SessionRow, node: NodeRow, targets: Target[], 
 /**
  * Adds steps to `lesson` while the model writes them. A new lesson is announced at once, a changed one with its first new step.
  * `done`: whether another server has written it meanwhile, asked once this one holds the slide's lesson. `teaching`: the
- * slide's prepared lesson is played when the model gives nothing, or nothing in SLOW_MS. `written`: after the model has.
+ * slide's prepared lesson is played when the model gives nothing, or nothing in SLOW_MS, and goes on where the model stopped
+ * before it had explained anything. `after`: once the model has written one.
  */
 function write(
   session: SessionRow, node: NodeRow, tell: Tell, call: Omit<Parameters<typeof writeSteps>[1], "label">, start: Lesson, cause: string | null,
-  done: () => Promise<boolean>, teaching: Teaching | null = null, written: () => Promise<void> = async () => {},
+  done: () => Promise<boolean>, teaching: Teaching | null = null, after: () => Promise<void> = async () => {},
 ): Promise<void> {
   const writer: Writer = { lesson: null, listeners: new Set([tell]), done: Promise.resolve() };
   // A copy: whoever joins while this is being told has it already, in the lesson they got.
@@ -164,7 +165,7 @@ function write(
     });
     const kept = teaching?.prepared ? onSlide(teaching.prepared, call.rules.targets) : [];
     const stop = new AbortController();
-    let from: "model" | "kept" | null = null;
+    let from = null as "model" | "kept" | null, complete = false, written = 0;
     const playKept = (why: string) => {
       if (from || !kept.length) return;
       from = "kept";
@@ -177,22 +178,32 @@ function write(
       const asking = { ...(await callFor(session)), signal: stop.signal };
       // A question is answered blind before the student gets it, unless it is one of the slide's notes: those have been.
       const sure = questionGuard(asking, { ...call.rules, label: node.label });
-      await writeSteps(asking, { ...call, label: node.label }, (step) => {
+      ({ complete } = await writeSteps(asking, { ...call, label: node.label }, (step) => {
         if (from === "kept") return;
         from = "model";
-        add(isNoted(step, teaching?.notes?.questions ?? []) ? step : sure(step));
-      });
+        written++;
+        if (!isNoted(step, teaching?.notes?.questions ?? [])) return add(sure(step));
+        // The guard still hears what is asked, because the questions after it are checked with what was said before them.
+        add(sure({ ...step, act: undefined }).then((held) => (held?.say === step.say ? step : held)));
+      }));
     } finally {
       clearTimeout(late);
     }
     playKept("the model gave none");
     await steps.done();
+    if (from === "model") {
+      const have = (writer.lesson ?? start).steps.slice(start.steps.length);
+      const rest = goesOnWith(kept, have, complete && have.length === written);
+      if (rest.length) console.warn(`lesson on slide ${node.label}: goes on with the prepared one after ${have.length} steps`);
+      rest.forEach(add);
+      await steps.done();
+    }
     // Steps from a call that broke off stay: the student may be looking at them.
     const lesson = writer.lesson;
     if (lesson && lesson.steps.length > start.steps.length) {
       await set({ ...lesson, status: "ready" });
       all({ type: "lesson.ready", lesson: writer.lesson! });
-      if (from === "model") await written();
+      if (from === "model") await after();
     } else {
       if (isNew) await saveLesson(session.id, { ...start, status: "failed" }, cause);
       all({ type: "lesson.failed", nodeId: node.id });

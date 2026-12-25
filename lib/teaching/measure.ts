@@ -77,7 +77,12 @@ export function givenAway(steps: MeasuredStep[], slide: MeasuredSlide): { of: nu
   return { of, said, printed };
 }
 
-const names = (say: string, term: string) => ` ${say.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ")} `.includes(` ${term.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim()}`);
+/** Whether he says this word. In a script without spaces it can stand anywhere, elsewhere a word begins with it. */
+export function names(say: string, term: string): boolean {
+  const flat = (s: string) => s.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, " ").trim();
+  const wanted = flat(term);
+  return !!wanted && (WIDE.test(wanted) ? flat(say).includes(wanted) : ` ${flat(say)} `.includes(` ${wanted}`));
+}
 
 /** The slide's hard words he uses, and those of them no step says the meaning of. */
 export function unexplained(steps: MeasuredStep[], slide: MeasuredSlide): { of: number; which: string[] } {

@@ -4,7 +4,7 @@
 // question (withNotes), never into the cached prompt: they belong to one slide, and the course's pack stays as it is.
 // docs/design/notes.md says why.
 import { randomUUID } from "node:crypto";
-import { and, asc, eq, isNull, lt, or } from "drizzle-orm";
+import { and, asc, eq, isNull, lt, ne, or } from "drizzle-orm";
 import { z } from "zod";
 import { checkQuestions, type Question } from "../agents/check";
 import { courses, db, first, slideNotes, slides } from "../db";
@@ -13,6 +13,7 @@ import { shorten, structured } from "../ingest/digest";
 import { getPack } from "../ingest/pack";
 import { launch } from "../jobs/run";
 import { assembleSystem } from "../prompts/build";
+import { awayFrom } from "../service";
 import type { Pack, PackJson } from "../types";
 import { notesRun } from "./flow";
 import { keptNotes } from "./kept";
@@ -24,7 +25,7 @@ export const NOTES_VERSION = 1;
 
 /* ---------- the call ---------- */
 
-const NOTES_SYSTEM = `You write a companion's notes on one slide of a teacher's course. He teaches the slide to one student, who has it in front of them and can read it. So the notes hold what the slide leaves out: why it is so, what students get wrong here, and questions that make them think. He reads the notes before he speaks, and the student never sees them.
+const NOTES_SYSTEM = `You write a companion's notes on one slide of a teacher's course. He teaches the slide to one student, who has it in front of them and can read it. So the notes hold what the slide leaves out: why it is so, what students get wrong here, and questions that make them think. He reads the notes before he speaks. When he can't prepare a lesson he says "why", "everyday" and the questions to the student just as they stand, so write those the way he'd say them: spoken sentences, to the student, that make sense without the rest.
 
 You get the outline of the whole course, and then the slide.
 
@@ -110,8 +111,8 @@ type SlideRow = Pick<typeof slides.$inferSelect, "id" | "courseId" | "order" | "
 
 /**
  * Writes one slide's notes. Its questions are checked, by code and by a call that doesn't see the key (lib/agents/check.ts).
- * When one of them is wrong the notes are written once more, told what was wrong, and a question that is still wrong is left
- * out. Throws when the model can't be reached. null: the slide has nothing to teach.
+ * When one of them is wrong the notes are written once more, told what was wrong, and a question that is still wrong, or that
+ * nobody could check, is left out. Throws when the model can't be reached. null: the slide has nothing to teach.
  */
 export async function writeNotes(slide: SlideRow, pack: Pack): Promise<TeachingNotes | null> {
   if (!slide.text.replace(/\[(Image|Chart|Button)[^\]]*\]/g, "").trim() && !/\[(Image: |Chart\] )\S/.test(slide.text) && !slide.notes.trim()) return null;
@@ -129,8 +130,8 @@ export async function writeNotes(slide: SlideRow, pack: Pack): Promise<TeachingN
     const verdicts = await checkQuestions(neutralCall(pack), good.map(asChecked), `Slide ${slide.order}`);
     good.forEach((q, i) => {
       const v = verdicts[i];
-      if (v.verdict === "unchecked") throw new Error(`its questions couldn't be checked: ${v.reason}`);
-      if (v.verdict === "wrong") faults[notes.questions.indexOf(q)] = v.reason;
+      if (v.verdict === "unchecked" && awayFrom(v.reason)) throw new Error(`its questions couldn't be checked: ${v.reason}`);
+      if (v.verdict !== "holds") faults[notes.questions.indexOf(q)] = v.verdict === "wrong" ? v.reason : "it couldn't be answered from the course";
     });
     found = notes.questions.flatMap((q, i) => (faults[i] ? [`"${q.ask}": ${faults[i]}`] : []));
     if (!found.length || attempt > 0) {
@@ -148,6 +149,10 @@ const LEASE_MS = 60_000;
 const REST_MS = 10 * 60_000;
 const AT_ONCE = 4;
 const TURN_SLIDES = 12;
+/** In place of a version: the model answered, and nothing usable came of it. Tried again after this long. */
+const FAILED = 0, AGAIN_MS = 24 * 3600_000;
+/** Whether it was this one slide that didn't work out: a reply that isn't notes, or a request the model doesn't take. */
+const isItsOwn = (e: unknown) => e instanceof z.ZodError || e instanceof SyntaxError || [400, 413, 422].includes((e as { status?: number }).status ?? 0);
 
 /** The course's slides that have no notes yet, or notes by older instructions. The ones that come with the app need none. */
 async function without(courseId: string): Promise<SlideRow[]> {
@@ -155,7 +160,9 @@ async function without(courseId: string): Promise<SlideRow[]> {
   if (!course) return [];
   const rows = await db.select({ id: slides.id, courseId: slides.courseId, order: slides.order, title: slides.title, text: slides.text, notes: slides.notes })
     .from(slides).leftJoin(slideNotes, eq(slideNotes.slideId, slides.id))
-    .where(and(eq(slides.courseId, courseId), eq(slides.status, "ready"), or(isNull(slideNotes.slideId), lt(slideNotes.version, NOTES_VERSION))))
+    .where(and(eq(slides.courseId, courseId), eq(slides.status, "ready"), or(
+      isNull(slideNotes.slideId), and(lt(slideNotes.version, NOTES_VERSION), or(ne(slideNotes.version, FAILED), lt(slideNotes.createdAt, Date.now() - AGAIN_MS))),
+    )))
     .orderBy(asc(slides.order));
   return rows.filter((s) => !keptNotes(course.catalog, s.title));
 }
@@ -183,11 +190,17 @@ export async function notesTurn(courseId: string, holder: string): Promise<"more
     const refused: string[] = [];
     await Promise.all(Array.from({ length: AT_ONCE }, async () => {
       for (let slide; !refused.length && (slide = queue.shift()); ) {
+        const keep = async (version: number, notes: TeachingNotes | null) => {
+          const set = { courseId, version, notes, createdAt: Date.now() };
+          await db.insert(slideNotes).values({ slideId: slide!.id, ...set }).onConflictDoUpdate({ target: slideNotes.slideId, set });
+        };
         try {
-          const set = { courseId, version: NOTES_VERSION, notes: await writeNotes(slide, pack!), createdAt: Date.now() };
-          await db.insert(slideNotes).values({ slideId: slide.id, ...set }).onConflictDoUpdate({ target: slideNotes.slideId, set });
+          await keep(NOTES_VERSION, await writeNotes(slide, pack!));
         } catch (e) {
-          refused.push(`slide ${slide.order}: ${(e as Error).message}`);
+          // One slide that can't be noted doesn't stand in the way of the others.
+          if (!isItsOwn(e)) { refused.push(`slide ${slide.order}: ${(e as Error).message}`); continue; }
+          console.error(`[notes] ${courseId}: slide ${slide.order} has none: ${(e as Error).message.replace(/\s+/g, " ").slice(0, 200)}`);
+          await keep(FAILED, null);
         }
       }
     }));
