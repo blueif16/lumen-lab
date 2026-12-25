@@ -432,7 +432,7 @@ describe("what lies over the slide", () => {
     expect([isTalking(loopNow()), voiceNow(loopNow())?.line.stepId]).toEqual([true, "s1"]);
   });
 
-  it("the map makes way when they go on, let him talk again or ask something", async () => {
+  it("the map makes way when they go on, let him talk again, ask something or go to another slide", async () => {
     await open();
     lessons[0].send(written("n1", "s1", "s2"));
     store.teach({ type: "pace", play: true, gap: 0, start: true });
@@ -447,6 +447,9 @@ describe("what lies over the slide", () => {
     expect(stands()).toEqual([false, true, "n1 s2"]);
     map();
     store.ask(askOn("n1"));
+    expect(store.getState().treeOpen).toBe(false);
+    map();
+    store.dispatch({ type: "goto", nodeId: "n2" });
     expect(store.getState().treeOpen).toBe(false);
   });
 

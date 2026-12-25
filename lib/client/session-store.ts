@@ -254,8 +254,9 @@ function noteShown(s: SessionState): SessionState {
 
 /** The question the companion answers on this slide: the last one. One that failed doesn't count. */
 const lastAsk = (s: SessionState, nodeId: string | null) => s.asks.findLast((r) => r.event.nodeId === nodeId && r.phase !== "failed");
-/** The answer to an earlier question than that, or to one that was asked somewhere else. */
-const isPassed = (s: SessionState, l: Lesson) => !!l.aside && lastAsk(s, l.nodeId)?.eventId !== l.aside.eventId;
+/** The answer to an earlier question than that, or to one that was asked somewhere else, or what still comes of one he has just said he can't answer. */
+const isPassed = (s: SessionState, l: Lesson) =>
+  !!l.aside && (lastAsk(s, l.nodeId)?.eventId !== l.aside.eventId || s.asks.some((r) => r.eventId === l.aside!.eventId && r.error === "away"));
 
 /** Nothing of the answer to the last question here has come yet: no step, no words and no slide. */
 function isAwaited(s: SessionState): boolean {
@@ -318,7 +319,8 @@ function visit(s: SessionState, nodeId: string): SessionState {
   // A card stays open while it's still working, and when the student comes back to the slide it's about.
   const run = s.asks.find((r) => r.key === s.reply);
   const keep = (run && isUnfinished(run)) || replyNode(s) === nodeId;
-  const next = { ...s, currentId: nodeId, popover: null, pen: null, answersOpen: false, reply: keep ? s.reply : null };
+  // The map lies over the left of the slide, and he waits while it's open, so it makes way for the one just picked.
+  const next = { ...s, currentId: nodeId, popover: null, pen: null, answersOpen: false, treeOpen: false, reply: keep ? s.reply : null };
   // One of its slides is open now, or the question was asked on this slide and its marker is in view.
   const marked = new Set([...s.asks.map((r) => ({ key: r.key, ...r.event })), ...s.saved.map((x) => ({ key: x.eventId, ...x }))]
     .filter((x) => x.nodeId === nodeId && x.selection.bbox).map((x) => x.key));
@@ -389,7 +391,7 @@ function applyStream(s: SessionState, run: AskRun, e: AskStreamEvent, now: numbe
     case "lesson.ready":
       return teach(s, { type: "lesson", lesson: e.lesson, passed: isPassed(s, e.lesson) }, now);
     case "lesson.step":
-      return teach(s, { type: "step", lessonId: e.lessonId, step: e.step, passed: lastAsk(s, run.event.nodeId)?.key !== run.key }, now);
+      return teach(s, { type: "step", lessonId: e.lessonId, step: e.step, passed: lastAsk(s, run.event.nodeId)?.key !== run.key || run.error === "away" }, now);
     case "lesson.failed":
     case "error":
       return patchRun(endAside(s, run, now), run.key, () => ({ phase: "failed", error: "failed" }));

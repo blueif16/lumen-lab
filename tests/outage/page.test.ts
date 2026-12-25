@@ -247,6 +247,21 @@ describe("a question", () => {
     expect(says()).toBe(copy.away.question);
   });
 
+  it("the slide fails before he has said that he's drawing it: he says why, and not that he's drawing", async () => {
+    const drawing = { id: "l-e1", nodeId: "n1", aside: { eventId: "e1", after: "s1" }, version: 1, status: "ready" as const, steps: [{ ...lesson("n1", ["e1.1"]).steps[0], say: "I'm drawing this for you.", act: { type: "make" as const, nodeId: "b1" } }] };
+    failing = [
+      { type: "accepted", eventId: "e1" }, { type: "slide.started", node: branch("b1", "n1", "1.a", 1, { eventId: "e1" }) },
+      { type: "slide.failed", node: branch("b1", "n1", "1.a", 1, { eventId: "e1", status: "failed" }) },
+      { type: "lesson.started", lesson: { ...drawing, status: "writing", steps: [] } }, { type: "lesson.ready", lesson: drawing }, { type: "done", eventId: "e1" },
+    ];
+    await open();
+    await question();
+    expect(says()).toBe(copy.away.question);
+    model = "working";
+    await wait(20_000);
+    expect(says()).toBe(copy.away.back);
+  });
+
   it("a slide they try to have made once more, while he can't: he says why, and offers it when he can", async () => {
     failing = [
       { type: "accepted", eventId: "e1" }, { type: "slide.started", node: branch("b1", "n1", "1.a", 1, { eventId: "e1" }) },
