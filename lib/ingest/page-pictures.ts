@@ -11,7 +11,8 @@ const OPEN_MS = 40_000;
 const DRAW_MS = 25_000;
 
 const unpdf = path.join(process.cwd(), "node_modules", "unpdf", "dist");
-const FILES = ["pdfjs", "pdfjs-decoders", "pdfjs-loader", "pdfjs-rolldown-runtime", "pdfjs-jbig2", "pdfjs-jbig2_nowasm_fallback", "pdfjs-openjpeg", "pdfjs-openjpeg_nowasm_fallback"];
+/** next.config.ts has them carried to Vercel. */
+export const FILES = ["pdfjs", "pdfjs-decoders", "pdfjs-loader", "pdfjs-rolldown-runtime", "pdfjs-jbig2", "pdfjs-jbig2_nowasm_fallback", "pdfjs-openjpeg", "pdfjs-openjpeg_nowasm_fallback"];
 // Scans are often in the formats of fax machines and of JPEG 2000, whose decoders come as files of their own.
 const SHELL = `<!doctype html><meta charset="utf-8"><body><script type="module">
 import * as pdf from "/pdfjs.mjs";
@@ -29,7 +30,7 @@ interface InPage { pdfLib: { getDocument(o: object): { promise: Promise<Doc> } }
 export async function drawPages(file: string, pages: number[], each: (page: number, picture: string | null) => void, stop: () => boolean = () => false): Promise<void> {
   if (!pages.length) return;
   // On Vercel a function holds only the files its trace lists. Without them the browser would wait half a minute for nothing.
-  if (!existsSync(path.join(unpdf, "pdfjs.mjs"))) return console.error("[pages] PDF.js isn't among the files of this server, so no page can be looked at: next.config.ts, READ_AT_RUN_TIME");
+  if (!existsSync(path.join(unpdf, "pdfjs.mjs"))) return console.error("[pages] PDF.js isn't among the files of this server, so no page can be looked at: next.config.ts, PDF_JS");
   const body = await readOriginal(file);
   if (!body) return console.warn(`[pages] ${file} is gone, so its pages can't be looked at`);
   await withBrowser(async (browser) => {

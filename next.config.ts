@@ -27,10 +27,18 @@ const READ_AT_RUN_TIME = [
   realFile("playwright-core", "browsers.json"),
 ];
 
+/** PDF.js for the headless browser, which draws the pages of a PDF (lib/ingest/page-pictures.ts). By the package's own link in
+ *  node_modules: the build follows its imports to node_modules/.pnpm by itself, but then the path we read it by isn't there. */
+const PDF_JS = "./node_modules/unpdf/dist/pdfjs*.mjs";
+
 /** Routes that start the headless browser. Its Chromium is downloaded at run time (lib/ingest/browser.ts), but the fonts
  *  it falls back to (lib/ingest/fonts.ts, 48 MB) are carried, by these functions only. The Workflow route runs the import's
- *  and the course maps' steps (lib/ingest/flow.ts, lib/roadmap/flow.ts), which draw slides. */
-const DRAWS = ["/api/courses/*/uploads", "/api/catalog/*", "/api/maps", "/api/courses/*/units/*", "/api/slides/*/still", "/api/sessions/*/pictures", "/.well-known/workflow/v1/flow"];
+ *  and the course maps' steps (lib/ingest/flow.ts, lib/roadmap/flow.ts), which draw slides and pages. A slide made in a
+ *  lesson is drawn and looked at after the answer, in the function that made it (lib/agents/second-look.ts). */
+const DRAWS = [
+  "/api/courses/*/uploads", "/api/catalog/*", "/api/maps", "/api/courses/*/units/*", "/api/slides/*/still", "/api/sessions/*/pictures", "/.well-known/workflow/v1/flow",
+  "/api/sessions/*/ask", "/api/sessions/*/reports", "/api/nodes/*/repair", "/api/answers/*/promote",
+];
 
 const nextConfig: NextConfig = {
   devIndicators: false, // the badge sits on top of our toolbar
@@ -38,8 +46,9 @@ const nextConfig: NextConfig = {
   outputFileTracingIncludes: {
     "/**": READ_AT_RUN_TIME,
     "/api/**": ["./public/lab-assets/**/*"], // our shared 3D models and their parts files (lib/assets/store.ts)
-    // The route the World runs Workflow steps through (lib/jobs/run.ts): a board job lists the 3D models too.
-    "/.well-known/workflow/**": ["./public/lab-assets/**/*"],
+    // The route the World runs Workflow steps through (lib/jobs/run.ts): a board job lists the 3D models too, and the pages of
+    // somebody's own PDF are looked at in a course map's steps.
+    "/.well-known/workflow/**": ["./public/lab-assets/**/*", PDF_JS],
     "/showcase": ["./tests/deck/mock-api.js"],
     ...Object.fromEntries(DRAWS.map((route) => [route, fallbackFontFiles()])),
   },

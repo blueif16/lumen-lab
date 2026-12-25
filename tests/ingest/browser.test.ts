@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest";
 import nextConfig from "../../next.config";
 import { CHROMIUM_PACK_URL, launchBrowser } from "../../lib/ingest/browser";
 import { FALLBACK_FONTS, fallbackFontFiles } from "../../lib/ingest/fonts";
+import { FILES } from "../../lib/ingest/page-pictures";
 
 const root = path.resolve(import.meta.dirname, "../..");
 
@@ -23,9 +24,15 @@ describe("the serverless Chromium", () => {
     // withWorkflow wraps the config in a function of Next's phase; as `next start` asks for it, it builds nothing.
     const config = typeof nextConfig === "function" ? await nextConfig("phase-production-server", { defaultConfig: {} }) : nextConfig;
     const includes = config.outputFileTracingIncludes ?? {};
-    for (const route of ["/api/courses/*/uploads", "/api/slides/*/still", "/api/sessions/*/pictures", "/api/courses/*/units/*", "/api/maps"]) {
+    for (const route of ["/api/courses/*/uploads", "/api/slides/*/still", "/api/sessions/*/pictures", "/api/courses/*/units/*", "/api/maps", "/.well-known/workflow/v1/flow", "/api/sessions/*/ask", "/api/sessions/*/reports", "/api/nodes/*/repair", "/api/answers/*/promote"]) {
       expect(includes[route], route).toEqual(expect.arrayContaining(fallbackFontFiles()));
     }
+  });
+
+  it("carries the files that draw a PDF's pages to where the steps run, by the path they are read by", async () => {
+    const config = typeof nextConfig === "function" ? await nextConfig("phase-production-server", { defaultConfig: {} }) : nextConfig;
+    const carried = config.outputFileTracingIncludes!["/.well-known/workflow/**"].flatMap((glob) => fs.globSync(glob, { cwd: root })).map((f) => path.normalize(f));
+    expect(carried).toEqual(expect.arrayContaining(FILES.map((f) => path.join("node_modules/unpdf/dist", `${f}.mjs`))));
   });
 
   it.runIf(process.env.SERVERLESS_CHROMIUM === "1")("is the one that starts when asked for", async () => {
