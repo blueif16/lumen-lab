@@ -33,6 +33,10 @@
           "ask": "What turns twice while all of this happens once?",
           "why": "Each stroke is half a turn, and there are four of them."
         }
+      ],
+      "tools": [
+        "parts",
+        "apart"
       ]
     },
     "controls": [],
