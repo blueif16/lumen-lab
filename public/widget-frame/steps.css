@@ -5,12 +5,17 @@
 main.steps { display: grid; grid-template: minmax(0, 1fr) auto / minmax(0, 1fr); gap: 0.6rem; height: 100%; max-width: 62rem; margin: 0 auto; padding: 0.95rem 1.25rem 0.85rem; }
 /* Room at the edges for the focus ring and the buttons' lower edge. */
 .steps > .body { position: relative; min-height: 0; overflow: hidden auto; margin: -0.3rem; padding: 0.3rem; overscroll-behavior: contain; }
-/* Scrolled, the lines above fade out instead of being cut in two. */
-.steps > .body.scrolled { -webkit-mask-image: linear-gradient(transparent, #000 1.6rem); mask-image: linear-gradient(transparent, #000 1.6rem); }
+/* Where there is more above or below, the lines fade out instead of being cut in two. */
+.steps > .body { --above: 0rem; --below: 0rem; }
+.steps > .body.scrolled { --above: 1.6rem; }
+.steps > .body.more { --below: 1.6rem; }
+.steps > :is(.scrolled, .more) { -webkit-mask-image: linear-gradient(transparent, #000 var(--above), #000 calc(100% - var(--below)), transparent); mask-image: linear-gradient(transparent, #000 var(--above), #000 calc(100% - var(--below)), transparent); }
 .steps .problem { max-width: 46rem; margin-bottom: 1.05rem; font-size: 1.12rem; font-weight: 500; line-height: 1.4; text-wrap: pretty; }
 
 /* ---------- the lines ---------- */
 
+/* What is cut off stands a little outside the sheet, where the focus ring and the buttons' lower edge still have room. */
+.board { margin: -0.4rem; padding: 0.4rem; overflow: clip; }
 .sheet { position: relative; --line: 1.6rem; }
 .sheet > .marks { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
 .line, .step, .panel { position: absolute; top: 0; left: 0; }
@@ -29,15 +34,23 @@ main.steps { display: grid; grid-template: minmax(0, 1fr) auto / minmax(0, 1fr);
 .line .katex { font-size: 1em; }
 .line .maths { white-space: nowrap; }
 .stacked .line .maths { white-space: normal; }
+/* Long maths takes several rows: tall fractions stay clear of one another. */
+.stacked .line .katex .base { margin: 0.12em 0; }
+/* A line with a box in it, when it takes more than one row: the box stays clear of the rows above and below. */
+.line.open.prose { line-height: 2.15; }
+.line.open .katex .base { margin: 0.16em 0; }
 .piece { position: relative; }
 .steps code { font-family: var(--font-mono); font-size: 0.94em; font-variant-ligatures: none; }
 
 .step { font-size: 0.98rem; line-height: 1.38; transition: transform var(--travel) var(--ease), opacity 0.2s; }
-.sayline { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.1rem 0.7rem; }
-.step .says { color: var(--muted); text-wrap: pretty; transition: color 0.2s; }
+.sayline { text-wrap: pretty; }
+.step .says { color: var(--muted); transition: color 0.2s; }
 .step.now .says { color: var(--ink); font-weight: 500; }
-.whybutton { padding: 0.1rem 0; border: 0; background: none; color: var(--answer-ink); font-size: 0.92rem; font-weight: 600; cursor: pointer; text-decoration: underline; text-decoration-thickness: 1.5px; text-underline-offset: 0.22em; }
+.whybutton { position: relative; margin-left: 0.4rem; padding: 0; white-space: nowrap; border: 0; background: none; color: var(--answer-ink); font-size: 0.92rem; font-weight: 600; cursor: pointer; text-decoration: underline; text-decoration-thickness: 1.5px; text-underline-offset: 0.22em; }
+.whybutton:first-child { margin-left: 0; }
 .whybutton:hover { text-decoration-thickness: 2.5px; }
+/* As large to a finger as any other button. */
+.whybutton::after { content: ""; position: absolute; inset: -0.6rem -0.5rem; }
 .whybutton[hidden], .reason[hidden] { display: none; }
 .reason { margin-top: 0.3rem; padding: 0.45rem 0.7rem; border-radius: var(--round); background: var(--answer-soft); font-size: 0.93rem; line-height: 1.42; text-wrap: pretty; }
 /* Lines still to come, and those after the one they went back to. */
@@ -56,7 +69,7 @@ main.steps { display: grid; grid-template: minmax(0, 1fr) auto / minmax(0, 1fr);
 
 .gap {
   height: 1.75em;
-  margin: 0 0.08em;
+  margin: 0 0.24em;
   padding: 0 0.35em;
   border: 2px solid var(--ink);
   border-radius: 0.35rem;
@@ -68,7 +81,7 @@ main.steps { display: grid; grid-template: minmax(0, 1fr) auto / minmax(0, 1fr);
 }
 .gap.maths { height: 1.9em; }
 .gap.words { font-size: 1em; }
-.gap.code { font-family: var(--font-mono); font-size: 0.95em; }
+.gap.code { margin: 0 0.3em 0 0.1em; font-family: var(--font-mono); font-size: 0.95em; }
 .gap:focus { outline: 3px solid var(--you); outline-offset: 1px; }
 .gap.off { border-color: var(--miss); background: var(--miss-soft); }
 .gap.fine { border-color: var(--good-ink); background: var(--good-soft); }
@@ -106,15 +119,15 @@ main.steps { display: grid; grid-template: minmax(0, 1fr) auto / minmax(0, 1fr);
 .short .words .maths { white-space: nowrap; }
 .option:hover { transform: translateY(-1px); box-shadow: 0 4px 0 var(--ink); }
 .option:active { transform: translateY(3px); box-shadow: 0 0 0 var(--ink); }
-.option.missed { border-color: var(--miss); box-shadow: none; background: var(--miss-soft); cursor: default; transform: none; }
+.option.missed { border-color: var(--miss); box-shadow: none; background: var(--miss-soft); transform: none; }
 .option.missed .words { color: var(--muted); }
-.because { font-size: 0.93rem; font-weight: 400; line-height: 1.42; text-wrap: pretty; }
 .answer > .said { width: fit-content; max-width: 40rem; margin-top: 0.7rem; }
-.answer:first-child > .said, .reads:empty:first-child + .answer > .said { margin-top: 0; }
+.answer:first-child > .said { margin-top: 0; }
 .keys { display: flex; flex-wrap: wrap; gap: 0.35rem; }
 .key { min-width: 2.2rem; height: 2.2rem; padding: 0 0.5rem; border: 1.5px solid var(--border); border-radius: 0.4rem; background: var(--surface); font-size: 1.05rem; line-height: 1; cursor: pointer; }
 .key:hover { border-color: var(--ink); }
 .reads { margin-top: 0.5rem; color: var(--muted); font-size: 0.95rem; }
+.answer:empty:first-child + .reads { margin-top: 0; }
 .reads:empty { display: none; }
 .reads .maths { margin-left: 0.25rem; color: var(--ink); font-size: 1.15rem; }
 
@@ -127,7 +140,7 @@ main.steps { display: grid; grid-template: minmax(0, 1fr) auto / minmax(0, 1fr);
 .codeline { position: relative; display: flex; gap: 0.85rem; padding: 0 1.1rem 0 0.75rem; }
 .codeline code { white-space: pre; font-size: 1em; }
 .codeline .number { flex: none; width: 1.1rem; color: var(--muted); font-size: 0.8em; text-align: right; user-select: none; }
-.strip { position: absolute; top: 0; left: 0; right: 0; height: 0; background: var(--answer-soft); border-left: 3px solid var(--answer); opacity: 0; transition: transform var(--travel) var(--ease), opacity 0.2s; }
+.strip { position: absolute; top: 0; left: 0; right: 1.5px; height: 0; background: var(--answer-soft); border-left: 3px solid var(--answer); opacity: 0; transition: transform var(--travel) var(--ease), opacity 0.2s; }
 .strip.on { opacity: 1; }
 .listing { margin: 0 0 0.9rem; padding: 0.5rem 0.75rem; border-radius: var(--round); background: var(--surface); box-shadow: inset 0 0 0 1.5px var(--border); font: 0.86rem/1.55 var(--font-mono); overflow: auto; }
 @container frame (max-width: 38rem) { .traced { grid-template-columns: minmax(0, 1fr); gap: 0.9rem; } .program, .scrolled .program { position: relative; top: 0; } .program { max-height: 9.5rem; font-size: 0.88rem; line-height: 1.55; } }
@@ -146,8 +159,14 @@ body { container: frame / inline-size; }
 .whole .step { font-size: 0.92rem; }
 .whole .step .says { color: var(--ink); }
 .whole .step.yours .says { padding: 0 0.3rem; margin-left: -0.3rem; border-radius: 0.28rem; background: #ffe08a; }
-.slip { position: relative; margin-top: 0.25rem; padding-left: 0.9rem; color: var(--muted); font-size: 0.88rem; line-height: 1.42; text-wrap: pretty; }
-.slip::before { content: ""; position: absolute; top: 0.45em; left: 0; width: 0.5rem; height: 0.5rem; border-radius: 50%; background: var(--miss); }
+/* A step that took more than one try, and below the lines what happened there. */
+.tripped { padding: 0 0.3rem 0 0.7rem; background: radial-gradient(circle closest-side, var(--miss) 0.24rem, transparent 0.27rem) 0.45rem 50% / 0.55rem 0.55rem no-repeat; }
+.slips { display: grid; gap: 0.75rem; max-width: 40rem; margin: 1.1rem 0 0; padding: 0; list-style: none; font-size: 0.92rem; line-height: 1.45; }
+.slips li { position: relative; padding-left: 1.1rem; }
+.slips li::before { content: ""; position: absolute; top: 0.42em; left: 0; width: 0.5rem; height: 0.5rem; border-radius: 50%; background: var(--miss); }
+.slips b { font-weight: 500; }
+.slips p { color: var(--muted); text-wrap: pretty; }
+.slips .theirs { padding: 0.08rem 0.35rem; border-radius: 0.28rem; background: var(--you-soft); color: var(--ink); }
 
 /* ---------- the row below ---------- */
 
@@ -162,4 +181,4 @@ body { container: frame / inline-size; }
 .far .group > .missed { background: var(--miss); }
 .steps footer .btn { flex: none; }
 @container frame (min-width: 58rem) { .steps .body > .problem { font-size: 1.22rem; } .step { font-size: 1.06rem; } }
-@container frame (max-width: 30rem) { main.steps { padding: 0.75rem 0.9rem 0.6rem; } .steps footer { gap: 0.45rem; } .steps footer .btn { padding: 0 0.75rem; } }
+@container frame (max-width: 30rem) { main.steps { padding: 0.75rem 0.9rem 0.6rem; } .steps footer { gap: 0.45rem; } .steps footer .btn { padding: 0 0.75rem; } .option { min-height: 2.6rem; padding: 0.4rem 0.7rem; } }

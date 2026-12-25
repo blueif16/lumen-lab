@@ -1,0 +1,22 @@
+{
+  "kind": "steps",
+  "title": "Where a parabola cuts the axis",
+  "data": {
+    "problem": "Where does the parabola $y = x^2 - 5x + 6$ cut the x-axis?",
+    "lines": [
+      { "line": "$x^2 - 5x + 6 = 0$" },
+      { "do": "Write it as a product", "line": "$(x - [[2]])(x - [[3]]) = 0$", "why": "2 and 3 add to 5 and multiply to 6.", "hint": "Which two numbers add to 5 and multiply to 6?" },
+      { "do": "Set each bracket to 0", "line": "$x = [[2]]$ or $x = [[3]]$", "why": "A product is 0 when one of its factors is 0, and either one will do.", "hint": "What makes the first bracket 0? And the second?" }
+    ],
+    "again": {
+      "problem": "And where does $y = x^2 - 3x - 10$ cut it?",
+      "lines": [
+        { "line": "$x^2 - 3x - 10 = 0$" },
+        { "do": "Write it as a product", "line": "$[[(x - 5)(x + 2)]] = 0$", "exact": true, "why": "−5 and 2 add to −3 and multiply to −10.", "hint": "Two numbers that multiply to −10: one of them is negative.", "wrong": [{ "answer": "(x + 5)(x - 2)", "why": "Multiplied out, that has + 3x in the middle. It should be − 3x." }] },
+        { "do": "Read off both answers", "line": "$x_{1,2} = [[5, -2]]$", "why": "x − 5 is 0 at 5, and x + 2 is 0 at −2.", "hint": "Each bracket gives one of them.", "wrong": [{ "answer": "-5, 2", "why": "Put −5 into the first bracket: that gives −10, not 0." }] }
+      ]
+    },
+    "end": "Written as a product, an equation that ends in = 0 can be read off: one of the factors has to be 0."
+  },
+  "marks": []
+}

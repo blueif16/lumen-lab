@@ -122,6 +122,14 @@
     const r = reader(src);
     const inner = (s) => eachPiece(s, piece, gap, depth + 1);
     const plainKey = (s) => s.replace(/\\(?:mathrm|text|mathbf|mathit|operatorname)\b|[{}\s]/g, "");
+    /** A name and its index are one piece: v_0, x_{1,2}. With a power after it the index stays where TeX puts it, under the power. */
+    const named = (tex, key) => {
+      const from = r.at;
+      const sub = r.match(/^_/) ? r.arg() : "";
+      if (sub && !(gap && sub.includes("[[")) && !/^\s*\^/.test(src.slice(r.at))) return piece(`${tex.trim()}_{${sub}}`, `${key}_${plainKey(sub)}`, depth);
+      r.at = from;
+      return piece(tex, key, depth);
+    };
     let out = "";
     while (r.more) {
       const end = gap ? gapEnd(src, r.at) : 0;
@@ -153,24 +161,32 @@
           out += `${m[0]}${n === null ? "" : `[${n}]`}{${inner(r.arg())}}`;
         } else if (WHOLE.has(name)) {
           const content = r.arg();
-          if (gap && content.includes("[[")) out += `${m[0]}{${inner(content)}}`;
           // A whole reaction inside one \mathrm: its molecules and signs are the pieces.
-          else if (/^(mathrm|text)$/.test(name) && /\s\+\s|\\(?:to|rightarrow|longrightarrow)\b/.test(content)) {
-            out += content.split(/(\s+|\\[a-zA-Z]+)/).filter(Boolean).map((s) => {
-              if (/^\s+$/.test(s)) return " ";
-              if (s.startsWith("\\") || s === "+") return piece(s, s, depth);
-              const c = /^(\d+)(.+)$/.exec(s);
-              return c ? piece(c[1], c[1], depth) + piece(`\\${name}{${c[2]}}`, plainKey(c[2]), depth) : piece(`\\${name}{${s}}`, plainKey(s), depth);
-            }).join("");
-          } else out += piece(`${m[0]}{${content}}`, plainKey(content) || name, depth);
+          const reaction = /^(mathrm|text)$/.test(name) && /\s\+\s|\\(?:to|rightarrow|longrightarrow)\b/.test(content);
+          const written = (part) => !reaction ? piece(`${m[0]}{${part}}`, plainKey(part) || name, depth) : part.split(/(\s+|\\[a-zA-Z]+)/).filter(Boolean).map((s) => {
+            if (/^\s+$/.test(s)) return " ";
+            if (s.startsWith("\\") || s === "+") return piece(`${s} `, s, depth);
+            const c = /^(\d+)(.+)$/.exec(s);
+            return c ? piece(c[1], c[1], depth) + piece(`\\${name}{${c[2]}}`, plainKey(c[2]), depth) : piece(`\\${name}{${s}}`, plainKey(s), depth);
+          }).join("");
+          let from = 0;
+          for (let k = 0; gap && k < content.length; k++) {
+            const stop = gapEnd(content, k);
+            if (!stop) continue;
+            if (k > from) out += written(content.slice(from, k));
+            out += `${m[0]}{${gap(content.slice(k + 2, stop - 2).trim())}}`;
+            from = stop;
+            k = stop - 1;
+          }
+          if (from < content.length || !content) out += written(content.slice(from));
         } else if (BIG.has(name)) {
           const from = r.at;
           while (r.match(/^\s*[\^_]/)) r.arg();
           const whole = m[0] + src.slice(from, r.at);
           out += piece(whole, plainKey(whole), depth);
-        } else out += piece(`${m[0]} `, m[0], depth);
+        } else out += named(`${m[0]} `, m[0]);
       } else if ((m = r.match(/^\d+(?:(?:\.|\{,\}|\\,(?=\d{3}(?!\d)))\d+)*/))) out += piece(m[0], m[0].replace("{,}", ",").replace(/\\,/g, ""), depth);
-      else if ((m = r.match(/^[A-Za-z]'*/))) out += piece(m[0], m[0], depth);
+      else if ((m = r.match(/^[A-Za-z]'*/))) out += named(m[0], m[0]);
       else {
         const c = String.fromCodePoint(src.codePointAt(r.at));
         r.at += c.length;
@@ -305,7 +321,11 @@
           const name = m[1];
           if (SPACE.test(name)) out += " ";
           else if (DELIMITER.test(name)) r.match(/^\s*\./);
-          else if (TWO.has(name) && name !== "binom") out += `((${walk(r.arg())})/(${walk(r.arg())}))`;
+          else if (TWO.has(name) && name !== "binom") {
+            const [a, b] = [walk(r.arg()), walk(r.arg())];
+            // 3\frac{1}{2} is three and a half, as people write it by hand, never 3 times a half.
+            out += /(?:^|[^\d.,])\d+$/.test(out) && /^\d+$/.test(a) && /^\d+$/.test(b) ? ` ${a}/${b} ` : `((${a})/(${b}))`;
+          }
           else if (name === "sqrt") {
             const n = r.optional();
             const x = walk(r.arg());
@@ -339,14 +359,18 @@
       .normalize("NFKC")
       .replace(/[−–—]/g, "-").replace(/[×·∙⋅•]/g, "*").replace(/\*\*/g, "^").replace(/[÷⁄∶]/g, "/")
       .replace(/√/g, "sqrt ").replace(/<=|=</g, "≤").replace(/>=/g, "≥").replace(/!=/g, "≠").replace(/~=/g, "≈").replace(/\{/g, "(").replace(/\}/g, ")")
-      .replace(/(\d)\s(?=\d{3}(?!\d))/g, "$1").trim();
+      .replace(/(\d)\s*[xX]\s*(?=10\s*\^)/g, "$1*").replace(/(\d)\s(?=\d{3}(?!\d))/g, "$1").trim();
   }
 
-  /** A number as it was typed, read with a decimal point or a decimal comma. null when it can't be read that way. */
+  /**
+   * A number as it was typed, read with a decimal point or a decimal comma (1.500 is then fifteen hundred). null when it
+   * can't be read that way. No thousands start with a 0: 0,125 is an eighth, whichever way one reads.
+   */
   function numberOf(s, comma) {
+    const [point, group] = comma ? [",", "\\."] : ["\\.", ","];
+    if (new RegExp(`^[1-9]\\d{0,2}(?:${group}\\d{3})+(?:${point}\\d+)?$`).test(s)) return Number(s.replace(comma ? /\./g : /,/g, "").replace(",", "."));
     if (!s.includes(",")) return /^\d*\.?\d+$|^\d+\.$/.test(s) ? Number(s) : null;
-    if (!comma) return /^\d{1,3}(,\d{3})+(\.\d+)?$/.test(s) ? Number(s.replace(/,/g, "")) : null;
-    return /^\d{1,3}(\.\d{3})*,\d+$|^\d+,\d+$/.test(s) ? Number(s.replace(/\./g, "").replace(",", ".")) : null;
+    return comma && /^\d+,\d+$/.test(s) ? Number(s.replace(",", ".")) : null;
   }
 
   /**
@@ -361,6 +385,7 @@
       out.push({ ...t, gap: false });
       s = s.slice(n);
     };
+    const letters = (word) => [...word].every((c) => names.includes(c));
     while (s) {
       const space = /^\s+/.exec(s);
       if (space) {
@@ -368,6 +393,11 @@
         continue;
       }
       let m;
+      // Three and a half, typed 3 1/2.
+      if ((m = /^(\d+)\s+(\d+)\s*\/\s*(\d+)(?![\d.,^])/.exec(s)) && Number(m[2]) < Number(m[3])) {
+        take(m[0].length, { t: "num", v: Number(m[1]) + m[2] / m[3], s: m[0], mixed: m });
+        continue;
+      }
       if ((m = /^(?:\d[\d.,]*\d|\d+\.?|\.\d+)/.exec(s))) {
         const v = numberOf(m[0], comma);
         if (v === null) throw new Unreadable("odd", m[0]);
@@ -381,25 +411,37 @@
       }
       if (/^\p{L}/u.test(s)) {
         const low = s.toLowerCase();
-        const fn = FUNCTION_NAMES.find((f) => low.startsWith(f) && !(f.length > s.length));
+        // log_2 8, or log2(8).
+        if ((m = /^log(?:_\(?(\d+|\p{L})\)?|(\d+)(?=\s*\())/iu.exec(s))) {
+          const b = m[1] ?? m[2];
+          take(m[0].length, { t: "fn", n: "log", of: /\d/.test(b) ? { t: "num", v: Number(b), s: b } : { t: "var", n: b } });
+          continue;
+        }
+        // In a line about l and g, lg is their product.
+        const fn = FUNCTION_NAMES.find((f) => low.startsWith(f) && !letters(f));
         if (fn) {
           take(fn.length, { t: "fn", n: fn });
           continue;
         }
-        const greek = Object.keys(LETTER).find((g) => g.length > 1 && s.startsWith(g) && !/^\p{L}/u.test(s.slice(g.length)));
+        // Run together, as in 2pir or omegat, a Greek letter is one where the line has it.
+        const greek = Object.keys(LETTER).find((g) => g.length > 1 && s.startsWith(g) && (!/^\p{L}/u.test(s.slice(g.length)) || names.includes(LETTER[g]) || (g === "pi" && !names.includes("p"))));
         if (greek) {
           take(greek.length, { t: "name", n: LETTER[greek] });
           continue;
         }
         m = /^(\p{L})(?:_\(?([\p{L}\p{N}]+)\)?)?/u.exec(s);
         let n = m[2] ? `${m[1]}_${m[2]}` : m[1];
-        if (!names.includes(n)) n = names.find((x) => x.toLowerCase() === n.toLowerCase()) ?? n;
+        // X for x; and E where the line has only an E_kin.
+        if (!names.includes(n)) {
+          const [same, longer] = [names.filter((x) => x.toLowerCase() === n.toLowerCase()), names.filter((x) => x.startsWith(`${n}_`))];
+          n = same[0] ?? (longer.length === 1 ? longer[0] : n);
+        }
         take(m[0].length, { t: "name", n });
         continue;
       }
       const c = String.fromCodePoint(s.codePointAt(0));
-      if (!"+-*/^()[]|=<>≤≥≠≈!%°∞".includes(c)) throw new Unreadable("odd", c);
-      take(c.length, { t: c === "[" ? "(" : c === "]" ? ")" : c });
+      if (!"+-*/:^()[]|=<>≤≥≠≈!%°∞".includes(c)) throw new Unreadable("odd", c);
+      take(c.length, { t: { "[": "(", "]": ")", ":": "/" }[c] ?? c });
     }
     return out;
   }
@@ -481,7 +523,7 @@
     function atom() {
       const t = list[i++];
       if (!t) throw new Unreadable("end");
-      if (t.t === "num") return { t: "num", v: t.v, s: t.s };
+      if (t.t === "num") return { t: "num", v: t.v, s: t.s, ...(t.mixed && { mixed: t.mixed }) };
       if (t.t === "name") return t.n === "π" || t.n === "e" ? { t: "const", n: t.n } : { t: "var", n: t.n };
       if (t.t === "∞") return { t: "num", v: Infinity, s: "∞" };
       if (t.t === "(") {
@@ -497,7 +539,6 @@
         return { t: "fn", n: "abs", x };
       }
       if (t.t === "fn") {
-        let base = null;
         let e = null;
         if (at() === "^") {
           i++;
@@ -506,7 +547,7 @@
         // sqrt 2x is √2 · x; sin 2x is sin(2x).
         const x = at() === "(" ? atom() : t.n === "sqrt" || t.n === "cbrt" ? power() : argument();
         if (e?.t === "neg" && e.x.t === "num" && e.x.v === 1 && FUNCTIONS[`arc${t.n}`]) return { t: "fn", n: `arc${t.n}`, x };
-        const f = { t: "fn", n: t.n, x, base };
+        const f = { t: "fn", n: t.n, x, ...(t.of && { of: t.of }) };
         return e ? { t: "pow", b: f, e } : f;
       }
       if (t.t === ")") throw new Unreadable("close");
@@ -548,26 +589,42 @@
       case "fact": return factorial(value(x.x, env));
       case "percent": return value(x.x, env) / 100;
       case "degree": return (value(x.x, env) * Math.PI) / 180;
-      case "fn": return FUNCTIONS[x.n](value(x.x, env));
+      case "fn": return x.of ? Math.log(value(x.x, env)) / Math.log(value(x.of, env)) : FUNCTIONS[x.n](value(x.x, env));
       default: return NaN;
     }
   }
   function namesIn(x, out = new Set()) {
     if (!x || typeof x !== "object") return out;
     if (x.t === "var") out.add(x.n);
-    for (const k of ["l", "r", "x", "b", "e"]) namesIn(x[k], out);
+    for (const k of ["l", "r", "x", "b", "e", "of"]) namesIn(x[k], out);
     for (const y of x.a ?? []) namesIn(y, out);
     return out;
   }
 
-  const near = (a, b) => Math.abs(a - b) <= 1e-7 * Math.max(1, Math.abs(a), Math.abs(b));
+  /**
+   * About how large the numbers were that a value was added up from: 1 - 1 is worth nothing and comes from ones. Rounding in
+   * the last digits is measured against this, so that 1.6·10⁻¹⁹ isn't taken for nothing.
+   */
+  function bulk(x, env) {
+    switch (x.t) {
+      case "add": return x.a.reduce((n, t) => n + bulk(t, env), 0);
+      case "neg": return bulk(x.x, env);
+      case "mul": return bulk(x.l, env) * bulk(x.r, env);
+      case "div": return bulk(x.l, env) / Math.abs(value(x.r, env));
+      case "pow": return Math.max(Math.abs(value(x, env)), bulk(x.b, env) ** Math.max(0, value(x.e, env)));
+      case "fn": return Math.max(1, Math.abs(value(x, env)));
+      default: return Math.abs(value(x, env));
+    }
+  }
+  const near = (a, b, from = 0) => Math.abs(a - b) <= 1e-7 * Math.max(Math.abs(a), Math.abs(b)) || Math.abs(a - b) <= 1e-11 * from;
   /** Values to try names at: small whole numbers first (they make a check one can do in one's head), then others of both signs. */
   function* places(names) {
     const small = [2, 3, 1, 4, 5];
-    for (let k = 0; k < 40; k++) {
+    for (let k = 0; k < 48; k++) {
       const env = {};
       names.forEach((n, j) => {
-        env[n] = k < 10 ? small[(k + j * (1 + (k >> 2))) % 5] : (((k * 37 + j * 101 + 13) % 97) / 97) * 6 - (k % 3 ? 3 : -0.1);
+        const whole = small[(k + j * (1 + (k >> 2))) % 5];
+        env[n] = k < 10 ? whole : k < 18 ? ((k + j) % 2 ? whole : -whole) : (((k * 37 + j * 101 + 13) % 97) / 97) * 6 - (k % 3 ? 3 : -0.1);
       });
       yield env;
     }
@@ -584,16 +641,17 @@
         continue;
       }
       tried++;
-      if (!near(x, y)) return { same: false, at: env, a: x, b: y };
+      if (!near(x, y, bulk(a, env) + bulk(b, env))) return { same: false, at: env, a: x, b: y };
       if (!names.length) break;
     }
     return { same: tried > 0 };
   }
 
   const FLIP = { "<": ">", ">": "<", "≤": "≥", "≥": "≤", "=": "=", "≠": "≠", "≈": "≈" };
-  /** Whether two equations or inequalities say the same: one is the other times a number, its sides swapped or not. */
+  /** An equation as the expression that is 0 where it holds. */
+  const minus = (r) => ({ t: "add", a: [r.l, { t: "neg", x: r.r }] });
+  /** Whether two equations or inequalities are one another times a number, their sides swapped or not. */
   function sameRelation(a, b) {
-    const minus = (r) => ({ t: "add", a: [r.l, { t: "neg", x: r.r }] });
     const names = [...new Set([...namesIn(a), ...namesIn(b)])];
     const [f, g] = [minus(a), minus(b)];
     let k = null;
@@ -601,45 +659,119 @@
     for (const env of places(names)) {
       const [x, y] = [value(f, env), value(g, env)];
       if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
-      if (Math.abs(x) < 1e-9 || Math.abs(y) < 1e-9) {
-        if (Math.abs(x) < 1e-9 && Math.abs(y) < 1e-9) continue;
-        return false;
-      }
-      if (k !== null && !near(x / y, k)) return false;
+      const [none, nought] = [near(x, 0, bulk(f, env)), near(y, 0, bulk(g, env))];
+      if (none && nought) continue;
+      if (none || nought || (k !== null && !near(x / y, k))) return false;
       k ??= x / y;
       tried++;
     }
     if (!tried) return false;
     return k > 0 ? a.op === b.op : a.op === FLIP[b.op];
   }
+  /** Where an expression in one name is 0, between -20 and 20: where it changes its sign, and not by a leap. */
+  function zeros(f, n, env) {
+    const at = (x) => value(f, { ...env, [n]: x });
+    const found = [];
+    let [x, y] = [-20.0137, at(-20.0137)];
+    for (let k = 1; k <= 160; k++) {
+      const [x2, y2] = [-20.0137 + k * 0.25, at(-20.0137 + k * 0.25)];
+      if (Number.isFinite(y) && Number.isFinite(y2) && y * y2 < 0) {
+        let [lo, hi] = [x, x2];
+        for (let i = 0; i < 60; i++) {
+          const mid = (lo + hi) / 2;
+          if (at(mid) * y > 0) lo = mid;
+          else hi = mid;
+        }
+        if (Math.abs(at(lo)) < 1e-6 * Math.max(Math.abs(y), Math.abs(y2))) found.push(lo);
+      }
+      [x, y] = [x2, y2];
+    }
+    return found;
+  }
+  /** Whether equation b holds wherever a does, as x² = 16 does where x = 4: tried at what solves a, in a name of both. */
+  function follows(a, b) {
+    const names = [...new Set([...namesIn(a), ...namesIn(b)])];
+    const [f, g] = [minus(a), minus(b)];
+    const n = names.find((x) => namesIn(a).has(x) && namesIn(b).has(x));
+    if (!n) return false;
+    let tried = 0;
+    let k = 0;
+    for (const env of places(names.filter((x) => x !== n))) {
+      if (k++ > 5) break;
+      for (const x of zeros(f, n, env)) {
+        const there = { ...env, [n]: x };
+        const y = value(g, there);
+        if (!Number.isFinite(y)) continue;
+        if (Math.abs(y) > 1e-6 * bulk(g, there)) return false;
+        tried++;
+      }
+    }
+    return tried > 0;
+  }
 
+  /** What a product is made of, whatever the order: its sign, what stands on top and what stands below. */
+  function factorsOf(x) {
+    if (x.t === "neg") {
+      const f = factorsOf(x.x);
+      return { ...f, minus: !f.minus };
+    }
+    if (x.t !== "mul" && x.t !== "div") return { minus: false, top: [x], below: [] };
+    const [l, r] = [factorsOf(x.l), factorsOf(x.r)];
+    const [top, below] = x.t === "mul" ? [r.top, r.below] : [r.below, r.top];
+    return { minus: l.minus !== r.minus, top: [...l.top, ...top], below: [...l.below, ...below] };
+  }
   /** How it is written, whatever the order of its terms and factors: 2 + 2x and 2x + 2 are the same, 2(x + 1) isn't. */
   function written(x) {
-    const factors = (y) => (y.t === "mul" ? [...factors(y.l), ...factors(y.r)] : y.t === "div" ? [...factors(y.l), ...factors(y.r).map((f) => `1/${f}`)] : [written(y)]);
     switch (x.t) {
       case "num": return String(x.v);
       case "const": case "var": return x.n;
       case "add": return `(${x.a.map(written).sort().join("+")})`;
-      case "neg": return `-${written(x.x)}`;
-      case "mul": case "div": return `[${factors(x).sort().join("*")}]`;
+      case "neg": case "mul": case "div": {
+        const { minus: negative, top, below } = factorsOf(x);
+        const all = [...top.map(written), ...below.map((f) => `1/${written(f)}`)].filter((f) => f !== "1" && f !== "1/1").sort();
+        return `${negative ? "-" : ""}${all.length === 1 ? all[0] : `[${all.join("*")}]`}`;
+      }
       case "pow": return `${written(x.b)}^${written(x.e)}`;
       case "rel": return [written(x.l), written(x.r)].sort().join(x.op);
-      default: return `${x.n ?? x.t}<${written(x.x)}>`;
+      default: return `${x.n ?? x.t}${x.of ? written(x.of) : ""}<${written(x.x)}>`;
     }
   }
+  const greatest = (a, b) => (b ? greatest(b, a % b) : a);
+  /** Whether something in it is still to be worked out: 27 - 6, 4x - 2x, 4 · 3p, 6x/4. */
+  function unfinished(x) {
+    if (!x || typeof x !== "object") return false;
+    if (x.t === "add") {
+      for (let i = 1; i < x.a.length; i++) if (x.a.slice(0, i).some((y) => alike(y, x.a[i]))) return true;
+    }
+    if (x.t === "mul" || x.t === "div") {
+      const { top, below } = factorsOf(x);
+      const [a, b] = [top, below].map((list) => list.filter((y) => y.t === "num"));
+      if (a.length > 1 || b.length > 1) return true;
+      if (a[0] && b[0] && [a[0].v, b[0].v].every(Number.isInteger) && greatest(a[0].v, b[0].v) > 1) return true;
+    }
+    return ["l", "r", "x", "b", "e"].some((k) => unfinished(x[k])) || (x.a ?? []).some(unfinished);
+  }
+  /** Two terms that can be put together: numbers, or the same thing a different number of times. */
+  function alike(a, b) {
+    const env = places([...new Set([...namesIn(a), ...namesIn(b)])]).next().value;
+    const [x, y] = [value(a, env), value(b, env)];
+    const number = (t) => !namesIn(t).size && workedOut(t) && !hasConst(t);
+    if (!namesIn(a).size && !namesIn(b).size) return number(a) && number(b);
+    return Number.isFinite(x / y) && x !== 0 && sameValue({ t: "mul", l: { t: "num", v: y / x }, r: a }, b).same;
+  }
+  const hasConst = (x, n) => !!x && typeof x === "object" && ((x.t === "const" && (!n || x.n === n)) || ["l", "r", "x", "b", "e"].some((k) => hasConst(x[k], n)) || (x.a ?? []).some((y) => hasConst(y, n)));
   /** A number that is worked out: 6, -2.5, 3/4, π, 20 %. Not 18/3 or 2 + 4. */
   function workedOut(x) {
     if (x.t === "neg" || x.t === "percent" || x.t === "degree") return workedOut(x.x);
     if (x.t === "num" || x.t === "const") return true;
-    const gcd = (a, b) => (b ? gcd(b, a % b) : a);
-    return x.t === "div" && x.l.t === "num" && x.r.t === "num" && x.r.v !== 1 && Number.isInteger(x.l.v) && Number.isInteger(x.r.v) && gcd(x.l.v, x.r.v) === 1;
+    return x.t === "div" && x.l.t === "num" && x.r.t === "num" && x.r.v !== 1 && Number.isInteger(x.l.v) && Number.isInteger(x.r.v) && greatest(x.l.v, x.r.v) === 1;
   }
 
   /** A tree as TeX, to show how what they typed is read. */
   function toTex(x, over = 0) {
     const wrap = (level, s) => (level < over ? `(${s})` : s);
     switch (x.t) {
-      case "num": return x.s === "∞" ? "\\infty " : (x.s ?? String(x.v)).replace(/,/g, "{,}");
+      case "num": return x.mixed ? `${x.mixed[1]}\\tfrac{${x.mixed[2]}}{${x.mixed[3]}}` : x.s === "∞" ? "\\infty " : (x.s ?? String(x.v)).replace(/,/g, "{,}");
       case "const": return x.n === "e" ? "e" : "\\pi ";
       case "var": {
         const [n, sub] = x.n.split("_");
@@ -657,7 +789,7 @@
       case "percent": return `${toTex(x.x, 4)}\\%`;
       case "degree": return `${toTex(x.x, 4)}^{\\circ}`;
       case "fn": return x.n === "sqrt" ? `\\sqrt{${toTex(x.x)}}` : x.n === "cbrt" ? `\\sqrt[3]{${toTex(x.x)}}` : x.n === "abs" ? `|${toTex(x.x)}|`
-        : `${/^a(sin|cos|tan)$/.test(x.n) ? `\\arc${x.n.slice(1)}` : `\\${x.n}`}(${toTex(x.x)})`;
+        : `${/^a(sin|cos|tan)$/.test(x.n) ? `\\arc${x.n.slice(1)}` : `\\${x.n}`}${x.of ? `_{${toTex(x.of)}}` : ""}(${toTex(x.x)})`;
       case "rel": return `${toTex(x.l)}${{ "≤": "\\le ", "≥": "\\ge ", "≠": "\\ne ", "≈": "\\approx " }[x.op] ?? x.op}${toTex(x.r)}`;
       default: return "";
     }
@@ -667,8 +799,8 @@
 
   function parseLogic(text, names = []) {
     const s = tidy(text)
-      .replace(/<->|<=>|≤>|⇔|≡|\biff\b/gi, "↔").replace(/->|=>|=≥|⇒|\bimplies\b/gi, "→").replace(/&&?|\/\\|\band\b|\bund\b|\^/gi, "∧")
-      .replace(/\|\|?|\\\/|\bor\b|\boder\b/gi, "∨").replace(/[!~]|\bnot\b|\bnicht\b|-/gi, "¬").replace(/\btrue\b/gi, "⊤").replace(/\bfalse\b/gi, "⊥");
+      .replace(/<->|<=>|≤>|⇔|≡|\biff\b/gi, "↔").replace(/->|=>|=≥|⇒|\bimplies\b/gi, "→").replace(/&&?|\/\\|\band\b|\bund\b|\^|且|与/gi, "∧")
+      .replace(/\|\|?|\\\/|\bor\b|\boder\b|或/gi, "∨").replace(/[!~]|\bnot\b|\bnicht\b|-|非/gi, "¬").replace(/\btrue\b/gi, "⊤").replace(/\bfalse\b/gi, "⊥");
     const list = s.match(/[∧∨¬→↔()⊤⊥[\]]|\p{L}|\S/gu) ?? [];
     let i = 0;
     const two = (sign, next) => () => {
@@ -689,7 +821,7 @@
       }
       if (c === "⊤" || c === "⊥") return { t: c };
       if (c === ")" || c === "]") throw new Unreadable("close");
-      if (!/\p{L}/u.test(c)) throw new Unreadable(i >= list.length ? "end" : "odd", c);
+      if (!/\p{L}/u.test(c)) throw new Unreadable("odd", c);
       return { t: "var", n: names.includes(c) ? c : names.find((n) => n.toLowerCase() === c.toLowerCase()) ?? c };
     };
     // v is how people type ∨, unless the line has a v of its own.
@@ -737,15 +869,61 @@
 
   const bare = (s) => s.normalize("NFKC").replace(/\\(?:mathrm|text|operatorname)\b|\\[,;: ]|[_^{}$`\s]/g, "").replace(/\\(?:to|rightarrow|longrightarrow)\b/g, "→").replace(/->/g, "→").replace(/\\([%#&])/g, "$1");
 
+  /** Full width letters and signs, as a Chinese keyboard writes them, made plain. x² stays x². */
+  const halfWidth = (s) => s.replace(/[！-～]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0)).replace(/\u3000/g, " ");
+  /** What joins several answers: x = 2 or x = 3; 2, 3; (2; 3). A comma with no space after it may be a decimal comma. */
+  const OR = "or|oder|ou|o|или|或|and|und|et|y|и|和";
+  /**
+   * Several answers in one gap, in or out of brackets: the items, and the brackets they stand in ("" for none). null when it
+   * is one answer. `typed`: as people type it, not TeX.
+   */
+  function itemsOf(text, typed = false) {
+    let s = typed ? halfWidth(text).trim() : text.replace(/\{,\}/g, "\u0001").replace(/\\left|\\right/g, "").replace(/\\([{}])/g, (_, c) => (c === "{" ? "\u0002" : "\u0003")).trim();
+    if (!typed) s = s.replace(/^\u0002(.*)\u0003$/s, "{$1}").replace(/[\u0002\u0003]/g, (c) => (c === "\u0002" ? "\\{" : "\\}"));
+    let pair = "";
+    const last = s.at(-1);
+    if (/^[([{]/.test(s) && /[)\]}]$/.test(s)) {
+      let depth = 0;
+      const ends = [...s].findIndex((c) => (/[([{]/.test(c) ? !++depth : /[)\]}]/.test(c) && !--depth));
+      if (ends === s.length - 1) {
+        pair = s[0] + last;
+        s = s.slice(1, -1);
+      }
+    }
+    const words = typed ? `\\s+(?:${OR}|v)\\s+|∨|或|和` : `\\\\text\\{\\s*(?:${OR})\\s*\\}|\\\\(?:lor|vee|qquad|quad)(?![a-zA-Z])|∨`;
+    const cut = (comma) => {
+      const out = [""];
+      let depth = 0;
+      const re = new RegExp(`${words}|[\\s\\S]`, "giy");
+      for (let m; (m = re.exec(s)); ) {
+        const c = m[0];
+        if (/^[([{]$/.test(c)) depth++;
+        else if (/^[)\]}]$/.test(c)) depth--;
+        if (!depth && (c.length > 1 || c === "∨" || c === ";" || (c === "|" && pair === "()") || (c === "," && comma(s.slice(re.lastIndex))))) out.push("");
+        else out[out.length - 1] += c;
+      }
+      return out.map((x) => x.replace(/\u0001/g, "{,}").trim()).filter(Boolean);
+    };
+    let items = cut((rest) => (!typed && pair) || /^\s/.test(rest));
+    if (items.length < 2 && typed) items = cut(() => true);
+    return items.length > 1 ? { items, pair } : null;
+  }
+
   /**
    * What kind of answer a gap has, which decides how it is judged: a number, an expression, a relation (an equation or
-   * inequality), logic, a formula (H_2O: as written, capitals count), code (as written) or words. null: it can't be judged.
+   * inequality), a list of those, logic, a formula (H_2O: as written, capitals count), code (as written) or words. null: it
+   * can't be judged.
    */
   function gapKind({ answer, where }) {
     if (where === "code") return { kind: /^-?\d+(\.\d+)?$/.test(answer) ? "number" : "code", tree: /^-?\d/.test(answer) ? tryParse(answer) : null, names: [] };
     if (where === "words") {
-      const tree = /^[-−+]?[\d.,]+(\s*\/\s*\d+)?%?$/.test(answer) ? tryParse(tidy(answer)) : null;
+      const tree = /^[-−+]?[\d.,]+(\s*\/\s*\d+)?\s*%?$/.test(answer) ? tryParse(tidy(answer)) ?? tryParse(tidy(answer), { comma: true }) : null;
       return tree ? { kind: "number", tree, names: [] } : { kind: "words", names: [] };
+    }
+    const list = itemsOf(answer);
+    if (list) {
+      const kinds = list.items.map((x) => gapKind({ answer: x, where }));
+      if (kinds.every((k) => k && /^(number|expression|relation)$/.test(k.kind))) return { kind: "list", names: [...new Set(kinds.flatMap((k) => k.names))], kinds, ...list };
     }
     const { text, odd, roman } = typedForm(answer);
     if (odd || !text) return null;
@@ -756,23 +934,29 @@
         return { kind: "logic", tree, names: [...namesIn(tree)] };
       } catch { return null; }
     }
-    const tree = tryParse(text) ?? tryParse(text, { comma: true });
+    const [point, comma] = [tryParse(text), tryParse(text, { comma: true })];
+    const tree = point ?? comma;
     if (!tree) return bare(answer).length <= 24 && !/\\/.test(bare(answer)) ? { kind: "formula", names: [] } : null;
     const names = [...namesIn(tree)];
     if (tree.t === "rel") return { kind: "relation", tree, names };
-    return { kind: names.length ? "expression" : "number", tree, names };
+    if (names.length) return { kind: "expression", tree, names };
+    // 1{,}250 and 12.000 can be read in two ways, and nothing here says which: a right answer is never called wrong for it.
+    const also = comma && point && comma.t === "num" && comma.v !== point.v && /,|\.000$/.test(text) ? comma : null;
+    return { kind: "number", tree, names, also };
   }
   function tryParse(text, options) {
     try { return parse(text, options); } catch { return null; }
   }
 
   /** The ways what they typed can be read: a comma as in 1,5 or 1,500, and 1/2x either way. Throws when there is none. */
-  function readings(typed, names) {
-    const text = tidy(typed).replace(/^[=≈]\s*/, "");
+  function readings(typed, names, goal = null) {
+    let text = tidy(typed).replace(/^[=≈]\s*/, "").replace(/=>/g, "≥");
+    // 1.6e-19, unless the answer has the number e in it.
+    if (!hasConst(goal, "e") && !names.some((n) => /^e$/i.test(n))) text = text.replace(/(\d)[eE]([+-]?\d+)(?![\d.]*\p{L})/gu, "$1*10^($2)");
     const out = [];
     let error = null;
-    for (const comma of text.includes(",") ? [true, false] : [false]) {
-      for (const tight of text.includes("/") ? [false, true] : [false]) {
+    for (const comma of /,|\d\.\d{3}(?!\d)/.test(text) ? [true, false] : [false]) {
+      for (const tight of /[/:]/.test(text) ? [false, true] : [false]) {
         try { out.push(parse(text, { names, comma, tight })); } catch (e) { error ??= e; }
       }
     }
@@ -780,43 +964,116 @@
     return out;
   }
 
-  const decimalsIn = (x) => (x.t === "neg" || x.t === "percent" ? decimalsIn(x.x) : x.t === "num" ? (/[.,](\d+)$/.exec(x.s ?? "")?.[1].length ?? 0) : 0);
+  /** The decimals a number is written with, also as in 1.6 · 10⁻¹⁹. */
+  const decimalsIn = (x) => (x.t === "neg" || x.t === "percent" || x.t === "degree" ? decimalsIn(x.x) : x.t === "mul" ? (power10(x) ? decimalsIn(x.l) : 0)
+    : x.t === "num" && !x.mixed ? (/[.,](\d+)$/.exec(x.s ?? "")?.[1].length ?? 0) : 0);
+  const power10 = (x) => x.t === "mul" && x.r.t === "pow" && x.r.b.t === "num" && x.r.b.v === 10;
+  /** Half a step of a number's last digit, which is as well as it is known: 0.005 for 9.81. null when it isn't one number written out. */
+  function grain(x) {
+    const inner = x.t === "neg" || x.t === "percent" || x.t === "degree" ? grain(x.x) : null;
+    if (x.t === "num") return x.mixed ? null : 0.5 * 10 ** -decimalsIn(x);
+    if (power10(x)) return grain(x.l) === null ? null : grain(x.l) * value(x.r, {});
+    return inner === null ? null : x.t === "percent" ? inner / 100 : x.t === "degree" ? (inner * Math.PI) / 180 : inner;
+  }
+
   const right = { right: true };
   const nudge = (say, ...what) => ({ right: false, miss: false, say, what });
   const miss = (say, ...what) => ({ right: false, miss: true, say, what });
 
-  function judgeNumber(gap, kind, typed) {
-    let trees;
-    // "6 kg" where the line goes on with kg, or "x = 6" where it starts with x =: the number is what's asked.
-    const unit = /^([-−+]?[\d.,\s]*\d)\s*([^\d\s.,+*/^()=-].*)$/u.exec(typed.trim());
-    if (unit && bare(gap.after ?? "").toLowerCase().startsWith(bare(unit[2]).toLowerCase())) typed = unit[1];
-    try { trees = readings(typed, namesOfLine(gap)); } catch (e) { return nudge("read", e.code ?? "odd", e.what ?? ""); }
-    trees = trees.map((x) => (x.t === "rel" && x.l.t === "var" ? x.r : x));
-    const a = value(kind.tree, {});
-    const digits = decimalsIn(kind.tree);
-    const about = digits > 0 || /(\\approx|≈|\\sim|\\doteq)\s*$/.test(gap.before ?? "");
-    const slack = about ? 0.5 * 10 ** -digits + 1e-9 * Math.abs(a) : 1e-9 * Math.max(1, Math.abs(a));
-    const plain = workedOut(kind.tree);
+  const squeezed = (s) => s.replace(/[\s_]/g, "").toLowerCase();
+  /** What stands before the gap, up to its equals sign: the y of `y = [[…]]`, and every link of a chain. */
+  function namedBefore(gap) {
+    const before = (gap.before ?? "").replace(/\s+$/, "");
+    if (gap.where === "words") return [/([\p{L}_][\p{L}\p{N}_]*)\s*=$/u.exec(before)?.[1] ?? ""].map(squeezed);
+    const m = /^([\s\S]*?)(?:=|\\approx|≈)$/.exec(before);
+    if (!m) return [];
+    const near_ = m[1].split(gap.where === "code" ? /[,;]/ : /\\(?:Rightarrow|implies|iff|Leftrightarrow|to|quad|qquad)(?![a-zA-Z])|\\text\{[^}]*\}|[,;]/).at(-1);
+    return near_.split(/=|\\approx|≈/).map((x) => squeezed(gap.where === "code" ? x : typedForm(x).text));
+  }
+  /** What they typed without what stands round the gap already: "y = 2x" and "2x = 8" where the line is y = [[2x]] = 8. */
+  function onlyTheirs(gap, typed) {
+    let t = halfWidth(typed).trim();
+    const first = /^([^=≈<>]+)[=≈](?!=)/.exec(t);
+    if (first && namedBefore(gap).includes(squeezed(tidy(first[1])))) t = t.slice(first[0].length).trim();
+    const after = gap.where === "maths" ? /^\s*(?:=|\\approx)([^=]+)/.exec(gap.after ?? "") : null;
+    const last = /[=≈]([^=≈<>]+)$/.exec(t);
+    if (after && last && squeezed(typedForm(after[1]).text) === squeezed(tidy(last[1]))) t = t.slice(0, last.index).trim();
+    return t || typed;
+  }
+
+  /** Whether number x is the one that's asked, `goal`, or what's off. `about`: the line says it's rounded. */
+  function numberVerdict(gap, goal, x, about) {
+    const [a, v] = [value(goal, {}), value(x, {})];
+    if (Number.isNaN(v)) return miss("other");
+    const plain = workedOut(goal);
+    const places_ = decimalsIn(goal);
+    // Two numbers written out are the same to the last digit: 268435457 isn't 2 to the 28th.
+    if (v === a || (plain && workedOut(x) ? Math.abs(v - a) <= 1e-12 * Math.abs(a) : near(v, a, a ? 0 : bulk(x, {})))) {
+      if (plain && !workedOut(x) && !(power10(x) && workedOut(x.l))) return nudge("workout");
+      // A program tells 3.0 from 3.
+      if (gap.where === "code" && places_ && !decimalsIn(x)) return nudge("decimals", places_);
+      return gap.exact && places_ === 0 && written(x) !== written(goal) ? nudge("form") : right;
+    }
+    const off = Math.abs(v - a);
+    const within = (room) => room !== null && off <= room * (1 + 1e-6);
+    if ((about || places_) && within(grain(goal) ?? 0.005 * Math.abs(a))) {
+      if (plain && !workedOut(x)) return nudge("workout");
+      // 9.807 is as good as 9.81. 0.46 is only 0.5 where the line says it is rounded.
+      return about || off <= 0.005 * Math.abs(a) ? right : nudge("decimals", places_);
+    }
+    if (within(grain(x)) && off <= 0.11 * Math.abs(a)) {
+      if (decimalsIn(x) < places_) return nudge("decimals", places_);
+      if (!plain || goal.t === "div") return nudge("rounded");
+    }
+    if (x.t === "percent" && goal.t !== "percent" && numberVerdict(gap, goal, x.x, about).right) return nudge("unit", "");
+    if (goal.t === "percent" && near(v, value(goal.x, {}))) return nudge("mark", "%");
+    if (goal.t === "degree" && near(v, value(goal.x, {}))) return nudge("mark", "°");
+    if (near(v, -a)) return miss("sign");
+    const tens = Math.log10(v / a);
+    if (Number.isFinite(tens) && Math.abs(tens) > 0.5 && Math.abs(tens - Math.round(tens)) < 1e-7) return miss("point");
+    return Number.isFinite(v) ? miss(v > a ? "big" : "small") : miss("other");
+  }
+  /** Of several ways to read what they typed, the kindest that is true. */
+  function best(trees, verdict) {
     let last = null;
     for (const x of trees) {
-      const strange = [...namesIn(x)][0];
-      if (strange) {
-        last ??= miss("unknown", strange);
-        continue;
-      }
-      const v = value(x, {});
-      if (Math.abs(v - a) <= slack) {
-        if (plain && !workedOut(x)) return nudge("workout");
-        if (gap.exact && written(x) !== written(kind.tree) && !about) return nudge("form");
-        return right;
-      }
-      const given = decimalsIn(x);
-      if (digits > given && Math.abs(Number(a.toFixed(given)) - v) < 1e-9) last = nudge("decimals", digits);
-      else if (near(v, -a)) last = miss("sign");
-      else if (a && v && Number.isFinite(v) && [10, 100, 1000, 1e4, 0.1, 0.01, 0.001, 1e-4].some((k) => near(v, a * k))) last = miss("point");
-      else last ??= Number.isFinite(v) ? miss(v > a ? "big" : "small") : miss("other");
+      const v = verdict(x);
+      if (v.right || (!v.miss && (!last || last.miss)) || !last) last = v;
+      if (v.right) break;
     }
     return last;
+  }
+  const isAbout = (gap) => /(\\approx|≈|\\sim|\\doteq)\s*$/.test(gap.before ?? "");
+
+  function judgeNumber(gap, kind, typed) {
+    // "6 kg" where the line goes on with kg, or "x = 6" where it starts with x =: the number is what's asked.
+    let t = onlyTheirs(gap, typed);
+    const next = squeezed(typedForm(gap.after ?? "").text).replace(/[()]/g, "");
+    const unit = /^([-−+]?[\d.,\s]*\d)\s*([^\d\s.,+*/^()=-].*)$/u.exec(t);
+    if (unit && next && next.startsWith(squeezed(tidy(unit[2])).replace(/[()]/g, ""))) t = unit[1];
+    t = t.replace(/^[€$£¥]\s*(?=[\d.-])/, "");
+    /** The number is there, with a word after it that doesn't belong in the gap: 7 euros. */
+    const number = () => {
+      const m = /^([-−+]?\d[\d.,]*(?:\s*\/\s*\d+)?)\s*[\p{L}€$£¥%°].*$/u.exec(t);
+      const inner = m && judgeNumber({ ...gap, after: "" }, kind, m[1]);
+      return !inner ? null : inner.right ? nudge("unit", /\\(?:text|mathrm)|%|\\circ/.test(gap.after ?? "") ? /^[^,;=]{1,8}/.exec(next)?.[0] ?? "" : "") : inner;
+    };
+    let trees;
+    try { trees = readings(t, namesOfLine(gap), kind.tree); } catch (e) {
+      const inner = number();
+      return inner ?? (/\d/.test(t) || e.code !== "odd" ? nudge("read", e.code ?? "odd", e.what ?? "") : nudge("number"));
+    }
+    const goals = [kind.tree, kind.also].filter(Boolean);
+    return best(trees, (tree) => {
+      let x = tree;
+      if (x.t === "rel") {
+        if (!"=≈".includes(x.op)) return nudge("number");
+        x = x.l.t === "var" ? x.r : x.r.t === "var" ? x.l : x;
+      }
+      const strange = [...namesIn(x)][0];
+      if (strange || x.t === "rel") return number() ?? (/\d/.test(t) ? miss("unknown", strange ?? "=") : nudge("number"));
+      return best(goals, (goal) => numberVerdict(gap, goal, x, isAbout(gap)));
+    });
   }
 
   /** The names the rest of the line uses, so that "x = 6" typed into `x = [[6]]` is understood. */
@@ -825,55 +1082,84 @@
     return [...new Set((typedForm(`${gap.before ?? ""} ${gap.after ?? ""}`).text.match(/\p{L}(?:_[\p{L}\p{N}]+)?/gu) ?? []))];
   }
 
-  function judgeMaths(gap, kind, typed) {
-    let trees;
-    try { trees = readings(typed, kind.names); } catch (e) { return nudge("read", e.code ?? "odd", e.what ?? ""); }
-    const goal = kind.tree;
-    let last = null;
-    for (const x of trees) {
-      const strange = [...namesIn(x)].find((n) => !kind.names.includes(n));
-      if (strange) {
-        last ??= miss("unknown", strange);
-        continue;
+  function expressionVerdict(gap, goal, names, x, typed) {
+    if (x.t === "rel") return nudge("side");
+    const strange = [...namesIn(x)].find((n) => !names.includes(n));
+    if (strange) return miss("unknown", strange);
+    const { same, at, a, b } = sameValue(x, goal);
+    if (same) return finished(gap, goal, x, typed);
+    if (sameValue({ t: "neg", x }, goal).same) return miss("sign");
+    return at ? miss("differs", at, a, b) : miss("other");
+  }
+  function relationVerdict(gap, goal, names, x, typed) {
+    const alone = [goal.l, goal.r].find((s) => s.t === "var");
+    const other = alone === goal.l ? goal.r : goal.l;
+    const solved = alone && goal.op === "=" && !namesIn(other).has(alone.n) ? alone.n : null;
+    /** Only the value of what stands alone: 4 for x = 4. */
+    const only = (y) => (namesIn(other).size || !workedOut(other) ? expressionVerdict({ ...gap, exact: false }, other, names, y, typed)
+      : [...namesIn(y)].length ? miss("unknown", [...namesIn(y)][0]) : numberVerdict({ ...gap, exact: false }, other, y, false));
+    if (x.t !== "rel") return solved ? only(x) : nudge("sides");
+    const strange = [...namesIn(x)].find((n) => !names.includes(n));
+    if (strange) return miss("unknown", strange);
+    if (!sameRelation(x, goal)) {
+      if (solved && x.op === "=") {
+        const theirs = x.l.t === "var" && x.l.n === solved ? x.r : x.r.t === "var" && x.r.n === solved ? x.l : null;
+        if (theirs && !namesIn(theirs).has(solved)) return only(theirs);
       }
-      if (goal.t === "rel") {
-        const alone = [goal.l, goal.r].find((s) => s.t === "var");
-        const other = alone === goal.l ? goal.r : goal.l;
-        if (x.t !== "rel") {
-          // "4" for x = 4 says it all.
-          if (alone && sameValue(x, other).same) return !namesIn(other).size && workedOut(other) && !workedOut(x) ? nudge("workout") : right;
-          last = nudge("sides");
-          continue;
-        }
-        if (!sameRelation(x, goal)) {
-          last ??= miss("relation");
-          continue;
-        }
-        if (alone && !namesIn(other).has(alone.n)) {
-          const [l, r] = x.l.t === "var" && x.l.n === alone.n ? [x.l, x.r] : [x.r, x.l];
-          if (l.t !== "var" || l.n !== alone.n || namesIn(r).has(alone.n)) return nudge("alone", alone.n);
-          if (!namesIn(other).size && workedOut(other) && !workedOut(r)) return nudge("workout");
-        }
-        return finished(gap, goal, x, typed);
+      const both = x.op === "=" && goal.op === "=";
+      const [on, back] = both ? [follows(goal, x), follows(x, goal)] : [false, false];
+      if (solved && on) return nudge("alone", solved);
+      if (!on) {
+        if (back) return miss("lost");
+        if (x.op === goal.op) for (const l of ["l", "r"]) if (sameValue(x[l], goal[l]).same && namesIn(goal[l]).size) return miss("half", l === "l");
+        if (sameRelation({ ...x, op: "=" }, { ...goal, op: "=" })) return miss("way");
+        return miss("other");
       }
-      if (x.t === "rel") {
-        last = nudge("side");
-        continue;
-      }
-      const { same, at, a, b } = sameValue(x, goal);
-      if (same) return finished(gap, goal, x, typed);
-      if (sameValue({ t: "neg", x }, goal).same) last = miss("sign");
-      else if (at && last?.say !== "sign") last = miss("differs", Object.entries(at).map(([n, v]) => `${n} = ${v}`).join(", "), a, b);
-      else last ??= miss("other");
     }
-    return last;
+    if (solved) {
+      const theirs = x.l.t === "var" && x.l.n === solved ? x.r : x.r.t === "var" && x.r.n === solved ? x.l : null;
+      if (!theirs || namesIn(theirs).has(solved)) return nudge("alone", solved);
+      if (!namesIn(other).size && workedOut(other) && !workedOut(theirs)) return nudge("workout");
+    }
+    return finished(gap, goal, x, typed);
+  }
+  function judgeMaths(gap, kind, typed) {
+    const t = kind.tree.t === "rel" ? typed : onlyTheirs(gap, typed);
+    let trees;
+    try { trees = readings(t, kind.names, kind.tree); } catch (e) { return nudge("read", e.code ?? "odd", e.what ?? ""); }
+    return best(trees, (x) => (kind.tree.t === "rel" ? relationVerdict : expressionVerdict)(gap, kind.tree, kind.names, x, t));
   }
   /** Its meaning is right. Is it also this step, or still the line above, or not the form that was asked for? */
   function finished(gap, goal, x, typed) {
     if (written(x) === written(goal)) return right;
     const squeeze = (s) => s.replace(/[\s*()]/g, "");
     if (gap.above && squeeze(typedForm(gap.above).text).includes(squeeze(tidy(typed))) && squeeze(tidy(typed)).length > 1) return nudge("above");
+    if (!unfinished(goal) && unfinished(x)) return nudge("workout");
     return gap.exact ? nudge("form") : right;
+  }
+
+  /** Several answers: x = 2 or x = 3 in either order, but the numbers of a point (2, 3) in theirs. */
+  function judgeList(gap, kind, typed) {
+    const bracketed = kind.pair && kind.pair !== "{}";
+    const theirs = itemsOf(onlyTheirs(gap, typed), true);
+    const n = kind.items.length;
+    if (!theirs) return judge({ ...gap, answer: kind.items[0], wrong: undefined }, typed)?.say === "read" ? nudge("read", "end", "") : nudge("more", n);
+    if (theirs.items.length !== n) return nudge("more", n);
+    const gapsOfList = kind.items.map((answer) => ({ where: "maths", answer }));
+    const verdicts = gapsOfList.map((g, i) => judge(g, theirs.items[i]));
+    const swapped = verdicts.some((v) => !v.right) && permuted(gapsOfList, theirs.items);
+    if (swapped && bracketed) return miss("order");
+    const bad = swapped ? null : verdicts.find((v) => !v.right && v.miss) ?? verdicts.find((v) => !v.right);
+    if (bad) return bad.miss && !["sign", "point", "unknown"].includes(bad.say) ? miss("other") : bad;
+    return bracketed && theirs.pair && theirs.pair !== kind.pair ? nudge("brackets") : right;
+  }
+  /** Whether the right answers are all there, each in another's place. */
+  function permuted(gaps, typed) {
+    const left = [...gaps];
+    return typed.every((t) => {
+      const i = left.findIndex((g) => judge(g, t)?.right);
+      return i >= 0 && left.splice(i, 1).length > 0;
+    });
   }
 
   function judgeLogic(gap, kind, typed) {
@@ -923,10 +1209,17 @@
   }
 
   function judgeAsWritten(gap, typed) {
-    const [want, got] = gap.where === "code" ? [gap.answer.replace(/\s/g, ""), typed.normalize("NFKC").replace(/\s/g, "")] : [bare(gap.answer), bare(tidy(typed).replace(/[()*]/g, ""))];
-    if (want === got || want.replace(/[()]/g, "") === got) return right;
-    if (want.replace(/'/g, '"') === got.replace(/'/g, '"')) return right;
-    return want.toLowerCase() === got.toLowerCase() ? nudge("capitals") : miss("other");
+    if (gap.where === "code") {
+      // Spaces count only inside quotes, and "a" is 'a'.
+      const tight = (s) => (s.normalize("NFKC").match(/"[^"]*"|'[^']*'|[^\s"']+|["']/g) ?? []).map((x) => (/^'.*'$/.test(x) ? `"${x.slice(1, -1)}"` : x)).join("");
+      const [want, got] = [tight(gap.answer), tight(typed)];
+      return want === got ? right : want.toLowerCase() === got.toLowerCase() ? nudge("capitals") : miss("other");
+    }
+    const [want, got] = [bare(gap.answer), bare(tidy(typed).replace(/[()*]/g, ""))].map((s) => s.replace(/[()]/g, ""));
+    // The molecules on one side of a reaction may come in any order.
+    const sides = (s) => s.split("→").map((side) => side.split("+").sort().join("+")).join("→");
+    if (want === got || sides(want) === sides(got)) return right;
+    return sides(want.toLowerCase()) === sides(got.toLowerCase()) ? nudge("capitals") : miss("other");
   }
 
   /**
@@ -942,6 +1235,7 @@
       if (k.kind === "words") return judgeWords(g, typed);
       if (k.kind === "formula" || k.kind === "code") return judgeAsWritten(g, typed);
       if (k.kind === "logic") return judgeLogic(g, k, typed);
+      if (k.kind === "list") return judgeList(g, k, typed);
       return k.kind === "number" ? judgeNumber(g, k, typed) : judgeMaths(g, k, typed);
     };
     const verdict = by(gap, kind);
@@ -949,9 +1243,43 @@
     const known = gap.wrong.findIndex((w) => {
       const other = { ...gap, answer: stripDollars(w.answer), exact: false, above: null };
       const v = by(other, gapKind(other));
-      return v.right || v.say === "workout";
+      return v.right || ["workout", "unit"].includes(v.say);
     });
     return known < 0 ? verdict : { right: false, miss: true, known };
+  }
+
+  /**
+   * All the gaps of a line. Where the gaps ask for the same kind of thing in the same place, as in x = [[2]] or x = [[3]] and
+   * (x + [[2]])(x + [[3]]), an answer is right in any of them, once. Elsewhere right answers in each other's places are no miss:
+   * they are told so.
+   */
+  function judgeAll(gaps, typed) {
+    const verdicts = gaps.map((gap, i) => judge(gap, typed[i]));
+    if (gaps.length < 2 || verdicts.every((v) => !v || v.right) || typed.some((t) => !String(t).trim())) return verdicts;
+    if (new Set(gaps.map(placeOf)).size > 1 || placeOf(gaps[0]) === null) {
+      return permuted(gaps.map((g) => ({ ...g, wrong: undefined })), typed) ? verdicts.map((v) => (v.right ? right : nudge("swapped"))) : verdicts;
+    }
+    const free = gaps.filter((_, i) => !verdicts[i].right);
+    const taken = verdicts.map((v, i) => {
+      const k = v.right ? -1 : free.findIndex((g) => judge(g, typed[i]).right);
+      if (k >= 0) free.splice(k, 1);
+      return v.right || k >= 0;
+    });
+    // What answers none of them is held against the ones that are left.
+    return taken.map((ok, i) => (ok ? right : judge(free.shift(), typed[i])));
+  }
+  /** What a gap stands in, other gaps as □: its equation, its side of it and its own term. null inside a fraction, a power or an index. */
+  function placeOf(gap) {
+    if (gap.where !== "maths") return null;
+    const plain = (t) => t.replace(/\\(?:left|right)(?![a-zA-Z])/g, "").replace(/\[\[.*?\]\]/g, "□");
+    const [before, after] = [plain(gap.before), plain(gap.after)];
+    if ((before.match(/\{/g) ?? []).length !== (before.match(/\}/g) ?? []).length || /[_^]\s*$/.test(before)) return null;
+    const parts = `${before}@${after}`.split(/[,;()]|\\(?:lor|vee|quad|qquad)(?![a-zA-Z])|\\text\{[^}]*\}/);
+    const mine = parts.find((x) => x.includes("@")).replace(/\s/g, "");
+    const side = mine.split("=").find((x) => x.includes("@"));
+    const [, sign, term] = /(^|[-+])([^-+]*@[^-+]*)/.exec(side);
+    if (/\\(?:div|frac)|[/:]/.test(term)) return null;
+    return [mine, side, `${sign === "-" ? "-" : ""}${term}`].map((x) => x.replace("@", "□")).join("|");
   }
   const stripDollars = (s) => s.trim().replace(/^\$([^$]+)\$$/, "$1").replace(/^`([^`]+)`$/, "$1");
 
@@ -959,18 +1287,31 @@
   function readAs(gap, typed) {
     const kind = gapKind(gap);
     if (!kind || !["number", "expression", "relation", "logic"].includes(kind.kind)) return null;
+    // 36/4 says all there is to say.
+    if (/^\s*[-−]?[\d.,]+\s*(?:[-+*/]\s*[\d.,]+\s*)?$/.test(typed)) return null;
     try {
       if (kind.kind === "logic") return /and|or|not|[&|!~>-]/i.test(typed) ? logicTex(parseLogic(typed, kind.names)) : null;
       if (!/[/^*√²³]|sqrt|pi|\*\*/i.test(typed)) return null;
       // Of 1/2x and the like, the reading most people mean: 1 over 2x.
-      return toTex(readings(typed, kind.names).at(-1));
+      return toTex(readings(typed, kind.names, kind.tree).at(-1));
+    } catch {
+      return null;
+    }
+  }
+
+  /** What they typed as TeX, to look at later; null when it doesn't read as maths. */
+  function typedTex(gap, typed) {
+    const kind = gapKind(gap);
+    try {
+      if (kind?.kind === "logic") return logicTex(parseLogic(typed, kind.names));
+      return kind && /^(number|expression|relation)$/.test(kind.kind) && gap.where === "maths" ? toTex(readings(typed, [...kind.names, ...namesOfLine(gap)], kind.tree).at(-1)) : null;
     } catch {
       return null;
     }
   }
 
   // For the server (lib/widgets/kinds/steps.ts) and the tests. In the frame nobody else runs.
-  globalThis.stepsLogic = { gapsOf, partsOf, gapKind, judge, readAs, follow, eachPiece, stripDollars, typedForm };
+  globalThis.stepsLogic = { gapsOf, partsOf, gapKind, judge, judgeAll, readAs, follow, eachPiece, stripDollars };
 
   /* ================================================================================================================
      5. The frame
@@ -986,18 +1327,19 @@
     hint: "Hint",
     show: "Show me",
     similar: "Now a similar one",
-    whole: "See it all",
+    whole: "See the whole solution",
     again: "Start again",
     why: "Why?",
     askDo: "What would you do next?",
     askLine: "What does the line turn into?",
     gap: "Your answer",
     reads: "Reads as",
-    first: "First you said",
-    filled: "Filled in for you.",
+    said: (n) => (n ? "Then you said" : "First you said"),
+    stop: ".",
+    filled: "This one was filled in for you.",
     page: "The whole solution",
-    allRight: (n) => (n === 1 ? "You worked out the missing line at the first try." : `You worked out ${n === 2 ? "both" : `all ${n}`} missing lines at the first try.`),
-    someRight: (right, asked) => `You worked out ${right} of the ${asked} missing lines at the first try. The ones that took longer are marked.`,
+    allRight: (n) => (n === 1 ? "You got it at the first try" : `You got all ${n} at the first try`),
+    someRight: (right, asked) => (right ? `You got ${right} of ${asked} at the first try` : asked === 1 ? "It took more than one try" : "None of them worked at the first try"),
     progress: (line, lines, n, of) => (of > 1 ? `Problem ${n} of ${of}, line ${line} of ${lines}` : `Line ${line} of ${lines}`),
   };
   const shown = (v) => (typeof v === "number" ? P.fmt(Number(v.toPrecision(6))) : String(v));
@@ -1011,6 +1353,14 @@
     workout: () => "That's right. Now work it out.",
     decimals: (n) => `Close. Give it to ${n} decimal ${n === 1 ? "place" : "places"}.`,
     form: () => "It's worth the same, but this step wants it written another way.",
+    rounded: () => "That's rounded. Write it exactly.",
+    number: () => "A number goes in here.",
+    unit: (unit) => (unit ? `Only the number goes in here, in ${unit}.` : "Only the number goes in here."),
+    mark: (sign) => `The number is right. It needs ${sign} after it.`,
+    more: (n) => `${n} answers go in here, with a comma between them.`,
+    order: () => "The right ones are there, but not in this order.",
+    brackets: () => "The numbers are right. Look at the brackets again.",
+    swapped: () => "The right ones are there, but not each in its own place.",
     above: () => "That's still how the line above has it.",
     alone: (x) => `That's true, but ${x} isn't on its own yet.`,
     sides: () => "Write the whole line, both sides of it.",
@@ -1019,11 +1369,13 @@
     point: () => "The digits are right, but the decimal point is in another place.",
     big: () => "That's too big.",
     small: () => "That's too small.",
-    unknown: (x) => `There's no ${x} in this line.`,
-    differs: (at, yours, here) => `Try ${at}: yours gives ${shown(yours)}, and this line needs ${shown(here)}.`,
-    truth: (at, yours) => `When ${Object.entries(at).map(([n, v]) => `${n} is ${v}`).join(" and ")}, yours is ${yours} and the line above is ${!yours}.`,
-    relation: () => "That doesn't say the same as the line above.",
-    spelling: () => "Almost. Check the spelling.",
+    unknown: (x) => `The ${x} doesn't belong in here.`,
+    differs: (at, yours, right) => `Try ${Object.entries(at).map(([n, v]) => `${n.replace("_", "")} = ${shown(v)}`).join(" and ")}: yours gives ${shown(yours)}, and it should give ${shown(right)}.`,
+    truth: (at, yours) => `When ${Object.entries(at).map(([n, v]) => `${n} is ${v}`).join(" and ")}, yours comes out ${yours}, and it should be ${!yours}.`,
+    half: (left) => (left ? "The left side is right. Look at the right side again." : "The right side is right. Look at the left side again."),
+    way: () => "Both sides are right. Look at the sign between them.",
+    lost: () => "That leaves out a solution.",
+    spelling: () => "Almost. Look at it letter by letter.",
     accents: () => "Almost. Check the accents.",
     capitals: () => "Almost. Check the capital letters.",
     other: () => "That isn't it yet.",
@@ -1034,6 +1386,11 @@
     { id: "done", when: null, note: "They worked through all of it: {right} of {asked} questions right at the first try, {shown} filled in for them. Mistakes: {mistakes}." },
     { id: "stuck", when: null, note: "They're stuck on line {line} of problem {problem} ({asking}). Last they tried: {tried}." },
   ];
+
+  /** A line, or an answer to pick, that is one formula and nothing else. */
+  const ONE_FORMULA = /^\s*\$[^$]*\$\s*$/;
+  /** A number and its unit stay in one row: 2 €, 20 m/s, 5 %. */
+  const together = (s) => s.replace(/(\d|^) (?=(?:[€$£¥%‰°]|(?:[kcmdµnM]?(?:m|g|l|s|N|J|W|V|A|K|Hz|Pa)|min|h|km\/h|kWh)(?:[²³]|\/\p{L}+[²³]?)?(?![\p{L}])))/gu, "$1\u00a0");
 
   const SVG = "http://www.w3.org/2000/svg";
   function shape(tag, attributes) {
@@ -1076,12 +1433,15 @@
     function draw(el, text, slot) {
       const pieces = [];
       const gaps = gapsOf(text);
+      const alone = ONE_FORMULA.test(text);
       let g = 0;
 
       function maths(src) {
         const span = make("span", "maths");
         const mine = [];
         const from = pieces.length;
+        // A line that is one formula is written as on paper: its fractions at full size.
+        const size = alone ? "\\displaystyle " : "";
         const paint = (piece, tex) => `\\textcolor{#${(COLOUR + pieces.push(piece) - 1).toString(16)}}{${tex}}`;
         const note = (own) => (tex, key, depth) => paint({ key, depth, els: [], mine: own }, tex);
         const painted = eachPiece(src, note(false), (answer) => {
@@ -1091,11 +1451,11 @@
           mine.push(box);
           return paint({ key: "\u0000", depth: 0, els: [], box }, `\\rule[-0.5em]{${box.dataset.wide}em}{1.6em}`);
         });
-        host.tex(span, `$${painted}$`);
+        host.tex(span, `$${size}${painted}$`);
         if (span.querySelector(".katex-error")) {
           // KaTeX can't draw it in pieces: then it is one piece, and a gap's box stands after it.
           pieces.length = from;
-          host.tex(span, `$${src.replace(/\[\[|\]\]/g, "")}$`);
+          host.tex(span, `$${size}${src.replace(/\[\[|\]\]/g, "")}$`);
           pieces.push({ key: src, depth: 0, els: [span] }, ...mine.map((box) => ({ key: "\u0000", depth: 0, els: [box], box })));
           return [span, ...mine];
         }
@@ -1120,7 +1480,7 @@
         const box = part.kind === "code" ? make("code") : part.kind === "bold" ? make("b") : document.createDocumentFragment();
         const cut = part.kind === "code" ? codeWords : wordsOf;
         const add = (s, mine) => {
-          for (const w of cut(s)) {
+          for (const w of cut(part.kind === "code" ? s : together(s))) {
             if (/^\s+$/.test(w)) {
               box.append(w);
               continue;
@@ -1191,18 +1551,18 @@
       el.append(marks);
       const rows = problem.lines.map((l) => {
         const line = make("div", "line");
-        const says = make("p", "says");
+        const says = make("span", "says");
         const why = l.why ? button(WORDS.why, "whybutton", () => openWhy(l, !l.open, true)) : null;
         const reason = l.why ? make("p", "reason") : null;
         if (reason) draw(reason, l.why);
-        const slip = whole ? make("div", "slips") : null;
-        const step = make("div", "step", l.do || why ? make("div", "sayline", l.do ? says : null, why) : null, reason, slip);
+        // On the finished page a coral dot marks a step that took more than one try; what happened stands under the lines.
+        const slip = whole && (l.misses.length || l.state === "shown") ? make("span", "tripped", "\u2060") : null;
+        const step = make("div", "step", l.do || why ? make("p", "sayline", l.do ? says : null, slip, l.do && why ? " " : null, why) : null, reason);
         if (l.do) draw(says, l.do);
         el.append(line, step);
-        const row = { l, line, step, why, reason, slip, pieces: [], x: 0, y: 0, w: 0, h: 0, mid: 0 };
+        const row = { l, line, step, why, reason, pieces: [], x: 0, y: 0, w: 0, h: 0, mid: 0 };
         write(row);
-        if (whole) slipsOf(row);
-        else {
+        if (!whole) {
           line.addEventListener("click", () => l.i <= problem.seen && l.i !== at && go(l.i, true));
           line.addEventListener("keydown", (e) => {
             if (e.target !== line) return;
@@ -1221,27 +1581,13 @@
       function write(row) {
         const { l } = row;
         const open = !whole && l.ask === "fill" && !l.state;
-        row.line.classList.toggle("prose", !/^\s*\$[^$]*\$\s*$/.test(l.line));
+        row.line.classList.toggle("prose", !ONE_FORMULA.test(l.line));
+        row.line.classList.toggle("open", open);
         row.boxes = [];
         row.pieces = draw(row.line, l.line, open ? (n, gap) => (row.boxes[n] = boxFor(l, n, gap)) : undefined);
-        row.pivot = /^\s*\$[^$]*\$\s*$/.test(l.line) ? row.pieces.find((x) => x.depth === 0 && RELATION.test(x.key)) ?? null : null;
+        row.pivot = ONE_FORMULA.test(l.line) ? row.pieces.find((x) => x.depth === 0 && RELATION.test(x.key)) ?? null : null;
       }
 
-      /** What went wrong on the way to this line, on the finished page. */
-      function slipsOf(row) {
-        for (const m of row.l.misses.slice(0, 2)) {
-          const said = make("span");
-          draw(said, m.text);
-          const p = make("p", "slip", `${WORDS.first} “`, said, "”. ");
-          if (m.why) {
-            const why = make("span");
-            draw(why, m.why);
-            p.append(why);
-          }
-          row.slip.append(p);
-        }
-        if (row.l.state === "shown") row.slip.append(make("p", "slip", WORDS.filled));
-      }
 
       const rel = (r, base) => ({ x: r.left - base.left, y: r.top - base.top, w: r.width, h: r.height });
       /** Where each piece stands inside its line. */
@@ -1312,7 +1658,7 @@
             // What was done stands half way between its two lines, and its reason hangs below it. Where a reason above is in
             // the way it stands under that one, and only then do the lines move apart.
             const clear = last ? last.stepY + last.stepH + air * (last.stepH > last.sayH ? 1 : 0.7) : 0;
-            let mid = !last ? Math.max(row.h, row.sayH) / 2 : last.mid + Math.max(roomy, (last.h + row.h) / 2 + air, row.sayH + air * 0.6);
+            let mid = !last ? Math.max(row.h, row.sayH) / 2 : last.mid + Math.max(roomy, (last.h + row.h) / 2 + air * 1.35, row.sayH + air * 0.6);
             row.stepY = (last ? (last.mid + mid) / 2 : mid) - row.sayH / 2;
             if (last && row.stepY < clear) {
               row.stepY = clear;
@@ -1339,7 +1685,9 @@
           for (const o of open) o.style.minHeight = `${tall}px`;
           bottom = top + panel.offsetHeight;
         }
-        if (!whole && !tight && bottom > room.h && roomy > 2.85 * rem) {
+        // How it reads what they type comes below the box as they type: the room for it is made before, so nothing moves then.
+        const typing = panel && rows[upTo].boxes.length ? 2.4 * rem : 0;
+        if (!whole && !tight && bottom + typing > room.h && roomy > 2.85 * rem) {
           tight = true;
           return arrange(room, upTo, panel);
         }
@@ -1353,6 +1701,21 @@
         return follow(a.pieces.map((x) => x.key), b.pieces.map((x) => x.key));
       }
       const quietMark = /^[()[\]{},.;:!?。，、；：！？“”„"'«»|]$/;
+      /** Without commas at its ends, and without a bracket there whose other half isn't in it. What they typed stays whole. */
+      const trimmed = (row, run) => {
+        const key = (k) => (row.pieces[k].box ? "," : row.pieces[k].key);
+        const out = [...run];
+        const count = (marks) => out.filter((k) => marks.includes(key(k))).length;
+        const loose = (k, first) => {
+          if (row.pieces[k].mine || !quietMark.test(key(k))) return false;
+          const [opens, closes] = ["([{".includes(key(k)), ")]}".includes(key(k))];
+          if (first ? !opens : !closes) return true;
+          return first ? count("([{") > count(")]}") : count(")]}") > count("([{");
+        };
+        while (out.length && loose(out[0], true)) out.shift();
+        while (out.length && loose(out.at(-1), false)) out.pop();
+        return out;
+      };
       /** The boxes round pieces that stand side by side, in the sheet's own pixels. */
       function boxes(row, list, all) {
         const rem = host.rem();
@@ -1367,7 +1730,7 @@
           .flatMap(rows_)
           .filter((run) => !run.every((k) => quietMark.test(row.pieces[k].key) || row.pieces[k].box))
           .map((run) => {
-            const r = union(run.filter((k) => !row.pieces[k].box).map((k) => all[k]));
+            const r = union(trimmed(row, run).filter((k) => !row.pieces[k].box).map((k) => all[k]));
             const pad = 0.16 * rem;
             return { x: row.x + r.x - pad, y: row.y + r.y - pad * 0.4, w: r.w + 2 * pad, h: r.h + pad * 0.8 };
           });
@@ -1411,11 +1774,16 @@
         } else if (pieces && now > 0 && !rows[now].hidden) {
           const [a, b] = [rows[now - 1], rows[now]];
           const f = link(now);
-          // From words to a formula everything is new: the pieces that go along are enough.
-          if (f.alike && f.telling && a.line.classList.contains("prose") === b.line.classList.contains("prose")) {
-            const [A, B] = [places(a), places(b)];
+          const [A, B] = [places(a), places(b)];
+          // From words to a formula everything is new: the pieces that go along are enough, and what they put there themselves.
+          if (!f.alike || !f.telling || a.line.classList.contains("prose") !== b.line.classList.contains("prose")) {
+            const mine = b.l.state === "right" ? boxes(b, b.pieces.flatMap((x, k) => (x.mine ? [k] : [])), B) : [];
+            for (const r of mine) out.push(rect(r, "new mine"));
+            if (mine.length) parts[`line${now + 1}.new`] = union(mine);
+          } else {
             const went = boxes(a, f.gone.map((x) => x.i), A);
-            const came = f.fresh.map((x) => x.j);
+            // While a line is being asked, the box is what to look at: what else is new in it is marked once it's there.
+            const came = b.boxes.length ? f.moved.map(([, j]) => j) : f.fresh.map((x) => x.j);
             const yours = b.l.state === "right" && (b.l.ask === "line" || b.l.ask === "fill");
             const own = !yours ? [] : b.l.ask === "line" ? came : b.pieces.flatMap((x, k) => (x.mine ? [k] : []));
             const his = boxes(b, came.filter((k) => !own.includes(k)), B);
@@ -1423,8 +1791,9 @@
             for (const r of went) out.push(rect(r, "went"));
             for (const r of his) out.push(rect(r, "new"));
             for (const r of mine) out.push(rect(r, "new mine"));
-            // Pieces that moved together go along one thread.
-            const threads = f.moved.reduce((list, [i, j]) => {
+            // Pieces that moved together go along one thread. With words between the lines it would run through them: there
+            // the way they came and the two colours have to say it.
+            const threads = stacked ? [] : f.moved.reduce((list, [i, j]) => {
               const t = list.at(-1);
               if (t && t.i.at(-1) + 1 === i && t.j.at(-1) + 1 === j) {
                 t.i.push(i);
@@ -1557,7 +1926,9 @@
     const work = make("div", "work");
     const codeBox = make("div", "program");
     const strip = make("div", "strip");
+    // Cut off a little outside the sheet: the lines still to come are there to be measured, and must leave nothing to scroll to.
     const board = make("div", "board");
+    const sheetTop = () => board.offsetTop + (parseFloat(getComputedStyle(board).paddingTop) || 0);
     const body = make("div", "body", problemText, work);
     const panel = make("div", "panel");
     const back = button(WORDS.back, "btn quiet back", () => goBack(true));
@@ -1631,7 +2002,7 @@
     function place_(upTo, open) {
       const s = view();
       const rem = host.rem();
-      const room = { w: board.clientWidth, h: body.clientHeight - board.offsetTop - 0.6 * rem };
+      const room = { w: s.el.clientWidth, h: body.clientHeight - sheetTop() - 0.6 * rem };
       let last = upTo;
       // Lines after the one in view (they stepped back) are still there, faded.
       const q = problems[p];
@@ -1654,8 +2025,8 @@
     /** Scrolls so that the step in view, with the line it comes from, can be seen. */
     function look(smooth) {
       if (page || !lastPlace) return;
-      const top = board.offsetTop + lastPlace.top;
-      const bottom = board.offsetTop + lastPlace.bottom + 0.5 * host.rem();
+      const top = sheetTop() + lastPlace.top;
+      const bottom = sheetTop() + lastPlace.bottom + 0.5 * host.rem();
       let to = body.scrollTop;
       if (bottom > to + body.clientHeight) to = bottom - body.clientHeight;
       if (top < to) to = Math.max(0, bottom - top > body.clientHeight ? bottom - body.clientHeight : top);
@@ -1665,6 +2036,7 @@
     }
 
     function report() {
+      edges();
       const frame = (x) => {
         const r = x.getBoundingClientRect();
         return { x: r.left, y: r.top, w: r.width, h: r.height };
@@ -1701,7 +2073,7 @@
       problems.forEach((q, n) => [...groups[n].children].forEach((bar, k) => {
         const x = q.lines[k + 1];
         const there = (n < p || page || k + 1 <= q.seen) && (!x.ask || x.state);
-        bar.className = !page && n === p && k + 1 === Math.max(1, at) ? "now" : there ? (x.state === "shown" ? "missed" : "done") : "";
+        bar.className = !page && n === p && k + 1 === Math.max(1, at) ? "now" : there ? (x.state === "shown" || x.misses.length ? "missed" : "done") : "";
       }));
       far.setAttribute("aria-label", WORDS.progress(at + 1, lines().length, p + 1, problems.length));
     }
@@ -1710,6 +2082,7 @@
 
     const reads = make("p", "reads");
     const said = make("div", "answer");
+    said.setAttribute("aria-live", "polite");
     function ask() {
       const l = lines()[at];
       reads.replaceChildren();
@@ -1720,7 +2093,7 @@
       }
       if (l.ask === "fill") {
         const keys = problems[p].keys[l.gaps[0].where === "maths" ? "maths" : "words"];
-        panel.replaceChildren(...(keys.length ? [make("div", "keys", ...keys.map((k) => press(k)))] : []), reads, said);
+        panel.replaceChildren(...(keys.length ? [make("div", "keys", ...keys.map((k) => press(k)))] : []), said, reads);
       } else {
         const right = l.ask === "do" ? l.do : l.line;
         const options = P.shuffled([{ text: right, right: true }, ...l.wrong.map((w) => ({ text: w[l.ask], why: w.why }))], (o) => o.text);
@@ -1735,6 +2108,7 @@
           const words = make("span", "words");
           draw(words, o.text);
           const b = button(words, "option", () => pick(l, o, b));
+          o.button = b;
           return b;
         }));
         panel.replaceChildren(question, list, said);
@@ -1771,22 +2145,25 @@
     };
 
     const label = (l) => `${problems.length > 1 ? `problem ${l.problem + 1}, ` : ""}line ${l.i + 1}`;
-    function missed(l, text, why, was) {
-      l.misses.push({ text, why, was });
+    /** `text` is what they said, for him; `show` the same as it's drawn on the finished page, and `why` what was off with it. */
+    function missed(l, text, why, was, show = text) {
+      l.misses.push({ text, why, was, show });
       if (l.misses.length === 2) stuck = true;
     }
     let stuck = false;
 
     function pick(l, o, b) {
-      if (!asking() || o.tried) return;
+      if (!asking()) return;
       if (o.right) return settle(l, "right", true);
-      o.tried = true;
-      b.classList.add("missed");
-      b.setAttribute("aria-disabled", "true");
-      const why = make("span", "because come");
+      // The reason stands below the answers, as wide as they are; pressed again, an answer that was tried says it again.
+      const why = make("p", "said miss come");
       draw(why, o.why);
-      b.append(why);
-      missed(l, o.text, o.why, "picked");
+      said.replaceChildren(why);
+      if (!o.tried) {
+        o.tried = true;
+        b.classList.add("missed");
+        missed(l, o.text, o.why, "picked");
+      }
       after();
     }
 
@@ -1797,9 +2174,8 @@
       const empty = inputs.find((x) => !x.value.trim());
       if (empty) return empty.focus();
       let first = null;
-      l.gaps.forEach((gap, n) => {
+      judgeAll(l.gaps, l.typed).forEach((verdict, n) => {
         if (l.fine[n]) return;
-        const verdict = judge(gap, l.typed[n]);
         if (verdict.right) {
           l.fine[n] = true;
           inputs[n].readOnly = true;
@@ -1825,13 +2201,16 @@
         l.hinted = true;
       }
       said.replaceChildren(box);
-      if (verdict.miss) missed(l, l.gaps[n].where === "maths" ? plainTex(l.typed[n]) : l.typed[n], known?.why ?? null, "typed");
+      reads.replaceChildren();
+      if (verdict.miss) {
+        const typed = l.typed[n].trim().slice(0, 60);
+        const tex = typedTex(l.gaps[n], l.typed[n]);
+        missed(l, typed, known?.why ?? (verdict.say === "other" ? null : words), "typed", tex ? `$${tex}$` : typed.replace(/\$/g, ""));
+      }
       inputs[n].focus();
       inputs[n].select();
       after();
     }
-    /** What they typed, to show later: as maths when it reads as maths, otherwise as it is. */
-    const plainTex = (typed) => typed.trim().slice(0, 60);
 
     function after() {
       show_();
@@ -1850,7 +2229,7 @@
       l.hinted = true;
       said.replaceChildren(sayHint(l));
       after();
-      if (byStudent) focusBox();
+      if (byStudent) focusQuestion();
     }
     function giveUp(byStudent) {
       const l = lines()[at];
@@ -1892,8 +2271,9 @@
       look(byStudent);
     }
 
-    function focusBox() {
-      view().rows[at].boxes?.find((x) => !x.readOnly)?.focus({ preventScroll: true });
+    /** The box to type in, or the first answer they haven't tried: the keyboard goes on from there. */
+    function focusQuestion() {
+      (view().rows[at].boxes.find((x) => !x.readOnly) ?? panel.querySelector(".option:not(.missed)"))?.focus({ preventScroll: true });
     }
 
     /* ---------- going on, back and to a line ---------- */
@@ -1906,7 +2286,7 @@
       ask();
       show_(arriving || n > 0);
       look(true);
-      if (byStudent && asking() && lines()[at].ask === "fill") focusBox();
+      if (byStudent && asking()) focusQuestion();
       arrived();
     }
     /** To problem n, at the line it had come to; the first time, at its first step. */
@@ -1922,7 +2302,7 @@
       ask();
       show_();
       // The first step is there from the start, unless the problem and two long lines are more than the box shows at once.
-      if (fresh && line === undefined && board.offsetTop + lastPlace.bottom > body.clientHeight) {
+      if (fresh && line === undefined && sheetTop() + lastPlace.bottom > body.clientHeight) {
         at = q.seen = 0;
         ask();
         show_();
@@ -1931,7 +2311,7 @@
       look(false);
       if (byStudent) {
         board.animate([{ opacity: 0, transform: "translateX(1.2rem)" }, { opacity: 1, transform: "none" }], { duration: 320, easing: EASE });
-        if (asking()) focusBox();
+        if (asking()) focusQuestion();
       }
       arrived();
     }
@@ -1994,7 +2374,7 @@
           row.step.classList.toggle("yours", row.l.ask === "do" && row.l.state === "right");
           row.l.open = false;
         }
-        return make("article", null, text, code, s.el);
+        return make("article", null, text, code, s.el, slipsOf(problems[n]));
       }));
       const end = spec.data.end ? make("p", "said end") : null;
       if (end) draw(end, spec.data.end);
@@ -2009,6 +2389,23 @@
         work.animate([{ opacity: 0, transform: "translateY(0.8rem)" }, { opacity: 1, transform: "none" }], { duration: 360, easing: EASE });
         on.focus({ preventScroll: true });
       }
+    }
+    /** What went wrong on the way, under the lines and one step after the other; null when nothing did. */
+    function slipsOf(q) {
+      const items = q.lines.filter((l) => l.misses.length || l.state === "shown").map((l) => {
+        const step = make("b");
+        draw(step, l.do);
+        const item = make("li", null, step);
+        l.misses.forEach((m, k) => {
+          const [show, why] = [make("span", "theirs"), make("span")];
+          draw(show, m.show);
+          if (m.why) draw(why, m.why);
+          item.append(make("p", null, `${WORDS.said(k)} `, show, WORDS.stop, m.why ? " " : null, m.why ? why : null));
+        });
+        if (l.state === "shown") item.append(make("p", null, WORDS.filled));
+        return item;
+      });
+      return items.length ? make("ul", "slips", ...items) : null;
     }
     function spread() {
       const rem = host.rem();
@@ -2025,13 +2422,16 @@
     function tell() {
       const l = lines()[at];
       const open = asking();
-      const slips = problems.flatMap((q) => q.lines).flatMap((x) => x.misses.map((m) => `${label(x)}: ${m.was} "${m.text}"`));
+      // A state holds 200 letters: with many mistakes, the last one on each line.
+      const say = (list) => list.map(([x, m]) => `${label(x)}: ${m.was} "${m.text.length > 48 ? `${m.text.slice(0, 47)}…` : m.text}"`).join("; ");
+      const all = asked.flatMap((x) => x.misses.map((m) => [x, m]));
+      const slips = say(all).length <= 200 ? say(all) : say(all.filter(([x, m]) => m === x.misses.at(-1)));
       host.state({
-        problem: p + 1, problems: problems.length, line: at + 1, lines: lines().length,
+        problem: p + 1, line: at + 1,
         asking: !open ? "" : l.ask === "fill" ? `fill in ${l.line}` : l.ask === "do" ? "pick what to do next" : `pick the line after "${l.do}"`,
-        tried: l.misses.at(-1)?.text ?? "nothing",
-        asked: asked.length, answered: asked.filter((x) => x.state === "right").length, right: asked.filter((x) => x.state === "right" && !x.misses.length).length,
-        hints, shown: asked.filter((x) => x.state === "shown").length, mistakes: slips.join("; ") || "none", done: finished,
+        tried: l.misses.at(-1)?.text ?? "nothing", mistakes: slips || "none", done: finished,
+        asked: asked.length, right: asked.filter((x) => x.state === "right" && !x.misses.length).length, answered: asked.filter((x) => x.state === "right").length,
+        shown: asked.filter((x) => x.state === "shown").length, hints, lines: lines().length, problems: problems.length,
       });
     }
 
@@ -2068,9 +2468,14 @@
     }
     host.onSize(relayout);
     body.addEventListener("scroll", () => {
-      body.classList.toggle("scrolled", body.scrollTop > 2);
+      edges();
       report();
     }, { passive: true });
+    /** Whether there is more above or below what the box shows: there it fades out instead of being cut in two. */
+    function edges() {
+      body.classList.toggle("scrolled", body.scrollTop > 2);
+      body.classList.toggle("more", body.scrollHeight - body.clientHeight - body.scrollTop > 0.9 * host.rem());
+    }
 
     turnTo(0, false);
     // The way on, the hint and the problem's text always show whole; the working scrolls when it is longer than the box.
