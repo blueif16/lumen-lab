@@ -25,6 +25,7 @@ export function CourseName({ id, title, lang, mine, onNamed }: { id: string; tit
     const name = typed?.replace(/\s+/g, " ").trim();
     if (typed === null) return;
     setTyped(null);
+    setWhy(null);
     if (!name || name === title) return;
     onNamed(name);
     try {

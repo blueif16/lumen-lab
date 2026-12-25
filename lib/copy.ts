@@ -366,6 +366,8 @@ export const copy = {
     study: (n: number) => `Study unit ${n}`,
     /** A unit they have finished. */
     studyAgain: (n: number) => `Look at unit ${n} again`,
+    /** The same for imported slides, when they have finished every one. */
+    lookAgain: "Look at the slides again",
     make: (n: number) => `Make unit ${n}`,
     makingNow: "Starting",
     opens: (when: string) => `Opens ${when}`,

@@ -93,6 +93,9 @@ export function stepLine(next: Step, now: number): string {
   }
 }
 
+/** Unit `n` isn't there and isn't being made, as far as the map says. */
+export const isToMake = (map: CourseMap | null, n: number) => !["making", "ready"].includes(map?.units.find((u) => u.n === n)?.status ?? "");
+
 /** The one button at the top of the course's page. `unit` null: the lesson opens where they stopped, and he asks what is due. */
 export type Main = { does: "study"; unit: number | null; label: string } | { does: "make"; unit: number; label: string };
 

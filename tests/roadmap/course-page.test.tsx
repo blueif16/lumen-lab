@@ -90,6 +90,11 @@ describe("the first look at a course", () => {
     expect(words(page({ initial: slides("a", "b"), progress }))).toContain("You've finished 1 of 2 slides, and 2 questions from last time are waiting.");
   });
 
+  it("offers to look again at slides they have finished, and to go on while a question waits or a slide is left", () => {
+    const button = (progress: Partial<typeof NONE>) => big(page({ initial: slides("a", "b"), progress: { ...NONE, at: { slideId: "b", sessionId: "s" }, lastAt: 1, ...progress } }));
+    expect([button({ done: ["a", "b"] }), button({ done: ["a", "b"], due: 1 }), button({ done: ["a"] })]).toEqual([[copy.course.lookAgain], [copy.course.keepStudying], [copy.course.keepStudying]]);
+  });
+
   it("says what the course is about when that is known, and which language its words are in", () => {
     expect(words(head(page({ initial: slides("a"), about: "What a VLA is." })))).toContain("What a VLA is.");
     expect(page({ plan: planned({ language: "de" }) })).toMatch(/<h3 lang="de"/);
@@ -117,12 +122,16 @@ describe("a slide's picture", () => {
   });
 });
 
-describe("a long word in a heading", () => {
+describe("a heading that is long", () => {
   it("is counted, so that the type gets smaller for it, and text without spaces is no long word", () => {
     const longest = (t: string) => [(fitted(t).style as Record<string, number>)["--longest"], fitted(t)["data-long"] ?? false];
     expect(longest("Die Donaudampfschifffahrtsgesellschaft und ihre Geschichte")).toEqual([34, true]);
     expect(longest("How rain forms")).toEqual([5, false]);
     expect(longest("为什么海水每天涨落两次而不是一次呢请你想一想")).toEqual([1, false]);
+  });
+  it("is counted as a whole too, so that a long name leaves the button in the window, and a Chinese letter is as wide as two", () => {
+    const letters = (t: string) => (fitted(t).style as Record<string, number>)["--letters"];
+    expect([letters("How rain forms"), letters("茶叶之路"), letters("")]).toEqual([14, 8, 1]);
   });
 });
 

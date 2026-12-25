@@ -1,6 +1,6 @@
 // The one button at the top of a course's page: what it does in every state a course of units can be in.
 import { describe, expect, it } from "vitest";
-import { mainOf, stepIn, unitState } from "../../components/course/next";
+import { isToMake, mainOf, stepIn, unitState } from "../../components/course/next";
 import { copy } from "../../lib/copy";
 import { NONE } from "../../lib/progress";
 import type { CourseMap, Unit } from "../../lib/roadmap/types";
@@ -24,6 +24,13 @@ describe("the one thing to do next", () => {
     ["the same when everything is finished", main([one, unit(2, "ready", ["c"])], { done: ["a", "b", "c"] }), { does: "study", unit: 2, label: words.studyAgain(2) }],
     ["nothing while the first one is being made", main([unit(1, "making"), unit(2, "planned")]), null],
   ])("%s", (_, is, should) => expect(is).toEqual(should));
+});
+
+describe("a no to making a unit", () => {
+  it("says nothing any more once another tab got it made, and still does when that isn't known", () => {
+    const at = (status: Unit["status"]) => isToMake({ units: [one, unit(2, status)] } as CourseMap, 2);
+    expect([at("making"), at("ready"), at("failed"), at("planned"), isToMake(null, 2)]).toEqual([false, false, true, true, true]);
+  });
 });
 
 describe("a unit", () => {

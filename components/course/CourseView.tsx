@@ -21,7 +21,7 @@ import type { CourseMap, Unit } from "@/lib/roadmap/types";
 import type { ApiError, CourseDetail, SessionView } from "@/lib/types";
 import { whenText } from "@/lib/when";
 import { CourseName } from "./CourseName";
-import { LINE, mainOf, slidesOf, stepIn, stepLine, unitState, withDue, type UnitState } from "./next";
+import { LINE, isToMake, mainOf, slidesOf, stepIn, stepLine, unitState, withDue, type UnitState } from "./next";
 import { skippedKey } from "./picked";
 import { readPlan } from "./plan";
 import { api, fitted, Refused, whyNot } from "./ui";
@@ -61,10 +61,12 @@ export function CourseView({ me, initial, progress, subject, about = null, catal
   const url = `/api/courses/${course.id}`;
 
   const readable = slides.filter((s) => s.status === "ready").length;
+  /** Imported slides: they have finished every one that could be read. */
+  const isThrough = readable > 0 && progress.done.length >= readable;
   const working = slides.length > 0 && !ready && !(slides.every(settled) && !readable);
   const mapBusy = !!map && (map.status === "planning" || map.units.some((u) => u.status === "making"));
   const refresh = useCallback(() => api<CourseDetail>(url).then(setDetail, () => {}), [url]);
-  const loadMap = useCallback(() => readPlan(course.id).then((now) => { setPlan(now); setLost(false); }, () => setLost(true)), [course.id]);
+  const loadMap = useCallback(() => readPlan(course.id).then((now) => { setPlan(now); setLost(false); return now.map; }, () => { setLost(true); return null; }), [course.id]);
 
   // Imported slides have no plan, and never get one.
   const isPlanned = map !== null;
@@ -112,9 +114,9 @@ export function CourseView({ me, initial, progress, subject, about = null, catal
   const make = async (by: Press["by"], unit: number) => {
     setPress({ by, busy: true, error: null });
     const error = await site.makeUnit(course.id, unit).then((r) => (r.ok ? null : r.error ?? own.unmadeStill), (e: unknown) => whyNot(e, own.unmadeStill));
-    // Also after a no: another tab may have been first.
-    await loadMap();
-    setPress(error ? { by, busy: false, error } : null);
+    // Also after a no: another tab may have been first, and then there is nothing left to say.
+    const now = await loadMap();
+    setPress(error && isToMake(now, unit) ? { by, busy: false, error } : null);
     void refresh();
   };
 
@@ -159,7 +161,7 @@ export function CourseView({ me, initial, progress, subject, about = null, catal
           {!isMap && (readable > 0 || working) && (
             <div className="c-start">
               <button type="button" disabled={!ready || press?.busy} onClick={() => study("main")} className="c-go c-go-big">
-                {press?.busy ? words.starting : lastSession ? words.keepStudying : words.start}
+                {press?.busy ? words.starting : !lastSession ? words.start : isThrough && !due ? words.lookAgain : words.keepStudying}
               </button>
               {lastSession && ready && <button type="button" disabled={press?.busy} onClick={() => study("fresh")} className="c-quiet">{words.startNew}</button>}
               {!ready && <p className="c-note">{words.notReady}</p>}
@@ -186,7 +188,7 @@ export function CourseView({ me, initial, progress, subject, about = null, catal
 }
 
 /** The way out of a course that couldn't be planned: the same course, from what they gave us. Their words can be put differently when that's what stood in the way. */
-function PlanAgain({ courseId, why, onStarted }: { courseId: string; why: Failure; onStarted: () => Promise<void> }) {
+function PlanAgain({ courseId, why, onStarted }: { courseId: string; why: Failure; onStarted: () => Promise<unknown> }) {
   const [topic, setTopic] = useState(why.topic ?? "");
   const [state, setState] = useState<{ busy: boolean; error?: string }>({ busy: false });
   const asks = why.fault === "topic" && why.topic !== null;
