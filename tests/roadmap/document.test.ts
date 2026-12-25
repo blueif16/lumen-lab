@@ -38,7 +38,10 @@ vi.mock("../../lib/roadmap/slides", async (real) => ({
   },
 }));
 
-const { db, maps, courses } = await import("../../lib/db");
+const { db, maps, courses, passages } = await import("../../lib/db");
+const { storage } = await import("../../lib/storage");
+const { eraseCourse } = await import("../../lib/account/erase");
+const { WORDS } = await import("../../app/privacy/words");
 const { copy } = await import("../../lib/copy");
 const { findAsset } = await import("../../lib/ingest/files");
 const { readPdf } = await import("../../lib/ingest/pdf");
@@ -234,6 +237,7 @@ describe("a course from a PDF", () => {
     expect(a.document.pictures.map((p) => p.url)).toEqual([expect.stringMatching(new RegExp(`^/api/assets/${courseId}/[0-9a-f]{24}\\.webp$`)), expect.anything()]);
     for (const p of a.document.pictures) expect(await findAsset(courseId, p.url.split("/").pop()!)).not.toBeNull();
     expect((await courseRow(courseId)).title).toBe("How the tides work");
+    expect([a.document.look ?? [], a.document.file]).toEqual([[], undefined]); // every page was read, so the PDF itself isn't kept
     await finished(courseId);
     expect(await readMap(courseId)).toMatchObject({ status: "ready", topic: "week-4 tides.pdf", from: "pdf", reading: { words: "We read all 2 pages." }, units: [{ status: "ready" }, { status: "planned" }] });
     expect(calls.find((c) => c.nodeKey === "brief")!.user).toContain("The student brought a PDF of 2 pages");
@@ -248,6 +252,14 @@ describe("a course from a PDF", () => {
     expect((await readMap(courseId))!.reading).toBeUndefined();
     await finished(courseId);
     expect((await readMap(courseId))!.reading).toEqual({ pages: 2, words: "We read all 2 pages.", notes: [{ kind: "read", pages: [1, 2], words: "Pages 1–2 are pictures. We read what is on them." }] });
+    // The page on what we keep says that such a PDF is kept with the course, and goes when the course is deleted.
+    const { file } = documentOf((await mapRow(courseId)).material)!.document;
+    expect(await storage().get(file!)).not.toBeNull();
+    expect(WORDS.kept.items.map(([, says]) => says).join(" ")).toContain("we keep the PDF itself with the course too, and it's deleted when you delete the course");
+    await db.update(courses).set({ busyAt: null }).where(eq(courses.id, courseId));
+    expect(await eraseCourse(courseId, (await courseRow(courseId)).ownerId)).toBe("gone");
+    expect(await storage().get(file!)).toBeNull();
+    expect(await db.select().from(passages).where(eq(passages.courseId, courseId))).toEqual([]);
   }, 60_000);
 
   it("after a restart, reads its brief from the material again, not from Wikipedia", async () => {

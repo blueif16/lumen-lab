@@ -12,7 +12,8 @@ export const WORDS = {
   kept: {
     title: "What is written down",
     items: [
-      ["Your courses.", "The files you upload, the slides we read from them, and the courses we make for you."],
+      ["Your courses.", "The slides you upload, what we read from them, and the courses we make for you."],
+      ["What you give us to make a course from.", "From a document, a link or a text you paste, we keep the text and the pictures we find in it. Some pages of a PDF need another look, because they are scanned or have formulas or drawings on them. When a PDF has such pages, we keep the PDF itself with the course too, and it's deleted when you delete the course."],
       ["What happens in a lesson.", "The questions you ask and what he answers, how far you are, what you pick when he asks you something, and your boards with everything on them. When you mark a place on a slide, a picture of that slide with your mark is kept with your question."],
       ["What he remembers about you.", "What you wrote about how you'd like to be taught, the lines he added to it, and which questions he has asked you and how they went."],
       ["What you save.", "The things you saved from a board, and the files you added for 3D scenes."],
@@ -27,12 +28,12 @@ export const WORDS = {
     title: "Who else sees some of it",
     lede: "He needs the services of other companies to do his work. Those that help him teach get what their part needs, and we never send them your name or your email address. If you write your name in a question yourself, it's in that question. What each company does with what it gets, and for how long, is in its own privacy policy.",
     items: [
-      { who: "Fireworks", link: "https://fireworks.ai/privacy-policy", what: "runs the language model, which is what he thinks with. It gets your questions, your slides, the picture of a slide you marked, and what he remembers about you." },
+      { who: "Fireworks", link: "https://fireworks.ai/privacy-policy", what: "runs the language model, which is what he thinks with. It gets your questions, your slides, the picture of a slide you marked, the text of a document you made a course from, pictures of those pages of it that need another look, and what he remembers about you." },
       { who: "Deepgram", link: "https://deepgram.com/privacy", what: "turns what you say into text and what he says into sound. It gets the sound from your microphone, only while you have it switched on, and the sentences he says to you." },
       { who: "Exa", link: "https://exa.ai/privacy-policy", what: "searches the web when he looks something up for you. It gets the words he searches for." },
       { who: "Our picture service", link: null, what: "draws a picture when he wants one for your board. It gets his description of the picture." },
       { who: "Wikipedia", link: "https://foundation.wikimedia.org/wiki/Policy:Privacy_policy", what: "is where the facts come from when you ask for a course. It gets the names of the articles we look for." },
-      { who: "Other websites", link: null, what: "show you a picture when he puts one from the web on your board. Your browser loads it from that website, which can see your internet address, as with any page you visit." },
+      { who: "Other websites", link: null, what: "show you a picture when he puts one from the web on your board. Your browser loads it from that website, which can see your internet address, as with any page you visit. When you give us a link to make a course from, our server opens it, so that website sees our address and not yours." },
       { who: "Supabase and Vercel", link: "https://supabase.com/privacy", second: "https://vercel.com/legal/privacy-policy", what: "run our database, our files and this website. Everything on this page is stored with them." },
       { who: "Google", link: "https://policies.google.com/privacy", what: "knows that you use us if you sign in with it." },
     ],
