@@ -3,8 +3,8 @@
 //   pnpm tsx tests/lab3d/look.ts <lab[@WxH],…> <folder> '[["tap",0.5,0.4],["wait",900],["shot","tapped"],["click",".tool.cut"]]'
 // A lab is a fixture's name, or model:eye for one of our models with nothing said about it.
 // Steps: ["tap", x, y] and ["hover", x, y] at shares of the stage; ["drag", x, y, x2, y2]; ["click", selector]; ["press", key];
-// ["slide", selector, value]; ["wheel", dy]; ["wait", ms]; ["shot", name]; ["eval", js] prints what it gives; ["part", name] taps
-// where he would point at a part, ["touch", x, y] taps with a finger; ["set", name, value] and ["call", name] are what he does
+// ["slide", selector, value]; ["wheel", dy]; ["wait", ms]; ["shot", name]; ["eval", js] prints what it gives; ["part", name, x, y] taps
+// where he would point at a part, at those shares of it (the middle if left out), ["touch", x, y] taps with a finger; ["set", name, value] and ["call", name] are what he does
 // with it; ["said"] prints the values he reads. BASE is the server.
 // STAGE=<folder> looks at the stage3d.js and stage3d.css of that folder instead of the server's, to try a change without the
 // others who use the server seeing it half done.
@@ -61,7 +61,7 @@ try {
       else if (what === "part") {
         const f = (await box.locator("iframe").first().boundingBox())!;
         const r = await page.evaluate((id) => (window as unknown as { __said: { parts?: Record<string, { x: number; y: number; w: number; h: number }> } }).__said.parts?.[id], String(a[0]));
-        if (r) await page.mouse.click(f.x + r.x + r.w / 2, f.y + r.y + r.h / 2);
+        if (r) await page.mouse.click(f.x + r.x + r.w * (n[1] ?? 0.5), f.y + r.y + r.h * (n[2] ?? 0.5));
         else console.log(`no part ${a[0]} on the stage`);
       } else if (what === "set") await tell({ type: "set", values: { [String(a[0])]: a[1] } });
       else if (what === "call") await tell({ type: "call", action: String(a[0]) });
