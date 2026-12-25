@@ -1,0 +1,1862 @@
+{
+ "about": "The 34 lessons the audit of Dec 24, 2026 read and scored by hand (1 to 5), as the real model wrote them between Dec 17 and 22, with the slides they are on. By hand: 76 of 134 steps between opening and ending only restate the slide; of 34 questions 16 ask for what he had just said and 7 more for what the slide prints. The terms and their meanings were written for this file. scripts/lessons.ts measures them with the same ruler as new lessons.",
+ "slides": {
+  "The heart and circulation": {
+   "text": "[Image: An engraving of the human heart seen from the front, with the great vessels at its top]\nBiology · Year 10\nThe heart and circulation\nYour heart is two pumps side by side. Together they send your blood all the way round your body about once a minute.\nRed: blood rich in oxygen\nBlue: blood poor in oxygen",
+   "terms": []
+  },
+  "Four chambers": {
+   "text": "Plate II\nThe heart and circulation\nFour chambers\n[Image: Front view of the heart: four chambers, the great vessels and arrows showing which way the blood flows]\n[Image: Heart muscle (the wall of the heart)]\n[Image: Aorta]\n[Image: Pulmonary artery]\n[Image: Superior vena cava]\n[Image: Inferior vena cava]\n[Image: Pulmonary veins]\n[Image: Right atrium]\n[Image: Left atrium]\n[Image: Right ventricle]\n[Image: Left ventricle]\n[Image: Tricuspid valve]\n[Image: Mitral valve]\n[Image: Pulmonary valve]\n[Image: Aortic valve]\n[Image: Arrow: blood from the head and arms comes down the superior vena cava]\n[Image: Arrow: blood from the lower body comes up the inferior vena cava]\n[Image: Arrow: blood flows from the right atrium down into the right ventricle]\n[Image: Arrow: the right ventricle pumps blood up into the pulmonary artery]\n[Image: Arrow: blood goes out to the right lung]\n[Image: Arrow: blood goes out to the left lung]\n[Image: Arrow: blood from the lungs comes into the left atrium through the pulmonary veins]\n[Image: Arrow: blood flows from the left atrium down into the left ventricle]\n[Image: Arrow: the left ventricle pumps blood up into the aorta]\n[Image: Arrow: the aorta carries blood on to the body]\nRight\natrium\nLeft\natrium\nRight\nventricle\nLeft\nventricle\nSuperior\nvena cava\nInferior\nvena cava\nAorta\nPulmonary artery\nPulmonary veins\n← Patient's right\nPatient's left →\nThe two top chambers, the atria, take in blood coming back to the heart.\nThe two bottom chambers, the ventricles, squeeze to pump it out.\nThe right side sends blood to the lungs. The left side sends it round the whole body, so the left ventricle has the thickest wall, about 1 cm. The right ventricle's wall is about 3 mm.\nLeft and right are the patient's left and right.\nRed: blood rich in oxygen\nBlue: blood poor in oxygen",
+   "terms": [
+    {
+     "term": "ventricle",
+     "means": "a bottom chamber that squeezes and pumps the blood out"
+    },
+    {
+     "term": "atrium",
+     "means": "a top chamber that takes in blood coming back"
+    },
+    {
+     "term": "atria",
+     "means": "the top chambers that take in blood coming back"
+    }
+   ]
+  },
+  "Two loops": {
+   "text": "Plate III\nThe heart and circulation\nTwo loops\n[Image: The two loops: the lung loop from the right ventricle to the lungs and back to the left atrium, and the body loop from the left ventricle to the body and back to the right atrium]\n[Image: Vena cava: the vein that brings blood back from the body]\n[Image: Aorta: the artery that takes blood out to the body]\n[Image: Pulmonary artery: takes blood from the right ventricle to the lungs]\n[Image: Pulmonary veins: bring blood from the lungs to the left atrium]\n[Image: Lungs, where the blood picks up oxygen]\n[Image: The body: muscles, brain, gut, skin and the rest]\n[Image: Right atrium]\n[Image: Right ventricle]\n[Image: Left atrium]\n[Image: Left ventricle]\n[Image: Arrow: right atrium to right ventricle]\n[Image: Arrow: left atrium to left ventricle]\nLungs\nThe body\nRight\natrium\nRight\nventricle\nLeft\natrium\nLeft\nventricle\nPulmonary\nartery\nPulmonary\nveins\nAorta\nVena\ncava\nLung loop\nBody loop\n1\n2\n3\n4\n5\n6\n7\nBlood goes through the heart twice on every trip round the body.\nThe lung loop (pulmonary circulation) runs from the right ventricle to the lungs and back to the left atrium.\nThe body loop (systemic circulation) runs from the left ventricle out to the body and back to the right atrium.\nOne drop's trip\n1. Vena cava, the vein from the body\n2. Right atrium\n3. Right ventricle\n4. Lungs, where it picks up oxygen\n5. Left atrium\n6. Left ventricle\n7. Aorta, out to the body\nThe pulmonary veins carry oxygen-rich blood. They are the only veins in an adult that do.",
+   "terms": [
+    {
+     "term": "artery",
+     "means": "a vessel that carries blood away from the heart"
+    },
+    {
+     "term": "vein",
+     "means": "a vessel that brings blood back to the heart"
+    }
+   ]
+  },
+  "Valves and heart sounds": {
+   "text": "Plate IV\nThe heart and circulation\nValves and heart sounds\n[Image: Front view of the heart: four chambers, the great vessels and arrows showing which way the blood flows]\n[Image: Heart muscle (the wall of the heart)]\n[Image: Aorta]\n[Image: Pulmonary artery]\n[Image: Superior vena cava]\n[Image: Inferior vena cava]\n[Image: Pulmonary veins]\n[Image: Right atrium]\n[Image: Left atrium]\n[Image: Right ventricle]\n[Image: Left ventricle]\n[Image: Tricuspid valve]\n[Image: Mitral valve]\n[Image: Pulmonary valve]\n[Image: Aortic valve]\n[Image: Arrow: blood from the head and arms comes down the superior vena cava]\n[Image: Arrow: blood from the lower body comes up the inferior vena cava]\n[Image: Arrow: blood flows from the right atrium down into the right ventricle]\n[Image: Arrow: the right ventricle pumps blood up into the pulmonary artery]\n[Image: Arrow: blood goes out to the right lung]\n[Image: Arrow: blood goes out to the left lung]\n[Image: Arrow: blood from the lungs comes into the left atrium through the pulmonary veins]\n[Image: Arrow: blood flows from the left atrium down into the left ventricle]\n[Image: Arrow: the left ventricle pumps blood up into the aorta]\n[Image: Arrow: the aorta carries blood on to the body]\nTricuspid valve\nMitral valve\nPulmonary valve\nAortic valve\nValves are flaps that let blood through one way only. If blood starts to flow backwards, it pushes them shut.\n[Image: A heart-sound trace for two beats: lub, dub, pause, lub, dub]\n[Image: Lub: the tricuspid and mitral valves closing]\n[Image: Dub: the pulmonary and aortic valves closing]\n[Image: Lub, the next beat]\n[Image: Dub, the next beat]\nlub\ndub\nlub\ndub\nLub\nThe tricuspid and mitral valves close as the ventricles start to squeeze. They sit between the atria and the ventricles, so they are called the atrioventricular (AV) valves.\nDub\nThe pulmonary and aortic valves close as the ventricles stop squeezing and relax. They sit where blood leaves the heart, and they are called the semilunar valves.",
+   "terms": [
+    {
+     "term": "atrioventricular",
+     "means": "sitting between an atrium and a ventricle"
+    },
+    {
+     "term": "semilunar",
+     "means": "the valves at the exits, where blood leaves the heart"
+    }
+   ]
+  },
+  "Heart rate and exercise": {
+   "text": "Plate V\nThe heart and circulation\nHeart rate and exercise\n[Image: An engraving of a young person running, seen from the side]\nWhen you run, your muscles use oxygen much faster, so they need far more blood every minute. Your heart sends more in two ways: it beats faster, and each beat pushes out more blood.\n[Image: Bar chart: heart rate and stroke volume at rest and when running hard]\n[Image: Heart rate at rest: about 70 beats a minute]\n[Image: Heart rate when running hard: about 200 beats a minute]\n[Image: Stroke volume at rest: about 70 mL a beat]\n[Image: Stroke volume when running hard: about 100 mL a beat]\nHeart rate\nbeats a minute\nStroke volume\nmL of blood a beat\nAt rest: about 70\nRunning hard: about 200\nAt rest: about 70\nRunning hard: about 100\nTypical numbers for a healthy young adult. Yours will be different. Find your pulse on your wrist, count it for a minute, then run on the spot for a minute and count again.",
+   "terms": [
+    {
+     "term": "stroke volume",
+     "means": "the blood pushed out by one beat"
+    }
+   ]
+  },
+  "Cardiac output": {
+   "text": "Plate VI\nThe heart and circulation\nCardiac output\nCardiac output\nblood pumped each minute\n=\nHeart rate\nbeats a minute\n×\nStroke volume\nblood pushed out by each beat\nAt rest\n70 beats a minute × 70 mL = 4,900 mL, about 5 litres a minute\nRunning hard\nabout 200 beats a minute × about 100 mL = about 20 litres a minute\n[Image: Five one-litre flasks: about five litres, the blood in an adult]\n[Image: About 5 litres of blood: what an adult has]\n1 L\n1 L\n1 L\n1 L\n1 L\nAn adult has about 5 litres of blood. So at rest, about all of your blood goes through your heart every minute.",
+   "terms": [
+    {
+     "term": "cardiac output",
+     "means": "the blood pumped in one minute"
+    },
+    {
+     "term": "stroke volume",
+     "means": "the blood pushed out by one beat"
+    }
+   ]
+  },
+  "How we know blood goes round": {
+   "text": "Plate VII\nThe heart and circulation\nHow we know blood goes round\n[Image: Two engraved figures from William Harvey's book: a forearm with a band tied above the elbow, its veins standing out, and two fingers pressing on a vein]\nTwo of Harvey's figures of the arm experiment, from De motu cordis (1628)\nIn 1628 the English doctor William Harvey published a book on the heart, De motu cordis. Most doctors then believed the body made new blood from food and used it up.\nHis sum\nHarvey made his guesses small on purpose. He supposed each beat pushes out only a little blood. But the heart beats more than a thousand times in half an hour, and even a little each time adds up to more blood than the whole body holds. Food can't make that much, so the same blood must go round and round.\nHis arm experiment\nTie a band round the upper arm and the veins stand out. Press a finger on a vein and push the blood towards the elbow with another finger. The stretch you emptied stays empty, because a valve stops blood flowing back down. Lift the first finger and it fills from the hand side. So blood in the veins flows only towards the heart.",
+   "terms": []
+  },
+  "A VLA is a vision-language model that also writes motor commands": {
+   "text": "01\nVLAs in one sitting · Nov 2026\n[Button: replay]\nA VLA is a vision-language model that also writes motor commands\n[Image: Camera images, joint state and an instruction are tokenized into one sequence for the VLA, which decodes a chunk of future joint targets.]\ncamera images\njoint state q\n“put the dishes in the sink”\ntokenize\nVLA\nVLM backbone + action head\none token sequence\ndecode\nt\nt + H\nnext H joint targets (illustrative)\nImages, joint state and an instruction in; a chunk of future joint targets out — from a backbone pretrained on the web.\nVLAs in one sitting · 1 / 7\nsource: π0.5 paper",
+   "terms": [
+    {
+     "term": "backbone",
+     "means": "the large main network that reads the input, trained first on something else"
+    },
+    {
+     "term": "joint state",
+     "means": "the angle each joint of the robot is at now"
+    },
+    {
+     "term": "action head",
+     "means": "the part added at the end that turns what was read into movements"
+    },
+    {
+     "term": "token",
+     "means": "a small piece from a fixed list that the model reads and writes"
+    },
+    {
+     "term": "joint targets",
+     "means": "the angles the joints should move to"
+    }
+   ]
+  },
+  "Robot control became next-token prediction once actions had a tokenizer": {
+   "text": "02\nfrom LLM to VLA\n[Button: replay]\nRobot control became next-token prediction once actions had a tokenizer\n[Image: One joint trajectory written three ways: 50 bin tokens, 6 non-zero DCT coefficients, or 50 continuous values refined by a flow.]\none joint · 50 steps\n(1 of 18 dims · illustrative)\nquantize\nbins\nRT-2 style · 2023\n50\ntokens\npoor on high-frequency data\nDCT + round\nFAST\nπ0-FAST · 2025\n6\nnon-zero\ntrains up to 5× faster\nvelocity field\nflow\nπ0 · 2024\n50\nreal numbers\nno token-by-token decoding\n6 25 −12 −1 −2 0 −1 0 0 0 ••• 0\nnoise → chunk in 10 steps\nSame transformer, same next-token objective. What’s new is how actions are written: bins (RT-2), compressed tokens (FAST), or continuous flows (π0).\nVLAs in one sitting · 2 / 7\nsources: RT-2 · FAST · π0",
+   "terms": [
+    {
+     "term": "DCT",
+     "means": "writes a curve as a sum of slow and fast waves, so a smooth curve needs only a few numbers"
+    },
+    {
+     "term": "bin",
+     "means": "one of a fixed number of small ranges a value is rounded into"
+    },
+    {
+     "term": "flow",
+     "means": "starts from random noise and moves it step by step to the answer"
+    },
+    {
+     "term": "coefficients",
+     "means": "how much of each wave is in the curve"
+    },
+    {
+     "term": "high-frequency",
+     "means": "changing quickly from one moment to the next"
+    }
+   ]
+  },
+  "Three shifts in four years: actions as text, actions as flows, policies that learn on the job": {
+   "text": "03\nfour years of VLAs\nThree shifts in four years: actions as text, actions as flows, policies that learn on the job\n[Image: Timeline of VLA milestones from RT-2 in July 2023 to Gemini Robotics 2 in July 2026.]\n2023\nactions as text\n2024\nactions as flows\n2025–26\npolicies that improve\nJul 2023\nRT-2\nactions as text tokens\nOct 2023\nOpen X-Embodiment\n22 robots, one dataset\nMay 2024\nOcto\nopen diffusion policy\nOct 2024\nπ 0\nflow-matching expert\nApr 2025\nπ 0.5\nco-training, new homes\nNov 2025\nπ * 0.6\nRL from deployment\nFeb 2026\nDreamZero\nworld action model\nApr 2026\nπ 0.7\nsteerable context\nJul 2026\nGemini Robotics 2\nwhole-body VLA\nnow · Nov 2026\n2023: web knowledge transfers to robots. 2024: actions turn continuous, data cross-embodied. 2025–26: co-training, RL from deployment, steerable prompts.\nVLAs in one sitting · 3 / 7\nsources: RT-2 · Open X-Embodiment · Octo · π0 · π0.5 paper · π*0.6 · DreamZero · π0.7 · Gemini Robotics 2",
+   "terms": [
+    {
+     "term": "flow matching",
+     "means": "starts from random noise and moves it step by step to the answer"
+    },
+    {
+     "term": "flow-matching",
+     "means": "starts from random noise and moves it step by step to the answer"
+    },
+    {
+     "term": "RL",
+     "means": "learning by trying and being rewarded for what works"
+    },
+    {
+     "term": "co-training",
+     "means": "training on several kinds of data at once"
+    }
+   ]
+  },
+  "π0.5 thinks in words, then moves in flows — inside one 3.3B-parameter model": {
+   "text": "04\nπ0.5 · forward pass\n[Button: ◀]\n[Button: 1 read]\n[Button: 2 think]\n[Button: 3 act]\n[Button: 4 execute]\n[Button: ▶]\n[Button: replay]\n[Button: the math]\nπ0.5 thinks in words, then moves in flows — inside one 3.3B-parameter model\n[Image: π0.5 forward pass: images and prompt enter Gemma 2B, which writes a subtask; a 300M action expert turns noise into an action chunk in 10 flow steps; PD controllers execute it at 50 Hz.]\nfront\nback\nwrist L\nwrist R\n“clean the bedroom”\nstate → text tokens\nSigLIP · 256 tok/img\ntokenize\n1\nGemma 2B\n+ SigLIP 400M\nprefix: images · prompt · state\n2\npick\nup\nthe\npillow\nsubtask\nKV\n3\naction expert\n300M\nstep 10 / 10\n4\naction chunk · H steps\nillustrative\nPD control · 50 Hz\nnext observation\nGemma 2B reads images and prompt and writes the next subtask; a 300M action expert turns noise into an action chunk in 10 flow steps.\nVLAs in one sitting · 4 / 7\nsources: π0.5 paper · π0.5 component sizes",
+   "terms": [
+    {
+     "term": "KV",
+     "means": "the notes the model keeps of everything it has read"
+    },
+    {
+     "term": "PD controllers",
+     "means": "a simple motor loop that pushes each joint towards its target angle"
+    },
+    {
+     "term": "flow steps",
+     "means": "rounds in which random noise is moved closer to a movement"
+    },
+    {
+     "term": "SigLIP",
+     "means": "the part that turns a picture into tokens"
+    }
+   ]
+  },
+  "A rainbow is light bouncing inside raindrops": {
+   "text": "A rainbow is light bouncing inside raindrops\nSunlight bends, bounces and bends again inside water droplets, and the result is a coloured arc.\nSunlight\nRaindrop\nwater in the air\nRainbow\ncoloured arc\n- enters the drop\n- light comes back out\nInside the drop, the light bends, bounces off the back, and bends again.\n- Three steps in a drop\nLight is refracted, reflected inside, then refracted again as it leaves.\n- Water, not only rain\nMist, spray and airborne dew make rainbows too.\n- An optical phenomenon\nThe arc is light itself, shaped by water in the air.\nSource: Wikipedia, “Rainbow”",
+   "terms": [
+    {
+     "term": "refracted",
+     "means": "bent when light passes into or out of water"
+    }
+   ]
+  },
+  "Where to stand to see one": {
+   "text": "Where to stand to see one\nA rainbow always appears in the sky opposite the sun, so the sun sits behind you.\nSun\nbehind you\nYour eye\nRaindrops\nin front of you\nRainbow\nopposite the sun\n- light travels to you\n- you look this way\n- the arc appears\nThe arc's centre lies on the line from the sun to your eye.\n- Morning: look west\nThe sun is in the east, so the bow sits in the western sky.\n- Evening: look east\nThe sun is in the west, so the bow sits in the eastern sky.\n- Sun must be low\nSunlight has to shine from behind you at a low angle.\nSource: Wikipedia, “Rainbow”",
+   "terms": []
+  },
+  "A fridge moves heat out of the box": {
+   "text": "A fridge moves heat out of the box\nA fridge doesn't make cold. It takes heat out of the box and lets it go into the kitchen.\n- Heat leaves the box\nThe air inside the box gets cooler because heat is carried away from it.\n- The heat goes to the kitchen\nThe fridge doesn't destroy the heat. It lets the heat go into the room around it.\n- Cold is the result\nOnce heat has left the box, what stays inside is cold enough to keep food fresh.\nA way to picture it\nThink of bailing water out of a boat. The boat doesn't make dryness; it just moves the water out.",
+   "terms": []
+  },
+  "A fridge doesn't make cold, it moves heat": {
+   "text": "A fridge doesn't make cold, it moves heat\nThe box gets cold because heat is taken out of it and released into the kitchen.\n- Heat leaves the box\nHeat is taken out of the air inside, so the air left behind is colder.\n- The heat goes to the room\nThe fridge does not destroy that heat. It lets it go into the kitchen.\n- The back feels warm\nThe grille at the back is where the heat leaves, so it feels warm to your hand.\nFeel it yourself\nPut your hand on the grille at the back of a running fridge. It is warm, because heat from inside the box is passing out there.",
+   "terms": [
+    {
+     "term": "grille",
+     "means": "the metal pipes on the back of the fridge"
+    }
+   ]
+  },
+  "The closed loop of pipes and refrigerant": {
+   "text": "The closed loop of pipes and refrigerant\nA liquid called the refrigerant runs round a sealed loop of pipes, going round and round.\nPipes inside the box\nrefrigerant picks up heat\nGrille at the back\nrefrigerant gives up heat\n- carried round\n- back again\nThe same refrigerant travels the same loop again and again.\n- One sealed loop\nThe pipes join end to end, so the refrigerant never leaves them.\n- Heat in, heat out\nIt picks up heat inside the box and gives that heat up at the back.",
+   "terms": [
+    {
+     "term": "refrigerant",
+     "means": "the liquid that carries the heat round the pipes"
+    }
+   ]
+  },
+  "The refrigerant loop: boiling inside, releasing outside": {
+   "text": "The refrigerant loop: boiling inside, releasing outside\nA liquid called the refrigerant runs round a closed loop of pipes.\nInside the box\nthe refrigerant boils\nCompressor\nsqueezes the gas\nGrille at the back\nthe gas gives up heat\n- gas leaves the box\n- hot gas\n- liquid returns\nThe refrigerant goes round and round the same closed loop of pipes.\n- Boiling takes heat\nInside the box the refrigerant boils at a very low temperature, so it takes heat from the air around the pipes.\n- The box cools down\nBecause heat leaves the air in the box, the food in it gets colder.",
+   "terms": [
+    {
+     "term": "refrigerant",
+     "means": "the liquid that carries the heat round the pipes"
+    },
+    {
+     "term": "compressor",
+     "means": "a pump that squeezes the gas"
+    }
+   ]
+  },
+  "Why the Moon makes two bulges": {
+   "text": "Why the Moon makes two bulges\nThe Moon pulls hardest on the side facing it, so water heaps up there and on the far side too.\n[Image: The two bulges of water, one under the Moon and one on the far side of the Earth.]\nThe two bulges of water, one under the Moon and one on the far side.\n- Near side heaps up\nThe Moon pulls hardest on the water on the side facing it, so that water heaps into a bulge.\n- Far side heaps up\nOn the far side the Earth itself is pulled away from the water, so a second bulge forms there.\nSource: “How the tides work”, p. 1",
+   "terms": [
+    {
+     "term": "bulge",
+     "means": "water heaped up higher than elsewhere"
+    }
+   ]
+  },
+  "Why the sea rises and falls twice a day": {
+   "text": "Why the sea rises and falls twice a day\nThe Moon makes two bulges of water, and Earth's turning carries a coastline through both.\nMoon\nNear bulge\nwater heaps up\nEarth\nturns once a day\nFar bulge\nEarth pulled away\nCoastline\npasses each bulge\n- pulls hardest here\n- pulled away from water\n- one high tide\n- second high tide\nThe Moon pulls hardest on the side facing it, so water heaps up there. On the far side, Earth is pulled away from the water.\n- Two bulges\nOne bulge faces the Moon, and a second forms on the far side.\n- Earth turns\nAs Earth turns, a coastline passes through each bulge once.\n- Two high tides\nPassing both bulges gives two high tides a day.\nSource: “How the tides work”, p. 1",
+   "terms": [
+    {
+     "term": "bulge",
+     "means": "water heaped up higher than elsewhere"
+    }
+   ]
+  },
+  "How a coastline gets two high tides": {
+   "text": "How a coastline gets two high tides\nAs the Earth turns, a coastline passes through both bulges in turn, so it gets two high tides a day.\nMoon\nNear bulge\nwater heaped up\nEarth\nturns once a day\nFar bulge\nwater left behind\nCoastline\npasses each bulge\n- pulls hardest here\n- high tide\n- carries it round\n- high tide again\nThe coastline turns through the near bulge, then the far bulge, and back again.\n- Two bulges, two tides\nEach turn carries the coastline through one bulge, then the other.\n- About twelve hours apart\nOne high tide follows the last by about twelve hours and twenty-five minutes.\nSource: “How the tides work”, p. 1",
+   "terms": [
+    {
+     "term": "bulge",
+     "means": "water heaped up higher than elsewhere"
+    }
+   ]
+  }
+ },
+ "lessons": [
+  {
+   "id": "l_v789uvbggigp",
+   "slide": "The heart and circulation",
+   "n": "Heart 1",
+   "score": 2,
+   "steps": [
+    {
+     "say": "One organ, and it moves every drop of your blood about once a minute."
+    },
+    {
+     "say": "This is the heart from the front. The tubes at the top are the great vessels, the pipes that carry blood in and out."
+    },
+    {
+     "say": "It is really two pumps side by side. Each one pushes blood out, and together they keep the whole circuit moving."
+    },
+    {
+     "say": "Red and blue are labels for the blood itself, not the colour of the vessels. Red means the blood is carrying plenty of oxygen."
+    },
+    {
+     "say": "Blue means the blood has given up its oxygen to the body and is coming back for more."
+    },
+    {
+     "say": "Blood leaving the lungs is full of oxygen. Which colour would you expect it to be labelled?",
+     "act": {
+      "type": "choose",
+      "options": [
+       {
+        "label": "Neither, because the colour is the vessel's",
+        "right": false,
+        "reply": "The colours label the blood, not the vessel. So what matters is how much oxygen the blood carries."
+       },
+       {
+        "label": "Red, because it is rich in oxygen",
+        "right": true,
+        "reply": "Yes. The lungs load the blood with oxygen, so it is labelled red."
+       },
+       {
+        "label": "Blue, because it comes from the lungs",
+        "right": false,
+        "reply": "Blue marks blood that is short of oxygen. Blood leaving the lungs has just picked oxygen up."
+       }
+      ]
+     }
+    },
+    {
+     "say": "Two pumps side by side still have to be built. Which chambers does each one have?"
+    }
+   ]
+  },
+  {
+   "id": "l_b2ppetxn91zr",
+   "slide": "The heart and circulation",
+   "n": "Heart 1",
+   "score": 3,
+   "steps": [
+    {
+     "say": "Your heart is really two pumps, and they work at the same time."
+    },
+    {
+     "say": "This is the heart from the front, with the great vessels at the top. The two pumps sit side by side, one on the patient's right and one on the left."
+    },
+    {
+     "say": "Together they push your blood all the way round your body, and the whole trip takes about a minute. So your blood goes round about sixty times an hour."
+    },
+    {
+     "say": "Red and blue here describe the blood, not the vessels. Red is blood carrying plenty of oxygen, and blue is blood that has given its oxygen to the body."
+    },
+    {
+     "say": "The right pump sends blood to the lungs. Which colour is that blood as it leaves the heart?",
+     "act": {
+      "type": "choose",
+      "options": [
+       {
+        "label": "Red, rich in oxygen",
+        "right": false,
+        "reply": "That is the blood coming back from the lungs. The right pump sends blood that still needs oxygen."
+       },
+       {
+        "label": "Blue, poor in oxygen",
+        "right": true,
+        "reply": "Yes. It has used its oxygen in the body, so it goes to the lungs to pick up more."
+       }
+      ]
+     }
+    },
+    {
+     "say": "After the lungs the blood is red again, and the left pump sends it out to the body. Next we look inside, at the four chambers that do this work."
+    }
+   ]
+  },
+  {
+   "id": "l_6nnmbs4epj8r",
+   "slide": "The heart and circulation",
+   "n": "Heart 1",
+   "score": 3,
+   "steps": [
+    {
+     "say": "Your heart is really two pumps, and they work at the same time."
+    },
+    {
+     "say": "This is the heart from the front, with the great vessels at the top. The two pumps sit side by side inside it."
+    },
+    {
+     "say": "One pump sends blood to the lungs, the other sends it round the whole body. Together they move all your blood round about once a minute."
+    },
+    {
+     "say": "Red and blue here are labels for the blood, not the colour of the vessels. Red means the blood is rich in oxygen."
+    },
+    {
+     "say": "Blue means the blood is poor in oxygen. So the colour tells you what the blood is carrying, not where it is going."
+    },
+    {
+     "say": "If red and blue are about oxygen, what colour is the blood in the vessel carrying it to the lungs?",
+     "act": {
+      "type": "choose",
+      "options": [
+       {
+        "label": "Red, because it is going to the lungs",
+        "right": false,
+        "reply": "It is on its way to pick up oxygen, so it doesn't have much yet. Which colour stands for blood poor in oxygen?"
+       },
+       {
+        "label": "Blue, because it is poor in oxygen",
+        "right": true,
+        "reply": "Yes. Blood heading to the lungs has given up its oxygen to the body, so it is blue."
+       },
+       {
+        "label": "Red, because arteries always carry red blood",
+        "right": false,
+        "reply": "The colour is about oxygen, not about the kind of vessel. This blood is poor in oxygen."
+       }
+      ]
+     }
+    },
+    {
+     "say": "Two pumps side by side is the key idea. Next we look inside at the four chambers that make them up."
+    }
+   ]
+  },
+  {
+   "id": "l_xvvkkt8h4tp9",
+   "slide": "Four chambers",
+   "n": "Heart 2",
+   "score": 2,
+   "steps": [
+    {
+     "say": "The heart's right side is drawn on the left of this picture. Why?"
+    },
+    {
+     "say": "Left and right here mean the patient's own left and right. So the patient's right side faces you on the left of the drawing."
+    },
+    {
+     "say": "The right side sends blood to the lungs, which are close by. The left side sends blood round the whole body, from your head to your toes."
+    },
+    {
+     "say": "That is why the left ventricle has the thickest wall, about 1 cm. It has to push blood much further, so its muscle is stronger."
+    },
+    {
+     "say": "Which chamber do you think has the thickest wall, and why?",
+     "act": {
+      "type": "choose",
+      "options": [
+       {
+        "label": "The right atrium",
+        "right": false,
+        "reply": "The atria only take blood in. The ventricles do the pumping."
+       },
+       {
+        "label": "The right ventricle",
+        "right": false,
+        "reply": "It pumps to the lungs, which are close. The body is much further away."
+       },
+       {
+        "label": "The left ventricle",
+        "right": true,
+        "reply": "Yes. It pumps blood round the whole body, so it needs the strongest wall."
+       }
+      ]
+     }
+    },
+    {
+     "say": "Notice the pulmonary artery carries blue blood, poor in oxygen, to the lungs. So an artery is not always rich in oxygen."
+    },
+    {
+     "say": "Blood leaves the right side for the lungs and the left side for the body. That makes two separate loops, which is the next slide."
+    }
+   ]
+  },
+  {
+   "id": "l_9zdqcdd42gx2",
+   "slide": "Four chambers",
+   "n": "Heart 2",
+   "score": 3,
+   "steps": [
+    {
+     "say": "Why is one side of this heart built so much more strongly than the other?"
+    },
+    {
+     "say": "These directions belong to the patient, not to you. So the right atrium and right ventricle appear on the left of this front view."
+    },
+    {
+     "say": "The atria are receiving chambers. Blood enters them from the veins, then passes down into the ventricles, which squeeze it out into an artery."
+    },
+    {
+     "say": "Follow the right side: its ventricle sends blood through the pulmonary artery to the lungs. That is a relatively short journey."
+    },
+    {
+     "say": "The left ventricle must drive blood round the whole body, so its muscle wall is about 1 cm thick. The right ventricle's wall is only about 3 mm."
+    },
+    {
+     "say": "You find a ventricle with a wall about 1 cm thick. Which job does it do?",
+     "act": {
+      "type": "choose",
+      "options": [
+       {
+        "label": "Pump blood only to the lungs",
+        "right": false,
+        "reply": "That is the right ventricle's job. Its wall is about 3 mm; the whole-body pump has the 1 cm wall."
+       },
+       {
+        "label": "Pump blood round the whole body",
+        "right": true,
+        "reply": "Yes. That is the left ventricle, and the longer journey demands the thicker muscular wall."
+       }
+      ]
+     }
+    },
+    {
+     "say": "Both sides work in the same circulation, so how does one drop pass through the heart twice on a single trip?"
+    }
+   ]
+  },
+  {
+   "id": "l_6csgdz2r1s3n",
+   "slide": "Four chambers",
+   "n": "Heart 2",
+   "score": 2,
+   "steps": [
+    {
+     "say": "The heart looks symmetrical, but its two sides do very different jobs."
+    },
+    {
+     "say": "Left and right here are the patient's own sides, so the patient's right side sits on the left of the picture."
+    },
+    {
+     "say": "The left ventricle has the thickest wall, about 1 cm, while the right ventricle's wall is about 3 mm."
+    },
+    {
+     "say": "The left side pumps blood round the whole body, so it has to push much harder than the right side, which only sends blood to the lungs."
+    },
+    {
+     "say": "Which chamber do you think has to push hardest, and why?",
+     "act": {
+      "type": "choose",
+      "options": [
+       {
+        "label": "The right ventricle, to the lungs",
+        "right": false,
+        "reply": "The lungs are close by, so that trip needs less push. Which side goes all the way round the body?"
+       },
+       {
+        "label": "The right atrium, taking blood in",
+        "right": false,
+        "reply": "The atria only receive blood. It's the ventricles that squeeze it out."
+       },
+       {
+        "label": "The left ventricle, round the body",
+        "right": true,
+        "reply": "Yes. The whole body is a long route, so the left ventricle needs the thickest wall."
+       }
+      ]
+     }
+    },
+    {
+     "say": "The pulmonary artery carries blood poor in oxygen away from the right ventricle to the lungs, so an artery does not always carry oxygen-rich blood."
+    },
+    {
+     "say": "Blood leaves the heart on the right, comes back on the left, and leaves again. That is two loops, which the next slide shows."
+    }
+   ]
+  },
+  {
+   "id": "l_y23u17s7gcjx",
+   "slide": "Two loops",
+   "n": "Heart 3",
+   "score": 3,
+   "steps": [
+    {
+     "say": "One drop of blood passes through your heart twice before it comes back to where it started."
+    },
+    {
+     "say": "The upper loop is the lung loop. It starts at the right ventricle, goes out to the lungs, and comes back to the left atrium."
+    },
+    {
+     "say": "The lower loop is the body loop. It starts at the left ventricle, goes out to the body, and comes back to the right atrium."
+    },
+    {
+     "say": "The two loops join end to end, so the blood leaving the lungs goes straight into the body loop without stopping."
+    },
+    {
+     "say": "This is the vessel that carries blood away from the right ventricle to the lungs. It is an artery, but the blood in it is poor in oxygen."
+    },
+    {
+     "say": "The pulmonary veins bring that blood back to the left atrium. They are veins, yet they carry oxygen-rich blood, the only veins in an adult that do."
+    },
+    {
+     "say": "Artery and vein are named by which way the blood goes, not by how much oxygen it carries. Which vessel carries oxygen-poor blood away from the heart? Tap it.",
+     "check": {
+      "n": 7,
+      "right": "Yes. It leaves the right ventricle for the lungs, and that blood is poor in oxygen.",
+      "wrong": "Look for the vessel that leaves the heart, not one that comes back to it."
+     },
+     "anchors": [
+      {
+       "n": 7,
+       "kind": "figure",
+       "text": "Pulmonary artery: takes blood from the right ventricle to the lungs"
+      }
+     ]
+    },
+    {
+     "say": "Blood can only go one way through these loops. What stops it from slipping backwards between beats is the next question."
+    }
+   ]
+  },
+  {
+   "id": "l_f1sgjn23gv7q",
+   "slide": "Two loops",
+   "n": "Heart 3",
+   "score": 4,
+   "steps": [
+    {
+     "say": "One drop of blood leaves the body and comes back changed. Follow it once round."
+    },
+    {
+     "say": "There are two loops here: a short one to the lungs and a long one round the body, and the heart sits where they join."
+    },
+    {
+     "say": "So a single trip passes through the heart twice, once in each loop. That surprises people who picture one pump and one circuit."
+    },
+    {
+     "say": "Veins are supposed to carry oxygen-poor blood, but these carry the rich kind, because they come straight from the lungs."
+    },
+    {
+     "say": "Then which vessel breaks the other rule, that arteries carry oxygen-rich blood? Tap it.",
+     "check": {
+      "n": 7,
+      "right": "Yes. The pulmonary artery carries oxygen-poor blood to the lungs, because artery means it carries blood away, not that it is red.",
+      "wrong": "Look for the vessel that carries blood away from the heart while breaking the colour rule."
+     },
+     "anchors": [
+      {
+       "n": 7,
+       "kind": "figure",
+       "text": "Pulmonary artery: takes blood from the right ventricle to the lungs"
+      }
+     ]
+    },
+    {
+     "say": "Now that you can trace the whole route, the next question is what stops the blood from running backwards on the way."
+    }
+   ]
+  },
+  {
+   "id": "l_shq0idmz25ap",
+   "slide": "Two loops",
+   "n": "Heart 3",
+   "score": 2,
+   "steps": [
+    {
+     "say": "One trip round your body takes your blood through the heart twice."
+    },
+    {
+     "say": "The lung loop starts at the right ventricle, goes out to the lungs, and comes back to the left atrium."
+    },
+    {
+     "say": "The pulmonary artery is the vessel that leaves the heart here. It carries blood poor in oxygen to the lungs."
+    },
+    {
+     "say": "The pulmonary veins bring that blood back, now rich in oxygen. They are the only veins in an adult that carry oxygen-rich blood."
+    },
+    {
+     "say": "The body loop starts at the left ventricle, goes out through the aorta, and returns through the vena cava to the right atrium."
+    },
+    {
+     "say": "So which vessel carries oxygen-poor blood away from the heart?",
+     "act": {
+      "type": "choose",
+      "options": [
+       {
+        "label": "The pulmonary artery",
+        "right": true,
+        "reply": "Yes. It leaves the right ventricle and takes oxygen-poor blood to the lungs."
+       },
+       {
+        "label": "The aorta",
+        "right": false,
+        "reply": "The aorta leaves the left ventricle, and that blood is rich in oxygen."
+       },
+       {
+        "label": "The pulmonary veins",
+        "right": false,
+        "reply": "Those bring blood back from the lungs, and it is rich in oxygen."
+       }
+      ]
+     }
+    },
+    {
+     "say": "That is why blood goes through the heart twice: once for the lungs, once for the body."
+    },
+    {
+     "say": "Blood moves one way round these loops. What stops it slipping backwards between beats?"
+    }
+   ]
+  },
+  {
+   "id": "l_mdribybe55zt",
+   "slide": "Valves and heart sounds",
+   "n": "Heart 4",
+   "score": 4,
+   "steps": [
+    {
+     "say": "A valve never closes on purpose. Blood trying to flow the wrong way pushes it shut, like a door caught by the wind."
+    },
+    {
+     "say": "When the ventricles start to squeeze, blood pushes up against the valves above them, and that slam is the lub you can hear."
+    },
+    {
+     "say": "Then the ventricles relax, blood in the aorta starts to fall back, and it shuts the exit valves. That is the dub."
+    },
+    {
+     "say": "So the ventricles are squeezing hard between lub and dub. Which valves are shut at that moment?",
+     "act": {
+      "type": "choose",
+      "options": [
+       {
+        "label": "None of them",
+        "right": false,
+        "reply": "Something has to stop blood running back into the atria while the ventricles squeeze."
+       },
+       {
+        "label": "The atria's valves",
+        "right": true,
+        "reply": "Yes. The tricuspid and mitral valves slam shut the moment the squeeze begins, and that is the lub."
+       },
+       {
+        "label": "The exit valves",
+        "right": false,
+        "reply": "Those shut when the ventricles relax and blood falls back. What shuts when the squeeze starts?"
+       }
+      ]
+     }
+    },
+    {
+     "say": "You can hear the whole cycle here: the valves shut, the blood leaves, and then a pause before it all starts again."
+    },
+    {
+     "say": "A heart that beats faster pushes more blood, but only if every beat still fills properly. That is the next question."
+    }
+   ]
+  },
+  {
+   "id": "l_qj6mtdy0vmsk",
+   "slide": "Valves and heart sounds",
+   "n": "Heart 4",
+   "score": 2,
+   "steps": [
+    {
+     "say": "Two sounds, four valves, and each sound belongs to a different pair."
+    },
+    {
+     "say": "A valve has no muscle and no signal. Blood trying to go backwards is what pushes the flaps shut."
+    },
+    {
+     "say": "This one and the mitral valve sit between atrium and ventricle, so they are the atrioventricular valves. They shut the moment the ventricles start to squeeze."
+    },
+    {
+     "say": "The pulmonary and aortic valves sit where blood leaves the heart. Notice the pulmonary valve is on the right side, at the exit to the lungs."
+    },
+    {
+     "say": "So the first sound is the atrioventricular pair shutting. The squeeze has begun, and blood would otherwise be pushed back up into the atria."
+    },
+    {
+     "say": "The second sound comes at the other end. The ventricles relax, blood in the arteries starts to fall back, and that shuts the semilunar valves."
+    },
+    {
+     "say": "The ventricles are just starting to squeeze. Which valves are shut at that moment?",
+     "act": {
+      "type": "choose",
+      "options": [
+       {
+        "label": "The tricuspid and mitral valves",
+        "right": true,
+        "reply": "Yes. They sit between atria and ventricles, and the rising pressure in the ventricles pushes them shut. That is the lub."
+       },
+       {
+        "label": "All four valves at once",
+        "right": false,
+        "reply": "If all four were shut, no blood could leave. The semilunar valves are open while the ventricles squeeze."
+       },
+       {
+        "label": "The pulmonary and aortic valves",
+        "right": false,
+        "reply": "Those shut later, when the ventricles relax. At the start of the squeeze the blood is still being pushed out through them."
+       }
+      ]
+     }
+    },
+    {
+     "say": "Both sounds are made by the same rule: blood pushed the wrong way shuts a valve. Next, how fast and how hard the heart pumps when you run."
+    }
+   ]
+  },
+  {
+   "id": "l_0pq10czchu8y",
+   "slide": "Valves and heart sounds",
+   "n": "Heart 4",
+   "score": 3,
+   "steps": [
+    {
+     "say": "Two sounds, lub and dub, come from four flaps shutting at different moments."
+    },
+    {
+     "say": "Each valve is a one-way flap. Blood moving the right way pushes it open, and blood trying to go back pushes it shut."
+    },
+    {
+     "say": "The tricuspid and mitral valves sit between the atria and the ventricles, so they are the atrioventricular valves. They shut as the ventricles start to squeeze, and that is the lub."
+    },
+    {
+     "say": "The pulmonary and aortic valves sit where blood leaves the heart, so they are the semilunar valves. The pulmonary valve is on the right, leading into the pulmonary artery, and the aortic valve is on the left, leading into the aorta."
+    },
+    {
+     "say": "Now the ventricles stop squeezing and relax. Blood starts to fall back toward them. Which two valves shut to make the dub?",
+     "act": {
+      "type": "choose",
+      "options": [
+       {
+        "label": "Pulmonary and aortic",
+        "right": true,
+        "reply": "Yes. They sit at the exits, so falling blood pushes them shut and makes the dub."
+       },
+       {
+        "label": "Mitral and pulmonary",
+        "right": false,
+        "reply": "The mitral valve is between atrium and ventricle, so it shuts at the start of the squeeze. Both exit valves shut on relaxation."
+       },
+       {
+        "label": "Tricuspid and mitral",
+        "right": false,
+        "reply": "Those shut at the start of the squeeze, which makes the lub. Which valves guard the exits?"
+       },
+       {
+        "label": "Tricuspid and aortic",
+        "right": false,
+        "reply": "One of those is an exit valve, but the other sits between an atrium and a ventricle. Both exits shut together."
+       }
+      ]
+     }
+    },
+    {
+     "say": "On the trace, lub and dub come close together, then there is a pause while the ventricles fill again before the next beat."
+    },
+    {
+     "say": "The valves keep blood moving one way. Next, how much blood the heart moves each minute, and how running changes it."
+    }
+   ]
+  },
+  {
+   "id": "l_ci3v3dsg3fe0",
+   "slide": "Heart rate and exercise",
+   "n": "Heart 5",
+   "score": 2,
+   "steps": [
+    {
+     "say": "Running muscles need far more blood, and the heart has two ways to give it."
+    },
+    {
+     "say": "Your muscles burn oxygen faster when you run, so they need far more blood every minute than when you sit still."
+    },
+    {
+     "say": "One way is to beat faster. At rest the heart beats about 70 times a minute, and running hard it beats about 200 times a minute."
+    },
+    {
+     "say": "The other way is to push more blood out with each beat. Stroke volume goes from about 70 mL a beat at rest to about 100 mL a beat running hard."
+    },
+    {
+     "say": "So when you run hard, what does the heart do besides beating faster?",
+     "act": {
+      "type": "choose",
+      "options": [
+       {
+        "label": "It keeps the same amount each beat",
+        "right": false,
+        "reply": "The slide shows stroke volume rising too. Check the bottom pair of bars."
+       },
+       {
+        "label": "It pushes out less blood each beat",
+        "right": false,
+        "reply": "That would send less blood, not more. Look at the stroke volume bars again."
+       },
+       {
+        "label": "It pushes out more blood each beat",
+        "right": true,
+        "reply": "Yes. Stroke volume rises from about 70 to about 100 mL a beat, so each beat does more."
+       }
+      ]
+     }
+    },
+    {
+     "say": "The two bars are in different units: heart rate is beats a minute, and stroke volume is mL of blood a beat. So the taller bar isn't automatically the bigger effect."
+    },
+    {
+     "say": "These are typical numbers for a healthy young adult, and yours will be different. You can find your own pulse on your wrist and count it before and after running on the spot."
+    },
+    {
+     "say": "If the heart beats faster and pushes out more each beat, how much blood does it pump in a whole minute?"
+    }
+   ]
+  },
+  {
+   "id": "l_c24f8xfv3by9",
+   "slide": "Cardiac output",
+   "n": "Heart 6",
+   "score": 4,
+   "steps": [
+    {
+     "say": "Five litres a minute at rest, twenty when you run hard. Where do those numbers come from?"
+    },
+    {
+     "say": "Heart rate counts how many beats happen in a minute, so it is measured in beats a minute."
+    },
+    {
+     "say": "Stroke volume is how much blood one beat pushes out, measured in millilitres per beat. Multiply the two and the beats cancel, leaving millilitres per minute."
+    },
+    {
+     "say": "At rest, 70 beats a minute times 70 millilitres a beat gives 4,900 millilitres, which is about 5 litres every minute."
+    },
+    {
+     "say": "Suppose the heart beat twice as fast but pushed out half as much each beat. What would cardiac output do?",
+     "act": {
+      "type": "choose",
+      "options": [
+       {
+        "label": "It would stay the same",
+        "right": true,
+        "reply": "Yes. Doubling one number and halving the other leaves the product unchanged."
+       },
+       {
+        "label": "It would halve",
+        "right": false,
+        "reply": "Halving stroke volume halves the output, but the doubled rate doubles it back."
+       },
+       {
+        "label": "It would double",
+        "right": false,
+        "reply": "Doubling the rate doubles the output, but halving stroke volume halves it again. Multiply both changes."
+       }
+      ]
+     }
+    },
+    {
+     "say": "An adult holds about 5 litres of blood, so at rest the heart pumps roughly the whole supply round in one minute. That match is a coincidence of the numbers, not the definition."
+    },
+    {
+     "say": "These numbers show the heart moves blood fast, but not that it goes round. How could anyone prove that?"
+    }
+   ]
+  },
+  {
+   "id": "l_jcvq2izmuhzk",
+   "slide": "How we know blood goes round",
+   "n": "Heart 7",
+   "score": 3,
+   "steps": [
+    {
+     "say": "How could one doctor prove blood goes round, three hundred years before anyone could watch it?"
+    },
+    {
+     "say": "In 1628 most doctors thought the body made new blood from food and used it up. Harvey doubted that."
+    },
+    {
+     "say": "Harvey guessed small on purpose: only a little blood per beat. But the heart beats over a thousand times in half an hour, so even that adds up to more than the body holds."
+    },
+    {
+     "say": "Food can't make that much, so the same blood must go round and round. Making the guess small made his case stronger, not weaker."
+    },
+    {
+     "say": "The band makes the veins stand out. Pushing the blood towards the elbow empties a stretch, and it stays empty because a valve stops it flowing back down."
+    },
+    {
+     "say": "Now lift the first finger. Which side does the emptied stretch refill from?",
+     "act": {
+      "type": "choose",
+      "options": [
+       {
+        "label": "From the hand side",
+        "right": true,
+        "reply": "Yes. It fills from the hand, so vein blood flows only towards the heart."
+       },
+       {
+        "label": "From the elbow side",
+        "right": false,
+        "reply": "The valve blocks that way. Blood can't come back down from the elbow."
+       }
+      ]
+     }
+    },
+    {
+     "say": "These are Harvey's own drawings of that experiment, printed in his book. The band and the two fingers show the same thing you just worked out."
+    },
+    {
+     "say": "You've now seen the chambers, the loops, the valves and the numbers. The last slide lists where each of those facts came from."
+    }
+   ]
+  },
+  {
+   "id": "l_iipzwtszv1dp",
+   "slide": "A VLA is a vision-language model that also writes motor commands",
+   "n": "VLA 1",
+   "score": 2,
+   "steps": [
+    {
+     "say": "A robot gets pictures, a sentence and its own joint angles. What comes out the other side?"
+    },
+    {
+     "say": "This box is two pieces joined: a vision-language backbone that was pretrained on web data, and an action head on top of it."
+    },
+    {
+     "say": "The pictures, the joint state q and the instruction all go through the same tokenizer, so the model reads them as one sequence rather than three separate inputs."
+    },
+    {
+     "say": "The output is not a single action. It is a chunk of the next H joint targets, from t to t + H, and the robot carries out that whole chunk."
+    },
+    {
+     "say": "Which part of this model was pretrained on web data?",
+     "act": {
+      "type": "choose",
+      "options": [
+       {
+        "label": "Both, trained together",
+        "right": false,
+        "reply": "Only the backbone is described as pretrained on the web. The action head is the extra part that writes motor commands."
+       },
+       {
+        "label": "The VLM backbone",
+        "right": true,
+        "reply": "Yes. The backbone carries the web knowledge, and the action head turns its output into joint targets."
+       },
+       {
+        "label": "The action head",
+        "right": false,
+        "reply": "The slide says the backbone is the web-pretrained part. The action head is the piece added for motor commands."
+       }
+      ]
+     }
+    },
+    {
+     "say": "So the model reads one sequence and writes a chunk. The next slide asks how those joint targets become tokens at all."
+    }
+   ]
+  },
+  {
+   "id": "l_px5fxriu3rk6",
+   "slide": "A VLA is a vision-language model that also writes motor commands",
+   "n": "VLA 1",
+   "score": 2,
+   "steps": [
+    {
+     "say": "A model that reads a picture and answers in words now also answers in joint angles."
+    },
+    {
+     "say": "The camera images, the joint state q and the instruction all get tokenized into one sequence, so the model sees them together, not one after another."
+    },
+    {
+     "say": "Inside, a VLM backbone does the reading and an action head turns what it read into motor commands. Only the backbone was pretrained on the web."
+    },
+    {
+     "say": "The output is not one command. It is a chunk of the next H joint targets, from t to t plus H, so the arm gets a short plan at once."
+    },
+    {
+     "say": "A robot has to move for the next half second. Does the VLA send one command at a time, or a whole chunk?",
+     "act": {
+      "type": "choose",
+      "options": [
+       {
+        "label": "A chunk of H joint targets",
+        "right": true,
+        "reply": "Yes. The model decodes the next H targets in one go, from t to t plus H."
+       },
+       {
+        "label": "One command at a time",
+        "right": false,
+        "reply": "That is how a plain policy works. Here the decode step gives a whole chunk of H targets."
+       },
+       {
+        "label": "A single final joint position",
+        "right": false,
+        "reply": "It gives a sequence of targets, one for each of the next H steps, not just the end point."
+       }
+      ]
+     }
+    },
+    {
+     "say": "So the whole thing is one sequence in and a chunk of joint targets out, with the web-pretrained backbone doing the understanding."
+    },
+    {
+     "say": "If the transformer and the next-token objective stay the same, what has to change to make actions into tokens? That is the next slide."
+    }
+   ]
+  },
+  {
+   "id": "l_7c4jas2us05j",
+   "slide": "A VLA is a vision-language model that also writes motor commands",
+   "n": "VLA 1",
+   "score": 2,
+   "steps": [
+    {
+     "say": "A robot that can tidy a kitchen needs to turn what it sees and hears into motion. A VLA is a model that does both in one network."
+    },
+    {
+     "say": "The model sees camera images, feels its own joint state q, and reads an instruction like this one."
+    },
+    {
+     "say": "All three go through one tokenizer and become a single sequence of tokens, so the model treats them as one stream of text."
+    },
+    {
+     "say": "Inside sits a VLM backbone that learned from the web, plus an action head. Only the backbone comes from web data; the action head is trained for motion."
+    },
+    {
+     "say": "So when the VLA has read the sequence, how many joint targets does it hand over in one go?",
+     "act": {
+      "type": "choose",
+      "options": [
+       {
+        "label": "One target at a time",
+        "right": false,
+        "reply": "That's the easy guess, but the slide says a chunk comes out. Look at what the decode arrow points to."
+       },
+       {
+        "label": "A chunk of H targets",
+        "right": true,
+        "reply": "Yes. It decodes the next H joint targets at once, from t to t + H, and the robot follows them."
+       }
+      ]
+     }
+    },
+    {
+     "say": "Right: a whole chunk of future joint targets, from time t to t + H. That saves the model from thinking again after every single joint move."
+    },
+    {
+     "say": "This works because actions can be written as tokens. The next slide shows three ways of doing that, and why the choice matters."
+    }
+   ]
+  },
+  {
+   "id": "l_mk2d4s2xa61v",
+   "slide": "Robot control became next-token prediction once actions had a tokenizer",
+   "n": "VLA 2",
+   "score": 2,
+   "steps": [
+    {
+     "say": "Three ways to write one 50-step trajectory, and the model underneath never changes."
+    },
+    {
+     "say": "The transformer and the next-token objective are the same in all three. What changes is only how the action is written."
+    },
+    {
+     "say": "RT-2 rounds each step into a bin, so the whole trajectory becomes 50 tokens. Bins are poor on high-frequency data, where the value jumps from step to step."
+    },
+    {
+     "say": "FAST compresses the trajectory with a DCT and rounds, leaving 6 non-zero coefficients out of the 50 steps. That is why it trains up to 5× faster."
+    },
+    {
+     "say": "π0 keeps 50 real numbers and refines them from noise in 10 steps, so there is no token-by-token decoding at all."
+    },
+    {
+     "say": "Which of the three writes the trajectory as 50 real numbers and skips token-by-token decoding?",
+     "act": {
+      "type": "choose",
+      "options": [
+       {
+        "label": "The DCT tokens of FAST",
+        "right": false,
+        "reply": "FAST compresses to 6 non-zero coefficients, but they are still tokens."
+       },
+       {
+        "label": "The flow of π0",
+        "right": true,
+        "reply": "Yes. It keeps 50 real numbers and refines noise into the chunk in 10 steps."
+       },
+       {
+        "label": "The bins of RT-2",
+        "right": false,
+        "reply": "Bins are still tokens, one per step, so they are decoded one at a time."
+       }
+      ]
+     }
+    },
+    {
+     "say": "If the model is the same, the next question is what each way of writing actions bought, and when. That is the timeline on the next slide."
+    }
+   ]
+  },
+  {
+   "id": "l_sa7za9mb6zkc",
+   "slide": "Robot control became next-token prediction once actions had a tokenizer",
+   "n": "VLA 2",
+   "score": 2,
+   "steps": [
+    {
+     "say": "Same transformer, same objective. So what actually changed between 2023 and 2025?"
+    },
+    {
+     "say": "The model and the next-token objective stay fixed. Only the way actions are written changes from row to row."
+    },
+    {
+     "say": "Bins cut each value into a fixed set of levels, so fast wiggles in the trajectory get rounded away."
+    },
+    {
+     "say": "DCT rewrites the 50 steps as 50 coefficients, and rounding drops the small ones. Only 6 survive, so the model predicts 6 tokens instead of 50."
+    },
+    {
+     "say": "That 6 is the number of non-zero coefficients. What does it count?",
+     "act": {
+      "type": "choose",
+      "options": [
+       {
+        "label": "6 tokens in total",
+        "right": false,
+        "reply": "The trajectory still has 50 steps. The 6 counts only the coefficients that survive rounding."
+       },
+       {
+        "label": "6 steps of the trajectory",
+        "right": false,
+        "reply": "All 50 steps are still there. The 6 is about the coefficients, not the steps."
+       },
+       {
+        "label": "6 non-zero coefficients",
+        "right": true,
+        "reply": "Yes. 6 of the 50 DCT coefficients are non-zero, and the rest round to zero."
+       }
+      ]
+     }
+    },
+    {
+     "say": "The flow row skips tokens entirely. It starts from noise and refines 50 real numbers into the chunk in 10 steps, with no token-by-token decoding."
+    },
+    {
+     "say": "So actions went from text tokens to compressed tokens to continuous flows. The next slide puts those three shifts on a timeline."
+    }
+   ]
+  },
+  {
+   "id": "l_8ttrnkjb9fdi",
+   "slide": "Robot control became next-token prediction once actions had a tokenizer",
+   "n": "VLA 2",
+   "score": 2,
+   "steps": [
+    {
+     "say": "Three ways to write one 50-step joint trajectory, and the same transformer reads all three."
+    },
+    {
+     "say": "This is one joint of the robot over 50 steps, and the same trajectory is written three ways below."
+    },
+    {
+     "say": "RT-2 rounds each step into a bin, so the trajectory becomes 50 tokens. Bins are poor on high-frequency data, where the value jumps sharply from step to step."
+    },
+    {
+     "say": "FAST compresses the trajectory with a DCT and rounds, leaving 6 non-zero coefficients out of the 50 steps. That is 6 tokens, not 50, and it trains up to 5× faster."
+    },
+    {
+     "say": "π0 skips tokens: it keeps 50 real numbers and refines noise into the chunk in 10 flow steps, with no token-by-token decoding."
+    },
+    {
+     "say": "Which of the three writes the action as a fixed number of tokens that are mostly zero? Tap it.",
+     "check": {
+      "n": 16,
+      "right": "Yes. FAST keeps 6 non-zero DCT coefficients out of 50 steps, so most of its tokens are zero.",
+      "wrong": "Look at how many tokens each column writes. One of them writes far fewer than 50."
+     },
+     "anchors": [
+      {
+       "n": 16,
+       "kind": "label",
+       "text": "π0-FAST · 2025"
+      }
+     ]
+    },
+    {
+     "say": "The transformer and the next-token objective never changed. What changed is only how the action is written, and that is the whole story of the next four years."
+    }
+   ]
+  },
+  {
+   "id": "l_s48399vxa4av",
+   "slide": "Three shifts in four years: actions as text, actions as flows, policies that learn on the job",
+   "n": "VLA 3",
+   "score": 1,
+   "steps": [
+    {
+     "say": "Four years, three shifts, and each one builds on the one before it."
+    },
+    {
+     "say": "In 2023 the shift is actions as text: RT-2 writes a robot action as text tokens, the same way a language model writes words."
+    },
+    {
+     "say": "Open X-Embodiment pools 22 robots into one dataset, so the web knowledge in the model has robot data to land on."
+    },
+    {
+     "say": "In 2024 actions as flows means flow-matching action generation, not motion trajectories. Octo and π0 make the action continuous instead of a token."
+    },
+    {
+     "say": "Which entry is the first to make actions continuous rather than tokens? Tap it.",
+     "check": {
+      "n": 21,
+      "right": "Yes. π0 is the flow-matching expert, so its actions are continuous values, not tokens.",
+      "wrong": "Look along the timeline for the first entry after the 2023 text-token era that names a flow-matching model."
+     },
+     "anchors": [
+      {
+       "n": 21,
+       "kind": "label",
+       "text": "π0"
+      }
+     ]
+    },
+    {
+     "say": "In 2025 and 2026 the shift is policies that improve on the job: co-training, RL from deployment, and steerable prompts."
+    },
+    {
+     "say": "The timeline ends at now, November 2026, so the last entries are recent or still forward-looking rather than settled history."
+    },
+    {
+     "say": "The timeline names π0.5 as co-training, but not how it thinks and moves. The next slide opens that model up."
+    }
+   ]
+  },
+  {
+   "id": "l_xn962hh60ike",
+   "slide": "π0.5 thinks in words, then moves in flows — inside one 3.3B-parameter model",
+   "n": "VLA 4",
+   "score": 4,
+   "steps": [
+    {
+     "say": "One model writes words, then moves in flows. Which part does which?"
+    },
+    {
+     "say": "Four camera views, the prompt and the state all become one prefix here. SigLIP turns each image into 256 tokens, and the state is written out as text tokens."
+    },
+    {
+     "say": "Gemma 2B writes the next subtask as ordinary words, here pick up the pillow. That is the thinking part, and it is the language model doing it."
+    },
+    {
+     "say": "Gemma also hands its KV over to the action expert. So the expert sees everything Gemma read, without reading the images again."
+    },
+    {
+     "say": "The 300M action expert starts from noise and refines it in 10 flow steps. What comes out is a whole chunk of H joint targets, not one action."
+    },
+    {
+     "say": "PD controllers then run that chunk at 50 Hz, one step every 20 milliseconds. When the chunk is used up, the next observation starts the loop again.",
+     "added": "50 Hz means one step every 20 ms"
+    },
+    {
+     "say": "The expert ran 10 flow steps, but the chunk holds H steps. Which one does the robot execute, and how often?",
+     "act": {
+      "type": "choose",
+      "options": [
+       {
+        "label": "The 10 flow steps, at 50 Hz",
+        "right": false,
+        "reply": "The flow steps only build the chunk. The robot never runs them; it runs the H steps inside it."
+       },
+       {
+        "label": "The H chunk steps, at 10 Hz",
+        "right": false,
+        "reply": "10 is the number of flow steps, not a rate. The control rate on the slide is 50 Hz."
+       },
+       {
+        "label": "The H chunk steps, at 50 Hz",
+        "right": true,
+        "reply": "Yes. The 10 flow steps are how the chunk is made; PD control then plays the H steps at 50 Hz."
+       }
+      ]
+     }
+    },
+    {
+     "say": "This forward pass only runs a model that already knows how to act. Where that knowledge came from is the next question."
+    }
+   ]
+  },
+  {
+   "id": "l_tzcs6k9itkjn",
+   "slide": "A rainbow is light bouncing inside raindrops",
+   "n": "Rainbow 1",
+   "score": 2,
+   "steps": [
+    {
+     "say": "A rainbow looks like something in the sky, but it is light itself, shaped by water in the air."
+    },
+    {
+     "say": "This drop is the whole machine. Sunlight goes in, and light comes back out toward you as a coloured arc."
+    },
+    {
+     "say": "The light that comes back out is not the same white light that went in. It has been bent and bounced on the way."
+    },
+    {
+     "say": "Inside the drop the light bends as it enters, bounces off the back, and bends again as it leaves. That is two bends, not one."
+    },
+    {
+     "say": "Which path does the light take to make the main rainbow?",
+     "act": {
+      "type": "choose",
+      "options": [
+       {
+        "label": "Bounce twice, then bend out",
+        "right": false,
+        "reply": "The main bow comes from one bounce off the back, not two."
+       },
+       {
+        "label": "Bend once, then bounce out",
+        "right": false,
+        "reply": "The light bends again as it leaves the drop, so one bend is not enough."
+       },
+       {
+        "label": "Bend, bounce, bend again",
+        "right": true,
+        "reply": "Yes. In, bounce off the back, out, with a bend at each surface."
+       }
+      ]
+     }
+    },
+    {
+     "say": "Falling rain is not required. Mist, spray from a hose and dew hanging in the air all make rainbows."
+    },
+    {
+     "say": "If the bow is light shaped by drops, where do you have to stand to see one?"
+    }
+   ]
+  },
+  {
+   "id": "l_s3pqi307d9f0",
+   "slide": "A rainbow is light bouncing inside raindrops",
+   "n": "Rainbow 1",
+   "score": 5,
+   "steps": [
+    {
+     "say": "There's nothing solid up there to paint a rainbow on. So where does the colour come from?"
+    },
+    {
+     "say": "Every drop in the air is a tiny ball of water, and sunlight has to pass through it to make the arc."
+    },
+    {
+     "say": "Inside the drop the light bends as it enters, bounces off the back, and bends again as it leaves. Refracted just means bent by passing into or out of water."
+    },
+    {
+     "say": "Light bends on the way in and bends again on the way out. So why does it need the bounce in between?",
+     "act": {
+      "type": "choose",
+      "options": [
+       {
+        "label": "To split the light into colours",
+        "right": false,
+        "reply": "The bending at the surfaces does the splitting. What does the bounce do to the direction?"
+       },
+       {
+        "label": "To make the light brighter",
+        "right": false,
+        "reply": "A bounce loses a little light rather than adding any. Think about which way the light has to go."
+       },
+       {
+        "label": "To turn the light back toward you",
+        "right": true,
+        "reply": "Yes. The light came from behind you, so it has to be sent back out toward your eye."
+       }
+      ]
+     }
+    },
+    {
+     "say": "So the arc is light itself, shaped by water in the air. You can't walk up to it, because it only exists along the line to your eye."
+    },
+    {
+     "say": "If the bow is light coming back toward your eye, where do you have to stand to catch it?"
+    }
+   ]
+  },
+  {
+   "id": "l_x10vrb3jc57j",
+   "slide": "Where to stand to see one",
+   "n": "Rainbow 2",
+   "score": 4,
+   "steps": [
+    {
+     "say": "To see a rainbow, you turn your back on the sun."
+    },
+    {
+     "say": "The sun sits behind you, and the light it sends travels past you to the drops in front."
+    },
+    {
+     "say": "The drops have to be in front of you, because that is where the light comes back from. The bow appears beyond them, opposite the sun."
+    },
+    {
+     "say": "The centre of the arc lies on the line from the sun to your eye. So the bow is always centred on the point directly opposite the sun."
+    },
+    {
+     "say": "The sun also has to be low, shining from behind you at a low angle. That is why you see bows in the morning and evening, not at noon."
+    },
+    {
+     "say": "Suppose the sun climbs high overhead at noon. What happens to the rainbow?",
+     "act": {
+      "type": "choose",
+      "options": [
+       {
+        "label": "It gets brighter and wider",
+        "right": false,
+        "reply": "The angle stays at 42°. A high sun just pushes the whole arc down out of view."
+       },
+       {
+        "label": "It drops below the horizon",
+        "right": true,
+        "reply": "Yes. With the sun high, the bow's centre is low, so the arc falls below the horizon and you can't see it."
+       },
+       {
+        "label": "It moves straight overhead",
+        "right": false,
+        "reply": "The bow is always opposite the sun, so it would have to sit below you, not above."
+       }
+      ]
+     }
+    },
+    {
+     "say": "You now know where to stand. Next, what happens to the light once it gets inside a single drop?"
+    }
+   ]
+  },
+  {
+   "id": "l_u2jxqeakfm4g",
+   "slide": "Where to stand to see one",
+   "n": "Rainbow 2",
+   "score": 3,
+   "steps": [
+    {
+     "say": "To see a rainbow, you turn your back on the sun."
+    },
+    {
+     "say": "The sun is behind you, because the bow always forms on the side of the sky opposite the sun."
+    },
+    {
+     "say": "The drops are in front of you, and light from the sun passes you, enters those drops, and comes back to your eye."
+    },
+    {
+     "say": "The arc's centre sits on the line from the sun to your eye, so the whole bow is built around the direction straight away from the sun."
+    },
+    {
+     "say": "It's morning, so the sun is in the east. Which way do you face, and where does the bow sit?",
+     "act": {
+      "type": "choose",
+      "options": [
+       {
+        "label": "Face west, bow in the west",
+        "right": true,
+        "reply": "Yes. The sun is in the east behind you, so the bow sits in the western sky."
+       },
+       {
+        "label": "Face south, bow overhead",
+        "right": false,
+        "reply": "The bow is opposite the sun, not above you. With the sun in the east, opposite means west."
+       },
+       {
+        "label": "Face east, bow in the east",
+        "right": false,
+        "reply": "That puts you looking toward the sun. The bow forms opposite the sun, so it's behind you."
+       }
+      ]
+     }
+    },
+    {
+     "say": "The sun also has to be low, shining from behind you at a low angle. With the sun high overhead, the bow would sit below the horizon.",
+     "added": "a high sun puts the bow below the horizon"
+    },
+    {
+     "say": "You know where to stand now. Next: what happens to the light once it gets inside a drop?"
+    }
+   ]
+  },
+  {
+   "id": "l_i4gxtw0gpcmz",
+   "slide": "A fridge moves heat out of the box",
+   "n": "Fridge 1",
+   "score": 2,
+   "steps": [
+    {
+     "say": "A fridge doesn't make cold. So what does it actually do?"
+    },
+    {
+     "say": "It takes heat out of the box. The air inside gets cooler because heat is carried away from it."
+    },
+    {
+     "say": "That heat doesn't vanish. The fridge lets it go into the room around it, so the kitchen gets a little warmer."
+    },
+    {
+     "say": "If the heat isn't destroyed, what happens to the kitchen?",
+     "act": {
+      "type": "choose",
+      "options": [
+       {
+        "label": "The kitchen gets a little colder",
+        "right": false,
+        "reply": "The box gets colder. Where does the heat go instead?"
+       },
+       {
+        "label": "The kitchen gets a little warmer",
+        "right": true,
+        "reply": "Yes. The heat taken from the box ends up in the room."
+       },
+       {
+        "label": "The heat disappears completely",
+        "right": false,
+        "reply": "The slide says the fridge doesn't destroy the heat. So where does it go?"
+       }
+      ]
+     }
+    },
+    {
+     "say": "Bailing water out of a boat works the same way. The boat doesn't make dryness; it just moves the water out."
+    },
+    {
+     "say": "So how does the fridge keep moving heat out, over and over? That's the loop of pipes on the next slide."
+    }
+   ]
+  },
+  {
+   "id": "l_mzu1cahfkqqz",
+   "slide": "A fridge doesn't make cold, it moves heat",
+   "n": "Fridge 1",
+   "score": 3,
+   "steps": [
+    {
+     "say": "If a fridge doesn't make cold, why does the inside get cold?"
+    },
+    {
+     "say": "The air inside isn't given anything cold. Heat is taken out of it, and air with less heat in it feels colder."
+    },
+    {
+     "say": "That heat has to go somewhere, because heat doesn't just vanish. The fridge sends it out into the kitchen."
+    },
+    {
+     "say": "The grille at the back is the way out. Heat passes through it, so the grille itself gets warm."
+    },
+    {
+     "say": "You touch the grille and it's warm. Where did that heat come from?",
+     "act": {
+      "type": "choose",
+      "options": [
+       {
+        "label": "From the fridge making cold",
+        "right": false,
+        "reply": "The fridge doesn't make cold. It moves heat, and this is where the heat comes out."
+       },
+       {
+        "label": "From the kitchen air around it",
+        "right": false,
+        "reply": "The kitchen air is cooler than the grille, so heat would flow the other way."
+       },
+       {
+        "label": "From the air inside the box",
+        "right": true,
+        "reply": "Yes. It was taken out of the box and is on its way into the kitchen."
+       }
+      ]
+     }
+    },
+    {
+     "say": "So the heat leaves the box and goes into the kitchen. What carries it from one to the other?"
+    }
+   ]
+  },
+  {
+   "id": "l_y0ny3btnadbe",
+   "slide": "The closed loop of pipes and refrigerant",
+   "n": "Fridge 2",
+   "score": 3,
+   "steps": [
+    {
+     "say": "The same liquid goes round and round, and it never runs out."
+    },
+    {
+     "say": "Inside the box the refrigerant picks up heat from the air, so the air left behind gets colder."
+    },
+    {
+     "say": "At the grille the refrigerant gives that heat up to the kitchen, which is why the grille feels warm."
+    },
+    {
+     "say": "The pipes join end to end, so the refrigerant never leaves them and never needs replacing."
+    },
+    {
+     "say": "The refrigerant has just given up its heat at the grille. What happens to it next?",
+     "act": {
+      "type": "choose",
+      "options": [
+       {
+        "label": "It is used up and replaced",
+        "right": false,
+        "reply": "Nothing is burned or spent. The same liquid keeps going round the same pipes."
+       },
+       {
+        "label": "It stays at the grille and cools down",
+        "right": false,
+        "reply": "It has to get back inside the box to pick up more heat. Follow the arrow that leads back."
+       },
+       {
+        "label": "It goes back to the box for more heat",
+        "right": true,
+        "reply": "Yes. It returns to the pipes inside the box and picks up heat again."
+       }
+      ]
+     }
+    },
+    {
+     "say": "So the loop carries heat out of the box and into the kitchen. Where exactly does that heat end up in a closed kitchen?"
+    }
+   ]
+  },
+  {
+   "id": "l_6370f8prq0m5",
+   "slide": "The refrigerant loop: boiling inside, releasing outside",
+   "n": "Fridge 2",
+   "score": 2,
+   "steps": [
+    {
+     "say": "The same refrigerant goes round this loop again and again, and it never runs out."
+    },
+    {
+     "say": "Inside the box the refrigerant boils at a very low temperature, so it takes heat from the air around the pipes."
+    },
+    {
+     "say": "Boiling takes heat in. The refrigerant pulls that heat out of the air in the box, and the air is left cooler."
+    },
+    {
+     "say": "So the refrigerant has taken heat out of the air in the box. What happens to the food in there?",
+     "act": {
+      "type": "choose",
+      "options": [
+       {
+        "label": "It gets colder",
+        "right": true,
+        "reply": "Yes. Heat has left the air around it, so the food gets colder too."
+       },
+       {
+        "label": "It stays the same",
+        "right": false,
+        "reply": "The air around the food has lost heat, so the food loses heat too."
+       },
+       {
+        "label": "It gets warmer",
+        "right": false,
+        "reply": "The heat is leaving the air, not going into it. Which way is the heat moving?"
+       }
+      ]
+     }
+    },
+    {
+     "say": "The liquid comes back round to the box, so the same refrigerant can boil and take heat again."
+    },
+    {
+     "say": "The heat the refrigerant picked up leaves at the grille at the back, outside the box. That is why the back feels warm."
+    },
+    {
+     "say": "The gas leaves the box cold. How does it get hot enough to give its heat to the kitchen? That is the compressor's job."
+    }
+   ]
+  },
+  {
+   "id": "l_rkmdy3hdt8ku",
+   "slide": "Why the Moon makes two bulges",
+   "n": "Tides 1",
+   "score": 2,
+   "steps": [
+    {
+     "say": "One Moon, and yet the water heaps up on both sides of the Earth."
+    },
+    {
+     "say": "Here are the two bulges: one under the Moon, and one on the opposite side of the Earth."
+    },
+    {
+     "say": "The Moon pulls hardest on the water facing it, so that water heaps up into the near bulge."
+    },
+    {
+     "say": "On the far side it's the Earth that gets pulled away from the water, so the water is left behind and heaps up there too."
+    },
+    {
+     "say": "So which side of the Earth is the Moon pulling hardest on?",
+     "act": {
+      "type": "choose",
+      "options": [
+       {
+        "label": "Both sides equally",
+        "right": false,
+        "reply": "If it pulled equally, the water would stay put. The pull is stronger on the side nearer the Moon."
+       },
+       {
+        "label": "The side facing the Moon",
+        "right": true,
+        "reply": "Yes. That side is closest, so the pull is strongest there and the water heaps up."
+       },
+       {
+        "label": "The far side from the Moon",
+        "right": false,
+        "reply": "The far side is farthest away, so the pull is weakest there. That bulge comes from the Earth being pulled away."
+       }
+      ]
+     }
+    },
+    {
+     "say": "Two bulges sit on the Earth. As the Earth turns, what does a coastline pass through?"
+    }
+   ]
+  },
+  {
+   "id": "l_pcc99kz8u9be",
+   "slide": "Why the sea rises and falls twice a day",
+   "n": "Tides 1",
+   "score": 3,
+   "steps": [
+    {
+     "say": "Two bulges of water, and yet a coast gets two high tides a day. How does one lead to the other?"
+    },
+    {
+     "say": "On the side facing the Moon, the Moon pulls hardest on the water, so the water heaps up into a bulge there."
+    },
+    {
+     "say": "On the far side the Moon pulls the solid Earth away from the water, so the water is left behind and forms a second bulge."
+    },
+    {
+     "say": "So which side is the Moon pulling hardest on, and why does a bulge still form on the far side?",
+     "act": {
+      "type": "choose",
+      "options": [
+       {
+        "label": "The far side, pulling water outward",
+        "right": false,
+        "reply": "The Moon pulls hardest on the near side. On the far side it pulls Earth away from the water."
+       },
+       {
+        "label": "Both sides equally, so water rises",
+        "right": false,
+        "reply": "The pull is strongest on the near side. The far bulge comes from Earth being pulled away."
+       },
+       {
+        "label": "The near side, and Earth is pulled away",
+        "right": true,
+        "reply": "Yes. The near water heaps up, and on the far side Earth moves away from the water."
+       }
+      ]
+     }
+    },
+    {
+     "say": "Earth turns once a day, so a coastline is carried through the near bulge and then through the far bulge, one high tide each time."
+    },
+    {
+     "say": "The bulges stay put while Earth turns under them. It is the coastline that moves from one bulge to the other."
+    },
+    {
+     "say": "That gives two high tides a day. But the next slide asks why each high tide comes about fifty minutes later than the day before."
+    }
+   ]
+  },
+  {
+   "id": "l_3km3p3p84gbc",
+   "slide": "How a coastline gets two high tides",
+   "n": "Tides 2",
+   "score": 4,
+   "steps": [
+    {
+     "say": "One Moon, two bulges, and a coast that gets two high tides a day."
+    },
+    {
+     "say": "This bulge is water the Moon has pulled toward itself, so it sits on the side facing the Moon."
+    },
+    {
+     "say": "The far bulge is not pulled outward. The Earth is pulled away from that water, so the water is left behind."
+    },
+    {
+     "say": "The coastline rides round with the turning Earth, so it passes through the near bulge and later the far one."
+    },
+    {
+     "say": "So the two high tides are the same two bulges, met one after the other. Why is the second one not exactly twelve hours after the first?",
+     "act": {
+      "type": "choose",
+      "options": [
+       {
+        "label": "The far bulge sits farther away",
+        "right": false,
+        "reply": "Distance does not set the clock here. What matters is how far the coastline has to turn to catch the bulge."
+       },
+       {
+        "label": "The Moon moves on while Earth turns",
+        "right": true,
+        "reply": "Yes. The Moon shifts a little along its orbit, so the coastline takes about twenty-five minutes more to reach the bulge."
+       },
+       {
+        "label": "The Moon pulls twice as hard",
+        "right": false,
+        "reply": "One Moon makes both bulges. The extra time comes from the turning, not from a second pull."
+       }
+      ]
+     }
+    },
+    {
+     "say": "Half a turn is twelve hours, and the Moon's small move adds about twenty-five minutes, so the gap is about twelve hours and twenty-five minutes."
+    },
+    {
+     "say": "If each gap is a bit longer than half a day, what happens to high tide tomorrow?"
+    }
+   ]
+  }
+ ]
+}
