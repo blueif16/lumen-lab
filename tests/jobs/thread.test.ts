@@ -34,12 +34,12 @@ const store = await import("../../lib/board/store");
 const { readLog } = await import("../../lib/board/log");
 const { db, boardJobs } = await import("../../lib/db");
 const { startTurn, BOARD_SCHEMA } = await import("../../lib/agents/board");
-const { finishing, finishWidget, startJob, jobSchema, jobTiming, writeRound, JOB_FAILED, NO_JOB, NOT_A_JOB, NOTHING_TO_REPAIR } = await import("../../lib/agents/board-job");
+const { PARTS, finishing, finishWidget, startJob, jobSchema, jobTiming, writeRound, JOB_FAILED, NO_JOB, NOT_A_JOB, NOTHING_TO_REPAIR } = await import("../../lib/agents/board-job");
 const { runsSettled } = await import("../../lib/jobs/run");
 const { takeLease } = await import("../../lib/db/shared");
 const { runImageJob } = await import("../../lib/images/job");
 const { boardSystem, getBoardMd } = await import("../../lib/prompts/board");
-const { BOARD_ITEMS } = await import("../../lib/board/types");
+const { BOARD_ITEMS, WIDGET_KINDS } = await import("../../lib/board/types");
 
 let sessionId = "", boardId = "";
 const turn = (text: string | null, over: Partial<BoardTurn["input"]> = {}, events: BoardTurn["events"] = []): BoardTurn =>
@@ -127,6 +127,19 @@ describe("a job", () => {
     expect(jobCalls()).toHaveLength(1);
     expect(await store.thingOn(boardId, "lab1")).toMatchObject({ status: "building", item: { widget: spec(lab()) }, job: { state: "ready", stage: null, attempts: 1 } });
     expect(await readLog(boardId)).toMatch(/- lab1 is done: a lab "Chunks and the arm"; controls: slider "Chunk length" \(h\) and button "Run" \(go\); it shows "Time waiting"\.\n$/);
+  });
+
+  it("names the parts of every kind as they come, and gives away nothing they are to work out", async () => {
+    const labels = (kind: keyof typeof PARTS, ...parts: unknown[]) => parts.map((p) => PARTS[kind]!.label(p as Record<string, unknown>));
+    expect(labels("flashcards", { front: "The {{yeast}} makes bread rise." }, { front: "Why?" })).toEqual(["The ___ makes bread rise.", "Why?"]);
+    expect(labels("timeline", { name: "Lift-off", at: "1969" })).toEqual(["Lift-off"]);
+    expect(labels("concepts", { name: "Yeast" }, { name: "Gas", not: { Steam: "no" } })).toEqual(["Yeast", null]);
+    expect(labels("steps", { line: "$2x = 6$" }, { do: "Halve it", line: "$x = [[3]]$" }, { do: "Halve it", line: "$x = 3$", wrong: [{ do: "Double it", why: "no" }] })).toEqual([null, "Halve it", null]);
+    expect(Object.keys(PARTS).sort()).toEqual(WIDGET_KINDS.filter((k) => k !== "image").toSorted());
+    fake.script.board = both(() => reply(say("A deck."), job("c1", "Words", "flashcards")), () => JSON.stringify({ kind: "flashcards", title: "Words", data: { cards: [{ front: "The {{yeast}} makes bread rise." }, { front: "chunk", back: "x" }] } }));
+    await runTurn(turn("cards"));
+    const seen = await runJob("c1", { brief: await briefOf("c1") });
+    expect(seen.flatMap((e) => (e.type === "progress" && e.controls ? [e.controls] : [])).at(-1)).toEqual(["The ___ makes bread rise.", "chunk"]);
   });
 
   it("is one call of the role board, on the session's cache key, with the board's prompt and its own message", async () => {

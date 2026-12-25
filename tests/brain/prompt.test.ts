@@ -11,6 +11,7 @@ const { boardSystem, boardUser, getBoardMd } = await import("../../lib/prompts/b
 const { getP0 } = await import("../../lib/prompts/build");
 const { WIDGET_KIT_MD } = await import("../../lib/widgets");
 const { IMAGE_GUIDE_MD } = await import("../../lib/images/guide");
+const { WIDGET_KINDS } = await import("../../lib/board/types");
 const { inputLine, itemLine } = await import("../../lib/board/log");
 
 const session = "# LearnEase\n\n(P0)\n\n# Course pack\n\n(P1)\n\n# Session path\n\n- a line\n";
@@ -36,6 +37,16 @@ describe("the board's system prompt", () => {
       before = after;
     }
     expect(lines[2]).toBe('- Turn 2. The student said out loud (written down by a machine, so a word can be wrong): "why? really", cutting you off while you were still talking.\n');
+  });
+
+  it("says of every kind of widget when it helps, so that he chooses among all of them", () => {
+    const kinds = getBoardMd().split("## Widgets\n")[1].split("\n\n**`widget`**")[0];
+    for (const kind of WIDGET_KINDS) expect(kinds).toMatch(new RegExp(`^- \`${kind}\`: `, "m"));
+    // The nine forms of a question, by the words their guide has for them.
+    for (const form of ["pick one", "pick all that fit", "order", "match", "type it", "set a number", "fill gaps", "point at", "find the mistake"]) {
+      expect(kinds.toLowerCase()).toContain(form);
+      expect(WIDGET_KIT_MD.toLowerCase()).toContain(form);
+    }
   });
 
   it("names nothing from a course and no ids of ours, so it works for any subject", () => {

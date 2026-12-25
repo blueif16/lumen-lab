@@ -6,7 +6,7 @@
 import { offersOf } from "../widgets/offers";
 import { IMAGE_LIMITS, LIMITS, PLACES_ON } from "./schema";
 
-/** Whether the server lets him `set` a divider. Until lib/widgets/offers.ts knows pictures it refuses that, so he isn't told of it. */
+/** Whether the server lets him `set` a divider (lib/widgets/offers.ts): he is told of nothing that would be refused. */
 export const CAN_SET = "divider" in offersOf({ kind: "image", title: "", data: { source: "web", url: "https://a.example/1.jpg", alt: "Two states.", compare: { names: ["A", "B"], url: "https://a.example/2.jpg" } } }).settable;
 
 export const COMPARE_MD = `**Two states of one thing** (before and after, healthy and ill, then and now): both lie on each other and they drag a divider across. Add \`"compare": {"names": ["Healthy", "Ill"]}\`, the names up to 30 characters.

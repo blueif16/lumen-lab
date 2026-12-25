@@ -3,6 +3,7 @@
 // (public/widget-frame/runtime.js) from what really ran; this is what the server can know before, to check his set and call
 // and to tell him in the log. A script's own report('name') and action('name') are found where it names them in quotes.
 import type { StateValue, WidgetSpec } from "../board/types";
+import { imageDataSchema, pictureOffers } from "../images/schema";
 import { DATA_KINDS, isDataKind, type Kind } from "./kinds";
 import { flashcards } from "./kinds/flashcards";
 import { quiz } from "./kinds/quiz";
@@ -40,6 +41,13 @@ export function offersOf(spec: WidgetSpec): WidgetOffers {
       state: unique([...own.state, ...(more.state ?? []), ...Object.keys(more.settable ?? {})]), settable: more.settable ?? {},
       actions: unique(more.actions ?? []), marks: unique([...own.marks, ...marks]), units: more.units ?? {},
     };
+  }
+  if (spec.kind === "image") {
+    // Written, or made already: both say the same about what can be done in it.
+    const picture = imageDataSchema.safeParse(spec.data);
+    if (!picture.success) return { state: [], settable: {}, actions: [], marks: unique(marks), units: {} };
+    const own = pictureOffers(picture.data);
+    return { ...own, marks: unique([...own.marks, ...marks]) };
   }
   const data = spec.data as Partial<LabData>;
   const controls = Array.isArray(data.controls) ? data.controls : [];

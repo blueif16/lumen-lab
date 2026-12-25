@@ -73,6 +73,15 @@ describe("set and call", () => {
     expect(await readItem({ type: "call", id: "q1", action: "skip" }, boardId)).toMatch(/^call q1: q1 has no action "skip"; it has check, hint/);
   });
 
+  it("work on a picture: its divider is set, and an action it hasn't got is refused by name", async () => {
+    const pair = { kind: "image" as const, title: "The lake", data: { source: "web", url: "https://a.example/1.jpg", alt: "The lake, twice.", compare: { names: ["2000", "2018"], url: "https://a.example/2.jpg" } } };
+    await store.saveItem(boardId, { type: "widget", id: "p1", place, widget: pair, turn: 1, seq: 4 });
+    expect(await readItem({ type: "set", id: "p1", values: { divider: 30 } }, boardId)).toEqual({ item: { type: "set", id: "p1", values: { divider: 30 } }, changed: [] });
+    expect(await readItem({ type: "call", id: "p1", action: "next" }, boardId)).toMatch(/^call p1: p1 has no action "next"/);
+    await store.applyEvents(boardId, [{ type: "widget", id: "p1", state: "ready" }]);
+    expect(await readLog(boardId)).toContain("- In p1 you can read view, divider, done; set divider; and you hear when done fires.\n");
+  });
+
   it("are refused on a widget that failed", async () => {
     await store.applyEvents(boardId, [{ type: "widget", id: "lab1", state: "failed", error: "x is not defined" }]);
     expect(await readItem({ type: "call", id: "lab1", action: "fire" }, boardId)).toBe("call lab1: lab1 failed, so there is nothing to press in it");

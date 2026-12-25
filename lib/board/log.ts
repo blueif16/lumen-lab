@@ -4,6 +4,7 @@
 import { eq, sql } from "drizzle-orm";
 import { boards, db, first } from "../db";
 import { oneLine } from "../prompts/build";
+import { insideOf } from "../widgets/inside";
 import type { BoardEvent, BoardLayout, BoardTurn, Marking, Place, Rect, SaidLine, SketchPoint, StreamItem, Stroke, TextSize, WidgetSpec } from "./types";
 
 /** The database does the joining, so lines written at the same moment both get in, in the order they were written. */
@@ -17,6 +18,7 @@ export const readLog = async (boardId: string): Promise<string> =>
 
 /* ---------- how places read ---------- */
 
+const joinAnd = (parts: string[]) => (parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}` : parts[0] ?? "");
 const quote = (text: string, max: number) => `"${oneLine(text, max)}"`;
 const span = (what: string, from: number, size: number) => (size > 1 ? `${what}s ${from}–${from + size - 1}` : `${what} ${from}`);
 
@@ -31,8 +33,14 @@ export function placeText(p: Place): string {
 
 const layoutText = (layout: BoardLayout) => (layout === "half" ? "half, with the slide in view beside it" : "full screen");
 
-/** What a widget holds, cut short: enough to talk about its questions or controls, not to copy it. */
-export const widgetText = (w: WidgetSpec, max = 300) => `a ${w.kind} "${oneLine(w.title, 80)}": ${oneLine(JSON.stringify(w.data), max)}`;
+/**
+ * A widget in a line: its kind, its title and what it holds (lib/widgets/inside.ts), for him to talk about and point at. One
+ * whose data was never checked is quoted, cut short.
+ */
+export function widgetText(w: WidgetSpec): string {
+  const inside = insideOf(w);
+  return `a ${w.kind} "${oneLine(w.title, 80)}"${inside ? `; ${inside}` : `: ${oneLine(JSON.stringify(w.data) ?? "", 300)}`}${w.marks?.length ? `; marks: ${joinAnd(w.marks.map((m) => m.id))}` : ""}`;
+}
 
 const pointText = (p: SketchPoint) => (typeof p === "string" ? p : Array.isArray(p) ? `[${p.join(", ")}]` : `${p.dx} right and ${p.dy} down of ${p.of}`);
 const range = (a: { label: string; from: number; to: number }) => `${a.label ? `"${oneLine(a.label, 40)}" ` : ""}${a.from} to ${a.to}`;
@@ -124,38 +132,8 @@ export function offersLine(id: string, o: { state: string[]; settable: Record<st
 
 /* ---------- jobs ---------- */
 
-const joinAnd = (parts: string[]) => (parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}` : parts[0] ?? "");
-const listOf = (data: Record<string, unknown>, key: string) =>
-  (Array.isArray(data[key]) ? (data[key] as unknown[]) : []).filter((x): x is Record<string, unknown> => !!x && typeof x === "object");
-const str = (v: unknown, max: number) => (typeof v === "string" && v.trim() ? oneLine(v, max) : null);
-
-/**
- * What a widget offers, for him to talk about and point at: a lab's controls (each by its id, which is also the name of its
- * value) and readouts, a quiz's questions, the fronts of the cards, and its marks. A kind whose data reads otherwise is
- * quoted, cut short.
- */
-export function offersText(w: WidgetSpec): string {
-  const named = `a ${w.kind} "${oneLine(w.title, 80)}"`;
-  const d = w.data;
-  const parts: string[] = [];
-  if (w.kind === "lab") {
-    const controls = listOf(d, "controls").map((c) => `${str(c.type, 20) ?? "a control"} "${str(c.label, 40) ?? ""}" (${str(c.id, 24) ?? "?"})`);
-    const readouts = listOf(d, "readouts").map((r) => `"${str(r.label, 40) ?? str(r.id, 24) ?? ""}"`);
-    if (controls.length) parts.push(`controls: ${joinAnd(controls)}`);
-    if (readouts.length) parts.push(`it shows ${joinAnd(readouts)}`);
-  } else if (w.kind === "quiz") {
-    const questions = listOf(d, "questions").map((q) => `"${str(q.question, 80) ?? ""}"`);
-    if (questions.length) parts.push(`${questions.length} question${questions.length > 1 ? "s" : ""}: ${questions.join(", ")}`);
-  } else if (w.kind === "flashcards") {
-    const cards = listOf(d, "cards").map((c) => `"${str(c.front, 40) ?? ""}"`);
-    if (cards.length) parts.push(`${cards.length} cards: ${cards.join(", ")}`);
-  }
-  if (w.marks?.length) parts.push(`marks: ${joinAnd(w.marks.map((m) => m.id))}`);
-  return parts.length ? `${named}; ${parts.join("; ")}` : widgetText(w);
-}
-
 /** A job is done: its widget is written and checked, and goes up on the board. */
-export const jobDoneLine = (id: string, w: WidgetSpec) => `- ${id} is done: ${oneLine(offersText(w), 600)}.\n`;
+export const jobDoneLine = (id: string, w: WidgetSpec) => `- ${id} is done: ${widgetText(w)}.\n`;
 
 /** A job couldn't write a widget that passes the check, in two tries. */
 export const jobFailedLine = (id: string, why: string) => `- The job for ${id} failed: ${oneLine(why, 300)}\n`;

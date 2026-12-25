@@ -127,13 +127,21 @@ export async function startJob(boardId: string, jobId: string, ask: JobAsk): Pro
 }
 
 /**
- * The labels of what a kind is made of, as its parts close: a lab's controls, a quiz's questions, the fronts of cards. A kind
- * that isn't here shows its title and then nothing until it's done.
+ * The labels of what a kind is made of, as its parts close: a lab's controls, a quiz's questions, the fronts of cards, the events
+ * of a timeline. For the student, so nothing they are to work out is in one: a gap stays a gap, and an open place has only its
+ * number. A picture has no parts.
  */
-const PARTS: Partial<Record<WidgetKind, { list: string; label: string }>> = {
-  lab: { list: "data.controls", label: "label" },
-  quiz: { list: "data.questions", label: "question" },
-  flashcards: { list: "data.cards", label: "front" },
+type Written = Record<string, unknown>;
+const text = (v: unknown) => (typeof v === "string" && v.trim() ? v : null);
+const open = (v: unknown) => !!v && typeof v === "object" && Object.keys(v).length > 0;
+export const PARTS: Partial<Record<WidgetKind, { list: string; label: (part: Written) => string | null }>> = {
+  lab: { list: "data.controls", label: (c) => text(c.label) },
+  quiz: { list: "data.questions", label: (q) => text(q.question) },
+  flashcards: { list: "data.cards", label: (c) => text(c.front)?.replace(/\{\{.+?\}\}/g, "___") ?? null },
+  steps: { list: "data.lines", label: (l) => (Array.isArray(l.wrong) && l.wrong.some((w: Written) => w?.do) ? null : text(l.do)) },
+  graph: { list: "data.curves", label: (c) => text(c.label) ?? text(c.f) },
+  timeline: { list: "data.events", label: (e) => text(e.name) },
+  concepts: { list: "data.ideas", label: (x) => (open(x.not) ? null : text(x.name)) },
 };
 
 /**
@@ -588,8 +596,8 @@ async function callJob(r: JobRef, kind: WidgetKind, system: string, thread: JobM
     },
     ...(part && {
       [`${at}${part.list}`]: (v: unknown) => {
-        const label = (v as Record<string, unknown>)?.[part.label];
-        controls.push(typeof label === "string" ? oneLine(label, 60) : String(controls.length + 1));
+        const label = part.label(typeof v === "string" ? { f: v } : (v ?? {}) as Written);
+        controls.push(label ? oneLine(label, 60) : String(controls.length + 1));
         if (stage !== "drawing") show("controls");
       },
     }),
