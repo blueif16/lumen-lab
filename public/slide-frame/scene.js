@@ -84,7 +84,7 @@
   /** Reads "2x^2 - 3 sin(x)" and gives a function of its letters. Throws an Error that says where it got lost. */
   function formula(text) {
     if (compiled.has(text)) return compiled.get(text);
-    const tokens = String(text).replace(/−|–/g, "-").replace(/·|×/g, "*").replace(/²/g, "^2").replace(/³/g, "^3").replace(/π/g, "pi").replace(/\*\*/g, "^").match(/\d+\.?\d*|\.\d+|[A-Za-z]+|[-+*/^(),]|\S/g) ?? [];
+    const tokens = String(text).replace(/−|–/g, "-").replace(/·|×/g, "*").replace(/²/g, "^2").replace(/³/g, "^3").replace(/π/g, " pi ").replace(/\*\*/g, "^").match(/\d+\.?\d*|\.\d+|[A-Za-z]+|[-+*/^(),]|\S/g) ?? [];
     let i = 0;
     const names = new Set();
     const lost = () => new Error(`The formula "${text}" can't be read at "${tokens[i] ?? "its end"}". Write it like 2x^2 - 3sin(x) + 1.`);
@@ -132,8 +132,12 @@
       }
       if (t === "pi") return () => Math.PI;
       if (t === "e") return () => Math.E;
-      // "ab" is a times b, as in maths
-      if (t.length > 1) { tokens.splice(i - 1, 1, ...t); i--; return atom(); }
+      // "ab" is a times b, as in maths, and "pix" is pi times x.
+      if (t.length > 1) {
+        const head = ["pi", ...Object.keys(FUNCTIONS)].filter((k) => t.startsWith(k)).sort((a, b) => b.length - a.length)[0] ?? t[0];
+        tokens.splice(--i, 1, head, t.slice(head.length));
+        return atom();
+      }
       names.add(t);
       return (v) => v[t];
     };

@@ -107,20 +107,33 @@ describe("game.js", () => {
   });
 });
 
+describe("scene.js", () => {
+  const files = (html: string, over?: Partial<FrameConfig>) => elements(parse(build(html, "A title", over)), "script").map((el) => attrs(el)).filter((a) => a.src).map((a) => `${a.src.split("/").at(-1)}${"data-live" in a ? " live" : ""}`);
+  const slide = '<section data-slide class="concept_diagram"><figure><script type="application/json" class="scene">{"draw":"light"}</script></figure></section>';
+  it("comes with a scene, before the runtime, and only lets the student through the steps where the slide can be operated", () => {
+    expect(files(slide, { interactive: true })).toEqual(["scene.js live", "scene-science.js", "scene-maths.js", "runtime.js"]);
+    expect(files(slide, { interactive: false })).toEqual(["scene.js", "scene-science.js", "scene-maths.js", "runtime.js"]);
+  });
+  it("isn't loaded for anything else, nor for a teacher's slide", () => {
+    expect(files('<section data-slide class="concept_diagram"><p class="scene">A scene from a play.</p><script>const scene = 1;</script></section>')).toEqual(["runtime.js"]);
+    expect(files(slide, { source: "upload" })).toEqual(["runtime.js"]);
+  });
+});
+
 describe("the kit", () => {
-  const [css, games] = ["slide.css", "games.css"].map((file) => readFileSync(new URL(`../../public/slide-frame/${file}`, import.meta.url), "utf8"));
+  const [css, games, scenes] = ["slide.css", "games.css", "scene.css"].map((file) => readFileSync(new URL(`../../public/slide-frame/${file}`, import.meta.url), "utf8"));
   it("has a skeleton for every template the router can name", () => {
     for (const name of [...TEMPLATES, ...GAME_TEMPLATES]) expect(SLIDE_TEMPLATES_MD).toContain(`### ${name}\n`);
   });
   it("styles every class it tells the model to use", () => {
-    const used = new Set([...SLIDE_TEMPLATES_MD.matchAll(/class="([^"]+)"/g)].flatMap((m) => m[1].split(" ")).filter((c) => c !== "TEMPLATE"));
-    for (const c of used) expect(css + games + build(""), c).toMatch(new RegExp(`\\.${c}[^\\w-]`));
+    const used = new Set([...SLIDE_TEMPLATES_MD.matchAll(/<(?!script)\w[^>]*class="([^"]+)"/g)].flatMap((m) => m[1].split(" ")).filter((c) => c !== "TEMPLATE"));
+    for (const c of used) expect(css + games + scenes + build(""), c).toMatch(new RegExp(`\\.${c}[^\\w-]`));
   });
   it("takes every colour from the deck", () => {
     expect(css.match(/#[0-9a-f]{3,8}\b|rgb\(|hsl\(/gi)).toBe(null);
   });
-  it("stays near 4,000 tokens, because it's in every prompt: 2,000 for the slides and 2,000 for the eight games", () => {
-    expect(SLIDE_TEMPLATES_MD.length / 3.6).toBeLessThan(4000);
+  it("stays near 5,500 tokens, because it's in every prompt: 2,000 for the slides, 1,500 for the scenes and 2,000 for the eight games", () => {
+    expect(SLIDE_TEMPLATES_MD.length / 3.6).toBeLessThan(5600);
   });
   it("ships the installed version of KaTeX, with no font left to fetch", () => {
     const { version } = JSON.parse(readFileSync(new URL("../../node_modules/katex/package.json", import.meta.url), "utf8"));

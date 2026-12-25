@@ -85,6 +85,9 @@
   text-wrap: balance;
   white-space: pre-line;
   pointer-events: auto;
+  /* Not seen. Chrome repaints a pixel too little under letters that move by parts of a pixel, and leaves the feet of a "y"
+     behind. With a shadow it takes the room around them as theirs. */
+  text-shadow: 0 0 5px transparent;
 }
 .scene-label.ink { --ink: var(--text); }
 .scene-label.small { font-size: max(24px, calc(var(--fs-body) * 0.82)); }

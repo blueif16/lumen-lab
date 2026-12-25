@@ -199,7 +199,12 @@
           const spot = m.p.map(Math.round).join();
           if (!seenNormals.has(spot)) pen.in("normal", () => {
             pen.line([add(m.p, m.normal, 158), add(m.p, m.normal, thing.mirror ? 0 : -158)], "quiet w1 dash");
-            if (!seenNormals.size) pen.label(s.normal, { at: add(m.p, m.normal, 158), dir: [g.deg(m.normal), g.deg(m.normal) - 60, g.deg(m.normal) + 60], gap: 4, lead: false, cls: "quiet small" });
+            if (!seenNormals.size) {
+              // At one end of its line or the other, whichever the rays leave free.
+              const [out, up] = [add(m.p, m.normal, 158), g.deg(m.normal)];
+              const back = thing.mirror ? [] : [[add(m.p, m.normal, -158), up + 180]];
+              pen.label(s.normal, { beside: [[out, up], ...back, [add(out, m.normal, -14), up - 90], [add(out, m.normal, -14), up + 90]], gap: 4, cls: "quiet small" });
+            }
           }, { kind: "arrow", back: true });
           seenNormals.add(spot);
           pen.in(`${id}.angles`, () => {
@@ -1313,6 +1318,17 @@
 
   /* ---------- what is inside what ---------- */
 
+  /** What was worked out for the same things last time. A step is redrawn sixty times a second, and little of this changes. */
+  const memory = new Map();
+  function kept(of, work) {
+    const key = JSON.stringify(of, (k, v) => (k === "steps" || k === "seen" ? undefined : v));
+    if (!memory.has(key)) {
+      if (memory.size > 60) memory.clear();
+      memory.set(key, work());
+    }
+    return memory.get(key);
+  }
+
   kinds.inside = {
     draw(pen, s) {
       const { w, h } = pen;
@@ -1321,30 +1337,35 @@
       const isBox = s.body.shape === "box";
       // As wide as the names on both sides leave it.
       const names = Math.max(...parts.map((p) => pen.size(p.name ?? "", "", 220).w), s.body.wall ? pen.size(s.body.wall, "left", 220).w : 0);
-      const [cx, cy, rx, ry] = [w / 2, h / 2, clamp(w / 2 - 66 - names, w * 0.2, Math.min(w * 0.3, h * 0.62)), h / 2 - 20];
+      const [cx, cy, rx] = [w / 2, h / 2, clamp(w / 2 - 66 - names, w * 0.2, Math.min(w * 0.3, h * 0.62))];
+      const ry = Math.min(h / 2 - 20, rx * (isBox ? 1.15 : 1)); // never a tall egg: the parts are sized by its height
       const wall = isBox ? rounded(cx - rx, cy - ry, rx * 2, ry * 2, 46) : Array.from({ length: 73 }, (_, i) => [cx + rx * Math.cos((i * 5) * RAD), cy + ry * Math.sin((i * 5) * RAD)]);
       const SIZES = { large: 0.38, medium: 0.24, small: 0.14, tiny: 0.036 };
       // Each thing as a circle that holds it, the largest first, each where it has the most room.
       const discs = parts.flatMap((p, i) => Array.from({ length: clamp(p.many ?? 1, 1, 24) }, (_, k) => ({ p, i, k, r: (SIZES[p.size ?? "medium"] ?? wrong(`"${p.name}" has the size "${p.size}". It can be large, medium, small or tiny.`)) * ry })))
         .sort((a, b) => b.r - a.r || a.i - b.i || a.k - b.k);
-      const down = [];
-      for (const d of discs) {
-        let best = null;
-        const holder = d.p.in ? down.find((x) => (x.p.id ?? x.p.name) === d.p.in) : null;
-        if (d.p.in && !holder) wrong(`"${d.p.name}" is in "${d.p.in}", and no larger part is called that.`);
-        for (let gx = -1; gx <= 1; gx += 0.05) for (let gy = -1; gy <= 1; gy += 0.05) {
-          const p = holder ? [holder.c[0] + gx * holder.r, holder.c[1] + gy * holder.r] : [cx + gx * rx, cy + gy * ry];
-          const toWall = holder ? holder.r * 0.86 - far(p, holder.c) : isBox ? Math.min(p[0] - cx + rx, cx + rx - p[0], p[1] - cy + ry, cy + ry - p[1]) : (1 - Math.hypot((p[0] - cx) / rx, (p[1] - cy) / ry)) * Math.min(rx, ry);
-          const others = down.filter((x) => x !== holder && (holder || !x.p.in));
-          const room = Math.min(toWall, ...others.map((x) => far(p, x.c) - x.r)) - d.r;
-          if (room < 5) continue;
-          const off = Math.hypot(gx, gy);
-          const wish = d.p.where === "middle" ? -off * 90 : d.p.where === "edge" ? off * 60 - toWall * 0.4 : Math.min(room, 40) * 0.5 - Math.abs(off - 0.5) * 8 + 3 * Math.sin(d.i * 5 + d.k * 2.4 + gx * 7 + gy * 11);
-          if (!best || wish > best.wish) best = { wish, c: p };
+      const placed = kept(["parts", s, w, h, names], () => {
+        const down = [];
+        for (const d of discs) {
+          let best = null;
+          const holder = d.p.in ? down.find((x) => (x.p.id ?? x.p.name) === d.p.in) : null;
+          if (d.p.in && !holder) wrong(`"${d.p.name}" is in "${d.p.in}", and no larger part is called that.`);
+          for (let gx = -1; gx <= 1; gx += 0.05) for (let gy = -1; gy <= 1; gy += 0.05) {
+            const p = holder ? [holder.c[0] + gx * holder.r, holder.c[1] + gy * holder.r] : [cx + gx * rx, cy + gy * ry];
+            const toWall = holder ? holder.r * 0.86 - far(p, holder.c) : isBox ? Math.min(p[0] - cx + rx, cx + rx - p[0], p[1] - cy + ry, cy + ry - p[1]) : (1 - Math.hypot((p[0] - cx) / rx, (p[1] - cy) / ry)) * Math.min(rx, ry);
+            const others = down.filter((x) => x !== holder && (holder || !x.p.in));
+            const room = Math.min(toWall, ...others.map((x) => far(p, x.c) - x.r)) - d.r;
+            if (room < 5) continue;
+            const off = Math.hypot(gx, gy);
+            const wish = d.p.where === "middle" ? -off * 90 : d.p.where === "edge" ? off * 60 - toWall * 0.4 : Math.min(room, 40) * 0.5 - Math.abs(off - 0.5) * 8 + 3 * Math.sin(d.i * 5 + d.k * 2.4 + gx * 7 + gy * 11);
+            if (!best || wish > best.wish) best = { wish, c: p };
+          }
+          if (!best) wrong(`There isn't room in "${s.body.name}" for all of its parts. Make some smaller, or fewer.`);
+          down.push({ ...d, c: best.c });
         }
-        if (!best) wrong(`There isn't room in "${s.body.name}" for all of its parts. Make some smaller, or fewer.`);
-        down.push({ ...d, c: best.c });
-      }
+        return down;
+      });
+      const down = placed.map((d) => ({ ...d, p: parts[d.i] }));
       pen.in("body", () => {
         pen.area(wall, "main tint", { soft: true });
         if (s.body.wall) pen.area(isBox ? rounded(cx - rx - 13, cy - ry - 13, rx * 2 + 26, ry * 2 + 26, 56) : wall.map((p) => add([cx, cy], sub(p, [cx, cy]), 1.045)), "main w2 none", { ghost: true });
@@ -1363,26 +1384,45 @@
       const named = parts.map((p, i) => {
         const own = down.filter((d) => d.i === i);
         const outer = own.reduce((a, b) => (Math.abs(b.c[0] - cx) > Math.abs(a.c[0] - cx) ? b : a));
-        return { p, i, own, outer, right: outer.c[0] >= cx, room: w / 2 - rx - 62 };
+        return { p, i, own, outer, right: outer.c[0] >= cx, nudge: 0, room: w / 2 - rx - 62 };
       });
-      while (Math.abs(named.filter((x) => x.right).length * 2 - named.length) > 1) {
-        const many = named.filter((x) => x.right).length * 2 > named.length;
-        named.filter((x) => x.right === many).sort((a, b) => Math.abs(a.outer.c[0] - cx) - Math.abs(b.outer.c[0] - cx))[0].right = !many;
-      }
       const topRight = s.body.wall ? pen.size(s.body.wall, "left", w / 2 - rx - 62).h + 8 : 4;
       const topLeft = pen.size(s.body.name, "strong left", w / 2 - rx - 10).h + 8;
-      for (const right of [true, false]) {
-        const column = named.filter((x) => x.right === right && !x.p.hidden);
-        const ys = spread(column.map((x) => ({ want: x.outer.c[1], h: pen.size(x.p.name ?? "", "", x.room).h + 14 })), right ? topRight : topLeft, h - 4);
-        column.forEach((x, k) => (x.y = ys[k]));
-      }
+      const lead = (x) => [add(x.outer.c, [x.right ? 1 : -1, 0], x.outer.r * 0.5), [x.right ? cx + rx + 36 : cx - rx - 36, x.y]];
+      const cross = ([a, b], [c, d]) => { const side = (p, q, r) => (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]); return side(a, b, c) * side(a, b, d) < 0 && side(c, d, a) * side(c, d, b) < 0; };
+      const over = ([a, b], d) => { const t = clamp(((d.c[0] - a[0]) * (b[0] - a[0]) + (d.c[1] - a[1]) * (b[1] - a[1])) / (far(a, b) ** 2 || 1), 0, 1); return far(d.c, [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]) < d.r + 4; };
+      const shown = named.filter((x) => !x.p.hidden && x.p.name);
+      // How hard the names are to follow: a line over another part or another line is what confuses.
+      const cost = () => {
+        for (const right of [true, false]) {
+          const column = shown.filter((x) => x.right === right);
+          const ys = spread(column.map((x) => ({ want: x.outer.c[1] + x.nudge, h: pen.size(x.p.name, "", x.room).h + 14 })), right ? topRight : topLeft, h - 4);
+          column.forEach((x, k) => (x.y = ys[k]));
+        }
+        const lines = shown.map(lead);
+        const others = (x) => down.filter((d) => d.i !== x.i && d.p.in !== (x.p.id ?? x.p.name) && (d.p.id ?? d.p.name) !== x.p.in);
+        return lines.reduce((sum, l, k) => sum + far(...l) / 100 + others(shown[k]).filter((d) => over(l, d)).length * 10 + lines.slice(k + 1).filter((o) => cross(l, o)).length * 14, 0)
+          + Math.max(0, Math.abs(shown.filter((x) => x.right).length * 2 - shown.length) - 1) * 6;
+      };
+      const chosen = kept(["names", s, w, h, topRight, topLeft, shown.map((x) => pen.size(x.p.name, "", x.room))], () => {
+        let least = cost();
+        for (let round = 0; round < 3; round++) for (const x of shown) for (const outer of x.own.slice(0, 6)) for (const right of [true, false]) for (const nudge of [0, -70, 70, -150, 150]) {
+          const was = [x.outer, x.right, x.nudge];
+          [x.outer, x.right, x.nudge] = [outer, right, nudge];
+          const now = cost();
+          if (now < least - 0.01) least = now; else [x.outer, x.right, x.nudge] = was;
+        }
+        return shown.map((x) => [x.own.indexOf(x.outer), x.right, x.nudge]);
+      });
+      shown.forEach((x, i) => { [x.outer, x.right, x.nudge] = [x.own[chosen[i][0]], chosen[i][1], chosen[i][2]]; });
+      cost();
       named.forEach(({ p, i, own, outer, right, room, y }) => pen.in(p.id ?? p.name, () => {
         for (const d of own) figure(pen, p.shape ?? "round", d.c, d.r, tone(i), d.k);
         if (!p.name) return;
         const x = right ? cx + rx + 44 : cx - rx - 44;
-        const from = add(outer.c, [right ? 1 : -1, 0], outer.r * 0.5);
+        const [from, to] = lead({ outer, right, y });
         pen.dot(from, "ink", 4);
-        pen.line([from, [x + (right ? -8 : 8), y]], "ink w1", { ghost: true });
+        pen.line([from, to], "ink w1", { ghost: true });
         pen.label(p.name, { [right ? "left" : "right"]: [x, y], on: true, cls: right ? "left" : "right", wide: room });
       }, { of: p }));
     },
