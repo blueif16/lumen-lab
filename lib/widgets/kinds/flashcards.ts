@@ -13,7 +13,7 @@ const words = (max: number) => z.string().trim().min(1, "can't be empty").max(ma
 const maybe = (max: number) => z.string().trim().max(max, `at most ${max} characters`).nullish();
 
 /** The gaps in a front, "The {{yeast}} makes it rise", with maths stepped over: as gapIn reads them in cards.js. */
-const GAP = /\{\{((?:\$[^$]+\$|[^{}$])+)\}\}|\$(?:\\.|[^$\\])+?\$/g;
+export const GAP = /\{\{((?:\$[^$]+\$|[^{}$])+)\}\}|\$(?:\\.|[^$\\])+?\$/g;
 const gapsIn = (front: string) => [...front.matchAll(GAP)].flatMap((m) => (m[1]?.trim() ? [m[1].trim()] : []));
 /** Braces that were meant as a gap and aren't one, such as "{{yeast}". */
 const brokenGap = (front: string) => /\{\{|\}\}/.test(front.replace(GAP, ""));

@@ -16,7 +16,7 @@ type Fn = (x: number, y?: number) => number;
 interface Context { letters?: string[]; curves?: string[] }
 interface World {
   at: Record<string, number>;
-  curves: Record<string, { kind: "fn" | "relation"; tree: Tree; f: Fn }>;
+  curves: Record<string, { id: string; kind: "fn" | "relation"; tree: Tree; f: Fn }>;
   regions: { F: Fn }[];
   value(source: number | string): number;
 }
@@ -30,10 +30,13 @@ export interface GraphMath {
   zeros(f: Fn, x0: number, x1: number): number[];
   sample(f: Fn, x0: number, x1: number, n: number, tall: number): { runs: number[][][] };
   turns(f: Fn, runs: number[][][], wide: number, tall: number): { x: number; y: number }[];
-  binned(values: number[], width?: number | null): { count: number }[];
+  binned(values: number[], width?: number | null): { from: number; to: number; count: number }[];
+  fitRange(values: number[], how?: { base?: boolean }): [number, number];
+  contour(f: Fn, view: { x0: number; x1: number; y0: number; y1: number }, cols: number, rows: number): { fill: number[][][]; lines: number[][][] };
   named(source: string, letters?: string[]): { name: string; primes: number; of: string | null; body: string } | null;
 }
 const M = (globalThis as unknown as { graphMath: GraphMath }).graphMath;
+export { M as graphMath };
 
 /* ---------- what the model writes ---------- */
 

@@ -2,10 +2,10 @@
 // own composition, the way around and the person in the top right (docs/design/explore.md). The learning session has its own.
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { WORDS } from "@/app/privacy/words";
 import { copy } from "@/lib/copy";
 import { Avatar } from "./Avatar";
 import { Wordmark } from "./Marks";
+import { THEIRS } from "./theirs";
 import "./site.css";
 import "./outside.css";
 
@@ -46,7 +46,7 @@ export function Shell({ at, children, className, corners = true, footer = true }
       {footer && <footer className="bg-paper-deep">
         <div className="mx-auto grid max-w-[90rem] gap-8 px-5 pt-16 pb-12 sm:grid-cols-[1fr_auto] sm:items-end sm:px-10">
           <div>
-            <Wordmark size={22} />
+            <Wordmark size={26} />
             <p className="mt-4 max-w-md font-display text-[17px] leading-relaxed text-navy-soft">{copy.site.footer}</p>
           </div>
           <div className="flex flex-wrap gap-x-7 gap-y-2 text-[15px]">
@@ -54,7 +54,7 @@ export function Shell({ at, children, className, corners = true, footer = true }
             <Link href="/explore" className="corner-link">{copy.site.nav.explore}</Link>
             <Link href="/courses" className="corner-link">{copy.site.nav.library}</Link>
             <Link href="/about" className="corner-link">{copy.site.nav.about}</Link>
-            <Link href="/privacy" className="corner-link">{WORDS.link}</Link>
+            {THEIRS.map(({ href, label }) => <Link key={href} href={href} className="corner-link">{label}</Link>)}
           </div>
         </div>
       </footer>}

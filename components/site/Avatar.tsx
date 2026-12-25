@@ -6,7 +6,7 @@ import { useEffect, useId, useRef, useState, useSyncExternalStore, type FormEven
 import type { Me } from "@/lib/account/types";
 import { copy } from "@/lib/copy";
 import * as api from "./api";
-import { Star } from "./Marks";
+import { THEIRS } from "./theirs";
 
 const words = copy.account;
 /** The colours offered, each light enough for a navy initial. Outside colours: they never mean anything in the lesson. */
@@ -28,6 +28,11 @@ export function useMe(): [Me | null, (me: Me) => void] {
   return [me, publish];
 }
 
+/** Somebody without a name yet. */
+export const Somebody = ({ size = 20 }: { size?: number }) => (
+  <svg aria-hidden viewBox="0 0 20 20" width={size} height={size}><circle cx="10" cy="6.6" r="3.6" fill="currentColor" /><path d="M2.8 18a7.2 7.2 0 0 1 14.4 0z" fill="currentColor" /></svg>
+);
+
 export function Face({ me, size = 40 }: { me: Me | null; size?: number }) {
   const initial = me?.name?.trim().charAt(0).toUpperCase() ?? "";
   // Their Google picture, if they have one; the colour and initial when it doesn't load.
@@ -38,7 +43,7 @@ export function Face({ me, size = 40 }: { me: Me | null; size?: number }) {
       style={{ width: size, height: size, background: me?.avatar.color ?? "var(--color-paper-deep)", fontSize: size * 0.5, boxShadow: "inset 0 -2px 0 rgb(0 0 0 / 0.18)" }}>
       {/* eslint-disable-next-line @next/next/no-img-element -- Google's own address, any size; nothing for next/image to do */}
       {picture ? <img src={picture} alt="" referrerPolicy="no-referrer" onError={() => setBroken(picture)} className="size-full object-cover" />
-        : initial || <Star size={size * 0.38} className="text-navy/70" />}
+        : initial || <Somebody size={size / 2} />}
     </span>
   );
 }
@@ -184,6 +189,9 @@ function Panel({ id, me, onChange, failed }: { id: string; me: Me; onChange: (me
           <button type="button" onClick={out} className="corner-link cursor-pointer text-[15px]">{words.signOut}</button>
         </div>
       )}
+      <p className="mt-4 flex flex-wrap justify-between gap-x-3 border-t border-navy/10 pt-3 text-[14px]">
+        {THEIRS.map(({ href, label }) => <Link key={href} href={href} className="corner-link">{label}</Link>)}
+      </p>
     </div>
   );
 }

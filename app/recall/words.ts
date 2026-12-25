@@ -26,7 +26,5 @@ export const WORDS = {
   know: "I know this",
   again: "Ask me again",
   remove: "Remove",
-  /** On the same button, after the first press. */
-  removeForGood: "Remove it for good?",
   failed: "That didn't get through. Please try again.",
 } as const;

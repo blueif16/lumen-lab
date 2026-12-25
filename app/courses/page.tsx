@@ -9,10 +9,13 @@ import { front } from "@/components/front/font";
 import { ImportBox } from "@/components/front/ImportBox";
 import { SidePiles } from "@/components/front/SidePiles";
 import { Top } from "@/components/front/Top";
+import { Ways } from "@/components/front/Ways";
 import { PageSlide } from "@/components/site/PageSlide";
 import { RoomNote } from "@/components/site/RoomNote";
 import { Shell } from "@/components/site/Shell";
+import { THEIRS } from "@/components/site/theirs";
 import { currentUser } from "@/lib/account";
+import { hasKept } from "@/lib/account/kept";
 import { demoCourses, ownCourses } from "@/lib/collection";
 import { copy } from "@/lib/copy";
 import { resumeMaps } from "@/lib/roadmap/pipeline";
@@ -27,7 +30,7 @@ export default async function Courses() {
   await connection(); // read the database for each visit, not once at build time
   await timedPage("/courses"); // where its time goes, in the log (lib/timing.ts)
   const me = await currentUser(), who = me?.id ?? null;
-  const [demos, own] = await Promise.all([demoCourses(), ownCourses(who)]);
+  const [demos, own, kept] = await Promise.all([demoCourses(), ownCourses(who), hasKept(who)]);
   const cards = await newsIn([...own, ...demos.flatMap(({ id, catalog }) => (id ? [{ id, catalog }] : []))], who);
   // A course whose plan was cut off is taken up again, or says that it failed, without anybody opening it (lib/roadmap/pipeline.ts).
   after(() => resumeMaps().catch((e: unknown) => console.error("[maps] looking for work that was cut off:", e)));
@@ -58,6 +61,8 @@ export default async function Courses() {
         <ImportBox id="import" />
         {/* Once they've made courses, those come first. */}
         {own.length ? [yours, ours] : [ours, yours]}
+        {/* What they know and what they saved, once there is something there. */}
+        {(kept.asked || kept.saved) && <Ways to={THEIRS.filter(({ href }) => (href === "/recall" && kept.asked) || (href === "/library" && kept.saved))} />}
       </main>
       <SidePiles />
       <KeepUp {...waitingIn(cards)} />

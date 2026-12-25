@@ -18,6 +18,8 @@
     radial-gradient(80% 60% at 100% 100%, var(--color-paper-deep), transparent 70%),
     var(--color-paper);
 }
+/* On a window taller than the page, the page's ground goes on down to the footer. */
+.outside > :has(> main.paper-ground) { display: grid; grid-template-columns: minmax(0, 1fr); }
 /* A plate for a drawing (a course's cover, a subject, a search result): the deeper paper, so it stands off the page. */
 .plate {
   background:

@@ -3,12 +3,14 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent, type ReactNode } from "react";
+import { WORDS as LIBRARY } from "@/app/library/words";
+import { Markdown } from "@/components/deck/Markdown";
 import * as api from "@/components/site/api";
 import { useMe } from "@/components/site/Avatar";
 import type { Kept as Holding } from "@/lib/account/kept";
 import { WORDS } from "./words";
 
-const w = WORDS.remove;
+const w = WORDS.remove, KIND = LIBRARY.kind;
 const remove = async (url: string, body?: unknown): Promise<string | null> => {
   const res = await fetch(url, { method: "DELETE", ...(body !== undefined && { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }) }).catch(() => null);
   if (res?.ok) return null;
@@ -44,6 +46,8 @@ function Delete({ press, takes, label, go }: { press: string; takes: string; lab
 }
 
 const Row = ({ children }: { children: ReactNode }) => <li className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-2 border-b border-navy/10 py-3.5">{children}</li>;
+/** Its own words, as wide as the row leaves them, so the button stays at the row's end. */
+const what = "min-w-0 flex-1 basis-40 text-[17px] [overflow-wrap:anywhere]";
 const Part = ({ title, children }: { title: string; children: ReactNode }) => <section className="mt-12"><h3 className="font-display text-[26px] leading-tight">{title}</h3>{children}</section>;
 
 export function Kept({ kept, guest }: { kept: Holding; guest: boolean }) {
@@ -79,7 +83,7 @@ export function Kept({ kept, guest }: { kept: Holding; guest: boolean }) {
           <ul className="mt-3 border-t border-navy/10">
             {kept.courses.map((c) => (
               <Row key={c.id}>
-                <span className="min-w-0 text-[17px] [overflow-wrap:anywhere]">{c.title}</span>
+                <span className={what}>{c.title}</span>
                 <Delete press={w.press} label={`${w.press}: ${c.title}`} takes={c.own ? w.own : w.library} go={() => take(`/api/courses/${c.id}`)} />
               </Row>
             ))}
@@ -91,8 +95,10 @@ export function Kept({ kept, guest }: { kept: Holding; guest: boolean }) {
           <ul className="mt-3 border-t border-navy/10">
             {kept.saved.map((s) => (
               <Row key={s.id}>
-                <span className="min-w-0 text-[17px] [overflow-wrap:anywhere]">{s.title}</span>
-                <Delete press={w.press} label={`${w.press}: ${s.title}`} takes={w.savedBody} go={() => take(`/api/library/${s.id}`)} />
+                <span className={`${what} [&_:is(.md,p)]:inline`}>
+                  <span className="mr-2.5 text-navy-soft">{KIND[s.kind]}</span>{s.tex ? <Markdown text={`$${s.tex}$`} /> : s.title}
+                </span>
+                <Delete press={w.press} label={`${w.press}: ${KIND[s.kind]} ${s.title}`} takes={w.savedBody} go={() => take(`/api/library/${s.id}`)} />
               </Row>
             ))}
           </ul>

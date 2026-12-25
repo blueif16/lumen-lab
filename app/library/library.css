@@ -1,0 +1,48 @@
+/* What a saved thing shows of itself (Preview.tsx), on a sheet in the shape of a slide. Sizes follow the sheet's width. */
+.l-sheet { position: relative; display: block; container-type: inline-size; aspect-ratio: 16 / 9; overflow: hidden; border-radius: 20px; background: var(--color-paper-raised); color: var(--color-navy); box-shadow: 0 18px 40px -14px rgb(21 24 58 / 0.26); }
+.l-in { position: absolute; inset: 0; padding: 6cqw 7cqw; overflow: hidden; line-height: 1.3; overflow-wrap: anywhere; }
+/* What goes on below fades out instead of being cut through a line. */
+.l-write, .l-words, .l-asked, .l-events, .l-chain { mask-image: linear-gradient(to bottom, #000 calc(100% - 14cqw), transparent calc(100% - 3cqw)); }
+
+.l-write { font-size: 4.8cqw; line-height: 1.45; }
+.l-write[data-kind="heading"] { font-size: 9cqw; line-height: 1.12; letter-spacing: -0.02em; font-weight: 500; }
+.l-write[data-kind="note"] { color: var(--color-navy-soft); }
+.l-write[data-kind="formula"] { display: grid; place-items: center; font-size: 6.4cqw; }
+.l-in .katex-display { margin: 0; }
+.l-in .md { font-size: inherit; line-height: inherit; }
+.l-words { font-size: 7cqw; line-height: 1.18; letter-spacing: -0.015em; font-weight: 500; }
+
+/* A card on the rest of its deck. */
+.l-card { display: grid; place-items: center; }
+.l-card > span {
+  display: grid; place-items: center; width: 76cqw; height: 40cqw; padding: 3cqw 5cqw; overflow: hidden; rotate: -2deg; border-radius: 4cqw; background: var(--color-you); text-align: center; font-size: 5.6cqw; font-weight: 500; line-height: 1.2;
+  box-shadow: 2.4cqw 2cqw 0 -0.4cqw color-mix(in oklab, var(--color-you) 45%, var(--color-paper-raised));
+}
+
+.l-asked { display: flex; flex-direction: column; align-items: flex-start; gap: 1.7cqw; }
+.l-say { margin-bottom: 1.6cqw; font-size: 5.6cqw; font-weight: 500; line-height: 1.22; }
+.l-say:not(:last-child) { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.l-option { max-width: 100%; overflow: hidden; flex: none; border-radius: 99px; background: color-mix(in oklab, var(--color-answer) 34%, var(--color-paper-raised)); padding: 1.2cqw 3.6cqw; font-size: 4.2cqw; text-overflow: ellipsis; white-space: nowrap; }
+.l-option :is(.md, p) { display: inline; }
+
+/* Down a line, a dot for each event. */
+.l-events { display: grid; align-content: start; gap: 2.4cqw; padding-left: 13cqw; font-size: 4.8cqw; }
+.l-events::before { content: ""; position: absolute; top: 8cqw; bottom: 0; left: 7.6cqw; width: 2px; background: color-mix(in srgb, var(--color-navy) 22%, transparent); }
+.l-events > span { position: relative; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; overflow: visible; }
+.l-events > span > span { display: inline-block; max-width: 62cqw; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
+.l-events > span::before { content: ""; position: absolute; top: 1.6cqw; left: -6.9cqw; width: 3.2cqw; height: 3.2cqw; border-radius: 50%; background: var(--color-companion); }
+.l-events b { margin-right: 1.4cqw; font-weight: 600; font-variant-numeric: tabular-nums; }
+.l-events > i { font-style: normal; color: var(--color-navy-soft); }
+
+.l-chain { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1.1cqw; padding-block: 3cqw; mask-image: none; font-size: 4.8cqw; font-weight: 500; }
+.l-chain > span { max-width: 100%; overflow: hidden; border-radius: 3.4cqw; background: color-mix(in oklab, var(--color-slide) 38%, var(--color-paper-raised)); padding: 1.4cqw 4cqw; text-overflow: ellipsis; white-space: nowrap; }
+.l-chain > i { font-style: normal; font-weight: 400; font-size: 4cqw; color: var(--color-navy-soft); }
+
+/* The sliders of a lab, as they stand in it. */
+.l-dials { display: grid; align-content: center; gap: 4.4cqw; font-size: 4.8cqw; font-weight: 500; }
+.l-dials > span > span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.l-dials i { position: relative; display: block; height: 4px; margin: 2.8cqw 2.4cqw 1cqw; border-radius: 9px; background: linear-gradient(to right, var(--color-navy) var(--at), color-mix(in srgb, var(--color-navy) 16%, transparent) var(--at)); }
+.l-dials i::after { content: ""; position: absolute; top: 50%; left: var(--at); width: 4.8cqw; height: 4.8cqw; translate: -50% -50%; border: 2px solid var(--color-navy); border-radius: 50%; background: var(--color-you); }
+
+.l-parts { display: flex; flex-wrap: wrap; align-content: center; justify-content: center; gap: 2cqw; font-size: 4.8cqw; font-weight: 500; }
+.l-parts > span { max-width: 100%; overflow: hidden; border-radius: 99px; background: color-mix(in oklab, var(--color-companion) 32%, var(--color-paper-raised)); padding: 1.6cqw 4cqw; text-overflow: ellipsis; white-space: nowrap; }

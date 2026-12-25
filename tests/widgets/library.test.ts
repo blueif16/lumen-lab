@@ -100,7 +100,15 @@ describe("saving what he wrote", () => {
     expect(status).toBe(200);
     const one = await (await r.one.GET(ann.req(), params(body.id))).json();
     expect(one).toMatchObject({ id: body.id, kind: "formula", boardId: "b_ann", thingId: "f1", thing: { ...formula, size: "l" } });
-    expect(one.title).toBe(formula.text);
+    expect(one.title).toBe("w_(new) = w - η dL/(dw)"); // in letters, without its TeX
+  });
+
+  it("names a formula in letters when it can be written in them, and leaves out of a text what can't", async () => {
+    const { titleOf } = await import("../../lib/widgets/saved");
+    expect(titleOf({ type: "write", kind: "formula", text: "$$a = g\\sin\\theta$$" })).toBe("a = gsin θ");
+    const matrix = "\\begin{pmatrix} 1 & 2 \\\\ 3 & 4 \\end{pmatrix}";
+    expect(titleOf({ type: "write", kind: "formula", text: matrix })).toBe(""); // the page that lists it draws it
+    expect(titleOf({ type: "write", kind: "text", text: `It turns by $\\theta$ with $${matrix}$, so it's **longer** too.` })).toBe("It turns by θ with …, so it's longer too.");
   });
 
   it("names text by its first words, without its markup", async () => {
@@ -108,7 +116,7 @@ describe("saving what he wrote", () => {
     const { body } = await save(ann, { thing: { type: "write", kind: "text", text }, boardId: "b_ann", thingId: "t1" });
     const one = await (await r.one.GET(ann.req(), params(body.id))).json();
     expect(one.kind).toBe("text");
-    expect(one.title).toBe("The step is $\\eta$ times the slope. Where the curve is steep the slope is large…");
+    expect(one.title).toBe("The step is η times the slope. Where the curve is steep the slope is large, so…");
     expect(one.thing).toEqual({ type: "write", kind: "text", text });
   });
 

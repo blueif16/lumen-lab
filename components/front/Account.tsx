@@ -3,15 +3,15 @@
 // flow is our site kit's sign-in card (/home/ran/site-kit): the email first, then the password opens under it, Google below,
 // and one line to switch between the two. It's drawn in the front page's shapes, and uses the same routes and the same person
 // as the older pages' avatar (components/site/Avatar.tsx).
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { WORDS } from "@/app/privacy/words";
 import { Mascot } from "@/components/guide/Mascot";
 import * as api from "@/components/site/api";
-import { Face, googleStart, GoogleMark, useGoogleFailed, useMe } from "@/components/site/Avatar";
+import { Face, googleStart, GoogleMark, Somebody, useGoogleFailed, useMe } from "@/components/site/Avatar";
+import { THEIRS } from "@/components/site/theirs";
 import type { Me } from "@/lib/account/types";
 import { copy } from "@/lib/copy";
+import { Ways } from "./Ways";
 
 const words = copy.account, w = copy.account.card;
 
@@ -31,7 +31,7 @@ export function Account({ me: first }: { me: Me | null }) {
   return (
     <>
       <button type="button" onClick={open} aria-haspopup="dialog" aria-label={known ? words.signedIn(known.name ?? known.email ?? "") : w.open} className="c-pill c-account" data-known={!!known || undefined}>
-        {known ? <Face me={known} size={40} /> : <span aria-hidden className="c-dot"><svg viewBox="0 0 20 20" width="20" height="20"><circle cx="10" cy="6.6" r="3.6" fill="currentColor" /><path d="M2.8 18a7.2 7.2 0 0 1 14.4 0z" fill="currentColor" /></svg></span>}
+        {known ? <Face me={known} size={40} /> : <span aria-hidden className="c-dot"><Somebody /></span>}
         <span className="c-pill-word">{known ? known.name ?? known.email : w.open}</span>
       </button>
       <dialog ref={dialog} aria-labelledby="account-h" className="f-dialog a-dialog" onClose={seen} onClick={(e) => { if (e.target === e.currentTarget) dialog.current?.close(); }}>
@@ -58,7 +58,7 @@ function SignedIn({ me, onChange }: { me: Me; onChange: (me: Me) => void }) {
       <h2 id="account-h" className="a-title">{me.name ?? words.guest}</h2>
       {me.email && <p className="a-line">{me.email}</p>}
       <button type="button" onClick={out} className="c-go c-go-big mt-6">{w.logOut}</button>
-      <Link href="/privacy" className="c-quiet">{WORDS.link}</Link>
+      <Ways to={THEIRS} />
     </>
   );
 }
@@ -104,7 +104,7 @@ function Form({ failed, onDone }: { failed: string | null; onDone: (me: Me) => v
         {mode === "in" ? w.noAccount : w.haveAccount}{" "}
         <button type="button" onClick={() => { setMode(mode === "in" ? "up" : "in"); setWhy(null); }} className="a-switch">{mode === "in" ? words.signUp : w.logIn}</button>
       </p>
-      <Link href="/privacy" className="c-quiet">{WORDS.link}</Link>
+      <Ways to={THEIRS} />
     </>
   );
 }

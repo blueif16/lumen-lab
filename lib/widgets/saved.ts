@@ -3,6 +3,7 @@
 import { z } from "zod";
 import { wholeDrawing } from "../board/ink";
 import { placeWidth } from "../board/place";
+import { bareTex } from "../board/terms";
 import { BOARD_COLUMNS, drawnStrokeSchema, TEXT_SIZES, WIDGET_KINDS, type AnyThing, type DrawnStroke, type Sketch, type TextSize, type WidgetSpec } from "../board/types";
 import { plainText } from "./plain";
 
@@ -53,15 +54,19 @@ export const sketchOf = ({ kind, units, w, strokes, size }: Extract<SavedThing, 
 
 export const kindOf = (thing: SavedThing): ThingKind => (thing.type === "write" ? thing.kind : thing.type === "sketch" ? "sketch" : thing.widget.kind);
 
+/** What was written, in plain letters. A formula that only reads as a drawing has none, and in a text it's left out. */
+const lettersOf = ({ kind, text }: Extract<SavedThing, { type: "write" }>) =>
+  kind === "formula" ? plainText(`$${bareTex(text)}$`) ?? "" : plainText(text) ?? text.replace(/\$\$?[^$]+\$\$?/g, (tex) => plainText(tex) ?? "…").replace(/\*\*/g, "").replace(/\s+/g, " ").trim();
+
 /**
  * A name for it in a list: a widget's title, the first words of what was written, without its markup, or the words on a drawing.
- * "" for a drawing with no words on it.
+ * "" when it has no words: a drawing without any, or a formula that can't be written in letters.
  */
 export function titleOf(thing: SavedThing): string {
   if (thing.type === "widget") return thing.widget.title;
   const plain = thing.type === "sketch"
     ? thing.strokes.flatMap((s) => (s.draw === "pen" || s.rubbed || !s.label ? [] : [plainText(s.label) ?? ""])).filter(Boolean).join(", ")
-    : thing.text.replace(/\*\*/g, "").replace(/\s+/g, " ").trim();
+    : lettersOf(thing);
   // Cut after the last whole word that fits, and without the comma or stop it may end on.
   return plain.length > 80 ? `${plain.slice(0, 81).replace(/\s+\S*$/, "").replace(/[,;:.]$/, "")}…` : plain;
 }

@@ -136,8 +136,11 @@ try {
   await item.getByRole("button", { name: "I know this" }).click();
   check("\"I know this\" takes it off the questions to come", await page.locator('[data-standing="known"] [data-item]').waitFor({ timeout: 10_000 }).then(() => true, () => false));
   const known = page.locator('[data-standing="known"] [data-item]');
+  await known.getByRole("button", { name: "Remove" }).dblclick();
+  await page.waitForTimeout(800);
+  check("a double click removes nothing: what keeps it comes under the pointer", await known.count() === 1);
   await known.getByRole("button", { name: "Remove" }).click();
-  await known.getByRole("button", { name: "Remove it for good?" }).click();
+  await known.getByRole("button", { name: "Yes, for good" }).click();
   check("\"Remove\" takes it off the list", await page.locator('[data-standing="known"]').waitFor({ state: "detached", timeout: 10_000 }).then(() => true, () => false));
 } finally {
   await browser.close();

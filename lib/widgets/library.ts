@@ -99,7 +99,7 @@ const rowsOf = (who: string) =>
   db.select().from(library).where(eq(library.ownerId, who)).orderBy(desc(library.createdAt), desc(library.seq));
 
 const itemOf = (row: Row, thing = thingOf(row)): SavedItem => ({
-  id: row.id, kind: kindOf(thing), title: row.title, boardId: row.boardId, thingId: row.thingId, createdAt: row.createdAt,
+  id: row.id, kind: kindOf(thing), title: titleOf(thing), boardId: row.boardId, thingId: row.thingId, createdAt: row.createdAt,
 });
 
 /** Everything `who` has saved, newest first. Someone without the cookie has nothing saved. */
