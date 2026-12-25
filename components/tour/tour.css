@@ -59,6 +59,31 @@
 @keyframes tour-arc { from { stroke-dashoffset: 40; } }
 .tour-arc { animation: tour-arc 1.2s linear infinite; }
 
+/* In a lesson on a phone (the same two as in components/deck/deck.css) there is little room, so the card is small: his face says
+   which step it is, and the way past it stands beside the button. Upright it stands on the tools, and --tour, its height, makes
+   his words above it that much shorter. On its side it takes a corner of the slide, as on a computer. */
+@media (pointer: coarse) and (max-width: 599px) and (orientation: portrait), (pointer: coarse) and (max-height: 499px) and (orientation: landscape) {
+  [data-tour-corner] .tour-card { width: 17rem; box-shadow: 0 3px 0 var(--color-ink); }
+  [data-tour-corner] .tour-band { height: 2.25rem; }
+  [data-tour-corner] .tour-task { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; padding: 0.6rem 0.75rem 0.7rem; }
+  [data-tour-corner] .tour-task > p { flex: 1 0 100%; font-size: 16px; }
+  [data-tour-corner] .tour-task :is(button, a) { min-height: 40px; padding-inline: 0.7rem; }
+  [data-tour-corner] .tour-foot { margin: 0 0 0 auto; }
+  [data-tour-corner] .tour-foot button { padding-inline: 0.25rem; }
+  [data-tour-corner] .tour-count { display: none; }
+  [data-tour-corner] .tour-done { padding: 0.7rem 0.75rem; font-size: 16px; }
+  main [data-tour-corner] { position: fixed; }
+}
+@media (pointer: coarse) and (max-width: 599px) and (orientation: portrait) {
+  main [data-tour-corner] { left: 8px; right: 8px; top: auto; bottom: calc(var(--foot, 60px) + 6px); transform: none !important; }
+  [data-tour-corner="board"] { left: 8px; right: 8px; bottom: 10px; }
+  [data-tour-corner] .tour-card { width: 100%; max-width: none; }
+}
+
+@media (pointer: coarse) and (max-height: 499px) and (orientation: landscape) {
+  [data-tour-corner="board"] .tour-card { width: 27rem; }
+}
+
 /* On the outside pages (the search, My courses, Explore, a course page) the card takes their colourway (paper, navy and
    Byrne's colours, app/globals.css), so it sits in the composition instead of on top of it. In the lesson it keeps the
    deck's look above. */
@@ -79,7 +104,7 @@
 .tour-outside .tour-card ol li.bg-companion { background: transparent; }
 .tour-outside .tour-card ol li.bg-card { background: var(--color-navy); }
 
-/* The tutorial inside the front page's demo box (components/site/LiveFrame.tsx sets data-embed on this document): no rail and
+/* The tour inside the front page's box (./InBox.tsx sets data-embed on this document): no rail and
    no full-screen button, and his bubble shows only while he is in the box, so there is one of him on the screen (the front
    page sets data-him-in while he is inside). */
 html[data-embed] [data-rail], html[data-embed] button[aria-keyshortcuts=F] { display: none; }

@@ -1,6 +1,6 @@
 // The tour's rows in docs/design/tour.md ("The steps"): each step ends when the session shows the student did the thing.
 import { describe, expect, it } from "vitest";
-import { advance, HINT_MS, needsHint, parseTour, shownIn, startTour, STEPS, type TourInput, type TourState } from "../../lib/tour/steps";
+import { advance, HINT_MS, isOnBoard, needsHint, parseTour, shownIn, startTour, STEPS, type TourInput, type TourState } from "../../lib/tour/steps";
 
 /** Runs inputs one after the other, a second apart. */
 function run(t: TourState, inputs: TourInput[]) {
@@ -174,6 +174,13 @@ describe("skipping, leaving, finishing", () => {
     // With no board opened there is nothing to ask it for and none to go back from, so "make" and "return" go with "board".
     expect(t.skipped).toEqual(["listen", "ask", "board", "make", "return", "game", "map", "import"]);
     expect(t.done).toEqual([]);
+  });
+
+  it("knows the steps an open board lies over, so skipping into one of them closes the board (TourInDeck)", () => {
+    expect(STEPS.filter((step) => !isOnBoard(step))).toEqual(["listen", "ask", "game", "map", "import"]);
+    const onBoard: TourInput[] = [...skips(2), { type: "boardOpened", boardId: "b_1" }, { type: "continue" }];
+    expect(isOnBoard(run(start(), onBoard).step)).toBe(true); // they ask for things on it
+    expect(at(run(start(), [...onBoard, ...skips(2)]))).toBe("game doing"); // and the game needs the slide
   });
 
   it("skip during the green line goes on without marking the step skipped", () => {

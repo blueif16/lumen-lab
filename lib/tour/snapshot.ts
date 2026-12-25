@@ -74,7 +74,8 @@ export function snapshot(s: Pick<SessionState, "loop" | "nodes" | "checking" | "
     answer: stream?.aside ? stream.id : null,
     teaching: s.prefs.teaching,
     play: loop.play,
-    paused: loop.paused,
+    // They pressed Start before his lesson had come: the press is remembered, and he isn't waiting for another one.
+    paused: loop.paused && loop.wants !== "press",
     waits: waitsForThem(loop, nodes),
     offersSlide: step?.act?.type === "offer" && step.act.options.some((o) => !!o.format),
     said: saidOf(loop.voiced),

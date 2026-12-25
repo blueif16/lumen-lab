@@ -6,6 +6,16 @@ import { tourWords } from "../../lib/tour/words";
 /** Every line of the tour's steps, with where it is. */
 const lines = (isTouch: boolean) => STEPS.flatMap((step) => Object.entries(tourWords(isTouch)[step] as Record<string, string>).map(([name, line]) => [`${step}.${name}`, line] as const));
 
+describe("the front page's lines about what they can do", () => {
+  it("name no key for somebody with a finger", () => {
+    const { lead, moves } = copy.front.rest;
+    const shown = [lead.touch.body, ...lead.touch.keys.flat(), ...moves.tabs.map((t) => ("touch" in t ? t.touch : t.how))];
+    expect(shown.filter((line) => /[→/]|\bV\b|Press D\b|\bkeys?\b|mouse|click|\bhold\b/i.test(line))).toEqual([]);
+    // One for each of the pieces, which have their colour and their recording by their place.
+    expect(lead.touch.keys).toHaveLength(lead.keys.length);
+  });
+});
+
 describe("the tour's lines", () => {
   it("name no key and no mouse for somebody with a finger", () => {
     // A key is written in braces, {Space}, and drawn as a keycap.

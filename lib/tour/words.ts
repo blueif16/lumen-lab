@@ -13,6 +13,7 @@ const forTouch: TourWords = {
   ask: { ...keys.ask, ...touch.ask },
   board: { ...keys.board, ...touch.board },
   make: { ...keys.make, ...touch.make },
+  return: { ...keys.return, ...touch.return },
   game: { ...keys.game, ...touch.game },
   map: { ...keys.map, ...touch.map },
   import: { ...keys.import, ...touch.import },

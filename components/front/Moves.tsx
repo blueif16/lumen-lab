@@ -9,6 +9,7 @@ import { useEffect, useRef, useState, type CSSProperties } from "react";
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 import { useGSAP } from "@gsap/react";
+import { useTouch } from "@/lib/client/touch";
 import { copy } from "@/lib/copy";
 
 gsap.registerPlugin(useGSAP, ScrollTrigger);
@@ -36,6 +37,7 @@ export function Moves() {
   const [picked, setPicked] = useState(false);
   const [inView, setInView] = useState(false);
   const [paused, setPaused] = useState(false);
+  const touch = useTouch();
   const videos = useRef(new Map<Id, HTMLVideoElement>());
   const front = order[order.length - 1];
   const n = order.length;
@@ -113,7 +115,7 @@ export function Moves() {
               <div role="tabpanel" id={`m-panel-${t.id}`} aria-labelledby={`m-tab-${t.id}`} inert={!on} className="m-panel">
                 <div className="m-words">
                   <p className="m-name">{t.label}</p>
-                  <p className="m-how">{t.how}</p>
+                  <p className="m-how">{touch && "touch" in t ? t.touch : t.how}</p>
                   {on && (
                     <button type="button" className="m-pause" onClick={() => setPaused((p) => !p)}>
                       <svg aria-hidden viewBox="0 0 16 16" width="14" height="14">

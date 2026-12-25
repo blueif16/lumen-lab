@@ -951,28 +951,34 @@ export const copy = {
       listen: {
         task: "I'll talk you through these slides. Press Start when you're ready.",
         hint: "The play button by my words starts me too.",
-        listening: "The arrows by my words skip to my next step or go back one. The arrows in the bar at the bottom change the slide.",
+        listening: "The arrows by my words go from step to step. The ones at the bottom go from slide to slide.",
         stepMode: "Right now you go through my steps yourself. Press the play button in the bar at the bottom and I'll read them out to you.",
         done: "If you'd rather go at your own pace, press the first button in the bar at the bottom. Then I wait for you after each step.",
       },
       ask: {
-        task: "Stop me whenever you like: press Ask and type, press Talk and say it, or drag me onto the drawing with your finger.",
+        task: "Stop me whenever you like: press Ask, press Talk, or drag me onto the drawing with your finger.",
+        drop: "Drop me there",
         hint: "The quickest way: press Ask, type your question and send it.",
       },
       board: {
-        task: "This slide has a board of its own, where I can put things for you. Press the button, or press Talk and say \"open my board\".",
+        task: "This slide has a board, where I can put things for you. Open it, or press Talk and say \"open my board\".",
         hint: "Press Open my board below and I'll take it as if you'd asked me.",
       },
       make: {
-        task: "On the board you can ask me for things. Press a button, or press Talk and say \"show me the heart in 3D\".",
+        task: "On the board you can ask me for things. Press a button, or tap me and ask for the heart in 3D.",
+        picture: "Show a picture",
         hint: "Press Show it in 3D and I'll take it as if you'd asked me.",
+      },
+      return: {
+        task: "Turn the heart round and cut it open. When you're done, the button at the top right takes you back to the slide.",
+        hint: "Press the button with the ring at the top right.",
       },
       game: {
         task: "I can turn any slide into a game. Press the button, or press Talk and say \"let me practise the order\".",
         hint: "Press Make me a game and I'll take it as if you'd asked me.",
       },
       map: {
-        task: "The button with the branches in the bar opens the map of your course: every slide, and the ones I've made for you.",
+        task: "The button with the branches opens the map of your course: every slide, and the ones I've made for you.",
         hint: "Press Show me the map and I'll open it for you.",
         done: "Tap any slide on the map to go there. The button with the branches closes it again.",
       },

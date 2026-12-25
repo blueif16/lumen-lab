@@ -48,7 +48,7 @@ export function Card({ tour, children, done, failed, hint, actions, onSkip, foot
         <span className="grid size-8 place-items-center rounded-full border-2 border-ink bg-card"><Mascot face={done ? "pleased" : "attentive"} size={24} /></span>
         <span className="font-semibold">{words.name}</span>
         {tour && (
-          <ol aria-label={words.stepOf(at + 1, STEPS.length)} className="ml-auto flex items-center gap-1">
+          <ol aria-label={words.stepOf(at + 1, STEPS.length)} className={`ml-auto flex items-center gap-1 ${onLeave ? "" : "mr-2"}`}>
             {STEPS.map((s, i) => (
               <li key={s} className={`h-2.5 rounded-full border-[1.5px] border-ink transition-all duration-300 ${i === at ? "w-6" : "w-3"} ${
                 tour.done.includes(s) ? "bg-slide" : i === at ? "bg-card" : tour.skipped.includes(s) ? "bg-ink/25" : "bg-companion"}`} />
@@ -71,15 +71,15 @@ export function Card({ tour, children, done, failed, hint, actions, onSkip, foot
           <p role="status">{children}</p>
         </div>
       ) : (
-        <div key={taskKey} className="tour-in grid gap-2.5 px-4 pb-3 pt-3.5">
+        <div key={taskKey} className="tour-task tour-in grid gap-2.5 px-4 pb-3 pt-3.5">
           <p role="status" className="text-[17px] leading-snug">{children}</p>
           {hint && <p className="tour-in rounded-md bg-soft px-3 py-2 text-[15px] leading-snug text-ink-dim"><Said text={hint} /></p>}
           {failed && <p className="tour-in border-l-4 border-failed pl-2.5 text-[15px] font-medium leading-snug text-failed-ink">{failed}</p>}
           {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
           {(onSkip || footer || tour) && (
-            <div className="-mx-1 flex items-center justify-between">
+            <div className="tour-foot -mx-1 flex items-center justify-between">
               {onSkip ? <button type="button" onClick={onSkip} className={textButton}>{words.skip}</button> : footer ?? <span />}
-              {tour && <span className="text-sm text-ink-dim">{words.stepOf(at + 1, STEPS.length)}</span>}
+              {tour && <span className="tour-count text-sm text-ink-dim">{words.stepOf(at + 1, STEPS.length)}</span>}
             </div>
           )}
         </div>

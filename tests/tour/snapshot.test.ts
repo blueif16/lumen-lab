@@ -110,6 +110,13 @@ describe("Play, and what the tour needs from it", () => {
     expect(snapshot(state(me))).toMatchObject({ play: true, paused: false });
   });
 
+  it("started before his lesson had come: he isn't waiting to be started again", () => {
+    const me = student(trunk, []).do(play(false));
+    expect(snapshot(state(me))).toMatchObject({ play: true, paused: true });
+    me.do({ type: "hold", on: false } as LoopAction);
+    expect(snapshot(state(me))).toMatchObject({ play: true, paused: false });
+  });
+
   it("he waits for them in Play only once he has said a step that asks something of them", () => {
     const asking = step("s1", { act: { type: "offer", options: [{ label: "Why?", question: "Why?" }] } } as Partial<LessonStep>);
     const me = student(trunk, [lesson("n1", [asking, "s2"])]).do({ type: "targets", nodeId: "n1", targets: [] }, play(true));

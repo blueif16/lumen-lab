@@ -2,23 +2,23 @@
 // The tour inside the deck of its own session: it reads the session after every change, moves the tour on when the student
 // did the thing, and shows the card in a free corner of the stage with a ring on the control to use (docs/design/tour.md).
 import Link from "next/link";
-import { useEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
+import { usePhone } from "@/components/deck/phone";
 import { fitCanvas, onStage } from "@/components/deck/place";
 import { useStore, WHOLE_SLIDE, type SessionState, type SessionStore } from "@/lib/client/session-store";
 import { childrenOf } from "@/lib/client/tree";
-import { copy } from "@/lib/copy";
+import { useTouch } from "@/lib/client/touch";
 import { isGame } from "@/lib/formats";
 import { cornerBox, pickCorner, type Corner, type Thing } from "@/lib/tour/corner";
 import { eventsBetween, snapshot, talkedAbout, type Snap } from "@/lib/tour/snapshot";
-import { gateMs, HINT_MS, IMPORT_PAGE, needsHint, shownIn, type TourState } from "@/lib/tour/steps";
+import { gateMs, HINT_MS, IMPORT_PAGE, isOnBoard, needsHint, shownIn, type TourState } from "@/lib/tour/steps";
 import { tourStore, useTour } from "@/lib/tour/store";
+import { tourWords, type TourWords } from "@/lib/tour/words";
 import { Card, goButton, plainButton, Said } from "./Card";
 import { Ghost } from "./Ghost";
 import { InBox } from "./InBox";
 import { Ring, type Rect } from "./Ring";
-
-const words = copy.tour;
 
 /** Where they type a question once the box is open, and the button that opens it. */
 const ASK_BOX = "[data-bubble] textarea";
@@ -38,12 +38,15 @@ const BOARD_SLIDE = 2;
 /** The toolbar's course map, T. */
 const MAP_BUTTON = 'button[aria-keyshortcuts="T"]';
 /** The board's own "Back to the slide". */
-const BACK_TO_SLIDE = "[data-board-stage] .bd-return";
+const BACK_TO_SLIDE = ".bd-return";
+const closeBoard = () => document.querySelector<HTMLElement>(BACK_TO_SLIDE)?.click();
+/** How much room a finger or a mouse needs around the place to drop him, in pixels. */
+const DROP_ROOM = 40;
 /** In Play, the line about his answer stays until he's back in the lesson by himself, but never longer than this. */
 const LONGEST_LINE_MS = 90_000;
 
 /** The green line for the step just done. In Step mode an answer waits for Resume, so the line says so. */
-const doneLine = (t: TourState, snap: Snap) => (t.step === "ask" && !snap.play ? words.ask.doneStep : words[t.step].done);
+const doneLine = (t: TourState, snap: Snap, words: TourWords) => (t.step === "ask" && !snap.play ? words.ask.doneStep : words[t.step].done);
 
 /** Reads the session only when something the tour looks at has changed: the store changes with every word of an answer. */
 function reader() {
@@ -98,6 +101,8 @@ function Running({ store, home, tour, onClosed }: { store: SessionStore; home: R
   const [read] = useState(reader);
   const snap = useStore(store, read);
   const popover = useStore(store, (s) => !!s.popover);
+  const words = tourWords(useTouch());
+  const phone = usePhone();
 
   // What happened in the session, applied to the tour as it happens.
   useEffect(() => {
@@ -145,7 +150,7 @@ function Running({ store, home, tour, onClosed }: { store: SessionStore; home: R
   // The green line stays as long as one of his own steps would, then the next task comes. In Play the line about his answer
   // stays while he answers, so they see him go back to the lesson by himself, as it says. Not when his answer ends on a
   // question or his offers: then he waits for them, and the next task comes.
-  const line = tour.phase === "done" ? doneLine(tour, snap) : null;
+  const line = tour.phase === "done" ? doneLine(tour, snap, words) : null;
   const holds = tour.phase === "done" && tour.step === "ask" && snap.play && snap.aside && !snap.waits;
   useEffect(() => {
     if (!line) return;
@@ -154,7 +159,7 @@ function Running({ store, home, tour, onClosed }: { store: SessionStore; home: R
       if (after?.status === "finished") onClosed(words.finished);
     }, Math.max(0, (holds ? LONGEST_LINE_MS : gateMs(line)) - (Date.now() - tour.since)));
     return () => clearTimeout(timer);
-  }, [line, holds, tour.since, onClosed]);
+  }, [line, holds, tour.since, onClosed, words]);
 
   // A harder hint when nothing has happened for a while.
   const task = `${tour.step} ${tour.phase} ${tour.since}`;
@@ -170,9 +175,11 @@ function Running({ store, home, tour, onClosed }: { store: SessionStore; home: R
     const after = tourStore.apply(input);
     if (after?.status === "left") onClosed(words.left);
     if (after?.status === "finished") onClosed(words.finished);
+    // What the next step needs is on the slide.
+    if (input.type === "skip" && after && !isOnBoard(after.step)) closeBoard();
   };
 
-  const view = viewOf(tour, snap, { popover, hinted, store, apply });
+  const view = viewOf(tour, snap, { popover, hinted, store, apply, words });
 
   /* where the card goes */
   const cardRef = useRef<HTMLDivElement>(null);
@@ -181,13 +188,17 @@ function Running({ store, home, tour, onClosed }: { store: SessionStore; home: R
   /** Where the ghost of him goes for "drop me": what he's talking about, or the middle of the slide a little to the left. */
   const [target, setTarget] = useState<Rect | null>(null);
   const ringSelector = view.ring?.selector ?? null;
+  const ghost = !!view.ghost;
   useEffect(() => {
     const measure = () => {
       const stageEl = home.current;
       const card = cardRef.current;
       if (!stageEl || !card) return;
-      const origin = stageEl.getBoundingClientRect();
-      const stage = { w: origin.width, h: origin.height };
+      const whole = stageEl.getBoundingClientRect();
+      // On a phone main is a window on the slide, which may be larger, and the card keeps to that and what is free below it.
+      const seen = phone ? stageEl.closest("main")!.getBoundingClientRect() : whole;
+      const origin = { left: seen.left, top: seen.top };
+      const stage = { w: seen.width, h: phone ? innerHeight - seen.top : seen.height };
       const size = { w: card.offsetWidth, h: card.offsetHeight };
       const rel = (r: DOMRect): Thing => ({ x: r.left - origin.left, y: r.top - origin.top, w: r.width, h: r.height });
       const things: Thing[] = [];
@@ -198,12 +209,15 @@ function Running({ store, home, tour, onClosed }: { store: SessionStore; home: R
         }
       }
       const s = store.getState();
-      const slide = fitCanvas(stage);
+      const fit = fitCanvas({ w: whole.width, h: whole.height });
+      const slide = { ...fit, x: fit.x + whole.left - seen.left, y: fit.y + whole.top - seen.top };
       const about = talkedAbout(s.loop);
       for (const b of about) things.push({ ...onStage(b, slide), aim: true });
       const spot = about[0] ? onStage(about[0], slide) : { x: slide.x + slide.w * 0.3, y: slide.y + slide.h * 0.45, w: 0, h: 0 };
       const aim = { x: Math.round(origin.left + spot.x), y: Math.round(origin.top + spot.y), w: Math.round(spot.w), h: Math.round(spot.h) };
       setTarget((old) => (old && old.x === aim.x && old.y === aim.y && old.w === aim.w && old.h === aim.h ? old : aim));
+      // Where the ghost of him shows them to drop him has to be free too.
+      if (ghost) things.push({ x: spot.x - DROP_ROOM, y: spot.y - DROP_ROOM, w: spot.w + 2 * DROP_ROOM, h: spot.h + 2 * DROP_ROOM, aim: true });
       if (s.popover?.selection.bbox) things.push(onStage(s.popover.selection.bbox, slide));
       // What they press on the slide itself: its buttons and options, and in a game or quiz its cards and the places they go.
       // A card on top of them would take the click (seen: a tap on a game card left the tour through the card's ×).
@@ -214,39 +228,41 @@ function Running({ store, home, tour, onClosed }: { store: SessionStore; home: R
       }
       const c = pickCorner(stage, size, things, corner.current);
       corner.current = c;
-      const at = cornerBox(c, stage, size);
+      const place = cornerBox(c, stage, size);
+      const at = phone ? { x: place.x + seen.left, y: place.y + seen.top } : place;
       setBox((old) => (old && old.x === at.x && old.y === at.y && old.corner === c ? old : { x: at.x, y: at.y, corner: c }));
     };
     measure();
     const timer = setInterval(measure, 250);
     return () => clearInterval(timer);
-  }, [home, store, ringSelector]);
+  }, [home, store, ringSelector, ghost, phone]);
+  // Upright on a phone it stands between his words and the tools, and his words end above it (./tour.css, components/deck/deck.css).
+  useLayoutEffect(() => {
+    const card = cardRef.current, lesson = card?.closest<HTMLElement>(".decor-dots");
+    if (!phone || !card || !lesson) return; // over a board it isn't in the lesson
+    const observer = new ResizeObserver(() => lesson.style.setProperty("--tour", `${card.offsetHeight + 9}px`));
+    observer.observe(card);
+    return () => { observer.disconnect(); lesson.style.removeProperty("--tour"); };
+  }, [phone, snap.board]);
 
   const done = tour.phase === "done";
-  const ring = !done && view.ring && <Ring selector={view.ring.selector} keyLabel={view.ring.key} round={view.ring.round} />;
+  // Over a board only something on the board can have the ring: the rest lies under it.
+  const ring = !done && view.ring && <Ring selector={`${snap.board ? "[data-board-stage] " : ""}${view.ring.selector}`} keyLabel={view.ring.key} round={view.ring.round} />;
+  // On a phone there is room for one of the two: the harder hint takes the task's place.
+  const hint = done ? null : view.hint;
+  const card = (
+    <Card cardRef={cardRef} tour={tour} done={done} hint={phone ? null : hint} failed={done ? null : view.failed} actions={done ? null : view.actions}
+      taskKey={`${tour.step}-${tour.phase}`} onSkip={view.canSkip ? () => apply({ type: "skip" }) : undefined} onLeave={() => apply({ type: "leave" })}>
+      <Said text={done ? doneLine(tour, snap, words) : (phone && hint) || view.text} />
+    </Card>
+  );
   // The board covers the whole deck, so over it the card sits in the bottom left corner of the window, above the board.
-  if (snap.board) {
-    return createPortal(
-      <>
-        <div className="pointer-events-none fixed bottom-4 left-4 z-[70]" data-tour-corner="board">
-          <Card cardRef={cardRef} tour={tour} done={done} hint={done ? null : view.hint} failed={done ? null : view.failed} actions={done ? null : view.actions}
-            taskKey={`${tour.step}-${tour.phase}`} onSkip={view.canSkip ? () => apply({ type: "skip" }) : undefined} onLeave={() => apply({ type: "leave" })}>
-            <Said text={done ? doneLine(tour, snap) : view.text} />
-          </Card>
-        </div>
-        {ring}
-      </>,
-      document.body,
-    );
-  }
+  if (snap.board) return createPortal(<><div className="pointer-events-none fixed bottom-4 left-4 z-[70]" data-tour-corner="board">{card}</div>{ring}</>, document.body);
   return (
     <>
       <div className="pointer-events-none absolute left-0 top-0 z-30" data-tour-corner={box?.corner}
         style={{ transform: box ? `translate(${box.x}px, ${box.y}px)` : undefined, opacity: box ? 1 : 0, transition: "transform 0.4s cubic-bezier(0.3, 0.7, 0.2, 1)" }}>
-        <Card cardRef={cardRef} tour={tour} done={done} hint={done ? null : view.hint} failed={done ? null : view.failed} actions={done ? null : view.actions}
-          taskKey={`${tour.step}-${tour.phase}`} onSkip={view.canSkip ? () => apply({ type: "skip" }) : undefined} onLeave={() => apply({ type: "leave" })}>
-          <Said text={done ? doneLine(tour, snap) : view.text} />
-        </Card>
+        {card}
       </div>
       {ring}
       {!done && view.ghost && <Ghost to={target} />}
@@ -259,19 +275,22 @@ interface Context {
   hinted: boolean;
   store: SessionStore;
   apply: (input: Parameters<typeof tourStore.apply>[0]) => void;
+  words: TourWords;
 }
 
 /** A button that takes them to this slide of the course, where he teaches it. null when the course has no such slide. */
 function toSlide(store: SessionStore, order: number, label: string) {
   const slide = childrenOf(store.getState().nodes, null).find((n) => n.order === order);
   if (!slide) return null;
-  return <button type="button" className={goButton} onClick={() => store.dispatch({ type: "goto", nodeId: slide.id, teach: true })}>{label}</button>;
+  return <button type="button" className={goButton} onClick={() => { closeBoard(); store.dispatch({ type: "goto", nodeId: slide.id, teach: true }); }}>{label}</button>;
 }
 
 /** Asks him for them, in the words on the button, as if they had typed it, about the course's slide `order`. */
 function askFor(store: SessionStore, order: number, question: string) {
   const slide = childrenOf(store.getState().nodes, null).find((n) => n.order === order);
-  if (slide) store.ask({ nodeId: slide.id, selection: WHOLE_SLIDE, preset: null, question, source: "popover" });
+  if (!slide) return;
+  closeBoard();
+  store.ask({ nodeId: slide.id, selection: WHOLE_SLIDE, preset: null, question, source: "popover" });
 }
 
 /** Drops him on the drawing for them, as if they had carried him there: the slide's first figure (components/guide/Guide.tsx). */
@@ -286,7 +305,7 @@ async function dropOnDrawing(store: SessionStore) {
 const askBoard = (text: string) => window.dispatchEvent(new CustomEvent("learnease:board-ask", { detail: text }));
 
 /** What the card says and rings for each step and phase. */
-function viewOf(t: TourState, snap: Snap, { popover, hinted, store, apply }: Context): View {
+function viewOf(t: TourState, snap: Snap, { popover, hinted, store, apply, words }: Context): View {
   const askRing = popover ? { selector: ASK_BOX } : { selector: ASK_BUTTON, key: "/" };
   switch (t.step) {
     case "listen":
@@ -347,7 +366,7 @@ function viewOf(t: TourState, snap: Snap, { popover, hinted, store, apply }: Con
     case "map":
       return {
         text: words.map.task, hint: hinted ? words.map.hint : null, ring: { selector: MAP_BUTTON, key: "T" }, canSkip: true,
-        actions: <button type="button" className={goButton} onClick={() => document.querySelector<HTMLElement>(MAP_BUTTON)?.click()}>{words.map.open}</button>,
+        actions: <button type="button" className={goButton} onClick={() => { closeBoard(); document.querySelector<HTMLElement>(MAP_BUTTON)?.click(); }}>{words.map.open}</button>,
       };
     case "import":
       return {

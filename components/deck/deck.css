@@ -58,7 +58,7 @@
  * that is used with a mouse. Upright, the slide is across the top at the full width, his words are under it and the tools are one
  * row at the foot. On its side, the slide is on the left, and the words and the tools are in a column on the right.
  *   --close  how many times larger the slide is shown now, with main as the window on it
- *   --foot   how high the tools are, --keys how much the on-screen keyboard covers
+ *   --foot   how high the tools are, --keys how much the on-screen keyboard covers, --tour how high the tour's card on the tools is
  */
 @media (pointer: coarse) and (max-width: 599px) and (orientation: portrait), (pointer: coarse) and (max-height: 499px) and (orientation: landscape) {
   .decor-dots:has(> [data-rail]) {
@@ -67,7 +67,7 @@
     /* Where the words are: from where, how wide, and from which height down to which. */
     --words-x: 8px; --words-w: calc(100vw - 16px);
     --words-top: calc(var(--rail) + var(--bar) + var(--slide-h) + var(--gap));
-    --words-end: calc(var(--foot, 60px) + 6px);
+    --words-end: calc(var(--foot, 60px) + var(--tour, 0px) + 6px);
     position: relative;
   }
   .decor-dots:has(> [data-rail]):has(main > .quiet-focus:not(:first-child)) { --bar: 36px; }
@@ -117,7 +117,6 @@
   /* The pen's own row, and the line about new slides. */
   main > .quiet-focus > .tile.h-11 { left: calc(var(--words-x) + var(--words-w) / 2) !important; right: auto; width: max-content !important; }
   main > .quiet-focus > [role="status"].inset-x-3 { position: fixed; left: 0; right: auto; width: var(--slide-w); top: calc(var(--words-top) - 60px); bottom: auto; }
-  main [data-tour-corner] { position: fixed; left: var(--words-x); top: auto; bottom: var(--words-end); transform: none !important; }
 
   .decor-dots:has(> [data-rail]) main ~ aside { inset: 4px 8px 4px 8px; bottom: max(4px, calc(var(--keys, 0px) - var(--foot, 60px) + 4px)); width: auto; }
 
@@ -155,7 +154,7 @@
     --rail: 38px; --side: clamp(250px, 34vw, 320px);
     --slide-w: min(100vw - var(--side) - 12px, (100dvh - var(--rail) - var(--bar) - 6px) * 16 / 9);
     --words-x: calc(var(--slide-w) + 6px); --words-w: calc(100vw - var(--slide-w) - 12px);
-    --words-top: calc(var(--rail) + 2px);
+    --words-top: calc(var(--rail) + 2px); --tour: 0px !important; /* its card is on the slide */
   }
   [data-rail] > a { height: 32px; }
   main [data-bubble] { font-size: 16px !important; }

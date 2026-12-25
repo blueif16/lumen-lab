@@ -9,6 +9,7 @@ import { useRef, type CSSProperties, type ReactNode } from "react";
 import gsap from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 import { useGSAP } from "@gsap/react";
+import { useTouch } from "@/lib/client/touch";
 import { copy } from "@/lib/copy";
 import { MailingList } from "./MailingList";
 import { Moves, showMove, type MoveId } from "./Moves";
@@ -104,6 +105,8 @@ function Part({ i, title, body, children }: { i: number; title: ReactNode; body:
 
 export function Rest() {
   const scope = useRef<HTMLDivElement>(null);
+  /** For a finger, the lines without keys. */
+  const lead = useTouch() ? r.lead.touch : r.lead;
 
   useGSAP(() => {
     const mm = gsap.matchMedia();
@@ -142,13 +145,13 @@ export function Rest() {
       </Part>
 
       {/* 2. The student starts things. */}
-      <Part i={1} title={r.lead.title} body={r.lead.body}>
+      <Part i={1} title={r.lead.title} body={lead.body}>
         {/* GSAP moves the list's items, so what answers the pointer is inside them. */}
         <ul className="flex flex-wrap items-end justify-center gap-3 sm:gap-4" data-hints="keys">
-          {r.lead.keys.map(([key, what], k) => {
+          {lead.keys.map(([key, what], k) => {
             const { help, tab } = KEYS[k], look = { className: "r-key r-hop", "data-help": help, style: { background: KEY_FILLS[k] } };
             const inside = <>{key && <kbd className="r-cap">{key}</kbd>}{what}</>;
-            return <li key={what} className="r-bit">{tab ? <button type="button" onClick={() => showMove(tab)} {...look}>{inside}</button> : <span {...look}>{inside}</span>}</li>;
+            return <li key={k} className="r-bit">{tab ? <button type="button" onClick={() => showMove(tab)} {...look}>{inside}</button> : <span {...look}>{inside}</span>}</li>;
           })}
         </ul>
       </Part>

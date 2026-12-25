@@ -9,6 +9,8 @@ import type { TourEvent } from "./snapshot";
  * board" is still to come (docs/design/tour.md).
  */
 export const STEPS = ["listen", "ask", "board", "make", "return", "game", "map", "import"] as const;
+/** The steps that happen on a board, or open it. For every other one an open board lies over what the step needs. */
+export const isOnBoard = (step: StepId) => step === "board" || step === "make" || step === "return";
 /** Where the last step sends them: the import box on My courses (docs/design/tour.md, "The last step"). */
 export const IMPORT_PAGE = "/courses#import";
 export type StepId = (typeof STEPS)[number];
