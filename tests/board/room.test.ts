@@ -1,7 +1,7 @@
 // Where he, his button and a thing's tools stand on a board: whole on the screen, below the bar, and on no words as long as
 // there is a place without any (lib/board/room.ts).
 import { describe, expect, it } from "vitest";
-import { buttonUnder, HIM, HIS_MARGIN, standBy, toolSpot, touches, type Standing } from "@/lib/board/room";
+import { buttonUnder, HIM, HIS_MARGIN, standBy, standsAt, toolSpot, touches, type Standing } from "@/lib/board/room";
 
 const box = (x: number, y: number, w: number, h: number) => ({ x, y, w, h });
 const body = (s: Standing) => box(s.x, s.y, HIM, HIM);
@@ -16,6 +16,17 @@ describe("he on a board", () => {
     expect(at.side).toBe("left");
     expect(at.x + HIM * 15 / 16).toBeCloseTo(114);
     expect(at.y + HIM / 16).toBeCloseTo(324);
+  });
+  it("goes to a thing once it is there, and stays when his line is over", () => {
+    const there = { h1: 1, s1: 1, "s1.rope": 1, w1: 1 };
+    expect(standsAt(null, null, there)).toBe("h1");
+    expect(standsAt("w1", "s1.rope", there)).toBe("w1");
+    expect(standsAt("w9", "s1.rope", there)).toBe("s1.rope");
+    expect(standsAt(null, "s1.rope", there)).toBe("s1.rope");
+    // The stroke has been rubbed out, or its place isn't known yet: he keeps to the drawing.
+    expect(standsAt(null, "s1.rope", { h1: 1, s1: 1, w1: 1 })).toBe("s1");
+    expect(standsAt("s1.rope", "w1", { h1: 1, s1: 1, w1: 1 })).toBe("s1");
+    expect(standsAt("w1", null, {})).toBeNull();
   });
   it("stays below the bar when his place is scrolled away, and above the bottom of the screen", () => {
     const words = {}, thing = box(118, -500, 800, 300);

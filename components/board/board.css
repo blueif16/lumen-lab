@@ -65,6 +65,10 @@
 
 .bd-grip { position: absolute; left: calc(-34 * var(--px)); top: calc(var(--mid) - 15 * var(--px)); display: grid; place-items: center; width: calc(26 * var(--px)); height: calc(30 * var(--px)); border-radius: calc(7 * var(--px)); color: var(--color-ink-dim); cursor: grab; touch-action: none; opacity: 0; transition: opacity 0.2s, background-color 0.2s; }
 .bd-grip svg { width: calc(14 * var(--px)); height: calc(20 * var(--px)); }
+/* The strip between keeps the pointer on the thing on its way to the handle, also where another thing ends right beside it. */
+.bd-grip::after { content: ""; position: absolute; top: 0; bottom: 0; left: 100%; width: calc(8 * var(--px)); }
+/* Where he stands beside the thing it is right above him, or nobody could get hold of it. */
+.bd-thing[data-him] .bd-grip { top: calc(-14 * var(--px)); }
 .bd-thing:hover .bd-grip, .bd-thing:focus-within .bd-grip, .bd-thing[data-selected] .bd-grip, .bd-thing[data-dragging] .bd-grip { opacity: 1; }
 .bd-grip:hover { background: var(--color-soft); color: var(--color-ink); }
 .bd-thing[data-dragging] .bd-grip { cursor: grabbing; }
@@ -83,7 +87,8 @@
 .bd-tools { position: absolute; right: 0; bottom: 100%; z-index: 2; padding-bottom: calc(5 * var(--px)); opacity: 0; pointer-events: none; transition: opacity 0.2s; }
 .bd-thing[data-tools="inside"] .bd-tools { top: calc(6 * var(--px)); right: calc(6 * var(--px)); bottom: auto; padding: 0; }
 .bd-thing[data-tools="below"] .bd-tools { top: 100%; bottom: auto; padding: calc(5 * var(--px)) 0 0; }
-.bd-thing:hover .bd-tools, .bd-thing:focus-within .bd-tools, .bd-thing[data-selected] .bd-tools { opacity: 1; pointer-events: auto; }
+/* They can be pressed once they are seen: a finger brings them out with the same tap that picks the thing, right where it is. */
+.bd-thing:hover .bd-tools, .bd-thing:focus-within .bd-tools, .bd-thing[data-selected] .bd-tools { opacity: 1; pointer-events: auto; animation: bd-unseen 0.2s; }
 /* As high as the title bar (components/widget/WidgetHeader.tsx), and on its white: they need no card of their own. A long title is cut short for them. */
 .bd-widget .bd-tools { top: 6px; right: calc(6px + 4 * var(--px)); bottom: auto; display: flex; align-items: center; height: max(36px, calc(26 * var(--px))); padding: 0; }
 .bd-widget .bd-tools-bar { padding: 0; background: none; box-shadow: none; }
@@ -158,6 +163,9 @@
 .bd-focus-close svg { width: 18px; height: 18px; }
 .bd-alone { display: grid; grid-template-columns: minmax(0, 1fr); place-items: center; height: 100%; overflow: auto; padding: 48px clamp(8px, 5%, 56px); }
 .bd-alone-sheet { width: 100%; max-width: min(100%, 980px); color: var(--color-ink); }
+/* A drawing over the board is seen as a whole, in a window that isn't tall too: 204 px of its height are paper. In less than 560 px of
+   width its words would be too small to read, and it goes on below. */
+.bd-focus .bd-alone-sheet.bd-sketch { max-width: min(100%, 980px, max(560px, calc((100dvh - 204px) * var(--wide)))); }
 /* A formula alone stands in the middle, as a line of text doesn't. */
 .bd-alone-sheet.bd-formula { width: auto; }
 
@@ -168,6 +176,7 @@
 .bd-newest::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--color-companion); }
 
 @keyframes bd-in { from { opacity: 0; } }
+@keyframes bd-unseen { 0%, 99% { pointer-events: none; } }
 @keyframes bd-out { to { opacity: 0; } }
 @keyframes bd-sweep { from { translate: -100% 0; } to { translate: 340% 0; } }
 

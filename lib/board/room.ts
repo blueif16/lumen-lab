@@ -29,6 +29,13 @@ export const HIS_MARGIN = Math.ceil(HIM * (1 - TIP)) + OFF + EDGE;
 
 export interface Standing { x: number; y: number; /** The side of his tip his body is on. */ side: "left" | "right" }
 
+/**
+ * What he stands at: the thing or the stroke his line is about, else where he was last, as long as that isn't on the board yet or
+ * when the line is over. Of a stroke that isn't there, or no longer, it's the drawing. Before he has talked about any: the first thing.
+ */
+export const standsAt = (about: string | null, last: string | null, there: Record<string, unknown>): string | null =>
+  [about, about?.split(".")[0], last, last?.split(".")[0], ...Object.keys(there)].find((id) => id && there[id]) ?? null;
+
 /** With his tip at the tip of his pen. */
 export const alongWith = (pen: { x: number; y: number }): Standing => ({ x: pen.x - HIM * (1 - TIP), y: pen.y - HIM * TIP, side: "left" });
 

@@ -161,6 +161,13 @@ export function revealAt(thing: { top: number; bottom: number }, now: number, he
   return Math.max(0, Math.min(Math.max(now, thing.bottom + low - height), thing.top - high));
 }
 
+/** What stays in view above his words when they grow: the newest thing, or on a board opened again, where nothing is new yet, the last
+ *  thing on it (`ids`, in their order) if the student is at that. */
+export const keptInView = (newest: string | null, ids: string[], inView: (id: string) => boolean): string | null => {
+  const last = ids.at(-1);
+  return newest ?? (last && inView(last) ? last : null);
+};
+
 /** A widget lower than this on the screen can't be used, however little room there is: 18 lines of its smallest type. */
 const LEAST_PX = 270;
 /** How many rows a widget gets on such a board: the height on the screen that it has on a wide one, as long as all of it can be seen at once over a line of his words. */

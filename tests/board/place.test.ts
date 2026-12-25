@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { boardRows, fitBoard, overlaps, placeWidth, readingOrder, rectPx, resolvePlace, revealAt, rowsFor, settle, snap, stack, stackedRows, type Placed, type Shown } from "@/lib/board/place";
+import { boardRows, fitBoard, keptInView, overlaps, placeWidth, readingOrder, rectPx, resolvePlace, revealAt, rowsFor, settle, snap, stack, stackedRows, type Placed, type Shown } from "@/lib/board/place";
 import { HIS_MARGIN } from "@/lib/board/room";
 import { COLUMN_PX, placeSchema, ROW_PX, type Place, type Rect } from "@/lib/board/types";
 
@@ -257,6 +257,12 @@ describe("following the newest thing", () => {
   it("moves nothing when it can be seen, and shows the top of a thing that is taller than the room", () => {
     expect(revealAt({ top: 300, bottom: 500 }, 100, 840, 1, 64)).toBe(100);
     expect(revealAt({ top: 1000, bottom: 2000 }, 0, 840, 1, 64)).toBe(992);
+  });
+  it("keeps the last thing above them on a board opened again, where nothing is new yet, if the student is at it", () => {
+    expect(keptInView("w2", ["h1", "w2", "w3"], () => true)).toBe("w2");
+    expect(keptInView(null, ["h1", "w2", "w3"], () => true)).toBe("w3");
+    expect(keptInView(null, ["h1", "w2", "w3"], (id) => id === "h1")).toBeNull();
+    expect(keptInView(null, [], () => true)).toBeNull();
   });
   it("gives up the room above a thing before its last lines", () => {
     // 700 high of 840: with 92 free above it, its end would lie under his words.

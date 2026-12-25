@@ -9,7 +9,7 @@ import { isTyping } from "@/components/deck/keys";
 import { usePhone } from "@/components/deck/phone";
 import { cx, Icon } from "@/components/deck/ui";
 import { withHelp } from "@/components/site/withHelp";
-import { alongWith, buttonUnder, HIM, standBy, type BoardRoom, type Standing } from "@/lib/board/room";
+import { alongWith, buttonUnder, HIM, standBy, standsAt, type BoardRoom, type Standing } from "@/lib/board/room";
 import type { Box } from "@/lib/board/sketch";
 import { useBoard, type BoardStore } from "@/lib/client/board-store";
 import type { PlayerState } from "@/lib/client/board-player";
@@ -109,11 +109,11 @@ export function BoardGuide({ store, voice, talk, rects, room, pen, onTyping, onD
   const face: Face = thinking ? "thinking" : listening ? "curious" : doing === "saying" && line ? line.face : "attentive";
   const isIdle = doing === "idle" && !writing;
 
-  // He goes to the thing his line is about, and stays there when the line is over.
+  // He goes to the thing his line is about as soon as it is there, and stays there when the line is over.
   const about = doing === "saying" && line?.at ? line.at : null;
   const [stay, setStay] = useState<string | null>(null);
-  if (about && about !== stay) setStay(about);
-  const on = [about, stay, ...Object.keys(rects)].find((id) => id && rects[id]) ?? null;
+  const on = standsAt(about, stay, rects);
+  if (about && on !== stay) setStay(on);
   const nib = useSyncExternalStore(pen.subscribe, pen.get, pen.get);
   const drawing = open ? null : nib; // what they opened under him stays where it is
   const waits = doing === "held" && !open;

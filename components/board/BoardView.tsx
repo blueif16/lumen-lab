@@ -23,7 +23,7 @@ import {
   type KeyboardEvent, type PointerEvent, type ReactNode, type Ref,
 } from "react";
 import { cellsAround, headFor, joinRects, lookOf, penLines, seenAs, thin, type Near } from "@/lib/board/ink";
-import { boardRows, bottom, fitBoard, makeRoom, placeWidth, rectPx, resizeRect, resolvePlace, revealAt, rowsFor, settle, snap, stack, stackedRows, type Placed, type Shown, type Stack } from "@/lib/board/place";
+import { boardRows, bottom, fitBoard, keptInView, makeRoom, placeWidth, rectPx, resizeRect, resolvePlace, revealAt, rowsFor, settle, snap, stack, stackedRows, type Placed, type Shown, type Stack } from "@/lib/board/place";
 import { toolSpot, type BoardRoom } from "@/lib/board/room";
 import { sizeOf, stepSize } from "@/lib/board/sizes";
 import { boxOf, layoutSketch, SKETCH_PAD, splitPart, type Box, type Pt } from "@/lib/board/sketch";
@@ -186,6 +186,9 @@ export function BoardView(props: BoardViewProps) {
   const [alone, setAlone] = useState<string | null>(null);
   const [said, setSaid] = useState<Said>(() => new Map());
   const [unseen, setUnseen] = useState<"above" | "below" | null>(null);
+  /** The thing or the stroke he talked about last: he stays there when the line is over. */
+  const [at, setAt] = useState<string | null>(null), about = speaking ?? pointing;
+  if (about && about !== at) setAt(about);
 
   // What was taken off the board fades out where it was: it stays in the list, at its place, for a moment.
   const [before, setBefore] = useState(things);
@@ -222,6 +225,7 @@ export function BoardView(props: BoardViewProps) {
   // What the handlers read. They run outside rendering, so they read the newest values from here.
   const live = useRef({
     props, things, own, sizes, drag, said, scale, fit, shown, view, tall, columns, selected: { id: null as string | null, text: null as string | null },
+    at: null as string | null,
     /** The rows the student pulled text to, above what its words need. Kept while its words are the same. */
     floors: new Map<string, { kind: string; text: string; h: number }>(),
     /** The highest number the student's lines and drawings had, so no name is used twice. */
@@ -232,7 +236,7 @@ export function BoardView(props: BoardViewProps) {
     shownSizes: new Map<string, TextSize>(),
     sizedAt: new Map<string, number>(),
   });
-  useLayoutEffect(() => { Object.assign(live.current, { props, things, scale, fit, shown, view, tall, columns }); });
+  useLayoutEffect(() => { Object.assign(live.current, { props, things, scale, fit, shown, view, tall, columns, at }); });
   const boxes = useRef(new Map<string, HTMLElement>());
   const contents = useRef(new Map<string, HTMLElement>());
   const grow = useRef<ResizeObserver | null>(null);
@@ -300,8 +304,8 @@ export function BoardView(props: BoardViewProps) {
     const collect = () => {
       const out: Record<string, DOMRect> = {};
       for (const [id, el] of boxes.current) if (!("measuring" in el.dataset) && !("leaving" in el.dataset)) out[id] = el.getBoundingClientRect();
-      // The stroke he is talking about has a place of its own, for him to stand at.
-      for (const at of new Set([L.props.speaking, L.props.pointing])) {
+      // The stroke he talked about last has a place of its own, for him to stand at.
+      for (const at of new Set([L.at, L.props.pointing])) {
         const { id, part } = splitPart(at ?? ""), item = part ? itemOf(id) : undefined, el = contents.current.get(id);
         if (!part || !out[id] || item?.type !== "sketch" || !el) continue;
         const b = strokeBox(item, el, part), r = el.getBoundingClientRect();
@@ -706,7 +710,10 @@ export function BoardView(props: BoardViewProps) {
       on, collect, pumpRects, reveal, followSoon, select, putOwn, regrow, measureTall, putTools,
       undo: () => { const last = inkIn(L.things).at(-1); if (last) rubbed(last.thing, last.stroke); },
       /** His words got higher, or the slide came in beside the board: what is newest is still in view above them, unless the student is looking somewhere else. */
-      clear: () => { const { on: following, newest } = follow.current; if (following && newest) reveal(newest); },
+      clear: () => {
+        const id = follow.current.on ? keptInView(follow.current.newest, L.things.filter(seenAt).map((t) => t.id), inView) : null;
+        if (id) reveal(id);
+      },
       /** The board changed size (the layout switch): once the newest thing is in view, it is followed again. */
       recheck: () => {
         const newest = follow.current.newest;
@@ -834,6 +841,13 @@ export function BoardView(props: BoardViewProps) {
     const p = pump.current;
     return () => { cancelAnimationFrame(p.frame); p.frame = 0; clearTimeout(keysTimer.current); };
   }, []);
+  // The letters of a formula come after the page, and have another width than those that stand in for them: then it is measured anew
+  // where the words are, also if no height changed.
+  useEffect(() => {
+    const again = () => { inks.current = new WeakMap(); api.pumpRects(0); api.putTools(); };
+    document.fonts.addEventListener("loadingdone", again);
+    return () => document.fonts.removeEventListener("loadingdone", again);
+  }, [api]);
   // Text that changes height after it was placed. Elements that came before this ran are observed here, later ones as they come.
   useEffect(() => {
     const ro = new ResizeObserver(api.regrow);
@@ -923,7 +937,7 @@ export function BoardView(props: BoardViewProps) {
                       at={dragged && !resizing ? { x: dragged.x, y: dragged.y } : null} size={sizeNow(thing, sizes)} scale={scale}
                       widgetState={stateOf(thing)} arriving={!!arriving?.includes(thing.id)} selected={!gone && selected?.id === thing.id}
                       part={talked?.id === thing.id ? talked.part : pointed?.id === thing.id ? pointed.part : null} picked={selected?.id === thing.id ? selected.part : null}
-                      speaking={!gone && talked?.id === thing.id} pointing={!gone && pointed?.id === thing.id} dragging={!!dragged}
+                      speaking={!gone && talked?.id === thing.id} pointing={!gone && pointed?.id === thing.id} him={!gone && thing.id === (at ?? things[0]?.id)} dragging={!!dragged}
                       resizing={resizing} leaving={!!gone} on={api.on} onPen={api.penAt} />
                   );
                 })}

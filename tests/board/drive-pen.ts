@@ -2,13 +2,15 @@
 // dev server:  pnpm tsx tests/board/drive-pen.ts http://localhost:3111 /some/folder
 // Checks: their lines are seen for what they are (a ring round a word, a line under a stroke, a drawing of their own), undo,
 // rubbing out and Escape work, one stroke of a drawing can be picked, a drawing moves and grows as a whole with the keyboard,
-// it opens alone, a finger draws like a mouse and two scroll, an arrow may come in two strokes, nothing in the bar is cut off
+// its handle can be reached with the mouse beside another thing, it opens alone, a finger draws like a mouse and two scroll, a
+// finger's first tap on a thing presses none of its tools, an arrow may come in two strokes, nothing in the bar is cut off
 // on a narrow board, and what is drawn on a phone is on the same words on a wide screen.
 import { strict as assert } from "node:assert";
 import { mkdirSync } from "node:fs";
 import { chromium, type Page } from "playwright";
 import type { BoardEvent, BoardThing } from "@/lib/board/types";
 import { letIn } from "../remote";
+import { CARDS, place } from "@/app/dev/board/script";
 import { BOARDS } from "./drawings";
 
 const [base = "http://localhost:3111", out = "/tmp/board-pen"] = process.argv.slice(2);
@@ -186,6 +188,28 @@ async function main() {
     ok(`an arrow in two strokes: "${shaft.stroke.seen}", then "${e.stroke.seen}"`);
     await context.close();
 
+    // From a thing's own words to its handle, over the edge of the thing on its left, and by the handle to another place.
+    const desk = await browser.newContext({ viewport: { width: 1560, height: 1000 } });
+    await letIn(desk, base);
+    const wide = await desk.newPage();
+    await put(wide, 0);
+    const pair = (["a1", "a2"] as const).map((id, i) => ({ type: "write", id, kind: "text", text: "Friction only answers a push, and it grows as far as it has to.", place: place({ where: "cell", col: 1 + i * 6, row: 40, w: 6 }) }));
+    await wide.evaluate((list) => window.__board!.put!(list), pair as never);
+    await wide.locator('[data-thing="a2"]').scrollIntoViewIfNeeded();
+    await wide.waitForTimeout(900);
+    const box = await at(wide, '[data-thing="a2"]'), grip = await at(wide, '[data-thing="a2"] .bd-grip'), was = (await things(wide)).find((t) => t.id === "a2")!.rect!;
+    await wide.mouse.move(box.x + 60, box.y + 14);
+    await wide.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2, { steps: 20 });
+    await wide.waitForTimeout(300);
+    assert.equal(await wide.locator('[data-thing="a2"] .bd-grip').evaluate((el) => getComputedStyle(el).opacity), "1", "the handle is still there when the mouse gets to it");
+    await wide.mouse.down();
+    await wide.mouse.move(grip.x - 200, grip.y + 300, { steps: 12 });
+    await wide.mouse.up();
+    await wide.waitForTimeout(600);
+    assert.notDeepEqual((await things(wide)).find((t) => t.id === "a2")!.rect, was);
+    ok("the mouse gets to the handle of a thing with another right on its left, and moves it");
+    await desk.close();
+
     // A finger draws like a mouse: the board doesn't scroll away under it.
     const touch = await browser.newContext({ viewport: { width: 1000, height: 800 }, hasTouch: true });
     await letIn(touch, base);
@@ -211,6 +235,24 @@ async function main() {
     assert.ok(top > 60, `scrolled ${top}px`);
     assert.equal((await events(tab)).filter((x) => x.type === "drew").length, drew);
     ok(`two fingers scroll it (${Math.round(top)} px) and draw nothing`);
+
+    // The tools come out by the same tap that picks a thing, right under the finger: that tap presses none of them, the next one does.
+    for (const label of ["Bigger text", "Open alone"]) {
+      await put(tab, 5);
+      await tab.evaluate((list) => window.__board!.put!(list), [{ type: "widget", id: "c1", widget: CARDS, place: place({ where: "cell", col: 1, row: 1, w: 8, h: 8 }) }] as never);
+      await tab.locator('[data-thing="c1"]').scrollIntoViewIfNeeded();
+      await tab.waitForTimeout(1500);
+      const tool = await at(tab, `[data-thing="c1"] .bd-tools button[aria-label="${label}"]`), tap = () => tab.touchscreen.tap(tool.x + tool.width / 2, tool.y + tool.height / 2);
+      const pressed = async () => (await events(tab)).filter((x) => x.type === "sized" || (x.type === "pressed" && x.button === "focus")).length;
+      await tap();
+      await tab.waitForTimeout(500);
+      assert.equal(await pressed(), 0, `the first tap pressed "${label}"`);
+      assert.equal(await tab.locator('[data-thing="c1"]').getAttribute("data-selected"), "");
+      await tap();
+      await tab.waitForTimeout(300);
+      assert.equal(await pressed(), 1, `the second tap pressed "${label}"`);
+    }
+    ok("a finger's first tap on a widget's title bar picks the widget, and only the next one presses a tool");
     assert.deepEqual(problems, []);
   } finally {
     await browser.close();

@@ -52,6 +52,8 @@ interface Props {
   picked: string | null;
   speaking: boolean;
   pointing: boolean;
+  /** He talked about it last: he stands beside it. */
+  him: boolean;
   dragging: boolean;
   resizing: boolean;
   leaving: boolean;
@@ -74,7 +76,7 @@ const sameContent = (a: AnyThing, b: AnyThing) =>
 const GROW_MS = 320;
 
 export const ThingBox = memo(function ThingBox(props: Props) {
-  const { thing, rect, at, size, scale, widgetState, arriving, selected, part, picked, speaking, pointing, dragging, resizing, leaving, on, onPen } = props;
+  const { thing, rect, at, size, scale, widgetState, arriving, selected, part, picked, speaking, pointing, him, dragging, resizing, leaving, on, onPen } = props;
   const { id, item, pace } = thing;
   const box = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
@@ -139,7 +141,7 @@ export const ThingBox = memo(function ThingBox(props: Props) {
 
   return (
     <div ref={boxRef} data-thing={id} className={`bd-thing bd-${kind}`}
-      data-measuring={flag(measuring)} data-selected={flag(selected)} data-speaking={flag(speaking)} data-pointing={flag(pointing)}
+      data-measuring={flag(measuring)} data-selected={flag(selected)} data-speaking={flag(speaking)} data-pointing={flag(pointing)} data-him={flag(him)}
       data-dragging={flag(dragging)} data-resizing={flag(resizing)} data-leaving={flag(leaving)} data-size={size} data-part={flag(!!part && (speaking || pointing))}
       style={{ transform: `translate(${x}px, ${y}px)`, width, height, ["--ts" as string]: TYPE_SCALE[size] }}
       tabIndex={placed && !leaving ? 0 : -1} role="group" aria-roledescription={words.item} aria-label={labelOf(item)}

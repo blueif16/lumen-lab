@@ -19,7 +19,7 @@ const sketch: Sketch = { type: "sketch", kind: "sketch", id: "s1", place, units:
 describe("a drawing", () => {
   const box = (item: BoardThing["item"]) => renderToStaticMarkup(
     <ThingBox thing={{ id: "x1", item, rect: { col: 1, row: 1, w: 7, h: 4 }, status: "ready", error: null, turn: 1 }} rect={{ col: 1, row: 1, w: 7, h: 4 }} at={null} size="m" scale={1}
-      widgetState="ready" arriving={false} selected part={null} picked={null} speaking={false} pointing={false} dragging={false} resizing={false} leaving={false}
+      widgetState="ready" arriving={false} selected part={null} picked={null} speaking={false} pointing={false} him={false} dragging={false} resizing={false} leaving={false}
       on={{ attach: () => {}, content: () => {} } as unknown as ThingHandlers} />);
   it("can be saved from the board, like a text or a formula", () => {
     for (const item of [sketch, { type: "write", id: "f1", kind: "formula", text: "E = mc^2", place } as const]) {
