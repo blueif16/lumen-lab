@@ -53,6 +53,25 @@ describe("coming back", () => {
     expect(me.events.flatMap((e) => (e.type === "chose" ? [`${e.stepId} ${e.right}`] : []))).toEqual(["r_a.1 false", "r_a.1 true", "r_b.2 true"]);
   });
 
+  it("on a unit opened on purpose, where nobody has been, the lesson begins without a press and never offers to go on from last time", () => {
+    const lessons = own.map((l) => ({ type: "lesson", lesson: l }) as const);
+    const begins = (due: boolean, over = {}) => student(nodes, []).do(opened({ nodeId: "n2", begins: { pressed: true, due }, ...over }), { type: "look" }, ...lessons);
+    // Nothing is due: the first sentence doesn't wait for the look.
+    expect(begins(false).at).toBe("n2 t1");
+    // Something may be due: it's looked for first, and then the lesson begins by itself.
+    const me = begins(true);
+    expect([me.at, me.s.resumes]).toEqual(["n2", false]);
+    expect(me.do({ type: "recall", stream: null }).at).toBe("n2 t1");
+    const asked = begins(true).do({ type: "recall", stream: stream("back", "n2") });
+    expect([asked.at, asked.s.recall?.phase]).toEqual(["n2", "offered"]);
+    expect(asked.do({ type: "skipRecall" }).at).toBe("n2 t1");
+    // They have been here after all, so he offers to go on, as always.
+    const been = { places: [{ nodeId: "n2", lessonId: "l-n2", stepId: "t1", done: false }], lessons: own };
+    expect(begins(false, been).s.resumes).toBe(true);
+    // Without teaching there is no lesson to begin.
+    expect(begins(false, { teaching: false }).at).toBe("n2");
+  });
+
   it("lets them say not now, and the server hears of it", () => {
     const me = back().do({ type: "recall", stream: stream() }, { type: "skipRecall" });
     expect(me.at).toBe("n1 s1");

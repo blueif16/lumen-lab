@@ -2,13 +2,12 @@
 // The dock: one tray floating at the foot of the canvas. The slide arrows on its left, the tools on its right, and in the
 // corner the two keys that change the page itself. Where the student is lives in the rail at the top.
 // On a phone it's one row across the foot of the page, and what doesn't fit in it is behind its last button (deck.css).
-import { useCallback, useEffect, useState, type ReactElement, type ReactNode } from "react";
+import { useEffect, useState, type ReactElement, type ReactNode } from "react";
 import { Keycap } from "@/components/decor/Keycap";
 import "@/components/decor/decor.css";
 import { words as his } from "@/components/guide/words";
 import { copy } from "@/lib/copy";
 import type { Command } from "./keys";
-import { useBegin } from "./opened";
 import { OutputIcon } from "./OutputIcon";
 import { OnPhone, usePhone } from "./phone";
 import { cx, Icon } from "./ui";
@@ -96,7 +95,6 @@ interface Props {
 }
 
 export function Toolbar({ run, middle, canPrevious, canNext, canAsk, answers, open, onAnswers, onSettings, unread, fullscreen, teaching, playing, onPlay }: Props) {
-  useBegin(useCallback(() => run("step"), [run]));
   const phone = usePhone();
   const answersTool = answers > 0 && <Tool icon={<OutputIcon kind="text" />} label={copy.tree.answers(answers)} on={open.answers} onClick={onAnswers} />;
   const drawTool = <Tool icon="pen" label={copy.deck.draw} shortcut="D" on={open.pen} disabled={!canAsk} onClick={() => run("draw")} />;

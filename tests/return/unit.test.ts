@@ -20,10 +20,10 @@ const { ingestionDone } = await import("../../lib/ingest/pipeline");
 const { readMap } = await import("../../lib/roadmap/store");
 const lib = await import("../../lib/sessions");
 const { openUnit, whereInUnit } = await import("../../app/learn/[sessionId]/unit");
-const { takePlace, bringsBack } = await import("../../components/deck/opened");
+const { startOf, bringsBack } = await import("../../components/deck/opened");
 const { createSessionStore } = await import("../../lib/client/session-store");
 const { currentStep } = await import("../../lib/lesson/loop");
-const { savePlay, DEFAULT_PLAY } = await import("../../lib/client/speech");
+const { readPlay, savePlay, DEFAULT_PLAY } = await import("../../lib/client/speech");
 const routes = {
   tree: (await import("../../app/api/sessions/[id]/tree/route")).GET,
   lessons: (await import("../../app/api/sessions/[id]/lessons/route")).POST,
@@ -63,15 +63,14 @@ afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 /** What the course's page does with "Study unit n", and then the lesson's page and the deck. */
 async function study(sessionId: string, n: number) {
   const at = await openUnit(await lib.getSession(sessionId), n);
-  const begins = !!at && takePlace(sessionId, at);
-  const store = createSessionStore(sessionId);
+  const store = createSessionStore(sessionId, at && (() => startOf(at)));
   const stop = store.start();
   await vi.waitFor(() => expect(store.getState().status).toBe("ready"));
-  if (begins) store.teach({ type: "next" }); // components/deck/Toolbar.tsx
+  store.teach({ type: "pace", play: readPlay(sessionId).play, gap: 1500 }); // as components/deck/Deck.tsx does
   const title = () => store.getState().nodes.find((x) => x.id === store.getState().currentId)?.title;
   const hears = () => currentStep(store.getState().loop)?.say;
   const untilHe = (says: string) => vi.waitFor(() => expect(hears()).toBe(says), 8000);
-  return { at, begins, store, stop, title, hears, untilHe };
+  return { at, store, stop, title, hears, untilHe };
 }
 /** A day goes by, and they press "Make unit 2". */
 async function makeUnitTwo() {
@@ -136,7 +135,7 @@ describe("a unit opened on purpose", () => {
     const again = await study(id, 2);
     expect(again.title()).toBe(TWO[0]);
     // They have been here, so he offers to go on and doesn't begin by himself.
-    expect([again.begins, again.store.getState().loop.resumes]).toEqual([false, true]);
+    expect([again.at!.begins, again.store.getState().loop.resumes, again.hears()]).toEqual([false, true, undefined]);
     again.stop();
   }, 60_000);
 
@@ -144,20 +143,25 @@ describe("a unit opened on purpose", () => {
     const { id } = await lib.createSession(courseId);
     expect(await openUnit(await lib.getSession(id), 2)).toBeNull();
     const one = await study(id, 1);
-    expect(one.begins).toBe(false);
+    expect(one.at!.untouched).toBe(true);
     await one.untilHe("One.");
     one.stop();
   }, 60_000);
 
-  it("in Play it begins when they have just pressed something, and not when the page was opened by its address", async () => {
-    const { id } = await lib.createSession(courseId);
+  it("in Play he talks when they have just pressed something. Opened by its address it's the same slide and first sentence, and he waits", async () => {
     await makeUnitTwo();
-    const at = (await openUnit(await lib.getSession(id), 2))!;
     savePlay({ ...DEFAULT_PLAY, play: true });
-    expect(takePlace(id, at)).toBe(true);
-    vi.stubGlobal("navigator", { userActivation: { hasBeenActive: false } });
-    expect(takePlace(id, at)).toBe(false);
-    expect(kept.get(`learnease:position:${id}`)).toBe(at.nodeId); // the place counts either way
+    for (const pressed of [true, false]) {
+      const { id } = await lib.createSession(courseId);
+      const row = await lib.getSession(id);
+      await db.insert(places).values({ sessionId: id, nodeId: (await openUnit(row, 1))!.nodeId, lessonId: "l", stepId: "s1", done: true, updatedAt: 1 } as never);
+      vi.stubGlobal("navigator", { userActivation: { hasBeenActive: pressed } });
+      const two = await study(id, 2);
+      expect([two.title(), two.store.getState().loop.resumes]).toEqual([TWO[0], false]); // never "We stopped here last time"
+      await two.untilHe("One.");
+      expect(two.store.getState().loop.paused).toBe(!pressed);
+      two.stop();
+    }
   }, 60_000);
 });
 

@@ -19,5 +19,5 @@ export default async function LearnPage({ params, searchParams }: PageProps<"/le
   // Not being able to find the unit's place is no reason to keep them from the lesson.
   const at = Number.isInteger(unit) && unit > 0
     ? await openUnit(session, unit).catch((e: unknown) => { console.error(`[learn] unit ${unit} of ${session.courseId} couldn't be opened:`, e); return null; }) : null;
-  return <Opened key={sessionId} sessionId={sessionId} at={at}><Deck sessionId={sessionId} /></Opened>;
+  return <Opened key={sessionId} at={at}><Deck sessionId={sessionId} /></Opened>;
 }

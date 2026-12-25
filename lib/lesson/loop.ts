@@ -136,6 +136,13 @@ export const initialLoop: LoopState = {
   play: false, gap: 1500, voiced: {}, solved: [], board: null, recall: null, firsts: {}, untold: [],
 };
 
+/**
+ * They opened this slide on purpose, and nobody has been on it ("Study unit 2"): the lesson begins here, and there is nothing
+ * to go on with. `pressed`: with something they have just pressed, so in Play he may talk. `due`: questions from an earlier day
+ * may be waiting, and those come first.
+ */
+export interface Begins { pressed: boolean; due: boolean }
+
 /** Kept in the browser: the moves the server doesn't have yet, and what it doesn't say. Memory from before has only the first two. */
 export type LoopMemory = Pick<LoopState, "seen" | "outbox"> & Partial<Pick<LoopState, "told" | "home" | "closed" | "recall" | "spared">>;
 export function memoryOf({ seen, outbox, told, home, closed, recall, spared, lessons, asides }: LoopState): LoopMemory {
@@ -170,7 +177,7 @@ export type LoopAction =
   | { type: "touched"; onSlide: boolean }
   | { type: "play"; nodeId: string; play: Play }
   /* around them */
-  | { type: "opened"; nodeId: string | null; teaching: boolean; lessons: Lesson[]; places: LessonPlace[]; memory: LoopMemory | null; fresh: boolean }
+  | { type: "opened"; nodeId: string | null; teaching: boolean; lessons: Lesson[]; places: LessonPlace[]; memory: LoopMemory | null; fresh: boolean; begins?: Begins | null }
   | { type: "boxed"; on: boolean }
   | { type: "away"; on: boolean }
   /** The time of this step is up. */
@@ -1424,6 +1431,11 @@ function open(s: LoopState, a: Extract<LoopAction, { type: "opened" }>, c: LoopC
   const was = a.memory?.recall;
   const goesOn = was?.phase === "going" && was.lesson.nodeId === a.nodeId && !!asides[was.lesson.nodeId]?.some((l) => l.id === was.lesson.id && !next.closed.includes(l.id));
   if (a.teaching && a.nodeId && a.fresh) return arrive(next, a.nodeId, "arrive", c);
+  if (a.teaching && a.nodeId && a.begins && !next.places[a.nodeId] && !next.seen[a.nodeId]?.length) {
+    // Set before the lesson is asked for, so that it doesn't begin first.
+    const s: LoopState = a.begins.due ? { ...next, recall: { phase: "asking", why: "back", holds: true } } : next;
+    return settle({ ...arrive(s, a.nodeId, null, c), recall: s.recall, wants: a.begins.pressed && !a.begins.due ? "press" : "start" }, c);
+  }
   if (goesOn) next = { ...next, recall: was };
   next = { ...next, nodeId: a.nodeId };
   // With teaching off he only offers to go on with an answer.

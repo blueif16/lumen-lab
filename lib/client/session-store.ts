@@ -10,7 +10,7 @@ import { FORMAT_INFO, formatOf } from "../formats";
 import { drawingOf } from "../ink";
 import { hasWords, nearestOn, PRESET_OUTPUT, type PresetOutput } from "../interactions";
 import {
-  currentStep, initialLoop, isLeading, isLocal, localStep, loop, openAside, streamOf, trackOf, type LoopAction, type LoopContext, type LoopState,
+  currentStep, initialLoop, isLeading, isLocal, localStep, loop, openAside, streamOf, trackOf, type Begins, type LoopAction, type LoopContext, type LoopState,
 } from "../lesson/loop";
 import { copy } from "../copy";
 import { AskError, streamAsk } from "./ask-stream";
@@ -108,7 +108,7 @@ export const initialState: SessionState = {
 export type Panel = "tree" | "chat" | "answers" | "settings";
 
 export type Action =
-  | { type: "loaded"; view: SessionView; at: string | null; now: number; memory?: Memory | null; /** Questions this browser has kept (readKept). */ kept?: KeptAsk[] }
+  | { type: "loaded"; view: SessionView; at: string | null; /** The lesson begins at `at`. */ begins?: Begins | null; now: number; memory?: Memory | null; /** Questions this browser has kept (readKept). */ kept?: KeptAsk[] }
   | { type: "loadFailed" }
   | { type: "synced"; view: SessionView; now: number }
   /** teach: the lesson there begins at once, as on a slide that was made for them. */
@@ -552,7 +552,7 @@ function step(s: SessionState, a: Action, now: number): SessionState {
         loop: loop(s.loop, {
           type: "opened", nodeId: start?.id ?? null, teaching: prefs.teaching, lessons, places, memory,
           // Nobody has been here before, so teaching can start by itself.
-          fresh: !a.at && !memory && !places.length,
+          fresh: !a.at && !memory && !places.length, begins: start?.id === a.at ? a.begins : null,
         }, contextOf({ nodes, checking: s.checking }, a.now)),
       };
       return mergeAsks({ ...noteShown(opened), asks: stillKept(opened, a.kept ?? [], a.view.asks) }, a.view.asks, a.now);
@@ -1049,7 +1049,11 @@ export interface SessionStore {
 /** Turns a page of the step in the bubble. false: there's no page that way, so it's the step that changes. */
 export interface Pager { next(): boolean; back(): boolean }
 
-export function createSessionStore(sessionId: string): SessionStore {
+/** A place they opened on purpose, in place of the one where they were last. `begins`: null when they have been there already. */
+export interface StartHere { nodeId: string; begins: Begins | null }
+
+/** `startsAt`: asked once the page is there, because it may depend on what only the browser knows. */
+export function createSessionStore(sessionId: string, startsAt?: (() => StartHere) | null): SessionStore {
   let state = initialState;
   let pager: Pager | null = null;
   const listeners = new Set<() => void>();
@@ -1124,7 +1128,8 @@ export function createSessionStore(sessionId: string): SessionStore {
   async function load() {
     try {
       const view = await api<SessionView>(`${path}/tree`);
-      dispatch({ type: "loaded", view, at: readPosition(sessionId), now: Date.now(), memory: readMemory(sessionId), kept: readKept(sessionId) });
+      const start = startsAt?.();
+      dispatch({ type: "loaded", view, at: start?.nodeId ?? readPosition(sessionId), begins: start?.begins, now: Date.now(), memory: readMemory(sessionId), kept: readKept(sessionId) });
       // He has promised to ask about these when he can think again, and that may have been while the page was closed.
       if (state.asks.some((r) => r.error === "away") && !(await lookAway()) && !stopped) dispatch({ type: "thinksAgain" });
     } catch {

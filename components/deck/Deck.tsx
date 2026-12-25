@@ -27,6 +27,7 @@ import "./deck.css";
 import { canRepeat, commandFor, isPressed, isTyping, type Command } from "./keys";
 import { Markers, MarkerVoice } from "./Markers";
 import { NodeState } from "./NodeState";
+import { useStartsAt } from "./opened";
 import { Ink, Pen } from "./Pen";
 import { fitCanvas, type Size } from "./place";
 import { Rail } from "./Rail";
@@ -36,7 +37,8 @@ import { Toolbar } from "./Toolbar";
 import { useNoted } from "./transcript";
 
 export function Deck({ sessionId }: { sessionId: string }) {
-  const [store] = useState(() => createSessionStore(sessionId));
+  const startsAt = useStartsAt();
+  const [store] = useState(() => createSessionStore(sessionId, startsAt));
   useEffect(() => store.start(), [store]);
   const status = useStore(store, (s) => s.status);
   const look = useStore(store, (s) => s.prefs.look);
