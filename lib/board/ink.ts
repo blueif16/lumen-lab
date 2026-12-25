@@ -2,7 +2,7 @@
 // around s1.ball"), and how it goes onto the board. Pure and the same on the server and the page.
 import { boxOf, comesBack, lengthOf, SKETCH_PAD, withoutStrokes, withStrokes, type Box, type Pt } from "./sketch";
 import { rectPx } from "./place";
-import { COLUMN_PX, ROW_PX, type AnyThing, type BoardEvent, type BoardThing, type PenStroke, type Rect, type Sketch } from "./types";
+import { BOARD_COLUMNS, COLUMN_PX, ROW_PX, type AnyThing, type BoardEvent, type BoardThing, type PenStroke, type Rect, type Sketch } from "./types";
 
 /** Something a line can be about: a thing, a stroke of a sketch, or some words, by the name he knows it by. */
 export interface Near { name: string; box: Box }
@@ -119,10 +119,23 @@ export function thin(path: readonly Pt[], most = 160): Pt[] {
   return out;
 }
 
-/** The cells a line covers, with a little room, for a drawing of theirs on an empty part of the board. */
+/** The cells a line covers, with a little room, for a drawing of theirs on an empty part of the board. One in the board's margin, beside its columns or above its rows, has the nearest. */
 export function cellsAround(b: Box): Rect {
-  const col = Math.max(1, Math.floor((b.x - 18) / COLUMN_PX) + 1), row = Math.max(1, Math.floor((b.y - 18) / ROW_PX) + 1);
-  return { col, row, w: Math.min(12, Math.ceil((b.x + b.w + 18) / COLUMN_PX)) - col + 1, h: Math.ceil((b.y + b.h + 18) / ROW_PX) - row + 1 };
+  const first = (at: number, size: number, most = Infinity) => Math.min(most, Math.max(1, Math.floor((at - 18) / size) + 1));
+  const last = (to: number, size: number, from: number, most = Infinity) => Math.min(most, Math.max(from, Math.ceil((to + 18) / size)));
+  const col = first(b.x, COLUMN_PX, BOARD_COLUMNS), row = first(b.y, ROW_PX);
+  return { col, row, w: last(b.x + b.w, COLUMN_PX, col, BOARD_COLUMNS) - col + 1, h: last(b.y + b.h, ROW_PX, row) - row + 1 };
+}
+/** A drawing of theirs with all its lines on it. On the board they may reach over its edge, into the margin; on its own nothing is there. */
+export function wholeDrawing(s: Sketch): Sketch {
+  const lines = s.strokes.flatMap((x) => (x.draw === "pen" && !x.rubbed ? x.path : []));
+  if (s.kind !== "pen" || !lines.length) return s;
+  const b = boxOf(lines.map(([x, y]): Pt => [x, y])), room = 3; // half a line, with its edge
+  const near = (n: number) => Math.round(n * 100) / 100;
+  const left = Math.max(0, room - b.x), top = Math.max(0, room - b.y), [w, h] = s.units;
+  const units = [Math.max(w, b.x + b.w + room) + left, Math.max(h, b.y + b.h + room) + top];
+  if (!left && !top && units[0] === w && units[1] === h) return s;
+  return { ...s, units, strokes: s.strokes.map((x) => (x.draw === "pen" ? { ...x, path: x.path.map(([px, py]) => [near(px + left), near(py + top)]) } : x)) };
 }
 /** Two rects as one. */
 export function joinRects(a: Rect, b: Rect): Rect {

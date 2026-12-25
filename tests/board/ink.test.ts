@@ -1,8 +1,9 @@
 // The student's pen (lib/board/ink.ts): what a line of theirs is called, and how it goes onto the board.
 import { describe, expect, it } from "vitest";
-import { afterPen, cellsAround, headFor, lookOf, penSketch, seenAs, thin, type Near } from "@/lib/board/ink";
+import { afterPen, cellsAround, headFor, lookOf, penSketch, seenAs, thin, wholeDrawing, type Near } from "@/lib/board/ink";
 import { layoutSketch, newSketch, type Pt } from "@/lib/board/sketch";
 import type { BoardEvent, BoardThing, Sketch } from "@/lib/board/types";
+import { savedOf, savedThingSchema } from "@/lib/widgets/saved";
 
 const ringAt = (x: number, y: number, rx: number, ry: number): Pt[] => Array.from({ length: 40 }, (_, i) => [x + rx * Math.cos((i / 37) * 2 * Math.PI), y + ry * Math.sin((i / 37) * 2 * Math.PI)]);
 const straight = (a: Pt, b: Pt): Pt[] => Array.from({ length: 20 }, (_, i) => [a[0] + ((b[0] - a[0]) * i) / 19, a[1] + ((b[1] - a[1]) * i) / 19 + Math.sin(i) * 0.8]);
@@ -72,6 +73,24 @@ describe("on the board", () => {
     expect(afterPen(things, { type: "rubbed", id: "yours1", stroke: "pen2" }, 2)).toEqual([]);
   });
 
+  it.each([["left of", -60, 150], ["right of", 1222, 150], ["above", 500, -30], ["across", -50, 150, 1290]])("keeps a line drawn %s the columns, and all of it is there when it is saved", (_, x, y, long = 30) => {
+    const rect = cellsAround({ x, y, w: long, h: 10 });
+    expect(rect.col).toBeGreaterThanOrEqual(1);
+    expect(rect.row).toBeGreaterThanOrEqual(1);
+    expect(rect.w).toBeGreaterThanOrEqual(1);
+    expect(rect.h).toBeGreaterThanOrEqual(1);
+    expect(rect.col + rect.w).toBeLessThanOrEqual(13);
+    const at = (px: number, py: number) => [px - (rect.col - 1) * 100 - 14, py - (rect.row - 1) * 40 - 14];
+    const [thing] = afterPen([], drew("yours1", "pen1", [at(x, y), at(x + long, y + 10)], rect), 2), saved = savedOf(thing.item);
+    expect(savedThingSchema.safeParse(saved).error?.issues).toBeUndefined();
+    if (saved.type !== "sketch" || saved.strokes[0].draw !== "pen") throw new Error("not a drawing");
+    const [w, h] = saved.units;
+    for (const [px, py] of saved.strokes[0].path) expect(px > 2 && px < w - 2 && py > 2 && py < h - 2, JSON.stringify([px, py, w, h])).toBe(true);
+  });
+  it("leaves a drawing with all its lines on it as it is", () => {
+    const [thing] = afterPen([], drew("yours1", "pen1", [[10, 10], [60, 40]], cellsAround({ x: 210, y: 210, w: 60, h: 40 })), 2);
+    expect(wholeDrawing(thing.item as Sketch)).toBe(thing.item);
+  });
   it("puts a line on a sketch of his among its strokes, and one on a text among its marks", () => {
     const his = thing(newSketch({ id: "s1", place: { where: "next", of: null, col: null, row: null, w: 7, h: null }, units: [10, 6], strokes: [{ id: "a", draw: "line", points: [[1, 1], [9, 1]] }] }));
     const text = thing({ type: "write", id: "t1", kind: "text", text: "words", place: { where: "next", of: null, col: null, row: null, w: 7, h: null } });

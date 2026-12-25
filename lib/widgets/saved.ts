@@ -1,6 +1,7 @@
 // What a library keeps of a thing from a board (docs/design/widgets.md, "Decided": every thing can be saved, text too). The
 // same shape for the page that saves it, the route that checks it and the pages that open it. Safe for the browser.
 import { z } from "zod";
+import { wholeDrawing } from "../board/ink";
 import { placeWidth } from "../board/place";
 import { BOARD_COLUMNS, drawnStrokeSchema, TEXT_SIZES, WIDGET_KINDS, type AnyThing, type DrawnStroke, type Sketch, type TextSize, type WidgetSpec } from "../board/types";
 import { plainText } from "./plain";
@@ -44,7 +45,7 @@ export function canonical(thing: SavedThing): SavedThing {
 }
 
 /** What the library keeps of a thing on the board: what it shows, without its place and without the marks on it. */
-export const savedOf = (item: AnyThing): SavedThing => canonical(item.type === "sketch" ? { ...item, w: placeWidth(item.place) } : item);
+export const savedOf = (item: AnyThing): SavedThing => canonical(item.type === "sketch" ? { ...wholeDrawing(item), w: placeWidth(item.place) } : item);
 
 /** A saved drawing as one that can be drawn (components/board/Drawing.tsx). */
 export const sketchOf = ({ kind, units, w, strokes, size }: Extract<SavedThing, { type: "sketch" }>): Sketch =>
