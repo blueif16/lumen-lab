@@ -1,12 +1,13 @@
 "use client";
 // The dock: one tray floating at the foot of the canvas. The slide arrows on its left, the tools on its right, and in the
 // corner the two keys that change the page itself. Where the student is lives in the rail at the top.
-import type { ReactElement, ReactNode } from "react";
+import { useCallback, type ReactElement, type ReactNode } from "react";
 import { Keycap } from "@/components/decor/Keycap";
 import "@/components/decor/decor.css";
 import { words } from "@/components/guide/words";
 import { copy } from "@/lib/copy";
 import type { Command } from "./keys";
+import { useBegin } from "./opened";
 import { OutputIcon } from "./OutputIcon";
 import { cx, Icon } from "./ui";
 
@@ -64,6 +65,7 @@ interface Props {
 }
 
 export function Toolbar({ run, middle, canPrevious, canNext, canAsk, answers, open, onAnswers, onSettings, unread, fullscreen, teaching, playing, onPlay }: Props) {
+  useBegin(useCallback(() => run("step"), [run]));
   return (
     <footer className="relative z-30 grid h-[72px] shrink-0 grid-cols-[minmax(0,1fr)_auto_minmax(max-content,1fr)] items-center gap-3 px-3.5 pb-2">
       <span />

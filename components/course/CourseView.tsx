@@ -23,6 +23,8 @@ import { api } from "./ui";
 const words = copy.course;
 const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(" ");
 type SlideItem = CourseDetail["slides"][number];
+/** A lesson being opened. `unit`: which unit's button they pressed, on a course map. */
+type Start = { state: "idle" | "starting" | "failed"; unit?: number };
 const settled = (s: SlideItem) => s.status === "ready" || s.status === "failed";
 
 export function CourseView({ me, initial, progress, subject, catalog = null, fill }: { me: Me | null; initial: CourseDetail; progress: CourseProgress; subject: Subject | null; catalog?: string | null; fill: string }) {
@@ -30,7 +32,7 @@ export function CourseView({ me, initial, progress, subject, catalog = null, fil
   const [detail, setDetail] = useState(initial);
   const [map, setMap] = useState<CourseMap | null | undefined>(undefined);
   const [lastSession, setLastSession] = useState<string | null>(progress.at?.sessionId ?? null);
-  const [start, setStart] = useState<"idle" | "starting" | "failed">("idle");
+  const [start, setStart] = useState<Start>({ state: "idle" });
   const { course, slides, ready } = detail;
   const url = `/api/courses/${course.id}`;
 
@@ -51,14 +53,15 @@ export function CourseView({ me, initial, progress, subject, catalog = null, fil
     return () => clearInterval(timer);
   }, [working, mapBusy, refresh, loadMap]);
 
-  const study = async (fresh = false) => {
-    if (!fresh && lastSession) { router.push(`/learn/${lastSession}`); return; }
-    setStart("starting");
+  /** On a course map with the unit they pressed: the lesson takes in its slides and opens there (app/learn/[sessionId]/unit.ts). */
+  const study = async ({ fresh = false, unit }: { fresh?: boolean; unit?: number } = {}) => {
+    const open = (session: string) => router.push(`/learn/${session}${unit ? `?unit=${unit}` : ""}`);
+    if (!fresh && lastSession) return open(lastSession);
+    setStart({ state: "starting", unit });
     try {
-      const session = await api<SessionView>("/api/sessions", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ courseId: course.id }) });
-      router.push(`/learn/${session.id}`);
+      open((await api<SessionView>("/api/sessions", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ courseId: course.id }) })).id);
     } catch {
-      setStart("failed");
+      setStart({ state: "failed", unit });
     }
   };
 
@@ -79,12 +82,12 @@ export function CourseView({ me, initial, progress, subject, catalog = null, fil
           {isMap && map.units.length > 0 && <Line items={map.units.map((u) => ({ key: String(u.n), state: u.status === "ready" ? "done" : u.status === "making" ? "making" : "todo", here: false }))} />}
           {!isMap && map !== undefined && slides.length > 0 && (
             <div className="c-start">
-              <button type="button" disabled={!ready || start === "starting"} onClick={() => study()} className="c-go c-go-big">
-                {start === "starting" ? words.starting : lastSession ? words.keepStudying : words.start}
+              <button type="button" disabled={!ready || start.state === "starting"} onClick={() => study()} className="c-go c-go-big">
+                {start.state === "starting" ? words.starting : lastSession ? words.keepStudying : words.start}
               </button>
-              {lastSession && ready && <button type="button" onClick={() => study(true)} className="c-quiet">{words.startNew}</button>}
+              {lastSession && ready && <button type="button" onClick={() => study({ fresh: true })} className="c-quiet">{words.startNew}</button>}
               {!ready && <p className="c-note">{words.notReady}</p>}
-              {start === "failed" && <p role="alert" className="c-note w-full">{words.startFailed}</p>}
+              {start.state === "failed" && <p role="alert" className="c-note w-full">{words.startFailed}</p>}
             </div>
           )}
         </div>
@@ -97,7 +100,7 @@ export function CourseView({ me, initial, progress, subject, catalog = null, fil
 
       <div className="c-below">
         {map === undefined ? null : isMap
-          ? <Roadmap map={map} titleOf={titleOf} done={done} onStudy={() => study()} onChanged={() => { void loadMap(); void refresh(); }} starting={start === "starting"} />
+          ? <Roadmap map={map} titleOf={titleOf} done={done} onStudy={(unit) => study({ unit })} onChanged={() => { void loadMap(); void refresh(); }} start={start} />
           // One of our own courses is everyone's, so nobody adds slides to it (lib/ingest/courses.ts, canAddSlides).
           : <Gallery detail={detail} progress={progress} onAdded={catalog ? null : refresh} />}
       </div>
@@ -177,8 +180,8 @@ function AddSlides({ courseId, big, onAdded }: { courseId: string; big: boolean;
 }
 
 /** A course map: its units in order down a blue line, the first made, the rest opening a day apart. */
-function Roadmap({ map, titleOf, done, onStudy, onChanged, starting }: {
-  map: CourseMap; titleOf: Map<string, string>; done: Set<string>; onStudy: () => void; onChanged: () => void; starting: boolean;
+function Roadmap({ map, titleOf, done, onStudy, onChanged, start }: {
+  map: CourseMap; titleOf: Map<string, string>; done: Set<string>; onStudy: (unit: number) => void; onChanged: () => void; start: Start;
 }) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => { const t = setInterval(() => setNow(Date.now()), 30_000); return () => clearInterval(t); }, []);
@@ -188,7 +191,7 @@ function Roadmap({ map, titleOf, done, onStudy, onChanged, starting }: {
     <div className="grid gap-14 lg:grid-cols-[minmax(0,1fr)_20rem]">
       <ol className="relative">
         <span aria-hidden className="road-line absolute top-3 bottom-10 left-[15px] w-px bg-gradient-to-b from-byrne-blue via-byrne-blue/50 to-byrne-blue/10" />
-        {units.map((u, i) => <UnitRow key={u?.n ?? `p${i}`} unit={u} index={i} map={map} now={now} titleOf={titleOf} done={done} onStudy={onStudy} onChanged={onChanged} starting={starting} />)}
+        {units.map((u, i) => <UnitRow key={u?.n ?? `p${i}`} unit={u} index={i} map={map} now={now} titleOf={titleOf} done={done} onStudy={onStudy} onChanged={onChanged} start={start} />)}
       </ol>
       <aside className="lg:sticky lg:top-10 lg:self-start">
         <h2 className="font-display text-[24px]">{words.sources}</h2>
@@ -207,8 +210,8 @@ function Roadmap({ map, titleOf, done, onStudy, onChanged, starting }: {
   );
 }
 
-function UnitRow({ unit, index, map, now, titleOf, done, onStudy, onChanged, starting }: {
-  unit: Unit | null; index: number; map: CourseMap; now: number; titleOf: Map<string, string>; done: Set<string>; onStudy: () => void; onChanged: () => void; starting: boolean;
+function UnitRow({ unit, index, map, now, titleOf, done, onStudy, onChanged, start }: {
+  unit: Unit | null; index: number; map: CourseMap; now: number; titleOf: Map<string, string>; done: Set<string>; onStudy: (unit: number) => void; onChanged: () => void; start: Start;
 }) {
   const [busy, setBusy] = useState<"idle" | "working" | { error: string; opensAt: number | null }>("idle");
   const delay = { animationDelay: `${index * 110}ms`, animationDuration: "800ms" };
@@ -278,8 +281,9 @@ function UnitRow({ unit, index, map, now, titleOf, done, onStudy, onChanged, sta
         )}
         {unit.status === "ready" && (
           <>
-            <button type="button" onClick={onStudy} disabled={starting} className="c-go">{starting ? words.starting : words.study(unit.n)}</button>
+            <button type="button" onClick={() => onStudy(unit.n)} disabled={start.state === "starting"} className="c-go">{start.state === "starting" && start.unit === unit.n ? words.starting : words.study(unit.n)}</button>
             {unit.slideIds.length > 0 && <span className="text-navy/65">{words.unitDone(made, unit.slideIds.length)}</span>}
+            {start.state === "failed" && start.unit === unit.n && <span role="alert" className="w-full text-byrne-red-ink">{words.startFailed}</span>}
           </>
         )}
         {canMake && <button type="button" onClick={make} disabled={busy === "working"} className="c-go">{busy === "working" ? words.makingNow : words.make(unit.n)}</button>}
