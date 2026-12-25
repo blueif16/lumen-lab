@@ -197,7 +197,7 @@ async function answer({ session, node, ask, selectionText, targets, eventId, sig
 
   emit({ type: "accepted", eventId });
   // Begun before anything else is read, so that nobody waits for it.
-  const own = fromDocument(session.courseId, { question: ask.question, slide: node });
+  const own = fromDocument(session.courseId, { question: ask.question, pointed: ask.selection.text, slide: node });
   const noted = teachingOf(node.slideId).then((t) => t?.notes ?? null, (e) => { console.error("an answer goes out without the slide's notes:", e); return null; });
   const gate = makeGate(MAX_PARALLEL);
   const picture = await readPicture(ask.selection.picture);

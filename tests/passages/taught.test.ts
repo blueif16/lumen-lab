@@ -37,8 +37,19 @@ const lesson = JSON.stringify({ missed: "Why.", ask: null, stops: [], alone: nul
 /** Slide 3 says where it has its facts from, as every slide of such a course does. */
 const course = { ...biology, slides: biology.slides.map((s, i) => (i === 2 ? { ...s, shapes: [...s.shapes, { id: "source", kind: "text" as const, text: "Source: “Cell handbook”, p. 2", bbox: [0.05, 0.92, 0.95, 0.97] as [number, number, number, number] }] } : s)) };
 
+/** A Word document has no pages, so nothing but the slide's own words leads to the place it was written from. */
+const WORD = [
+  ["Water and cells", "Osmosis is what plant roots live on. The soil around them holds little solute, so water keeps coming in through the membrane."],
+  ["Harvest", "Beets are lifted in October. The leaves stay on the field, and the roots go into a clamp until the factory calls."],
+] as const;
+
 beforeAll(async () => {
-  for (const id of ["plain", "own"]) await seedCourse(id, course, SLIDE_TEMPLATES_MD);
+  for (const id of ["plain", "own", "word"]) await seedCourse(id, course, SLIDE_TEMPLATES_MD);
+  await savePassages("word", passagesOf(WORD.flatMap(([title, text]) => [{ kind: "heading" as const, level: 1, text: title, page: null }, { kind: "text" as const, level: 0, text, page: null }])));
+  await db.insert(maps).values({
+    courseId: "word", topic: "roots.docx", owner: "v_test0000000000z", status: "ready", createdAt: 1,
+    material: [{ title: "Roots", url: "", text: "", document: { kind: "text", form: "docx", pages: null, read: null, pictures: [], chars: 240, kept: 240, courseId: "word" } } as DocumentArticle],
+  });
   await savePassages("own", passagesOf(PAGES.flatMap(([title, page, text]) => [{ kind: "heading" as const, level: 1, text: title, page }, { kind: "text" as const, level: 0, text, page }])));
   await db.insert(maps).values({
     courseId: "own", topic: "cells.pdf", owner: "v_test0000000000z", status: "ready", createdAt: 1,
@@ -96,6 +107,24 @@ describe("a course made from the student's own document", () => {
     expect(user).toContain("> A raisin left in a glass");
   });
 
+  it("has the places about the slide in a lesson from a Word document, where a passage has only a few of the slide's words", async () => {
+    const { id, nodes } = await session("word");
+    await (await teach(id, { nodeId: nodes[2].id, targets, reason: "open" }, () => {})).finished;
+    const user = fake.of("lesson")[0].user;
+    expect(user).toContain("> Osmosis is what plant roots live on.");
+    expect(user).not.toContain("Beets are lifted");
+  });
+
+  it("has the places about what they pointed at, also when the question has no word of it", async () => {
+    const pump: Partial<AskEvent> = { selection: { kind: "text", bbox: [0.1, 0.1, 0.4, 0.2], text: "37 litres an hour" } };
+    await ask("own", "What does this mean?", pump);
+    expect(only("live")).toMatch(/These places are about what they pointed at, word for word:[\s\S]*> The handbook's own pump moved 37 litres/);
+    await ask("own", null, { ...pump, preset: "simpler" });
+    expect(only("live")).toContain("p. 4, under “Pumps”:\n> The handbook's own pump"); // the slide's own words don't lead there
+    await ask("own", "How does a raisin take up water?", pump);
+    expect(only("live")).toMatch(/fit best, word for word:[\s\S]*> A raisin left in a glass[\s\S]*> The handbook's own pump/);
+  });
+
   it("has them in the lesson that is kept for everyone, before what makes it one for anyone", async () => {
     const { prepareTurn } = await import("../../lib/teaching/prepared");
     for (const c of ["plain", "own"]) await db.insert(preparedLessons).values({ slideId: `${c}-slide-3`, courseId: c, version: 0, targets, createdAt: 1 }).onConflictDoUpdate({ target: preparedLessons.slideId, set: { targets } });
@@ -141,6 +170,14 @@ describe("what is checked about him there", () => {
     const { id, nodes } = await session("own");
     await (await teach(id, { nodeId: nodes[2].id, targets, reason: "open" }, () => {})).finished;
     expect(checks("check_question")[0].user).toMatch(/^ROLE: check_question\n\nThe course is made from the student's own document[\s\S]*> A raisin left in a glass/);
+  });
+
+  it("writes a question that didn't hold again with the same places at hand", async () => {
+    fake.script.router = (o) => (o.user.startsWith("ROLE: check_question") ? JSON.stringify({ answers: [{ n: 1, because: "Both.", fits: [1, 2] }] }) : "{}");
+    fake.script.lesson_change = () => JSON.stringify({ steps: [say("And now?")] });
+    const { id, nodes } = await session("own");
+    await (await teach(id, { nodeId: nodes[2].id, targets, reason: "open" }, () => {})).finished;
+    expect(fake.of("lesson_change")[0].user).toContain("> A raisin left in a glass");
   });
 
   it("solves a question answered with a tap before it's put to them in an answer", async () => {
