@@ -113,6 +113,26 @@
    "title": "When is a VLA worth it?",
    "label": "7",
    "html": "<section data-slide class=\"pop_quiz\" lang=\"en\">\n<h1>When is a VLA worth it?</h1>\n<p class=\"lead\">Pick the best answer for each question.</p>\n<div class=\"body\">\n<ol>\n<li><h3>A VLA handles a new object it never saw in training. What did it pay for that?</h3>\n<ul>\n<li><b>Nothing, it comes free</b><p>Generalization is bought, not free. The slide lists latency and contact precision as the costs.</p></li>\n<li class=\"right\"><b>Latency and contact precision</b><p>Yes. Semantic generalization is bought, and the price is latency and no guarantee of contact precision.</p></li>\n<li><b>Only more training data</b><p>More data is not the price named here. The costs are latency and contact precision.</p></li>\n</ul></li>\n<li><h3>A task needs a firm, precise press on a small button. What does the slide say about a VLA here?</h3>\n<ul>\n<li><b>Precision is guaranteed</b><p>The slide says contact precision is not guaranteed, so this is the wrong bet.</p></li>\n<li class=\"right\"><b>Precision is not guaranteed</b><p>Yes. Contact precision is a cost the VLA pays, and RL post-training and world models target it.</p></li>\n<li><b>Latency is the only cost</b><p>Latency is one cost. Contact precision is the other, and it is not guaranteed.</p></li>\n</ul></li>\n<li><h3>When does the slide say to use a VLA?</h3>\n<ul>\n<li><b>When speed matters most</b><p>Latency is what a VLA costs, so speed is not the reason to pick one.</p></li>\n<li class=\"right\"><b>When the missing knowledge is semantic</b><p>Yes. Use a VLA when the missing knowledge is semantic, accepting the latency cost.</p></li>\n<li><b>When precision must be guaranteed</b><p>The slide says a VLA guarantees no precision, so this is the wrong reason.</p></li>\n</ul></li>\n</ol>\n</div>\n</section>"
+  },
+  {
+   "template": "game_spot",
+   "title": "The recipe for six",
+   "html": "<section data-slide class=\"game_spot\">\n<h1>The recipe for six</h1>\n<p class=\"lead\">One line has a mistake in it. Find it.</p>\n<div class=\"body\"><ol>\n<li>The recipe is for 4 people. It takes 2 eggs and 300 g of flour.<p>That's what is written on the card.</p></li>\n<li>For 6 people we need 6 ÷ 4 = 1.5 times as much.<p>All 4 once, and half of them again, makes 6.</p></li>\n<li>So the 2 eggs become <del>4 eggs</del><ins>3 eggs</ins>.<p>Two more people don't need two more eggs. It's 2 × 1.5 = 3.</p></li>\n<li>The 300 g of flour become 450 g.<p>300 × 1.5 is 450.</p></li>\n</ol></div>\n<p class=\"source\">From slide 4</p>\n</section>"
+  },
+  {
+   "template": "game_spot",
+   "title": "The average speed of a bus",
+   "html": "<section data-slide class=\"game_spot\" lang=\"en\">\n<h1>The average speed of a bus</h1>\n<p class=\"lead\">One line has a mistake in it. Find it.</p>\n<div class=\"body\">\n<ol>\n<li>The bus drives 40 km in the first hour and 80 km in the second.<p>These are the two distances we were given.</p></li>\n<li>The whole trip is 40 + 80 = 120 km long.<p>Distances driven one after the other add up.</p></li>\n<li>It takes 1 + 1 = 2 hours.<p>The times add up as well.</p></li>\n<li>Average speed is all the distances <del>times</del><ins>divided by</ins> all the time.<p>Speed says how many kilometres fall to one hour, so the way is shared out over the time.</p></li>\n<li>So the bus drives at 60 km/h on average.<p>120 km shared out over 2 hours is 60 km in each.</p></li>\n</ol>\n</div>\n<p class=\"source\">From slide 2</p>\n</section>"
+  },
+  {
+   "template": "game_guess",
+   "title": "How far, how much?",
+   "html": "<section data-slide class=\"game_guess\">\n<h1>How far, how much?</h1>\n<p class=\"lead\">Put the flag where you think the answer is.</p>\n<div class=\"body\"><ul>\n<li><h3>How long does sunlight take to reach us?</h3><data value=\"8\" data-min=\"0\" data-max=\"60\">8 minutes</data><p>Light covers 300,000 km every second, and the Sun is 150 million km away.</p></li>\n<li><h3>How much of the Earth's surface is under water?</h3><data value=\"71\" data-min=\"0\" data-max=\"100\">71 %</data><p>Seen from above the Pacific, you hardly find any land at all.</p></li>\n</ul></div>\n<p class=\"source\">From slide 4</p>\n</section>"
+  },
+  {
+   "template": "game_guess",
+   "title": "How wet is the Earth?",
+   "html": "<section data-slide class=\"game_guess\" lang=\"en\">\n<h1>How wet is the Earth?</h1>\n<p class=\"lead\">Put each flag where you think the answer is.</p>\n<div class=\"body\">\n<ul>\n<li><h3>How much of the Earth's surface is under water?</h3><data value=\"71\" data-min=\"0\" data-max=\"100\">71 %</data><p>Seen from above the Pacific, you hardly find any land at all.</p></li>\n<li><h3>How much of all that water is fresh water?</h3><data value=\"2.5\" data-min=\"0\" data-max=\"100\">2.5 %</data><p>The sea holds nearly all of it, and the sea is salty.</p></li>\n<li><h3>How deep is the sea on average?</h3><data value=\"3700\" data-min=\"0\" data-max=\"11000\">3,700 m</data><p>Beyond the shallow edges of the land, most of the sea floor lies 3 to 6 km down.</p></li>\n</ul>\n</div>\n<p class=\"source\">From slide 2</p>\n</section>"
   }
  ]
 }

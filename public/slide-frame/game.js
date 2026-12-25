@@ -190,8 +190,15 @@
     const ink = (name, box) => {
       const range = document.createRange();
       range.selectNodeContents(name);
-      const r = rectOf(range);
-      return { x: r.left - box.x, y: r.top - box.y, size: parseFloat(getComputedStyle(name).fontSize) };
+      const [r, own] = [rectOf(range), rectOf(name)];
+      const { fontSize, textAlign } = getComputedStyle(name);
+      return { x: r.left - box.x, y: r.top - box.y, w: r.width, h: r.height, left: own.left - box.x, top: own.top - box.y, size: parseFloat(fontSize), centred: textAlign === "center" };
+    };
+    /** Where a name starts from: over its old self, and no higher than its old box, also when its lines break anew. */
+    const start = ({ box, name: a }, { name: b }) => {
+      const scale = Math.min(a.size / b.size, (box.h * 0.88) / b.h);
+      const across = b.centred ? 0.5 : 0;
+      return { scale, translate: px([a.x + across * a.w - b.left - scale * (b.x - b.left + across * b.w), a.y + a.h / 2 - b.top - scale * (b.y - b.top + b.h / 2)]) };
     };
     const look = () => boxes.map((el) => {
       const box = frame(el);
@@ -202,6 +209,18 @@
     const was = look();
     change();
     const is = look();
+    // The rows and the lines of a name are those of the end from the start, so a box on its way moves no other one and
+    // breaks no line anew.
+    const whole = Math.max(0, ...boxes.map((_, i) => wait(i))) + ms;
+    const held = boxes.map((el) => {
+      const name = nameIn(el);
+      if (!name) return {};
+      return { alignSelf: "start", marginTop: `${rectOf(name).top - rectOf(el).top - parseFloat(getComputedStyle(el).paddingTop)}px`, width: `${name.offsetWidth}px` };
+    });
+    const grids = new Set();
+    for (const el of boxes) for (let up = el.parentElement; up && !up.matches(".board"); up = up.parentElement) if (getComputedStyle(up).display === "grid") grids.add(up);
+    const rows = [...grids].map((el) => [el, getComputedStyle(el).gridTemplateRows]);
+    for (const [el, gridTemplateRows] of rows) el.animate([{ gridTemplateRows }, { gridTemplateRows }], { duration: whole });
     boxes.forEach((el, i) => {
       const [a, b] = [was[i], is[i]];
       const options = { duration: ms, delay: wait(i), fill: "backwards", easing: GLIDE };
@@ -210,10 +229,10 @@
         { translate: "0 0", width: `${b.box.w}px`, height: `${b.box.h}px`, minHeight: 0 },
       ], options);
       const name = nameIn(el);
-      if (name && a.name) name.animate([{ transformOrigin: "0 0", translate: px([a.name.x - b.name.x, a.name.y - b.name.y]), scale: a.name.size / b.name.size }, { transformOrigin: "0 0", translate: "0 0", scale: 1 }], options);
+      if (name && a.name) name.animate([{ ...held[i], transformOrigin: "0 0", ...start(a, b) }, { ...held[i], transformOrigin: "0 0", translate: "0 0", scale: 1 }], options);
       for (const p of all(":scope > .tell", el)) p.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 320, delay: wait(i) + ms * 0.6, fill: "backwards" });
     });
-    return Math.max(0, ...boxes.map((_, i) => wait(i))) + ms;
+    return whole;
   }
   /** Comes in from a little below. */
   const rise = (el, delay = 0, by = 26) => el.animate([{ opacity: 0, translate: `0 ${by}px` }, { opacity: 1, translate: "0 0" }], { duration: 420, delay, fill: "backwards", easing: GLIDE });
@@ -233,17 +252,22 @@
   }
   /** The largest type with which everything fits. With no room even for the smallest, the names stand alone. */
   function fitEnd(cloth, below = cloth) {
+    plainWords(cloth);
     const fits = () => {
       const room = { ...rectOf(cloth).toJSON(), bottom: rectOf(below).bottom };
       const isIn = (a, b) => a.top >= b.top - 4 && a.bottom <= b.bottom + 4 && a.left >= b.left - 4 && a.right <= b.right + 4;
       return (below !== cloth || cloth.scrollHeight <= cloth.clientHeight + 4) && all(".card.open > b, .told b, .strip > b, .ask > h3, .plugs > b, .sockets > b, .tell, .sheet, .sheet > *, .told > h3", cloth).every((el) =>
         el.scrollWidth <= el.clientWidth + 2 && isIn(rectOf(el), room) && isIn(rectOf(el), rectOf(el.parentElement)));
     };
-    for (const size of [1.45, 1.3, 1.2, 1.1, 1, 0.92, 0.84, 0.76, 0.7, 0.64]) {
+    const largest = (sizes) => sizes.some((size) => {
       cloth.style.setProperty("--end", size);
-      if (fits()) return;
-    }
-    cloth.classList.add("short");
+      return fits();
+    });
+    // Smaller type before a broken word, down to a size that still reads well.
+    cloth.classList.add("whole-words");
+    if (largest([1.45, 1.3, 1.2, 1.1, 1, 0.92, 0.84, 0.76])) return;
+    cloth.classList.remove("whole-words");
+    if (!largest([1, 0.92, 0.84, 0.76, 0.7, 0.64])) cloth.classList.add("short");
   }
 
   /* ---------- the card games: what lies where, which place takes which cards, and what a try does ---------- */
@@ -416,6 +440,7 @@
           });
           later(n * 190 + 460, () => morph([...places.flatMap((p) => p.bin), ...cards.map((c) => c.el)], () => {
             cloth.classList.add("done", n > 2 ? "narrow" : "roomy");
+            plainWords(cloth);
             loose.remove();
             cloth.style.gridTemplate = `minmax(0, 1fr) auto auto var(--lift) / repeat(${n}, minmax(0, 1fr))`;
             places.forEach((p, i) => {
@@ -424,6 +449,8 @@
               p.inside.style.gridArea = `3 / ${i + 1}`;
               p.inside.replaceChildren();
               for (const c of p.takes) open(c, p.inside);
+              const widest = Math.max(...p.takes.map(({ el }) => shortestWidth(el.querySelector("b"))));
+              p.inside.style.setProperty("--names", widest / parseFloat(getComputedStyle(p.inside).fontSize));
             });
             fitEnd(cloth);
           }));
@@ -809,22 +836,37 @@
     return foot;
   }
 
-  /** Where the columns have a fixed width, a word too long for its card makes the words on all cards a little smaller. */
+  /**
+   * Where the columns have a fixed width, a word too long for its card makes the words on all cards a little smaller. A very
+   * long one gets smaller still, alone, so the others stay easy to read.
+   */
   function fitWords(cloth) {
-    cloth.style.removeProperty("--words");
+    plainWords(cloth);
     const cards = all(".card", cloth);
     if (!cards.length) return;
     const ratios = cards.map((card) => {
       const words = card.querySelector("b:not(.ghost)");
       const { paddingLeft, paddingRight } = getComputedStyle(card);
-      words.style.width = "min-content"; // as wide as its longest word
-      const ratio = (card.clientWidth - parseFloat(paddingLeft) - parseFloat(paddingRight)) / words.offsetWidth;
-      words.style.width = "";
-      return ratio;
+      return (card.clientWidth - parseFloat(paddingLeft) - parseFloat(paddingRight)) / shortestWidth(words);
     });
     const smallest = 19 / parseFloat(getComputedStyle(cards[0].querySelector("b:not(.ghost)")).fontSize); // below this, a word breaks instead
-    const size = Math.max(smallest, Math.min(1, ...ratios) * 0.99);
+    const size = Math.max(smallest, 0.64, Math.min(1, ...ratios) * 0.99);
     if (size < 0.99) cloth.style.setProperty("--words", size);
+    cards.forEach((card, i) => {
+      if (ratios[i] * 0.99 >= size) return;
+      const word = card.querySelector("b:not(.ghost)").textContent;
+      for (const el of all(".card b, b.ghost", cloth)) if (el.textContent === word) el.style.setProperty("--words", Math.max(smallest, ratios[i] * 0.99));
+    });
+  }
+  /** How wide it is with every word on its own line. */
+  function shortestWidth(el) {
+    el.style.width = "min-content";
+    const width = el.offsetWidth;
+    el.style.width = "";
+    return width;
+  }
+  function plainWords(cloth) {
+    for (const el of [cloth, ...all("b", cloth)]) el.style.removeProperty("--words");
   }
 
   /* ---------- playing a card game ---------- */

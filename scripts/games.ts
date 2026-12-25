@@ -48,7 +48,7 @@ for (let run = 0; run < Number(args.runs); run++) {
     const { courseId, view } = sessions.get(q.course)!;
     const { steps, made } = await askLive(view.id, { nodeId: view.nodes.find((n) => n.label === String(q.slide))!.id, question: q.question, targets: await targetsOnSlide(courseId, q.slide) });
     const got = made.map((n) => n.template && formatOf(n.template));
-    const ok = q.thin ? !got.includes(q.want) : got[0] === q.want;
+    const ok = q.thin ? steps.length > 0 && !got.includes(q.want) : got[0] === q.want;
     all++;
     if (ok) right++;
     console.log(`\n${ok ? "  " : "✗ "}${q.course} ${q.slide}: ${q.question}${q.thin ? ` (${q.thin})` : ""}\n   → ${got.join(" + ") || "no slide"} | ${steps.map((s) => s.say).join(" / ")}`);

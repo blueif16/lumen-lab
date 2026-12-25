@@ -118,12 +118,15 @@ section[data-slide] .cloth :focus-visible { outline: 5px solid var(--accent-ink)
 section[data-slide] .card.open > .tell { grid-area: 2 / 1; align-self: stretch; margin: 0 4px 4px; padding: 0.6em 0.88em 0.7em; border-radius: 0 0 14px 14px; background: #fff; }
 section[data-slide] .tell { max-width: none; font-size: 0.93em; font-weight: 400; line-height: 1.38; text-wrap: pretty; }
 .short .tell { display: none; }
+section[data-slide] .whole-words * { overflow-wrap: normal; word-break: normal; }
 
 /* ---------- the floor: everything stands on it, and it says why a try didn't fit ---------- */
 
 .foot { position: relative; display: flex; align-items: center; gap: var(--gap); min-height: calc(var(--t-body) * 2.5 + 44px); padding: 34px 0 10px; }
 /* As wide as the slide. A shadow takes no room, so the checks don't see anything sticking out. */
-.foot::before { content: ""; position: absolute; inset: calc(var(--ground) * -1) 0 0; z-index: -1; background: var(--floor); box-shadow: 0 0 0 1920px var(--floor); clip-path: inset(0 -1920px -1920px); transition: background-color 0.25s, box-shadow 0.25s; }
+.foot::before { content: ""; position: absolute; inset: calc(var(--ground) * -1) 0 0; z-index: -1; background: var(--floor); box-shadow: 0 0 0 1920px var(--floor); clip-path: inset(0 -1920px -1920px); transition: background-color 0.25s, box-shadow 0.25s, inset 0.5s cubic-bezier(0.3, 0.8, 0.3, 1); }
+/* Where the reasons stand beside the cards, the floor makes room, so each is read on one ground. */
+.board:has(.done > .tell) ~ .foot { --ground: 18px; }
 .foot.wrong::before { background: var(--wrong-soft); box-shadow: 0 0 0 1920px var(--wrong-soft); }
 .foot.good::before { background: var(--right-soft); box-shadow: 0 0 0 1920px var(--right-soft); }
 section[data-slide]:is([class*="game_"], .pop_quiz) > .source { position: relative; margin: 0; }
@@ -213,7 +216,9 @@ section[data-slide].game_order { --ground: 132px; }
 .game_sort .done .inside { grid-template: none; grid-auto-rows: minmax(min-content, 1fr); gap: 0.7em; min-height: 13em; margin: 34px 28px 30px; }
 .game_sort .done .card { background: var(--tone-soft); box-shadow: inset 0 0 0 4px var(--line), 0 5px 0 var(--line); }
 .game_sort .done .card > b { padding-top: 0.6em; }
-.game_sort .done.roomy .card { grid-template: minmax(0, 1fr) / minmax(0, 0.62fr) minmax(0, 1fr); align-items: center; }
+/* The names of a bin take equal room, and more where one has a long word (--names, from game.js). */
+.game_sort .done.roomy .card { grid-template: minmax(0, 1fr) / 38% minmax(0, 1fr); align-items: center; }
+.game_sort .done.roomy.whole-words .card { grid-template-columns: max(38%, var(--names) * 1em) minmax(0, 1fr); }
 .game_sort .done.roomy .card > b { padding-block: 0.4em; }
 section[data-slide].game_sort .done.roomy .tell { grid-area: 1 / 2; align-content: center; margin: 4px 4px 4px 0; padding: 0.4em 0.9em; border-radius: 0 14px 14px 0; }
 

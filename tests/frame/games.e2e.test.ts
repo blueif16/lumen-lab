@@ -124,6 +124,29 @@ describe("the games fit", () => {
   });
 });
 
+describe("the end", () => {
+  it("doesn't break a long word while there is a size at which it fits", async () => {
+    const card = (w: string) => `<li><b>${w}</b><p>Es passt genau hierher, und das sagt auch warum.</p></li>`;
+    const long = "Geschwindigkeitsbegrenzung";
+    const html = slide("game_sort", `<h3>Da</h3><ul>${card(long)}${card("Eins")}</ul><h3>Dort</h3><ul>${card("Zwei")}${card("Drei")}</ul>`);
+    await show(html);
+    const sizes = () => frameOf().evaluate(() => Object.fromEntries([...document.querySelectorAll(".card b:not(.ghost)")].map((b) => [b.textContent!, parseFloat(getComputedStyle(b).fontSize)])));
+    const start = await sizes();
+    expect(start[long]).toBeLessThan(start.Eins);
+    expect(start.Eins).toBe(start.Drei);
+    for (const { card, place } of solutionOf(html)) await me.place(card, place);
+    await me.finished();
+    const end = await sizes();
+    expect(end[long]).toBe(end.Eins);
+    expect(await frameOf().evaluate((long) => {
+      const range = document.createRange();
+      range.selectNodeContents([...document.querySelectorAll(".card.open > b")].find((b) => b.textContent === long)!);
+      return new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size;
+    }, long)).toBe(1);
+    expect((await ending()).out).toEqual([]);
+  });
+});
+
 describe("the order on screen", () => {
   const shown = () => frameOf().evaluate(() => [...document.querySelectorAll(".home .card, .options.on .option")].map((c) => c.querySelector("b:not(.ghost)")!.textContent));
   it("is the same every time, never the one it's written in, and different for other words", async () => {
