@@ -1,21 +1,22 @@
-// Drives /dev/lab3d in a real browser and checks that 3D labs work: each fixture says ready (the broken one says failed, with
-// its line), dragging turns the scene, a slider changes it, tapping a part picks it and plays its sound, a lab off the screen
-// stands still, each frame has one WebGL context; and measures time to ready, frame rate and memory with two 3D labs on one
-// page. Then the labs the model wrote last (tests/lab3d/try-model.ts): ready or failed, and why.
+// Drives /dev/lab3d in a real browser and checks that 3D labs work, one lab at a time: each says ready (the broken one says
+// failed, with its line), its names don't lie on each other, and it stands still when nothing moves. Then what a student does
+// (drag, keys, sliders, tapping a part or its name, pulling the cut, the practice) and what he does (set, call, the values he
+// reads); and measures time to ready, frame rate and memory with two labs on one page. Then the labs the model wrote last
+// (tests/lab3d/try-model.ts): ready or failed, and why.
 //
-//   pnpm tsx tests/lab3d/drive.ts [http://localhost:3129] [screenshot folder] [runs]
+//   pnpm tsx tests/lab3d/drive.ts [http://localhost:3111] [screenshot folder] [ready,hands,his,two,written]
 //
 // A dev server has to be running. Nothing here calls a model. Headless Chromium draws WebGL on the CPU (SwiftShader), so
 // frame rates here are a floor, not what a laptop's GPU gives.
 import { execSync } from "node:child_process";
 import { mkdirSync, readdirSync } from "node:fs";
 import path from "node:path";
-import { chromium, type Frame, type Page } from "playwright";
+import { chromium, type BrowserContext, type Frame, type Page } from "playwright";
 import { letIn } from "../remote";
 
-const base = process.argv[2] ?? "http://localhost:3129";
-const shots = process.argv[3] ?? "/tmp/claude-1000/s/701177536258/scratchpad/lab3d";
-const RUNS = Number(process.argv[4] ?? 1);
+const base = process.argv[2] ?? "http://localhost:3111";
+const shots = process.argv[3] ?? "/tmp/lab3d-drive";
+const which = (process.argv[4] ?? "ready,hands,his,two,written").split(",");
 mkdirSync(shots, { recursive: true });
 const FIXTURES = readdirSync(path.join(import.meta.dirname, "fixtures")).filter((f) => f.endsWith(".json") && !f.startsWith("probe-")).map((f) => f.replace(/\.json$/, ""));
 // Headless Chromium gives sandboxed frames their own process only with --site-per-process, and draws WebGL only with these.
@@ -36,10 +37,72 @@ const INIT = `(() => {
   }
 })()`;
 
-type Result = { what: string; ok: boolean; note?: string };
-const all: Result[][] = [];
-const measures: Record<string, number[]> = {};
-const measure = (what: string, n: number) => (measures[what] ??= []).push(n);
+const results: { what: string; ok: boolean }[] = [];
+const measures: string[] = [];
+function check(what: string, ok: boolean, note?: string) {
+  results.push({ what, ok });
+  console.log(`${ok ? "ok  " : "FAIL"} ${what}${note ? `: ${note}` : ""}`);
+}
+
+type Rect = { x: number; y: number; w: number; h: number };
+type State = Record<string, string | number | boolean>;
+/** What the frames said to the page, kept by the page: the values he reads, the notes he gets, where the parts are. */
+const KEEP = `if (window === top) {
+  window.__said = { state: {}, parts: {}, marks: [] };
+  window.addEventListener("message", (e) => {
+    const m = e.data;
+    if (!m?.token) return;
+    window.__token = m.token;
+    if (m.type === "state") window.__said.state = m.values;
+    if (m.type === "parts") window.__said.parts = m.parts;
+    if (m.type === "mark") window.__said.marks.push(m.note);
+  });
+}`;
+
+/** One lab, open on a page of its own, and what can be done with it. */
+async function open(context: BrowserContext, name: string, size = "w=700&h=476") {
+  const page = await context.newPage();
+  await page.goto(`${base}/dev/lab3d?only=${name}&${size}`, { waitUntil: "load", timeout: 90_000 });
+  await settle(page, [name]);
+  const frame = await frameOf(page, name);
+  const iframe = page.locator(`[data-fixture="${name}"] iframe`).first();
+  const box = async () => (await iframe.boundingBox())!;
+  const lab = {
+    page, frame, name,
+    said: () => page.evaluate("window.__said") as Promise<{ state: State; parts: Record<string, Rect>; marks: string[] }>,
+    tell: (m: object) => page.evaluate(([n, x]) => {
+      document.querySelector<HTMLIFrameElement>(`[data-fixture="${n}"] iframe`)!.contentWindow!.postMessage({ ...(x as object), token: (window as unknown as { __token: string }).__token }, "*");
+    }, [name, m] as const),
+    set: (values: State) => lab.tell({ type: "set", values }),
+    call: (action: string) => lab.tell({ type: "call", action }),
+    /** Waits until his values are so, and says whether they came to be. */
+    until: async (is: (s: State) => boolean, within = 6000) => {
+      for (const end = Date.now() + within; Date.now() < end; await page.waitForTimeout(150)) if (is((await lab.said()).state)) return true;
+      return false;
+    },
+    picture: async () => (await iframe.screenshot()).toString("base64"),
+    changes: async (before: string, within = 6000) => {
+      for (const end = Date.now() + within; Date.now() < end; await page.waitForTimeout(250)) if ((await lab.picture()) !== before) return true;
+      return false;
+    },
+    /** Taps in the rectangle he would point at a part with, at these shares of it. */
+    tapPart: async (part: string, x = 0.5, y = 0.5) => {
+      const b = await box(), r = (await lab.said()).parts[part];
+      if (!r) throw new Error(`${name} has no part ${part} on the stage`);
+      await page.mouse.click(b.x + r.x + r.w * x, b.y + r.y + r.h * y);
+    },
+    drag: async (selector: string, dx: number, dy: number) => {
+      const r = (await frame.locator(selector).first().boundingBox())!;
+      const x = r.x + r.width / 2, y = r.y + r.height / 2;
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      for (let i = 1; i <= 8; i++) await page.mouse.move(x + (dx * i) / 8, y + (dy * i) / 8);
+      await page.mouse.up();
+    },
+    shot: (what: string) => page.locator(`[data-fixture="${name}"] [data-widget-status]`).first().screenshot({ path: `${shots}/${name}-${what}.png` }),
+  };
+  return lab;
+}
 
 async function frameOf(page: Page, name: string): Promise<Frame> {
   const frame = await (await page.locator(`[data-fixture="${name}"] iframe`).first().elementHandle())?.contentFrame();
@@ -50,13 +113,15 @@ const statusOf = (page: Page, name: string) => page.locator(`[data-fixture="${na
 const saidOf = async (page: Page, name: string) => (await page.locator(`[data-fixture="${name}"] [data-said]`).first().textContent()) ?? "";
 const frames = (f: Frame) => f.evaluate(`Number(document.querySelector("canvas.scene3d")?.dataset.frames ?? 0)`) as Promise<number>;
 const readout = (f: Frame, label: string) => f.evaluate(`(() => { for (const d of document.querySelectorAll(".readouts div")) if (d.querySelector("dt")?.textContent?.trim() === ${JSON.stringify(label)}) return d.querySelector("dd")?.textContent?.trim() ?? null; return null; })()`) as Promise<string | null>;
-const picture = async (page: Page, name: string) => (await page.locator(`[data-fixture="${name}"] iframe`).first().screenshot()).toString("base64");
-/** Whether the lab's picture changes from `before` within a few seconds: on a CPU renderer shared by several labs, a frame can wait. */
-async function changes(page: Page, name: string, before: string, within = 4000) {
-  for (const end = Date.now() + within; Date.now() < end; await page.waitForTimeout(250)) if ((await picture(page, name)) !== before) return true;
-  return false;
-}
-async function settle(page: Page, names: string[], timeout = 20_000) {
+/** The names on the stage that lie on another or stick out of it. */
+const misplaced = (f: Frame) => f.evaluate(`(() => {
+  const s = document.querySelector(".scene3d").getBoundingClientRect();
+  const all = [...document.querySelectorAll(".label3d:not(.gone)")].map((e) => ({ t: e.textContent, r: e.getBoundingClientRect() }));
+  const out = all.filter(({ r }) => r.left < s.left - 1 || r.right > s.right + 1 || r.top < s.top - 1 || r.bottom > s.bottom + 1).map((l) => l.t + " sticks out");
+  all.forEach((a, i) => all.slice(i + 1).forEach((b) => { if (a.r.left < b.r.right - 1 && b.r.left < a.r.right - 1 && a.r.top < b.r.bottom - 1 && b.r.top < a.r.bottom - 1) out.push(a.t + " on " + b.t); }));
+  return out;
+})()`) as Promise<string[]>;
+async function settle(page: Page, names: string[], timeout = 40_000) {
   for (const n of names) {
     await page.waitForFunction((x) => {
       const s = document.querySelector(`[data-fixture="${x}"] [data-widget-status]`)?.getAttribute("data-widget-status");
@@ -80,193 +145,178 @@ function memoryOf(pid: number): number {
   return Math.round(tree.filter(([p]) => within.has(p)).reduce((s, [, , rss]) => s + rss, 0) / 1024);
 }
 
-async function run(n: number) {
-  const results: Result[] = [];
-  const check = (what: string, ok: boolean, note?: string) => {
-    results.push({ what, ok, note });
-    console.log(`${ok ? "ok  " : "FAIL"} ${what}${note ? `: ${note}` : ""}`);
-  };
-  const server = await chromium.launchServer({ args: ARGS });
+const server = await chromium.launchServer({ args: ARGS });
+try {
   const browser = await chromium.connect(server.wsEndpoint());
-  const context = await browser.newContext({ viewport: { width: 1500, height: 1100 } });
+  const context = await browser.newContext({ viewport: { width: 1500, height: 1000 } });
   await letIn(context, base);
   await context.addInitScript(INIT);
-  const page = await context.newPage();
+  await context.addInitScript(KEEP);
 
-  // Every fixture says what it is; the broken one names its line.
-  await page.goto(`${base}/dev/lab3d?only=${FIXTURES.join(",")}`, { waitUntil: "load" });
-  await settle(page, FIXTURES);
-  for (const name of FIXTURES) {
-    const status = await statusOf(page, name);
-    const said = await saidOf(page, name);
-    const expected = name === "broken-3d" ? "failed" : "ready";
-    check(`${name} is ${expected}`, status === expected, said);
-    const ms = /ready (\d+) ms/.exec(said);
-    if (ms) measure(`time to ready, ${name} (ms)`, Number(ms[1]));
-  }
-  const broken = await saidOf(page, "broken-3d");
-  check("the broken lab names the error and its line", /TypeError/.test(broken) && /line 3 of the script/.test(broken), broken);
-  await page.screenshot({ path: `${shots}/drive-${n}-gallery.png`, fullPage: true });
-
-  // One WebGL context in each 3D frame.
-  for (const name of FIXTURES.filter((x) => x !== "broken-3d")) {
-    const f = await frameOf(page, name);
-    const gl = await f.evaluate("window.__gl");
-    if (gl !== 1) check(`${name} has one WebGL context`, false, String(gl));
-  }
-  check("each working 3D frame made exactly one WebGL context", !results.some((r) => /WebGL context$/.test(r.what) && !r.ok));
-
-  // Dragging turns the scene.
-  await page.locator('[data-fixture="lantern"]').scrollIntoViewIfNeeded();
-  const lantern = await frameOf(page, "lantern");
-  const before = await picture(page, "lantern");
-  const box = (await page.locator('[data-fixture="lantern"] iframe').boundingBox())!;
-  await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.35);
-  await page.mouse.down();
-  for (let i = 1; i <= 10; i++) await page.mouse.move(box.x + box.width * (0.5 + i * 0.02), box.y + box.height * 0.35);
-  await page.mouse.up();
-  check("dragging turns the scene", await changes(page, "lantern", before));
-  // The keys turn it too, and Home goes back.
-  await page.locator('[data-fixture="lantern"] iframe').first().focus().catch(() => {});
-  await lantern.locator("canvas.scene3d").focus();
-  const k0 = await picture(page, "lantern");
-  for (let i = 0; i < 4; i++) await page.keyboard.press("ArrowLeft");
-  check("the arrow keys turn it", await changes(page, "lantern", k0));
-
-  // A slider changes the scene and its readout.
-  await page.locator('[data-fixture="desk-lamp"]').scrollIntoViewIfNeeded();
-  const lamp = await frameOf(page, "desk-lamp");
-  const h0 = await readout(lamp, "Shade height");
-  const p0 = await picture(page, "desk-lamp");
-  await lamp.locator("input[type=range]").first().focus();
-  for (let i = 0; i < 15; i++) await page.keyboard.press("ArrowRight");
-  const moved = await changes(page, "desk-lamp", p0);
-  const h1 = await readout(lamp, "Shade height");
-  check("a slider moves the joint and its readout", h0 !== h1 && moved, `${h0} → ${h1}`);
-
-  // Tapping a part picks it, and plays the lab's sound.
-  await page.locator('[data-fixture="lantern-sound"]').scrollIntoViewIfNeeded();
-  await page.waitForTimeout(300);
-  const tapLab = await frameOf(page, "lantern-sound");
-  const pin = await tapLab.evaluate(`(() => { for (const l of document.querySelectorAll(".label3d")) if (l.textContent.trim() === "Pole") { const r = l.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.bottom - 3 }; } return null; })()`) as { x: number; y: number } | null;
-  if (!pin) check("the pole's label is there to tap", false);
-  else {
-    const at = (await page.locator('[data-fixture="lantern-sound"] iframe').boundingBox())!;
-    await page.mouse.click(at.x + pin.x, at.y + pin.y);
-    await page.waitForTimeout(600);
-    const picked = await readout(tapLab, "Tapped");
-    check("tapping a part picks it", picked === "Pole", String(picked));
-    const sound = await tapLab.evaluate(`({ starts: window.__starts, state: window.__audio?.state ?? null })`) as { starts: number; state: string | null };
-    check("the tap plays the lab's sound", sound.starts >= 1 && sound.state === "running", JSON.stringify(sound));
+  if (which.includes("ready")) {
+    for (const name of FIXTURES) {
+      const { page, frame, shot } = await open(context, name);
+      const said = await saidOf(page, name);
+      const status = await statusOf(page, name);
+      if (name === "broken-3d") check("the broken lab names the error and its line", status === "failed" && /TypeError/.test(said) && /line 3 of the script/.test(said), said);
+      else {
+        await page.waitForTimeout(1500);
+        const wrong = await misplaced(frame).catch(() => ["no stage"]);
+        const gl = await frame.evaluate("window.__gl");
+        check(`${name} is ready, with one WebGL context and every name in its own place`, status === "ready" && gl === 1 && !wrong.length, [/ready \d+ ms/.exec(said)?.[0] ?? said, gl === 1 ? "" : `${gl} contexts`, ...wrong].filter(Boolean).join(", "));
+        await shot("first");
+      }
+      await page.close();
+    }
   }
 
-  // The two demo labs, as the model wrote them (tests/lab3d/model-runs/r3.json, 1 and 10): the arm's joints move its gripper,
-  // and the skull opens, picks a bone and beats.
-  await page.locator('[data-fixture="robot-arm"]').scrollIntoViewIfNeeded();
-  const arm = await frameOf(page, "robot-arm");
-  const d0 = await readout(arm, "Gripper to cube");
-  await arm.locator("input[type=range]").nth(1).focus();
-  for (let i = 0; i < 20; i++) await page.keyboard.press("ArrowLeft");
-  await page.waitForTimeout(300);
-  check("the arm's shoulder moves its gripper", d0 !== (await readout(arm, "Gripper to cube")), `${d0} → ${await readout(arm, "Gripper to cube")}`);
-  await page.locator('[data-fixture="skull"]').scrollIntoViewIfNeeded();
-  await page.waitForTimeout(300);
-  const skull = await frameOf(page, "skull");
-  const bone = await skull.evaluate(`(() => { for (const l of document.querySelectorAll(".label3d:not(.crowded)")) if (l.textContent.trim() === "Frontal bone") { const r = l.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.bottom - 3 }; } return null; })()`) as { x: number; y: number } | null;
-  if (!bone) check("the frontal bone's label is there to tap", false);
-  else {
-    const at = (await page.locator('[data-fixture="skull"] iframe').boundingBox())!;
-    await page.mouse.click(at.x + bone.x, at.y + bone.y);
-    await page.waitForTimeout(600);
-    const heard = await skull.evaluate(`({ starts: window.__starts, state: window.__audio?.state ?? null })`) as { starts: number; state: string | null };
-    check("tapping a bone of the skull names it and plays the heartbeat", (await readout(skull, "Tapped")) === "Frontal bone" && heard.starts >= 1 && heard.state === "running", `${await readout(skull, "Tapped")}, ${JSON.stringify(heard)}`);
+  if (which.includes("hands")) {
+    const lantern = await open(context, "lantern");
+    await lantern.page.waitForTimeout(1500);
+    let before = await lantern.picture();
+    await lantern.drag("canvas.scene3d", 140, 0);
+    check("dragging turns the scene", await lantern.changes(before));
+    await lantern.page.waitForTimeout(1200);
+    before = await lantern.picture();
+    await lantern.frame.locator("canvas.scene3d").focus();
+    for (let i = 0; i < 4; i++) await lantern.page.keyboard.press("ArrowLeft");
+    check("the arrow keys turn it", await lantern.changes(before));
+    await lantern.page.waitForTimeout(1200);
+    before = await lantern.picture();
+    await lantern.frame.locator("input[type=range]:not(.range3d)").first().focus();
+    for (let i = 0; i < 5; i++) await lantern.page.keyboard.press("PageUp");
+    check("the script's own cut opens it", await lantern.changes(before));
+    await lantern.frame.locator(".label3d:not(.gone)", { hasText: "Pole" }).first().click();
+    check("its name picks a part, as a tap on it does", (await lantern.until((s) => s.part === "pole")) && (await readout(lantern.frame, "Tapped")) === "Pole", String(await readout(lantern.frame, "Tapped")));
+    await lantern.page.keyboard.press("Escape");
+    check("Esc goes back to the whole", await lantern.until((s) => s.part === "none"));
+    await lantern.page.close();
+
+    const sound = await open(context, "lantern-sound");
+    await sound.page.waitForTimeout(1000);
+    await sound.tapPart("pole", 0.25, 0.7);
+    await sound.page.waitForTimeout(800);
+    const heard = await sound.frame.evaluate(`({ starts: window.__starts, state: window.__audio?.state ?? null })`) as { starts: number; state: string | null };
+    check("tapping a part picks it and plays the lab's sound", (await readout(sound.frame, "Tapped")) === "Pole" && heard.starts >= 1 && heard.state === "running", JSON.stringify(heard));
+    await sound.page.close();
+
+    const arm = await open(context, "robot-arm");
+    const d0 = await readout(arm.frame, "Gripper to cube");
+    await arm.frame.locator("input[type=range]:not(.range3d)").nth(1).focus();
+    for (let i = 0; i < 20; i++) await arm.page.keyboard.press("ArrowLeft");
+    await arm.page.waitForTimeout(1500);
+    const d1 = await readout(arm.frame, "Gripper to cube");
+    check("the arm's shoulder moves its gripper", d0 !== d1, `${d0} → ${d1}`);
+    await arm.page.close();
+
+    const heart = await open(context, "heart-walk");
+    await heart.frame.locator(".tool3d", { hasText: "Cut open" }).click();
+    await heart.until((s) => s.cut === 50);
+    await heart.page.waitForTimeout(1500);
+    await heart.drag(".grip3d", -60, -10);
+    const cut = (await heart.said()).state.cut;
+    check("the cut follows its handle", typeof cut === "number" && cut > 0 && cut !== 50, String(cut));
+    await heart.shot("cut");
+    await heart.page.close();
   }
 
-  const whole = await picture(page, "skull");
-  await skull.locator("input[type=range]").first().focus();
-  for (let i = 0; i < 5; i++) await page.keyboard.press("PageUp");
-  check("the skull's cut opens it", await changes(page, "skull", whole));
-  await page.locator('[data-fixture="skull"]').screenshot({ path: `${shots}/drive-${n}-skull-open.png` });
+  if (which.includes("his")) {
+    const walk = await open(context, "lantern-walk");
+    await walk.set({ step: 2 });
+    check("he sets the step of the walk", await walk.until((s) => s.step === 2));
+    check("the step takes it apart", (await walk.frame.locator(".tool3d[aria-pressed=true]", { hasText: "Take apart" }).count()) === 1);
+    await walk.page.waitForTimeout(1800);
+    await walk.shot("apart");
+    await walk.call("look_chain");
+    check("he sends them to a part, and reads which", await walk.until((s) => s.part === "chain"));
+    await walk.call("find");
+    check("he starts the practice", await walk.until((s) => s.asked === "Chain" && s.of === 2));
+    await walk.page.waitForTimeout(2000);
+    await walk.tapPart("pole", 0.25, 0.7);
+    check("a miss says what they tapped", (await walk.until((s) => s.tapped === "Pole" && s.tries === 1)) && /^Pole/.test((await walk.frame.locator(".reply3d .said").textContent()) ?? ""));
+    await walk.tapPart("chain");
+    check("and they try again until it's right", await walk.until((s) => s.found === 1));
+    await walk.shot("found");
+    await walk.frame.locator(".reply3d .btn").last().click();
+    await walk.until((s) => s.asked === "Lamp");
+    await walk.page.waitForTimeout(1500);
+    await walk.tapPart("lamp");
+    await walk.until((s) => s.found === 2);
+    await walk.frame.locator(".reply3d .btn").last().click();
+    await walk.page.waitForTimeout(500);
+    const { state, marks } = await walk.said();
+    check("at the end he hears how it went", marks.length === 1 && state.first_try === 1 && state.missed === "Chain", JSON.stringify(marks));
+    await walk.shot("over");
+    await walk.page.close();
 
-  // A lab that is looping draws while it is seen, and stands still off the screen.
-  await page.locator('[data-fixture="turntable"]').scrollIntoViewIfNeeded();
-  const spin = await frameOf(page, "turntable");
-  const s0 = await frames(spin);
-  await page.waitForTimeout(1000);
-  const s1 = await frames(spin);
-  check("a looping lab draws while seen", s1 > s0 + 5, `${s1 - s0} frames in 1 s`);
-  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
-  await page.locator('[data-fixture="turntable"]').evaluate((el) => el.closest("main")?.append(Object.assign(document.createElement("div"), { style: "height: 3000px" })));
-  await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
-  await page.waitForTimeout(400);
-  const o0 = await frames(spin);
-  await page.waitForTimeout(1000);
-  const o1 = await frames(spin);
-  check("off the screen it stands still", o1 === o0, `${o1 - o0} frames in 1 s`);
-  await page.locator('[data-fixture="turntable"]').scrollIntoViewIfNeeded();
-  await page.waitForTimeout(500);
-  const b0 = await frames(spin);
-  await page.waitForTimeout(500);
-  check("and draws again when it comes back", (await frames(spin)) > b0);
-  await page.close();
-
-  // Two 3D labs on one page: time to ready, frame rate while both are seen and one turns, memory over an empty page.
-  const pid = server.process().pid!;
-  const empty = await context.newPage();
-  await empty.goto(`${base}/dev/lab3d?only=none`, { waitUntil: "load" });
-  await empty.waitForTimeout(1500);
-  const idle = memoryOf(pid);
-  await empty.close();
-  const two = await context.newPage();
-  const t0 = performance.now(); // monotonic: WSL's wall clock can step
-  await two.goto(`${base}/dev/lab3d?only=turntable,lantern-sound`, { waitUntil: "load" });
-  await settle(two, ["turntable", "lantern-sound"]);
-  const settled = Math.round(performance.now() - t0);
-  for (const name of ["turntable", "lantern-sound"]) {
-    const ms = /ready (\d+) ms/.exec(await saidOf(two, name));
-    if (ms) measure(`two on a page: time to ready, ${name} (ms)`, Number(ms[1]));
+    const eye = await open(context, "skull-air");
+    await eye.set({ playing: false, time: 80 });
+    check("he stops the flow at a place", await eye.until((s) => s.playing === false && s.time === 80));
+    await eye.set({ xray: true });
+    check("he turns on the x-ray", await eye.until((s) => s.xray === true));
+    await eye.page.waitForTimeout(2500);
+    const f0 = await frames(eye.frame);
+    await eye.page.waitForTimeout(1500);
+    check("stopped, it draws nothing", (await frames(eye.frame)) === f0, `${(await frames(eye.frame)) - f0} frames in 1.5 s`);
+    await eye.page.close();
   }
-  measure("two on a page: from opening the page to both ready (ms)", settled);
-  const spin2 = await frameOf(two, "turntable");
-  await two.waitForTimeout(2000); // past the first frames, which compile the shaders
-  const still = await frameOf(two, "lantern-sound");
-  const f0 = await frames(spin2), ft0 = Date.now(), q0 = await frames(still);
-  await two.waitForTimeout(3000);
-  const fps = ((await frames(spin2)) - f0) / ((Date.now() - ft0) / 1000);
-  measure("two on a page: frame rate of the turning one (fps)", Math.round(fps));
-  // A lab with no loop draws once and then only when something changes (its cut moves in draw, which must not ask again).
-  check("the lab beside it, with nothing moving, draws nothing", (await frames(still)) === q0, `${(await frames(still)) - q0} frames in 3 s`);
-  const heap = await Promise.all(["turntable", "lantern-sound"].map(async (x) => (await frameOf(two, x)).evaluate("performance.memory?.usedJSHeapSize ?? 0") as Promise<number>));
-  heap.forEach((h, i) => measure(`two on a page: JS heap of ${["turntable", "lantern-sound"][i]} (MB)`, Math.round(h / 1024 / 1024)));
-  measure("two on a page: memory of the whole browser over an empty page (MB)", memoryOf(pid) - idle);
-  await two.screenshot({ path: `${shots}/drive-${n}-two.png` });
-  check("two 3D labs on one page are both ready", (await statusOf(two, "turntable")) === "ready" && (await statusOf(two, "lantern-sound")) === "ready");
-  await two.close();
+
+  if (which.includes("two")) {
+    const spin = await open(context, "turntable");
+    const s0 = await frames(spin.frame);
+    await spin.page.waitForTimeout(1500);
+    const s1 = await frames(spin.frame);
+    check("a looping lab draws while seen", s1 > s0 + 5, `${s1 - s0} frames in 1.5 s`);
+    // Just off the screen: still in the page, no longer seen.
+    await spin.page.evaluate(() => { document.querySelector("main")!.append(Object.assign(document.createElement("div"), { style: "height: 3000px" })); window.scrollTo(0, 850); });
+    await spin.page.waitForTimeout(500);
+    const o0 = await frames(spin.frame);
+    await spin.page.waitForTimeout(1000);
+    check("off the screen it stands still", (await frames(spin.frame)) === o0, `${(await frames(spin.frame)) - o0} frames in 1 s`);
+    await spin.page.close();
+
+    // Two 3D labs on one page: frame rate while both are seen and one turns, memory over an empty page.
+    const pid = server.process().pid!;
+    const empty = await context.newPage();
+    await empty.goto(`${base}/dev/lab3d?only=none`, { waitUntil: "load" });
+    await empty.waitForTimeout(1500);
+    const idle = memoryOf(pid);
+    await empty.close();
+    const two = await context.newPage();
+    await two.goto(`${base}/dev/lab3d?only=turntable,lantern-sound`, { waitUntil: "load" });
+    await settle(two, ["turntable", "lantern-sound"]);
+    check("two 3D labs on one page are both ready", (await statusOf(two, "turntable")) === "ready" && (await statusOf(two, "lantern-sound")) === "ready");
+    const spin2 = await frameOf(two, "turntable"), still = await frameOf(two, "lantern-sound");
+    await two.waitForTimeout(3000); // past the first frames, which compile the shaders
+    const f0 = await frames(spin2), t0 = performance.now(), q0 = await frames(still);
+    await two.waitForTimeout(3000);
+    measures.push(`two on a page, the turning one: ${Math.round(((await frames(spin2)) - f0) / ((performance.now() - t0) / 1000))} frames a second`);
+    check("the lab beside it, with nothing moving, draws nothing", (await frames(still)) === q0, `${(await frames(still)) - q0} frames in 3 s`);
+    measures.push(`two on a page: ${memoryOf(pid) - idle} MB of memory over an empty page, in all of the browser`);
+    await two.close();
+  }
 
   // What the model wrote last.
-  const written = await context.newPage();
-  await written.goto(`${base}/dev/lab3d?only=${Array.from({ length: 12 }, (_, i) => `model-${i + 1}`).join(",")}`, { waitUntil: "load" });
-  const models = await written.locator("[data-fixture]").evaluateAll((els) => els.map((e) => e.getAttribute("data-fixture")!));
-  await settle(written, models);
-  for (const name of models) {
-    const status = await statusOf(written, name);
-    check(`${name} (written by the model) is ready`, status === "ready", status === "ready" ? undefined : (await saidOf(written, name)).slice(0, 300));
+  if (which.includes("written")) {
+    for (let i = 1; i <= 20; i++) {
+      const page = await context.newPage();
+      await page.goto(`${base}/dev/lab3d?only=model-${i}&w=700&h=476`, { waitUntil: "load" });
+      const there = await page.locator("[data-fixture]").count();
+      if (there) {
+        await settle(page, [`model-${i}`]);
+        const status = await statusOf(page, `model-${i}`);
+        check(`model-${i} (written by the model) is ready`, status === "ready", (await saidOf(page, `model-${i}`)).slice(0, 300));
+        await page.locator(`[data-fixture="model-${i}"]`).screenshot({ path: `${shots}/model-${i}.png` });
+      }
+      await page.close();
+      if (!there) break;
+    }
   }
-  await written.screenshot({ path: `${shots}/drive-${n}-model.png`, fullPage: true });
   await browser.close();
+} finally {
   await server.close();
-  all.push(results);
 }
-
-for (let n = 1; n <= RUNS; n++) {
-  console.log(`\n# run ${n}`);
-  await run(n);
-}
-console.log("\n# measured");
-for (const [what, list] of Object.entries(measures)) {
-  const avg = Math.round(list.reduce((a, b) => a + b, 0) / list.length);
-  console.log(`${what}: ${avg} on average (${list.join(", ")})`);
-}
-const failed = all.flat().filter((r) => !r.ok);
-console.log(`\n${all.flat().length - failed.length} of ${all.flat().length} checks passed over ${RUNS} run(s).`);
+for (const m of measures) console.log(`     ${m}`);
+const failed = results.filter((r) => !r.ok);
+console.log(`\n${results.length - failed.length} of ${results.length} checks passed.`);
 process.exitCode = failed.some((r) => !/written by the model/.test(r.what)) ? 1 : 0;

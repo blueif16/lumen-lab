@@ -214,6 +214,7 @@
   const MAX_OBJECTS = 5000;
   /** A tap moves less than this, in CSS pixels, and is over within this many ms; a drag turns the scene instead. */
   const TAP_PX = 7;
+  const FINGER = 14; // px: how near a tap has to come to a thing thinner than a finger
   const TAP_MS = 650;
   /** A point part is picked when the tap is this close to it on the screen, in rem. */
   const NEAR_REM = 1.6;
@@ -262,7 +263,7 @@
     miss: "You tapped",
     nothing: "There's nothing with a name just there. Try again.",
     show: "Show me",
-    score: (n, of) => (n === of ? `You found all ${of} at the first try.` : `You found ${n} of ${of} at the first try.`),
+    score: (n, of) => (n < of ? `You found ${n || "none"} of ${of} at the first try.` : of > 2 ? `You found all ${of} at the first try.` : `You found ${of === 2 ? "both" : "it"} at the first try.`),
     look: "Look at these once more",
     again: "Start again",
   };
@@ -1192,8 +1193,6 @@ uniform vec4 kitSpotTint;`;
       const others = [...parts.values()].filter((q) => q !== p && isPiece(q) && q.object !== p.object && !inside(q.object, p.object) && !inside(p.object, q.object)).map((q) => boundsOf([q.object]));
       return (v) => others.every((b) => b.isEmpty() || !b.containsPoint(v));
     }
-    /** A piece that lies wholly inside the others, so nobody can see or tap it while the thing is whole. */
-    const buried = (p) => isPiece(p) && !cornersOf([p.object]).some(clearOf(p));
     function partFrom(entry, name, call) {
       const point = entry.parts.points[name];
       if (point) {
@@ -1473,7 +1472,7 @@ uniform vec4 kitSpotTint;`;
       };
       l.say(text);
       el.addEventListener("click", (e) => {
-        if (e.isTrusted && host.interactive && owner && exploring) lookAt(owner);
+        if (e.isTrusted && host.interactive && !host.failed && owner && !practice.on) tapPart(owner, middleOf(owner));
       });
       el.addEventListener("pointerenter", () => owner && exploring && setHover(owner));
       el.addEventListener("pointerleave", () => owner && setHover(null));
@@ -1565,6 +1564,67 @@ uniform vec4 kitSpotTint;`;
         then(px);
       };
     }
+    /** Draws the scene with each of these pieces in a red of its own, its number from 1. Gives the meshes that aren't clear. */
+    function drawPieces(all, cam, target) {
+      const of = new Map(all.map((p, i) => [p.object, i]));
+      const innermost = (x) => {
+        for (let o = x; o; o = o.parent) if (of.has(o)) return of.get(o);
+        return -1;
+      };
+      const painted = [], solids = [], helpers = [];
+      for (const x of census.meshes) {
+        if (!x.isMesh) continue;
+        const m = list(x.material)[0];
+        painted.push([x, x.material, x.visible]);
+        if (x.userData.kitSeeThrough || ((m.userData.kitWas ?? m).transparent && m.opacity < 0.6)) {
+          x.visible = false;
+          continue;
+        }
+        const id = innermost(x) + 1 || 255;
+        const own = (seer.paints[id] ??= new THREE.MeshBasicMaterial({ color: new THREE.Color().setRGB(id / 255, 0, 0), toneMapped: false, side: THREE.DoubleSide }));
+        const planes = m.clippingPlanes ?? null;
+        if ((own.clippingPlanes?.length ?? 0) !== (planes?.length ?? 0)) own.needsUpdate = true;
+        own.clippingPlanes = planes;
+        x.material = own;
+        solids.push(x);
+      }
+      scene.traverse((o) => { if (o.visible && (o.userData.kitHelper || o.isLine || o.isPoints)) helpers.push(o); });
+      for (const o of helpers) o.visible = false;
+      const shadows = renderer.shadowMap.needsUpdate;
+      renderer.shadowMap.needsUpdate = false;
+      renderer.setRenderTarget(target);
+      renderer.clear();
+      renderer.render(scene, cam);
+      renderer.setRenderTarget(null);
+      renderer.shadowMap.needsUpdate = shadows;
+      for (const o of helpers) o.visible = true;
+      for (const [x, m, on] of painted) Object.assign(x, { material: m, visible: on });
+      return solids;
+    }
+    /** Those of these pieces nobody can see from any corner while the thing is as it is now, so nobody can tap them either. */
+    function hiddenOf(pieces) {
+      const all = pieces.filter(isPiece);
+      if (!all.length) return new Set();
+      scene.updateMatrixWorld(true);
+      takeCensus();
+      const { centre, radius: r } = census.whole;
+      const w = 160, px = new Uint8Array(w * w * 4), most = all.map(() => 0);
+      const target = new THREE.WebGLRenderTarget(w, w);
+      const cam = new THREE.OrthographicCamera(-r, r, r, -r, 0, r * 4);
+      for (const x of [-1, 1]) for (const y of [-1, 1]) for (const z of [-1, 1]) {
+        cam.position.set(x, y * 0.7, z).setLength(r * 2).add(centre);
+        cam.lookAt(centre);
+        cam.updateMatrixWorld();
+        drawPieces(all, cam, target);
+        renderer.readRenderTargetPixels(target, 0, 0, w, w, px);
+        const seen = all.map(() => 0);
+        for (let i = 0; i < px.length; i += 4) if (px[i] && px[i] <= all.length) seen[px[i] - 1]++;
+        // A piece made of others shows where any of them does.
+        all.forEach((p, i) => (most[i] = Math.max(most[i], all.reduce((sum, q, k) => sum + (inside(q.object, p.object) ? seen[k] : 0), 0))));
+      }
+      target.dispose();
+      return new Set(all.filter((_, i) => most[i] < 4));
+    }
     /** Looks which of these pieces show, if the view changed since. true: it has yet to see how things are now. */
     function lookForPieces(all) {
       seer.asked?.();
@@ -1575,42 +1635,10 @@ uniform vec4 kitSpotTint;`;
       const w = LOOK_PX, h = Math.max(20, Math.round((LOOK_PX * size.h) / Math.max(1, size.w)));
       seer.target ??= new THREE.WebGLRenderTarget(w, h);
       seer.target.setSize(w, h);
-      const painted = [];
-      const of = new Map(all.map((p, i) => [p.object, i]));
-      const innermost = (x) => {
-        for (let o = x; o; o = o.parent) if (of.has(o)) return of.get(o);
-        return -1;
-      };
-      for (const x of census.meshes) {
-        if (!x.isMesh) continue;
-        const m = list(x.material)[0];
-        const see = x.userData.kitSeeThrough || (m.userData.kitWas ?? m).transparent && m.opacity < 0.6;
-        const id = innermost(x) + 1 || 255;
-        const paint_ = (seer.paints[id] ??= new THREE.MeshBasicMaterial({ color: new THREE.Color().setRGB(id / 255, 0, 0), toneMapped: false, side: THREE.DoubleSide }));
-        painted.push([x, x.material, x.visible]);
-        if (see) x.visible = false;
-        else {
-          const planes = m.clippingPlanes ?? null;
-          if ((paint_.clippingPlanes?.length ?? 0) !== (planes?.length ?? 0)) paint_.needsUpdate = true;
-          paint_.clippingPlanes = planes;
-          x.material = paint_;
-        }
-      }
-      const helpers = [];
-      scene.traverse((o) => { if (o.visible && (o.userData.kitHelper || o.isLine || o.isPoints)) helpers.push(o); });
-      for (const o of helpers) o.visible = false;
-      const shadows = renderer.shadowMap.needsUpdate;
-      renderer.shadowMap.needsUpdate = false;
-      renderer.setRenderTarget(seer.target);
-      renderer.clear();
-      renderer.render(scene, camera);
-      renderer.setRenderTarget(null);
-      renderer.shadowMap.needsUpdate = shadows;
-      for (const o of helpers) o.visible = true;
-      for (const [x, m, on] of painted) Object.assign(x, { material: m, visible: on });
+      const solids = drawPieces(all, camera, seer.target);
       const lens = new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
       // A lobe shows where any of its folds does.
-      const placed = all.map((p) => ({ p, ids: new Set(all.flatMap((o, i) => (inside(o.object, p.object) ? [i + 1] : []))), world: p.object.matrixWorld.clone(), pin: pinOf(p), solid: painted.some(([x, m]) => inside(x, p.object) && !((list(m)[0].userData.kitWas ?? list(m)[0]).transparent && list(m)[0].opacity < 0.6)) }));
+      const placed = all.map((p) => ({ p, ids: new Set(all.flatMap((o, i) => (inside(o.object, p.object) ? [i + 1] : []))), world: p.object.matrixWorld.clone(), pin: pinOf(p), solid: solids.some((x) => inside(x, p.object)) }));
       const read = (px) => {
         const v = new THREE.Vector3();
         const shows = (at, ids) => {
@@ -1654,7 +1682,6 @@ uniform vec4 kitSpotTint;`;
       const pieces_ = quiet || looks.xray ? [] : [...new Set(labels.filter((l) => l.side && l.wanted && l.owner && isPiece(l.owner)).map((l) => l.owner))];
       const unseen = pieces_.length > 0 && lookForPieces(pieces_);
       for (const l of labels) {
-        // A name can be moved off its thing by the script (label().position); on its own it points at the part.
         // A name can be moved off its thing by the script (label().position); on its own it points at the part.
         const own_ = l.owner && !l.owner.path && l.obj.position.lengthSq() === 0;
         const sight_ = own_ && pieces_.includes(l.owner) ? sightOf.get(l.owner) ?? null : undefined;
@@ -2236,7 +2263,7 @@ uniform vec4 kitSpotTint;`;
     };
     /** Back to where the lab began, with all of it in sight. */
     function wholeView(o) {
-      aimAt(home?.exact ? home : { dir: home?.dir ?? new THREE.Vector3(...VIEWS["three-quarter"]), what: () => sight(content()), distance: home?.distance }, o);
+      aimAt(home?.exact ? home : { dir: home?.dir ?? new THREE.Vector3(...VIEWS["three-quarter"]), what: cornersApart, distance: home?.distance }, o);
     }
     function stepTween() {
       if (!tween) return false;
@@ -2330,6 +2357,34 @@ uniform vec4 kitSpotTint;`;
       const m = list(h.object.material)[0];
       return m.userData.kitWas ? m.userData.kitWas.transparent && m.opacity < 0.6 : m.transparent && m.opacity < 0.6;
     };
+    /** How wide a piece is on the stage at its thinner, in pixels: a chain, a nerve, a wire. */
+    function widthOf(p) {
+      const px = size.h / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2) * Math.max(1e-6, camera.position.distanceTo(middleOf(p))));
+      let wide = 0;
+      const scale = new THREE.Vector3(), box = new THREE.Vector3();
+      eachMesh(p.object, (x) => {
+        if (!x.geometry.boundingBox) x.geometry.computeBoundingBox();
+        x.geometry.boundingBox.getSize(box).multiply(x.getWorldScale(scale));
+        wide = Math.max(wide, box.toArray().map(Math.abs).sort((a, b) => a - b)[1] * px);
+      });
+      return wide;
+    }
+    /** Of these pieces, the thin one a tap just missed: a finger can't hit a chain two pixels wide, so near it counts. */
+    function justMissed(x, y, some) {
+      const thin = some.filter((p) => isPiece(p) && shown(p.object) && widthOf(p) < FINGER * 2);
+      if (!thin.length) return null;
+      const r = canvas.getBoundingClientRect();
+      const objects = thin.map((p) => p.object);
+      for (const far of [0.35, 0.7, 1]) {
+        for (let i = 0; i < 8; i++) {
+          const a = (i / 8) * 2 * Math.PI;
+          ray.setFromCamera(new THREE.Vector2(((x + Math.cos(a) * far * FINGER - r.left) / r.width) * 2 - 1, -((y + Math.sin(a) * far * FINGER - r.top) / r.height) * 2 + 1), camera);
+          const h = ray.intersectObjects(objects, true).find((q) => q.object.isMesh && !q.object.userData.kitHelper && shown(q.object) && !cutAway(q.object, q.point));
+          if (h) return { part: thin.find((p) => inside(h.object, p.object)), point: h.point };
+        }
+      }
+      return null;
+    }
     /**
      * The part at a place on the stage. A piece of the model wins where the tap hits it, a named place where the tap is near it;
      * a clear thing in front (the window of an eye) counts only when nothing solid behind it has a name. `asked`: the part a
@@ -2340,6 +2395,8 @@ uniform vec4 kitSpotTint;`;
       const first = hits[0] ?? null;
       const solid = hits.find((h) => !clear(h)) ?? null;
       if (asked && isPiece(asked) && hits.some((h) => (through || !solid || h.distance <= solid.distance) && inside(h.object, asked.object))) return { part: asked, point: first.point };
+      const almost = asked && isPiece(asked) ? justMissed(x, y, [asked]) : null;
+      if (almost) return almost;
       const r = canvas.getBoundingClientRect();
       const near = NEAR_REM * host.rem();
       const slack = census.whole.radius * 0.12;
@@ -2361,7 +2418,7 @@ uniform vec4 kitSpotTint;`;
       }
       if (best) return { part: best.p, point: best.p.at() };
       const named = (solid && pieceOf(solid.object) && solid) || hits.find((h) => pieceOf(h.object)) || null;
-      return named ? { part: pieceOf(named.object), point: named.point } : null;
+      return named ? { part: pieceOf(named.object), point: named.point } : justMissed(x, y, [...parts.values()].filter((p) => p !== asked));
     }
     let tapped = null; // the last part the student tapped
     let down = null;
@@ -2380,11 +2437,15 @@ uniform vec4 kitSpotTint;`;
         if (looks.focus && !under(e.clientX, e.clientY).length) lookAt(null);
         return;
       }
-      tapped = hit.part.name;
-      for (const fn of [...(taps.get(hit.part.name) ?? []), ...anyTap]) if (!lab.guarded(fn, hit.part, hit.point)) return;
-      if (exploring) lookAt(hit.part);
-      lab.redraw();
+      tapPart(hit.part, hit.point);
     });
+    /** A part is chosen, on the object or by its name beside it: what the script does with it, and the kit's own card. */
+    function tapPart(p, point) {
+      tapped = p.name;
+      for (const fn of [...(taps.get(p.name) ?? []), ...anyTap]) if (!lab.guarded(fn, p, point)) return;
+      if (exploring) lookAt(p);
+      lab.redraw();
+    }
     canvas.addEventListener("pointercancel", () => (down = null));
     function setHover(p) {
       if (looks.hover === p) return;
@@ -3201,8 +3262,20 @@ uniform vec4 kitSpotTint;`;
           tex(where, s?.label ?? "");
           if (clock.stops.length) kitState({ stop: s?.label ?? "" });
         }
-        dials.get("time")?.put(Math.round(clock.k * 100));
+        dials.get("time")?.put(clock.playing ? Math.round(clock.k * 20) * 5 : Math.round(clock.k * 100));
       }
+      // What he can do with it: play, stop, and take it to a point on its way.
+      dial("time", 0, (x) => {
+        clock.playing = false;
+        clock.to = P.clamp(x / 100, 0, 0.9999);
+        refresh();
+      });
+      dial("playing", clock.playing, (on) => {
+        clock.to = null;
+        clock.rounds = Infinity;
+        clock.playing = on;
+        refresh();
+      });
       transport = refresh;
       transport.tick = tick;
       transport.next = nextStop;
@@ -3234,7 +3307,7 @@ uniform vec4 kitSpotTint;`;
       hud.classList.add("practising");
       // What lies inside can only be tapped once it is out, or seen through what is round it.
       practice.through = false;
-      if (all.some((q) => q.buried)) {
+      if (explorer.hidden.size) {
         if (explorer.loose) setApart(100);
         else practice.through = true;
       }
@@ -3276,25 +3349,29 @@ uniform vec4 kitSpotTint;`;
       placeVerdict();
       reframe();
     }
-    /** The name of what they tapped, on the place itself, in the colour of how it went. */
+    /** The name of what they tapped, beside it like any other, in the colour of how it went. */
     let tag = null;
     function placeVerdict() {
       const v = looks.verdict;
       if (!v) return void (tag && (tag.wanted = false));
-      tag ??= addLabel({ parent: scene, kit: true });
+      tag ??= addLabel({ parent: scene, side: true, kit: true });
       const p = v.part;
       tag.obj.position.copy(p.path ? p.path.at(0.5) : pinOf(p));
       tag.say(p.label);
       tag.wanted = true;
       tag.el.classList.toggle("good", v.kind === "good");
       tag.el.classList.toggle("miss", v.kind === "miss");
+      tag.el.classList.toggle("shown", v.kind === "shown");
       changed();
     }
     function tryPart(x, y) {
       if (practice.state !== "asking") return;
       const it = explorer.practice[practice.i];
       const hit = pick(x, y, it.part, practice.through);
-      if (!hit) return drawAsk(reply("", null, WORDS.nothing));
+      if (!hit) {
+        looks.verdict = null;
+        return drawAsk(reply("", null, WORDS.nothing));
+      }
       tapped = hit.part.name;
       if (hit.part === it.part) return foundIt(true);
       practice.tries++;
@@ -3406,10 +3483,11 @@ uniform vec4 kitSpotTint;`;
         model: asked?.model ?? null,
         parts: all,
         tour: (asked?.tour ?? []).map((s) => ({ ...s, part: s.look ? findPart(s.look) : null, flow: s.flow ? findPath(s.flow) : null })),
-        practice: (asked?.practice ?? []).map((q) => ({ ...q, part: findPart(q.part) })).filter((q) => q.part && !q.part.path).map((q) => ({ ...q, buried: buried(q.part) })),
+        practice: (asked?.practice ?? []).map((q) => ({ ...q, part: findPart(q.part) })).filter((q) => q.part && !q.part.path),
         loose: false,
       };
       explorer.loose = loose().length > 1;
+      explorer.hidden = hiddenOf(explorer.practice.map((q) => q.part));
       for (const f of asked?.flows ?? []) {
         const p = findPath(f.path);
         if (p) flow(p, { label: f.label ?? undefined, color: f.color ?? undefined, seconds: f.seconds ?? undefined });
@@ -3581,13 +3659,10 @@ uniform vec4 kitSpotTint;`;
         if (!shown(p.path ? p.path.object : p.object)) continue;
         let box = null;
         if (p.path) box = p.path.points;
-        else if (isPiece(p)) {
-          const b = boundsOf([p.object]);
-          if (!b.isEmpty()) box = eightCorners(b);
-        }
-        const pts = (box ?? [middleOf(p)]).map(screenAt).filter((s) => s.front);
+        else if (isPiece(p)) box = cornersOf([p.object]);
+        const pts = (box?.length ? box : [middleOf(p)]).map(screenAt).filter((s) => s.front);
         if (!pts.length) continue;
-        const pad = box ? 0 : host.rem() * 0.6;
+        const pad = box?.length ? 0 : host.rem() * 0.6;
         const l = Math.min(...pts.map((s) => s.x)) - pad, t = Math.min(...pts.map((s) => s.y)) - pad;
         out[name] = { x: r.left + l, y: r.top + t, w: Math.max(...pts.map((s) => s.x)) + pad - l, h: Math.max(...pts.map((s) => s.y)) + pad - t };
       }

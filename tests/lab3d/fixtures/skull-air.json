@@ -1,25 +1,77 @@
 {
   "kind": "lab",
-  "title": "The way of a breath through the skull",
+  "title": "吸进来的气怎么穿过头骨",
   "data": {
     "stage": "3d",
     "explore": {
       "model": "skull",
       "view": "right",
       "parts": [
-        "nasal_cavity",
-        "maxilla",
-        "mandible",
-        "zygomatic_bone",
-        "right_orbit",
-        "cranial_cavity"
+        {
+          "name": "nasal_cavity",
+          "label": "鼻腔",
+          "about": "气先到这里。它在这儿变暖、变湿，灰尘也留在这儿。"
+        },
+        {
+          "name": "maxilla",
+          "label": "上颌骨",
+          "about": "上排牙长在它上面，它也是鼻腔的底。"
+        },
+        {
+          "name": "mandible",
+          "label": "下颌骨",
+          "about": "头骨上只有它能动，嚼东西和说话都靠它。"
+        },
+        {
+          "name": "zygomatic_bone",
+          "label": "颧骨",
+          "about": "你摸脸颊时碰到的硬骨头就是它。"
+        },
+        {
+          "name": "right_orbit",
+          "label": "右眼眶",
+          "about": "眼球坐在里面，四周的骨头护着它。"
+        },
+        {
+          "name": "cranial_cavity",
+          "label": "颅腔",
+          "about": "大脑在这里面。它的底就在鼻腔上方，只隔一层薄骨。"
+        }
       ],
       "flows": [
         {
           "path": "airway",
-          "label": "Air you breathe in",
+          "label": "吸进来的空气",
           "color": "#2676c4",
           "seconds": 7
+        }
+      ],
+      "tour": [
+        {
+          "title": "气从鼻孔进来",
+          "text": "看蓝色的箭头：气先往上、往后走，进到鼻腔里。",
+          "view": "right",
+          "flow": "airway",
+          "xray": true
+        },
+        {
+          "title": "再往下拐",
+          "text": "过了鼻腔，它转个弯往下，从嘴的后面去喉咙。所以鼻子堵了，你还能用嘴呼吸。",
+          "view": "right",
+          "cut": 50,
+          "side": "side",
+          "flow": "airway"
+        }
+      ],
+      "practice": [
+        {
+          "part": "mandible",
+          "ask": "张嘴的时候，动的是哪块骨头？",
+          "why": "只有它和头骨之间有关节，别的骨头都长死了。"
+        },
+        {
+          "part": "maxilla",
+          "ask": "上排牙长在哪块骨头上？"
         }
       ],
       "tools": [

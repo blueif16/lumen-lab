@@ -37,8 +37,9 @@ main.lab.side:has(> .stage.deep) > .panel { border-top: 0; border-left: 1px soli
 .label3d:not(.side) { background: color-mix(in srgb, var(--surface) 88%, transparent); box-shadow: 0 0 0 1px var(--border); }
 .label3d:not(.side).lit { background: var(--you); }
 
-.label3d.good { background: var(--good); box-shadow: none; font-weight: 600; }
-.label3d.miss { background: var(--miss); box-shadow: none; font-weight: 600; }
+.label3d.good, .label3d.good.lit { background: var(--good); box-shadow: none; font-weight: 600; }
+.label3d.shown { background: var(--you); font-weight: 600; }
+.label3d.miss, .label3d.miss.lit { background: var(--miss); box-shadow: none; font-weight: 600; }
 
 /* ---------- what lies on the scene ---------- */
 
