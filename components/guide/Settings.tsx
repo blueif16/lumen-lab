@@ -2,8 +2,9 @@
 // The panel over the corner keys with the student's own choices: how they want to be taught, what helps them learn, teaching
 // on or off, the formats, and the companion's look. A tile on the canvas, its parts split by his dashed path.
 import Link from "next/link";
-import { useEffect, useEffectEvent } from "react";
+import { useEffect, useEffectEvent, useRef } from "react";
 import { FormatSwitches } from "@/components/deck/FormatSwitches";
+import { usePanelFocus } from "@/components/deck/panel";
 import { CloseButton } from "@/components/deck/ui";
 import "@/components/decor/decor.css";
 import type { PlayPrefs } from "@/lib/client/speech";
@@ -36,6 +37,8 @@ interface Props {
 }
 
 export function Settings({ prefs, onChange, onFresh, onClose, play, onPlay }: Props) {
+  const panel = useRef<HTMLElement>(null);
+  usePanelFocus(panel);
   const take = useEffectEvent((wishes: string | null) => {
     if (wishes !== null && wishes !== (prefs.wishes ?? "")) onFresh({ ...prefs, wishes });
   });
@@ -45,7 +48,7 @@ export function Settings({ prefs, onChange, onFresh, onClose, play, onPlay }: Pr
     return () => { gone = true; };
   }, []);
   return (
-    <section aria-label={words.settings} data-overlay className="tile card-in absolute bottom-3 right-3 z-30 flex max-h-[calc(100%-24px)] w-[min(340px,calc(100%-24px))] flex-col overflow-hidden text-ink">
+    <section ref={panel} tabIndex={-1} aria-label={words.settings} data-overlay className="quiet-focus tile card-in absolute bottom-3 right-3 z-30 flex max-h-[calc(100%-24px)] w-[min(340px,calc(100%-24px))] flex-col overflow-hidden text-ink">
       <header className="flex items-center justify-between border-b-[1.5px] border-ink/15 py-1.5 pl-5 pr-2">
         <h2 className="text-[15px] font-semibold">{words.settings}</h2>
         <TourAgain />

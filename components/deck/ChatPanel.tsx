@@ -1,7 +1,7 @@
 "use client";
 // Everything that was said and asked, in order, with everything that can be done with it. The companion says it on the slide
 // first; here it stays.
-import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, type ReactNode, type RefObject } from "react";
+import { Fragment, useEffect, useMemo, useRef, type ReactNode, type RefObject } from "react";
 import { PathToRing, StepNumber } from "@/components/decor/Doodles";
 import "@/components/decor/decor.css";
 import { Act } from "@/components/guide/Act";
@@ -18,6 +18,7 @@ import { AnswerText, ExchangeFooter, keepScrollKeys } from "./AnswerCard";
 import { TextBox } from "@/components/guide/AskBox";
 import { followEnd } from "./follow";
 import { Markdown } from "./Markdown";
+import { usePanelFocus } from "./panel";
 import { SlideCards } from "./PlanStatus";
 import { stepKey, transcriptOf, type Noted } from "./transcript";
 import { aboutWhat, Button, CloseButton, cx, Question } from "./ui";
@@ -52,12 +53,7 @@ export function ChatPanel({ store, list, noted, voice, news, nodes, current, onO
   const canSend = current.status === "ready" && !!draft.trim();
   const send = () => { if (canSend) onSend(draft.trim()); };
 
-  useLayoutEffect(() => {
-    const box = panel.current!;
-    const back = home.current;
-    input.current!.focus({ preventScroll: true });
-    return () => { if (box.contains(document.activeElement)) back?.focus({ preventScroll: true }); };
-  }, [home]);
+  usePanelFocus(panel, { into: input, home });
 
   // Stay at the newest words while the student is at the bottom; leave them alone once they scroll up.
   useEffect(() => followEnd(log.current!), []);

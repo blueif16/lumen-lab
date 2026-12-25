@@ -1,9 +1,10 @@
 "use client";
 // How long the last question took, one bar per model call, with the session's numbers under it. Press S.
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { copy } from "@/lib/copy";
 import type { CallBar, SessionSpeed, Spread } from "@/lib/speed";
 import "@/components/decor/decor.css";
+import { usePanelFocus } from "./panel";
 import { CloseButton, cx } from "./ui";
 
 const REFRESH_MS = 1000;
@@ -23,6 +24,8 @@ function scale(end: number): { max: number; ticks: number[] } {
 
 export function SpeedOverlay({ sessionId, onClose }: { sessionId: string; onClose: () => void }) {
   const [speed, setSpeed] = useState<SessionSpeed | null>(null);
+  const panel = useRef<HTMLElement>(null);
+  usePanelFocus(panel);
   useEffect(() => {
     let stopped = false;
     let timer: ReturnType<typeof setTimeout>;
@@ -38,7 +41,7 @@ export function SpeedOverlay({ sessionId, onClose }: { sessionId: string; onClos
   }, [sessionId]);
 
   return (
-    <aside aria-label={t.title} className="tile absolute bottom-1 left-1 z-30 w-[min(calc(100%-8px),36rem)] p-4 text-sm">
+    <aside ref={panel} tabIndex={-1} aria-label={t.title} className="quiet-focus tile absolute bottom-1 left-1 z-30 w-[min(calc(100%-8px),36rem)] p-4 text-sm">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <h2 className="font-semibold">{t.question}</h2>
