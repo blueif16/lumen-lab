@@ -132,6 +132,30 @@ describe("the prompts", () => {
     expect(docPlanUser(brief, doc.textArticle(NOTES, "Seasons"), 2)).toMatch(/"material": "a text they pasted, \d{3} characters",\n "units": 2,/);
   });
 
+  it("calls what they brought by its name, in every prompt", async () => {
+    const { docBriefUser, docPlanUser, docSlideWords } = await import("../../lib/prompts/documents");
+    const { readText } = await import("../../lib/ingest/text");
+    const read = readText(NOTES);
+    const names = ([["docx", "a Word document"], ["markdown", "a Markdown file"], ["web", "a web page"], ["text", "a text file"]] as const).map(([form, name]) => {
+      const a = doc.documentArticle(read, "Seasons", [], { form, asFile: true });
+      expect(docBriefUser(a)).toContain(`The student brought ${name}, named "Seasons".`);
+      expect(docPlanUser(brief, a, 2)).toContain(`"material": "${name}, `);
+      expect(docSlideWords(a).intro).toContain(`their own material, ${name}, to learn from`);
+      return docSlideWords(a).source.includes("“Seasons”");
+    });
+    expect(names).toEqual([false, false, true, false]); // a web page isn't their own text, so its slides name it
+    const old = doc.textArticle(NOTES, "Seasons");
+    delete old.document.form;
+    expect(docBriefUser(old)).toContain("a text they pasted, named"); // a map from before Dec 25
+  });
+
+  it("asks the planner for the pages behind each point, in the form the unit's text is found by", async () => {
+    const { DOC_PLAN_SYSTEM } = await import("../../lib/prompts/documents");
+    const { pagesNamed } = await import("../../lib/passages/unit");
+    const asked = /the point ends with the pages it comes from, such as "(.+?)" or "(.+?)"/.exec(DOC_PLAN_SYSTEM)!;
+    expect([pagesNamed(asked[1]), pagesNamed(asked[2])]).toEqual([[4], [12, 13, 14]]);
+  });
+
   it("knows a map of a topic from one of the student's material", () => {
     expect(documentOf([{ title: "Tide", url: "https://w", text: "…" }])).toBeNull();
     expect(documentOf([doc.textArticle(NOTES, "Seasons")])?.document.kind).toBe("text");
