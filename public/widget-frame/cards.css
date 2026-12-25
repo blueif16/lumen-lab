@@ -1,34 +1,168 @@
-/* The widget kind "flashcards": its layout. What it shares with the others is in house.css. */
+/* The widget kind "flashcards": a deck, the card on top of it, and three boxes to put it in. What it shares with the others
+   is in house.css. Only the card they hold has the dark edge; the paper under it and in the boxes is drawn with a thin line. */
 
-main.cards { display: grid; grid-template-rows: minmax(0, 1fr) auto auto; gap: 0.75rem; height: 100%; max-width: 40rem; margin: 0 auto; }
-/* The card fits the box (runtime.js, fitType); below the smallest type it scrolls, and never covers the buttons. */
-.deck { display: grid; min-height: 0; overflow: hidden auto; margin: -4px; padding: 4px; perspective: 1600px; }
-.deck > * { grid-area: 1 / 1; }
-.sizer { display: grid; visibility: hidden; pointer-events: none; }
-.sizer > .face { grid-area: 1 / 1; }
-.card { display: grid; padding: 0; border: 0; background: none; text-align: center; cursor: pointer; }
-.card[hidden] { display: none; }
-.turn { display: grid; transform-style: preserve-3d; transition: transform 0.45s cubic-bezier(0.3, 0.7, 0.3, 1); }
-.card.flipped .turn { transform: rotateY(180deg); }
-.card.still .turn { transition: none; }
-.face {
-  display: grid;
-  grid-area: 1 / 1;
-  place-items: center;
-  min-height: 6.5rem;
-  padding: 1.1rem 1.4rem;
-  border: 1.5px solid var(--border);
-  border-radius: var(--radius);
-  background: var(--surface);
-  font-size: 1.2rem;
-  line-height: 1.35;
-  text-wrap: balance;
-  backface-visibility: hidden;
+main.cards {
+  --paper: #a9b8d2;
+  --z: 1; /* a long side sets its own words smaller (cards.js, squeezed) */
+  --peek: min(0.34rem, calc(1.5rem / var(--n))); /* how much of each card under the top one shows */
+  display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); justify-items: center;
+  height: 100%; min-height: 0; padding: 0.7rem 1rem 1rem; overflow: hidden;
 }
-.face.back { transform: rotateY(180deg); background: var(--primary-soft); border-color: var(--primary-soft); }
-.card:hover .face.front { border-color: var(--primary-line); }
-.answer { align-items: center; justify-items: center; min-height: 2.4rem; }
-.hint { color: var(--muted); font-size: 0.92rem; }
-.pair { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0.6rem; }
-.done-line { font-weight: 600; }
-.count { color: var(--muted); font-size: 0.9rem; font-variant-numeric: tabular-nums; }
+.play, .end { grid-area: 1 / 1; width: 100%; min-height: 0; }
+@media (min-width: 1000px) { .play, .end { max-width: 70vw; } }
+/* The deck's height follows the box and never the type, so smaller type always leaves more room for the words. */
+.play { display: grid; grid-template-rows: auto minmax(0, max(42vw, 68vh)) auto; align-content: center; gap: 0.55rem; }
+.over > .play { visibility: hidden; }
+
+/* ---------- how far they are ---------- */
+
+.top { display: flex; align-items: center; justify-content: space-between; gap: 1rem; min-height: 1.7rem; font-size: var(--t-small); }
+.how-far { color: var(--muted); }
+/* A small thing to press inside a line of text. */
+.plain { display: inline; padding: 0; border: 0; background: none; color: var(--answer-ink); font-weight: 500; text-align: left; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 0.2em; cursor: pointer; }
+.plain:hover { text-decoration-thickness: 2px; }
+.plain[hidden] { display: none; }
+.top > .plain { flex: none; }
+
+/* ---------- the deck ---------- */
+
+.deck { position: relative; z-index: 1; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); min-height: 0; padding-top: calc(var(--peek) * (var(--n) - 1)); container-type: inline-size; }
+.deck > * { grid-area: 1 / 1; min-width: 0; min-height: 0; }
+.sizer { display: grid; grid-template-columns: minmax(0, 1fr); overflow: hidden; visibility: hidden; }
+.sizer > .face { grid-area: 1 / 1; }
+.sizer > .face { --z: 0.68; } /* the last of STEPS in cards.js */
+
+.card { display: grid; perspective: 1400px; translate: 0 calc(var(--k) * var(--peek) * -1); scale: calc(1 - var(--k) * 0.007 * min(1, 4 / var(--n))) 1; transition: translate var(--travel) var(--ease), scale var(--travel) var(--ease), rotate var(--travel) var(--ease); }
+.card[hidden] { display: none; }
+.card > .turn { display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); min-width: 0; min-height: 0; border-radius: var(--round); transform-style: preserve-3d; transition: transform 0.42s cubic-bezier(0.35, 0.1, 0.25, 1); }
+/* Waiting under the top one: blank paper, so nothing of the next question shows. */
+.card.waiting > .turn { border: 1.5px solid var(--paper); background: var(--surface); transition: none; }
+.card.waiting .face { display: none; }
+.card.up { cursor: pointer; }
+.card.flipped { cursor: grab; touch-action: none; user-select: none; }
+.card.flipped > .turn { transform: rotateY(180deg); }
+.card.held { cursor: grabbing; transition: scale 0.16s var(--ease); }
+.card.held .face { box-shadow: 0 0.75rem 1.4rem -0.4rem rgb(29 35 80 / 0.35), var(--lift); }
+.card:nth-last-child(n + 8) ~ .card.waiting > .turn { border-width: 1px; } /* a thick deck: finer edges */
+/* On its way into a box: what it says fades, and the paper goes down behind the box's front. */
+.card.gone { opacity: 0; visibility: hidden; pointer-events: none; --path: var(--travel) cubic-bezier(0.45, 0.05, 0.4, 1); transition: translate var(--path), scale var(--path), rotate var(--path), opacity 0.08s 0.3s, visibility 0s 0.38s; }
+.card.gone .face > * { opacity: 0; transition: opacity 0.1s; }
+
+.face {
+  position: relative; display: flex; flex-direction: column; gap: 0.5rem;
+  grid-area: 1 / 1; min-width: 0; min-height: 0; padding: 0.9rem 1.1rem;
+  border: var(--edge); border-radius: var(--round); box-shadow: var(--lift);
+  background: var(--surface); backface-visibility: hidden;
+}
+.face.back { background: var(--answer-soft); transform: rotateY(180deg); }
+.sizer > .face.back { transform: none; }
+.card.up .face.front > * { animation: come-up 0.2s ease-out backwards; }
+@keyframes come-up { from { opacity: 0; } }
+
+/* What a side says: a word or a formula stands large, a paragraph reads like one. */
+.asks, .says { display: flex; flex: 1; padding: 0.3rem 0; flex-direction: column; align-items: center; justify-content: center; gap: 0.55rem; min-width: 0; text-align: center; }
+.words { max-width: 100%; font-weight: 500; line-height: 1.28; text-wrap: balance; }
+.words.huge { font-size: calc(min(3rem, 9.5cqi) * var(--z)); line-height: 1.15; letter-spacing: -0.01em; }
+.words.big { font-size: calc(min(2rem, 6.6cqi) * var(--z)); line-height: 1.2; }
+.words.middle { font-size: calc(min(1.7rem, 5cqi) * var(--z)); }
+.words.small { font-size: calc(1.08rem * var(--z)); font-weight: 400; line-height: 1.4; }
+.picture { max-width: 100%; height: calc(6.2rem * var(--z)); object-fit: contain; }
+/* The question again, over its answer: two lines of it are enough. */
+.asked { display: -webkit-box; flex: none; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; color: var(--muted); font-size: calc(0.95rem * var(--z)); line-height: 1.3; text-align: center; text-wrap: balance; }
+.note { color: var(--muted); font-size: calc(0.98rem * var(--z)); line-height: 1.35; text-wrap: balance; }
+/* The word that was missing, in his blue. */
+.filled { padding: 0 0.16em; border-radius: 0.2em; background: var(--answer); box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+
+/* ---------- answering ---------- */
+
+.reply { display: flex; gap: 0.55rem; width: 100%; max-width: 32rem; margin: 0 auto; }
+.reply.alone { justify-content: center; }
+.reply > .btn { flex: none; min-width: 8.2rem; }
+.typed {
+  flex: 1; min-width: 0; padding: 0 0.8rem;
+  border: 1.5px solid var(--border); border-radius: var(--round); background: var(--bg);
+  font: inherit; color: inherit; transition: border-color var(--quick), background var(--quick);
+}
+.typed::placeholder { color: var(--muted); opacity: 1; }
+.typed:hover { border-color: var(--paper); }
+.typed:focus { outline: none; border-color: var(--you); background: var(--you-soft); box-shadow: 0 0 0 1.5px var(--you); }
+.typed.miss { border-color: var(--miss); box-shadow: none; background: var(--miss-soft); }
+/* In a gap the line to type on is the gap itself. */
+.words .typed { max-width: 100%; height: 1.45em; margin: 0 0.12em; padding: 0 0.25em; border-width: 0 0 0.09em; border-color: var(--ink); border-radius: 0.2em 0.2em 0 0; background: var(--bg); font-weight: 500; text-align: center; vertical-align: baseline; }
+.words .typed:focus { border-color: var(--ink); background: var(--you-soft); box-shadow: none; }
+.words .typed.miss { border-color: var(--miss); background: var(--miss-soft); }
+.clue { min-height: 1.35em; color: var(--muted); font-size: 0.92rem; line-height: 1.35; text-align: center; text-wrap: balance; }
+.clue.miss { color: var(--ink); }
+
+/* ---------- the back ---------- */
+
+:is(.wrote, .more):empty { display: none; }
+.wrote { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0.2rem 0.5rem; font-size: 0.95rem; }
+.who { color: var(--muted); }
+.chip { padding: 0.08rem 0.5rem; border-radius: 0.35rem; background: var(--you); overflow-wrap: anywhere; }
+.chip mark { margin: 0 0.03em; padding: 0 0.06em; border-radius: 0.15em; background: var(--miss); color: inherit; }
+.chip mark.missing { display: inline-block; width: 0.42em; height: 0.95em; vertical-align: -0.12em; }
+.wrote .line.good { color: var(--good-ink); font-weight: 600; }
+.more { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0.5rem; }
+.more .btn.quiet { min-height: 2rem; font-size: 0.92rem; font-weight: 500; }
+.more .said { width: 100%; font-size: calc(0.95rem * var(--z)); background: var(--surface); text-align: center; }
+
+/* ---------- the boxes ---------- */
+
+.trays { position: relative; z-index: 2; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.7rem; }
+.tray { --wall: var(--border); position: relative; padding: 1.5rem 0 0; border: 0; background: none; color: inherit; cursor: default; transition: transform var(--quick) var(--ease); }
+/* The box's back, seen over its front: that is what makes it something to put a card into. */
+.tray::before { content: ""; position: absolute; inset: 0.95rem 2.5% 1rem; border: 2px solid var(--wall); border-radius: 0.3rem 0.3rem 0 0; background: color-mix(in srgb, var(--wall) 35%, var(--bg)); transition: border-color 0.18s, background 0.18s; }
+.panel {
+  position: relative; z-index: 21; display: grid; place-items: center; min-height: 2.6rem; padding: 0.3rem 0.4rem;
+  border: 2px solid var(--wall); border-radius: 0.2rem 0.2rem 0.7rem 0.7rem; background: var(--in); color: var(--muted); font-weight: 600; line-height: 1.15;
+  transition: background 0.18s, border-color 0.18s, color 0.18s, box-shadow 0.18s;
+}
+.tray[data-grade="forgot"] { --in: var(--miss-soft); --on: var(--miss); }
+.tray[data-grade="hard"] { --in: #f0f8f2; --on: #b9e8c2; } /* right as well, with an effort: a paler green */
+.tray[data-grade="knew"] { --in: var(--good-soft); --on: var(--good); }
+.trays.open .tray { cursor: pointer; }
+.trays.open .tray { --wall: var(--ink); }
+.trays.open .tray::before { background: color-mix(in srgb, var(--on) 62%, var(--ink)); }
+.trays.open .panel { background: var(--on); box-shadow: var(--lift); color: var(--ink); }
+.trays.open .tray:hover, .trays.open .tray.likely { transform: translateY(-0.18rem); }
+.trays.open .tray:active { transform: translateY(0.12rem); }
+.tray.tray.aimed { transform: translateY(-0.4rem); }
+.tray:focus-visible { outline: none; }
+.trays.open .tray:focus-visible > .panel { outline: 2px solid var(--answer-ink); outline-offset: 3px; }
+/* The cards standing in a box: the edge of each one shows over its front. */
+.pile { position: absolute; inset: 0 7% auto; height: 1.6rem; }
+.pile > i { position: absolute; inset: auto 0 0; height: calc(0.1rem + (var(--k) + 1) * var(--peek)); margin: 0 calc(var(--k) * 0.12rem); border: 1.5px solid var(--paper); border-bottom: 0; border-radius: 0.35rem 0.35rem 0 0; background: var(--surface); transition: height var(--travel) var(--ease); animation: land 0.12s 0.3s backwards; }
+.pile > i { z-index: calc(20 - var(--k)); }
+@keyframes land { from { opacity: 0; transform: translateY(0.4rem); } }
+
+/* ---------- the end ---------- */
+
+.end { display: grid; grid-template-rows: auto minmax(0, auto) auto; align-content: center; gap: 0.8rem; visibility: hidden; container-type: inline-size; }
+.over > .end { visibility: visible; }
+.end h2 { margin: 0; font-size: 1.5rem; font-weight: 600; line-height: 1.2; letter-spacing: -0.01em; }
+.end header p { margin-top: 0.2rem; color: var(--muted); }
+.end ul { position: relative; margin: 0; padding: 0; overflow-y: auto; border-top: 1.5px solid var(--border); border-bottom: 1.5px solid var(--border); list-style: none; }
+/* There is more of it further down. */
+.end ul.goes-on { mask-image: linear-gradient(#000 calc(100% - 1.6rem), transparent); }
+.end li { display: grid; grid-template-columns: 4.9rem minmax(0, 1fr) minmax(0, 1.15fr); gap: 0.15rem 0.9rem; align-items: baseline; padding: 0.5rem 0.1rem; animation: come var(--travel) calc(var(--i) * 0.04s) var(--ease) backwards; }
+.end li + li { border-top: 1px solid var(--border); }
+.grade { justify-self: start; padding: 0.1rem 0.5rem; border-radius: 0.35rem; font-size: var(--t-small); font-weight: 600; white-space: nowrap; }
+[data-grade="forgot"] > .grade { background: var(--miss); }
+[data-grade="hard"] > .grade { background: #b9e8c2; }
+[data-grade="knew"] > .grade { background: var(--good-soft); color: var(--good-ink); }
+[data-grade="unseen"] > .grade { background: var(--border); }
+.end :is(.q, .a) { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 4; }
+.end .q { font-weight: 600; }
+.end .whole { grid-column: 2 / -1; font-size: 1rem; font-weight: 400; }
+.end .blank { display: inline-block; width: 3.5em; margin: 0 0.15em; border-bottom: 1.5px solid var(--ink); }
+.end .whole .filled { background: var(--answer-soft); font-weight: 600; }
+.typed-then { grid-column: 2 / -1; color: var(--muted); font-size: var(--t-small); }
+.typed-then .chip { background: var(--you-soft); color: var(--ink); }
+.end footer { justify-content: flex-start; flex-wrap: wrap; gap: 0.6rem; padding-bottom: 3px; }
+@container (max-width: 30rem) {
+  .end li { grid-template-columns: 4.7rem minmax(0, 1fr); gap: 0.05rem 0.7rem; }
+  .end .a { grid-column: 2; }
+  .end .btn { padding: 0 0.65rem; }
+  .end footer { gap: 0.45rem; }
+}

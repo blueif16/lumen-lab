@@ -1,0 +1,17 @@
+{
+  "kind": "flashcards",
+  "title": "The heart, word by word",
+  "data": {
+    "cards": [
+      {
+        "front": "Blood comes back from the body into the right {{atrium}}.",
+        "back": "The two upper rooms are atria, the two lower ones are ventricles.",
+        "hook": "An **atrium** is an entrance hall, and this is where the blood comes in."
+      },
+      { "front": "A grown-up's heart beats about {{70}} times a minute at rest.", "answers": ["60 to 100", "72", "75"], "example": "Trained runners can be down at 40 to 50 beats a minute." },
+      { "front": "Which valve lies between the left atrium and the left ventricle?", "back": "The mitral valve: it has two flaps, and the one on the right side has three", "answers": ["mitral valve", "bicuspid valve", "mitral"], "hook": "It's shaped like a bishop's hat, a **mitre**." },
+      { "front": "The flow through a vessel is $Q = v \\cdot$ {{$A$}}, the speed times the cross-section.", "example": "Water leaves a garden hose faster when you cover half of the opening." },
+      { "front": "Why is the wall of the left ventricle thicker than the right one?", "back": "It pumps blood through the whole body, against a much higher pressure, while the right one only has to send it to the lungs next door." }
+    ]
+  }
+}

@@ -1,0 +1,43 @@
+{
+  "kind": "flashcards",
+  "title": "Which tree is it?",
+  "data": {
+    "cards": [
+      {
+        "front": "Which tree has a leaf like this?",
+        "back": "Ginkgo",
+        "picture": {
+          "src": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyMDAgMTMwIj48ZyBmaWxsPSJub25lIiBzdHJva2U9IiMxZDIzNTAiIHN0cm9rZS13aWR0aD0iMyIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIj48cGF0aCBmaWxsPSIjZTJmNmU2IiBkPSJNMTAwIDc4QzcwIDc0IDQwIDYyIDI2IDM0IDQ2IDEyIDc4IDEwIDk3IDI2TDEwMCA0NCAxMDMgMjZDMTIyIDEwIDE1NCAxMiAxNzQgMzQgMTYwIDYyIDEzMCA3NCAxMDAgNzhaIi8+PHBhdGggZD0iTTEwMCA3OFYxMjJNMTAwIDc4IDYwIDMwTTEwMCA3OCA4MCAyMk0xMDAgNzggMTQwIDMwTTEwMCA3OCAxMjAgMjIiLz48L2c+PC9zdmc+",
+          "alt": "A fan-shaped leaf with a notch in the middle"
+        },
+        "answers": [
+          "ginkgo biloba",
+          "maidenhair tree"
+        ],
+        "hook": "A fan with a notch: two halves, which is what **biloba** means."
+      },
+      {
+        "front": "Which tree has a leaf like this?",
+        "back": "Oak",
+        "picture": {
+          "src": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyMDAgMTMwIj48ZyBmaWxsPSJub25lIiBzdHJva2U9IiMxZDIzNTAiIHN0cm9rZS13aWR0aD0iMyIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIj48cGF0aCBmaWxsPSIjZTJmNmU2IiBkPSJNMTAwIDhDMTEyIDEwIDExNCAyNCAxMjQgMjYgMTM4IDI4IDE0MCA0MiAxMzAgNDggMTQ2IDUwIDE1MCA2NiAxMzYgNzIgMTQ4IDgwIDE0MCA5NiAxMjQgOTQgMTE2IDEwMCAxMDggMTAyIDEwMCAxMDQgOTIgMTAyIDg0IDEwMCA3NiA5NCA2MCA5NiA1MiA4MCA2NCA3MiA1MCA2NiA1NCA1MCA3MCA0OCA2MCA0MiA2MiAyOCA3NiAyNiA4NiAyNCA4OCAxMCAxMDAgOFoiLz48cGF0aCBkPSJNMTAwIDI2VjEyNE0xMDAgNTAgMTE4IDQwTTEwMCA1MCA4MiA0ME0xMDAgNzQgMTIyIDYyTTEwMCA3NCA3OCA2MiIvPjwvZz48L3N2Zz4=",
+          "alt": "A leaf with round lobes on both sides"
+        },
+        "hook": "Round lobes like small waves."
+      },
+      {
+        "front": "What are the winged seeds of a maple called?",
+        "back": "Samaras",
+        "picture": {
+          "src": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyMDAgMTMwIj48ZyBmaWxsPSJub25lIiBzdHJva2U9IiMxZDIzNTAiIHN0cm9rZS13aWR0aD0iMyIgc3Ryb2tlLWxpbmVqb2luPSJyb3VuZCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIj48cGF0aCBmaWxsPSIjZmZmNGQxIiBkPSJNOTIgNDBDNzAgMjAgNDAgMTYgMTggMzAgNDAgNTIgNzAgNTYgOTIgNTBaIi8+PHBhdGggZmlsbD0iI2ZmZjRkMSIgZD0iTTEwOCA0MEMxMzAgMjAgMTYwIDE2IDE4MiAzMCAxNjAgNTIgMTMwIDU2IDEwOCA1MFoiLz48Y2lyY2xlIGN4PSI5MCIgY3k9IjQ2IiByPSIxMCIgZmlsbD0iI2ZmZiIvPjxjaXJjbGUgY3g9IjExMCIgY3k9IjQ2IiByPSIxMCIgZmlsbD0iI2ZmZiIvPjxwYXRoIGQ9Ik0xMDAgNDhWODYiLz48L2c+PC9zdmc+",
+          "alt": "Two seeds, each with a long wing"
+        },
+        "answers": [
+          "samara",
+          "keys"
+        ],
+        "example": "They spin like a propeller, so the wind carries them away from the tree."
+      }
+    ]
+  }
+}

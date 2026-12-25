@@ -4,7 +4,7 @@
 // and to tell him in the log. A script's own report('name') and action('name') are found where it names them in quotes.
 import type { StateValue, WidgetSpec } from "../board/types";
 import { DATA_KINDS, isDataKind, type Kind } from "./kinds";
-import { quiz } from "./kinds/quiz";
+import { flashcards } from "./kinds/flashcards";
 import type { LabData } from "./schemas";
 
 export interface WidgetOffers {
@@ -19,8 +19,8 @@ export interface WidgetOffers {
 
 /** The states quiz and flashcards keep by themselves (quiz.js, cards.js), and their own mark. */
 export const BUILT_IN = {
-  quiz,
-  flashcards: { state: ["card", "cards", "known", "again", "missed", "done"], marks: ["done"] },
+  quiz: { state: ["question", "questions", "answered", "right", "done"], marks: ["done"] },
+  flashcards,
 } as const;
 
 /** Names a lab's script gives in quotes: report('range', …) and action('reset', …). */

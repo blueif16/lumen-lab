@@ -1,0 +1,15 @@
+{
+  "kind": "flashcards",
+  "title": "In der Küche: German kitchen words",
+  "data": {
+    "both": true,
+    "cards": [
+      { "front": "the spoon", "back": "der Löffel", "example": "Der Löffel liegt neben der Tasse.", "hook": "You **ladle** soup with a **Löffel**: the words are cousins." },
+      { "front": "the knife", "back": "das Messer", "example": "Das Messer ist sehr scharf." },
+      { "front": "the refrigerator", "back": "der Kühlschrank", "answers": ["der Eisschrank"], "hook": "**kühl** is cool and **Schrank** is cupboard: a cool cupboard." },
+      { "front": "the oven", "back": "der Backofen", "answers": ["der Ofen"], "example": "Der Kuchen ist noch im Backofen." },
+      { "front": "the dishwasher", "back": "die Geschirrspülmaschine", "answers": ["die Spülmaschine"], "hook": "Three words in one: **Geschirr** (dishes), **spülen** (rinse), **Maschine**." },
+      { "front": "to stir", "back": "rühren", "example": "Die Suppe langsam rühren." }
+    ]
+  }
+}
