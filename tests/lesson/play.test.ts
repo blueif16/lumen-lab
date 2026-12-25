@@ -3,7 +3,7 @@
 import { describe, expect, it } from "vitest";
 import { COUNTDOWN_MS, isCountingDown, lineKey, lineNow, linesAhead, stayMs, voiceNow, type LoopAction } from "../../lib/lesson/loop";
 import type { LessonStep } from "../../lib/types";
-import { node } from "../deck/fixtures";
+import { branch, node } from "../deck/fixtures";
 import { anchor, lesson, step, student, target } from "./fixtures";
 
 const trunk = [node("n1", "1"), node("n2", "2")];
@@ -161,6 +161,32 @@ describe("Play: an answer in the middle of the lesson", () => {
     after(me);
     expect(me.at).toBe("n1 s1");
     expect(saying(me)).toBe("n1 s1 say@6");
+  });
+
+  it("the slide they asked for waits for them once it's there; until then he goes back to the lesson as always", () => {
+    const makes = lesson("n1", [step("q1", { act: { type: "make", nodeId: "a" } })], { id: "l-q", aside: { eventId: "q", after: null } });
+    const asked = (status: "pending" | "ready") => {
+      const me = start();
+      me.nodes = [...trunk, branch("a", "n1", "1.a", 1, { status })];
+      return said(me.do({ type: "asking", on: true }, { type: "lesson", lesson: makes }, { type: "asking", on: false }));
+    };
+    const there = asked("ready");
+    expect([there.at, isCountingDown(there.s, there.nodes), stayMs(there.s, there.nodes)]).toEqual(["n1 q1", false, null]);
+    expect(after(there).at).toBe("n1 q1");
+    // They send it away, or open it.
+    expect(there.do({ type: "resume" }).at).toBe("n1 s1");
+    expect(asked("ready").do({ type: "goto", nodeId: "a", teach: true }).s.nodeId).toBe("a");
+    const coming = asked("pending");
+    expect(stayMs(coming.s, coming.nodes)).toBe(COUNTDOWN_MS);
+    // It came during the countdown.
+    coming.nodes = there.nodes;
+    expect(after(coming).at).toBe("n1 q1");
+  });
+
+  it("at the end of the course nothing runs any more, so there is nothing to pause", () => {
+    const me = start();
+    for (let i = 0; i < 5; i++) after(said(me));
+    expect([me.s.ended, me.at, voiceNow(me.s), stayMs(me.s)]).toEqual([true, "n2", null, null]);
   });
 
   it("anything they do during the countdown stops it", () => {

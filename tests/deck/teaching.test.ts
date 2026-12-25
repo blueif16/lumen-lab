@@ -159,14 +159,14 @@ describe("asking for lessons", () => {
     expect(at()).toBe("n2");
   });
 
-  it("stops thinking after a while, and takes the lesson when it does come", async () => {
+  it("shows that he's thinking for as long as it takes, and takes the lesson when it does come", async () => {
     await open();
     await wait(LATE_MS + 100);
-    expect(stands()).not.toBe("thinking");
+    expect([store.getState().loop.late, stands()]).toEqual([true, "thinking"]);
+    await wait(LATE_MS + 100);
+    expect(stands()).toBe("thinking");
     lessons[0].send(written("n1", "s1"));
     await wait();
-    expect(at()).toBe("n1");
-    store.teach({ type: "next" });
     expect(at()).toBe("n1 s1");
   });
 

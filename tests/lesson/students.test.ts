@@ -254,7 +254,8 @@ function simulate(seed: number) {
       for (const e of events) if (e.type === "step") expect(e.lessonId).toMatch(/^l-e/);
     }
     canGoOn();
-    if (s.teaching && step && stands === "step" && !s.places[s.nodeId!].done && !isNew(s, s.nodeId!)) comesBack(step);
+    const isLast = stepsAt(s, s.nodeId!).at(-1) === step;
+    if (s.teaching && step && stands === "step" && !(s.places[s.nodeId!].done && isLast) && !isNew(s, s.nodeId!)) comesBack(step);
     if (track.canResume) resumes();
   };
 
@@ -276,10 +277,12 @@ function simulate(seed: number) {
   const resumes = () => {
     if (isNew(s, s.home!.nodeId)) return; // then that comes first
     let t = loop(s, { type: "resume" }, c());
+    if (t.ended) return expect(s.home!.over, "they were through with the course").toBe(true);
     const step = currentStep(t);
     if (!step) return expect([t.home, t.wants], "the lesson isn't written yet").toEqual([null, "start"]);
     const own = t.lessons[t.nodeId!];
     expect(own.steps).toContain(step);
+    if (s.home!.over && t.nodeId !== s.home!.nodeId) return; // they were through with that slide, so it's the one after it
     if (s.home!.stepId && own.steps.some((x) => x.id === s.home!.stepId)) expect([t.nodeId, step.id]).toEqual([s.home!.nodeId, s.home!.stepId]);
     const here = t.nodeId;
     const wasReading = !s.lessons[here!] || s.places[here!]?.lessonId !== s.lessons[here!].id;

@@ -172,6 +172,48 @@ describe("coming back", () => {
   });
 });
 
+describe("coming back to a course they were through with", () => {
+  /** Both slides studied to the end, and then the page is loaded again on the last one. */
+  const through = () => {
+    const me = student(nodes, own).do({ type: "recall", stream: null }, ...Array(5).fill("next"));
+    expect([me.at, me.s.ended]).toEqual(["n2", true]);
+    return me.do(opened({ nodeId: "n2", lessons: own, places: Object.values(me.s.places), memory: memoryOf(me.s) }), { type: "look" });
+  };
+
+  it("he says that they're through, and the last slide isn't told again", () => {
+    const me = through();
+    expect([me.at, me.s.ended, me.s.resumes]).toEqual(["n2", true, false]);
+    expect(me.do("next").s.ended).toBe(true);
+    expect(me.at).toBe("n2");
+    expect(me.do("back").at).toBe("n2 t2");
+  });
+
+  it("brings the questions that are due, and is at the end again after them, or after not now", () => {
+    const offered = () => through().do({ type: "recall", stream: stream("back", "n2") });
+    expect([offered().s.ended, offered().s.recall?.phase]).toEqual([false, "offered"]);
+    const no = offered().do({ type: "skipRecall" });
+    expect([no.at, no.s.ended]).toEqual(["n2", true]);
+    const yes = offered().do("next");
+    expect(yes.at).toBe("n2 r_a.1");
+    // They still count as through with it while he asks.
+    expect(yes.s.places.n2.done).toBe(true);
+    yes.do({ type: "choose", option: 0 }, "next", { type: "choose", option: 0 }, "next");
+    expect([yes.at, yes.s.ended, yes.s.places.n2.done]).toEqual(["n2", true, true]);
+  });
+
+  it("goes on to the slide after it once there is one: a unit has been made since", () => {
+    const me = through();
+    me.nodes = [...nodes, node("n3", 3)];
+    const places = Object.values(me.s.places), more = [...own, lesson("n3", ["u1"])];
+    const again = () => me.do(opened({ nodeId: "n2", lessons: more, places }));
+    expect([again().s.resumes, me.s.ended]).toEqual([true, false]);
+    expect(me.do({ type: "goto", nodeId: "n2", teach: true }).at).toBe("n3 u1");
+    expect(again().do("next").at).toBe("n3 u1");
+    // Opened on purpose, a slide they're through with is told again.
+    expect(again().do({ type: "goto", nodeId: "n1", teach: true }).at).toBe("n1 s1");
+  });
+});
+
 describe("the end of a course", () => {
   it("can ask the missed ones also when some were left in the middle on another slide", () => {
     const me = back().do({ type: "recall", stream: stream() }, "next", { type: "goto", nodeId: "n2", teach: true }, "next", "next");
@@ -185,8 +227,10 @@ describe("the end of a course", () => {
     expect(me.s.ended).toBe(true);
     me.do({ type: "askAgain" }, { type: "recall", stream: stream("end") });
     expect(me.at).toBe("n1 r_a.1");
+    expect(me.s.places.n1.done).toBe(true); // the slide is still finished, so the end counts it at once
     me.do("next", "next");
     expect(me.s.ended).toBe(true);
+    expect(me.s.places.n1.done).toBe(true);
     expect(me.s.recall).toBeNull();
   });
 });
@@ -213,12 +257,6 @@ describe("what the next lesson hears", () => {
   it("doesn't ask again for what they got right", () => {
     expect(ahead(student(nodes, asks).do({ type: "recall", stream: null }, "next", { type: "choose", option: 0 }, { type: "stayed", nodeId: "n1" }).s)).toEqual([]);
   });
-  it("says at the last step how the questions went", () => {
-    const me = wrong().do({ type: "choose", option: 0 });
-    expect(slideEnd(me.s)).toBeNull();
-    expect(slideEnd(me.do("next").s)).toEqual({ open: 1, alone: 0 });
-  });
-});
   it("says that they got it on their own only when he had shown them nothing else in between, as the server counts it", () => {
     const start = () => student(nodes, asks).do({ type: "recall", stream: null }, "next");
     expect(start().at).toBe("n1 s2");
@@ -233,3 +271,9 @@ describe("what the next lesson hears", () => {
     expect(me.at).toBe("n1 s2");
     expect(slideEnd(me.do("next").s)).toEqual({ open: 1, alone: 0 });
   });
+  it("says at the last step how the questions went", () => {
+    const me = wrong().do({ type: "choose", option: 0 });
+    expect(slideEnd(me.s)).toBeNull();
+    expect(slideEnd(me.do("next").s)).toEqual({ open: 1, alone: 0 });
+  });
+});

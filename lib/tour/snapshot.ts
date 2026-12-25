@@ -3,7 +3,7 @@
 import { shownNodes, type SessionState } from "../client/session-store";
 import { pathTo } from "../client/tree";
 import { aimOf, currentStep, lineKey, lineNow, playClock, stepsAt, streamOf, trackOf, type LoopState } from "../lesson/loop";
-import type { AskEvent, BBox } from "../types";
+import type { AskEvent, BBox, TreeNode } from "../types";
 
 export interface AskSeen {
   key: string;
@@ -53,10 +53,10 @@ function saidOf(voiced: LoopState["voiced"]): string[] {
   return Object.keys(voiced).filter((k) => voiced[k] === "done");
 }
 
-function waitsForThem(loop: LoopState): boolean {
+function waitsForThem(loop: LoopState, nodes: TreeNode[]): boolean {
   if (!loop.play || loop.paused || loop.asking || loop.wants || !currentStep(loop)) return false;
   const line = lineNow(loop);
-  return (!line || loop.voiced[lineKey(line)] === "done") && playClock(loop) === null;
+  return (!line || loop.voiced[lineKey(line)] === "done") && playClock(loop, nodes) === null;
 }
 
 export function snapshot(s: Pick<SessionState, "loop" | "nodes" | "checking" | "asks" | "prefs">): Snap {
@@ -75,7 +75,7 @@ export function snapshot(s: Pick<SessionState, "loop" | "nodes" | "checking" | "
     teaching: s.prefs.teaching,
     play: loop.play,
     paused: loop.paused,
-    waits: waitsForThem(loop),
+    waits: waitsForThem(loop, nodes),
     offersSlide: step?.act?.type === "offer" && step.act.options.some((o) => !!o.format),
     said: saidOf(loop.voiced),
     asks: s.asks.map((r) => ({ key: r.key, source: r.event.source, failed: r.phase === "failed" })),

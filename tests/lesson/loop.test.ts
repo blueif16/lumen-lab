@@ -1,7 +1,7 @@
 // Each row of the tables in docs/TEACHING.md, under the same headings.
 import { describe, expect, it } from "vitest";
 import {
-  aimOf, canApply, checkTap, countWords, currentStep, findTarget, lessonsToAsk, memoryOf, readingMs, standing, stayMs, stepsOf, tapMeans,
+  aimOf, canApply, checkTap, countWords, currentStep, findTarget, lessonsToAsk, memoryOf, readingMs, standing, stayMs, stepsOf, tapMeans, trackOf,
   type LoopAction,
 } from "../../lib/lesson/loop";
 import type { LessonStep, Play } from "../../lib/types";
@@ -71,12 +71,36 @@ describe("moving around", () => {
     expect(me.do("next").at).toBe("n2 s3"); // 2.b was at its end, so on to 2
   });
 
-  it("the end of the course: it stays, and says so", () => {
+  it("the end of the course: he says so and stops, and back leads to his last step", () => {
     const me = student(tree, all, "n3").do("next", "next", "next", "next");
-    expect(me.at).toBe("n3 s3");
+    expect(me.at).toBe("n3");
     expect(me.s.ended).toBe(true);
-    expect(me.do("back").at).toBe("n3 s2");
+    expect(me.do("next").s.ended).toBe(true);
+    expect(me.do("back").at).toBe("n3 s3");
     expect(me.s.ended).toBe(false);
+    expect(me.do("next").s.ended).toBe(true);
+  });
+
+  it("an answer at the end of the course is over with it: nothing of it stays, and there's nothing to resume", () => {
+    const answer = { ...lesson("n3", ["q1"]), id: "ans", aside: { eventId: "ev", after: null } };
+    const me = student(tree, all, "n3").do("next", "next", "next", { type: "lesson", lesson: answer });
+    expect(me.at).toBe("n3 q1");
+    me.do("next");
+    expect([me.at, me.s.ended, me.s.home]).toEqual(["n3", true, null]);
+    expect(trackOf(me.s, ctx(me))).toMatchObject({ aside: false, canResume: false });
+    // Asked while he was at the end, it leads back there, and not to his last sentence once more.
+    me.do({ type: "lesson", lesson: { ...answer, id: "ans2", aside: { eventId: "ev2", after: null }, steps: [step("q2")] } });
+    expect([me.at, me.s.ended]).toEqual(["n3 q2", false]);
+    expect([me.do({ type: "resume" }).at, me.s.ended]).toEqual(["n3", true]);
+  });
+
+  it("a slide they've finished stays finished while they look at it again, and is left where they stand", () => {
+    const me = student(tree, all).do("next", "next", "next", jump("n1"));
+    expect(me.do("back").at).toBe("n1 s3"); // the way back starts at its last step
+    me.do(jump("n2"), open("n1"));
+    expect([me.at, me.s.places.n1.done]).toEqual(["n1 s1", true]);
+    me.do("next", jump("n2"), jump("n1"));
+    expect([me.do("next").at, me.s.places.n1.done]).toEqual(["n1 s2", true]);
   });
 
   it("a tap goes on, except where it has something else to do", () => {
@@ -425,17 +449,24 @@ describe("failures stay small", () => {
     expect(boxed.do(box(false)).at).toBe("n1 s1");
   });
 
-  it("no first step in time: it stops thinking, and next goes to the next slide", () => {
-    const me = student(tree).do({ type: "late", nodeId: "n1" });
-    expect([me.at, stands(me)]).toEqual(["n1", "noLesson"]);
+  it("no first step in time: he goes on thinking for all to see, and next goes to the next slide", () => {
+    const me = student(tree).do({ type: "late", nodeId: "n1" }, { type: "slides" });
+    expect([me.at, stands(me)]).toEqual(["n1", "thinking"]);
     expect(me.do("next").at).toBe("n2");
     expect(stands(me)).toBe("thinking");
   });
 
-  it("a first step that comes after that doesn't start by itself, and the next press shows it", () => {
+  it("a first step that comes after that begins the lesson, however late it is", () => {
     const me = student(tree).do({ type: "late", nodeId: "n1" }, { type: "lesson", lesson: all[0] });
-    expect([me.at, stands(me)]).toEqual(["n1", "waiting"]);
-    expect(me.do("next").at).toBe("n1 s1");
+    expect([me.at, stands(me)]).toEqual(["n1 s1", "step"]);
+  });
+
+  it("a later step that is late: he stops thinking and what he said last stays", () => {
+    const me = student(tree).do({ type: "lesson", lesson: begun }, arrives("s1"), "next");
+    expect([me.at, stands(me)]).toEqual(["n1 s1", "thinking"]);
+    me.do({ type: "late", nodeId: "n1" });
+    expect([me.at, stands(me)]).toEqual(["n1 s1", "step"]);
+    expect(me.do("next").at).toBe("n2");
   });
 
   it("no lesson: as if the slide had no steps, and it never runs on to the next slide by itself", () => {
