@@ -46,6 +46,15 @@ async function main() {
     page.on("console", (m) => { if (m.type() === "error" && !/favicon|404/.test(m.text())) problems.push(m.text().slice(0, 300)); });
     await put(page, 0);
 
+    // Text is written line by line, as a hand does it: half way, its first lines are there and its last ones aren't.
+    await page.evaluate(() => window.__board!.put!([{ type: "write", id: "t9", kind: "text", text: "Friction only answers a push. It grows as far as it has to, and no further, so a crate you push gently doesn't move. Push harder than $\\mu F_N$ and it slides.", place: { where: "next", of: null, col: null, row: null, w: 5, h: null } }] as never, 2.4));
+    const seen: number[][] = [];
+    for (let i = 0; i < 12; i++) { await page.waitForTimeout(150); seen.push(await page.locator('[data-id="t9"]').evaluate((el: HTMLElement) => [parseFloat(el.style.maskSize.split(",")[0]?.split(" ")[1] || "0") || 0, parseFloat(el.style.maskSize.split(",")[1]?.trim().split(" ")[1] || "0") || 0, el.offsetHeight])); }
+    const under = seen.filter(([, line]) => line > 0);
+    assert.ok(under.length > 3 && under.every(([, line, all]) => line < all / 2) && under.at(-1)![0] > under[0][0], JSON.stringify(seen));
+    ok(`a text of several lines is written line by line (${under.map(([done]) => Math.round(done)).join(", ")} px done of ${under[0][2]})`);
+    await put(page, 0);
+
     const pen = page.locator(".bd-draw-button");
     await pen.click();
     await line(page, round(await at(page, '[data-thing="t1"] strong'), 9));

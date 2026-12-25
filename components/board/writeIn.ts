@@ -9,15 +9,32 @@ export const RUSH_S = 0.22;
 
 interface Line { top: number; bottom: number; left: number; right: number }
 
+/** The rects of what is written in `el`: its runs of text and the pieces of its maths. The blocks they stand in don't count: a
+ *  paragraph's own box is as wide as its column and as tall as all of its lines. */
+function rectsIn(el: HTMLElement): DOMRect[] {
+  const out: DOMRect[] = [], range = document.createRange();
+  const walk = (node: Node) => {
+    if (node instanceof Text) {
+      if (!node.data.trim()) return;
+      range.selectNodeContents(node);
+      out.push(...range.getClientRects());
+    } else if (node instanceof Element && node.classList.contains("katex")) {
+      // Each piece is as tall as what is in it, fractions and all; its MathML twin isn't seen.
+      const seen = node.querySelector(".katex-html"), pieces = seen ? [...seen.children] : [];
+      out.push(...(pieces.length ? pieces : [seen ?? node]).map((n) => n.getBoundingClientRect()));
+    } else node.childNodes.forEach(walk);
+  };
+  walk(el);
+  return out;
+}
+
 /** The lines the text in `el` is laid out in, in its own (unscaled) pixels. Inline maths with a fraction makes a line taller
  *  but stays on it: a box belongs to the line its middle is on. */
 export function linesOf(el: HTMLElement): Line[] {
   const box = el.getBoundingClientRect();
   const scale = el.offsetWidth ? box.width / el.offsetWidth : 1;
   if (!scale || !box.width) return [];
-  const range = document.createRange();
-  range.selectNodeContents(el);
-  const rects = [...range.getClientRects()].filter((r) => r.width > 0.5 && r.height > 0.5).sort((a, b) => a.top - b.top);
+  const rects = rectsIn(el).filter((r) => r.width > 0.5 && r.height > 0.5).sort((a, b) => a.top - b.top);
   const lines: Line[] = [];
   for (const r of rects) {
     const top = (r.top - box.top) / scale, bottom = (r.bottom - box.top) / scale;
