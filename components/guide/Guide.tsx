@@ -24,7 +24,7 @@ import { useCarry } from "./carry";
 import { CourseEnd } from "./CourseEnd";
 import { useDoing } from "./doing";
 import "./guide.css";
-import { Dots, useHeard, useTalk, You } from "./Listening";
+import { Dots, useHeard, useProblem, useTalk, You } from "./Listening";
 import { Marks, marksOf, placeOf, type Mark } from "./Marks";
 import { Mascot, tipOf } from "./Mascot";
 import { around, growBubble, mascotSize, overlap, placeGuide, placeLabels, thingAt, traceOf, type GuidePlace, type Point } from "./place";
@@ -134,11 +134,9 @@ export function Guide({ store, stage, node, nodes, talk, voice, speech, onPlay, 
   const doing = useDoing(store, nodes, talk, voice);
   const listening = useTalk(voice, (s) => s.on);
   const heard = useTalk(voice, (s) => s.words !== "");
-  const problem = useTalk(voice, (s) => s.problem);
-  const [readProblem, setReadProblem] = useState(false);
-  if (readProblem && listening) setReadProblem(false);
+  const onProblemRead = useProblem(voice);
   // Heard words stay in view between letting go of the key and the question being sent, so they don't blink out.
-  const hasYou = listening || heard || (!!problem && !readProblem) || !!question;
+  const hasYou = listening || heard || !!onProblemRead || !!question;
 
   // It waits: the buttons that come up around it are simply there.
   const noHover = useNoHover();
@@ -401,7 +399,7 @@ export function Guide({ store, stage, node, nodes, talk, voice, speech, onPlay, 
           {hasYou && (
             <div className={cx(box, "border-line")}>
               <You talk={voice} asked={question && (question.ask.source === "drop" ? words.droppedOn : <Question ask={question.ask} className="inline! text-[length:inherit]!" />)}
-                isThinking={!!flight || (!!answering && isWriting)} onClose={() => setReadProblem(true)} under={false} />
+                isThinking={!!flight || (!!answering && isWriting)} onProblemRead={onProblemRead} under={false} />
             </div>
           )}
           {(says || spot) && (

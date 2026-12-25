@@ -1,6 +1,6 @@
 "use client";
 // How it looks while it listens: the student's own words in its bubble. He swells with their voice (alive.ts).
-import { useCallback, useSyncExternalStore, type ReactNode } from "react";
+import { useCallback, useState, useSyncExternalStore, type ReactNode } from "react";
 import { cx, Icon, IconButton } from "@/components/deck/ui";
 import { copy } from "@/lib/copy";
 import { SILENT, type Talk, type TalkState } from "@/lib/client/talk";
@@ -9,6 +9,17 @@ import { words } from "./words";
 /** One thing about the listening. The loudness changes many times a second, so only what needs it should ask for it. */
 export function useTalk<T extends string | number | boolean | null>(talk: Talk, read: (s: TalkState) => T): T {
   return useSyncExternalStore(talk.subscribe, () => read(talk.getState()), () => read(SILENT));
+}
+
+/**
+ * What to call once it has been read why listening stopped by itself, or null when there is nothing to read. The next press may
+ * stop for the same reason, and then it's said again.
+ */
+export function useProblem(talk: Talk): (() => void) | null {
+  const problem = useTalk(talk, (s) => s.problem);
+  const [isRead, setRead] = useState(false);
+  if (isRead && !problem) setRead(false);
+  return problem && !isRead ? () => setRead(true) : null;
 }
 
 /** How loud the student is, read every frame by the companion; undefined while they aren't talking. */
@@ -27,20 +38,20 @@ interface YouProps {
   /** The question that's being worked on. */
   asked: ReactNode;
   isThinking: boolean;
-  /** The sentence about the microphone has been read. */
-  onClose: () => void;
+  /** From useProblem: why listening stopped is still to be read. */
+  onProblemRead: (() => void) | null;
   under: boolean;
 }
 
 /** The student's side of the bubble: what it hears right now, or the question it's working on. Yellow, like everything that is theirs. */
-export function You({ talk, asked, isThinking, onClose, under }: YouProps) {
+export function You({ talk, asked, isThinking, onProblemRead, under }: YouProps) {
   const [on, heard, over, late, problem, usedUp] = [useTalk(talk, (s) => s.on), useTalk(talk, (s) => s.words), useTalk(talk, (s) => s.over), useTalk(talk, (s) => s.late), useTalk(talk, (s) => s.problem), useTalk(talk, (s) => s.usedUp)];
   const line = cx("px-3.5 py-2", under && "border-t border-line");
-  if (problem && !on) {
+  if (problem && onProblemRead && !on) {
     return (
       <div role="alert" className={cx(line, "flex items-start gap-2 pr-1.5")}>
         <p className="min-w-0 flex-1 py-1 leading-snug text-failed-ink">{usedUp ?? words.problem[problem]}</p>
-        <IconButton icon="close" label={copy.answer.dismiss} onClick={onClose} />
+        <IconButton icon="close" label={copy.answer.dismiss} onClick={onProblemRead} />
       </div>
     );
   }

@@ -15,7 +15,7 @@ import type { Face } from "@/lib/types";
 import { AskBox } from "./AskBox";
 import type { BoardVoice } from "./board-voice";
 import { Caption } from "./Caption";
-import { Dots, useHeard, useTalk, You } from "./Listening";
+import { Dots, useHeard, useProblem, useTalk, You } from "./Listening";
 import { Mascot, tipOf } from "./Mascot";
 import { words } from "./words";
 
@@ -73,6 +73,7 @@ export function BoardGuide({ store, voice, talk, rects, pen, onTyping, onDropped
   const listening = useTalk(talk, (s) => s.on);
   const heard = useTalk(talk, (s) => s.words !== "");
   const heardLevel = useHeard(talk);
+  const onProblemRead = useProblem(talk);
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState("");
   /** They've begun to type since the last thing they sent. */
@@ -143,7 +144,7 @@ export function BoardGuide({ store, voice, talk, rects, pen, onTyping, onDropped
   const left = Math.min(Math.max(EDGE, at.left - 8), width - PANEL - EDGE);
   const below = at.top + SIZE + 10 + 220 < height;
   const box = "rounded-card border-2 border-(--color-track) bg-card text-ink shadow-card";
-  const hasCaption = !!line || listening || heard || !!asked || !!problem || !!note;
+  const hasCaption = !!line || listening || heard || !!asked || !!onProblemRead || !!problem || !!note;
 
   return (
     <>
@@ -204,9 +205,9 @@ export function BoardGuide({ store, voice, talk, rects, pen, onTyping, onDropped
         <div className="pointer-events-none fixed inset-x-0 bottom-5 z-[65] flex justify-center px-6">
           <div data-board-caption aria-live="polite"
             className="pointer-events-auto w-fit max-w-[46rem] space-y-1.5 rounded-2xl bg-card/80 px-5 py-2.5 text-[18px] leading-snug shadow-[0_6px_28px_rgb(0_0_0/0.10)] backdrop-blur-md">
-            {(listening || heard || asked) && (
+            {(listening || heard || asked || onProblemRead) && (
               <div className="rounded-md bg-you/15 text-[16px]">
-                <You talk={talk} asked={asked} isThinking={thinking && !line} onClose={() => {}} under={false} />
+                <You talk={talk} asked={asked} isThinking={thinking && !line} onProblemRead={onProblemRead} under={false} />
               </div>
             )}
             {line && <div className="[&_.md]:text-[18px] [&_.md]:leading-snug"><Caption text={line.text} offset={0} line={line.key} voiced={undefined} speech={voice} /></div>}

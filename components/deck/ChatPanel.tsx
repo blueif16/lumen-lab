@@ -175,7 +175,7 @@ export function ChatPanel({ store, list, noted, voice, news, nodes, current, onO
               </Fragment>
             );
           })}
-          {hears && <You talk={voice} asked={null} isThinking={false} onClose={() => {}} under={false} />}
+          {hears && <You talk={voice} asked={null} isThinking={false} onProblemRead={null} under={false} />}
         </div>
       </div>
 
