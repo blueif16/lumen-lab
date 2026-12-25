@@ -31,9 +31,11 @@ export async function POST(request: Request) {
   const site = request.headers.get("sec-fetch-site");
   if (site && site !== "same-origin" && site !== "none") return refuse(403, copy.maps.error.elsewhere);
   const body = asked.safeParse(await request.json().catch(() => null));
-  if (!body.success || !body.data.size) return refuse(400, words.empty);
+  if (!body.success) return refuse(400, words.empty);
   const { name, size } = body.data;
   if (!isMaterialFile(name)) return refuse(415, words.kind);
+  // They did choose a file, and there is nothing in it.
+  if (!size) return refuse(422, words.notTeachable);
   if (size > Math.min(PDF_LIMITS.bytes, maxFileBytes())) return refuse(413, words.tooBig);
   const asker = await whoIsAsking(request);
   const now = Date.now();
