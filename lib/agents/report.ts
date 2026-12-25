@@ -4,6 +4,7 @@
 import { waitUntil } from "@vercel/functions";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
+import { helpFor, type Help } from "../danger";
 import { db, first, slides } from "../db";
 import { within } from "../ingest/browser";
 import { warmBrowser } from "../picture";
@@ -29,7 +30,12 @@ export interface ReportReply {
   reply: string;
   /** correcting: the slide is being made right, and GET corrections says when. teachers: it's wrong, and it isn't ours to change. */
   slide: "correcting" | "teachers" | null;
+  /** What stands above it, when it's no word about the slide: they read where help is. Nothing is kept then. */
+  title?: string;
 }
+
+/** They wrote that they're in danger, and he can't look into anything now (../danger.ts). */
+export const reportWithHelp = ({ title, words }: Help): ReportReply => ({ verdict: null, reply: words, slide: null, title });
 
 /** They're waiting for his answer. It takes about 1 s to picture the slide; after this he answers from its words. */
 const PICTURE_MS = 8_000;
@@ -86,6 +92,8 @@ export async function recheck(session: SessionRow, node: NodeRow, said: string):
     return { verdict, reply: reply.trim(), slide: correcting ? "correcting" : wrong && where === "slide" ? "teachers" : null };
   } catch (e) {
     console.error(`a report on slide ${node.label} couldn't be checked:`, (e as Error).message);
+    const help = helpFor(said);
+    if (help) return reportWithHelp(help);
     await saveCheck({ ...about, verdict: "unchecked", found: (e as Error).message.slice(0, 300), outcome: "noted" }, cost);
     return { verdict: null, reply: "", slide: null };
   }

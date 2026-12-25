@@ -8,6 +8,7 @@ import { Top } from "@/components/front/Top";
 import { Mascot } from "@/components/guide/Mascot";
 import { EntryArt } from "@/components/site/EntryArt";
 import { SlideStill } from "@/components/site/Pictures";
+import { withHelp } from "@/components/site/withHelp";
 import { Constellation, Fan, Line } from "./Figures";
 import * as site from "@/components/site/api";
 import type { Me } from "@/lib/account/types";
@@ -24,7 +25,7 @@ import { LINE, mainOf, slidesOf, stepIn, stepLine, unitState, withDue, type Unit
 import { skippedKey } from "./picked";
 import { readPlan } from "./plan";
 import { api, fitted, Refused, whyNot } from "./ui";
-import { HELP_AT, words as own, type Failure, type Plan } from "./words";
+import { words as own, type Failure, type Plan } from "./words";
 
 const words = copy.course;
 const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(" ");
@@ -126,7 +127,7 @@ export function CourseView({ me, initial, progress, subject, about = null, catal
   const next = step?.next, unmade = next?.is === "unmade" ? map!.units.find((u) => u.n === next.n) : undefined;
   const line = unmade ? [`${own.unmade(unmade.n)}.`, unmade.error !== NO_REASON && unmade.error].filter(Boolean).join(" ")
     : next ? `${withDue(stepLine(next, now), due)}.`
-    : map ? (map.status === "planning" ? map.progress?.note ?? words.planning : <Reason why={why} />)
+    : map ? (map.status === "planning" ? map.progress?.note ?? words.planning : withHelp(why?.error ?? ""))
     : !slides.length ? `${own.card.empty}.`
     : !working && !readable ? `${own.card.noneRead}.`
     : !slides.every(settled) ? `${own.card.reading(readable, slides.length)}.`
@@ -182,12 +183,6 @@ export function CourseView({ me, initial, progress, subject, about = null, catal
       </div>
     </main>
   );
-}
-
-/** Why it couldn't be planned. The place where somebody in danger finds help can be pressed. */
-function Reason({ why }: { why?: Failure | null }) {
-  const [before, ...rest] = why?.error.split(HELP_AT) ?? [];
-  return <>{before}{rest.map((after, i) => <span key={i}><a href={`https://${HELP_AT}`} target="_blank" rel="noreferrer" className="font-semibold underline underline-offset-4">{HELP_AT}</a>{after}</span>)}</>;
 }
 
 /** The way out of a course that couldn't be planned: the same course, from what they gave us. Their words can be put differently when that's what stood in the way. */

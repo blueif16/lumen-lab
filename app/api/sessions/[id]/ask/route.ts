@@ -1,7 +1,9 @@
 import { and, eq, gt } from "drizzle-orm";
 import { askerId } from "@/lib/account";
+import { answerWithHelp } from "@/lib/agents/help";
 import { giveBack, notNow, pay, payerOf } from "@/lib/budget";
 import { copy } from "@/lib/copy";
+import { helpFor } from "@/lib/danger";
 import { db, events, first } from "@/lib/db";
 import { startAsk } from "@/lib/orchestrator";
 import { checkedStream, HttpError, ownSession, respond, takeAskSlot } from "@/lib/sessions";
@@ -24,11 +26,14 @@ const handlePOST = (req: Request, { params }: { params: Promise<{ id: string }> 
   // because it's another call.
   const payer = payerOf(req, who), now = Date.now();
   const [mayAsk, no] = await Promise.all([takesBack(id, ask.data.replaces).then((back) => back || takeAskSlot(id)), pay(payer, "question", 1, now)]);
-  if (!mayAsk) {
-    // Nobody pays for a question that isn't answered, or asking in a loop would use up what is there for everybody.
-    if (!no) await giveBack(payer, "question", 1, now);
-    throw new HttpError(429, copy.error.tooMany);
+  // Nobody pays for a question that isn't answered, or asking in a loop would use up what is there for everybody.
+  if (!mayAsk && !no) await giveBack(payer, "question", 1, now);
+  if (!mayAsk || no) {
+    // Whoever writes that they're in danger isn't told that they've asked too much: they read where help is (lib/agents/help.ts).
+    const help = helpFor(ask.data.question ?? "");
+    if (help) return checkedStream<AskStreamEvent>(async (send) => { answerWithHelp(ask.data.nodeId, help, send); return { finished: Promise.resolve() }; });
   }
+  if (!mayAsk) throw new HttpError(429, copy.error.tooMany);
   if (no) return notNow(no);
   return checkedStream<AskStreamEvent>(async (send) => {
     const { finished } = await startAsk(id, ask.data, send);

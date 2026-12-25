@@ -4,6 +4,7 @@
 // noticed it or he did (lib/agents/second-look.ts).
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
 import "@/components/decor/decor.css";
+import { withHelp } from "@/components/site/withHelp";
 import type { Correction, Corrections } from "@/app/api/sessions/[id]/corrections/route";
 import type { ReportReply } from "@/lib/agents/report";
 import { checkWords as words } from "@/lib/check-words";
@@ -146,8 +147,8 @@ export function Doubt({ sessionId }: { sessionId: string }) {
           onKeyDown={(e) => { e.stopPropagation(); if (e.key === "Escape") close(!!answer); }}>
           {answer ? (
             <div aria-live="polite">
-              <h2 id={`${id}h`} className="font-semibold">{answer.verdict ? words.verdict[answer.verdict] : answer.reply ? words.kept : words.later}</h2>
-              <p className="mt-1.5 max-h-[40dvh] overflow-y-auto">{answer.reply || words.laterWhy}</p>
+              <h2 id={`${id}h`} className="font-semibold">{answer.title ?? (answer.verdict ? words.verdict[answer.verdict] : answer.reply ? words.kept : words.later)}</h2>
+              <p className="mt-1.5 max-h-[40dvh] overflow-y-auto">{withHelp(answer.reply || words.laterWhy)}</p>
               {answer.slide && <p className="mt-2 text-ink-dim">{answer.slide === "correcting" ? words.correcting : words.teachers}</p>}
               <button type="button" onClick={() => close(true)} className="key mt-3 h-9 cursor-pointer rounded-[10px] bg-card px-3 text-sm font-semibold text-ink hover:bg-soft">{words.close}</button>
             </div>

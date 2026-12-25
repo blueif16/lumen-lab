@@ -6,6 +6,7 @@ import katex from "katex";
 import "katex/dist/katex.min.css";
 import { Marked, type MarkedToken, type Token, type TokenizerAndRendererExtension } from "marked";
 import { Fragment, memo, useMemo, type ReactNode } from "react";
+import { withHelp } from "@/components/site/withHelp";
 
 /* ---------- reading ---------- */
 
@@ -118,7 +119,7 @@ function draw(token: Token): ReactNode {
       // An answer is a short note, so its headings are all one size.
       return <h4>{inline(t.tokens)}</h4>;
     case "text":
-      return "tokens" in t && t.tokens ? inline(t.tokens) : decode(t.text);
+      return "tokens" in t && t.tokens ? inline(t.tokens) : withHelp(decode(t.text));
     case "escape":
       return t.text;
     case "strong":

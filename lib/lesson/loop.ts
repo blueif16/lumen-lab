@@ -569,6 +569,8 @@ export function playClock(s: LoopState, nodes: TreeNode[] = []): { ms: number; t
   const next = upcoming(s);
   // There's no lesson here, only his word about that. He doesn't run on through the slides with nothing to say about them.
   if (!stream.aside && isLocal(stream.id)) return null;
+  // The help words stay until they go on themselves.
+  if (stream.aside?.help) return null;
   // An answer goes on through its own steps, and waits for the ones still being written. Then it goes back to the lesson.
   if (!stream.aside || (next && stream.steps.includes(next)) || isGrowing(s)) return { ms: s.gap, then: "next" };
   // The slide they asked for is there to be opened. That waits until they open it or go back to the lesson themselves.

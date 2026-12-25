@@ -234,7 +234,7 @@ function teach(s: SessionState, what: LoopAction, now: number): SessionState {
 
 /** An answer has begun with its first step. */
 function noteShown(s: SessionState): SessionState {
-  const begun = new Set(asidesOf(s).flatMap((l) => (l.steps.length && !isLocal(l.id) ? [l.aside!.eventId] : [])));
+  const begun = new Set(asidesOf(s).flatMap((l) => (l.steps.length && (!isLocal(l.id) || l.aside!.help) ? [l.aside!.eventId] : [])));
   const isNew = (r: AskRun) => !r.shown && !!r.eventId && begun.has(r.eventId);
   return {
     ...s, shown: [...new Set([...s.shown, ...begun])],

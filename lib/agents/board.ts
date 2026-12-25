@@ -13,6 +13,7 @@ import { bareTex, findTerm, inText } from "../board/terms";
 import { strokeSchema, boardItemSchema, BOARD_COLUMNS, BOARD_ITEMS, type BoardStreamEvent, type BoardThing, type BoardTurn, type Place, type StateValue, type StreamItem, type Stroke, type WrittenItem } from "../board/types";
 import { db, first, nodes } from "../db";
 import { sleep, takeTry } from "../db/shared";
+import { helpFor } from "../danger";
 import { callModel } from "../fireworks";
 import { fromDocument, putIn } from "../passages/part";
 import { getPrefs, ownerOfSession } from "../prefs";
@@ -426,8 +427,10 @@ async function runTurn(boardId: string, turn: number, input: BoardTurn["input"],
   let seq = 0, says = 0, whole = false, written = 0, away: Away | null = null;
   // A mark is his to take up or not: a whole reply with nothing in it is his choice then, and not a reply that failed.
   const quiet = () => input.source === "mark" && whole && !written;
-  // A reply without a single usable item is asked for once more, because nobody has seen anything of it yet.
-  for (let attempt = 0; attempt < 2 && !seq && !quiet(); attempt++) {
+  // A reply without a single usable item is asked for once more, because nobody has seen anything of it yet. Somebody who
+  // writes that they're in danger doesn't wait for that: the help words stand ready (./help.ts).
+  const tries = helpFor(input.text ?? "") ? 1 : 2;
+  for (let attempt = 0; attempt < tries && !seq && !quiet(); attempt++) {
     const problems: string[] = [];
     written = 0;
     // Each item is checked against the board as the ones before it left it, so they are read and saved one at a time, in order.

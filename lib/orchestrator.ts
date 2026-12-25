@@ -6,12 +6,14 @@ import { playable, type Doing } from "./agents/acts";
 import { boardsOn, opensBoard } from "./board/store";
 import { CHECK_MS, openAside } from "./agents/aside";
 import { inOrder, inTime, makeGate, type AgentContext } from "./agents/context";
+import { answerWithHelp, helpAfter, helpAside } from "./agents/help";
 import { writeSteps, type Ahead } from "./agents/lesson";
 import { lastRound, soFar } from "./agents/lesson-store";
 import { lookLater } from "./agents/second-look";
 import { buildSlide, plainSlide, repairSlide, type BuiltSlide, type SlideJob } from "./agents/slide-builder";
 import { aboutSlide, changeAhead } from "./agents/teacher";
 import { givenTitle, slideBy, wantedBy } from "./buttons";
+import { helpFor } from "./danger";
 import { answers, db, events, first as firstRow, lessons, nodes, slides, type Tx } from "./db";
 import { isLeased, sleep, withLease } from "./db/shared";
 import { FORMAT_INFO, isGame } from "./formats";
@@ -27,7 +29,7 @@ import {
   updateNode, whileAsked,
   type NodeRow, type SessionRow,
 } from "./sessions";
-import { awayFrom } from "./service";
+import { awayFrom, modelAway } from "./service";
 import {
   FORMATS, type AskEvent, type AskStreamEvent, type BBox, type Format, type Handoff, type Plan, type PlannedSlide, type RepairRequest, type Shape,
   type Target, type TreeNode,
@@ -143,10 +145,19 @@ async function forget(sessionId: string, eventId: string) {
 const pathLine = (node: Pick<NodeRow, "label">, ask: AskEvent, text: string) =>
   answerLine({ label: node.label, selection: ask.selection.text, text, ...askedFor(ask) });
 
-/** Throws an HttpError before anything starts; afterwards problems are reported through `emit`. */
+/**
+ * Throws an HttpError before anything starts; afterwards problems are reported through `emit`. Somebody who writes that they're
+ * in danger reads where help is when he can't answer them himself (./agents/help.ts), and then nothing of it is kept.
+ */
 export async function startAsk(sessionId: string, ask: AskEvent, emit: (e: AskStreamEvent) => void): Promise<AskRun> {
   const node = await readyNode((await getSession(sessionId)).id, ask.nodeId);
   if (ask.replaces) await forget(sessionId, ask.replaces);
+  const safeEmit = (e: AskStreamEvent) => {
+    try { emit(e); } catch { /* the client is gone; the work goes on */ }
+  };
+  const help = helpFor(ask.question ?? "");
+  if (help && await modelAway()) return { ...answerWithHelp(node.id, help, safeEmit), finished: Promise.resolve({ away: true }) };
+
   const session = await getSession(sessionId); // read after that, because it may have changed the session path
   const eventId = newId("e");
   const selection = await readSelection(node, ask);
@@ -154,22 +165,34 @@ export async function startAsk(sessionId: string, ask: AskEvent, emit: (e: AskSt
   const saved: AskEvent = { ...rest, selection: { ...ask.selection, text: selection.text } };
   await db.insert(events).values({ id: eventId, sessionId, nodeId: node.id, ask: saved, createdAt: Date.now() });
 
-  const safeEmit = (e: AskStreamEvent) => {
-    try { emit(e); } catch { /* the client is gone; the work goes on */ }
-  };
   const stop = new AbortController();
   running.set(eventId, stop);
-  const finished = answer({ session, node, ask: saved, selectionText: selection.forPrompt, targets, eventId, signal: stop.signal, emit: safeEmit })
+  let begun = false, helped = false;
+  const giveHelp = () => {
+    if (!help || begun || helped) return;
+    helped = true;
+    stop.abort();
+    safeEmit(helpAside(eventId, node.id, help));
+  };
+  const send = (e: AskStreamEvent) => {
+    if (help && e.type === "error") giveHelp();
+    else begun ||= e.type !== "accepted";
+    if (!helped) safeEmit(e);
+  };
+  const late = help && setTimeout(giveHelp, helpAfter.ms);
+  const finished = answer({ session, node, ask: saved, selectionText: selection.forPrompt, targets, eventId, signal: stop.signal, emit: send })
     .catch((e) => {
       if (stop.signal.aborted) return false;
       console.error(`event ${eventId} failed:`, e);
-      safeEmit({ type: "error", message: copy.error.question });
+      send({ type: "error", message: copy.error.question });
       return false;
     })
-    .then((away) => {
+    .then(async (away) => {
+      if (late) clearTimeout(late);
       running.delete(eventId);
+      if (helped) await forget(sessionId, eventId).catch((e) => console.error(`event ${eventId} couldn't be taken back:`, (e as Error).message));
       safeEmit({ type: "done", eventId });
-      return { away };
+      return { away: away || helped };
     });
   return { eventId, finished };
 }

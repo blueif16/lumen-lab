@@ -1,10 +1,12 @@
 import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { askerId } from "@/lib/account";
-import { keepReport, recheck } from "@/lib/agents/report";
-import { notNow, pay, payerOf } from "@/lib/budget";
+import { keepReport, recheck, reportWithHelp } from "@/lib/agents/report";
+import { giveBack, notNow, pay, payerOf } from "@/lib/budget";
+import { helpFor } from "@/lib/danger";
 import { db, first, nodes } from "@/lib/db";
 import { takeTry } from "@/lib/db/shared";
+import { modelAway } from "@/lib/service";
 import { HttpError, ownSession, respond } from "@/lib/sessions";
 import { timed } from "@/lib/timing";
 
@@ -23,7 +25,14 @@ const handlePOST = (req: Request, { params }: { params: Promise<{ id: string }> 
   const session = await ownSession((await params).id, who);
   const node = await first(db.select().from(nodes).where(and(eq(nodes.sessionId, session.id), eq(nodes.label, slide), eq(nodes.status, "ready"))).limit(1));
   if (!node) throw new HttpError(404, "This slide isn't there any more, or it's still being made."); // COPY:
-  const no = await pay(payerOf(req, who), "question");
+  const payer = payerOf(req, who), now = Date.now();
+  const no = await pay(payer, "question", 1, now);
+  // Whoever writes that they're in danger reads where help is when he can't look into it, and what they wrote isn't kept.
+  const help = helpFor(said);
+  if (help && (no || (await modelAway()))) {
+    if (!no) await giveBack(payer, "question", 1, now);
+    return reportWithHelp(help);
+  }
   if (!no) return recheck(session, node, said);
   // What they noticed counts also on a day when he can't look into it.
   return await takeTry(`report:${session.id}`, KEPT_A_MINUTE, 60_000) ? keepReport(session, node, said, no.error) : notNow(no);

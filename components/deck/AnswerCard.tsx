@@ -47,8 +47,11 @@ export function ExchangeFooter({ store, x, onOpen }: { store: SessionStore; x: E
   const promoteFailed = useStore(store, (s) => !!answer && s.promoteFailed.includes(answer.id));
   const nodes = useStore(store, (s) => s.nodes);
   const board = useStore(store, (s) => answer && boardStep(s.loop, x.nodeId, answer.eventId));
+  const isHelp = useStore(store, (s) => !!s.loop.asides[x.nodeId]?.some((l) => l.aside?.help && l.aside.eventId === run?.eventId));
 
   if (isWorking(x)) return <StatusLine x={x} />;
+  // The help words stand alone: nothing to try again, and nothing to turn them into.
+  if (isHelp) return null;
   // Also a question from an earlier visit with nothing to show for it.
   const failed = outcome(x).state === "failed" && answer?.status !== "failed";
   const problem = failed ? (run?.error === "tooMany" ? copy.ask.tooMany : copy.ask.failed)

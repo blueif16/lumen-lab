@@ -2,6 +2,7 @@
 // His words while he says them, in Play: what he has said in full ink, what's still to come lighter. It follows his voice
 // word by word (lib/client/speech.ts) and stays where he stopped.
 import { Fragment, useEffect, useState } from "react";
+import { withHelp } from "@/components/site/withHelp";
 import { useSpeech, type Speech } from "@/lib/client/speech";
 import { tokensOf } from "@/lib/lesson/timing";
 import { copy } from "@/lib/copy";
@@ -29,7 +30,7 @@ export function Caption({ text, offset, line, voiced, speech }: Props) {
           <Fragment key={i}>
             {text.slice(i ? tokens[i - 1].to : 0, t.from)}
             <span data-word={offset + i <= said ? "said" : undefined} className={offset + i <= said ? "text-ink transition-colors duration-150" : "text-ink/40 transition-colors duration-150"}>
-              {text.slice(t.from, t.to)}
+              {withHelp(text.slice(t.from, t.to))}
             </span>
           </Fragment>
         ))}

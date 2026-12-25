@@ -13,6 +13,12 @@ export async function appendLog(boardId: string, ...lines: (string | null)[]) {
   if (text) await db.update(boards).set({ log: sql`${boards.log} || ${text}`, updatedAt: Date.now() }).where(eq(boards.id, boardId));
 }
 
+/** Takes these lines out again, as if they had never been written. */
+export async function takeFromLog(boardId: string, ...lines: string[]) {
+  const without = lines.reduce((log, line) => sql`replace(${log}, ${line}, '')`, sql`${boards.log}`);
+  await db.update(boards).set({ log: without }).where(eq(boards.id, boardId));
+}
+
 export const readLog = async (boardId: string): Promise<string> =>
   (await first(db.select({ log: boards.log }).from(boards).where(eq(boards.id, boardId)).limit(1)))?.log ?? "";
 
