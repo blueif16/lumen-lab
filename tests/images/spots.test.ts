@@ -3,10 +3,11 @@
 import sharp from "sharp";
 import { describe, expect, it } from "vitest";
 import { HALVES, PICTURES } from "@/app/dev/images/look/pictures";
-import { IMAGE_GUIDE_MD, SPOTS_MD } from "@/lib/images/guide";
+import { CAN_SET, COMPARE_MD, IMAGE_GUIDE_MD, SPOTS_MD } from "@/lib/images/guide";
 import { boxOf, placeSpots, withPlaces, type See } from "@/lib/images/places";
 import { checkImageData, imageWrittenSchema, isMade, needsImage, needsPlaces, pictureOffers, PLACES_ON, spotsOf, wayOf, type ImageData, type ImageMade } from "@/lib/images/schema";
 import { checkWidget } from "@/lib/widgets";
+import { offersOf } from "@/lib/widgets/offers";
 
 const web = { source: "web", url: "https://a.example/street.jpg", alt: "A Roman street." };
 const generated = { source: "generated", prompt: "A real photograph of a Roman street with stepping stones.", alt: "A Roman street.", aspect: "16:9" };
@@ -48,6 +49,12 @@ describe("places", () => {
     expect(spotsOf(moved).some((s) => s.at)).toBe(false);
     expect(moved.seen).toBeUndefined();
   });
+  it("keep the other ones of the same kind, but never without the first", () => {
+    const also = [{ x: 0.6, y: 0.5, w: 0.1, h: 0.1 }];
+    expect(spotsOf(read({ ...web, spots: [{ ...spots[0], at, also }], seen: { of: web.url } }))[0].also).toEqual(also);
+    expect(spotsOf(read({ ...web, spots: [{ ...spots[0], also }], seen: { of: web.url } }))[0].also).toBeUndefined();
+    expect(spotsOf(read({ ...web, spots: [{ ...spots[0], at, also }] }))[0].also).toBeUndefined();
+  });
   it("a picture made again is written again with its old places left behind", () => {
     const kept = { ...generated, asset: "img_abcdefghjk12", width: 1536, height: 864, spots: [{ ...spots[0], at }], seen: { of: "img_abcdefghjk12" } };
     expect(isMade(kept)).toBe(true);
@@ -75,6 +82,10 @@ describe("what he is told", () => {
     expect(IMAGE_GUIDE_MD.includes(SPOTS_MD)).toBe(PLACES_ON);
     expect(/"spots"/.test(IMAGE_GUIDE_MD)).toBe(PLACES_ON);
   });
+  it("speaks of setting the divider only when the server lets him", () => {
+    expect(COMPARE_MD.includes("`set`")).toBe(CAN_SET);
+    expect(CAN_SET).toBe("divider" in offersOf(PICTURES.years).settable);
+  });
   it("shows examples that pass", () => {
     const spot = JSON.parse(SPOTS_MD.match(/`(\{"name".*?\})`/)![1]) as unknown;
     expect(issues({ ...web, spots: [spot], find: SPOTS_MD.match(/"find": "(.*?)"/)![1] })).toEqual([]);
@@ -86,6 +97,9 @@ describe("what it offers him", () => {
     expect(pictureOffers(read(web))).toMatchObject({ state: ["view"], settable: {}, actions: [], marks: [] });
     expect(pictureOffers(read({ ...web, spots }))).toMatchObject({ settable: { spot: { min: 0, max: 2 } }, actions: ["next"], marks: ["done"] });
     expect(pictureOffers(read(PICTURES.find.data))).toMatchObject({ actions: ["show"], marks: ["done", "stuck"] });
+    // Which spots have no mark, so that he says "look here" only about those that do.
+    expect(pictureOffers(read({ ...web, spots })).state).toContain("unmarked");
+    expect(pictureOffers(read(PICTURES.find.data)).state).not.toContain("unmarked");
     expect(pictureOffers(read(PICTURES.years.data))).toMatchObject({ settable: { divider: { min: 0, max: 100 } }, units: { divider: "%" } });
   });
 });
@@ -116,6 +130,34 @@ describe("the look at the finished picture", () => {
     expect(out.spots!.map((s) => s.at)).toEqual([{ x: 0.2, y: 0.5, w: 0.2, h: 0.1 }, undefined, undefined]);
     expect(isMade(out)).toBe(true);
     expect(needsPlaces(out)).toBe(false);
+  });
+  it("keeps every other one of the same kind that the second look recognises", async () => {
+    const one = model([], [1, null, 1, 2]).see;
+    const see: See = async (o) => (o.name === "check" ? one(o) : { spots: [
+      { n: 1, there: true, box: [200, 500, 400, 600], more: [[500, 500, 600, 600], [700, 500, 800, 600]] },
+      { n: 2, there: true, box: [500, 700, 650, 800] },
+      { n: 3, there: false, box: null, more: null },
+    ] });
+    const out = await placeSpots(made, { bytes: picture, see });
+    expect(out.spots![0]).toMatchObject({ at, also: [{ x: 0.7, y: 0.5, w: 0.1, h: 0.1 }] });
+    expect(out.spots![1].at).toBeDefined();
+    expect(out.spots![1].also).toBeUndefined();
+    expect(out.spots![2].at).toBeUndefined();
+    expect(isMade(out)).toBe(true);
+  });
+  it("cuts out no more at a time than can be told apart", async () => {
+    const many = read({ ...web, spots: Array.from({ length: 8 }, (_, i) => ({ name: `Print ${i}`, says: "A footprint." })) }) as ImageMade;
+    const sheets: number[] = [];
+    const see: See = async ({ name, user }) => {
+      const row = (i: number) => [i * 100, 100, i * 100 + 80, 200];
+      if (name === "find") return { spots: many.spots!.map((_, i) => ({ n: i + 1, there: true, box: row(i), more: [row(i + 1)] })) };
+      const n = Number(user.match(/has (\d+) cut-outs/)![1]), from = sheets.reduce((a, b) => a + b, 0);
+      sheets.push(n);
+      return { cuts: Array.from({ length: n }, (_, i) => ({ n: i + 1, shows: "a print", spot: Math.floor((from + i) / 2) + 1 })) };
+    };
+    const out = await placeSpots(many, { bytes: picture, see });
+    expect(sheets).toEqual([12, 4]);
+    expect(out.spots!.every((s) => s.at && s.also?.length === 1)).toBe(true);
   });
   it("takes two boxes that got mixed up for what they are: wrong", async () => {
     const out = await placeSpots(made, { bytes: picture, see: model([[200, 500, 400, 600], [500, 700, 650, 800], null], [2, 1]).see });

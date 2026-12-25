@@ -2,6 +2,7 @@
 // themselves. The tests use them too, and tests/images/try-places.ts holds the look at a picture (lib/images/places.ts) to them.
 // The first four stand in /dev/widgets as well, as the fixtures they are.
 import type { WidgetSpec } from "@/lib/board/types";
+import type { Box } from "@/lib/images/schema";
 import find from "@/tests/widgets/fixtures/image-find.json";
 import plain from "@/tests/widgets/fixtures/image-plain.json";
 import spots from "@/tests/widgets/fixtures/image-spots.json";
@@ -56,6 +57,54 @@ export const PICTURES: Record<string, WidgetSpec> = {
     ],
   }),
 };
+
+const full = {
+  icarus: fall.icarus, plough: fall.plough, angler: fall.angler, shepherd: { x: 0.493, y: 0.498, w: 0.046, h: 0.157 }, ship: { x: 0.682, y: 0.278, w: 0.228, h: 0.38 },
+  city: { x: 0.28, y: 0.205, w: 0.21, h: 0.1 }, horse: { x: 0.077, y: 0.59, w: 0.14, h: 0.24 }, sun: { x: 0.645, y: 0.222, w: 0.03, h: 0.03 },
+};
+/** As much as the schema lets him write, in words as long as they get: every state has to hold it. */
+const MOST: [string, string, string, Box][] = [
+  ["Ikarus", "Nur seine Beine ragen noch aus dem Wasser. Ohne den Titel des Gemäldes würde man ihn zwischen Segelschiff, Schafherde und Angler kaum bemerken, und genau darauf kam es dem Maler offenbar an.", "zwei nackte Beine, die knapp über der Wasseroberfläche zwischen dem großen Segelschiff und dem Ufer zu sehen sind", full.icarus],
+  ["Der Pflüger mit dem Holzräderpflug", "Er ist die größte Figur des Gemäldes und achtet ausschließlich auf seine Ackerfurche. Ein Sprichwort jener Zeit lautete, dass kein Pflug stehen bleibt, nur weil irgendwo ein Mensch stirbt.", "ein Mann mit leuchtend rotem Hemd, der hinter einem Pferd einen Pflug mit Holzrädern durch die Ackerfurche schiebt", full.plough],
+  ["Der himmelwärts blickende Schafhirte", "Er stützt sich auf seinen Hirtenstab und schaut nach oben, allerdings in die falsche Richtung.", "ein Mann mit Hirtenstab zwischen seinen Schafen", full.shepherd],
+  ["Der Angler am Küstenstreifen", "Er sitzt Ikarus am nächsten und hat nur Augen für seine Angelschnur.", "jemand, der mit dem Rücken zu uns am Ufer sitzt", full.angler],
+  ["Das Dreimasthandelsschiff mit Vollzeug", "Der Aufprall geschah unmittelbar daneben, und trotzdem segelt es weiter.", "ein großes Schiff mit geblähten Segeln", full.ship],
+  ["Mittelmeerhafenstadtbefestigungsanlage", "Die Hafenstadt liegt weit entfernt im Dunst.", "helle Häuser und Mauern am Wasser", full.city],
+  ["Das Arbeitspferd", "Es zieht den Pflug.", "ein Pferd vor dem Pflug", full.horse],
+  ["Die Sonne", "Sie steht schon am Horizont, obwohl sie doch das Wachs geschmolzen haben soll.", "eine gelbe Scheibe über dem Wasser", full.sun],
+];
+Object.assign(PICTURES, {
+  most: picture("Landschaft mit dem Sturz des Ikarus und allen, die nichts bemerkt haben", {
+    source: "web", url: ICARUS, alt: "Eine Küstenlandschaft mit einem pflügenden Bauern.", seen: { of: ICARUS },
+    find: "Ikarus ist der Sonne zu nahe gekommen und abgestürzt. Wo ist er, und wer macht einfach weiter, als wäre nichts gewesen?",
+    caption: "Landschaft mit dem Sturz des Ikarus, um 1560, lange Zeit Pieter Bruegel dem Älteren zugeschrieben. Das Unglück ist am Rand versteckt, der Alltag steht vorn.",
+    spots: MOST.map(([name, says, look, at]) => ({ name, says, look, at })),
+  }),
+  mostspots: picture("Landschaft mit dem Sturz des Ikarus, Stelle für Stelle", {
+    source: "web", url: ICARUS, alt: "Eine Küstenlandschaft mit einem pflügenden Bauern.", seen: { of: ICARUS },
+    caption: "Landschaft mit dem Sturz des Ikarus, um 1560, lange Zeit Pieter Bruegel dem Älteren zugeschrieben. Das Unglück ist am Rand versteckt, der Alltag steht vorn.",
+    spots: MOST.map(([name, says, look, at]) => ({ name, says, look, at })),
+  }),
+  one: picture("What is this?", {
+    source: "web", url: ALDRIN, alt: "An astronaut on the Moon.", seen: { of: ALDRIN }, find: "Who took this photo?",
+    spots: [{ name: "Neil Armstrong", says: "He stands in front of Aldrin and is mirrored in the visor.", look: "the small white figure in the middle of the visor", at: { x: 0.5, y: 0.07, w: 0.022, h: 0.03 } }],
+  }),
+  // The same thing in several places: every one of them is right.
+  prints: picture("Where somebody walked", {
+    source: "web", url: ALDRIN, alt: "An astronaut on the Moon.", seen: { of: ALDRIN }, find: "Where can you see that people have walked here?",
+    caption: "There is no wind and no rain on the Moon to wipe the prints away.",
+    spots: [
+      { name: "Footprints", says: "The soles of the boots had ribs, so that they wouldn't slip.", look: "ribbed prints in the dust", at: moon.prints,
+        also: [{ x: 0.215, y: 0.62, w: 0.07, h: 0.055 }, { x: 0.08, y: 0.55, w: 0.055, h: 0.045 }, { x: 0.05, y: 0.745, w: 0.095, h: 0.05 }, { x: 0, y: 0.955, w: 0.1, h: 0.045 }] },
+      { name: "The boots", says: "There is dust on them up to the ankle.", look: "what he stands on", at: { x: 0.45, y: 0.51, w: 0.23, h: 0.07 } },
+    ],
+  }),
+  // Two pictures that don't have the same shape can't lie on each other.
+  apart: picture("On the Moon and above the Earth", {
+    source: "web", url: ALDRIN, alt: "An astronaut on the Moon, and the Hubble Space Telescope.", caption: "Neil Armstrong took the first in 1969, a Space Shuttle crew the second in 2009.",
+    compare: { names: ["Mondoberfläche im Juli 1969", "Hubble-Weltraumteleskop 2009"], url: "https://upload.wikimedia.org/wikipedia/commons/3/3f/HST-SM4.jpeg" },
+  }),
+});
 
 /** Healthy and ill: one generated picture in two halves. Made once with our image service (Dec 24, gpt-image-2.6, 29 s, the first try). */
 export const HALVES: WidgetSpec = picture("An airway in asthma", {

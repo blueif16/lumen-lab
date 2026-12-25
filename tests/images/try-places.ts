@@ -18,19 +18,21 @@ const overlap = (a: Box, b: Box) => {
 let failed: unknown = null;
 const deps = { ...placeDeps, see: async (o: Parameters<typeof placeDeps.see>[0]) => { try { return await placeDeps.see(o); } catch (e) { failed = e; throw e; } } };
 let good = 0, wrong = 0, all = 0;
-for (const name of ["spots", "find", "chinese"]) {
+for (const name of ["spots", "find", "chinese", "prints"]) {
   const data = PICTURES[name].data as ImageMade & { spots: Spot[] };
   const t0 = performance.now();
-  const out = await placeSpots({ ...data, seen: undefined, spots: [...data.spots.map((s) => ({ ...s, at: undefined })), ...NOT_THERE] } as ImageMade, deps);
+  const out = await placeSpots({ ...data, seen: undefined, spots: [...data.spots.map((s) => ({ ...s, at: undefined, also: undefined })), ...NOT_THERE] } as ImageMade, deps);
   console.log(`\n${name}: ${Math.round(performance.now() - t0)} ms${out.seen ? "" : `, NOT LOOKED AT: ${failed instanceof Error ? failed.message.slice(0, 160) : "see above"}`}`);
   if (!out.seen) continue;
   out.spots!.forEach((s, i) => {
     const real = data.spots[i]?.at;
+    // Another one of the same kind is right too, where the measured places have more than one.
+    const reals = real ? [real, ...(data.spots[i].also ?? [])] : [];
     if (real) all++;
-    const ok = real ? !!s.at && inside(s.at, real) : !s.at;
+    const ok = real ? !!s.at && reals.some((r) => inside(s.at!, r)) : !s.at;
     if (real && ok) good++;
     if (s.at && !ok) wrong++;
-    console.log(`  ${ok ? "ok   " : s.at ? "WRONG" : "none "} ${s.name}${s.at && real ? `, overlap ${overlap(s.at, real).toFixed(2)}` : ""}`);
+    console.log(`  ${ok ? "ok   " : s.at ? "WRONG" : "none "} ${s.name}${s.at && real ? `, overlap ${Math.max(...reals.map((r) => overlap(s.at!, r))).toFixed(2)}` : ""}${s.also ? `, and ${s.also.length} more like it` : ""}`);
   });
 }
 console.log(`\n${good} of ${all} found, ${wrong} wrong marks`);

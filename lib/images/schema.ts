@@ -23,7 +23,7 @@ export const LIMITS = {
   alt: { min: 3, max: 240 },
   caption: { max: 160 },
   /** Up to 8 spots: a name of a word or two, a sentence, and what it looks like (for the look at the picture, and as a hint). */
-  spots: { max: 8, name: 40, says: 200, look: { min: 3, max: 120 } },
+  spots: { max: 8, name: 40, says: 200, look: { min: 3, max: 120 }, also: 4 },
   find: { min: 3, max: 120 },
   /** The names of the two states a comparison shows ("Healthy", "In an attack"). */
   compareName: 30,
@@ -63,6 +63,8 @@ const spotSchema = z.strictObject({
   look: z.string().trim().min(LIMITS.spots.look.min).max(LIMITS.spots.look.max).optional(),
   /** Where it is. Only a look at the finished picture adds it, and it counts only together with `seen` (spotsOf). */
   at: boxSchema.optional(),
+  /** The other places where the same thing is seen, such as more footprints: any of them counts as found. */
+  also: z.array(boxSchema).max(LIMITS.spots.also).optional(),
 });
 export type Spot = z.infer<typeof spotSchema>;
 
@@ -165,7 +167,7 @@ export const pictureKey = (data: ImageData): string | null => ("asset" in data ?
  */
 export function spotsOf(data: ImageData): Spot[] {
   const known = !!data.seen && data.seen.of === pictureKey(data);
-  return (data.spots ?? []).map(({ at, ...s }) => (known && at ? { ...s, at } : s));
+  return (data.spots ?? []).map(({ at, also, ...s }) => (known && at ? { ...s, at, ...(also?.length ? { also } : {}) } : s));
 }
 
 /** Kept without places that aren't this picture's. */
@@ -201,8 +203,10 @@ export function pictureOffers(data: ImageData) {
     compare: ["view", "divider", "done"],
   };
   const way = wayOf(data);
+  // Which spots have no mark, so that he doesn't say "look here" about one.
+  const unmarked = spotsOf(data).some((s) => !s.at);
   return {
-    state: state[way],
+    state: unmarked ? [...state[way], "unmarked"] : state[way],
     settable: (way === "compare" ? { divider: { type: "number", min: 0, max: 100 } }
       : n ? { spot: { type: "number", min: 0, max: n } } : {}) as Record<string, { type: "number"; min: number; max: number }>,
     actions: way === "find" ? ["show"] : way === "spots" ? ["next"] : [],

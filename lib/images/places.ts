@@ -1,7 +1,8 @@
 // Where a picture's spots are (docs/design/picture.md, "Places"). He names what there is to see and what it looks like; he has
 // never seen the picture, so he can't say where it is. This looks at the finished picture, a generated or a found one, and
 // answers that, in two looks:
-//   1. the whole picture: a box around each spot that is there, or none;
+//   1. the whole picture: a box around each spot that is there, or none, and around every other one like it: whoever searches
+//      for footprints and taps the second one is right too;
 //   2. the boxes alone, cut out and numbered, without being told what the first look said: what each shows. Only a box whose
 //      cut-out shows its spot counts.
 // A spot that isn't in the picture, or that the second look doesn't recognise, stays without a place: it is then told without a
@@ -14,7 +15,7 @@ import sharp from "sharp";
 import { z } from "zod";
 import { callModel } from "../fireworks";
 import { storage } from "../storage";
-import { boxSchema, needsPlaces, pictureKey, PLACES_ON, spotsOf, type Box, type ImageMade, type Spot } from "./schema";
+import { boxSchema, LIMITS, needsPlaces, pictureKey, PLACES_ON, spotsOf, type Box, type ImageMade, type Spot } from "./schema";
 import { imageKey } from "./store";
 
 /** The picture as the model gets it: the longest side it is still sharp at, and small enough to send. */
@@ -24,6 +25,8 @@ const FETCH_MS = 8_000;
 /** One cut-out in the second look, and how much of what is around the box it shows, as a part of the box. */
 const CELL = 360;
 const AROUND = 0.35;
+/** Cut-outs on one sheet: more are too small in it to be told apart. */
+const SHEET = 12;
 /** A box over most of the picture says nothing about where. One under this many pixels can't be recognised. */
 const MOST = 0.75;
 const LEAST_PX = 10;
@@ -34,7 +37,7 @@ export interface PlaceDeps { bytes: (made: ImageMade) => Promise<Buffer>; see: S
 
 const SYSTEM = `You look at a picture and say only what is really in it. You answer in JSON.`;
 
-const foundSchema = z.object({ spots: z.array(z.object({ n: z.number().int(), there: z.boolean(), box: z.array(z.number()).nullable() })) });
+const foundSchema = z.object({ spots: z.array(z.object({ n: z.number().int(), there: z.boolean(), box: z.array(z.number()).nullable(), more: z.array(z.array(z.number())).nullish() })) });
 const shownSchema = z.object({ cuts: z.array(z.object({ n: z.number().int(), shows: z.string(), spot: z.number().int().nullable() })) });
 
 const listed = (spots: Spot[]) => spots.map((s, i) => `${i + 1}. ${s.name}${s.look ? `: ${s.look}` : ""}`).join("\n");
@@ -44,7 +47,7 @@ export const findUser = (alt: string, spots: Spot[]) => `The picture is meant to
 Find each of these in it:
 ${listed(spots)}
 
-For each number give "there": whether you can see it, and "box": [left, top, right, bottom] tightly around it, in thousandths of the picture's width and height, from its top left corner. If there are several of the same, box the clearest one. If you can't see it, "there" is false and "box" is null. Never guess a place.`;
+For each number give "there": whether you can see it, and "box": [left, top, right, bottom] tightly around it, in thousandths of the picture's width and height, from its top left corner. If there are several of the same, "box" is the clearest one and "more" a box for each of the others, up to ${LIMITS.spots.also}. If you can't see it, "there" is false and "box" is null. Never guess a place.`;
 
 export const checkUser = (spots: Spot[], cuts: number) => `This sheet has ${cuts} cut-outs from one picture, each with its number in the corner.
 
@@ -95,17 +98,22 @@ export async function placeSpots(made: ImageMade, deps: PlaceDeps = placeDeps): 
     const { data, info } = await sharp(await deps.bytes(made), { limitInputPixels: 80_000_000 }).rotate().flatten({ background: "#ffffff" })
       .resize({ width: SIDE, height: SIDE, fit: "inside", withoutEnlargement: true }).jpeg({ quality: 88 }).toBuffer({ resolveWithObject: true });
     const first = foundSchema.parse(await deps.see({ name: "find", system: SYSTEM, user: findUser(made.alt, spots), picture: dataUrl(data), schema: foundSchema }));
-    const boxes = spots.map((_, i) => { const f = first.spots.find((s) => s.n === i + 1); return f?.there ? boxOf(f.box, info) : null; });
-    const cuts = boxes.flatMap((box, spot) => (box ? [{ box, spot }] : []));
-    const right = new Set<number>();
-    if (cuts.length) {
+    const cuts = spots.flatMap((_, spot) => {
+      const f = first.spots.find((s) => s.n === spot + 1);
+      const box = f?.there ? boxOf(f.box, info) : null;
+      const more = (f?.more ?? []).slice(0, LIMITS.spots.also).flatMap((m) => boxOf(m, info) ?? []);
+      return box ? [box, ...more].map((b) => ({ box: b, spot })) : [];
+    });
+    const right: Box[][] = spots.map(() => []);
+    for (let from = 0; from < cuts.length; from += SHEET) {
+      const some = cuts.slice(from, from + SHEET);
       const second = shownSchema.parse(await deps.see({
-        name: "check", system: SYSTEM, user: checkUser(spots, cuts.length), picture: dataUrl(await sheet(data, info, cuts.map((c) => c.box))), schema: shownSchema,
+        name: "check", system: SYSTEM, user: checkUser(spots, some.length), picture: dataUrl(await sheet(data, info, some.map((c) => c.box))), schema: shownSchema,
       }));
-      cuts.forEach((c, i) => { if (second.cuts.find((s) => s.n === i + 1)?.spot === c.spot + 1) right.add(c.spot); });
+      some.forEach((c, i) => { if (second.cuts.find((s) => s.n === i + 1)?.spot === c.spot + 1) right[c.spot].push(c.box); });
     }
-    console.info(`[images] places in ${of.slice(0, 80)}: ${cuts.length} of ${spots.length} seen, ${right.size} recognised again`);
-    return { ...made, seen: { of }, spots: spots.map((s, i) => (right.has(i) ? { ...s, at: boxes[i]! } : s)) };
+    console.info(`[images] places in ${of.slice(0, 80)}: ${new Set(cuts.map((c) => c.spot)).size} of ${spots.length} seen, ${right.filter((b) => b.length).length} recognised again`);
+    return { ...made, seen: { of }, spots: spots.map((s, i) => { const [at, ...also] = right[i]; return at ? { ...s, at, ...(also.length ? { also } : {}) } : s; }) };
   } catch (e) {
     console.warn(`[images] places in ${of.slice(0, 80)}: not looked at (${(e as Error).message.slice(0, 200)})`);
     return made;

@@ -3,16 +3,20 @@
 // skill (~/.claude/skills/image-prompting and de-ai-look's prompting.md) and from what our real run showed (Dec 20).
 // Comparing two states, and spots, are since Dec 24 (docs/design/picture.md). He hears of spots only while something can look at
 // the finished picture and say where they are.
+import { offersOf } from "../widgets/offers";
 import { IMAGE_LIMITS, LIMITS, PLACES_ON } from "./schema";
+
+/** Whether the server lets him `set` a divider. Until lib/widgets/offers.ts knows pictures it refuses that, so he isn't told of it. */
+export const CAN_SET = "divider" in offersOf({ kind: "image", title: "", data: { source: "web", url: "https://a.example/1.jpg", alt: "Two states.", compare: { names: ["A", "B"], url: "https://a.example/2.jpg" } } }).settable;
 
 export const COMPARE_MD = `**Two states of one thing** (before and after, healthy and ill, then and now): both lie on each other and they drag a divider across. Add \`"compare": {"names": ["Healthy", "Ill"]}\`, the names up to 30 characters.
 - Generated: one picture, "aspect" "16:9", that holds both. Begin the prompt with "Two halves of equal width that meet in the exact middle, with no gap, line or border between them. Both show the same thing from the same viewpoint, at the same size and in the same place within their half: …", then what each half shows ("Left half: …", "Right half: …"), and what is exactly the same in both.
-- From the web: only when you have the addresses of two pictures taken from the same place with the same frame: \`"url"\` and \`"compare": {"names": ["2000", "2018"], "url": …}\`.
-- \`set\` its \`divider\` while you talk: 100 shows only the first, 0 only the second, 50 half of each.`;
+- From the web: only when you have the addresses of two pictures taken from the same place with the same frame: \`"url"\` and \`"compare": {"names": ["2000", "2018"], "url": …}\`.${CAN_SET ? "\n- `set` its `divider` while you talk: 100 shows only the first, 0 only the second, 50 half of each." : ""}`;
 
 export const SPOTS_MD = `**A picture to look into.** Add up to ${LIMITS.spots.max} \`"spots"\`, in the order you'd go through them: \`{"name": "Stepping stones", "says": "They let people cross without stepping in the dirt.", "look": "three high flat stones across the street"}\`. \`name\` is a word or two, \`says\` one sentence, and \`look\` what it looks like in the picture. Never say where it is: the finished picture is looked at, each spot is marked where it really is, and one that isn't in the picture gets no mark. A generated picture's prompt must name every spot.
 - \`set\` its \`spot\` to 1, 2, 3 … while you talk and the picture goes there; 0 is the whole picture. So put it up, then say a sentence, set the next spot, say the next sentence.
-- \`"find": "What tells you how people crossed this street?"\` hides the spots until they have found them, with \`look\` as the hint. Ask before you explain. \`call\` its \`show\` to show them one. You hear when they are done and what they missed, or when they are stuck.`;
+- \`"find": "What tells you how people crossed this street?"\` hides the spots until they have found them, with \`look\` as the hint. Ask before you explain. The \`caption\` stands at the end, as what to take away from it. \`call\` its \`show\` to show them one. You hear when they are done and what they missed, or when they are stuck.
+- Its state \`unmarked\` names the spots that aren't marked in the picture: tell those in words, never "look here".`;
 
 export const IMAGE_GUIDE_MD = `### image: a picture
 \`{"kind": "image", "title": …, "data": {…}}\`, written as a widget item. The server makes or finds the picture while you go on talking, and its place shows "building" until it is there: a generated one takes about 15-20 s, a web search about a second, and an address none.
