@@ -8,13 +8,14 @@
 // right after gltf-transform or gltfpack.
 import { z } from "zod";
 
-export const PARTS_LIMITS = { points: 120, paths: 24, pathPoints: 600, label: 60, about: 300, node: 120, file: 256 * 1024 } as const;
+export const PARTS_LIMITS = { points: 120, paths: 24, pathPoints: 600, label: 60, about: 300, carries: 40, node: 120, file: 256 * 1024 } as const;
 
 /** A name a script uses: part('left_ventricle'). */
 export const PART_NAME = /^[a-z][a-z0-9_]{0,39}$/;
 const partName = z.string().regex(PART_NAME, 'a name is lowercase letters, digits and _, starting with a letter, such as "left_ventricle"');
 const num = z.number({ error: "a number" }).refine(Number.isFinite, "a finite number");
 const vec3 = z.tuple([num, num, num], { error: "[x, y, z], three numbers" });
+const way = vec3.refine((v) => v.some((n) => n !== 0), "can't be [0, 0, 0]");
 const words = (max: number) => z.string().trim().min(1, "can't be empty").max(max, `at most ${max} characters`);
 
 const point = z.object({
@@ -26,6 +27,13 @@ const point = z.object({
   node: z.string().trim().min(1).max(PARTS_LIMITS.node).nullish().transform((n) => n ?? null),
   /** One or two sentences on what it is or does, for him and for the lab. */
   about: words(PARTS_LIMITS.about).nullish().transform((a) => a ?? null),
+  /**
+   * Which way and how far its node goes when the model is taken all the way apart, in the model's own coordinates: half apart
+   * is half of it. It has to come clear of its neighbours. Without one, the kit moves it away from the middle by itself.
+   */
+  apart: way.nullish().transform((v) => v ?? null),
+  /** The side it is best seen from, as a direction from the part towards the camera: [0, 0, 1] is from the front. */
+  from: way.nullish().transform((v) => v ?? null),
 });
 
 const route = z.object({
@@ -37,6 +45,10 @@ const route = z.object({
   /** The points it passes, in order, by name: "right_atrium", "tricuspid_valve", … */
   through: z.array(partName).max(PARTS_LIMITS.points).nullish().transform((t) => t ?? []),
   about: words(PARTS_LIMITS.about).nullish().transform((a) => a ?? null),
+  /** What goes along it, in a word or two: "Light", "Blood rich in oxygen". */
+  carries: words(PARTS_LIMITS.carries).nullish().transform((c) => c ?? null),
+  /** The colour of what goes along it, so blood is red and water is blue in every lab. */
+  color: z.string().regex(/^#[0-9a-f]{6}$/i, 'a colour is #rrggbb, such as "#d64533"').nullish().transform((c) => c ?? null),
 });
 
 const named = <T extends z.ZodType>(item: T, max: number, what: string) =>
@@ -55,6 +67,9 @@ export const partsFileSchema = z
     paths: named(route, PARTS_LIMITS.paths, "paths").nullish().transform((p) => p ?? {}),
   })
   .superRefine((file, ctx) => {
+    for (const [name, p] of Object.entries(file.points)) {
+      if (p.apart && !p.node) ctx.addIssue({ code: "custom", path: ["points", name, "apart"], message: `"${name}" can only come apart if it has a node, the piece of the model that moves` });
+    }
     for (const name of Object.keys(file.paths)) {
       if (Object.hasOwn(file.points, name)) ctx.addIssue({ code: "custom", path: ["paths", name], message: `"${name}" is both a point and a path; a name is one or the other` });
       file.paths[name].through.forEach((p, i) => {

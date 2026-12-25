@@ -104,7 +104,19 @@ describe("parts files", () => {
     const read = readPartsFile(parts({ paths: { route: { label: "Route", points: [[0, 0, 0], [0, 1, 0]], through: ["tip"] } } }));
     expect(read.ok && read.parts.paths.route.through).toEqual(["tip"]);
   });
+  it("says how a piece comes off, where to see it from and what a path carries, and older files needn't", () => {
+    const read = readPartsFile(parts({
+      points: { cap: { label: "Cap", at: [0, 1, 0], node: "cap", apart: [0, 2, 0], from: [0, 0, 1] }, tip: { label: "Tip", at: [0, 1, 0] } },
+      paths: { route: { label: "Route", points: [[0, 0, 0], [0, 1, 0]], carries: "Light", color: "#ffc400" } },
+    }));
+    expect(read.ok && read.parts.points.cap).toMatchObject({ apart: [0, 2, 0], from: [0, 0, 1] });
+    expect(read.ok && read.parts.points.tip).toMatchObject({ apart: null, from: null });
+    expect(read.ok && read.parts.paths.route).toMatchObject({ carries: "Light", color: "#ffc400" });
+  });
   it.each([
+    ["a piece that comes apart without a node to move", parts({ points: { tip: { label: "Tip", at: [0, 1, 0], apart: [0, 1, 0] } } })],
+    ["a side to look from that is no direction", parts({ points: { tip: { label: "Tip", at: [0, 1, 0], from: [0, 0, 0] } } })],
+    ["a colour by name", parts({ paths: { p: { label: "P", points: [[0, 0, 0], [1, 0, 0]], color: "red" } } })],
     ["no version", JSON.stringify({ points: {} })],
     ["not JSON", "{points"],
     ["a name that isn't one", parts({ points: { "Big Toe": { label: "x", at: [0, 0, 0] } } })],
