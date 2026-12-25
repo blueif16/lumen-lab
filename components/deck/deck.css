@@ -126,7 +126,7 @@
   .dock-ask { flex-grow: 1.7 !important; }
   .dock-ask .dock-name { display: inline; }
   .dock-middle:not(:empty) { display: flex; flex: 1 0 100%; order: -1; justify-content: center; padding: 5px 4px; }
-  .dock [data-more] { right: 8px; bottom: var(--words-end); min-width: 190px; }
+  .dock [data-more] { right: 8px; bottom: var(--words-end); min-width: 190px; max-height: calc(100dvh - var(--words-end) - 58px); overflow-y: auto; }
   .dock [data-more] > button { height: 46px; padding: 0 14px; font-size: 16px; color: var(--color-ink); }
   .dock [data-more] .dock-name { display: inline; }
   .phone-closer { left: calc(var(--slide-w) - 46px); top: calc(var(--rail) + var(--bar) + 1px); }
@@ -136,11 +136,16 @@
   /* Someone is typing: the box stands on the keyboard. */
   .decor-dots[data-keys] main [data-bubble] { top: auto !important; bottom: calc(var(--keys) + 4px); max-height: calc(100dvh - var(--keys) - var(--rail) - 8px); }
 
-  /* "I think this is wrong" (components/check) stands in the lesson's free corner. Here that corner is taken, so it comes with the others. */
-  .decor-dots:has(> [data-rail]) ~ .fixed.bottom-5 { left: 8px; bottom: calc(60px + 6px); }
-  .decor-dots:has(> [data-rail]):not(:has([data-more])) ~ .fixed.bottom-5 > button { display: none; }
-  .decor-dots:has(> [data-rail]) ~ .fixed.bottom-5 > button { height: 46px; padding: 0 14px; font-size: 16px; color: var(--color-ink); background: var(--color-card); border: 1.5px solid var(--color-ink); box-shadow: 0 3px 0 var(--color-ink); }
-  .decor-dots:has(> [data-rail]) ~ .fixed.bottom-5 > button > span { display: inline; }
+  /* Whoever is typing doesn't pick a ready question. They're back when the keyboard is gone, and the slide stays in view meanwhile. */
+  .decor-dots[data-keys] main [data-bubble] form > div + div { display: none; }
+
+  /* "I think this is wrong" (components/check) stands in the lesson's free corner. Here that corner is taken, so it comes with what is behind the last button. */
+  body:has([data-rail]) > .fixed.bottom-5 { left: auto; right: 8px; align-items: flex-end; bottom: max(66px, calc(var(--keys, 0px) + 8px)); }
+  body:has(> .fixed.bottom-5) .dock [data-more] { bottom: calc(var(--words-end) + 54px); }
+  body:has([data-rail]):not(:has([data-more])) > .fixed.bottom-5 > button { display: none; }
+  body:has([data-rail]) > .fixed.bottom-5 > button { height: 46px; padding: 0 14px; font-size: 16px; color: var(--color-ink); background: var(--color-card); border: 1.5px solid var(--color-ink); box-shadow: 0 3px 0 var(--color-ink); }
+  body:has([data-rail]) > .fixed.bottom-5 > button > span { display: inline; }
+  body:has([data-rail]) > .fixed.bottom-5 textarea { font-size: 16px; }
 }
 @media (pointer: coarse) and (max-height: 499px) and (orientation: landscape) {
   .decor-dots:has(> [data-rail]) {

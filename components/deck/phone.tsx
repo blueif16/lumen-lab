@@ -198,9 +198,10 @@ export function OnPhone() {
     const measure = () => {
       const keys = keyboardHeight(document.documentElement.clientHeight, seen);
       if (keys === was) return;
-      lesson.style.setProperty("--keys", `${keys}px`);
+      // On the whole page: what stands beside the lesson has a box to type in as well.
+      document.documentElement.style.setProperty("--keys", `${keys}px`);
       lesson.toggleAttribute("data-keys", keys > 0);
-      if (keys && !was) requestAnimationFrame(() => { const el = document.activeElement; if (el && lesson.contains(el)) el.scrollIntoView({ block: "nearest" }); });
+      if (keys && !was) requestAnimationFrame(() => document.activeElement?.scrollIntoView({ block: "nearest" }));
       was = keys;
     };
     measure();
@@ -209,7 +210,7 @@ export function OnPhone() {
     return () => {
       seen.removeEventListener("resize", measure);
       seen.removeEventListener("scroll", measure);
-      lesson.style.removeProperty("--keys");
+      document.documentElement.style.removeProperty("--keys");
       lesson.removeAttribute("data-keys");
     };
   }, []);
