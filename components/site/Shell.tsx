@@ -4,8 +4,8 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { copy } from "@/lib/copy";
 import { Avatar } from "./Avatar";
-import { Wordmark } from "./Marks";
 import { THEIRS } from "./theirs";
+import { Wordmark } from "./Wordmark";
 import "./site.css";
 import "./outside.css";
 
