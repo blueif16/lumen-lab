@@ -162,8 +162,10 @@ export type LoopAction =
   /** A whole lesson, or one that has just been started. passed: they've asked something else since, so this answer is only there to read. */
   | { type: "lesson"; lesson: Lesson; passed?: boolean }
   | { type: "step"; lessonId: string; step: LessonStep; passed?: boolean }
-  /** lessonId: only for an aside. */
-  | { type: "lessonFailed"; nodeId: string; lessonId?: string }
+  /** lessonId: only for an aside. say: what he says in place of the slide's own lesson, when that couldn't be written. */
+  | { type: "lessonFailed"; nodeId: string; lessonId?: string; say?: string }
+  /** What kept lessons from being written is over: those he said something in place of are asked for again. */
+  | { type: "again" }
   /** The connection broke for good. What came through can still be used. */
   | { type: "lessonLost"; nodeId: string }
   | { type: "changed"; lesson: Lesson; after: string }
@@ -233,6 +235,15 @@ function newAnswer(s: LoopState, nodeId: string): LessonStep | null {
   const aside = openAside(s, nodeId);
   return aside && !hasBegun(s, aside) ? aside.steps[0] : null;
 }
+
+/**
+ * A stream that is only on this page: what he says when a lesson or an answer couldn't be written. The server has no such
+ * steps, so nothing about them goes there (emit).
+ */
+export const isLocal = (lessonId: string) => lessonId === "" || lessonId.startsWith("here:");
+/** A step of such a stream: he only says something, and maybe offers something. */
+export const localStep = (id: string, say: string, act?: StepAct): LessonStep =>
+  ({ id, detour: false, say, move: "none", at: null, to: null, face: "attentive", pace: "press", check: null, anchors: [], ...(act && { act }) });
 
 /** No more steps are on their way. */
 const isOver = (lesson: Lesson) => lesson.status !== "writing";
@@ -443,6 +454,8 @@ export function playClock(s: LoopState): { ms: number; then: "next" | "home" } |
   if ((step.act?.type === "offer" || step.act?.type === "reply") && !isAnsweredFrom(s, s.nodeId, step)) return null;
   const stream = streamOf(s, s.nodeId, step.id)!;
   const next = upcoming(s);
+  // There's no lesson here, only his word about that. He doesn't run on through the slides with nothing to say about them.
+  if (!stream.aside && isLocal(stream.id)) return null;
   // An answer goes on through its own steps, and waits for the ones still being written. Then it goes back to the lesson.
   if (!stream.aside || (next && stream.steps.includes(next)) || isGrowing(s)) return { ms: s.gap, then: "next" };
   return s.teaching && s.home ? { ms: COUNTDOWN_MS, then: "home" } : null;
@@ -641,8 +654,30 @@ function reopen(s: LoopState, nodeId: string): LoopState {
   return emit({ ...s, places: { ...s.places, [nodeId]: open }, ended: nodeId !== s.nodeId && s.ended }, [], open);
 }
 
-function putLesson(s: LoopState, theirs: Lesson): LoopState {
+/** In place of a lesson that couldn't be written he says why. The lesson is asked for again with the next visit, or by "again". */
+function sayInstead(s: LoopState, nodeId: string, say: string): LoopState {
+  const failed = s.lessons[nodeId];
+  if (failed?.status !== "failed" || failed.steps.length) return s;
+  const next = { ...s, lessons: { ...s.lessons, [nodeId]: { ...failed, id: `here:${nodeId}`, steps: [localStep("here", say)] } } };
+  // Also to someone who has waited so long that he had stopped thinking.
+  return nodeId === s.nodeId && s.late && !currentStep(s) ? { ...next, wants: s.wants ?? "start" } : next;
+}
+
+/** Takes that back. If it was showing, the lesson begins as soon as there is one. */
+function unsay(s: LoopState, nodeId: string): LoopState {
+  const said = s.lessons[nodeId];
+  if (!said || !isLocal(said.id)) return s;
+  const step = nodeId === s.nodeId ? currentStep(s) : null;
+  return {
+    ...s, lessons: omit(s.lessons, nodeId), places: s.places[nodeId]?.lessonId === said.id ? omit(s.places, nodeId) : s.places,
+    seen: s.seen[nodeId] ? { ...s.seen, [nodeId]: s.seen[nodeId].filter((id) => !said.steps.some((x) => x.id === id)) } : s.seen,
+    ...(step && said.steps.includes(step) && { playing: false, wants: "start" as const, reply: null, picked: null, late: false }),
+  };
+}
+
+function putLesson(before: LoopState, theirs: Lesson): LoopState {
   const { nodeId } = theirs;
+  const s = theirs.status === "failed" ? before : unsay(before, nodeId);
   const ours = s.lessons[nodeId];
   if (theirs.status === "failed") return ours?.id && ours.id !== theirs.id ? s : endLesson(s, nodeId, true);
   // Another lesson altogether. Not under the eyes of someone who is in the middle of this one.
@@ -749,7 +784,12 @@ function change(s: LoopState, lesson: Lesson, after: string): LoopState {
 
 /* ---------- moving ---------- */
 
-const emit = (s: LoopState, events: TrailEvent[], place: LessonPlace | null): LoopState => ({ ...s, outbox: [...s.outbox, { events, place }] });
+/** For the server. It knows nothing of a stream that is only here. */
+function emit(s: LoopState, all: TrailEvent[], at: LessonPlace | null): LoopState {
+  const events = all.filter((e) => !("lessonId" in e) || !isLocal(e.lessonId));
+  const place = at && !isLocal(at.lessonId) ? at : null;
+  return events.length || place ? { ...s, outbox: [...s.outbox, { events, place }] } : s;
+}
 
 function show(s: LoopState, step: LessonStep, by: Extract<TrailEvent, { type: "step" }>["by"], c: LoopContext): LoopState {
   const nodeId = s.nodeId!;
@@ -827,7 +867,7 @@ function arrive(s: LoopState, nodeId: string, start: "arrive" | "back" | null, c
   // A lesson that failed gets another chance with every visit.
   const there = next.lessons[nodeId];
   if (there?.status === "failed") {
-    next = there.steps.length ? { ...next, behind: { ...next.behind, [nodeId]: there.version } } : { ...next, lessons: omit(next.lessons, nodeId) };
+    next = isLocal(there.id) ? unsay(next, nodeId) : there.steps.length ? { ...next, behind: { ...next.behind, [nodeId]: there.version } } : { ...next, lessons: omit(next.lessons, nodeId) };
   }
   if (!start) return next;
   next = { ...next, wants: "start" };
@@ -1060,11 +1100,16 @@ function act(s: LoopState, a: LoopAction, c: LoopContext): LoopState {
       return settle(lesson.aside ? putAside(s, grown, a.passed) : { ...s, lessons: { ...s.lessons, [lesson.nodeId]: grown } }, c);
     }
     case "lessonFailed": {
-      if (!a.lessonId) return settle(endLesson(s, a.nodeId, true), c);
+      if (!a.lessonId) {
+        const ended = endLesson(s, a.nodeId, true);
+        return settle(a.say ? sayInstead(ended, a.nodeId, a.say) : ended, c);
+      }
       // What has come of an answer can still be read, and then the lesson goes on.
       const end = (l: Lesson): Lesson => (l.id === a.lessonId && !isOver(l) ? { ...l, status: "failed" } : l);
       return settle({ ...s, asides: { ...s.asides, [a.nodeId]: (s.asides[a.nodeId] ?? []).map(end) } }, c);
     }
+    case "again":
+      return settle(Object.keys(s.lessons).reduce(unsay, s), c);
     case "lessonLost":
       return settle(endLesson(s, a.nodeId, false), c);
     case "changed":
