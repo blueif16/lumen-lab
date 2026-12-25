@@ -58,9 +58,10 @@ export const hasClass = (el: Element, name: string) => (attr(el, "class") ?? "")
 
 /**
  * The words on a slide, one entry per block, in document order. `skip` leaves parts out, with everything in them.
+ * `alone`: they are read without the drawings.
  * In boxes and arrows, a box reads "Tank: holds 2000 litres" and an arrow "Tank → Filter: overflow".
  */
-export function textBlocks(html: string, skip: (el: Element) => boolean = () => false): string[] {
+export function textBlocks(html: string, skip: (el: Element) => boolean = () => false, alone = false): string[] {
   const out: string[] = [];
   const page = parseFragment(html);
   const names = new Map<string, string>();
@@ -85,7 +86,7 @@ export function textBlocks(html: string, skip: (el: Element) => boolean = () => 
         if (c.value.trim()) before = null;
       } else if (isElement(c)) {
         // A drawing the page works out: its names, and what each step says.
-        if (c.tagName === "script" && hasClass(c, "scene") && !skip(c)) { flush(); out.push(...sceneWords(rawText(c), langs.get(c))); continue; }
+        if (c.tagName === "script" && hasClass(c, "scene") && !skip(c)) { flush(); out.push(...sceneWords(rawText(c), langs.get(c), alone)); continue; }
         if (SKIP_TEXT.has(c.tagName) || (inSvg && (c.tagName === "title" || c.tagName === "desc")) || skip(c)) continue;
         if (c.tagName === "br") { line += " "; continue; }
         const block = BLOCKS.has(c.tagName);

@@ -204,13 +204,13 @@ function misreadIn(scene: Scene): string[] {
 
 /**
  * What a scene says, for the prompts that see a slide only as text: its title, its names, and each step with its numbers.
- * Of one that can't be drawn: the steps that can be read without the drawing.
+ * Of one that can't be drawn, or isn't shown with them (`alone`): the steps that can be read without the drawing.
  */
-export function sceneWords(text: string, lang = "en"): string[] {
+export function sceneWords(text: string, lang = "en", alone = false): string[] {
   const scene = read(text);
   if (typeof scene === "string") return [];
   try {
-    return sceneEngine.words(scene, lang, !misreadIn(scene).length).map((t) => t.replace(/\s+/g, " "));
+    return sceneEngine.words(scene, lang, !alone && !misreadIn(scene).length).map((t) => t.replace(/\s+/g, " "));
   } catch {
     return (Array.isArray(scene.steps) ? scene.steps : []).flatMap((s) => (isObject(s) && typeof s.line === "string" && !/\{[^}]*\}/.test(s.line) ? [`${s.name}: ${s.line}`] : []));
   }

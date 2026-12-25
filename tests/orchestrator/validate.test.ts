@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { fallbackSlide } from "../../lib/agents/fallback";
+import { SCENES_MD } from "../../lib/slide-kit/scenes";
 import { GAME_TEMPLATES, type GameTemplate } from "../../lib/types";
 import { checkSlide, escapeHtml, textBlocks } from "../../lib/validate";
 import { filledGames, GAMES, GAMES_ZH } from "../frame/harness/samples";
@@ -353,6 +354,17 @@ describe("fallbackSlide", () => {
     expect(textBlocks(html)).toEqual([base.title, "First <i> point.", "Second point.", "第 3 页"]);
     expect(html).toContain("First &lt;i&gt; point.");
     expect(html).not.toContain("script");
+  });
+
+  it("says nothing about the drawing, which is gone: no caption, no title and names of a scene, only what its steps say", () => {
+    const broken = (figure: string) => wrap(`<div class="body"><figure>${figure}<figcaption>Not to scale: the arrow shows where the water goes.</figcaption></figure>
+      <ul class="points"><li><p>First point.</p></li><li><p>Second point.</p></li></ul></div><p class="source">Slide 3</p>`);
+    expect(fallbackSlide({ ...base, brokenHtml: broken("<svg><text>label</text></svg>") })!.points).toEqual(["First point.", "Second point."]);
+    const scene = /<script[\s\S]*?<\/script>/.exec(SCENES_MD)![0];
+    expect(textBlocks(broken(scene)).join()).toContain("Air · Water"); // beside its drawing, or for a prompt, they do belong
+    expect(fallbackSlide({ ...base, brokenHtml: broken(scene) })!.points).toEqual([
+      "Straight down: At 0° it doesn't bend at all.", "At a slant: At 35° it bends and goes on at 26°.", "Almost flat: At 75° it bends the most, down to 47°.", "First point.", "Second point.",
+    ]);
   });
 
   it("gives up when there is nothing a student could read", () =>

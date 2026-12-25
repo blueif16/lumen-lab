@@ -6,7 +6,8 @@ import { attr, escapeHtml, hasClass, readGame, textBlocks, textOfClass } from ".
 
 const MAX_POINTS = 5;
 const MAX_POINT = 180;
-const NOT_A_POINT = /^(h1|h2|h3|svg|canvas|button|output|label|thead)$/;
+/** Names of things, what can be pressed, and what is said about a drawing, which isn't on a plain slide. */
+const NOT_A_POINT = /^(h1|h2|h3|svg|canvas|button|output|label|thead|figcaption)$/;
 
 export interface PlainSlide {
   html: string;
@@ -42,7 +43,7 @@ export function fallbackSlide(s: { title: string; text: string | null; brokenHtm
   // Without a section the reply isn't a slide at all, but something like an apology. A game's words are cards, and read one
   // after the other they would say wrong things too.
   const read = (withBoxes: boolean) => game || !/<section[\s>]/i.test(s.brokenHtml) ? []
-    : textBlocks(s.brokenHtml, (el) => NOT_A_POINT.test(el.tagName) || attr(el, "class") === "source" || hasClass(el, withBoxes ? "box" : "flow"));
+    : textBlocks(s.brokenHtml, (el) => NOT_A_POINT.test(el.tagName) || attr(el, "class") === "source" || hasClass(el, withBoxes ? "box" : "flow"), true);
   const beside = read(false);
   // Boxes and arrows are in words too: "Rain → Tank: down the gutter".
   const written = beside.length >= 2 ? beside : read(true);
