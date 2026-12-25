@@ -3,6 +3,8 @@
 // network: the store says what happened, and reads off what to do next.
 import { nextId, parentId, pathTo, prevId } from "../client/tree";
 import { isGame } from "../formats";
+import { hadHelp, type Shown } from "../recall/helped";
+import { LATER_MS } from "../recall/schedule";
 import { isOpening, isRecall, type RecallStream, type RecallWhy } from "../recall/types";
 import { sentenceStart } from "./timing";
 import type { BoardLayout } from "../board/types";
@@ -127,8 +129,10 @@ export interface LoopState {
   board: OpenBoard | null;
   /** The questions that come back, while there are any. */
   recall: Recalling | null;
-  /** Their first answer to each question on this visit ("<slide> <step>"), and whether they had asked him about it before. */
-  firsts: Record<string, { right: boolean; helped: boolean }>;
+  /** Every step he has shown on each slide, each time it came up, for as long as it says something about an answer (lib/recall/helped.ts). */
+  cameUp: Record<string, Shown[]>;
+  /** Their first answer to each question today ("<slide> <step>"), and whether they had help with it before that. */
+  firsts: Record<string, { right: boolean; helped: boolean; at: number }>;
   /** Slides where they got something wrong that the next slide's lesson hasn't heard of yet: it was written before. */
   untold: string[];
 }
@@ -137,7 +141,7 @@ export const initialLoop: LoopState = {
   teaching: true, nodeId: null, lessons: {}, asides: {}, spared: {}, closed: [], asking: false, home: null, seen: {}, places: {}, targets: {}, told: {},
   playing: false, wants: null, reply: null, picked: null, row: 0, paused: false, handsOn: false,
   boxed: false, away: false, stayed: false, late: false, finished: [], behind: {}, resumes: false, ended: false, outbox: [],
-  play: false, gap: 1500, voiced: {}, solved: [], board: null, recall: null, firsts: {}, untold: [],
+  play: false, gap: 1500, voiced: {}, solved: [], board: null, recall: null, cameUp: {}, firsts: {}, untold: [],
 };
 
 /**
@@ -148,8 +152,8 @@ export const initialLoop: LoopState = {
 export interface Begins { pressed: boolean; due: boolean }
 
 /** Kept in the browser: the moves the server doesn't have yet, and what it doesn't say. Memory from before has only the first two. */
-export type LoopMemory = Pick<LoopState, "seen" | "outbox"> & Partial<Pick<LoopState, "told" | "home" | "closed" | "recall" | "spared">>;
-export function memoryOf({ seen, outbox, told, home, closed, recall, spared, lessons, asides }: LoopState): LoopMemory {
+export type LoopMemory = Pick<LoopState, "seen" | "outbox"> & Partial<Pick<LoopState, "told" | "home" | "closed" | "recall" | "spared" | "cameUp" | "firsts">>;
+export function memoryOf({ seen, outbox, told, home, closed, recall, spared, cameUp, firsts, lessons, asides }: LoopState): LoopMemory {
   // Only what the steps refer to, and whatever could be taken for it.
   const needed = Object.entries(told).map(([id, list]) => {
     const steps = [lessons[id], ...(asides[id] ?? [])].flatMap((l) => l?.steps ?? []);
@@ -157,7 +161,7 @@ export function memoryOf({ seen, outbox, told, home, closed, recall, spared, les
     return [id, list.filter((t) => texts.has(plain(t.text)))];
   });
   // Ones they haven't begun are looked for again: the server has the same ones as long as nobody has answered them.
-  return { seen, outbox, home, closed, spared, ...(recall?.phase === "going" && { recall }), told: Object.fromEntries(needed) };
+  return { seen, outbox, home, closed, spared, cameUp, firsts, ...(recall?.phase === "going" && { recall }), told: Object.fromEntries(needed) };
 }
 
 export type LoopAction =
@@ -393,6 +397,8 @@ const isReady = (c: LoopContext, id: string | null) => c.nodes.find((n) => n.id 
 function isComing(s: LoopState, c: LoopContext): boolean {
   if (!s.nodeId || s.late || !isReady(c, s.nodeId)) return false;
   const lesson = s.lessons[s.nodeId];
+/** No night lies between then and now. */
+const isToday = ({ at }: { at: number }, c: LoopContext) => c.now - at < LATER_MS;
   return isGrowing(s) || (s.teaching && (!lesson || !isOver(lesson)));
 }
 
@@ -789,7 +795,7 @@ function unspare(s: LoopState, nodeId: string): LoopState {
 }
 
 /** Puts a lesson in its slide's place, and makes sure that the student's own place is one of its steps. */
-function setLesson(s: LoopState, lesson: Lesson): LoopState {
+function setLesson(before: LoopState, lesson: Lesson): LoopState {
   const { nodeId } = lesson;
   const next = { ...s, lessons: { ...s.lessons, [nodeId]: lesson } };
   const place = s.places[nodeId];
@@ -802,9 +808,20 @@ function setLesson(s: LoopState, lesson: Lesson): LoopState {
     return { ...next, places: omit(s.places, nodeId), seen: omit(s.seen, nodeId) };
   }
   const seen = (s.seen[nodeId] ?? []).filter((id) => !!streamOf(next, nodeId, id));
+/** Another lesson for this slide. Its steps have the same names, and nothing they did in the old ones counts for those. */
+function forgetSteps(s: LoopState, { nodeId, steps }: Lesson): LoopState {
+  const old = new Set(steps.map((x) => solvedKey(nodeId, x.id)));
+  return {
+    ...s, voiced: steps.reduce((voiced, x) => unsaid(voiced, nodeId, x.id), s.voiced), solved: s.solved.filter((k) => !old.has(k)),
+    firsts: Object.fromEntries(Object.entries(s.firsts).filter(([k]) => !old.has(k))),
+  };
+}
+
   // Without a record of it, everything before their place counts as seen.
   return { ...next, seen: { ...s.seen, [nodeId]: at < 0 || seen.includes(place.stepId) ? seen : lesson.steps.slice(0, at + 1).map((x) => x.id) } };
 }
+  const old = before.lessons[nodeId];
+  const s = old?.id && old.id !== lesson.id ? forgetSteps(before, old) : before;
 
 /** There are new steps on a slide they had finished, so it isn't finished any more. */
 function reopen(s: LoopState, nodeId: string): LoopState {
@@ -993,6 +1010,8 @@ function show(s: LoopState, step: LessonStep, by: Extract<TrailEvent, { type: "s
   return unspare(emit(next, [{ type: "step", nodeId, lessonId, stepId: step.id, at: c.now, by, target }], place), nodeId);
 }
 
+    // The server has none of a stream that is only here, and what he says there explains nothing.
+    cameUp: isLocal(lessonId) ? s.cameUp : { ...s.cameUp, [nodeId]: [...(s.cameUp[nodeId] ?? []).filter((x) => isToday(x, c)), { lessonId, stepId: step.id, at: c.now }] },
 /** Begins on this slide, as far as there is something. "Back" comes to where they were, also when they had finished. */
 function begin(s: LoopState, by: "arrive" | "next" | "back", c: LoopContext): LoopState {
   const at = by === "back" && stepsAt(s, s.nodeId!).find((x) => x.id === s.places[s.nodeId!]?.stepId);
@@ -1262,7 +1281,7 @@ function act(s: LoopState, a: LoopAction, c: LoopContext): LoopState {
       const spot = { nodeId: s.nodeId, lessonId: streamOf(s, s.nodeId, step.id)!.id, stepId: step.id, at: c.now };
       const picked = {
         ...s, reply: option.right ? "right" : "wrong", picked: a.option, paused: false,
-        ...noteFirst(s, step, option.right), voiced: unsaid(s.voiced, s.nodeId, step.id, a.option), solved: option.right ? [...s.solved, solvedKey(s.nodeId, step.id)] : s.solved,
+        ...noteFirst(s, step, option.right, c), voiced: unsaid(s.voiced, s.nodeId, step.id, a.option), solved: option.right ? [...s.solved, solvedKey(s.nodeId, step.id)] : s.solved,
       } satisfies LoopState;
       return emit(picked, [{ type: "chose", ...spot, option: a.option, right: option.right }], s.places[s.nodeId]);
     }
@@ -1275,7 +1294,7 @@ function act(s: LoopState, a: LoopAction, c: LoopContext): LoopState {
       const spot = { nodeId: s.nodeId, lessonId: streamOf(s, s.nodeId, step.id)!.id, stepId: step.id, at: c.now };
       const tapped = {
         ...s, reply: right ? "right" : "wrong", paused: false,
-        ...noteFirst(s, step, right), voiced: unsaid(s.voiced, s.nodeId, step.id, right ? "right" : "wrong"), solved: right ? [...s.solved, solvedKey(s.nodeId, step.id)] : s.solved,
+        ...noteFirst(s, step, right, c), voiced: unsaid(s.voiced, s.nodeId, step.id, right ? "right" : "wrong"), solved: right ? [...s.solved, solvedKey(s.nodeId, step.id)] : s.solved,
       } satisfies LoopState;
       return emit(tapped, [{ type: "tapped", ...spot, n: a.n, right }], s.places[s.nodeId]);
     }
@@ -1383,13 +1402,14 @@ function act(s: LoopState, a: LoopAction, c: LoopContext): LoopState {
   }
 }
 
-/** Their first answer to this question on this visit. One that was wrong, in the slide's own lesson, is news for the next lesson. */
-function noteFirst(s: LoopState, step: LessonStep, right: boolean): Pick<LoopState, "firsts" | "untold"> {
+/** Their first answer to this question today. One that was wrong, in the slide's own lesson, is news for the next lesson. */
+function noteFirst(s: LoopState, step: LessonStep, right: boolean, c: LoopContext): Pick<LoopState, "firsts" | "untold"> {
   const nodeId = s.nodeId!, key = solvedKey(nodeId, step.id);
-  if (key in s.firsts) return { firsts: s.firsts, untold: s.untold };
-  const isNews = !right && !streamOf(s, nodeId, step.id)?.aside;
+  if (s.firsts[key] && isToday(s.firsts[key], c)) return { firsts: s.firsts, untold: s.untold };
+  const stream = streamOf(s, nodeId, step.id)!;
+  const isNews = !right && !stream.aside;
   return {
-    firsts: { ...s.firsts, [key]: { right, helped: isAnsweredFrom(s, nodeId, step) } },
+    firsts: { ...s.firsts, [key]: { right, helped: hadHelp(s.cameUp[nodeId] ?? [], { lessonId: stream.id, stepId: step.id }, c.now), at: c.now } },
     untold: isNews ? [...new Set([...s.untold, nodeId])] : s.untold,
   };
 }
@@ -1427,7 +1447,7 @@ function open(s: LoopState, a: Extract<LoopAction, { type: "opened" }>, c: LoopC
   for (const { place } of outbox) if (place) places[place.nodeId] = place;
   let next: LoopState = {
     ...initialLoop, teaching: a.teaching, places, seen: { ...a.memory?.seen }, spared: { ...a.memory?.spared }, outbox, boxed: s.boxed, away: s.away, targets: s.targets, told: { ...a.memory?.told, ...s.told },
-    play: s.play, gap: s.gap, paused: s.play,
+    play: s.play, gap: s.gap, paused: s.play, cameUp: { ...a.memory?.cameUp }, firsts: Object.fromEntries(Object.entries(a.memory?.firsts ?? {}).filter(([, x]) => isToday(x, c))),
   };
   const asides: LoopState["asides"] = {};
   for (const l of a.lessons) if (l.aside) (asides[l.nodeId] ??= []).push(l);

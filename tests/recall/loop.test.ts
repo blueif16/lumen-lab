@@ -219,3 +219,17 @@ describe("what the next lesson hears", () => {
     expect(slideEnd(me.do("next").s)).toEqual({ open: 1, alone: 0 });
   });
 });
+  it("says that they got it on their own only when he had shown them nothing else in between, as the server counts it", () => {
+    const start = () => student(nodes, asks).do({ type: "recall", stream: null }, "next");
+    expect(start().at).toBe("n1 s2");
+    const right: LoopAction = { type: "choose", option: 0 };
+    expect(slideEnd(start().do(right, "next").s)).toEqual({ open: 0, alone: 1 });
+    // On past it without an answer, and back.
+    expect(slideEnd(start().do("next", "back", right, "next").s)).toEqual({ open: 1, alone: 0 });
+    expect(slideEnd(start().do("back", "next", right, "next").s)).toEqual({ open: 1, alone: 0 });
+    // The page was loaded again in between.
+    const me = start().do("next");
+    me.do(opened({ lessons: asks, places: Object.values(me.s.places), memory: memoryOf(me.s) }), "back", right);
+    expect(me.at).toBe("n1 s2");
+    expect(slideEnd(me.do("next").s)).toEqual({ open: 1, alone: 0 });
+  });

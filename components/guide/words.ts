@@ -62,8 +62,8 @@ export const words = {
   slideEnd: ({ open, alone }: { open: number; alone: number }) => (open
     ? open === 1 ? "You didn't get one of the questions here on your own yet, so I'll ask you that one again on another day."
       : `You didn't get ${open} of the questions here on your own yet, so I'll ask you those again on another day.`
-    : alone === 1 ? "You got the question here right on your own. I'll ask you again in a few days, to see if it stays."
-      : "You got the questions here right on your own. I'll ask you again in a few days, to see if they stay."),
+    : alone === 1 ? "You got the question here right on your own. I'll ask you again on another day, to see if it stays."
+      : "You got the questions here right on your own. I'll ask you again on another day, to see if they stay."),
   /** At the end of a course. */
   courseEnd: {
     finished: (n: number, of: number) => `You finished ${n} of ${of} slides.`,

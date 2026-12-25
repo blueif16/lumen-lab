@@ -4,6 +4,7 @@
 import { and, asc, desc, eq } from "drizzle-orm";
 import { first, lessons, nodes, slides, trail, type Tx } from "../db";
 import type { TrailEvent } from "../types";
+import { hadHelp } from "./helped";
 import { questionWith } from "./quiz";
 import { LATER_MS } from "./schedule";
 import { holdSession, markOffered, recordAnswer, slideOf } from "./store";
@@ -48,12 +49,7 @@ async function fromStep(sessionId: string, event: Pick, tx: Tx) {
     start = e.at;
   }
   const rowId = rowIdIn(stepId);
-  // Anything else he showed them on this slide between asking and their first answer: they asked him, or went back to look.
-  // Another of the questions that came back tells them nothing about this one.
-  const tells = (e: TrailEvent) => e.type === "step" && !isHere(e) && !(rowId && rowIdIn(e.stepId));
-  const until = moves.filter((e) => e.at <= start);
-  const asked = until.findIndex((e) => e.type === "step" && isHere(e) && start - e.at < LATER_MS);
-  const helped = asked >= 0 && until.slice(asked + 1).some(tells);
+  const helped = hadHelp(moves.flatMap((e) => (e.type === "step" && e.at <= start ? [e] : [])), { lessonId, stepId }, start);
   const act = event.type === "chose" && step.act?.type === "choose" ? step.act : null;
   await recordAnswer({ ...(await whose(sessionId, tx)), slideId: await slideOf(nodeId, tx) }, {
     question: step, picked: act && event.type === "chose" ? act.options[event.option]?.label ?? null : null, right, nth: Math.max(1, nth), at, helped,
