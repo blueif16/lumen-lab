@@ -153,6 +153,15 @@ try {
   ok(`one press asks again what they asked, and he answers it (${asked.length} of ${QUESTIONS.length})`);
   await heard(page, "Now I can explain it");
   ok("and the slide's lesson begins by itself");
+  if (asked.length < QUESTIONS.length) {
+    await again.waitFor({ timeout: 30_000 });
+    await page.screenshot({ path: `${out}/6-second.png` });
+    await again.click();
+    for (let i = 0; asked.length < QUESTIONS.length; i++) { assert.ok(i < 100, "the second question isn't asked"); await page.waitForTimeout(100); }
+  }
+  assert.deepEqual([...asked].sort(), [...QUESTIONS].sort());
+  for (let i = 0; (await kept()).length; i++) { assert.ok(i < 100, `still kept: ${await kept()}`); await page.waitForTimeout(100); }
+  ok("the other question is offered after it, one press each, and nothing answered is kept any longer");
   assert.deepEqual(broken, []);
 } finally {
   await browser.close();
