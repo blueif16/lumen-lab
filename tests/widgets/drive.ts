@@ -129,7 +129,7 @@ async function main() {
 
   // The quiz: a wrong answer says why and allows another try, the right one offers the next question.
   const quiz = await frameOf(page, "quiz");
-  const options = quiz.locator(".options .pick");
+  const options = quiz.locator(".picks .pick");
   const texts = await options.allTextContents();
   const wrongAt = texts.findIndex((t) => !/steeply/.test(t));
   const task = await quiz.locator(".floor .lines > .note").textContent();

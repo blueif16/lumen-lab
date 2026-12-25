@@ -6,7 +6,7 @@
       {
         "question": "Was verlängert den Bremsweg eines voll beladenen Lastkraftwagens auf der Bundesstraße?",
         "options": [
-          { "text": "Straßenverschmutzung durch Baustellenfahrzeuge und nasses Herbstlaub auf der Fahrbahn", "right": true, "why": "Ja. Schmutz und Laub liegen zwischen Reifen und Fahrbahn, und die Reibung wird kleiner." },
+          { "text": "Straßenverschmutzung durch Baustellenfahrzeuge und nasses Herbstlaub auf der Fahrbahn", "right": true, "why": "Schmutz und Laub liegen zwischen Reifen und Fahrbahn, und die Reibung wird kleiner." },
           { "text": "Eine Geschwindigkeitsbegrenzung auf sechzig Kilometer pro Stunde", "why": "Wer langsamer fährt, braucht zum Anhalten weniger Weg, also wird er dadurch kürzer." },
           { "text": "Ein Antiblockiersystem mit elektronischer Bremskraftverteilung", "why": "Damit bleiben die Räder am Rollen und der Wagen lenkbar. Auf nasser Straße wird der Weg eher kürzer." }
         ]

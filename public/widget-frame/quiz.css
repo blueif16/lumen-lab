@@ -6,11 +6,11 @@ main.quiz { display: grid; grid-template-rows: minmax(0, 1fr) auto; height: 100%
 .quiz [hidden] { display: none !important; }
 .quiz .page { width: 100%; max-width: 54em; margin: 0 auto; }
 .top { min-height: 0; overflow: hidden auto; padding: 1.05em 1.25em 0.9em; }
-.top > .page { display: grid; grid-template-rows: auto auto minmax(0, 1fr); min-height: 100%; }
+.top > .page { display: grid; grid-template: auto auto minmax(0, 1fr) / minmax(0, 1fr); min-height: 100%; }
 .quiz .far { margin-bottom: 0.85em; }
 .quiz .far > i { width: 1.6em; height: 0.3em; }
 .question { max-width: 44em; font-size: 1.28em; font-weight: 600; line-height: 1.28; letter-spacing: -0.005em; text-wrap: pretty; }
-.zone { display: grid; align-content: safe center; min-height: 0; padding-top: 1em; }
+.zone { display: grid; grid-template-columns: minmax(0, 1fr); align-content: safe center; min-height: 0; padding-top: 1em; }
 .zone.fill { align-content: stretch; }
 
 /* ---------- the floor ---------- */
@@ -23,6 +23,9 @@ main.quiz { display: grid; grid-template-rows: minmax(0, 1fr) auto; height: 100%
 .lines { display: grid; align-items: end; margin-bottom: 0.7em; }
 .lines > *, .spare > * { grid-area: 1 / 1; }
 .spare { display: grid; visibility: hidden; }
+/* Too little room for everything (fit): the floor is only as high as what it says, and a word too long for its card breaks. */
+.short .spare { display: none; }
+.tight { overflow-wrap: anywhere; }
 .note { max-width: 62em; line-height: 1.42; text-wrap: pretty; }
 .floor[data-tone="idle"] .note { color: var(--muted); }
 .ways { display: flex; align-items: center; justify-content: space-between; gap: 0.6em; }
@@ -209,12 +212,12 @@ main.quiz { display: grid; grid-template-rows: minmax(0, 1fr) auto; height: 100%
 .row:first-child { border-top: 0; }
 .row:hover { background: #f3f7fc; }
 .row:focus-visible { outline-offset: -3px; }
-.row .words { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.15em 0.9em; min-width: 0; }
+.row .words { min-width: 0; }
 .row.on { background: var(--you-soft); box-shadow: inset 0.3em 0 0 var(--you); }
 .row.fine { background: var(--miss-soft); }
 .row.fine, .row.out { cursor: default; }
 /* Struck through with a background, because a text's own line doesn't run through a formula. */
-.said-line { background: linear-gradient(var(--strike, transparent) 0 0) 0 54% / 0 0.13em no-repeat; }
+.said-line { margin-right: 0.8em; background: linear-gradient(var(--strike, transparent) 0 0) 0 54% / 0 0.13em no-repeat; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
 .row.out .said-line { --strike: var(--muted); color: var(--muted); background-size: 100% 0.08em; }
 .row.found { background: var(--good-soft); box-shadow: inset 0.3em 0 0 var(--good); }
 .row.found .said-line:has(+ .fix) { --strike: var(--miss); background-size: 100% 0.13em; transition: background-size var(--travel) var(--ease); }

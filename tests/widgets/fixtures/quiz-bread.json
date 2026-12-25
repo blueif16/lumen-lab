@@ -7,7 +7,7 @@
         "question": "What makes the holes in a loaf of bread?",
         "hint": "Think of what happens while the dough stands in a warm place and nobody touches it.",
         "options": [
-          { "text": "Gas from the yeast", "right": true, "why": "Yes. Yeast eats sugar and gives off gas, which blows up bubbles in the dough." },
+          { "text": "Gas from the yeast", "right": true, "why": "Yeast eats sugar and gives off gas, which blows up bubbles in the dough." },
           { "text": "Air beaten in while kneading", "why": "Kneading traps a little air, but the bubbles grow because the yeast keeps adding gas." },
           { "text": "Water turning to steam", "why": "Steam helps in the first minutes in the oven, but the holes are there before it goes in." },
           { "text": "Salt dissolving in the dough", "why": "Salt gives taste and slows the yeast down. It makes no gas." }

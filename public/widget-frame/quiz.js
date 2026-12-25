@@ -1524,6 +1524,7 @@
     // in a big box its type grows a little more, as far as it all still fits, so the question fills the room it was given;
     // in a box too small for legible type it stops shrinking, and the question scrolls while the floor stays.
     const SMALLEST = 0.8;
+    const LEGIBLE = 12; // px: a word that would need smaller type to stay whole breaks instead
     const BIGGEST = 1.22;
     let fitting = false;
     const grow = (k) => main.style.setProperty("--k", String(k));
@@ -1533,12 +1534,12 @@
       fitting = true;
       main.classList.add("fitting"); // everything that comes later counts as there
       grow(1);
-      main.style.height = "99999px";
-      host.fit();
-      const best = host.rem();
-      main.style.height = "";
-      host.fit();
-      const got = host.rem();
+      main.classList.remove("short", "tight");
+      const sizeAt = (height) => { main.style.height = height; host.fit(); return host.rem(); };
+      let best = sizeAt("99999px");
+      if (best < LEGIBLE) { main.classList.add("tight"); best = sizeAt("99999px"); }
+      let got = sizeAt("");
+      if (got < best * SMALLEST) { main.classList.add("short"); got = sizeAt(""); }
       if (got < best * SMALLEST) grow((best * SMALLEST) / got);
       else {
         for (let k = Math.min(BIGGEST, window.innerWidth / (40 * got), window.innerHeight / (25 * got)); k > 1.02; k -= 0.04) {
@@ -1553,6 +1554,13 @@
       if (sized) point();
     }
     host.onSize(fit);
+
+    /** Where not everything fits, what was just judged comes into sight above the line that says why. */
+    function look() {
+      if (!main.classList.contains("short")) return;
+      const at = zone.querySelector(phase === "answered" ? ".pick.got, .row.found, .ruler, .paper, .typed, .bank" : ".missed, .fine");
+      at?.scrollIntoView({ block: "center", behavior: "smooth" });
+    }
 
     /* ---------- asking ---------- */
 
@@ -1602,6 +1610,7 @@
       } else {
         say("miss", result.note);
         refresh();
+        look();
         view.focus();
       }
     }
@@ -1613,6 +1622,7 @@
       say(tone, text);
       refresh();
       focusOn(next);
+      look();
       // Every question has its answer: he hears of it now, while the last reason is still there to talk about.
       if (list.every((r) => r.done)) host.mark("done");
     }
