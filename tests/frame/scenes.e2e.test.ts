@@ -117,19 +117,73 @@ describe("scenes in the browser", () => {
     expect(kept!.html).toContain("4/8");
     expect(kept!.html).not.toContain('"draw"');
   });
-  it("jump for someone who has animations off", async () => {
+  it("move for everyone, also where the computer asks for less movement", async () => {
     const calm = await browser.newPage({ viewport: { width: 1280, height: 720 }, reducedMotion: "reduce" });
     await calm.goto(harness.url);
     await calm.waitForFunction(() => "harness" in window);
     await show(slide("throw"), {}, calm);
     await frame(calm).waitForSelector(".scene-steps.live > li:nth-child(3)");
-    const drawn = await frame(calm).evaluate(() => {
+    const pictures = await frame(calm).evaluate(async () => {
+      const seen = new Set<string>();
       (document.querySelectorAll(".scene-steps > li")[2] as HTMLElement).click();
-      return document.querySelector(".scene-view > svg")!.innerHTML;
+      for (let i = 0; i < 10; i++) { await new Promise((r) => setTimeout(r, 60)); seen.add(document.querySelector(".scene-view > svg")!.innerHTML); }
+      return seen.size;
     });
-    await calm.waitForTimeout(300);
-    expect((await now(calm)).drawn).toBe(drawn);
+    expect(pictures).toBeGreaterThan(3);
     await calm.close();
+  });
+  it("leave the keys to the lesson after a click, and take a double click as one", async () => {
+    await show(slide("pulley"));
+    await frame().waitForSelector(".scene-steps.live");
+    // The lesson hears a key itself while it has the keys, and from the slide after a click into it.
+    await page.evaluate(() => {
+      const w = window as unknown as { keys: string[] };
+      w.keys = [];
+      window.addEventListener("message", (e) => { if (e.data?.type === "key" && !e.data.up) w.keys.push(e.data.key); });
+      window.addEventListener("keydown", (e) => w.keys.push(e.key));
+    });
+    await click(2);
+    await settled(2);
+    expect(await frame().evaluate(() => document.activeElement === document.body)).toBe(true);
+    // Space and the arrows go on in the lesson, and don't take the step back.
+    for (const key of [" ", "ArrowRight"]) await page.keyboard.press(key);
+    await settled(2);
+    expect(await page.evaluate(() => (window as unknown as { keys: string[] }).keys)).toEqual([" ", "ArrowRight"]);
+    const [x, y] = await frame().evaluate(() => { const r = document.querySelectorAll(".scene-steps > li")[2].getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; });
+    await page.mouse.dblclick((x * 1280) / 1920, (y * 1280) / 1920);
+    await settled(3);
+  });
+  it("go on from where they are for someone who is quick, and are never without a drawing", async () => {
+    await show(slide("light-water"));
+    await frame().waitForSelector(".scene-steps.live");
+    const seen = await frame().evaluate(async () => {
+      const at = () => [...document.querySelectorAll(".scene-over .scene-label")].map((l) => l.textContent!).filter((t) => t.endsWith("°")).map(parseFloat);
+      const step = (i: number) => (document.querySelectorAll(".scene-steps > li")[i - 1] as HTMLElement).click();
+      const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+      step(1); await wait(1500);
+      step(3); await wait(350);
+      const before = Math.max(...at());
+      step(1); await wait(50);
+      return { before, after: Math.max(...at()) };
+    });
+    // On the way from 0 to 75 degrees it turns round where it is, and doesn't jump to 75 first.
+    expect(seen.before).toBeLessThan(74);
+    expect(seen.after).toBeLessThanOrEqual(seen.before + 3);
+    await settled(1);
+
+    // From 2 molecules to 4 the reaction isn't balanced on the way, and the drawing stays until it is.
+    const text = JSON.stringify({ draw: "reaction", title: "Water from hydrogen and oxygen", from: [{ id: "h", n: 2, of: "H2" }, { id: "o", n: 1, of: "O2" }], to: [{ id: "w", n: 2, of: "H2O" }], steps: [{ name: "Two", line: "Two of them." }, { name: "Four", line: "Four of them.", set: { h: { n: 4 }, o: { n: 2 }, w: { n: 4 } } }, { name: "Two again", line: "And back.", set: { h: { n: 2 }, o: { n: 1 }, w: { n: 2 } } }] });
+    const report = await show(slide("burning").replace(/(<script[^>]*class="scene"[^>]*>)[\s\S]*?(<\/script>)/, (_, open, close) => `${open}${text}${close}`));
+    expect(report.issues).toEqual([]);
+    await frame().waitForSelector(".scene-steps.live");
+    const fewest = await frame().evaluate(async () => {
+      (document.querySelectorAll(".scene-steps > li")[1] as HTMLElement).click();
+      let least = Infinity;
+      for (let i = 0; i < 40; i++) { least = Math.min(least, document.querySelectorAll(".scene-view > svg .atom-H").length); await new Promise((r) => setTimeout(r, 25)); }
+      return least;
+    });
+    expect(fewest).toBeGreaterThanOrEqual(8);
+    await settled(2);
   });
   it("say so when they can't be drawn, as any slide does", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});

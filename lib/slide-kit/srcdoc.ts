@@ -77,7 +77,7 @@ export function buildSrcdoc(slide: { html: string; title: string; tokens: StyleT
       : "",
     // Also before the runtime, which stops the page's messages for everyone behind it. A kept slide shows a scene as a still.
     generated && hasScene(slide.html)
-      ? `<link rel="stylesheet" href="${kit}/scene.css"><script src="${kit}/scene.js"${config.interactive ? " data-live" : ""}${moving ? " data-moving" : ""}></script><script src="${kit}/scene-science.js"></script><script src="${kit}/scene-maths.js"></script>`
+      ? `<link rel="stylesheet" href="${kit}/scene.css"><script src="${kit}/scene.js"${config.interactive ? " data-live" : ""}></script><script src="${kit}/scene-science.js"></script><script src="${kit}/scene-maths.js"></script>`
       : "",
     // After the stylesheet: a script waits for the styles before it, and so does the slide behind it. Otherwise the runtime
     // can measure and colour a slide that has no styles yet.
