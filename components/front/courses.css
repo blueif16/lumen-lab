@@ -143,6 +143,8 @@
 .front .c-card-foot { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 1.2rem 0.4rem 0.3rem; }
 .front .c-card-title { --size: clamp(1.35rem, 2vw, 1.75rem); display: block; line-height: 1.1; letter-spacing: -0.02em; font-weight: 600; }
 .front .c-card-note { display: block; margin-top: 5px; font-size: 1.02rem; }
+/* Why it didn't open, under the name. */
+.front .c-card > .c-card-note { padding-inline: 0.4rem; }
 /* The place of their own courses, before there are any. */
 .front .c-slot {
   display: grid; place-items: center; min-height: 13rem; padding: 2rem; border: 2.5px dashed color-mix(in srgb, var(--color-navy) 24%, transparent); border-radius: clamp(28px, 3vw, 42px);
@@ -160,7 +162,7 @@
 }
 @media (width >= 64rem) { .front .c-head { grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); min-height: min(30rem, 56svh); } }
 .front .c-head .c-title { --size: clamp(2.3rem, 4.2vw, 3.8rem); --least: 1.6rem; max-width: none; line-height: 1.04; }
-/* The type of a heading gets smaller until its longest word (--longest, in letters: components/course/ui.tsx, fitted) fits on a line
+/* The type of a heading gets smaller until its longest word (--longest, in halves of the type's size: components/course/ui.tsx, fitted) fits on a line
    of .c-holds, down to --least, and all its --letters on about five. --beside: the room something else takes on that line. A word that is
    still too long is divided, at a syllable where the browser knows the language. */
 .front .c-holds { container-type: inline-size; }
@@ -169,7 +171,7 @@
 /* Until the plan says which language it is, nobody can divide it, so it gets as small as it has to. */
 .front .c-fit:not([lang]) { --least: 1rem; }
 /* On a card there's little room, and the line under the name is never the bigger one. */
-.front .c-card-title.c-fit:is([lang], :not([lang])) { --least: 1.15rem; }
+.front .c-card-title.c-fit:is([lang], :not([lang])) { --least: 1.05rem; }
 /* The course's other words keep their size. Only the long ones are divided. */
 .front .c-below [lang]:not(.c-fit) { hyphens: auto; hyphenate-limit-chars: 18; }
 /* The name of a course they made, with its small menu, or the field in the name's place while they write another one. */

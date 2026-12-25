@@ -17,14 +17,17 @@ export function BoardButton({ look = "main", className = "", ...props }: Compone
 const LONG = 18;
 /** Letters as wide as two of the others. */
 const WIDE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/gu;
+/** How wide a word is, in halves of the type's size, a hair too much rather than too little: "Thermodynamics" takes more room than "Halbleiterphysik". Measured in the front page's type, bold and small as on a card. */
+const widthOf = (word: string) => [...word].reduce((sum, c) => sum + (/\p{M}/u.test(c) ? 0 : /[mwжшщю@%]/iu.test(c) ? 1.75 : /[fijlrtI\p{P}]/u.test(c) ? 0.7 : /\p{Lu}/u.test(c) ? 1.4 : 1.2), 0);
 /**
  * For a heading with the class c-fit (components/front/courses.css), whose type gets smaller until its longest word fits on a
  * line and the whole of it on a few lines. Chinese, Japanese and Thai have no spaces between words and break anywhere.
  */
 export function fitted(text: string): { style: CSSProperties; "data-long"?: true } {
-  const longest = Math.max(1, ...text.split(/[\s\p{Dash}/\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}]+/u).map((w) => [...w].length));
+  const all = text.split(/[\s\p{Dash}/\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}]+/u);
+  const longest = Math.max(1, ...all.map(widthOf)).toFixed(1);
   const letters = Math.max(1, [...text].length + (text.match(WIDE)?.length ?? 0));
-  return { style: { "--longest": longest, "--letters": letters } as CSSProperties, ...(longest >= LONG && { "data-long": true as const }) };
+  return { style: { "--longest": longest, "--letters": letters } as CSSProperties, ...(all.some((w) => [...w].length >= LONG) && { "data-long": true as const }) };
 }
 
 /** The server answered, and it was a no. `said`: its own words for why, when it gave any. */

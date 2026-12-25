@@ -126,12 +126,18 @@ describe("a slide's picture", () => {
 });
 
 describe("a heading that is long", () => {
-  it("is counted, so that the type gets smaller for it, and text without spaces is no long word", () => {
-    const longest = (t: string) => [(fitted(t).style as Record<string, number>)["--longest"], fitted(t)["data-long"] ?? false];
-    expect(longest("Die Donaudampfschifffahrtsgesellschaft und ihre Geschichte")).toEqual([34, true]);
-    expect(longest("How rain forms")).toEqual([5, false]);
-    expect(longest("为什么海水每天涨落两次而不是一次呢请你想一想")).toEqual([1, false]);
+  const longest = (t: string) => Number((fitted(t).style as Record<string, unknown>)["--longest"]);
+  it("goes by its longest word, and text without spaces is no long word", () => {
+    expect(longest("Die Donaudampfschifffahrtsgesellschaft und ihre Geschichte")).toBe(longest("Donaudampfschifffahrtsgesellschaft"));
+    expect(longest("为什么海水每天涨落两次而不是一次呢请你想一想")).toBe(1);
+    expect(["Die Donaudampfschifffahrtsgesellschaft und ihre Geschichte", "How rain forms", "为什么海水每天涨落两次而不是一次呢请你想一想"].map((t) => fitted(t)["data-long"] ?? false)).toEqual([true, false, false]);
   });
+  // Measured in a browser, at 18 px in the bold type of a card, in halves of the type's size.
+  it.each([["Thermodynamics", 16.4], ["Macroeconomics", 16.6], ["Electromagnetism", 17], ["Rechtswissenschaft", 18.9], ["Volkswirtschaftslehre", 20.2], ["Unternehmensbewertung", 23.9], ["Commonwealth", 14.6], ["HOMOGENEOUS", 15.4]])(
+    "%s gets the room it really takes, so it isn't divided where it would fit a little smaller", (word, takes) => {
+      expect(longest(word)).toBeGreaterThanOrEqual(takes);
+      expect(longest(word)).toBeLessThan(takes * 1.1);
+    });
   it("is counted as a whole too, so that a long name leaves the button in the window, and a Chinese letter is as wide as two", () => {
     const letters = (t: string) => (fitted(t).style as Record<string, number>)["--letters"];
     expect([letters("How rain forms"), letters("茶叶之路"), letters("")]).toEqual([14, 8, 1]);
