@@ -24,8 +24,9 @@ import { storage } from "../storage";
 import type { LessonStep } from "../types";
 import { VOICE_IDS, voiceFor } from "../voices";
 import { eraseLateRun } from "./erase-flow";
-import type { OwnerId } from "./owner";
 import { newToken } from "./cookie";
+import { markedIn } from "./marked";
+import type { OwnerId } from "./owner";
 
 /** What is to go, by id. */
 export interface Gone {
@@ -120,9 +121,10 @@ const leftAlone = async (ids: string[]) => (ids.length
 
 async function filesOf(gone: Gone, kept: string[] = []): Promise<{ keys: string[]; folders: string[] }> {
   const ofSessions = gone.sessions.length > 0;
-  const [made, asked, taught, said, theirs, read] = await Promise.all([
+  const [made, asked, left, taught, said, theirs, read] = await Promise.all([
     ofSessions ? db.select({ id: images.id, file: images.file }).from(images).where(inArray(images.sessionId, gone.sessions)) : [],
     ofSessions ? db.select({ ask: events.ask }).from(events).where(inArray(events.sessionId, gone.sessions)) : [],
+    markedIn(gone.sessions),
     ofSessions ? db.select({ nodeId: lessons.nodeId, steps: lessons.steps }).from(lessons).where(inArray(lessons.sessionId, gone.sessions)) : [],
     gone.boards.length ? db.select({ text: boardSaid.text, nodeId: boards.nodeId }).from(boardSaid).innerJoin(boards, eq(boards.id, boardSaid.boardId)).where(inArray(boardSaid.boardId, gone.boards)) : [],
     ofSessions ? db.select({ id: nodes.id, html: nodes.html }).from(nodes).where(inArray(nodes.sessionId, gone.sessions)) : [],
@@ -133,7 +135,7 @@ async function filesOf(gone: Gone, kept: string[] = []): Promise<{ keys: string[
     ...taught.flatMap((l) => (l.steps as LessonStep[]).flatMap(linesOf).flatMap((t) => recordingsOf(t, langs.get(l.nodeId) ?? null))),
     ...said.flatMap((s) => recordingsOf(s.text, langs.get(s.nodeId ?? "") ?? null)),
   ]);
-  const marked = asked.map((e) => (e.ask as { selection?: { picture?: unknown } }).selection?.picture).filter((p): p is string => typeof p === "string" && PICTURE.test(p));
+  const marked = [...asked.map((e) => (e.ask as { selection?: { picture?: unknown } }).selection?.picture), ...left].filter((p): p is string => typeof p === "string" && PICTURE.test(p));
   return {
     keys: [
       ...made.filter((i) => i.file && !kept.includes(i.id)).map((i) => i.file!),

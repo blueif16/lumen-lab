@@ -2,6 +2,7 @@
 // own composition, the way around and the person in the top right (docs/design/explore.md). The learning session has its own.
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { WORDS } from "@/app/privacy/words";
 import { copy } from "@/lib/copy";
 import { Avatar } from "./Avatar";
 import { Wordmark } from "./Marks";
@@ -53,6 +54,7 @@ export function Shell({ at, children, className, corners = true, footer = true }
             <Link href="/explore" className="corner-link">{copy.site.nav.explore}</Link>
             <Link href="/courses" className="corner-link">{copy.site.nav.library}</Link>
             <Link href="/about" className="corner-link">{copy.site.nav.about}</Link>
+            <Link href="/privacy" className="corner-link">{WORDS.link}</Link>
           </div>
         </div>
       </footer>}

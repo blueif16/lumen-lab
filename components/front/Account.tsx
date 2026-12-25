@@ -3,8 +3,10 @@
 // flow is our site kit's sign-in card (/home/ran/site-kit): the email first, then the password opens under it, Google below,
 // and one line to switch between the two. It's drawn in the front page's shapes, and uses the same routes and the same person
 // as the older pages' avatar (components/site/Avatar.tsx).
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { WORDS } from "@/app/privacy/words";
 import { Mascot } from "@/components/guide/Mascot";
 import * as api from "@/components/site/api";
 import { Face, googleStart, GoogleMark, useGoogleFailed, useMe } from "@/components/site/Avatar";
@@ -56,6 +58,7 @@ function SignedIn({ me, onChange }: { me: Me; onChange: (me: Me) => void }) {
       <h2 id="account-h" className="a-title">{me.name ?? words.guest}</h2>
       {me.email && <p className="a-line">{me.email}</p>}
       <button type="button" onClick={out} className="c-go c-go-big mt-6">{w.logOut}</button>
+      <Link href="/privacy" className="c-quiet">{WORDS.link}</Link>
     </>
   );
 }
@@ -101,6 +104,7 @@ function Form({ failed, onDone }: { failed: string | null; onDone: (me: Me) => v
         {mode === "in" ? w.noAccount : w.haveAccount}{" "}
         <button type="button" onClick={() => { setMode(mode === "in" ? "up" : "in"); setWhy(null); }} className="a-switch">{mode === "in" ? words.signUp : w.logIn}</button>
       </p>
+      <Link href="/privacy" className="c-quiet">{WORDS.link}</Link>
     </>
   );
 }

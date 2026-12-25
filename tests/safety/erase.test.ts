@@ -23,6 +23,7 @@ const { SLIDE_TEMPLATES_MD } = await import("../../lib/slide-kit/templates");
 const { COOKIE, newToken } = await import("../../lib/account/cookie");
 const { findPerson, personFor } = await import("../../lib/account/people");
 const erase = await import("../../lib/account/erase");
+const { noteMarked } = await import("../../lib/account/marked");
 const lib = await import("../../lib/sessions");
 const { createBoard } = await import("../../lib/board/store");
 const { savePrefs, getPrefs } = await import("../../lib/prefs");
@@ -75,6 +76,9 @@ async function busyLearner() {
     const node = s.nodes[0].id, say = `Here is what the heart of ${s.id} does. It pumps.`;
     const picture = `pic_${s.id.slice(2).toLowerCase()}`;
     await storage().put(`pictures/${picture}.webp`, "marked");
+    // One they marked and then asked nothing about.
+    await noteMarked(s.id, `${picture}alone`);
+    await storage().put(`pictures/${picture}alone.webp`, "marked");
     const res = await r.ask.POST(b.req("POST", { nodeId: node, selection: { kind: "region", bbox: [0, 0, 1, 1], text: "", picture }, preset: null, question: `Why does ${who} ask?`, source: "chat" }), of(s.id));
     await res.text();
     await db.insert(lessons).values({ id: newId("l"), version: 1, sessionId: s.id, nodeId: node, status: "ready", createdAt: Date.now(), steps: [{ id: "s1", say }] as never });

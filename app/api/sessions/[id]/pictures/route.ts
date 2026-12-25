@@ -1,5 +1,6 @@
 import { after } from "next/server";
 import { askerId } from "@/lib/account";
+import { noteMarked } from "@/lib/account/marked";
 import { notNow, pay, payerOf } from "@/lib/budget";
 import { keepingPicture, startPicture } from "@/lib/picture";
 import { getNode, HttpError, ownSession, respond } from "@/lib/sessions";
@@ -20,8 +21,9 @@ const handlePOST = (req: Request, { params }: { params: Promise<{ id: string }> 
   if (node.sessionId !== id) throw new HttpError(404, "This slide isn't part of this study session.");
   if (no) return notNow(no);
   const picture = startPicture({ html, source: node.kind === "trunk" ? "upload" : "generated", bbox, strokes });
+  const noted = noteMarked(id, picture); // beside the picture: nobody waits for it
   try {
-    after(() => keepingPicture(picture));
+    after(() => Promise.all([keepingPicture(picture), noted]));
   } catch {
     // Called outside a request (a test calling the handler): the work goes on by itself.
   }
