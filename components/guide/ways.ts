@@ -15,10 +15,10 @@ export function otherWays(now: Format | null, off: Format[], canShow: boolean): 
 export const formatOfSlide = (template: TemplateName | null): Format | null => (template ? formatOf(template) ?? null : null);
 
 export interface Result { format: Format | null; /** The node or the answer that didn't suit. */ id: string | null }
-/** What this question came to, when it's one thing. Several slides each have their own way out. */
-export function resultOf(x: Exchange, templateOf: (nodeId: string) => TemplateName | null): Result | null {
+/** What this question came to, when it's one thing. Several slides each have their own way out. `onBoard`: he answers it on a board. */
+export function resultOf(x: Exchange, templateOf: (nodeId: string) => TemplateName | null, onBoard = false): Result | null {
   const slides = x.cards.filter((c) => c.status === "ready" && c.nodeId);
-  if (x.answer?.status === "ready" && !slides.length) return { format: "answer", id: x.answer.id };
+  if (x.answer?.status === "ready" && !slides.length) return { format: onBoard ? "board" : "answer", id: x.answer.id };
   if (slides.length === 1 && !x.answer) return { format: formatOfSlide(templateOf(slides[0].nodeId!)), id: slides[0].nodeId };
   return x.shown && !slides.length && !x.answer ? { format: "show", id: null } : null;
 }

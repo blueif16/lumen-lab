@@ -6,6 +6,7 @@ import { resultOf } from "@/components/guide/ways";
 import { smallButton, words } from "@/components/guide/words";
 import { copy } from "@/lib/copy";
 import { outcome, useStore, type Exchange, type Outcome, type SessionStore } from "@/lib/client/session-store";
+import { boardStep } from "@/lib/lesson/loop";
 import type { Answer } from "@/lib/types";
 import { Beside } from "./Beside";
 import { followEnd } from "./follow";
@@ -45,6 +46,7 @@ export function ExchangeFooter({ store, x, onOpen }: { store: SessionStore; x: E
   const { run, answer } = x;
   const promoteFailed = useStore(store, (s) => !!answer && s.promoteFailed.includes(answer.id));
   const nodes = useStore(store, (s) => s.nodes);
+  const board = useStore(store, (s) => answer && boardStep(s.loop, x.nodeId, answer.eventId));
 
   if (isWorking(x)) return <StatusLine x={x} />;
   // Also a question from an earlier visit with nothing to show for it.
@@ -59,7 +61,7 @@ export function ExchangeFooter({ store, x, onOpen }: { store: SessionStore; x: E
       </div>
     );
   }
-  const result = resultOf(x, (id) => nodes.find((n) => n.id === id)?.template ?? null);
+  const result = resultOf(x, (id) => nodes.find((n) => n.id === id)?.template ?? null, !!board);
   const another = result && <AnotherWay store={store} x={x} result={result} />;
   if (answer?.status === "ready") {
     const slide = x.promoted;
@@ -75,6 +77,7 @@ export function ExchangeFooter({ store, x, onOpen }: { store: SessionStore; x: E
       <div className="flex flex-wrap items-center gap-x-1 gap-y-1">
         {slide?.nodeId && slide.label
           ? <Button look="slide" onClick={() => onOpen(slide.nodeId!)} icon={<OutputIcon kind="slide" state={slide.status} className="ml-1.5 text-slide-ink" />}>{copy.marker.openSlide(slide.label)}</Button>
+          : board ? <Button look="show" onClick={() => store.teach({ type: "openBoard", nodeId: x.nodeId, stepId: board.id })}>{copy.answer.openBoard}</Button>
           : !x.cards.length && <button type="button" onClick={() => store.promote(answer.id)} className={smallButton}>{copy.answer.makeSlide}</button>}
         {promoteFailed && <p role="alert" className="text-sm text-failed-ink">{copy.deck.failed}</p>}
         {another}
