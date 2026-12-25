@@ -9,7 +9,7 @@ import { COLUMN_PX, ROW_PX, type AnyThing, type BoardLayout, type BoardThing, ty
 import { IMAGE_GUIDE_MD } from "../images/guide";
 import { offersOf, valueText, WIDGET_KIT_MD } from "../widgets";
 import { SNAPSHOT_LIMITS } from "../widgets/live";
-import { oneLine, wishesNote } from "./build";
+import { learnerPart, oneLine, wishesNote } from "./build";
 
 let md: string | undefined;
 export const getBoardMd = () =>
@@ -32,6 +32,8 @@ export interface BoardAsk {
   things: BoardThing[];
   /** How this student wants it, from Prefs. */
   wishes: string | null;
+  /** How they're doing in this course, from their own answers (lib/recall/learner.ts). */
+  learner?: string;
   /** Step 2: what's happening inside the widgets right now, as the page sent it with this turn (BoardTurn.state). */
   state?: BoardTurn["state"] | null;
 }
@@ -114,7 +116,7 @@ export function boardUser(a: BoardAsk): string {
   const lang = input.text
     ? `the language of ${input.source === "open" ? "what the board is for" : "the student's words"}, also when the course is in another one`
     : `the language you have used on this board, or else that of ${slideLang}`;
-  return `ROLE: board\nBoard "${oneLine(a.title, 80)}"${from}. Turn ${a.turn}. Layout: ${layout}.\n\n${said}${cut}\n\nSelected on the board: ${selected}\n\nOn the board now:\n${things}${wishesNote(a.wishes)}\n\nSpeak and write in ${lang}.`;
+  return `ROLE: board\nBoard "${oneLine(a.title, 80)}"${from}. Turn ${a.turn}. Layout: ${layout}.\n\n${said}${cut}\n\nSelected on the board: ${selected}\n\nOn the board now:\n${things}${learnerPart(a.learner)}${wishesNote(a.wishes)}\n\nSpeak and write in ${lang}.`;
 }
 
 /* ---------- a job: one widget he asked for, written in a thread of its own ---------- */

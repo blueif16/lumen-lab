@@ -30,6 +30,7 @@ const { SLIDE_TEMPLATES_MD } = await import("../../lib/slide-kit/templates");
 const lib = await import("../../lib/sessions");
 const store = await import("../../lib/board/store");
 const { readLog } = await import("../../lib/board/log");
+const { recordBoardAnswer } = await import("../../lib/recall/store");
 const { BOARD_SCHEMA, readItem, startTurn, timing } = await import("../../lib/agents/board");
 
 let sessionId = "", boardId = "";
@@ -187,6 +188,25 @@ describe("the prompt", () => {
     expect(text).toContain('"items"');
     expect(text).not.toMatch(/maxLength|minLength|pattern|oneOf|propertyNames|maximum/);
     expect(text).toContain('"enum":["next","below","right","cell"]');
+  });
+
+  it("tells him how they did in this course so far, after what's on the board", async () => {
+    // A person of their own: what's recorded here is nobody else's.
+    const own = await lib.createSession("bio", "v_boardlearner00");
+    await lib.warmedUp(own.id);
+    boardId = (await store.createBoard({ sessionId: own.id, nodeId: own.nodes[0].id, title: "How water crosses" })).id;
+    fake.calls = [];
+    fake.script.board = () => reply(say("One."));
+    await run(turn("show me"));
+    expect(fake.of("board")[0].user).not.toContain("How this student is doing");
+    const options = [{ label: "To the salty side", right: true, reply: "Yes." }, { label: "To the sweet side", right: false, reply: "Look at the salt." }];
+    await recordBoardAnswer(boardId, "q1", { question: { text: "Which way does the water go?", options }, picked: "To the sweet side", right: false, nth: 1, at: Date.now() });
+    await run(turn("and now?"));
+    const [first, second] = fake.of("board");
+    expect(second.user).toMatch(/On the board now:\n[^]*\n\nHow this student is doing in this course[^]*To the sweet side[^]*\n\nSpeak and write in /);
+    // What everybody's prompt has in common stays the same.
+    expect(second.system.startsWith(first.system)).toBe(true);
+    expect(second.system).not.toContain("To the sweet side");
   });
 
   it("tells him in a short user message what they did, what's selected and what's on the board", async () => {

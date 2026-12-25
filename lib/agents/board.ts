@@ -17,6 +17,7 @@ import { callModel } from "../fireworks";
 import { fromDocument, putIn } from "../passages/part";
 import { getPrefs, ownerOfSession } from "../prefs";
 import { boardSystem, boardUser } from "../prompts/board";
+import { learnerNote } from "../recall/learner";
 import { awayFrom } from "../service";
 import { affinityKey, getSession, systemFor } from "../sessions";
 import { checkWidget, offersOf } from "../widgets";
@@ -251,15 +252,15 @@ function readTool(item: Extract<WrittenItem, { type: "set" | "call" }>, thing: B
   if (thing.item.type !== "widget") return `${item.type} ${id}: ${id} is ${thing.item.type === "sketch" ? "a drawing" : "text"}, not a widget`;
   if (thing.status === "failed") return `${item.type} ${id}: ${id} failed, so there is nothing to ${item.type === "set" ? "set" : "press"} in it`;
   const offers = offersOf(thing.item.widget);
-  const kind = thing.item.widget.kind;
+  const aKind = `${thing.item.widget.kind === "image" ? "an" : "a"} ${thing.item.widget.kind}`;
   if (item.type === "call") {
     if (!offers.actions.includes(item.action)) {
-      return `call ${id}: ${id} has no action "${item.action}"; ${offers.actions.length ? `it has ${offers.actions.join(", ")}` : `a ${kind} has none`}`;
+      return `call ${id}: ${id} has no action "${item.action}"; ${offers.actions.length ? `it has ${offers.actions.join(", ")}` : `${aKind} has none`}`;
     }
     return { item, changed: [] };
   }
   const names = Object.keys(offers.settable);
-  if (!names.length) return `set ${id}: a ${kind} has nothing to set`;
+  if (!names.length) return `set ${id}: ${aKind} has nothing to set`;
   const entries = Object.entries(item.values);
   if (!entries.length) return `set ${id}: values is empty`;
   const values: Record<string, StateValue> = {};
@@ -400,12 +401,14 @@ async function runTurn(boardId: string, turn: number, input: BoardTurn["input"],
   const node = board.nodeId ? await first(db.select({ label: nodes.label, title: nodes.title, html: nodes.html, slideId: nodes.slideId }).from(nodes).where(eq(nodes.id, board.nodeId)).limit(1)) : undefined;
   // What they ask, or else what the board is for. Begun here, so that it's there when the other reads are.
   const own = fromDocument(session.courseId, { question: input.text || board.title, slide: node, chars: DOCUMENT_CHARS });
+  // How they're doing in this course, begun here too. Without it he teaches all the same.
+  const learner = learnerNote(session.id).catch((e) => { console.error(`board ${boardId}: no record of the learner:`, e); return ""; });
   // Read before this turn's own line goes in: the next turn's prompt is this one with everything after it added.
   const system = boardSystem(await systemFor(session), await readLog(boardId));
   const user = putIn(boardUser({
     turn, title: board.title, slide: node?.label ?? null, lang: node ? langOf(node.html) : null, layout: board.layout, input,
     selection: await selectionOn(boardId), things: await thingsOn(boardId), wishes: (await getPrefs(await ownerOfSession(session.id))).wishes ?? null,
-    state: widgets ?? null,
+    learner: await learner, state: widgets ?? null,
   }), await own);
   await appendLog(boardId, inputLine(turn, input));
 
