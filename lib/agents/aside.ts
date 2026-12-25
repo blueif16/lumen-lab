@@ -3,8 +3,8 @@
 //
 // The first step goes out the moment it's written. The ones after it are compared with the course first (./answer-check.ts),
 // while the student reads what came before them, so what is wrong there never reaches anyone. What was wrong in the first
-// step he puts right in the next one. When he says that he's looking something up, that is what happens (./look-up.ts), and
-// the answer goes on with what was found.
+// step he puts right in the next one, and so does a comparison that came too late for its steps. When he says that he's
+// looking something up, that is what happens (./look-up.ts), and the answer goes on with what was found.
 import { eq, inArray } from "drizzle-orm";
 import { answers, db, nodes, type Tx } from "../db";
 import { newId } from "../ids";
@@ -58,6 +58,10 @@ interface Checking {
 const TOGETHER = 3;
 /** A step doesn't wait longer than this for its comparison. The one before it takes about 7 s to read. */
 const HOLD_MS = 3500;
+/** What a comparison finds after that is put right once everything is out. This is all the time its call has ("router", lib/fireworks.ts). */
+const CHECK_MS = 8000;
+/** questionGuard settles by itself within 6 s, and leaves out a question it has found wrong. This is for when it doesn't. */
+const QUESTION_MS = 7000;
 /** What was looked up is told in this many steps at most. */
 const FOUND_STEPS = 3;
 // COPY: he said he'd look something up, and then neither the search nor he himself came through.
@@ -148,6 +152,10 @@ export async function openAside(
   /** Steps leave in the order they were written, each when what is before it has left. */
   let leaving: Promise<void> = Promise.resolve();
   const wrong: Compared[] = [];
+  /** Numbers of the steps they have been given. */
+  const out = new Set<number>();
+  /** Comparisons that took longer than their steps could wait. */
+  const late: { those: Pick<Waiting, "n" | "step">[]; found: Promise<Compared[]>; till: number }[] = [];
   const slides = new Map<string, PromiseWithResolvers<string | null>>();
   let over = false;
   const slide = (nodeId: string) => {
@@ -170,7 +178,7 @@ export async function openAside(
       where: `Slide ${by.label}`, asked: askedIn(ask), which, found: list,
       steps: steps.map((s, i) => {
         const { act } = s;
-        return { say: s.say, added: s.added, said: i === 0, does: doesInWords(s, act?.type === "make" ? briefs.find((b) => b.id === act.nodeId) : null) };
+        return { say: s.say, added: s.added, said: out.has(i + 1), does: doesInWords(s, act?.type === "make" ? briefs.find((b) => b.id === act.nodeId) : null) };
       }),
     }, cost);
     // Nobody waits for the record. It says how often he's wrong, and what was put right (lib/agents/checks-store.ts).
@@ -187,41 +195,76 @@ export async function openAside(
     return verdicts;
   }
 
-  /** What he got wrong in the first step, put right at the same spot. The mark of that step is right from here on, too. */
+  /** He puts right what he got wrong in a step they have, at the same spot. */
+  async function takeBack(step: Written, c: Compared) {
+    wrong.push(c);
+    said = said.filter((x) => x !== step.say);
+    const at = step.anchors.find((a) => a.n === step.at);
+    await put({ say: c.fix!, move: at ? "point" : "none", at: at?.n ?? null, to: null, face: "attentive", pace: "press", check: null, anchors: at ? [at] : [] });
+  }
+
+  /** The first step is out, and its words stay. Its mark is the check's from here on, and a question about what they meant marks nothing. */
+  async function besideFirst(c: Compared) {
+    if (c.verdict === "unchecked") return;
+    const [{ added: was, act: does, ...own }, ...rest] = lesson.steps;
+    const act = c.open && does?.type === "choose" ? asOffer(does) : does;
+    if ((was ?? null) === c.beyond && act === does) return;
+    lesson = { ...lesson, steps: [{ ...own, ...(c.beyond && { added: c.beyond }), ...(act && { act }) }, ...rest] };
+    // Saved at once: what they pick is looked up there (lib/recall/trail.ts). The page has it with "lesson.ready".
+    await saved((tx) => saveLesson(sessionId, lesson, eventId, tx));
+  }
+  const firstIs = (step: Written, c: Compared) => (c.verdict === "wrong" ? takeBack(step, c) : besideFirst(c));
+
   async function afterFirst(step: Written, found: Promise<Compared[]>) {
+    const till = performance.now() + CHECK_MS;
     const [c] = (await inTime(found, HOLD_MS)) ?? [];
-    if (c?.verdict === "wrong") {
-      wrong.push(c);
-      said = [];
-      const at = step.anchors.find((a) => a.n === step.at);
-      await put({ say: c.fix!, move: at ? "point" : "none", at: at?.n ?? null, to: null, face: "attentive", pace: "press", check: null, anchors: at ? [at] : [] });
-    } else if (c && c.verdict !== "unchecked") {
-      const [{ added: was, ...own }, ...rest] = lesson.steps;
-      if ((was ?? null) !== c.beyond) lesson = { ...lesson, steps: [{ ...own, ...(c.beyond && { added: c.beyond }) }, ...rest] };
-    }
+    if (c) await firstIs(step, c);
+    else late.push({ those: [{ n: 1, step }], found, till });
     settle(step);
   }
 
   /** The steps that waited, as they may go out. */
-  async function afterwards(those: Waiting[], found: Promise<Compared[]>) {
-    const till = performance.now() + HOLD_MS;
+  async function afterwards(those: Waiting[], found: Promise<Compared[]>, till: number) {
     const all = await inTime(found, HOLD_MS);
-    for (const [i, { step, alongside, question, source }] of those.entries()) {
+    if (!all) late.push({ those, found, till });
+    for (const [i, { n, step, alongside, question, source }] of those.entries()) {
       const c = all?.[i];
       const { added: marked, ...plain } = step;
       const mark = source ?? (!c || c.verdict === "unchecked" ? marked : c.beyond);
-      let out: Written | null = { ...plain, ...(mark && { added: mark }) };
+      let now: Written | null = { ...plain, ...(mark && { added: mark }) };
       if (c?.verdict === "wrong") wrong.push(c);
-      if (question && c?.open && step.act?.type === "choose") out = { ...out, act: asOffer(step.act) };
+      if (question && c?.open && step.act?.type === "choose") now = { ...now, act: asOffer(step.act) };
       else if (question) {
-        const held = await inTime(question.then((q) => ({ q })), Math.max(0, till - performance.now()));
+        // Its own check may still be writing it again, and then this one is known to be wrong. So it's waited for to its end.
+        const held = await inTime(question.then((q) => ({ q })), QUESTION_MS);
         // Written again, it was answered blind once more. Otherwise a wrong premise takes the question with it.
-        if (held && !held.q) out = null;
-        else if (held?.q && held.q !== step) out = await playable(held.q, { isOn: () => true });
-        else if (c?.verdict === "wrong") out = null;
-      } else if (c?.verdict === "wrong") out = { ...plain, say: c.fix! };
-      if (out) await put(out, alongside);
+        if (held && !held.q) now = null;
+        else if (held?.q && held.q !== step) now = await playable(held.q, { isOn: () => true });
+        else if (c?.verdict === "wrong") now = null;
+      } else if (c?.verdict === "wrong") now = step.check ? null : { ...plain, say: c.fix! }; // a tap would still be judged by the old key
+      if (now) {
+        await put(now, alongside);
+        wrote[n - 1] = now;
+        out.add(n);
+      }
       settle(step);
+    }
+  }
+
+  /** What a comparison found when its steps were out already. */
+  async function putRightLate(by: Checking) {
+    for (const { those, found, till } of late.splice(0)) {
+      const all = await inTime(found, Math.max(0, till - performance.now()));
+      for (const [i, { n, step }] of those.entries()) {
+        const c = all?.[i];
+        if (!c || !out.has(n)) continue;
+        if (n === 1) await firstIs(step, c);
+        // It was put into words for a step they didn't have yet. Now he has to say that he got it wrong. Something else may have gone out in its place.
+        else if (c.verdict === "wrong" && wrote[n - 1].say === step.say) {
+          const [again] = (await inTime(compare(by, [n]), HOLD_MS)) ?? [];
+          if (again?.verdict === "wrong") await takeBack(step, again);
+        }
+      }
     }
   }
 
@@ -233,8 +276,8 @@ export async function openAside(
     const those = waiting;
     waiting = [];
     if (!those.length) return;
-    const found = compare(by, those.map((w) => w.n));
-    then(() => afterwards(those, found));
+    const found = compare(by, those.map((w) => w.n)), till = performance.now() + CHECK_MS;
+    then(() => afterwards(those, found, till));
   }
 
   /** Takes a step that has to be compared before it goes out. */
@@ -254,16 +297,20 @@ export async function openAside(
     if (!(await saved(async () => true))) return; // they've asked something else since
     const before = lesson.steps.length;
     const steps = inOrder();
+    let isNext = false;
     await writeSteps(by.call, {
       role: "live", label: by.label, max: FOUND_STEPS, rules: { targets: [], playing: false },
       user: lookedUpUser({ where: `Slide ${by.label}`, asked: askedIn(ask), query, said, list, wishes: by.wishes }),
     }, (step) => steps.add(async () => {
       const source = sourced(step.added, pages), added = source ?? unnumbered(step.added);
       hold(by, await playable({ ...step, added: added ?? undefined }, { isOn: () => true }), undefined, source);
+      if (!isNext) letGo(by); // they've nothing left to read, so the first one doesn't wait for the others
+      isNext = true;
     }));
     await steps.done();
     letGo(by);
     await leaving;
+    await putRightLate(by);
     if (lesson.steps.length === before) await put({ say: NOT_NOW, move: "none", at: null, to: null, face: "attentive", pace: "press", check: null, anchors: [] });
   }
 
@@ -276,12 +323,12 @@ export async function openAside(
       const by = await checking;
       // A slide that a button starts is announced in our own words (lib/buttons.ts).
       if (!by || (isFirst && step.act?.type === "make" && !ask.question)) {
-        wrote.push(step);
+        out.add(wrote.push(step));
         if (!isFirst) await put(step, alongside);
         return settle(step);
       }
       if (!isFirst) return hold(by, step, alongside);
-      wrote.push(step);
+      out.add(wrote.push(step));
       guard = questionGuard(by.call, { label: by.label, targets, playing: false });
       // It hears what was said before a question. A question in the first step is out already, so the comparison looks at it.
       if (!questionOf(step as NewStep, targets)) void guard(step as NewStep);
@@ -294,7 +341,9 @@ export async function openAside(
         const by = wrote.length ? await checking : null;
         if (by) letGo(by);
         await leaving;
-        if (by && looking && complete) await tellFound(by, looking);
+        if (by) await putRightLate(by);
+        // He has said that he's looking it up, so they hear what came of it, also when the reply broke off after that.
+        if (by && looking) await tellFound(by, looking);
       } finally {
         over = true;
         for (const s of slides.values()) s.resolve(null); // one that never got its step waits for nothing

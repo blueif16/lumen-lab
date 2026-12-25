@@ -18,10 +18,10 @@ const PAGES = 4, SENTENCES = 3, MAX_SENTENCE = 320;
 /** Someone is waiting. What takes longer than this counts as not found. */
 const LOOK_MS = 7000;
 
-/** Whole sentences out of a passage of a page. What the page's menu or a table left in it says nothing by itself. */
+/** Whole sentences out of a passage of a page, in any script that marks where one ends (STerm: also "।", "؟", "。"). What the page's menu or a table left in it says nothing by itself. */
 export function sentencesOf(passage: string): string[] {
-  return passage.split(/\n+|\s*\[?(?:\.{3}|…)\]?\s+/).flatMap((part) => oneLine(part.replace(/[#*_`>|]+/g, " "), 4000).match(/[^.!?。！？]+(?:[.!?](?!\s|$)[^.!?。！？]+)*(?:[.!?]+|[。！？]+|$)/g) ?? [])
-    .map((s) => s.trim()).filter((s) => /[.!?。！？]$/.test(s) && s.length <= MAX_SENTENCE && (s.split(/\s+/).length >= 5 || /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]{8}/u.test(s)));
+  return passage.split(/\n+|\s*\[?(?:\.{3}|…)\]?\s+/).flatMap((part) => oneLine(part.replace(/[#*_`>|]+/g, " "), 4000).match(/\P{STerm}+(?:[.!?](?!\s|$)\P{STerm}+)*(?:\p{STerm}+|$)/gu) ?? [])
+    .map((s) => s.trim()).filter((s) => /\p{STerm}$/u.test(s) && s.length <= MAX_SENTENCE && (s.split(/\s+/).length >= 5 || (s.match(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/gu)?.length ?? 0) >= 8));
 }
 
 const siteOf = (url: string) => new URL(url).hostname.replace(/^www\./, "");

@@ -20,6 +20,7 @@ const { SLIDE_TEMPLATES_MD } = await import("../../lib/slide-kit/templates");
 const lib = await import("../../lib/sessions");
 const { startAsk } = await import("../../lib/orchestrator");
 
+vi.setConfig({ testTimeout: 30_000 }); // some of these wait for real, and the machine may be busy
 let sessionId = "", nodeId = "";
 beforeAll(async () => { await seedCourse("bio", biology, SLIDE_TEMPLATES_MD); });
 beforeEach(async () => {
@@ -123,7 +124,43 @@ describe("an answer compared with the course", () => {
     const t0 = performance.now();
     expect(said((await run()).steps)).toEqual(["One.", "Two."]);
     expect(performance.now() - t0).toBeLessThan(12_000);
-  }, 20_000);
+  });
+
+  it("still puts a later step right when the check finds it only after everything is out", async () => {
+    fake.script.live = () => liveJson([say("Water moves."), say("The wall stays."), say("Roots do the opposite.")]);
+    fake.script.router = async (o) => {
+      const [first, late] = [o.user.includes("one entry for step 1"), /3\. \(said already\)/.test(o.user)];
+      if (!late && !first) await tick(5000);
+      return checkReply(o.user, [{ n: 3, holds: "no", fix: late ? "I said that wrong: roots do the same." : "Roots do the same." }]);
+    };
+    const { sent } = await run();
+    expect(said(sent)).toEqual(["Water moves.", "The wall stays.", "Roots do the opposite.", "I said that wrong: roots do the same."]);
+    expect(await transcript()).toBe("Water moves.\n\nThe wall stays.\n\nI said that wrong: roots do the same.");
+  });
+
+  it("still puts the first step right when its check is slow, and doesn't wait for it for good", async () => {
+    fake.script.live = () => liveJson([say(WRONG), say("The wall stays.")]);
+    fake.script.router = async (o) => { if (o.user.includes("one entry for step 1")) await tick(5000); return checkReply(o.user, [{ n: 1, holds: "no", fix: FIX }]); };
+    const { sent } = await run();
+    expect(said(sent)).toEqual([WRONG, "The wall stays.", FIX]);
+    expect(await transcript()).toBe(`The wall stays.\n\n${FIX}`);
+  });
+
+  it("shows what was already written when the reply breaks off", async () => {
+    const whole = liveJson([say("One."), say(WRONG), say("Never finished.")]);
+    fake.script.live = () => ({ text: whole.slice(0, whole.indexOf("Never")), status: "truncated" });
+    checks([{ n: 2, holds: "no", fix: "Water leaves." }]);
+    expect(said((await run()).sent)).toEqual(["One.", "Water leaves."]);
+  });
+
+  it("takes a check that makes no sense for no check", async () => {
+    for (const reply of ["", "{}", "not json", JSON.stringify({ steps: [], look: null }), JSON.stringify({ steps: [{ n: 9, record: "", holds: "no", beyond: null, fix: "Else.", open: true }], look: "" })]) {
+      fake.script.live = () => liveJson([say("One."), say("Two.")]);
+      fake.script.router = () => reply;
+      expect(said((await run()).steps)).toEqual(["One.", "Two."]);
+    }
+    expect(search).not.toHaveBeenCalled();
+  });
 
   it("saves nothing more once the question is taken back", async () => {
     fake.script.live = (o) => liveJson(o.user.includes("salt water") ? [say("One."), say("Two.")] : [say("Another.")]);
@@ -163,6 +200,28 @@ describe("a question in an answer", () => {
     fake.script.lesson_change = () => JSON.stringify({ steps: [choose("What does the cell do?", option("It shrinks"), option("It bursts", true))] });
     checks([], solve("It shrinks"));
     expect(said((await run()).steps)).toEqual(["Water follows the salt."]);
+  });
+
+  it("never comes with its wrong key because writing it again takes long", async () => {
+    fake.script.live = () => liveJson([say("Water follows the salt."), choose("What does the cell do?", option("It shrinks"), option("It swells", true))]);
+    fake.script.lesson_change = async () => { await tick(4000); return JSON.stringify({ steps: [choose("What does the cell do now?", option("It shrinks", true), option("It swells"))] }); };
+    checks([], solve("It shrinks"));
+    const { steps } = await run();
+    expect(said(steps)).toEqual(["Water follows the salt.", "What does the cell do now?"]);
+    expect(steps[1].act).toMatchObject({ options: expect.arrayContaining([expect.objectContaining({ label: "It shrinks", right: true })]) });
+  });
+
+  it("to be answered with a tap goes when what it says is wrong: its key would still be the old one", async () => {
+    const targets = [{ n: 1, kind: "text" as const, text: "Salt" }, { n: 2, kind: "text" as const, text: "Water" }];
+    fake.script.live = () => liveJson([say("Look at the two arrows."), say("Tap what goes into the cell.", { pace: "click", check: { at: "1 Salt", right: "Yes.", wrong: "No." } })]);
+    checks([{ n: 2, holds: "no", fix: "Tap what leaves the cell." }]);
+    expect(said((await run({ targets })).steps)).toEqual(["Look at the two arrows."]);
+  });
+
+  it("can't be answered wrongly when it asks what they meant, also when it's all he says", async () => {
+    fake.script.live = () => liveJson([choose("Did you mean the cell or the salt?", option("The cell", true), option("The salt"))]);
+    checks([{ n: 1, open: true }]);
+    expect((await run()).steps[0].act).toMatchObject({ type: "offer" });
   });
 
   it("can't be answered wrongly when it asks what they meant", async () => {
@@ -222,6 +281,25 @@ describe("looking something up", () => {
     // It's one answer: the page waits for the rest, and hears that it's over once.
     expect(seen.filter((e) => e.type === "lesson.ready")).toHaveLength(1);
     expect(await transcript()).toContain("Nollet");
+  });
+
+  it("does so also when the check is slow, or the reply broke off after he had said it", async () => {
+    search.mockResolvedValue([PAGE]);
+    asksHow();
+    const check = fake.script.router!, base = fake.script.live!;
+    fake.script.router = async (o, nth) => { if (o.user.includes("I'm looking up")) await tick(4500); return check(o, nth); };
+    fake.script.live = async (o, nth) => (nth ? base(o, nth) : { text: await base(o, nth) as string, status: "truncated" });
+    const { sent } = await run({ question: "How do we know that?" });
+    expect(search).toHaveBeenCalledOnce();
+    expect(said(sent)).toContain("A Frenchman called Nollet saw it in 1748, with a pig's bladder.");
+  });
+
+  it("reads pages in other scripts too", async () => {
+    const { sentencesOf } = await import("../../lib/agents/look-up");
+    expect(sentencesOf("पानी झिल्ली के पार नमक की ओर जाता है। यह 1748 में देखा गया था।")).toHaveLength(2);
+    expect(sentencesOf("ينتقل الماء عبر الغشاء نحو الملح دائما. هل تعرف من رأى ذلك أول مرة؟")).toHaveLength(2);
+    expect(sentencesOf("水会穿过细胞膜流向盐多的一边。这是1748年发现的事情。")).toHaveLength(2);
+    expect(sentencesOf("It costs 3.5 dollars in the shop today. Home | Menu | About")).toEqual(["It costs 3.5 dollars in the shop today."]);
   });
 
   it("tells them when nothing came back, and names no source", async () => {
