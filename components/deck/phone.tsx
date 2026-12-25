@@ -25,7 +25,7 @@ const MOVE_MS = 280;
 /** He may find a better place once the slide is close, and then the window goes with him. Not for ever. */
 const MOST_MOVES = 4;
 
-/** What he points at and has marked, in fractions of the slide, and he himself: his box and his tip in pixels of the slide as it is now. */
+/** What he points at and has marked, in fractions of the slide, and he himself: his box, with the button beside him, and his tip in pixels of the slide as it is now. */
 interface Pointed { part: Rect; on: FrameTarget | null; him: { body: Rect; tip: Point } | null }
 
 const watchPhone = (tell: () => void) => { const q = matchMedia(PHONE); q.addEventListener("change", tell); return () => q.removeEventListener("change", tell); };
@@ -110,7 +110,9 @@ function follow(lesson: HTMLElement, tell: (close: boolean) => void): Follow | n
       on = pointedAt(tips, (slide && listed.get(slide)) ?? [], size);
       if (on) parts.push({ x: on.bbox[0], y: on.bbox[1], w: on.bbox[2] - on.bbox[0], h: on.bbox[3] - on.bbox[1] });
       else if (!parts.length) parts.push({ x: x / size.w, y: y / size.h, w: w / size.w, h: w / size.h });
-      him = { body: { x, y, w, h: w }, tip: far(tips[0]) <= far(tips[1]) ? tips[0] : tips[1] };
+      const back = guide.querySelector<HTMLElement>("[data-resume]");
+      const body = around([{ x, y, w, h: w }, ...(back ? [{ x: x + back.offsetLeft, y: y + back.offsetTop, w: back.offsetWidth, h: back.offsetHeight }] : [])])!;
+      him = { body, tip: far(tips[0]) <= far(tips[1]) ? tips[0] : tips[1] };
     }
     const part = around(parts);
     return part && { part, on: several ? null : on, him };

@@ -72,6 +72,16 @@ export function savePlay(prefs: PlayPrefs, sessionId?: string) {
   } catch { /* private mode: they count for this visit */ }
 }
 
+/** That they have started him once in this browser, so they know how. */
+const STARTED_KEY = "learnease:play:started";
+export function hasStarted(): boolean {
+  // In private mode it can't be kept, and then nobody hears it again on every slide.
+  try { return localStorage.getItem(STARTED_KEY) !== null; } catch { return true; }
+}
+export function noteStarted() {
+  try { localStorage.setItem(STARTED_KEY, "1"); } catch { /* private mode */ }
+}
+
 /* ---------- the voice of a line ---------- */
 
 const MOST_KEPT = 150;

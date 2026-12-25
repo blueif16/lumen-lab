@@ -30,6 +30,10 @@ export interface GuideInput {
   room?: number;
   /** Panels the student opened over the stage (settings, the course map). He and his bubble keep out from under them. */
   panels?: Rect[];
+  /** The cards and the places of a game that is still to be played. He and his button keep off them, also when he only waits. */
+  game?: Rect[];
+  /** How much of the stage can be seen at once, when the slide is larger than the screen (deck/phone.tsx). He stays in one view with what he points at. */
+  view?: Size | null;
 }
 export interface GuidePlace {
   tip: Point;
@@ -106,9 +110,9 @@ function standAt(tip: Point, side: GuideSide, size: number, button: Size | null,
   const x = Math.min(body.x, beside.x);
   return { tip, side, body, beside, all: { x, y: body.y, w: Math.max(body.x + size, beside.x + beside.w) - x, h: Math.max(size, beside.y + beside.h - body.y) }, cost: 0 };
 }
-/** Near the edge of the stage it moves in, as far as it has to. */
-function moveIn(s: Spot, stage: Size, cost: number): Spot {
-  const dx = clamp(s.all.x, 2, stage.w - 2 - s.all.w) - s.all.x, dy = clamp(s.all.y, 2, stage.h - 2 - s.all.h) - s.all.y;
+/** Near the edge of what can be seen it moves in, as far as it has to. */
+function moveIn(s: Spot, seen: Rect, cost: number): Spot {
+  const dx = clamp(s.all.x, seen.x + 2, seen.x + seen.w - 2 - s.all.w) - s.all.x, dy = clamp(s.all.y, seen.y + 2, seen.y + seen.h - 2 - s.all.h) - s.all.y;
   return {
     ...s, tip: { x: s.tip.x + dx, y: s.tip.y + dy }, body: shift(s.body, dx, dy), beside: s.beside && shift(s.beside, dx, dy), all: shift(s.all, dx, dy),
     cost: cost + (Math.abs(dx) + Math.abs(dy)) * 8,
@@ -116,20 +120,41 @@ function moveIn(s: Spot, stage: Size, cost: number): Spot {
 }
 const NOTHING = { things: [], words: [] };
 
+/** Air at the edge of the view, and how much of it is left before something that is wider than it (deck/near.ts shows it so). */
+const VIEW_EDGE = 6;
+const BEFORE = 0.04;
+/**
+ * Where he can be seen together with all of these: anywhere on the stage, or when that is larger than the view, no farther from
+ * them than the view reaches. Of something wider than the view its start is shown.
+ */
+export function seenWith(things: Rect[], stage: Size, view: Size | null): Rect {
+  if (!view || !things.length) return { x: 0, y: 0, ...stage };
+  const reach = (from: number, to: number, seen: number, all: number): [number, number] => {
+    if (seen >= all) return [0, all];
+    if (to - from > seen - VIEW_EDGE * 2) { const start = clamp(from - seen * BEFORE, 0, all - seen); return [start, start + seen]; }
+    return [Math.max(0, to + VIEW_EDGE - seen), Math.min(all, from - VIEW_EDGE + seen)];
+  };
+  const [x0, x1] = reach(Math.min(...things.map((r) => r.x)), Math.max(...things.map((r) => r.x + r.w)), view.w, stage.w);
+  const [y0, y1] = reach(Math.min(...things.map((r) => r.y)), Math.max(...things.map((r) => r.y + r.h)), view.h, stage.h);
+  return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+}
+
 /**
  * Places for the tip on a thing's right, lower and left edge. Never the upper one, because the body hangs down from the tip.
- * Just outside it, so that the outline touches the thing and covers none of it.
+ * Just outside it, so that the outline touches the thing and covers none of it. `high`: also level with its top, where the room
+ * under it is needed.
  */
-function spotsOn(r: Rect, stage: Size, size: number, button: Size | null, inside = -3): Spot[] {
+function spotsOn(r: Rect, seen: Rect, size: number, button: Size | null, inside = -3, high = false): Spot[] {
   const [inX, inY] = [inside, inside];
   const low = r.y + r.h - inY;
   const middle = r.y + r.h * (r.h > size * 1.5 ? 0.5 : 0.6);
   const spots: [number, number, GuideSide, number][] = [
     [r.x + r.w - inX, middle, "right", 0], [r.x + r.w * 0.8, low, "right", 6], [r.x + r.w * 0.5, low, "right", 8],
     [r.x + r.w * 0.5, low, "left", 10], [r.x + r.w * 0.2, low, "left", 12], [r.x + inX, middle, "left", 10],
+    ...(high ? [r.y, r.y - size * 0.2].flatMap((y, i): [number, number, GuideSide, number][] => [[r.x + r.w - inX, y, "right", 14 + i], [r.x + inX, y, "left", 16 + i]]) : []),
   ];
   return spots.flatMap(([x, y, side, cost]) => (button ? [false, true] : [false]).map((under) =>
-    ({ ...moveIn(standAt({ x, y }, side, size, button, under), stage, cost + (under ? UNDER : 0)), on: r })));
+    ({ ...moveIn(standAt({ x, y }, side, size, button, under), seen, cost + (under ? UNDER : 0)), on: r })));
 }
 
 /**
@@ -138,10 +163,10 @@ function spotsOn(r: Rect, stage: Size, size: number, button: Size | null, inside
  * "The only thing that we really don't want to block is the current elements we are talking about").
  */
 const BLOCKS = 4;
-function blocks(r: Rect, talked: Rect[], allowed = 0): number {
+function blocks(r: Rect, talked: Rect[], allowed = 0, air = BLOCKS): number {
   let sum = 0;
   for (const a of talked) {
-    const area = overlap(r, { x: a.x - BLOCKS, y: a.y - BLOCKS, w: a.w + BLOCKS * 2, h: a.h + BLOCKS * 2 });
+    const area = overlap(r, { x: a.x - air, y: a.y - air, w: a.w + air * 2, h: a.h + air * 2 });
     if (area > allowed) sum += AVOID + area;
   }
   return sum;
@@ -180,16 +205,20 @@ function sumOf(print: string | undefined, slide: Rect, weight: (y: number) => nu
   };
 }
 
-/** With nothing to point at, it waits by the lower edge of the slide, as far right as there is room. */
-function spotsAtRest(stage: Size, size: number, button: Size | null): Spot[] {
+/** With nothing to point at, it waits by the lower edge of the slide, as far right as there is room. `isFull`: there's none, so anywhere will do. */
+function spotsAtRest(stage: Size, size: number, button: Size | null, isFull = false): Spot[] {
   const slide = fitCanvas(stage);
   const right = Math.min(stage.w - EDGE, slide.x + slide.w + size + EDGE) - size;
   const low = Math.min(stage.h - EDGE, slide.y + slide.h + size + EDGE) - size;
   const spots: Spot[] = [];
   const add = (x: number, y: number) => {
     const tip = { x: x + size * (1 - TIP), y: y + size * TIP };
-    spots.push(moveIn(standAt(tip, "left", size, button), stage, (right - x) * 0.15 + (low - y) * 0.25));
+    spots.push(moveIn(standAt(tip, "left", size, button), { x: 0, y: 0, ...stage }, (right - x) * 0.15 + (low - y) * 0.25));
   };
+  if (isFull) {
+    for (let y = low; y >= 0; y -= STEP / 2) for (let x = right; x >= 0; x -= STEP / 2) add(x, y);
+    return spots;
+  }
   for (let x = right; x >= slide.x + (button ? button.w + NEXT_TO : 0); x -= STEP) for (const y of [low, low - size * 0.6]) add(x, y);
   for (let y = low - STEP; y >= slide.y + slide.h * 0.15; y -= STEP) add(right, y);
   return spots;
@@ -203,7 +232,7 @@ function along(lo: number, hi: number, exact: number[]): number[] {
   return [...out, hi];
 }
 
-export function placeGuide({ stage, move, at, to, targets, print, bubble, beside = null, card = null, drawn = NOTHING, was = null, room = 0, panels = [] }: GuideInput): GuidePlace {
+export function placeGuide({ stage, move, at, to, targets, print, bubble, beside = null, card = null, drawn = NOTHING, was = null, room = 0, panels = [], game = [], view = null }: GuideInput): GuidePlace {
   const slide = fitCanvas(stage);
   const size = mascotSize(stage);
   const aims = card ? [] : [at, to].flatMap((t) => (t ? [onStage(t.bbox, slide)] : []));
@@ -240,12 +269,17 @@ export function placeGuide({ stage, move, at, to, targets, print, bubble, beside
 
   const talked = [...aims, ...drawn.things.filter((r) => r.w > 0)];
   const marked = drawn.things.filter((r) => r.w > 0);
-  const spots = (card ? spotsOn(card, stage, size, beside, -size * TIP - 2) : last ? spotsOn(last, stage, size, beside)
-    : marked.length ? marked.flatMap((r) => spotsOn(r, stage, size, beside)) : spotsAtRest(stage, size, beside)).map((s) => ({
+  const seen = seenWith(card ? [card] : talked, stage, view);
+  const free = game.filter((g) => !talked.some((r) => overlap(r, g) > 0));
+  const priced = (all: Spot[]) => all.map((s) => ({
     ...s,
     // The tip touches what it points at. Its outline may graze the edge around it, and no more.
-    cost: s.cost + covered(s.all) + hides(s.all, drawn.words) + moved(s.tip, was?.tip) + blocks(s.all, card ? [] : talked, (BLOCKS + 3) * size) + blocks(s.all, panels),
+    cost: s.cost + covered(s.all) + hides(s.all, drawn.words) + moved(s.tip, was?.tip) + blocks(s.all, card ? [] : talked, (BLOCKS + 3) * size) + blocks(s.all, panels) + blocks(s.all, free, 0, 1),
   })).sort((a, b) => a.cost - b.cost);
+  const isWaiting = !card && !talked.length;
+  let spots = priced(card ? spotsOn(card, seen, size, beside, -size * TIP - 2) : last ? spotsOn(last, seen, size, beside, undefined, !!game.length)
+    : marked.length ? marked.flatMap((r) => spotsOn(r, seen, size, beside)) : spotsAtRest(stage, size, beside));
+  if (isWaiting && game.length && spots[0].cost >= AVOID) spots = priced(spotsAtRest(stage, size, beside, true));
   const placed = ({ tip, side, body, beside: button }: Spot, found: Rect | null): GuidePlace => ({ tip, side, body, beside: button, bubble: found });
   if (!bubble.length) return placed(spots[0], null);
 
@@ -361,12 +395,29 @@ export function underlineOf(r: Rect, slide: Rect): Line {
     : { from: { x: r.x, y: r.y + r.h + off * 0.4 }, to: { x: r.x + r.w, y: r.y + r.h + off * 0.4 } };
 }
 
-/** With some air around it, but never off the stage. */
-export function around(r: Rect, slide: Rect, stage: Size): Rect {
+/** A line of words is measured with the air its font has over and under the letters: this much of its height. */
+const FONT_AIR = 0.16;
+/**
+ * With some air around it, but never off the stage. `others`: everything on the slide. Where one of them is right beside it, as
+ * the small line over a title is, the edge goes through the middle between the two and not through that one.
+ */
+export function around(r: Rect, slide: Rect, stage: Size, others: Rect[] = []): Rect {
   const pad = slide.w * 0.007;
-  const x = Math.max(3, r.x - pad);
-  const y = Math.max(3, r.y - pad);
-  return { x, y, w: Math.min(stage.w - 3, r.x + r.w + pad) - x, h: Math.min(stage.h - 3, r.y + r.h + pad) - y };
+  /** How far it goes on one side. `gap`: from it to another thing there, less than nothing when their boxes run into each other. */
+  const reach = (gaps: number[]) => Math.min(pad, ...gaps.map((gap) => gap / 2));
+  const c = centre(r);
+  const above: number[] = [], under: number[] = [], left: number[] = [], right: number[] = [];
+  for (const o of others) {
+    const m = centre(o);
+    // Not the panel it's on, and not what is on it.
+    if ((m.x > r.x && m.x < r.x + r.w && m.y > r.y && m.y < r.y + r.h) || (c.x > o.x && c.x < o.x + o.w && c.y > o.y && c.y < o.y + o.h)) continue;
+    const side = { x: Math.min(r.x + r.w, o.x + o.w) - Math.max(r.x, o.x), y: Math.min(r.y + r.h, o.y + o.h) - Math.max(r.y, o.y) };
+    // Boxes that run into each other by more than that air lie on each other, and nothing goes between them.
+    if (side.x > 0 && side.x > side.y) { if (side.y <= Math.min(r.h, o.h) * FONT_AIR * 2) (m.y < c.y ? above : under).push(-side.y); }
+    else if (side.y > 0 && side.x <= 0) (m.x < c.x ? left : right).push(-side.x);
+  }
+  const x = Math.max(3, r.x - reach(left)), y = Math.max(3, r.y - reach(above));
+  return { x, y, w: Math.min(stage.w - 3, r.x + r.w + reach(right)) - x, h: Math.min(stage.h - 3, r.y + r.h + reach(under)) - y };
 }
 
 /** Where the straight way from the middle of one thing to the middle of another leaves the first and reaches the second. */

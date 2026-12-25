@@ -33,10 +33,12 @@ interface Props {
   stage: Size;
   /** Where the words go, one for each mark that has some. Missing until they've been measured. */
   labels: Rect[];
+  /** Everything on the slide, so that a ring doesn't run through what is beside its thing. */
+  others: Rect[];
   fontSize: number;
 }
 
-export function Marks({ marks, stage, labels, fontSize }: Props) {
+export function Marks({ marks, stage, labels, others, fontSize }: Props) {
   const slide = fitCanvas(stage);
   const w = Math.max(3, Math.min(5, slide.w * 0.003));
   const line = (d: string, className = "guide-line") => (
@@ -48,7 +50,7 @@ export function Marks({ marks, stage, labels, fontSize }: Props) {
   const straight = ({ from, to }: ReturnType<typeof underlineOf>) => `M${from.x} ${from.y}L${to.x} ${to.y}`;
   const draw = ({ move, at, to, text }: Mark) => {
     const r = onStage(at!.bbox, slide);
-    const box = around(r, slide, stage);
+    const box = around(r, slide, stage, others);
     const round = Math.min(slide.w * 0.008, box.h / 2, box.w / 2);
     const ring = `M${box.x + box.w / 2} ${box.y}H${box.x + round}a${round} ${round} 0 0 0 ${-round} ${round}V${box.y + box.h - round}a${round} ${round} 0 0 0 ${round} ${round}H${box.x + box.w - round}a${round} ${round} 0 0 0 ${round} ${-round}V${box.y + round}a${round} ${round} 0 0 0 ${-round} ${-round}Z`;
     switch (move) {

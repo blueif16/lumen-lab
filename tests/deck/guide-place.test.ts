@@ -1,6 +1,6 @@
 // The companion points at the right thing, keeps itself and its bubble off it, and never leaves the stage.
 import { describe, expect, it } from "vitest";
-import { around, growBubble, mascotSize, placeAround, placeGuide, placeLabels, thingAt, traceOf, underlineOf } from "../../components/guide/place";
+import { around, growBubble, mascotSize, placeAround, placeGuide, placeLabels, seenWith, thingAt, traceOf, underlineOf } from "../../components/guide/place";
 import { fitCanvas, onStage, type Rect } from "../../components/deck/place";
 import { PRINT } from "../../lib/slide-kit/messages";
 import type { BBox, FrameTarget } from "../../lib/types";
@@ -283,6 +283,53 @@ describe("where the companion goes", () => {
     }
   });
 
+  it("a game that is still to be played: he and his button lie on no card and on no place, also where the slide is full of them", () => {
+    const resume = { w: 103, h: 32 };
+    // One drop's trip in order (the showcase): six places in a row, six cards under them, the title and a line over them.
+    const places = Array.from({ length: 6 }, (_, i) => thing(i + 1, [0.05 + i * 0.152, 0.62, 0.19 + i * 0.152, 0.78], "box"));
+    const cards = Array.from({ length: 6 }, (_, i) => thing(i + 7, [0.05 + i * 0.152, 0.82, 0.19 + i * 0.152, 0.96], "card"));
+    const targets = [thing(13, [0.05, 0.05, 0.6, 0.13], "title"), thing(14, [0.05, 0.16, 0.5, 0.2]), ...places, ...cards];
+    // The same on a phone, where he's as large as a card. He points at the title there, right over the cards.
+    const onPhone = [
+      thing(13, [0.043, 0.055, 0.42, 0.122], "title"), thing(14, [0.043, 0.13, 0.43, 0.18]),
+      ...Array.from({ length: 6 }, (_, i) => thing(i + 1, [0.043 + i * 0.154, 0.217, 0.184 + i * 0.154, 0.38], "card")),
+      ...Array.from({ length: 6 }, (_, i) => thing(i + 7, [0.043 + i * 0.154, 0.515, 0.184 + i * 0.154, 0.71], "box")),
+    ];
+    for (const stage of [{ w: 393, h: 221 }, { w: 360, h: 202 }]) {
+      const game = onPhone.slice(2).map((t) => onStage(t.bbox, fitCanvas(stage)));
+      const p = placeGuide({ stage, move: "ring", at: onPhone[0], to: null, targets: onPhone, bubble: [bubble], beside: resume, game });
+      for (const his of [p.body, p.beside!]) for (const g of game) expect(hits(his, g), JSON.stringify([stage, his, g])).toBe(0);
+    }
+    for (const stage of [...STAGES, { w: 680, h: 330 }, { w: 1100, h: 619 }]) {
+      const game = [...places, ...cards].map((t) => onStage(t.bbox, fitCanvas(stage)));
+      const p = placeGuide({ stage, move: "none", at: null, to: null, targets, bubble: [], beside: resume, game });
+      for (const his of [p.body, p.beside!]) {
+        expect(inside(his, stage.w, stage.h), JSON.stringify(stage)).toBe(true);
+        for (const g of game) expect(hits(his, g), JSON.stringify([stage, his, g])).toBe(0);
+      }
+    }
+  });
+
+  it("the slide larger than the screen: he and his button are in one view with what he points at, or with its start", () => {
+    const resume = { w: 103, h: 32 }, view = { w: 360, h: 202 };
+    for (const close of [1.5, 2.2, 2.6]) {
+      const stage = { w: view.w * close, h: view.h * close };
+      for (const [w, h] of [[0.05, 0.03], [0.2, 0.1], [0.3, 0.04], [0.9, 0.05]]) {
+        for (let x = 0; x <= 1 - w; x += Math.max(0.05, (1 - w) / 6)) for (let y = 0; y <= 1 - h; y += (1 - h) / 6) {
+          const at = thing(1, [x, y, x + w, y + h]);
+          const r = onStage(at.bbox, fitCanvas(stage));
+          const p = placeGuide({ stage, move: "underline", at, to: null, targets: [at], bubble: [bubble], beside: resume, view });
+          const all = [p.body, p.beside!, ...(r.w < view.w - 12 ? [r] : [{ ...r, w: 1 }])];
+          const [x0, x1] = [Math.min(...all.map((b) => b.x)), Math.max(...all.map((b) => b.x + b.w))];
+          const [y0, y1] = [Math.min(...all.map((b) => b.y)), Math.max(...all.map((b) => b.y + b.h))];
+          expect(x1 - x0, JSON.stringify([close, at.bbox])).toBeLessThanOrEqual(view.w);
+          expect(y1 - y0, JSON.stringify([close, at.bbox])).toBeLessThanOrEqual(view.h);
+        }
+      }
+    }
+    expect(seenWith([{ x: 10, y: 10, w: 5, h: 5 }], STAGES[1], null)).toEqual({ x: 0, y: 0, ...STAGES[1] });
+  });
+
   it("a bubble bigger than the stage still stays on it", () => {
     const p = placeGuide({ stage: { w: 300, h: 200 }, move: "none", at: null, to: null, targets: [], bubble: [{ w: 500, h: 400 }] });
     expect(inside(p.bubble!, 300, 200)).toBe(true);
@@ -324,6 +371,17 @@ describe("the marks", () => {
   it("a ring with air around it, and never off the stage", () => {
     expect(around({ x: 100, y: 100, w: 50, h: 50 }, slide, { w: 1600, h: 900 }).x).toBeLessThan(100);
     expect(inside(around({ x: 0, y: 0, w: 1600, h: 900 }, slide, { w: 1600, h: 900 }), 1600, 900)).toBe(true);
+  });
+  it("a ring goes between its thing and the line right over it, and through neither", () => {
+    // "Plate IV" over the title of the heart course's slides, as the slide tells them: the box of a line has air over and under its letters.
+    const title = { x: 85, y: 62, w: 530, h: 74 }, small = { x: 85, y: 43, w: 80, h: 22 };
+    const letters = (r: Rect) => ({ ...r, y: r.y + r.h * 0.16, h: r.h * 0.68 });
+    const ring = around(title, { x: 0, y: 0, w: 1337, h: 752 }, { w: 1400, h: 800 }, [title, small, { x: 0, y: 0, w: 1337, h: 752 }]);
+    expect(ring.y).toBeGreaterThan(letters(small).y + letters(small).h);
+    expect(ring.y).toBeLessThan(letters(title).y);
+    // On the sides where there's nothing it has all its air.
+    expect(ring).toMatchObject({ x: title.x - 1337 * 0.007 });
+    expect(ring.y + ring.h).toBeCloseTo(title.y + title.h + 1337 * 0.007);
   });
   it("a trace from edge to edge, in every direction", () => {
     expect(traceOf({ x: 0, y: 0, w: 100, h: 100 }, { x: 300, y: 0, w: 100, h: 100 })).toEqual({ from: { x: 100, y: 50 }, to: { x: 300, y: 50 } });

@@ -9,11 +9,13 @@ import { isWorking } from "@/components/deck/PlanStatus";
 import { cx, Icon, Question } from "@/components/deck/ui";
 import { copy } from "@/lib/copy";
 import { isGame } from "@/lib/formats";
-import { useSpeech, type Speech } from "@/lib/client/speech";
+import { hasStarted, noteStarted, useSpeech, type Speech } from "@/lib/client/speech";
 import type { Talk } from "@/lib/client/talk";
 import { useStore, WHOLE_SLIDE, type Exchange, type News, type NewsLine, type Pager, type SessionStore } from "@/lib/client/session-store";
-import { aimOf, askedBefore, canAskAgain, currentStep, findTarget, goesBack, isAsking, isCountingDown, isTalking, lineKey, lineNow, playClock, replyTo, slideEnd, voiceNow, standing, stepsAt, streamOf, trackOf, upcoming, type Aim, type LoopState } from "@/lib/lesson/loop";
+import { aimOf, askedBefore, canAskAgain, currentStep, findTarget, goesBack, isAsking, isCountingDown, isLocal, isTalking, lineKey, lineNow, playClock, replyTo, slideEnd, voiceNow, standing, stepsAt, streamOf, trackOf, upcoming, type Aim, type LoopState } from "@/lib/lesson/loop";
 import { sentenceStart, tokensOf } from "@/lib/lesson/timing";
+import { shownIn } from "@/lib/tour/steps";
+import { useTour } from "@/lib/tour/store";
 import type { BBox, Face, FrameSelection, FrameTarget, Preset, TreeNode } from "@/lib/types";
 import { Act } from "./Act";
 import { Arrows, AroundButtons, AroundStrip, useNear, useNoHover } from "./Around";
@@ -100,7 +102,8 @@ export function Guide({ store, stage, node, nodes, talk, voice, speech, onPlay, 
   const stream = step && streamOf(loop, node.id, step.id);
   // Once they play, the cards need the room. It comes back when the game is over, or with the next step.
   const isToPlay = isGame(node.template) && !loop.finished.includes(node.id);
-  const isQuiet = now === "noSlide" || (isToPlay && loop.handsOn);
+  const isPlaying = isToPlay && loop.handsOn;
+  const isQuiet = now === "noSlide" || isPlaying;
   const [listed, setListed] = useState<{ nodeId: string; targets: FrameTarget[] } | null>(null);
   const targets = loop.targets[node.id] ?? (listed?.nodeId === node.id ? listed.targets : undefined);
 
@@ -115,7 +118,8 @@ export function Guide({ store, stage, node, nodes, talk, voice, speech, onPlay, 
   const at = spot ?? spotAsked;
   // What it's answering stays in view, in a box of its own, from the moment they ask until Resume or their next question.
   const answering = stream?.aside ? talk.find((x) => x.run?.eventId === stream.aside!.eventId || x.key === stream.aside!.eventId) : undefined;
-  const question = flight ?? answering;
+  // Over a thing they've just pointed at there's only their new question, and not the one before it.
+  const question = spot?.bbox ? undefined : flight ?? answering;
 
   /* what it says */
 
@@ -163,6 +167,8 @@ export function Guide({ store, stage, node, nodes, talk, voice, speech, onPlay, 
   const [x0, y0, x1, y1] = at?.bbox ?? [];
   const drawn = useMemo(() => (says && step ? marksOf(step, loop.targets[node.id], loop.told[node.id]) : NO_MARKS), [says, step, loop.targets, loop.told, node.id]);
   const aim = useMemo(() => (x0 !== undefined ? aimAt([x0, y0!, x1!, y1!]) : isQuiet ? NOWHERE : aimNow(loop)), [loop, isQuiet, x0, y0, x1, y1]);
+  /** Where everything on the slide is, on the stage. */
+  const others = useMemo(() => (targets ?? []).map((t) => onStage(t.bbox, fitCanvas(stage))), [targets, stage]);
   const marks = useMemo((): Mark[] => {
     const own = aim.at && !drawn.some((m) => m.at!.n === aim.at!.n) ? [aim] : [];
     return drawn.length ? [...own, ...drawn] : own;
@@ -191,10 +197,10 @@ export function Guide({ store, stage, node, nodes, talk, voice, speech, onPlay, 
       const keep = was?.about === about && !over ? was.at : null;
       // What's drawn comes first, with its words. The companion and its bubble keep off all of it.
       const words = [...root.current!.querySelectorAll<HTMLElement>("[data-label]")].map((e) => ({ w: e.offsetWidth, h: e.offsetHeight }));
-      const things = drawn.map((m) => (m.move === "trace" ? placeOf(m, stage) : around(placeOf(m, stage), fitCanvas(stage), stage)));
+      const things = drawn.map((m) => (m.move === "trace" ? placeOf(m, stage) : around(placeOf(m, stage), fitCanvas(stage), stage, others)));
       const wanted = drawn.flatMap((m, i) => (m.text ? [things[i]] : [])).slice(0, words.length).map((at, i) => ({ at, size: words[i] }));
       let labels = placeLabels(wanted, things, stage, print);
-      const others = things.filter((_, i) => drawn[i].at!.n !== aim.at?.n);
+      const elsewhere = things.filter((_, i) => drawn[i].at!.n !== aim.at?.n);
       // Something more in the bubble, their own words, or their question above what he says: the bubble stays where it is, as wide
       // as it was, and only gets higher or lower. Unless it was too narrow for more.
       const kept = (more || isTyping || isAsked) && was?.stage === stage && !!keep?.beside === !!beside ? keep?.bubble : null;
@@ -204,9 +210,10 @@ export function Guide({ store, stage, node, nodes, talk, voice, speech, onPlay, 
       // Grown where it was, it may not reach over what he's talking about. Then it finds a new place.
       const talked = [aim.at, aim.to].flatMap((t) => (t ? [onStage(t.bbox, fitCanvas(stage))] : [])).concat(things.filter((r) => r.w > 0));
       const grown = kept && shape && kept.w === shape.w ? growBubble(keep!, shape.h, stage) : null;
-      const panels = openPanels(home.current);
+      const panels = openPanels(home.current), view = viewOf(home.current);
+      const game = isToPlay ? (targets ?? []).filter((t) => IN_A_GAME.includes(t.kind)).map((t) => onStage(t.bbox, fitCanvas(stage))) : [];
       const at = (grown && ![...talked, ...panels].some((r) => overlap(grown.bubble!, r) > 0) && grown)
-        || placeGuide({ stage, ...aim, drawn: { things: others, words: labels }, targets: targets ?? [], print, bubble: shape ? [shape] : [], beside, card: over, was: from, room: isTyping ? BOX_GROWS : 0, panels });
+        || placeGuide({ stage, ...aim, drawn: { things: elsewhere, words: labels }, targets: targets ?? [], print, bubble: shape ? [shape] : [], beside, card: over, was: from, room: isTyping ? BOX_GROWS : 0, panels, game, view });
       // Where many things are marked, he may find no place that hides none of the words. Then they make room for him.
       const his = [at.body, at.beside, at.bubble].filter((r) => r !== null);
       if (labels.some((l) => his.some((r) => overlap(l, r) > 0))) labels = placeLabels(wanted, things, stage, print, his);
@@ -221,7 +228,7 @@ export function Guide({ store, stage, node, nodes, talk, voice, speech, onPlay, 
     observer.observe(el);
     if (card) observer.observe(card);
     return () => observer.disconnect();
-  }, [stage, about, aim, drawn, targets, print, hasBubble, covered, width, heard, isTyping, isAsked, track.canResume, panelsOpen, home]);
+  }, [stage, about, aim, drawn, targets, others, print, hasBubble, covered, width, heard, isTyping, isAsked, isToPlay, track.canResume, panelsOpen, home]);
 
   /* a step longer than the bubble: pages, cut where its sentences end */
 
@@ -279,7 +286,7 @@ export function Guide({ store, stage, node, nodes, talk, voice, speech, onPlay, 
   const size = mascotSize(stage);
   const overNow = useRef<FrameTarget | null>(null);
   const { carried, handlers: carry, isClick } = useCarry({
-    stage: root, tip: place?.at.tip ?? null, disabled: drawing,
+    stage: root, tip: place && tipOf(place.at.side), disabled: drawing,
     onLift: () => {
       // The lesson doesn't go on by itself meanwhile. With teaching off nobody has asked the slide yet what is on it.
       store.teach({ type: "touched", onSlide: false });
@@ -324,6 +331,12 @@ export function Guide({ store, stage, node, nodes, talk, voice, speech, onPlay, 
   const steps = stream ? stepsAt(loop, node.id).filter((x) => stream.steps.includes(x)) : [];
   const replyLine = loop.play && reply ? lineNow(loop) : null;
   const playing = !!step && isTalking(loop, nodes);
+  // Until they have started him once, a word beside the play button says that it's theirs to press. The tour says it in its own card.
+  const [knowsPlay, setKnowsPlay] = useState(hasStarted);
+  if (playing && !knowsPlay) setKnowsPlay(true);
+  useEffect(() => { if (playing) noteStarted(); }, [playing]);
+  const inTour = shownIn(useTour(), "deck", info.id);
+  const startsWith = !knowsPlay && !playing && !inTour && !isLocal(stream?.id ?? "") ? copy.play.start : null;
   const countdown = loop.play && isCountingDown(loop, nodes) ? playClock(loop, nodes) : null;
   // An answer that is over has no way forward. What's left is the way back to the lesson.
   const canNext = morePages || (!loop.ended && (!stream?.aside || goesBack(loop) || (track.more && !!upcoming(loop))));
@@ -353,8 +366,8 @@ export function Guide({ store, stage, node, nodes, talk, voice, speech, onPlay, 
   const strip = near && !bar && now !== "noSlide";
 
   return (
-    <div ref={root} data-aside={track.aside || undefined} className="guide pointer-events-none absolute inset-0 z-20">
-      {says && !carried && <Marks key={sentence} marks={marks} stage={stage} labels={place?.about === about ? place.labels : []} fontSize={fontSize} />}
+    <div ref={root} data-aside={track.aside || undefined} data-playing={(isPlaying && !carried) || undefined} className="guide pointer-events-none absolute inset-0 z-20">
+      {says && !carried && <Marks key={sentence} marks={marks} stage={stage} labels={place?.about === about ? place.labels : []} others={others} fontSize={fontSize} />}
       {/* Over the slide while it's carried, so that nothing in there reacts. */}
       {carried && <div className="pointer-events-auto absolute inset-0 cursor-grabbing" />}
       {place && body && (
@@ -391,7 +404,7 @@ export function Guide({ store, stage, node, nodes, talk, voice, speech, onPlay, 
         {lines.map((l) => <p key={l.items.map((n) => n.id).join()}>{wordsFor(l, { talk, nodes })}</p>)}
         {doing && doing !== "done" && <p key={doing}>{words.doing[doing]}</p>}
       </div>
-      {(askedAt || trail.length > 0) && <Trail marks={trail} asked={askedAt} stage={stage} />}
+      {(askedAt || trail.length > 0) && <Trail marks={trail} asked={askedAt} stage={stage} others={others} />}
       {hasBubble && (
         // Their question, his words, his news and his buttons: each in a box of its own, together in one place.
         <div ref={bubble} role="group" aria-label={copy.companion.name} data-bubble {...hold} className={cx("absolute grid content-start gap-1.5", carried && "opacity-0")}
@@ -412,7 +425,8 @@ export function Guide({ store, stage, node, nodes, talk, voice, speech, onPlay, 
                 <Fragment key={sentence.replace(String(loop.reply), "")}>
                   <div ref={region} className="min-h-0 flex-1 overflow-hidden">
                     <StepView say={page} isLast={pageTo >= parts.length} step={step} note={note} isAsking={asksTap && !spot}
-                      caption={sayKey && page ? <Caption text={page} offset={pageWords[pages.at] ?? 0} line={sayKey} voiced={sayVoiced} speech={speech} /> : undefined}
+                      // What is only on this page he has to tell them at once, so it's in full ink before he has said it aloud.
+                      caption={sayKey && page && !isLocal(stream?.id ?? "") ? <Caption text={page} offset={pageWords[pages.at] ?? 0} line={sayKey} voiced={sayVoiced} speech={speech} /> : undefined}
                       replyCaption={replyLine && reply ? <Caption text={reply} offset={0} line={lineKey(replyLine)} voiced={loop.voiced[lineKey(replyLine)]} speech={speech} /> : undefined}
                       reply={reply && loop.reply ? { text: reply, right: loop.reply === "right" } : null}
                       act={end ? <CourseEnd sessionId={info.id} courseId={info.courseId} nodeId={node.id} end={end} isSent={!loop.outbox.length} onOpen={open} onUnit={store.studyUnit} onAgain={canAskAgain(loop) ? () => store.teach({ type: "askAgain" }) : undefined} />
@@ -432,11 +446,13 @@ export function Guide({ store, stage, node, nodes, talk, voice, speech, onPlay, 
                   )}
                   {!spot && (
                     <div className="shrink-0">
-                      <Way at={step ? steps.indexOf(step) : -1} steps={steps.length} isWriting={isWriting} canBack={track.canBack || pages.at > 0} onBack={goBack} onNext={canNext && !loop.resumes ? goOn : undefined}
+                      <Way at={step && !(loop.play && startsWith) ? steps.indexOf(step) : -1} steps={steps.length} isWriting={isWriting} canBack={track.canBack || pages.at > 0} onBack={goBack} onNext={canNext && !loop.resumes ? goOn : undefined}
                         play={loop.play && step && (
                           <>
-                            <button type="button" data-play={playing ? "playing" : "paused"} onClick={onPlay} aria-label={playing ? copy.play.pause : copy.play.goOn} title={`${playing ? copy.play.pause : copy.play.goOn} (Space)`}
-                              className="grid size-7 shrink-0 cursor-pointer place-items-center rounded-md hover:bg-soft"><Icon name={playing ? "pause" : "play"} size={15} /></button>
+                            <button type="button" data-play={playing ? "playing" : "paused"} onClick={onPlay} aria-label={startsWith ?? (playing ? copy.play.pause : copy.play.goOn)} title={`${playing ? copy.play.pause : copy.play.goOn} (Space)`}
+                              className={cx("h-7 shrink-0 cursor-pointer rounded-md hover:bg-soft", startsWith ? "flex items-center gap-1.5 whitespace-nowrap px-2 text-sm font-medium" : "grid w-7 place-items-center")}>
+                              <Icon name={playing ? "pause" : "play"} size={15} />{startsWith}
+                            </button>
                             {countdown && <Countdown key={`${step.id} ${countdown.ms}`} ms={countdown.ms} />}
                           </>
                         )} />
@@ -565,6 +581,17 @@ function openPanels(home: HTMLElement | null): Rect[] {
     const at = laidOut(el);
     return { x: at.x - origin.x, y: at.y - origin.y, w: el.offsetWidth, h: el.offsetHeight };
   });
+}
+
+/** What a card game is played with: the cards, the places they go to, and the button for the next question. */
+const IN_A_GAME: FrameTarget["kind"][] = ["card", "option", "box", "control"];
+
+/** How much of the stage can be seen, where the slide is larger than the window on it (deck/phone.tsx). null: all of it. */
+function viewOf(home: HTMLElement | null): Size | null {
+  const main = home?.parentElement;
+  if (!main) return null;
+  const view = { w: main.clientWidth, h: main.clientHeight - home.offsetTop };
+  return view.w < home.clientWidth || view.h < home.clientHeight ? view : null;
 }
 
 /** Where an element sits on the page by layout alone, before any transform. */

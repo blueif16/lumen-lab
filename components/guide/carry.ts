@@ -9,7 +9,7 @@ const SLACK = 6;
 interface Input {
   /** The stage, which all places are measured from. */
   stage: RefObject<HTMLElement | null>;
-  /** Where its tip is when nobody carries it. */
+  /** Where in its own box the tip is, from 0 to 1. null: it isn't there yet. */
   tip: Point | null;
   disabled: boolean;
   onLift: () => void;
@@ -59,9 +59,10 @@ export function useCarry({ stage, tip, disabled, onLift, onMove, onDrop }: Input
       if (disabled || !tip || e.button !== 0 || !e.isPrimary) return;
       // The slide is a document of its own. Without this the pointer would be lost as soon as it's over it.
       e.currentTarget.setPointerCapture(e.pointerId);
-      const p = at(e);
-      // A finger hides what's under it, so it goes on holding the body, and the tip stays in view beside it.
-      const off = e.pointerType === "mouse" ? { x: 0, y: 0 } : { x: tip.x - p.x, y: tip.y - p.y };
+      // A finger hides what's under it, so it goes on holding the body, and the tip stays in view beside it. Measured from where
+      // it is at this moment: still on its way, or beside the slide.
+      const own = e.currentTarget.getBoundingClientRect();
+      const off = e.pointerType === "mouse" ? { x: 0, y: 0 } : { x: own.left + tip.x * own.width - e.clientX, y: own.top + tip.y * own.height - e.clientY };
       press.current = { x: e.clientX, y: e.clientY, off, lifted: false };
     },
     onPointerMove(e: PointerEvent<HTMLElement>) {
