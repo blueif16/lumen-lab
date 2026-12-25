@@ -55,7 +55,9 @@ const before = await read(id);
 say(`imported ${before.length} slides while it was away: ${before.filter(isFallback).length} have only their own words. Health: ${await health()}`);
 
 away = false;
-await db.delete((await import("../lib/db")).leases); // the page would wait up to 20 s before it asks again
+// A page asks every 20 s, and right after a failed call nobody asks at all (lib/service.ts). This check doesn't wait 20 s.
+await new Promise((r) => setTimeout(r, 3_500));
+await db.delete((await import("../lib/db")).leases);
 say(`back. Health: ${await health()}`);
 if ((await import("../lib/service")).known("model") !== "working") {
   say("The real model refuses too, so the rest can't be shown yet. Renew the plan and run this again.");
