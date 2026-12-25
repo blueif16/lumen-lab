@@ -43,6 +43,10 @@ const DRAWS = [
 const nextConfig: NextConfig = {
   devIndicators: false, // the badge sits on top of our toolbar
   serverExternalPackages: ["playwright", "sharp"],
+  // Where files are kept on this server's disk, the browser sends them through proxy.ts, and Next passes on the first 10 MB of a
+  // request if nothing is said here: the rest was gone, and the form with it. This is our largest upload (UPLOAD_LIMITS.request in
+  // lib/ingest/pipeline.ts); the routes refuse what is too large for them by its length, before they read it.
+  experimental: { proxyClientMaxBodySize: "400mb" },
   outputFileTracingIncludes: {
     "/**": READ_AT_RUN_TIME,
     "/api/**": ["./public/lab-assets/**/*"], // our shared 3D models and their parts files (lib/assets/store.ts)

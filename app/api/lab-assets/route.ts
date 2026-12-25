@@ -24,7 +24,7 @@ export const POST = (req: Request) => respond(async () => {
   if (!form || !(file instanceof Blob)) throw new HttpError(400, "Send a form with the asset's name and its file.");
   const parts = form.get("parts");
   const bytes = new Uint8Array(await file.arrayBuffer());
-  // A .glb says how long it is. Shorter means it was cut on the way (the proxy keeps at most 10 MB of a body).
+  // A .glb says how long it is. Shorter means it was cut on the way.
   if (bytes.byteLength >= 12 && new TextDecoder().decode(bytes.subarray(0, 4)) === "glTF") {
     const declared = new DataView(bytes.buffer, bytes.byteOffset).getUint32(8, true);
     if (declared !== bytes.byteLength) throw new HttpError(400, `The model arrived with ${bytes.byteLength} of its ${declared} bytes.`);
