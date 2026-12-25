@@ -47,7 +47,7 @@ m.point("lid", "A quarter of the Earth", place(-115, 20, R), "This quarter comes
 m.point("crust", "Crust", place(WEST + 1, 38, 6.335), "The thin, hard shell we live on: about 5 km thick under the oceans, 30 km on average under the continents and up to 70 km under mountains.", { node: "crust", from: open });
 m.point("upper_mantle", "Upper mantle", inside(6.0, 24), "Hot rock below the crust, down to about 660 km. Its top is stiff and moves with the crust as plates.", { node: "upper_mantle", from: open });
 m.point("lower_mantle", "Lower mantle", inside(4.6, 14), "Solid rock, so hot and squeezed so hard that it creeps, a few centimetres a year. It goes down to 2,890 km.", { node: "lower_mantle", from: open });
-m.point("outer_core", "Outer core", inside(2.4, 10), "Liquid iron and nickel, about 2,260 km deep. Its flow makes the Earth's magnetic field.", { node: "outer_core", from: open });
+m.point("outer_core", "Outer core", inside(2.4, 10), "Liquid iron and nickel, about 2,260 km thick. Its flow makes the Earth's magnetic field.", { node: "outer_core", from: open });
 m.point("inner_core", "Inner core", place(-115, 10, 1.221), "A ball of iron and nickel about 1,220 km in radius. It's as hot as the Sun's surface, but the pressure keeps it solid.", { node: "inner_core", apart: place(-115, 6, 4.2), from: open });
 m.point("north_pole", "North Pole", [0, R, 0], "The northern end of the axis the Earth turns about.", { from: [0, 1, 0.35] });
 m.point("south_pole", "South Pole", [0, -R, 0], "The southern end of the axis the Earth turns about.", { from: [0, -1, 0.35] });

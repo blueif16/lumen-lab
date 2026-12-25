@@ -34,7 +34,7 @@
       "label": "Outer core",
       "at": [-2.1152, 0.4168, 1.0546],
       "node": "outer_core",
-      "about": "Liquid iron and nickel, about 2,260 km deep. Its flow makes the Earth's magnetic field.",
+      "about": "Liquid iron and nickel, about 2,260 km thick. Its flow makes the Earth's magnetic field.",
       "from": [-0.209, 0.375, 0.903]
     },
     "inner_core": {
