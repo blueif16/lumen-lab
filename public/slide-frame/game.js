@@ -255,7 +255,7 @@
     const { paddingLeft, paddingRight } = getComputedStyle(boxes[0]);
     const longest = Math.max(...boxes.map((box) => {
       const words = box.querySelector("b") ?? box;
-      return shortestWidth(words) / parseFloat(getComputedStyle(words).fontSize);
+      return (SPARE * shortestWidth(words)) / parseFloat(getComputedStyle(words).fontSize);
     }));
     cloth.style.setProperty(side, `calc(${longest.toFixed(2)}em + ${Math.ceil(parseFloat(paddingLeft) + parseFloat(paddingRight))}px)`);
   }
@@ -276,16 +276,19 @@
       return rectOf(range).right <= rectOf(el).right - parseFloat(getComputedStyle(el).paddingRight) + 2;
     };
     let whole = true;
-    const largest = (sizes) => sizes.some((size) => {
-      cloth.style.setProperty("--end", size);
-      return fits();
-    });
+    const largest = (from, to) => {
+      for (let size = from; size >= to; size *= 0.97) {
+        cloth.style.setProperty("--end", size.toFixed(3));
+        if (fits()) return true;
+      }
+      return false;
+    };
     // Smaller type before a broken word, down to a size that still reads well.
     cloth.classList.add("whole-words");
-    if (largest([1.45, 1.3, 1.2, 1.1, 1, 0.92, 0.84, 0.76])) return;
+    if (largest(1.45, 0.74)) return;
     cloth.classList.remove("whole-words");
     whole = false;
-    if (!largest([1, 0.92, 0.84, 0.76, 0.7, 0.64])) cloth.classList.add("short");
+    if (!largest(1, 0.64)) cloth.classList.add("short");
   }
 
   /* ---------- the card games: what lies where, which place takes which cards, and what a try does ---------- */
@@ -475,7 +478,7 @@
               p.inside.replaceChildren();
               for (const c of p.takes) open(c, p.inside);
               const widest = Math.max(...p.takes.map(({ el }) => shortestWidth(el.querySelector("b"))));
-              p.inside.style.setProperty("--names", widest / parseFloat(getComputedStyle(p.inside).fontSize));
+              p.inside.style.setProperty("--names", (SPARE * widest) / parseFloat(getComputedStyle(p.inside).fontSize));
             });
             fitEnd(cloth);
           }));
@@ -570,7 +573,18 @@
       const words = [...items.map((i) => i.words[0]), ...extras];
       const gaps = items.map(({ words: [word] }) => {
         const gap = make("span", "hole", ...ghosts(words));
-        word.before(gap);
+        const line = make("span", "together", gap);
+        const [before, after] = [word.previousSibling, word.nextSibling];
+        word.before(line);
+        // A full stop or a bracket stays on the line of its gap.
+        const mark = (node, pattern) => (node?.nodeType === Node.TEXT_NODE && pattern.exec(node.data)?.[0]) || "";
+        const opening = mark(before, /[\p{Ps}\p{Pi}"'¿¡]+$/u);
+        if (opening) line.prepend(before.splitText(before.length - opening.length));
+        const closing = mark(after, /^[\p{Pe}\p{Pf}\p{Po}]+/u);
+        if (closing) {
+          after.splitText(closing.length);
+          line.append(after);
+        }
         return gap;
       });
       const cards = words.map((w) => newCard(w, null, words));
@@ -697,7 +711,7 @@
         settle() {
           cloth.closest("section").style.setProperty("--ground", `${lower.offsetHeight + 16}px`);
           // The names in the drawing shrink with it, and the cards beside it have to stay just as big.
-          loose.style.setProperty("--k", flow.style.getPropertyValue("--k") || 1);
+          for (const [name, usual] of [["--k", "1"], ["--wide", "15em"]]) loose.style.setProperty(name, flow.style.getPropertyValue(name) || usual);
           wake(true);
         },
         land(card, place, from, thrown) {
@@ -912,6 +926,8 @@
     });
   }
   /** How wide it is with every word on its own line. */
+  /** Letters are rounded to whole pixels on many screens, so a word measured at one size can be a little wider at another. */
+  const SPARE = 1.03;
   function shortestWidth(el) {
     el.style.width = "min-content";
     const width = el.offsetWidth;

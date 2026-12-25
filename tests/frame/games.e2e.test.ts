@@ -173,6 +173,19 @@ describe("the end", () => {
     }
   }, 120_000);
 
+  it("no card sticks out of its bin, however much its reason says", async () => {
+    const card = (w: string) => `<li><b>${w}</b><p>It says what it does in a sentence that is long enough to need three lines.</p></li>`;
+    for (const html of [slide("game_sort", `<h3>Here</h3><ul>${["One", "Two", "Three"].map(card).join("")}</ul><h3>There</h3><ul>${["Four", "Five", "Six"].map(card).join("")}</ul>`), filledGames(1).game_sort]) {
+      await show(html);
+      for (const { card, place } of solutionOf(html)) await me.place(card, place);
+      await me.finished();
+      expect(await frameOf().evaluate(() => {
+        const trays = [...document.querySelectorAll(".tray")].map((t) => t.getBoundingClientRect());
+        return [...document.querySelectorAll(".card.open")].map((c) => c.getBoundingClientRect()).filter((c) => !trays.some((t) => c.left > t.left && c.right < t.right && c.top > t.top && c.bottom < t.bottom - 12)).length;
+      })).toBe(0);
+    }
+  });
+
   it("the road goes down with its stones", async () => {
     await show(GAMES.game_order);
     for (const { card, place } of solutionOf(GAMES.game_order)) await me.place(card, place);
@@ -398,6 +411,13 @@ describe("more about cards", () => {
     expect((await show(html.replace('data-to="tank"', 'data-to="tank"'))).issues).toEqual([]);
     expect(await frameOf().evaluate(() => [...document.querySelectorAll(".flow .box")].map((b) => [...b.querySelectorAll("b:not(.ghost)")].map((x) => x.textContent).join()))).toEqual(["Rain", "", "", ""]);
   });
+  it("a long name wraps in its box, so it doesn't make the whole drawing small", async () => {
+    const box = (b: string, id: string, why = "") => `<div class="box" id="${id}"><b>${b}</b>${why && `<p>${why}</p>`}</div>`;
+    const html = slide("game_label", `<div class="flow">${box("Pictures from the camera, the joints and the instruction", "a")}${box("Backbone", "b", "It reads them.")}${box("Head", "c", "It turns them into motion.")}${box("Targets for the next steps", "d", "They come out at once.")}<ul class="arrows"><li data-from="a" data-to="b"></li><li data-from="b" data-to="c"></li><li data-from="c" data-to="d"></li></ul></div>`);
+    expect((await show(html)).issues).toEqual([]);
+    expect(await frameOf().evaluate(() => Math.min(...[...document.querySelectorAll(".flow .box > b, .card > b:not(.ghost)")].map((b) => parseFloat(getComputedStyle(b).fontSize))))).toBeGreaterThanOrEqual(32);
+  });
+
   it("a name can be read in a dark box as well", async () => {
     const html = GAMES.game_label.replace(/class="box"( id="\w+")><b>Filter/, 'class="box key"$1><b>Filter');
     expect(html).toContain("box key");
@@ -492,6 +512,29 @@ describe("more about cards", () => {
       }));
     }
     expect([...seen]).toEqual(['rgb(234, 242, 251) / Lexend, system-ui, sans-serif / rgb(108, 192, 250) / rgb(211, 236, 255) / rgb(108, 192, 250)']);
+  });
+});
+
+describe("game_gap", () => {
+  it("a full stop or a bracket never stands on another line than its gap", async () => {
+    // One word more each time, so that some line breaks right at the gap.
+    const li = (n: number, word: string, end: string) => `<li>${"far ".repeat(n)}and then it goes to the (<b>${word}</b>)${end}<p>Where?</p></li>`;
+    for (const n of [3, 5, 7, 9, 11, 13]) {
+      const html = slide("game_gap", `<ul>${li(n, "station", ".")}${li(n + 1, "harbour", "!")}</ul>`);
+      await show(html);
+      const apart = () => frameOf().evaluate(() => [...document.querySelectorAll(".together")].map((t) => {
+        const hole = t.querySelector(".hole")!.getBoundingClientRect();
+        const marks = [...t.childNodes].filter((c) => c.nodeType === Node.TEXT_NODE);
+        return { said: marks.map((m) => m.textContent).join(""), apart: marks.some((m) => { const r = document.createRange(); r.selectNodeContents(m); const at = r.getBoundingClientRect(); return at.top > hole.bottom || at.bottom < hole.top; }) };
+      }));
+      expect(await apart()).toEqual([{ said: "().", apart: false }, { said: "()!", apart: false }]);
+      expect(await frameOf().evaluate(() => document.querySelector(".sentences > li")!.textContent)).toContain("goes to the (");
+      const [first, second] = solutionOf(html);
+      await me.place(first.card, first.place);
+      await me.place(second.card, second.place);
+      await me.finished();
+      expect((await apart()).map((a) => a.apart)).toEqual([false, false]);
+    }
   });
 });
 
