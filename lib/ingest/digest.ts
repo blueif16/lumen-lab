@@ -14,7 +14,7 @@ export function shorten(text: string, max: number): string {
 }
 
 /** Calls the model, checks the reply against the schema, and asks once more if it doesn't fit. */
-async function structured<T>(schema: z.ZodType<T>, call: Omit<Parameters<typeof callModel>[0], "schema">): Promise<T> {
+export async function structured<T>(schema: z.ZodType<T>, call: Omit<Parameters<typeof callModel>[0], "schema">): Promise<T> {
   let user = call.user;
   for (let attempt = 0; ; attempt++) {
     const { text, record } = await callModel({ ...call, user, schema: z.toJSONSchema(schema) as Record<string, unknown> });

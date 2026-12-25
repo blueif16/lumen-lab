@@ -111,6 +111,21 @@ export function readStep(raw: unknown, { targets, playing }: StepRules): NewStep
   return { ...step.data, anchors: [...new Set([at, to, check && find, ...(act && drawn ? drawn.on : [])])].filter((t): t is Target => !!t), ...(added && { added }), ...(act && { act }) };
 }
 
+/**
+ * A step in the form the model writes one, naming each thing by its number and its words. readStep gives it back, also on
+ * another list of the same things: the words decide.
+ */
+export function writtenForm({ anchors, act, check, at, to, ...step }: NewStep): Record<string, unknown> & { say: string } {
+  const thing = (n: number | null) => {
+    const t = n === null ? undefined : anchors.find((a) => a.n === n);
+    return t ? `${t.n} ${t.text.slice(0, 80) || NO_WORDS}` : null;
+  };
+  return {
+    ...step, at: thing(at), to: thing(to), check: check && { at: thing(check.n), right: check.right, wrong: check.wrong },
+    ...(act && { act: act.type === "draw" ? { ...act, marks: act.marks.map((m) => ({ ...m, at: thing(m.at), to: thing(m.to) })) } : act }),
+  };
+}
+
 // What the model is held to while it writes. Only the shape: the limits are checked afterwards. `added` comes after
 // `say` because the model judges a finished sentence far better than one it is about to write. `material` is for the model
 // alone: it counts what there is for a game before it has named one, because afterwards it makes the material fit.
@@ -133,10 +148,12 @@ const wireStep = z.object({
 // remember.
 const lessonStep = wireStep.extend({ act: z.union([wireAct.choose, wireAct.reply, wireAct.offer, wireAct.draw]).nullable() });
 const liveStep = wireStep.extend({ act: z.union(Object.values(wireAct)).nullable() });
-// The notes the model writes to itself first are here because the steps follow them closely: a question to the student that
-// isn't in `try` hardly ever gets asked.
+// The plan the model writes to itself first is here because the steps follow it closely: a question to the student that isn't
+// in it hardly ever gets asked, and until Dec 24 the plan named the stops first and one question after them, so in 531 lessons
+// none asked before it had explained (docs/design/notes.md). Now the question they try comes before the stops. The first step
+// waits for this plan to be written, so it is no longer than it was.
 const SCHEMAS = {
-  lesson: z.toJSONSchema(z.object({ missed: z.string(), stops: z.array(z.string()), try: z.string().nullable(), steps: z.array(lessonStep).min(1) })),
+  lesson: z.toJSONSchema(z.object({ missed: z.string(), ask: z.string().nullable(), stops: z.array(z.string()), alone: z.string().nullable(), steps: z.array(lessonStep).min(1) })),
   lesson_change: z.toJSONSchema(z.object({ steps: z.array(lessonStep).min(1) })),
   live: z.toJSONSchema(z.object({ want: z.string(), steps: z.array(liveStep).min(1), said: z.array(z.string()), rest: z.array(lessonStep).nullable() })),
 } as Record<"lesson" | "lesson_change" | "live", Record<string, unknown>>;

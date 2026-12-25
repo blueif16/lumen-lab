@@ -4,7 +4,11 @@
 // scripts/lessons.ts). In words with a space between them; a language without spaces is counted by pairs of characters.
 import type { LessonStep, StepAct } from "../types";
 
-export type MeasuredStep = Pick<LessonStep, "say"> & { act?: StepAct | null; check?: LessonStep["check"]; anchors?: LessonStep["anchors"]; added?: string | null };
+/** A step as the model writes it, or as the page gets it. */
+export type MeasuredStep = Pick<LessonStep, "say"> & {
+  act?: Extract<StepAct, { type: "choose" }> | { type: Exclude<StepAct["type"], "choose"> } | null;
+  check?: LessonStep["check"]; anchors?: LessonStep["anchors"]; added?: string | null;
+};
 export interface MeasuredSlide {
   /** All the words on the slide. */
   text: string;

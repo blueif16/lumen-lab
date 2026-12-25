@@ -8,6 +8,7 @@ import { courses, db, first, leases, maps, mapUnits, slides } from "../db";
 import { dropLease, isLeased, takeLease } from "../db/shared";
 import { newId } from "../ids";
 import { launch, runsSettled } from "../jobs/run";
+import { startNotes } from "../teaching/notes";
 import type { Digest } from "../types";
 import { withBrowser } from "./browser";
 import { busyWith, markBusy, nothingLeft, STALE_MS, takeOver } from "./busy";
@@ -113,6 +114,8 @@ export async function ingestTurn(courseId: string, holder: string): Promise<"mor
   await dropLease(key, holder);
   // Slides added while it let go are read by the run that takes the course next: this one, unless another took it.
   if (await toDo(courseId) && await takeLease(key, RUN_LEASE_MS, holder)) return "more";
+  // The course can be studied from here on. What he has to say beyond the slides is written in a run of its own.
+  await startNotes(courseId);
   return "done";
 }
 

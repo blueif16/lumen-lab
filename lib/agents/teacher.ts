@@ -7,8 +7,11 @@ import { newId } from "../ids";
 import { getPrefs, ownerOfSession } from "../prefs";
 import { lessonUser, reviewUser, type LessonSlide } from "../prompts/build";
 import { affinityKey, getSession, readyNode, systemFor, type NodeRow, type SessionRow } from "../sessions";
+import { withNotes } from "../teaching/notes";
+import { isNoted, onSlide, prepare, teachingOf, type Teaching } from "../teaching/prepared";
 import type { Lesson, LessonRequest, LessonStep, LessonStreamEvent, Target } from "../types";
 import { playable, type Doing } from "./acts";
+import { questionGuard } from "./check";
 import { inOrder, type AgentContext } from "./context";
 import { writeSteps, type Ahead, type NewStep } from "./lesson";
 import { changedBy, currentLesson, lastRound, saveLesson, seenSteps, stepIds, type SoFar } from "./lesson-store";
@@ -18,6 +21,11 @@ const MAX_STEPS = 8;
 const MAX_GAME_STEPS = 2;
 /** What is said about a game that was played. */
 const MAX_ADDED = 4;
+/**
+ * A slide with a prepared lesson waits this long for the first step of one written for this student. It comes after about a
+ * second; the page stops waiting after 6 (LATE_MS in lib/lesson/loop.ts).
+ */
+const SLOW_MS = 4000;
 
 type Tell = (e: LessonStreamEvent) => void;
 interface Writer {
@@ -63,12 +71,15 @@ async function open(session: SessionRow, node: NodeRow, targets: Target[], tell:
     return;
   }
   const playing = isGame(node.template);
-  const about = await aboutSlide(node);
+  const [about, teaching] = await Promise.all([aboutSlide(node), teachingOf(node.slideId)]);
   // Another request may have started writing it while this one read: then it is that one's.
   if (writers.has(node.id)) return open(session, node, targets, tell);
-  return write(session, node, tell, {
-    role: "lesson", user: lessonUser({ ...about, targets, playing }), rules: { targets, playing }, max: playing ? MAX_GAME_STEPS : MAX_STEPS,
-  }, { id: newId("l"), nodeId: node.id, version: 1, status: "writing", steps: [] }, null, async () => (await currentLesson(node.id))?.status === "ready");
+  await write(session, node, tell, {
+    role: "lesson", user: withNotes(lessonUser({ ...about, targets, playing }), teaching?.notes ?? null), rules: { targets, playing }, max: playing ? MAX_GAME_STEPS : MAX_STEPS,
+  }, { id: newId("l"), nodeId: node.id, version: 1, status: "writing", steps: [] }, null, async () => (await currentLesson(node.id))?.status === "ready", teaching, async () => {
+    // The model is there: whatever this slide or its course still lacks is written beside the lessons, for the next ones.
+    if (teaching) await prepare(teaching, targets);
+  });
 }
 
 /** Goes through what went wrong. Asking twice about the same round gives the same lesson back. */
@@ -97,11 +108,12 @@ async function afterPlay(session: SessionRow, node: NodeRow, targets: Target[], 
 
 /**
  * Adds steps to `lesson` while the model writes them. A new lesson is announced at once, a changed one with its first new step.
- * `done`: whether another server has written it meanwhile, asked once this one holds the slide's lesson.
+ * `done`: whether another server has written it meanwhile, asked once this one holds the slide's lesson. `teaching`: the
+ * slide's prepared lesson is played when the model gives nothing, or nothing in SLOW_MS. `written`: after the model has.
  */
 function write(
   session: SessionRow, node: NodeRow, tell: Tell, call: Omit<Parameters<typeof writeSteps>[1], "label">, start: Lesson, cause: string | null,
-  done: () => Promise<boolean>,
+  done: () => Promise<boolean>, teaching: Teaching | null = null, written: () => Promise<void> = async () => {},
 ): Promise<void> {
   const writer: Writer = { lesson: null, listeners: new Set([tell]), done: Promise.resolve() };
   // A copy: whoever joins while this is being told has it already, in the lesson they got.
@@ -141,20 +153,46 @@ function write(
     const nextId = await stepIds(start.id);
     const { off } = await getPrefs(session.ownerId); // a lesson can ask and offer, but only a question starts a slide or leads to another one
     if (isNew) await set(start);
-    // The steps are saved and told one at a time, in the order they came.
+    // The steps are saved and told one at a time, in the order they came. null: a question that didn't hold.
     const steps = inOrder();
-    const onStep = (written: NewStep) => steps.add(async () => {
-      const step: LessonStep = { id: nextId(), detour: false, ...(await playable(written, { isOn: (f) => !off.includes(f) })) };
+    const add = (coming: NewStep | Promise<NewStep | null>) => steps.add(async () => {
+      const next = await coming;
+      if (!next) return;
+      const step: LessonStep = { id: nextId(), detour: false, ...(await playable(next, { isOn: (f) => !off.includes(f) })) };
       await set({ ...(writer.lesson ?? start), steps: [...(writer.lesson ?? start).steps, step] });
       all({ type: "lesson.step", lessonId: start.id, step });
     });
-    await writeSteps(await callFor(session), { ...call, label: node.label }, onStep);
+    const kept = teaching?.prepared ? onSlide(teaching.prepared, call.rules.targets) : [];
+    const stop = new AbortController();
+    let from: "model" | "kept" | null = null;
+    const playKept = (why: string) => {
+      if (from || !kept.length) return;
+      from = "kept";
+      console.warn(`lesson on slide ${node.label}: the prepared one, because ${why}`);
+      stop.abort();
+      kept.forEach(add);
+    };
+    const late = setTimeout(playKept, SLOW_MS, `the model took longer than ${SLOW_MS / 1000} s`);
+    try {
+      const asking = { ...(await callFor(session)), signal: stop.signal };
+      // A question is answered blind before the student gets it, unless it is one of the slide's notes: those have been.
+      const sure = questionGuard(asking, { ...call.rules, label: node.label });
+      await writeSteps(asking, { ...call, label: node.label }, (step) => {
+        if (from === "kept") return;
+        from = "model";
+        add(isNoted(step, teaching?.notes?.questions ?? []) ? step : sure(step));
+      });
+    } finally {
+      clearTimeout(late);
+    }
+    playKept("the model gave none");
     await steps.done();
     // Steps from a call that broke off stay: the student may be looking at them.
     const lesson = writer.lesson;
     if (lesson && lesson.steps.length > start.steps.length) {
       await set({ ...lesson, status: "ready" });
       all({ type: "lesson.ready", lesson: writer.lesson! });
+      if (from === "model") await written();
     } else {
       if (isNew) await saveLesson(session.id, { ...start, status: "failed" }, cause);
       all({ type: "lesson.failed", nodeId: node.id });
