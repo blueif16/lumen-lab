@@ -26,7 +26,7 @@ export function held(v: View, stage: Size, fit: Size, most = 10): View {
   const k = clamp(v.k, 1, most);
   const along = (c: number, room: number, side: number) => {
     const half = room / 2 / (side * k);
-    return half >= 0.5 ? 0.5 : clamp(c, half, 1 - half);
+    return half < 0.5 ? clamp(c, half, 1 - half) : 0.5; // also while the stage has no height yet, and half is no number
   };
   return { k, cx: along(v.cx, stage.w, fit.w), cy: along(v.cy, stage.h, fit.h) };
 }

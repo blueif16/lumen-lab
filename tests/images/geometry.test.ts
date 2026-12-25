@@ -10,6 +10,10 @@ const wide = { w: 2000, h: 1000 };
 const fit = fitted(stage, wide);
 
 describe("the view", () => {
+  it("has a place on a stage that has no height yet, as while its board is being put up", () => {
+    const flat = { w: 400, h: 0 }, small = fitted(flat, { w: 1600, h: 900 });
+    expect(plate(held(WHOLE, flat, small), flat, small)).toEqual({ x: 200, y: 0, w: 0, h: 0 });
+  });
   it("shows the whole picture in the middle at first", () => {
     expect(fit).toEqual({ w: 600, h: 300 });
     expect(plate(WHOLE, stage, fit)).toEqual({ x: 0, y: 50, w: 600, h: 300 });
