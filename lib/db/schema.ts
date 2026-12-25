@@ -13,6 +13,7 @@ import {
 } from "drizzle-orm/pg-core";
 import type { Avatar } from "../account/types";
 import type { Learning } from "../learning";
+import type { Asking } from "../recall/types";
 import type { PreparedFor, PreparedStep, TeachingNotes } from "../teaching/types";
 import type {
   AskEvent, CallRole, Digest, Format, Lesson, LessonStep, MascotLook, PackJson, Plan, Preset, Selection, Shape, SlideStatus, SourceKind, TemplateName,
@@ -621,3 +622,38 @@ export const leases = lumen.table("leases", {
   holder: text("holder").notNull(),
   until: ms("until").notNull(),
 });
+
+/* ---------- what each person knows (lib/recall, docs/design/memory.md) ---------- */
+
+/**
+ * One row for each person and question they were asked: the question itself, how it went each time, and when it comes back.
+ * Written where an answer comes in (lib/recall/store.ts).
+ */
+export const recall = lumen.table(
+  "recall",
+  {
+    id: text("id").primaryKey(),
+    seq: seq(),
+    /** Whose it is (users.id). null: the install's own, from before accounts, which the first account takes. */
+    ownerId: text("owner_id"),
+    courseId: text("course_id").notNull(),
+    /** The teacher's slide it belongs to. null: none, such as something from a board that started empty. */
+    slideId: text("slide_id"),
+    /** The same question about the same slide has the same key, whatever session or board it was asked in. */
+    key: text("key").notNull(),
+    /** The question as a step, with its options and what he says to each: it can be asked again without a model. */
+    step: json("step").$type<LessonStep>().notNull(),
+    /** Every time it was put to them, oldest first. */
+    askings: json("askings").$type<Asking[]>().notNull().default([]),
+    /** Days from the last time to the next one. */
+    gap: integer("gap").notNull(),
+    /** When they last answered it. */
+    lastAt: ms("last_at").notNull(),
+    /** When it comes back. null: it doesn't, because they said they know it. */
+    dueAt: ms("due_at"),
+    /** When it was last put in front of a returning learner, also when they skipped it: once a day is enough. */
+    offeredAt: ms("offered_at"),
+    createdAt: ms("created_at").notNull(),
+  },
+  (t) => [unique("recall_once").on(t.ownerId, t.key).nullsNotDistinct(), index("recall_course").on(t.ownerId, t.courseId)],
+);
