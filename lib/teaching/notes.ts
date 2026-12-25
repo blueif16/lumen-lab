@@ -25,7 +25,7 @@ export const NOTES_VERSION = 1;
 
 /* ---------- the call ---------- */
 
-const NOTES_SYSTEM = `You write a companion's notes on one slide of a teacher's course. He teaches the slide to one student, who has it in front of them and can read it. So the notes hold what the slide leaves out: why it is so, what students get wrong here, and questions that make them think. He reads the notes before he speaks. When he can't prepare a lesson he says "why", "everyday" and the questions to the student just as they stand, so write those the way he'd say them: spoken sentences, to the student, that make sense without the rest.
+const NOTES_SYSTEM = `You write a companion's notes on one slide of a teacher's course. He teaches the slide to one student, who has it in front of them and can read it. So the notes hold what the slide leaves out: why it is so, what students get wrong here, and questions that make them think. He reads the notes before he speaks. When he can't prepare a lesson he says "why", "everyday", "means" and the questions to the student just as they stand, so write those the way he'd say them: spoken sentences, to the student, that make sense without the rest.
 
 You get the outline of the whole course, and then the slide.
 
@@ -33,7 +33,7 @@ Reply with one JSON object, in this order:
 - "why": the reason under the slide's main point, in 1 to 3 sentences: what makes it so, from cause to result with no step left out. Where the slide gives a reason itself, go one step deeper. For something that has no reason, such as a name or a date, say what depends on it.
 - "everyday": one situation the student has been in, where the same thing happens for the same reason, in 1 or 2 sentences that say what stands for what. null if every comparison you can think of would mislead them.
 - "mistake": the mistake students most often make here. "mistake" is what they say or do. "belief" is the idea behind it, which feels right to them. "shows" is a fact or a case from which they can see for themselves that it isn't so. null if there is none.
-- "terms": up to 4 words on this slide that the student needs and that no slide before it has explained. "term" is written the way the slide writes it. "means" says what the thing is or does, in up to 15 plain words with no other hard word in them.
+- "terms": up to 4 words on this slide that the student needs and that no slide before it has explained. "term" is written the way the slide writes it. "means" is one sentence with the term in it that says what the thing is or does, in up to 15 plain words and no other hard word.
 - "before": up to 3 things a student must know before this slide makes sense, each in a few words.
 - "questions": 2 or 3 questions.
   - "use": the first one has "first": he asks it before he explains anything, so a student can work it out, or guess sensibly, from everyday life and the slides before. It goes to the heart of this slide. The others have "fresh": after his explanation they use the idea on a case that isn't on the slide, such as other numbers, another situation, or something taken away or turned round.
@@ -226,7 +226,7 @@ export function notesBlock(n: TeachingNotes): string {
     n.why && `- Why it is so: ${n.why}`,
     n.everyday && `- From everyday life: ${n.everyday}`,
     n.mistake && `- The usual mistake: ${n.mistake.mistake} They think: ${n.mistake.belief} What shows it isn't so: ${n.mistake.shows}`,
-    n.terms.length && `- Words to explain when you first say them: ${n.terms.map((t) => `${t.term} (${t.means})`).join("; ")}`,
+    n.terms.length && `- Words to explain when you first say them: ${n.terms.map((t) => `${t.term} (${t.means.replace(/[.。]$/, "")})`).join("; ")}`,
     n.before.length && `- They need to know already: ${n.before.join("; ")}`,
     ...n.questions.map((q) => `- A question for ${q.use === "first" ? "before you explain" : "afterwards, on a new case"}, already checked: ${q.ask} Right: "${q.right.label}" (${q.right.reply}) ${
       q.wrong.map((w) => `Wrong: "${w.label}", from thinking: ${w.belief} To that: ${w.nudge}`).join(" ")}`),

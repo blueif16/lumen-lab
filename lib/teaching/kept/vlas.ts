@@ -259,7 +259,7 @@ export const vlas: Kept[] = [
     lesson: [
       says("This model learns in one language and works in another.", "1 π0.5 learns in tokens", { face: "curious", auto: true }),
       asks(twoWays, "11 next-token on text"),
-      says("Tokens are what a language model knows best, so it learns up to five times faster with them. But an arm that's moving can't wait until they're all written out, and flows make a chunk in one go.", "11 next-token on text"),
+      says("Tokens are what a language model knows best, so it learns up to five times faster with them. But an arm that's moving can't wait while they're written out one by one. Flows work on the whole chunk at once.", "11 next-token on text"),
       says("So the flow part joins in the second stage, and it starts out knowing nothing. α says how much its mistakes count: 0 while it isn't there yet, and then 10.", "31 next-token + α"),
       says("Here's the odd one. Only about one example in forty comes from the robot it's for. The rest shows it other homes and other arms, because it can't have seen your kitchen before.", "12 2.4% target robot", { face: "puzzled" }),
       asks(ownKitchen, null, "Now turn it round. You leave all of that out, and train only on your own robot in your own flat. Where does it go wrong first?"),

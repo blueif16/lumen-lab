@@ -293,7 +293,7 @@ export const heart: Kept[] = [
     lesson: [
       says("There are only about five of these in you. Now you start to run.", "16 Five one-litre flasks", { face: "curious", auto: true }),
       asks(rounds),
-      says("Four times. The heart pumps about 20 litres a minute then and there are only 5, so every drop is back after about 15 seconds.", "13 Running hard about 200"),
+      says("Four times. Your heart pumps about 20 litres a minute then, and you only have about 5. So on average a drop of blood is back after 15 seconds.", "13 Running hard about 200"),
       says("The sum behind it is one you know from carrying water. One beat is one bucket. Count the buckets in a minute, and you know how many litres you've moved.", "8 Stroke volume", { added: "the buckets" }),
       asks(child, null, "Now do one yourself. A small child's heart beats 100 times a minute and pushes out 30 millilitres each time. How much is that in a minute?"),
       says("Four hundred years ago a doctor did a sum like this one, and it showed that most doctors were wrong about blood. What had they believed?", null, { face: "curious" }),

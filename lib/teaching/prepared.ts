@@ -61,13 +61,12 @@ const MOST = 320, ENOUGH = 200;
 /** A text in as few steps as it needs, cut where its sentences end. */
 function inSteps(text: string): string[] {
   const out: string[] = [];
-  for (const { segment } of new Intl.Segmenter(undefined, { granularity: "sentence" }).segment(text.trim())) {
-    const s = shorten(segment, MOST);
-    if (!s) continue;
-    if (out.length && out.at(-1)!.length + s.length < ENOUGH) out[out.length - 1] += ` ${s}`;
-    else out.push(s);
+  for (const { segment } of new Intl.Segmenter(undefined, { granularity: "sentence" }).segment(text)) {
+    // A sentence brings the space after it along, where its script has one.
+    if (out.length && out.at(-1)!.length + segment.length < ENOUGH) out[out.length - 1] += segment;
+    else out.push(segment);
   }
-  return out;
+  return out.map((s) => shorten(s, MOST)).filter(Boolean);
 }
 
 /**
@@ -81,7 +80,7 @@ export function fromNotes(n: TeachingNotes): PreparedStep[] | null {
   const explained = [...inSteps(n.why), ...inSteps(n.everyday ?? "")];
   if (!explained.length) return null;
   // What a word means is said at the word, just before he uses it.
-  const words = n.terms.filter(({ term }) => explained.some((e) => names(e, term))).map(({ term, means }) => step(`${term}: ${means}`, { at: term, move: "point" }));
+  const words = n.terms.filter(({ term }) => explained.some((e) => names(e, term))).map(({ term, means }) => step(names(means, term) ? means : `${term}: ${means}`, { at: term, move: "point" }));
   const told = explained.map((e) => step(e));
   // What isn't from the slides is marked where he says it.
   for (const b of n.beyond) {

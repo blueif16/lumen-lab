@@ -148,11 +148,11 @@ describe("a slide's notes", () => {
 
   it("make a lesson in any script, cut where its sentences end", () => {
     const why = "盐进不去，水却可以。所以水会往盐多的一边走。".repeat(12);
-    const n = { why, everyday: null, mistake: null, terms: [{ term: "盐", means: "能溶在水里的小颗粒" }, { term: "根", means: "植物喝水的地方" }], before: [], questions: [], beyond: [] };
+    const n = { why, everyday: null, mistake: null, terms: [{ term: "盐", means: "能溶在水里的小颗粒" }, { term: "水", means: "水是没有颜色的液体。" }, { term: "根", means: "植物喝水的地方" }], before: [], questions: [], beyond: [] };
     const steps = onSlide(fromNotes(n)!, []);
-    expect(steps[0].say).toBe("盐: 能溶在水里的小颗粒"); // the root isn't mentioned, so it isn't explained
-    expect(steps.slice(1).map((x) => x.say).join("").replace(/\s/g, "")).toBe(why);
-    expect(steps.length).toBeGreaterThan(2);
+    expect(steps.slice(0, 2).map((x) => x.say)).toEqual(["盐: 能溶在水里的小颗粒", "水是没有颜色的液体。"]); // the root isn't mentioned, so it isn't explained
+    expect(steps.slice(2).map((x) => x.say).join("")).toBe(why);
+    expect(steps.length).toBeGreaterThan(3);
     expect(steps.every((x) => /[。粒]$/.test(x.say))).toBe(true);
     expect(fromNotes({ ...n, why: "" })).toBeNull();
   });
