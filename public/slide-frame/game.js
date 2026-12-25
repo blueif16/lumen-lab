@@ -11,8 +11,8 @@
 //     document and only moves by `translate`, and all cards and places are as big as the biggest card (see ghosts), so a
 //     place doesn't tell which card it's for. All reasons lie on top of each other and take the room of the longest.
 //   - Every try moves something and is answered at once: a card drops in, or it bounces off and falls back.
-//   - At the end, what they built grows into the room the loose cards have left, and each piece opens to say why it belongs
-//     there. That's the page they keep.
+//   - At the end, the floor sinks and what they built grows into the room that it and the loose cards have left. Each piece
+//     opens to say why it belongs there, in the largest type that fits (fitEnd). That's the page they keep.
 //
 // Loaded before runtime.js, which takes window.slideGame away before the slide's own HTML is read. runtime.js calls set()
 // once, and settle() whenever it has fitted the slide. Every move goes out through `tell`.
