@@ -18,7 +18,7 @@
 // beside their own first query: nothing waits for it that didn't wait before.
 import { createHmac } from "node:crypto";
 import { lt, sql } from "drizzle-orm";
-import { db, spending } from "./db";
+import { db, limits, spending } from "./db";
 import type { OwnerId } from "./account/owner";
 
 type Asks = "start" | "more" | "finish";
@@ -193,11 +193,14 @@ function watch(rows: Row[], paid: Map<string, number>, cost: number) {
     if (r.scope === "app" && amount >= r.limit * 0.8 && amount - cost < r.limit * 0.8) {
       complain(`${r.name} has reached ${dollars(amount)} of ${dollars(r.limit)}. Nothing new starts once it's used up (LEARNEASE_BUDGET).`);
     }
-    if (r.name === "app.hour" && amount === cost) void dropOldSpending().catch(() => {});
+    if (r.name === "app.hour" && amount === cost) void dropOld().catch(() => {});
   }
 }
-/** Rows nobody needs any more: a day after their stretch. */
-export const dropOldSpending = (now = Date.now()) => db.delete(spending).where(lt(spending.until, now - MS.day));
+/** Rows nobody needs any more: what was spent, a day after its stretch, and the tries of the rate limits, whose windows are minutes. */
+export async function dropOld(now = Date.now()) {
+  await db.delete(spending).where(lt(spending.until, now - MS.day));
+  await db.delete(limits).where(sql`COALESCE((SELECT max(t) FROM unnest(${limits.times}) AS t), 0) < ${now - MS.day}`);
+}
 
 /* ---------- saying so ---------- */
 

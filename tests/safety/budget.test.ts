@@ -1,6 +1,6 @@
 // The budget (lib/budget.ts) on a real Postgres: what is counted for whom, what is refused, and that a lesson goes on.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { addressOf, dropOldSpending, LESSON_CENTS, limitsNow, PAID, pay, roomFor, waitWords, type Payer } from "../../lib/budget";
+import { addressOf, dropOld, LESSON_CENTS, limitsNow, PAID, pay, roomFor, waitWords, type Payer } from "../../lib/budget";
 import { db, spending } from "../../lib/db";
 
 const HOUR = 3600_000, DAY = 24 * HOUR;
@@ -128,8 +128,8 @@ describe("an address", () => {
 
 it("old rows go", async () => {
   await pay(kim, "question", 1, NOW);
-  await dropOldSpending(NOW + 5 * HOUR);
+  await dropOld(NOW + 5 * HOUR);
   expect(Object.keys(await amounts())).toHaveLength(5);
-  await dropOldSpending(NOW + 3 * DAY);
+  await dropOld(NOW + 3 * DAY);
   expect(await amounts()).toEqual({});
 });

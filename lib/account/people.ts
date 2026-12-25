@@ -8,11 +8,12 @@
 // (signInWithGoogle, at the end).
 import { createHash, randomInt } from "node:crypto";
 import { and, eq, isNull } from "drizzle-orm";
-import { courses, db, first, logins, maps, sessions, shelf, users, type Executor, type Tx } from "../db";
+import { courses, db, first, library, logins, maps, sessions, shelf, users, type Executor, type Tx } from "../db";
 import { clearTries, lock, takeTry as takeLimited } from "../db/shared";
 import { INSTALL } from "../roadmap/visitor";
 import { newId } from "../ids";
 import { movePrefs } from "../prefs";
+import { storage } from "../storage";
 import { checkLabel, checkRunOfRequest } from "./check";
 import { checkPassword, hashPassword } from "./password";
 import { newToken } from "./cookie";
@@ -123,6 +124,8 @@ async function moveAll(from: OwnerId, to: string, tx: Tx): Promise<Moved> {
   };
   // What they were asked and how it went (lib/recall).
   await moveRecall(from, to, tx);
+  // What they saved from boards.
+  if (from) await tx.update(library).set({ ownerId: to }).where(eq(library.ownerId, from));
   // Their course maps, so the daily limits and the maps follow them.
   await tx.update(maps).set({ owner: to }).where(eq(maps.owner, from ?? INSTALL));
   const have = new Set((await tx.select({ courseId: shelf.courseId }).from(shelf).where(eq(shelf.userId, to))).map((r) => r.courseId));
@@ -140,7 +143,8 @@ async function moveAll(from: OwnerId, to: string, tx: Tx): Promise<Moved> {
 /* ---------- sign up, sign in, sign out ---------- */
 
 export type SignUp = { name: string; email: string; password: string };
-export type Outcome = { person: Person; token: string; moved?: Moved; claimed?: Moved };
+/** `left`: the guest that was here and is gone, whose files still have to follow (withFiles). */
+export type Outcome = { person: Person; token: string; moved?: Moved; claimed?: Moved; left?: string };
 
 /** What makes a person an account. `picture` goes into the avatar. */
 type AccountFields = { name: string | null; email: string | null; passwordHash: string | null; googleSub?: string; picture?: string | null };
@@ -179,8 +183,28 @@ async function enter(found: Person, token: string | null, now: number, tx: Tx): 
     await tx.delete(users).where(eq(users.id, current.id));
   }
   if (token) await tx.delete(logins).where(eq(logins.tokenHash, hashOf(token)));
-  return { person: found, token: await addLogin(found.id, now, tx), ...(moved && { moved }) };
+  return { person: found, token: await addLogin(found.id, now, tx), ...(moved && { moved, left: current!.id }) };
 }
+
+/**
+ * The files a guest uploaded for 3D scenes (lib/assets) are kept under their id, so they move to the account once it's theirs.
+ * One the account has already under that name stays the account's. A sign-in never fails over this.
+ */
+async function withFiles<T extends Outcome | string>(out: T): Promise<T> {
+  if (typeof out === "string" || !out.left) return out;
+  const from = `lab-assets/${out.left}`, to = `lab-assets/${out.person.id}`;
+  try {
+    const names = await storage().list(from);
+    if (!names.length) return out;
+    const have = new Set((await storage().list(to)).map(withoutEnding));
+    await Promise.all(names.filter((n) => !have.has(withoutEnding(n))).map((n) => storage().move(`${from}/${n}`, `${to}/${n}`)));
+    await storage().removeFolder(from);
+  } catch (e) {
+    console.error(`[account] ${from} couldn't be moved:`, (e as Error).message);
+  }
+  return out;
+}
+const withoutEnding = (file: string) => file.replace(/\..+$/, "");
 
 /**
  * Turns the guest on this browser into an account, keeping everything it made. Someone already signed in to an account
@@ -199,7 +223,11 @@ export async function signUp({ name, email, password }: SignUp, token: string | 
 // address they come from, so somebody trying from elsewhere can't lock its owner out, and for the email as a whole, so that
 // many addresses together can't guess for long either.
 const TRIES = 10, TRIES_IN_ALL = 100, TRY_WINDOW_MS = 10 * 60_000;
-export const triesKeys = (email: string, address: string | null = null) => ({ here: `sign-in:${email}${address ? `:${address}` : ""}`, all: `sign-in:${email}:all` });
+// The email itself isn't written down: anyone can type any address here.
+export function triesKeys(email: string, address: string | null = null) {
+  const who = createHash("sha256").update(email).digest("hex").slice(0, 32);
+  return { here: `sign-in:${who}${address ? `:${address}` : ""}`, all: `sign-in:${who}:all` };
+}
 
 /** Counts a try, or says there were too many lately. `address`: where from, as lib/budget.ts hashes it. */
 export async function takeTry(email: string, now = Date.now(), address: string | null = null): Promise<boolean> {
@@ -217,7 +245,7 @@ export async function signIn(email: string, password: string, token: string | nu
   const found = await first(db.select().from(users).where(and(eq(users.email, address), eq(users.guest, false))).limit(1));
   if (!(await checkPassword(password, found?.passwordHash ?? null)) || !found) return "wrong";
   await clearTries(triesKeys(address, from).here);
-  return takingTurns((tx) => enter(found, token, now, tx));
+  return withFiles(await takingTurns((tx) => enter(found, token, now, tx)));
 }
 
 /**
@@ -254,7 +282,7 @@ export async function updatePerson(id: string, change: { name?: string | null; a
  */
 export async function signInWithGoogle(g: GoogleProfile, token: string | null, now = Date.now()): Promise<Outcome | "conflict"> {
   const email = g.email && g.emailVerified ? normalEmail(g.email) : null;
-  return takingTurns(async (tx) => {
+  return withFiles(await takingTurns(async (tx): Promise<Outcome | "conflict"> => {
     const linked = await first(tx.select().from(users).where(eq(users.googleSub, g.sub)).limit(1));
     if (linked) return enter(linked, token, now, tx);
     const sameEmail = email ? await first(tx.select().from(users).where(and(eq(users.email, email), eq(users.guest, false))).limit(1)) : undefined;
@@ -265,5 +293,5 @@ export async function signInWithGoogle(g: GoogleProfile, token: string | null, n
       return enter(linkedNow, token, now, tx);
     }
     return become({ name: g.name ?? email?.split("@")[0] ?? null, email, passwordHash: null, googleSub: g.sub, picture: g.picture }, token, now, tx);
-  });
+  }));
 }

@@ -4,7 +4,7 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import { customAlphabet } from "nanoid";
 import sharp from "sharp";
 import { canSee, type OwnerId } from "../account/owner";
-import { db, first, images, sessions, type Executor } from "../db";
+import { db, first, images, library, sessions, type Executor } from "../db";
 import { locked } from "../db/shared";
 import { HttpError } from "../sessions";
 import { storage } from "../storage";
@@ -90,6 +90,10 @@ export async function savePicture(id: string, input: Buffer): Promise<{ file: st
 
 const NO_IMAGE = "This picture doesn't exist.";
 
+/** Whether something `who` saved shows this picture. A saved thing outlives its course (lib/account/erase.ts), so its picture does too. */
+const isSaved = async (id: string, who: OwnerId) => !!who
+  && !!(await first(db.select({ id: library.id }).from(library).where(and(eq(library.ownerId, who), sql`strpos(${library.widget}::text, ${id}) > 0`)).limit(1)));
+
 /**
  * A ready picture `who` may see: its study session is theirs. Anything else is a 404, as for boards. `key` is where its bytes
  * are kept; whether they are still there is the reader's to find out.
@@ -97,7 +101,8 @@ const NO_IMAGE = "This picture doesn't exist.";
 export async function ownImage(id: string, who: OwnerId): Promise<{ row: ImageRow; key: string }> {
   const row = /^img_[0-9a-z]{12}$/.test(id) ? await findImage(id) : undefined;
   const session = row && await first(db.select({ ownerId: sessions.ownerId }).from(sessions).where(eq(sessions.id, row.sessionId)).limit(1));
-  if (!row || !session || !canSee(session.ownerId, who) || row.status !== "ready" || !row.file) throw new HttpError(404, NO_IMAGE);
+  const open = row && (session ? canSee(session.ownerId, who) : await isSaved(id, who));
+  if (!row || !open || row.status !== "ready" || !row.file) throw new HttpError(404, NO_IMAGE);
   if (!KEY.test(row.file)) throw new HttpError(404, NO_IMAGE);
   return { row, key: row.file };
 }
