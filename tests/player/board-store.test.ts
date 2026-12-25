@@ -219,6 +219,40 @@ describe("the student's events", () => {
       await vi.advanceTimersByTimeAsync(120_000);
       expect(sent()).toHaveLength(n); // they got there
     });
+    it("wait as long as it takes, and go the moment the page is online again", async () => {
+      const page = new EventTarget();
+      vi.stubGlobal("addEventListener", page.addEventListener.bind(page));
+      try {
+        make();
+        const works = server.fetch.getMockImplementation()!;
+        server.fetch.mockImplementation(async () => { throw new TypeError("offline"); });
+        store.event(answered(1, false));
+        await vi.advanceTimersByTimeAsync(20 * 60_000);
+        const asked = () => server.fetch.mock.calls.filter(([url]) => url.endsWith("/events")).length;
+        const before = asked();
+        expect(before).toBeLessThan(25); // once a minute, no more
+        await vi.advanceTimersByTimeAsync(60_000);
+        expect(asked()).toBe(before + 1);
+        server.fetch.mockImplementation(works);
+        page.dispatchEvent(new Event("online"));
+        await flushAll();
+        expect(sent()).toEqual([[1]]);
+        await vi.advanceTimersByTimeAsync(300_000);
+        expect(sent()).toEqual([[1]]);
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
+    it("all go, however many there are, and only as many at a time as a closing page may send", async () => {
+      make();
+      const works = server.fetch.getMockImplementation()!;
+      server.fetch.mockImplementationOnce(async () => { throw new TypeError("offline"); });
+      for (let at = 1; at <= 120; at++) store.event({ ...answered(at, false), answer: { q: "q2", picked: "地".repeat(200), right: false, nth: 1, missed: ["球".repeat(200), "月".repeat(200), "日".repeat(200)] } });
+      server.fetch.mockImplementation(works);
+      await vi.advanceTimersByTimeAsync(300_000);
+      expect(new Set(sent().flat())).toEqual(new Set(Array.from({ length: 120 }, (_, i) => i + 1)));
+      for (const [url, init] of server.fetch.mock.calls) if (url.endsWith("/events") && init?.keepalive) expect(Buffer.byteLength(init.body as string)).toBeLessThan(64 * 1024);
+    });
     it("aren't sent for ever when the server won't have them", async () => {
       make();
       const works = server.fetch.getMockImplementation()!;
