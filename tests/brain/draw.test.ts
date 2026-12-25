@@ -122,9 +122,21 @@ describe("the student's pen", () => {
     expect(user).toContain("the student's pen1 (a ring around s1.ball)");
     expect(user).toContain('. On it: the student\'s pen2 (a line under "here" in t1)');
     expect(user).toContain("- yours1, a drawing of the student's own, columns 9–10, rows 1–3: the student's pen3 (a scribble)");
+    // He can start from a line of theirs, and hears which lines there are when he names one that isn't.
+    expect(await read({ type: "draw", id: "s1", strokes: [{ id: "from", draw: "arrow", points: ["pen1", [6, 1]] }] })).toMatchObject({ item: { strokes: [{ id: "from" }] } });
+    expect(await read({ type: "draw", id: "s1", strokes: [{ id: "off", draw: "arrow", points: ["pen7", [6, 1]] }] })).toContain("pen1");
     // Their lines are theirs: he can't draw them anew.
     expect(await read({ type: "draw", id: "s1", strokes: [{ id: "pen1", draw: "line", points: [[1, 1], [2, 2]] }] })).toContain("a line of the student's");
     expect(await read({ type: "draw", id: "yours1", strokes: [push] })).toContain("isn't a sketch of yours");
+  });
+
+  it("isn't lost when they draw on what he is drawing on", async () => {
+    const drawn = (n: number) => ({ type: "drew" as const, id: "s1", rect: null, stroke: { id: `pen${n}`, path: [[n, 1], [n, 2]], seen: "a line" } });
+    const his = await read({ type: "draw", id: "s1", strokes: [{ id: "mine", draw: "line", points: [[1, 1], [3, 1]] }] });
+    if (typeof his === "string") throw new Error(his);
+    await Promise.all([store.applyEvents(boardId, [drawn(1), drawn(2)]), store.saveItem(boardId, { ...his.item, turn: 2, seq: 9 } as unknown as StreamItem), store.applyEvents(boardId, [drawn(3)])]);
+    const s1 = await store.anyOn(boardId, "s1");
+    expect(s1?.item.type === "sketch" && s1.item.strokes.map((s) => s.id).sort()).toEqual(expect.arrayContaining(["mine", "pen1", "pen2", "pen3"]));
   });
 
   it("is rubbed out again, and a drawing of theirs goes with its last line", async () => {

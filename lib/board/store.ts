@@ -10,7 +10,7 @@ import { offersOf } from "../widgets/offers";
 import { penOn, penSketch } from "./ink";
 import { changedBy, newSketch, splitPart, strokesIn } from "./sketch";
 import { appendLog, closedLine, eventLine, heardLine, itemLine, lastClosed, offersLine, wordsOf } from "./log";
-import type { AnyThing, Board, BoardEvent, BoardLayout, BoardThing, BoardView, JobProgress, SaidLine, StreamItem, Thing, WidgetSpec } from "./types";
+import type { AnyThing, Board, BoardEvent, BoardLayout, BoardThing, BoardView, JobProgress, Rect, SaidLine, StreamItem, Thing, WidgetSpec } from "./types";
 
 // COPY: what the student is told when a board isn't there, or isn't theirs.
 export const NO_BOARD = "This board doesn't exist.";
@@ -150,6 +150,18 @@ const without = ({ turn, seq, sayId, ...item }: StreamItem) => {
   return item;
 };
 
+/** Changes a thing that is there. Its row is held meanwhile: the student may draw on a drawing while he does, and neither line
+ *  may be lost. `to` gives what changes, null when nothing is left of it. Gives whether it was there. */
+const changeThing = (boardId: string, id: string, to: (item: AnyThing, rect: Rect | null) => { item: AnyThing; rect?: Rect | null } | null): Promise<boolean> =>
+  db.transaction(async (tx) => {
+    const at = and(eq(boardThings.boardId, boardId), eq(boardThings.id, id), eq(boardThings.removed, 0));
+    const [there] = await tx.select({ item: boardThings.item, rect: boardThings.rect }).from(boardThings).where(at).limit(1).for("update");
+    if (!there) return false;
+    const next = to(there.item as AnyThing, there.rect);
+    await tx.update(boardThings).set({ ...(next ? { ...next, item: column(next.item) } : { removed: 1 }), updatedAt: Date.now() }).where(at);
+    return true;
+  });
+
 /** Carries out one checked item and writes its line. Writing an id that is there already replaces that thing. */
 export async function saveItem(boardId: string, item: StreamItem) {
   const now = Date.now();
@@ -176,20 +188,15 @@ export async function saveItem(boardId: string, item: StreamItem) {
     case "draw":
     case "rub":
     case "mark": {
-      const { id } = splitPart(item.id), there = await anyOn(boardId, id);
-      if (there) await db.update(boardThings).set({ item: column(changedBy(there.item, without(item) as typeof item)), updatedAt: now }).where(thing(id));
+      await changeThing(boardId, splitPart(item.id).id, (there) => ({ item: changedBy(there, without(item) as typeof item) }));
       break;
     }
-    case "move": {
-      const there = await anyOn(boardId, item.id);
-      if (there) await db.update(boardThings).set({ item: column({ ...there.item, place: item.place }), rect: null, updatedAt: now }).where(thing(item.id));
+    case "move":
+      await changeThing(boardId, item.id, (there) => ({ item: { ...there, place: item.place }, rect: null }));
       break;
-    }
-    case "size": {
-      const there = await anyOn(boardId, item.id);
-      if (there) await db.update(boardThings).set({ item: column({ ...there.item, size: item.size }), updatedAt: now }).where(thing(item.id));
+    case "size":
+      await changeThing(boardId, item.id, (there) => ({ item: { ...there, size: item.size } }));
       break;
-    }
     case "remove":
       await db.update(boardThings).set({ removed: 1, updatedAt: now }).where(thing(item.id));
       break;
@@ -286,16 +293,14 @@ export async function applyEvents(boardId: string, events: BoardEvent[]) {
       }
       case "drew":
       case "rubbed": {
-        const there = await anyOn(boardId, e.id), at = and(eq(boardThings.boardId, boardId), eq(boardThings.id, e.id));
-        if (there) {
-          const item = penOn(there.item, e, there.rect);
-          await db.update(boardThings).set({ ...(item ? { item: column(item) } : { removed: 1 }), ...(e.type === "drew" && e.rect && { rect: e.rect }), updatedAt: now }).where(at);
-        } else if (e.type === "drew" && e.rect) {
+        const there = await changeThing(boardId, e.id, (was, rect) => { const item = penOn(was, e, rect); return item && { item, ...(e.type === "drew" && e.rect && { rect: e.rect }) }; });
+        if (!there) {
+          if (e.type !== "drew" || !e.rect) continue;
           // A drawing of their own, on an empty part of the board.
-          await db.delete(boardThings).where(at);
+          await db.delete(boardThings).where(and(eq(boardThings.boardId, boardId), eq(boardThings.id, e.id)));
           const { turns } = await getBoard(boardId);
           await db.insert(boardThings).values({ boardId, id: e.id, item: column(penSketch(e.id, e.rect, { ...e.stroke, draw: "pen" })), rect: e.rect, status: "ready", error: null, turn: turns, removed: 0, updatedAt: now });
-        } else continue;
+        }
         await appendLog(boardId, eventLine(e));
         break;
       }

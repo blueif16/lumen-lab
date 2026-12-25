@@ -440,12 +440,17 @@ export function BoardView(props: BoardViewProps) {
       // Beside a drawing of theirs that is still its own size: more of the same drawing.
       const cells = cellsAround(b);
       const beside = placed.filter((x) => own(x) && x.t.item.type === "sketch" && x.t.item.units[0] === x.rect.w * COLUMN_PX - 2 * SKETCH_PAD.x && shareIn(path, x.rect, 90) > 0.5).at(-1);
-      const rect = beside ? joinRects(beside.rect, cells) : cells;
-      const px = rectPx(rect);
-      // Where that is on the board, when a narrow one shows it elsewhere.
-      const there = beside && rectNow(beside.t, L.own), onBoard = !L.view ? rect : there ? { ...rect, col: Math.max(1, rect.col + there.col - beside.rect.col), row: Math.max(1, rect.row + there.row - beside.rect.row) } : L.view.onBoard(rect);
+      const there = beside && rectNow(beside.t, L.own);
+      let rect = L.view ? L.view.onBoard(cells) : cells, corner: { left: number; top: number } = rectPx(cells);
+      if (beside && there) {
+        // As much bigger on the board as it gets here, though a narrow board shows it elsewhere.
+        const all = joinRects(beside.rect, cells);
+        rect = { ...all, col: Math.max(1, Math.min(BOARD_COLUMNS - all.w + 1, all.col + there.col - beside.rect.col)), row: Math.max(1, all.row + there.row - beside.rect.row) };
+        const here = rectPx(beside.rect), was = rectPx(there), now = rectPx(rect);
+        corner = { left: here.left + now.left - was.left, top: here.top + now.top - was.top };
+      }
       if (!beside) L.inkNo.yours = Math.max(L.inkNo.yours, ...L.things.map((t) => (t.id.startsWith("yours") ? numberIn(t.id) : 0))) + 1;
-      emit({ type: "drew", id: beside?.t.id ?? `yours${L.inkNo.yours}`, rect: onBoard, stroke: { id, path: from(px.left + SKETCH_PAD.x, px.top + SKETCH_PAD.y), seen } });
+      emit({ type: "drew", id: beside?.t.id ?? `yours${L.inkNo.yours}`, rect, stroke: { id, path: from(corner.left + SKETCH_PAD.x, corner.top + SKETCH_PAD.y), seen } });
     };
     const rubbed = (id: string, stroke: string) => {
       if (inkIn(L.things).some((x) => x.thing === id && x.stroke === stroke)) emit({ type: "rubbed", id, stroke });
@@ -821,7 +826,7 @@ export function BoardView(props: BoardViewProps) {
     return s && t.item.type === "widget" && s.spec === t.item.widget ? s.state : t.status;
   };
   const ghost = drag && rectPx(drag.target);
-  const focused = things.find((t) => t.id === (focus ?? alone));
+  const focused = shown.find((t) => t.id === (focus ?? alone));
   const talked = speaking ? splitPart(speaking) : null, pointed = pointing ? splitPart(pointing) : null;
   const mine = pen ? inkIn(things) : [];
 

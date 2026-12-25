@@ -32,7 +32,7 @@ export function arrowBetween(a: Box, b: Box, words: readonly Box[], lines: reado
     for (const bend of [0.08, -0.08, 0.24, -0.24, 0.42, -0.42]) {
       const c: Pt = [(s[0] + e[0]) / 2 + d[1] * l * bend, (s[1] + e[1]) / 2 - d[0] * l * bend];
       const way = Array.from({ length: 25 }, (_, i): Pt => { const t = i / 24, u = 1 - t; return [u * u * s[0] + 2 * u * t * c[0] + t * t * e[0], u * u * s[1] + 2 * u * t * c[1] + t * t * e[1]]; });
-      const over = words.reduce((n, w) => n + way.filter(([x, y]) => x > w.x - 3 && x < w.x + w.w + 3 && y > w.y && y < w.y + w.h).length, 0);
+      const over = words.reduce((n, w) => n + way.filter(([x, y]) => x > w.x - 9 && x < w.x + w.w + 9 && y > w.y - 2 && y < w.y + w.h + 2).length, 0);
       if (best && over * 120 + l > best.cost) continue;
       const across = lines.filter(([x, y]) => way.some(([p, q]) => Math.abs(p - x) < 14 && Math.abs(q - y) < 14 && Math.hypot(p - x, q - y) < 14)).length;
       const cost = over * 120 + Math.min(12, across) * 26 + l + away * 900 + Math.abs(bend) * 260;

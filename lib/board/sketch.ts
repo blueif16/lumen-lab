@@ -848,6 +848,11 @@ function place(s: Shape, w: Working, taken: Taken): { label: SketchLabel; bad: n
     const order = stroke.draw === "dot" ? (["top", "right", "left", "bottom"] as const) : stroke.draw === "brace" || stroke.draw === "bracket" ? (["top"] as const) : (["bottom", "top", "right", "left"] as const);
     order.forEach((name, i) => { if (agrees(sides[name].out)) for (const [j, more] of [0, 12, 26, 44].entries()) beside(sides[name].at, sides[name].out, gap + more, i + j * 2.5); });
     if (stroke.draw === "dot") ([[0.75, -0.7], [-0.75, -0.7], [0.75, 0.7], [-0.75, 0.7]] as Pt[]).forEach((n, i) => { if (agrees(n)) beside(middle, n, 9, 0.5 + i); });
+    // Off its corners too, for something small that a line runs through or that has neighbours on every side.
+    if (ring && stroke.draw !== "dot") {
+      const b = boxOf(ring), k = stroke.draw === "circle" ? Math.SQRT1_2 : 1;
+      ([[1, -1], [-1, -1], [1, 1], [-1, 1]] as Pt[]).forEach(([x, y], i) => { const n: Pt = [x * Math.SQRT1_2, y * Math.SQRT1_2]; if (agrees(n)) beside([b.x + (b.w * (1 + x * k)) / 2, b.y + (b.h * (1 + y * k)) / 2], n, 7, 4 + i * 0.4); });
+    }
     if (!out.length) beside(middle, wants ? wants : [0, 1], gap, 0);
   } else {
     // Along an open line: near its middle, or near its end for one that runs across the axes, where a graph's name stands.
@@ -867,7 +872,7 @@ function place(s: Shape, w: Working, taken: Taken): { label: SketchLabel; bad: n
   for (const { label, prefer, at } of out) {
     const b = label.box, bad = cover(b, taken);
     const off = Math.max(0, -b.x) + Math.max(0, b.x + b.w - w.W) + Math.max(0, -b.y) + Math.max(0, b.y + b.h - w.H);
-    const c: Pt = [b.x + b.w / 2, b.y + b.h / 2], 
+    const c: Pt = [b.x + b.w / 2, b.y + b.h / 2],
       // Inside another shape it would be that shape's name, unless its own stroke is in there too.
       within = taken.rings.some((r) => r.id !== stroke.id && inside(c, r.ring) && !inside(middle, r.ring)) ? 9 : 0;
     // Close under or over another's words it reads as one text with them, and behind another line it seems to be that line's.
@@ -884,7 +889,7 @@ function cover(b: Box, taken: Taken, except?: (line: Taken["lines"][number]) => 
   let n = 0;
   for (const line of taken.lines) {
     if (except?.(line)) continue;
-    for (const [x, y] of line.points) if (x > b.x - 3 && x < b.x + b.w + 3 && y > b.y - 1 && y < b.y + b.h + 1) n++;
+    for (const [x, y] of line.points) if (x > b.x - 5 && x < b.x + b.w + 5 && y > b.y - 1 && y < b.y + b.h + 1) n++;
   }
   for (const o of taken.labels) {
     const w = Math.min(b.x + b.w, o.x + o.w) - Math.max(b.x, o.x), h = Math.min(b.y + b.h, o.y + o.h) - Math.max(b.y, o.y);
