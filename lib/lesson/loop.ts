@@ -691,8 +691,21 @@ export function canApply(ours: Lesson | undefined, change: Lesson, after: string
   return upTo > 0 && ours.steps.slice(0, upTo).every((x, i) => isSameStep(x, change.steps[i])) && keepsSeen(ours, change, seen);
 }
 
-/** A whole lesson against the one that's here. Which of the two holds? */
-function merge(ours: Lesson | undefined, theirs: Lesson, seen: string[]): Lesson {
+/**
+ * A step they've been shown keeps its words. What stands beside them can still change: an answer's first step is compared with
+ * the course when they have it already (lib/agents/aside.ts). That settles whether it's from their slides, and that a question
+ * about what they meant marks nothing. `isPicked`: they've picked an answer there, so it stays as they saw it.
+ */
+function asChecked(ours: LessonStep, theirs: LessonStep | undefined, isPicked: boolean): LessonStep {
+  if (!theirs || theirs.say !== ours.say) return ours;
+  const step = { ...ours, added: theirs.added };
+  if (!step.added) delete step.added;
+  if (ours.act?.type === "choose" && theirs.act?.type === "offer" && !isPicked) step.act = theirs.act;
+  return step;
+}
+
+/** A whole lesson against the one that's here. Which of the two holds? `picked`: the step where they've picked an answer. */
+function merge(ours: Lesson | undefined, theirs: Lesson, seen: string[], picked: string | null = null): Lesson {
   if (!ours?.id || ours.id !== theirs.id) return theirs;
   if (theirs.version < ours.version) return ours;
   if (theirs.version > ours.version) return keepsSeen(ours, theirs, seen) ? theirs : ours;
@@ -700,7 +713,8 @@ function merge(ours: Lesson | undefined, theirs: Lesson, seen: string[]): Lesson
   // Two looks at the same writing: the one with more steps is the later one.
   if (!isOver(theirs) && theirs.steps.length <= ours.steps.length) return ours.status === "failed" ? { ...ours, status: "writing" } : ours;
   if (keepsSeen(ours, theirs, seen)) return theirs;
-  return { ...theirs, steps: [...ours.steps.filter((x) => seen.includes(x.id)), ...theirs.steps.filter((x) => !seen.includes(x.id))] };
+  const shown = ours.steps.filter((x) => seen.includes(x.id)).map((x) => asChecked(x, theirs.steps.find((y) => y.id === x.id), x.id === picked));
+  return { ...theirs, steps: [...shown, ...theirs.steps.filter((x) => !seen.includes(x.id))] };
 }
 
 function omit<T>(record: Record<string, T>, key: string): Record<string, T> {
@@ -732,9 +746,16 @@ function withSpared(s: LoopState, theirs: Lesson): Lesson {
 function spare(s: LoopState, theirs: Lesson): LoopState {
   const { nodeId } = theirs;
   const ours = s.lessons[nodeId];
-  const aside = s.asides[nodeId]?.findLast((l) => l.steps.length > 0 && !isHeard(s, l));
-  if (!aside || !ours?.id || ours.id !== theirs.id || theirs.version <= ours.version || theirs.steps.some((x) => !ours.steps.some((y) => y.id === x.id))) return s;
+  if (!ours?.id || ours.id !== theirs.id || theirs.version <= ours.version) return s;
   const known = s.spared[nodeId] ?? [];
+  // A new ending, or one that is being written: it takes the place of everything they haven't had, and so of these.
+  if (!isOver(theirs) || theirs.steps.some((x) => !ours.steps.some((y) => y.id === x.id))) {
+    const had = known.filter((k) => s.seen[nodeId]?.includes(k.step.id));
+    return had.length === known.length ? s : { ...s, spared: { ...s.spared, [nodeId]: had } };
+  }
+  // The change follows its answer, so that is the last one that was written to its end.
+  const aside = s.asides[nodeId]?.findLast((l) => l.steps.length > 0 && isOver(l));
+  if (!aside || isHeard(s, aside)) return s;
   const out = ours.steps.flatMap((step, i): Spared[] =>
     (i > 0 && ![...theirs.steps, ...known.map((k) => k.step)].some((x) => x.id === step.id) ? [{ step, after: ours.steps[i - 1].id, aside: aside.id }] : []));
   // In the order of the lesson, so that each one finds the step before it.
@@ -828,7 +849,7 @@ function putAside(s: LoopState, theirs: Lesson, passed = false): LoopState {
   const { nodeId } = theirs;
   const list = s.asides[nodeId] ?? [];
   const ours = list.find((l) => l.id === theirs.id);
-  const lesson = merge(ours, theirs, s.seen[nodeId] ?? []);
+  const lesson = merge(ours, theirs, s.seen[nodeId] ?? [], s.picked === null ? null : currentStep(s)?.id ?? null);
   if (lesson === ours) return s;
   const next: LoopState = { ...s, asides: { ...s.asides, [nodeId]: ours ? list.map((l) => (l === ours ? lesson : l)) : [...list, lesson] } };
   if (ours?.steps.length || !lesson.steps.length) return next;
