@@ -26,6 +26,15 @@ export const words = {
   building: { lab: "Building the lab", quiz: "Writing the questions", flashcards: "Writing the cards", image: "Making the picture", steps: "Writing the steps", graph: "Drawing the graph", timeline: "Laying out the timeline", concepts: "Drawing the map" } satisfies Record<WidgetKind, string>,
   failed: "This one didn't come out right.",
   slide: "The slide",
+  /** The student's own pen on the board. */
+  pen: "Draw",
+  penHint: "Draw on the board. He sees what you circle, underline or point at.",
+  rubOut: "Rub out",
+  undo: "Undo",
+  penDone: "Stop drawing",
+  /** What a screen reader calls a drawing of his, and one of the student's. */
+  drawing: "Drawing",
+  yourDrawing: "Your drawing",
   /** What a screen reader calls each thing on the board. */
   item: "board item",
 } as const;

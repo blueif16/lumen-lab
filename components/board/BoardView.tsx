@@ -13,24 +13,33 @@
 //   bigger or smaller (`sized`): apply both to the thing, as for `moved`. Until you do, the board shows them itself.
 // - His `size` is carried out by giving the thing's item the new size. Pass `focus` (his `focus`, or the student's "Open
 //   alone", which the board reports as `pressed` focus) and the board shows that thing alone, over itself.
+// - A drawing (`sketch`) and the marks on a thing are in its item: give the changed item (lib/board/sketch.ts, `changedBy`), and
+//   what is new is drawn, in the seconds the thing's `pace` says. `speaking` and `pointing` may name one stroke, "s1.ball".
+// - The student draws with a pen of their own: `drew` and `rubbed` (apply them with lib/board/ink.ts, `afterPen`).
 // - Things in `early` (widgets built ahead of his voice) are on the board unplaced: drawn unseen, as anything is while it is
 //   measured, in nobody's way, with their frame already running. Once they leave `early` they are placed like anything new.
 import {
   useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore,
   type KeyboardEvent, type PointerEvent, type ReactNode, type Ref,
 } from "react";
+import { cellsAround, joinRects, lookOf, seenAs, thin, type Near } from "@/lib/board/ink";
 import { boardRows, bottom, makeRoom, rectPx, resizeRect, resolvePlace, rowsFor, settle, snap, type Placed } from "@/lib/board/place";
 import { sizeOf, stepSize } from "@/lib/board/sizes";
+import { boxOf, layoutSketch, SKETCH_PAD, splitPart, type Box, type Pt } from "@/lib/board/sketch";
 import {
   BOARD_COLUMNS, BOARD_WIDTH_PX, COLUMN_PX, ROW_PX,
-  type Board, type BoardEvent, type BoardLayout, type BoardThing, type Rect, type TextSize, type Thing, type WidgetEvent, type WidgetSpec,
+  type AnyThing, type Board, type BoardEvent, type BoardLayout, type BoardThing, type Rect, type TextSize, type WidgetEvent, type WidgetSpec,
 } from "@/lib/board/types";
 import type { StyleTokens } from "@/lib/types";
 import type { WidgetHub } from "@/lib/widgets/live";
 import { WidgetChannel } from "@/components/widget/channel";
+import { Arrows } from "./Arrows";
 import "./board.css";
 import { Focused } from "./Focused";
 import { BoardIcon } from "./icons";
+import { strokeBox } from "./Marks";
+import { around, inkOf, wordsAt } from "./measure";
+import { PenLayer } from "./PenLayer";
 import { ThingBox, type ThingHandlers } from "./ThingBox";
 import type { WidgetState } from "./WidgetSlot";
 import { words } from "./words";
@@ -51,7 +60,7 @@ export interface BoardViewProps {
   layout: BoardLayout;
   /** The slide the board was opened from, on the left in the half layout. It stays mounted in both layouts. */
   slide?: ReactNode;
-  /** The thing he is talking about now: marked quietly. */
+  /** The thing he is talking about now, or one stroke of a sketch ("s1.ball"): marked quietly. */
   speaking?: string | null;
   /** The thing he is pointing at. */
   pointing?: string | null;
@@ -67,6 +76,8 @@ export interface BoardViewProps {
   onLayout: (layout: BoardLayout) => void;
   /** Where each thing is on the screen, whenever that changes: layout, scrolling, dragging, a resize. */
   onRects?: (rects: Record<string, DOMRect>) => void;
+  /** Where the tip of his pen is on the screen while he draws a sketch, and null when he stops. */
+  onPen?: (at: { x: number; y: number } | null) => void;
   /** A tap on the board (id null) or on a thing, a widget included: his voice stops, as on a slide. */
   onTouch?: (id: string | null) => void;
   /** Step 2: the widgets' state, marks and his tools on them (lib/widgets/live.ts). Each widget's frame attaches itself. */
@@ -93,12 +104,12 @@ const USER_SCROLL_MS = 900;
 /** Screen pixels from the top or bottom of the board where a dragged thing scrolls it. */
 const EDGE = 56;
 
-interface Own { rect: Rect; item: Thing; base: Rect | null }
+interface Own { rect: Rect; item: AnyThing; base: Rect | null }
 type OwnMap = ReadonlyMap<string, Own>;
 /** A thing being moved, or resized from its corner (`want`: the rows they pulled it to; text never gets fewer than it needs). */
 interface Drag { id: string; via: "pointer" | "keys"; mode: "move" | "resize"; origin: Rect; x: number; y: number; target: Rect; want?: number }
 /** The type size the student gave a thing, while the page hasn't caught up. */
-type SizeMap = ReadonlyMap<string, { item: Thing; size: TextSize }>;
+type SizeMap = ReadonlyMap<string, { item: AnyThing; size: TextSize }>;
 interface Leaving { thing: BoardThing; rect: Rect; after: string | null }
 /** What each widget's frame said, for the spec it said it about. */
 type Said = ReadonlyMap<string, { spec: WidgetSpec; state: "ready" | "failed" }>;
@@ -123,6 +134,15 @@ const placedOf = (things: readonly BoardThing[], own: OwnMap, except?: string): 
   });
 /** Fitted to the pane, and never above 1: on a wide screen the sheet stays its own size, in the middle. */
 const scaleFor = (width: number) => Math.min(1, Math.max(0.05, (width - 2 * GUTTER) / (BOARD_WIDTH_PX + 2 * PAD.x)));
+/** A thing whose height is its own: text as tall as its words, a drawing as tall as its width makes it. */
+const ownHeight = (t: BoardThing) => t.item.type !== "widget";
+/** Every line of the student's pen on the board, in the order they were drawn. */
+const inkIn = (things: readonly BoardThing[]) =>
+  things.flatMap((t) => [
+    ...(t.item.marks ?? []).flatMap((m) => (m.by === "student" ? [{ thing: t.id, stroke: m.id }] : [])),
+    ...(t.item.type === "sketch" ? t.item.strokes.flatMap((s) => (s.draw === "pen" && !s.rubbed ? [{ thing: t.id, stroke: s.id }] : [])) : []),
+  ]).sort((a, b) => numberIn(a.stroke) - numberIn(b.stroke));
+const numberIn = (id: string) => Number(/\d+$/.exec(id)?.[0] ?? 0);
 const thingOf = (target: EventTarget | null) => (target instanceof Element ? target.closest<HTMLElement>("[data-thing]") : null);
 const ARROWS: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
 const SCROLL_KEYS = new Set(["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "]);
@@ -158,7 +178,10 @@ export function BoardView(props: BoardViewProps) {
   const [own, setOwn] = useState<OwnMap>(() => new Map());
   const [sizes, setSizes] = useState<SizeMap>(() => new Map());
   const [drag, setDrag] = useState<Drag | null>(null);
-  const [selected, setSelected] = useState<string | null>(null);
+  const [selected, setSelected] = useState<{ id: string; part: string | null } | null>(null);
+  const [pen, setPen] = useState<"draw" | "rub" | null>(null);
+  /** A text or a drawing the student opened alone. The page opens widgets itself. */
+  const [alone, setAlone] = useState<string | null>(null);
   const [said, setSaid] = useState<Said>(() => new Map());
   const [unseen, setUnseen] = useState<"above" | "below" | null>(null);
 
@@ -185,6 +208,8 @@ export function BoardView(props: BoardViewProps) {
     props, things, own, sizes, drag, said, scale, selected: { id: null as string | null, text: null as string | null },
     /** The rows the student pulled text to, above what its words need. Kept while its words are the same. */
     floors: new Map<string, { kind: string; text: string; h: number }>(),
+    /** The highest number the student's lines and drawings had, so no name is used twice. */
+    inkNo: { pen: 0, yours: 0 },
     /** The size each thing was last shown at, and when it last changed. */
     shownSizes: new Map<string, TextSize>(),
     sizedAt: new Map<string, number>(),
@@ -232,6 +257,13 @@ export function BoardView(props: BoardViewProps) {
     const collect = () => {
       const out: Record<string, DOMRect> = {};
       for (const [id, el] of boxes.current) if (!("measuring" in el.dataset) && !("leaving" in el.dataset)) out[id] = el.getBoundingClientRect();
+      // The stroke he is talking about has a place of its own, for him to stand at.
+      for (const at of new Set([L.props.speaking, L.props.pointing])) {
+        const { id, part } = splitPart(at ?? ""), t = part ? L.things.find((x) => x.id === id) : undefined, el = contents.current.get(id);
+        if (!part || !out[id] || t?.item.type !== "sketch" || !el) continue;
+        const b = strokeBox(t.item, el, part), r = el.getBoundingClientRect();
+        if (b) out[at!] = new DOMRect(r.left + b.x * L.scale, r.top + b.y * L.scale, b.w * L.scale, b.h * L.scale);
+      }
       return out;
     };
     const emitRects = () => {
@@ -287,12 +319,75 @@ export function BoardView(props: BoardViewProps) {
       });
     };
 
-    const select = (id: string | null, text: string | null) => {
+    /** `part`: a stroke of a sketch, picked by its name. */
+    const select = (id: string | null, text: string | null, part: string | null = null) => {
       const last = L.selected;
-      if (last.id === id && last.text === text) return;
-      L.selected = { id, text };
-      setSelected(id);
-      emit({ type: "selected", id, text });
+      if (last.id === id && last.text === (part ?? text)) return;
+      L.selected = { id, text: part ?? text };
+      setSelected(id ? { id, part } : null);
+      emit({ type: "selected", id, text: part ?? text });
+    };
+
+    /* the student's pen */
+
+    /** What a line of theirs could be about, near where it is: things, strokes and words, in the canvas's own pixels. */
+    const nearTo = (path: Pt[]): Near[] => {
+      const b = boxOf(path), look = lookOf(path), wide = look === "line" && b.w > b.h * 3.5, out: Near[] = [];
+      const small = ([x, y]: Pt): Box => ({ x: x - 26, y: y - 24, w: 52, h: 48 });
+      for (const t of L.things) {
+        const rect = rectNow(t, L.own), el = contents.current.get(t.id);
+        if (!rect) continue;
+        const px = rectPx(rect), on = (x: Box): Box => ({ ...x, x: x.x + px.left, y: x.y + px.top }), off = (x: Box): Box => ({ ...x, x: x.x - px.left, y: x.y - px.top });
+        if (t.item.type === "widget" || !el) { out.push({ name: t.id, box: { x: px.left, y: px.top, w: px.width, h: px.height } }); continue; }
+        if (t.item.type === "sketch") {
+          const parts = layoutSketch(t.item).lines.flatMap((l) => { const at = strokeBox(t.item as Extract<AnyThing, { type: "sketch" }>, el, l.id); return at ? [{ name: `${t.id}.${l.id}`, box: on(at) }] : []; });
+          const all = around(parts.map((p) => p.box));
+          if (all) out.push({ name: t.id, box: all }, ...parts);
+          continue;
+        }
+        const ink = around(inkOf(el));
+        if (!ink) continue;
+        out.push({ name: t.id, box: on(ink) });
+        // The words it goes round or under, or that it starts and ends at.
+        const looks = look === "ring" ? [b] : wide ? [{ x: b.x, y: b.y - 40, w: b.w, h: b.h + 56 }] : [small(path[0]), small(path.at(-1)!)];
+        for (const l of looks) { const w = wordsAt(el, off(l)); if (w) out.push({ name: `"${w.text}" in ${t.id}`, box: on(w.box) }); }
+      }
+      return out;
+    };
+    const shareIn = (path: Pt[], r: Rect, by: number) => {
+      const px = rectPx(r);
+      return path.filter(([x, y]) => x > px.left - by && x < px.left + px.width + by && y > px.top - by && y < px.top + px.height + by).length / path.length;
+    };
+    /** They drew a line: on the thing it is mostly on, else on the board, together with what they drew right beside it. */
+    const drew = (raw: Pt[]) => {
+      const path = thin(raw), seen = seenAs(path, nearTo(path)).slice(0, 200);
+      const placed = L.things.flatMap((t) => { const rect = rectNow(t, L.own); return rect ? [{ t, rect }] : []; });
+      const pens = inkIn(L.things);
+      L.inkNo.pen = Math.max(L.inkNo.pen, ...L.things.flatMap((t) => (t.item.type === "sketch" ? t.item.strokes.flatMap((s) => (s.draw === "pen" ? [numberIn(s.id)] : [])) : [])), ...pens.map((p) => numberIn(p.stroke))) + 1;
+      const id = `pen${L.inkNo.pen}`, b = boxOf(path);
+      const own = (x: { t: BoardThing }) => x.t.item.type === "sketch" && x.t.item.kind === "pen";
+      const on = placed.filter((x) => shareIn(path, x.rect, own(x) ? 0 : 20) >= 0.6).sort((x, y) => x.rect.w * x.rect.h - y.rect.w * y.rect.h)[0];
+      const round = (p: Pt): [number, number] => [Math.round(p[0] * 100) / 100, Math.round(p[1] * 100) / 100];
+      const from = (left: number, top: number, k = 1) => path.map(([x, y]) => round([(x - left) / k, (y - top) / k]));
+      if (on) {
+        const { t, rect } = on, px = rectPx(rect), el = contents.current.get(t.id), sheetEl = el?.querySelector<HTMLElement>(".bd-draw-sheet");
+        if (t.item.type === "sketch" && sheetEl) {
+          const { box, fit, unit } = layoutSketch(t.item), k = sheetEl.offsetWidth / fit;
+          const units = path.map(([x, y]) => round([((x - px.left - sheetEl.offsetLeft) / k + box.x) / unit, ((y - px.top - sheetEl.offsetTop) / k + box.y) / unit]));
+          return emit({ type: "drew", id: t.id, rect: null, stroke: { id, path: units, seen } });
+        }
+        return emit({ type: "drew", id: t.id, rect: null, stroke: { id, path: from(px.left, px.top), seen } });
+      }
+      // Beside a drawing of theirs that is still its own size: more of the same drawing.
+      const cells = cellsAround(b);
+      const beside = placed.filter((x) => own(x) && x.t.item.type === "sketch" && x.t.item.units[0] === x.rect.w * COLUMN_PX - 2 * SKETCH_PAD.x && shareIn(path, x.rect, 90) > 0.5).at(-1);
+      const rect = beside ? joinRects(beside.rect, cells) : cells;
+      const px = rectPx(rect);
+      if (!beside) L.inkNo.yours = Math.max(L.inkNo.yours, ...L.things.map((t) => (t.id.startsWith("yours") ? numberIn(t.id) : 0))) + 1;
+      emit({ type: "drew", id: beside?.t.id ?? `yours${L.inkNo.yours}`, rect, stroke: { id, path: from(px.left + SKETCH_PAD.x, px.top + SKETCH_PAD.y), seen } });
+    };
+    const rubbed = (id: string, stroke: string) => {
+      if (inkIn(L.things).some((x) => x.thing === id && x.stroke === stroke)) emit({ type: "rubbed", id, stroke });
     };
 
     const drop = (id: string) => {
@@ -318,9 +413,15 @@ export function BoardView(props: BoardViewProps) {
       const t = L.things.find((x) => x.id === id);
       if (!t) return;
       const w = resizeRect(origin, cols, origin.h).w;
+      const { left, top } = rectPx(origin);
+      if (t.item.type === "sketch") {
+        // A drawing grows and shrinks as a whole, by whichever way it is pulled further.
+        const across = cols / origin.w, down = rows / origin.h, by = Math.abs(down - 1) > Math.abs(across - 1) ? down : across;
+        const to = resizeRect(origin, origin.w * by, origin.h).w;
+        return putDrag({ id, via, mode: "resize", origin, x: left, y: top, target: { ...origin, w: to, h: rowsAt(id, to) } });
+      }
       const want = Math.max(1, Math.round(rows));
       const floor = t.item.type === "write" ? Math.max(rowsAt(id, w), t.item.place.h ?? 1) : 1;
-      const { left, top } = rectPx(origin);
       putDrag({ id, via, mode: "resize", origin, x: left, y: top, target: resizeRect(origin, w, want, floor), want });
     };
     const sized = (id: string, size: TextSize) => {
@@ -387,12 +488,13 @@ export function BoardView(props: BoardViewProps) {
         const el = entry.target as HTMLElement;
         const id = el.dataset.id;
         const t = id ? L.things.find((x) => x.id === id) : undefined;
-        if (!id || !t || t.item.type !== "write" || L.drag?.id === id) continue;
+        if (!id || !t || !ownHeight(t) || L.drag?.id === id) continue;
         const now = rectNow(t, next);
         if (!now) continue;
         const rows = Math.max(rowsFor(el.offsetHeight), t.item.place.h ?? 1, floorOf(t));
         if (rows === now.h) continue;
-        if (performance.now() - (L.sizedAt.get(id) ?? -Infinity) > SIZED_MS) {
+        // So does a drawing he adds to: it stays where it is, and what it now covers moves down.
+        if (t.item.type !== "sketch" && performance.now() - (L.sizedAt.get(id) ?? -Infinity) > SIZED_MS) {
           put(id, settle({ ...now, h: rows }, placedOf(L.things, next, id)));
           continue;
         }
@@ -447,6 +549,13 @@ export function BoardView(props: BoardViewProps) {
         }
         const t = L.things.find((x) => x.id === id);
         if (!t || L.selected.id !== id) return;
+        // Delete rubs out a line of their own that they picked.
+        if ((e.key === "Delete" || e.key === "Backspace") && L.selected.text) {
+          e.preventDefault();
+          rubbed(id, L.selected.text);
+          select(null, null);
+          return;
+        }
         // + and - make its type bigger or smaller.
         if (e.key === "+" || e.key === "=" || e.key === "-") {
           e.preventDefault();
@@ -493,10 +602,16 @@ export function BoardView(props: BoardViewProps) {
       },
       sized,
       save: (id) => emit({ type: "pressed", button: "save", id }),
-      focus: (id) => emit({ type: "pressed", button: "focus", id }),
+      focus: (id) => {
+        if (L.things.find((x) => x.id === id)?.item.type !== "widget") setAlone(id);
+        emit({ type: "pressed", button: "focus", id });
+      },
     };
 
     return {
+      drew, rubbed,
+      elements: (id: string) => { const box = boxes.current.get(id); return box ? { box, content: contents.current.get(id) ?? box } : null; },
+      penAt: (at: { x: number; y: number } | null) => L.props.onPen?.(at),
       on, collect, pumpRects, reveal, followSoon, select, putOwn, regrow,
       /** The board changed size (the layout switch): once the newest thing is in view, it is followed again. */
       recheck: () => {
@@ -515,6 +630,8 @@ export function BoardView(props: BoardViewProps) {
         follow.current.on = !newest || inView(newest) || atEnd;
         if (follow.current.on) setUnseen(null);
       },
+      /** They take up the pen, or put it on the board: he stops talking, as for any touch. */
+      touchNothing: () => L.props.onTouch?.(null),
       touch: (e: PointerEvent<HTMLElement>) => L.props.onTouch?.(thingOf(e.target)?.dataset.thing ?? null),
       /** A press on the board ended: words selected in a thing, a thing, or nothing (the empty board). */
       released: (e: PointerEvent<HTMLElement>) => {
@@ -525,9 +642,11 @@ export function BoardView(props: BoardViewProps) {
         const node = picked ? sel!.anchorNode : null;
         const anchor = thingOf(node instanceof Element ? node : node?.parentElement ?? null);
         if (anchor?.dataset.thing) { select(anchor.dataset.thing, picked.slice(0, 2000)); return; }
-        select(thingOf(e.target)?.dataset.thing ?? null, null);
+        // One stroke of a drawing, or one line of their own pen on something: by its name.
+        const part = e.target instanceof Element ? e.target.closest<HTMLElement | SVGElement>("[data-stroke], [data-label]") : null;
+        select(thingOf(e.target)?.dataset.thing ?? null, null, part?.dataset.stroke ?? part?.dataset.label ?? null);
       },
-      escape: () => { window.getSelection()?.removeAllRanges(); select(null, null); },
+      escape: () => { window.getSelection()?.removeAllRanges(); setPen(null); select(null, null); },
       press: (button: "return" | "full" | "half") => {
         emit({ type: "pressed", button, id: null });
         if (button === "return") L.props.onReturn();
@@ -558,7 +677,7 @@ export function BoardView(props: BoardViewProps) {
     const events: BoardEvent[] = [];
     for (const t of todo) {
       const el = contents.current.get(t.id);
-      const rows = t.item.type === "write" ? (el ? rowsFor(el.offsetHeight) : undefined) : (t.item.place.h ?? WIDGET_ROWS);
+      const rows = ownHeight(t) ? (el ? rowsFor(el.offsetHeight) : undefined) : (t.item.place.h ?? WIDGET_ROWS);
       const rect = resolvePlace(t.item.place, placed, rows);
       placed.push({ id: t.id, rect });
       next.set(t.id, { rect, item: t.item, base: t.rect });
@@ -634,7 +753,9 @@ export function BoardView(props: BoardViewProps) {
     return s && t.item.type === "widget" && s.spec === t.item.widget ? s.state : t.status;
   };
   const ghost = drag && rectPx(drag.target);
-  const focused = focus ? things.find((t) => t.id === focus) : undefined;
+  const focused = things.find((t) => t.id === (focus ?? alone));
+  const talked = speaking ? splitPart(speaking) : null, pointed = pointing ? splitPart(pointing) : null;
+  const mine = pen ? inkIn(things) : [];
 
   return (
     <WidgetChannel value={widgets}>
@@ -645,7 +766,11 @@ export function BoardView(props: BoardViewProps) {
       <section className="bd-pane" aria-label={board.title}>
         <header className="bd-bar">
           <h2 className="bd-title">{board.title}</h2>
-          <div className="bd-switch" role="group" aria-label={words.paper}>
+          <button type="button" className="bd-draw-button" aria-pressed={!!pen} title={words.penHint} aria-label={words.pen}
+            onClick={() => { setPen(pen ? null : "draw"); if (!pen) api.touchNothing(); }}>
+            <BoardIcon name="pen" /><span>{words.pen}</span>
+          </button>
+          <div className="bd-switch bd-papers" role="group" aria-label={words.paper}>
             {PAPERS.map((p) => (
               <button key={p} type="button" data-paper-option={p} aria-pressed={paper === p} aria-label={words.papers[p]} title={words.papers[p]} className="bd-icon" onClick={() => setPaper(p)}>
                 <BoardIcon name={p} />
@@ -654,13 +779,13 @@ export function BoardView(props: BoardViewProps) {
           </div>
           <div className="bd-switch" role="group" aria-label={words.layouts}>
             {(["full", "half"] as const).map((l) => (
-              <button key={l} type="button" aria-pressed={layout === l} onClick={() => { if (layout !== l) api.press(l); }}>
-                <BoardIcon name={l} />{words[l]}
+              <button key={l} type="button" aria-pressed={layout === l} aria-label={words[l]} title={words[l]} onClick={() => { if (layout !== l) api.press(l); }}>
+                <BoardIcon name={l} /><span>{words[l]}</span>
               </button>
             ))}
           </div>
-          <button type="button" className="bd-return" onClick={() => api.press("return")}>
-            <BoardIcon name="back" />{words.back}
+          <button type="button" className="bd-return" aria-label={words.back} onClick={() => api.press("return")}>
+            <BoardIcon name="back" /><span>{words.back}</span>
           </button>
         </header>
         <div ref={scroller} className="bd-scroll">
@@ -679,15 +804,26 @@ export function BoardView(props: BoardViewProps) {
                   return (
                     <ThingBox key={thing.id} thing={thing} rect={gone ?? (resizing ? dragged.target : rectNow(thing, own))}
                       at={dragged && !resizing ? { x: dragged.x, y: dragged.y } : null} size={sizeNow(thing, sizes)} scale={scale}
-                      widgetState={stateOf(thing)} arriving={!!arriving?.includes(thing.id)} selected={!gone && selected === thing.id}
-                      speaking={!gone && speaking === thing.id} pointing={!gone && pointing === thing.id} dragging={!!dragged}
-                      resizing={resizing} leaving={!!gone} tokens={tokens} on={api.on} />
+                      widgetState={stateOf(thing)} arriving={!!arriving?.includes(thing.id)} selected={!gone && selected?.id === thing.id}
+                      part={talked?.id === thing.id ? talked.part : pointed?.id === thing.id ? pointed.part : null} picked={selected?.id === thing.id ? selected.part : null}
+                      speaking={!gone && talked?.id === thing.id} pointing={!gone && pointed?.id === thing.id} dragging={!!dragged}
+                      resizing={resizing} leaving={!!gone} tokens={tokens} on={api.on} onPen={api.penAt} />
                   );
                 })}
+                <Arrows things={things} elements={api.elements} scale={scale} />
+                {pen && <PenLayer mode={pen} scale={scale} onStart={api.touchNothing} onLine={api.drew} onRub={api.rubbed} />}
               </div>
             </div>
           )}
         </div>
+        {pen && (
+          <div className="bd-pen-bar" role="toolbar" aria-label={words.pen}>
+            <p>{words.penHint}</p>
+            <button type="button" disabled={!mine.length} onClick={() => { const last = mine.at(-1); if (last) api.rubbed(last.thing, last.stroke); }}>{words.undo}</button>
+            <button type="button" aria-pressed={pen === "rub"} disabled={!mine.length && pen !== "rub"} onClick={() => setPen(pen === "rub" ? "draw" : "rub")}>{words.rubOut}</button>
+            <button type="button" className="bd-pen-done" onClick={() => setPen(null)}>{words.penDone}</button>
+          </div>
+        )}
         {unseen && (
           <button type="button" className="bd-newest" onClick={() => {
             follow.current.on = true;
@@ -700,7 +836,7 @@ export function BoardView(props: BoardViewProps) {
       </section>
       {focused && (
         <Focused thing={focused} size={sizeNow(focused, sizes)} tokens={tokens}
-          onClose={() => props.onEvent({ type: "pressed", button: "focus", id: null })} />
+          onClose={() => { setAlone(null); props.onEvent({ type: "pressed", button: "focus", id: null }); }} />
       )}
     </div>
     </WidgetChannel>

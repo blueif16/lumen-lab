@@ -7,8 +7,10 @@ import { boardJobs, boards, boardSaid, boardThings, db, first, nodes, sessions, 
 import { oneLine } from "../prompts/build";
 import { appendPath, HttpError } from "../sessions";
 import { offersOf } from "../widgets/offers";
+import { penOn, penSketch } from "./ink";
+import { changedBy, newSketch, splitPart, strokesIn } from "./sketch";
 import { appendLog, closedLine, eventLine, heardLine, itemLine, lastClosed, offersLine, wordsOf } from "./log";
-import type { Board, BoardEvent, BoardLayout, BoardThing, BoardView, JobProgress, SaidLine, StreamItem, Thing, WidgetSpec } from "./types";
+import type { AnyThing, Board, BoardEvent, BoardLayout, BoardThing, BoardView, JobProgress, SaidLine, StreamItem, Thing, WidgetSpec } from "./types";
 
 // COPY: what the student is told when a board isn't there, or isn't theirs.
 export const NO_BOARD = "This board doesn't exist.";
@@ -101,9 +103,11 @@ export function opensBoard(sessionId: string, nodeId: string) {
 
 type ThingRow = typeof boardThings.$inferSelect;
 export type JobRow = typeof boardJobs.$inferSelect;
+/** The column (lib/db/schema.ts) is typed for text and widgets; it holds sketches too, as JSON like the rest. */
+const column = (item: AnyThing) => item as Thing;
 /** A widget a job writes carries how far its job is. Things he wrote himself have no job. */
 const toThing = ({ id, item, rect, status, error, turn }: ThingRow, job: JobRow | null): BoardThing => ({
-  id, item, rect, status, error, turn, ...(job && item.type === "widget" && { job: progressOf(job) }),
+  id, item: item as AnyThing, rect, status, error, turn, ...(job && item.type === "widget" && { job: progressOf(job) }),
 });
 export const progressOf = ({ state, stage, attempts }: JobRow): JobProgress => ({ state, stage: stage ?? null, attempts });
 type SaidRow = typeof boardSaid.$inferSelect;
@@ -117,9 +121,15 @@ export const thingsOn = async (boardId: string): Promise<BoardThing[]> =>
   (await withJobs().where(and(eq(boardThings.boardId, boardId), eq(boardThings.removed, 0))).orderBy(asc(boardThings.seq)))
     .map((r) => toThing(r.board_things, r.board_jobs));
 
-export const thingOn = async (boardId: string, id: string): Promise<BoardThing | undefined> => {
+/** A thing of any kind, drawings too. */
+export const anyOn = async (boardId: string, id: string): Promise<BoardThing | undefined> => {
   const row = await first(withJobs().where(and(eq(boardThings.boardId, boardId), eq(boardThings.id, id), eq(boardThings.removed, 0))).limit(1));
   return row && toThing(row.board_things, row.board_jobs);
+};
+/** A text or a widget, for whoever has nothing to do with drawings (jobs, the live scripts). */
+export const thingOn = async (boardId: string, id: string): Promise<(BoardThing & { item: Thing }) | undefined> => {
+  const there = await anyOn(boardId, id);
+  return there && there.item.type !== "sketch" ? { ...there, item: there.item } : undefined;
 };
 
 /** The job that writes the widget `id`, if a job writes it. */
@@ -151,25 +161,33 @@ export async function saveItem(boardId: string, item: StreamItem) {
       break;
     case "write":
     case "widget":
+    case "sketch":
     case "job": {
       // A thing that comes back after it was taken off goes to the end, where it is new.
       await db.delete(boardThings).where(and(thing(item.id), eq(boardThings.removed, 1)));
-      const there = await thingOn(boardId, item.id);
-      const thingItem: Thing = item.type === "job" ? await jobThing(boardId, item, there) : without(item) as Thing;
-      const row = { item: thingItem, rect: null, status: item.type === "write" ? "ready" as const : "building" as const, error: null, turn: item.turn, removed: 0, updatedAt: now };
+      const there = await anyOn(boardId, item.id);
+      const thingItem: AnyThing = item.type === "job" ? await jobThing(boardId, item, there) : item.type === "sketch" ? newSketch(item) : without(item) as Thing;
+      const row = { item: column(thingItem), rect: null, status: item.type === "write" || item.type === "sketch" ? "ready" as const : "building" as const, error: null, turn: item.turn, removed: 0, updatedAt: now };
       await db.insert(boardThings).values({ boardId, id: item.id, ...row }).onConflictDoUpdate({ target: [boardThings.boardId, boardThings.id], set: row });
       // What he writes himself over a job's widget ends that job.
       if (item.type !== "job") await db.delete(boardJobs).where(and(eq(boardJobs.boardId, boardId), eq(boardJobs.id, item.id)));
       break;
     }
+    case "draw":
+    case "rub":
+    case "mark": {
+      const { id } = splitPart(item.id), there = await anyOn(boardId, id);
+      if (there) await db.update(boardThings).set({ item: column(changedBy(there.item, without(item) as typeof item)), updatedAt: now }).where(thing(id));
+      break;
+    }
     case "move": {
-      const there = await thingOn(boardId, item.id);
-      if (there) await db.update(boardThings).set({ item: { ...there.item, place: item.place }, rect: null, updatedAt: now }).where(thing(item.id));
+      const there = await anyOn(boardId, item.id);
+      if (there) await db.update(boardThings).set({ item: column({ ...there.item, place: item.place }), rect: null, updatedAt: now }).where(thing(item.id));
       break;
     }
     case "size": {
-      const there = await thingOn(boardId, item.id);
-      if (there) await db.update(boardThings).set({ item: { ...there.item, size: item.size }, updatedAt: now }).where(thing(item.id));
+      const there = await anyOn(boardId, item.id);
+      if (there) await db.update(boardThings).set({ item: column({ ...there.item, size: item.size }), updatedAt: now }).where(thing(item.id));
       break;
     }
     case "remove":
@@ -254,25 +272,44 @@ export async function applyEvents(boardId: string, events: BoardEvent[]) {
     switch (e.type) {
       case "placed":
       case "moved": {
-        if (!(await thingOn(boardId, e.id))) continue;
+        if (!(await anyOn(boardId, e.id))) continue;
         await db.update(boardThings).set({ rect: e.rect, updatedAt: now }).where(and(eq(boardThings.boardId, boardId), eq(boardThings.id, e.id)));
         await appendLog(boardId, eventLine(e));
         break;
       }
       case "sized": {
-        const there = await thingOn(boardId, e.id);
+        const there = await anyOn(boardId, e.id);
         if (!there) continue;
-        await db.update(boardThings).set({ item: { ...there.item, size: e.size }, updatedAt: now }).where(and(eq(boardThings.boardId, boardId), eq(boardThings.id, e.id)));
+        await db.update(boardThings).set({ item: column({ ...there.item, size: e.size }), updatedAt: now }).where(and(eq(boardThings.boardId, boardId), eq(boardThings.id, e.id)));
         await appendLog(boardId, eventLine(e));
         break;
       }
-      case "selected":
-        if (e.id && !(await thingOn(boardId, e.id))) continue;
-        await db.update(boards).set({ selection: e.id ? { id: e.id, text: e.text?.trim() || null } : null }).where(eq(boards.id, boardId));
+      case "drew":
+      case "rubbed": {
+        const there = await anyOn(boardId, e.id), at = and(eq(boardThings.boardId, boardId), eq(boardThings.id, e.id));
+        if (there) {
+          const item = penOn(there.item, e, there.rect);
+          await db.update(boardThings).set({ ...(item ? { item: column(item) } : { removed: 1 }), ...(e.type === "drew" && e.rect && { rect: e.rect }), updatedAt: now }).where(at);
+        } else if (e.type === "drew" && e.rect) {
+          // A drawing of their own, on an empty part of the board.
+          await db.delete(boardThings).where(at);
+          const { turns } = await getBoard(boardId);
+          await db.insert(boardThings).values({ boardId, id: e.id, item: column(penSketch(e.id, e.rect, { ...e.stroke, draw: "pen" })), rect: e.rect, status: "ready", error: null, turn: turns, removed: 0, updatedAt: now });
+        } else continue;
         await appendLog(boardId, eventLine(e));
         break;
+      }
+      case "selected": {
+        const there = e.id ? await anyOn(boardId, e.id) : undefined;
+        if (e.id && !there) continue;
+        // A stroke of a sketch is selected by its name.
+        const part = there?.item.type === "sketch" && e.text && strokesIn(there.item).includes(e.text.trim()) ? `${e.id}.${e.text.trim()}` : null;
+        await db.update(boards).set({ selection: e.id ? { id: part ?? e.id, text: part ? null : e.text?.trim() || null } : null }).where(eq(boards.id, boardId));
+        await appendLog(boardId, eventLine(part ? { ...e, id: part, text: null } : e));
+        break;
+      }
       case "widget": {
-        const there = await thingOn(boardId, e.id);
+        const there = await anyOn(boardId, e.id);
         if (there?.item.type !== "widget" || there.status === e.state) continue;
         await db.update(boardThings).set({ status: e.state, error: e.state === "failed" ? e.error?.slice(0, 300) || null : null, updatedAt: now })
           .where(and(eq(boardThings.boardId, boardId), eq(boardThings.id, e.id)));
@@ -282,7 +319,7 @@ export async function applyEvents(boardId: string, events: BoardEvent[]) {
       }
       case "mark":
         // A mark that fired while the student's own turn was coming: it goes in with theirs.
-        if ((await thingOn(boardId, e.id))?.item.type !== "widget") continue;
+        if ((await anyOn(boardId, e.id))?.item.type !== "widget") continue;
         await appendLog(boardId, eventLine(e));
         break;
       case "heard":
@@ -329,8 +366,9 @@ export async function pathLine(board: BoardRow, from: number): Promise<string | 
   const turns = from + 1 === board.turns ? `turn ${board.turns}` : `turns ${from + 1} to ${board.turns}`;
   // Its parts: the headings and the widgets, or what was written when it has neither. Without the markup, which says nothing here.
   const plain = (text: string) => oneLine(text.replace(/\*\*|\$/g, ""), 60);
-  const parts = things.filter(({ item }) => item.type === "widget" || item.kind === "heading");
-  const shown = (parts.length ? parts : things.slice(0, 3)).map(({ item }) => (item.type === "widget" ? `a ${item.widget.kind} "${plain(item.widget.title)}"` : `"${plain(item.text)}"`));
+  const parts = things.filter(({ item }) => item.type === "widget" || item.kind === "heading" || item.kind === "sketch");
+  const shown = (parts.length ? parts : things.slice(0, 3)).map(({ item }) => (item.type === "widget" ? `a ${item.widget.kind} "${plain(item.widget.title)}"`
+    : item.type === "sketch" ? (item.kind === "pen" ? "a drawing of the student's" : `a drawing (${oneLine(strokesIn(item).join(", "), 60)})`) : `"${plain(item.text)}"`));
   const what = shown.length ? `On it: ${shown.join(", ")}` : `Said: "${oneLine(said[0].text, 160)}"`;
   return `- ${label ? `On slide ${label} the` : "The"} student worked on a board, "${oneLine(board.title, 80)}" (${turns}). ${oneLine(what, 260)}\n`;
 }

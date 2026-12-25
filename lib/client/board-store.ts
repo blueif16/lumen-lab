@@ -12,8 +12,10 @@ import { useSyncExternalStore } from "react";
 import { createSseParser, readAll } from "./ask-stream";
 import { boardWords } from "./away";
 import { createBoardPlayer, type BoardPlayer, type Line, type PlayerVoice } from "./board-player";
+import { afterPen } from "../board/ink";
+import { changedBy, newSketch, splitPart } from "../board/sketch";
 import type {
-  Board, BoardEvent, BoardLayout, BoardStreamEvent, BoardThing, BoardTurn, BoardView, JobStreamEvent, SaidLine, StreamItem, Thing,
+  AnyThing, Board, BoardEvent, BoardLayout, BoardStreamEvent, BoardThing, BoardTurn, BoardView, JobStreamEvent, SaidLine, StreamItem, Thing,
   WidgetSpec,
 } from "../board/types";
 import { needsImage } from "../images/schema";
@@ -109,7 +111,8 @@ const placeholderOf = (item: Extract<StreamItem, { type: "job" }>): Extract<Thin
   ({ type: "widget", id: item.id, place: item.place, widget: { kind: item.kind, title: item.title, data: {} } });
 
 /** The item as it stays on the board, without its place in the turn. */
-function thingOf(item: Extract<StreamItem, { type: "write" | "widget" }>): Thing {
+function thingOf(item: Extract<StreamItem, { type: "write" | "widget" | "sketch" }>): AnyThing {
+  if (item.type === "sketch") return newSketch(item);
   const { turn, seq, sayId, ...thing } = item;
   void [turn, seq, sayId];
   return thing as Thing;
@@ -120,6 +123,11 @@ function coalesce(queue: BoardEvent[], e: BoardEvent): BoardEvent[] {
   if (e.type === "placed" || e.type === "moved") return [...queue.filter((x) => !((x.type === "placed" || x.type === "moved") && x.id === e.id && x.type === e.type)), e];
   if (e.type === "selected") return [...queue.filter((x) => x.type !== "selected"), e];
   if (e.type === "widget") return [...queue.filter((x) => !(x.type === "widget" && x.id === e.id)), e];
+  // A line drawn and rubbed out again before anyone heard of it never was, unless it made its drawing bigger.
+  if (e.type === "rubbed") {
+    const drew = queue.find((x) => x.type === "drew" && x.id === e.id && x.stroke.id === e.stroke);
+    if (drew?.type === "drew" && !drew.rect) return queue.filter((x) => x !== drew);
+  }
   return [...queue, e];
 }
 
@@ -162,6 +170,11 @@ export function createBoardStore(boardId: string, deps: BoardStoreDeps): BoardSt
 
   /* his items */
 
+  /** The student went ahead: what he is still writing or drawing is done at once. */
+  function finishWriting() {
+    if (state.things.some((t) => t.pace)) set({ things: state.things.map((t) => (t.pace ? { ...t, pace: 0 } : t)) });
+  }
+
   function upsert(id: string, make: (old: BoardThing | undefined) => BoardThing | null) {
     const at = state.things.findIndex((t) => t.id === id);
     const next = make(at < 0 ? undefined : state.things[at]);
@@ -184,7 +197,8 @@ export function createBoardStore(boardId: string, deps: BoardStoreDeps): BoardSt
     });
   }
 
-  function carry(item: StreamItem) {
+  /** `pace`: the seconds his hand takes over it (board-player.ts). */
+  function carry(item: StreamItem, pace: number) {
     deps.onTiming?.(`carried ${item.type}${"id" in item && item.id ? ` ${item.id}` : ""}`, item.turn);
     switch (item.type) {
       case "say":
@@ -200,8 +214,13 @@ export function createBoardStore(boardId: string, deps: BoardStoreDeps): BoardSt
           return { id: item.id, item: thingOf(item), rect: null, status: same ? there.status : "building", error: same ? there.error : null, turn: item.turn };
         });
       case "write":
-        // Written again: it's placed again, where it is now said to go.
-        return upsert(item.id, () => ({ id: item.id, item: thingOf(item), rect: null, status: "ready", error: null, turn: item.turn }));
+      case "sketch":
+        // Written or drawn again: it's placed again, where it is now said to go.
+        return upsert(item.id, () => ({ id: item.id, item: thingOf(item), rect: null, status: "ready", error: null, turn: item.turn, pace }));
+      case "draw":
+      case "rub":
+      case "mark":
+        return upsert(splitPart(item.id).id, (old) => (old ? { ...old, item: changedBy(old.item, item), pace } : null));
       case "job":
         return carryJob(item);
       case "move":
@@ -550,6 +569,7 @@ export function createBoardStore(boardId: string, deps: BoardStoreDeps): BoardSt
       // An empty message isn't worth a turn.
       if (!text && input.source !== "open") return;
       const cut = player.interrupt();
+      finishWriting();
       // What he was to hear of jobs goes with this turn: its events say which widgets are ready, and the log what failed.
       toTell = [];
       // Marks still waiting for his turn to end go with theirs, as lines of the log: theirs comes first.
@@ -567,6 +587,7 @@ export function createBoardStore(boardId: string, deps: BoardStoreDeps): BoardSt
         if (!repairing) set({ things: state.things.map((t) => (t.id === e.id ? { ...t, status: e.state, error: e.error } : t)) });
         player.settled(e.id);
       }
+      if (e.type === "drew" || e.type === "rubbed") set({ things: afterPen(state.things, e, state.board?.turns ?? 0) });
       if (e.type === "sized") update(e.id, (t) => ({ ...t, item: { ...t.item, size: e.size } }));
       if (e.type === "pressed" && e.button === "save" && e.id) deps.onSave?.(e.id);
       if (e.type === "pressed" && e.button === "focus") set({ focus: e.id });

@@ -8,6 +8,7 @@ const PATHS = {
   grid: "M3 3h14v14H3zM3 7.7h14M3 12.3h14M7.7 3v14M12.3 3v14",
   lines: "M3 5.5h14M3 10h14M3 14.5h14",
   plain: "M3.5 3.5h13v13h-13z",
+  pen: "M4 16l.8-3.4L13.2 4.2a1.7 1.7 0 0 1 2.4 0l.2.2a1.7 1.7 0 0 1 0 2.4l-8.4 8.4L4 16Z",
 } as const;
 
 export function BoardIcon({ name, size = 16 }: { name: keyof typeof PATHS; size?: number }) {

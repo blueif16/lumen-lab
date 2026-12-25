@@ -1,6 +1,6 @@
 // Two scripted turns on one board, written the way he writes them: say first, then what the sentence announces, and
 // "try it" only after the widget. Sample content for the dev page only; nothing here reaches a model.
-import type { BoardLayout, Place, TextSize, WidgetSpec } from "@/lib/board/types";
+import type { BoardLayout, Place, TextSize, WidgetSpec, WrittenItem } from "@/lib/board/types";
 import heartLab from "@/tests/lab3d/fixtures/heart-dissection.json";
 
 type At = Partial<Place> & Pick<Place, "where">;
@@ -10,6 +10,9 @@ export type Step =
   /** late: the widget is still being written this long after its turn has come (ms), so it shows "building" first.
    *  fail: its frame reports this error instead of ready. */
   | { type: "widget"; id: string; place: At; widget: WidgetSpec; late?: number; fail?: string }
+  /** Drawing by hand: a sketch, more on it, something rubbed out, a mark on what is there. */
+  | (Omit<Extract<WrittenItem, { type: "sketch" }>, "place"> & { place: At })
+  | Extract<WrittenItem, { type: "draw" | "rub" | "mark" }>
   | { type: "move"; id: string; place: At }
   | { type: "size"; id: string; size: TextSize }
   | { type: "remove"; id: string }

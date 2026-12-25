@@ -8,7 +8,8 @@
 // Nothing here knows about React, sound or the network: the voice, the board and the timers are handed in, so the tests drive
 // it with a voice of their own.
 import { sentenceStart, tokensOf } from "../lesson/timing";
-import { BOARD_COLUMNS, BOARD_WIDTH_PX, type StreamItem } from "../board/types";
+import { HURRY, putUpSeconds } from "../board/pace";
+import type { StreamItem } from "../board/types";
 import type { Face } from "../types";
 
 /** Where the voice of a line comes from: a line he said on the board, or the sentence of the step that opened it. */
@@ -43,8 +44,11 @@ export interface PlayerVoice {
 
 export interface PlayerDeps {
   voice: PlayerVoice;
-  /** Carries out an item that isn't spoken: writes it on the board, moves or removes a thing, presses one of the buttons. */
-  carry: (item: StreamItem) => void;
+  /**
+   * Carries out an item that isn't spoken: writes it on the board, moves or removes a thing, presses one of the buttons.
+   * `seconds`: how long his hand takes over it, to keep step with the line he's saying. 0: the student went ahead, so it's just there.
+   */
+  carry: (item: StreamItem, seconds: number) => void;
   /** How much of one of the board's lines they heard: a number of words, or all of it. */
   heard: (sayId: string, words: number | "all") => void;
   /** Whether a widget on the board has said ready or failed. A line right after a widget waits for it (WIDGET_WAIT_MS). */
@@ -100,29 +104,10 @@ export interface BoardPlayer {
 /** The line after a widget is the one that says "try it", so it waits until there is something to try, but not longer than this. */
 export const WIDGET_WAIT_MS = 3000;
 
-/* ---------- how long putting a thing up takes ---------- */
-
-// As components/board/writeIn.ts writes text in: line by line at SPEED board pixels a second behind a SOFT pen edge, a PAUSE
-// between lines, never longer than LONGEST. The lines aren't laid out yet when this is needed, so they're counted from the
-// text, the width of its place and the size of its kind's type (board.css); a glyph is about this much of the type's size.
-const WRITE = { SPEED: 1900, SOFT: 36, PAUSE: 0.07, LONGEST: 2.4, PADDING: 28, GLYPH: 0.55 };
-const TYPE_PX = { heading: 44, text: 28, note: 24, formula: 34 } as const;
-/** A widget or a thing taken away fades, a moved thing glides: about this long. */
-const FADE_S = 0.45;
+export { putUpSeconds };
 
 /** The things put up while he says the line before them. Everything else waits until he has said it. */
-const PUT_UP: ReadonlySet<StreamItem["type"]> = new Set(["write", "widget", "job", "move", "size", "remove"]);
-
-/** About how long the board takes to put this up, in seconds. */
-export function putUpSeconds(item: StreamItem): number {
-  if (item.type !== "write") return FADE_S;
-  // What shows of the text: no ** marks or $ signs, a maths command about one glyph.
-  const glyphs = item.text.replace(/\*\*/g, "").replace(/\\[a-zA-Z]+/g, "x").replace(/[$\\{}^_]/g, "").length;
-  const width = Math.max(1, (item.place.w * BOARD_WIDTH_PX) / BOARD_COLUMNS - WRITE.PADDING);
-  const ink = glyphs * TYPE_PX[item.kind] * WRITE.GLYPH;
-  const lines = Math.max(1, Math.ceil(ink / width));
-  return Math.min(WRITE.LONGEST, (ink + lines * WRITE.SOFT) / WRITE.SPEED + lines * WRITE.PAUSE);
-}
+const PUT_UP: ReadonlySet<StreamItem["type"]> = new Set(["write", "widget", "job", "sketch", "draw", "rub", "mark", "move", "size", "remove"]);
 
 type Entry = ({ kind: "say"; line: Line } | { kind: "do"; item: StreamItem; done?: boolean }) & { seq: number };
 interface Turn {
@@ -193,16 +178,18 @@ export function createBoardPlayer(boardId: string, deps: PlayerDeps): BoardPlaye
     gate = null;
   }
 
-  const put = (e: Extract<Entry, { kind: "do" }>) => {
+  /** `share`: how much of its own time his hand gets for it, down to HURRY. */
+  const put = (e: Extract<Entry, { kind: "do" }>, share = 1) => {
     if (e.done) return;
     e.done = true;
-    carry(e.item);
+    carry(e.item, share && putUpSeconds(e.item) * Math.min(1, Math.max(HURRY, share)));
   };
 
   /**
    * While he says the line at `at` in the turn: the things after it are put up one after another, each once the time left in
-   * the line is no more than what is still to be put up, so the last is done as he finishes. If the voice can't tell the time
-   * left, all of them at half the line.
+   * the line is no more than what is still to be put up, so the last is done as he finishes. A line too short for all of it
+   * makes his hand quicker, and what still isn't done goes on under the next line: his voice never waits for his hand. If the
+   * voice can't tell the time left, all of them at half the line.
    */
   function putUpDuring(turn: Turn, at: number, line: Line, word: number, left: number | null) {
     const todo: Extract<Entry, { kind: "do" }>[] = [];
@@ -213,13 +200,13 @@ export function createBoardPlayer(boardId: string, deps: PlayerDeps): BoardPlaye
     }
     if (!todo.length) return;
     if (left == null) {
-      if (word + 1 >= tokensOf(line.text).length / 2) todo.forEach(put);
+      if (word + 1 >= tokensOf(line.text).length / 2) for (const e of todo) put(e);
       return;
     }
     let need = todo.reduce((sum, e) => sum + putUpSeconds(e.item), 0);
     for (const e of todo) {
       if (left > need) return;
-      put(e);
+      put(e, left / need);
       need -= putUpSeconds(e.item);
     }
   }
@@ -259,7 +246,7 @@ export function createBoardPlayer(boardId: string, deps: PlayerDeps): BoardPlaye
         while (t.next < t.entries.length) {
           const e = t.entries[t.next++];
           if (e.kind === "say") tell(e.line, heardSoFar(e.line));
-          else put(e);
+          else put(e, 0);
         }
         // What's still being written lands as it comes, before anything of a later turn.
         if (!t.ended) return set({ doing: "waiting" });

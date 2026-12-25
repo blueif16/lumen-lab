@@ -1,0 +1,118 @@
+"use client";
+// The marks on a thing (docs/design/board.md, "Drawing by hand"): his underline, ring, line through and highlight, on the whole
+// of it, on some words or on one term of a formula, and the lines of the student's pen. They are measured from what is on the
+// page, so they stay on their words when the text wraps anew. Arrows go from thing to thing: Arrows.tsx.
+import { useLayoutEffect, useState, type RefObject } from "react";
+import { byHand, layoutSketch, pathOf, type Box, type Pt } from "@/lib/board/sketch";
+import type { AnyThing, ThingMark } from "@/lib/board/types";
+import { around, inkOf, termIn, wordsIn } from "./measure";
+
+type His = Extract<ThingMark, { by: "him" }>;
+export const markKey = (m: ThingMark) => (m.by === "him" ? `${m.how} ${m.part ?? ""} ${m.words ?? ""} ${m.to ?? ""}` : m.id);
+/** The words marked, by the index of their mark, as Written wants them. */
+export const termsOf = (item: AnyThing): (string | null)[] => (item.marks ?? []).map((m) => (m.by === "him" ? m.words : null));
+
+/** What a mark is on, in the pixels of the thing's content, one box a line. */
+export function markedBoxes(item: AnyThing, content: HTMLElement, { part, words }: { part: string | null; words: string | null }, index: number): Box[] {
+  if (item.type === "sketch") {
+    const at = part ? strokeBox(item, content, part) : around(strokesOf(item, content));
+    return at ? [at] : [];
+  }
+  if (item.type === "widget") return [{ x: 6, y: 6, w: content.offsetWidth - 12, h: content.offsetHeight - 12 }];
+  if (words) return item.kind === "formula" ? termIn(content, index) : wordsIn(content, words);
+  return inkOf(content);
+}
+const strokesOf = (item: Extract<AnyThing, { type: "sketch" }>, content: HTMLElement) =>
+  layoutSketch(item).lines.filter((l) => l.kind !== "pen").flatMap((l) => strokeBox(item, content, l.id) ?? []);
+
+/** Where a stroke of a sketch is, its label with it when the label is all there is. */
+export function strokeBox(item: Extract<AnyThing, { type: "sketch" }>, content: HTMLElement, id: string): Box | null {
+  const layout = layoutSketch(item), line = layout.lines.find((l) => l.id === id), sheet = content.querySelector<HTMLElement>(".bd-draw-sheet");
+  if (!line || !sheet) return null;
+  const k = sheet.offsetWidth / layout.fit;
+  // A curve or a set of axes is what its line is; anything small is meant with its label.
+  const b = line.labels.reduce((a, l) => (line.box.w * line.box.h < 9000 && line.kind !== "axes" ? around([a, l.box])! : a), line.box);
+  return { x: sheet.offsetLeft + (b.x - layout.box.x) * k, y: sheet.offsetTop + (b.y - layout.box.y) * k, w: b.w * k, h: b.h * k };
+}
+
+/** Where the words of a sketch are. */
+export function labelBoxes(item: Extract<AnyThing, { type: "sketch" }>, content: HTMLElement): Box[] {
+  const layout = layoutSketch(item), sheet = content.querySelector<HTMLElement>(".bd-draw-sheet");
+  if (!sheet) return [];
+  const k = sheet.offsetWidth / layout.fit;
+  return layout.lines.flatMap((l) => l.labels.map(({ box: b }) => ({ x: sheet.offsetLeft + (b.x - layout.box.x) * k, y: sheet.offsetTop + (b.y - layout.box.y) * k, w: b.w * k, h: b.h * k })));
+}
+
+/** A loop round a box, as a hand draws it: it ends a little past where it began. Long words get a flat one. */
+function loop(b: Box): Pt[] {
+  const px = Math.min(16, 7 + b.h * 0.12), py = Math.min(12, 5 + b.h * 0.08);
+  const w = b.w / 2 + px, h = b.h / 2 + py, cx = b.x + b.w / 2, cy = b.y + b.h / 2, n = 2 + Math.min(3, Math.max(0, w / h - 1.4) * 1.6);
+  return Array.from({ length: 74 }, (_, i) => {
+    const a = -2.3 + (i / 70) * 2 * Math.PI, c = Math.cos(a), s = Math.sin(a), k = 1 + 0.02 * (i / 70 - 0.5);
+    return [cx + Math.sign(c) * Math.abs(c) ** (2 / n) * w * k, cy + Math.sign(s) * Math.abs(s) ** (2 / n) * h * k] as Pt;
+  });
+}
+
+/** The lines of a mark on these boxes, and how thick its pen is. */
+function linesFor(how: His["how"], boxes: Box[], seed: string): { d: string; width: number }[] {
+  if (!boxes.length) return [];
+  switch (how) {
+    case "ring": return [{ d: pathOf(byHand(loop(around(boxes)!), seed)), width: 3.4 }];
+    case "underline": return boxes.map((b, i) => ({ d: pathOf(byHand([[b.x - 2, b.y + b.h + 1], [b.x + b.w + 3, b.y + b.h]], `${seed}${i}`)), width: 3.4 }));
+    case "strike": return boxes.map((b, i) => ({ d: pathOf(byHand([[b.x - 5, b.y + b.h * 0.6], [b.x + b.w + 5, b.y + b.h * 0.48]], `${seed}${i}`)), width: 3.4 }));
+    case "highlight": return boxes.map((b) => ({ d: pathOf([[b.x - 1, b.y + b.h / 2 + 0.01], [b.x + b.w + 1, b.y + b.h / 2]]), width: Math.min(b.h * 0.92, 260) }));
+    case "arrow": return [];
+  }
+}
+
+interface Props {
+  item: AnyThing;
+  content: RefObject<HTMLElement | null>;
+  /** The seconds he takes to put up what came last. Left out: marks are there at once. */
+  pace?: number;
+}
+
+export function Marks({ item, content, pace }: Props) {
+  const marks = item.marks ?? [];
+  const [drawn, setDrawn] = useState<{ sig: string; lines: Record<string, { d: string; width: number }[]> }>({ sig: "", lines: {} });
+
+  // Measured after every change, and again whenever the words are laid out anew: another width, another size, a font that came.
+  useLayoutEffect(() => {
+    const el = content.current;
+    if (!el || !marks.length) return;
+    const measure = () => {
+      const lines = Object.fromEntries(marks.flatMap((m, i) => (m.by === "him" && m.how !== "arrow" ? [[markKey(m), linesFor(m.how, markedBoxes(item, el, m, i), markKey(m))]] : [])));
+      const sig = JSON.stringify(lines);
+      setDrawn((was) => (was.sig === sig ? was : { sig, lines }));
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    void document.fonts?.ready.then(measure);
+    return () => ro.disconnect();
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- the marks are the item's
+  }, [item, content]);
+
+  if (!marks.length) return null;
+  return (
+    <svg className="bd-marks" aria-hidden>
+      {marks.map((m) => {
+        if (m.by === "student") {
+          const d = pathOf(m.path as Pt[]);
+          return (
+            <g key={m.id} data-stroke={m.id} data-color="you">
+              <path className="bd-edge" d={d} /><path className="bd-line" d={d} strokeWidth={4} /><path className="bd-hit" d={d} data-ink={m.id} />
+            </g>
+          );
+        }
+        const lines = drawn.lines[markKey(m)] ?? [];
+        return (
+          <g key={markKey(m)} data-mark={m.how} data-color={m.color ?? "him"} data-new={pace === undefined || pace === 0 ? undefined : ""}
+            style={{ ["--n" as string]: lines.length, ["--t" as string]: `${pace || 0.45}s` }}>
+            {lines.map((l, i) => <path key={i} d={l.d} strokeWidth={l.width} pathLength={1} style={{ ["--i" as string]: i }} />)}
+          </g>
+        );
+      })}
+    </svg>
+  );
+}

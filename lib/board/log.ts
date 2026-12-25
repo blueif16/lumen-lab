@@ -4,7 +4,7 @@
 import { eq, sql } from "drizzle-orm";
 import { boards, db, first } from "../db";
 import { oneLine } from "../prompts/build";
-import type { BoardEvent, BoardLayout, BoardTurn, Place, Rect, SaidLine, StreamItem, TextSize, WidgetSpec } from "./types";
+import type { BoardEvent, BoardLayout, BoardTurn, Marking, Place, Rect, SaidLine, SketchPoint, StreamItem, Stroke, TextSize, WidgetSpec } from "./types";
 
 /** The database does the joining, so lines written at the same moment both get in, in the order they were written. */
 export async function appendLog(boardId: string, ...lines: (string | null)[]) {
@@ -33,6 +33,21 @@ const layoutText = (layout: BoardLayout) => (layout === "half" ? "half, with the
 
 /** What a widget holds, cut short: enough to talk about its questions or controls, not to copy it. */
 export const widgetText = (w: WidgetSpec, max = 300) => `a ${w.kind} "${oneLine(w.title, 80)}": ${oneLine(JSON.stringify(w.data), max)}`;
+
+const pointText = (p: SketchPoint) => (typeof p === "string" ? p : Array.isArray(p) ? `[${p.join(", ")}]` : `${p.dx} right and ${p.dy} down of ${p.of}`);
+const range = (a: { label: string; from: number; to: number }) => `${a.label ? `"${oneLine(a.label, 40)}" ` : ""}${a.from} to ${a.to}`;
+
+/** A stroke as he wrote it, short: "ramp polygon [1, 8] [9, 8] [9, 3]", 'ball circle rests ramp.1-3 r 0.8 "m"'. */
+export function strokeText(s: Stroke): string {
+  return [
+    s.id, s.draw, s.points?.map(pointText).join(s.draw === "arrow" || s.draw === "line" ? " to " : " "), s.at !== undefined && `at ${pointText(s.at)}`, s.rests && `rests ${s.rests}`,
+    s.w && s.h && `${s.w} by ${s.h}`, s.r && `r ${s.r}`, s.ry && `ry ${s.ry}`, s.across && `across ${range(s.across)}`, s.up && `up ${range(s.up)}`, s.fn && `y = ${s.fn}`,
+    s.of && `of ${s.of}`, s.between && `from ${s.between[0]} to ${s.between[1]}`, s.on && `on ${s.on}`, s.color && s.color !== "ink" && s.color, s.label && `"${oneLine(s.label, 60)}"`,
+  ].filter(Boolean).join(" ");
+}
+const strokesText = (strokes: readonly Stroke[]) => oneLine(strokes.map(strokeText).join("; "), 1500);
+
+export const MARKED: Record<Marking, string> = { underline: "underlined", ring: "put a ring around", strike: "struck out", highlight: "highlighted", arrow: "drew an arrow from" };
 
 /* ---------- the lines ---------- */
 
@@ -65,6 +80,14 @@ export function itemLine(item: StreamItem): string {
       return `- You wrote ${item.id}, a ${item.kind}, ${placeText(item.place)}: ${quote(item.text, 300)}\n`;
     case "widget":
       return `- You put up ${item.id}, ${placeText(item.place)}: ${widgetText(item.widget)}\n`;
+    case "sketch":
+      return `- You drew ${item.id}, a sketch of ${item.units.join(" by ")} units, ${placeText(item.place)}: ${strokesText(item.strokes)}\n`;
+    case "draw":
+      return `- You drew more on ${item.id}: ${strokesText(item.strokes)}\n`;
+    case "rub":
+      return item.strokes ? `- You rubbed out ${item.strokes.map((s) => `${item.id}.${s}`).join(", ")}.\n` : `- You rubbed out your marks on ${item.id}.\n`;
+    case "mark":
+      return `- You ${MARKED[item.how]} ${item.words ? `${quote(item.words, 80)} in ` : ""}${item.id}${item.to ? ` to ${item.to}` : ""}.\n`;
     case "move":
       return `- You moved ${item.id}: ${placeText(item.place)}.\n`;
     case "size":
@@ -174,6 +197,10 @@ export function eventLine(e: Exclude<BoardEvent, { type: "heard" }>): string {
       return `- ${e.id} landed at ${rectText(e.rect)}.\n`;
     case "moved":
       return `- The student moved ${e.id} to ${rectText(e.rect)}.\n`;
+    case "drew":
+      return `- The student drew ${e.rect ? `${e.id}, at ${rectText(e.rect)}: ` : `${e.stroke.id} on ${e.id}: `}${oneLine(e.stroke.seen, 200)}.\n`;
+    case "rubbed":
+      return `- The student rubbed out their line ${e.stroke} on ${e.id}.\n`;
     case "sized":
       return `- The student made the type in ${e.id} ${SIZE_TEXT[e.size]}.\n`;
     case "selected":

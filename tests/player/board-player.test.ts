@@ -2,6 +2,7 @@
 // for it, and talking over him drops what he hadn't said and lands the rest at once.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createBoardPlayer, putUpSeconds, WIDGET_WAIT_MS, type BoardPlayer, type Line, type PlayerVoice } from "../../lib/client/board-player";
+import { HURRY } from "../../lib/board/pace";
 import type { Place, StreamItem } from "../../lib/board/types";
 
 const place: Place = { where: "next", of: null, col: null, row: null, w: 6, h: null };
@@ -39,6 +40,8 @@ function handVoice() {
 
 let v: ReturnType<typeof handVoice>;
 let carried: string[];
+/** The seconds his hand got for each thing carried out. */
+let paces: number[];
 let heard: [string, number | "all"][];
 let settled: Set<string>;
 let player: BoardPlayer;
@@ -49,11 +52,12 @@ beforeEach(() => {
   seq = 0;
   v = handVoice();
   carried = [];
+  paces = [];
   heard = [];
   settled = new Set();
   player = createBoardPlayer("b1", {
     voice: v.voice,
-    carry: (item) => carried.push(ids([item])[0]),
+    carry: (item, seconds) => { carried.push(ids([item])[0]); paces.push(seconds); },
     heard: (sayId, words) => heard.push([sayId, words]),
     isSettled: (id) => settled.has(id),
   });
@@ -204,12 +208,52 @@ describe("he talks while he writes", () => {
     expect(carried).toEqual(["x1", "x2"]);
   });
 
+  it("writes at a hand's pace, quicker when the line leaves less time, and at once when they go ahead", () => {
+    const text = { ...write(1, "t"), text: "word ".repeat(12).trim() } as StreamItem, own = putUpSeconds(text);
+    expect(own).toBeGreaterThan(0.8);
+    const paceWith = (left: number) => {
+      player.accepted(1);
+      player.item(say(1, "one two three four"));
+      player.item({ ...text, seq: ++seq });
+      v.reach(0, left);
+      v.finish();
+      return paces.at(-1)!;
+    };
+    expect(paceWith(own)).toBeCloseTo(own);
+    expect(paceWith(own * 0.7)).toBeCloseTo(own * 0.7);
+    // A line that is nearly over: his hand hurries only so much, and goes on under the next line.
+    expect(paceWith(0.05)).toBeCloseTo(own * HURRY);
+    player.ended(1);
+    player.accepted(2);
+    player.item(say(2, "five six seven"));
+    player.item({ ...text, turn: 2, seq: ++seq });
+    player.interrupt();
+    expect(paces).toHaveLength(4);
+    expect(paces.at(-1)).toBe(0);
+  });
+
+  it("draws while he says the line before, and leaves nobody waiting for the drawing", () => {
+    const line = say(1, "First the ball.");
+    const sketch: StreamItem = { type: "sketch", id: "s1", place, units: [10, 6], strokes: [{ id: "a", draw: "line", points: [[1, 1], [9, 1]] }, { id: "b", draw: "circle", at: [5, 3], r: 1, label: "ball" }], turn: 1, seq: ++seq };
+    const more: StreamItem = { type: "draw", id: "s1", strokes: [{ id: "c", draw: "arrow", points: ["b", [9, 3]] }], turn: 1, seq: ++seq };
+    player.accepted(1);
+    for (const it of [line, sketch, more, say(1, "And off it goes.", "s1.c")]) player.item(it);
+    v.reach(0, putUpSeconds(sketch) + putUpSeconds(more) - 0.01);
+    expect(carried).toEqual(["s1"]);
+    v.reach(2, 0.2);
+    expect(carried).toEqual(["s1", "s1"]);
+    v.finish();
+    // The next line starts at once, and points at a stroke by its name.
+    expect(player.getState().line?.at).toBe("s1.c");
+  });
+
   it("takes about as long as the board takes to write it in", () => {
     const short = putUpSeconds({ ...write(1, "h"), text: "What goes in" } as StreamItem);
     const long = putUpSeconds({ ...write(1, "t"), text: "word ".repeat(120).trim() } as StreamItem);
     expect(short).toBeGreaterThan(0.1);
     expect(short).toBeLessThan(1);
-    expect(long).toBe(2.4);
+    // However long the text, the longest a hand takes over it.
+    expect(long).toBe(4.2);
     expect(putUpSeconds(widget(1, "q1"))).toBeCloseTo(0.45);
   });
 });

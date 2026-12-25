@@ -1,11 +1,11 @@
-// New writing appears the way a hand writes it: line by line, each line from left to right, behind a soft pen edge.
-// A mask on the element does it, so nothing about the text changes and its size is already final while it's revealed.
+// New writing appears the way a hand writes it: line by line, each line from left to right, behind the edge of a pen, at the
+// pace of his voice. A mask on the element does it, so nothing about the text changes and its size is already final while
+// it's revealed.
+import { WRITING } from "@/lib/board/pace";
 
-/** Board pixels a second: a full 12-column line takes about a second. */
-const SPEED = 1900;
-const SOFT = 36;
-const PAUSE = 70;
-const LONGEST = 2400;
+const SOFT = 20;
+/** When the student goes ahead, what is still being written is there within this long. */
+export const RUSH_S = 0.22;
 
 interface Line { top: number; bottom: number; left: number; right: number }
 
@@ -34,28 +34,35 @@ const clear = (s: CSSStyleDeclaration) => {
   for (const p of ["mask-image", "mask-size", "mask-position", "mask-repeat", "-webkit-mask-image", "-webkit-mask-size", "-webkit-mask-position", "-webkit-mask-repeat"]) s.removeProperty(p);
 };
 
-/** Starts writing `el` in. Returns a function that stops it and shows everything. */
-export function writeIn(el: HTMLElement): () => void {
+export interface Writing {
+  /** Shows everything now. */
+  stop: () => void;
+  /** The student went ahead: the rest is there in a moment. */
+  rush: () => void;
+}
+
+/** Starts writing `el` in, over `seconds`. */
+export function writeIn(el: HTMLElement, seconds: number): Writing {
   const lines = linesOf(el);
-  if (!lines.length) return () => {};
+  if (!lines.length) return { stop: () => {}, rush: () => {} };
   const width = el.offsetWidth;
   // Each line is written from its first word to its last; the pen then moves to the next line.
   const lengths = lines.map((l) => l.right - l.left + SOFT);
-  const total = lengths.reduce((a, b) => a + b, 0);
-  const speed = Math.max(SPEED, total / ((LONGEST - PAUSE * lines.length) / 1000)) / 1000;
+  const total = lengths.reduce((a, b) => a + b, 0), time = Math.max(0.05, seconds);
+  const gap = Math.min(WRITING.lineGap, time / (lines.length * 4)), speed = total / (time - gap * (lines.length - 1));
   const s = el.style;
-  let frame = 0;
-  const start = performance.now();
+  let frame = 0, rate = 1, at = 0, last = performance.now();
 
   const draw = (now: number) => {
-    let left = Math.max(0, now - start);
-    let k = 0;
+    at += (Math.max(0, now - last) / 1000) * rate;
+    last = now;
+    let left = at, k = 0;
     for (; k < lines.length; k++) {
-      const time = lengths[k] / speed + PAUSE;
-      if (left < time) break;
-      left -= time;
+      const takes = lengths[k] / speed + gap;
+      if (left < takes) break;
+      left -= takes;
     }
-    if (k >= lines.length) { clear(s); return; }
+    if (k >= lines.length || at >= time) { clear(s); return; }
     const line = lines[k];
     const done = k ? lines[k - 1].bottom : 0;
     const x = line.left + Math.min(left * speed, lengths[k]);
@@ -68,6 +75,9 @@ export function writeIn(el: HTMLElement): () => void {
     s.setProperty("mask-repeat", "no-repeat"); s.setProperty("-webkit-mask-repeat", "no-repeat");
     frame = requestAnimationFrame(draw);
   };
-  draw(start);
-  return () => { cancelAnimationFrame(frame); clear(s); };
+  draw(last);
+  return {
+    stop: () => { cancelAnimationFrame(frame); clear(s); },
+    rush: () => { rate = Math.max(rate, (time - at) / RUSH_S); },
+  };
 }

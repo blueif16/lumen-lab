@@ -107,6 +107,105 @@ export type WidgetEvent =
   /** Step 2: where its named parts are (controls, and shapes the script names with kit.part). */
   | { type: "parts"; parts: Record<string, PartRect> };
 
+/* ---------- drawing by hand (lib/board/sketch.ts turns it into lines) ---------- */
+
+/** The name of a thing, or of one stroke of a sketch: "f1", "s1.ball". */
+const partId = z.string().trim().min(1).max(80).regex(/^[\w-]+(\.[\w-]+)?$/);
+
+/**
+ * A place in a sketch, in the sketch's own units, counted from its top left corner, x to the right and y down.
+ * - [x, y]
+ * - "ball", "ball.top", "tri.2", "tri.1-2", "f.x=2": a place on another stroke, so nothing has to be worked out.
+ * - {of, dx, dy}: so far to the right of and below such a place.
+ */
+export const pointSchema = z.union([
+  z.array(z.number()).length(2),
+  z.string().trim().min(1).max(60),
+  z.object({ of: z.string().trim().min(1).max(60), dx: z.number(), dy: z.number() }),
+]);
+export type SketchPoint = z.infer<typeof pointSchema>;
+
+/** The kinds of stroke he draws with. Only these: each is a line a hand draws in one go, or a label. */
+export const STROKES = ["line", "arrow", "curve", "polygon", "box", "circle", "dot", "angle", "brace", "bracket", "hatch", "axes", "label"] as const;
+export type StrokeKind = (typeof STROKES)[number];
+/** The board's ink, a quieter one for help lines, and three colours that mean something. Never yellow or purple: those are people. */
+export const INKS = ["ink", "soft", "blue", "green", "coral"] as const;
+export type InkColor = (typeof INKS)[number];
+export const SIDES = ["left", "right", "above", "below"] as const;
+export type Side = (typeof SIDES)[number];
+
+const axisSchema = z.object({ label: z.string().trim().max(60), from: z.number(), to: z.number(), marks: z.array(z.number()).max(12).optional() });
+
+/** One stroke as he writes it. One flat shape for every kind, so the model's schema stays small; readStroke says what a kind lacks. */
+export const strokeSchema = z.object({
+  /** His name for it, unique in its sketch. The same id again draws that stroke anew. */
+  id: z.string().trim().min(1).max(30).regex(/^[\w-]+$/),
+  draw: z.enum(STROKES),
+  /** line, arrow, curve: from first to last. polygon: its corners. box and axes: two opposite corners. angle: a point on one side, the corner, a point on the other. brace, bracket: its two ends. */
+  points: z.array(pointSchema).min(1).max(40).optional(),
+  /** circle, dot, label: its middle. */
+  at: pointSchema.optional(),
+  /** circle: its radius, and the other one when it's an ellipse. */
+  r: z.number().positive().optional(),
+  ry: z.number().positive().optional(),
+  /** box, circle: the line or side it stands on ("ground", "ramp.2-3"), touching it and turned with it. A box then has a w and an h. With `at`, it stands on it about there. */
+  rests: z.string().trim().min(1).max(60).optional(),
+  w: z.number().positive().optional(),
+  h: z.number().positive().optional(),
+  /** axes: the one along the bottom and the one up the side. */
+  across: axisSchema.optional(),
+  up: axisSchema.optional(),
+  /** The axes this stroke belongs to: its numbers are then values on them, y upwards. */
+  on: z.string().trim().min(1).max(30).optional(),
+  /** curve on axes: y as a formula in x, such as "x^2 / 4", instead of points. */
+  fn: z.string().trim().min(1).max(120).optional(),
+  /** curve with fn, hatch under a curve: from which x to which. */
+  between: z.array(z.number()).length(2).optional(),
+  /** hatch: the closed stroke it fills, or the curve it fills the area under. */
+  of: z.string().trim().min(1).max(30).optional(),
+  /** Its words: plain, with maths between $ and $. The code finds room for them beside the stroke, or inside a closed one. */
+  label: z.string().trim().max(120).optional(),
+  /** Which side its label goes, or a brace points to; left out: where there is room. */
+  side: z.enum(SIDES).optional(),
+  color: z.enum(INKS).optional(),
+  dash: z.boolean().optional(),
+});
+export type Stroke = z.infer<typeof strokeSchema>;
+
+/** A line of the student's own pen, in the units of the sketch it's in, or in board pixels from the corner of the thing it's on. */
+export interface PenStroke {
+  id: string;
+  draw: "pen";
+  path: number[][];
+  /** What it looks like and where, as the page made it out: "a ring around ball". */
+  seen: string;
+}
+/** A stroke on the board. n: which addition to the sketch it came with, so later ones don't move its label. */
+export type DrawnStroke = (Stroke | PenStroke) & { n?: number; rubbed?: true };
+
+/** How he marks what is on the board already. arrow: from the marked thing to `to`. */
+export const MARKINGS = ["underline", "ring", "strike", "highlight", "arrow"] as const;
+export type Marking = (typeof MARKINGS)[number];
+/** A mark on a thing: his, or a line of the student's pen. It moves with its thing, and goes when that is written anew. */
+export type ThingMark =
+  | { by: "him"; how: Marking; part: string | null; words: string | null; to: string | null; color?: InkColor }
+  | ({ by: "student" } & PenStroke);
+interface Marked {
+  marks?: ThingMark[];
+}
+
+/** A drawing on the board. kind "pen": the student started it, with their own pen on an empty part of the board. */
+export interface Sketch extends Marked {
+  type: "sketch";
+  kind: "sketch" | "pen";
+  id: string;
+  place: Place;
+  /** How wide and tall it is, in units of its own: [12, 8]. */
+  units: number[];
+  strokes: DrawnStroke[];
+  size?: TextSize;
+}
+
 /* ---------- the stream of items: what the companion writes on a board ---------- */
 
 /**
@@ -138,6 +237,24 @@ const widget = z.object({
   /** The size of the type inside it, as for text; left out: the widget's own. */
   size: z.enum(TEXT_SIZES).optional(),
 });
+/** A drawing by hand, stroke by stroke in the order given. As tall as its units make it, so its place has no height. */
+const sketch = z.object({
+  type: z.literal("sketch"), id: itemId, place: placeSchema,
+  units: z.array(z.number().positive()).length(2),
+  strokes: z.array(strokeSchema).min(1).max(24),
+});
+/** More strokes on a sketch that is there. */
+const draw = z.object({ type: z.literal("draw"), id: itemId, strokes: z.array(strokeSchema).min(1).max(24) });
+/** Rubs strokes out of a sketch, by name. null: rubs out the marks on a thing instead. */
+const rub = z.object({ type: z.literal("rub"), id: itemId, strokes: z.array(z.string().trim().min(1).max(30)).max(40).nullable() });
+/** A mark on what is there: on the whole of `id` ("f1", or a stroke "s1.ball"), or on `words` in it. */
+const mark = z.object({
+  type: z.literal("mark"), id: partId, how: z.enum(MARKINGS),
+  words: z.string().trim().min(1).max(200).nullable(),
+  /** arrow: the thing or stroke it goes to. */
+  to: partId.nullable(),
+  color: z.enum(INKS).optional(),
+});
 const move = z.object({ type: z.literal("move"), id: itemId, place: placeSchema });
 /** Every thing has one outside: a place (move), and a size of its type (this), for text and widgets alike. */
 const size = z.object({ type: z.literal("size"), id: itemId, size: z.enum(TEXT_SIZES) });
@@ -165,7 +282,7 @@ const job = z.object({
 const set = z.object({ type: z.literal("set"), id: itemId, values: z.record(z.string(), stateValueSchema) });
 const call = z.object({ type: z.literal("call"), id: itemId, action: z.string().trim().min(1).max(40) });
 
-export const boardItemSchema = z.discriminatedUnion("type", [say, write, widget, move, size, remove, layout, returnItem, save, focus, job, set, call]);
+export const boardItemSchema = z.discriminatedUnion("type", [say, write, widget, sketch, draw, rub, mark, move, size, remove, layout, returnItem, save, focus, job, set, call]);
 export type WrittenItem = z.infer<typeof boardItemSchema>;
 export type ItemType = WrittenItem["type"];
 
@@ -174,9 +291,11 @@ export type ItemType = WrittenItem["type"];
  * and `job` are both offered once jobs work, and his instructions say which to use (code-heavy widgets go to a job; the rest
  * he makes himself). `set` and `call` join once widgets have state (lane `interface`).
  */
-export const BOARD_ITEMS: readonly ItemType[] = ["say", "write", "widget", "job", "move", "size", "remove", "layout", "return", "save", "focus", "set", "call"];
-/** The things that stay on the board. */
-export type Thing = Extract<WrittenItem, { type: "write" | "widget" }>;
+export const BOARD_ITEMS: readonly ItemType[] = ["say", "write", "sketch", "draw", "mark", "rub", "widget", "job", "move", "size", "remove", "layout", "return", "save", "focus", "set", "call"];
+/** What he writes and the widgets: what a library keeps too. */
+export type Thing = Extract<WrittenItem, { type: "write" | "widget" }> & Marked;
+/** Everything that stays on the board. */
+export type AnyThing = Thing | Sketch;
 
 /** An item as the page gets it: checked, with its place in the turn. A say gets an id of its own, "t3.2", for its voice. */
 export type StreamItem = WrittenItem & { turn: number; seq: number; sayId?: string };
@@ -199,7 +318,7 @@ export interface Board {
 /** A thing on the board as it is now. */
 export interface BoardThing {
   id: string;
-  item: Thing;
+  item: AnyThing;
   /** null until the page has placed it. */
   rect: Rect | null;
   /** Widgets: until their frame says ready or failed, "building". Text is ready at once. */
@@ -208,6 +327,8 @@ export interface BoardThing {
   turn: number;
   /** Step 2: a widget a job thread is writing, and how far it is. Absent for things he wrote himself. */
   job?: JobProgress;
+  /** Only on the page: how many seconds he takes to put up what came last, so it keeps step with his voice. 0: it's just there. */
+  pace?: number;
 }
 
 /** Step 2. waiting: three jobs are already running on this board. writing: the model is writing it (stage: what's in so far). */
@@ -222,6 +343,8 @@ export interface BoardView { board: Board; things: BoardThing[]; said: SaidLine[
 
 /* ---------- the student, on a board ---------- */
 
+const rectSchema = z.object({ col: z.number().int(), row: z.number().int(), w: z.number().int(), h: z.number().int() });
+
 /** What the page tells the server about the board. Sent with the next turn, or on their own (POST /api/boards/:id/events). */
 export const boardEventSchema = z.discriminatedUnion("type", [
   /** The page placed a thing, and measured how tall text came out. */
@@ -230,6 +353,16 @@ export const boardEventSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("moved"), id: itemId, rect: z.object({ col: z.number().int(), row: z.number().int(), w: z.number().int(), h: z.number().int() }) }),
   /** What they selected: a thing, and the words if they selected text. null: nothing any more. */
   z.object({ type: z.literal("selected"), id: itemId.nullable(), text: z.string().max(2000).nullable() }),
+  /**
+   * They drew a line with their own pen. On a sketch it becomes a stroke of it, on any other thing a mark. With a rect: on an
+   * empty part of the board, which starts a drawing of their own there or makes it that big.
+   */
+  z.object({
+    type: z.literal("drew"), id: itemId, rect: rectSchema.nullable(),
+    stroke: z.object({ id: itemId, path: z.array(z.array(z.number()).length(2)).min(1).max(200), seen: z.string().max(200) }),
+  }),
+  /** They rubbed out a line of their own. */
+  z.object({ type: z.literal("rubbed"), id: itemId, stroke: itemId }),
   /** They made a thing's type bigger or smaller. */
   z.object({ type: z.literal("sized"), id: itemId, size: z.enum(TEXT_SIZES) }),
   z.object({ type: z.literal("widget"), id: itemId, state: z.enum(["ready", "failed"]), error: z.string().max(300).nullable() }),

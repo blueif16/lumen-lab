@@ -6,9 +6,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { BoardView, type BoardViewHandle } from "@/components/board/BoardView";
 import { words } from "@/components/board/words";
-import type { Board, BoardEvent, BoardLayout, BoardThing, Place, Thing, WidgetSpec } from "@/lib/board/types";
+import { afterPen } from "@/lib/board/ink";
+import { HURRY, putUpSeconds } from "@/lib/board/pace";
+import { changedBy, newSketch, splitPart } from "@/lib/board/sketch";
+import type { Board, BoardEvent, BoardLayout, BoardThing, Place, StreamItem, Thing, WidgetSpec, WrittenItem } from "@/lib/board/types";
 import { DEFAULT_TOKENS } from "@/lib/types";
 import { saveThing } from "@/lib/widgets/saved";
+import { DRAW_TITLE, DRAW_TURNS } from "./draw";
 import { BOARD_TITLE, CARDS, HEART_TITLE, HEART_TURNS, place, QUIZ, TURNS as GRADIENT_TURNS, type Step } from "./script";
 import labWave from "@/tests/widgets/fixtures/lab-wave.json";
 
@@ -27,6 +31,9 @@ interface Caption { text: string; spoken: number }
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const wordsOf = (text: string) => text.split(/\s+/).filter(Boolean);
+/** What he draws, with its place filled in as for the rest. */
+const drawn = (step: Extract<Step, { type: "sketch" | "draw" | "rub" | "mark" }>): Extract<WrittenItem, { type: "sketch" | "draw" | "rub" | "mark" }> =>
+  (step.type === "sketch" ? { ...step, place: place(step.place) } : step);
 const item = (step: Extract<Step, { type: "write" | "widget" }>): Thing =>
   step.type === "write"
     ? { type: "write", id: step.id, kind: step.kind, text: step.text, place: place(step.place) }
@@ -55,11 +62,37 @@ const KINDS: Thing[] = [
   { type: "widget", id: "lk", widget: labWave as WidgetSpec, place: cell(1, 34, 6, 8) },
 ];
 
-declare global { interface Window { __board?: { events: BoardEvent[]; log: Logged[]; things: BoardThing[]; turnDone: number; saved: string[] } } }
+/** One item of a board that a model wrote, on the board. Sayings and buttons leave nothing on it. */
+function putItem(things: BoardThing[], it: WrittenItem, pace?: number): BoardThing[] {
+  switch (it.type) {
+    case "write": case "widget": {
+      const next: BoardThing = { id: it.id, item: it, rect: null, status: it.type === "write" ? "ready" : "building", error: null, turn: 1, pace: pace ?? 0 };
+      return things.some((t) => t.id === it.id) ? things.map((t) => (t.id === it.id ? next : t)) : [...things, next];
+    }
+    case "sketch": case "draw": case "rub": case "mark": return carryOut(things, it, pace ?? 0, 1);
+    case "move": return things.map((t) => (t.id === it.id ? { ...t, item: { ...t.item, place: it.place }, rect: null } : t));
+    case "size": return things.map((t) => (t.id === it.id ? { ...t, item: { ...t.item, size: it.size } } : t));
+    case "remove": return things.filter((t) => t.id !== it.id);
+    default: return things;
+  }
+}
 
-export function BoardDemo({ pace: initialPace, autoplay, scene }: { pace: number; autoplay: boolean; scene: "turns" | "fit" | "kinds" | "heart" }) {
+/** Carries out what he draws or marks: the same as the page's store does with it. */
+function carryOut(things: BoardThing[], step: Extract<WrittenItem, { type: "sketch" | "draw" | "rub" | "mark" }>, pace: number, turn: number): BoardThing[] {
+  if (step.type === "sketch") {
+    const next: BoardThing = { id: step.id, item: newSketch(step), rect: null, status: "ready", error: null, turn, pace };
+    return things.some((t) => t.id === step.id) ? things.map((t) => (t.id === step.id ? next : t)) : [...things, next];
+  }
+  const { id } = splitPart(step.id);
+  return things.map((t) => (t.id === id ? { ...t, item: changedBy(t.item, step), pace } : t));
+}
+
+declare global { interface Window { __board?: { events: BoardEvent[]; log: Logged[]; things: BoardThing[]; turnDone: number; saved: string[]; put?: (items: WrittenItem[], pace?: number) => void } } }
+
+export function BoardDemo({ pace: initialPace, autoplay, scene }: { pace: number; autoplay: boolean; scene: "turns" | "fit" | "kinds" | "heart" | "draw" }) {
   // ?case=heart plays the heart's board with the 3D lab on it; every other scene keeps the gradient descent turns.
-  const TURNS = scene === "heart" ? HEART_TURNS : GRADIENT_TURNS;
+  // ?case=draw is drawing by hand: sketches, marks, rubbing out.
+  const TURNS = scene === "heart" ? HEART_TURNS : scene === "draw" ? DRAW_TURNS : GRADIENT_TURNS;
   const [things, setThings] = useState<BoardThing[]>([]);
   const [arriving, setArriving] = useState<string[]>([]);
   const [layout, setLayout] = useState<BoardLayout>("full");
@@ -67,6 +100,8 @@ export function BoardDemo({ pace: initialPace, autoplay, scene }: { pace: number
   const [caption, setCaption] = useState<Caption | null>(null);
   const [speaking, setSpeaking] = useState<string | null>(null);
   const [cursor, setCursor] = useState<{ x: number; y: number } | null>(null);
+  /** The tip of his pen, while he draws: he goes along with it. */
+  const [drawing, setDrawing] = useState<{ x: number; y: number } | null>(null);
   const [log, setLog] = useState<Logged[]>([]);
   const [pace, setPace] = useState(initialPace);
   const [played, setPlayed] = useState(0);
@@ -89,7 +124,11 @@ export function BoardDemo({ pace: initialPace, autoplay, scene }: { pace: number
   }, []);
   useEffect(() => {
     t0.current = performance.now();
-    window.__board = { events: [], log: [], things: [], turnDone: 0, saved: [] };
+    window.__board = {
+      events: [], log: [], things: [], turnDone: 0, saved: [],
+      // Boards from tests/board/try-draw.ts: the items a real model wrote, put up at once or at a pace (tests/board/look-draw.ts).
+      put: (items, seconds) => { for (const it of items) setThings((ts) => putItem(ts, it, seconds)); },
+    };
   }, []);
   const thingsNow = useRef(things);
   useEffect(() => { thingsNow.current = things; if (window.__board) window.__board.things = things; }, [things]);
@@ -100,7 +139,7 @@ export function BoardDemo({ pace: initialPace, autoplay, scene }: { pace: number
   // Saving, as the page does: the thing as it is now, into the library (no board: this one isn't in the database).
   const save = useCallback(async (id: string) => {
     const thing = thingsNow.current.find((t) => t.id === id);
-    if (!thing) return;
+    if (!thing || thing.item.type === "sketch") return;
     try {
       const saved = await saveThing(thing.item, { boardId: null, thingId: null });
       window.__board?.saved.push(saved);
@@ -119,6 +158,7 @@ export function BoardDemo({ pace: initialPace, autoplay, scene }: { pace: number
     note("board", JSON.stringify(e));
     if (e.type === "placed" || e.type === "moved") update(e.id, (t) => ({ ...t, rect: e.rect }));
     if (e.type === "sized") update(e.id, (t) => ({ ...t, item: { ...t.item, size: e.size } }));
+    if (e.type === "drew" || e.type === "rubbed") setThings((ts) => afterPen(ts, e, 1));
     if (e.type === "widget") update(e.id, (t) => ({ ...t, status: e.state, error: e.error }));
     if (e.type === "pressed" && e.button === "focus") setFocus(e.id);
     if (e.type === "pressed" && e.button === "save" && e.id) void save(e.id);
@@ -144,7 +184,19 @@ export function BoardDemo({ pace: initialPace, autoplay, scene }: { pace: number
     let chars = 0;
     const due = turn.steps.map((s) => FIRST_MS + (chars += JSON.stringify(s).length) / CHARS_PER_MS);
     let say = 0;
+    /** What he put up while saying the line before it. */
+    const ahead = new Set<number>();
+    /** Puts up a thing, in the seconds given: 0 when his voice was stopped. */
+    const carry = (step: Extract<Step, { type: "write" | "sketch" | "draw" | "rub" | "mark" }>, seconds: number) => {
+      if (step.type !== "write") return setThings((ts) => carryOut(ts, drawn(step), seconds, index + 1));
+      setThings((ts) => {
+        const next: BoardThing = { id: step.id, item: item(step), rect: null, status: "ready", error: null, turn: index + 1, pace: seconds };
+        return ts.some((t) => t.id === step.id) ? ts.map((t) => (t.id === step.id ? next : t)) : [...ts, next];
+      });
+    };
+    const byHand = (step: Step): step is Parameters<typeof carry>[0] => ["write", "sketch", "draw", "rub", "mark"].includes(step.type);
     for (const [i, step] of turn.steps.entries()) {
+      if (ahead.has(i)) continue;
       let arrives = start + due[i] / live.current.pace;
       if (step.type === "widget" && step.late) arrives = Math.max(arrives, performance.now() + step.late / live.current.pace);
       if (performance.now() < arrives) {
@@ -164,7 +216,18 @@ export function BoardDemo({ pace: initialPace, autoplay, scene }: { pace: number
           let heard = 0;
           if (cut.current !== my) {
             setSpeaking(step.at ?? null);
+            // What he writes and draws after this line goes up while he says it, as in the player (lib/client/board-player.ts).
+            const todo: { at: number; step: Parameters<typeof carry>[0]; takes: number }[] = [];
+            for (let k = i + 1; k < turn.steps.length; k++) { const s = turn.steps[k]; if (!byHand(s)) break; todo.push({ at: k, step: s, takes: putUpSeconds((s.type === "write" ? item(s) : drawn(s)) as StreamItem) }); }
             for (; heard <= words.length && cut.current !== my; heard++) {
+              let need = todo.reduce((n, t) => n + t.takes, 0);
+              const left = ((words.length - heard) * WORD_MS) / 1000;
+              while (todo.length && left <= need) {
+                const next = todo.shift()!;
+                ahead.add(next.at);
+                carry(next.step, (next.takes * Math.min(1, Math.max(HURRY, left / need))) / live.current.pace);
+                need -= next.takes;
+              }
               setCaption({ text: step.text, spoken: heard });
               await wait(WORD_MS);
               if (gone()) return;
@@ -178,11 +241,8 @@ export function BoardDemo({ pace: initialPace, autoplay, scene }: { pace: number
           setSpeaking(null);
           break;
         }
-        case "write":
-          setThings((ts) => {
-            const next: BoardThing = { id: step.id, item: item(step), rect: null, status: "ready", error: null, turn: index + 1 };
-            return ts.some((t) => t.id === step.id) ? ts.map((t) => (t.id === step.id ? next : t)) : [...ts, next];
-          });
+        case "write": case "sketch": case "draw": case "rub": case "mark":
+          carry(step, 0);
           break;
         case "widget": {
           const it = item(step);
@@ -229,6 +289,8 @@ export function BoardDemo({ pace: initialPace, autoplay, scene }: { pace: number
     cut.current = run.current;
     setCaption(null);
     setSpeaking(null);
+    // What he is still writing or drawing is there at once.
+    setThings((ts) => (ts.some((t) => t.pace) ? ts.map((t) => (t.pace ? { ...t, pace: 0 } : t)) : ts));
     note("voice", `stopped: ${why}`);
   }, [note]);
 
@@ -236,6 +298,7 @@ export function BoardDemo({ pace: initialPace, autoplay, scene }: { pace: number
     run.current++;
     setThings([]); setArriving([]); setCaption(null); setSpeaking(null); setPlayed(0); setPlaying(false); setLayout("full"); setOpen(true);
     setLog([]); setFocus(null); setTold(null);
+    setDrawing(null);
     if (window.__board) Object.assign(window.__board, { events: [], log: [], things: [], turnDone: 0, saved: [] });
   };
 
@@ -251,7 +314,7 @@ export function BoardDemo({ pace: initialPace, autoplay, scene }: { pace: number
     setThings(KINDS.map((item) => ({ id: item.id, item, rect: null, status: item.type === "widget" ? "building" : "ready", error: null, turn: 1 })));
   }, []);
   useEffect(() => {
-    if (scene === "turns" || scene === "heart") return;
+    if (scene === "turns" || scene === "heart" || scene === "draw") return;
     const t = setTimeout(scene === "fit" ? fit : kinds, 300);
     return () => clearTimeout(t);
   }, [scene, fit, kinds]);
@@ -262,7 +325,7 @@ export function BoardDemo({ pace: initialPace, autoplay, scene }: { pace: number
     return () => clearTimeout(t);
   }, [autoplay, play]);
 
-  const boardData: Board = { id: "demo", sessionId: "demo", nodeId: "n-demo", title: scene === "heart" ? HEART_TITLE : BOARD_TITLE, layout, turns: played, createdAt: 0, updatedAt: 0 };
+  const boardData: Board = { id: "demo", sessionId: "demo", nodeId: "n-demo", title: scene === "heart" ? HEART_TITLE : scene === "draw" ? DRAW_TITLE : BOARD_TITLE, layout, turns: played, createdAt: 0, updatedAt: 0 };
   const spoken = caption ? wordsOf(caption.text) : [];
 
   return (
@@ -270,7 +333,7 @@ export function BoardDemo({ pace: initialPace, autoplay, scene }: { pace: number
       <main className="relative min-w-0 flex-1">
         {open ? (
           <BoardView ref={board} board={boardData} things={things} layout={layout} slide={<StandInSlide />} speaking={speaking} pointing={speaking}
-            tokens={DEFAULT_TOKENS} arriving={arriving} focus={focus} onEvent={onEvent} onRects={onRects}
+            tokens={DEFAULT_TOKENS} arriving={arriving} focus={focus} onEvent={onEvent} onRects={onRects} onPen={setDrawing}
             onReturn={() => { note("page", "onReturn"); setOpen(false); stopVoice("return"); }}
             onLayout={(l) => { note("page", `onLayout(${l})`); setLayout(l); stopVoice("layout"); }}
             onTouch={(id) => { note("page", `onTouch(${id ?? "board"})`); stopVoice("touch"); }} />
@@ -291,9 +354,9 @@ export function BoardDemo({ pace: initialPace, autoplay, scene }: { pace: number
             {spoken.map((w, i) => <span key={i} className={i < caption.spoken ? "text-ink" : "text-ink/35"}>{w} </span>)}
           </p>
         )}
-        {cursor && open && (
-          <svg aria-hidden viewBox="0 0 20 20" width="26" height="26" className="pointer-events-none fixed z-30 transition-[left,top] duration-500 ease-out"
-            style={{ left: cursor.x - 22, top: cursor.y - 4 }}>
+        {(drawing ?? cursor) && open && (
+          <svg aria-hidden viewBox="0 0 20 20" width="26" height="26" className={`pointer-events-none fixed z-30 ${drawing ? "transition-[left,top] duration-75 ease-linear" : "transition-[left,top] duration-500 ease-out"}`}
+            style={drawing ? { left: drawing.x - 4, top: drawing.y - 3 } : { left: cursor!.x - 22, top: cursor!.y - 4 }}>
             <path d="M4 3l4.6 13 2-5.4L16 8.6z" fill="var(--color-companion)" stroke="var(--color-ink)" strokeWidth="1.4" strokeLinejoin="round" />
           </svg>
         )}

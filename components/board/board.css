@@ -163,3 +163,70 @@
 @keyframes bd-in { from { opacity: 0; } }
 @keyframes bd-out { to { opacity: 0; } }
 @keyframes bd-sweep { from { translate: -100% 0; } to { translate: 340% 0; } }
+
+/* ---------- drawing by hand ---------- */
+/* A sketch is sized from the width it gets: the svg by its viewBox, the labels in cqw (Drawing.tsx). */
+.bd-sketch .bd-content { position: relative; padding: 14px; }
+.bd-draw { container-type: inline-size; }
+.bd-draw-sheet { position: relative; width: 100%; }
+.bd-draw svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.bd-draw path, .bd-marks path { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.bd-draw [data-color="ink"], .bd-marks [data-color="ink"] { --line: var(--color-ink); --word: var(--color-ink); }
+.bd-draw [data-color="soft"], .bd-marks [data-color="soft"] { --line: color-mix(in srgb, var(--color-ink) 48%, transparent); --word: var(--color-ink-dim); }
+.bd-draw [data-color="blue"], .bd-marks [data-color="blue"] { --line: var(--color-answer); --word: color-mix(in srgb, var(--color-answer) 40%, var(--color-ink)); }
+.bd-draw [data-color="green"], .bd-marks [data-color="green"] { --line: var(--color-slide); --word: color-mix(in srgb, var(--color-slide) 40%, var(--color-ink)); }
+.bd-draw [data-color="coral"], .bd-marks [data-color="coral"] { --line: var(--color-failed); --word: var(--color-failed-ink); }
+.bd-draw [data-color="you"], .bd-marks [data-color="you"] { --line: var(--color-you); --word: var(--color-ink); }
+.bd-marks [data-color="him"] { --line: var(--color-companion); }
+.bd-line { stroke: var(--line); }
+.bd-edge { stroke: color-mix(in srgb, var(--color-ink) 55%, transparent); stroke-width: 6.5; }
+.bd-hit { stroke: transparent; stroke-width: 20; pointer-events: stroke; }
+/* The stroke he is talking about, in his colour under the ink; the one the student picked, in theirs. */
+.bd-halo { stroke: transparent; stroke-width: 15; opacity: 0.38; transition: stroke 0.25s; }
+[data-on] > .bd-halo { stroke: var(--color-companion); }
+[data-picked] > .bd-halo { stroke: var(--color-you); opacity: 0.6; }
+.bd-draw [data-gone] { animation: bd-out 0.3s ease forwards; pointer-events: none; }
+/* He talks about one stroke: that stroke is marked, and not the whole drawing. */
+.bd-thing[data-part]:not([data-selected]) { background: none; }
+/* The tip of his pen, only while he draws. */
+.bd-nib { fill: var(--color-companion); opacity: 0; transition: opacity 0.2s; pointer-events: none; }
+.bd-nib[data-on] { opacity: 1; }
+.bd-label { position: absolute; width: max-content; color: var(--word); font-weight: 500; line-height: 1.28; text-align: center; border-radius: 0.3em; transition: background-color 0.25s, left 0.35s ease, top 0.35s ease;
+  text-shadow: 0 0 0.16em var(--color-card), 0 0 0.16em var(--color-card), 0 0 0.24em var(--color-card), 0 0 0.24em var(--color-card); }
+.bd-label[data-align="left"] { text-align: left; }
+.bd-label[data-align="right"] { text-align: right; }
+.bd-label[data-on] { background: color-mix(in srgb, var(--color-companion) 26%, transparent); }
+.bd-label[data-picked] { background: color-mix(in srgb, var(--color-you) 40%, transparent); }
+.bd-label .md { font-size: inherit; line-height: inherit; }
+.bd-label .md-math .katex { line-height: 1; }
+
+/* Marks on what is there, over it: the pen's lines, and the highlighter, which darkens with the ink instead of covering it. */
+.bd-marks { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: visible; pointer-events: none; }
+.bd-marks path:not(.bd-edge, .bd-line, .bd-hit) { stroke: var(--line); }
+.bd-marks [data-mark="highlight"] { mix-blend-mode: multiply; }
+.bd-marks [data-mark="highlight"] path { stroke-linecap: butt; opacity: 0.36; }
+.bd-marks [data-new] path { stroke-dasharray: 1; animation: bd-stroke calc(var(--t) / var(--n)) linear calc(var(--t) / var(--n) * var(--i)) backwards; }
+.bd-marks [data-off] { display: none; }
+.bd-arrows { z-index: 6; }
+/* What the student drew on an empty part of the board takes no room from what lies around it: only its lines can be taken. */
+.bd-pen { pointer-events: none; }
+.bd-pen .bd-grip, .bd-pen .bd-corner, .bd-pen[data-selected] .bd-tools { pointer-events: auto; }
+.bd-pen:not(:hover, :focus-within, [data-selected]) :is(.bd-grip, .bd-corner) { pointer-events: none; }
+
+.bd-pen-layer { position: absolute; inset: calc(-40px) calc(-64px) calc(-72px); z-index: 20; cursor: crosshair; touch-action: none; }
+.bd-pen-layer[data-board-pen="rub"] { cursor: cell; }
+.bd-pen-layer > .bd-marks { left: 64px; top: 40px; }
+.bd-draw-button { display: flex; flex: none; align-items: center; gap: 7px; height: 36px; padding: 0 12px; border-radius: 10px; background: var(--color-card); box-shadow: 0 0 0 1px var(--color-line); font-size: 13.5px; font-weight: 600; cursor: pointer; transition: background-color 0.15s, box-shadow 0.15s; }
+.bd-draw-button:hover { box-shadow: 0 0 0 1.5px var(--color-ink); }
+.bd-draw-button[aria-pressed="true"] { background: var(--color-you); box-shadow: 0 0 0 1.5px var(--color-ink); }
+.bd-pen-bar { position: absolute; left: 50%; top: 68px; z-index: 12; display: flex; align-items: center; gap: 4px; max-width: calc(100% - 24px); height: 44px; padding: 0 6px 0 16px; translate: -50% 0; white-space: nowrap;
+  border-radius: 10px; background: var(--color-card); box-shadow: var(--shadow-card); font-size: 14px; }
+.bd-pen-bar p { overflow: hidden; margin-right: 8px; text-overflow: ellipsis; color: var(--color-ink-dim); }
+.bd-pen-bar button { flex: none; height: 32px; padding: 0 12px; border-radius: 8px; font-weight: 600; cursor: pointer; }
+.bd-pen-bar button:hover:not(:disabled) { background: var(--color-soft); }
+.bd-pen-bar button:disabled { opacity: 0.4; cursor: default; }
+.bd-pen-bar button[aria-pressed="true"] { background: var(--color-you); }
+.bd-pen-bar .bd-pen-done { background: var(--color-ink); color: var(--color-card); }
+.bd-pen-bar .bd-pen-done:hover { background: var(--color-ink); opacity: 0.88; }
+
+@keyframes bd-stroke { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }

@@ -3,8 +3,9 @@
 // user message is the only part that changes from turn to turn, and it is short.
 import fs from "node:fs";
 import path from "node:path";
-import { rectText, placeText } from "../board/log";
-import { COLUMN_PX, ROW_PX, type BoardLayout, type BoardThing, type BoardTurn, type Place, type WidgetKind } from "../board/types";
+import { MARKED, rectText, placeText } from "../board/log";
+import { layoutSketch } from "../board/sketch";
+import { COLUMN_PX, ROW_PX, type AnyThing, type BoardLayout, type BoardThing, type BoardTurn, type Place, type Sketch, type WidgetKind } from "../board/types";
 import { IMAGE_GUIDE_MD } from "../images/guide";
 import { offersOf, valueText, WIDGET_KIT_MD } from "../widgets";
 import { SNAPSHOT_LIMITS } from "../widgets/live";
@@ -56,17 +57,32 @@ const NOTHING: Record<BoardTurn["input"]["source"], string> = {
 /** A board opened for the first time without a word on what for: not "again", which would make it a board they came back to. */
 const FIRST_OPEN = "The board has just been opened, without saying what for.";
 
+/** What a sketch has on it now: each stroke with the room it takes in the sketch's units, so more can be drawn around it. */
+function strokesNow(item: Sketch): string {
+  const { lines, unit } = layoutSketch(item), n = (px: number) => Math.round((px / unit) * 10) / 10;
+  if (!lines.length) return "nothing on it";
+  return lines.slice(0, 40).map((l) => (l.kind === "pen" ? `the student's ${l.id} (${oneLine(l.says, 160)})`
+    : item.kind === "pen" ? l.id : `${l.id} (${l.kind}, x ${n(l.box.x)} to ${n(l.box.x + l.box.w)}, y ${n(l.box.y)} to ${n(l.box.y + l.box.h)})`)).join(", ");
+}
+/** The marks on a thing, his and the student's. */
+function marksNow({ id, marks }: AnyThing): string {
+  const all = (marks ?? []).map((m) => (m.by === "student" ? `the student's ${m.id} (${oneLine(m.seen, 160)})`
+    : `you ${MARKED[m.how]} ${m.words ? `"${oneLine(m.words, 60)}"` : m.part ? `${id}.${m.part}` : "it"}${m.to ? ` to ${m.to}` : ""}`));
+  return all.length ? `. On it: ${all.join(", ")}` : "";
+}
+
 /**
  * One line for each thing on the board now: what it is, where it is, and how it's doing. A widget that works also says what's
  * happening inside it right now (`now`, from the page) and what his set and call can do with it.
  */
 function thingLine({ id, item, rect, status, error, job }: BoardThing, now?: Record<string, unknown>): string {
   const where = rect ? rectText(rect) : `${placeText(item.place)} (not placed yet)`;
-  if (item.type === "write") return `- ${id}, ${item.kind}, ${where}: "${oneLine(item.text, 120)}"`;
+  if (item.type === "write") return `- ${id}, ${item.kind}, ${where}: "${oneLine(item.text, 120)}"${marksNow(item)}`;
+  if (item.type === "sketch") return `- ${id}, ${item.kind === "pen" ? "a drawing of the student's own" : `a sketch of ${item.units.join(" by ")} units`}, ${where}: ${strokesNow(item)}${marksNow(item)}`;
   const state = status === "failed" ? `failed: ${oneLine(error ?? "", 160)}`
     : status === "ready" ? "ready"
     : job && (job.state === "waiting" || job.state === "writing") ? "its job is writing it" : "still building";
-  const line = `- ${id}, ${item.widget.kind} "${oneLine(item.widget.title, 60)}", ${where}, ${state}`;
+  const line = `- ${id}, ${item.widget.kind} "${oneLine(item.widget.title, 60)}", ${where}, ${state}${marksNow(item)}`;
   if (status === "failed") return line;
   const offers = offersOf(item.widget);
   const values = Object.entries(now ?? {})

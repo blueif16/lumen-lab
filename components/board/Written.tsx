@@ -5,26 +5,25 @@ import katex from "katex";
 import "katex/dist/katex.min.css";
 import { memo, useMemo } from "react";
 import { Markdown } from "@/components/deck/Markdown";
+import { bareTex, markTerms } from "@/lib/board/terms";
 import type { Thing } from "@/lib/board/types";
 
 type Write = Extract<Thing, { type: "write" }>;
 
-/** A formula may come wrapped as maths in text would be: $…$, $$…$$, \[…\] or \(…\). */
-export const bareTex = (text: string) =>
-  text.trim().replace(/^\$\$([\s\S]*)\$\$$/, "$1").replace(/^\\\[([\s\S]*)\\\]$/, "$1").replace(/^\\\(([\s\S]*)\\\)$/, "$1")
-    .replace(/^\$([\s\S]*)\$$/, "$1").trim();
+/** The one command he may not write himself, used to find the terms he marks: a class of ours, and nothing else. */
+const trust = (c: { command: string; class?: string }) => c.command === "\\htmlClass" && /^bd-term-\d+$/.test(c.class ?? "");
 
-const Formula = memo(function Formula({ tex }: { tex: string }) {
-  const html = useMemo(
-    () => katex.renderToString(bareTex(tex), {
-      displayMode: true, throwOnError: false, trust: false, strict: "ignore", maxSize: 20, maxExpand: 500,
-      errorColor: "var(--color-failed-ink)",
-    }),
-    [tex],
-  );
+const Formula = memo(function Formula({ tex, terms }: { tex: string; terms: string }) {
+  const html = useMemo(() => {
+    const bare = bareTex(tex);
+    return katex.renderToString(terms ? markTerms(bare, JSON.parse(terms) as (string | null)[]) : bare, {
+      displayMode: true, throwOnError: false, trust, strict: "ignore", maxSize: 20, maxExpand: 500, errorColor: "var(--color-failed-ink)",
+    });
+  }, [tex, terms]);
   return <div className="bd-formula-tex" dangerouslySetInnerHTML={{ __html: html }} />;
 });
 
-export const Written = memo(function Written({ item }: { item: Write }) {
-  return item.kind === "formula" ? <Formula tex={item.text} /> : <Markdown text={item.text} />;
+/** `terms`: the parts of a formula that are marked. Each gets the class bd-term-<its index>, so the mark can be put on it. */
+export const Written = memo(function Written({ item, terms }: { item: Write; terms?: readonly (string | null)[] }) {
+  return item.kind === "formula" ? <Formula tex={item.text} terms={terms?.some(Boolean) ? JSON.stringify(terms) : ""} /> : <Markdown text={item.text} />;
 });
