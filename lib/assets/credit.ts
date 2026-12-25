@@ -9,11 +9,12 @@ export const OUR_OWN = "made by LearnEase for LearnEase";
 /** One line under a lab. */
 export interface CreditLine {
   kind: AssetKind;
-  /** The work and who made it, in the maker's own words where they ask for some. It links to `url`. */
+  /** The work and who made it. It links to `url`. */
   text: string;
   url: string;
-  /** null: the maker's own words say it already. */
-  licence: string | null;
+  /** What goes between: a comma, or nothing where the maker has words of their own for the licence. */
+  join: ", " | " ";
+  licence: string;
   /** Where the licence can be read. */
   licenceUrl: string | null;
   changed: boolean;
@@ -27,8 +28,8 @@ export function licenceUrl(licence: string): string | null {
 }
 
 const lineOf = (kind: AssetKind, c: AssetCredit): CreditLine => ({
-  kind, text: c.line ?? `${c.title}, ${c.author}`, url: c.url,
-  licence: c.line ? null : c.licence, licenceUrl: licenceUrl(c.licence), changed: !!c.changes,
+  kind, text: `${c.title}, ${c.author}`, url: c.url,
+  join: c.licenceWords ? " " : ", ", licence: c.licenceWords ?? c.licence, licenceUrl: licenceUrl(c.licence), changed: !!c.changes,
 });
 
 /** The lines of a lab's assets, one for each work: two models made from the same one share it. */

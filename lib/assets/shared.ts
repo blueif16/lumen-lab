@@ -75,8 +75,8 @@ export const SHARED_ASSETS: readonly SharedAsset[] = [
     title: "Human brain in its parts: every lobe and fold, and what lies deep inside",
     credit: {
       title: "BodyParts3D",
-      author: "The Database Center for Life Science",
-      line: "BodyParts3D, © The Database Center for Life Science licensed under CC Attribution 4.0 International",
+      author: "© The Database Center for Life Science",
+      licenceWords: "licensed under CC Attribution 4.0 International",
       licence: "CC BY 4.0",
       url: "https://dbarchive.biosciencedbc.jp/en/bodyparts3d/download.html",
       changes: "65 of its parts thinned, coloured by lobe, named and put into one file: tools/models/build/brain.mjs",
@@ -89,8 +89,8 @@ export const SHARED_ASSETS: readonly SharedAsset[] = [
     title: "Human heart cut open: its four chambers, valves and vessels",
     credit: {
       title: "BodyParts3D",
-      author: "The Database Center for Life Science",
-      line: "BodyParts3D, © The Database Center for Life Science licensed under CC Attribution 4.0 International",
+      author: "© The Database Center for Life Science",
+      licenceWords: "licensed under CC Attribution 4.0 International",
       licence: "CC BY 4.0",
       url: "https://dbarchive.biosciencedbc.jp/en/bodyparts3d/download.html",
       changes: "the front of the walls cut off, the vessels made hollow, the wall of the ventricles parted into left and right, the chambers coloured by the blood they hold: tools/models/build/heart-inside.mjs",

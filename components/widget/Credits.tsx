@@ -12,7 +12,7 @@ export function Credits({ lines }: { lines: CreditLine[] }) {
       {lines.map((l) => (
         <li key={l.text} className="min-w-0 [overflow-wrap:anywhere]">
           {WORDS[l.kind]}: <a href={l.url} target="_blank" rel="noreferrer" className={LINK}>{l.text}</a>
-          {l.licence && <>, {l.licenceUrl ? <a href={l.licenceUrl} target="_blank" rel="noreferrer" className={LINK}>{l.licence}</a> : l.licence}</>}
+          {l.join}{l.licenceUrl ? <a href={l.licenceUrl} target="_blank" rel="noreferrer" className={LINK}>{l.licence}</a> : l.licence}
           {l.changed && `, ${WORDS.changed}`}
         </li>
       ))}

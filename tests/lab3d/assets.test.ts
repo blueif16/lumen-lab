@@ -92,7 +92,7 @@ describe("who made them", () => {
     expect(line.url).toMatch(/^https:/);
     // What a licence of Creative Commons asks for: the work, its maker, the licence with its page, and that it was changed.
     if (/^CC/.test(a.credit!.licence)) expect(line.licenceUrl).toMatch(/^https:\/\/creativecommons\.org\/(licenses\/by(-sa)?\/\d\.\d|publicdomain\/zero\/1\.0)\/$/);
-    expect(line.licence ?? line.text).toMatch(/CC|public domain/);
+    expect(line.licence).toMatch(/CC|public domain/);
     expect(line.changed).toBe(true);
     expect(line.text).not.toMatch(/LearnE|gpt|Hyper3D/i);
   });
@@ -101,6 +101,11 @@ describe("who made them", () => {
     expect(of("eye", "engine")).toEqual([]);
     expect(of("brain", "heart-inside", "heartbeat").map((l) => l.kind)).toEqual(["model", "sound"]);
     expect(creditsOf([{ kind: "model", credit: null }])).toEqual([]);
+  });
+  it("names a maker with the words they ask for", () => {
+    const html = renderToStaticMarkup(createElement(Credits, { lines: creditsOf(SHARED_ASSETS.filter((a) => a.name === "brain")) }));
+    expect(html.replace(/<[^>]+>/g, "")).toBe("Model: BodyParts3D, © The Database Center for Life Science licensed under CC Attribution 4.0 International, changed by us");
+    expect(html).toContain('href="https://creativecommons.org/licenses/by/4.0/"');
   });
   it("knows the page of each Creative Commons licence", () => {
     expect(licenceUrl("CC BY-SA 3.0")).toBe("https://creativecommons.org/licenses/by-sa/3.0/");
@@ -114,7 +119,7 @@ describe("who made them", () => {
       expect(credits.map((c) => c.text)).toEqual(["Human heart beating at 61 bpm, Benboncan (Freesound)", "Heart anterior exterior view, Patrick J. Lynch"]);
       const html = renderToStaticMarkup(createElement(Credits, { lines: credits }));
       expect(html).toContain('href="https://creativecommons.org/licenses/by/2.5/"');
-      expect(html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ")).toContain("Heart anterior exterior view, Patrick J. Lynch , CC BY 2.5 , changed by us");
+      expect(html.replace(/<[^>]+>/g, "")).toContain("Model: Heart anterior exterior view, Patrick J. Lynch, CC BY 2.5, changed by us");
     } finally {
       vi.unstubAllGlobals();
     }

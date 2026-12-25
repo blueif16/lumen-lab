@@ -32,8 +32,8 @@ export const ASSET_TYPES: Record<AssetKind, readonly string[]> = {
 export interface AssetCredit {
   title: string;
   author: string;
-  /** The words its maker asks to be named with, the licence among them. */
-  line?: string;
+  /** How its maker asks for the licence to be said, where they do. It follows the author without a comma. */
+  licenceWords?: string;
   licence: string;
   url: string;
   /** What we did to it: "compressed with meshopt, textures as 2K WebP". */
