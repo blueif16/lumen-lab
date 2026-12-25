@@ -20,6 +20,7 @@ beforeEach(() => {
   vi.stubGlobal("fetch", async (path: string, init?: RequestInit) => {
     calls.push({ path, body: init?.body ? JSON.parse(String(init.body)) : undefined });
     if (path.endsWith("/tree")) return Response.json(tree);
+    if (path.startsWith("/api/health")) return Response.json({ services: { model: { state: "working" } } });
     if (path.endsWith("/shown")) return Response.json({ ok: true });
     if (path.endsWith("/repair")) {
       const id = path.split("/")[3];

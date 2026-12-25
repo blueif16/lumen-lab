@@ -45,7 +45,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   tree = view(trunk, { prefs: { teaching: true, off: [] } });
   [lessons, asks, trail, prefs, trailStatus, lessonStatus, kept] = [[], [], [], [], 204, 200, new Map()];
-  vi.stubGlobal("localStorage", { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v) });
+  vi.stubGlobal("localStorage", { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => void kept.set(k, v), removeItem: (k: string) => void kept.delete(k) });
   vi.stubGlobal("fetch", async (path: string, init?: RequestInit) => {
     if (path.endsWith("/tree")) return Response.json(tree);
     if (path.endsWith("/lessons")) return lessonStatus === 200 ? sse(lessons, init!) : new Response(null, { status: lessonStatus });

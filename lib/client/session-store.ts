@@ -14,7 +14,7 @@ import {
 } from "../lesson/loop";
 import { copy } from "../copy";
 import { AskError, streamAsk } from "./ask-stream";
-import { awayNow, lessonWords, onAway, questionWords, takeNotNow } from "./away";
+import { awayNow, lessonWords, look as lookAway, onAway, questionWords, takeNotNow } from "./away";
 import { createTeaching, readMemory, type Memory } from "./teaching";
 import { flatten } from "./tree";
 import type { FrameHandle } from "@/components/frame/SlideFrame";
@@ -108,7 +108,7 @@ export const initialState: SessionState = {
 export type Panel = "tree" | "chat" | "answers" | "settings";
 
 export type Action =
-  | { type: "loaded"; view: SessionView; at: string | null; now: number; memory?: Memory | null }
+  | { type: "loaded"; view: SessionView; at: string | null; now: number; memory?: Memory | null; /** Questions this browser has kept (readKept). */ kept?: KeptAsk[] }
   | { type: "loadFailed" }
   | { type: "synced"; view: SessionView; now: number }
   /** teach: the lesson there begins at once, as on a slide that was made for them. */
@@ -252,9 +252,9 @@ function isAwaited(s: SessionState): boolean {
   return !s.nodes.some((n) => n.answers.some((a) => a.eventId === run.eventId && (a.text || s.live[a.id])));
 }
 
-/** Something he says about a question on this page alone, where its answer would have been. It goes under the question's key. */
+/** Something he says about a question on this page alone, on the slide where they are by now. It goes under the question's key. */
 const sayOf = (s: SessionState, run: AskRun, id: string, step: LessonStep, now: number): SessionState =>
-  teach(s, { type: "lesson", lesson: { id: `here:${id}:${run.key}`, nodeId: run.event.nodeId, aside: { eventId: run.key, after: null }, version: 1, status: "ready", steps: [step] } }, now);
+  teach(s, { type: "lesson", lesson: { id: `here:${id}:${run.key}`, nodeId: s.currentId ?? run.event.nodeId, aside: { eventId: run.key, after: null }, version: 1, status: "ready", steps: [step] } }, now);
 /** What he said about it here isn't needed any more. */
 function unsayOf(s: SessionState, key: string, now: number): SessionState {
   let next = s;
@@ -404,6 +404,21 @@ function askedAgain(s: Pick<SessionState, "nodes" | "asks" | "saved" | "shown">,
   );
 }
 
+/**
+ * A question that isn't on the server's record yet, or that got no answer. Only the page knows of it, so it's kept in the
+ * browser as well: somebody who can't get through loads the page again, and he has just told them that he has kept it.
+ */
+export type KeptAsk = Pick<AskRun, "key" | "event" | "eventId" | "at" | "phase" | "error">;
+const toKeep = (r: AskRun) => r.phase === "failed" || (!r.eventId && isUnfinished(r));
+/** Those the page takes up again after it was loaded: the slide is still there, nothing came of them, and they weren't asked again since. */
+function stillKept(s: SessionState, kept: KeptAsk[], saved: SavedAsk[]): AskRun[] {
+  const known = { ...s, saved };
+  return kept.filter(({ key, event: { nodeId, selection, preset, question, source }, eventId, at }) =>
+    find(s, nodeId) && !askedAgain(known, { eventId: eventId ?? key, nodeId, selection, preset, question, source, createdAt: at }))
+    // It was on its way when the page went. The server may have taken it, which shows in the session.
+    .map((k) => ({ ...k, phase: k.phase === "failed" ? "failed" : "recovering", error: k.error === "tooMany" ? "failed" : k.error, nodeIds: [], shown: false }));
+}
+
 /** Match this page's questions with the server's record, and follow the recent ones that nobody is following. */
 function mergeAsks(s: SessionState, saved: SavedAsk[], now: number): SessionState {
   const claimed = new Set(s.asks.map((r) => r.eventId));
@@ -540,7 +555,7 @@ function step(s: SessionState, a: Action, now: number): SessionState {
           fresh: !a.at && !memory && !places.length,
         }, contextOf({ nodes, checking: s.checking }, a.now)),
       };
-      return mergeAsks(noteShown(opened), a.view.asks, a.now);
+      return mergeAsks({ ...noteShown(opened), asks: stillKept(opened, a.kept ?? [], a.view.asks) }, a.view.asks, a.now);
     }
     case "loadFailed":
       return s.status === "ready" ? s : { ...s, status: "failed" };
@@ -788,9 +803,8 @@ function tell(before: SessionState, after: SessionState): SessionState {
       for (const id of mine) fresh.delete(id);
       add("slides", mine);
     }
-    // When he can't think at all he says so on the slide where they asked. Elsewhere it's news, as ever.
-    const isSaid = x.run?.error === "away" && x.nodeId === after.currentId;
-    if (outcome(x).state === "failed" && outcome(was).state !== "failed" && !isSaid) add("failed");
+    // When he can't answer now he says why, where they are, and there is no button that can't help (askAway).
+    if (outcome(x).state === "failed" && outcome(was).state !== "failed" && x.run?.error !== "away") add("failed");
   }
   const changed = fresh.size !== after.fresh.length || [...fresh].some((id) => !after.fresh.includes(id));
   return news.length || changed ? { ...after, fresh: [...fresh], news: [...after.news, ...news] } : after;
@@ -970,6 +984,34 @@ function savePosition(sessionId: string, nodeId: string) {
   try { localStorage.setItem(positionKey(sessionId), nodeId); } catch { /* private mode: start from slide 1 next time */ }
 }
 
+const KEPT = "learnease:kept:";
+const MOST_KEPT = 20;
+/** What they typed stays in a browser that others may use too for this long at most. */
+const KEPT_MS = 14 * 24 * 3600_000;
+function readKept(sessionId: string): KeptAsk[] {
+  try {
+    const list = JSON.parse(localStorage.getItem(KEPT + sessionId) ?? "[]") as KeptAsk[];
+    return Array.isArray(list) ? list.filter((k) => k?.key && k.event?.nodeId && k.event.selection && Date.now() - k.at < KEPT_MS) : [];
+  } catch {
+    return [];
+  }
+}
+/** `gone`: keys that don't need keeping any more. What another tab has kept stays. */
+function saveKept(sessionId: string, mine: KeptAsk[], gone: Set<string>) {
+  try {
+    const own = new Set(mine.map((k) => k.key));
+    const all = [...readKept(sessionId).filter((k) => !own.has(k.key) && !gone.has(k.key)), ...mine].sort((a, b) => a.at - b.at).slice(-MOST_KEPT);
+    if (all.length) localStorage.setItem(KEPT + sessionId, JSON.stringify(all));
+    else localStorage.removeItem(KEPT + sessionId);
+  } catch { /* private mode: they are kept as long as the page is open */ }
+}
+/** Old ones of other sessions go, whoever's they were. */
+function dropOldKept() {
+  try {
+    for (const key of Object.keys(localStorage)) if (key.startsWith(KEPT) && !readKept(key.slice(KEPT.length)).length) localStorage.removeItem(key);
+  } catch { /* private mode */ }
+}
+
 export interface SessionStore {
   getState(): SessionState;
   subscribe(listener: () => void): () => void;
@@ -1051,6 +1093,7 @@ export function createSessionStore(sessionId: string): SessionStore {
     const before = state;
     state = next;
     if (next.currentId && next.currentId !== before.currentId) savePosition(sessionId, next.currentId);
+    if (next.asks !== before.asks) keep(before.asks, next.asks);
     for (const id of next.checking) if (!before.checking.includes(id)) watchReport(id);
     if (awayNow() && currentStep(next.loop)?.say === lessonWords(awayNow(), false)) told = true;
     if (action.type === "checked" && before.checking.includes(action.nodeId)) reportShown(action.nodeId);
@@ -1059,12 +1102,22 @@ export function createSessionStore(sessionId: string): SessionStore {
     teaching.update();
   }
 
+  function keep(before: AskRun[], now: AskRun[]) {
+    const kept = (asks: AskRun[]) => asks.filter(toKeep).map(({ key, event, eventId, at, phase, error }): KeptAsk => ({ key, event, eventId, at, phase, error }));
+    const [was, mine] = [kept(before), kept(now)];
+    if (same(was, mine)) return;
+    const own = new Set(mine.map((k) => k.key));
+    saveKept(sessionId, mine, new Set(was.map((k) => k.key).filter((key) => !own.has(key))));
+  }
+
   /* the tree */
 
   async function load() {
     try {
       const view = await api<SessionView>(`${path}/tree`);
-      dispatch({ type: "loaded", view, at: readPosition(sessionId), now: Date.now(), memory: readMemory(sessionId) });
+      dispatch({ type: "loaded", view, at: readPosition(sessionId), now: Date.now(), memory: readMemory(sessionId), kept: readKept(sessionId) });
+      // He has promised to ask about these when he can think again, and that may have been while the page was closed.
+      if (state.asks.some((r) => r.error === "away") && !(await lookAway()) && !stopped) dispatch({ type: "thinksAgain" });
     } catch {
       dispatch({ type: "loadFailed" });
     }
@@ -1088,7 +1141,8 @@ export function createSessionStore(sessionId: string): SessionStore {
       if (stopped) return;
       for (const r of state.asks) {
         if (r.phase === "recovering" && Date.now() - (lostAt.get(r.key) ?? r.at) > RECOVER_MS && !(r.eventId && hasTrace(state, r.eventId))) {
-          gaveUp(r.key);
+          await lookAway();
+          if (!stopped && state.asks.some((x) => x.key === r.key && x.phase === "recovering")) gaveUp(r.key);
         }
       }
       schedulePoll();
@@ -1349,10 +1403,13 @@ export function createSessionStore(sessionId: string): SessionStore {
       stopped = false;
       teaching.start();
       void load();
-      const stopListening = onAway((away) => {
-        if (away || stopped) return;
+      dropOldKept();
+      const stopListening = onAway((away, before) => {
+        if (stopped) return;
+        // Our server is there again and he still can't think. Lessons that are written already come now, and for the others he says the true reason.
+        if (away && before !== "offline") return;
         told = false;
-        dispatch({ type: "thinksAgain" });
+        dispatch(away ? { type: "teach", what: { type: "again" } } : { type: "thinksAgain" });
       });
       return () => {
         stopped = true;

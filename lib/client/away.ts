@@ -3,7 +3,7 @@
 // What is said about it is in copy.away. The state itself is kept by lib/service.ts on the server.
 import { copy } from "../copy";
 
-/** offline: not even our own server answers. */
+/** offline: not even our own server answers, or it answers with an error of its own. */
 export type Away = "refused" | "limited" | "unreachable" | "offline";
 const STATES: string[] = ["refused", "limited", "unreachable"] satisfies Away[];
 
@@ -17,21 +17,24 @@ let away: Away | null = null;
 let askedAt = -Infinity;
 let asking: Promise<Away | null> | null = null;
 let timer: ReturnType<typeof setTimeout> | undefined;
-const listeners = new Set<(away: Away | null) => void>();
+/** before: what the look before this one had found. */
+type Listener = (away: Away | null, before: Away | null) => void;
+const listeners = new Set<Listener>();
 
 /** What the last look found. null: he can think, as far as anybody knows. */
 export const awayNow = () => away;
 
 async function ask(): Promise<Away | null> {
-  let res: Response;
   try {
-    res = await fetch("/api/health?for=page", { cache: "no-store", signal: AbortSignal.timeout(LIMIT_MS) });
+    const res = await fetch("/api/health?for=page", { cache: "no-store", signal: AbortSignal.timeout(LIMIT_MS) });
+    const body = (await res.json()) as { services?: { model?: { state?: string } } } | null;
+    if (!res.ok) return "offline";
+    const state = body?.services?.model?.state;
+    return state && STATES.includes(state) ? (state as Away) : null;
   } catch {
+    // No answer, or not one of ours: a gateway's error page, a network's sign-in page. That is no word that he can think again.
     return "offline";
   }
-  const body = (await res.json().catch(() => null)) as { services?: { model?: { state?: string } } } | null;
-  const state = body?.services?.model?.state;
-  return state && STATES.includes(state) ? (state as Away) : null;
 }
 
 /** Looks whether he can think. Never throws. */
@@ -41,9 +44,9 @@ export function look(): Promise<Away | null> {
   return (asking = ask().then((now) => {
     asking = null;
     askedAt = performance.now();
-    const changed = now !== away;
+    const before = away;
     away = now;
-    if (changed) for (const l of listeners) l(now);
+    if (now !== before) for (const l of listeners) l(now, before);
     keepLooking();
     return now;
   }));
@@ -58,7 +61,7 @@ function keepLooking() {
 const lookNow = () => { if (away && !(typeof document !== "undefined" && document.hidden)) void look(); };
 
 /** Hears of every change, and keeps looking while he is away. Returns how to stop. */
-export function onAway(listener: (away: Away | null) => void): () => void {
+export function onAway(listener: Listener): () => void {
   listeners.add(listener);
   if (listeners.size === 1 && typeof window !== "undefined") {
     window.addEventListener("online", lookNow);
