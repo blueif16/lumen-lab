@@ -37,6 +37,8 @@ const LONG_WAIT_MS = 10_000;
 const ASK_AGAIN_MS = 20_000;
 /** A call that has just failed has answered the question already, so nobody is kept waiting for the same no once more. */
 const JUST_NOW_MS = 3_000;
+/** A call that has waited this long for its first word (1.1 s on average) may be the first to meet an outage. */
+const STUCK_MS = 5_000;
 /** While the model works, this server looks this often whether slides still wait to be read again (lib/ingest/redigest.ts). */
 const LEFT_OVER_MS = 3600_000;
 
@@ -94,9 +96,9 @@ export function scrubbed(text: string): string {
 
 export interface ServiceHealth { state: ServiceState; since: number; lastWorked: number | null; lastFailed: number | null; status: number | null }
 
-/** failures: in a row, the first at firstFailure and the last, of this kind, at lastFailure. */
-interface Mine { state: ServiceState | null; since: number; noted: number; failures: number; firstFailure: number; lastFailure: number; kind: Away | null; took: number[] }
-const fresh = (): Mine => ({ state: null, since: 0, noted: 0, failures: 0, firstFailure: 0, lastFailure: 0, kind: null, took: [] });
+/** failures: in a row, the first at firstFailure and the last, of this kind, at lastFailure. open: when each call was made that hasn't begun to be answered. */
+interface Mine { open: Set<{ at: number }>; state: ServiceState | null; since: number; noted: number; failures: number; firstFailure: number; lastFailure: number; kind: Away | null; took: number[] }
+const fresh = (): Mine => ({ open: new Set(), state: null, since: 0, noted: 0, failures: 0, firstFailure: 0, lastFailure: 0, kind: null, took: [] });
 // One for every route bundle and hot reload.
 const g = globalThis as unknown as { __lumenServices?: Partial<Record<ServiceName, Mine>>; __lumenLeftOver?: number };
 const mine = (name: ServiceName): Mine => ((g.__lumenServices ??= {})[name] ??= fresh());
@@ -107,6 +109,13 @@ export const forgetServices = () => { g.__lumenServices = {}; };
 
 /** On Vercel a server may stop once its answer is over: this keeps it until `work` is done. */
 const inBackground = (work: Promise<unknown>) => waitUntil(work.catch((e: unknown) => console.error("[service] what comes after a call failed:", e instanceof Error ? e.message : e)));
+
+/** A call is being made. Returns what says that it began to be answered, or is over. */
+export function asking(name: ServiceName): () => void {
+  const m = mine(name), call = { at: Date.now() };
+  m.open.add(call);
+  return () => void m.open.delete(call);
+}
 
 /** A call came through. began: when it was made (ms), took: how long until it began to answer. Never waits and never throws. */
 export function worked(name: ServiceName, began: number, took?: number): void {
@@ -230,14 +239,15 @@ export async function readServices(): Promise<Partial<Record<ServiceName, Servic
 }
 
 /**
- * Whether the model can be used right now: null when it can, else why not. If it was away, or its last call here failed, it
- * is asked first, with one token and at most every ASK_AGAIN_MS over all servers, so nobody is told of an outage that is over.
+ * Whether the model can be used right now: null when it can, else why not. If it was away, its last call here failed or one
+ * has waited long for its first word, it is asked first, with one token and at most every ASK_AGAIN_MS over all servers, so nobody is told of an outage that is over.
  */
 export async function modelAway(): Promise<Away | null> {
   const m = mine("model");
   if (isAway(m.state) && Date.now() - m.lastFailure < JUST_NOW_MS) return m.state;
   const row = (await readServices()).model;
-  if (!isAway(row?.state) && !m.failures) return null;
+  const isStuck = [...m.open].some((call) => Date.now() - call.at > STUCK_MS);
+  if (!isAway(row?.state) && !m.failures && !isStuck) return null;
   if (await takeLease("service:model:ask", ASK_AGAIN_MS, crypto.randomUUID())) {
     const { callModel } = await import("./fireworks");
     try {

@@ -179,6 +179,28 @@ describe("trouble that may pass", () => {
     expect(performance.now() - t0).toBeLessThan(9_500); // a lesson's call has 15 s
   }, 15_000);
 
+  it("somebody who waits for a call that isn't answered can hear so before that call gives up", async () => {
+    answers = () => ({ status: 0 });
+    const stop = new AbortController();
+    const lesson = callModel({ role: "lesson", system: "s", user: "u", affinityKey: "k", signal: stop.signal }).catch(() => {});
+    expect(modelIn((await health()).text)).toBe("unknown"); // it has only just been asked
+    await new Promise((r) => setTimeout(r, 5_200));
+    expect(modelIn((await health()).text)).toBe("unreachable");
+    stop.abort();
+    await lesson;
+    // One slow call isn't an outage: the check is answered.
+    service.forgetServices();
+    for (const table of [services, leases]) await db.delete(table);
+    answers = () => (calls % 2 ? { status: 0 } : OK);
+    calls = 0;
+    const slow = new AbortController();
+    const second = callModel({ role: "lesson", system: "s", user: "u", affinityKey: "k", signal: slow.signal }).catch(() => {});
+    await new Promise((r) => setTimeout(r, 5_200));
+    expect(modelIn((await health()).text)).toBe("working");
+    slow.abort();
+    await second;
+  }, 30_000);
+
   it("a server without a key says so as a refusal, for the model and for his voice", async () => {
     vi.stubEnv("FIREWORKS_API_KEY", "");
     vi.stubEnv("DEEPGRAM_API_KEY", "");

@@ -2,7 +2,7 @@
 import OpenAI from "openai";
 import { calls, db } from "./db";
 import { newId } from "./ids";
-import { failed, isAway, known, ServiceError, worked, worthRetrying, type Trouble } from "./service";
+import { asking, failed, isAway, known, ServiceError, worked, worthRetrying, type Trouble } from "./service";
 import { current, mark, note } from "./timing";
 import type { CallRecord, CallRole } from "./types";
 
@@ -109,6 +109,7 @@ async function attemptCall(opts: CallOptions, retries: number, isDoubtful: boole
   const timers = [setTimeout(() => over.abort(), opts.check ? CHECK_TIMEOUT_MS : limit.timeoutMs)];
   if (isDoubtful) timers.push(setTimeout(() => { if (ttft === null) over.abort(); }, DOUBTFUL_MS));
   const signal = opts.signal ? AbortSignal.any([timeout, opts.signal]) : timeout;
+  const heard = asking("model");
   const t0 = performance.now(), began = Date.now();
   const timing = current();
   let ttft: number | null = null;
@@ -173,7 +174,7 @@ async function attemptCall(opts: CallOptions, retries: number, isDoubtful: boole
       finish = chunk.choices[0]?.finish_reason ?? finish;
       const delta = chunk.choices[0]?.delta?.content;
       if (!delta) continue;
-      if (ttft === null) { ttft = performance.now() - t0; mark("model", timing); onAnswer(); }
+      if (ttft === null) { ttft = performance.now() - t0; mark("model", timing); heard(); onAnswer(); }
       text += delta;
       opts.onDelta?.(delta);
     }
@@ -184,6 +185,7 @@ async function attemptCall(opts: CallOptions, retries: number, isDoubtful: boole
     finishRecord(timeout.aborted ? "timeout" : "error", String((e as Error).message ?? e).slice(0, 500));
     throw e;
   } finally {
+    heard();
     for (const timer of timers) clearTimeout(timer);
   }
 }

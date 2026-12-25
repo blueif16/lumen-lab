@@ -1059,7 +1059,10 @@ export function createSessionStore(sessionId: string): SessionStore {
   const teaching = createTeaching({
     sessionId,
     get: () => ({ loop: state.loop, context: contextOf(state, Date.now()), shown: state.shown, talking: speaking(state).length > 0 }),
-    act: (what) => dispatch({ type: "teach", what: what.type === "lessonFailed" || what.type === "lessonLost" ? withWords(what) : what }),
+    act(what) {
+      dispatch({ type: "teach", what: what.type === "lessonFailed" || what.type === "lessonLost" ? withWords(what) : what });
+      if (what.type === "late") void sayIfAway(what.nodeId);
+    },
     connect(abort, nodeId) {
       const isWaitedFor = () => nodeId === state.loop.nodeId;
       if (isWaitedFor()) freeConnection();
@@ -1078,6 +1081,12 @@ export function createSessionStore(sessionId: string): SessionStore {
     if (what.type === "lessonLost" && state.loop.lessons[what.nodeId]?.steps.length) return what;
     return { type: "lessonFailed", nodeId: what.nodeId, say: takeNotNow(what.nodeId) ?? lessonWords(awayNow(), told) };
   };
+
+  /** They have waited for this lesson for a while. If he can't think at all he says so now, not when the last try has run out. The lesson still comes if it does. */
+  async function sayIfAway(nodeId: string) {
+    const isWaiting = () => !stopped && state.loop.nodeId === nodeId && !currentStep(state.loop) && !state.loop.lessons[nodeId]?.steps.length;
+    if (isWaiting() && await lookAway() && isWaiting()) dispatch({ type: "teach", what: withWords({ type: "lessonFailed", nodeId }) });
+  }
 
   async function api<T>(url: string, body?: unknown, signal?: AbortSignal): Promise<T> {
     const res = await fetch(url, body === undefined

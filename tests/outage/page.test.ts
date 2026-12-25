@@ -3,6 +3,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { FrameHandle } from "../../components/frame/SlideFrame";
 import { boardWords, forgetAway } from "../../lib/client/away";
+import { createBoardStore } from "../../lib/client/board-store";
 import { combine, createSessionStore, exchanges, outcome, speaking } from "../../lib/client/session-store";
 import { copy } from "../../lib/copy";
 import { currentStep } from "../../lib/lesson/loop";
@@ -12,7 +13,7 @@ import { lesson, target } from "../lesson/fixtures";
 
 const trunk = [node("n1", "1"), node("n2", "2"), node("n3", "3")];
 /** gone: nothing gets through. broken: our server answers with a gateway's error page. */
-let model: "working" | "refused" | "gone" | "broken";
+let model: "working" | "refused" | "unreachable" | "gone" | "broken";
 /** This browser's own memory. */
 const browser = new Map<string, string>();
 /** They've used up what they may ask for now: the server's words for it. */
@@ -89,6 +90,27 @@ describe("a slide", () => {
     expect(says()).toBe("Words of s1");
     await wait(60_000);
     expect(looks).toBe(2); // nobody asks while all is well
+  });
+
+  it("a model that never answers: he says so once it's clear, long before the last try is over, and the lesson still comes if it does", async () => {
+    const send: Record<string, (e: LessonStreamEvent) => void> = {};
+    vi.stubGlobal("fetch", ((real) => async (path: string, init?: RequestInit) => {
+      if (!path.endsWith("/lessons")) return real(path, init);
+      return new Response(new ReadableStream<Uint8Array>({ start(c) {
+        send[JSON.parse(String(init!.body)).nodeId] = (e) => void c.enqueue(new TextEncoder().encode(`event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`));
+        const alive = setInterval(() => { try { c.enqueue(new TextEncoder().encode(": here\n\n")); } catch { clearInterval(alive); } }, 2_000);
+      } }));
+    })(fetch));
+    model = "unreachable";
+    await open();
+    send.n1({ type: "lesson.started", lesson: { ...lesson("n1", []), status: "writing" } });
+    await wait(5_000);
+    expect(says()).toBeNull();
+    await wait(2_000);
+    expect(says()).toBe(copy.away.lesson);
+    send.n1(written("n1"));
+    await wait(50);
+    expect(says()).toBe("Words of s1");
   });
 
   it("says something else when only this lesson failed, and when our own server can't be reached", async () => {
@@ -308,4 +330,18 @@ it("a board says it in his words, and keeps the server's when he can think", asy
   forgetAway();
   model = "gone";
   expect(await boardWords("x")).toBe(copy.away.boardOffline);
+});
+
+it("on the board that line goes once he can think again, and he says so", async () => {
+  const silent = { want: () => {}, say: () => {}, stop: () => {} };
+  const board = createBoardStore("b1", { voice: silent, fetch: (async (url: string) => url.endsWith("/turn")
+    ? sse([{ type: "accepted", turn: 1 }, { type: "error", message: "Something went wrong on the board." }, { type: "done" }])
+    : Response.json({ board: { id: "b1", layout: "full" }, things: [], said: [] })) as unknown as typeof fetch });
+  board.open("Water");
+  await wait(100);
+  expect(board.getState().problem).toBe(copy.away.board);
+  model = "working";
+  await wait(20_000);
+  expect(board.getState().problem).toBe(copy.away.boardBack);
+  board.dispose();
 });

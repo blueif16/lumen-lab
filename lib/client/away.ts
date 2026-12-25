@@ -77,6 +77,12 @@ export function onAway(listener: Listener): () => void {
     document.removeEventListener("visibilitychange", lookNow);
   };
 }
+/** Calls `then` when he can think again, once. Does nothing while he can. Returns how to give up on it. */
+export function onceBack(then: () => void): () => void {
+  if (!away) return () => {};
+  const stop = onAway((now) => { if (!now) { stop(); then(); } });
+  return stop;
+}
 /** For tests. */
 export function forgetAway() {
   clearTimeout(timer);

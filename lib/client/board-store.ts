@@ -9,8 +9,9 @@
 // once. When a job's widget says ready, or a job or a picture couldn't be made, he gets a turn of his own (source "job") once
 // he has finished what he was saying; several of those go as one.
 import { useSyncExternalStore } from "react";
+import { copy } from "../copy";
 import { createSseParser, readAll } from "./ask-stream";
-import { boardWords } from "./away";
+import { boardWords, onceBack } from "./away";
 import { createBoardPlayer, type BoardPlayer, type Line, type PlayerVoice } from "./board-player";
 import { afterPen } from "../board/ink";
 import { changedBy, newSketch, splitPart } from "../board/sketch";
@@ -474,8 +475,14 @@ export function createBoardStore(boardId: string, deps: BoardStoreDeps): BoardSt
     }
   }
 
-  /** Why the turn came to nothing, in his words when he can't think at all (./away.ts). */
-  const failed = (message: string) => boardWords(message).then((problem) => { if (!disposed) set({ problem }); });
+  /** Why the turn came to nothing, in his words when he can't think at all (./away.ts). It isn't left there once he can. */
+  let waiting = () => {};
+  const failed = (message: string) => boardWords(message).then((problem) => {
+    if (disposed) return;
+    set({ problem });
+    waiting();
+    waiting = onceBack(() => { if (state.problem === problem) set({ problem: copy.away.boardBack }); });
+  });
 
   async function turn(input: BoardTurn["input"]) {
     const events = queue.slice(0, MAX_EVENTS);
@@ -604,6 +611,7 @@ export function createBoardStore(boardId: string, deps: BoardStoreDeps): BoardSt
       if (!state.closed) close();
       marks.dispose();
       disposed = true;
+      waiting();
       if (timer !== null) cancel(timer);
       // The server finishes them anyway; the page that comes back asks for what is there.
       for (const { ctl } of asking.values()) ctl.abort();
