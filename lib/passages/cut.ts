@@ -20,7 +20,7 @@ export function number(ps: Passage[], after = 0): Passage[] {
 }
 
 /** Parts that only list other places to read, thank people, or say where things are. Numbering in front is allowed. */
-const NOT_CONTENT = /^(?:[\dA-Z]{1,3}[.)]?\s+)?(references|bibliography|works cited|literature cited|sources|further reading|external links|see also|acknowledge?ments?|(table of )?contents|index|literatur(verzeichnis)?|quellen(verzeichnis)?|einzelnachweise|weblinks|siehe auch|danksagung|inhalt(sverzeichnis|sübersicht)?|stichwortverzeichnis|références|bibliographie|remerciements|table des matières|sommaire|referencias|bibliografía|agradecimientos|índice|contenido|参考文献|致谢|参考资料|目录|索引)$/i;
+const NOT_CONTENT = /^(?:[\dA-Z]{1,3}[.)]?\s+)?(references|bibliography|works cited|literature cited|sources|notes and references|footnotes|further reading|external links|see also|acknowledge?ments?|(table of )?contents|index|literatur(verzeichnis)?|quellen(verzeichnis)?|einzelnachweise|weblinks|siehe auch|danksagung|inhalt(sverzeichnis|sübersicht)?|stichwortverzeichnis|références|notes et références|voir aussi|liens externes|pour en savoir plus|bibliographie|remerciements|table des matières|sommaire|referencias|véase también|enlaces externos|bibliografía|agradecimientos|índice|contenido|参考文献|致谢|致謝|参考资料|參考資料|參考文獻|参见|參見|外部链接|外部連結|延伸阅读|延伸閱讀|目录|目錄|索引)$/i;
 export const isAside = (heading: string) => NOT_CONTENT.test(heading.trim());
 
 /** Cuts a long text at the ends of sentences, or of rows, into pieces of about `size`. */

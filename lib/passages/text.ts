@@ -7,6 +7,13 @@ type Shown = Pick<Passage, "n" | "page" | "pageEnd" | "section" | "level" | "tex
 
 /** "p. 12" or "pp. 12–13"; "" without pages. */
 export const pagesOf = (p: Pick<Passage, "page" | "pageEnd">) => (p.page === null ? "" : p.pageEnd !== null && p.pageEnd !== p.page ? `pp. ${p.page}–${p.pageEnd}` : `p. ${p.page}`);
+/** "2, 4–6, 9" */
+export function ranges(pages: number[]): string {
+  const out: [number, number][] = [];
+  for (const p of [...new Set(pages)].sort((a, b) => a - b)) if (out.length && out.at(-1)![1] === p - 1) out.at(-1)![1] = p; else out.push([p, p]);
+  return out.map(([a, b]) => (a === b ? `${a}` : `${a}–${b}`)).join(", ");
+}
+
 /** `ps` in the document's order. `all`: every passage of the document, to know where something is missing between two. */
 export function toText(ps: Shown[], all: Pick<Passage, "n">[]): string {
   const next = new Map(all.map((p, i) => [p.n, all[i + 1]?.n]));

@@ -17,23 +17,26 @@ import { db, maps } from "../db";
 import { createCourse } from "../ingest/courses";
 import type { ReadDocument } from "../ingest/document";
 import { saveAsset, saveOriginal } from "../ingest/files";
+import { readLink, readMaterial, type ReadFile } from "../ingest/material-file";
+import { PDF_LIMITS } from "../ingest/pdf";
+import { BadFile } from "../ingest/pptx";
 import { cleanText, readText } from "../ingest/text";
 import { passagesOf } from "../passages/cut";
 import { lookAtPages, MOST_TRIES } from "../passages/look";
-import { ranges } from "../passages/part";
 import { allPassages, savePassages } from "../passages/store";
-import { fits, planText, sizeOf, toText } from "../passages/text";
+import { fits, planText, ranges, sizeOf, toText } from "../passages/text";
 import type { Passage } from "../passages/types";
 import { unitPassages } from "../passages/unit";
 import { languageOf } from "../passages/words";
 import { DOC_BRIEF_SYSTEM, docBriefUser } from "../prompts/documents";
 import { askJson, MapError } from "./plan";
 import type { Article, MapBrief, Section } from "./records";
-import { documentOf, type DocPicture, type DocumentArticle, type DocumentForm, type PageLeft } from "./source";
+import { documentOf, type DocPicture, type DocumentArticle, type DocumentForm, type PageLeft, TEXT_LIMITS } from "./source";
 import { ownerOf } from "./visitor";
 
 export { cleanText } from "../ingest/text";
-export { TEXT_LIMITS } from "./source";
+export { TEXT_LIMITS };
+
 /**
  * The most material the plan and each slide's prompt get, about 15,000 tokens: some 25 pages of dense text. Wikipedia
  * maps get up to 34,000 characters.
@@ -195,10 +198,10 @@ export async function unitArticles(courseId: string, sections: Pick<Section, "ti
   let { all, own } = await choose();
   // The pages the unit is written from, and the ones without text beside them.
   const pages = new Set(own.map((p) => p.page));
-  const worth = (l: PageLeft) => (l.bare ? 3 : l.why === "formulas" ? 1 + (l.much ?? 0) : 0.5);
+  const worth = (l: PageLeft) => (l.bare ? Infinity : l.why === "formulas" ? 1 + (l.much ?? 0) : 0);
   const look = unread(doc).filter((l) => pages.has(l.page) || (l.bare && [1, 2].some((d) => pages.has(l.page - d) || pages.has(l.page + d))));
   if (look.length) {
-    doc = await seePages(doc, look.sort((a, b) => worth(b) - worth(a)).slice(0, FOR_A_UNIT), { affinityKey: `${courseId}:map`, ms: UNIT_MS });
+    doc = await seePages(doc, look.sort((a, b) => (worth(a) === worth(b) ? a.page - b.page : worth(b) - worth(a))).slice(0, FOR_A_UNIT), { affinityKey: `${courseId}:map`, ms: UNIT_MS });
     if (doc !== given) ({ all, own } = await choose());
   }
   if (!all.length) return put(doc.text);
@@ -232,4 +235,60 @@ export async function createDocumentMap(opts: {
     });
   });
   return course.id;
+}
+
+/* ---------- a file or a link ---------- */
+
+/** Why no course was made from it, in words the student can read. `status`: for the route's answer. */
+export class NoMaterial extends Error {
+  constructor(readonly status: 413 | 415 | 422, readonly student: string, detail: string) { super(detail); }
+}
+
+export type Given = { file: { name: string; type?: string; data: Uint8Array } } | { link: URL };
+
+// COPY: under the import box, when no course can be made from what they gave.
+const NOT_THIS = {
+  tooLarge: "That file is larger than 50 MB, which is more than we can read.",
+  oldWord: "That's an old Word file, or one with a password. Open it in Word, save it as .docx without a password, and give us that one.",
+  kind: "We can't read that kind of file. A PDF, a Word file (.docx), a text file or a saved web page works.",
+  link: "We couldn't open that link. If you have to sign in to see the page, save it as a PDF and give us the file.",
+  linkEmpty: "There is hardly any text behind that link. Copy the part you want to learn and paste it here, or save the page as a PDF.",
+};
+
+/** "week-3_tides.pdf" → "Week 3 tides" */
+const nameOf = (file: string) => {
+  const base = file.replace(/\.[^.]+$/, "").replace(/[-_.]+/g, " ").replace(/\s+/g, " ").trim();
+  return (base.charAt(0).toUpperCase() + base.slice(1)).slice(0, 120);
+};
+
+function refusal(e: BadFile, link: boolean): NoMaterial {
+  if (/too large/.test(e.message)) return new NoMaterial(413, NOT_THIS.tooLarge, e.message);
+  if (/^the link gave nothing/.test(e.message)) return new NoMaterial(422, NOT_THIS.link, e.message);
+  if (e.message === "protected by a password") return new NoMaterial(415, copy.documents.locked, e.message);
+  if (/old Word file/.test(e.message)) return new NoMaterial(415, NOT_THIS.oldWord, e.message);
+  return new NoMaterial(415, link ? NOT_THIS.linkEmpty : NOT_THIS.kind, e.message);
+}
+
+/**
+ * Makes the course and its map from any file we read (lib/ingest/material-file.ts) or from what is behind a link, ready to
+ * be planned. Throws NoMaterial. A PDF of scanned pages is taken too: they are read as pictures before the plan is made.
+ */
+export async function createMapFrom(given: Given, { owner, title = "" }: { owner: string; title?: string }): Promise<string> {
+  const link = "link" in given ? given.link : null;
+  let read: ReadFile;
+  try {
+    if ("file" in given && given.file.data.length > PDF_LIMITS.bytes) throw new BadFile("too large");
+    read = "file" in given ? await readMaterial(given.file.data, given.file.name, given.file.type) : await readLink(given.link);
+  } catch (e) {
+    throw e instanceof BadFile ? refusal(e, !!link) : e;
+  }
+  const { doc, form } = read;
+  const chars = doc.blocks.reduce((n, b) => n + b.text.length, 0);
+  if (chars < TEXT_LIMITS.min && !doc.look.some((l) => l.bare)) throw new NoMaterial(422, link ? NOT_THIS.linkEmpty : copy.documents.notTeachable, `${chars} characters`);
+  const called = "file" in given ? nameOf(given.file.name) : link!.hostname;
+  const name = doc.title || called || "Document";
+  return createDocumentMap({
+    owner, title: title || name, named: !!title, topic: ("file" in given ? given.file.name : link!.href).slice(0, 200), pictures: doc.pictures.map((p) => p.webp),
+    article: (urls) => documentArticle(doc, name, urls, { form, ...(link && { link: link.href }) }),
+  });
 }

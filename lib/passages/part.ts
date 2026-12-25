@@ -12,7 +12,7 @@ import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { db, first, maps, passages } from "../db";
 import type { DocumentInfo } from "../roadmap/source";
 import { findPassages } from "./find";
-import { pagesOf, startOf } from "./text";
+import { pagesOf, ranges, startOf } from "./text";
 import { SECTION_SEP, type Passage } from "./types";
 
 /** About 900 tokens: what fits one question, not the document again. */
@@ -53,13 +53,6 @@ export function pagesOnSlide(slide: string, title: string, last: number | null):
     const [from, to] = [Number(a), Math.min(Number(b ?? a), Number(a) + 10)];
     return Array.from({ length: Math.max(1, to - from + 1) }, (_, i) => from + i);
   }).filter((n) => n > 0 && (!last || n <= last)).slice(0, 12);
-}
-
-/** "2, 3–5, 9" */
-export function ranges(pages: number[]): string {
-  const out: [number, number][] = [];
-  for (const p of [...new Set(pages)].sort((a, b) => a - b)) if (out.length && out.at(-1)![1] === p - 1) out.at(-1)![1] = p; else out.push([p, p]);
-  return out.map(([a, b]) => (a === b ? `${a}` : `${a}–${b}`)).join(", ");
 }
 
 const quoted = (text: string) => text.split("\n").map((l) => `> ${l}`.trimEnd()).join("\n");
