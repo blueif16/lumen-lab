@@ -147,11 +147,10 @@ export async function documentPart({ courseId, question, slide = "", chars = CHA
     const own = await aboutDocument(courseId);
     if (!own) return "";
     const near = pagesOnSlide(slide, own.title, own.document.pages);
-    // The slide is in the document's language, also when the question isn't, and both are looked for at once: he is waiting.
-    const [found, bySlide] = await Promise.all([
-      findPassages(courseId, question, { limit: MOST_FOUND, near }),
-      asked && slide ? findPassages(courseId, slide, { limit: MOST_FOUND, near, leastShare: 0.15 }) : [],
-    ]);
+    const found = await findPassages(courseId, question, { limit: MOST_FOUND, near });
+    // The slide is in the document's language, also when the question isn't. It has many more words to look for, which takes
+    // 0.15 s in a book of 875 pages, so only when the question gave nothing.
+    const bySlide = !found.length && asked && slide ? await findPassages(courseId, slide, { limit: MOST_FOUND, near, leastShare: 0.15 }) : [];
     // "What does that mean?" has no words to look for, but the slide says which pages it is about.
     const more = near.length && found.length < 3
       ? await db.select({ n: passages.n, page: passages.page, pageEnd: passages.pageEnd, section: passages.section, level: passages.level, text: passages.text, kind: passages.kind })
