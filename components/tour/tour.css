@@ -81,7 +81,7 @@
 }
 
 @media (pointer: coarse) and (max-height: 499px) and (orientation: landscape) {
-  [data-tour-corner="board"] .tour-card { width: 27rem; }
+  [data-tour-corner="board"] { left: auto; right: 16px; } /* a board fills from the left, and his line is in the middle */
 }
 
 /* On the outside pages (the search, My courses, Explore, a course page) the card takes their colourway (paper, navy and
