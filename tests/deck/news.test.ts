@@ -195,6 +195,23 @@ describe("a slide he's making while he says so", () => {
     expect(there.news).toEqual([]);
     expect(run(making(), e({ type: "slide.failed", node: failed(a) }), e({ type: "done", eventId: "e1" })).news).toEqual([]);
   });
+  it("goes along as news when he goes on with his answer, until they open it or say not now", () => {
+    const longer = { ...says, steps: [...says.steps, step("q.2"), step("q.3")] };
+    const there = begin(whole, e({ type: "lesson.started", lesson: { ...says, steps: [], status: "writing" } }), e({ type: "lesson.ready", lesson: longer }), e({ type: "slide.started", node: a }),
+      e({ type: "slide.ready", node: ready(a) }), checked("na"), e({ type: "done", eventId: "e1" }));
+    const next: Action = { type: "teach", what: { type: "next" } }, back: Action = { type: "teach", what: { type: "back" } };
+    expect(speaking(there)).toEqual([]);
+    const on = run(there, next);
+    expect(currentStep(on.loop)?.id).toBe("q.2");
+    expect(combine(speaking(on))).toMatchObject([{ kind: "slides", slides: ["na"] }]);
+    expect(combine(speaking(run(on, next, { type: "hush" })))).toMatchObject([{ kind: "slides", slides: ["na"] }]);
+    // Said once: also when they look at that step again, have turned it down, or have opened it.
+    expect(run(on, back, next).news).toHaveLength(1);
+    expect(speaking(run(on, { type: "notNow" }, back, next))).toEqual([]);
+    expect(speaking(run(on, { type: "goto", nodeId: "na" }))).toEqual([]);
+    // Back to the lesson past it: they've sent it away.
+    expect(speaking(run(there, { type: "teach", what: { type: "resume" } }))).toEqual([]);
+  });
   it("is news when they've gone on in the meantime", () => {
     const s = run(making(), { type: "goto", nodeId: "n5" }, e({ type: "slide.ready", node: ready(a) }), checked("na"), e({ type: "done", eventId: "e1" }));
     expect(combine(speaking(s))).toMatchObject([{ kind: "slides", slides: ["na"] }]);

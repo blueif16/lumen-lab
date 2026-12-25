@@ -25,7 +25,7 @@ const ASK_MS = { opened: 2_000, made: 4_000, again: 4_000 };
 const FIXING_MS = 60_000;
 
 /** On an upright phone it stands above the slide, where there's room: below, it would lie on what he is saying there, and the keyboard on it. */
-const PANEL = "tile w-[min(360px,calc(100vw-28px))] p-4 text-[15px] leading-snug text-pretty text-ink max-sm:portrait:fixed max-sm:portrait:top-[60px] max-sm:portrait:left-3.5";
+const PANEL = "tile pointer-events-auto w-[min(360px,calc(100vw-28px))] p-4 text-[15px] leading-snug text-pretty text-ink max-sm:portrait:fixed max-sm:portrait:top-[60px] max-sm:portrait:left-3.5";
 
 /** One doubt, from the moment they press the button until they've read what came of it. */
 interface OneDoubt { slide: string; said: string; at: "writing" | "checking" | "answered"; error: string | null; answer: ReportReply | null }
@@ -40,6 +40,8 @@ export function Doubt({ sessionId }: { sessionId: string }) {
   const waited = useRef(false);
   const id = useId();
   const here = useSyncExternalStore(onLesson, slideId, none);
+  /** The slide he has said is wrong, until it's corrected. */
+  const [fixing, setFixing] = useState<string | null>(null);
 
   /* ---------- the news of a corrected slide ---------- */
 
@@ -55,10 +57,12 @@ export function Doubt({ sessionId }: { sessionId: string }) {
       const fresh = got?.list.filter((c) => c.id > told.current) ?? [];
       if (fresh.length) {
         until.current = 0;
+        setFixing(null);
         lessonHere()?.correct(fresh.map((c) => c.nodeId));
         setNews((now) => (now.length === fresh.length && now.every((c, i) => c.id === fresh[i].id) ? now : fresh));
       }
       if (got?.looking || Date.now() < until.current) askSoon(ASK_MS.again);
+      else setFixing(null);
     }, ms);
   }, [url]);
 
@@ -92,6 +96,8 @@ export function Doubt({ sessionId }: { sessionId: string }) {
     // What they've begun to write, what he's checking and what he found stay until they've put it away.
     if (!doubt || (doubt.at === "writing" && (!doubt.said.trim() || doubt.slide !== slide))) {
       if (!slide) return;
+      // They've seen what he said about this slide before, and what comes now is about their new doubt.
+      if (first?.nodeId === here) heard(first);
       setDoubt({ slide, said: "", at: "writing", error: null, answer: null });
     }
     setOpen(true);
@@ -99,6 +105,7 @@ export function Doubt({ sessionId }: { sessionId: string }) {
   /** `away`: it's over. Otherwise it's only out of sight. */
   function close(away: boolean) {
     if (away) setDoubt(null);
+    if (away && fixed) heard(fixed);
     setOpen(false);
     button.current?.focus();
   }
@@ -117,6 +124,7 @@ export function Doubt({ sessionId }: { sessionId: string }) {
     setOpen(true);
     if (!lost && got.slide === "correcting") {
       until.current = Date.now() + FIXING_MS;
+      setFixing(lessonHere()?.getState().nodes.find((n) => n.label === slide)?.id ?? null);
       askSoon(ASK_MS.made);
     }
   }
@@ -128,10 +136,17 @@ export function Doubt({ sessionId }: { sessionId: string }) {
     if ((answer || failed) && waited.current && document.activeElement === document.body) panel.current?.querySelector<HTMLElement>(answer ? "button" : "textarea")?.focus();
   }, [answer, failed]);
   const [first] = news;
+  /** What came of the slide he was fixing, while they were still reading that he does. */
+  const fixed = answer?.slide === "correcting" ? news.find((c) => c.label === doubt?.slide) : undefined;
+
+  // He waits while they write and read here, and never goes on about a slide he has just said is wrong. News of another slide can wait.
+  const waits = open || fixing === here || first?.nodeId === here;
+  useEffect(() => { lessonHere()?.dispatch({ type: "doubt", open: waits }); }, [waits]);
 
   return (
-    // Only while there is a lesson: not on its loading page, and not when it couldn't be opened.
-    <div className="fixed bottom-5 left-3.5 z-40 flex flex-col items-start gap-3 max-lg:bottom-[84px] [body:not(:has(footer))_&]:hidden [body:has([data-board-stage])_&]:hidden">
+    // Only while there is a lesson: not on its loading page, and not when it couldn't be opened. With a panel open it's as wide as
+    // that, and what is beside its button is the toolbar.
+    <div className="pointer-events-none fixed bottom-5 left-3.5 z-40 flex flex-col items-start gap-3 max-lg:bottom-[84px] [body:not(:has(footer))_&]:hidden [body:has([data-board-stage])_&]:hidden">
       {first && !open && (
         <section role="status" className={PANEL}>
           <p className="font-semibold">{(first.taken ? words.taken : words.corrected)(first.title)}</p>
@@ -149,7 +164,7 @@ export function Doubt({ sessionId }: { sessionId: string }) {
             <div aria-live="polite">
               <h2 id={`${id}h`} className="font-semibold">{answer.title ?? (answer.verdict ? words.verdict[answer.verdict] : answer.reply ? words.kept : words.later)}</h2>
               <p className="mt-1.5 max-h-[40dvh] overflow-y-auto">{withHelp(answer.reply || words.laterWhy)}</p>
-              {answer.slide && <p className="mt-2 text-ink-dim">{answer.slide === "correcting" ? words.correcting : words.teachers}</p>}
+              {answer.slide && <p className="mt-2 text-ink-dim">{fixed ? (fixed.taken ? words.taken(fixed.title) : words.fixed) : answer.slide === "correcting" ? words.correcting : words.teachers}</p>}
               <button type="button" onClick={() => close(true)} className="key mt-3 h-9 cursor-pointer rounded-[10px] bg-card px-3 text-sm font-semibold text-ink hover:bg-soft">{words.close}</button>
             </div>
           ) : (
@@ -172,7 +187,7 @@ export function Doubt({ sessionId }: { sessionId: string }) {
         </section>
       )}
       <button ref={button} type="button" aria-expanded={open} aria-label={words.doubt} title={words.doubt} onClick={() => (open ? close(!!answer) : start())}
-        className="flex h-10 cursor-pointer items-center gap-2 rounded-[10px] px-2.5 text-sm text-ink-dim hover:bg-soft hover:text-ink aria-expanded:bg-soft aria-expanded:text-ink max-lg:bg-card/80">
+        className="pointer-events-auto flex h-10 cursor-pointer items-center gap-2 rounded-[10px] px-2.5 text-sm text-ink-dim hover:bg-soft hover:text-ink aria-expanded:bg-soft aria-expanded:text-ink max-lg:bg-card/80">
         <svg aria-hidden viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
           <path d="M5 17.5V3M5 3.8c3-1.6 5.6 1.6 9.8 0v7.4c-4.2 1.6-6.8-1.6-9.8 0" />
         </svg>

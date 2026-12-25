@@ -453,6 +453,26 @@ describe("what lies over the slide", () => {
     expect(store.getState().treeOpen).toBe(false);
   });
 
+  it("a doubt of theirs: he waits while it's open, goes on when it's put away, and at once when they go on or let him talk", async () => {
+    await open();
+    lessons[0].send(written("n1", "s1", "s2", "s3"));
+    store.teach({ type: "pace", play: true, gap: 0, start: true });
+    await wait();
+    const doubt = (open: boolean) => store.dispatch({ type: "doubt", open });
+    const stands = () => [isTalking(loopNow()), at()];
+    doubt(true);
+    expect([...stands(), voiceNow(loopNow())]).toEqual([false, "n1 s1", null]);
+    doubt(false);
+    expect(stands()).toEqual([true, "n1 s1"]);
+    doubt(true);
+    store.teach({ type: "hold", on: false });
+    expect(stands()).toEqual([true, "n1 s1"]);
+    doubt(false);
+    doubt(true);
+    store.teach({ type: "next" });
+    expect(stands()).toEqual([true, "n1 s2"]);
+  });
+
   it("closes when the loop moves to another slide, as with any other way there", async () => {
     await open();
     lessons[0].send(written("n1", "s1"));

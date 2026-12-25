@@ -20,6 +20,8 @@ export const checkWords = {
   },
   /** He made the slide himself, so he draws it again. */
   correcting: "I'm fixing the slide now. It takes a few seconds.",
+  /** In the same place, once it's done. */
+  fixed: "I've fixed the slide.",
   /** The teacher's own slide isn't ours to change. */
   teachers: "This slide comes from your course, so I can't change it. From now on I'll go by what I've just told you.",
   /** He couldn't check it, because the model is away. The second line stands under the first. */

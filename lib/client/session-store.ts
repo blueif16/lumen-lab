@@ -102,6 +102,8 @@ export interface SessionState {
   bannerClosed: boolean;
   /** Another tab or window is in front of this page. */
   hidden: boolean;
+  /** "I think this is wrong" has something for them to write or read, or he's still correcting the slide they're on (components/check/Doubt.tsx). */
+  doubtOpen: boolean;
   /** Oldest first. */
   news: News[];
 }
@@ -109,7 +111,7 @@ export interface SessionState {
 export const initialState: SessionState = {
   status: "loading", info: null, nodes: [], currentId: null, loop: initialLoop, prints: {}, prefs: DEFAULT_PREFS, shown: [], forgotten: [], asks: [], saved: [], live: {}, checking: [], passed: {}, busy: [], fresh: [],
   promoting: [], promoteFailed: [], refreshing: false, popover: null, pen: null, reply: null, draft: { popover: "", chat: "" },
-  treeOpen: false, chatOpen: false, answersOpen: false, settingsOpen: false, bannerClosed: false, hidden: false, news: [],
+  treeOpen: false, chatOpen: false, answersOpen: false, settingsOpen: false, bannerClosed: false, hidden: false, doubtOpen: false, news: [],
 };
 
 export type Panel = "tree" | "chat" | "answers" | "settings";
@@ -145,6 +147,7 @@ export type Action =
   | { type: "hush" }
   /** "Not now". */
   | { type: "notNow" }
+  | { type: "doubt"; open: boolean }
   | { type: "closeBanner" }
   /** replaces: key of a question that failed, or that they take back because the sentence went on. */
   | { type: "asked"; key: string; event: AskEvent; at: number; replaces?: string }
@@ -320,7 +323,7 @@ function visit(s: SessionState, nodeId: string): SessionState {
   const run = s.asks.find((r) => r.key === s.reply);
   const keep = (run && isUnfinished(run)) || replyNode(s) === nodeId;
   // The map lies over the left of the slide, and he waits while it's open, so it makes way for the one just picked.
-  const next = { ...s, currentId: nodeId, popover: null, pen: null, answersOpen: false, treeOpen: false, reply: keep ? s.reply : null };
+  const next = { ...s, currentId: nodeId, popover: null, pen: null, answersOpen: false, treeOpen: false, doubtOpen: false, reply: keep ? s.reply : null };
   // One of its slides is open now, or the question was asked on this slide and its marker is in view.
   const marked = new Set([...s.asks.map((r) => ({ key: r.key, ...r.event })), ...s.saved.map((x) => ({ key: x.eventId, ...x }))]
     .filter((x) => x.nodeId === nodeId && x.selection.bbox).map((x) => x.key));
@@ -331,7 +334,7 @@ function visit(s: SessionState, nodeId: string): SessionState {
 const hasCard = (s: SessionState) => !!s.reply && !s.chatOpen && replyNode(s) === s.currentId;
 /** Takes away whatever lies over the slide. A draft stays. */
 const clearSlide = (s: SessionState): SessionState =>
-  s.popover || s.pen || s.answersOpen || s.treeOpen || hasCard(s) ? { ...s, popover: null, pen: null, answersOpen: false, treeOpen: false, reply: hasCard(s) ? null : s.reply } : s;
+  s.popover || s.pen || s.answersOpen || s.treeOpen || s.doubtOpen || hasCard(s) ? { ...s, popover: null, pen: null, answersOpen: false, treeOpen: false, doubtOpen: false, reply: hasCard(s) ? null : s.reply } : s;
 
 /** The loop hears what the rest of the page has done: a slide is there now, something lies over the slide, the chat was opened. */
 function inform(before: SessionState, after: SessionState, now: number): SessionState {
@@ -343,8 +346,9 @@ function inform(before: SessionState, after: SessionState, now: number): Session
   if (asking !== s.loop.asking) s = teach(s, { type: "asking", on: asking }, now);
   const boxed = !!s.popover || !!s.pen || s.answersOpen || hasCard(s);
   if (boxed !== s.loop.boxed) s = teach(s, { type: "boxed", on: boxed }, now);
-  // Nobody sees the slide in another tab, and the map covers much of it. He waits, and goes on when it's in view again.
-  const away = s.hidden || s.treeOpen;
+  // Nobody sees the slide in another tab, and the map covers much of it. He waits, and goes on when it's in view again. Also while
+  // they write or read what's wrong with it, and until a slide he has just said is wrong has been corrected.
+  const away = s.hidden || s.treeOpen || s.doubtOpen;
   if (away !== s.loop.away) s = teach(s, { type: "away", on: away }, now);
   if (s.chatOpen && !before.chatOpen) s = teach(s, { type: "touched", onSlide: false }, now);
   // He's giving an answer here, so he doesn't have to say that he could.
@@ -613,7 +617,7 @@ function step(s: SessionState, a: Action, now: number): SessionState {
       if (what.type === "away") return s.hidden === what.on ? s : { ...s, hidden: what.on };
       // "Next" and "back" always work, whatever lies over the slide. And whoever lets him talk again wants to see what he shows.
       if (isLeading(s.loop) && ["next", "back", "resume"].includes(what.type)) return teach(clearSlide(s), what, now);
-      return teach(s.treeOpen && what.type === "hold" && !what.on ? { ...s, treeOpen: false } : s, what, now);
+      return teach((s.treeOpen || s.doubtOpen) && what.type === "hold" && !what.on ? { ...s, treeOpen: false, doubtOpen: false } : s, what, now);
     }
     case "print":
       return { ...s, prints: { ...s.prints, [a.nodeId]: a.print } };
@@ -674,6 +678,8 @@ function step(s: SessionState, a: Action, now: number): SessionState {
     }
     case "declined":
       return patchRun(s, a.key, () => ({ error: "failed" }));
+    case "doubt":
+      return s.doubtOpen === a.open ? s : { ...s, doubtOpen: a.open };
     case "closeBanner":
       return { ...s, bannerClosed: true };
 
@@ -691,7 +697,7 @@ function step(s: SessionState, a: Action, now: number): SessionState {
         ...before,
         asks: [...before.asks.filter((r) => !replaced(r)), run],
         news: before.news.filter((n) => n.kind !== "failed" || n.key !== a.replaces),
-        popover: null, pen: null, treeOpen: false,
+        popover: null, pen: null, treeOpen: false, doubtOpen: false,
         // The companion says the answer on the slide. In the chat the question has its own place.
         reply: s.chatOpen ? a.key : null,
         draft: { popover: a.event.source === "popover" ? "" : s.draft.popover, chat: a.event.source === "chat" ? "" : s.draft.chat },
@@ -771,7 +777,7 @@ function step(s: SessionState, a: Action, now: number): SessionState {
 
 /** The rules above, and then: has anything finished that the student should hear about? Only the loop ever changes the slide. */
 export function reduce(s: SessionState, a: Action, now = Date.now()): SessionState {
-  return keepOffering(inform(s, tell(s, step(s, a, now)), now));
+  return keepOffering(inform(s, keepSlide(s, tell(s, step(s, a, now))), now));
 }
 
 /* ---------- what's new ---------- */
@@ -821,6 +827,23 @@ function sameAgain(before: SessionState, after: SessionState, nodeId: string): b
 function isOvertaken(s: SessionState, { run, nodeId }: Exchange): boolean {
   const aside = s.loop.asides[nodeId]?.find((l) => l.aside!.eventId === run?.eventId);
   return !!aside && aside !== openAside(s.loop, nodeId);
+}
+
+/**
+ * He goes on with his answer past the step that offers the slide he has made. The offer goes along as news, so it's in sight until
+ * they open it or say not now. A slide that isn't there yet becomes news by itself (tell).
+ */
+function keepSlide(before: SessionState, after: SessionState): SessionState {
+  const [was, now] = [currentStep(before.loop), currentStep(after.loop)];
+  if (was?.act?.type !== "make" || !now || now === was || !after.currentId || before.currentId !== after.currentId) return after;
+  const { nodeId } = was.act, node = find(after, nodeId);
+  const stream = streamOf(after.loop, after.currentId, was.id);
+  const goesOn = !!stream?.aside && stream.steps.indexOf(now) > stream.steps.findIndex((x) => x.id === was.id);
+  const isKnown = !!after.loop.places[nodeId] || after.news.some((n) => n.slides.includes(nodeId));
+  if (!goesOn || isKnown || !node || shownStatus(after, node) !== "ready") return after;
+  const { eventId } = stream!.aside!, key = after.asks.find((r) => r.eventId === eventId)?.key ?? eventId;
+  const news: News = { id: `slides:${key}:${after.news.length}`, key, kind: "slides", slides: [nodeId], by: "companion", state: after.chatOpen ? "read" : "new", after: exchanges(after).at(-1)?.key ?? key };
+  return { ...after, news: [...after.news, news] };
 }
 
 /** Compares every question before and after, so it doesn't matter how the news came: a stream, the server's record, a retry. */
