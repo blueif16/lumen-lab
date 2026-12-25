@@ -24,17 +24,41 @@ export function wholeBrackets(pieces: Piece[]): Piece[] {
   return out;
 }
 
+/** A root sign and what it stands over are often one piece of text: parts it where the bar begins. */
+function atTheSign(p: Piece, bars: Box[]): Piece[] {
+  const parts = p.str.split(/(?<=√)(?=\s*\S)/);
+  if (parts.length < 2) return [p];
+  const out: Piece[] = [];
+  let [str, x, seen] = ["", p.x, 0];
+  for (const part of parts) {
+    str += part;
+    seen += part.length;
+    const about = p.x + (p.width * seen) / p.str.length;
+    const bar = seen < p.str.length && bars.find((b) => Math.abs(b.x - about) < 0.7 * p.size && b.y > p.y + 0.4 * p.size && b.y < p.y + 1.4 * p.size);
+    if (!bar) continue;
+    out.push({ ...p, str, x, width: bar.x - x, eol: false });
+    [str, x] = ["", bar.x];
+  }
+  return [...out, { ...p, str, x, width: p.x + p.width - x }];
+}
+
 /** `bars` are the short level lines of the page, `roots` what a drawn root sign stands over. */
-export function withRoots(pieces: Piece[], bars: Box[], roots: Box[]): Piece[] {
+export function withRoots(drawn: Piece[], bars: Box[], roots: Box[]): Piece[] {
+  if (!roots.length && !drawn.some((p) => p.str.includes("√"))) return drawn;
+  const pieces = drawn.flatMap((p) => atTheSign(p, bars));
   const signs = pieces.filter((p) => /√\s*$/.test(p.str));
   if (!signs.length && !roots.length) return pieces;
   const all = pieces.map((p) => ({ ...p }));
+  const closing = new Map<Piece, Piece>();
   const under = (box: Box) => {
     const inside = all.filter((p) => p.str.trim() && p.x + p.width / 2 > box.x - 1 && p.x + p.width / 2 < box.end + 1 && p.y < box.top && p.y > box.y);
     if (!inside.length) return false;
-    const several = inside.reduce((n, p) => n + p.str.trim().length, 0) > 1;
-    inside[0].str = `√${several ? "(" : ""}${inside[0].str.trimStart()}`;
-    if (several) inside.at(-1)!.str = `${inside.at(-1)!.str.trimEnd()})`;
+    const several = inside.reduce((n, p) => n + [...p.str.trim()].length, 0) > 1;
+    const [first, last] = [inside[0], inside.at(-1)!];
+    first.str = `√${several ? "(" : ""}${first.str.trimStart()}`;
+    // The bracket closes at the height it was opened at, and not in a power that ends there.
+    if (several && Math.abs(last.y - first.y) <= 0.12 * first.size) last.str = `${last.str.trimEnd()})`;
+    else if (several) closing.set(last, { ...first, str: ")", x: last.x + last.width, width: 0, eol: last.eol });
     return true;
   };
   for (const r of roots) under(r);
@@ -45,5 +69,5 @@ export function withRoots(pieces: Piece[], bars: Box[], roots: Box[]): Piece[] {
     const bar = bars.find((b) => Math.abs(b.x - end) < 0.2 * p.size && b.y > p.y - 0.4 * p.size && b.y < p.y + 1.4 * p.size);
     if (bar && under({ ...bar, y: bar.y - (p.tall ? 2.8 : 1.3) * p.size, top: bar.y })) all[i].str = all[i].str.replace(/√\s*$/, "");
   }
-  return all.filter((p, i) => p.str || !pieces[i].str);
+  return all.filter((p, i) => p.str || !pieces[i].str).flatMap((p) => (closing.has(p) ? [p, closing.get(p)!] : [p]));
 }

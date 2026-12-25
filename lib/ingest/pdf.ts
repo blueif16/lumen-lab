@@ -167,10 +167,13 @@ function outlineLevels(items: Outline[], depth = 1, out = new Map<string, number
   return out;
 }
 
+/** What a formula has of letters beside each other: indices such as E_{kin}, and the names of functions. */
+const NO_WORDS = /[_^]\{[^{}]*\}|(?<!\p{L})(a?(sin|cos|tan)h?|log|ln|exp|lim|max|min|sup|inf|det)(?!\p{L})/gu;
+
 /** Which paragraphs are headings, at which level, and which one is the title. */
 export function findHeadings(paras: Para[], outline: Map<string, number> = new Map()): { title: string | null; blocks: (PdfBlock & { para: Para })[] } {
   const body = bodySize(paras.flatMap((p) => p.lines));
-  const wordy = (p: Para) => p.lines.length <= 3 && p.text.length <= 160 && /\p{L}{2}/u.test(p.text) && !p.lines[0].table && !p.lines[0].drawing;
+  const wordy = (p: Para) => p.lines.length <= 3 && p.text.length <= 160 && /\p{L}{2}/u.test(p.text.replace(NO_WORDS, " ")) && !p.lines[0].table && !p.lines[0].drawing;
   const short = (p: Para) => wordy(p) && !LIST_ITEM.test(p.text);
   // "1. Introduction" looks like a list item. It's a heading when it is larger than the text, or as bold as the others and
   // has text of its own under it, which the items of a list don't: the next item follows at once.
@@ -232,7 +235,7 @@ interface Found { page: number; bounds: { x: number; y: number; width: number; h
 
 /* ---------- the whole document ---------- */
 
-/** A page with this many scraps of formulas left over has lost what they say. One with this many parts over each other reads badly. */
+/** A page with this many scraps of formulas left over has lost what they say. One with this many parts over each other reads badly. One part that is known to have come apart is enough. */
 const SCRAPS = 3;
 const STACKED = 14;
 /** Less text than this is no page of text: a page number, or a word on a drawing. */
@@ -299,7 +302,7 @@ export async function readPdf(data: Uint8Array, limits = PDF_LIMITS): Promise<Pd
         const { tex, ...font } = fontOf(it.fontName);
         return [{ str: tex ? fromTex(it.str) : it.str, x: t[4], y: t[5], width: it.width, eol: it.hasEOL, size: Math.hypot(t[2], t[3]) || it.height, ...font }];
       });
-      const formulas: Formulas = { stacked: 0, scraps: 0 };
+      const formulas: Formulas = { stacked: 0, scraps: 0, apart: 0 };
       const own = toLines(right ? mirrored(pieces, w) : pieces, n, h, formulas, shapes ?? {});
       lines.push(...own);
       const textChars = own.reduce((s, l) => s + l.text.length, 0);
@@ -307,7 +310,7 @@ export async function readPdf(data: Uint8Array, limits = PDF_LIMITS): Promise<Pd
       // The text on a scan is a stamp or a page number: less than a page has.
       if (textChars < 200 && shares.some((s) => s > 0.8)) { scanned.push(n); look.push({ page: n, why: "scan", bare: true }); }
       else if (textChars < NO_TEXT) { if (drawn?.fnArray.some((f) => DRAWS.has(f))) look.push({ page: n, why: "drawn", bare: true }); else blank.push(n); }
-      else if (formulas.scraps >= SCRAPS || formulas.stacked >= STACKED) look.push({ page: n, why: "formulas", much: 4 * formulas.scraps + formulas.stacked });
+      else if (formulas.apart || formulas.scraps >= SCRAPS || formulas.stacked >= STACKED) look.push({ page: n, why: "formulas", much: 4 * (formulas.apart + formulas.scraps) + formulas.stacked });
       for (const [i, img] of images.entries()) {
         const share = shares[i];
         // A page that is one picture is a scan, also when a program has put its words behind it, or has a background.

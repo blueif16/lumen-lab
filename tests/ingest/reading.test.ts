@@ -6,6 +6,7 @@ import { at, makePdf, rule, type PdfItem } from "../fixtures/make-pdf";
 
 const { readPdf } = await import("../../lib/ingest/pdf");
 const { toLines, inReadingOrder } = await import("../../lib/ingest/lines");
+type Piece = Parameters<typeof toLines>[0][number];
 const { fromTheRight, mirrored } = await import("../../lib/ingest/upright");
 
 beforeEach(() => {
@@ -49,6 +50,105 @@ describe("formulas", () => {
     const doc = await read([draw(BODY)], [draw(...scraps, BODY)]);
     expect(doc.look).toMatchObject([{ page: 2, why: "formulas" }]);
     expect(doc.look[0].bare).toBeUndefined();
+  });
+});
+
+/** How much smaller a raised or lowered part is than what it hangs on, and whether two on one letter stand over each other. */
+const STYLES = { paper: { sizes: [10, 7, 5, 5], up: 0.4, down: 0.2, over: true }, "web page": { sizes: [12, 10, 8.3, 6.9], up: 0.35, down: 0.2, over: false } };
+
+/** Sets a line the way a paper or a web page does, from how it is to be read: "e^{−t/t_1}" → its pieces of text. */
+function typeset(text: string, { sizes, up, down, over }: (typeof STYLES)["paper"], y = 700): Piece[] {
+  const out: Piece[] = [];
+  const level = (s: string, x: number, y: number, depth: number): number => {
+    const size = sizes[depth];
+    let raised = 0;
+    for (const [, sign, group, one, plain] of s.matchAll(/([\^_])(?:\{((?:[^{}]|\{(?:[^{}]|\{[^{}]*\})*\})*)\}|(.))|([^\^_]+)/gu)) {
+      if (plain) { out.push({ str: plain, x: x = Math.max(x, raised), y, width: plain.length * size * 0.5, size, bold: false, eol: false }); x += plain.length * size * 0.5; raised = 0; continue; }
+      const end = level(group ?? one, over ? x : Math.max(x, raised), y + (sign === "^" ? up : -down) * size, depth + 1);
+      raised = Math.max(raised, end);
+    }
+    return Math.max(x, raised);
+  };
+  level(text, 72, y, 0);
+  return out;
+}
+const readLines = (pieces: Piece[]) => toLines(pieces, 1, 842).map((l) => l.text);
+
+describe.each(Object.entries(STYLES))("small letters in formulas, set as on a %s", (_, style) => {
+  it.each([
+    ["an index in a power", "N(t) = N_0·e^{−t/t_1}"],
+    ["an index in the middle of a power", "k = A·e^{−E_a/(R·T_2)} holds"],
+    ["indices in a power that stands over an index", "Q_{10}^{(T_2−T_1)/10} is a rate"],
+    ["a power in a power", "n = 2^{2^k} + 1"],
+    ["a power in an index, and an index in an index", "x_{i^2} and x_{n_k} and x"],
+    ["both on a letter in a power", "p = e^{−x_i^2} + 1"],
+    ["both on one letter", "x_i^2 + y_j^2 = 1"],
+    ["ions", "SO_4^{2−} and Fe^{3+} in water"],
+    ["isotopes", "from ^{14}C to ^{14}N by decay"],
+    ["the mark of a footnote", "This was shown before^3 and again^{12}, twice."],
+    ["a logarithm's base", "log_2 8 = 3"],
+  ])("reads %s", (_, text) => expect(readLines(typeset(text, style))).toEqual([text]));
+
+  it("puts them back where a browser has drawn them after the text", () => {
+    const [first, next] = [typeset("so N = N_0·e^{−t/t_1} holds, and", style), typeset("x_i^2 is a square.", style, 684)];
+    const base = (p: Piece) => p.size === style.sizes[0];
+    const late = [...first.filter(base), ...next.filter(base), ...[...first, ...next].filter((p) => !base(p))];
+    expect(readLines(late).join(" ")).toBe("so N = N_0·e^{−t/t_1} holds, and x_i^2 is a square.");
+  });
+});
+
+describe("other parts of formulas", () => {
+  const piece = (str: string, x: number, y: number, size = 10, more: Partial<Piece> = {}): Piece => ({ str, x, y, size, width: str.length * size * 0.5, bold: false, eol: false, ...more });
+
+  it("hangs its limits on a sum, also the one that is drawn before it", () => {
+    expect(readLines([piece("S =", 72, 700), piece("n", 97, 712, 7), piece("∑", 92, 709, 10, { width: 14, tall: true, math: true }), piece("i=1", 94, 688, 7), piece("x", 108, 700), piece("i", 113, 698, 7)]))
+      .toEqual(["S = ∑^n_{i=1} x_i"]);
+  });
+
+  it("hangs what stands under lim on it", () => {
+    expect(readLines([piece("y =", 72, 700), piece("lim", 92, 700), piece("h→0", 94, 692, 7), piece("f(h)", 110, 700)])).toEqual(["y = lim_{h→0} f(h)"]);
+  });
+
+  it("writes a prime as one, and not as a power", () => {
+    expect(readLines([piece("f", 72, 700), piece("′", 77, 704, 7), piece("(x) = 2x", 81, 700)])).toEqual(["f′(x) = 2x"]);
+  });
+
+  it("begins a line with the number of a footnote or of an isotope", () => {
+    expect(readLines([piece("1", 72, 704, 7), piece("Measured in May.", 78, 700), piece("14", 72, 664, 7), piece("6", 75.5, 657, 7), piece("C decays.", 80, 660)])).toEqual(["^1 Measured in May.", "^{14}_6C decays."]);
+  });
+
+  it("reads small fractions by their bar, on the line and in a power", async () => {
+    expect((await texts(at(72, 700, "y ="), at(93, 704, "1", 7), rule(92, 702.8, 98, 702.8), at(93, 696, "2", 7), at(100, 700, "x + a"), at(127, 708, "m", 5), rule(126.5, 706.8, 132, 706.8), at(128, 702, "n", 5), at(136, 700, "is so"), BODY))[0])
+      .toBe("y = 1/2 x + a^{m/n} is so");
+  });
+
+  it("closes a root where it ends, and not in the power that ends there", async () => {
+    const SIGN = String.raw`BT /F3 11 Tf 92 700 Td (\326) Tj ET`;
+    expect((await texts(at(72, 700, "d ="), SIGN, rule(98, 711, 136, 711), at(98.5, 700, "x + y"), at(125, 704, "2", 7), at(140, 700, "so"), BODY))[0]).toBe("d = √(x + y^2) so");
+  });
+});
+
+it("takes no formula for a heading because it is set larger than the text", async () => {
+  const doc = await read([draw(at(72, 700, "Moving things", 18), at(72, 670, "A thing that moves has energy, and twice the speed is four times the energy."), at(72, 640, "E", 14), at(82, 637, "kin", 9), at(98, 640, "= 1 000 J", 14), at(72, 610, "x = 3 cos a", 14), BODY)]);
+  expect(doc.blocks.filter((b) => b.kind === "heading").map((b) => b.text)).toEqual([]);
+  expect([doc.title, ...doc.blocks.map((b) => b.text)]).toEqual(expect.arrayContaining(["Moving things", "x = 3 cos a"]));
+});
+
+describe("a formula that came apart", () => {
+  const PROSE = Array.from({ length: 12 }, (_, i) => at(72, 640 - i * 14, `Line ${i} of the page says something about how long the water takes to cool down.`));
+
+  it("is enough to name its page, when a small part of it stands beside the line and not on it", async () => {
+    const doc = await read([draw(at(72, 700, "The number is N = A exp and nothing else, and it is said here."), at(140, 705, "t/T", 7), ...PROSE)], [draw(...PROSE)]);
+    expect(doc.look).toMatchObject([{ page: 1, why: "formulas" }]);
+  });
+
+  it("doesn't name a page of text with powers, footnotes, a table, a large number with its words, and a raised sign", async () => {
+    const doc = await read([draw(
+      at(72, 760, "42%", 28), at(134, 772, "of all visitors", 9), at(134, 760, "came from abroad", 9),
+      at(72, 720, "The room has 20 m"), at(162, 724, "2", 7), at(168, 720, "and was shown before"), at(273, 724, "3", 7), at(278, 720, ", in May."),
+      at(72, 700, "Plan"), at(200, 700, "Price"), at(72, 684, "Basic"), at(200, 684, "9 euros"), at(236, 688, "1", 7),
+      ...PROSE, at(72, 440, "3", 6), at(76, 437, "See the letter of May.", 8), at(420, 720.5, "*", 9))]);
+    expect(doc.look).toEqual([]);
   });
 });
 
