@@ -1,1 +1,189 @@
-/* The widget kind "timeline": its layout only. What it shares with the others is in house.css. */
+/* The widget kind "timeline": its layout only. What it shares with the others is in house.css. timeline.js puts the ruler, the
+   names, the bars and the links where they go; this says what they look like. `data-way` on main is "across" (the line from
+   left to right, what is said in a panel under it) or "down" (a narrow box: the line runs down and an event opens in it). */
+
+main.timeline { position: relative; display: grid; grid-template-rows: minmax(0, 1fr) auto; height: 100%; min-height: 0; padding: 0; overflow: hidden; }
+.stage { position: relative; min-height: 0; padding: 0 1rem; overflow: hidden; }
+.strip { position: relative; height: 100%; }
+[data-way="down"] .stage { overflow: hidden auto; padding: 0.8rem 0.9rem 0.4rem; scrollbar-width: thin; }
+.strip > * { position: absolute; top: 0; left: 0; }
+.under { width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.timeline button { margin: 0; padding: 0; border: 0; background: none; text-align: left; cursor: pointer; }
+
+/* ---------- the ruler ---------- */
+
+.ruler { overflow: visible; pointer-events: none; }
+.piece { fill: var(--surface); }
+.piece.odd { fill: #dce9f7; }
+.edge { fill: none; stroke: var(--ink); stroke-width: 2; }
+.tick { stroke: var(--ink); stroke-width: 1; opacity: 0.35; }
+.ruler text { fill: var(--ink); font-family: var(--font-body); dominant-baseline: central; }
+.tick-text { font-size: 0.75rem; font-weight: 500; opacity: 0.8; transition: opacity var(--quick); }
+.tick-text.off { opacity: 0; }
+.tick-text.mid, .tape-text, .tear-text { text-anchor: middle; }
+.tape { fill: var(--you); }
+.tape-text { font-size: 0.8rem; font-weight: 600; }
+.tear { fill: var(--bg); }
+.zig { fill: none; stroke: var(--ink); stroke-width: 1.5; stroke-linejoin: round; }
+.tear-text { font-size: 0.72rem; font-weight: 500; }
+.ruler .tear-text { fill: var(--muted); }
+.taped .tear { fill: var(--you-soft); }
+.taped .tear-text { fill: var(--ink); }
+.placing .edge { fill: var(--surface); }
+/* The line stretches first, then its measure comes in. */
+.fresh :is(.ticks, .piece) { animation: measured 0.6s 0.8s backwards; }
+@keyframes measured { from { opacity: 0; } }
+
+/* Where they are: they take hold of it, or press the ruler, and walk. */
+.grab { cursor: pointer; touch-action: none; }
+.marker {
+  display: flex; align-items: center; justify-content: center; gap: 0.14rem;
+  width: 1.05rem; height: calc(var(--rh) + 0.6rem); margin: calc(var(--rh) / -2 - 0.3rem) 0 0 -0.525rem;
+  border: var(--edge); border-radius: 0.36rem; background: var(--you); box-shadow: 0 2px 0 var(--ink);
+  cursor: grab; touch-action: none;
+}
+.marker i { width: 1.5px; height: 0.7rem; border-radius: 1px; background: var(--ink); opacity: 0.55; }
+.marker:hover i, .holding .marker i { opacity: 1; }
+.holding, .holding .marker, .holding .grab { cursor: grabbing; }
+.marker:focus-visible { outline-offset: 3px; }
+.placing .marker { visibility: hidden; }
+.placing .grab { pointer-events: none; }
+[data-way="down"] .marker { flex-direction: column; width: calc(var(--rw) + 0.6rem); height: 1.05rem; margin: -0.525rem 0 0 calc(var(--rw) / -2 - 0.3rem); }
+[data-way="down"] .marker i { width: 0.7rem; height: 1.5px; }
+
+/* ---------- the names on their poles ---------- */
+
+.pole { fill: none; stroke: var(--ink); stroke-width: 1.5; stroke-linejoin: round; opacity: 1; }
+.pole.now { stroke-width: 2.5; }
+.bead { fill: var(--surface); stroke: var(--ink); stroke-width: 2; }
+.bead.seen { fill: var(--ink); }
+.bead.got { fill: var(--good); }
+.bead.shown { fill: var(--answer); }
+.bead.now { fill: var(--you); }
+.timeline .flag { padding: 0.08rem 0.42rem 0.12rem; border-radius: 0 0.3rem 0.3rem 0; line-height: 1.2; hyphens: auto; hyphenate-limit-chars: 13 5 5; overflow-wrap: anywhere; transition: background var(--quick); }
+.flag > span { display: block; }
+.flag .date { color: var(--answer-ink); font-size: 0.78rem; font-weight: 500; }
+.flag .name { font-size: 0.94rem; font-weight: 600; text-wrap: balance; }
+.flag:hover { background: #e6eefa; }
+.timeline .flag.now { background: var(--you); }
+.flag.now .date { color: var(--ink); }
+.timeline .flag.says { background: var(--miss-soft); }
+[data-way="down"] .flag { padding: 0.14rem 0.4rem 0.18rem; border-radius: 0.3rem; line-height: 1.24; }
+[data-way="down"] .flag > span { display: inline; margin-right: 0.45rem; }
+[data-way="down"] .flag .name { font-size: 0.95rem; }
+
+/* ---------- periods ---------- */
+
+.timeline .bar { border: 2px solid var(--ink); border-radius: 0.3rem; background: var(--answer); transition: background var(--quick); }
+.timeline .bar.now { background: var(--you); }
+.bar-name { font-size: 0.86rem; font-weight: 600; line-height: 1.2; hyphens: auto; hyphenate-limit-chars: 13 5 5; overflow-wrap: anywhere; cursor: pointer; }
+/* A name beside its bar covers the dotted line that comes down through it. */
+.bar-name.beside, .lane { background: var(--bg); }
+.lane { color: var(--muted); font-size: 0.78rem; font-weight: 500; line-height: 1.2; }
+
+/* ---------- what led to what ---------- */
+
+.link { fill: none; stroke: #b3c4da; stroke-width: 1.5; }
+.head { fill: #b3c4da; }
+.link.on { stroke: var(--ink); stroke-width: 2; }
+.head.on { fill: var(--ink); }
+.plumb { fill: none; stroke: var(--ink); stroke-width: 1.5; stroke-dasharray: 2 4; }
+
+/* ---------- what is said ---------- */
+
+.panel { position: relative; display: grid; border-top: 2px solid var(--ink); background: var(--surface); }
+.panel > .page { grid-area: 1 / 1; visibility: hidden; padding: 0.7rem 1.1rem 0.9rem; }
+.panel > .page.on { visibility: visible; }
+.page:not(.on) .answers > * { visibility: hidden; }
+.page { hyphens: auto; hyphenate-limit-chars: 13 5 5; overflow-wrap: anywhere; }
+.timeline h2 { margin: 0; }
+.timeline [hidden][hidden][hidden] { display: none; }
+.detail { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); gap: 0.55rem 1.6rem; align-content: start; }
+.detail header { display: flex; flex-wrap: wrap; align-items: center; gap: 0.1rem 0.75rem; grid-column: 1 / -1; min-height: 2.3rem; padding-right: 10.5rem; }
+.detail .name { font: 600 var(--t-head)/1.25 var(--font-heading); text-wrap: balance; }
+.detail header .date { color: var(--answer-ink); font-weight: 500; }
+.detail header .long { padding: 0.02rem 0.45rem; border-radius: 0.3rem; background: var(--you-soft); font-size: var(--t-small); font-weight: 500; }
+.detail header .of { color: var(--muted); font-size: var(--t-small); }
+.detail .text { text-wrap: pretty; }
+.detail > .told:last-child { grid-column: 1 / -1; max-width: 44rem; }
+.told { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.5rem; align-content: start; }
+.detail > .said { align-self: start; }
+.more { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.3rem; align-content: start; }
+.way { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0.7rem; align-items: baseline; font-size: 0.92rem; }
+.word { color: var(--muted); font-size: var(--t-small); }
+.ways { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.2rem; }
+.timeline .to { display: inline; font-weight: 600; text-decoration: underline; text-decoration-color: #9fb6d3; text-decoration-thickness: 1.5px; text-underline-offset: 0.2em; }
+.timeline .to:hover { text-decoration-color: var(--ink); }
+.ways .how { margin-left: 0.5rem; color: var(--muted); }
+.point { max-width: 38rem; font: 600 1.35rem/1.32 var(--font-heading); text-wrap: balance; }
+.whole { margin-top: 0.3rem; color: var(--muted); }
+.panel > .intro { padding-right: 14rem; }
+
+nav { position: absolute; top: 0.7rem; right: 1.1rem; z-index: 2; display: flex; gap: 0.5rem; }
+.timeline .btn { padding: 0 0.95rem; }
+.timeline .btn { border: var(--edge); }
+.timeline .btn.quiet { border: 1.5px solid var(--border); background: var(--surface); }
+.timeline .btn.quiet:hover { border-color: var(--ink); }
+.timeline .btn.next { min-height: 2.3rem; background: var(--good); }
+.timeline .btn.back { min-height: 2.3rem; padding: 0 0.6rem; }
+.arrow { width: 1rem; height: 1rem; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+/* Down: an event opens in the list, and the way on stays at the foot of the box. */
+[data-way="down"] .strip > .page { display: block; visibility: hidden; }
+[data-way="down"] .strip > :is(.on, .intro, .finish) { visibility: visible; }
+[data-way="down"] .strip > :is(.intro, .finish) { right: 0; }
+[data-way="down"] .strip > .detail { padding: 0.5rem 0.7rem 0.7rem; border: 2px solid var(--ink); border-radius: 0.4rem; background: var(--surface); }
+[data-way="down"] .strip > .detail > * + * { margin-top: 0.4rem; }
+[data-way="down"] .detail header { min-height: 0; padding: 0; }
+[data-way="down"] .detail .name { font-size: 1.08rem; }
+[data-way="down"] .way { gap: 0.1rem; grid-template-columns: minmax(0, 1fr); }
+[data-way="down"] .point { font-size: 1.1rem; }
+[data-way="down"] nav { position: static; justify-content: space-between; padding: 0.55rem 0.9rem 0.65rem; }
+[data-way="down"] nav .next { margin-left: auto; }
+[data-way="down"] .panel > .detail.on { display: block; max-height: 12rem; overflow: auto; }
+
+/* ---------- placing ---------- */
+
+.timeline .slot { translate: -50% -50%; border: 2px dashed #8fa3c4; border-radius: 0.4rem; background: var(--bg); transition: background var(--quick), border-color var(--quick), opacity 0.2s; }
+.slot::before { content: ""; position: absolute; inset: -1.6rem -0.5rem -0.6rem; }
+[data-way="down"] .slot::before { inset: -0.3rem -16rem -0.3rem -0.4rem; }
+.timeline .slot:hover { border-color: var(--ink); background: var(--you-soft); }
+.timeline .slot.aimed { border: 2px solid var(--ink); background: var(--you); }
+.timeline .slot.shut { border-color: transparent; background: transparent; cursor: default; pointer-events: none; }
+.timeline .slot.missed { border: 2px solid var(--miss-ink); background: var(--miss); }
+.slot.missed::after { content: ""; position: absolute; inset: 0; margin: auto; width: 0.8rem; height: 0.8rem; background: linear-gradient(45deg, transparent 43%, var(--ink) 43% 57%, transparent 57%), linear-gradient(-45deg, transparent 43%, var(--ink) 43% 57%, transparent 57%); }
+
+.tray { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr); gap: 1.4rem; align-items: start; }
+.heap { display: grid; padding-bottom: 3px; }
+.heap > * { grid-area: 1 / 1; }
+.heap .sizer { visibility: hidden; }
+.face { padding: 0.65rem 0.9rem 0.75rem; }
+.timeline .card { align-self: start; padding: 0.65rem 0.9rem 0.75rem; border: var(--edge); border-radius: var(--round); background: var(--surface); box-shadow: var(--lift); cursor: grab; touch-action: none; transition: opacity var(--quick), border-color var(--quick); }
+.card:hover { background: #fffdf5; }
+.card .name, .face .name { display: block; font-size: 1.08rem; font-weight: 600; line-height: 1.25; }
+.card .text, .face .text { display: block; margin-top: 0.2rem; font-size: 0.92rem; line-height: 1.38; text-wrap: pretty; }
+.carrying .card { cursor: grabbing; opacity: 0.35; }
+.card.no { animation: no 0.3s var(--ease); }
+@keyframes no { 30% { transform: translateX(-0.35rem); } 65% { transform: translateX(0.25rem); } }
+.chip { position: fixed; top: 0; left: 0; z-index: 5; visibility: hidden; max-width: 15rem; padding: 0.4rem 0.75rem; border: var(--edge); border-radius: 0.5rem; background: var(--you); box-shadow: 0 4px 0 var(--ink); font-weight: 600; line-height: 1.2; pointer-events: none; }
+.carrying .chip { visibility: visible; }
+.asked { display: grid; gap: 0.4rem; }
+.ask { font: 600 var(--t-head)/1.25 var(--font-heading); }
+.answers > .how { color: var(--muted); }
+.answers > .said { align-self: start; font-size: 0.92rem; }
+.asked .top { display: flex; align-items: center; justify-content: space-between; gap: 0.9rem; min-height: 2rem; }
+[data-way="down"] .panel > .tray { grid-template-columns: minmax(0, 1fr); gap: 0.4rem; padding: 0.6rem 0.9rem 0.8rem; }
+[data-way="down"] .asked { order: -1; }
+[data-way="down"] .tray .text { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 4; }
+[data-way="down"] .answers { display: none; }
+[data-way="down"] .panel .why { margin-top: 0.35rem; }
+[data-way="down"] .strip > .said { font-size: 0.92rem; padding: 0.45rem 0.7rem; }
+[data-way="down"] .tray .ask { font-size: 1rem; }
+[data-way="down"] .asked .top { min-height: 0; }
+
+.finish { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); gap: 0.6rem 1.6rem; }
+.panel > .finish .how-it-went { padding-top: 2.7rem; }
+.result { font-weight: 500; }
+.review { display: flex; flex-wrap: wrap; gap: 0.1rem 0.8rem; align-items: baseline; margin-top: 0.3rem; font-size: 0.92rem; }
+[data-way="down"] .strip > .finish .how-it-went { margin-top: 0.5rem; }
+.finish .btn { margin-top: 0.4rem; }

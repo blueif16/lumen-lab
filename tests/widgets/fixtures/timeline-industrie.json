@@ -1,0 +1,140 @@
+{
+  "kind": "timeline",
+  "title": "Wie Deutschland zum Industrieland wurde",
+  "data": {
+    "lang": "de",
+    "point": "Erst kam die Eisenbahn, dann die Fabriken, und die Gesetze für die Arbeiter zuletzt.",
+    "events": [
+      {
+        "id": "zollverein",
+        "at": "1834",
+        "name": "Deutscher Zollverein",
+        "text": "Achtzehn Staaten schaffen die Zölle untereinander ab.",
+        "why": "Eine Ware konnte nun durch halb Deutschland fahren, ohne an jeder Grenze zu bezahlen."
+      },
+      {
+        "id": "bahn",
+        "at": "1835-12-07",
+        "name": "Erste Eisenbahn",
+        "text": "Der Adler fährt von Nürnberg nach Fürth, sechs Kilometer weit.",
+        "from": [
+          "zollverein"
+        ]
+      },
+      {
+        "id": "bahnbau",
+        "at": "1840",
+        "to": "1880",
+        "lane": "Wirtschaft",
+        "name": "Eisenbahnbau",
+        "text": "Das Netz wächst von 500 auf über 30.000 Kilometer.",
+        "from": [
+          "bahn"
+        ]
+      },
+      {
+        "id": "siemens",
+        "at": "1847",
+        "name": "Telegraphen-Bauanstalt Siemens & Halske",
+        "text": "In einem Berliner Hinterhof entstehen Zeigertelegraphen.",
+        "from": [
+          {
+            "id": "bahn",
+            "how": "die Bahn brauchte Signale"
+          }
+        ]
+      },
+      {
+        "id": "dynamo",
+        "at": "1866",
+        "name": "Dynamomaschine",
+        "text": "Werner von Siemens baut einen Generator, der ohne Dauermagnete auskommt.",
+        "why": "Strom wurde billig genug für Fabriken.",
+        "from": [
+          "siemens"
+        ]
+      },
+      {
+        "id": "reich",
+        "at": "1871",
+        "name": "Reichsgründung",
+        "text": "Aus vielen Staaten wird einer, mit einer Währung und einem Maß."
+      },
+      {
+        "id": "boom",
+        "at": "1871",
+        "to": "1873",
+        "lane": "Wirtschaft",
+        "name": "Gründerjahre",
+        "text": "Fast tausend Aktiengesellschaften entstehen in drei Jahren.",
+        "from": [
+          "reich"
+        ]
+      },
+      {
+        "id": "krach",
+        "at": "1873",
+        "name": "Gründerkrach",
+        "text": "Die Börsen brechen ein, viele der neuen Firmen gehen unter.",
+        "from": [
+          "boom"
+        ]
+      },
+      {
+        "id": "otto",
+        "at": "1876",
+        "name": "Viertaktmotor",
+        "text": "Nicolaus Otto lässt einen Motor laufen, der vier Takte hat."
+      },
+      {
+        "id": "verbot",
+        "at": "1878",
+        "to": "1890",
+        "lane": "Politik",
+        "name": "Sozialistengesetz",
+        "text": "Vereine und Zeitungen der Sozialdemokraten sind verboten."
+      },
+      {
+        "id": "kranken",
+        "at": "1883",
+        "name": "Krankenversicherungsgesetz",
+        "text": "Arbeiter bekommen Geld, wenn sie krank sind.",
+        "why": "Es war das erste Gesetz dieser Art auf der Welt.",
+        "from": [
+          {
+            "id": "verbot",
+            "how": "Bismarck wollte die Arbeiter für den Staat gewinnen"
+          }
+        ]
+      },
+      {
+        "id": "unfall",
+        "at": "1884",
+        "name": "Unfallversicherungsgesetz",
+        "text": "Wer bei der Arbeit verunglückt, wird versorgt. Die Unternehmer zahlen.",
+        "from": [
+          "kranken"
+        ]
+      },
+      {
+        "id": "benz",
+        "at": "1886",
+        "name": "Benz Patent-Motorwagen",
+        "text": "Carl Benz meldet ein Fahrzeug mit Gasmotorenbetrieb zum Patent an.",
+        "from": [
+          "otto"
+        ]
+      },
+      {
+        "id": "rente",
+        "at": "1889",
+        "name": "Invaliditäts- und Altersversicherungsgesetz",
+        "text": "Ab siebzig gibt es eine Rente. Nur wenige werden so alt.",
+        "from": [
+          "unfall"
+        ]
+      }
+    ]
+  },
+  "marks": []
+}

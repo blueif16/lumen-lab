@@ -1,0 +1,67 @@
+{
+  "kind": "timeline",
+  "title": "One day in the life of a cell",
+  "data": {
+    "unit": "hours",
+    "point": "A cell spends nearly the whole day getting ready. Splitting in two takes the last hour.",
+    "events": [
+      {
+        "id": "g1",
+        "at": 0,
+        "to": 11,
+        "name": "G1: growing",
+        "text": "The new cell grows and does its everyday work."
+      },
+      {
+        "id": "check1",
+        "at": 11,
+        "name": "First check",
+        "text": "Is it big enough, is there food, is the DNA whole? If not, the cell waits here.",
+        "why": "Many cancer cells have lost this check, so they go on dividing with damaged DNA.",
+        "from": [
+          "g1"
+        ]
+      },
+      {
+        "id": "s",
+        "at": 11,
+        "to": 19,
+        "name": "S: copying the DNA",
+        "text": "All 46 chromosomes are copied, each one exactly once.",
+        "from": [
+          "check1"
+        ]
+      },
+      {
+        "id": "g2",
+        "at": 19,
+        "to": 23,
+        "name": "G2: checking the copy",
+        "text": "The cell grows a little more and repairs mistakes in the new DNA.",
+        "from": [
+          "s"
+        ]
+      },
+      {
+        "id": "check2",
+        "at": 23,
+        "name": "Second check",
+        "text": "Only when all of the DNA has been copied may the cell divide.",
+        "from": [
+          "g2"
+        ]
+      },
+      {
+        "id": "m",
+        "at": 23,
+        "to": 24,
+        "name": "M: dividing",
+        "text": "The chromosomes line up, are pulled apart, and one cell becomes two.",
+        "from": [
+          "check2"
+        ]
+      }
+    ]
+  },
+  "marks": []
+}

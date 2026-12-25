@@ -1,0 +1,69 @@
+{
+  "kind": "timeline",
+  "title": "The life of the Sun",
+  "data": {
+    "unit": "billion years",
+    "point": "We are not quite halfway. Everything dramatic comes in the last tenth.",
+    "events": [
+      {
+        "id": "cloud",
+        "at": 0,
+        "name": "A cloud falls together",
+        "text": "Gas and dust collapse under their own weight, and the middle gets hot.",
+        "when": "the beginning"
+      },
+      {
+        "id": "burn",
+        "at": 0,
+        "to": 10,
+        "name": "Burning hydrogen",
+        "text": "Hydrogen turns into helium in the core, and the Sun shines steadily.",
+        "why": "The heat pushes outwards as hard as gravity pulls inwards, so its size hardly changes.",
+        "from": [
+          {
+            "id": "cloud",
+            "how": "the core got hot enough"
+          }
+        ]
+      },
+      {
+        "id": "life",
+        "at": 0.8,
+        "to": 5.6,
+        "lane": "On the Earth",
+        "name": "Life",
+        "text": "The oldest traces we know are about 3.8 billion years old. In a billion years or so it'll be too hot for most of it."
+      },
+      {
+        "id": "today",
+        "at": 4.6,
+        "name": "Today",
+        "text": "You are reading this.",
+        "when": "4.6 billion years on"
+      },
+      {
+        "id": "giant",
+        "at": 10,
+        "to": 12,
+        "name": "Red giant",
+        "text": "The core runs out of hydrogen. The Sun swells until it may swallow the Earth.",
+        "from": [
+          {
+            "id": "burn",
+            "how": "the fuel in the core is gone"
+          }
+        ]
+      },
+      {
+        "id": "dwarf",
+        "at": 12,
+        "name": "White dwarf",
+        "text": "The outer layers drift away. A core as big as the Earth is left, and it cools for ever.",
+        "from": [
+          "giant"
+        ]
+      }
+    ]
+  },
+  "marks": []
+}

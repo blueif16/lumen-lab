@@ -1,0 +1,61 @@
+{
+  "kind": "timeline",
+  "title": "How a bill becomes a law in the US",
+  "data": {
+    "point": "A bill can die at every one of these stations, and most of them die at the second.",
+    "events": [
+      {
+        "id": "bill",
+        "name": "The bill is handed in",
+        "text": "A member of the House or the Senate puts it forward. Only they can."
+      },
+      {
+        "id": "committee",
+        "name": "A committee takes it apart",
+        "text": "A small group hears experts, changes the text, or lets it lie.",
+        "why": "About nine out of ten bills never get past this point.",
+        "from": [
+          "bill"
+        ]
+      },
+      {
+        "id": "floor",
+        "name": "The first chamber votes",
+        "text": "All members debate it. More than half have to say yes.",
+        "from": [
+          "committee"
+        ],
+        "place": true,
+        "clue": "The whole chamber only votes on what its committee has let through."
+      },
+      {
+        "id": "second",
+        "name": "The second chamber votes",
+        "text": "The same again on the other side, with committees of its own."
+      },
+      {
+        "id": "conference",
+        "name": "One text out of two",
+        "text": "Members of both chambers settle where their versions differ, and both vote again.",
+        "from": [
+          "second"
+        ],
+        "place": true,
+        "clue": "There are only two versions to settle once both chambers have passed one."
+      },
+      {
+        "id": "president",
+        "name": "The president signs",
+        "text": "Or sends it back with a veto, which two thirds of both chambers can overrule.",
+        "place": true,
+        "clue": "The president gets the final text, when Congress has agreed on every word."
+      },
+      {
+        "id": "law",
+        "name": "It is law",
+        "text": "It gets a number and is printed. From now on, or from a date it names, it holds for everyone."
+      }
+    ]
+  },
+  "marks": []
+}

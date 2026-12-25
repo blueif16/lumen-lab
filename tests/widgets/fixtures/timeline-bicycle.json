@@ -1,0 +1,81 @@
+{
+  "kind": "timeline",
+  "title": "How the bicycle came about",
+  "data": {
+    "point": "For fifty years almost nothing happened. Then the bicycle we know was there within three.",
+    "events": [
+      {
+        "id": "drais",
+        "at": "1817",
+        "name": "The running machine",
+        "text": "Karl Drais puts two wheels in a row and pushes himself along with his feet."
+      },
+      {
+        "id": "pedals",
+        "at": "1863",
+        "name": "Pedals",
+        "text": "A workshop in Paris fixes pedals to the front wheel.",
+        "why": "For the first time the feet leave the ground.",
+        "from": [
+          "drais"
+        ]
+      },
+      {
+        "id": "high",
+        "at": "1870",
+        "name": "The high wheeler",
+        "text": "The front wheel grows until it's as tall as a person.",
+        "why": "One turn of the pedals is one turn of the wheel, so a bigger wheel was the only way to go faster.",
+        "from": [
+          {
+            "id": "pedals",
+            "how": "they sat on the wheel itself"
+          }
+        ],
+        "place": true,
+        "clue": "Its pedals turn the front wheel directly, so there had to be pedals on it first."
+      },
+      {
+        "id": "safety",
+        "at": "1885",
+        "name": "The safety bicycle",
+        "text": "A chain drives the back wheel, and both wheels are the same size.",
+        "why": "With a chain a small wheel is fast too, and nobody falls from up high any more.",
+        "from": [
+          {
+            "id": "high",
+            "how": "people kept falling off it"
+          }
+        ]
+      },
+      {
+        "id": "tyre",
+        "at": "1888",
+        "name": "Air in the tyre",
+        "text": "John Dunlop fills a tyre with air for his son's tricycle.",
+        "place": true,
+        "clue": "Small wheels shake more on a rough road than a tall one, so this was needed most once the wheels had shrunk."
+      },
+      {
+        "id": "craze",
+        "at": "1890",
+        "to": "1900",
+        "name": "The bicycle craze",
+        "text": "Millions of people buy one, and women ride as well as men.",
+        "from": [
+          {
+            "id": "safety",
+            "how": "anyone could ride it"
+          },
+          {
+            "id": "tyre",
+            "how": "it no longer hurt"
+          }
+        ],
+        "place": true,
+        "clue": "It took a bicycle that was safe and comfortable before everybody wanted one."
+      }
+    ]
+  },
+  "marks": []
+}

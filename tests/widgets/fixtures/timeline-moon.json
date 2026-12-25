@@ -1,0 +1,76 @@
+{
+  "kind": "timeline",
+  "title": "From a promise to the Moon",
+  "data": {
+    "point": "Eight years went into it. The part everybody remembers took eight days.",
+    "events": [
+      {
+        "id": "promise",
+        "at": "1961-05-25",
+        "name": "Kennedy's promise",
+        "text": "The president asks Congress for a man on the Moon before the decade is out.",
+        "why": "An American had been in space for only fifteen minutes by then."
+      },
+      {
+        "id": "fire",
+        "at": "1967-01-27",
+        "name": "The Apollo 1 fire",
+        "text": "Three astronauts die in their capsule during a test on the ground.",
+        "why": "The hatch opened inwards and couldn't be moved. The capsule was rebuilt from the door on.",
+        "from": [
+          "promise"
+        ]
+      },
+      {
+        "id": "orbit",
+        "at": "1968-12-24",
+        "name": "Apollo 8 circles the Moon",
+        "text": "Three people go round the Moon ten times without landing.",
+        "from": [
+          {
+            "id": "fire",
+            "how": "in the rebuilt capsule"
+          }
+        ]
+      },
+      {
+        "id": "launch",
+        "at": "1969-07-16 13:32",
+        "name": "Lift-off",
+        "text": "Apollo 11 leaves Florida.",
+        "from": [
+          {
+            "id": "orbit",
+            "how": "the way there was known"
+          }
+        ]
+      },
+      {
+        "id": "landing",
+        "at": "1969-07-20 20:17",
+        "name": "The landing",
+        "text": "Armstrong flies past a field of boulders and sets down with less than a minute of fuel to spare.",
+        "from": [
+          "launch"
+        ]
+      },
+      {
+        "id": "step",
+        "at": "1969-07-21 02:56",
+        "name": "The first step",
+        "text": "Armstrong steps off the ladder. Around 600 million people are watching.",
+        "from": [
+          "landing"
+        ]
+      },
+      {
+        "id": "home",
+        "at": "1969-07-24 16:50",
+        "name": "Splashdown",
+        "text": "The capsule comes down in the Pacific, with 21 kg of Moon rock on board.",
+        "why": "Kennedy had asked for a landing and a safe return. This was the return."
+      }
+    ]
+  },
+  "marks": []
+}
