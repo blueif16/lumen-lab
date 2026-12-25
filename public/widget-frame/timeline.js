@@ -2,8 +2,8 @@
 // what happened, and place events themselves.
 //
 // The line is a ruler: every light or dark piece of it is the same length of time, so a distance on it can be trusted, and a
-// long empty stretch that would squeeze the rest is torn out where everyone can see it, with how much is missing written in
-// the tear. A yellow tape on the ruler measures the way from one event to the next, or how long a period lasted. The names
+// long empty stretch that would squeeze the rest is torn out where everyone can see it, with how long it was written in the
+// tear. A yellow tape on the ruler measures the way from one event to the next, or how long a period lasted. The names
 // stand above it on poles that fan out where events are close, so they never touch; in a narrow box all of it runs downwards
 // and an event opens in the list itself.
 // Practice: with events still to place, the line only keeps the order, evenly spread, with a gap between any two. They are
@@ -27,7 +27,8 @@
   /**
    * From time to pixels. True to scale, but for empty stretches (no event, no period) that would squeeze everything else:
    * as long as half of the other distances come out smaller than `least`, the longest empty one is torn, and takes `tear`
-   * pixels with a `lead` of true length on both sides. `pieces` says which part of the ruler is which.
+   * pixels with a `lead` of true length on both sides. `pieces` says which part of the ruler is which, and a torn one the
+   * times it lies between (`from`, `to`).
    */
   function makeScale(times, covers, length, { tear = 90, lead = 14, least = 26 } = {}) {
     const ts = [...new Set(times)].sort((a, b) => a - b);
@@ -48,17 +49,17 @@
     const k = gaps.length ? perTime() : length / DAY;
     const pieces = [];
     let x = 0;
-    const add = (t0, t1, width, torn) => {
+    const add = (t0, t1, width, gap = null) => {
       const last = pieces.at(-1);
-      if (last && !torn && !last.torn) Object.assign(last, { t1, x1: x + width });
-      else pieces.push({ t0, t1, x0: x, x1: x + width, torn });
+      if (last && !gap && !last.torn) Object.assign(last, { t1, x1: x + width });
+      else pieces.push({ t0, t1, x0: x, x1: x + width, torn: gap !== null, ...(gap && { from: gap.from, to: gap.to }) });
       x += width;
     };
     for (const g of gaps) {
-      if (!cut.has(g)) { add(g.from, g.to, g.size * k, false); continue; }
-      add(g.from, g.from + lead / k, lead, false);
-      add(g.from + lead / k, g.to - lead / k, tear, true);
-      add(g.to - lead / k, g.to, lead, false);
+      if (!cut.has(g)) { add(g.from, g.to, g.size * k); continue; }
+      add(g.from, g.from + lead / k, lead);
+      add(g.from + lead / k, g.to - lead / k, tear, g);
+      add(g.to - lead / k, g.to, lead);
     }
     if (!pieces.length) pieces.push({ t0: ts[0] ?? 0, t1: ts[0] ?? 0, x0: 0, x1: 0, torn: false });
     const [first, last] = [pieces[0], pieces.at(-1)];
@@ -68,7 +69,28 @@
       if (!p) return last.x1 + (t - last.t1) * k;
       return p.x0 + ((t - p.t0) / (p.t1 - p.t0)) * (p.x1 - p.x0);
     };
-    return { k, pieces, at };
+    /** Back from pixels to time. */
+    const time = (x) => {
+      if (x <= first.x0) return first.t0 + (k ? x / k : 0);
+      const p = pieces.find((q) => x <= q.x1);
+      if (!p) return last.t1 + (k ? (x - last.x1) / k : 0);
+      return p.t0 + ((x - p.x0) / (p.x1 - p.x0 || 1)) * (p.t1 - p.t0);
+    };
+    return { k, pieces, at, time };
+  }
+
+  /**
+   * What is going on under the hand at `u` pixels: a moment close by, else the period it stands in (of several the one that
+   * began last), else whatever is nearest. `at` is the scale's.
+   */
+  function goingOn(events, at, u, near) {
+    const far = (e) => Math.abs(at(e.t) - u);
+    const nearest = (list, d) => list.reduce((a, e) => (a === null || d(e) < d(a) - 0.01 ? e : a), null);
+    const moment = nearest(events.filter((e) => e.end === null), far);
+    if (moment && far(moment) <= near) return moment;
+    const inside = events.filter((e) => e.end !== null && at(e.t) <= u && at(e.end) >= u);
+    if (inside.length) return inside.reduce((a, e) => (e.t >= a.t ? e : a));
+    return nearest(events, (e) => (e.end === null ? far(e) : Math.min(far(e), Math.abs(at(e.end) - u))));
   }
 
   const STEPS = [
@@ -166,16 +188,21 @@
   const before = (a, b) => a.t < b.t && a.upto <= b.t;
   const fits = (line, e, j) => line.every((x, i) => (i < j ? !before(e, x) : !before(x, e)));
   const placeOf = (line, e) => { for (let j = 0; j <= line.length; j++) if (fits(line, e, j)) return j; return line.length; };
-  /** What is wrong with e at gap j: which way it belongs, the event that says so, and whether that is its cause or effect. */
+  /**
+   * What is wrong with e at gap j: which way it belongs, the event that says so, whether that is its cause or effect, and
+   * whether the earlier of the two was still going on (`during`): then it only began first, and "after" would be untrue.
+   */
   function verdict(line, e, j) {
     if (fits(line, e, j)) return null;
-    const later = line.slice(j).find((x) => before(x, e));
+    const after = (other, link) => ({ way: "after", other, link, during: other.end !== null && e.t < other.end });
+    const earlier = (other, link) => ({ way: "before", other, link, during: e.end !== null && other.t < e.end });
     const cause = line.slice(j).find((x) => e.from.some((f) => f.id === x.id) && before(x, e));
-    if (cause) return { way: "after", other: cause, link: "cause" };
-    if (later) return { way: "after", other: later, link: null };
+    if (cause) return after(cause, "cause");
+    const later = line.slice(j).find((x) => before(x, e));
+    if (later) return after(later, null);
     const effect = line.slice(0, j).findLast((x) => x.from.some((f) => f.id === e.id) && before(e, x));
-    if (effect) return { way: "before", other: effect, link: "effect" };
-    return { way: "before", other: line.slice(0, j).findLast((x) => before(e, x)), link: null };
+    if (effect) return earlier(effect, "effect");
+    return earlier(line.slice(0, j).findLast((x) => before(e, x)), null);
   }
 
   /* ---------- dates and lengths of time, in the language of the timeline ---------- */
@@ -212,23 +239,34 @@
       };
     };
     const one = (t, exact, brief) => format(options(t, exact, brief)).format(new Date(t));
+    /** One moment of a unit. "11 hours" would read as how long it took, so it says "after 11 hours", in his words or with an English unit. */
+    const moment = (n) => {
+      const own = data.ago ?? data.after;
+      if (own && (n > 0 || data.ago)) return own.replace("{n}", number.format(n));
+      const english = /\b(second|minute|hour|day|week|month|year)s?\b/i.test(data.unit);
+      return n > 0 && english && data.lang.startsWith("en") ? `after ${inUnit(n)}` : inUnit(n); // COPY:
+    };
+    /** "1890–1900" and "16–24 Jul 1969" close together, and "28 Jul 1914 – 11 Nov 1918" with room. */
+    const joined = (s) => s.replace(/\s*–\s*/, /^\S+\s*–\s*\S+$|^\d{1,2}\s*–\s*\d{1,2}\b/.test(s) ? "–" : " – ");
     /** When it was: "1863", "20 Jul 1969, 20:17", "1890–1900", "11–19 hours". `brief` leaves out what all of them share. */
     function when(e, brief = false) {
       if (e.when) return e.when;
       if (data.scale === "stages") return "";
       if (data.scale === "unit") {
-        const [a, b] = [Math.abs(e.t) * (data.ago ? 1 : Math.sign(e.t) || 1), e.end === null ? null : data.ago ? Math.abs(e.end) : e.end];
-        const say = (n) => (data.ago ? data.ago.replace("{n}", number.format(n)) : inUnit(n));
-        return b === null ? say(a) : `${number.format(a)}–${say(b)}`;
+        const [a, b] = [data.ago ? Math.abs(e.t) : e.t, e.end === null ? null : data.ago ? Math.abs(e.end) : e.end];
+        if (b === null) return moment(a);
+        if (e.ongoing) return `${moment(a)} –`;
+        // The words may stand before the number: "vor 252–201 Millionen Jahren".
+        return data.ago ? data.ago.replace("{n}", `${number.format(a)}–${number.format(b)}`) : `${number.format(a)}–${inUnit(b)}`;
       }
       if (e.end === null || e.at === e.to) return one(e.t, e.exact, brief);
       if (e.ongoing) return `${one(e.t, e.exact, brief)} –`;
       if (e.exact === e.endExact) {
         try {
-          return format({ ...options(e.t, e.exact, brief), ...options(e.end, e.exact, brief) }).formatRange(new Date(e.t), new Date(e.end));
+          return joined(format({ ...options(e.t, e.exact, brief), ...options(e.end, e.exact, brief) }).formatRange(new Date(e.t), new Date(e.end)));
         } catch { /* joined below */ }
       }
-      return `${one(e.t, e.exact, brief)} – ${one(e.end, e.endExact, brief)}`;
+      return joined(`${one(e.t, e.exact, brief)} – ${one(e.end, e.endExact, brief)}`);
     }
     /** How long from a to b, no finer than the dates allow; "" when that can't be said. */
     function length(a, b, exactA, exactB) {
@@ -257,18 +295,32 @@
       if (step.of === "day" || (data.scale !== "clock" && x.t % DAY === 0)) return format({ day: "numeric", month: "short" }).format(d);
       return format({ hour: "2-digit", minute: "2-digit", ...(step.of === "second" && { second: "2-digit" }) }).format(d);
     }
-    /** The whole line: from the first to the last, and how long that is. */
+    const first = data.events[0];
+    const last = data.events.reduce((a, e) => ((e.end ?? e.t) > (a.end ?? a.t) ? e : a));
+    const [start, stop] = [first.t, last.end ?? last.t];
+    /** The whole line: from when to when, with the year the names may have left out, and how long that is. */
     function whole() {
-      if (data.scale === "stages") return "";
-      const first = data.events[0];
-      const last = data.events.reduce((a, e) => ((e.end ?? e.t) > (a.end ?? a.t) ? e : a));
-      const exact = last.end === null ? last.exact : last.endExact;
-      return length(first.t, last.end ?? last.t, first.exact, exact);
+      if (data.scale === "stages") return { date: "", long: "" };
+      const lastExact = last.end === null ? last.exact : last.endExact;
+      const long = length(start, stop, first.exact, lastExact);
+      // "0–24 hours" says no more than "24 hours", nor does "252 million years ago" until now.
+      if (data.scale === "unit" && (data.ago ? last.ongoing : start === 0)) return { date: "", long };
+      let exact = isDate ? FINE[Math.max(FINE.indexOf(first.exact), FINE.indexOf(lastExact))] : null;
+      if (data.scale === "dates" && !oneDay && FINE.indexOf(exact) < FINE.indexOf("day")) exact = "day";
+      const span = { t: start, end: stop > start ? stop : null, exact, endExact: exact, ongoing: last.ongoing, at: "", to: null, when: null };
+      return { date: when(span), long };
     }
-    return { when, length, lengthOf, tick, whole };
+    /** How long from a to b while a hand is on the way there: in a unit no finer than a fiftieth of the line can be told apart. */
+    function reached(a, b, exact) {
+      if (data.scale !== "unit") return length(a, b, exact, exact);
+      const step = 10 ** Math.floor(Math.log10((stop - start || 1) / 50));
+      const d = Number((Math.round(Math.abs(b - a) / step) * step).toPrecision(6));
+      return d ? inUnit(d) : "";
+    }
+    return { when, length, lengthOf, tick, whole, reached, stop };
   }
 
-  const pure = { makeScale, calendarStep, calendarTicks, flags, rows, before, fits, placeOf, verdict, timeWords, utc };
+  const pure = { makeScale, goingOn, calendarStep, calendarTicks, flags, rows, before, fits, placeOf, verdict, timeWords, utc };
 
   /* ======================= the frame ======================= */
 
@@ -291,19 +343,24 @@
     between: (a, b) => `Between ${a} and ${b}`,
     after: (b) => `It comes after **${b}**.`,
     before: (b) => `It comes before **${b}**.`,
+    // When one of the two is a period that was still going on, only their beginnings are in order.
+    begun: (b) => `**${b}** had already begun by then.`,
+    begins: (b) => `It begins before **${b}**.`,
     causeOf: (b) => `**${b}** led to it, so it comes later than that.`,
+    causeBegun: (b) => `**${b}** led to it, so that has to begin first.`,
     effectOf: (b) => `It led to **${b}**, so it comes earlier than that.`,
+    effectBegins: (b) => `It led to **${b}**, so it has to begin first.`,
     right: (a, date) => `Yes, **${a}** goes there${date ? ` (${date})` : ""}.`,
     shown: (a, date) => `**${a}** goes here${date ? ` (${date})` : ""}.`,
-    allFirst: (n) => (n === 1 ? "You put it in the right place at the first try." : `You put all ${n} in the right place at the first try.`),
-    allDone: (n) => (n === 1 ? "It's in its place now." : `All ${n} are in their place now.`),
+    allFirst: (n) => (n === 1 ? "You put it in the right place at the first try." : `You put ${n === 2 ? "both" : `all ${n}`} in the right place at the first try.`),
+    allDone: (n) => (n === 1 ? "It's in its place now." : `${n === 2 ? "Both" : `All ${n}`} are in their place now.`),
     another: "Worth another look",
     again: "Place them again",
   };
   // For him, never the student.
   const NOTES = {
     walked: "They opened all {events} events of the timeline.",
-    placed: "They placed all {placed} events, {first_try} of them right at the first try. Mistakes: {mistakes}.",
+    placed: "All {placed} events are in place: {first_try} right at the first try, {shown} shown to them. Mistakes: {mistakes}.",
     stuck: "They put {placing} in a wrong place twice. Mistakes so far: {mistakes}.",
   };
 
@@ -342,7 +399,13 @@
     let now = -1; // the event that's open, or -1: the whole line
     let since = -1; // where the tape starts
     let placing = practice;
-    let queue = [...loose];
+    // Dealt in an order of its own: in order of time, each card would belong right after the one before.
+    let round = 0;
+    const deck = () => {
+      round++;
+      return P.shuffled(loose, (e) => `${round} ${e.id} ${e.name}`);
+    };
+    let queue = deck();
     let tries = new Map(); // event → the gaps that were wrong
     let mistakes = [];
     let shut = new Set(); // gaps ruled out for the card in hand
@@ -353,7 +416,7 @@
       const first = loose.filter((e) => e.got === "right" && !tries.has(e)).length;
       host.state({
         at: now + 1, event: now < 0 ? "" : events[now].id, events: events.length, seen: seen.size, placing: queue[0] ? plain(queue[0].name) : "",
-        to_place: queue.length, placed: loose.length - queue.length, first_try: first,
+        to_place: queue.length, placed: loose.length - queue.length, first_try: first, shown: loose.filter((e) => e.got === "shown").length,
         mistakes: mistakes.length ? mistakes.join("; ") : "none", done: practice ? !queue.length : seen.size === events.length,
       });
     };
@@ -373,7 +436,9 @@
     const edge = svg("rect", { class: "edge" });
     const gTears = svg("g");
     const tapeText = svg("text", { class: "tape-text" });
-    over.append(gFill, tape, gTicks, edge, gTears, tapeText);
+    // Where the length stands beside the tape, a tag under it says that it belongs to the tape and not to the stretch it's on.
+    const tag = svg("rect", { class: "tag" });
+    over.append(gFill, tape, gTicks, edge, gTears, tag, tapeText);
     const grab = make("div", "grab");
     const marker = make("div", "marker", make("i"), make("i"));
     marker.tabIndex = 0;
@@ -384,12 +449,14 @@
       e.bar = e.end === null ? null : make("button", "bar");
       e.barName = e.bar && make("span", "bar-name");
       for (const b of [e.flag, e.bar]) if (b) Object.assign(b, { type: "button", tabIndex: -1 });
-      // A date with a time of day may break between the two, and nowhere else.
-      const date = make("span", "date", say.when(e, true).replace(/(?<!,) /g, "\u00a0"));
+      // A date may break before its time of day and between a start and an end, and nowhere else.
+      const words = say.when(e, true);
+      const date = make("span", "date", e.when ? words : words.replace(/(?<![,–]) /g, "\u00a0").replace(/–(?=\S)/g, "–\u2060"));
       const name = make("span", "name");
       tex(name, e.name);
-      if (date.textContent) e.flag.append(date);
+      if (date.textContent) e.flag.append(date, " ");
       e.flag.append(name);
+      if (e.bar && e.lane) e.flag.append(" ", make("span", "of", e.lane));
       if (e.bar) {
         tex(e.barName, e.name);
         e.bar.setAttribute("aria-label", plain(e.name));
@@ -451,7 +518,8 @@
     }
     const point = () => { const p = make("p", "point"); tex(p, data.point); return p; };
     const whole = say.whole();
-    const intro = make("section", "page intro", point(), whole ? make("p", "whole", whole) : null);
+    const span = whole.date || whole.long ? make("p", "whole", whole.date ? make("span", "date", whole.date) : null, whole.long ? make("span", "long", whole.long) : null) : null;
+    const intro = make("section", "page intro", point(), span);
     const result = make("p", "result");
     const review = make("div", "review");
     const again = make("button", "btn quiet", WORDS.again);
@@ -468,7 +536,7 @@
     said.setAttribute("role", "status");
     const longest = events.reduce((a, e) => (e.name.length > a.length ? e.name : a), "");
     const answers = make("div", "stack answers", how, said, ...loose.map((e) => { const s = make("p", "said"); tex(s, `${WORDS.causeOf(longest)} ${e.clue ?? ""} ${WORDS.show}`); return s; }));
-    const far = make("div", "far", ...loose.map(() => make("span")));
+    const far = make("div", loose.length > 6 ? "far many" : "far", ...loose.map(() => make("span")));
     // After two misses the reason ends with a way out.
     const show = make("button", "to", WORDS.show);
     show.type = "button";
@@ -517,9 +585,9 @@
       return makeScale(times, covers, length, { tear: down ? 2.6 * r : P.clamp(words + 0.9 * r, 3 * r, 7 * r), lead: 0.6 * r, least: (down ? 1.1 : 1.5) * r });
     }
     function ruled(scale, from, to, r, down) {
-      const size = 0.75 * r;
+      const size = 0.78 * r;
       const isDate = data.scale === "dates" || data.scale === "clock";
-      const room = (step) => (down ? 1.7 * r : Math.max(...[events[0].t, events.at(-1).t].map((t) => wide(say.tick({ t, year: new Date(t).getUTCFullYear() }, step), size))) + r);
+      const room = (step) => (down ? 1.7 * r : Math.max(...[events[0].t, events.at(-1).t].map((t) => wide(say.tick({ t, year: new Date(t).getUTCFullYear() }, step), size))) + 0.6 * r);
       let step = null;
       if (isDate) for (const s of STEPS.filter((x) => FINE.indexOf(x.of) >= FINE.indexOf(finest ?? "year"))) { step = s; if (s.size * scale.k >= room(s)) break; }
       const { pieces } = scale;
@@ -528,7 +596,7 @@
       const tears = [];
       pieces.forEach((p, n) => {
         if (p.torn) {
-          tears.push({ a: p.x0, b: p.x1, text: say.length(p.t0, p.t1, finest, finest) });
+          tears.push({ a: p.x0, b: p.x1, text: say.length(p.from, p.to, finest, finest) });
           return;
         }
         // The first and the last piece go on to the ends of the ruler.
@@ -551,6 +619,8 @@
           // A process starts at 0: there is nothing before it to number.
           if (events[0].t >= 0 && !data.ago) list = list.filter((x) => x.t >= 0);
         }
+        // What counts back from now, or still goes on, has nothing to number after today.
+        if (data.ago || events.some((e) => e.ongoing)) list = list.filter((x) => x.t <= Math.max(say.stop, data.ago ? 0 : say.stop));
         const xs = list.map((x) => p.x0 + (x.t - p.t0) * scale.k);
         const odd = (i) => ((i % 2) + 2) % 2 === 1;
         if (!list.length) segs.push({ a, b, odd: false });
@@ -567,6 +637,9 @@
     }
 
     const pole = (...pts) => pts.flat();
+    /** Where a link starts and ends on the line. */
+    const reach = (l, scale) => [scale.at(l.cause.end !== null && l.cause.end <= l.effect.t ? l.cause.end : l.cause.t), scale.at(l.effect.t)];
+    const drawn = ([a, b], r) => Math.abs(b - a) > 0.7 * r;
 
     /** The line from left to right, names above it, periods and links below. null: the box can't hold it that way. */
     function across(r, W, H, most) {
@@ -596,7 +669,7 @@
         }
       }
       const rh = 1.75 * r;
-      const linked = !placing && links.length > 0;
+      const linked = !placing && links.some((l) => drawn(reach(l, scale), r));
       let arcs = placing ? 0.6 * r : linked ? 2.2 * r : 0.7 * r;
       // Periods, lane by lane.
       const lanesAt = [];
@@ -679,8 +752,11 @@
           columnOf.set(e, c);
         }
       }
-      const colW = 0.8 * r;
-      const rx = columns.length ? columns.length * (colW + 0.25 * r) + 0.35 * r : 0.15 * r;
+      // Many at once are drawn thinner, so that the names keep their room.
+      const colStep = Math.min(1.05 * r, (0.24 * W) / columns.length);
+      const colW = colStep * 0.76;
+      main.classList.toggle("thin", colW < 8);
+      const rx = columns.length ? columns.length * colStep + 0.35 * r : 0.15 * r;
       const pad = 0.9 * r;
       const linked = !placing && links.length > 0;
       const right = linked ? 1.3 * r : 0.2 * r;
@@ -726,8 +802,11 @@
         length = y;
       } else {
         const open = line.map((e, i) => (e.n === now ? e.page.offsetHeight : hs[i]) + 0.45 * r);
+        // As a whole it's as short as its names allow, so that as much of it as can be is seen at once. For walking it is long
+        // enough for the longest page, and stays that long.
+        const names = hs.reduce((s, h) => s + h + 0.45 * r, 0) + 0.5 * r;
         const extra = Math.max(...line.map((e, i) => e.page.offsetHeight - hs[i]));
-        length = Math.max(H - introH, hs.reduce((s, h) => s + h + 0.45 * r, 0) + extra + 0.5 * r);
+        length = now < 0 ? Math.max(H - introH - 1.3 * r, names) : Math.max(H - introH, names + extra);
         scale = trueScale(length - 2 * pad, r, true);
         us = line.map((e) => pad + scale.at(e.t));
         ps = flags(us.map((u) => u - half), open, length, { gap: 0, least: 1, most: 1 })[0].p;
@@ -741,7 +820,7 @@
         items[e.id] = {
           pole: pole([rx + rw, ry + us[i]], [rx + rw + 0.25 * r, ry + us[i]], [lx - 0.35 * r, mid], [lx - 0.05 * r, mid]), bead: [rx + rw, ry + us[i]], po: 1,
           flag: [lx, y], fo: isOpen ? 0 : 1,
-          bar: c === undefined ? [rx, ry + us[i], 0, 0] : [c * (colW + 0.25 * r) + 0.1 * r, ry + us[i], colW, Math.max(0.45 * r, scale.at(e.end) - scale.at(e.t))], bo: c === undefined ? 0 : 1,
+          bar: c === undefined ? [rx, ry + us[i], 0, 0] : [c * colStep + 0.1 * r, ry + us[i], colW, Math.max(0.45 * r, scale.at(e.end) - scale.at(e.t))], bo: c === undefined ? 0 : 1,
           name: [lx, y], no: 0, page: [lx, y],
         };
       });
@@ -754,10 +833,18 @@
       // Where the list is scrolled to: what was just said, the event they opened, or where they left it.
       const most = Math.max(0, height + 1.2 * r - H);
       const middle = (y, h, least) => P.clamp(ry + y - Math.max(least, (H - h) / 2), 0, most);
+      // What was said, together with the event that speaks against it when both can be seen at once.
+      const inSight = () => {
+        const [top, bottom] = [talkAt.y, talkAt.y + said.offsetHeight];
+        const i = accused ? line.indexOf(accused) : -1;
+        if (i < 0) return [top, bottom - top];
+        const [a, b] = [Math.min(top, ps[i]), Math.max(bottom, ps[i] + hs[i])];
+        return b - a <= H - 1.5 * r ? [a, b - a] : [top, bottom - top];
+      };
       const peeked = placing ? line.findIndex((e) => e.n === now) : -1;
       const at = !placing ? (now < 0 ? 0 : middle(ps[now], events[now].page.offsetHeight, 0.6 * r))
         : peeked >= 0 ? middle(ps[peeked], hs[peeked], 0.6 * r)
-          : talkAt ? middle(talkAt.y, said.offsetHeight, 1.9 * r) : P.clamp(stage.scrollTop, 0, most);
+          : talkAt ? middle(...inSight(), 1.9 * r) : P.clamp(stage.scrollTop, 0, most);
       return {
         down: true, r, W, H, height, scale, items, slots: slotsAt.map((s) => ({ ...s, y: ry + s.y })), ruler: { x: rx, y: ry, w: rw, h: length }, off: pad, arcs: 0,
         marks, lanes: [], talk: talkAt && { x: talkAt.x, y: ry + talkAt.y }, scroll: at, page, right: W - right, lx,
@@ -768,16 +855,26 @@
     function fit(r0) {
       const W0 = main.clientWidth;
       const H0 = main.clientHeight;
+      panel.style.height = "";
       const typeAt = (px) => { root.style.fontSize = `${px}px`; };
       if (W0 >= 36 * r0) {
         dress(false);
+        // An event looked up while placing: the same line in the same type, with as much room for its page as that leaves.
+        if (placing && now >= 0 && L && !L.down && L.box[0] === W0 && L.box[1] === H0) {
+          typeAt(L.r);
+          const got = across(L.r, strip.clientWidth, H0 - panel.offsetHeight, L.most);
+          if (got) return Object.assign(got, { panel: panel.offsetHeight, box: L.box, most: L.most });
+          panel.style.height = `${L.panel}px`;
+          return Object.assign(across(L.r, strip.clientWidth, H0 - L.panel, L.most), { panel: L.panel, box: L.box, most: L.most });
+        }
         // The biggest type at which it fits: what fits at one size fits at every smaller one, so half of them are ruled out each time.
-        const steps = [1.3, 1.18, 1.08, 1, 0.94, 0.88, 0.82, 0.76];
+        const steps = [1.3, 1.18, 1.08, 1, 0.94, 0.88, 0.82];
         const at = (k, most) => {
           const r = r0 * k;
           typeAt(r);
           const H = H0 - panel.offsetHeight;
-          return H < 9 * r ? null : across(r, strip.clientWidth, H, most * r);
+          const got = H < 9 * r ? null : across(r, strip.clientWidth, H, most * r);
+          return got && Object.assign(got, { panel: panel.offsetHeight, box: [W0, H0], most: most * r });
         };
         // Names on wide lines first, even in smaller type; broken into narrow ones only when that is still too much.
         for (const most of [11, 7.5]) {
@@ -792,7 +889,7 @@
       }
       dress(true);
       typeAt(r0);
-      return down(r0, strip.clientWidth, main.clientHeight - panel.offsetHeight);
+      return Object.assign(down(r0, strip.clientWidth, H0 - panel.offsetHeight), { panel: panel.offsetHeight, box: [W0, H0] });
     }
 
     /** Puts the pages where they live: across, all of them in the panel under the line; down, in the list, and the card in the panel. */
@@ -806,7 +903,10 @@
         const home = inPanel.includes(p) ? panel : strip;
         if (p.parentElement !== home) home.append(p);
         if (home === panel) Object.assign(p.style, { transform: "", width: "" });
-        p.hidden = (p === tray && (!practice || (isDown && !placing))) || (p === finish && (!practice || (isDown && placing))) || (p === intro && practice) || (isDown && placing && home === panel && p !== current());
+        // The panel is as high as the highest page that can come up in it now, so walking never moves the line. While they
+        // place events that is only the card; a page they look up in between is let in when it's asked for.
+        const now_ = current();
+        p.hidden = p === intro ? practice : p === tray ? !placing || (isDown && now_ !== tray) : p === finish ? !practice || placing : placing && p !== now_;
       }
       const box = isDown ? strip : answers;
       if (said.parentElement !== box) { box.append(said); said.style.cssText = ""; }
@@ -827,9 +927,13 @@
       const u = off + L.scale.at(t);
       return v ? { x: ruler.x + ruler.w / 2, y: ruler.y + u } : { x: ruler.x + u, y: ruler.y + ruler.h / 2 };
     }
-    /** The tape on the ruler: a period's own length, or the way from the event they came from. */
+    /** The tape on the ruler: a period's own length, or the way from the event they came from. In the hand: up to the hand. */
     function taped() {
       if (now < 0 || placing) return { a: 0, b: 0, text: "" };
+      if (held()) {
+        const [a, b] = [L.off + L.scale.at(hold.start), L.off + hold.u];
+        return { a: Math.min(a, b), b: Math.max(a, b), text: say.reached(hold.start, L.scale.time(hold.u), finest) };
+      }
       const e = events[now];
       const [t0, t1] = e.bar ? [e.t, e.end] : since >= 0 && since !== now ? [events[since].t, e.t] : [e.t, e.t];
       const from = since >= 0 ? events[since] : e;
@@ -837,13 +941,16 @@
       return { a: Math.min(u(t0), u(t1)), b: Math.max(u(t0), u(t1)), text: e.bar ? say.lengthOf(e) : say.length(t0, t1, from.exact, e.exact) };
     }
 
+    let hold = null; // the hand on the line: `u` is where the marker is under it, `start` the time it set out from
+    const held = () => hold !== null && hold.u !== undefined && !hold.wait;
     function posed() {
       const t = taped();
       const m = placing ? { x: 0, y: 0, o: 0 }
+        : held() ? { ...along(L.scale.time(hold.u)), o: 1 }
         : now >= 0 ? { ...along(events[now].t), o: 1 } : { ...along(events[0].t), o: 1 };
       const slotsNow = {};
       slots.forEach((_, j) => { const s = L.slots[j]; if (s) slotsNow[j] = { ...s }; });
-      const pose = { items: L.items, ruler: L.ruler, tape: { a: t.a, b: t.b }, marker: m, slots: slotsNow, scroll: L.scroll ?? 0, height: L.height };
+      const pose = { items: L.items, ruler: L.ruler, tape: { a: t.a, b: t.b }, marker: m, slots: slotsNow, scroll: L.scroll ?? 0, height: L.height, panel: L.panel };
       if (placing && aim !== null) {
         // The line opens where the card would go.
         const d = 0.55 * L.r;
@@ -870,7 +977,7 @@
         settle = null;
         pose = to;
         paint();
-        if (L.down && ms) stage.scrollTop = to.scroll;
+        if (L.down && ms && !held()) stage.scrollTop = to.scroll;
         report();
         then?.();
       };
@@ -913,7 +1020,8 @@
       for (const s of marks.segs) gFill.append(svg("rect", { ...box(off + s.a, off + s.b), class: s.odd ? "piece odd" : "piece" }));
       for (const t of marks.ticks) {
         const p = at(off + t.x);
-        gTicks.append(svg("path", { d: v ? D([p.x, p.y, ruler.w, p.y]) : D([p.x, 0, p.x, ruler.h]), class: "tick" }));
+        t.line = svg("path", { d: v ? D([p.x, p.y, ruler.w, p.y]) : D([p.x, 0, p.x, ruler.h]), class: "tick" });
+        gTicks.append(t.line);
         if (!t.text) continue;
         t.el = svg("text", { x: v ? ruler.w / 2 : p.x + 0.35 * r, y: v ? p.y + 0.85 * r : ruler.h / 2, class: v ? "tick-text mid" : "tick-text" });
         t.el.textContent = t.text;
@@ -930,13 +1038,8 @@
         });
         gTears.append(svg("path", { d: `${D([...zig(a), ...zig(b, true)].flat())}Z`, class: "tear" }), svg("path", { d: D(zig(a).flat()), class: "zig" }), svg("path", { d: D(zig(b).flat()), class: "zig" }));
         const text = svg("text", { class: "tear-text", ...(v ? { x: ruler.w / 2, y: (a + b + deep) / 2 } : { x: (a + b + deep) / 2, y: ruler.h / 2 }) });
-        t.write = (words) => {
-          if (t.now === words) return;
-          t.now = words;
-          const parts = v && wide(words, 0.72 * r) > ruler.w ? words.split(/\s+(?=\S+$)/) : [words];
-          text.replaceChildren(...parts.map((line, i) => Object.assign(svg("tspan", { x: text.getAttribute("x"), dy: i ? "1.1em" : `${-(parts.length - 1) * 0.55}em` }), { textContent: line })));
-        };
-        t.write(t.text);
+        const parts = v && wide(t.text, 0.72 * r) > ruler.w ? t.text.split(/\s+(?=\S+$)/) : [t.text];
+        text.append(...parts.map((line, i) => Object.assign(svg("tspan", { x: text.getAttribute("x"), dy: i ? "1.1em" : `${-(parts.length - 1) * 0.55}em` }), { textContent: line })));
         t.el = svg("g", {}, ...[...gTears.children].slice(-3), text);
         gTears.append(t.el);
       }
@@ -947,14 +1050,21 @@
       const { r, down: v } = L;
       const { ruler } = pose;
       strip.style.height = v ? `${N(pose.height)}px` : "";
+      panel.style.height = `${N(pose.panel)}px`;
+      // A ruler on its way to another length takes what is drawn on it along; its numbers come back when it's there.
+      const stretch = v ? pose.ruler.h / L.ruler.h : 1;
+      over.classList.toggle("stretching", Math.abs(stretch - 1) > 0.004);
+      for (const g of [gFill, gTicks, gTears]) g.setAttribute("transform", `scale(1 ${stretch.toFixed(4)})`);
       put(over, ruler.x, ruler.y);
       over.style.width = `${N(ruler.w)}px`;
       over.style.height = `${N(ruler.h)}px`;
       const inset = 0;
       for (const [k, val] of Object.entries({ x: inset, y: inset, width: Math.max(0, ruler.w), height: Math.max(0, ruler.h), rx: 0.3 * r })) edge.setAttribute(k, N(val));
-      // The tape, and what it measures: written on it where there's room, in a tear it covers, or just past its end.
+      // The tape, and what it measures: written on it where there's room, or just past its end.
+      const { text, ...lying } = taped();
+      // In the hand both are where the hand is, whatever else is still moving.
+      if (held()) Object.assign(pose, { tape: { a: lying.a, b: lying.b }, marker: { ...along(L.scale.time(hold.u)), o: 1 } });
       const { a, b } = pose.tape;
-      const { text } = taped();
       const m = pose.marker;
       const hand = v ? m.y - ruler.y : m.x - ruler.x;
       const wide_ = wide(text, 0.8 * r, 600);
@@ -962,10 +1072,11 @@
       const span = v ? [0, a, ruler.w, b - a] : [a, 0, b - a, ruler.h];
       ["x", "y", "width", "height"].forEach((k, i) => tape.setAttribute(k, N(Math.max(0, span[i]))));
       const taken = [[a - 2, b + 2]];
+      let written = null;
       const torn = (L.marks?.tears ?? []).map((t) => ({ t, from: L.off + t.a, to: L.off + t.b + 0.3 * r }));
       const covered = torn.filter((x) => a <= x.from + 1 && b >= x.to - 0.3 * r - 1);
       let mid = null;
-      let inTear = null;
+      let beside = false;
       if (text && b - a > 1 && (!v || wide_ <= ruler.w)) {
         // The longest part of the tape with neither a tear nor the marker on it.
         const blocks = [...torn.map((x) => [x.from, x.to]), [hand - 0.65 * r, hand + 0.65 * r], [b, b]].filter(([c, d]) => d >= a && c <= b).sort((x, y) => x[0] - y[0]);
@@ -974,24 +1085,30 @@
         for (const [c, d] of blocks) { if (c - from > best[1] - best[0]) best = [from, c]; from = Math.max(from, d); }
         const total = v ? ruler.h : ruler.w;
         const clear = (c, d) => c >= 0 && d <= total && !torn.some((x) => x.from < d && x.to > c);
-        if (best[1] - best[0] >= long + 0.3 * r) mid = (best[0] + best[1]) / 2;
-        else if (!covered.length) mid = [b + 0.95 * r + long / 2, a - 0.95 * r - long / 2].find((c) => clear(c - long / 2 - 0.2 * r, c + long / 2 + 0.2 * r)) ?? null;
+        // Over a tear, a piece of the tape is only part of the way in a scale of its own, and the tear says how long it is
+        // itself. So the whole stands beside the tape, unless it is what the one tear says already.
+        if (!covered.length && best[1] - best[0] >= long + 0.3 * r) mid = (best[0] + best[1]) / 2;
+        else if (covered.length !== 1 || covered[0].t.text !== text) beside = (mid = [b + 1.3 * r + long / 2, a - 1.3 * r - long / 2].find((c) => clear(c - long / 2 - 0.2 * r, c + long / 2 + 0.2 * r)) ?? null) !== null;
       }
-      if (text && mid === null && covered.length) inTear = covered[0].t;
-      for (const x of torn) {
-        x.t.el.classList.toggle("taped", covered.includes(x));
-        x.t.write(x.t === inTear ? text : x.t.text);
-      }
+      for (const x of torn) x.t.el.classList.toggle("taped", covered.includes(x));
       tapeText.textContent = mid === null ? "" : text;
+      tag.style.display = beside ? "" : "none";
+      if (beside) {
+        const [w, h] = v ? [Math.min(ruler.w - 0.3 * r, wide_ + 0.5 * r), 1.2 * r] : [wide_ + 0.6 * r, ruler.h - 0.5 * r];
+        const [x, y] = v ? [ruler.w / 2, mid] : [mid, ruler.h / 2];
+        for (const [k, val] of Object.entries({ x: x - w / 2, y: y - h / 2, width: w, height: h, rx: 0.3 * r })) tag.setAttribute(k, N(val));
+      }
       if (mid !== null) {
         tapeText.setAttribute("x", N(v ? ruler.w / 2 : mid));
         tapeText.setAttribute("y", N(v ? mid : ruler.h / 2));
-        taken.push([mid - long / 2 - 0.3 * r, mid + long / 2 + 0.3 * r]);
+        written = [mid - long / 2 - 0.25 * r, mid + long / 2 + 0.25 * r];
+        taken.push(written);
       }
-      if (m.o > 0.5) taken.push([hand - 0.6 * r, hand + 0.6 * r]);
+      if (m.o > 0.5) taken.push([hand - 0.95 * r, hand + 0.95 * r]);
       for (const t of L.marks?.ticks ?? []) {
-        if (!t.el) continue;
         const u = L.off + t.x;
+        t.line.classList.toggle("off", written !== null && u > written[0] && u < written[1]);
+        if (!t.el) continue;
         const [c, d] = v ? [u + 0.35 * r, u + 1.3 * r] : [u + 0.3 * r, u + 0.35 * r + t.w];
         t.el.classList.toggle("off", taken.some(([p, q]) => q - p > 4 && c < q && d > p));
       }
@@ -1032,7 +1149,7 @@
       drawLinks();
       const e = now >= 0 ? events[now] : null;
       plumb.setAttribute("d", !v && e && !placing ? D([m.x, m.y, m.x, L.H]) : "");
-      if (v && moving && settle) stage.scrollTop = pose.scroll;
+      if (v && moving && settle && !held()) stage.scrollTop = pose.scroll;
     }
 
     /** What led to what: arcs under the ruler, or brackets beside the names when the line runs down. */
@@ -1047,11 +1164,10 @@
         let head = "";
         if (!none && !v) {
           const y = pose.ruler.y + pose.ruler.h;
-          const u = (t) => pose.ruler.x + L.off + L.scale.at(t);
-          const x1 = u(l.cause.end !== null && l.cause.end <= l.effect.t ? l.cause.end : l.cause.t);
-          const x2 = u(l.effect.t);
-          const rx = Math.abs(x2 - x1) / 2;
-          if (rx > 0.35 * r) {
+          const ends = reach(l, L.scale);
+          const [x1, x2] = ends.map((u) => pose.ruler.x + L.off + u);
+          if (drawn(ends, r)) {
+            const rx = Math.abs(x2 - x1) / 2;
             const ry = Math.min(L.arcs - 0.5 * r, Math.max(0.9 * r, rx * 0.7));
             d = `M${N(x1)} ${N(y)}C${N(x1)} ${N(y + ry * 1.33)} ${N(x2)} ${N(y + ry * 1.33)} ${N(x2)} ${N(y + 0.35 * r)}`;
             head = `M${N(x2 - 0.24 * r)} ${N(y + 0.5 * r)}L${N(x2)} ${N(y + 0.06 * r)}L${N(x2 + 0.24 * r)} ${N(y + 0.5 * r)}Z`;
@@ -1087,6 +1203,7 @@
           el.classList.toggle("got", e.got === "right");
           el.classList.toggle("shown", e.got === "shown");
           el.classList.toggle("says", e === accused);
+          el.classList.toggle("landing", e === flying?.e);
         }
         e.page.querySelectorAll(".way p").forEach((p, i) => {
           const to = [...links.filter((l) => l.effect === e).map((l) => l.cause), ...links.filter((l) => l.cause === e).map((l) => l.effect)][i];
@@ -1118,12 +1235,18 @@
     }
 
     /** Lays it all out again and draws it: at once, or going there in `ms`. */
-    function layout(ms = 0, then = null) {
+    function layout(ms = 0, then = null, scroll = null) {
       host.unframe(moving);
-      if (!placing) answered = null;
       settle = null;
+      // Whatever comes in between, a press or another size of the box, must not leave a finished line half finished.
+      if (ending) complete();
+      if (!placing) answered = null;
+      if (flying && !flying.now) flying = null;
+      if (flying) flying.now = false;
       refresh();
+      const lay = stage.scrollTop;
       L = fit(given);
+      if (L.down && (scroll !== null || held())) L.scroll = scroll ?? lay;
       if (L.down) { said.hidden = !L.talk || !placing; if (L.talk) put(said, L.talk.x, L.talk.y); } else said.hidden = false;
       main.style.setProperty("--rw", `${L.ruler.w}px`);
       main.style.setProperty("--rh", `${L.ruler.h}px`);
@@ -1137,6 +1260,7 @@
     host.onSize(() => {
       given = host.rem();
       hold = null;
+      main.classList.remove("holding");
       layout();
     });
 
@@ -1163,7 +1287,7 @@
     let told = false;
 
     /** Opens event n (-1: the whole line). `from`: where the tape starts, the event they were at when left out. */
-    function open(n, { from = now, sure = true } = {}) {
+    function open(n, { from = now, sure = true, scroll = null } = {}) {
       if (n === now) return;
       if (n >= 0 && queue.includes(events[n])) return pick(events[n]);
       const was = now;
@@ -1171,7 +1295,8 @@
       now = n;
       const finished = n >= 0 && sure && look(events[n]);
       const far0 = was < 0 || n < 0 || placing ? 0 : Math.abs(events[n].n - was);
-      if (L.down || placing) layout(placing ? 160 : 420);
+      if (L.down || placing) layout(placing || hold ? 160 : 420, hold?.wait ? () => { if (hold) { hold.wait = false; walk(); } } : null, scroll);
+      else if (held()) refresh();
       else {
         refresh();
         // The further in time, the longer the marker is on its way.
@@ -1179,7 +1304,7 @@
         const to = posed();
         // The tape starts where it is laid, not where the last one was.
         if (pose && now >= 0) { const e = events[now]; const u = L.off + L.scale.at(e.bar ? e.t : since >= 0 ? events[since].t : e.t); pose = { ...pose, tape: { a: u, b: u } }; }
-        go(to, sure ? 260 + 620 * w : 110, null, sure ? ease : quick);
+        go(to, 260 + 620 * w);
       }
       tell();
       if (finished) host.mark("done");
@@ -1194,48 +1319,93 @@
     next.addEventListener("click", () => (placing ? open(-1) : step(1)));
     back.addEventListener("click", () => step(-1));
 
-    // Along the ruler: the marker follows the hand, and the event nearest to it opens.
-    let hold = null;
-    grab.addEventListener("pointerdown", (e) => {
-      if (placing || !e.isPrimary) return;
-      grab.setPointerCapture(e.pointerId);
-      hold = { from: now, id: e.pointerId };
-      main.classList.add("holding");
-      marker.focus({ preventScroll: true });
-      drag(e);
-    });
-    marker.addEventListener("pointerdown", (e) => {
-      if (placing || !e.isPrimary) return;
-      e.preventDefault();
-      marker.setPointerCapture(e.pointerId);
-      hold = { from: now, id: e.pointerId };
-      main.classList.add("holding");
-      marker.focus({ preventScroll: true });
-    });
-    function drag(e) {
-      if (!hold || e.pointerId !== hold.id) return;
+    // Along the ruler: the marker stays under the hand, the tape measures the way from where they set out, and what is going on
+    // there opens. Let go, the marker settles on it.
+    const handAt = (e) => {
       const box = strip.getBoundingClientRect();
-      const u = (L.down ? e.clientY - box.top - L.ruler.y : e.clientX - box.left - L.ruler.x) - L.off;
-      let best = events[0];
-      for (const x of events) if (Math.abs(L.scale.at(x.t) - u) < Math.abs(L.scale.at(best.t) - u) - 0.01) best = x;
-      // The tape starts where they were, or where they first took hold of the line.
-      if (hold.from < 0) hold.from = best.n;
-      open(best.n, { from: hold.from, sure: false });
+      return (L.down ? e.y - box.top - L.ruler.y : e.x - box.left - L.ruler.x) - L.off;
+    };
+    const keep = (e) => ({ x: e.clientX, y: e.clientY });
+    const beneath = (u) => goingOn(events, L.scale.at, u, 0.8 * L.r);
+    function take(e, el, press) {
+      if (placing || !e.isPrimary || e.button || hold) return;
+      e.preventDefault();
+      el.setPointerCapture(e.pointerId);
+      const u = handAt(keep(e));
+      hold = { id: e.pointerId, from: now, at: keep(e), wait: true };
+      // Taking hold of the marker doesn't move it; pressing the ruler brings it there.
+      hold.shift = press ? 0 : L.scale.at(events[Math.max(0, now)].t) - u;
+      const first = beneath(u + hold.shift);
+      const t = P.clamp(L.scale.time(u + hold.shift), events[0].t, say.stop);
+      hold.start = now >= 0 ? events[now].t : press ? first.t : events[0].t;
+      main.classList.add("holding");
+      marker.focus({ preventScroll: true });
+      if (L.down && now < 0) {
+        // The whole line opens out for walking; the place they took hold of stays under the hand.
+        now = first.n;
+        since = -1;
+        refresh();
+        L = fit(given);
+        now = -1;
+        const y = e.clientY - stage.getBoundingClientRect().top;
+        const top = L.ruler.y + L.off + L.scale.at(t);
+        const scroll = P.clamp(top - y, 0, Math.max(0, L.height + 1.2 * L.r - L.H));
+        hold.shift = L.scale.at(t) - (y + scroll - L.ruler.y - L.off - parseFloat(getComputedStyle(stage).paddingTop));
+        open(first.n, { sure: false, scroll });
+      } else {
+        hold.wait = false;
+        if (press) walk();
+      }
+      if (L.down) drift(() => (hold ? (hold.moved ? hold.at.y : null) : undefined), walk);
     }
+    /** The marker goes where the hand is. */
+    function walk() {
+      if (!hold || hold.wait) return;
+      hold.u = P.clamp(handAt(hold.at) + hold.shift, 0, L.scale.at(say.stop));
+      const e = beneath(hold.u);
+      if (hold.from < 0) hold.from = e.n;
+      if (e.n !== now) open(e.n, { from: hold.from, sure: false });
+      paint();
+    }
+    grab.addEventListener("pointerdown", (e) => take(e, grab, true));
+    marker.addEventListener("pointerdown", (e) => take(e, marker, false));
     const letGo = (e) => {
       if (!hold || e.pointerId !== hold.id) return;
+      // Pressed and let go before the line was laid out for walking: that is a press on the event.
+      const n = hold.u === undefined ? (now < 0 ? beneath(handAt(hold.at) + hold.shift).n : now) : now;
       hold = null;
       main.classList.remove("holding");
-      if (now < 0) return;
+      now = n;
       const finished = look(events[now]);
-      refresh();
+      layout(260);
       tell();
       if (finished) host.mark("done");
     };
     for (const el of [grab, marker]) {
-      el.addEventListener("pointermove", drag);
+      el.addEventListener("pointermove", (e) => {
+        if (!hold || e.pointerId !== hold.id) return;
+        hold.moved ||= Math.hypot(e.clientX - hold.at.x, e.clientY - hold.at.y) > 2 || hold.u !== undefined;
+        if (!hold.moved) return;
+        hold.at = keep(e);
+        walk();
+      });
       el.addEventListener("pointerup", letGo);
       el.addEventListener("pointercancel", letGo);
+    }
+    /**
+     * Near an end of the box the list goes on under a hand that holds something, also when the hand keeps still. `where` is
+     * how far down the hand is: null when it isn't over the line yet, undefined when it has let go.
+     */
+    function drift(where, then) {
+      const y = where();
+      if (y === undefined || !L.down) return;
+      const b = stage.getBoundingClientRect();
+      const near = 2.4 * L.r;
+      const deep = y === null ? 0 : y < b.top + near ? y - b.top - near : y > b.bottom - near ? y - b.bottom + near : 0;
+      const was = stage.scrollTop;
+      if (deep) stage.scrollTop += P.clamp(deep / near, -1, 1) * 0.55 * L.r;
+      if (stage.scrollTop !== was) then();
+      host.frame(() => drift(where, then));
     }
 
     /* ---------- placing ---------- */
@@ -1245,6 +1415,8 @@
     let missedAt = null;
     let accused = null; // the event that shows it can't go there
     let carry = null;
+    let flying = null; // the event on its way from the hand to its place
+    let ending = false; // the last one is in, and the line is about to stretch
 
     function deal() {
       const e = queue[0];
@@ -1254,6 +1426,7 @@
       void card.offsetWidth;
       card.classList.add("come");
       tex(chip, e.name);
+      main.classList.remove("unfolded");
       how.classList.add("on");
     }
     function answer(kind, text, where = null) {
@@ -1310,17 +1483,13 @@
         carry.on = true;
         missedAt = accused = null;
         main.classList.add("carrying");
+        if (main.classList.contains("unfolded")) { main.classList.remove("unfolded"); layout(); }
+        const height = () => (carry.at?.[1] < stage.getBoundingClientRect().bottom ? carry.at[1] : null);
+        if (L.down) drift(() => (carry ? height() : undefined), () => over_(gapAt(...carry.at)));
       }
       chipTo(e.clientX, e.clientY - 1.5 * L.r);
       carry.at = [e.clientX, e.clientY];
       over_(gapAt(e.clientX, e.clientY));
-      if (L.down) {
-        // Near an end of the box the list goes on under the card.
-        const b = stage.getBoundingClientRect();
-        const near = 2.5 * L.r;
-        const by = e.clientY < b.top + near ? -6 : e.clientY > b.bottom - near && e.clientY < b.bottom ? 6 : 0;
-        if (by) stage.scrollTop += by;
-      }
     });
     const release = (e) => {
       if (!carry || e.pointerId !== carry.id) return;
@@ -1337,7 +1506,12 @@
     let skip = false; // the click that ends a drag isn't a press
     card.addEventListener("click", () => {
       if (skip) { skip = false; return; }
-      if (aim !== null) drop(aim);
+      if (aim !== null) return drop(aim);
+      // A text too long for the card in a narrow box opens with a press on it, and closes with the next.
+      const text = card.querySelector(".text");
+      if (!main.classList.contains("unfolded") && text.scrollHeight <= text.clientHeight + 1) return;
+      main.classList.toggle("unfolded");
+      layout(160);
     });
 
     /** Puts the card in gap j: judged by its neighbours. `at`: where the hand let go of it. */
@@ -1345,6 +1519,7 @@
       const e = queue[0];
       if (!placing || !e || shut.has(j)) return;
       if (now >= 0) now = -1;
+      flying = null;
       const line = known();
       const v = verdict(line, e, j);
       if (!v) return land(e, j, "right", at);
@@ -1357,7 +1532,8 @@
       missedAt = j;
       accused = v.other;
       aim = null;
-      const why = v.link === "cause" ? WORDS.causeOf(v.other.name) : v.link === "effect" ? WORDS.effectOf(v.other.name) : v.way === "after" ? WORDS.after(v.other.name) : WORDS.before(v.other.name);
+      const [said_, going] = v.link === "cause" ? ["causeOf", "causeBegun"] : v.link === "effect" ? ["effectOf", "effectBegins"] : v.way === "after" ? ["after", "begun"] : ["before", "begins"];
+      const why = WORDS[v.during ? going : said_](v.other.name);
       answer("miss", [why, e.clue].filter(Boolean).join(" "), { gap: j });
       card.classList.remove("come", "no");
       void card.offsetWidth;
@@ -1377,30 +1553,40 @@
       queue.shift();
       shut = new Set();
       missedAt = accused = aim = null;
-      const date = say.when(e).replace(/\s/g, "\u00a0");
+      const date = say.when(e);
       answer("good", [(how_ === "right" ? WORDS.right : WORDS.shown)(e.name, date), e.why ?? e.clue].filter(Boolean).join(" "), { event: e });
       // It starts as the card they let go of, and goes to its own place.
+      flying = { e, now: true };
+      // The gap it went into becomes two.
+      const slotsWere = { ...pose.slots };
+      for (let g = L.slots.length; g > j; g--) slotsWere[g] = slotsWere[g - 1];
       const foot = L.down ? [L.ruler.x + L.ruler.w, g.y] : [g.x, L.ruler.y];
-      pose = { ...pose, items: { ...pose.items, [e.id]: { pole: [...foot, ...foot, ...foot, ...foot], bead: foot, po: 0, flag: from, fo: 1, bar: [...foot, 0, 0], bo: 0, name: foot, no: 0 } } };
+      pose = { ...pose, slots: slotsWere, items: { ...pose.items, [e.id]: { pole: [...foot, ...foot, ...foot, ...foot], bead: foot, po: 0, flag: from, fo: 1, bar: [...foot, 0, 0], bo: 0, name: foot, no: 0 } } };
       if (queue.length) {
         deal();
-        layout(480);
+        layout(480, () => { flying = null; refresh(); });
         if (had) card.focus({ preventScroll: true });
         tell();
         return;
       }
       // The last one is in: a moment to see it, then the line stretches to its true lengths.
       layout(480, () => rest(700, () => {
-        placing = false;
-        wrapUp();
+        complete();
         over.classList.add("fresh");
         layout(1300, () => over.classList.remove("fresh"));
         if (had) next.focus({ preventScroll: true });
       }));
+      ending = placing;
       tell();
       host.mark("done");
     }
 
+    /** All of them are in: from now on they walk. */
+    function complete() {
+      ending = placing = false;
+      flying = null;
+      wrapUp();
+    }
     function wrapUp() {
       const missed = loose.filter((e) => tries.has(e) || e.got === "shown");
       result.textContent = missed.length ? WORDS.allDone(loose.length) : WORDS.allFirst(loose.length);
@@ -1416,12 +1602,13 @@
     function restart() {
       now = since = -1;
       placing = true;
-      queue = [...loose];
+      queue = deck();
       tries = new Map();
       mistakes = [];
       shut = new Set();
       aim = missedAt = accused = null;
       for (const e of loose) e.got = null;
+      over.classList.remove("fresh");
       answer(null);
       deal();
       layout(900);
@@ -1437,6 +1624,7 @@
       if (e.altKey || e.ctrlKey || e.metaKey) return;
       const by = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
       if (placing && now < 0) {
+        if (!queue.length) return;
         const open_ = L.slots.map((_, j) => j).filter((j) => !shut.has(j));
         if (by) {
           const i = open_.indexOf(aim);

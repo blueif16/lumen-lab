@@ -18,10 +18,13 @@ main.timeline { position: relative; display: grid; grid-template-rows: minmax(0,
 .edge { fill: none; stroke: var(--ink); stroke-width: 2; }
 .tick { stroke: var(--ink); stroke-width: 1; opacity: 0.35; }
 .ruler text { fill: var(--ink); font-family: var(--font-body); dominant-baseline: central; }
-.tick-text { font-size: 0.75rem; font-weight: 500; opacity: 0.8; transition: opacity var(--quick); }
-.tick-text.off { opacity: 0; }
+.tick-text { font-size: 0.78rem; font-weight: 500; opacity: 0.8; }
+.tick.off, .tick-text.off { opacity: 0; }
+.stretching text { opacity: 0; }
+.ruler text { transition: opacity var(--quick); }
 .tick-text.mid, .tape-text, .tear-text { text-anchor: middle; }
 .tape { fill: var(--you); }
+.tag { fill: var(--you-soft); }
 .tape-text { font-size: 0.8rem; font-weight: 600; }
 .tear { fill: var(--bg); }
 .zig { fill: none; stroke: var(--ink); stroke-width: 1.5; stroke-linejoin: round; }
@@ -62,20 +65,26 @@ main.timeline { position: relative; display: grid; grid-template-rows: minmax(0,
 .bead.now { fill: var(--you); }
 .timeline .flag { padding: 0.08rem 0.42rem 0.12rem; border-radius: 0 0.3rem 0.3rem 0; line-height: 1.2; hyphens: auto; hyphenate-limit-chars: 13 5 5; overflow-wrap: anywhere; transition: background var(--quick); }
 .flag > span { display: block; }
-.flag .date { color: var(--answer-ink); font-size: 0.78rem; font-weight: 500; }
+.flag .date { color: var(--answer-ink); font-size: 0.82rem; font-weight: 500; overflow-wrap: normal; hyphens: manual; }
+.flag .of { color: var(--muted); font-size: 0.82rem; }
 .flag .name { font-size: 0.94rem; font-weight: 600; text-wrap: balance; }
 .flag:hover { background: #e6eefa; }
 .timeline .flag.now { background: var(--you); }
 .flag.now .date { color: var(--ink); }
 .timeline .flag.says { background: var(--miss-soft); }
+/* The card on its way from the hand to its place. */
+.timeline .flag.landing { z-index: 2; background: var(--you); }
+.flag.landing .date { color: var(--ink); }
+[data-way="across"] .flag .of, .placing .flag .of { display: none; }
 [data-way="down"] .flag { padding: 0.14rem 0.4rem 0.18rem; border-radius: 0.3rem; line-height: 1.24; }
-[data-way="down"] .flag > span { display: inline; margin-right: 0.45rem; }
+[data-way="down"] .flag > span { display: inline; margin-right: 0.2rem; }
 [data-way="down"] .flag .name { font-size: 0.95rem; }
 
 /* ---------- periods ---------- */
 
 .timeline .bar { border: 2px solid var(--ink); border-radius: 0.3rem; background: var(--answer); transition: background var(--quick); }
 .timeline .bar.now { background: var(--you); }
+[data-way="down"].thin .bar { border-width: 1px; }
 .bar-name { font-size: 0.86rem; font-weight: 600; line-height: 1.2; hyphens: auto; hyphenate-limit-chars: 13 5 5; overflow-wrap: anywhere; cursor: pointer; }
 /* A name beside its bar covers the dotted line that comes down through it. */
 .bar-name.beside, .lane { background: var(--bg); }
@@ -91,7 +100,7 @@ main.timeline { position: relative; display: grid; grid-template-rows: minmax(0,
 
 /* ---------- what is said ---------- */
 
-.panel { position: relative; display: grid; border-top: 2px solid var(--ink); background: var(--surface); }
+.panel { position: relative; display: grid; grid-template-rows: minmax(0, 1fr); overflow: hidden; border-top: 2px solid var(--ink); background: var(--surface); }
 .panel > .page { grid-area: 1 / 1; visibility: hidden; padding: 0.7rem 1.1rem 0.9rem; }
 .panel > .page.on { visibility: visible; }
 .page:not(.on) .answers > * { visibility: hidden; }
@@ -102,8 +111,9 @@ main.timeline { position: relative; display: grid; grid-template-rows: minmax(0,
 .detail header { display: flex; flex-wrap: wrap; align-items: center; gap: 0.1rem 0.75rem; grid-column: 1 / -1; min-height: 2.3rem; padding-right: 10.5rem; }
 .detail .name { font: 600 var(--t-head)/1.25 var(--font-heading); text-wrap: balance; }
 .detail header .date { color: var(--answer-ink); font-weight: 500; }
-.detail header .long { padding: 0.02rem 0.45rem; border-radius: 0.3rem; background: var(--you-soft); font-size: var(--t-small); font-weight: 500; }
+.long { padding: 0.02rem 0.45rem; border-radius: 0.3rem; background: var(--you-soft); font-size: var(--t-small); font-weight: 500; }
 .detail header .of { color: var(--muted); font-size: var(--t-small); }
+.placing .panel > .detail { overflow: auto; scrollbar-width: thin; }
 .detail .text { text-wrap: pretty; }
 .detail > .told:last-child { grid-column: 1 / -1; max-width: 44rem; }
 .told { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.5rem; align-content: start; }
@@ -116,7 +126,8 @@ main.timeline { position: relative; display: grid; grid-template-rows: minmax(0,
 .timeline .to:hover { text-decoration-color: var(--ink); }
 .ways .how { margin-left: 0.5rem; color: var(--muted); }
 .point { max-width: 38rem; font: 600 1.35rem/1.32 var(--font-heading); text-wrap: balance; }
-.whole { margin-top: 0.3rem; color: var(--muted); }
+.whole { display: flex; flex-wrap: wrap; align-items: center; gap: 0.2rem 0.75rem; margin-top: 0.5rem; }
+.whole .date { color: var(--answer-ink); font-weight: 500; }
 .panel > .intro { padding-right: 14rem; }
 
 nav { position: absolute; top: 0.7rem; right: 1.1rem; z-index: 2; display: flex; gap: 0.5rem; }
@@ -167,16 +178,22 @@ nav { position: absolute; top: 0.7rem; right: 1.1rem; z-index: 2; display: flex;
 @keyframes no { 30% { transform: translateX(-0.35rem); } 65% { transform: translateX(0.25rem); } }
 .chip { position: fixed; top: 0; left: 0; z-index: 5; visibility: hidden; max-width: 15rem; padding: 0.4rem 0.75rem; border: var(--edge); border-radius: 0.5rem; background: var(--you); box-shadow: 0 4px 0 var(--ink); font-weight: 600; line-height: 1.2; pointer-events: none; }
 .carrying .chip { visibility: visible; }
-.asked { display: grid; gap: 0.4rem; }
+.asked { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.4rem; }
 .ask { font: 600 var(--t-head)/1.25 var(--font-heading); }
 .answers > .how { color: var(--muted); }
 .answers > .said { align-self: start; font-size: 0.92rem; }
 .asked .top { display: flex; align-items: center; justify-content: space-between; gap: 0.9rem; min-height: 2rem; }
+.top .ask { flex: none; max-width: 100%; }
+.top .far { flex: 0 1 auto; min-width: 0; }
+.top .far.many { gap: 0.12rem; }
+.top .far.many > * { min-width: 0.1rem; }
+.top .far > * { flex: 0 1 1.5rem; min-width: 0.2rem; }
 [data-way="down"] .panel > .tray { grid-template-columns: minmax(0, 1fr); gap: 0.4rem; padding: 0.6rem 0.9rem 0.8rem; }
 [data-way="down"] .asked { order: -1; }
-[data-way="down"] .tray .text { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 4; }
+[data-way="down"] .tray .text { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
+[data-way="down"].unfolded .card .text { display: block; }
 [data-way="down"] .answers { display: none; }
-[data-way="down"] .panel .why { margin-top: 0.35rem; }
+[data-way="down"] .panel > .detail > * + * { margin-top: 0.4rem; }
 [data-way="down"] .strip > .said { font-size: 0.92rem; padding: 0.45rem 0.7rem; }
 [data-way="down"] .tray .ask { font-size: 1rem; }
 [data-way="down"] .asked .top { min-height: 0; }

@@ -7,18 +7,19 @@ import { describe, expect, it } from "vitest";
 import { checkWidget, offersOf } from "../../lib/widgets";
 import type { TimelineData, TimelineEvent } from "../../lib/widgets/kinds/timeline";
 
-type Piece = { t0: number; t1: number; x0: number; x1: number; torn: boolean };
+type Piece = { t0: number; t1: number; x0: number; x1: number; torn: boolean; from?: number; to?: number };
 type Step = { of: string; n: number; size: number };
 interface Pure {
-  makeScale(times: number[], covers: number[][], length: number, o?: { tear?: number; lead?: number; least?: number }): { k: number; pieces: Piece[]; at(t: number): number };
+  makeScale(times: number[], covers: number[][], length: number, o?: { tear?: number; lead?: number; least?: number }): { k: number; pieces: Piece[]; at(t: number): number; time(x: number): number };
+  goingOn(events: TimelineEvent[], at: (t: number) => number, u: number, near: number): TimelineEvent;
   calendarStep(k: number, room: number, exact: string | null): Step;
   calendarTicks(step: Step, t0: number, t1: number): { i: number; t: number; year?: number }[];
   flags(xs: number[], sizes: number[], length: number, o?: { gap?: number; least?: number; most?: number }): { p: number[]; tier: number[]; tiers: number; shift: number }[];
   rows(bars: { x0: number; x1: number; w: number }[], length: number, gap: number): { row: number; side: string; x: number }[];
   placeOf(line: TimelineEvent[], e: TimelineEvent): number;
   fits(line: TimelineEvent[], e: TimelineEvent, j: number): boolean;
-  verdict(line: TimelineEvent[], e: TimelineEvent, j: number): { way: string; other: TimelineEvent; link: string | null } | null;
-  timeWords(data: TimelineData): { when(e: TimelineEvent, brief?: boolean): string; length(a: number, b: number, x: string | null, y: string | null): string; lengthOf(e: TimelineEvent): string; whole(): string };
+  verdict(line: TimelineEvent[], e: TimelineEvent, j: number): { way: string; other: TimelineEvent; link: string | null; during: boolean } | null;
+  timeWords(data: TimelineData): { when(e: TimelineEvent, brief?: boolean): string; length(a: number, b: number, x: string | null, y: string | null): string; lengthOf(e: TimelineEvent): string; whole(): { date: string; long: string }; reached(a: number, b: number, x: string | null): string };
   utc(y: number, m?: number, d?: number): number;
 }
 // Run as the frame runs them: classic scripts, pure.js first.
@@ -68,6 +69,18 @@ describe("the data", () => {
     expect(back.events.map((e) => e.at)).toEqual([252, 201, 66]);
     const stages = dataOf({ events: [ev(undefined), ev(undefined), ev(undefined)] });
     expect(stages).toMatchObject({ scale: "stages", events: [{ t: 0 }, { t: 1 }, { t: 2 }] });
+  });
+
+  it("takes 0 and now as today where the numbers count back, and never mixes the two ways to count", () => {
+    const era = { unit: "million years", ago: "{n} million years ago" };
+    for (const to of [0, "0", "now"]) {
+      const d = dataOf({ ...era, events: [ev(252, { to: 66 }), ev(66), ev(66, { to })] });
+      expect(d.events[2]).toMatchObject({ to: "now", end: 0, ongoing: true });
+      expect(dataOf(d as unknown as Record<string, unknown>)).toEqual(d);
+    }
+    expect(issuesOf({ unit: "hours", events: [ev(1, { to: "now" }), ev(2), ev(3)] }).join(" ")).toContain('"now" is only for dates');
+    expect(issuesOf({ ...era, after: "after {n}", events: [ev(3), ev(2), ev(1)] }).join(" ")).toContain("not both");
+    expect(issuesOf({ after: "after {n} hours", events: [ev(3), ev(2), ev(1)] }).join(" ")).toContain('only with "unit"');
   });
 
   it("gives every event an id of its own, also when the name has no Latin letters", () => {
@@ -133,6 +146,12 @@ describe("the scale", () => {
     expect((s.at(100004) - s.at(100000)) / (s.at(100005) - s.at(100004))).toBeCloseTo(4, 6);
     for (let i = 1; i < ts.length; i++) expect(s.at(ts[i])).toBeGreaterThan(s.at(ts[i - 1]));
   });
+  it("knows the time under every point of it, also inside a tear, and between which events a tear lies", () => {
+    const s = T.makeScale([0, 100000, 100004, 100005, 100009, 200000], [], 700);
+    for (let x = -10; x <= 710; x += 7) expect(s.at(s.time(x))).toBeCloseTo(x, 6);
+    // The whole way from one event to the next is written in it, not only the part that was cut out.
+    expect(s.pieces.filter((p) => p.torn).map((p) => [p.from, p.to])).toEqual([[0, 100000], [100009, 200000]]);
+  });
   it("never tears a stretch a period fills: how long it lasted is the point", () => {
     const s = T.makeScale([0, 50, 10000, 10010, 10020, 10030], [[50, 10000]], 700);
     expect(s.pieces.some((p) => p.torn)).toBe(false);
@@ -150,6 +169,16 @@ describe("ticks", () => {
   it("are never finer than the dates", () => {
     expect(T.calendarStep(1000 / YEAR, 60, "year")).toMatchObject({ of: "year", n: 1 });
     expect(T.calendarStep(1000 / YEAR, 60, "day")).toMatchObject({ of: "month", n: 1 });
+  });
+});
+
+describe("the marker in a hand", () => {
+  const { events } = dataOf({ unit: "hours", events: [
+    ev(0, { id: "g1", to: 11 }), ev(11, { id: "check" }), ev(11, { id: "s", to: 19 }), ev(12, { id: "repair", to: 14 }), ev(23, { id: "last" }),
+  ] });
+  const at = (u: number) => T.goingOn(events, (t) => t * 30, u, 12).id;
+  it("opens what is going on there: a moment close by, the period that began last, else the nearest", () => {
+    expect([40, 325, 335, 400, 500, 560, 600, 688].map(at)).toEqual(["g1", "check", "check", "repair", "s", "s", "s", "last"]);
   });
 });
 
@@ -202,6 +231,15 @@ describe("judging", () => {
     expect(T.verdict([a, b, d], c, 3)).toMatchObject({ way: "before", other: { id: "d" }, link: "effect" });
     expect(T.verdict([a, b, d], f, 2)).toMatchObject({ way: "after", other: { id: "d" }, link: null });
   });
+  it("never says after something that was still going on", () => {
+    const war = dataOf({ events: [ev("1882", { id: "pact" }), ev("1914-07-28", { id: "war", to: "1918-11-11" }), ev("1916-07", { id: "somme" }), ev("1919", { id: "peace" })] }).events;
+    const [pact, ww1, somme, peace] = war;
+    expect(T.verdict([pact, ww1, peace], somme, 1)).toMatchObject({ way: "after", other: { id: "war" }, during: true });
+    expect(T.verdict([pact, ww1, somme], peace, 1)).toMatchObject({ way: "after", other: { id: "war" }, during: false });
+    expect(T.verdict([pact, somme, peace], ww1, 2)).toMatchObject({ way: "before", other: { id: "somme" }, during: true });
+    expect(T.verdict([pact, somme, peace], ww1, 3)).toMatchObject({ way: "before", other: { id: "peace" }, during: false });
+    expect(T.verdict([ww1, somme, peace], pact, 1)).toMatchObject({ way: "before", other: { id: "war" }, during: false });
+  });
   it("takes either side when the dates could be the same: 1885 and June 1885", () => {
     expect(T.fits([a, b, d, f], e, 2)).toBe(true);
     expect(T.fits([a, b, d, f], e, 3)).toBe(true);
@@ -235,9 +273,32 @@ describe("dates and lengths in words", () => {
   });
   it("counts in the unit, back from now too", () => {
     const h = say({ unit: "hours", events: [ev(0, { to: 11 }), ev(23, { to: 24 }), ev(11)] });
-    expect(h.d.events.map((e) => [h.w.when(e), h.w.lengthOf(e)])).toEqual([["0–11 hours", "11 hours"], ["11 hours", ""], ["23–24 hours", "1 hour"]]);
+    expect(h.d.events.map((e) => [h.w.when(e), h.w.lengthOf(e)])).toEqual([["0–11 hours", "11 hours"], ["after 11 hours", ""], ["23–24 hours", "1 hour"]]);
     const back = say({ unit: "million years", ago: "{n} million years ago", events: [ev(252), ev(201, { to: 145 }), ev(66)] });
     expect(back.d.events.map((e) => back.w.when(e))).toEqual(["252 million years ago", "201–145 million years ago", "66 million years ago"]);
-    expect(back.w.whole()).toBe("186 million years");
+    const vor = say({ lang: "de", unit: "Millionen Jahre", ago: "vor {n} Millionen Jahren", events: [ev(252, { to: 201 }), ev(66, { to: 0 }), ev(0.3)] });
+    expect(vor.d.events.map((e) => vor.w.when(e))).toEqual(["vor 252–201 Millionen Jahren", "vor 66 Millionen Jahren –", "vor 0,3 Millionen Jahren"]);
+    expect(back.w.whole()).toEqual({ date: "252–66 million years ago", long: "186 million years" });
+  });
+  it("never lets a moment read as a length: in his words, in English by itself, else the plain number", () => {
+    const at11 = (more: Record<string, unknown>) => { const { d, w } = say({ events: [ev(0), ev(11), ev(23)], ...more }); return w.when(d.events[1]); };
+    expect(at11({ unit: "hours" })).toBe("after 11 hours");
+    expect(at11({ unit: "Stunden", lang: "de", after: "nach {n} Stunden" })).toBe("nach 11 Stunden");
+    expect(at11({ unit: "Stunden", lang: "de" })).toBe("11 Stunden");
+    expect(at11({ unit: "Stunden" })).toBe("11 Stunden");
+    expect(at11({ unit: "billion years" })).toBe("after 11 billion years");
+  });
+  it("gives the whole line its dates, with the year the names leave out", () => {
+    const whole = (events: unknown[]) => say({ events }).w.whole();
+    expect(whole([ev("1969-07-16"), ev("1969-07-20"), ev("1969-07-24")])).toEqual({ date: "16–24 Jul 1969", long: "8 days" });
+    expect(whole([ev("1817"), ev("1863"), ev("1890", { to: "1900" })])).toEqual({ date: "1817–1900", long: "83 years" });
+    expect(whole([ev("1961-05-25"), ev("1968"), ev("1969-07-24 16:50")])).toMatchObject({ long: "8 years" });
+    expect(whole([ev("1900"), ev("1900"), ev("1900")])).toEqual({ date: "1900", long: "" });
+    expect(whole([ev(undefined), ev(undefined), ev(undefined)])).toEqual({ date: "", long: "" });
+  });
+  it("measures up to a hand no finer than it can be told apart", () => {
+    const { w } = say({ unit: "hours", events: [ev(0), ev(11), ev(24)] });
+    expect(w.reached(0, 14.6372, null)).toBe("14.6 hours");
+    expect(w.reached(0, 0.01, null)).toBe("");
   });
 });

@@ -91,6 +91,8 @@ const input = z.object({
   unit: maybe(24),
   /** Its numbers count back from now, and these are the words for one: "{n} million years ago". */
   ago: maybe(40),
+  /** Its numbers count from a start, and these are the words for one moment: "after {n} hours". Left out in English. */
+  after: maybe(40),
   lang: z.string().trim().max(20).nullish(),
 });
 
@@ -105,7 +107,7 @@ export interface TimelineEvent {
   from: { id: string; how: string | null }[];
 }
 export interface TimelineData {
-  point: string; events: TimelineEvent[]; scale: "dates" | "clock" | "unit" | "stages"; unit: string | null; ago: string | null; lang: string;
+  point: string; events: TimelineEvent[]; scale: "dates" | "clock" | "unit" | "stages"; unit: string | null; ago: string | null; after: string | null; lang: string;
 }
 
 /** The language of its dates when he doesn't say: from the letters, else English. */
@@ -134,7 +136,9 @@ const schema = input.transform((data, ctx): TimelineData => {
     return z.NEVER;
   }
   if (data.ago && !data.ago.includes("{n}")) issue(["ago"], 'the words for a time ago with {n} where the number goes: "{n} million years ago"');
-  if (data.ago && scale !== "unit") issue(["ago"], 'only with "unit" and numbers');
+  if (data.after && !data.after.includes("{n}")) issue(["after"], 'the words for one moment with {n} where the number goes: "after {n} hours"');
+  if (data.ago && data.after) issue(["after"], 'the numbers count back from now ("ago") or on from a start ("after"), not both');
+  for (const key of ["ago", "after"] as const) if (data[key] && scale !== "unit") issue([key], 'only with "unit" and numbers');
 
   /* Ids: his, or made from the name, so he can always point at an event. */
   const ids = new Set<string>();
@@ -190,8 +194,11 @@ const schema = input.transform((data, ctx): TimelineData => {
     const moment: TimelineEvent = { ...none, at, t: a.t, upto: a.upto, exact: a.exact };
     if (!has(e.to)) return moment;
     if (e.lane) lanes.add(e.lane);
-    if (typeof e.to === "string" && /^now$/i.test(e.to)) {
-      if (scale !== "dates" || a.clock) issue(["events", i, "to"], '"now" is only for dates');
+    // Until now: "now", and 0 where the numbers count back from it.
+    const now = typeof e.to === "string" && /^now$/i.test(e.to);
+    if (data.ago && a.t < 0 && (now || Number(e.to) === 0)) return { ...moment, to: "now", end: 0, ongoing: true };
+    if (now) {
+      if (scale !== "dates" || a.clock) issue(["events", i, "to"], '"now" is only for dates, and for numbers with "ago"');
       return { ...moment, to: "now", end: Math.max(Date.now(), a.upto), endExact: "year", ongoing: true };
     }
     const b = read(e.to!, ["events", i, "to"]);
@@ -237,6 +244,7 @@ const schema = input.transform((data, ctx): TimelineData => {
     scale: scale === "dates" && clocks.has(true) ? "clock" : scale,
     unit: scale === "unit" ? data.unit : null,
     ago: scale === "unit" ? data.ago : null,
+    after: scale === "unit" ? data.after : null,
     lang: langCode(data.lang, `${data.point} ${events.map((e) => `${e.name} ${e.text}`).join(" ")}`),
   };
 });
@@ -248,13 +256,13 @@ What happened when: 3 to 16 events on a line true to scale. They walk along it, 
 
 - \`point\`: one sentence on what to notice about the whole line.
 - \`events\`, each with an \`id\` (a short name), a \`name\` of a few words and \`text\`, one or two sentences on what happened. \`why\` adds why it mattered.
-- \`at\`: when. A date as exact as you know it: \`"1817"\`, \`"1969-07"\`, \`"1969-07-20 20:17"\`, \`"-44-03-15"\` (44 BC), \`"14:05"\` (these may run past midnight). Or numbers in a \`"unit"\` for the whole timeline: \`"unit": "hours"\` and \`"at": 11\`; with \`"ago": "{n} million years ago"\` the numbers count back from now. Leave \`at\` out everywhere for plain stages. \`when\` replaces our words for a date: \`"around 3200 BC"\`.
-- \`to\` makes it a period, drawn as a bar as long as it lasted (\`"to": "now"\` if it still goes on). \`lane\` groups periods under a name, up to 4 lanes.
+- \`at\`: when. A date as exact as you know it: \`"1817"\`, \`"1969-07"\`, \`"1969-07-20 20:17"\`, \`"-44-03-15"\` (44 BC), \`"14:05"\` (these may run past midnight). Or numbers of a \`"unit"\` for the whole timeline: \`"unit": "hours", "after": "after {n} hours"\` and \`"at": 11\`; with \`"ago": "{n} million years ago"\` instead of \`after\` they count back from now. Leave \`at\` out everywhere for plain stages. \`when\` replaces our words for a date: \`"around 3200 BC"\`.
+- \`to\` makes it a period, drawn as a bar as long as it lasted (\`"to": "now"\` if it still goes on, also with \`ago\`). \`lane\` groups periods under a name, up to 4 lanes.
 - \`from\`: the ids of what led to it, up to 3, or \`{"id", "how"}\` with \`how\` in a few words.
-- \`"place": true\`: it starts off the line and they place it among the others; we judge, and show its date after. For practice, on 2 to 5 events, with a \`clue\`: the reason it belongs where it does, shown when they get it wrong.
+- \`"place": true\`: it starts off the line and they place it among the others; we judge, and show its date after. For practice, on 2 to 5 events, with a \`clue\`: the reason it belongs where it does, shown when they get it wrong. The cards come in mixed order, so a \`clue\` may lean only on what its own card and the line say. A period is placed by when it begins.
 - \`lang\`: the language of the dates, such as \`"de"\`; left out, English.
 
-Its states: \`at\` (the event that's open, counted from 1 in time; 0 is the whole line; you can \`set\` it), \`event\` (its id), \`events\`, \`seen\`, and with practice \`placing\`, \`to_place\`, \`placed\`, \`first_try\`, \`mistakes\`; \`done\`. Actions: every event's id opens it, \`next\`, \`back\`, \`place\` (shows where the card goes), \`again\`. Its marks \`done\` and \`stuck\` (the same event wrong twice) come by themselves. Point at an event with \`"at": "w3.pedals"\`.
+Its states: \`at\` (the event that's open, counted from 1 in time; 0 is the whole line; you can \`set\` it), \`event\` (its id), \`events\`, \`seen\`, and with practice \`placing\`, \`to_place\`, \`placed\`, \`first_try\`, \`shown\` (placed for them), \`mistakes\`; \`done\`. Actions: every event's id opens it, \`next\`, \`back\`, \`place\` (shows where the card goes), \`again\`. Its marks \`done\` and \`stuck\` (the same event wrong twice) come by themselves. Point at an event with \`"at": "w3.pedals"\`.
 
 \`\`\`json
 {"kind": "timeline", "title": "How the bicycle came about", "data": {
@@ -269,7 +277,7 @@ Its states: \`at\` (the event that's open, counted from 1 in time; 0 is the whol
 export const timeline: Kind = {
   schema,
   guide,
-  state: ["at", "event", "events", "seen", "placing", "to_place", "placed", "first_try", "mistakes", "done"],
+  state: ["at", "event", "events", "seen", "placing", "to_place", "placed", "first_try", "shown", "mistakes", "done"],
   marks: ["done", "stuck"],
   offers: (spec) => {
     const events = Array.isArray(spec.data.events) ? (spec.data.events as Partial<TimelineEvent>[]) : [];

@@ -1,0 +1,76 @@
+{
+  "kind": "timeline",
+  "title": "Von den Dinosauriern zu uns",
+  "data": {
+    "lang": "de",
+    "unit": "Millionen Jahre",
+    "ago": "vor {n} Millionen Jahren",
+    "point": "Die Dinosaurier gab es mehr als fünfhundertmal so lange wie uns.",
+    "events": [
+      {
+        "id": "trias",
+        "at": 252,
+        "to": 201,
+        "name": "Trias",
+        "text": "Alles Land hängt noch zusammen. Die ersten Dinosaurier sind kaum größer als ein Hund."
+      },
+      {
+        "id": "jura",
+        "at": 201,
+        "to": 145,
+        "name": "Jura",
+        "text": "Das Land bricht auseinander, und an den neuen Küsten regnet es. Es gibt mehr zu fressen, und die Pflanzenfresser werden riesig."
+      },
+      {
+        "id": "vogel",
+        "at": 150,
+        "name": "Der Urvogel",
+        "text": "Der Archaeopteryx hat Federn und Flügel, aber noch Zähne und einen langen Schwanz.",
+        "why": "An ihm sah man zuerst, dass die Vögel von Dinosauriern abstammen.",
+        "place": true,
+        "clue": "Er lebte neben den ganz großen Pflanzenfressern, kurz bevor ihre Zeit zu Ende ging."
+      },
+      {
+        "id": "kreide",
+        "at": 145,
+        "to": 66,
+        "name": "Kreidezeit",
+        "text": "Die ersten Blumen blühen, und Bienen leben von ihnen. Am Ende lebt der Tyrannosaurus.",
+        "place": true,
+        "clue": "Sie hört mit dem Einschlag auf, denn danach gibt es keine großen Dinosaurier mehr."
+      },
+      {
+        "id": "einschlag",
+        "at": 66,
+        "name": "Der Einschlag",
+        "text": "Ein Brocken von zehn Kilometern trifft Mexiko. Staub verdunkelt die Sonne, und die Pflanzen sterben.",
+        "why": "Drei von vier Arten sterben aus. Von den Dinosauriern bleiben nur die Vögel."
+      },
+      {
+        "id": "saeuger",
+        "at": 66,
+        "to": "now",
+        "name": "Erdneuzeit",
+        "text": "Die Säugetiere waren bis dahin klein und nachts unterwegs. Jetzt ist Platz für sie, auch für Wale und Pferde.",
+        "from": [
+          {
+            "id": "einschlag",
+            "how": "die großen Dinosaurier waren weg"
+          }
+        ]
+      },
+      {
+        "id": "mensch",
+        "at": 0.3,
+        "name": "Der moderne Mensch",
+        "text": "In Afrika leben die ersten Menschen, die aussehen wie wir.",
+        "from": [
+          "saeuger"
+        ],
+        "place": true,
+        "clue": "Menschen und große Dinosaurier sind einander nie begegnet. Dazwischen liegen 66 Millionen Jahre."
+      }
+    ]
+  },
+  "marks": []
+}
