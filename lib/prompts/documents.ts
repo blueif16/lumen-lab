@@ -7,7 +7,7 @@ import type { MapBrief } from "../roadmap/records";
 
 const KIND = { pdf: "a PDF", docx: "a Word document", web: "a web page", markdown: "a Markdown file", file: "a text file", text: "a text they pasted" } as const;
 /** What they brought, in the words of the prompts. Maps from before Dec 25 only say whether it was a PDF. */
-const brought = (d: DocumentInfo) => KIND[d.kind === "pdf" ? "pdf" : d.form && d.form !== "text" ? d.form : d.asFile ? "file" : "text"];
+export const brought = (d: DocumentInfo) => KIND[d.kind === "pdf" ? "pdf" : d.form && d.form !== "text" ? d.form : d.asFile ? "file" : "text"];
 
 /** The material as the prompts show it: its name, then its text, with its page and picture marks for a PDF. */
 export const docMaterial = (doc: DocumentArticle) => `## ${doc.title}\n\n${doc.text}`;

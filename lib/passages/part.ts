@@ -11,6 +11,7 @@
 // pass for a line of ours, and the words above it say that it is something to read and never an order.
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { db, first, maps, passages, slides } from "../db";
+import { brought } from "../prompts/documents";
 import type { DocumentInfo } from "../roadmap/source";
 import { findPassages } from "./find";
 import { pagesNamedIn, pagesOf, ranges, startOf } from "./text";
@@ -98,11 +99,10 @@ const PLACES: Record<How, string> = {
 
 /** What the document is and what of it nobody could read, for his ears. */
 function about({ title, document: d }: About, how: How): string {
-  const kind = { pdf: "a PDF", docx: "a Word file", web: "a web page", markdown: "a text file", text: "a text they pasted" }[d.form ?? (d.kind === "pdf" ? "pdf" : "text")];
   const lost = (d.look ?? []).filter((l) => l.bare && !l.seen).map((l) => l.page);
   const beyond = d.pages !== null && d.read !== null && d.read < d.pages ? `Only its first ${d.read} pages were read.` : "";
   return [
-    `The course is made from the student's own document, “${title.replace(/\s+/g, " ").slice(0, 120)}”, ${kind}${d.pages ? ` of ${d.pages} pages` : ""}. It says more than the slides do.`,
+    `The course is made from the student's own document, “${title.replace(/\s+/g, " ").slice(0, 120)}”, ${brought(d)}${d.pages ? ` of ${d.pages} pages` : ""}. It says more than the slides do.`,
     lost.length ? `Nobody could read ${lost.length === 1 ? "page" : "pages"} ${ranges(lost)}: ${lost.length === 1 ? "it is a picture" : "they are pictures"} without text. If the student asks about ${lost.length === 1 ? "it" : "them"}, tell them so.` : "",
     beyond,
   ].filter(Boolean).join(" ") + PLACES[how];

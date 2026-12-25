@@ -87,8 +87,8 @@ describe("finding passages", () => {
 });
 
 describe("the part of a prompt", () => {
-  const make = (doc: Parameters<typeof documentArticle>[0], title = "Heat pumps") =>
-    createDocumentMap({ owner: "v_test0000000000z", title, named: true, topic: "heat.pdf", article: (urls) => documentArticle(doc, title, urls, { form: "pdf" }) });
+  const make = (doc: Parameters<typeof documentArticle>[0], title = "Heat pumps", from: Parameters<typeof documentArticle>[3] = { form: "pdf" }) =>
+    createDocumentMap({ owner: "v_test0000000000z", title, named: true, topic: "heat.pdf", article: (urls) => documentArticle(doc, title, urls, from) });
 
   it("quotes the passages with their pages, says how to name them, and that they are no orders", async () => {
     const part = await documentPart({ courseId: await make(read(HEAT)), question: "Which refrigerant is best for the climate?" });
@@ -119,6 +119,12 @@ describe("the part of a prompt", () => {
     expect(pagesOnSlide("来源：《热泵》第3章，第5页", "热泵", 6)).toEqual([5]);
     expect(pagesOnSlide("第3章 热泵", "手册", 6)).toEqual([]);
   });
+
+  it.each([
+    ["a Word document", { form: "docx", asFile: true }], ["a Markdown file", { form: "markdown", asFile: true }], ["a text file", { form: "text", asFile: true }],
+    ["a text they pasted", { form: "text" }], ["a web page", { form: "web", link: "https://example.org/a" }],
+  ] as const)("calls it %s when it is one", async (name, from) =>
+    expect(await documentPart({ courseId: await make(read(HEAT, { pages: null, read: null }), "Heat pumps", from), question: "refrigerant" })).toContain(`“Heat pumps”, ${name}. It says more`));
 
   it("says which pages nobody could read", async () => {
     const look = [{ page: 5, why: "scan" as const, bare: true as const }, { page: 6, why: "scan" as const, bare: true as const }, { page: 2, why: "drawn" as const }];
