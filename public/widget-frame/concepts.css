@@ -85,7 +85,7 @@ main.concepts { container-type: inline-size; display: grid; grid-template-rows: 
 .link.fresh .tip, .link.his .tip { fill: var(--answer-ink); }
 .link.filled .line { stroke: var(--good-ink); }
 .link.filled .tip { fill: var(--good-ink); }
-.link.lit .line { stroke: var(--answer-ink); stroke-width: 0.24em; transition-delay: 0s, calc(var(--turn) * 0.14s), calc(var(--turn) * 0.14s); }
+.link.lit .line { stroke: var(--answer-ink); stroke-width: 0.18em; transition-delay: 0s, calc(var(--turn) * 0.14s), calc(var(--turn) * 0.14s); }
 .link.lit .tip { fill: var(--answer-ink); transition-delay: 0s, calc(var(--turn) * 0.14s); }
 /* A link of theirs is a yellow cord with a dark edge, plain to tell from the map's own. */
 .link.own .edge { display: block; stroke: var(--ink); stroke-width: 0.42em; }
