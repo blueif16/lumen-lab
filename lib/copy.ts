@@ -958,12 +958,14 @@ export const copy = {
         done: "If you'd rather go at your own pace, press the first button in the bar at the bottom. Then I wait for you after each step.",
       },
       ask: {
-        task: "Stop me whenever you like: press Ask, press Talk, or drag me onto the drawing with your finger.",
+        task: "Stop me whenever you like. Press Ask to type or talk, or drag me onto the drawing.",
         drop: "Drop me there",
         hint: "The quickest way: press Ask, type your question and send it.",
+        done: "I answer you right here, and then I go back to where I was by myself.",
+        doneStep: "When you've read my answer, press Resume next to me and I'll go back to where I was.",
       },
       board: {
-        task: "This slide has a board, where I can put things for you. Open it, or press Talk and say \"open my board\".",
+        task: "This slide has a board, where I can put things for you. Open it, or press Ask and say \"open my board\".",
         hint: "Press Open my board below and I'll take it as if you'd asked me.",
       },
       make: {
@@ -976,7 +978,7 @@ export const copy = {
         hint: "Press the button with the ring at the top right.",
       },
       game: {
-        task: "I can turn any slide into a game. Press the button, or press Talk and say \"let me practise the order\".",
+        task: "I can turn any slide into a game. Press the button, or press Ask and say \"let me practise the order\".",
         hint: "Press Make me a game and I'll take it as if you'd asked me.",
       },
       map: {

@@ -22,6 +22,11 @@ describe("the tour's lines", () => {
     expect(lines(true).filter(([, line]) => /[{}]|\bkeys?\b|keyboard|mouse|click|\bhold\b/i.test(line))).toEqual([]);
   });
 
+  it("send a finger to Ask, which is always in the tools, and not to Talk, which a short phone has no room for beside the card", () => {
+    expect(lines(true).filter(([, line]) => /\bTalk\b/.test(line))).toEqual([]);
+    for (const step of ["ask", "board", "game"] as const) expect(tourWords(true)[step].task).toMatch(/[Pp]ress Ask\b/);
+  });
+
   it("name the keys for everybody else", () => {
     const { listen, ask } = tourWords(false);
     expect(listen.task).toContain("{Space}");
