@@ -544,7 +544,7 @@ export const copy = {
     openFailed: "The course didn't open. Try again.",
   },
   importer: {
-    heading: "Import slides",
+    heading: "Import slides or notes",
     choose: "Drop your files here, or click to choose them",
     hint: "PowerPoint (.pptx) and HTML slides stay as they are. From a PDF, a Word file (.docx), a text file or an article you saved, we write the slides for you.",
     dropNow: "Drop them to import",

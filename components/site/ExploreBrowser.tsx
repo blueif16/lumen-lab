@@ -26,7 +26,7 @@ export function ExploreBrowser({ added, start = null }: { added: Record<string, 
 
   return (
     <>
-      <div role="group" aria-label={copy.explore.all} className="-mx-5 mt-14 flex snap-x gap-4 overflow-x-auto px-5 pb-3 sm:mx-0 sm:grid sm:grid-cols-5 sm:overflow-visible sm:px-0">
+      <div role="group" aria-label={copy.explore.all} className="-mx-5 mt-14 flex snap-x gap-4 scroll-px-5 overflow-x-auto px-5 pb-3 sm:mx-0 sm:grid sm:grid-cols-5 sm:overflow-visible sm:px-0">
         {SUBJECTS.map((s, i) => {
           const on = subject === s;
           return (

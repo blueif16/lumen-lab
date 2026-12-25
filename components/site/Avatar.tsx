@@ -189,7 +189,7 @@ function Panel({ id, me, onChange, failed }: { id: string; me: Me; onChange: (me
           <button type="button" onClick={out} className="corner-link cursor-pointer text-[15px]">{words.signOut}</button>
         </div>
       )}
-      <p className="mt-4 flex flex-wrap justify-between gap-x-3 border-t border-navy/10 pt-3 text-[14px]">
+      <p className="mt-4 flex flex-wrap gap-x-5 border-t border-navy/10 pt-3 text-[14px]">
         {THEIRS.map(({ href, label }) => <Link key={href} href={href} className="corner-link">{label}</Link>)}
       </p>
     </div>
