@@ -255,6 +255,8 @@ try {
 
     // By keys alone: the arrows go from part to part, Enter chooses, and the next question can be answered at once.
     const keys = await open(context, "lantern-walk");
+    const makers = keys.page.locator('[data-fixture="lantern-walk"] [data-credits]');
+    check("under the lab stands who made its model, with its source and licence", await makers.isVisible() && (await makers.innerText()).includes("sbtron and Frank Galligan") && (await makers.locator("a").count()) === 2, await makers.innerText().catch(() => "no line"));
     await keys.frame.locator(".ways3d .btn").last().focus();
     await keys.page.keyboard.press("Enter");
     await keys.until((s) => s.asked === "Chain");
