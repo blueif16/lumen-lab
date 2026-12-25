@@ -34,12 +34,12 @@ interface YouProps {
 
 /** The student's side of the bubble: what it hears right now, or the question it's working on. Yellow, like everything that is theirs. */
 export function You({ talk, asked, isThinking, onClose, under }: YouProps) {
-  const [on, heard, over, late, problem] = [useTalk(talk, (s) => s.on), useTalk(talk, (s) => s.words), useTalk(talk, (s) => s.over), useTalk(talk, (s) => s.late), useTalk(talk, (s) => s.problem)];
+  const [on, heard, over, late, problem, usedUp] = [useTalk(talk, (s) => s.on), useTalk(talk, (s) => s.words), useTalk(talk, (s) => s.over), useTalk(talk, (s) => s.late), useTalk(talk, (s) => s.problem), useTalk(talk, (s) => s.usedUp)];
   const line = cx("px-3.5 py-2", under && "border-t border-line");
   if (problem && !on) {
     return (
       <div role="alert" className={cx(line, "flex items-start gap-2 pr-1.5")}>
-        <p className="min-w-0 flex-1 py-1 leading-snug text-failed-ink">{words.problem[problem]}</p>
+        <p className="min-w-0 flex-1 py-1 leading-snug text-failed-ink">{usedUp ?? words.problem[problem]}</p>
         <IconButton icon="close" label={copy.answer.dismiss} onClick={onClose} />
       </div>
     );

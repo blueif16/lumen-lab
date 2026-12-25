@@ -120,7 +120,7 @@ interface PostOptions {
   silenceMs?: number;
 }
 /** What the server says to the student when they've used up what they may ask for now (NotToday, lib/budget.ts). */
-async function notNowWords(res: Response): Promise<string | undefined> {
+export async function notNowWords(res: Response): Promise<string | undefined> {
   if (res.status !== 429) return undefined;
   const body = (await res.json().catch(() => null)) as { error?: unknown; opensAt?: unknown } | null;
   return typeof body?.error === "string" && typeof body.opensAt === "number" ? body.error : undefined;

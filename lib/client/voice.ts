@@ -2,11 +2,15 @@
 // second at a time, with a pass from our server for each connection (app/api/voice/token, lib/voice.ts). A piece waits
 // here until there is a connection, so what's said before it's there, or while a broken one is made again, isn't lost.
 import type { VoiceEvent, VoicePass } from "@/lib/types";
+import { notNowWords } from "./ask-stream";
 
 const RATE = 16_000;
 const PIECE = RATE / 10;
-/** After this, and between two sentences, it connects again. */
-const LONGEST_MS = 10 * 60_000;
+/**
+ * After this, and between two sentences, it connects again. It has to be less than what our server gives a connection
+ * (`listening.longestMs` in lib/voice.ts): when the server ends one, what is said until the next one is there is lost.
+ */
+export const LONGEST_MS = 4 * 60_000;
 /** A connection that breaks is made again. After this long without one, it gives up and says so. */
 const PATIENCE_MS = 10_000;
 /** Sound has waited this long for a connection, so nobody hears it yet. Longer than making a connection again takes. */
@@ -30,8 +34,8 @@ export interface VoiceOptions {
   onLevel: (level: number) => void;
   /** The sound isn't getting to Deepgram right now. It's kept, and heard once it does. */
   onLate?: (late: boolean) => void;
-  /** Once, however it ended. */
-  onEnd: (why: "stopped" | "quiet" | "noMicrophone" | "failed") => void;
+  /** Once, however it ended. usedUp: no more may be spent on them for now, and `words` say so and until when. */
+  onEnd: (why: "stopped" | "quiet" | "noMicrophone" | "failed" | "usedUp", words?: string) => void;
 }
 export interface Voice {
   /** The last words still come after this. */
@@ -92,9 +96,11 @@ async function openMicrophone(onPiece: (sound: ArrayBuffer) => void, onGone: () 
 
 const loudness = (samples: Int16Array) => Math.min(1, Math.sqrt(samples.reduce((sum, x) => sum + x * x, 0) / samples.length) / 4000);
 
-/** A pass from our server, or null when there's none to be had right now. */
-async function passFor(courseId: string | null, signal: AbortSignal): Promise<VoicePass | null> {
+/** A pass from our server, or null when there's none to be had right now. `usedUp`: none until later, and why (lib/budget.ts). */
+async function passFor(courseId: string | null, signal: AbortSignal): Promise<VoicePass | { usedUp: string } | null> {
   const res = await fetch("/api/voice/token", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ courseId }), signal }).catch(() => null);
+  const usedUp = res && await notNowWords(res);
+  if (usedUp) return { usedUp };
   return res?.ok ? res.json().catch(() => null) : null;
 }
 
@@ -121,14 +127,14 @@ export function startVoice({ courseId, onWords, onLevel, onLate, onEnd }: VoiceO
     sentence = "";
     if (text) onWords({ type: "words", text, stage: "done" });
   }
-  function end(why: Parameters<VoiceOptions["onEnd"]>[0]) {
+  function end(...why: Parameters<VoiceOptions["onEnd"]>) {
     if (ended) return;
     ended = true;
     clearInterval(watch);
     closeMic();
     leave();
     finishSentence();
-    onEnd(why);
+    onEnd(...why);
   }
   /** Sound is waiting for a connection, or the connection is slow to send it on. */
   const behind = () => waiting.length > 0 || (line?.socket.bufferedAmount ?? 0) > BACKLOG;
@@ -161,6 +167,7 @@ export function startVoice({ courseId, onWords, onLevel, onLate, onEnd }: VoiceO
     };
     const ticket = await passFor(courseId, quit.signal);
     if (!ticket || ended) return;
+    if ("usedUp" in ticket) return end("usedUp", ticket.usedUp);
     await new Promise<void>((closed) => {
       try {
         // A browser can't send headers here, so the pass goes as the protocol, as Deepgram asks.

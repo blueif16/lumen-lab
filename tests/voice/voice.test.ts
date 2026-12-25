@@ -1,7 +1,8 @@
 // The way from the microphone to Deepgram, and what comes back, also when something on it breaks. The microphone, our server
 // that hands out passes, and Deepgram are pretend ones.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { startVoice, wordsIn, type Ear, type Voice } from "../../lib/client/voice";
+import { LONGEST_MS, startVoice, wordsIn, type Ear, type Voice } from "../../lib/client/voice";
+import { listening } from "../../lib/voice";
 
 /** A pretend Deepgram connection. It opens at once, and closes when it's asked for the last words, as the real one does. */
 class Deepgram {
@@ -40,13 +41,14 @@ let up: boolean;
 let passes: { courseId: string | null }[];
 let hears: string[];
 let end: string | null;
+let why: string | undefined;
 let late: boolean[];
 let mic: { piece: (n: number) => void; gone: () => void; open: boolean };
 let voice: Voice;
 
 beforeEach(() => {
   vi.useFakeTimers();
-  [lines, up, passes, hears, end, late] = [[], true, [], [], null, []];
+  [lines, up, passes, hears, end, late, why] = [[], true, [], [], null, [], undefined];
   vi.stubGlobal("WebSocket", Deepgram);
   vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
     if (!up) throw new TypeError("refused");
@@ -63,7 +65,7 @@ afterEach(() => {
 const ms = (n: number) => vi.advanceTimersByTimeAsync(n);
 async function start(microphone?: () => Promise<() => void>) {
   voice = startVoice({
-    courseId: "c1", onLevel: () => {}, onLate: (is) => late.push(is), onEnd: (why) => { end = why; },
+    courseId: "c1", onLevel: () => {}, onLate: (is) => late.push(is), onEnd: (how, words) => { [end, why] = [how, words]; },
     onWords: ({ text, stage }) => hears.push(`${text} (${stage})`),
   }, microphone ?? (async (onPiece, onGone) => {
     mic = { piece: (n) => { if (mic.open) onPiece(new Int16Array([n]).buffer); }, gone: onGone, open: true };
@@ -140,19 +142,18 @@ describe("the sound", () => {
     expect(late).toEqual([]); // making it again is too quick to mention
   });
 
-  it("connects again after ten minutes, but only between two sentences", async () => {
+  it("connects again before our server ends the connection, but only between two sentences", async () => {
+    expect(LONGEST_MS).toBeLessThan(listening.longestMs - 10_000); // the two clocks don't start at the same moment
     await start();
-    await talk(2900);
+    await talk(2300);
     lines[0].says("EndOfTurn", "One.");
-    await talk(2900);
-    lines[0].says("EndOfTurn", "Two.");
     lines[0].says("StartOfTurn", "And");
-    await talk(400); // past ten minutes, in the middle of a sentence
+    await talk(200); // past four minutes, in the middle of a sentence
     expect([lines[0].asked, lines.length]).toEqual([[], 1]);
     lines[0].says("EndOfTurn", "And why?");
     await talk(20);
     expect([lines[0].asked, lines.length, end]).toEqual([["ForceEndTurn", "CloseStream"], 2, null]);
-    expect(got()).toEqual(upTo(1, 6220));
+    expect(got()).toEqual(upTo(1, 2520));
   });
 
   it("says so when the connection doesn't come back, or never came", async () => {
@@ -174,6 +175,35 @@ describe("the sound", () => {
     vi.stubGlobal("fetch", async () => Response.json({ error: "Listening isn't available right now." }, { status: 503 }));
     await start();
     expect([end, mic.open, lines.length]).toEqual(["failed", false, 0]);
+  });
+
+  it("stops at once when they've used up what there is for them, and passes on why, also in the middle of talking", async () => {
+    const words = "You've asked as much today as one person can. The lesson still goes on, and you can ask again in 5 hours.";
+    const usedUp = async () => Response.json({ error: words, opensAt: Date.now() + 5 * 3600_000 }, { status: 429 });
+    await start();
+    await talk(3);
+    lines[0].says("StartOfTurn", "What is");
+    vi.stubGlobal("fetch", usedUp);
+    lines[0].close(); // our server ends it when the minutes are used up
+    await talk(12);
+    expect([hears.at(-1), end, why, mic.open]).toEqual(["What is (done)", "usedUp", words, false]);
+
+    [end, why] = [null, undefined];
+    await start();
+    expect([end, why, mic.open, lines.length]).toEqual(["usedUp", words, false, 1]);
+  });
+
+  it("goes on trying when it only connected too often in a minute", async () => {
+    await start();
+    await talk(3);
+    const passes = globalThis.fetch;
+    vi.stubGlobal("fetch", async () => Response.json({ error: "Too many connections for listening in one minute." }, { status: 429 }));
+    lines[0].close();
+    await talk(30);
+    expect(end).toBe(null);
+    vi.stubGlobal("fetch", passes);
+    await talk(20);
+    expect([end, got()]).toEqual([null, upTo(1, 53)]);
   });
 });
 

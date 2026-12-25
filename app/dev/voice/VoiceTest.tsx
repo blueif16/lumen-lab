@@ -36,7 +36,7 @@ function listOnly(courseId: string | null, changed: (change: (all: Asked[]) => A
 export function VoiceTest({ course }: { course: { id: string; title: string } | null }) {
   const [asked, setAsked] = useState<Asked[]>([]);
   const [talk] = useState(() => createTalk(listOnly(course?.id ?? null, setAsked)));
-  const { on, starting, level, words, over, late, problem } = useSyncExternalStore(talk.subscribe, talk.getState, () => SILENT);
+  const { on, starting, level, words, over, late, problem, usedUp } = useSyncExternalStore(talk.subscribe, talk.getState, () => SILENT);
 
   const onKey = useEffectEvent((e: KeyboardEvent) => {
     if (e.key.toLowerCase() !== "v" || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return;
@@ -68,7 +68,7 @@ export function VoiceTest({ course }: { course: { id: string; title: string } | 
           <span className="relative"><Mascot face={over ? "thinking" : on ? "curious" : "attentive"} size={64} /></span>
         </button>
         <p role="status" className="min-h-28 flex-1 self-center pt-7 text-2xl leading-snug">
-          {problem ? <span className="text-failed-ink">{PROBLEM[problem]}</span>
+          {problem ? <span className="text-failed-ink">{problem === "usedUp" ? usedUp : PROBLEM[problem]}</span>
             : late ? <span className="text-ink-dim">The connection is slow, so I can&apos;t hear you yet.</span>
             : words || <span className="text-ink-dim">{on ? "I'm listening." : starting || asked.length ? "" : "Press V and say something."}</span>}
         </p>

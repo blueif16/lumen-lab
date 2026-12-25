@@ -23,12 +23,14 @@ export interface TalkState {
   /** The microphone is open, but what they say doesn't get to the server right now. It's kept for when it does. */
   late: boolean;
   /** Why it stopped listening by itself. Gone with the next press. PROBLEM has the words for it. */
-  problem: "noMicrophone" | "failed" | "quiet" | null;
+  problem: "noMicrophone" | "failed" | "quiet" | "usedUp" | null;
+  /** usedUp: why nothing more is listened to for now, and until when, as our server says it. */
+  usedUp: string | null;
 }
-export const SILENT: TalkState = { on: false, starting: false, level: 0, words: "", over: false, late: false, problem: null };
+export const SILENT: TalkState = { on: false, starting: false, level: 0, words: "", over: false, late: false, problem: null, usedUp: null };
 
 // COPY:
-export const PROBLEM: Record<NonNullable<TalkState["problem"]>, string> = {
+export const PROBLEM: Record<Exclude<NonNullable<TalkState["problem"]>, "usedUp">, string> = {
   noMicrophone: "I can't get any sound from your microphone. Check that it's connected and that the browser may use it here, then press V again.",
   failed: "I lost the connection, so I can't hear you right now. Press V to try again.",
   quiet: "I haven't heard anything for five minutes, so I stopped listening. Press V when you want to talk.",
@@ -215,10 +217,10 @@ export function createTalk(store: TalkStore, listen: (options: VoiceOptions) => 
         sentence = hear(sentence, words);
         if (isShown()) set({ words: sentence ? `${sentence.before} ${words.text}`.trim() : "", over: words.stage === "maybe" });
       },
-      onEnd: (why) => {
+      onEnd: (why, usedUp = null) => {
         if (!isShown()) return;
         if (voice) letGo();
-        set({ ...SILENT, problem: why === "stopped" ? null : why });
+        set({ ...SILENT, problem: why === "stopped" ? null : why, usedUp });
       },
     });
     voice = mine;

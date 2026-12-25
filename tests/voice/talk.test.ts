@@ -304,6 +304,10 @@ describe("the key", () => {
     expect(voices).toHaveLength(2);
     voices[0].onEnd("stopped"); // the old one has nothing to say any more
     expect(talk.getState().starting).toBe(true);
+    voices[1].onEnd("usedUp", "You can ask again in 5 hours.");
+    expect(talk.getState()).toMatchObject({ on: false, problem: "usedUp", usedUp: "You can ask again in 5 hours." });
+    talk.down();
+    expect(talk.getState()).toMatchObject({ problem: null, usedUp: null });
   });
 });
 
