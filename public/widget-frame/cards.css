@@ -66,7 +66,7 @@ main.cards {
 .words { max-width: 100%; font-weight: 500; line-height: 1.28; text-wrap: balance; }
 .words.huge { font-size: calc(min(3.8rem, 9cqi) * var(--z)); line-height: 1.15; letter-spacing: -0.01em; }
 .words.big { font-size: calc(min(2.7rem, 6.8cqi) * var(--z)); line-height: 1.2; }
-.words.middle { font-size: calc(min(2.1rem, 5.2cqi) * var(--z)); }
+.words.middle { font-size: calc(min(1.95rem, 4.9cqi) * var(--z)); }
 .words.small { max-width: min(100%, 40em / var(--z)); font-size: calc(1.2rem * max(var(--z), 0.6)); font-weight: 400; line-height: 1.45; text-wrap: pretty; }
 .picture { max-width: 100%; height: calc(min(9rem, 26cqi) * var(--z)); object-fit: contain; }
 /* The question again, over its answer: two lines of it are enough. */
@@ -171,6 +171,8 @@ main.cards {
 .end li > .plain { grid-column: 2 / -1; justify-self: start; font-size: var(--t-small); }
 .end ul:focus { outline: none; }
 .end .q { font-weight: 600; }
+.pictured { display: flex; align-items: baseline; gap: 0.7rem; }
+.pictured .picture { flex: none; align-self: flex-start; width: 3.6rem; height: 2.6rem; }
 .end .whole { grid-column: 2 / -1; font-size: 1rem; font-weight: 400; }
 .end .blank { display: inline-block; width: 3.5em; margin: 0 0.15em; border-bottom: 1.5px solid var(--ink); }
 .end .whole .filled { background: var(--answer-soft); font-weight: 600; }
@@ -179,7 +181,7 @@ main.cards {
 .end footer { justify-content: flex-start; flex-wrap: wrap; gap: 0.6rem; padding-bottom: 3px; }
 @container (max-width: 34rem) {
   .end li { grid-template-columns: 4.7rem minmax(0, 1fr); gap: 0.05rem 0.7rem; }
-  .end .a { grid-column: 2; }
+  .end li > .a { grid-column: 2; }
   .end .btn { padding: 0 0.65rem; font-size: 0.92rem; }
   .end footer { gap: 0.45rem; }
 }

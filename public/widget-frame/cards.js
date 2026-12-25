@@ -36,7 +36,7 @@
     unsure: "Does it mean the same as the card?",
     different: "The card says something else.",
     // After a first miss, while the card still asks.
-    other: (front) => `That's the answer to “${front}”.`,
+    other: (front) => (front ? `That's the answer to “${front}”.` : "That's the answer to another card."),
     starts: (start) => `Not that one. It starts with “${start}”.`,
     more: "It's more than that.",
     less: "It's less than that.",
@@ -654,6 +654,9 @@
       return [...t].length > max ? `${[...t].slice(0, max - 1).join("").trimEnd()}…` : t;
     };
 
+    /** The question of the card they gave the answer to. Nothing when it's asked in the same words, as under two pictures. */
+    const otherName = (n) => (nameOf(cards[n]) === nameOf(up.card) ? "" : nameOf(cards[n]));
+
     /* ---------- one card's two sides ---------- */
 
     const picture = (c) => {
@@ -720,7 +723,7 @@
         for (const l of verdict.letters) chip.append(l.off ? make("mark", l.at === null ? "missing" : null, l.at === null ? "" : chars[l.at]) : chars[l.at] ?? "");
       } else chip.append(text.trim());
       const good = verdict?.verdict === "right";
-      const line = good ? (verdict.accents ? WORDS.accents : WORDS.right) : verdict?.verdict === "other" ? WORDS.other(nameOf(cards[verdict.other])) : LINE_OF[verdict?.verdict];
+      const line = good ? (verdict.accents ? WORDS.accents : WORDS.right) : verdict?.verdict === "other" ? WORDS.other(otherName(verdict.other)) : LINE_OF[verdict?.verdict];
       const says = make("span", `line${good ? " good" : ""}`);
       tex(says, line);
       wrote.replaceChildren(make("span", "who", WORDS.wrote), chip, says);
@@ -922,8 +925,8 @@
           if (!missedOnce) {
             missedOnce = true;
             const k = judged.clue;
-            const named = (x) => (/^\p{L}{2,}$/u.test(x.replace(/ /g, "")) ? x : `$${x}$`);
-            const line = judged.verdict === "other" ? WORDS.other(nameOf(cards[judged.other]))
+            const named = (x) => (/^\p{L}{2,}$/u.test(x.replace(/ /g, "")) ? `**${x}**` : `$${x}$`);
+            const line = judged.verdict === "other" ? WORDS.other(otherName(judged.other))
               : !k ? WORDS.notThat : k.starts ? WORDS.starts(k.starts) : k.more !== undefined ? (k.more ? WORDS.more : WORDS.less)
                 : k.has ? WORDS.alsoHas(named(k.has)) : k.hasNo ? WORDS.hasNo(named(k.hasNo)) : WORDS.builtOther;
             tex(up.clue, line);
@@ -1056,7 +1059,7 @@
           const [q, a] = [make("span", "q"), make("span", "a")];
           tex(q, askOf(c));
           if (g !== "unseen") tex(a, answerOf(c));
-          el.append(q, a);
+          el.append(!way && c.picture ? make("span", "pictured", picture(c), q) : q, a); // two cards may ask the same of two pictures
         }
         if (misses.has(n)) el.append(make("span", "typed-then", `${WORDS.wrote} `, make("span", "chip", misses.get(n))));
         return el;
@@ -1093,14 +1096,14 @@
 
     /* ---------- what he knows and can point at ---------- */
 
-    /** Names the cards to see again and what they wrote instead, in at most 200 characters, whole names only. */
+    /** The cards to see again by number and name, and what they wrote instead, in at most 200 characters, whole names only. */
     function seeAgainText() {
       const list = toSeeAgain().filter((n) => first.has(n));
       let text = "";
       for (const [i, n] of list.entries()) {
         const g = GRADES[first.get(n) - 1];
         const wrote = misses.get(n);
-        const next = `${text && ", "}${g} "${nameOf(cards[n], 36)}"${wrote ? ` (wrote "${[...wrote].slice(0, 28).join("")}")` : ""}`;
+        const next = `${text && ", "}${g} card ${n + 1} "${nameOf(cards[n], 32)}"${wrote ? ` (wrote "${[...wrote].slice(0, 28).join("")}")` : ""}`;
         if (text.length + next.length > 180) return `${text} and ${list.length - i} more`;
         text += next;
       }
