@@ -7,14 +7,14 @@ import { eq } from "drizzle-orm";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AskEvent, AskStreamEvent, LessonStep } from "../../lib/types";
 import { biology } from "../orchestrator/courses";
-import { fake, liveJson, say, tick } from "../orchestrator/fake-model";
+import { fake, handoff, liveJson, making, say, slideHtml, tick } from "../orchestrator/fake-model";
 
 process.env.LEARNEASE_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "learnease-answers-"));
 vi.mock("../../lib/fireworks", () => import("../orchestrator/fake-model"));
 const search = vi.hoisted(() => vi.fn());
 vi.mock("../../lib/web/search", () => ({ webSearch: search }));
 
-const { db, answers, sessions, checks: checkRows } = await import("../../lib/db");
+const { db, answers, nodes, sessions, slideNotes, checks: checkRows } = await import("../../lib/db");
 const { seedCourse } = await import("../orchestrator/seed");
 const { SLIDE_TEMPLATES_MD } = await import("../../lib/slide-kit/templates");
 const lib = await import("../../lib/sessions");
@@ -249,9 +249,144 @@ describe("a slide that an answer makes", () => {
     await aside.add({ ...step, act: { type: "make", nodeId: "n-first" } });
     const sure = aside.sure("n-made");
     await aside.end(true);
-    expect(await sure).toContain("water leaves the cell");
+    // Only the words may stand on a slide: the rest is an order to whoever builds it.
+    expect(await sure).toEqual({ forBuilder: expect.stringMatching(/^The brief was written by .*water leaves the cell\. \(Slide 3: water leaves\)$/), words: "I'll draw how water leaves the cell." });
     expect(await aside.sure("n-never")).toBeNull();
   });
+
+  const MADE = "Water goes into the cell", RIGHT = "In salt water the water leaves the cell.";
+  /** He says something, and then makes a slide whose title and brief have it the wrong way round. */
+  const ordersWrong = () => {
+    fake.script.live = () => liveJson([say("I'll show you."), making(MADE, { brief: "Show how water goes into the cell." })]);
+    fake.script.slide_builder = (o) => slideHtml(handoff(o).title ?? "Water leaves the cell");
+  };
+  const wrongAt2 = [{ n: 2, holds: "no" as const, record: "Slide 3: water leaves", fix: RIGHT }];
+  const made = async () => (await db.select().from(nodes).where(eq(nodes.sessionId, sessionId))).find((n) => n.kind === "branch")!;
+  const shownAs = (seen: AskStreamEvent[]) => seen.flatMap((e) => (e.type === "slide.ready" ? [e.node.title] : e.type === "slide.failed" ? ["failed"] : []));
+
+  it("is built again from what is so when the answer that ordered it was wrong, and nobody sees the first one", async () => {
+    ordersWrong();
+    checks(wrongAt2);
+    const { seen } = await run();
+    expect(shownAs(seen)).toEqual(["Water leaves the cell"]);
+    const last = handoff(fake.of("slide_builder").at(-1)!);
+    expect(last.title).toBeUndefined();
+    expect(last.brief).toContain(RIGHT);
+    expect(await made()).toMatchObject({ status: "ready", brief: RIGHT }); // so a retry starts from it too
+  });
+
+  it("says what is so in plain words when no slide comes right after that", async () => {
+    ordersWrong();
+    fake.script.slide_builder = (o) => (handoff(o).title ? slideHtml(MADE) : "Sorry, I can't.");
+    fake.script.repair = () => "Sorry, I can't.";
+    checks(wrongAt2);
+    await run();
+    const { html, fallback } = await made();
+    expect(fallback).toBe(true);
+    expect(html).toContain(RIGHT);
+    expect(html).not.toMatch(/The brief was written|goes into/);
+  });
+
+  it.each([
+    ["has nothing to say against it", () => checks([])],
+    ["is refused", () => { fake.script.router = () => new Error("402 Payment Required"); }],
+    ["makes no sense", () => { fake.script.router = () => "not json"; }],
+  ])("comes as it was built when the check %s", async (_, script) => {
+    ordersWrong();
+    script();
+    const { seen } = await run();
+    expect(shownAs(seen)).toEqual([MADE]);
+    expect(fake.of("slide_builder")).toHaveLength(1);
+  });
+
+  it("doesn't wait for a slow check for good, and is looked at with what that check found in the end", async () => {
+    ordersWrong();
+    fake.script.router = async (o) => {
+      if (o.user.startsWith("ROLE: check_slide")) return JSON.stringify({ shows: "", wrong: [] });
+      if (/2\. \(not said yet\)/.test(o.user)) await tick(6000);
+      return checkReply(o.user, wrongAt2);
+    };
+    process.env.LEARNEASE_SECOND_LOOK = "on";
+    try {
+      let at = 0;
+      const t0 = performance.now();
+      const { seen } = await run({}, (e) => { if (e.type === "slide.ready") at = performance.now() - t0; });
+      expect(shownAs(seen)).toEqual([MADE]);
+      expect(at).toBeGreaterThan(3500);
+      expect(at).toBeLessThan(6000);
+      const looks = () => fake.of("router").filter((c) => c.user.startsWith("ROLE: check_slide"));
+      await vi.waitFor(() => expect(looks()).toHaveLength(1), { timeout: 20_000 });
+      expect(looks()[0].user).toContain(`What the slide is to get across: ${RIGHT}`);
+      await vi.waitFor(async () => expect((await made()).brief).toBe(RIGHT));
+    } finally {
+      delete process.env.LEARNEASE_SECOND_LOOK;
+    }
+  });
+});
+
+describe("the next question on that slide", () => {
+  const at = (l: { id: string }, stepId: string) => ({ lesson: { lessonId: l.id, version: 1, stepId } });
+  const shown = async (lessonId: string, ...ids: string[]) => {
+    const { recordTrail } = await import("../../lib/agents/lesson-store");
+    for (const stepId of ids) await recordTrail(sessionId, async () => true, { events: [{ type: "step", nodeId, lessonId, stepId, by: "next", at: 1 } as never], place: { nodeId, lessonId, stepId, done: false } });
+  };
+  const wrongFirst = async () => {
+    fake.script.live = () => liveJson([say(WRONG), say("The wall stays.")]);
+    checks([{ n: 1, holds: "no", fix: FIX }]);
+    const { seen, steps } = await run();
+    const aside = seen.flatMap((e) => (e.type === "lesson.ready" && e.lesson.aside ? [e.lesson] : [])).at(-1)!;
+    checks([]);
+    fake.script.live = () => liveJson([say("Yes.")]);
+    return { aside, steps };
+  };
+  const heard = (user: string) => user.split("What you've said on this slide, oldest first:\n")[1].split("\n\nSteps of the lesson")[0];
+
+  it("isn't answered from a sentence he has taken back", async () => {
+    const { aside, steps } = await wrongFirst();
+    await shown(aside.id, ...steps.map((s) => s.id));
+    await run({ question: "And then?", ...at(aside, steps.at(-1)!.id) });
+    const told = heard(fake.of("live").at(-1)!.user);
+    expect(told).not.toContain(WRONG);
+    for (const s of steps.slice(1)) expect(told).toContain(s.say);
+  });
+
+  it("says that he took it back when they ask right at that sentence", async () => {
+    const { aside, steps } = await wrongFirst();
+    await shown(aside.id, steps[0].id);
+    await run({ question: "Why?", ...at(aside, steps[0].id) });
+    expect(heard(fake.of("live").at(-1)!.user)).toMatch(new RegExp(`The step they are on:\\n- ${WRONG} \\[you had this wrong and have taken it back`));
+  });
+
+  it("finds what he said without a question, such as one that came back from another day", async () => {
+    const { saveLesson } = await import("../../lib/agents/lesson-store");
+    const own = { ...say("Do you remember the raisin?"), id: "l_back.1", at: null, to: null, check: null, detour: false, anchors: [], act: undefined };
+    await saveLesson(sessionId, { id: "l_back", nodeId, aside: { eventId: "e_back", after: null }, version: 1, status: "ready", steps: [own] });
+    await shown("l_back", "l_back.1");
+    fake.script.live = () => liveJson([say("Yes.")]);
+    await run({ question: "And then?" });
+    expect(heard(fake.of("live").at(-1)!.user)).toContain("- Do you remember the raisin?");
+  });
+});
+
+it("has the slide's notes at hand, and an answer without any gets the message it always got", async () => {
+  fake.script.live = () => liveJson([say("Because of the salt.")]);
+  checks([]);
+  await run();
+  const slideId = "bio-slide-3";
+  await db.insert(slideNotes).values({
+    slideId, courseId: "bio", version: 1, createdAt: 1,
+    notes: { why: "Salt can't get through, so water does.", everyday: "A raisin swells in a glass of water.", mistake: null, terms: [], before: [], questions: [], beyond: ["the raisin"] },
+  } as never);
+  try {
+    await run();
+  } finally {
+    await db.delete(slideNotes).where(eq(slideNotes.slideId, slideId));
+  }
+  const [without, withNotes] = fake.of("live").map((c) => c.user);
+  const block = "Your notes on this slide:\n- Why it is so: Salt can't get through, so water does.\n- From everyday life: A raisin swells in a glass of water.\n- Not from the slides, so `added` where you say it: the raisin\n\n";
+  expect(withNotes.replace(block, "")).toBe(without);
+  expect(withNotes).toContain(`ROLE: live\n${block}`);
+  expect(fake.of("live")[1].system.startsWith(fake.of("live")[0].system)).toBe(true); // they aren't in the cached part
 });
 
 describe("looking something up", () => {

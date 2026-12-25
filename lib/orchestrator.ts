@@ -4,10 +4,11 @@ import { copy } from "./copy";
 import { and, asc, eq, isNotNull, ne } from "drizzle-orm";
 import { playable, type Doing } from "./agents/acts";
 import { boardsOn, opensBoard } from "./board/store";
-import { openAside } from "./agents/aside";
-import { inOrder, makeGate, type AgentContext } from "./agents/context";
+import { CHECK_MS, openAside } from "./agents/aside";
+import { inOrder, inTime, makeGate, type AgentContext } from "./agents/context";
 import { writeSteps, type Ahead } from "./agents/lesson";
 import { lastRound, soFar } from "./agents/lesson-store";
+import { lookLater } from "./agents/second-look";
 import { buildSlide, plainSlide, repairSlide, type BuiltSlide, type SlideJob } from "./agents/slide-builder";
 import { aboutSlide, changeAhead } from "./agents/teacher";
 import { givenTitle, slideBy, wantedBy } from "./buttons";
@@ -19,6 +20,8 @@ import { fromDocument, putIn } from "./passages/part";
 import { readPicture } from "./picture";
 import { getPrefs, ownerOfSession, remember, unremember } from "./prefs";
 import { answerLine, liveUser, oneLine, slideLine, type AskedFor, type Pictured } from "./prompts/build";
+import { withNotes } from "./teaching/notes";
+import { teachingOf } from "./teaching/prepared";
 import {
   addBranch, affinityKey, appendPath, getAnswer, getNode, getSession, HttpError, readyNode, systemFor, takeFromPath, treeNode,
   updateNode, whileAsked,
@@ -35,6 +38,13 @@ const SLIDE_WORDS = 90;
 /** An answer with more steps keeps its last one, as a lesson does. */
 const MAX_STEPS = 8;
 const MAX_SLIDES = 3;
+/**
+ * A slide that is built waits so long for the comparison of the answer that ordered it (./agents/aside.ts). That began while the
+ * slide was being built, so mostly it's over by then. What it finds later goes to whoever looks at the finished slide.
+ */
+const SURE_MS = 4_000;
+/** By then a comparison has come through or never will, also one whose question was waited for. */
+const NEVER_MS = 2 * CHECK_MS;
 
 /* ---------- what the student pointed at ---------- */
 
@@ -184,6 +194,7 @@ async function answer({ session, node, ask, selectionText, targets, eventId, sig
   emit({ type: "accepted", eventId });
   // Begun before anything else is read, so that nobody waits for it.
   const own = fromDocument(session.courseId, { question: ask.question, slide: node });
+  const noted = teachingOf(node.slideId).then((t) => t?.notes ?? null, (e) => { console.error("an answer goes out without the slide's notes:", e); return null; });
   const gate = makeGate(MAX_PARALLEL);
   const picture = await readPicture(ask.selection.picture);
   const pictureMs = ask.selection.picture ? since() : null;
@@ -208,17 +219,29 @@ async function answer({ session, node, ask, selectionText, targets, eventId, sig
       const job: SlideJob = {
         title, fallbackTitle: slide.title, template: slide.template, plainText: title && slide.brief, parentLabel: node.label, label: branch.label,
       };
-      const built = await buildSlide(ctx, job, {
-        role: "slide_builder", parent: `Slide ${node.label}`, selectionText, justSaid: where.current?.say, studentQuestion: studentAsked(asked), pictured,
+      const handoff = {
+        role: "slide_builder" as const, parent: `Slide ${node.label}`, selectionText, justSaid: where.current?.say, studentQuestion: studentAsked(asked), pictured,
         ...(title && { title }), template: slide.template, brief: slide.brief, siblingTitles, maxWords: SLIDE_WORDS,
-      });
+      };
+      const begun = buildSlide(ctx, job, handoff);
+      begun.catch(() => {}); // whoever waits for it hears of it
+      // He may have had it wrong when he ordered it. When that is known before the slide is there, the right one is begun at once.
+      const sure = inTime(aside.sure(branch.id), NEVER_MS);
+      sure.then((so) => so && whileAsked(eventId, (tx) => tx.update(nodes).set({ brief: so.words }).where(eq(nodes.id, branch.id)))) // for a retry
+        .catch((e) => console.error(`the brief of slide ${branch.label} couldn't be put right:`, e));
+      const so = await Promise.race([sure, begun.then(() => inTime(sure, SURE_MS))]);
+      // The title came with the brief, so the builder writes another one.
+      const right: SlideJob | null = so && { ...job, title: null, fallbackTitle: node.title, plainText: so.words };
+      const built = right ? await buildSlide(ctx, right, { ...handoff, title: undefined, brief: `${slide.brief}\n\n${so!.forBuilder}` }) : await begun;
       if (signal.aborted) return;
       slideReadyMs.push(since());
       first.firstVisibleMs ??= since();
       repairs += built.repairs;
       fallbacks += Number(built.fallback);
       const saved = await whileAsked(eventId, (tx) => saveSlide(session.id, branch, built, asked, tx));
-      if (saved) emit({ type: "slide.ready", node: saved });
+      if (!saved) return;
+      emit({ type: "slide.ready", node: saved });
+      lookLater(ctx, right ?? job, built, sure.then((late) => late?.words ?? slide.brief));
     } catch (e) {
       const failed = !signal.aborted && await whileAsked(eventId, (tx) => failSlide(branch, e, tx));
       if (failed) emit({ type: "slide.failed", node: failed });
@@ -256,10 +279,10 @@ async function answer({ session, node, ask, selectionText, targets, eventId, sig
   } else {
     const playing = isGame(node.template) && !(await lastRound(session.id, node.id));
     const board = opensBoard(session.id, node.id);
-    const user = putIn(liveUser({
+    const user = putIn(withNotes(liveUser({
       ...(await aboutSlide(node)), ask, selectionText, wants: wantedBy(asked, seen), pictured, targets, playing, soFar: where, off,
       formats: FORMATS.filter((f) => isOn(f) && FORMAT_INFO[f].template), boards: await boardsOn(session.id, node.id),
-    }), await own);
+    }), await noted), await own);
     // Each step is carried out and saved before the next: a step may start a slide or a board that a later one points at.
     const steps = inOrder();
     ahead = await gate(() => writeSteps(ctx.call, { role: "live", label: node.label, max: MAX_STEPS, rules: { targets, playing }, user }, (step) => steps.add(async () => {
@@ -364,7 +387,11 @@ async function rebuild(node: NodeRow): Promise<TreeNode> {
   const picture = await readPicture(ask?.selection.picture);
   await updateNode(node.id, { status: "pending", error: null, repairs: 0, fallback: false, template: job.template });
   try {
-    return await saveSlide(session.id, node, await buildSlide(await contextFor(session, node.eventId, picture), job, { ...handoff, pictured: ask && picturedAs(ask, picture) }), asked);
+    const ctx = await contextFor(session, node.eventId, picture);
+    const built = await buildSlide(ctx, job, { ...handoff, pictured: ask && picturedAs(ask, picture) });
+    const saved = await saveSlide(session.id, node, built, asked);
+    lookLater(ctx, job, built, handoff.brief);
+    return saved;
   } catch (e) {
     return failSlide(node, e);
   }

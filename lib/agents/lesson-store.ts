@@ -1,7 +1,7 @@
 // Lessons, places and the trail in the database. Every version of a lesson stays, so an older script can still be read next to what
 // the student did with it.
 import { and, asc, desc, eq, isNotNull, isNull, sql } from "drizzle-orm";
-import { db, first, lessons, places, trail, type Executor } from "../db";
+import { answers, db, first, lessons, places, trail, type Executor } from "../db";
 import { lock } from "../db/shared";
 import { learnerNote } from "../recall/learner";
 import { learnFrom } from "../recall/trail";
@@ -99,8 +99,8 @@ export async function seenSteps(sessionId: string, lesson: Lesson): Promise<Set<
   return new Set([...shown, ...(place ? [place.stepId] : [])]);
 }
 
-/** A step the student has had, and what they did when it asked them something. */
-export type SeenStep = LessonStep & { did?: string };
+/** A step the student has had, and what they did when it asked them something. `wrong`: he has taken it back since. */
+export type SeenStep = LessonStep & { did?: string; wrong?: true };
 export interface SoFar {
   /** The slide's own lesson, as far as it's written. */
   lesson: Lesson | null;
@@ -108,7 +108,7 @@ export interface SoFar {
   after: string | null;
   /** The step they're on, in the lesson or in an answer. */
   current: SeenStep | null;
-  /** What the companion has said on this slide, lesson and answers together, in the order it first came up. Without `current`. */
+  /** What the companion has said on this slide, lesson and answers together, in the order it first came up. Without `current`, and without what he had wrong. */
   before: SeenStep[];
   /** Steps of the lesson they haven't had yet. */
   ahead: LessonStep[];
@@ -118,13 +118,25 @@ export interface SoFar {
 
 /** Where a question finds the student. `at` is where the page says they are: the trail may not have got that far. */
 export async function soFar(sessionId: string, nodeId: string, at: AskEvent["lesson"]): Promise<SoFar> {
-  const [lesson, asides, moves, learner] = await Promise.all([
-    currentLesson(nodeId), asidesOn(nodeId), trailOf(sessionId, nodeId),
+  const [versions, asides, transcripts, moves, learner] = await Promise.all([
+    db.select().from(lessons).where(and(eq(lessons.nodeId, nodeId), isNull(lessons.aside))).orderBy(desc(lessons.seq)),
+    asidesOn(nodeId), db.select({ eventId: answers.eventId, text: answers.text }).from(answers).where(and(eq(answers.sessionId, sessionId), eq(answers.nodeId, nodeId))),
+    trailOf(sessionId, nodeId),
     // He can answer without it.
     learnerNote(sessionId).catch((e) => { console.error("what the student knows couldn't be read:", e); return ""; }),
   ]);
+  const lesson = versions[0] ? toLesson(versions[0]) : null;
   const streams = [...(lesson ? [lesson] : []), ...asides];
-  const find = (id: string) => streams.flatMap((l) => l.steps).find((s) => s.id === id);
+  // The page keeps a step that an answer has made needless until that answer was heard to its end (`spared` in
+  // lib/lesson/loop.ts). Here it's only in the versions from before.
+  const had = versions.filter((v) => v.id === lesson?.id).flatMap((v) => v.steps);
+  const find = (id: string) => [...streams.flatMap((l) => l.steps), ...had].find((s) => s.id === id);
+  // What he took back isn't in the answer's transcript any more (./aside.ts).
+  const stands = new Map(transcripts.map((t) => [t.eventId, `\n\n${t.text}\n\n`]));
+  const wrong = new Set(asides.flatMap((l) => {
+    const text = stands.get(l.aside!.eventId);
+    return text === undefined ? [] : l.steps.filter((s) => !text.includes(`\n\n${s.say}\n\n`)).map((s) => s.id);
+  }));
   const did = new Map<string, string[]>(), shown = new Set<string>();
   for (const { event: e } of moves) {
     if (e.type === "step") shown.add(e.stepId);
@@ -135,10 +147,10 @@ export async function soFar(sessionId: string, nodeId: string, at: AskEvent["les
   // Every answer they gave, not only the last: the first one shows what they thought.
   const seen = (step: LessonStep): SeenStep => ({ ...step, ...(did.has(step.id) && { did: `they ${did.get(step.id)!.join(", then ")}` }) });
   const stream = at && streams.find((l) => l.id === at.lessonId);
-  const current = stream?.steps.find((s) => s.id === at!.stepId) ?? null;
+  const current = (stream && !stream.aside ? had : stream?.steps)?.find((s) => s.id === at!.stepId) ?? null;
   return {
-    lesson, current: current && seen(current), after: current && stream ? (stream.aside ? stream.aside.after : current.id) : null,
-    before: [...shown].filter((id) => id !== current?.id).flatMap((id) => find(id) ?? []).map(seen),
+    lesson, current: current && { ...seen(current), ...(wrong.has(current.id) && { wrong: true as const }) }, after: current && stream ? (stream.aside ? stream.aside.after : current.id) : null,
+    before: [...shown].filter((id) => id !== current?.id && !wrong.has(id)).flatMap((id) => find(id) ?? []).map(seen),
     ahead: lesson?.steps.filter((s) => s.id !== current?.id && !shown.has(s.id)) ?? [], learner,
   };
 }

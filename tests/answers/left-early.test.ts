@@ -92,4 +92,18 @@ describe("the steps an answer stands in for", () => {
     expect(lessons!.filter((l) => !l.aside)[0].steps.map((x) => x.id)).toEqual(["s1", "s2", "s5"]);
     expect(again.s.lessons[nodeId].steps.map((x) => x.id)).toEqual(OWN);
   }, 20_000);
+
+  it("are known to him when they ask about one of them", async () => {
+    const me = await askedAtS2();
+    me.do({ type: "resume" }, "next");
+    expect(me.at).toBe(`${nodeId} s3`);
+    for (const sent of me.s.outbox.slice(-2)) await recordTrail(sessionId, async () => true, sent);
+    fake.script.live = () => liveJson([say("Because of s3.")]);
+    await (await startAsk(sessionId, {
+      nodeId, selection: { kind: "slide", bbox: null, text: "" }, preset: null, question: "Why?", source: "popover", lesson: { lessonId: lesson.id, version: 2, stepId: "s3" },
+    }, () => {})).finished;
+    const { user } = fake.of("live").at(-1)!;
+    expect(user).toContain("The step they are on:\n- Words of s3.");
+    expect(user).toMatch(/Steps of the lesson still to come:\n- s5: Words of s5\./);
+  }, 20_000);
 });

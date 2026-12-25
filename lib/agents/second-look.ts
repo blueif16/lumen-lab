@@ -18,8 +18,8 @@ import type { AgentContext } from "./context";
 import { examineSlide, settleSlide, showSlide, type AboutSlide, type Bench, type Seen } from "./look";
 import { plainSlide, type BuiltSlide, type SlideJob } from "./slide-builder";
 
-/** Starts the look and returns at once. `point`: what the slide was meant to get across. */
-export function lookLater(ctx: AgentContext, job: SlideJob, built: BuiltSlide, point: string): void {
+/** Starts the look and returns at once. `point`: what the slide was meant to get across, as soon as that is known. */
+export function lookLater(ctx: AgentContext, job: SlideJob, built: BuiltSlide, point: string | Promise<string>): void {
   // A plain slide is made of words that have been checked, or of nothing else than its brief.
   if (!looksOn() || !ctx.call.eventId || built.fallback) return;
   waitUntil(lookAtMade(ctx, job, built, point).catch((e) => console.error(`second look at slide ${job.label}:`, (e as Error).message)));
@@ -71,9 +71,9 @@ export type Corrected = { outcome: "kept" | "fixed" | "redrawn" | "plain" | "lef
 export interface Subject { node: NodeRow; job: SlideJob; point: string }
 
 /** Looks at it, corrects it if needed, and keeps the record. null: it was changed or taken back meanwhile. */
-export async function lookAtMade(ctx: AgentContext, job: SlideJob, built: BuiltSlide, point: string): Promise<Corrected> {
+export async function lookAtMade(ctx: AgentContext, job: SlideJob, built: BuiltSlide, point: string | Promise<string>): Promise<Corrected> {
   const node = await savedNode(ctx.call.eventId!, job.label, built.html);
-  return node && correctSlide(ctx.call, { node, job, point });
+  return node && correctSlide(ctx.call, { node, job, point: await point });
 }
 
 /** `known`: what is wrong with it, when a student's report has settled that already. */

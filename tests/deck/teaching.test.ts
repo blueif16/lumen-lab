@@ -353,6 +353,22 @@ describe("questions in the loop", () => {
     expect(at()).toBe("n1 s2");
   });
 
+  it("a step the server took out for an answer they haven't heard is in the browser's memory at once, before any other move", async () => {
+    await open();
+    lessons[0].send({ type: "lesson.ready", lesson: lesson("n1", ["s1", "s2", "s3"]) });
+    await wait();
+    store.ask(askOn("n1"));
+    await wait();
+    const told = { id: "l-e1", aside: { eventId: "e1", after: "s1" } };
+    asks[0].send({ type: "accepted", eventId: "e1" }, { type: "lesson.started", lesson: lesson("n1", [], { ...told, status: "writing" }) }, { type: "lesson.step", lessonId: "l-e1", step: step("q1") },
+      { type: "lesson.step", lessonId: "l-e1", step: step("q2") }, { type: "lesson.ready", lesson: lesson("n1", ["q1", "q2"], told) });
+    await wait();
+    asks[0].send({ type: "lesson.changed", lesson: lesson("n1", ["s1", "s3"], { version: 2 }), after: "s1" });
+    await wait();
+    expect(at()).toBe("n1 q1");
+    expect(JSON.parse(kept.get("learnease:loop:s")!).spared.n1.map((x: { step: { id: string } }) => x.step.id)).toEqual(["s2"]);
+  });
+
   it("don't open the card again after a reload, because the browser remembers where the answer went", async () => {
     await ask([{ type: "lesson.changed", lesson: longer(), after: "s1" }, { type: "done", eventId: "e1" }]);
     stop();

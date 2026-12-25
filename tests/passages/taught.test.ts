@@ -3,6 +3,7 @@
 import "../roadmap/setup";
 import { eq } from "drizzle-orm";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import type { DocumentArticle } from "../../lib/roadmap/source";
 import type { AskEvent, LessonStep, Target } from "../../lib/types";
 import { biology } from "../orchestrator/courses";
 import { reply, say as boardSay } from "../brain/items";
@@ -41,7 +42,7 @@ beforeAll(async () => {
   await savePassages("own", passagesOf(PAGES.flatMap(([title, page, text]) => [{ kind: "heading" as const, level: 1, text: title, page }, { kind: "text" as const, level: 0, text, page }])));
   await db.insert(maps).values({
     courseId: "own", topic: "cells.pdf", owner: "v_test0000000000z", status: "ready", createdAt: 1,
-    material: [{ title: "Cell handbook", url: "", text: "", document: { kind: "pdf", form: "pdf", pages: 6, read: 6, pictures: [], chars: 300, kept: 300, courseId: "own" } }],
+    material: [{ title: "Cell handbook", url: "", text: "", document: { kind: "pdf", form: "pdf", pages: 6, read: 6, pictures: [], chars: 300, kept: 300, courseId: "own" } } as DocumentArticle],
   });
 });
 beforeEach(async () => {

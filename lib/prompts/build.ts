@@ -162,7 +162,7 @@ function asks({ act, check, anchors, did }: SeenStep): string {
 }
 /** Steps that are written already, with what the cursor was on. */
 const script = (steps: SeenStep[], targets: Target[], withIds = false) =>
-  steps.length ? steps.map((s) => `- ${withIds ? `${s.id}: ` : ""}${oneLine(s.say, 320)}${s.anchors[0] && !s.check ? ` [at: ${named(s.anchors[0], targets)}]` : ""}${asks(s)}`).join("\n") : "(none)";
+  steps.length ? steps.map((s) => `- ${withIds ? `${s.id}: ` : ""}${oneLine(s.say, 320)}${s.anchors[0] && !s.check ? ` [at: ${named(s.anchors[0], targets)}]` : ""}${asks(s)}${s.wrong ? " [you had this wrong and have taken it back: what is so stands in the course]" : ""}`).join("\n") : "(none)";
 
 const slideHead = (s: LessonSlide, more: Record<string, unknown> = {}) =>
   JSON.stringify({ slide: `Slide ${s.label}`, title: s.title, madeFor: s.madeFor ? `The student ${asked(s.madeFor)}` : undefined, next: s.next, ...more }, null, 1);

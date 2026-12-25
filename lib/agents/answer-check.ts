@@ -75,7 +75,12 @@ export const asOffer = (act: Extract<StepAct, { type: "choose" }>): StepAct =>
   ({ type: "offer", options: act.options.map(({ label }) => ({ label, question: label, format: null })) });
 
 /** For whoever builds a slide out of an answer that had something wrong in it. */
-export const whatIsSo = (wrong: Compared[]): string | null =>
-  wrong.length ? `The brief was written by someone who had this wrong. What is so, and what the slide has to show: ${wrong.map((w) => [w.fix, w.record && `(${w.record})`].filter(Boolean).join(" ")).join(" ")}` : null;
+export const whatIsSo = (wrong: Compared[]): WhatIsSo | null =>
+  wrong.length ? {
+    forBuilder: `The brief was written by someone who had this wrong. What is so, and what the slide has to show: ${wrong.map((w) => [w.fix, w.record && `(${w.record})`].filter(Boolean).join(" ")).join(" ")}`,
+    words: wrong.map((w) => w.fix).filter(Boolean).join(" "),
+  } : null;
+/** What the comparison found to be so where he was wrong. `forBuilder` is an instruction; only `words` may stand in front of a student. */
+export interface WhatIsSo { forBuilder: string; words: string }
 
 export type { ComparedStep };

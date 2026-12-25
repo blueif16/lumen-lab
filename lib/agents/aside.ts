@@ -14,10 +14,10 @@ import { wishesNote } from "../prompts/build";
 import { affinityKey, getNode, getSession, systemFor, toAnswer, whileAsked } from "../sessions";
 import type { AskEvent, AskStreamEvent, Lesson, LessonStep, Target } from "../types";
 import { playable } from "./acts";
-import { asOffer, compareSteps, doesInWords, whatIsSo, type Compared } from "./answer-check";
+import { asOffer, compareSteps, doesInWords, whatIsSo, type Compared, type WhatIsSo } from "./answer-check";
 import { noCost, questionGuard, questionOf } from "./check";
 import { saveCheck } from "./checks-store";
-import { inOrder, type AgentContext } from "./context";
+import { inOrder, inTime, type AgentContext } from "./context";
 import { writeSteps, type NewStep } from "./lesson";
 import { saveLesson, stepIds } from "./lesson-store";
 import { lookUp, sourced, unnumbered, type Found } from "./look-up";
@@ -40,7 +40,7 @@ export interface Aside {
    * For a slide that a step of this answer makes: resolves when the answer has been compared with the course as far as that
    * step. null: nothing was wrong. Otherwise what is so, for whoever builds the slide.
    */
-  sure(nodeId: string): Promise<string | null>;
+  sure(nodeId: string): Promise<WhatIsSo | null>;
   /** The question was taken back while this was saving (on this server or another): nothing more of it is saved. */
   readonly gone: boolean;
 }
@@ -59,18 +59,13 @@ const TOGETHER = 3;
 /** A step doesn't wait longer than this for its comparison. The one before it takes about 7 s to read. */
 const HOLD_MS = 3500;
 /** What a comparison finds after that is put right once everything is out. This is all the time its call has ("router", lib/fireworks.ts). */
-const CHECK_MS = 8000;
+export const CHECK_MS = 8000;
 /** questionGuard settles by itself within 6 s, and leaves out a question it has found wrong. This is for when it doesn't. */
 const QUESTION_MS = 7000;
 /** What was looked up is told in this many steps at most. */
 const FOUND_STEPS = 3;
 // COPY: he said he'd look something up, and then neither the search nor he himself came through.
 const NOT_NOW = "I couldn't look it up just now. Ask me again in a little while and I'll try once more.";
-
-const inTime = <T>(work: Promise<T>, ms: number): Promise<T | null> => {
-  let timer: ReturnType<typeof setTimeout>;
-  return Promise.race([work, new Promise<null>((done) => { timer = setTimeout(done, ms, null); })]).finally(() => clearTimeout(timer));
-};
 
 /** What the student said or did, for whoever reads the answer without having seen it. */
 const askedIn = ({ question, preset, format, selection, source }: AskEvent): string => {
@@ -158,7 +153,7 @@ export async function openAside(
   const out = new Set<number>();
   /** Comparisons that took longer than their steps could wait. */
   const late: { those: Pick<Waiting, "n" | "step">[]; found: Promise<Compared[]>; till: number }[] = [];
-  const slides = new Map<string, PromiseWithResolvers<string | null>>();
+  const slides = new Map<string, PromiseWithResolvers<WhatIsSo | null>>();
   let over = false;
   const slide = (nodeId: string) => {
     const known = slides.get(nodeId) ?? slides.set(nodeId, Promise.withResolvers()).get(nodeId)!;

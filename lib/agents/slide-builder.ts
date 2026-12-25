@@ -1,5 +1,6 @@
 // The slide builder: one call, one repair if the check finds something, then a plain slide made in code. What comes back goes
 // to the student at once. Whether it is also true is looked at behind their back (./second-look.ts), and put right in place.
+// Whoever lets a slide built here go out starts that look: one that another takes the place of isn't looked at.
 import { callModel } from "../fireworks";
 import { isGame } from "../formats";
 import { agentUser, oneLine, repairUser } from "../prompts/build";
@@ -50,11 +51,7 @@ export async function buildSlide(ctx: AgentContext, job: SlideJob, handoff: Para
     ...ctx.call, role: "slide_builder", nodeKey: job.label, user: agentUser(handoff),
   }));
   const slide = checkSlide(text, { ...job, truncated: record.status === "truncated" });
-  const built = slide.issues.length
-    ? await repaired(ctx, { ...job, summary: slide.summary ?? undefined }, slide.html || text, slide.issues)
-    : finished(job, slide, 0);
-  lookLater(ctx, job, built, handoff.brief);
-  return built;
+  return slide.issues.length ? repaired(ctx, { ...job, summary: slide.summary ?? undefined }, slide.html || text, slide.issues) : finished(job, slide, 0);
 }
 
 /** A slide that was shown already, made again: the browser found something. It's another slide now, so it is looked at again. */

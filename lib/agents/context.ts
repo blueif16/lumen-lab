@@ -25,6 +25,12 @@ export function inOrder() {
   };
 }
 
+/** What `work` comes to, or null when it isn't there after `ms`. The work itself goes on. */
+export const inTime = <T>(work: Promise<T>, ms: number): Promise<T | null> => {
+  let timer: ReturnType<typeof setTimeout>;
+  return Promise.race([work, new Promise<null>((done) => { timer = setTimeout(done, ms, null); })]).finally(() => clearTimeout(timer));
+};
+
 /** At most `limit` run at once; the rest wait in order. `peak` is the most that ever ran together. */
 export function makeGate(limit: number) {
   let running = 0;
