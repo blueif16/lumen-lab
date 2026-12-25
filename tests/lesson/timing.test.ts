@@ -1,6 +1,6 @@
 // His words and the moment each is said: our own text against what a recognizer heard in his recorded voice.
 import { describe, expect, it } from "vitest";
-import { alignWords, isEcho, partsOf, sentenceStart, tokensOf, wordAt, type Heard } from "../../lib/lesson/timing";
+import { alignWords, isEcho, partsOf, sentenceStart, speakable, tokensOf, wordAt, type Heard } from "../../lib/lesson/timing";
 
 const wordsOf = (text: string) => tokensOf(text).map((t) => text.slice(t.from, t.to));
 /** What a recognizer says for these words, one after the other, 0.3 s each after a short silence. */
@@ -22,6 +22,11 @@ describe("words and sentences", () => {
     expect(partsOf(text).map((p) => [p.from, p.to, p.text])).toEqual([[0, 3, "First one here."], [3, 6, "Then the second!"], [6, 9, "And a third?"]]);
     expect([0, 2, 3, 5, 8].map((w) => sentenceStart(text, w))).toEqual([0, 0, 3, 3, 6]);
     expect(sentenceStart("机器人看见了。然后它动了。", 9)).toBe(6);
+  });
+
+  it("reads a gap as a pause and leaves the marks of Markdown and TeX out", () => {
+    expect(speakable("The ___ makes **bread** rise.")).toBe("The … makes bread rise.");
+    expect(speakable("Set `dt_max` to $x_1$")).toBe("Set dtmax to x1");
   });
 });
 

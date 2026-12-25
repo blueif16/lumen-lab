@@ -43,8 +43,9 @@ export function sentenceStart(text: string, word: number): number {
   return parts.findLast((p) => p.from <= word)?.from ?? 0;
 }
 
-/** The text a voice reads: our words without the marks of Markdown or TeX, which nobody says out loud. */
-export const speakable = (text: string) => text.replace(/[*_`#$\\]+/g, "").replace(/\s+/g, " ").trim();
+/** The text a voice reads: our words without the marks of Markdown or TeX, which nobody says out loud. A gap to fill ("The ___ makes
+ *  bread rise") is a pause, or the sentence would sound as if nothing were missing. */
+export const speakable = (text: string) => text.replace(/_{3,}/g, "…").replace(/[*_`#$\\]+/g, "").replace(/\s+/g, " ").trim();
 
 /** A word as it sounds: small letters, no accents and no punctuation. "1,200" stays digits. */
 export const plainWord = (word: string) => word.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");

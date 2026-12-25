@@ -1,6 +1,6 @@
 // The stand-in model (scripts/stand-in-model.ts) has to answer in the roles' real formats, or what we build on it is built on
 // something else: each of its replies goes through the app's own readers here.
-import { readdirSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { answerTo, boardTurn } from "../../scripts/stand-in-model";
@@ -28,6 +28,9 @@ describe("the stand-in model", () => {
     for (const item of items) expect(boardItemSchema.safeParse(item).error?.issues ?? []).toEqual([]);
     const widget = items.find((i) => i.type === "widget")?.widget;
     expect(checkWidget(widget)).toMatchObject({ ok: true });
+    // The one that was asked for: "quiz-chinese" has "quiz" in it.
+    const file = ["tests/widgets/fixtures", "tests/lab3d/fixtures"].map((dir) => path.resolve(dir, `${name}.json`)).find((f) => readdirSync(path.dirname(f)).includes(path.basename(f)))!;
+    expect((widget as { title: string }).title).toBe(JSON.parse(readFileSync(file, "utf8")).title);
   });
   it("says what can be asked for when nothing is named, and refuses the roles it has no answer for", () => {
     expect(JSON.stringify(boardTurn(user("hello")))).toContain("Ask for:");

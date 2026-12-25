@@ -105,7 +105,8 @@ export function boardTurn(user: string) {
   const whole = names(TURNS).find((n) => words.includes(n));
   if (whole) return read(TURNS, whole);
   const all = FOLDERS.flatMap((dir) => names(dir).map((name) => ({ dir, name, spec: read(dir, name) as { kind: string; title: string; data?: { stage?: string } } })));
-  const wanted = all.filter((f) => words.includes(f.name));
+  // The longest name first: "quiz-chinese" has "quiz" in it.
+  const wanted = all.filter((f) => words.includes(f.name)).sort((a, b) => b.name.length - a.name.length);
   const kinds = all.filter((f) => (/\b3d\b/.test(words) ? f.spec.data?.stage === "3d" : words.includes(f.spec.kind) || words.includes(f.spec.kind.replace(/s$/, ""))));
   const found = wanted[0] ?? kinds[turn % Math.max(1, kinds.length)];
   if (!found) {
