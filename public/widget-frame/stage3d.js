@@ -1,18 +1,213 @@
-// The 3D stage of the lab kit (docs/design/widgets.md, "The insides"). A 3D lab is a lab: the same controls, readouts, clock,
-// loop guard and failure reporting as a 2D one (lab.js), which hands this stage the room where the drawing would be. Here the
-// script gets a three.js scene instead of the 2D shapes: our models and sounds by name, their parts and paths, labels pinned to
-// 3D points, the house material, cutting with a plane, picking a part by tap, and three.js itself for anything else.
-// lib/widgets/guide3d.ts tells the model how to write one: change the two together, and KIT_3D in lib/widgets/lab3d.ts.
+// The 3D stage of the lab kit (docs/design/lab3d.md). A 3D lab is a lab: the same controls, readouts, clock, loop guard and
+// failure reporting as a 2D one (lab.js), which hands this stage the room where the drawing would be. Here the script gets a
+// three.js scene instead of the 2D shapes: our models and sounds by name, their parts and paths, labels, cutting, things that
+// flow, picking a part by tap, and three.js itself for anything else. A lab may also have no script: `explore` in its data
+// names a model, a walk, flows and a practice, and the stage makes them. lib/widgets/guide3d.ts tells the model how to write
+// one: change the two together, and KIT_3D and the schema in lib/widgets/lab3d.ts.
+//
+// Every lab gets the same stage: light that stays with the viewer, a stand with a soft shadow, a camera that eases and keeps
+// the object in the room the words leave it, names at the sides, and (with a model or `explore`) a bar of ways to look.
 //
 // Nothing in the frame reaches the network: the page fetches the lab's assets and hands their bytes in (runtime.js, "assets").
-// The scene is drawn only through the kit's clock, so it stands still when nobody can see it. One WebGL context per frame,
-// released when the frame goes.
+// The scene is drawn only when something changed, through the kit's clock, so it stands still when nothing moves or nobody can
+// see it. One WebGL context per frame, released when the frame goes.
 (() => {
   "use strict";
-  const T = window.widgetThree;
-  delete window.widgetThree;
+
+  /* ---------- sums, without a scene (tests/lab3d/layout.test.ts) ---------- */
+
+  const clampTo = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
+
+  /**
+   * Where the names of one side go, from top to bottom. Each wants its middle at `want` and is `h` tall; none may overlap,
+   * all stay between lo and hi, and together they are as near to what they want as that lets them. In: sorted by `want`.
+   * Out: the top of each.
+   */
+  function spread(items, lo, hi, gap) {
+    const blocks = [];
+    const settle = (b) => (b.top = clampTo(b.sum / b.n, lo, Math.max(lo, hi - b.h)));
+    for (const [i, it] of items.entries()) {
+      blocks.push({ from: i, n: 1, h: it.h, sum: it.want - it.h / 2 });
+      settle(blocks.at(-1));
+      while (blocks.length > 1 && blocks.at(-2).top + blocks.at(-2).h + gap > blocks.at(-1).top) {
+        const b = blocks.pop();
+        const a = blocks.at(-1);
+        // b's names want their tops, seen from the top of the joined block, that much higher.
+        a.sum += b.sum - b.n * (a.h + gap);
+        a.n += b.n;
+        a.h += gap + b.h;
+        settle(a);
+      }
+    }
+    const tops = [];
+    for (const b of blocks) {
+      let y = b.top;
+      for (let i = b.from; i < b.from + b.n; i++) {
+        tops.push(y);
+        y += items[i].h + gap;
+      }
+    }
+    return tops;
+  }
+
+  /**
+   * Which names show, and on which side. `items`: {x, y (its point), h, rank (lower goes first), was (its side until now)}.
+   * A name goes to the side its point is on, keeps its side while the point is near the middle, and goes over when its side is
+   * full. When both are full, the last ranks are left out. `only` keeps them all to one side.
+   */
+  function sides(items, { left, right, lo, hi, gap, only = null }) {
+    const mid = (left + right) / 2;
+    const lazy = Math.max(1, right - left) * 0.08;
+    const room = { left: only === "right" ? 0 : hi - lo + gap, right: only === "left" ? 0 : hi - lo + gap };
+    const out = { left: [], right: [] };
+    for (const it of [...items].sort((a, b) => a.rank - b.rank)) {
+      const near = Math.abs(it.x - mid) < lazy;
+      const own = near && it.was ? it.was : it.x < mid ? "left" : "right";
+      const side = room[own] >= it.h + gap ? own : room[own === "left" ? "right" : "left"] >= it.h + gap ? (own === "left" ? "right" : "left") : null;
+      if (!side) continue;
+      room[side] -= it.h + gap;
+      out[side].push(it);
+    }
+    for (const side of ["left", "right"]) out[side].sort((a, b) => a.y - b.y);
+    return out;
+  }
+
+  /**
+   * The same for names in rows above and below a wide object: which show, in which row, and how far from the left. `items`:
+   * {x, y, w, rank}. A name goes above when its point is in the upper half, and to the other side when there is no room.
+   * Row 0 is the one next to the object. Out: {top, bottom}, each a list of {it, row, left}.
+   */
+  function inRows(items, { mid, lo, hi, gap, lines }) {
+    const area = () => Array.from({ length: lines }, () => ({ used: -gap, list: [] }));
+    const areas = { top: area(), bottom: area() };
+    for (const it of [...items].sort((a, b) => a.rank - b.rank)) {
+      const own = it.y < mid ? "top" : "bottom";
+      for (const name of [own, own === "top" ? "bottom" : "top"]) {
+        const row = [...areas[name]].sort((a, b) => a.used - b.used).find((r) => r.used + gap + it.w <= hi - lo);
+        if (!row) continue;
+        row.used += gap + it.w;
+        row.list.push(it);
+        break;
+      }
+    }
+    const out = { top: [], bottom: [] };
+    for (const name of ["top", "bottom"]) {
+      for (const [row, { list }] of areas[name].entries()) {
+        list.sort((a, b) => a.x - b.x);
+        spread(list.map((it) => ({ want: it.x, h: it.w })), lo, hi, gap).forEach((left, i) => out[name].push({ it: list[i], row, left }));
+      }
+    }
+    return out;
+  }
+
+  /**
+   * How far each piece goes when a thing is taken apart. `boxes`: {min: [x,y,z], max: [x,y,z]} of each piece in place.
+   * Pieces that sit in one another along a line (a pen, a lamp on a chain) are drawn out along that line, in order. Others go
+   * straight away from the middle, and a little further until none covers another. Out: [x, y, z] for each.
+   */
+  function takeApart(boxes) {
+    if (boxes.length < 2) return boxes.map(() => [0, 0, 0]);
+    const lo = [0, 1, 2].map((a) => Math.min(...boxes.map((b) => b.min[a])));
+    const hi = [0, 1, 2].map((a) => Math.max(...boxes.map((b) => b.max[a])));
+    const size = [0, 1, 2].map((a) => hi[a] - lo[a]);
+    const mid = [0, 1, 2].map((a) => (lo[a] + hi[a]) / 2);
+    const centre = boxes.map((b) => [0, 1, 2].map((a) => (b.min[a] + b.max[a]) / 2));
+    const longest = Math.max(...size);
+    const gap = longest * 0.07;
+    // A line: seen along it, every piece has its middle in the same place.
+    const along = [0, 1, 2].filter((a) => [0, 1, 2].every((o) => o === a || centre.every((c) => Math.abs(c[o] - centre[0][o]) <= 0.12 * Math.max(size[o], longest * 0.25))))
+      .sort((a, b) => size[b] - size[a])[0];
+    if (along !== undefined) {
+      const order = boxes.map((_, i) => i).sort((i, j) => centre[i][along] - centre[j][along] || (boxes[j].max[along] - boxes[j].min[along]) - (boxes[i].max[along] - boxes[i].min[along]));
+      const total = order.reduce((s, i) => s + boxes[i].max[along] - boxes[i].min[along], 0) + gap * (order.length - 1);
+      const out = boxes.map(() => [0, 0, 0]);
+      let at = mid[along] - total / 2;
+      for (const i of order) {
+        out[i][along] = at - boxes[i].min[along];
+        at += boxes[i].max[along] - boxes[i].min[along] + gap;
+      }
+      return out;
+    }
+    const off = centre.map((c) => [0, 1, 2].map((a) => (c[a] - mid[a]) * 0.7));
+    const wide = (i, a) => (boxes[i].max[a] - boxes[i].min[a]) / 2;
+    for (let round = 0; round < 80; round++) {
+      let moved = false;
+      for (let i = 0; i < boxes.length; i++) {
+        for (let j = i + 1; j < boxes.length; j++) {
+          const apart = [0, 1, 2].map((a) => centre[j][a] + off[j][a] - centre[i][a] - off[i][a]);
+          const over = [0, 1, 2].map((a) => wide(i, a) + wide(j, a) + gap - Math.abs(apart[a]));
+          if (over.some((o) => o <= 0)) continue;
+          // The way out that is shortest for how the two already lie.
+          const a = [0, 1, 2].sort((p, q) => over[p] - over[q])[0];
+          const sign = Math.abs(apart[a]) > longest * 1e-3 ? Math.sign(apart[a]) : 1;
+          off[i][a] -= (sign * over[a]) / 2;
+          off[j][a] += (sign * over[a]) / 2;
+          moved = true;
+        }
+      }
+      if (!moved) break;
+    }
+    return off;
+  }
+
+  /** The share of a path's length (0 to 1) at which it passes nearest to each point, in order: the stops of a flow. */
+  function stopsOf(samples, points) {
+    let from = 0;
+    return points.map((p) => {
+      let best = from;
+      let bestD = Infinity;
+      for (let i = from; i < samples.length; i++) {
+        const d = (samples[i][0] - p[0]) ** 2 + (samples[i][1] - p[1]) ** 2 + (samples[i][2] - p[2]) ** 2;
+        if (d < bestD - 1e-12) [best, bestD] = [i, d];
+      }
+      from = best;
+      return best / Math.max(1, samples.length - 1);
+    });
+  }
+
+  /** How much of a mesh's rim is open: edges that only one triangle has, as a share of all. 0 is closed, so a cut can be filled. */
+  function openShare(position, index) {
+    const same = new Map();
+    const id = (i) => {
+      const key = `${position[i * 3]},${position[i * 3 + 1]},${position[i * 3 + 2]}`;
+      const known = same.get(key);
+      if (known !== undefined) return known;
+      same.set(key, same.size);
+      return same.size - 1;
+    };
+    const ids = Array.from({ length: position.length / 3 }, (_, i) => id(i));
+    const edges = new Map();
+    const n = index ? index.length : ids.length;
+    const at = (k) => ids[index ? index[k] : k];
+    for (let t = 0; t + 2 < n; t += 3) {
+      const v = [at(t), at(t + 1), at(t + 2)];
+      for (let e = 0; e < 3; e++) {
+        const a = v[e], b = v[(e + 1) % 3];
+        if (a === b) continue;
+        const key = a < b ? a * 4194304 + b : b * 4194304 + a;
+        edges.set(key, (edges.get(key) ?? 0) + 1);
+      }
+    }
+    let open = 0;
+    for (const count of edges.values()) if (count % 2) open++;
+    return edges.size ? open / edges.size : 1;
+  }
+
+  /** A name as the kit knows it, from one written loosely: "Left ventricle" → left_ventricle. null when there is none. */
+  function nameLike(wanted, names, labelOf) {
+    if (typeof wanted !== "string") return null;
+    if (names.includes(wanted)) return wanted;
+    const plain = (s) => String(s ?? "").toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/[^\p{L}\p{N}]+/gu, "_").replace(/^_+|_+$/g, "");
+    return names.find((n) => plain(n) === plain(wanted) || plain(labelOf(n)) === plain(wanted)) ?? null;
+  }
+
+  globalThis.widgetStage3dSums = { spread, sides, inRows, takeApart, stopsOf, openShare, nameLike };
+
+  const T = globalThis.widgetThree;
+  delete globalThis.widgetThree;
   if (!T) return;
-  const { THREE, GLTFLoader, OrbitControls, CSS2DRenderer, CSS2DObject, RoomEnvironment, RoundedBoxGeometry, meshopt } = T;
+  delete globalThis.widgetStage3dSums;
+  const { THREE, GLTFLoader, OrbitControls, RoomEnvironment, RoundedBoxGeometry, meshopt } = T;
   const P = window.widgetPure;
 
   /** The most objects a lab's script may make: a script that makes them every frame is stopped before the page slows down. */
@@ -22,16 +217,74 @@
   const TAP_MS = 650;
   /** A point part is picked when the tap is this close to it on the screen, in rem. */
   const NEAR_REM = 1.6;
-  /** How long a change of view takes, in ms. */
-  const VIEW_MS = 650;
+  /** How long the camera flies, in ms, for a small and a large change of view. */
+  const FLY_MS = [420, 900];
+  /** The most pixels one lab draws: sharp on a dense screen, without filling a big one four times over. */
+  const MOST_PIXELS = 5_000_000;
   /** The engraving's lines, in CSS pixels apart at the lab's first view. */
   const LINE_PX = 3.6;
+  // Seen from a little above, so the stand shows and the object stands on it.
   const VIEWS = {
-    front: [0, 0, 1], back: [0, 0, -1], left: [-1, 0, 0], right: [1, 0, 0], top: [0, 1, 0.0001], bottom: [0, -1, 0.0001],
+    front: [0, 0.13, 1], back: [0, 0.13, -1], left: [-1, 0.13, 0], right: [1, 0.13, 0], top: [0, 1, 0.0001], bottom: [0, -1, 0.0001],
     "three-quarter": [0.72, 0.46, 1],
   };
   const AXES = { x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1], "-x": [-1, 0, 0], "-y": [0, -1, 0], "-z": [0, 0, -1] };
   const THEME = { primary: "--primary", accent: "--accent", ink: "--text", text: "--text", muted: "--muted", bg: "--bg" };
+  /** The ways a student can cut a thing open with the tool, by the side that comes off. */
+  const CUT_SIDES = { front: "z", side: "x", top: "y" };
+  const SPEEDS = [1, 0.5, 0.25];
+
+  // COPY: the stage's own words. Short, because they share a small frame with the object.
+  const WORDS = {
+    turn: (title) => `${title}. Drag or use the arrow keys to turn it, + and - to come closer, 0 for the whole.`,
+    parts: "Parts",
+    xray: "X-ray",
+    apart: "Take apart",
+    cut: "Cut open",
+    side: { front: "Front", side: "Side", top: "Top" },
+    cutHandle: "Move the cut",
+    whole: "See it whole",
+    close: "Close",
+    back: "Back",
+    next: "Next",
+    count: (n, of) => `${n} of ${of}`,
+    walk: "Walk me through it",
+    find: "Find the parts",
+    findNow: "Now find them",
+    done: "Done",
+    play: "Play",
+    pause: "Pause",
+    stop: "To the next stop",
+    speed: (x) => `Speed ${x}`,
+    time: "Where it is on its way",
+    tap: "Tap this part",
+    tapIt: "Tap the part",
+    miss: "You tapped",
+    nothing: "There's nothing with a name just there. Try again.",
+    show: "Show me",
+    score: (n, of) => (n === of ? `You found all ${of} at the first try.` : `You found ${n} of ${of} at the first try.`),
+    look: "Look at these once more",
+    again: "Start again",
+  };
+  /** The moments of a practice worth a word to him. The notes are his, never the student's. */
+  const MARKS = [
+    { id: "practice_done", when: null, note: "They went through all {of} parts of the practice and found {first_try} at the first try. Missed at first: {missed}." },
+    { id: "practice_stuck", when: null, note: "They have tapped wrong {tries} times while looking for {asked}, last on {tapped}." },
+  ];
+  const ICONS = {
+    parts: "M7.5 5h9M7.5 10h9M7.5 15h9M3.6 5h.01M3.6 10h.01M3.6 15h.01",
+    xray: "M10 3.2a6.8 6.8 0 1 0 0 13.6 6.8 6.8 0 0 0 0-13.6M10 7.4a2.6 2.6 0 1 0 0 5.2 2.6 2.6 0 0 0 0-5.2",
+    apart: "M7.5 7.5h5v5h-5zM3 6.2V3h3.2M17 6.2V3h-3.2M3 13.8V17h3.2M17 13.8V17h-3.2",
+    cut: "M10 2.8 16.4 6v8L10 17.2 3.6 14V6zM3.6 14 16.4 6",
+    whole: "M3.5 7V3.5H7M16.5 7V3.5H13M3.5 13v3.5H7M16.5 13v3.5H13",
+    back: "M12 4.5 6.5 10l5.5 5.5",
+    next: "M8 4.5 13.5 10 8 15.5",
+    close: "M5 5l10 10M15 5 5 15",
+    play: "M6.5 4.2v11.6L15.8 10z",
+    pause: "M5.8 4.6h2.8v10.8H5.8zM11.4 4.6h2.8v10.8h-2.8z",
+    stop: "M5 4.8v10.4L12.6 10zM15 4.8v10.4",
+    grip: "M6.5 6 2.8 10l3.7 4M13.5 6l3.7 4-3.7 4M3 10h14",
+  };
 
   function stage3d(host, spec, lab) {
     const { make, tex } = host;
@@ -45,19 +298,32 @@
     canvas.className = "scene3d";
     canvas.tabIndex = 0;
     canvas.setAttribute("role", "img");
-    canvas.setAttribute("aria-label", `${spec.title}. Drag or use the arrow keys to turn it, + and - to come closer.`);
+    canvas.setAttribute("aria-label", WORDS.turn(spec.title));
+    const SVG = "http://www.w3.org/2000/svg";
+    const svgEl = (tag, attrs) => {
+      const el = document.createElementNS(SVG, tag);
+      for (const k in attrs) el.setAttribute(k, attrs[k]);
+      return el;
+    };
+    /** The lines from a name to its point. */
+    const leads = svgEl("svg", { class: "leads3d", "aria-hidden": "true" });
     const labelLayer = make("div", "labels3d");
-    stage.append(canvas, labelLayer);
+    /** What lies on the scene: the bar, the list, the card, the question. */
+    const hud = make("div", "hud3d");
+    stage.append(canvas, leads, labelLayer, hud);
 
     let renderer;
     try {
-      renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: "high-performance" });
+      renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, stencil: true, powerPreference: "high-performance" });
     } catch {
       throw new Error("This browser couldn't start 3D here (WebGL is off or not available).");
     }
     renderer.localClippingEnabled = true;
     renderer.toneMapping = THREE.NeutralToneMapping;
-    const labelRenderer = new CSS2DRenderer({ element: labelLayer });
+    renderer.setClearColor(0x000000, 0);
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFShadowMap;
+    renderer.shadowMap.autoUpdate = false;
 
     const css = (name, fallback) => getComputedStyle(root).getPropertyValue(name).trim() || fallback;
     /** A colour by our names (primary, accent, ink, muted, bg) or any CSS colour. */
@@ -73,9 +339,14 @@
       }
       return out;
     }
+    /** The same colour as the page shows it, for a shader that writes after the kit's tone and colour are done. */
+    const pageColor = (c, fallback) => {
+      const k = color(c, fallback);
+      const rgb = k.getRGB({ r: 0, g: 0, b: 0 }, THREE.SRGBColorSpace);
+      return new THREE.Vector3(rgb.r, rgb.g, rgb.b);
+    };
 
     const scene = new THREE.Scene();
-    scene.background = color("bg");
     const camera = new THREE.PerspectiveCamera(34, 1, 0.01, 2000);
     camera.position.set(2.4, 1.6, 3.4);
     const orbit = new OrbitControls(camera, canvas);
@@ -86,110 +357,366 @@
     orbit.addEventListener("change", () => lab.redraw());
     host.onInteractive((on) => (orbit.enabled = on));
 
-    // The lights follow the camera, so whichever way it's turned the side facing the student is lit and the form reads.
+    /* ---------- light ---------- */
+
+    // The light stays with the viewer, up and to the left, as over a thing on a turntable: whichever way it is turned, the side
+    // facing the student is lit, its form reads, and its shadows move over it.
     const lights = new THREE.Group();
     lights.name = "kit lights";
-    const hemi = new THREE.HemisphereLight(0xffffff, 0x8c867c, 0.7);
-    const key = new THREE.DirectionalLight(0xffffff, 2.6);
-    const fill = new THREE.DirectionalLight(0xffffff, 0.35);
+    const hemi = new THREE.HemisphereLight(0xffffff, 0xa9b4c9, 0.95);
+    const key = new THREE.DirectionalLight(0xfffaf2, 2.5);
+    const fill = new THREE.DirectionalLight(0xe6eeff, 0.45);
+    key.castShadow = true;
+    key.shadow.mapSize.set(1536, 1536);
+    key.shadow.radius = 3.5;
+    key.shadow.intensity = 0.72;
     lights.add(hemi, key, key.target, fill, fill.target);
     scene.add(lights);
     const kitThings = new Set([lights]);
-    function followLights() {
-      const t = orbit.target;
-      const right = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 0);
-      const up = new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 1);
-      const r = camera.position.distanceTo(t);
-      key.position.copy(camera.position).addScaledVector(right, -1.25 * r).addScaledVector(up, 1.05 * r);
-      key.target.position.copy(t);
-      fill.position.copy(camera.position).addScaledVector(right, 0.8 * r).addScaledVector(up, -0.2 * r);
-      fill.target.position.copy(t);
+    function placeLights() {
+      const { centre, radius } = census.whole;
+      const az = Math.atan2(camera.position.x - orbit.target.x, camera.position.z - orbit.target.z);
+      const from = (turn, up, k) => new THREE.Vector3(Math.sin(az + turn) * Math.cos(up), Math.sin(up), Math.cos(az + turn) * Math.cos(up)).multiplyScalar(radius * k).add(centre);
+      key.position.copy(from(-0.72, 0.85, 4));
+      key.target.position.copy(centre);
+      fill.position.copy(from(0.9, 0.1, 4));
+      fill.target.position.copy(centre);
+      const s = key.shadow;
+      if (Math.abs(s.camera.right - radius * 1.08) > radius * 0.01) {
+        Object.assign(s.camera, { left: -radius * 1.08, right: radius * 1.08, top: radius * 1.08, bottom: -radius * 1.08, near: radius * 0.5, far: radius * 7 });
+        s.camera.updateProjectionMatrix();
+        s.normalBias = radius * 0.012;
+        s.bias = -0.0006;
+      }
     }
 
-    /* ---------- the house materials ---------- */
+    /* ---------- the stand ---------- */
+
+    // Everything stands on something: a pale disc with a thin rim, and on it the soft shadow of what is near it, looked up at from
+    // below and blurred. The shadow is made again only when something in the scene moved, not when the camera did.
+    const stand = (() => {
+      const SIZE = 384;
+      const target = () => new THREE.WebGLRenderTarget(SIZE, SIZE, { depthBuffer: true, stencilBuffer: false });
+      const a = target();
+      const b = target();
+      const eye = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+      eye.rotation.x = Math.PI / 2;
+      const near = new THREE.ShaderMaterial({
+        side: THREE.DoubleSide,
+        vertexShader: "#include <common>\n#include <skinning_pars_vertex>\nvoid main() {\n#include <begin_vertex>\n#include <skinbase_vertex>\n#include <skinning_vertex>\n#include <project_vertex>\n}",
+        fragmentShader: "void main() { gl_FragColor = vec4(0.0, 0.0, 0.0, pow(1.0 - gl_FragCoord.z, 1.6)); }",
+        blending: THREE.NoBlending,
+      });
+      const flat = new THREE.PlaneGeometry(2, 2);
+      const blur = new THREE.ShaderMaterial({
+        uniforms: { t: { value: null }, way: { value: new THREE.Vector2() } },
+        vertexShader: "varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }",
+        fragmentShader: `uniform sampler2D t; uniform vec2 way; varying vec2 vUv;
+          void main() {
+            float s = 0.0, w = 0.0;
+            for (float i = -7.0; i <= 7.0; i += 1.0) { float k = exp(-i * i / 24.0); s += texture2D(t, vUv + way * i).a * k; w += k; }
+            gl_FragColor = vec4(0.0, 0.0, 0.0, s / w);
+          }`,
+        blending: THREE.NoBlending, depthTest: false, depthWrite: false,
+      });
+      const quad = new THREE.Mesh(flat, blur);
+      const lens = new THREE.Camera();
+      const top = new THREE.ShaderMaterial({
+        uniforms: {
+          t: { value: a.texture }, ink: { value: pageColor("#1d2350") }, rim: { value: pageColor("#c3d0e2") }, disc: { value: 1 }, reach: { value: 1 }, show: { value: 1 },
+        },
+        vertexShader: "varying vec2 vAt; uniform float reach; void main() { vAt = position.xz * 2.0; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }",
+        fragmentShader: `uniform sampler2D t; uniform vec3 ink; uniform vec3 rim; uniform float disc; uniform float show; varying vec2 vAt;
+          void main() {
+            float d = length(vAt) / disc;
+            float w = max(fwidth(d), 1e-5);
+            float inside = 1.0 - smoothstep(1.0 - w, 1.0 + w, d);
+            float edge = 1.0 - smoothstep(w * 0.6, w * 1.6, abs(d - 1.0 + w));
+            float s = texture2D(t, vec2(vAt.x, vAt.y) * 0.5 + 0.5).a * (1.0 - smoothstep(0.86, 1.0, max(abs(vAt.x), abs(vAt.y))));
+            vec4 plate = vec4(mix(vec3(1.0), rim, edge), max(inside * 0.82, edge * 0.95));
+            float dark = clamp(s * 0.5, 0.0, 0.5);
+            float a = plate.a + dark * (1.0 - plate.a);
+            vec3 c = mix(plate.rgb * plate.a, ink, dark) / max(a, 1e-4);
+            gl_FragColor = vec4(mix(plate.rgb, ink, dark / max(a, 1e-4)), a * show);
+            if (gl_FragColor.a < 0.004) discard;
+          }`,
+        transparent: true, depthWrite: false,
+      });
+      const plate = new THREE.Mesh(new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2), top);
+      plate.name = "kit stand";
+      plate.renderOrder = -20;
+      plate.frustumCulled = false;
+      plate.userData.kitHelper = true;
+      scene.add(plate);
+      kitThings.add(plate);
+      let y = null;
+      let wanted = true;
+      /** A lab that made its own floor or table needs no stand under it: a wide flat thing at the bottom, under nearly all the rest. */
+      const ownFloor = (box) => {
+        const all = box.getSize(new THREE.Vector3());
+        return census.meshes.some((x) => {
+          if (!x.isMesh) return false;
+          const b = boxOf(x);
+          const s = b.getSize(new THREE.Vector3());
+          return s.y < 0.08 * Math.max(s.x, s.z) && s.x > 0.85 * all.x && s.z > 0.85 * all.z && b.min.y < box.min.y + all.y * 0.25;
+        });
+      };
+      return {
+        plate,
+        /** ground(false): no stand, for things that hang in space. */
+        set on(x) { wanted = !!x; },
+        get on() { return wanted; },
+        update(box, moved) {
+          plate.visible = wanted && !box.isEmpty() && !ownFloor(box);
+          if (!plate.visible) return;
+          const size = box.getSize(new THREE.Vector3());
+          const mid = box.getCenter(new THREE.Vector3());
+          const foot = Math.max(size.x, size.z, size.y * 0.35, 1e-6);
+          // It goes down with a thing that reaches lower, and comes back up only when the thing is much higher.
+          if (y === null || box.min.y < y || box.min.y > y + size.y * 0.02) y = box.min.y;
+          const reach = foot * 2.1;
+          plate.position.set(mid.x, y - size.y * 0.004, mid.z);
+          plate.scale.set(reach, 1, reach);
+          top.uniforms.disc.value = Math.min(0.92, Math.max((Math.hypot(size.x, size.z) * 0.5 + foot * 0.12) / (reach / 2), 0.58));
+          if (!moved) return;
+          Object.assign(eye, { left: -reach / 2, right: reach / 2, top: reach / 2, bottom: -reach / 2, near: 0, far: Math.max(foot * 0.55, 1e-6) });
+          eye.position.set(mid.x, y - size.y * 0.004, mid.z);
+          eye.updateProjectionMatrix();
+          eye.updateMatrixWorld();
+          const hidden = [];
+          scene.traverse((o) => {
+            if (o.visible && (o.userData.kitHelper || o.userData.kitSeeThrough || o.isLight || o.isSprite)) hidden.push(o);
+          });
+          for (const o of hidden) o.visible = false;
+          const tone = renderer.toneMapping;
+          const back = scene.background;
+          renderer.toneMapping = THREE.NoToneMapping;
+          scene.background = null;
+          scene.overrideMaterial = near;
+          renderer.setRenderTarget(a);
+          renderer.clear();
+          renderer.render(scene, eye);
+          scene.overrideMaterial = null;
+          for (const [spreadBy, from, to] of [[2.4, a, b], [2.4, b, a], [1.1, a, b], [1.1, b, a]]) {
+            blur.uniforms.t.value = from.texture;
+            blur.uniforms.way.value.set(from === a ? spreadBy / SIZE : 0, from === a ? 0 : spreadBy / SIZE);
+            renderer.setRenderTarget(to);
+            renderer.render(quad, lens);
+          }
+          renderer.setRenderTarget(null);
+          renderer.toneMapping = tone;
+          scene.background = back;
+          for (const o of hidden) o.visible = true;
+        },
+      };
+    })();
+
+    /* ---------- how a surface looks ---------- */
+
+    // Every surface the kit knows also carries a few numbers of its own, so a part can light up, and the rest step back, without
+    // another material or another shader: ghost (0 as it is, 1 a clear outline of itself), tint (a wash of a colour) and spot
+    // (a round place on it, for a part that is a place on a model and not a piece of it).
+    const shared = {
+      kitDensity: { value: 40 },
+      kitGhostInk: { value: pageColor("#3d4f86") },
+      kitPale: { value: pageColor("#eef3f9") },
+      /** Where on the models the part they look at is, and how far that reaches; w of 0 is nowhere. */
+      kitFocus: { value: new THREE.Vector4(0, 0, 0, 0) },
+      kitFocusOn: { value: 0 },
+      kitSpot: { value: new THREE.Vector4(0, 0, 0, 1) },
+      kitSpotTint: { value: new THREE.Vector4(1, 0.8, 0.24, 0) },
+    };
+    const fxOf = new WeakMap(); // material → its own numbers
+    const FX_VERTEX = "varying vec3 vFxWorld;\nvarying vec3 vFxView;";
+    const FX_FRAGMENT = `varying vec3 vFxWorld;
+varying vec3 vFxView;
+uniform float kitGhost;
+uniform float kitGhostBy;
+uniform vec4 kitTint;
+uniform vec3 kitGhostInk;
+uniform vec3 kitPale;
+uniform vec4 kitFocus;
+uniform float kitFocusOn;
+uniform vec4 kitSpot;
+uniform vec4 kitSpotTint;`;
+    const fxCode = (lit) => `{
+      vec3 fxN = ${lit ? "normalize(normal)" : "normalize(cross(dFdx(vFxView), dFdy(vFxView)))"};
+      float fxRim = 1.0 - abs(dot(fxN, normalize(-vFxView)));
+      float fxLight = dot(gl_FragColor.rgb, vec3(0.299, 0.587, 0.114));
+      if (kitFocusOn > 0.001) {
+        float out_ = smoothstep(kitFocus.w * 0.8, kitFocus.w * 1.3, distance(vFxWorld, kitFocus.xyz)) * kitFocusOn;
+        gl_FragColor.rgb = mix(gl_FragColor.rgb, mix(kitPale, vec3(fxLight), 0.3), out_ * 0.82);
+      }
+      if (kitSpotTint.w > 0.001) {
+        float in_ = (1.0 - smoothstep(kitSpot.w * 0.55, kitSpot.w, distance(vFxWorld, kitSpot.xyz))) * kitSpotTint.w;
+        gl_FragColor.rgb = mix(gl_FragColor.rgb, kitSpotTint.rgb * (0.45 + 0.6 * fxLight), in_);
+        // Its rim, so it shows on a surface of nearly the same colour too.
+        float d_ = distance(vFxWorld, kitSpot.xyz);
+        float rim_ = 1.0 - smoothstep(0.0, 1.8 * fwidth(d_) + 1e-6, abs(d_ - kitSpot.w * 0.82));
+        gl_FragColor.rgb = mix(gl_FragColor.rgb, kitSpotTint.rgb * 0.42, rim_ * min(1.0, kitSpotTint.w * 1.5));
+      }
+      gl_FragColor.rgb = mix(gl_FragColor.rgb, kitTint.rgb * (0.45 + 0.6 * fxLight), kitTint.w);
+      if (kitGhost > 0.001) gl_FragColor = mix(gl_FragColor, vec4(kitGhostInk, (0.035 + 0.44 * fxRim * fxRim * fxRim) * kitGhostBy), kitGhost);
+    }`;
+    const canDress = (m) => m.isMeshStandardMaterial || m.isMeshLambertMaterial || m.isMeshPhongMaterial || m.isMeshBasicMaterial;
+    /** Gives a material those numbers. `plate` is the engraving's own (see below). */
+    function dress(m, plate = null) {
+      if (!canDress(m) || fxOf.has(m)) return m;
+      const own = { kitGhost: { value: 0 }, kitGhostBy: { value: 1 }, kitTint: { value: new THREE.Vector4(1, 0.8, 0.24, 0) } };
+      const before = Object.hasOwn(m, "onBeforeCompile") ? m.onBeforeCompile : null;
+      const lit = !m.isMeshBasicMaterial;
+      fxOf.set(m, { own, plate, before });
+      m.onBeforeCompile = (shader, r) => {
+        before?.call(m, shader, r);
+        Object.assign(shader.uniforms, shared, own, plate ?? {});
+        if (plate) engrave(shader);
+        shader.vertexShader = shader.vertexShader
+          .replace("#include <common>", `#include <common>\n${FX_VERTEX}`)
+          .replace("#include <project_vertex>", "#include <project_vertex>\nvFxWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;\nvFxView = mvPosition.xyz;");
+        shader.fragmentShader = shader.fragmentShader
+          .replace("#include <common>", `#include <common>\n${FX_FRAGMENT}`)
+          .replace("#include <dithering_fragment>", `#include <dithering_fragment>\n${fxCode(lit)}`);
+      };
+      const rest = before ? before.toString() : "";
+      m.customProgramCacheKey = () => `kit-${plate ? "plate" : "fx"}-${rest}`;
+      return m;
+    }
 
     // "plate": the look of an engraved plate in an old atlas. Lines of ink follow the form (slices through the object, so they
     // stay on its surface as it turns), grow thicker where it is in shadow and cross where it is darkest, and the outline is
-    // inked. Inside a cut, the section is hatched. Every 3D lab gets this look by name; no script writes a shader.
-    const shared = { kitDensity: { value: 40 } };
+    // inked. No script writes a shader.
     const PAPER = new THREE.Color("#f1e9d8");
     const INK = new THREE.Color("#2a2420");
+    function engrave(shader) {
+      shader.vertexShader = shader.vertexShader
+        .replace("#include <common>", "#include <common>\nvarying vec3 vKitPos;")
+        .replace("#include <begin_vertex>", "#include <begin_vertex>\nvKitPos = transformed * vec3(length(modelMatrix[0].xyz), length(modelMatrix[1].xyz), length(modelMatrix[2].xyz));");
+      shader.fragmentShader = shader.fragmentShader
+        .replace("#include <common>", "#include <common>\nvarying vec3 vKitPos;\nuniform float kitDensity;\nuniform vec3 kitInk;\nuniform vec3 kitSection;\nuniform float kitAmount;\nuniform vec3 kitA;\nuniform vec3 kitB;")
+        .replace("#include <opaque_fragment>", `{
+          float albedo = max(0.05, dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114)));
+          float lit = clamp(dot(outgoingLight, vec3(0.299, 0.587, 0.114)) / albedo, 0.0, 1.6);
+          float dark = clamp(1.0 - lit * 0.95, 0.0, 1.0);
+          float t1 = dot(vKitPos, kitA) * kitDensity;
+          float a1 = fwidth(t1) * 1.5;
+          float w1 = clamp(dark * 1.05, 0.0, 0.92);
+          float ink = (1.0 - smoothstep(w1 - a1, w1 + a1, abs(fract(t1) - 0.5) * 2.0)) * smoothstep(0.03, 0.12, w1);
+          float t2 = dot(vKitPos, kitB) * kitDensity;
+          float a2 = fwidth(t2) * 1.5;
+          float w2 = clamp((dark - 0.45) * 1.5, 0.0, 0.8);
+          ink = max(ink, (1.0 - smoothstep(w2 - a2, w2 + a2, abs(fract(t2) - 0.5) * 2.0)) * smoothstep(0.02, 0.12, w2));
+          float facing = abs(dot(normal, normalize(vViewPosition)));
+          ink = max(ink, smoothstep(0.32, 0.12, facing) * 0.95);
+          vec3 paper = diffuseColor.rgb * (0.8 + 0.2 * clamp(lit, 0.0, 1.0)) + totalEmissiveRadiance;
+          if (!gl_FrontFacing) {
+            float s = (gl_FragCoord.x - gl_FragCoord.y) / 5.0;
+            float hatch = 1.0 - smoothstep(0.28, 0.5, abs(fract(s) - 0.5) * 2.0);
+            paper = kitSection * (0.75 + 0.25 * clamp(lit, 0.0, 1.0)) + totalEmissiveRadiance;
+            ink = max(ink * 0.4, hatch * 0.75);
+          }
+          outgoingLight = mix(paper, kitInk, ink * kitAmount);
+        }
+        #include <opaque_fragment>`);
+    }
     function plate(o = {}) {
       const tint = o.color === undefined ? null : color(o.color);
       const paper = tint ? PAPER.clone().lerp(tint, 0.62) : PAPER.clone();
       const ink = tint ? INK.clone().lerp(tint.clone().multiplyScalar(0.35), 0.4) : INK.clone();
-      // reflectivity 0: the light that models bring (scene.environment) mustn't wash the engraving out.
+      // reflectivity 0: the light that models bring mustn't wash the engraving out.
       const m = new THREE.MeshLambertMaterial({ color: paper, reflectivity: 0, transparent: o.opacity !== undefined && o.opacity < 1, opacity: o.opacity ?? 1 });
-      const own = {
+      return dress(m, {
         kitInk: { value: ink },
         kitSection: { value: tint ? tint.clone().multiplyScalar(0.55) : new THREE.Color("#8c4a3c") },
         kitAmount: { value: P.clamp(o.ink ?? 0.92, 0, 1) },
         kitA: { value: new THREE.Vector3(0.12, 1, 0.28).normalize() },
         kitB: { value: new THREE.Vector3(1, 0.18, -0.3).normalize() },
-      };
-      m.onBeforeCompile = (shader) => {
-        Object.assign(shader.uniforms, shared, own);
-        shader.vertexShader = shader.vertexShader
-          .replace("#include <common>", "#include <common>\nvarying vec3 vKitPos;")
-          .replace("#include <begin_vertex>", "#include <begin_vertex>\nvKitPos = transformed * vec3(length(modelMatrix[0].xyz), length(modelMatrix[1].xyz), length(modelMatrix[2].xyz));");
-        shader.fragmentShader = shader.fragmentShader
-          .replace("#include <common>", "#include <common>\nvarying vec3 vKitPos;\nuniform float kitDensity;\nuniform vec3 kitInk;\nuniform vec3 kitSection;\nuniform float kitAmount;\nuniform vec3 kitA;\nuniform vec3 kitB;")
-          .replace("#include <opaque_fragment>", `{
-            float albedo = max(0.05, dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114)));
-            float lit = clamp(dot(outgoingLight, vec3(0.299, 0.587, 0.114)) / albedo, 0.0, 1.6);
-            float dark = clamp(1.0 - lit * 0.95, 0.0, 1.0);
-            float t1 = dot(vKitPos, kitA) * kitDensity;
-            float a1 = fwidth(t1) * 1.5;
-            float w1 = clamp(dark * 1.05, 0.0, 0.92);
-            float ink = (1.0 - smoothstep(w1 - a1, w1 + a1, abs(fract(t1) - 0.5) * 2.0)) * smoothstep(0.03, 0.12, w1);
-            float t2 = dot(vKitPos, kitB) * kitDensity;
-            float a2 = fwidth(t2) * 1.5;
-            float w2 = clamp((dark - 0.45) * 1.5, 0.0, 0.8);
-            ink = max(ink, (1.0 - smoothstep(w2 - a2, w2 + a2, abs(fract(t2) - 0.5) * 2.0)) * smoothstep(0.02, 0.12, w2));
-            float facing = abs(dot(normal, normalize(vViewPosition)));
-            ink = max(ink, smoothstep(0.32, 0.12, facing) * 0.95);
-            vec3 paper = diffuseColor.rgb * (0.8 + 0.2 * clamp(lit, 0.0, 1.0)) + totalEmissiveRadiance;
-            if (!gl_FrontFacing) {
-              float s = (gl_FragCoord.x - gl_FragCoord.y) / 5.0;
-              float hatch = 1.0 - smoothstep(0.28, 0.5, abs(fract(s) - 0.5) * 2.0);
-              paper = kitSection * (0.75 + 0.25 * clamp(lit, 0.0, 1.0)) + totalEmissiveRadiance;
-              ink = max(ink * 0.4, hatch * 0.75);
-            }
-            outgoingLight = mix(paper, kitInk, ink * kitAmount);
-          }
-          #include <opaque_fragment>`);
-      };
-      m.customProgramCacheKey = () => "kit-plate";
-      m.userData.kit = "plate";
-      return m;
+      });
     }
+    let environment = null;
+    /** The light a real surface mirrors: a bright room, made once and only when something needs it. */
+    function room() {
+      if (!environment) {
+        const pmrem = new THREE.PMREMGenerator(renderer);
+        environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+        pmrem.dispose();
+      }
+      return environment;
+    }
+    const real = (o, own) => new THREE.MeshStandardMaterial({ color: color(o.color, own.color ?? "#c6d0e0"), envMap: room(), envMapIntensity: 0.55, transparent: o.opacity !== undefined && o.opacity < 1, opacity: o.opacity ?? 1, ...own.more });
     const MATERIALS = {
+      /** A matt, solid thing: what a shape is made of if nothing else is said. */
+      solid: (o = {}) => dress(real(o, { more: { roughness: 0.58, metalness: 0 } })),
+      metal: (o = {}) => dress(real(o, { color: "#aab4c4", more: { roughness: 0.3, metalness: 0.92, envMapIntensity: 1 } })),
       plate,
       /** Light of its own, for markers, targets and paths: it reads on any side. */
-      glow: (o = {}) => Object.assign(new THREE.MeshBasicMaterial({ color: color(o.color, "accent"), transparent: o.opacity !== undefined, opacity: o.opacity ?? 1 }), { userData: { kit: "glow" } }),
+      glow: (o = {}) => dress(new THREE.MeshBasicMaterial({ color: color(o.color, "accent"), toneMapped: false, transparent: o.opacity !== undefined, opacity: o.opacity ?? 1 })),
       /** A clear shell to see into. */
-      glass: (o = {}) => Object.assign(new THREE.MeshStandardMaterial({ color: color(o.color, "muted"), roughness: 0.15, metalness: 0, transparent: true, opacity: o.opacity ?? 0.22, depthWrite: false, side: THREE.DoubleSide }), { userData: { kit: "glass" } }),
+      glass: (o = {}) => dress(new THREE.MeshStandardMaterial({ color: color(o.color, "#9fc3e6"), envMap: room(), roughness: 0.08, metalness: 0, transparent: true, opacity: o.opacity ?? 0.22, depthWrite: false, side: THREE.DoubleSide })),
     };
     const materialCache = new Map();
-    function material(name = "plate", o = {}) {
+    function material(name = "solid", o = {}) {
       if (!Object.hasOwn(MATERIALS, name)) throw new Error(`material('${name}'): there is no material "${name}". The kit's are: ${Object.keys(MATERIALS).join(", ")}.`);
-      const options = opts(o);
-      const key = `${name}|${JSON.stringify(options)}`;
+      // Of what a shape is given (its size, its place), only these say how it looks.
+      const options = Object.fromEntries(["color", "opacity", "ink"].filter((k) => opts(o)[k] !== undefined).map((k) => [k, o[k]]));
+      const key = `${name}|${Object.values(options).map((x) => x?.getHexString?.() ?? x)}|${Object.keys(options)}`;
       if (!materialCache.has(key)) materialCache.set(key, MATERIALS[name](options));
       return materialCache.get(key);
     }
-    const materialOf = (o, fallback = "plate") => (o.material instanceof THREE.Material ? o.material : material(typeof o.material === "string" ? o.material : fallback, o));
+    const materialOf = (o, fallback = "solid") => (o.material instanceof THREE.Material ? o.material : material(typeof o.material === "string" ? o.material : fallback, o));
 
     /** Gives every mesh under `object` the material. A name is one of the kit's: paint(heart, 'plate', {color: '#b33'}). */
     function paint(object, m = "plate", o = {}) {
       const mat = m instanceof THREE.Material ? m : material(m, o);
-      need(object, "paint()").traverse((x) => {
-        if (x.isMesh) {
-          x.material = mat;
-          delete x.userData.kitOwn;
-        }
+      eachMesh(need(object, "paint()"), (x) => {
+        x.material = mat;
+        ownOf.delete(x);
       });
       return object;
+    }
+
+    /** The meshes of an object that are the lab's own, not the kit's helpers on them. */
+    function eachMesh(object, fn) {
+      if (object.userData.kitHelper) return;
+      if (object.isMesh) fn(object);
+      for (const c of [...object.children]) eachMesh(c, fn);
+    }
+
+    // A material of its own for each mesh, made when one is first lit up, cut or stepped back, so the others stay as they are. The
+    // one the script holds goes on working: when it changes, so does this copy.
+    const ownOf = new WeakMap(); // mesh → { source, own, seen }
+    const list = (m) => (Array.isArray(m) ? m : [m]);
+    const looksOf = (m) => `${m.color?.getHex() ?? ""}|${m.emissive?.getHex() ?? ""}|${m.opacity}|${m.map?.uuid ?? ""}|${m.visible}`;
+    function ownMaterials(object) {
+      eachMesh(object, (x) => {
+        const had = ownOf.get(x);
+        if (had && had.own === x.material) return;
+        const source = x.material;
+        const own = list(source).map((m) => {
+          const c = m.clone();
+          const fx = fxOf.get(m);
+          delete c.onBeforeCompile;
+          delete c.customProgramCacheKey;
+          if (fx?.before) c.onBeforeCompile = fx.before;
+          c.clippingPlanes = m.clippingPlanes ? [...m.clippingPlanes] : null;
+          c.userData.kitWas = { transparent: m.transparent, depthWrite: m.depthWrite, side: m.side };
+          return dress(c, fx?.plate ? Object.fromEntries(Object.entries(fx.plate).map(([k, u]) => [k, { value: u.value?.clone?.() ?? u.value }])) : null);
+        });
+        x.material = Array.isArray(source) ? own : own[0];
+        ownOf.set(x, { source, own: x.material, seen: list(source).map(looksOf) });
+      });
+    }
+    function followSource(x) {
+      const o = ownOf.get(x);
+      if (!o || o.own !== x.material) return;
+      list(o.source).forEach((m, i) => {
+        const now = looksOf(m);
+        if (now === o.seen[i]) return;
+        o.seen[i] = now;
+        const c = list(o.own)[i];
+        if (m.color) c.color?.copy(m.color);
+        if (m.emissive) c.emissive?.copy(m.emissive);
+        Object.assign(c, { opacity: m.opacity, map: m.map, visible: m.visible });
+      });
     }
 
     /* ---------- numbers and things ---------- */
@@ -385,7 +912,7 @@
       return { kind: "sound", buffer };
     }
 
-    const prepared = !wanted.length ? Promise.resolve() : new Promise((resolve, reject) => {
+    const assetsIn = !wanted.length ? Promise.resolve() : new Promise((resolve, reject) => {
       host.onAssets((list) => {
         if (handed.size) return;
         const byName = new Map(list.filter((a) => a && typeof a.name === "string").map((a) => [a.name, a]));
@@ -401,28 +928,159 @@
       });
     });
 
+
+    /* ---------- what there is ---------- */
+
+    const content = () => scene.children.filter((c) => !kitThings.has(c) && !c.isCamera && !c.userData.kitHelper);
+    const inside = (object, ancestor) => {
+      for (let o = object; o; o = o.parent) if (o === ancestor) return true;
+      return false;
+    };
+    const shown = (object) => {
+      for (let o = object; o; o = o.parent) if (!o.visible) return false;
+      return true;
+    };
+    /** The box of one mesh, line or cloud of points, in the scene. */
+    function boxOf(x, out = new THREE.Box3()) {
+      if (x.isSkinnedMesh || x.isInstancedMesh) return out.setFromObject(x);
+      if (!x.geometry.boundingBox) x.geometry.computeBoundingBox();
+      return out.copy(x.geometry.boundingBox).applyMatrix4(x.matrixWorld);
+    }
+    const eightCorners = (b) => Array.from({ length: 8 }, (_, i) => new THREE.Vector3(i & 1 ? b.max.x : b.min.x, i & 2 ? b.max.y : b.min.y, i & 4 ? b.max.z : b.min.z));
+    const drawn = (x) => (x.isMesh || x.isLine || x.isPoints) && !x.userData.kitHelper;
+    function boundsOf(objects) {
+      const box = new THREE.Box3();
+      const one = new THREE.Box3();
+      const walk = (o) => {
+        if (!o.visible || o.userData.kitHelper) return;
+        if (drawn(o)) box.union(boxOf(o, one));
+        for (const c of o.children) walk(c);
+      };
+      for (const o of objects) {
+        o.updateWorldMatrix(true, true);
+        walk(o);
+      }
+      return box;
+    }
+    // The points of a mesh that stick out furthest in many directions, in its own numbers: from any side they give nearly its
+    // outline, where the corners of its box leave a lot of air round a heart or a skull. Worked out once for each geometry.
+    const WAYS = Array.from({ length: 64 }, (_, i) => {
+      const y = 1 - ((i + 0.5) * 2) / 64, r = Math.sqrt(1 - y * y), a = i * 2.399963;
+      return [Math.cos(a) * r, y, Math.sin(a) * r];
+    });
+    const outers = new WeakMap();
+    function outerOf(g) {
+      if (outers.has(g)) return outers.get(g);
+      const p = g.attributes.position;
+      const n = p?.count ?? 0;
+      const step = Math.max(1, Math.floor(n / 30_000));
+      const best = WAYS.map(() => -Infinity), at = WAYS.map(() => 0);
+      for (let i = 0; i < n; i += step) {
+        const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+        for (let k = 0; k < WAYS.length; k++) {
+          const d = x * WAYS[k][0] + y * WAYS[k][1] + z * WAYS[k][2];
+          if (d > best[k]) [best[k], at[k]] = [d, i];
+        }
+      }
+      const out = [...new Set(at)].filter(() => n).map((i) => new THREE.Vector3().fromBufferAttribute(p, i));
+      outers.set(g, out);
+      return out;
+    }
+    /** The outermost points of everything drawn in `objects`. The corners of one box when there are very many meshes. */
+    function cornersOf(objects) {
+      const found = [];
+      const walk = (o) => {
+        if (!o.visible || o.userData.kitHelper) return;
+        if (drawn(o)) found.push(o);
+        for (const c of o.children) walk(c);
+      };
+      for (const o of objects) {
+        o.updateWorldMatrix(true, true);
+        walk(o);
+      }
+      if (found.length > 200) {
+        const all = new THREE.Box3();
+        const one = new THREE.Box3();
+        for (const o of found) all.union(boxOf(o, one));
+        return all.isEmpty() ? [] : eightCorners(all);
+      }
+      return found.flatMap((o) => {
+        if (o.isSkinnedMesh || o.isInstancedMesh || o.geometry.morphAttributes?.position) {
+          const b = boxOf(o);
+          return b.isEmpty() ? [] : eightCorners(b);
+        }
+        return outerOf(o.geometry).map((p) => p.clone().applyMatrix4(o.matrixWorld));
+      });
+    }
+    /** What is in the scene now: its meshes, how big it all is, and whether any of it moved since the last drawing. */
+    const census = { meshes: [], box: new THREE.Box3(), corners: [], whole: { centre: new THREE.Vector3(), radius: 1 }, sign: null, moved: true };
+    function takeCensus() {
+      scene.updateMatrixWorld();
+      const meshes = [];
+      let sign = 0;
+      const mix = (n) => { sign = (Math.imul(sign ^ (Math.round(n * 65536) | 0), 16777619) + 1) | 0; };
+      const walk = (o) => {
+        if (!o.visible || o.userData.kitHelper) return;
+        if (drawn(o)) {
+          meshes.push(o);
+          mix(o.id);
+          mix(o.geometry.id);
+          for (const n of o.matrixWorld.elements) mix(n);
+        }
+        for (const c of o.children) walk(c);
+      };
+      const all = content();
+      all.forEach(walk);
+      census.moved = sign !== census.sign;
+      if (!census.moved) return;
+      census.sign = sign;
+      census.meshes = meshes;
+      census.corners = cornersOf(all);
+      census.box = new THREE.Box3().setFromPoints(census.corners);
+      if (census.box.isEmpty()) census.box.setFromCenterAndSize(new THREE.Vector3(), new THREE.Vector3(2, 2, 2));
+      const ball = census.box.getBoundingSphere(new THREE.Sphere());
+      census.whole = { centre: ball.center, radius: Math.max(ball.radius, 1e-6) };
+      for (const x of meshes) {
+        if (!x.isMesh) continue;
+        const m = list(x.material)[0];
+        x.receiveShadow = !m?.isMeshBasicMaterial;
+        x.castShadow = casts(x);
+      }
+    }
+    function casts(x) {
+      const m = list(x.material)[0];
+      return !m?.isMeshBasicMaterial && !x.userData.kitSeeThrough && !((m?.userData.kitWas?.transparent ?? m?.transparent) && m.opacity < 0.9);
+    }
+
     /* ---------- models, parts and paths ---------- */
 
     const models = []; // the models in the scene, in the order the script made them
-    let environment = null;
+    /** What the lab's data says of a part, over what the parts file does: its name and what it does. */
+    const told = new Map();
+    /** A model `explore` made, which the script gets when it asks for it by name. */
+    const waiting = new Map();
     /**
      * One of the lab's models, in the scene: as big as `o.size` across its longest side (2 if not given), centred on the
      * origin, or standing on y = 0 with `o.floor`. The same name again is another copy of it.
      */
     function model(name, o) {
+      if (waiting.has(name)) {
+        const made = waiting.get(name);
+        waiting.delete(name);
+        return made;
+      }
       making("model()");
       o = opts(o);
       const m = handed.get(name);
       if (m?.kind !== "model") throw noAsset(name, "model", "model");
-      if (!environment) {
-        const pmrem = new THREE.PMREMGenerator(renderer);
-        environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-        pmrem.dispose();
-      }
       const inner = m.used++ ? m.pristine.clone(true) : m.model;
       // A glTF model's own materials expect light from all around; the house materials have the kit's lights only.
       inner.traverse((x) => {
-        if (x.isMesh) for (const mat of [x.material].flat()) if (mat.isMeshStandardMaterial && !mat.envMap) mat.envMap = environment;
+        if (!x.isMesh) return;
+        for (const mat of list(x.material)) {
+          if (mat.isMeshStandardMaterial && !mat.envMap) Object.assign(mat, { envMap: room(), envMapIntensity: 0.6 });
+          dress(mat);
+        }
       });
       const fit = new THREE.Group();
       fit.name = name;
@@ -483,27 +1141,65 @@
       return entry.anchors.get(name);
     }
     function makePart(name, fields) {
+      const own = told.get(name);
       const p = {
         kitPart: true,
         name,
-        label: fields.label ?? name.replace(/_/g, " "),
-        about: fields.about ?? null,
+        label: own?.label ?? fields.label ?? name.replace(/_/g, " "),
+        about: own?.about ?? fields.about ?? null,
         model: fields.model ?? null,
         object: fields.object,
         anchor: fields.anchor ?? fields.object,
         path: fields.path ?? null,
-        at: () => (fields.path ? fields.path.at(0.5) : (fields.anchor ?? fields.object).getWorldPosition(new THREE.Vector3())),
+        /** From the parts file: the side to see it from, and the way it comes off, both in the model's own directions. */
+        from: fields.from ?? null,
+        off: fields.off ?? null,
+        inner: fields.inner ?? null,
+        at: () => middleOf(p),
         glow: (on = true, o) => glow(p, on, o),
       };
       parts.set(name, p);
       return p;
     }
+    /** A part that is a piece of its own, not a place on a model or a path. */
+    const isPiece = (p) => !p.path && !p.object.userData.kitAnchor;
+    function middleOf(p) {
+      if (p.path) return p.path.at(0.5);
+      if (p.anchor !== p.object || !isPiece(p)) return p.anchor.getWorldPosition(new THREE.Vector3());
+      const b = boundsOf([p.object]);
+      return b.isEmpty() ? p.object.getWorldPosition(new THREE.Vector3()) : b.getCenter(new THREE.Vector3());
+    }
+    /**
+     * Where a part's name points. A piece half hidden in another (a button in its barrel) is pointed at where it comes out, not
+     * at its middle, which is behind the other's surface.
+     */
+    const pins = new Map(); // part → { sign, at }
+    function pinOf(p) {
+      if (!isPiece(p) || p.anchor !== p.object) return p.anchor.getWorldPosition(new THREE.Vector3());
+      const had = pins.get(p);
+      if (had?.sign === census.sign) return had.at.clone();
+      const free = clearOf(p);
+      let at = middleOf(p);
+      if (!free(at)) {
+        const out = cornersOf([p.object]).filter(free);
+        if (out.length) at = out.reduce((sum, v) => sum.add(v), new THREE.Vector3()).divideScalar(out.length);
+      }
+      pins.set(p, { sign: census.sign, at });
+      return at.clone();
+    }
+    /** Whether a point lies outside every other piece. */
+    function clearOf(p) {
+      const others = [...parts.values()].filter((q) => q !== p && isPiece(q) && q.object !== p.object && !inside(q.object, p.object) && !inside(p.object, q.object)).map((q) => boundsOf([q.object]));
+      return (v) => others.every((b) => b.isEmpty() || !b.containsPoint(v));
+    }
+    /** A piece that lies wholly inside the others, so nobody can see or tap it while the thing is whole. */
+    const buried = (p) => isPiece(p) && !cornersOf([p.object]).some(clearOf(p));
     function partFrom(entry, name, call) {
       const point = entry.parts.points[name];
       if (point) {
         const anchor = anchorOf(entry, name, point.at);
         const node = point.node ? entry.inner.getObjectByName(point.node) : null;
-        return makePart(name, { label: point.label, about: point.about, model: entry.fit, object: node ?? anchor, anchor });
+        return makePart(name, { label: point.label, about: point.about, model: entry.fit, object: node ?? anchor, anchor, from: point.from, off: point.apart, inner: entry.inner });
       }
       if (entry.parts.paths[name]) {
         const path = pathFrom(entry, name, call);
@@ -514,19 +1210,22 @@
     }
     /**
      * part('left_ventricle'): a point or a path from the parts file of a model the script made, the first that has it.
-     * part('gripper', object): names an object of the scene as a part. Either way he can point at it and the student tap it.
+     * part('gripper', object, {label, about}): names an object of the scene as a part. Either way he can point at it and the
+     * student can tap it.
      */
-    function part(name, thing) {
+    function part(name, thing, o) {
       if (typeof name !== "string" || !/^[A-Za-z_][A-Za-z0-9_]{0,39}$/.test(name)) throw new TypeError(`part() needs a name of letters, digits and _, such as 'left_ventricle', and got ${describe(name)}.`);
       if (thing !== undefined) {
-        if (isPart(thing)) return makePart(name, { label: thing.label, about: thing.about, model: thing.model, object: thing.object, anchor: thing.anchor, path: thing.path });
-        if (thing instanceof THREE.Object3D) return makePart(name, { object: thing, label: opts(thing.userData).label });
+        o = opts(o);
+        const words = { label: typeof o.label === "string" ? o.label : undefined, about: typeof o.about === "string" ? o.about : undefined };
+        if (isPart(thing)) return makePart(name, { ...thing, label: words.label ?? thing.label, about: words.about ?? thing.about });
+        if (thing instanceof THREE.Object3D) return makePart(name, { object: thing, label: words.label ?? opts(thing.userData).label, about: words.about });
         const at = point(thing, `part('${name}', …)`);
         const a = new THREE.Object3D();
         a.userData.kitAnchor = true;
         a.position.copy(at);
         scene.add(a);
-        return makePart(name, { object: a });
+        return makePart(name, { object: a, ...words });
       }
       if (parts.has(name)) return parts.get(name);
       const entry = models.find((m) => Object.hasOwn(m.parts.points, name) || Object.hasOwn(m.parts.paths, name));
@@ -541,25 +1240,32 @@
       holder.name = `path ${fields.name ?? ""}`;
       space.add(holder);
       const scaleOf = () => space.getWorldScale(new THREE.Vector3()).x;
+      const share = (k) => (closed ? ((k % 1) + 1) % 1 : P.clamp(k, 0, 1));
       const path = {
+        kitPath: true,
         name: fields.name ?? null,
         label: fields.label ?? fields.name ?? "path",
         about: fields.about ?? null,
+        carries: fields.carries ?? null,
+        color: fields.color ?? null,
         through: fields.through ?? [],
         closed,
+        space,
+        curve,
         object: holder,
         points: curve.points.map((p) => space.localToWorld(p.clone())),
         /** Where it is at k: 0 the start, 1 the end; a closed path goes round again past 1. */
-        at: (k) => space.localToWorld(curve.getPointAt(closed ? ((k % 1) + 1) % 1 : P.clamp(k, 0, 1))),
+        at: (k) => space.localToWorld(curve.getPointAt(share(k))),
         /** Which way it goes at k. */
-        toward: (k) => curve.getTangentAt(closed ? ((k % 1) + 1) % 1 : P.clamp(k, 0, 1)).transformDirection(space.matrixWorld),
+        toward: (k) => curve.getTangentAt(share(k)).transformDirection(space.matrixWorld),
         get length() { return curve.getLength() * scaleOf(); },
         /** Draws it once, as a tube. */
         line: (o) => {
           making("path.line()");
           o = opts(o);
           const width = (typeof o.width === "number" && o.width > 0 ? o.width : 0.012) / Math.max(1e-9, scaleOf());
-          const m = new THREE.Mesh(new THREE.TubeGeometry(curve, Math.min(600, curve.points.length * 12), width, 10, closed), materialOf(o, "glow"));
+          const m = new THREE.Mesh(new THREE.TubeGeometry(curve, Math.min(600, Math.max(48, curve.points.length * 12)), width, 10, closed), materialOf(o, "glow"));
+          m.userData.kitSeeThrough = true;
           holder.add(m);
           return m;
         },
@@ -573,12 +1279,13 @@
         throw new Error(`${call}: "${entry.name}" has no path "${name}". ${all.length ? `Its paths are: ${all.join(", ")}.` : "Its parts file names none."}`);
       }
       entry.pathCache ??= new Map();
-      if (!entry.pathCache.has(name)) entry.pathCache.set(name, makePath(def.points, def.closed, entry.inner, { name, label: def.label, about: def.about, through: def.through }));
+      if (!entry.pathCache.has(name)) entry.pathCache.set(name, makePath(def.points, def.closed, entry.inner, { name, ...def }));
       return entry.pathCache.get(name);
     }
     /** path('blood_flow'): a path from a model's parts file. path([[x, y, z], …], {closed}): one of the script's own. */
     function path(what, o) {
       o = opts(o);
+      if (what?.kitPath) return what;
       if (typeof what === "string") {
         const entry = models.find((m) => Object.hasOwn(m.parts.paths, what));
         if (entry) return pathFrom(entry, what, `path('${what}')`);
@@ -591,56 +1298,111 @@
       return makePath(pts, o.closed === true, scene, { name: typeof o.name === "string" ? o.name : null, label: o.label });
     }
 
-    /* ---------- lighting a part up ---------- */
+    /* ---------- lighting a part up, and the rest stepping back ---------- */
 
-    const glowing = new Map(); // part name → what to undo
-    /** A material of its own for each mesh, so lighting one up or cutting it leaves the others as they are. */
-    function copyMaterial(m) {
-      const c = m.clone();
-      // Material.copy leaves out the shader the house materials add.
-      if (m.userData.kit === "plate") Object.assign(c, { onBeforeCompile: m.onBeforeCompile, customProgramCacheKey: m.customProgramCacheKey });
-      return c;
-    }
-    function ownMaterials(object) {
-      object.traverse((x) => {
-        if (!x.isMesh || x.userData.kitOwn) return;
-        x.material = Array.isArray(x.material) ? x.material.map(copyMaterial) : copyMaterial(x.material);
-        x.userData.kitOwn = true;
-      });
-    }
+    const YOU = pageColor("#ffcc3e");
+    const GOOD = pageColor("#5fce73");
+    const MISS = pageColor("#ff8270");
+    const looks = {
+      /** The part they look at: the others step back. `through`: it lies inside, so everything is seen through. */
+      focus: null, through: false,
+      xray: false,
+      hover: null,
+      /** How a try in the practice went: {part, colour}. */
+      verdict: null,
+    };
+    const glowing = new Map(); // part name → its colour, lit by the script
     function glow(p, on, o) {
-      const was = glowing.get(p.name);
-      if (was) {
-        was();
-        glowing.delete(p.name);
-      }
-      if (!on) return changed();
-      const c = color(opts(o).color, "accent");
-      const target = p.path || p.object.userData.kitAnchor ? null : p.object;
-      const meshes = [];
-      if (target) {
-        ownMaterials(target);
-        target.traverse((x) => x.isMesh && meshes.push(x));
-      }
-      if (meshes.length) {
-        const before = meshes.map((m) => [m, [m.material].flat().map((mat) => mat.emissive?.clone() ?? null)]);
-        for (const m of meshes) for (const mat of [m.material].flat()) mat.emissive?.copy(c).multiplyScalar(0.55);
-        glowing.set(p.name, () => before.forEach(([m, e]) => [m.material].flat().forEach((mat, i) => e[i] && mat.emissive?.copy(e[i]))));
-      } else {
-        // A point lights up as a small bright ball, a path as its line.
-        const s = Math.max(0.01, sceneRadius() * 0.035);
-        const dot = p.path ? p.path.line({ color: c, width: s * 0.3 }) : new THREE.Mesh(new THREE.SphereGeometry(s, 24, 12), new THREE.MeshBasicMaterial({ color: c, depthTest: false, transparent: true, opacity: 0.9 }));
-        dot.renderOrder = 10;
-        dot.userData.kitHelper = true;
-        if (!p.path) p.anchor.add(dot);
-        if (!p.path) dot.scale.setScalar(1 / Math.max(1e-9, p.anchor.getWorldScale(new THREE.Vector3()).x));
-        glowing.set(p.name, () => dot.removeFromParent());
+      if (on) glowing.set(p.name, pageColor(opts(o).color, "accent"));
+      else glowing.delete(p.name);
+      // A path lights up as its line.
+      if (p.path) {
+        p.lit?.removeFromParent();
+        p.lit = null;
+        if (on) {
+          p.lit = p.path.line({ color: opts(o).color, width: Math.max(0.004, census.whole.radius * 0.012) });
+          p.lit.userData.kitHelper = true;
+        }
       }
       changed();
     }
+    /** How far a part that is only a place on a model reaches: half way to its nearest neighbour, and never very small or large. */
+    function reachOf(p) {
+      const at = middleOf(p);
+      const whole = p.model ? boundsOf([p.model]).getBoundingSphere(new THREE.Sphere()).radius : census.whole.radius;
+      let near = Infinity;
+      for (const q of parts.values()) if (q !== p && !q.path && q.model === p.model && !isPiece(q)) near = Math.min(near, middleOf(q).distanceTo(at));
+      return P.clamp(near * 0.62, whole * 0.13, whole * 0.32);
+    }
+    const lean = (u, target, dt, speed = 11) => {
+      const d = target - u.value;
+      if (Math.abs(d) < 0.004) {
+        const still = u.value === target;
+        u.value = target;
+        return !still;
+      }
+      u.value += d * (1 - Math.exp(-dt * speed));
+      return true;
+    };
+    /** Moves every surface toward how it should look now. true: not there yet. */
+    function stepLooks(dt) {
+      let moving = false;
+      const { focus, through, xray, hover, verdict } = looks;
+      const place = focus && !isPiece(focus) && !focus.path ? focus : null;
+      const lit = [];
+      for (const [name, c] of glowing) if (parts.has(name)) lit.push([parts.get(name), c, 0.5]);
+      if (hover && hover !== focus) lit.push([hover, YOU, 0.34]);
+      if (verdict) lit.push([verdict.part, verdict.colour, 0.62]);
+      // Places on a model: the part looked at keeps its colours in a round of its own, and the rest goes pale.
+      if (place && !through) shared.kitFocus.value.set(...middleOf(place).toArray(), reachOf(place) * 1.15);
+      moving = lean(shared.kitFocusOn, place && !through ? 1 : 0, dt) || moving;
+      const spot = lit.filter(([p]) => !isPiece(p) && !p.path).at(-1);
+      const w = { value: shared.kitSpotTint.value.w };
+      if (spot) {
+        shared.kitSpot.value.set(...middleOf(spot[0]).toArray(), reachOf(spot[0]));
+        shared.kitSpotTint.value.set(spot[1].x, spot[1].y, spot[1].z, w.value);
+      }
+      moving = lean(w, spot ? spot[2] : 0, dt, 16) || moving;
+      shared.kitSpotTint.value.w = w.value;
 
-    /* ---------- labels ---------- */
+      for (const x of census.meshes) {
+        if (!x.isMesh || x.userData.kitSeeThrough) continue;
+        followSource(x);
+        let ghost = xray ? 1 : 0;
+        let by = 1.5;
+        if (focus && !focus.path) {
+          if (isPiece(focus)) [ghost, by] = inside(x, focus.object) ? [0, 1] : [1, xray ? 1.3 : 0.85];
+          else if (through) [ghost, by] = [1, 1.3];
+        }
+        const on = lit.filter(([p]) => isPiece(p) && inside(x, p.object)).at(-1);
+        if (!ownOf.has(x)) {
+          if (!ghost && !on) continue;
+          ownMaterials(x);
+        }
+        for (const m of list(x.material)) {
+          const fx = fxOf.get(m)?.own;
+          const was = m.userData.kitWas;
+          if (!fx || !was) continue;
+          moving = lean(fx.kitGhost, ghost, dt) || moving;
+          if (ghost) moving = lean(fx.kitGhostBy, by, dt) || moving;
+          const t = fx.kitTint.value;
+          const k = { value: t.w };
+          if (on) t.set(on[1].x, on[1].y, on[1].z, t.w);
+          moving = lean(k, on ? on[2] : 0, dt, 16) || moving;
+          t.w = k.value;
+          m.transparent = was.transparent || fx.kitGhost.value > 0.002;
+          m.depthWrite = fx.kitGhost.value > 0.4 ? false : was.depthWrite;
+          x.userData.kitGhosted = fx.kitGhost.value > 0.4;
+        }
+      }
+      return moving;
+    }
 
+    /* ---------- names ---------- */
+
+    // A name of a part of a model stands at the side of the object, level with its point and joined to it by a thin line, as in an
+    // atlas. A name of something the script made stands next to it. Names never cover each other or the object: when there is no
+    // room for all, the ones behind and further off are left out, and come back as the student turns it or comes closer.
     const labels = [];
     /** Words pinned to a point of the scene: a part, an object, or [x, y, z]. They follow it as it turns. */
     function label(at, text, o) {
@@ -658,24 +1420,14 @@
         parent.position.copy(point(at, "label()'s place"));
         scene.add(parent);
       }
-      const el = make("div", `label3d${o.size === "small" ? " small" : ""}`);
-      const words = make("span", "words");
-      tex(words, String(text ?? ""));
-      el.append(words);
-      if (o.color !== undefined) el.style.setProperty("--pin", `#${color(o.color).getHexString()}`);
-      const obj = new CSS2DObject(el);
-      obj.center.set(0.5, 1);
-      if (owner?.path) obj.position.copy(owner.path.object.worldToLocal(owner.path.at(0.5)));
-      parent.add(obj);
-      const l = { obj, el, wanted: true, owner, size: null };
-      labels.push(l);
+      const l = addLabel({ parent, owner, text: String(text ?? ""), small: o.size === "small", color: o.color, side: o.place === "side" || (o.place !== "near" && !!owner?.model) });
+      if (owner?.path) l.obj.position.copy(owner.path.object.worldToLocal(owner.path.at(0.5)));
       return {
-        el,
+        el: l.el,
         /** Where it is: for a label put at [x, y, z], its place in the scene; for one on an object or part, how far off it. */
-        position: owner || at instanceof THREE.Object3D ? obj.position : parent.position,
+        position: owner || at instanceof THREE.Object3D ? l.obj.position : parent.position,
         text: (s) => {
-          tex(words, String(s ?? ""));
-          l.size = null;
+          l.say(String(s ?? ""));
           return l;
         },
         show: (on = true) => {
@@ -683,30 +1435,376 @@
           changed();
         },
         remove: () => {
-          obj.removeFromParent();
-          labels.splice(labels.indexOf(l), 1);
+          l.remove();
+          changed();
         },
       };
+    }
+    function addLabel({ parent, owner = null, text = "", small = false, color: c, side = false, kit = false }) {
+      // A part's name is also a way to it: pressing it flies there.
+      const el = make("button", `label3d${small ? " small" : ""}${side ? " side" : ""}`);
+      el.type = "button";
+      el.tabIndex = -1;
+      const words = make("span", "words");
+      el.append(words);
+      if (c !== undefined) el.style.setProperty("--pin", `#${color(c).getHexString()}`);
+      const halo = svgEl("path", { class: "halo" });
+      const lead = svgEl("path", { class: "lead" });
+      const pin = svgEl("circle", { class: "pin", r: 3 });
+      if (c !== undefined) pin.style.setProperty("--pin", `#${color(c).getHexString()}`);
+      leads.append(halo, lead, pin);
+      labelLayer.append(el);
+      const obj = new THREE.Object3D();
+      parent.add(obj);
+      const l = {
+        obj, el, halo, lead, pin, owner, side, kit, wanted: true, size: null, text: null, on: false, x: 0, y: 0, was: null,
+        say(s) {
+          if (s === l.text) return;
+          l.text = s;
+          tex(words, s);
+          l.size = null;
+        },
+        remove() {
+          obj.removeFromParent();
+          for (const x of [el, halo, lead, pin]) x.remove();
+          const i = labels.indexOf(l);
+          if (i >= 0) labels.splice(i, 1);
+        },
+      };
+      l.say(text);
+      el.addEventListener("click", (e) => {
+        if (e.isTrusted && host.interactive && owner && exploring) lookAt(owner);
+      });
+      el.addEventListener("pointerenter", () => owner && exploring && setHover(owner));
+      el.addEventListener("pointerleave", () => owner && setHover(null));
+      labels.push(l);
+      return l;
+    }
+    const screenAt = (p) => {
+      const q = p.clone().project(camera);
+      return { x: ((q.x + 1) / 2) * size.w, y: ((1 - q.y) / 2) * size.h, front: q.z > -1 && q.z < 1 };
+    };
+    /** What the object covers of the stage now, in CSS pixels. */
+    function outline(corners = census.corners) {
+      const o = { l: Infinity, r: -Infinity, t: Infinity, b: -Infinity };
+      for (const c of corners) {
+        const s = screenAt(c);
+        o.l = Math.min(o.l, s.x);
+        o.r = Math.max(o.r, s.x);
+        o.t = Math.min(o.t, s.y);
+        o.b = Math.max(o.b, s.y);
+      }
+      return o;
+    }
+    function measure(l) {
+      const rem = host.rem();
+      const inRow = l.side && namesAt === "rows";
+      const key = `${rem}|${size.w}|${inRow}`;
+      if (l.size?.key === key) return l.size;
+      l.el.style.maxWidth = inRow ? `${Math.round(Math.min(10 * rem, size.w * 0.45))}px` : l.side ? `${Math.round(Math.min(11 * rem, size.w * 0.27))}px` : `${Math.round(Math.min(13 * rem, size.w * 0.5))}px`;
+      // A name on two lines is as wide as its longer line, not as the room it had to break in.
+      l.el.style.width = l.el.style.whiteSpace = "";
+      const line = l.el.firstChild.getBoundingClientRect().width;
+      const own = getComputedStyle(l.el);
+      l.el.style.width = `${Math.ceil(line + parseFloat(own.paddingLeft) + parseFloat(own.paddingRight) + 1)}px`;
+      l.el.style.whiteSpace = l.el.firstChild.getClientRects().length > 1 ? "" : "nowrap";
+      l.size = { key, w: l.el.offsetWidth, h: l.el.offsetHeight };
+      return l.size;
+    }
+    // The words are measured again once the house typeface is in.
+    const measureAgain = () => {
+      for (const l of labels) l.size = null;
+      if (lab.phase() === "idle") reframe();
+    };
+    document.fonts?.ready.then(measureAgain, () => {});
+    document.fonts?.addEventListener?.("loadingdone", measureAgain);
+    const GONE = "gone";
+    function hide(l) {
+      l.on = false;
+      l.el.classList.add(GONE);
+      for (const e of [l.halo, l.lead, l.pin]) e.classList.add(GONE);
+      l.box = null;
+    }
+    // A piece that lies behind or inside others gets no name while nobody can see it, and one that peeps out is pointed at where
+    // it does. To know, the scene is drawn once more, small, each piece in a colour of its own, and read back: when a movement
+    // ends, and a few times a second during one. It goes for all pieces at once, where a ray for each would cost ten times that.
+    const LOOK_PX = 320;
+    const LOOK_MS = 300;
+    const sightOf = new Map(); // part → where it shows, in its own numbers; null when none of it does
+    const seer = { target: null, view: null, asked: null, at: -Infinity, paints: [] };
+    const samples = new WeakMap(); // geometry → some of its points, spread over it
+    function samplesOf(g) {
+      if (!samples.has(g)) {
+        const p = g.attributes.position, n = Math.min(60, p?.count ?? 0);
+        samples.set(g, Array.from({ length: n }, (_, i) => new THREE.Vector3().fromBufferAttribute(p, Math.floor(((i + 0.5) * p.count) / n))));
+      }
+      return samples.get(g);
+    }
+    const viewNow = () => `${census.sign}|${camera.position.toArray().map((n) => n.toFixed(3))}|${size.w}x${size.h}|${cuts.map((c) => (c.on ? c.at.toFixed(3) : "-"))}`;
+    /** The small picture's pixels, once the graphics card is done with it: asked for now, taken in a later frame, so nothing waits. */
+    function askPixels(w, h, then) {
+      const gl = renderer.getContext();
+      const buffer = gl.createBuffer();
+      renderer.setRenderTarget(seer.target);
+      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, buffer);
+      gl.bufferData(gl.PIXEL_PACK_BUFFER, w * h * 4, gl.STREAM_READ);
+      gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, 0);
+      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+      renderer.setRenderTarget(null);
+      const done = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+      gl.flush();
+      seer.asked = () => {
+        if (gl.clientWaitSync(done, 0, 0) === gl.TIMEOUT_EXPIRED) return;
+        seer.asked = null;
+        const px = new Uint8Array(w * h * 4);
+        gl.bindBuffer(gl.PIXEL_PACK_BUFFER, buffer);
+        gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, px);
+        gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+        gl.deleteBuffer(buffer);
+        gl.deleteSync(done);
+        then(px);
+      };
+    }
+    /** Looks which of these pieces show, if the view changed since. true: it has yet to see how things are now. */
+    function lookForPieces(all) {
+      seer.asked?.();
+      if (seer.asked) return true;
+      const view_ = viewNow();
+      if (seer.view === view_) return false;
+      if (performance.now() - seer.at < LOOK_MS) return true;
+      const w = LOOK_PX, h = Math.max(20, Math.round((LOOK_PX * size.h) / Math.max(1, size.w)));
+      seer.target ??= new THREE.WebGLRenderTarget(w, h);
+      seer.target.setSize(w, h);
+      const painted = [];
+      const of = new Map(all.map((p, i) => [p.object, i]));
+      const innermost = (x) => {
+        for (let o = x; o; o = o.parent) if (of.has(o)) return of.get(o);
+        return -1;
+      };
+      for (const x of census.meshes) {
+        if (!x.isMesh) continue;
+        const m = list(x.material)[0];
+        const see = x.userData.kitSeeThrough || (m.userData.kitWas ?? m).transparent && m.opacity < 0.6;
+        const id = innermost(x) + 1 || 255;
+        const paint_ = (seer.paints[id] ??= new THREE.MeshBasicMaterial({ color: new THREE.Color().setRGB(id / 255, 0, 0), toneMapped: false, side: THREE.DoubleSide }));
+        painted.push([x, x.material, x.visible]);
+        if (see) x.visible = false;
+        else {
+          const planes = m.clippingPlanes ?? null;
+          if ((paint_.clippingPlanes?.length ?? 0) !== (planes?.length ?? 0)) paint_.needsUpdate = true;
+          paint_.clippingPlanes = planes;
+          x.material = paint_;
+        }
+      }
+      const helpers = [];
+      scene.traverse((o) => { if (o.visible && (o.userData.kitHelper || o.isLine || o.isPoints)) helpers.push(o); });
+      for (const o of helpers) o.visible = false;
+      const shadows = renderer.shadowMap.needsUpdate;
+      renderer.shadowMap.needsUpdate = false;
+      renderer.setRenderTarget(seer.target);
+      renderer.clear();
+      renderer.render(scene, camera);
+      renderer.setRenderTarget(null);
+      renderer.shadowMap.needsUpdate = shadows;
+      for (const o of helpers) o.visible = true;
+      for (const [x, m, on] of painted) Object.assign(x, { material: m, visible: on });
+      const lens = new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+      // A lobe shows where any of its folds does.
+      const placed = all.map((p) => ({ p, ids: new Set(all.flatMap((o, i) => (inside(o.object, p.object) ? [i + 1] : []))), world: p.object.matrixWorld.clone(), pin: pinOf(p), solid: painted.some(([x, m]) => inside(x, p.object) && !((list(m)[0].userData.kitWas ?? list(m)[0]).transparent && list(m)[0].opacity < 0.6)) }));
+      const read = (px) => {
+        const v = new THREE.Vector3();
+        const shows = (at, ids) => {
+          v.copy(at).applyMatrix4(lens);
+          const x = Math.round(((v.x + 1) / 2) * w - 0.5), y = Math.round(((v.y + 1) / 2) * h - 0.5);
+          if (x < 0 || y < 0 || x >= w || y >= h) return false;
+          // One pixel around it counts too: a chain is thinner than this picture is fine.
+          for (const [dx, dy] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) if (x + dx >= 0 && x + dx < w && ids.has(px[((y + dy) * w + x + dx) * 4])) return true;
+          return false;
+        };
+        for (const { p, ids, world, pin, solid } of placed) {
+          const back = world.clone().invert();
+          let at = null;
+          if (!solid) at = pin;
+          else {
+            const points = [];
+            eachMesh(p.object, (x) => points.push(...samplesOf(x.geometry).map((s) => s.clone().applyMatrix4(x.matrixWorld))));
+            // The place it had, if it still shows; its own; or the nearest to its own that does.
+            const had = sightOf.get(p)?.clone().applyMatrix4(world);
+            at = [had, pin].filter(Boolean).find((c) => shows(c, ids)) ?? points.filter((c) => shows(c, ids)).sort((c, d) => c.distanceToSquared(pin) - d.distanceToSquared(pin))[0] ?? null;
+          }
+          sightOf.set(p, at ? at.clone().applyMatrix4(back) : null);
+        }
+      };
+      Object.assign(seer, { view: view_, at: performance.now() });
+      askPixels(w, h, read);
+      return true;
+    }
+
+    /** Puts every name where it belongs this frame. true: they are still on their way there. */
+    function placeLabels(dt) {
+      const rem = host.rem();
+      const room = roomLeft(false);
+      // The list says the names while it is open, and the card the one they look at.
+      const quiet = !namesFit();
+      const lo = room.t, hi = size.h - room.b;
+      const cam = camera.position;
+      const spheres = new Map();
+      const said = new Set();
+      const side = [], near = [];
+      const pieces_ = quiet || looks.xray ? [] : [...new Set(labels.filter((l) => l.side && l.wanted && l.owner && isPiece(l.owner)).map((l) => l.owner))];
+      const unseen = pieces_.length > 0 && lookForPieces(pieces_);
+      for (const l of labels) {
+        // A name can be moved off its thing by the script (label().position); on its own it points at the part.
+        // A name can be moved off its thing by the script (label().position); on its own it points at the part.
+        const own_ = l.owner && !l.owner.path && l.obj.position.lengthSq() === 0;
+        const sight_ = own_ && pieces_.includes(l.owner) ? sightOf.get(l.owner) ?? null : undefined;
+        const p = sight_ ? sight_.clone().applyMatrix4(l.owner.object.matrixWorld) : own_ ? pinOf(l.owner) : l.obj.getWorldPosition(new THREE.Vector3());
+        const away = l.owner?.model ? cutAway(l.owner.anchor, p) : false;
+        const ownName = l.owner && !l.kit ? l.owner.name : null;
+        const lit = !!l.owner && (l.owner === looks.hover || glowing.has(l.owner.name));
+        const ok = l.wanted && l.text && shown(l.obj.parent) && !away && !(sight_ === null && !lit) && !(ownName && said.has(ownName)) && !(quiet && (l.owner?.model || l.owner && explorer)) && !(l.owner && l.owner === looks.focus);
+        if (!ok) {
+          hide(l);
+          continue;
+        }
+        if (ownName) said.add(ownName);
+        const at = screenAt(p);
+        const m = l.owner?.model;
+        if (m && !spheres.has(m)) spheres.set(m, boundsOf([m]).getBoundingSphere(new THREE.Sphere()));
+        const s = m ? spheres.get(m) : null;
+        // Far: well behind the middle of its model, as seen from the camera.
+        const far = !!s && p.clone().sub(s.center).dot(cam.clone().sub(s.center).normalize()) < -0.22 * s.radius;
+        const offStage = !at.front || at.x < 0 || at.x > size.w || at.y < lo * 0.4 || at.y > size.h - room.b * 0.6;
+        if (offStage) {
+          hide(l);
+          continue;
+        }
+        const { w, h } = measure(l);
+        (l.side ? side : near).push({ l, at, far, lit, w, h, x: at.x, y: at.y, was: l.was, rank: (lit ? -1000 : 0) + (far ? 500 : 0) + p.distanceTo(cam) / Math.max(1e-6, census.whole.radius) - (l.on ? 0.25 : 0) });
+      }
+      let moving = unseen;
+      const boxes = [];
+      const put = (s, x, y, from, elbow) => {
+        const { l } = s;
+        const k = l.on ? 1 - Math.exp(-dt * 16) : 1;
+        l.x += (x - l.x) * k;
+        l.y += (y - l.y) * k;
+        if (Math.abs(x - l.x) + Math.abs(y - l.y) > 0.4) moving = true;
+        else [l.x, l.y] = [x, y];
+        l.on = true;
+        l.el.classList.remove(GONE);
+        l.el.classList.toggle("behind", s.far);
+        l.el.classList.toggle("lit", s.lit);
+        l.el.style.transform = `translate(${l.x.toFixed(1)}px, ${l.y.toFixed(1)}px)`;
+        l.box = { l: l.x, t: l.y, r: l.x + s.w, b: l.y + s.h };
+        const show = !!from;
+        for (const e of [l.halo, l.lead, l.pin]) {
+          e.classList.toggle(GONE, !show);
+          e.classList.toggle("behind", s.far);
+          e.classList.toggle("lit", s.lit);
+        }
+        if (show) {
+          const [fx, fy] = from(l.x, l.y);
+          for (const e of [l.halo, l.lead]) e.setAttribute("d", `M${fx.toFixed(1)} ${fy.toFixed(1)}h${elbow}L${s.at.x.toFixed(1)} ${s.at.y.toFixed(1)}`);
+          l.pin.setAttribute("cx", s.at.x.toFixed(1));
+          l.pin.setAttribute("cy", s.at.y.toFixed(1));
+          l.pin.setAttribute("r", (rem * 0.19).toFixed(1));
+        }
+      };
+
+      // Above and below.
+      if (side.length && namesAt === "rows" && card.hidden) {
+        const o = outline();
+        const gap = 0.9 * rem, line = Math.max(...side.map((s) => s.h)) + 0.35 * rem, off = 1.1 * rem;
+        const placed = inRows(side, { mid: (o.t + o.b) / 2, lo: 0.8 * rem, hi: size.w - 0.8 * rem, gap, lines: nameRows });
+        const shownNow = new Set([...placed.top, ...placed.bottom].map((p) => p.it));
+        for (const s of side) if (!shownNow.has(s)) hide(s.l);
+        for (const [name, list_] of Object.entries(placed)) {
+          const up = name === "top";
+          // Next to the object, but on the stage when it reaches past the edge.
+          const edge = up ? Math.max(lo + nameRows * line, o.t - off) : Math.min(hi - nameRows * line, o.b + off);
+          for (const { it: s, row, left } of list_) {
+            s.l.el.classList.remove("left");
+            s.l.el.classList.add("row");
+            const y = up ? edge - (row + 1) * line + 0.35 * rem : edge + row * line;
+            put(s, left, y, (x, yy) => [P.clamp(s.at.x, x + 0.5 * rem, x + s.w - 0.5 * rem), up ? yy + s.h : yy], 0);
+            boxes.push({ l: left, r: left + s.w, t: y, b: y + s.h });
+          }
+        }
+      }
+
+      // At the sides.
+      if (side.length && !(namesAt === "rows" && card.hidden)) {
+        const o = outline();
+        const gap = 0.3 * rem;
+        const cols = sides(side, { left: o.l, right: o.r, lo, hi, gap, only: !card.hidden && wide() ? "left" : null });
+        for (const s of side) if (!cols.left.includes(s) && !cols.right.includes(s)) hide(s.l);
+        const off = 1.5 * rem;
+        for (const [name, col] of Object.entries(cols)) {
+          if (!col.length) continue;
+          const w = Math.max(...col.map((s) => s.w));
+          const left = name === "left";
+          // The edge the names of this side share, next to the object.
+          const edge = left ? Math.max(room.l + w, Math.min(o.l - off, size.w - w)) : Math.min(size.w - room.r - w, Math.max(o.r + off, w));
+          const tops = spread(col.map((s) => ({ want: s.at.y, h: s.h })), lo, hi, gap);
+          col.forEach((s, i) => {
+            s.l.was = name;
+            s.l.el.classList.toggle("left", left);
+            s.l.el.classList.remove("row");
+            put(s, left ? edge - s.w : edge, tops[i], (x, y) => (left ? [x + s.w + 0.35 * rem, y + s.h / 2] : [x - 0.35 * rem, y + s.h / 2]), (left ? 0.45 : -0.45) * rem);
+            boxes.push({ l: left ? edge - s.w : edge, r: left ? edge : edge + s.w, t: tops[i], b: tops[i] + s.h });
+          });
+        }
+      }
+
+      // Next to their things: above, or beside or below where another name is in the way.
+      near.sort((a, b) => a.rank - b.rank);
+      const top = ask.hidden ? 0.3 * rem : room.t - 0.4 * rem;
+      for (const s of near) {
+        const target = s.l.owner && isPiece(s.l.owner) ? s.l.owner.object : s.l.obj.parent;
+        const o = s.l.obj.position.lengthSq() === 0 && target?.isMesh ? outline(eightCorners(boxOf(target))) : { l: s.at.x, r: s.at.x, t: s.at.y, b: s.at.y };
+        const g = 0.45 * rem;
+        const mid = P.clamp(s.at.x, o.l, o.r), level = P.clamp(s.at.y, o.t, o.b);
+        const spots = [
+          [mid - s.w / 2, o.t - g - s.h], [o.r + g, level - s.h / 2], [o.l - g - s.w, level - s.h / 2], [mid - s.w / 2, o.b + g],
+        ].map(([x, y]) => {
+          const at = [P.clamp(x, 0.3 * rem, Math.max(0.3 * rem, size.w - s.w - 0.3 * rem)), P.clamp(y, top, Math.max(top, size.h - room.b - s.h))];
+          return { at, off: Math.hypot(at[0] - x, at[1] - y) };
+        });
+        const isFree = ({ at: [x, y] }) => boxes.every((b) => x > b.r + 2 || x + s.w < b.l - 2 || y > b.b + 2 || y + s.h < b.t - 2);
+        const free = spots.find((p) => p.off < 2 && isFree(p)) ?? spots.find(isFree);
+        if (!free) {
+          hide(s.l);
+          continue;
+        }
+        const [x, y] = free.at;
+        s.l.el.classList.remove("left");
+        put(s, x, y, null);
+        boxes.push({ l: x, r: x + s.w, t: y, b: y + s.h });
+      }
+      return moving;
     }
 
     /* ---------- cutting ---------- */
 
     const cuts = [];
+    const activeCuts = () => cuts.filter((c) => c.on);
     /**
      * Cuts `object` with a plane: what lies past `at` (in the scene's units) in the direction `normal` points is taken away,
-     * and the inside shows, hatched. cut.at moves it; cut.depth = k does too, as a share of the object (0 cuts nothing away, 0.5
-     * half of it, 1 all of it), so a slider from 0 to 1 needs no sizes; cut.on = false puts it back whole.
+     * and the inside shows, its cut face closed. cut.at moves it; cut.depth = k does too, as a share of the object (0 cuts
+     * nothing away, 0.5 half of it, 1 all of it), so a slider from 0 to 1 needs no sizes; cut.on = false puts it back whole.
      */
     function cut(object, o) {
       making("cut()");
-      o = opts(o);
-      const target = need(object, "cut()");
+      return makeCut([need(object, "cut()")], opts(o));
+    }
+    function makeCut(targets, o) {
       const normal = direction(o.normal ?? o.along ?? "x", "cut()'s normal");
       let at = typeof o.at === "number" ? o.at : 0;
       let on = o.on !== false;
       /** How far the object reaches along the normal, now: [lo, hi]. */
       const span = () => {
-        const b = boundsOf([target]);
+        const b = boundsOf(targets);
         let lo = 0, hi = 0;
         for (const k of ["x", "y", "z"]) {
           const a = normal[k] * b.min[k], z = normal[k] * b.max[k];
@@ -718,25 +1816,31 @@
       const depthToAt = (k) => {
         if (typeof k !== "number" || !Number.isFinite(k)) throw new TypeError(`cut.depth is a number from 0 to 1, and got ${describe(k)}.`);
         const [lo, hi] = span();
-        return hi - clamp01(k) * (hi - lo);
+        // Nothing cut away is nothing touched: a hair outside, so no face lies on the plane.
+        return k <= 0 ? hi + (hi - lo) * 0.001 : hi - clamp01(k) * (hi - lo);
       };
       if (typeof o.depth === "number") at = depthToAt(o.depth);
       const plane = new THREE.Plane(normal.clone().negate(), on ? at : Infinity);
-      ownMaterials(target);
-      target.traverse((x) => {
-        if (!x.isMesh) return;
-        for (const m of [x.material].flat()) {
-          m.clippingPlanes = [...(m.clippingPlanes ?? []), plane];
-          m.side = THREE.DoubleSide;
-          m.needsUpdate = true;
-        }
-      });
+      for (const target of targets) {
+        ownMaterials(target);
+        eachMesh(target, (x) => {
+          if (x.userData.kitSeeThrough) return; // what flows through it goes on
+          for (const m of list(x.material)) {
+            m.clippingPlanes = [...(m.clippingPlanes ?? []), plane];
+            m.clipShadows = true;
+            m.side = THREE.DoubleSide;
+            m.needsUpdate = true;
+          }
+        });
+      }
       const c = {
-        target, plane, normal,
+        target: targets[0], targets, plane, normal, span, faces: null, dirty: true,
         get at() { return at; },
         set at(x) {
           if (typeof x !== "number" || !Number.isFinite(x)) throw new TypeError(`cut.at is a number, and got ${describe(x)}.`);
+          if (x === at) return;
           at = x;
+          c.dirty = true;
           if (on) plane.constant = at;
           changed();
         },
@@ -749,24 +1853,209 @@
         },
         get on() { return on; },
         set on(x) {
+          if (on === !!x) return;
           on = !!x;
+          c.dirty = true;
           plane.constant = on ? at : Infinity;
           changed();
+        },
+        /** The tool turns its cut to another side. */
+        turn(axis) {
+          normal.copy(direction(axis, "the cut's side"));
+          plane.normal.copy(normal).negate();
+          c.dirty = true;
         },
       };
       cuts.push(c);
       return c;
     }
-    const within = (object, ancestor) => {
-      for (let o = object; o; o = o.parent) if (o === ancestor) return true;
-      return false;
-    };
-    const cutAway = (object, p) => cuts.some((c) => c.on && within(object, c.target) && c.plane.distanceToPoint(p) < 0);
-    const shown = (object) => {
-      for (let o = object; o; o = o.parent) if (!o.visible) return false;
-      return true;
-    };
+    const cutAway = (object, p) => cuts.some((c) => c.on && c.targets.some((t) => inside(object, t)) && c.plane.distanceToPoint(p) < 0);
 
+    // The cut face. Where the plane passes through something solid, the graphics card is asked, for each pixel of the plane, how
+    // many of the solid's walls lie behind it: an odd one out means inside, and there the face is filled in the solid's own
+    // colour. It needs closed meshes; a mesh with an open rim keeps the old look, the inside of its far wall in a flat colour.
+    const averages = new WeakMap();
+    /** The colour a surface has on the whole: its own, times the middle of its picture. */
+    function surfaceColor(m) {
+      if (fxOf.get(m)?.plate) return fxOf.get(m).plate.kitSection.value.clone();
+      const c = m.color?.clone() ?? new THREE.Color("#c8ccd6");
+      const picture = m.map?.image;
+      if (picture) {
+        if (!averages.has(m.map)) {
+          const avg = new THREE.Color(1, 1, 1);
+          try {
+            const pad = document.createElement("canvas");
+            pad.width = pad.height = 16;
+            const g = pad.getContext("2d", { willReadFrequently: true });
+            g.drawImage(picture, 0, 0, 16, 16);
+            const px = g.getImageData(0, 0, 16, 16).data;
+            const sum = [0, 0, 0, 0];
+            for (let i = 0; i < px.length; i += 4) {
+              if (px[i] + px[i + 1] + px[i + 2] <= 24) continue;
+              for (let k = 0; k < 3; k++) sum[k] += px[i + k];
+              sum[3]++;
+            }
+            if (sum[3]) avg.setRGB(sum[0] / sum[3] / 255, sum[1] / sum[3] / 255, sum[2] / sum[3] / 255, THREE.SRGBColorSpace);
+          } catch {
+            // a picture that can't be read back: the surface's own colour will do
+          }
+          averages.set(m.map, avg);
+        }
+        c.multiply(averages.get(m.map));
+      }
+      return c;
+    }
+    const closedness = new WeakMap();
+    function isClosed(g) {
+      if (!closedness.has(g)) closedness.set(g, !!g.attributes.position && openShare(rawPositions(g), g.index?.array ?? null) < 0.01);
+      return closedness.get(g);
+    }
+    function rawPositions(g) {
+      const a = g.attributes.position;
+      if (!a.isInterleavedBufferAttribute && a.itemSize === 3) return a.array;
+      const out = new Float32Array(a.count * 3);
+      for (let i = 0; i < a.count; i++) [out[i * 3], out[i * 3 + 1], out[i * 3 + 2]] = [a.getX(i), a.getY(i), a.getZ(i)];
+      return out;
+    }
+    const SHEET = new THREE.PlaneGeometry(1, 1);
+    let order = 10;
+    function facesOf(c) {
+      const faces = [];
+      const solids = [];
+      for (const t of c.targets) eachMesh(t, (x) => { if (!x.isSkinnedMesh && !x.isInstancedMesh && !x.userData.kitSeeThrough && x.geometry.attributes.position?.count > 3) solids.push(x); });
+      // Bigger first, so a thing inside another shows on top of it. A cut through hundreds of pieces is left unfilled.
+      const by = new Map(solids.map((x) => [x, boxOf(x).getSize(new THREE.Vector3()).length()]));
+      solids.sort((a, b) => by.get(b) - by.get(a));
+      for (const x of solids.slice(0, 60)) {
+        if (!isClosed(x.geometry)) continue;
+        const m = list(x.material)[0];
+        const count = (side, op) => {
+          const w = new THREE.Mesh(x.geometry, new THREE.MeshBasicMaterial({
+            side, clippingPlanes: [c.plane], colorWrite: false, depthWrite: false, depthTest: false, transparent: true,
+            stencilWrite: true, stencilFunc: THREE.AlwaysStencilFunc, stencilFail: op, stencilZFail: op, stencilZPass: op,
+          }));
+          w.userData.kitHelper = true;
+          w.renderOrder = order;
+          w.raycast = () => {};
+          x.add(w);
+          return w;
+        };
+        const walls = [count(THREE.BackSide, THREE.IncrementWrapStencilOp), count(THREE.FrontSide, THREE.DecrementWrapStencilOp)];
+        const engraved = !!fxOf.get(m)?.plate;
+        const see = m.transparent && m.opacity < 0.9;
+        const paint = new THREE.MeshBasicMaterial({
+          color: engraved ? surfaceColor(m) : surfaceColor(m).lerp(new THREE.Color("#ffffff"), 0.16), side: THREE.DoubleSide, toneMapped: false, transparent: true, opacity: see ? Math.max(0.35, m.opacity) : 1,
+          stencilWrite: true, stencilRef: 0, stencilFunc: THREE.NotEqualStencilFunc, stencilFail: THREE.ReplaceStencilOp, stencilZFail: THREE.ReplaceStencilOp, stencilZPass: THREE.ReplaceStencilOp,
+        });
+        // The engraver's sign for a cut face: slanting lines that stay on the face.
+        paint.onBeforeCompile = (s) => {
+          s.uniforms.kitDensity = shared.kitDensity;
+          s.vertexShader = s.vertexShader.replace("#include <common>", "#include <common>\nvarying vec2 vCut;").replace("#include <begin_vertex>", "#include <begin_vertex>\nvCut = position.xy * length(modelMatrix[0].xyz);");
+          s.fragmentShader = s.fragmentShader.replace("#include <common>", "#include <common>\nvarying vec2 vCut;\nuniform float kitDensity;")
+            .replace("#include <opaque_fragment>", `{ float t = (vCut.x + vCut.y) * kitDensity * ${engraved ? "0.55" : "0.36"}; float a = fwidth(t) * 1.2; float line = 1.0 - smoothstep(${engraved ? "0.3" : "0.1"} - a, ${engraved ? "0.3" : "0.1"} + a, abs(fract(t) - 0.5) * 2.0); outgoingLight *= 1.0 - line * ${engraved ? "0.6" : "0.13"}; }\n#include <opaque_fragment>`);
+        };
+        paint.customProgramCacheKey = () => `kit-face-${engraved}`;
+        const face = new THREE.Mesh(SHEET, paint);
+        face.userData.kitHelper = true;
+        face.raycast = () => {};
+        face.frustumCulled = false;
+        face.renderOrder = order + 1;
+        face.onAfterRender = (r) => r.clearStencil();
+        scene.add(face);
+        kitThings.add(face);
+        order += 2;
+        faces.push({ x, walls, face, paint });
+      }
+      return faces;
+    }
+    /** The rim of the cut: where the plane goes through each surface, as a thin line of ink lying on the face. */
+    function rimOf() {
+      const rim = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({ color: color("#1d2350"), toneMapped: false, side: THREE.DoubleSide, transparent: true, opacity: 0.85, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
+      rim.userData.kitHelper = true;
+      rim.raycast = () => {};
+      rim.frustumCulled = false;
+      rim.renderOrder = 9000;
+      scene.add(rim);
+      kitThings.add(rim);
+      return rim;
+    }
+    let beyond = new Float32Array(4096); // how far each point lies past the plane, for one mesh at a time
+    function drawRim(c) {
+      const out = [];
+      const n = c.normal;
+      const u = new THREE.Vector3(), w = new THREE.Vector3();
+      const half = (0.75 * camera.position.distanceTo(orbit.target) * 2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2)) / Math.max(1, size.h);
+      const a = new THREE.Vector3(), b = new THREE.Vector3(), d = new THREE.Vector3();
+      const local = new THREE.Plane();
+      const inverse = new THREE.Matrix4();
+      for (const { x } of c.faces) {
+        if (x.userData.kitGhosted || !shown(x)) continue;
+        // The plane in the mesh's own numbers, so its thousands of points needn't be moved.
+        local.copy(c.plane).applyMatrix4(inverse.copy(x.matrixWorld).invert());
+        const pos = x.geometry.attributes.position;
+        const index = x.geometry.index;
+        const far = pos.count <= beyond.length ? beyond : (beyond = new Float32Array(pos.count));
+        const { x: nx, y: ny, z: nz } = local.normal;
+        for (let i = 0; i < pos.count; i++) far[i] = nx * pos.getX(i) + ny * pos.getY(i) + nz * pos.getZ(i) + local.constant;
+        const total = index ? index.count : pos.count;
+        const cross = (i, j, into) => {
+          const k = far[i] / (far[i] - far[j]);
+          return into.set(pos.getX(i) + (pos.getX(j) - pos.getX(i)) * k, pos.getY(i) + (pos.getY(j) - pos.getY(i)) * k, pos.getZ(i) + (pos.getZ(j) - pos.getZ(i)) * k).applyMatrix4(x.matrixWorld);
+        };
+        for (let t = 0; t + 2 < total; t += 3) {
+          const i = index ? index.getX(t) : t, j = index ? index.getX(t + 1) : t + 1, k = index ? index.getX(t + 2) : t + 2;
+          const si = far[i] > 0, sj = far[j] > 0, sk = far[k] > 0;
+          if (si === sj && sj === sk) continue;
+          const [p, q, r] = si === sj ? [k, i, j] : si === sk ? [j, i, k] : [i, j, k];
+          cross(p, q, a);
+          cross(p, r, b);
+          u.subVectors(b, a);
+          const length = u.length();
+          if (length < 1e-9) continue;
+          w.crossVectors(u, n).setLength(half);
+          u.multiplyScalar(half / length);
+          a.sub(u);
+          b.add(u);
+          d.copy(n).multiplyScalar(half * 0.4);
+          for (const [v, s] of [[a, 1], [a, -1], [b, 1], [b, 1], [a, -1], [b, -1]]) out.push(v.x + w.x * s + d.x, v.y + w.y * s + d.y, v.z + w.z * s + d.z);
+          if (out.length > 1_200_000) break;
+        }
+      }
+      c.rim.geometry.dispose();
+      c.rim.geometry = new THREE.BufferGeometry();
+      c.rim.geometry.setAttribute("position", new THREE.Float32BufferAttribute(out, 3));
+      c.rim.visible = out.length > 0;
+    }
+    /** Before a drawing: each cut's faces lie on its plane, and its rim is where the plane passes now. */
+    function layFaces() {
+      for (const c of cuts) {
+        const open = c.on && c.depth > 0.0015;
+        if (!c.faces) {
+          if (!open) continue;
+          c.faces = facesOf(c);
+          c.rim = rimOf();
+          c.dirty = true;
+        }
+        if (open && (c.dirty || census.moved)) {
+          const across = census.whole.radius * 3;
+          const on = c.normal.clone().multiplyScalar(c.at - c.normal.dot(census.whole.centre)).add(census.whole.centre);
+          for (const { face, paint } of c.faces) {
+            face.position.copy(on);
+            face.scale.setScalar(across);
+            face.lookAt(on.clone().add(c.normal));
+            paint.clippingPlanes = activeCuts().filter((o) => o !== c).map((o) => o.plane);
+          }
+          drawRim(c);
+          c.dirty = false;
+        }
+        c.rim.visible = open && c.rim.geometry.attributes.position?.count > 0;
+        for (const { x, walls, face } of c.faces) {
+          const on = open && !x.userData.kitGhosted && shown(x);
+          face.visible = on;
+          for (const w of walls) w.visible = on;
+        }
+      }
+    }
     /* ---------- sound ---------- */
 
     let audio = null;
@@ -834,100 +2123,155 @@
 
     /* ---------- the view ---------- */
 
-    const content = () => scene.children.filter((c) => !kitThings.has(c) && !c.isCamera);
-    function boundsOf(objects) {
-      const box = new THREE.Box3();
-      for (const o of objects) {
-        o.updateMatrixWorld(true);
-        box.expandByObject(o, false);
-      }
-      return box;
-    }
-    /**
-     * The corners of each mesh's own box: a tighter outline of what there is than the corners of one box round it all (an
-     * arm on a table leaves the air above the table's far corners empty). One box's when there are very many meshes.
-     */
-    function cornersOf(objects, b) {
-      const boxes = [];
-      for (const o of objects) {
-        o.traverseVisible((x) => {
-          if (boxes.length > 400 || !(x.isMesh || x.isLine || x.isPoints) || x.userData.kitHelper) return;
-          boxes.push(new THREE.Box3().expandByObject(x, false));
-        });
-      }
-      const list = boxes.length && boxes.length <= 400 ? boxes : [b];
-      return list.flatMap((k) => Array.from({ length: 8 }, (_, i) => new THREE.Vector3(i & 1 ? k.max.x : k.min.x, i & 2 ? k.max.y : k.min.y, i & 4 ? k.max.z : k.min.z)));
-    }
-    function sceneRadius() {
-      const b = boundsOf(content());
-      return b.isEmpty() ? 1 : b.getBoundingSphere(new THREE.Sphere()).radius;
-    }
+    let size = { w: 0, h: 0 };
+    /** What the camera is after: a direction and what must be in sight from there, or an exact place. Kept, so a change of size or a card that opens can put it right again. */
+    let goal = null;
     let tween = null;
     let home = null;
     let firstView = false;
+    /** The student turned or zoomed since the camera last went somewhere: it isn't taken away from them then. */
+    let theirs = false;
+    /** How far the middle of the view is moved over, in CSS pixels, so the object sits in the middle of the room the words leave. */
+    const shift = { x: 0, y: 0 };
+    function applyShift() {
+      if (Math.abs(shift.x) + Math.abs(shift.y) < 0.2) camera.clearViewOffset();
+      else camera.setViewOffset(size.w, size.h, -shift.x, -shift.y, size.w, size.h);
+    }
+    const shiftNow = () => {
+      const r = roomLeft(true);
+      return { x: (r.l - r.r) / 2, y: (r.t - r.b) / 2 };
+    };
+    /** Where the camera must be to see `corners` whole from `dir`, as close as that allows, in the room there is. */
+    function fitted(how) {
+      if (!namesFit() || !labels.some((l) => l.side && l.wanted) || !card.hidden) return fittedIn(how);
+      const [sides_, rows_] = ["sides", "rows"].map((at) => {
+        namesAt = at;
+        return { at, fit: fittedIn(how) };
+      });
+      const far = ({ fit }) => fit.from.distanceTo(fit.to);
+      const best = far(rows_) < far(sides_) * 0.9 ? rows_ : sides_;
+      namesAt = best.at;
+      return best.fit;
+    }
+    function fittedIn({ dir, corners, distance = 1.06 }) {
+      const r = roomLeft(true);
+      const w = Math.max(40, size.w - r.l - r.r), h = Math.max(40, size.h - r.t - r.b);
+      const back = dir.clone().normalize();
+      const right = new THREE.Vector3().crossVectors(Math.abs(back.y) > 0.99 ? new THREE.Vector3(0, 0, -1) : new THREE.Vector3(0, 1, 0), back).normalize();
+      const up = new THREE.Vector3().crossVectors(back, right);
+      const tan = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2);
+      const tanV = tan * (h / Math.max(1, size.h));
+      const tanH = tan * (w / Math.max(1, size.h));
+      const to = new THREE.Box3().setFromPoints(corners).getCenter(new THREE.Vector3());
+      let far = 0;
+      // Aimed at the middle of what is seen from there, not of the box, so it sits in the middle of the room.
+      for (let round = 0; round < 3; round++) {
+        const at = corners.map((c) => {
+          const d = c.clone().sub(to);
+          return [d.dot(back), d.dot(right), d.dot(up)];
+        });
+        far = Math.max(...at.map(([b, x, y]) => Math.max(b + Math.abs(x) / tanH, b + Math.abs(y) / tanV)), 1e-6);
+        const seen = at.map(([b, x, y]) => [x / Math.max(1e-6, far - b), y / Math.max(1e-6, far - b)]);
+        const mid = (i) => (Math.min(...seen.map((s) => s[i])) + Math.max(...seen.map((s) => s[i]))) / 2;
+        to.addScaledVector(right, mid(0) * far).addScaledVector(up, mid(1) * far);
+      }
+      return { from: to.clone().addScaledVector(back, far * distance), to, shift: { x: (r.l - r.r) / 2, y: (r.t - r.b) / 2 } };
+    }
+    const wayNow = () => camera.position.clone().sub(orbit.target).normalize();
+    function aimAt(g, { now = false } = {}) {
+      goal = g;
+      theirs = false;
+      const to = g.exact ? { ...g.exact, shift: shiftNow() } : fitted({ dir: g.dir, corners: g.what(), distance: g.distance });
+      const radius = to.from.distanceTo(to.to);
+      const whole = census.whole.radius;
+      orbit.minDistance = Math.min(radius * 0.35, whole * 0.5);
+      orbit.maxDistance = Math.max(radius * 3, whole * 8);
+      camera.near = Math.max(1e-4, Math.min(radius, whole) * 0.01);
+      camera.far = (orbit.maxDistance + whole) * 3;
+      camera.updateProjectionMatrix();
+      if (now || lab.phase() === "top" || !firstView) {
+        camera.position.copy(to.from);
+        orbit.target.copy(to.to);
+        Object.assign(shift, to.shift);
+        applyShift();
+        camera.lookAt(orbit.target);
+        tween = null;
+      } else {
+        // Round the object, not through it: the direction, the distance and the aim each ease to where they go.
+        const a = new THREE.Spherical().setFromVector3(camera.position.clone().sub(orbit.target));
+        const b = new THREE.Spherical().setFromVector3(to.from.clone().sub(to.to));
+        let turn = b.theta - a.theta;
+        turn -= Math.round(turn / (2 * Math.PI)) * 2 * Math.PI;
+        const angle = Math.hypot(turn, b.phi - a.phi);
+        const travel = clamp01(angle / 1.6 + orbit.target.distanceTo(to.to) / (whole * 2) + Math.abs(Math.log(b.radius / a.radius)) / 2);
+        tween = { a, b, turn, angle, aimFrom: orbit.target.clone(), aimTo: to.to, shiftFrom: { ...shift }, shiftTo: to.shift, start: performance.now(), ms: P.clamp(FLY_MS[0] + travel * (FLY_MS[1] - FLY_MS[0]), ...FLY_MS) };
+      }
+      firstView = true;
+      changed();
+    }
     /**
      * view('front'): looks at everything from the front (back, left, right, top, bottom, three-quarter), from as far as it
      * takes to see it whole. view('left', {fit: heart}) frames one object; view({from: [x, y, z], to: [x, y, z]}) is exact.
      */
     function view(how = "three-quarter", o) {
       o = opts(o);
-      let from;
-      let to;
+      let g;
       if (typeof how === "string") {
         const dir = VIEWS[how.toLowerCase()];
         if (!dir) throw new Error(`view('${how}'): the views are ${Object.keys(VIEWS).join(", ")}, or {from: [x, y, z], to: [x, y, z]}.`);
-        const targets = o.fit === undefined ? content() : [need(o.fit, "view()'s fit")];
-        const b = boundsOf(targets);
-        if (b.isEmpty()) b.setFromCenterAndSize(new THREE.Vector3(), new THREE.Vector3(2, 2, 2));
-        to = b.getCenter(new THREE.Vector3());
-        // As close as it can be with every corner of every mesh's box in sight, and a little room around it.
-        const back = new THREE.Vector3(...dir).normalize();
-        const right = new THREE.Vector3().crossVectors(Math.abs(back.y) > 0.99 ? new THREE.Vector3(0, 0, -1) : new THREE.Vector3(0, 1, 0), back).normalize();
-        const up = new THREE.Vector3().crossVectors(back, right);
-        const tanV = Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2);
-        const tanH = tanV * Math.max(0.3, camera.aspect);
-        const corners = cornersOf(targets, b);
-        // Aimed at the middle of what is seen from there, not of the box, so it sits in the middle of the stage.
-        const span = (axis) => corners.reduce(([lo, hi], c) => [Math.min(lo, c.clone().sub(to).dot(axis)), Math.max(hi, c.clone().sub(to).dot(axis))], [Infinity, -Infinity]);
-        const [r0, r1] = span(right), [u0, u1] = span(up);
-        to.addScaledVector(right, (r0 + r1) / 2).addScaledVector(up, (u0 + u1) / 2);
-        let distance = 0;
-        for (const corner of corners) {
-          const c = corner.sub(to);
-          distance = Math.max(distance, c.dot(back) + Math.abs(c.dot(right)) / tanH, c.dot(back) + Math.abs(c.dot(up)) / tanV);
-        }
-        distance *= typeof o.distance === "number" && o.distance > 0 ? o.distance : 1.12;
-        from = to.clone().addScaledVector(back, distance);
+        const only = o.fit === undefined ? null : need(o.fit, "view()'s fit");
+        g = { dir: new THREE.Vector3(...dir), what: () => sight(only ? [only] : content()), distance: typeof o.distance === "number" && o.distance > 0 ? o.distance : undefined };
       } else {
         const how2 = opts(how);
-        from = point(how2.from, "view()'s from");
-        to = how2.to === undefined ? new THREE.Vector3() : point(how2.to, "view()'s to");
+        g = { exact: { from: point(how2.from, "view()'s from"), to: how2.to === undefined ? new THREE.Vector3() : point(how2.to, "view()'s to") } };
       }
-      const radius = from.distanceTo(to);
-      orbit.minDistance = radius * 0.25;
-      orbit.maxDistance = radius * 4;
-      camera.near = Math.max(0.001, radius / 200);
-      camera.far = radius * 50;
-      camera.updateProjectionMatrix();
-      if (lab.phase() === "top" || !firstView || o.now) {
-        camera.position.copy(from);
-        orbit.target.copy(to);
-        camera.lookAt(to);
-        tween = null;
-      } else tween = { from: camera.position.clone(), to: from, aimFrom: orbit.target.clone(), aimTo: to, start: performance.now() };
-      firstView = true;
-      home ??= { from: from.clone(), to: to.clone() };
-      changed();
+      takeCensus();
+      home ??= g;
+      if (looks.focus) closeCard();
+      aimAt(g, { now: !!o.now });
+    }
+    const sight = (objects) => {
+      const c = cornersOf(objects);
+      return c.length ? c : eightCorners(new THREE.Box3(new THREE.Vector3(-1, -1, -1), new THREE.Vector3(1, 1, 1)));
+    };
+    /** Back to where the lab began, with all of it in sight. */
+    function wholeView(o) {
+      aimAt(home?.exact ? home : { dir: home?.dir ?? new THREE.Vector3(...VIEWS["three-quarter"]), what: () => sight(content()), distance: home?.distance }, o);
     }
     function stepTween() {
-      if (!tween) return;
-      const k = P.clamp((performance.now() - tween.start) / VIEW_MS, 0, 1);
-      const e = k < 0.5 ? 2 * k * k : 1 - (-2 * k + 2) ** 2 / 2;
-      camera.position.lerpVectors(tween.from, tween.to, e);
+      if (!tween) return false;
+      const k = P.clamp((performance.now() - tween.start) / tween.ms, 0, 1);
+      const e = k < 0.5 ? 4 * k * k * k : 1 - (-2 * k + 2) ** 3 / 2;
+      const { a, b } = tween;
+      // On a long way round it steps back a little, so the object stays in sight.
+      const radius = a.radius ** (1 - e) * b.radius ** e * (1 + 0.16 * Math.sin(Math.PI * e) * Math.min(1, tween.angle));
       orbit.target.lerpVectors(tween.aimFrom, tween.aimTo, e);
+      camera.position.setFromSpherical(new THREE.Spherical(radius, P.clamp(a.phi + (b.phi - a.phi) * e, 0.0001, Math.PI - 0.0001), a.theta + tween.turn * e)).add(orbit.target);
+      shift.x = tween.shiftFrom.x + (tween.shiftTo.x - tween.shiftFrom.x) * e;
+      shift.y = tween.shiftFrom.y + (tween.shiftTo.y - tween.shiftFrom.y) * e;
+      applyShift();
       camera.lookAt(orbit.target);
       if (k >= 1) tween = null;
+      return true;
     }
+    /** The room changed (a card opened, the frame got another size): the object goes to the middle of what is left. */
+    function reframe(now = false) {
+      if (!goal || !firstView) return;
+      if (!theirs) return aimAt(goal, { now });
+      Object.assign(shift, shiftNow());
+      applyShift();
+      changed();
+    }
+    // Their hand on it always wins over a flight that is under way.
+    orbit.addEventListener("start", () => {
+      tween = null;
+      theirs = true;
+    });
+    canvas.addEventListener("wheel", () => {
+      if (!host.interactive) return;
+      tween = null;
+      theirs = true;
+    }, { passive: true });
 
     /** Turns the view by keys while the scene has the focus; every other key goes on to the board. */
     canvas.addEventListener("keydown", (e) => {
@@ -936,10 +2280,9 @@
       const zoom = { "+": 0.85, "=": 0.85, "-": 1.18, _: 1.18 }[e.key];
       if (!turn && !zoom && e.key !== "Home" && e.key !== "0") return;
       e.preventDefault();
-      if (e.key === "Home" || e.key === "0") {
-        if (home) tween = { from: camera.position.clone(), to: home.from.clone(), aimFrom: orbit.target.clone(), aimTo: home.to.clone(), start: performance.now() };
-        return lab.redraw();
-      }
+      if (e.key === "Home" || e.key === "0") return lookAt(null);
+      tween = null;
+      theirs = true;
       const off = camera.position.clone().sub(orbit.target);
       const s = new THREE.Spherical().setFromVector3(off);
       if (turn) {
@@ -971,39 +2314,56 @@
     }
 
     const ray = new THREE.Raycaster();
-    const screenOf = (p) => {
-      const r = canvas.getBoundingClientRect();
-      const q = p.clone().project(camera);
-      return { x: r.left + ((q.x + 1) / 2) * r.width, y: r.top + ((1 - q.y) / 2) * r.height, front: q.z > -1 && q.z < 1 };
-    };
-    function pick(x, y) {
+    /** Everything under a place on the stage, from the front: {object, point, distance}. */
+    function under(x, y) {
       const r = canvas.getBoundingClientRect();
       ray.setFromCamera(new THREE.Vector2(((x - r.left) / r.width) * 2 - 1, -((y - r.top) / r.height) * 2 + 1), camera);
-      const hits = ray.intersectObjects(content(), true).filter((h) => h.object.isMesh && !h.object.userData.kitHelper && shown(h.object) && !cutAway(h.object, h.point));
+      return ray.intersectObjects(content(), true).filter((h) => h.object.isMesh && !h.object.userData.kitHelper && !h.object.userData.kitSeeThrough && shown(h.object) && !cutAway(h.object, h.point));
+    }
+    // A tap on a model whose parts are places on it means the nearest one, if it isn't far.
+    const bigness = (p) => (p.model ? boundsOf([p.model]).getBoundingSphere(new THREE.Sphere()).radius : census.whole.radius);
+    const pieceOf = (object) => {
+      for (let o = object; o; o = o.parent) for (const p of parts.values()) if (isPiece(p) && p.object === o) return p;
+      return null;
+    };
+    const clear = (h) => {
+      const m = list(h.object.material)[0];
+      return m.userData.kitWas ? m.userData.kitWas.transparent && m.opacity < 0.6 : m.transparent && m.opacity < 0.6;
+    };
+    /**
+     * The part at a place on the stage. A piece of the model wins where the tap hits it, a named place where the tap is near it;
+     * a clear thing in front (the window of an eye) counts only when nothing solid behind it has a name. `asked`: the part a
+     * practice asks for, which counts as hit wherever the tap goes through it; `through`: behind solid things too.
+     */
+    function pick(x, y, asked = null, through = false) {
+      const hits = under(x, y);
       const first = hits[0] ?? null;
-      // A point close to the tap on the screen wins, if it isn't hidden behind what the tap hit or cut away.
+      const solid = hits.find((h) => !clear(h)) ?? null;
+      if (asked && isPiece(asked) && hits.some((h) => (through || !solid || h.distance <= solid.distance) && inside(h.object, asked.object))) return { part: asked, point: first.point };
+      const r = canvas.getBoundingClientRect();
       const near = NEAR_REM * host.rem();
-      const slack = sceneRadius() * 0.12;
+      const slack = census.whole.radius * 0.12;
       let best = null;
       for (const p of parts.values()) {
-        if (p.path || !p.object.userData.kitAnchor) continue;
-        if (!shown(p.anchor)) continue;
-        const at = p.at();
-        if (cuts.some((c) => c.on && p.model && within(p.anchor, c.target) && c.plane.distanceToPoint(at) < 0)) continue;
-        const s = screenOf(at);
-        const d = Math.hypot(s.x - x, s.y - y);
-        if (!s.front || d > near) continue;
-        if (first && camera.position.distanceTo(at) > first.distance + slack) continue;
-        if (!best || d < best.d) best = { p, d };
+        if (p.path || isPiece(p) || !shown(p.anchor)) continue;
+        // A place deep inside is asked for by where it is: near it on the stage is right.
+        const at = middleOf(p);
+        if (p.model && cutAway(p.anchor, at)) continue;
+        const s = screenAt(at);
+        const d = Math.hypot(s.x + r.left - x, s.y + r.top - y);
+        if (!s.front) continue;
+        // Near its pin on the stage, unless it lies behind what the tap hit; or on the surface round it.
+        const seen = p === asked || !first || camera.position.distanceTo(at) <= first.distance + slack;
+        const touched = !!solid && inside(solid.object, p.model ?? p.object.parent) && !pieceOf(solid.object) && solid.point.distanceTo(at) < Math.max(reachOf(p), 0.4 * bigness(p));
+        if (!(d <= near && seen) && !touched) continue;
+        const score = d <= near && seen ? d : near + solid.point.distanceTo(at);
+        if (!best || score < best.score) best = { p, score };
       }
       if (best) return { part: best.p, point: best.p.at() };
-      if (!first) return null;
-      for (let o = first.object; o; o = o.parent) {
-        for (const p of parts.values()) if (!p.path && p.object === o) return { part: p, point: first.point };
-      }
-      return null;
+      const named = (solid && pieceOf(solid.object) && solid) || hits.find((h) => pieceOf(h.object)) || null;
+      return named ? { part: pieceOf(named.object), point: named.point } : null;
     }
-    let tapped = null; // the last part the student tapped, for the state he'll see (lane interface)
+    let tapped = null; // the last part the student tapped
     let down = null;
     canvas.addEventListener("pointerdown", (e) => {
       if (e.isPrimary) down = { x: e.clientX, y: e.clientY, t: performance.now() };
@@ -1013,26 +2373,1099 @@
       down = null;
       if (!d || !e.isPrimary || !e.isTrusted || !host.interactive || host.failed) return;
       if (Math.hypot(e.clientX - d.x, e.clientY - d.y) > TAP_PX || performance.now() - d.t > TAP_MS) return;
-      if (!taps.size && !anyTap.length && !parts.size) return;
-      const hit = pick(e.clientX, e.clientY);
-      if (!hit) return;
+      theirs = false; // a tap turns nothing
+      if (practice.on) return tryPart(e.clientX, e.clientY);
+      const hit = parts.size ? pick(e.clientX, e.clientY) : null;
+      if (!hit) {
+        if (looks.focus && !under(e.clientX, e.clientY).length) lookAt(null);
+        return;
+      }
       tapped = hit.part.name;
       for (const fn of [...(taps.get(hit.part.name) ?? []), ...anyTap]) if (!lab.guarded(fn, hit.part, hit.point)) return;
+      if (exploring) lookAt(hit.part);
       lab.redraw();
     });
-    // Over something that can be tapped, the pointer says so. At most a few times a second: a ray through a big model costs.
+    canvas.addEventListener("pointercancel", () => (down = null));
+    function setHover(p) {
+      if (looks.hover === p) return;
+      looks.hover = p;
+      canvas.classList.toggle("over-part", !!p);
+      for (const [name, row] of rows) row.classList.toggle("over", p?.name === name);
+      changed();
+    }
+    // Over something that can be tapped, it lights up and the pointer says so. At most a few times a second: a ray through a
+    // big model costs.
     let lastHover = 0;
-    canvas.addEventListener("pointermove", (e) => {
-      if (down || !host.interactive || (!taps.size && !anyTap.length)) return;
+    let hoverEach = 70;
+    let hoverAt = null;
+    const lookUnder = () => {
       const now = performance.now();
-      if (now - lastHover < 90) return;
+      if (!hoverAt || down || now - lastHover < hoverEach) return;
       lastHover = now;
-      canvas.classList.toggle("over-part", !!pick(e.clientX, e.clientY));
+      const hit = pick(hoverAt.x, hoverAt.y, practice.on ? practice.asked : null);
+      hoverEach = Math.max(70, (performance.now() - now) * 10);
+      hoverAt = null;
+      setHover(hit?.part ?? null);
+    };
+    canvas.addEventListener("pointermove", (e) => {
+      if (down || !host.interactive || e.pointerType === "touch" || (!taps.size && !anyTap.length && !exploring)) return;
+      hoverAt = { x: e.clientX, y: e.clientY };
+      lookUnder();
+      if (hoverAt) lab.redraw(); // the last move of a sweep is looked at too
     });
+    canvas.addEventListener("pointerleave", () => {
+      hoverAt = null;
+      setHover(null);
+    });
+
+    /* ---------- taking it apart ---------- */
+
+    const pieces = { list: null, k: 0, to: 0 };
+    /** The parts that are pieces of their own and lie in no other piece: what comes apart. */
+    const loose = () => {
+      const all = [...parts.values()].filter((p) => isPiece(p) && !(p.object.isGroup && models.some((m) => m.fit === p.object)));
+      return all.filter((p) => !all.some((q) => q !== p && q.object !== p.object && inside(p.object, q.object)));
+    };
+    /** Works out where each piece goes, once, from how the thing stands whole, and gives each a holder to move it by. */
+    function readyPieces() {
+      if (pieces.list) return pieces.list;
+      const all = loose();
+      const said = all.some((p) => p.off);
+      // The parts file knows how a model comes apart, and leaves in place what it says nothing of. Otherwise the kit works it out.
+      const auto = said ? null : takeApart(all.map((p) => {
+        const b = boundsOf([p.object]);
+        return { min: b.min.toArray(), max: b.max.toArray() };
+      }));
+      const strays = [...parts.values()].filter((p) => !isPiece(p) && !p.path && p.model);
+      pieces.list = all.map((p, i) => {
+        const way = said ? (p.off ? new THREE.Vector3(...p.off) : null) : new THREE.Vector3(...auto[i]);
+        if (way && said) way.transformDirection(p.inner.matrixWorld).multiplyScalar(new THREE.Vector3(...p.off).length() * p.inner.getWorldScale(new THREE.Vector3()).x);
+        const parent = p.object.parent;
+        const holder = new THREE.Group();
+        holder.name = `kit piece ${p.name}`;
+        parent.add(holder);
+        const vertices = [];
+        eachMesh(p.object, (x) => {
+          const pos = x.geometry.attributes.position;
+          for (let k = 0; k < pos.count; k += Math.max(1, Math.floor(pos.count / 800))) vertices.push(new THREE.Vector3().fromBufferAttribute(pos, k).applyMatrix4(x.matrixWorld));
+        });
+        return { p, way, holder, parent, vertices };
+      });
+      // A place on a piece goes with it: the pupil with the iris.
+      for (const s of strays) {
+        const at = middleOf(s);
+        const near = pieces.list.map((q) => [q, Math.min(...q.vertices.map((v) => v.distanceToSquared(at)))]).sort((a, b) => a[1] - b[1])[0];
+        near?.[0].holder.attach(s.anchor);
+      }
+      for (const q of pieces.list) {
+        q.holder.attach(q.p.object);
+        if (q.p.anchor !== q.p.object) q.holder.attach(q.p.anchor);
+        delete q.vertices;
+      }
+      return pieces.list;
+    }
+    function stepPieces(dt) {
+      if (pieces.k === pieces.to) return false;
+      const d = pieces.to - pieces.k;
+      pieces.k = Math.abs(d) < 0.002 ? pieces.to : pieces.k + d * (1 - Math.exp(-dt * 9));
+      for (const q of readyPieces()) {
+        if (!q.way) continue;
+        // Its holder's own numbers are the parent's, which may be turned and scaled.
+        const inverse = new THREE.Matrix4().copy(q.parent.matrixWorld).invert();
+        const o = new THREE.Vector3().applyMatrix4(inverse);
+        q.holder.position.copy(q.way.clone().multiplyScalar(pieces.k).applyMatrix4(inverse).sub(o));
+      }
+      return true;
+    }
+    /** The corners of everything with the pieces out as far as they are going, so the camera can make room at once. */
+    function cornersApart() {
+      const was = pieces.k;
+      if (!pieces.list || was === pieces.to) return sight(content());
+      const out = [];
+      const moving = new Set(pieces.list.filter((q) => q.way).map((q) => q.holder));
+      for (const q of pieces.list) if (q.way) out.push(...cornersOf([q.holder]).map((c) => c.addScaledVector(q.way, pieces.to - was)));
+      const hidden = [...moving].filter((h) => h.visible);
+      for (const h of hidden) h.visible = false;
+      out.push(...cornersOf(content()));
+      for (const h of hidden) h.visible = true;
+      return out.length ? out : sight(content());
+    }
+
+    /* ---------- things that flow, and time ---------- */
+
+    // One clock for whatever happens in the lab over time: k from 0 to 1, once through in `seconds`, then again. It can be played,
+    // stopped, dragged, slowed down, and taken to its next stop. What flows along a path is a stream with one drop to follow:
+    // the drop is where k says, so the stops are the places it passes.
+    const clock = { on: false, rounds: 2, k: 0, seconds: 6, playing: false, speed: 1, stops: [], fns: [], to: null, last: null };
+    const flows = [];
+    const DROP = new THREE.ConeGeometry(0.5, 1.5, 14).translate(0, 0.1, 0);
+    function flow(what, o) {
+      making("flow()");
+      o = opts(o);
+      const p = path(what);
+      const c = o.color ?? p.color ?? "accent";
+      const seconds = typeof o.seconds === "number" && o.seconds > 0 ? o.seconds : 6;
+      const r = typeof o.width === "number" && o.width > 0 ? o.width : (p.space === scene ? census.whole.radius || 1 : boundsOf([p.space]).getBoundingSphere(new THREE.Sphere()).radius) * 0.032;
+      const n = P.clamp(Math.round(p.length / (r * 8)), 5, 60);
+      const line = (opacity, test) => {
+        const m = p.line({ width: r * 0.22, material: new THREE.MeshBasicMaterial({ color: color(c), toneMapped: false, transparent: true, opacity, depthTest: test, depthWrite: false }) });
+        m.renderOrder = test ? 40 : 38;
+        return m;
+      };
+      // Drawn twice: as it is, and faintly through whatever hides it, so a way inside a thing can be followed.
+      const stream = (opacity, test) => {
+        const m = new THREE.InstancedMesh(DROP, new THREE.MeshBasicMaterial({ color: color(c), toneMapped: false, transparent: true, opacity, depthTest: test, depthWrite: test }), n);
+        m.frustumCulled = false;
+        m.userData.kitHelper = true;
+        m.raycast = () => {};
+        m.renderOrder = test ? 41 : 39;
+        scene.add(m);
+        kitThings.add(m);
+        return m;
+      };
+      const f = {
+        path: p, name: p.name, label: typeof o.label === "string" ? o.label : p.carries ?? p.label, color: c, r, n, on: true,
+        things: [line(0.55, true), line(0.3, false), stream(1, true), stream(0.5, false)],
+      };
+      flows.push(f);
+      startClock({ seconds, stops: clock.stops.length ? clock.stops : stopsAlong(p, o.stops) });
+      return { path: p, show: (on = true) => { f.on = !!on; changed(); } };
+    }
+    /** The named places a path passes, with where on the way they come. */
+    function stopsAlong(p, own) {
+      const names = Array.isArray(own) ? own : p.through;
+      const known = names.map((n) => (typeof n === "string" ? parts.get(n) ?? safePart(n) : null)).filter((x) => x && !x.path);
+      const samples = Array.from({ length: 241 }, (_, i) => p.at(p.closed ? Math.min(i / 240, 0.9999) : i / 240).toArray());
+      const at = stopsOf(samples, known.map((x) => middleOf(x).toArray()));
+      return known.map((x, i) => ({ at: at[i], label: x.label, part: x })).filter((s, i, all) => i === 0 || s.at > all[i - 1].at + 0.004);
+    }
+    const safePart = (n) => {
+      try {
+        return part(n);
+      } catch {
+        return null;
+      }
+    };
+    /**
+     * process({seconds: 8, stops: [{at: 0.3, label: 'The valve opens'}]}, (k) => { … }): something of the script's own that
+     * happens over time. k goes from 0 to 1 and round again; the student plays, stops, drags and slows it.
+     */
+    function process(o, fn) {
+      if (typeof o === "function") [o, fn] = [{}, o];
+      o = opts(o);
+      if (typeof fn !== "function") throw new TypeError("process() needs a function: process({ seconds: 8 }, (k) => { … }), with k from 0 to 1.");
+      clock.fns.push(fn);
+      startClock({
+        seconds: typeof o.seconds === "number" && o.seconds > 0 ? o.seconds : 6,
+        stops: (Array.isArray(o.stops) ? o.stops : []).filter((s) => s && typeof s.at === "number" && typeof s.label === "string").map((s) => ({ at: clamp01(s.at), label: s.label, part: typeof s.part === "string" ? safePart(s.part) : null })).sort((a, b) => a.at - b.at),
+      });
+      if (o.play !== false) clock.playing = true;
+    }
+    function startClock({ seconds, stops }) {
+      clock.on = true;
+      clock.seconds = Math.max(clock.seconds && flows.length + clock.fns.length > 1 ? clock.seconds : 0, seconds);
+      if (stops.length) clock.stops = stops;
+      if (lab.phase() !== "top") transport?.();
+      changed();
+    }
+    const stopNow = () => clock.stops.filter((s) => s.at <= clock.k + 0.012).at(-1) ?? null;
+    /** Moves time on, and what depends on it. true: it is running. */
+    function stepClock(dt) {
+      if (!clock.on) return false;
+      const live = flows.some((f) => f.on) || clock.fns.length > 0;
+      let moving = false;
+      if (clock.to !== null) {
+        const d = clock.to - clock.k;
+        const step = Math.max(0.35, Math.abs(d) * 1.4) * dt * clock.speed * (clock.seconds > 3 ? 1 : 0.6);
+        clock.k = Math.abs(d) <= step ? clock.to : clock.k + Math.sign(d) * step;
+        if (clock.k === clock.to) clock.to = null;
+        moving = true;
+      } else if (clock.playing && live && host.interactive) {
+        clock.k += (dt * clock.speed) / clock.seconds;
+        moving = true;
+        if (clock.k >= 1) {
+          clock.k %= 1;
+          // By itself it shows its way twice and then rests, so nothing goes on for ever next to what they read.
+          if (--clock.rounds <= 0) {
+            Object.assign(clock, { k: 0, playing: false, rounds: Infinity });
+            transport?.();
+          }
+        }
+      }
+      if (clock.last !== clock.k) {
+        clock.last = clock.k;
+        for (const fn of clock.fns) if (!lab.guarded(fn, clock.k)) return false;
+      }
+      const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), s = new THREE.Vector3();
+      for (const f of flows) {
+        const on = f.on && pieces.k < 0.03;
+        for (const t of f.things) t.visible = on;
+        if (!on) continue;
+        f.path.space.updateWorldMatrix(true, false);
+        for (let i = 0; i < f.n; i++) {
+          // The first is the one to follow, larger; the rest keep their distance to it, so all of it moves as one stream.
+          const k = f.path.closed ? (clock.k + i / f.n) % 1 : (clock.k + i / f.n) % 1;
+          const near = f.path.closed ? 1 : clamp01(Math.min(k, 1 - k) * 14);
+          const big = i === 0 ? 1.9 : 1;
+          q.setFromUnitVectors(up, f.path.toward(Math.min(k, 0.9999)));
+          m.compose(f.path.at(k), q, s.setScalar(Math.max(1e-6, f.r * big * (i === 0 ? Math.max(0.35, near) : near))));
+          for (const t of f.things.slice(2)) t.setMatrixAt(i, m);
+        }
+        for (const t of f.things.slice(2)) t.instanceMatrix.needsUpdate = true;
+      }
+      return moving;
+    }
+    /** Shows only this flow of several (a tour's step, or the student's choice); null: all of them. */
+    function showFlow(name) {
+      const one = name && flows.find((f) => f.name === name);
+      for (const f of flows) f.on = !one || f === one;
+      if (one) clock.stops = stopsAlong(one.path);
+      clock.last = null;
+    }
+
+    /* ---------- the kit's own controls ---------- */
+
+    // The walk's step, how far apart or open it is, x-ray and time are controls like the lab's own to him: lib/widgets/lab3d.ts
+    // lists them among them, marked `kit`, so he can set, read and press them. The lab leaves those out (lab.js), and the stage
+    // draws them itself, on the scene. A name the lab uses for a control or readout of its own stays the lab's.
+    const taken = new Set([...data.controls, ...(data.readouts ?? [])].filter((c) => !c.kit).map((c) => c.id));
+    const kitState = (values) => {
+      const own = Object.fromEntries(Object.entries(values).filter(([name]) => !taken.has(name)));
+      if (Object.keys(own).length) host.state(own);
+    };
+    const kitButtons = data.controls.filter((c) => c.kit && c.type === "button").map((c) => c.id);
+    const dials = new Map();
+    /** One of them: put(value) moves it, and `moved` is called when he moved it. */
+    function dial(id, start, moved) {
+      const d = {
+        value: start,
+        put(value) {
+          if (d.value === value) return;
+          d.value = value;
+          kitState({ [id]: value });
+        },
+      };
+      kitState({ [id]: start });
+      dials.set(id, d);
+      if (!taken.has(id)) d.moved = moved;
+      return d;
+    }
+    host.onSet((values) => {
+      for (const [id, value] of Object.entries(values)) {
+        const d = dials.get(id);
+        if (!d?.moved || typeof value !== typeof d.value || d.value === value) continue;
+        d.moved(value);
+        changed();
+      }
+    });
+
+    /* ---------- exploring: the bar, the list, the card ---------- */
+
+    const asked = data.explore ?? null;
+    /** Whether tapping a part flies to it: in every lab with a model, and wherever `explore` is. */
+    let exploring = false;
+    /** The parts one can go through, in order, and what the stage offers for them. */
+    let explorer = null;
+    const rows = new Map(); // part name → its row in the list
+    let transport = null;
+    for (const p of asked?.parts ?? []) told.set(p.name, p);
+
+    const foot = make("div", "foot3d");
+    const playRow = make("div", "play3d");
+    const optionRow = make("div", "more3d");
+    const tray = make("div", "tray3d");
+    const tools = make("div", "tools3d");
+    const ways = make("div", "ways3d");
+    const card = make("section", "card3d");
+    const index = make("div", "list3d");
+    const ask = make("div", "ask3d");
+    const answer = make("div", "answer3d");
+    const grip = make("button", "grip3d");
+    const frameOfCut = svgEl("path", { class: "sheet3d gone" });
+    leads.append(frameOfCut);
+    for (const el of [card, index, ask, answer, grip, playRow, optionRow]) el.hidden = true;
+    card.setAttribute("aria-live", "polite");
+    ask.setAttribute("aria-live", "polite");
+    answer.setAttribute("aria-live", "polite");
+    index.setAttribute("role", "list");
+    tray.append(tools, playRow, ways);
+    foot.append(optionRow, answer, tray);
+    hud.append(ask, index, card, foot, grip);
+
+    const icon = (name) => {
+      const s = svgEl("svg", { viewBox: "0 0 20 20", class: `icon i-${name}`, "aria-hidden": "true" });
+      s.append(svgEl("path", { d: ICONS[name] }));
+      return s;
+    };
+    function press(className, words, fn, { sign = null, after = false, quietly = false } = {}) {
+      const b = make("button", className);
+      b.type = "button";
+      const w = make("span", "words", words);
+      if (sign) b.append(...(after ? [w, icon(sign)] : [icon(sign), w]));
+      else b.append(w);
+      b.setAttribute("aria-label", words);
+      if (quietly) b.title = words;
+      b.addEventListener("click", () => {
+        if (!host.interactive) return;
+        fn(b);
+        lab.redraw();
+      });
+      return b;
+    }
+    const wide = () => size.w >= 36 * host.rem();
+    /** Where the names of a model's parts stand: at its sides, or in rows above and below it. Whichever leaves it bigger. */
+    let namesAt = "sides";
+    let nameRows = 1;
+    const namesWide = () => Math.max(0, ...labels.filter((l) => l.side && l.wanted && l.text).map((l) => measure(l).w));
+    /**
+     * Whether the names show at all: not next to the list or the card of a part, which say them, and not in a practice, which
+     * asks for them. Next to a card about the whole they stand on the other side of it, if the object keeps room enough.
+     */
+    const namesFit = () => !practice.on && !looks.focus && index.hidden && (card.hidden || (wide() && size.w - card.offsetWidth - namesWide() - 4.6 * host.rem() > size.w * 0.3));
+    /** What the words leave of the stage, from each edge, in CSS pixels. `names`: with room at the sides for the names too. */
+    function roomLeft(names) {
+      const rem = host.rem();
+      const pad = 0.8 * rem;
+      const r = { l: pad, r: pad, t: pad, b: pad };
+      if (!foot.hidden && foot.offsetHeight) r.b = foot.offsetHeight + 1.1 * rem;
+      // The answers of a practice come below the object: their room is kept from the start, so it doesn't jump at each.
+      if (practice.on) r.b = Math.max(r.b, (wide() ? 5.6 : 8.2) * rem);
+      if (!ask.hidden) r.t = ask.offsetHeight + 1.5 * rem;
+      for (const [el, side] of [[card, "r"], [index, "l"]]) {
+        if (el.hidden) continue;
+        if (wide()) r[side] = el.offsetWidth + 2 * rem;
+        else r.b += el.offsetHeight + 0.4 * rem;
+      }
+      if (names && namesFit()) {
+        const shown_ = labels.filter((l) => l.side && l.wanted && l.text).map(measure);
+        const w = Math.max(0, ...shown_.map((m) => m.w));
+        if (w && namesAt === "rows") {
+          // As many rows above and below as the names need, up to two each.
+          const all = shown_.reduce((sum, m) => sum + m.w + 0.9 * rem, 0);
+          nameRows = P.clamp(Math.ceil(all / 2 / (size.w - 1.6 * rem)), 1, 2);
+          const h = nameRows * (Math.max(...shown_.map((m) => m.h)) + 0.35 * rem) + 1.1 * rem;
+          r.t += h;
+          r.b += h;
+        } else if (w && !card.hidden) r.l = Math.max(r.l, w + 2.6 * rem);
+        else if (w) for (const s of ["l", "r"]) r[s] = Math.max(r[s], Math.min(w + 2.6 * rem, size.w * 0.31));
+      }
+      return r;
+    }
+
+    /** The tools keep their words beside their pictures while everything on the bar shares one line; if not, they go under them. */
+    function fitTools() {
+      stage.classList.remove("tight");
+      if (!tools.isConnected || tools.hidden) return;
+      const rem = host.rem();
+      const need = [[tools, 0], [playRow, 13 * rem], [ways, 0]].filter(([el]) => !el.hidden && el.isConnected).reduce((sum, [el, w]) => sum + (w || el.scrollWidth) + 0.6 * rem, -0.6 * rem);
+      stage.classList.toggle("tight", need > tray.clientWidth);
+    }
+
+    const partState = (p) => {
+      if (asked || models.length) kitState({ part: p ? p.name : "none" });
+    };
+    /** Which way to look at a part from. */
+    function wayTo(p) {
+      if (p.from && p.inner) return new THREE.Vector3(...p.from).transformDirection(p.inner.matrixWorld);
+      const base = (home?.dir ?? wayNow()).clone().normalize();
+      const out = middleOf(p).sub(census.whole.centre).divideScalar(census.whole.radius);
+      const flat = new THREE.Vector3(out.x, 0, out.z);
+      const level = new THREE.Vector3(base.x, 0, base.z).normalize();
+      // In sight from the first view: a little round toward it. On the far side: all the way round. In the middle: as it was.
+      if (flat.length() > 0.12) {
+        const toward = flat.clone().normalize();
+        if (toward.dot(level) > -0.15) level.addScaledVector(toward, 0.62 * Math.min(1, flat.length() * 2)).normalize();
+        else level.copy(toward);
+      }
+      return level.setY(P.clamp(base.y / Math.max(0.2, Math.hypot(base.x, base.z)) + out.y * 0.4, -0.35, 0.8)).normalize();
+    }
+    function cornersFor(p) {
+      let b;
+      if (p.path) b = new THREE.Box3().setFromPoints(p.path.points.map((_, i, all) => p.path.at(i / Math.max(1, all.length - 1))));
+      else if (isPiece(p)) b = boundsOf([p.object]);
+      else b = new THREE.Box3().setFromCenterAndSize(middleOf(p), new THREE.Vector3().setScalar(reachOf(p) * 2.6));
+      if (b.isEmpty()) b.setFromCenterAndSize(middleOf(p), new THREE.Vector3());
+      // A very small piece still keeps some of what is round it in sight.
+      const least = census.whole.radius * 0.42;
+      const s = b.getSize(new THREE.Vector3());
+      b.expandByVector(new THREE.Vector3(...["x", "y", "z"].map((k) => Math.max(0, (least - s[k]) / 2))));
+      return eightCorners(b);
+    }
+    /** Flies to a part, or (null) back to the whole. look('aorta') from a script, a tap, the list, his call. */
+    function lookAt(p, { say = true } = {}) {
+      if (!p) {
+        const was = looks.focus;
+        Object.assign(looks, { focus: null, through: false });
+        closeCard();
+        partState(null);
+        wholeView();
+        return was;
+      }
+      if (practice.on) endPractice();
+      takeCensus();
+      Object.assign(looks, { focus: p, through: false });
+      setHover(null);
+      if (say) partCard(p);
+      partState(p);
+      aimAt({ dir: wayTo(p), what: () => cornersFor(p), distance: isPiece(p) ? 1.22 : 1.12 });
+      if (!isPiece(p) && !p.path) {
+        // A place inside the model, or behind something: the model turns clear, so it shows.
+        const from = tween ? new THREE.Vector3().setFromSpherical(tween.b).add(tween.aimTo) : camera.position.clone();
+        const at = middleOf(p);
+        const way = at.clone().sub(from);
+        ray.set(from, way.clone().normalize());
+        const hit = ray.intersectObjects(content(), true).find((h) => h.object.isMesh && !h.object.userData.kitHelper && !cutAway(h.object, h.point) && !clear(h));
+        looks.through = !!hit && hit.distance < way.length() - reachOf(p) * 0.55;
+      }
+      changed();
+    }
+    const look = (what) => {
+      if (what === null || what === undefined) return void lookAt(null);
+      lookAt(isPart(what) ? what : part(what));
+    };
+
+    function closeCard() {
+      if (step.dial && step.n) step.dial.put(0);
+      step.n = 0;
+      if (card.hidden) return;
+      card.hidden = true;
+      foot.classList.remove("quiet");
+      for (const row of rows.values()) row.classList.remove("on");
+    }
+    function openCard(...inside_) {
+      card.replaceChildren(...inside_.filter(Boolean));
+      card.hidden = false;
+      card.classList.remove("come");
+      void card.offsetWidth;
+      card.classList.add("come");
+      if (!wide()) index.hidden = true;
+      foot.classList.add("quiet");
+    }
+    const heading = (text) => {
+      const h = make("h2");
+      tex(h, text);
+      const close = press("close3d", WORDS.close, () => lookAt(null), { sign: "close", quietly: true });
+      return make("header", null, h, close);
+    };
+    const said = (text) => {
+      if (!text) return null;
+      const p = make("p");
+      tex(p, text);
+      return p;
+    };
+    function partCard(p) {
+      if (step.dial && step.n) step.dial.put(0);
+      step.n = 0;
+      const all = explorer?.parts ?? [];
+      const at = all.indexOf(p);
+      const go = (by) => () => lookAt(all[(at + by + all.length) % all.length]);
+      const nav = at >= 0 && all.length > 1
+        ? make("nav", null,
+          press("step3d", WORDS.back, go(-1), { sign: "back", quietly: true }), make("span", "count", WORDS.count(at + 1, all.length)), press("step3d", WORDS.next, go(1), { sign: "next", quietly: true }),
+          press("btn quiet whole", WORDS.whole, () => lookAt(null)))
+        : make("nav", null, press("btn quiet whole", WORDS.whole, () => lookAt(null)));
+      openCard(heading(p.label), said(p.about), nav);
+      for (const [name, row] of rows) row.classList.toggle("on", name === p.name);
+    }
+
+    /* the tools */
+
+    const tool = { xray: null, apart: null, cut: null, parts: null };
+    function toolButton(name, words, fn) {
+      const b = press(`tool3d ${name}`, words, () => fn(b.getAttribute("aria-pressed") !== "true"), { sign: name, quietly: true });
+      b.setAttribute("aria-pressed", "false");
+      tools.append(b);
+      return b;
+    }
+    const pressed = (b, on) => b?.setAttribute("aria-pressed", String(!!on));
+    function setXray(on) {
+      looks.xray = on;
+      pressed(tool.xray, on);
+      dials.get("xray")?.put(on);
+      changed();
+    }
+    const apartRange = make("input", "range3d");
+    Object.assign(apartRange, { type: "range", min: 0, max: 100, step: 1, value: 0 });
+    apartRange.setAttribute("aria-label", WORDS.apart);
+    apartRange.addEventListener("input", () => setApart(Number(apartRange.value), { keep: true }));
+    function setApart(percent, { keep = false } = {}) {
+      percent = P.clamp(Math.round(percent), 0, 100);
+      if (percent) readyPieces();
+      pieces.to = percent / 100;
+      apartRange.value = percent;
+      apartRange.style.setProperty("--k", `${percent}%`);
+      pressed(tool.apart, percent > 0 || keep);
+      apartRange.hidden = !(percent > 0 || keep);
+      options();
+      dials.get("apart")?.put(percent);
+      if (looks.focus) aimAt({ ...goal });
+      else aimAt({ dir: firstView ? wayNow() : home.dir, what: cornersApart });
+    }
+    /** The tool's own cut: where it is going, which side, and how far. */
+    const saw = { c: null, side: "front", k: 0, to: 0, on: false };
+    const cutSides = make("div", "sides3d");
+    function sideButtons() {
+      cutSides.replaceChildren(...Object.keys(CUT_SIDES).map((s) => {
+        const b = press("side3d", WORDS.side[s], () => setCut(Math.max(saw.to * 100, 50), s));
+        b.setAttribute("aria-pressed", String(s === saw.side));
+        return b;
+      }));
+    }
+    function setCut(percent, side = saw.side) {
+      percent = P.clamp(Math.round(percent), 0, 100);
+      if (percent && !saw.c) {
+        const targets = models.length === 1 && explorer?.model ? [models[0].fit] : content();
+        saw.c = makeCut(targets, { normal: CUT_SIDES[side], depth: 0 });
+      }
+      const turned = side !== saw.side;
+      if (turned) {
+        saw.side = side;
+        saw.c?.turn(CUT_SIDES[side]);
+        saw.k = 0;
+      }
+      const opens = percent > 0 && !saw.on;
+      saw.on = percent > 0;
+      saw.to = percent / 100;
+      pressed(tool.cut, saw.on);
+      cutSides.hidden = !saw.on;
+      sideButtons();
+      options();
+      dials.get("cut")?.put(percent);
+      if (looks.focus) return changed();
+      if (opens || turned) {
+        const dir = { front: [0.62, 0.34, 1], side: [1, 0.34, 0.62], top: [0.45, 0.95, 0.9] }[side];
+        aimAt({ dir: new THREE.Vector3(...dir), what: () => sight(content()) });
+      } else if (!saw.on) wholeView();
+      changed();
+    }
+    function stepSaw(dt) {
+      if (!saw.c) return false;
+      const d = saw.to - saw.k;
+      const moving = Math.abs(d) > 0.0005;
+      saw.k = moving ? saw.k + d * (1 - Math.exp(-dt * (saw.held ? 40 : 8))) : saw.to;
+      saw.c.on = saw.k > 0.0005 || saw.on;
+      if (saw.c.on) saw.c.depth = saw.k;
+      return moving;
+    }
+    const options = () => {
+      const was = optionRow.hidden;
+      optionRow.replaceChildren(...[apartRange, cutSides].filter((el) => !el.hidden && el.childElementCount + (el === apartRange ? 1 : 0)));
+      optionRow.hidden = !optionRow.childElementCount;
+      if (was !== optionRow.hidden) reframe();
+    };
+    apartRange.hidden = true;
+    cutSides.hidden = true;
+
+    // The handle on the cut itself: it sits on the edge of the plane and is pulled the way the plane goes.
+    grip.type = "button";
+    grip.append(icon("grip"));
+    grip.setAttribute("role", "slider");
+    grip.setAttribute("aria-label", WORDS.cutHandle);
+    grip.setAttribute("aria-valuemin", "0");
+    grip.setAttribute("aria-valuemax", "100");
+    let pull = null;
+    grip.addEventListener("pointerdown", (e) => {
+      if (!host.interactive || e.button !== 0) return;
+      e.preventDefault();
+      grip.setPointerCapture(e.pointerId);
+      grip.focus({ preventScroll: true });
+      pull = { id: e.pointerId, x: e.clientX, y: e.clientY, k: saw.to, way: { ...sheet.way } };
+      saw.held = true;
+      grip.classList.add("held");
+    });
+    grip.addEventListener("pointermove", (e) => {
+      if (!pull || e.pointerId !== pull.id) return;
+      const { way } = pull;
+      const by = ((e.clientX - pull.x) * way.x + (e.clientY - pull.y) * way.y) / Math.max(1, way.x ** 2 + way.y ** 2);
+      setCutTo(pull.k - by);
+    });
+    const letGo = (e) => {
+      if (!pull || e.pointerId !== pull.id) return;
+      pull = null;
+      saw.held = false;
+      grip.classList.remove("held");
+    };
+    grip.addEventListener("pointerup", letGo);
+    grip.addEventListener("pointercancel", letGo);
+    grip.addEventListener("keydown", (e) => {
+      const by = { ArrowLeft: 2, ArrowDown: 2, ArrowRight: -2, ArrowUp: -2, PageDown: 10, PageUp: -10 }[e.key];
+      if (!by || !host.interactive) return;
+      e.preventDefault();
+      setCutTo(saw.to + by / 100);
+    });
+    function setCutTo(k) {
+      saw.to = P.clamp(k, 0.02, 0.98);
+      dials.get("cut")?.put(Math.round(saw.to * 100));
+      grip.setAttribute("aria-valuenow", String(Math.round(saw.to * 100)));
+      changed();
+    }
+    const sheet = { way: { x: 0, y: -100 } };
+    /** Draws the plane's edge and puts the handle on it. */
+    function placeGrip() {
+      const on = !!saw.c && saw.on && !practice.on;
+      grip.hidden = !on;
+      frameOfCut.classList.toggle("gone", !on);
+      if (!on) return;
+      const c = saw.c;
+      const b = boundsOf(c.targets);
+      const [lo, hi] = c.span();
+      const n = c.normal;
+      const up = Math.abs(n.y) > 0.9 ? new THREE.Vector3(0, 0, -1) : new THREE.Vector3(0, 1, 0);
+      const right = new THREE.Vector3().crossVectors(up, n).normalize();
+      const mid = b.getCenter(new THREE.Vector3());
+      const half = b.getSize(new THREE.Vector3()).multiplyScalar(0.5);
+      const reach = (v) => (Math.abs(v.x) * half.x + Math.abs(v.y) * half.y + Math.abs(v.z) * half.z) * 1.08;
+      const on_ = mid.clone().addScaledVector(n, c.at - n.dot(mid));
+      const at = (x, y) => on_.clone().addScaledVector(right, x * reach(right)).addScaledVector(up, y * reach(up));
+      const edge = [[-1, 1], [1, 1], [1, -1], [-1, -1]].map(([x, y]) => screenAt(at(x, y)));
+      frameOfCut.setAttribute("d", `M${edge.map((p) => `${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join("L")}Z`);
+      // On the side of the plane nearest the viewer, half way up it.
+      const sides_ = [at(1, 0), at(-1, 0)];
+      const h = sides_.sort((p, q) => p.distanceToSquared(camera.position) - q.distanceToSquared(camera.position))[0];
+      const s = screenAt(h), c0 = screenAt(on_), t = screenAt(h.clone().addScaledVector(n, (hi - lo) * 0.25));
+      let way = { x: (t.x - s.x) * 4, y: (t.y - s.y) * 4 };
+      const least = size.h * 0.22;
+      // Seen head-on the plane comes straight at the viewer: then down is into the thing.
+      if (Math.hypot(way.x, way.y) < least) way = { x: 0, y: size.h * 0.6 * -1 };
+      sheet.way = way;
+      const rem = host.rem();
+      const room = roomLeft(false);
+      // Just outside the edge, so it doesn't lie on what the cut shows.
+      const far = Math.hypot(s.x - c0.x, s.y - c0.y) || 1;
+      const x = s.x + ((s.x - c0.x) / far) * 1.25 * rem, y = s.y + ((s.y - c0.y) / far) * 1.25 * rem;
+      grip.style.transform = `translate(${P.clamp(x, 1.4 * rem, size.w - 1.4 * rem).toFixed(1)}px, ${P.clamp(y, 1.4 * rem, size.h - room.b - rem).toFixed(1)}px) translate(-50%, -50%) rotate(${((Math.atan2(way.y, way.x) * 180) / Math.PI).toFixed(1)}deg)`;
+    }
+
+    /* the list */
+
+    function toggleList(on = index.hidden) {
+      index.hidden = !on;
+      pressed(tool.parts, on);
+      changed();
+      if (on && !wide() && !card.hidden) lookAt(null);
+      reframe();
+    }
+    function buildList() {
+      rows.clear();
+      index.replaceChildren(...explorer.parts.map((p) => {
+        const b = press("row3d", p.label, () => {
+          if (looks.focus === p) return lookAt(null);
+          if (!wide()) toggleList(false);
+          lookAt(p);
+        });
+        tex(b.firstChild, p.label);
+        b.setAttribute("role", "listitem");
+        b.addEventListener("pointerenter", () => setHover(p));
+        b.addEventListener("pointerleave", () => setHover(null));
+        b.addEventListener("focus", () => setHover(p));
+        b.addEventListener("blur", () => setHover(null));
+        rows.set(p.name, b);
+        return b;
+      }));
+    }
+
+    /* the walk */
+
+    const step = { n: 0, dial: null };
+    /** One step of the walk: what it says, and the whole stage as it wants it, whatever it was before. 0 is the whole, before the walk. */
+    function goTo(n) {
+      const all = explorer?.tour ?? [];
+      n = P.clamp(Math.round(n), 0, all.length);
+      if (practice.on) endPractice();
+      if (n === 0) {
+        step.n = 0;
+        resetTools();
+        return lookAt(null);
+      }
+      const s = all[n - 1];
+      step.n = n;
+      step.dial?.put(n);
+      takeCensus();
+      Object.assign(looks, { focus: null, through: false });
+      const last = n === all.length;
+      openCard(
+        heading(s.title),
+        said(s.text ?? s.part?.about),
+        make("div", "far", ...all.map((_, i) => make("i", i + 1 < n ? "done" : i + 1 === n ? "now" : null))),
+        make("nav", null,
+          n > 1 && press("btn quiet", WORDS.back, () => goTo(n - 1)),
+          press("btn", !last ? WORDS.next : explorer.practice.length ? WORDS.findNow : WORDS.done, () => (!last ? goTo(n + 1) : explorer.practice.length ? startPractice() : goTo(0)))),
+      );
+      for (const [name, row] of rows) row.classList.toggle("on", name === s.part?.name);
+      setTools({ xray: s.xray === true, apart: s.apart ?? 0, cut: s.cut ?? 0, side: s.side ?? saw.side });
+      if (flows.length) {
+        showFlow(s.flow?.name ?? null);
+        for (const f of flows) if (!s.flow) f.on = !!explorer.flowsAlways;
+        clock.playing = !!s.flow;
+        if (s.flow) clock.k = 0;
+        transport?.();
+      }
+      if (s.part) {
+        lookAt(s.part, { say: false });
+        step.n = n;
+      } else {
+        partState(null);
+        aimAt({ dir: s.view ? new THREE.Vector3(...VIEWS[s.view]) : s.cut ? new THREE.Vector3(...{ front: [0.62, 0.34, 1], side: [1, 0.34, 0.62], top: [0.45, 0.95, 0.9] }[saw.side]) : (home?.dir ?? wayNow()).clone(), what: cornersApart });
+      }
+      if (s.part && s.view) aimAt({ ...goal, dir: new THREE.Vector3(...VIEWS[s.view]) });
+    }
+    function setTools({ xray = false, apart = 0, cut: open = 0, side = saw.side }) {
+      if (looks.xray !== xray) setXray(xray);
+      if (Math.round(pieces.to * 100) !== apart && explorer?.loose) setApart(apart);
+      if (Math.round((saw.on ? saw.to : 0) * 100) !== open || (open && side !== saw.side)) setCut(open, side);
+    }
+    const resetTools = () => setTools({});
+
+    /* the transport: whatever happens over time */
+
+    function buildTransport() {
+      const bar = make("input", "range3d time3d");
+      Object.assign(bar, { type: "range", min: 0, max: 1000, step: 1, value: 0 });
+      bar.setAttribute("aria-label", WORDS.time);
+      const where = make("span", "where3d");
+      const play = press("step3d play", WORDS.play, () => {
+        clock.to = null;
+        clock.rounds = Infinity; // theirs: it goes on until they stop it
+        clock.playing = !clock.playing;
+        refresh();
+      }, { sign: "play", quietly: true });
+      const next = press("step3d", WORDS.stop, () => nextStop(), { sign: "stop", quietly: true });
+      let fast = 0;
+      const speed = press("speed3d", "1×", () => {
+        fast = (fast + 1) % SPEEDS.length;
+        clock.speed = SPEEDS[fast];
+        refresh();
+      });
+      const ticks = make("span", "ticks3d");
+      const track = make("span", "track3d", ticks, bar);
+      const keys = make("span", "keys3d");
+      bar.addEventListener("input", () => {
+        clock.to = null;
+        clock.playing = false;
+        clock.k = Math.min(0.9999, Number(bar.value) / 1000);
+        refresh();
+        changed();
+      });
+      function nextStop() {
+        clock.playing = false;
+        const s = clock.stops.find((x) => x.at > clock.k + 0.012) ?? null;
+        if (clock.stops.length && !s) clock.k = 0;
+        clock.to = s?.at ?? (clock.stops.length ? clock.stops[0].at : Math.min(0.9999, Math.floor(clock.k * 10 + 1.001) / 10));
+        refresh();
+      }
+      let drawn = "";
+      function refresh() {
+        const live = flows.some((f) => f.on) || clock.fns.length > 0;
+        const hide_ = !clock.on || !live || practice.on;
+        if (playRow.hidden !== hide_) {
+          playRow.hidden = hide_;
+          fitTools();
+          reframe();
+        }
+        play.replaceChild(icon(clock.playing ? "pause" : "play"), play.firstChild);
+        play.setAttribute("aria-label", clock.playing ? WORDS.pause : WORDS.play);
+        play.title = play.getAttribute("aria-label");
+        speed.firstChild.textContent = { 1: "1×", 0.5: "½×", 0.25: "¼×" }[clock.speed];
+        speed.setAttribute("aria-label", WORDS.speed(speed.textContent));
+        const stops = JSON.stringify(clock.stops.map((s) => s.at));
+        if (stops !== drawn) {
+          drawn = stops;
+          ticks.replaceChildren(...clock.stops.map((s) => {
+            const i = make("i");
+            i.style.left = `${s.at * 100}%`;
+            return i;
+          }));
+        }
+        const several = flows.length > 1 && flows.filter((f) => f.on).length > 1;
+        const legend = flows.filter((f) => f.on || !several);
+        // Things of the same name share it: three rays of light are three colours and one word.
+        const named = new Map();
+        for (const f of flows.length ? (several ? flows : legend.filter((x) => x.on)) : []) named.set(f.label, [...(named.get(f.label) ?? []), f]);
+        keys.replaceChildren(...[...named].map(([text, of]) => {
+          const w = make("span");
+          tex(w, text);
+          return make("span", "key3d", ...of.map((f) => {
+            const i = make("i");
+            i.style.background = `#${color(f.color).getHexString()}`;
+            return i;
+          }), w);
+        }));
+        dials.get("playing")?.put(clock.playing);
+        tick();
+      }
+      function tick() {
+        bar.value = Math.round(clock.k * 1000);
+        bar.style.setProperty("--k", `${clock.k * 100}%`);
+        const s = stopNow();
+        if (where.textContent !== (s?.label ?? "")) {
+          tex(where, s?.label ?? "");
+          if (clock.stops.length) kitState({ stop: s?.label ?? "" });
+        }
+        dials.get("time")?.put(Math.round(clock.k * 100));
+      }
+      transport = refresh;
+      transport.tick = tick;
+      transport.next = nextStop;
+      playRow.replaceChildren(play, next, make("span", "way3d", make("span", "says3d", keys, where), track), speed);
+      refresh();
+    }
+
+    /* ---------- the practice: find the part ---------- */
+
+    const practice = { on: false, i: 0, asked: null, tries: 0, first: 0, missed: [], state: "off" };
+    function tellPractice(more = {}) {
+      const { on, asked: p, tries, first, missed, i, state } = practice;
+      kitState({ asked: on && p ? p.label : "nothing", tries, found: Math.min(explorer.practice.length, i + (state === "right" ? 1 : 0)), first_try: first, missed: missed.length ? missed.map((m) => m.label).join(", ") : "none", ...more });
+    }
+    function startPractice() {
+      const all = explorer?.practice ?? [];
+      if (!all.length) return;
+      resetTools();
+      closeCard();
+      index.hidden = true;
+      pressed(tool.parts, false);
+      Object.assign(looks, { focus: null, through: false, hover: null });
+      partState(null);
+      if (flows.length) {
+        clock.playing = false;
+        for (const f of flows) f.on = false;
+      }
+      Object.assign(practice, { on: true, i: 0, first: 0, missed: [], state: "asking" });
+      hud.classList.add("practising");
+      // What lies inside can only be tapped once it is out, or seen through what is round it.
+      practice.through = false;
+      if (all.some((q) => q.buried)) {
+        if (explorer.loose) setApart(100);
+        else practice.through = true;
+      }
+      if (practice.through) setXray(true);
+      askNow();
+      transport?.();
+      wholeView();
+    }
+    function askNow() {
+      const it = explorer.practice[practice.i];
+      Object.assign(practice, { asked: it.part, tries: 0, state: "asking", wrong: false });
+      looks.verdict = null;
+      looks.focus = null;
+      looks.through = false;
+      tellPractice();
+      drawAsk();
+    }
+    const bars = () => make("div", "far", ...explorer.practice.map((x, i) => make("i", i < practice.i || (i === practice.i && practice.state === "right") ? (practice.missed.includes(x.part) ? "missed" : "done") : i === practice.i ? "now" : null)));
+    function reply(kind, name, text, ...buttons) {
+      const p = make("p", `said ${kind}`);
+      if (name) {
+        const b = make("b");
+        tex(b, name);
+        p.append(b, " ");
+      }
+      const t = make("span");
+      tex(t, text ?? "");
+      p.append(t);
+      return make("div", "reply3d come", p, ...buttons.filter(Boolean));
+    }
+    function drawAsk(reply_ = null) {
+      const it = explorer.practice[practice.i];
+      const q = make("h2");
+      tex(q, it.ask ?? it.part.label);
+      ask.replaceChildren(make("div", "q3d", make("div", "words3d", make("span", "quiet3d", it.ask ? WORDS.tapIt : WORDS.tap), q), bars(), press("close3d", WORDS.close, () => { endPractice(); lookAt(null); }, { sign: "close", quietly: true })));
+      ask.hidden = false;
+      answer.replaceChildren(...(reply_ ? [reply_] : []));
+      answer.hidden = !reply_;
+      placeVerdict();
+      reframe();
+    }
+    /** The name of what they tapped, on the place itself, in the colour of how it went. */
+    let tag = null;
+    function placeVerdict() {
+      const v = looks.verdict;
+      if (!v) return void (tag && (tag.wanted = false));
+      tag ??= addLabel({ parent: scene, kit: true });
+      const p = v.part;
+      tag.obj.position.copy(p.path ? p.path.at(0.5) : pinOf(p));
+      tag.say(p.label);
+      tag.wanted = true;
+      tag.el.classList.toggle("good", v.kind === "good");
+      tag.el.classList.toggle("miss", v.kind === "miss");
+      changed();
+    }
+    function tryPart(x, y) {
+      if (practice.state !== "asking") return;
+      const it = explorer.practice[practice.i];
+      const hit = pick(x, y, it.part, practice.through);
+      if (!hit) return drawAsk(reply("", null, WORDS.nothing));
+      tapped = hit.part.name;
+      if (hit.part === it.part) return foundIt(true);
+      practice.tries++;
+      practice.wrong = true;
+      if (!practice.missed.includes(it.part)) practice.missed.push(it.part);
+      looks.verdict = { part: hit.part, colour: MISS, kind: "miss" };
+      looks.hover = null;
+      tellPractice({ tapped: hit.part.label });
+      // What they did tap, and what it is: a miss teaches a part too.
+      drawAsk(reply("miss", hit.part.label, hit.part.about ?? "", practice.tries >= 2 && press("btn quiet", WORDS.show, () => foundIt(false))));
+      if (practice.tries === 2) host.mark("practice_stuck");
+    }
+    function foundIt(byThem) {
+      const it = explorer.practice[practice.i];
+      if (byThem && !practice.tries) practice.first++;
+      if (!byThem && !practice.missed.includes(it.part)) practice.missed.push(it.part);
+      practice.state = "right";
+      looks.verdict = { part: it.part, colour: byThem ? GOOD : YOU, kind: byThem ? "good" : "shown" };
+      looks.hover = null;
+      tellPractice({ tapped: it.part.label });
+      const last = practice.i === explorer.practice.length - 1;
+      const on = press("btn", WORDS.next, () => {
+        if (last) return overview();
+        practice.i++;
+        const near = goal?.near;
+        askNow();
+        if (near) wholeView();
+      });
+      // Its question named what it does, so the answer gives its name; and the other way round.
+      drawAsk(reply(byThem ? "good" : "him", it.part.label, it.why ?? it.part.about ?? "", on));
+      if (!byThem) aimAt({ near: true, dir: wayTo(it.part), what: () => cornersFor(it.part).concat(census.corners), distance: 1 });
+      on.focus({ preventScroll: true });
+    }
+    function overview() {
+      const of = explorer.practice.length;
+      Object.assign(practice, { state: "over", asked: null, i: of });
+      looks.verdict = null;
+      tellPractice({ asked: "nothing" });
+      const h = make("h2", null, WORDS.score(practice.first, of));
+      const missed = practice.missed.map((p) => press("btn quiet", p.label, () => { endPractice(); lookAt(p); }));
+      ask.replaceChildren(
+        make("div", "q3d", make("div", "words3d", h), bars(), press("close3d", WORDS.close, () => { endPractice(); lookAt(null); }, { sign: "close", quietly: true })),
+      );
+      answer.hidden = false;
+      answer.replaceChildren(
+        make("div", "after3d come",
+          missed.length > 0 && make("span", "quiet3d", WORDS.look), ...missed,
+          make("span", "gap3d"), press("btn quiet", WORDS.again, () => startPractice()), press("btn", WORDS.done, () => { endPractice(); lookAt(null); })),
+      );
+      placeVerdict();
+      host.mark("practice_done");
+      wholeView();
+    }
+    function endPractice() {
+      if (!practice.on) return;
+      Object.assign(practice, { on: false, state: "off", asked: null });
+      looks.verdict = null;
+      placeVerdict();
+      ask.hidden = answer.hidden = true;
+      hud.classList.remove("practising");
+      resetTools();
+      for (const f of flows) f.on = !!explorer.flowsAlways;
+      transport?.();
+      tellPractice();
+    }
+
+    /* ---------- putting it together, once the scene is there ---------- */
+
+    /** The model `explore` names, before the script runs. */
+    function makeAsked() {
+      if (!asked?.model) return;
+      const fit = model(asked.model, { size: 2, ...(asked.material && { material: asked.material }), ...(asked.color && { color: asked.color, material: asked.material ?? "plate" }) });
+      waiting.set(asked.model, fit);
+      view(asked.view ?? "three-quarter");
+    }
+    const prepared = assetsIn.then(makeAsked);
+    /** The part a loosely written name means: of the parts there are, then of the models'. */
+    function findPart(name) {
+      const own = nameLike(name, [...parts.keys()], (n) => parts.get(n).label);
+      if (own) return parts.get(own);
+      for (const m of models) {
+        const all = { ...m.parts.points, ...m.parts.paths };
+        const n = nameLike(name, Object.keys(all), (x) => all[x].label);
+        if (n) return part(n);
+      }
+      console.warn(`explore: there is no part "${name}"${parts.size || models.length ? `; there are ${[...new Set([...parts.keys(), ...models.flatMap((m) => Object.keys(m.parts.points))])].join(", ")}` : ""}.`);
+      return null;
+    }
+    const findPath = (name) => {
+      for (const m of models) {
+        const n = nameLike(name, Object.keys(m.parts.paths), (x) => m.parts.paths[x].label);
+        if (n) return m.fit.path(n);
+      }
+      console.warn(`explore: there is no path "${name}"; there are ${models.flatMap((m) => Object.keys(m.parts.paths)).join(", ") || "none"}.`);
+      return null;
+    };
+    function setUp() {
+      exploring = !!asked || models.length > 0;
+      if (!exploring) return foot.remove();
+      kitState({ part: "none" });
+      const listOf = (names) => names.map(findPart).filter((p, i, all) => p && !p.path && all.indexOf(p) === i);
+      // The parts in the order the lab names them; otherwise all there are.
+      for (const p of asked?.parts ?? []) {
+        const found = findPart(p.name);
+        if (found) Object.assign(found, { ...(p.label && { label: p.label }), ...(p.about && { about: p.about }) });
+      }
+      const all = asked?.parts?.length ? listOf(asked.parts.map((p) => p.name)) : [...new Set([...models.flatMap((m) => m.fit.points.map((n) => m.fit.part(n))), ...[...parts.values()].filter((p) => !p.path)])];
+      explorer = {
+        model: asked?.model ?? null,
+        parts: all,
+        tour: (asked?.tour ?? []).map((s) => ({ ...s, part: s.look ? findPart(s.look) : null, flow: s.flow ? findPath(s.flow) : null })),
+        practice: (asked?.practice ?? []).map((q) => ({ ...q, part: findPart(q.part) })).filter((q) => q.part && !q.part.path).map((q) => ({ ...q, buried: buried(q.part) })),
+        loose: false,
+      };
+      explorer.loose = loose().length > 1;
+      for (const f of asked?.flows ?? []) {
+        const p = findPath(f.path);
+        if (p) flow(p, { label: f.label ?? undefined, color: f.color ?? undefined, seconds: f.seconds ?? undefined });
+      }
+      for (const s of explorer.tour) if (s.flow && !flows.some((f) => f.path === s.flow)) flow(s.flow);
+      explorer.flowsAlways = !!asked?.flows?.length;
+      if (flows.length) {
+        if (!explorer.flowsAlways) for (const f of flows) f.on = false;
+        else clock.playing = true;
+      }
+      if (asked) for (const p of explorer.parts) if (!labels.some((l) => l.owner?.name === p.name)) addLabel({ parent: p.anchor, owner: p, text: p.label, side: true });
+
+      const use = asked?.tools ?? ["parts", "xray", "apart", "cut"];
+      const solid = census.meshes.some((x) => x.isMesh && !x.userData.kitSeeThrough);
+      if (use.includes("parts") && explorer.parts.length > 2) {
+        tool.parts = toolButton("parts", WORDS.parts, (on) => toggleList(on));
+        buildList();
+      }
+      if (use.includes("xray") && solid) tool.xray = toolButton("xray", WORDS.xray, setXray);
+      if (use.includes("apart") && explorer.loose) tool.apart = toolButton("apart", WORDS.apart, (on) => setApart(on ? 100 : 0));
+      if (use.includes("cut") && solid && !cuts.length) tool.cut = toolButton("cut", WORDS.cut, (on) => setCut(on ? 50 : 0));
+      tools.hidden = !tools.childElementCount;
+      if (explorer.tour.length) ways.append(press("btn", WORDS.walk, () => goTo(1)));
+      if (explorer.practice.length) ways.append(press(`btn ${explorer.tour.length ? "quiet" : ""}`, WORDS.find, () => startPractice()));
+      ways.hidden = !ways.childElementCount;
+      tray.hidden = tools.hidden && ways.hidden && !clock.on;
+
+      if (solid) dial("xray", false, setXray);
+      if (explorer.loose) dial("apart", 0, (x) => setApart(x));
+      if (solid && !cuts.length) dial("cut", 0, (x) => setCut(x));
+      if (explorer.tour.length) step.dial = dial("step", 0, goTo);
+      if (explorer.practice.length) {
+        host.marks(MARKS);
+        kitState({ of: explorer.practice.length, tapped: "nothing" });
+        tellPractice();
+      }
+      // What he can do with `call`: a look at a part, back to the whole, the practice.
+      for (const id of kitButtons) {
+        if (taken.has(id)) continue;
+        const p = id.startsWith("look_") ? findPart(id.slice(5)) : null;
+        const fn = id === "whole" ? () => lookAt(null) : id === "find" ? (explorer.practice.length ? startPractice : null) : p && (() => lookAt(p));
+        if (fn) host.action(id, () => { fn(); lab.redraw(); });
+      }
+    }
+
+    // Esc goes one step back: out of the practice, or from a part to the whole. Then it is the board's again.
+    window.addEventListener("keydown", (e) => {
+      if (e.key !== "Escape" || !host.interactive || !(practice.on || looks.focus || !card.hidden || !index.hidden)) return;
+      e.preventDefault();
+      if (!index.hidden && !looks.focus && !practice.on && card.hidden) return toggleList(false);
+      endPractice();
+      lookAt(null);
+    }, true);
 
     /* ---------- drawing ---------- */
 
-    let size = { w: 0, h: 0 };
     let stale = false;
     let frames = 0;
     let released = false;
@@ -1042,11 +3475,14 @@
       const h = Math.max(1, Math.floor(r.height));
       if (w === size.w && h === size.h) return;
       size = { w, h };
-      renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+      stage.classList.toggle("narrow", !wide());
+      fitTools();
+      renderer.setPixelRatio(Math.min(3, window.devicePixelRatio || 1, Math.max(1, Math.sqrt(MOST_PIXELS / (w * h)))));
       renderer.setSize(w, h, false);
-      labelRenderer.setSize(w, h);
+      leads.setAttribute("viewBox", `0 0 ${w} ${h}`);
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
+      if (firstView) reframe(true);
       density();
     }
     /** The engraving's lines come out about LINE_PX apart at the lab's first view, whatever the size of the scene. */
@@ -1055,58 +3491,9 @@
       const unitPx = size.h / (2 * d * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2));
       shared.kitDensity.value = P.clamp(unitPx / LINE_PX, 0.5, 4000);
     }
-    function placeLabels() {
-      const centres = new Map();
-      const shownNow = [];
-      for (const l of labels) {
-        const p = l.obj.getWorldPosition(new THREE.Vector3());
-        const away = l.owner?.model ? cutAway(l.owner.anchor, p) : false;
-        l.obj.visible = l.wanted && shown(l.obj.parent) && !away;
-        if (!l.obj.visible) continue;
-        // A label on the far side of its model is faint, so the near side reads first.
-        const m = l.owner?.model;
-        if (m && !centres.has(m)) centres.set(m, boundsOf([m]).getBoundingSphere(new THREE.Sphere()));
-        const c = m ? centres.get(m) : null;
-        // Far: well behind the middle of its model, as seen from the camera.
-        const far = !!c && p.clone().sub(c.center).dot(camera.position.clone().sub(c.center).normalize()) < -0.2 * c.radius;
-        l.el.classList.toggle("far", far);
-        shownNow.push({ l, p, far, lit: !!l.owner && glowing.has(l.owner.name), depth: p.distanceTo(camera.position) });
-      }
-      return uncrowd(shownNow);
-    }
-    /**
-     * Where labels would cover each other, only the first keeps its words and the rest show just their pin, until a turn or
-     * a zoom pulls them apart: a lit part's first, then the near side's, then the nearest. A script can label every point
-     * of a model and the student still reads each word that shows.
-     */
-    function uncrowd(list) {
-      const { width, height } = renderer.domElement.getBoundingClientRect();
-      list.sort((a, b) => b.lit - a.lit || a.far - b.far || a.depth - b.depth);
-      const kept = [];
-      let unmeasured = false;
-      for (const s of list) {
-        // Measured once its words are on the page (the label renderer puts them there on its first pass), and again when
-        // they change.
-        if (!s.l.size) {
-          if (!s.l.el.isConnected) {
-            unmeasured = true;
-            continue;
-          }
-          s.l.size = { w: s.l.el.firstChild.offsetWidth, h: s.l.el.firstChild.offsetHeight, all: s.l.el.offsetHeight };
-        }
-        const q = s.p.clone().project(camera);
-        const x = (q.x + 1) / 2 * width, y = (1 - q.y) / 2 * height;
-        const pad = 3;
-        // The words sit above the pin, centred on it (center 0.5, 1 and the pin's room below them).
-        const { w, h, all } = s.l.size;
-        const box = { l: x - w / 2 - pad, r: x + w / 2 + pad, t: y - all - pad, b: y - (all - h) + pad };
-        const crowded = kept.some((k) => box.l < k.r && box.r > k.l && box.t < k.b && box.b > k.t);
-        s.l.el.classList.toggle("crowded", crowded);
-        if (!crowded) kept.push(box);
-      }
-      return unmeasured;
-    }
     let lastTime = null;
+    let lastDrawn = null;
+    let castWas = "";
     function render(time) {
       if (released) return;
       if (typeof time === "number") {
@@ -1119,14 +3506,41 @@
         return;
       }
       stale = false;
-      stepTween();
-      const moved = orbit.update();
-      followLights();
+      // The kit's own movements go by the clock on the wall; after a rest they start from one frame's worth, not from the rest.
+      const now = performance.now();
+      const dt = lastDrawn === null || now - lastDrawn > 250 ? 1 / 60 : Math.min(0.1, (now - lastDrawn) / 1000);
+      lastDrawn = now;
+      lookUnder();
+      let moving = stepPieces(dt);
+      moving = stepSaw(dt) || moving;
+      takeCensus();
+      moving = stepClock(dt) || moving;
+      moving = stepLooks(dt) || moving;
+      if (tween) {
+        stepTween();
+        moving = true;
+      } else moving = orbit.update() || moving;
+      placeLights();
+      // What has stepped back throws no shadow on what they look at.
+      let cast = "";
+      for (const x of census.meshes) {
+        if (!x.isMesh) continue;
+        if (x.userData.kitGhosted !== undefined) x.castShadow = !x.userData.kitGhosted && casts(x);
+        cast += x.castShadow ? "1" : "0";
+      }
+      const cutNow = activeCuts().map((c) => c.at.toFixed(5)).join();
+      const light = `${cast}|${cutNow}|${key.position.toArray().map((n) => n.toFixed(4))}`;
+      if (census.moved || light !== castWas) renderer.shadowMap.needsUpdate = true;
+      castWas = light;
+      stand.update(census.box, census.moved || !frames);
+      layFaces();
       renderer.render(scene, camera);
-      const unmeasured = placeLabels();
-      labelRenderer.render(scene, camera);
+      moving = placeLabels(dt) || moving;
+      placeGrip();
+      transport?.tick?.();
       canvas.dataset.frames = String(++frames);
-      if (moved || tween || unmeasured) lab.redraw();
+      tellParts(moving);
+      if (moving) lab.redraw();
     }
     host.onVisible((seen) => {
       if (seen && stale) lab.redraw();
@@ -1134,6 +3548,7 @@
       if (seen && playing.size) audio.resume().catch(() => {});
       if (!seen) audio.suspend().catch(() => {});
     });
+    host.onInteractive(() => changed());
 
     function release() {
       if (released) return;
@@ -1156,34 +3571,57 @@
     window.addEventListener("pagehide", release);
     host.onFail(release);
 
-    /* ---------- for the board (lane interface wires these to host.state and host.parts) ---------- */
+    /* ---------- for the board ---------- */
 
     /** Where each part is in the frame, in CSS pixels: for him to point at by name. */
     function partRects() {
       const out = {};
       const r = canvas.getBoundingClientRect();
       for (const [name, p] of parts) {
-        const target = p.path ? p.path.object : p.object;
-        if (!shown(target)) continue;
+        if (!shown(p.path ? p.path.object : p.object)) continue;
         let box = null;
         if (p.path) box = p.path.points;
-        else if (p.object !== p.anchor) {
+        else if (isPiece(p)) {
           const b = boundsOf([p.object]);
-          if (!b.isEmpty()) box = [0, 1, 2, 3, 4, 5, 6, 7].map((i) => new THREE.Vector3(i & 1 ? b.max.x : b.min.x, i & 2 ? b.max.y : b.min.y, i & 4 ? b.max.z : b.min.z));
+          if (!b.isEmpty()) box = eightCorners(b);
         }
-        const pts = (box ?? [p.at()]).map(screenOf).filter((s) => s.front);
+        const pts = (box ?? [middleOf(p)]).map(screenAt).filter((s) => s.front);
         if (!pts.length) continue;
         const pad = box ? 0 : host.rem() * 0.6;
-        const xs = pts.map((s) => s.x - r.left);
-        const ys = pts.map((s) => s.y - r.top);
-        const x = Math.min(...xs) - pad;
-        const y = Math.min(...ys) - pad;
-        out[name] = { x: Math.round(x), y: Math.round(y), w: Math.round(Math.max(...xs) + pad - x), h: Math.round(Math.max(...ys) + pad - y) };
+        const l = Math.min(...pts.map((s) => s.x)) - pad, t = Math.min(...pts.map((s) => s.y)) - pad;
+        out[name] = { x: r.left + l, y: r.top + t, w: Math.max(...pts.map((s) => s.x)) + pad - l, h: Math.max(...pts.map((s) => s.y)) + pad - t };
       }
       return out;
     }
-    /** What the stage itself knows that's worth a word: which way it's seen, and the last part tapped. */
-    const state = () => ({ tapped, parts: [...parts.keys()], cuts: cuts.map((c) => (c.on ? c.at : null)) });
+    /** The kit's own controls, by the names he sets them with. */
+    const dialPlaces = () => ({ step: ways.firstElementChild, xray: tool.xray, apart: apartRange.isConnected ? apartRange : tool.apart, cut: grip.hidden ? tool.cut : grip, time: playRow.hidden ? null : playRow.querySelector(".track3d"), playing: playRow.hidden ? null : playRow.querySelector(".play") });
+    // The lab tells the page where its own controls are, and the stage adds the parts of the scene and the kit's controls.
+    const sendParts = host.parts;
+    let ofPanel = {};
+    let toldAt = -Infinity;
+    host.parts = (rects) => {
+      ofPanel = Object.fromEntries(Object.entries(rects ?? {}).filter(([name]) => name !== "drawing"));
+      tellParts(false);
+    };
+    function tellParts(moving) {
+      const now = performance.now();
+      if (moving && now - toldAt < 600) return;
+      toldAt = now;
+      const own = {};
+      for (const [name, el] of Object.entries(dialPlaces())) {
+        const r = el?.isConnected && !el.hidden ? el.getBoundingClientRect() : null;
+        if (r?.width) own[name] = { x: r.left, y: r.top, w: r.width, h: r.height };
+      }
+      sendParts({ ...ofPanel, ...own, ...partRects() });
+    }
+    /** What the stage itself knows: the last part tapped, the part looked at, and where the cuts are. */
+    const state = () => ({ tapped, looking: looks.focus?.name ?? null, parts: [...parts.keys()], cuts: cuts.map((c) => (c.on ? c.at : null)) });
+
+    /** ground(false): no stand under it. */
+    const ground = (on = true) => {
+      stand.on = on;
+      changed();
+    };
 
     return {
       prepared,
@@ -1191,18 +3629,28 @@
       render,
       partRects,
       state,
-      /** After the script's top and the first drawing: a view if the script chose none, and whether there is anything to see. */
+      /** After the script's top and the first drawing: a view if the script chose none, the kit's own bar, and whether there is anything to see. */
       empty() {
+        const any = content().some((c) => {
+          let found = false;
+          c.traverse((x) => (found ||= x.isMesh || x.isPoints || x.isLine || x.isSprite));
+          return found;
+        });
+        if (!any) return "The scene is empty. Make its objects at the top of the script: model('…'), box(…), ball(…), rod(…), or new THREE objects added with scene.add(…).";
         if (!firstView) view("three-quarter");
+        // An error in here is the lab's, as one in its script is.
+        lab.guarded(() => {
+          takeCensus();
+          setUp();
+          fitTools();
+          if (clock.on) buildTransport();
+          reframe(true);
+        });
         density();
         lab.redraw();
-        return content().some((c) => {
-          let any = false;
-          c.traverse((x) => (any ||= x.isMesh || x.isPoints || x.isLine || x.isSprite));
-          return any;
-        }) ? null : "The scene is empty. Make its objects at the top of the script: model('…'), box(…), ball(…), rod(…), or new THREE objects added with scene.add(…).";
+        return null;
       },
-      api: { THREE, scene, camera, orbit, view, model, part, path, label, material, paint, cut, sound, texture, tap, box, ball, rod, cone, group, line, arrow, vec, color },
+      api: { THREE, scene, camera, orbit, view, look, ground, model, part, path, label, flow, process, material, paint, cut, sound, texture, tap, box, ball, rod, cone, group, line, arrow, vec, color },
     };
   }
 

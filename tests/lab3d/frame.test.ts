@@ -83,6 +83,7 @@ describe("the 3D schema", () => {
     ["too many assets", { assets: ["a", "b", "c", "d", "e", "f", "g", "h", "i"] }, "at most"],
     ["a script that doesn't parse", { script: "box(1);\nconst = 2;" }, "script"],
     ["show() of a readout it doesn't have", { script: "box(1); draw(() => show('speed', 1));" }, "speed"],
+    ["nothing to show", { script: "", explore: { parts: ["pole"] } }, "explore"],
     ["a script too long", { script: `box(1); // ${"x".repeat(20_001)}` }, "characters"],
   ])("refuses %s", (_, data, words) => {
     const found = issues(lab3d(data));
@@ -95,16 +96,17 @@ describe("the kit's names", () => {
   it("are the ones the stage hands the script, and the lab kit's own", () => {
     const stage = readFileSync(path.join(process.cwd(), "public/widget-frame/stage3d.js"), "utf8");
     const api = /api: \{([^}]*)\}/.exec(stage)![1].split(",").map((s) => s.trim()).filter(Boolean);
-    const labKit = ["v", "draw", "loop", "on", "show", "set", "deg", "rad", "clamp", "lerp"];
+    const labKit = ["v", "draw", "loop", "on", "show", "set", "deg", "rad", "clamp", "lerp", "report", "mark", "action"];
     expect([...KIT_3D].sort()).toEqual([...labKit, ...api].sort());
   });
 });
 
 describe("the guide", () => {
-  it("has a worked example that is the lantern fixture, which runs in tests/lab3d/drive.ts", () => {
-    const json = JSON.parse(/```json\n([\s\S]*?)\n```/.exec(LAB_3D_MD)![1]);
+  it("has two worked examples that are fixtures, which run in tests/lab3d/drive.ts", () => {
+    const [explore, scripted] = [...LAB_3D_MD.matchAll(/```json\n([\s\S]*?)\n```/g)].map((m) => JSON.parse(m[1]));
     const js = /```js\n([\s\S]*?)\n```/.exec(LAB_3D_MD)![1];
-    expect({ ...json, data: { ...json.data, script: js } }).toEqual(fixture("lantern"));
+    expect(explore).toEqual(fixture("lantern-walk"));
+    expect({ ...scripted, data: { ...scripted.data, script: js } }).toEqual(fixture("lantern"));
   });
   it("names every function of the kit", () => {
     for (const name of KIT_3D) expect(LAB_3D_MD).toMatch(new RegExp(`\\b${name}\\b`));

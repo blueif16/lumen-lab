@@ -1,0 +1,67 @@
+{
+  "kind": "lab",
+  "title": "Was in einem Kugelschreiber steckt",
+  "data": {
+    "stage": "3d",
+    "explore": {
+      "parts": [
+        {
+          "name": "barrel",
+          "label": "Gehäuse mit Griffzone",
+          "about": "Hält alles zusammen und führt die Mine, damit sie beim Schreiben nicht wackelt."
+        },
+        {
+          "name": "refill",
+          "label": "Tintenmine",
+          "about": "Ein dünnes Rohr voll zäher Tinte. Unten sitzt eine kleine Kugel aus Hartmetall, die beim Rollen Tinte aufs Papier bringt."
+        },
+        {
+          "name": "spring",
+          "label": "Rückholfeder",
+          "about": "Drückt die Mine nach oben, sobald die Druckmechanik sie loslässt."
+        },
+        {
+          "name": "button",
+          "label": "Druckknopf der Umschaltmechanik",
+          "about": "Jeder zweite Druck rastet ein, der nächste gibt die Mine wieder frei."
+        }
+      ],
+      "tools": [
+        "parts",
+        "xray",
+        "apart",
+        "cut"
+      ],
+      "tour": [
+        {
+          "title": "Vier Teile, ein Klick",
+          "text": "Von außen siehst du nur das Gehäuse und den Druckknopf.",
+          "view": "front"
+        },
+        {
+          "title": "Auseinandergenommen",
+          "text": "In dieser Reihenfolge stecken die Teile ineinander.",
+          "apart": 100
+        },
+        {
+          "title": "Die Feder arbeitet gegen dich",
+          "text": "Wenn du drückst, spannst du sie. Lässt die Mechanik los, schiebt sie die Mine zurück.",
+          "look": "spring",
+          "apart": 100
+        }
+      ],
+      "practice": [
+        {
+          "part": "spring",
+          "ask": "Welches Teil schiebt die Mine zurück?"
+        },
+        {
+          "part": "refill",
+          "ask": "Wo ist die Tinte?"
+        },
+        "button"
+      ]
+    },
+    "script": "const pen = group();\nconst barrel = group({ parent: pen });\nrod(0.13, 1.5, { at: [0, -0.75, 0], color: '#2676c4', parent: barrel });\ncone(0.13, 0.3, { at: [0, -0.75, 0], turn: [180, 0, 0], color: '#c9d3e0', material: 'metal', parent: barrel });\npart('barrel', barrel);\n\nconst refill = group({ parent: pen });\nrod(0.022, 0.24, { at: [0, -1.1, 0], color: '#8a94a6', material: 'metal', parent: refill });\nrod(0.045, 1.35, { at: [0, -0.86, 0], color: '#1d2350', parent: refill });\npart('refill', refill);\n\nconst turns = [];\nfor (let i = 0; i <= 160; i++) {\n  const a = (i / 160) * Math.PI * 14;\n  turns.push([Math.cos(a) * 0.075, -0.72 + (i / 160) * 0.4, Math.sin(a) * 0.075]);\n}\npart('spring', line(turns, { width: 0.012, material: 'metal', color: '#aab4c4', parent: pen }));\n\npart('button', rod(0.07, 0.5, { at: [0, 0.55, 0], color: '#d9730d', parent: pen }));"
+  }
+}

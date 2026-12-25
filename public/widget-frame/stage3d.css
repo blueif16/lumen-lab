@@ -1,16 +1,140 @@
-/* The 3D stage of a lab (stage3d.js): the scene fills the stage, its labels float over it. Loaded only into 3D labs. */
-.stage.deep { position: relative; display: block; }
-.scene3d { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; outline: none; border-radius: 0.5rem; }
+/* The 3D stage of a lab (stage3d.js): the scene fills the whole widget, the names stand at its sides, and the bar, the list, the
+   card and the question lie on it in the room it leaves. Loaded only into 3D labs, after house.css and lab.css. */
+main.lab:has(> .stage.deep) { gap: 0; padding: 0; }
+main.lab:has(> .stage.deep) > .panel { padding: 0.55rem 0.9rem 0.65rem; background: var(--surface); border-top: 1px solid var(--border); }
+main.lab.side:has(> .stage.deep) > .panel { border-top: 0; border-left: 1px solid var(--border); }
+.stage.deep { position: relative; display: block; background: linear-gradient(#fbfdff 0%, #f1f6fb 52%, #e3ebf5 100%); }
+.stage.deep [hidden] { display: none !important; }
+.stage.deep .gone { opacity: 0; pointer-events: none; }
+.scene3d, .leads3d, .labels3d { position: absolute; inset: 0; width: 100%; height: 100%; }
+.scene3d { display: block; touch-action: none; cursor: grab; outline: none; }
 .scene3d:active { cursor: grabbing; }
 .scene3d.over-part { cursor: pointer; }
-.scene3d:focus-visible { box-shadow: 0 0 0 2px var(--primary-line, #4f46e5); }
-.labels3d { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.scene3d:focus-visible { box-shadow: inset 0 0 0 2px var(--primary); }
 
-/* A label sits on its point: a pin, and its words above it. */
-.label3d { --pin: var(--accent-line, #c2410c); display: flex; flex-direction: column; align-items: center; padding-bottom: 0.45rem; position: relative; font-family: var(--font-body); transition: opacity 0.2s; }
-.label3d::after { content: ""; position: absolute; bottom: 0; left: 50%; width: 0.42rem; height: 0.42rem; margin-left: -0.21rem; border-radius: 50%; background: var(--pin); box-shadow: 0 0 0 0.12rem var(--bg, #fff); }
-.label3d .words { display: block; max-width: 14rem; padding: 0.12rem 0.45rem; border-radius: 0.35rem; background: color-mix(in srgb, var(--bg, #fff) 88%, transparent); border: 1px solid color-mix(in srgb, var(--pin) 45%, transparent); color: var(--text, #222); font-size: 0.82rem; font-weight: 600; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.label3d.small .words { font-size: 0.7rem; font-weight: 500; }
-.label3d.far { opacity: 0.35; }
-/* Covered by a label that reads first (stage3d.js, uncrowd): just the pin, until a turn pulls them apart. */
-.label3d.crowded .words { visibility: hidden; }
+/* ---------- names ---------- */
+
+.leads3d { overflow: hidden; pointer-events: none; }
+.leads3d .lead { fill: none; stroke: var(--ink); stroke-width: 1; opacity: 0.55; }
+.leads3d .halo { fill: none; stroke: var(--surface); stroke-width: 3; opacity: 0.5; }
+.leads3d .pin { fill: var(--pin, var(--surface)); stroke: var(--ink); stroke-width: 1.4; }
+.leads3d .behind { opacity: 0.2; }
+.leads3d .lit { opacity: 1; }
+.leads3d .pin.lit { fill: var(--you); }
+.leads3d .halo.behind { opacity: 0.2; }
+.leads3d .gone { opacity: 0 !important; }
+.sheet3d { fill: var(--you); fill-opacity: 0.07; stroke: #d9a100; stroke-width: 1.4; stroke-linejoin: round; }
+.labels3d { overflow: hidden; pointer-events: none; }
+.label3d { position: absolute; top: 0; left: 0; width: max-content; padding: 0.14rem 0.4rem; border: 0; border-radius: 0.35rem; background: none; color: var(--ink); font: 500 0.875rem/1.22 var(--font-body); text-align: left; text-wrap: balance; overflow-wrap: break-word; hyphens: auto; cursor: pointer; pointer-events: auto; transition: opacity 0.18s, background var(--quick); }
+.label3d.left { text-align: right; }
+/* In rows, a line can pass behind a name of the row nearer the object. */
+.label3d.row { background: rgb(245 249 253 / 0.9); }
+.label3d.small { font-size: 0.78rem; }
+.label3d.behind { opacity: 0.5; }
+.label3d.gone { opacity: 0; }
+.label3d.lit, .label3d:hover { background: var(--you); opacity: 1; }
+/* Next to its thing, it can lie over something: then it brings its own ground. */
+.label3d:not(.side) { background: color-mix(in srgb, var(--surface) 88%, transparent); box-shadow: 0 0 0 1px var(--border); }
+.label3d:not(.side).lit { background: var(--you); }
+
+.label3d.good { background: var(--good); box-shadow: none; font-weight: 600; }
+.label3d.miss { background: var(--miss); box-shadow: none; font-weight: 600; }
+
+/* ---------- what lies on the scene ---------- */
+
+.hud3d { position: absolute; inset: 0; display: grid; grid-template: "ask ask ask" auto "list . card" minmax(0, 1fr) "foot foot foot" auto / auto minmax(0, 1fr) auto; pointer-events: none; }
+.hud3d > * { pointer-events: auto; }
+.hud3d header { display: flex; align-items: start; justify-content: space-between; gap: 0.5rem; }
+.hud3d h2 { margin: 0; font-size: var(--t-head); line-height: 1.22; font-weight: 600; text-wrap: balance; overflow-wrap: break-word; hyphens: auto; min-width: 0; }
+.icon { flex: none; width: 1.2rem; height: 1.2rem; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.icon.i-play path, .icon.i-stop path, .icon.i-pause path { fill: currentColor; stroke-width: 1.2; }
+.close3d, .step3d { display: inline-grid; place-items: center; flex: none; width: 2.2rem; height: 2.2rem; padding: 0; border: 0; border-radius: 0.45rem; background: none; color: var(--ink); cursor: pointer; transition: background var(--quick); }
+.close3d { margin: -0.4rem -0.5rem -0.3rem 0; color: var(--muted); }
+.close3d:hover, .step3d:hover { background: color-mix(in srgb, var(--ink) 8%, transparent); color: var(--ink); }
+.close3d .words, .step3d .words { display: none; }
+.hud3d button:focus-visible, .label3d:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.quiet3d { color: var(--muted); font-size: var(--t-small); }
+
+.foot3d { grid-area: foot; display: grid; gap: 0.45rem; padding: 0 0.75rem 0.75rem; min-width: 0; pointer-events: none; }
+.foot3d > * { pointer-events: auto; }
+.tray3d { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 0.5rem 0.6rem; min-width: 0; pointer-events: none; }
+.tray3d > * { pointer-events: auto; }
+.tools3d { display: flex; gap: 2px; padding: 3px; border: 1px solid var(--border); border-radius: var(--round); background: var(--surface); }
+.tool3d { display: inline-flex; align-items: center; gap: 0.4rem; min-height: 2.3rem; padding: 0 0.7rem 0 0.55rem; border: 0; border-radius: 0.42rem; background: none; color: var(--ink); font: 500 0.9rem/1 var(--font-body); white-space: nowrap; cursor: pointer; transition: background var(--quick); }
+.tool3d:hover { background: color-mix(in srgb, var(--ink) 7%, transparent); }
+.tool3d[aria-pressed="true"] { background: var(--you); }
+/* Where there is no room for them beside each other, the words go under the pictures. */
+.tight .tool3d { flex-direction: column; justify-content: center; gap: 0.16rem; min-width: 3.5rem; min-height: 2.9rem; padding: 0 0.35rem; font-size: 0.72rem; }
+.ways3d { display: flex; flex-wrap: wrap; gap: 0.6rem; margin-left: auto; }
+.narrow .ways3d .btn { min-height: 2.4rem; padding: 0 0.8rem; font-size: 0.92rem; }
+.quiet .ways3d, .practising .tray3d, .practising .more3d, .narrow .quiet .tools3d, .narrow .quiet .more3d { display: none; }
+
+.more3d, .play3d { display: flex; align-items: center; gap: 0.6rem; justify-self: start; max-width: 100%; padding: 0.3rem 0.8rem; min-height: 2.6rem; border: 1px solid var(--border); border-radius: var(--round); background: var(--surface); }
+.more3d .range3d { width: 13rem; }
+.sides3d { display: flex; gap: 2px; margin: 0 -0.5rem; }
+.side3d, .speed3d { min-height: 2rem; padding: 0 0.7rem; border: 0; border-radius: 0.42rem; background: none; color: var(--ink); font: 500 0.88rem/1 var(--font-body); cursor: pointer; }
+.side3d:hover, .speed3d:hover { background: color-mix(in srgb, var(--ink) 7%, transparent); }
+.side3d[aria-pressed="true"] { background: var(--you); }
+
+.play3d { flex: 1 1 13rem; min-width: 0; gap: 0.15rem; min-height: 3.1rem; padding: 0.2rem 0.35rem; }
+.way3d { display: grid; flex: 1; gap: 0.1rem; min-width: 0; padding: 0 0.5rem; }
+.says3d { display: flex; justify-content: space-between; gap: 1rem; min-width: 0; font-size: 0.82rem; line-height: 1.25; }
+.keys3d { display: flex; flex-wrap: wrap; gap: 0 0.9rem; min-width: 0; color: var(--muted); }
+.key3d { display: inline-flex; align-items: baseline; gap: 0.35rem; }
+.key3d i { flex: none; width: 0.6rem; height: 0.6rem; border-radius: 50%; }
+.where3d { flex: none; max-width: 100%; overflow: hidden; font-weight: 600; text-align: right; text-overflow: ellipsis; white-space: nowrap; min-height: 1.25em; }
+.track3d { position: relative; display: block; }
+.ticks3d { position: absolute; inset: 0 0.5rem; pointer-events: none; }
+.ticks3d i { position: absolute; top: 50%; width: 2px; height: 0.7rem; margin: -0.35rem 0 0 -1px; border-radius: 1px; background: var(--ink); opacity: 0.45; }
+.speed3d { min-width: 2.9rem; font-variant-numeric: tabular-nums; }
+
+.range3d { --k: 0%; position: relative; display: block; appearance: none; width: 100%; height: 1.4rem; margin: 0; background: none; cursor: pointer; }
+.range3d::-webkit-slider-runnable-track { height: 0.36rem; border-radius: 1rem; background: linear-gradient(to right, var(--you) var(--k), var(--border) var(--k)); }
+.range3d::-moz-range-track { height: 0.36rem; border-radius: 1rem; background: linear-gradient(to right, var(--you) var(--k), var(--border) var(--k)); }
+.range3d::-webkit-slider-thumb { appearance: none; width: 1.1rem; height: 1.1rem; margin-top: -0.37rem; border: 2px solid var(--ink); border-radius: 50%; background: var(--surface); }
+.range3d::-moz-range-thumb { box-sizing: border-box; width: 1.1rem; height: 1.1rem; border: 2px solid var(--ink); border-radius: 50%; background: var(--surface); }
+.range3d:focus-visible { outline: none; }
+.range3d:focus-visible::-webkit-slider-thumb { outline: 2px solid var(--primary); outline-offset: 2px; }
+
+.list3d, .card3d { border: 1px solid var(--border); border-radius: var(--round); background: var(--surface); }
+.list3d { grid-area: list; align-self: center; display: grid; gap: 1px; width: 12.5rem; max-height: calc(100% - 1.5rem); margin: 0.75rem 0 0.75rem 0.75rem; padding: 0.3rem; overflow-y: auto; }
+.row3d { min-height: 2.1rem; padding: 0.35rem 0.6rem; border: 0; border-radius: 0.42rem; background: none; color: var(--ink); font: 400 0.93rem/1.25 var(--font-body); text-align: left; overflow-wrap: anywhere; cursor: pointer; }
+.row3d.over { background: var(--you-soft); }
+.row3d.on { background: var(--you); font-weight: 600; }
+.card3d { grid-area: card; align-self: center; display: grid; gap: 0.6rem; width: 18rem; max-height: calc(100% - 1.5rem); margin: 0.75rem 0.75rem 0.75rem 0; padding: 0.95rem 1rem 0.9rem; overflow-y: auto; }
+.card3d p { margin: 0; font-size: var(--t-body); line-height: 1.45; text-wrap: pretty; }
+.card3d nav { display: flex; align-items: center; gap: 0.2rem; margin-top: 0.15rem; }
+.card3d nav .step3d:first-child { margin-left: -0.55rem; }
+.card3d nav .count { color: var(--muted); font-size: var(--t-small); font-variant-numeric: tabular-nums; }
+.card3d nav .btn { margin-left: auto; }
+.card3d nav .btn.quiet:not(:last-child) { margin-left: 0; }
+
+.ask3d { grid-area: ask; display: grid; gap: 0.6rem; margin: 0.75rem 0.75rem 0; padding: 0.7rem 0.9rem; border: 1px solid var(--border); border-radius: var(--round); background: var(--surface); }
+.q3d { display: flex; align-items: center; gap: 0.9rem; }
+.words3d { display: grid; flex: 1; min-width: 0; }
+.q3d .far { flex: none; }
+.q3d .far > * { width: min(1.5rem, 7vw); }
+.reply3d, .after3d { display: flex; align-items: center; flex-wrap: wrap; gap: 0.6rem 0.8rem; }
+.reply3d .said { flex: 1 1 14rem; margin: 0; }
+.after3d { padding: 0.6rem 0.75rem; border: 1px solid var(--border); border-radius: var(--round); background: var(--surface); }
+.reply3d .btn { margin-left: auto; }
+.said.him { background: var(--him-soft); }
+.gap3d { flex: 1; }
+
+.grip3d { position: absolute; top: 0; left: 0; display: grid; place-items: center; width: 2.3rem; height: 2.3rem; padding: 0; border: var(--edge); border-radius: 50%; background: var(--you); color: var(--ink); cursor: grab; touch-action: none; }
+.grip3d.held { cursor: grabbing; }
+
+/* A small frame: the card comes from below, over the bar, and the object keeps the room above it. */
+.narrow .hud3d { grid-template: "ask" auto "." minmax(0, 1fr) "list" auto "card" auto "foot" auto / minmax(0, 1fr); }
+.narrow .card3d { width: auto; max-height: 46vh; margin: 0 0.6rem 0.6rem; padding: 0.75rem 0.85rem; gap: 0.45rem; }
+.narrow .card3d p { font-size: 0.95rem; line-height: 1.4; }
+.narrow .list3d { grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr)); width: auto; max-height: 11rem; margin: 0 0.6rem 0.5rem; }
+.narrow .foot3d { padding: 0 0.6rem 0.6rem; }
+.narrow .ask3d { margin: 0.6rem 0.6rem 0; padding: 0.55rem 0.75rem; }
+.narrow .more3d { justify-self: stretch; }
+.narrow .more3d .range3d { flex: 1; width: 0; }
+/* No room for both: the place it is at now says more than what flows, which its colour tells. They take turns in one place, so
+   the bar keeps its height. */
+.narrow .says3d, .tight .says3d { display: grid; }
+.narrow .says3d > *, .tight .says3d > * { grid-area: 1 / 1; align-self: end; text-align: left; }
+.narrow .says3d:has(.where3d:not(:empty)) .keys3d, .tight .says3d:has(.where3d:not(:empty)) .keys3d { visibility: hidden; }

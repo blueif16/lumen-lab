@@ -1,0 +1,63 @@
+{
+  "kind": "lab",
+  "title": "Where blood goes through the heart",
+  "data": {
+    "stage": "3d",
+    "explore": {
+      "model": "heart",
+      "color": "#b5453c",
+      "view": "front",
+      "parts": [
+        "superior_vena_cava",
+        "inferior_vena_cava",
+        "right_atrium",
+        "right_ventricle",
+        "pulmonary_trunk",
+        "left_atrium",
+        "left_ventricle",
+        "aorta"
+      ],
+      "tour": [
+        {
+          "title": "In from the body",
+          "text": "Blood that has given its oxygen away comes back through two large veins and collects in the right atrium.",
+          "look": "right_atrium"
+        },
+        {
+          "title": "Out to the lungs",
+          "text": "The right ventricle squeezes, and the blood leaves through the pulmonary trunk. In the lungs it picks up oxygen.",
+          "look": "right_ventricle"
+        },
+        {
+          "title": "Back from the lungs",
+          "text": "Now it's full of oxygen, and it comes in again on the other side, to the left atrium.",
+          "look": "left_atrium"
+        },
+        {
+          "title": "Round the whole body",
+          "text": "The left ventricle has to push it all the way to your toes, so its wall is about three times as thick as the right one's.",
+          "look": "left_ventricle"
+        },
+        {
+          "title": "The way out",
+          "text": "The aorta is the first pipe it goes through, as wide as a garden hose.",
+          "look": "aorta"
+        }
+      ],
+      "practice": [
+        {
+          "part": "left_ventricle",
+          "ask": "Which room pumps blood round the whole body?"
+        },
+        {
+          "part": "pulmonary_trunk",
+          "ask": "Where does blood leave for the lungs?"
+        },
+        "right_atrium",
+        {
+          "part": "aorta"
+        }
+      ]
+    }
+  }
+}

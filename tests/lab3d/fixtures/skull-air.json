@@ -1,0 +1,32 @@
+{
+  "kind": "lab",
+  "title": "The way of a breath through the skull",
+  "data": {
+    "stage": "3d",
+    "explore": {
+      "model": "skull",
+      "view": "right",
+      "parts": [
+        "nasal_cavity",
+        "maxilla",
+        "mandible",
+        "zygomatic_bone",
+        "right_orbit",
+        "cranial_cavity"
+      ],
+      "flows": [
+        {
+          "path": "airway",
+          "label": "Air you breathe in",
+          "color": "#2676c4",
+          "seconds": 7
+        }
+      ],
+      "tools": [
+        "parts",
+        "xray",
+        "cut"
+      ]
+    }
+  }
+}

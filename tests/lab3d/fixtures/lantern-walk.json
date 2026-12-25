@@ -1,0 +1,54 @@
+{
+  "kind": "lab",
+  "title": "How a street lantern hangs",
+  "data": {
+    "stage": "3d",
+    "explore": {
+      "model": "lantern",
+      "parts": [
+        {
+          "name": "pole",
+          "label": "Pole",
+          "about": "Carries everything. Its arm holds the lamp away from the wood, so the flame can't reach it."
+        },
+        {
+          "name": "chain",
+          "label": "Chain",
+          "about": "Lets the lamp swing in the wind instead of pulling at the arm."
+        },
+        {
+          "name": "lamp",
+          "label": "Lamp",
+          "about": "Glass on all sides keeps the wind out and lets the light through."
+        }
+      ],
+      "tour": [
+        {
+          "title": "One thing holds the next",
+          "text": "The lamp hangs on the chain, the chain on the arm, and the arm on the pole.",
+          "view": "front"
+        },
+        {
+          "title": "Only three pieces",
+          "text": "Take it apart and you see how little there is to it.",
+          "apart": 100
+        },
+        {
+          "title": "Why a chain?",
+          "text": "A stiff rod would bend the arm in every gust. The chain gives way.",
+          "look": "chain"
+        }
+      ],
+      "practice": [
+        {
+          "part": "chain",
+          "ask": "What keeps the wind from bending the arm?"
+        },
+        {
+          "part": "lamp",
+          "ask": "Where is the flame kept out of the wind?"
+        }
+      ]
+    }
+  }
+}

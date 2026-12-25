@@ -13,12 +13,16 @@ import { widgetSpecSchema } from "../../lib/board/types";
 import { callModel } from "../../lib/fireworks";
 import { assetListMd, checkWidget, LAB_3D_MD, WIDGET_KIT_MD } from "../../lib/widgets";
 
-// Briefs as the board would write them for a job: what it must show and do. The first two are the demo labs.
+// Briefs as the board would write them for a job: what it must show and do. The first two are the demo labs;
+// the last three are walks, flows and practice on a thing with named parts.
 const TOPICS = [
   "For a course on vision-language-action models: a robot arm with a base that turns, a shoulder, an elbow and a wrist, and a two-finger gripper. A slider per joint and one that opens the gripper, a target cube on the table, and readouts of the joint angles and how far the gripper is from the cube.",
   "The human skull, using our skull model: its main bones and openings labelled, a cut that opens it to show the cranial cavity, and tapping a part says what it is. Tapping the skull also plays the heartbeat, which is the sound you hear inside your head when it is quiet.",
   "Why there are seasons: the Earth going round the Sun with its axis tilted, a slider for the day of the year, and a readout of how high the noon Sun stands at 50° north.",
   "Two gears in mesh: a small one driving a big one. Sliders for the teeth on each, a button to run them, and readouts of the gear ratio and the big gear's speed.",
+  "The human heart in 3D, with our heart model: a guided walk over its chambers and great vessels, one at a time with what each does, and then a practice where the student has to find them.",
+  "How air gets in, in 3D, on our skull model: air flowing in through the nose along its way, shown step by step so it can be stopped and slowed down, with the openings it passes named.",
+  "A retractable ballpoint pen in 3D, taken apart: barrel, push button, spring, ink refill and tip slide out along the pen, tapping one says what it does, and at the end the student finds the part that does a given job.",
 ];
 const ROUNDS = Number(process.argv[3] ?? 1);
 const SYSTEM = `${WIDGET_KIT_MD}\n\n${LAB_3D_MD}\n\n${assetListMd(await listAssets(null))}\n\nWrite one 3D lab (kind "lab", "stage": "3d") from the brief the student's companion gives, as JSON: {"kind", "title", "data"}. It gets about 700 by 440 pixels on the board.`;

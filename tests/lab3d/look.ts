@@ -1,0 +1,70 @@
+// Looks at one 3D lab the way we do before anyone else sees it: opens it at a size, does a few things in it, and takes a
+// picture after each step asked for.
+//   pnpm tsx tests/lab3d/look.ts <lab[@WxH],…> <folder> '[["tap",0.5,0.4],["wait",900],["shot","tapped"],["click",".tool.cut"]]'
+// A lab is a fixture's name, or model:eye for one of our models with nothing said about it.
+// Steps: ["tap", x, y] and ["hover", x, y] at shares of the stage; ["drag", x, y, x2, y2]; ["click", selector]; ["press", key];
+// ["slide", selector, value]; ["wheel", dy]; ["wait", ms]; ["shot", name]; ["eval", js] prints what it gives. BASE is the server.
+// STAGE=<folder> looks at the stage3d.js and stage3d.css of that folder instead of the server's, to try a change without the
+// others who use the server seeing it half done.
+import { mkdirSync, readFileSync } from "node:fs";
+import { chromium } from "playwright";
+import { newPage } from "../remote";
+
+const BASE = process.env.BASE ?? "http://localhost:3111";
+const [labs, folder, stepsJson = "[]"] = process.argv.slice(2);
+if (!labs || !folder) throw new Error("look.ts <lab[@WxH],…> <folder> '[steps]'");
+mkdirSync(folder, { recursive: true });
+type Step = [string, ...(string | number)[]];
+const steps = JSON.parse(stepsJson) as Step[];
+const browser = await chromium.launch({ args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+try {
+  for (const lab of labs.split(",")) {
+    const [asked, size = "700x476"] = lab.split("@");
+    const name = asked.replace(/^model:/, "");
+    const [w, h] = size.split("x").map(Number);
+    const page = await newPage(browser, BASE, { viewport: { width: Math.max(w + 60, 500), height: h + 220 }, deviceScaleFactor: Number(process.env.DPR ?? 1) });
+    if (process.env.STAGE) {
+      for (const ext of ["js", "css"]) {
+        await page.context().route(`**/widget-frame/stage3d.${ext}*`, (r) => r.fulfill({ contentType: ext === "js" ? "text/javascript" : "text/css", headers: { "access-control-allow-origin": "*" }, body: readFileSync(`${process.env.STAGE}/stage3d.${ext}`, "utf8") }));
+      }
+    }
+    page.on("console", (m) => { if (m.type() === "error" || m.type() === "warning") console.log(`[${m.type()}] ${m.text().slice(0, 400)}`); });
+    await page.goto(`${BASE}/dev/lab3d?${asked === name ? "only" : "model"}=${name}&w=${w}&h=${h}`, { waitUntil: "load", timeout: 60_000 });
+    const box = page.locator(`[data-fixture="${name}"]`);
+    await page.waitForFunction((n) => /ready|failed|rejected/.test(document.querySelector(`[data-fixture="${n}"] [data-widget-status]`)?.getAttribute("data-widget-status") ?? ""), name, { timeout: 25_000 }).catch(() => {});
+    console.log(`${lab}: ${await box.locator("[data-widget-status]").first().getAttribute("data-widget-status")} | ${await box.locator("[data-said]").first().textContent()}`);
+    await page.waitForTimeout(700);
+    const frame = await (await box.locator("iframe").first().elementHandle())?.contentFrame();
+    const target = box.locator("[data-widget-status]").first();
+    const shot = async (n: string) => target.screenshot({ path: `${folder}/${name}-${size}-${n}.png` });
+    if (!steps.length) await shot("first");
+    if (!frame) { await page.context().close(); continue; }
+    const at = async (x: number, y: number) => {
+      const f = (await box.locator("iframe").first().boundingBox())!;
+      const r = await frame.evaluate(`(() => { const r = document.querySelector(".scene3d").getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; })()`) as { x: number; y: number; w: number; h: number };
+      return [f.x + r.x + x * r.w, f.y + r.y + y * r.h] as const;
+    };
+    for (const [what, ...a] of steps) {
+      const n = a.map(Number);
+      if (what === "wait") await page.waitForTimeout(n[0]);
+      else if (what === "shot") await shot(String(a[0]));
+      else if (what === "tap") await page.mouse.click(...(await at(n[0], n[1])));
+      else if (what === "hover") await page.mouse.move(...(await at(n[0], n[1])));
+      else if (what === "wheel") await page.mouse.wheel(0, n[0]);
+      else if (what === "press") await page.keyboard.press(String(a[0]));
+      else if (what === "click") await frame.locator(String(a[0])).first().click({ timeout: 3000 }).catch((e: Error) => console.log(`click ${a[0]}: ${e.message.split("\n")[0]}`));
+      else if (what === "slide") await frame.evaluate(`(() => { const i = document.querySelector(${JSON.stringify(a[0])}); i.value = ${JSON.stringify(a[1])}; i.dispatchEvent(new Event("input", { bubbles: true })); })()`);
+      else if (what === "eval") console.log(JSON.stringify(await frame.evaluate(String(a[0]))));
+      else if (what === "drag") {
+        await page.mouse.move(...(await at(n[0], n[1])));
+        await page.mouse.down();
+        for (let i = 1; i <= 8; i++) await page.mouse.move(...(await at(n[0] + ((n[2] - n[0]) * i) / 8, n[1] + ((n[3] - n[1]) * i) / 8)));
+        await page.mouse.up();
+      } else throw new Error(`look.ts has no step "${what}"`);
+    }
+    console.log(`  after: ${await box.locator("[data-widget-status]").first().getAttribute("data-widget-status")} | ${((await box.locator("[data-said]").first().textContent()) ?? "").slice(-300)}`);
+    await page.context().close();
+  }
+} finally {
+  await browser.close();
+}
