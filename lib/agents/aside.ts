@@ -218,8 +218,8 @@ export async function openAside(
   async function afterFirst(step: Written, found: Promise<Compared[]>) {
     const till = performance.now() + CHECK_MS;
     const [c] = (await inTime(found, HOLD_MS)) ?? [];
-    if (c) await firstIs(step, c);
-    else late.push({ those: [{ n: 1, step }], found, till });
+    if (!c) return void late.push({ those: [{ n: 1, step }], found, till });
+    await firstIs(step, c);
     settle(step);
   }
 
@@ -247,7 +247,7 @@ export async function openAside(
         wrote[n - 1] = now;
         out.add(n);
       }
-      settle(step);
+      if (all) settle(step);
     }
   }
 
@@ -257,13 +257,13 @@ export async function openAside(
       const all = await inTime(found, Math.max(0, till - performance.now()));
       for (const [i, { n, step }] of those.entries()) {
         const c = all?.[i];
-        if (!c || !out.has(n)) continue;
-        if (n === 1) await firstIs(step, c);
+        if (c && n === 1) await firstIs(step, c);
         // It was put into words for a step they didn't have yet. Now he has to say that he got it wrong. Something else may have gone out in its place.
-        else if (c.verdict === "wrong" && wrote[n - 1].say === step.say) {
+        else if (c?.verdict === "wrong" && out.has(n) && wrote[n - 1].say === step.say) {
           const [again] = (await inTime(compare(by, [n]), HOLD_MS)) ?? [];
           if (again?.verdict === "wrong") await takeBack(step, again);
         }
+        settle(step);
       }
     }
   }

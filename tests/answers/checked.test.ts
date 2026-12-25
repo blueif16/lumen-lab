@@ -234,7 +234,7 @@ describe("a question in an answer", () => {
 });
 
 describe("a slide that an answer makes", () => {
-  it("tells whoever builds a slide what is so, once the step that makes it has been compared", async () => {
+  it.each([["", 0], [", also when that takes long", 5000]])("tells whoever builds a slide what is so, once the step that makes it has been compared%s", async (_, ms) => {
     const { openAside } = await import("../../lib/agents/aside");
     const { newId } = await import("../../lib/ids");
     const { events } = await import("../../lib/db");
@@ -242,7 +242,7 @@ describe("a slide that an answer makes", () => {
     const eventId = newId("e");
     await db.insert(events).values({ id: eventId, sessionId, nodeId, ask, createdAt: Date.now() });
     const step = { ...say("I'll make you a slide."), at: null, to: null, check: null, anchors: [], act: undefined };
-    checks([{ n: 2, holds: "no", record: "Slide 3: water leaves", fix: "I'll draw how water leaves the cell." }]);
+    fake.script.router = async (o) => { if (/2\. \(not said yet\)/.test(o.user)) await tick(ms); return checkReply(o.user, [{ n: 2, holds: "no", record: "Slide 3: water leaves", fix: "I'll draw how water leaves the cell." }]); };
     const aside = await openAside(sessionId, eventId, ask, null, () => {});
     await aside.add({ ...step, say: "Look here." });
     await aside.add({ ...step, act: { type: "make", nodeId: "n-made" } });
