@@ -184,14 +184,15 @@ describe("sessions", () => {
 });
 
 describe("one question", () => {
-  it("is one call, and streams in the order the page expects", async () => {
+  it("is one call and its comparison with the course, and streams in the order the page expects", async () => {
     fake.script.live = () => liveJson([say("First this."), say("Then that."), making("A")]);
     const { seen, types, eventId } = await run();
     expect(types).toEqual([
-      "accepted", "lesson.started", "lesson.step", "answer.started", "answer.delta", "lesson.step", "answer.delta",
-      "slide.started", "lesson.step", "answer.delta", "lesson.ready", "answer.done", "slide.ready", "done",
+      // The slide starts while the steps after the first are still being compared (docs/design/answers.md).
+      "accepted", "lesson.started", "lesson.step", "answer.started", "answer.delta", "slide.started", "lesson.step", "answer.delta",
+      "lesson.step", "answer.delta", "lesson.ready", "answer.done", "slide.ready", "done",
     ]);
-    expect(fake.calls.map((c) => c.role)).toEqual(["live", "slide_builder"]);
+    expect(fake.calls.map((c) => c.role).sort()).toEqual(["live", "router", "router", "slide_builder"]);
 
     // The steps are a lesson of their own beside the slide's, and the transcript says the same.
     const [aside] = (await view()).lessons!;
@@ -213,9 +214,12 @@ describe("one question", () => {
   it("shows a step and starts a slide while the reply is still being written", async () => {
     fake.script.live = () => liveJson([say("One."), making("A"), say("Two.")]);
     const open: string[] = [];
-    await run({}, (e) => { if (fake.inFlight === 1 && fake.calls.length === 1) open.push(e.type); });
-    expect(open.slice(0, 2)).toEqual(["lesson.started", "lesson.step"]);
-    expect(open.at(-1)).toBe("slide.started");
+    let writing = true;
+    const reply = fake.script.live;
+    fake.script.live = (o, nth) => { const { onDelta } = o; let got = ""; o.onDelta = (t) => { got += t; writing = !got.includes("Two."); onDelta?.(t); }; return reply(o, nth); };
+    await run({}, (e) => { if (writing) open.push(e.type); });
+    expect(open.slice(0, 3)).toEqual(["accepted", "lesson.started", "lesson.step"]);
+    expect(open).toContain("slide.started");
   });
 
   it("makes three slides at most, side by side, and keeps the sentence of one too many", async () => {
@@ -356,9 +360,9 @@ describe("a question in place of another", () => {
 describe("a button without typed words", () => {
   const presets = Object.entries(PRESET_OUTPUT) as [Preset, PresetOutput][];
 
-  it.each(presets)("%s makes what its icon promises, with one call", async (preset, output) => {
+  it.each(presets)("%s makes what its icon promises, with one call that writes", async (preset, output) => {
     const { seen, types } = await run({ preset, question: null });
-    expect(fake.calls).toHaveLength(1);
+    expect(fake.calls.filter((c) => c.role !== "router")).toHaveLength(1);
     const { steps } = (await view()).lessons![0];
     if (output.kind === "text") {
       expect(handoff(fake.of("live")[0])).toMatchObject({ slide: "Slide 3", student: "pressed a button", wants: expect.stringMatching(/^The student wants/) });

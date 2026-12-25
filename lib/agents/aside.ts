@@ -1,38 +1,98 @@
 // The answer to one question: a stream of steps beside the slide's own lesson. Its sentences are also written down as an
 // `answers` row, the transcript that the chat, the markers, "Make this a slide" and the session path live on.
-import { eq } from "drizzle-orm";
-import { answers, type Tx } from "../db";
+//
+// The first step goes out the moment it's written. The ones after it are compared with the course first (./answer-check.ts),
+// while the student reads what came before them, so what is wrong there never reaches anyone. What was wrong in the first
+// step he puts right in the next one.
+import { eq, inArray } from "drizzle-orm";
+import { answers, db, nodes, type Tx } from "../db";
 import { newId } from "../ids";
-import { toAnswer, whileAsked } from "../sessions";
-import type { AskEvent, AskStreamEvent, Lesson, LessonStep } from "../types";
+import { affinityKey, getNode, getSession, systemFor, toAnswer, whileAsked } from "../sessions";
+import type { AskEvent, AskStreamEvent, Lesson, LessonStep, Target } from "../types";
+import { playable } from "./acts";
+import { asOffer, compareSteps, doesInWords, whatIsSo, type Compared } from "./answer-check";
+import { questionGuard, questionOf } from "./check";
+import type { AgentContext } from "./context";
+import type { NewStep } from "./lesson";
 import { saveLesson, stepIds } from "./lesson-store";
+
+type Written = Omit<LessonStep, "id" | "detour">;
+type Alongside = (tx: Tx) => Promise<void>;
 
 export interface Aside {
   /** What the student has been given so far. */
   steps: LessonStep[];
   /**
-   * Saves the step and tells the page. Give them one at a time, in order (lib/agents/context.ts, inOrder). `alongside` is
-   * saved with it, in the same transaction.
+   * Takes the next step. Give them one at a time, in order (lib/agents/context.ts, inOrder). The first one is saved and sent
+   * when this resolves; the others may still be compared with the course then, and `end` waits for them. `alongside` is saved
+   * with the step, in the same transaction.
    */
-  add(step: Omit<LessonStep, "id" | "detour">, alongside?: (tx: Tx) => Promise<void>): Promise<void>;
+  add(step: Written, alongside?: Alongside): Promise<void>;
   /** Nothing more is coming. Returns the transcript, or null when there is nothing in it. */
   end(complete: boolean): Promise<string | null>;
+  /**
+   * For a slide that a step of this answer makes: resolves when the answer has been compared with the course as far as that
+   * step. null: nothing was wrong. Otherwise what is so, for whoever builds the slide.
+   */
+  sure(nodeId: string): Promise<string | null>;
   /** The question was taken back while this was saving (on this server or another): nothing more of it is saved. */
   readonly gone: boolean;
 }
 
+/** What the comparison needs. */
+export interface AsideCheck {
+  call: AgentContext["call"];
+  /** The slide's label. */
+  label: string;
+  /** Everything on the slide that can be pointed at. Without it, a question answered with a tap isn't solved blind. */
+  targets: Target[];
+  /** What was looked up on the web for this answer so far, as he was given it (foundList). */
+  found?: () => string | null;
+}
+
+/** So many steps are compared in one call. The first one has a call of its own, because it's out already. */
+const TOGETHER = 3;
+/** A step doesn't wait longer than this for its comparison. The one before it takes about 7 s to read. */
+const HOLD_MS = 3500;
+
+const inTime = <T>(work: Promise<T>, ms: number): Promise<T | null> => {
+  let timer: ReturnType<typeof setTimeout>;
+  return Promise.race([work, new Promise<null>((done) => { timer = setTimeout(done, ms, null); })]).finally(() => clearTimeout(timer));
+};
+
+/** What the student said or did, for whoever reads the answer without having seen it. */
+const askedIn = ({ question, preset, format, selection, source }: AskEvent): string => {
+  const about = selection.text.trim() && ` about "${selection.text.trim().replace(/\s+/g, " ").slice(0, 300)}"`;
+  if (question) return `The student asked${about}: "${question.replace(/\s+/g, " ").slice(0, 600)}"`;
+  return source === "drop" ? `The student put the companion on something without a word${about && `: ${about.slice(7)}`}.` : `The student pressed the button "${preset ?? format}"${about}.`;
+};
+
+/** The same system message as the answer's own call, so it comes out of the cache. */
+async function checkFor(sessionId: string, eventId: string, nodeId: string): Promise<AsideCheck> {
+  const session = await getSession(sessionId);
+  return {
+    call: { system: await systemFor(session), affinityKey: affinityKey(session), packVersion: session.packVersion, eventId },
+    label: (await getNode(nodeId)).label, targets: [],
+  };
+}
+
 /**
  * It begins with its first step. Until then there is nothing to show and nothing to save. Everything is saved only while the
- * question is still asked (whileAsked).
+ * question is still asked (whileAsked). `check`: null when the words are ours and not the model's, so there is nothing to
+ * compare. Left out, it is put together here.
  */
 export async function openAside(
-  sessionId: string, eventId: string, ask: AskEvent, after: string | null, emit: (e: AskStreamEvent) => void,
+  sessionId: string, eventId: string, ask: AskEvent, after: string | null, emit: (e: AskStreamEvent) => void, check?: AsideCheck | null,
 ): Promise<Aside> {
+  // Begun before the first step is there, so that nothing waits for it later.
+  const checking = check === undefined ? checkFor(sessionId, eventId, ask.nodeId).catch((e) => { console.error("an answer goes out without its check:", e); return null; }) : Promise.resolve(check);
   const start: Lesson = { id: newId("l"), nodeId: ask.nodeId, aside: { eventId, after }, version: 1, status: "writing", steps: [] };
   const nextId = await stepIds(start.id, true);
   const answerId = newId("a");
   let lesson = start;
-  let text = "";
+  /** The transcript, step by step. What he took back isn't in it: slides and later answers are written from it. */
+  let said: string[] = [];
+  const text = () => said.join("\n\n");
   let gone = false;
   const saved = async <T>(save: (tx: Tx) => Promise<T>): Promise<T | undefined> => {
     if (gone) return undefined;
@@ -40,35 +100,155 @@ export async function openAside(
     if (!out) gone = true;
     return out?.value;
   };
+
+  /** Saves a step and tells the page. */
+  async function put(written: Written, alongside?: Alongside) {
+    const step: LessonStep = { id: nextId(), detour: false, ...written };
+    const isFirst = !lesson.steps.length;
+    const next: Lesson = { ...lesson, steps: [...lesson.steps, step] };
+    const started = await saved(async (tx) => {
+      await alongside?.(tx);
+      await saveLesson(sessionId, next, eventId, tx);
+      const [row] = isFirst
+        ? await tx.insert(answers).values({
+          id: answerId, sessionId, nodeId: ask.nodeId, eventId, source: ask.source, question: ask.question, preset: ask.preset,
+          selection: ask.selection, status: "streaming", createdAt: Date.now(),
+        }).returning()
+        : [];
+      await tx.update(answers).set({ text: [...said, step.say].join("\n\n") }).where(eq(answers.id, answerId));
+      return { row: row as typeof row | undefined };
+    });
+    if (!started) return;
+    lesson = next;
+    if (isFirst) emit({ type: "lesson.started", lesson: start });
+    emit({ type: "lesson.step", lessonId: lesson.id, step });
+    if (started.row) emit({ type: "answer.started", answer: toAnswer(started.row) });
+    said.push(step.say);
+    emit({ type: "answer.delta", answerId, text: `${isFirst ? "" : "\n\n"}${step.say}` });
+  }
+
+  /* ---------- compared with the course ---------- */
+
+  /** Every step as he wrote it, in order: the comparison reads the whole answer so far. */
+  const wrote: Written[] = [];
+  interface Waiting {
+    n: number; step: Written; alongside?: Alongside;
+    /** The question as it holds, or null when it doesn't. Missing: the step asks nothing that has a right answer. */
+    question?: Promise<NewStep | null>;
+  }
+  let waiting: Waiting[] = [];
+  /** Steps leave in the order they were written, each when what is before it has left. */
+  let leaving: Promise<void> = Promise.resolve();
+  const wrong: Compared[] = [];
+  const slides = new Map<string, PromiseWithResolvers<string | null>>();
+  let over = false;
+  const slide = (nodeId: string) => {
+    const known = slides.get(nodeId) ?? slides.set(nodeId, Promise.withResolvers()).get(nodeId)!;
+    if (over) known.resolve(null);
+    return known;
+  };
+  const settle = (step: Written) => { if (step.act?.type === "make") slide(step.act.nodeId).resolve(whatIsSo(wrong)); };
+  let guard: ReturnType<typeof questionGuard> | undefined;
+
+  async function compare(by: AsideCheck, which: number[]): Promise<Compared[]> {
+    const steps = [...wrote];
+    const made = steps.flatMap((s) => (s.act?.type === "make" ? [s.act.nodeId] : []));
+    const briefs = made.length ? await db.select({ id: nodes.id, title: nodes.title, brief: nodes.brief }).from(nodes).where(inArray(nodes.id, made)).catch(() => []) : [];
+    return compareSteps(by.call, {
+      where: `Slide ${by.label}`, asked: askedIn(ask), which, found: by.found?.() ?? null,
+      steps: steps.map((s, i) => {
+        const { act } = s;
+        return { say: s.say, added: s.added, said: i === 0, does: doesInWords(s, act?.type === "make" ? briefs.find((b) => b.id === act.nodeId) : null) };
+      }),
+    });
+  }
+
+  /** What he got wrong in the first step, put right at the same spot. The mark of that step is right from here on, too. */
+  async function afterFirst(step: Written, found: Promise<Compared[]>) {
+    const [c] = (await inTime(found, HOLD_MS)) ?? [];
+    if (c?.verdict === "wrong") {
+      wrong.push(c);
+      said = [];
+      const at = step.anchors.find((a) => a.n === step.at);
+      await put({ say: c.fix!, move: at ? "point" : "none", at: at?.n ?? null, to: null, face: "attentive", pace: "press", check: null, anchors: at ? [at] : [] });
+    } else if (c && c.verdict !== "unchecked") {
+      const [{ added: was, ...own }, ...rest] = lesson.steps;
+      if ((was ?? null) !== c.beyond) lesson = { ...lesson, steps: [{ ...own, ...(c.beyond && { added: c.beyond }) }, ...rest] };
+    }
+    settle(step);
+  }
+
+  /** The steps that waited, as they may go out. */
+  async function afterwards(those: Waiting[], found: Promise<Compared[]>) {
+    const till = performance.now() + HOLD_MS;
+    const all = await inTime(found, HOLD_MS);
+    for (const [i, { step, alongside, question }] of those.entries()) {
+      const c = all?.[i];
+      const { added: marked, ...plain } = step;
+      const mark = !c || c.verdict === "unchecked" ? marked : c.beyond;
+      let out: Written | null = { ...plain, ...(mark && { added: mark }) };
+      if (c?.verdict === "wrong") wrong.push(c);
+      if (question && c?.open && step.act?.type === "choose") out = { ...out, act: asOffer(step.act) };
+      else if (question) {
+        const held = await inTime(question.then((q) => ({ q })), Math.max(0, till - performance.now()));
+        // Written again, it was answered blind once more. Otherwise a wrong premise takes the question with it.
+        if (held && !held.q) out = null;
+        else if (held?.q && held.q !== step) out = await playable(held.q, { isOn: () => true });
+        else if (c?.verdict === "wrong") out = null;
+      } else if (c?.verdict === "wrong") out = { ...plain, say: c.fix! };
+      if (out) await put(out, alongside);
+      settle(step);
+    }
+  }
+
+  const then = (work: () => Promise<void>) => {
+    leaving = leaving.then(work);
+    leaving.catch(() => {}); // `end` reports it
+  };
+  function letGo(by: AsideCheck) {
+    const those = waiting;
+    waiting = [];
+    if (!those.length) return;
+    const found = compare(by, those.map((w) => w.n));
+    then(() => afterwards(those, found));
+  }
+
   return {
     get steps() { return lesson.steps; },
     get gone() { return gone; },
-    async add(written, alongside) {
-      const step: LessonStep = { id: nextId(), detour: false, ...written };
-      const isFirst = !lesson.steps.length;
-      const more = `${isFirst ? "" : "\n\n"}${step.say}`;
-      const next: Lesson = { ...lesson, steps: [...lesson.steps, step] };
-      const started = await saved(async (tx) => {
-        await alongside?.(tx);
-        await saveLesson(sessionId, next, eventId, tx);
-        const [row] = isFirst
-          ? await tx.insert(answers).values({
-            id: answerId, sessionId, nodeId: ask.nodeId, eventId, source: ask.source, question: ask.question, preset: ask.preset,
-            selection: ask.selection, status: "streaming", createdAt: Date.now(),
-          }).returning()
-          : [];
-        await tx.update(answers).set({ text: text + more }).where(eq(answers.id, answerId));
-        return { row: row as typeof row | undefined };
-      });
-      if (!started) return;
-      lesson = next;
-      if (isFirst) emit({ type: "lesson.started", lesson: start });
-      emit({ type: "lesson.step", lessonId: lesson.id, step });
-      if (started.row) emit({ type: "answer.started", answer: toAnswer(started.row) });
-      text += more;
-      emit({ type: "answer.delta", answerId, text: more });
+    async add(step, alongside) {
+      const isFirst = !wrote.length;
+      const n = wrote.push(step);
+      if (isFirst) await put(step, alongside);
+      const by = await checking;
+      // A slide that a button starts is announced in our own words (lib/buttons.ts).
+      if (!by || (isFirst && step.act?.type === "make" && !ask.question)) {
+        if (!isFirst) await put(step, alongside);
+        return settle(step);
+      }
+      guard ??= questionGuard(by.call, { label: by.label, targets: by.targets, playing: false });
+      const asking = step as NewStep;
+      const asks = !!questionOf(asking, by.targets);
+      if (isFirst) {
+        // It hears what was said before a question. A question in the first step is out already, so the comparison looks at it.
+        if (!asks) void guard(asking);
+        const found = compare(by, [n]);
+        return then(() => afterFirst(step, found));
+      }
+      const held = guard(asking);
+      waiting.push({ n, step, alongside, ...(asks && { question: held }) });
+      if (waiting.length === TOGETHER) letGo(by);
     },
+    sure: (nodeId) => slide(nodeId).promise,
     async end(complete) {
+      try {
+        const by = waiting.length ? await checking : null;
+        if (by) letGo(by);
+        await leaving;
+      } finally {
+        over = true;
+        for (const s of slides.values()) s.resolve(null); // one that never got its step waits for nothing
+      }
       if (!lesson.steps.length) return null;
       // What came of a call that broke off can still be read.
       const status = complete ? "ready" as const : "failed" as const;
@@ -76,11 +256,11 @@ export async function openAside(
         await saveLesson(sessionId, { ...lesson, status }, eventId, tx);
         return (await tx.update(answers).set({ status }).where(eq(answers.id, answerId)).returning())[0];
       });
-      if (!done) return text;
+      if (!done) return text();
       lesson = { ...lesson, status };
       emit(complete ? { type: "lesson.ready", lesson } : { type: "lesson.failed", nodeId: lesson.nodeId, lessonId: lesson.id });
       emit({ type: "answer.done", answer: toAnswer(done) });
-      return text;
+      return text();
     },
   };
 }
