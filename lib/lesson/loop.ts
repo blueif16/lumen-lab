@@ -47,6 +47,9 @@ export interface OpenBoard { boardId: string; layout: BoardLayout; topic: string
  */
 export type Recalling = { phase: "asking"; why: RecallWhy } | (RecallStream & { phase: "offered" | "going" });
 
+/** A step the server has taken out of the lesson because the answer `aside` says it. `after`: the step before it. */
+export interface Spared { step: LessonStep; after: string; aside: string }
+
 export interface LoopState {
   /** The student's switch. Without it only answers are played. */
   teaching: boolean;
@@ -55,6 +58,11 @@ export interface LoopState {
   lessons: Record<string, Lesson>;
   /** What came of the student's questions on each slide, oldest first. */
   asides: Record<string, Lesson[]>;
+  /**
+   * Steps that an answer has made needless and whose answer they haven't heard to its end. The server has taken them out as
+   * soon as that answer was written. Here they stay in the lesson until its last step is shown, so leaving it early costs nothing.
+   */
+  spared: Record<string, Spared[]>;
   /** Asides that are over: the student asked something else, or went back to the lesson. Steps they hadn't seen don't come any more. */
   closed: string[];
   /** The last question about this slide is on its way, and nothing of the answer is here yet. Nothing starts by itself until then. */
@@ -121,22 +129,22 @@ export interface LoopState {
 }
 
 export const initialLoop: LoopState = {
-  teaching: true, nodeId: null, lessons: {}, asides: {}, closed: [], asking: false, home: null, seen: {}, places: {}, targets: {}, told: {},
+  teaching: true, nodeId: null, lessons: {}, asides: {}, spared: {}, closed: [], asking: false, home: null, seen: {}, places: {}, targets: {}, told: {},
   playing: false, wants: null, reply: null, picked: null, row: 0, paused: false, handsOn: false,
   boxed: false, away: false, stayed: false, late: false, finished: [], behind: {}, resumes: false, ended: false, outbox: [],
   play: false, gap: 1500, voiced: {}, solved: [], board: null, recall: null, firsts: {}, untold: [],
 };
 
 /** Kept in the browser: the moves the server doesn't have yet, and what it doesn't say. Memory from before has only the first two. */
-export type LoopMemory = Pick<LoopState, "seen" | "outbox"> & Partial<Pick<LoopState, "told" | "home" | "closed" | "recall">>;
-export function memoryOf({ seen, outbox, told, home, closed, recall, lessons, asides }: LoopState): LoopMemory {
+export type LoopMemory = Pick<LoopState, "seen" | "outbox"> & Partial<Pick<LoopState, "told" | "home" | "closed" | "recall" | "spared">>;
+export function memoryOf({ seen, outbox, told, home, closed, recall, spared, lessons, asides }: LoopState): LoopMemory {
   // Only what the steps refer to, and whatever could be taken for it.
   const needed = Object.entries(told).map(([id, list]) => {
     const steps = [lessons[id], ...(asides[id] ?? [])].flatMap((l) => l?.steps ?? []);
     const texts = new Set(steps.flatMap((s) => s.anchors.map((a) => plain(a.text))));
     return [id, list.filter((t) => texts.has(plain(t.text)))];
   });
-  return { seen, outbox, home, closed, ...(recall && recall.phase !== "asking" && { recall }), told: Object.fromEntries(needed) };
+  return { seen, outbox, home, closed, spared, ...(recall && recall.phase !== "asking" && { recall }), told: Object.fromEntries(needed) };
 }
 
 export type LoopAction =
@@ -688,6 +696,49 @@ function omit<T>(record: Record<string, T>, key: string): Record<string, T> {
 }
 const upToDate = (s: LoopState, nodeId: string): LoopState => (nodeId in s.behind ? { ...s, behind: omit(s.behind, nodeId) } : s);
 
+/** They've had every step of this answer. */
+const isHeard = (s: LoopState, aside: Lesson) => isOver(aside) && aside.steps.every((x) => s.seen[aside.nodeId]?.includes(x.id));
+
+/** A lesson as the server has it, with the steps put back that are spared here. */
+function withSpared(s: LoopState, theirs: Lesson): Lesson {
+  const ours = s.lessons[theirs.nodeId];
+  if (ours && ours.id !== theirs.id) return theirs;
+  // A new ending takes the place of everything still to come, and of these too.
+  const isNew = !!ours && theirs.steps.some((x) => !ours.steps.some((y) => y.id === x.id));
+  const steps = [...theirs.steps];
+  for (const { step, after } of s.spared[theirs.nodeId] ?? []) {
+    const at = steps.findIndex((x) => x.id === after);
+    if (at >= 0 && !steps.some((x) => x.id === step.id) && (!isNew || s.seen[theirs.nodeId]?.includes(step.id))) steps.splice(at + 1, 0, step);
+  }
+  return steps.length === theirs.steps.length ? theirs : { ...theirs, steps };
+}
+
+/** Notes what a new version of the lesson leaves out because of an answer they haven't heard to its end. */
+function spare(s: LoopState, theirs: Lesson): LoopState {
+  const { nodeId } = theirs;
+  const ours = s.lessons[nodeId];
+  const aside = s.asides[nodeId]?.findLast((l) => l.steps.length > 0 && !isHeard(s, l));
+  if (!aside || !ours?.id || ours.id !== theirs.id || theirs.version <= ours.version || theirs.steps.some((x) => !ours.steps.some((y) => y.id === x.id))) return s;
+  const known = s.spared[nodeId] ?? [];
+  const out = ours.steps.flatMap((step, i): Spared[] =>
+    (i > 0 && ![...theirs.steps, ...known.map((k) => k.step)].some((x) => x.id === step.id) ? [{ step, after: ours.steps[i - 1].id, aside: aside.id }] : []));
+  // In the order of the lesson, so that each one finds the step before it.
+  const place = (x: Spared) => ours.steps.findIndex((y) => y.id === x.step.id);
+  return out.length ? { ...s, spared: { ...s.spared, [nodeId]: [...known, ...out].sort((a, b) => place(a) - place(b)) } } : s;
+}
+
+/** They've heard an answer to its end, so the steps it stood in for have nothing left to say. */
+function unspare(s: LoopState, nodeId: string): LoopState {
+  const lesson = s.lessons[nodeId];
+  const heard = (x: Spared) => s.asides[nodeId]?.some((l) => l.id === x.aside && isHeard(s, l)) && !s.seen[nodeId]?.includes(x.step.id);
+  const over = (s.spared[nodeId] ?? []).filter(heard);
+  if (!over.length || !lesson) return s;
+  return {
+    ...s, spared: { ...s.spared, [nodeId]: s.spared[nodeId].filter((x) => !over.includes(x)) },
+    lessons: { ...s.lessons, [nodeId]: { ...lesson, steps: lesson.steps.filter((x) => !over.some((o) => o.step.id === x.id)) } },
+  };
+}
+
 /** Puts a lesson in its slide's place, and makes sure that the student's own place is one of its steps. */
 function setLesson(s: LoopState, lesson: Lesson): LoopState {
   const { nodeId } = lesson;
@@ -735,9 +786,10 @@ function unsay(s: LoopState, nodeId: string): LoopState {
   };
 }
 
-function putLesson(before: LoopState, theirs: Lesson): LoopState {
-  const { nodeId } = theirs;
-  const s = theirs.status === "failed" ? before : unsay(before, nodeId);
+function putLesson(before: LoopState, sent: Lesson): LoopState {
+  const { nodeId } = sent;
+  const s = sent.status === "failed" ? before : spare(unsay(before, nodeId), sent);
+  const theirs = withSpared(s, sent);
   const ours = s.lessons[nodeId];
   if (theirs.status === "failed") return ours?.id && ours.id !== theirs.id ? s : endLesson(s, nodeId, true);
   // Another lesson altogether. Not under the eyes of someone who is in the middle of this one.
@@ -827,8 +879,10 @@ function endLesson(s: LoopState, nodeId: string, failed: boolean): LoopState {
   return upToDate({ ...s, lessons: { ...s.lessons, [nodeId]: lesson } }, nodeId);
 }
 
-function change(s: LoopState, lesson: Lesson, after: string): LoopState {
-  const { nodeId } = lesson;
+function change(before: LoopState, sent: Lesson, after: string): LoopState {
+  const { nodeId } = sent;
+  const s = spare(before, sent);
+  const lesson = withSpared(s, sent);
   const ours = s.lessons[nodeId];
   if (!canApply(ours, lesson, after, s.seen[nodeId])) {
     // A gap means that an earlier change is missing here. The whole lesson brings both.
@@ -878,7 +932,7 @@ function show(s: LoopState, step: LessonStep, by: Extract<TrailEvent, { type: "s
       : s.board,
   };
   const target = aimOf(step, s.targets[nodeId], s.told[nodeId]).at?.bbox ?? null;
-  return emit(next, [{ type: "step", nodeId, lessonId, stepId: step.id, at: c.now, by, target }], place);
+  return unspare(emit(next, [{ type: "step", nodeId, lessonId, stepId: step.id, at: c.now, by, target }], place), nodeId);
 }
 
 /** Begins on this slide, as far as there is something. "Back" comes to where they were, also when they had finished. */
@@ -1294,7 +1348,7 @@ function open(s: LoopState, a: Extract<LoopAction, { type: "opened" }>, c: LoopC
   const places: LoopState["places"] = Object.fromEntries(a.places.map((p) => [p.nodeId, p]));
   for (const { place } of outbox) if (place) places[place.nodeId] = place;
   let next: LoopState = {
-    ...initialLoop, teaching: a.teaching, places, seen: { ...a.memory?.seen }, outbox, boxed: s.boxed, away: s.away, targets: s.targets, told: { ...a.memory?.told, ...s.told },
+    ...initialLoop, teaching: a.teaching, places, seen: { ...a.memory?.seen }, spared: { ...a.memory?.spared }, outbox, boxed: s.boxed, away: s.away, targets: s.targets, told: { ...a.memory?.told, ...s.told },
     play: s.play, gap: s.gap, paused: s.play,
   };
   const asides: LoopState["asides"] = {};
@@ -1305,7 +1359,7 @@ function open(s: LoopState, a: Extract<LoopAction, { type: "opened" }>, c: LoopC
     const open = list.findLast((l) => l.steps.length && (closed ? !closed.includes(l.id) : places[l.nodeId]?.lessonId === l.id));
     return list.filter((l) => l !== open).map((l) => l.id);
   }) };
-  for (const lesson of a.lessons) if (lesson.status !== "failed" && !lesson.aside) next = setLesson(next, lesson);
+  for (const lesson of a.lessons) if (lesson.status !== "failed" && !lesson.aside) next = setLesson(next, withSpared(next, lesson));
   for (const { nodeId, lessonId, stepId } of Object.values(places)) {
     const answer = asides[nodeId]?.find((l) => l.id === lessonId);
     if (!answer || next.seen[nodeId]?.includes(stepId)) continue;
