@@ -1356,7 +1356,11 @@
         hold.wait = false;
         if (press) walk();
       }
-      if (L.down) drift(() => (hold ? (hold.moved ? hold.at.y : null) : undefined), walk);
+      // It goes on as far as there is line left under the hand, not to the end of the list.
+      if (L.down) drift(() => (hold ? (hold.moved ? hold.at.y : null) : undefined), walk, (way) => {
+        const u = handAt(hold.at) + hold.shift;
+        return way > 0 ? L.scale.at(say.stop) - u : u;
+      });
     }
     /** The marker goes where the hand is. */
     function walk() {
@@ -1394,18 +1398,19 @@
     }
     /**
      * Near an end of the box the list goes on under a hand that holds something, also when the hand keeps still. `where` is
-     * how far down the hand is: null when it isn't over the line yet, undefined when it has let go.
+     * how far down the hand is: null when it isn't over the line yet, undefined when it has let go. `left` is how far it may
+     * still go that way (1 down, -1 up).
      */
-    function drift(where, then) {
+    function drift(where, then, left = () => Infinity) {
       const y = where();
       if (y === undefined || !L.down) return;
       const b = stage.getBoundingClientRect();
       const near = 2.4 * L.r;
       const deep = y === null ? 0 : y < b.top + near ? y - b.top - near : y > b.bottom - near ? y - b.bottom + near : 0;
       const was = stage.scrollTop;
-      if (deep) stage.scrollTop += P.clamp(deep / near, -1, 1) * 0.55 * L.r;
+      if (deep) stage.scrollTop += Math.sign(deep) * P.clamp(Math.min(1, Math.abs(deep) / near) * 0.55 * L.r, 0, Math.max(0, left(Math.sign(deep))));
       if (stage.scrollTop !== was) then();
-      host.frame(() => drift(where, then));
+      host.frame(() => drift(where, then, left));
     }
 
     /* ---------- placing ---------- */
