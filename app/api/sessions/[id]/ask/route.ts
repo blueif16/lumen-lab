@@ -30,7 +30,11 @@ const handlePOST = (req: Request, { params }: { params: Promise<{ id: string }> 
     throw new HttpError(429, copy.error.tooMany);
   }
   if (no) return notNow(no);
-  return checkedStream<AskStreamEvent>((send) => startAsk(id, ask.data, send));
+  return checkedStream<AskStreamEvent>(async (send) => {
+    const { finished } = await startAsk(id, ask.data, send);
+    // Nobody pays for an answer that never came because the model was away.
+    return { finished: finished.then(({ away }) => (away ? giveBack(payer, "question", 1, now) : undefined)) };
+  });
 });
 
 // Where its time goes, in a Server-Timing header and the log (lib/timing.ts).

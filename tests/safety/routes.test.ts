@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { biology } from "../orchestrator/courses";
-import { fake } from "../orchestrator/fake-model";
+import { fake, liveJson, making, say } from "../orchestrator/fake-model";
 import { makePptx } from "../fixtures/make-pptx";
 
 process.env.LEARNEASE_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "learnease-budget-routes-"));
@@ -15,7 +15,8 @@ vi.mock("../../lib/ingest/flow", () => ({ ingestRun: async () => {} }));
 vi.mock("../../lib/picture", () => ({ readPicture: async () => null, startPicture: () => "pic_x", keepingPicture: async () => {} }));
 vi.mock("../../lib/speech", async (real) => ({ ...(await real<object>()), speak: async (_: string, __: string, send: (e: unknown) => void) => send({ type: "done" }) }));
 
-const { courses, db, events, spending } = await import("../../lib/db");
+const { courses, db, events, slideNotes, spending } = await import("../../lib/db");
+const { ServiceError } = await import("../../lib/service");
 const { getCourse } = await import("../../lib/ingest/courses");
 const { seedCourse } = await import("../orchestrator/seed");
 const { SLIDE_TEMPLATES_MD } = await import("../../lib/slide-kit/templates");
@@ -152,8 +153,88 @@ describe("a session they are in", () => {
     await res.body?.cancel();
     expect(await spent()).toBeGreaterThan((DAY + 20) * 1000);
     await used(DAY * 10);
-    expect((await r.lessons.POST(ann.post({ nodeId, targets: [], reason: "open" }), of(session.id))).status).toBe(429);
+    // The one that is being written is still theirs. A new one isn't.
+    expect((await r.lessons.POST(ann.post({ nodeId: session.nodes[1].id, targets: [], reason: "open" }), of(session.id))).status).toBe(429);
     expect((await r.tree.GET(ann.get(), of(session.id))).status).toBe(200);
+  });
+});
+
+/** The page's events, once the stream is over. */
+const told = async (res: Response) => [...(await res.text()).matchAll(/^data: (.*)$/gm)].map((m) => JSON.parse(m[1]) as { type: string; lesson?: { steps: { say: string }[] } });
+
+describe("a lesson when nothing more may be spent on them", () => {
+  const open = async (i: number) => r.lessons.POST(ann.post({ nodeId: session.nodes[i].id, targets: [], reason: "open" }), of(session.id));
+  const kept = { why: "Salt can't get through, so water does.", everyday: null, mistake: null, terms: [], before: [], questions: [], beyond: [] };
+  beforeEach(async () => { await db.delete(slideNotes); });
+
+  it("is the one that is kept for the slide, without a call to the model, and it stays theirs", async () => {
+    await db.insert(slideNotes).values({ slideId: "bio-slide-2", courseId: "bio", version: 1, createdAt: 1, notes: kept } as never);
+    await used(DAY * 10);
+    fake.calls = [];
+    for (const types of [["lesson.started", "lesson.step", "lesson.ready"], ["lesson.ready"]]) {
+      const res = await open(1);
+      expect(res.status).toBe(200);
+      const seen = await told(res);
+      expect(seen.map((e) => e.type)).toEqual(types);
+      expect(seen.at(-1)!.lesson!.steps.map((s) => s.say)).toEqual([kept.why]);
+    }
+    expect(fake.calls).toEqual([]);
+    expect(await spent()).toBe(DAY * 10 * 1000);
+    expect((await open(2)).status).toBe(429); // nothing is kept for that one
+  });
+
+  it("is the one they had already", async () => {
+    fake.script.lesson = () => JSON.stringify({ missed: "", ask: null, stops: [], alone: null, steps: [say("Water moves."), say("So it does.")] });
+    expect((await told(await open(1))).at(-1)!.type).toBe("lesson.ready");
+    await used(DAY * 10);
+    fake.calls = [];
+    expect((await told(await open(1))).at(-1)!.lesson!.steps.map((s) => s.say)).toEqual(["Water moves.", "So it does."]);
+    expect(fake.of("lesson")).toEqual([]);
+    expect((await r.lessons.POST(ann.post({ nodeId: session.nodes[1].id, targets: [], reason: "played" }), of(session.id))).status).toBe(429); // what is said after a game has to be written
+  });
+});
+
+describe("a question while the model is away", () => {
+  const away = () => new ServiceError("model", "refused", 402, "402 the plan has ended", true);
+  const ask = (more: object = {}) => r.ask.POST(ann.post({ nodeId: session.nodes[0].id, selection: SLIDE, preset: null, question: "Why?", source: "chat", ...more }), of(session.id));
+  beforeEach(() => used(7));
+
+  it("costs them nothing when no answer came", async () => {
+    fake.script.live = away;
+    expect((await told(await ask())).map((e) => e.type)).toEqual(["accepted", "error", "done"]);
+    expect(await spent()).toBe(7000);
+  });
+  it("costs them nothing when it was a button for a slide, and no slide came", async () => {
+    fake.script.slide_builder = away;
+    expect((await told(await ask({ question: null, preset: "visual" }))).map((e) => e.type)).toContain("slide.failed");
+    expect(await spent()).toBe(7000);
+  });
+  it("counts when they got something: the first words of it, or words without the slide", async () => {
+    const paid = 7000 + PAID.question.cents * 1000;
+    fake.script.live = (o) => { o.onDelta?.(liveJson([say("Because."), say("And")]).slice(0, -30)); return away(); };
+    expect((await told(await ask())).map((e) => e.type)).toContain("lesson.step");
+    expect(await spent()).toBe(paid);
+    fake.script.live = () => liveJson([making("A")]);
+    fake.script.slide_builder = away;
+    expect((await told(await ask())).map((e) => e.type)).toContain("slide.failed");
+    expect(await spent()).toBe(paid + PAID.question.cents * 1000);
+  });
+  it("counts when the model was there and wrote nothing that can be used", async () => {
+    fake.script.live = () => "Sorry.";
+    expect((await told(await ask())).map((e) => e.type)).toContain("error");
+    expect(await spent()).toBe(7000 + PAID.question.cents * 1000);
+  });
+  it("on a board is given back too", async () => {
+    const { createBoard } = await import("../../lib/board/store");
+    const turn = (await import("../../app/api/boards/[id]/turn/route")).POST;
+    const board = await createBoard({ sessionId: session.id, nodeId: session.nodes[0].id, title: "Salt" });
+    fake.script.board = away;
+    const ask = () => turn(ann.post({ input: { source: "typed", text: "Why?" }, events: [] }), of(board.id));
+    expect((await told(await ask())).map((e) => e.type)).toEqual(["accepted", "error", "done"]);
+    expect(await spent()).toBe(7000);
+    fake.script.board = () => JSON.stringify({ aim: "", items: [] });
+    await told(await ask());
+    expect(await spent()).toBe(7000 + PAID.boardTurn.cents * 1000);
   });
 });
 

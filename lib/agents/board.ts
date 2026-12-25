@@ -17,6 +17,7 @@ import { callModel } from "../fireworks";
 import { fromDocument, putIn } from "../passages/part";
 import { getPrefs, ownerOfSession } from "../prefs";
 import { boardSystem, boardUser } from "../prompts/board";
+import { awayFrom } from "../service";
 import { affinityKey, getSession, systemFor } from "../sessions";
 import { checkWidget, offersOf } from "../widgets";
 import { inOrder } from "./context";
@@ -317,11 +318,11 @@ function fixPlace(p: Place, self: string, isWidget: boolean, there: (id: string)
 export interface TurnRun {
   turn: number;
   /** Settles when the turn is over and saved. Never rejects. */
-  finished: Promise<void>;
+  finished: Promise<{ away: boolean }>;
 }
 
 // Per-process state, across route bundles and hot reloads: the last turn each board has on this server.
-interface State { queue: Map<string, Promise<void>> }
+interface State { queue: Map<string, Promise<unknown>> }
 const state: State = ((globalThis as unknown as { __learneaseBoardTurns?: State }).__learneaseBoardTurns ??= { queue: new Map() });
 
 const TURNS_PER_MINUTE = 12;
@@ -361,19 +362,20 @@ export async function startTurn(boardId: string, { input, events, state: widgets
     try { emit(e); } catch { /* the page is gone; the work goes on */ }
   };
   safeEmit({ type: "accepted", turn });
-  const before = state.queue.get(boardId) ?? Promise.resolve();
+  const before: Promise<unknown> = state.queue.get(boardId) ?? Promise.resolve();
   const finished = before
     .then(() => turnBefore(boardId, turn))
     .then(() => runTurn(boardId, turn, input, safeEmit, widgets))
     .catch((e) => {
       console.error(`board ${boardId} turn ${turn} failed:`, e);
       safeEmit({ type: "error", message: TURN_FAILED });
+      return false;
     })
-    .then(() => finishTurn(boardId, turn))
-    .catch((e) => console.error(`board ${boardId} turn ${turn}: not marked over:`, e))
-    .then(() => {
+    .then(async (away) => {
+      await finishTurn(boardId, turn).catch((e) => console.error(`board ${boardId} turn ${turn}: not marked over:`, e));
       if (state.queue.get(boardId) === finished) state.queue.delete(boardId);
       safeEmit({ type: "done", turn });
+      return { away };
     });
   state.queue.set(boardId, finished);
   return { turn, finished };
@@ -390,7 +392,8 @@ const DOCUMENT_CHARS = 5_000;
 
 const langOf = (html: string) => html.match(/<section\b[^>]*\slang=["']?([\w-]+)/i)?.[1] ?? null;
 
-async function runTurn(boardId: string, turn: number, input: BoardTurn["input"], emit: (e: BoardStreamEvent) => void, widgets?: BoardTurn["state"]) {
+/** Whether nothing came of it because the model couldn't be reached. */
+async function runTurn(boardId: string, turn: number, input: BoardTurn["input"], emit: (e: BoardStreamEvent) => void, widgets?: BoardTurn["state"]): Promise<boolean> {
   if (input.cut) await unheardBefore(boardId, turn);
   const board = await getBoard(boardId);
   const session = await getSession(board.sessionId);
@@ -414,10 +417,10 @@ async function runTurn(boardId: string, turn: number, input: BoardTurn["input"],
       await saveItem(boardId, item);
       emit({ type: "item", item });
     }
-    return;
+    return false;
   }
 
-  let seq = 0, says = 0, whole = false, written = 0;
+  let seq = 0, says = 0, whole = false, written = 0, away = false;
   // A mark is his to take up or not: a whole reply with nothing in it is his choice then, and not a reply that failed.
   const quiet = () => input.source === "mark" && whole && !written;
   // A reply without a single usable item is asked for once more, because nobody has seen anything of it yet.
@@ -451,7 +454,9 @@ async function runTurn(boardId: string, turn: number, input: BoardTurn["input"],
         nodeKey: `${boardId}#${turn}`, signal: hung.signal, onDelta: (t) => { clearTimeout(watch); stream.push(t); },
       });
       whole = record.status === "ok" && stream.complete;
+      away = false;
     } catch (e) {
+      away = hung.signal.aborted || !!awayFrom(e);
       problems.push(hung.signal.aborted ? `no first word after ${timing.firstWordMs} ms` : (e as Error).message);
       whole = false;
       if (!hung.signal.aborted) attempt++; // callModel has already tried again
@@ -463,4 +468,5 @@ async function runTurn(boardId: string, turn: number, input: BoardTurn["input"],
   }
   if (!whole) await appendLog(boardId, brokeOffLine(turn, seq > 0));
   if (!seq && !quiet()) emit({ type: "error", message: TURN_FAILED });
+  return !seq && away;
 }

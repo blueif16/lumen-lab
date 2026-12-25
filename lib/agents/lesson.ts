@@ -4,6 +4,7 @@ import { z } from "zod";
 import { LAYOUTS } from "../board/types";
 import { callModel } from "../fireworks";
 import { NO_WORDS } from "../prompts/build";
+import { awayFrom } from "../service";
 import { FORMATS, stepActSchema, writtenStepSchema, type LessonStep, type StepAct, type Target } from "../types";
 import type { AgentContext } from "./context";
 import { JsonStream } from "./json-stream";
@@ -176,6 +177,8 @@ export interface Ahead {
   rest: NewStep[];
   /** The reply came through to its end, with at least one step in it. */
   complete: boolean;
+  /** Not one step came, and it was because the model couldn't be reached. */
+  away?: boolean;
 }
 
 /**
@@ -184,7 +187,7 @@ export interface Ahead {
  */
 export async function writeSteps(call: AgentContext["call"], { role, user, rules, label, max }: LessonCall, onStep: (step: NewStep) => void): Promise<Ahead> {
   const nothing: Ahead = { said: [], rest: [], complete: false };
-  let again = true;
+  let again = true, away = false;
   for (let attempt = 0; attempt < 2 && again; attempt++) {
     let written = 0;
     let last: NewStep | null = null;
@@ -212,11 +215,12 @@ export async function writeSteps(call: AgentContext["call"], { role, user, rules
     } catch (e) {
       if (call.signal?.aborted) return nothing;
       breaks((e as Error).message);
+      away = !!awayFrom(e);
       again = false; // callModel has already tried again
     }
     if (problems.length) console.error(`${role} on slide ${label}:`, problems.join(" | "));
     if (last) onStep(last);
     if (written) return ahead;
   }
-  return nothing;
+  return { ...nothing, away };
 }

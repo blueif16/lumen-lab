@@ -20,7 +20,11 @@ const handlePOST = (req: Request, { params }: { params: Promise<{ id: string }> 
     throw new HttpError(429, TOO_MANY_TURNS);
   }
   if (no) return notNow(no);
-  return checkedStream<BoardStreamEvent>((send) => startTurn(id, turn.data, send));
+  return checkedStream<BoardStreamEvent>(async (send) => {
+    const { finished } = await startTurn(id, turn.data, send);
+    // Nobody pays for an answer that never came because the model was away.
+    return { finished: finished.then(({ away }) => (away ? giveBack(payer, "boardTurn", 1, now) : undefined)) };
+  });
 });
 
 // Where its time goes, in a Server-Timing header and the log (lib/timing.ts).

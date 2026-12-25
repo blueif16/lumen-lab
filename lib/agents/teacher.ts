@@ -49,12 +49,28 @@ const quietly = (tell: Tell): Tell => (e) => {
   try { tell(e); } catch { /* the client is gone; the work goes on */ }
 };
 
-/** Throws an HttpError before anything starts. */
-export async function teach(sessionId: string, request: LessonRequest, emit: Tell): Promise<LessonRun> {
+/**
+ * Throws an HttpError before anything starts. `mayCall`: false when no more may be spent on whoever asks (lib/budget.ts). Then
+ * they get what `isThere` speaks of, and the model isn't asked for anything.
+ */
+export async function teach(sessionId: string, request: LessonRequest, emit: Tell, { mayCall = true } = {}): Promise<LessonRun> {
   const session = await getSession(sessionId);
   const node = await readyNode(sessionId, request.nodeId);
   const tell = quietly(emit);
-  return { finished: request.reason === "played" ? afterPlay(session, node, request.targets, tell) : open(session, node, request.targets, tell) };
+  return { finished: request.reason === "played" ? afterPlay(session, node, request.targets, tell) : open(session, node, request.targets, tell, mayCall) };
+}
+
+/** Whether they can have this lesson without a call to the model: it's written, or being written, or one is kept for the slide. */
+export async function isThere(sessionId: string, { nodeId, targets, reason }: LessonRequest): Promise<boolean> {
+  const node = await readyNode(sessionId, nodeId);
+  const have = await currentLesson(node.id);
+  if (reason === "played") {
+    const round = await lastRound(sessionId, node.id);
+    return have?.status === "ready" && !!round && await changedBy(have.id, `played:${round.id}`);
+  }
+  if (writers.has(node.id) || have?.status === "ready") return true;
+  const prepared = (await teachingOf(node.slideId))?.prepared;
+  return !!prepared && onSlide(prepared, targets).length > 0;
 }
 
 function join(writer: Writer, tell: Tell): Promise<void> {
@@ -63,7 +79,7 @@ function join(writer: Writer, tell: Tell): Promise<void> {
   return writer.done;
 }
 
-async function open(session: SessionRow, node: NodeRow, targets: Target[], tell: Tell): Promise<void> {
+async function open(session: SessionRow, node: NodeRow, targets: Target[], tell: Tell, mayCall: boolean): Promise<void> {
   const running = writers.get(node.id);
   if (running) return join(running, tell);
   const have = await currentLesson(node.id);
@@ -74,10 +90,10 @@ async function open(session: SessionRow, node: NodeRow, targets: Target[], tell:
   const playing = isGame(node.template);
   const [about, teaching, own] = await Promise.all([aboutSlide(node), teachingOf(node.slideId), fromDocument(session.courseId, { slide: node })]);
   // Another request may have started writing it while this one read: then it is that one's.
-  if (writers.has(node.id)) return open(session, node, targets, tell);
+  if (writers.has(node.id)) return open(session, node, targets, tell, mayCall);
   await write(session, node, tell, {
     role: "lesson", user: putIn(withNotes(lessonUser({ ...about, targets, playing }), teaching?.notes ?? null), own), rules: { targets, playing }, max: playing ? MAX_GAME_STEPS : MAX_STEPS,
-    document: own.places,
+    document: own.places, mayCall,
   }, { id: newId("l"), nodeId: node.id, version: 1, status: "writing", steps: [] }, null, async () => (await currentLesson(node.id))?.status === "ready", teaching, async () => {
     // The model is there: whatever this slide or its course still lacks is written beside the lessons, for the next ones.
     if (teaching) await prepare(teaching, targets);
@@ -115,7 +131,8 @@ async function afterPlay(session: SessionRow, node: NodeRow, targets: Target[], 
  * before it had explained anything. `after`: once the model has written one.
  */
 function write(
-  session: SessionRow, node: NodeRow, tell: Tell, { document, ...call }: Omit<LessonCall, "label"> & Pick<AgentContext["call"], "document">, start: Lesson, cause: string | null,
+  session: SessionRow, node: NodeRow, tell: Tell,
+  { document, mayCall = true, ...call }: Omit<LessonCall, "label"> & Pick<AgentContext["call"], "document"> & { mayCall?: boolean }, start: Lesson, cause: string | null,
   done: () => Promise<boolean>, teaching: Teaching | null = null, after: () => Promise<void> = async () => {},
 ): Promise<void> {
   const writer: Writer = { lesson: null, listeners: new Set([tell]), done: Promise.resolve() };
@@ -175,23 +192,25 @@ function write(
       stop.abort();
       kept.forEach(add);
     };
-    const late = setTimeout(playKept, SLOW_MS, `the model took longer than ${SLOW_MS / 1000} s`);
-    try {
-      const asking = { ...(await callFor(session)), signal: stop.signal, document };
-      // A question is answered blind before the student gets it, unless it is one of the slide's notes: those have been.
-      const sure = questionGuard(asking, { ...call.rules, label: node.label });
-      ({ complete } = await writeSteps(asking, { ...call, label: node.label }, (step) => {
-        if (from === "kept") return;
-        from = "model";
-        written++;
-        if (!isNoted(step, teaching?.notes?.questions ?? [])) return add(sure(step));
-        // The guard still hears what is asked, because the questions after it are checked with what was said before them.
-        add(sure({ ...step, act: undefined }).then((held) => (held?.say === step.say ? step : held)));
-      }));
-    } finally {
-      clearTimeout(late);
+    if (mayCall) {
+      const late = setTimeout(playKept, SLOW_MS, `the model took longer than ${SLOW_MS / 1000} s`);
+      try {
+        const asking = { ...(await callFor(session)), signal: stop.signal, document };
+        // A question is answered blind before the student gets it, unless it is one of the slide's notes: those have been.
+        const sure = questionGuard(asking, { ...call.rules, label: node.label });
+        ({ complete } = await writeSteps(asking, { ...call, label: node.label }, (step) => {
+          if (from === "kept") return;
+          from = "model";
+          written++;
+          if (!isNoted(step, teaching?.notes?.questions ?? [])) return add(sure(step));
+          // The guard still hears what is asked, because the questions after it are checked with what was said before them.
+          add(sure({ ...step, act: undefined }).then((held) => (held?.say === step.say ? step : held)));
+        }));
+      } finally {
+        clearTimeout(late);
+      }
     }
-    playKept("the model gave none");
+    playKept(mayCall ? "the model gave none" : "no more may be spent on whoever is here");
     await steps.done();
     if (from === "model") {
       const have = (writer.lesson ?? start).steps.slice(start.steps.length);

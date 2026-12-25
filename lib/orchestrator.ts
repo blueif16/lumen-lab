@@ -27,6 +27,7 @@ import {
   updateNode, whileAsked,
   type NodeRow, type SessionRow,
 } from "./sessions";
+import { awayFrom } from "./service";
 import {
   FORMATS, type AskEvent, type AskStreamEvent, type BBox, type Format, type Handoff, type Plan, type PlannedSlide, type RepairRequest, type Shape,
   type Target, type TreeNode,
@@ -107,8 +108,8 @@ async function seenBefore(sessionId: string, id: string | undefined): Promise<st
 
 export interface AskRun {
   eventId: string;
-  /** Settles when everything that came of it is finished and saved. Never rejects. */
-  finished: Promise<void>;
+  /** Settles when everything that came of it is finished and saved. Never rejects. away: nothing came of it, because the model couldn't be reached. */
+  finished: Promise<{ away: boolean }>;
 }
 
 // What stops a question's calls on this server, across route bundles and hot reloads. A question running on another server
@@ -160,13 +161,15 @@ export async function startAsk(sessionId: string, ask: AskEvent, emit: (e: AskSt
   running.set(eventId, stop);
   const finished = answer({ session, node, ask: saved, selectionText: selection.forPrompt, targets, eventId, signal: stop.signal, emit: safeEmit })
     .catch((e) => {
-      if (stop.signal.aborted) return;
+      if (stop.signal.aborted) return false;
       console.error(`event ${eventId} failed:`, e);
       safeEmit({ type: "error", message: copy.error.question });
+      return false;
     })
-    .then(() => {
+    .then((away) => {
       running.delete(eventId);
       safeEmit({ type: "done", eventId });
+      return { away };
     });
   return { eventId, finished };
 }
@@ -184,12 +187,13 @@ interface Question {
   emit: (e: AskStreamEvent) => void;
 }
 
-async function answer({ session, node, ask, selectionText, targets, eventId, signal, emit }: Question) {
+/** Whether nothing came of it because the model couldn't be reached. */
+async function answer({ session, node, ask, selectionText, targets, eventId, signal, emit }: Question): Promise<boolean> {
   const t0 = performance.now();
   const since = () => Math.round(performance.now() - t0);
   const first: Record<"firstActionMs" | "firstAnswerMs" | "firstVisibleMs", number | null> = { firstActionMs: null, firstAnswerMs: null, firstVisibleMs: null };
   const slideReadyMs: number[] = [];
-  let repairs = 0, fallbacks = 0;
+  let repairs = 0, fallbacks = 0, slideAway = false;
 
   emit({ type: "accepted", eventId });
   // Begun before anything else is read, so that nobody waits for it.
@@ -198,7 +202,7 @@ async function answer({ session, node, ask, selectionText, targets, eventId, sig
   const gate = makeGate(MAX_PARALLEL);
   const picture = await readPicture(ask.selection.picture);
   const pictureMs = ask.selection.picture ? since() : null;
-  if (signal.aborted) return;
+  if (signal.aborted) return false;
   const ctx: AgentContext = {
     call: { system: await systemFor(session), affinityKey: affinityKey(session), packVersion: session.packVersion, eventId, picture, signal, document: own.then((o) => o.places) },
     gate,
@@ -243,6 +247,7 @@ async function answer({ session, node, ask, selectionText, targets, eventId, sig
       emit({ type: "slide.ready", node: saved });
       lookLater(ctx, right ?? job, built, sure.then((late) => late?.words ?? slide.brief));
     } catch (e) {
+      slideAway ||= !!awayFrom(e);
       const failed = !signal.aborted && await whileAsked(eventId, (tx) => failSlide(branch, e, tx));
       if (failed) emit({ type: "slide.failed", node: failed });
     }
@@ -296,10 +301,10 @@ async function answer({ session, node, ask, selectionText, targets, eventId, sig
       if (step.act) first.firstActionMs ??= since();
     })));
     await steps.done();
-    if (signal.aborted) return;
+    if (signal.aborted) return false;
   }
   const text = await aside.end(ahead.complete);
-  if (aside.gone) return;
+  if (aside.gone) return false;
   if (text === null) emit({ type: "error", message: copy.error.question });
   // A slide has a line of its own, and someone who said nothing hasn't asked anything yet.
   else if (ahead.complete && ask.source !== "drop" && aside.steps.some((s) => s.act?.type !== "make")) await whileAsked(eventId, (tx) => appendPath(session.id, pathLine(node, ask, text), tx));
@@ -307,13 +312,15 @@ async function answer({ session, node, ask, selectionText, targets, eventId, sig
   if (changed) emit({ type: "lesson.changed", ...changed });
 
   await Promise.all(jobs);
-  if (signal.aborted) return;
+  if (signal.aborted) return false;
   await db.update(events).set({
     timings: {
       pictureMs, pictured: !!picture, routerMs: 0, statusMs: null, ...first, slideReadyMs, endToEndMs: since(), parallelism: gate.peak, repairs, fallbacks,
       planSource: "direct",
     },
   }).where(eq(events.id, eventId));
+  // At a button, all he says himself is that a slide is coming.
+  return (text === null || !!direct) && !slideReadyMs.length && (!!ahead.away || slideAway);
 }
 
 async function saveSlide(sessionId: string, branch: Pick<TreeNode, "id" | "label">, built: BuiltSlide, asked: AskedFor, ex: Tx | typeof db = db): Promise<TreeNode> {

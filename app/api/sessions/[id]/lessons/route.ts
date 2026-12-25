@@ -1,5 +1,5 @@
 import { askerId } from "@/lib/account";
-import { teach } from "@/lib/agents/teacher";
+import { isThere, teach } from "@/lib/agents/teacher";
 import { notNow, pay, payerOf } from "@/lib/budget";
 import { withLearner } from "@/lib/recall/current";
 import { learnerNote } from "@/lib/recall/learner";
@@ -23,10 +23,11 @@ const handlePOST = (req: Request, { params }: { params: Promise<{ id: string }> 
   if (!parsed.success) throw new HttpError(400, "A lesson needs {nodeId, targets, reason}.");
   // Counted, and refused only far past the limits (lib/budget.ts): what has begun is finished.
   const [note, up, no] = await Promise.all([knows, missed, pay(payerOf(req, who), "lesson")]);
-  if (no) return notNow(no);
+  // What costs nothing they have all the same: the lesson that is there, or the one that is kept for the slide.
+  if (no && !(await isThere(session.id, parsed.data))) return notNow(no);
   return checkedStream<LessonStreamEvent>(async (send) => {
-    const begin = () => withLearner(note, () => teach(session.id, parsed.data, send));
-    if (!up?.what) return begin();
+    const begin = () => withLearner(note, () => teach(session.id, parsed.data, send, { mayCall: !no }));
+    if (!up?.what || no) return begin();
     // The lesson as it is goes first: whoever is waiting for it here begins at once, and the new step is only for someone
     // who isn't here yet.
     send({ type: "lesson.started", lesson: up.what.lesson });
