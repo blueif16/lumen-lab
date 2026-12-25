@@ -13,8 +13,10 @@
 // as drawings, asked for by <name>. Roles it has no answer for (course plans, slides, games) are refused with a 501.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import path from "node:path";
 import { checkAnswers, drawingAsked } from "../tests/stand-in/checks";
+import { taught, teachingAnswers } from "../tests/stand-in/teaching";
 import { sceneAsked, sceneSlide } from "../tests/stand-in/scenes";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
@@ -74,6 +76,8 @@ function live(user: string) {
   const board = /\bboard\b/i.test(`${asked} ${field(user, "wants")}`);
   const drawing = sceneAsked(asked) ?? drawingAsked(asked);
   if (drawing) return { want: "stand-in", steps: [step("The stand-in is drawing this for you.", null, { act: drawing })], said: [], rest: null };
+  const other = taught(user, step); // "get it wrong", "how do we know that?" and more (tests/stand-in/teaching.ts)
+  if (other) return { want: "stand-in", steps: other, said: [], rest: null };
   const act = board ? { type: "board", board: "new", layout: "full", topic: asked.slice(0, 60) || "Stand-in board" } : null;
   return {
     want: "stand-in",
@@ -128,6 +132,7 @@ function digest(user: string) {
 
 const ANSWERS: Record<string, (user: string) => unknown> = {
   ...checkAnswers, // a slide of his own, and the checks: "draw it with a mistake" (tests/stand-in/checks.ts)
+  ...teachingAnswers, // what he says compared with the course, and the students of scripts/teaching-eval
   slide_builder: (user) => sceneSlide(user) ?? checkAnswers.slide_builder(user), // "draw the pulley" (tests/stand-in/scenes.ts)
   warmup: () => "ok", lesson, live, board: boardTurn, digest, notes,
   lesson_change: () => ({ steps: [step("The game is over. This comment is the stand-in's.")] }),
@@ -155,8 +160,9 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 /** Set by POST /outage: a status that every call gets, or "hang" for no answer at all. null: it works. */
 let outage: string | null = null;
 
-function serve(port: number) {
-  createServer(async (req, res) => {
+/** Resolves to the port once it listens. 0: any that is free. */
+export function serve(port: number, log: (...line: unknown[]) => void = console.log): Promise<number> {
+  const server = createServer(async (req, res) => {
     if (req.method !== "POST" || !/\/(chat\/completions|outage)$/.test(req.url ?? "")) return void res.writeHead(404).end();
     let body = "";
     for await (const part of req) body += part;
@@ -164,13 +170,13 @@ function serve(port: number) {
       outage = body.trim() === "over" ? null : body.trim();
       return void res.end(`${outage ? `Away: ${outage}` : "Working"}\n`);
     }
-    if (outage === "hang") return void console.log("no answer: hang");
+    if (outage === "hang") return void log("no answer: hang");
     if (outage) return void res.writeHead(Number(outage), { "content-type": "application/json" }).end(JSON.stringify({ error: { message: "The stand-in was told to be away." } }));
     const { messages } = JSON.parse(body) as { messages: { role: string; content: string | { type: string; text?: string }[] }[] };
     const last = messages.at(-1)!.content;
     const user = typeof last === "string" ? last : last.map((p) => p.text ?? "").join("");
     const answer = answerTo(user);
-    console.log(new Date().toISOString().slice(11, 19), /^ROLE: \w+/m.exec(user)?.[0] ?? "no role", answer ? `${answer.length} letters` : "refused");
+    log(new Date().toISOString().slice(11, 19), /^ROLE: \w+/m.exec(user)?.[0] ?? "no role", answer ? `${answer.length} letters` : "refused");
     if (answer === null) {
       res.writeHead(501, { "content-type": "application/json" });
       return void res.end(JSON.stringify({ error: { message: "The stand-in model has no answer for this role.", code: "STAND_IN" } }));
@@ -186,7 +192,12 @@ function serve(port: number) {
     send([{ index: 0, delta: {}, finish_reason: "stop" }]);
     send([], { usage: { prompt_tokens: tokens(body), completion_tokens: tokens(answer), total_tokens: tokens(body) + tokens(answer) } });
     res.end("data: [DONE]\n\n");
-  }).listen(port, "127.0.0.1", () => console.log(`Stand-in model on http://localhost:${port}/v1`));
+  });
+  return new Promise((ready) => server.listen(port, "127.0.0.1", () => {
+    const { port: at } = server.address() as AddressInfo;
+    log(`Stand-in model on http://localhost:${at}/v1`);
+    ready(at);
+  }));
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === import.meta.filename) serve(Number(process.argv[2] ?? 3190));
+if (process.argv[1] && path.resolve(process.argv[1]) === import.meta.filename) void serve(Number(process.argv[2] ?? 3190));
