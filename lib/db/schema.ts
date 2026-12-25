@@ -19,6 +19,7 @@ import type {
   EventTimings, TrailEvent,
 } from "../types";
 import type { Article, MapBrief, MapPhase, Progress, Section, UnitPhase } from "../roadmap/records";
+import type { ServiceName, ServiceState } from "../service";
 import type { BoardLayout, JobProgress, JobState, Place, Rect, Thing, WidgetKind, WidgetSpec } from "../board/types";
 
 export const lumen = pgSchema("lumen");
@@ -593,6 +594,23 @@ export const spending = lumen.table(
   },
   (t) => [primaryKey({ columns: [t.key, t.starts] }), index("spending_until").on(t.until)],
 );
+
+/**
+ * How each service we need is doing, as our own calls found it (lib/service.ts): the model, his voice, listening, pictures
+ * and web search. One row each, written when the state changes and about once a minute while it works, so every server and
+ * the owner see the same.
+ */
+export const services = lumen.table("services", {
+  name: text("name").$type<ServiceName>().primaryKey(),
+  state: text("state").$type<ServiceState>().notNull(),
+  /** When it got into this state, ms. */
+  since: ms("since").notNull(),
+  /** The last call that came through, ms. null: none that we know of. */
+  lastWorked: ms("last_worked"),
+  /** The last call that didn't, ms, and the HTTP status it got (null: no answer at all). */
+  lastFailed: ms("last_failed"),
+  status: integer("status"),
+});
 
 /**
  * Work that one server at a time does: making a slide again, writing a slide's lesson. Whoever holds a key renews it while
