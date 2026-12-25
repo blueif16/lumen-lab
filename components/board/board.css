@@ -12,7 +12,7 @@
 .bd-slide-box { position: absolute; right: 12px; top: 50%; translate: 0 -50%; width: min(50cqw - 36px, (100cqh - 48px) * 16 / 9); aspect-ratio: 16 / 9; border-radius: var(--radius-card); overflow: hidden; background: var(--color-card); box-shadow: var(--shadow-card); }
 
 /* ---------- the board's pane ---------- */
-.bd-pane { position: relative; display: flex; flex: 1 1 0; min-width: 0; flex-direction: column; }
+.bd-pane { position: relative; display: flex; flex: 1 1 0; min-width: 0; flex-direction: column; container: pane / inline-size; }
 .bd-bar { display: flex; flex: none; align-items: center; gap: 10px; height: 60px; padding: 0 24px; }
 .bd-title { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; font-weight: 600; }
 .bd-title small { margin-right: 10px; font-size: 12px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--color-ink-dim); }
@@ -228,5 +228,24 @@
 .bd-pen-bar button[aria-pressed="true"] { background: var(--color-you); }
 .bd-pen-bar .bd-pen-done { background: var(--color-ink); color: var(--color-card); }
 .bd-pen-bar .bd-pen-done:hover { background: var(--color-ink); opacity: 0.88; }
+
+/* ---------- a narrow board ---------- */
+/* The words of the buttons go first, then the paper; what they do is still in their names. */
+@container pane (max-width: 900px) {
+  .bd-switch span { display: none; }
+  .bd-switch button { padding: 0 8px; }
+}
+@container pane (max-width: 720px) {
+  .bd-bar { gap: 8px; padding: 0 16px; }
+  .bd-return span { display: none; }
+  .bd-return { padding: 0 10px; }
+  .bd-pen-bar { padding-left: 6px; }
+  .bd-pen-bar p { display: none; }
+}
+@container pane (max-width: 520px) {
+  .bd-papers { display: none; }
+  .bd-draw-button span { display: none; }
+  .bd-draw-button { padding: 0 10px; }
+}
 
 @keyframes bd-stroke { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }

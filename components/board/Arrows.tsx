@@ -4,7 +4,7 @@
 import { useEffect, useRef } from "react";
 import { byHand, pathOf, splitPart, type Box, type Pt } from "@/lib/board/sketch";
 import type { BoardThing, ThingMark } from "@/lib/board/types";
-import { labelBoxes, markedBoxes, markKey } from "./Marks";
+import { labelBoxes, markedBoxes, markKey, withRing } from "./Marks";
 import { around, inkOf } from "./measure";
 
 type Arrow = Extract<ThingMark, { by: "him" }>;
@@ -62,8 +62,9 @@ export function Arrows({ things, elements, scale }: Props) {
     const place = (t: BoardThing, part: string | null, words: string | null, index: number): Box | null => {
       const el = elements(t.id);
       if (!el || "measuring" in el.box.dataset) return null;
-      const inner = around(markedBoxes(t.item, el.content, { part, words }, index));
-      if (!inner) return null;
+      const at = around(markedBoxes(t.item, el.content, { part, words }, index));
+      if (!at) return null;
+      const inner = withRing(at, t.item, { part, words });
       const o = origin.getBoundingClientRect(), r = el.content.getBoundingClientRect(), k = o.width / origin.offsetWidth;
       return { ...inner, x: inner.x + (r.left - o.left) / k, y: inner.y + (r.top - o.top) / k };
     };

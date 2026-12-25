@@ -43,10 +43,18 @@ export function labelBoxes(item: Extract<AnyThing, { type: "sketch" }>, content:
   return layout.lines.flatMap((l) => l.labels.map(({ box: b }) => ({ x: sheet.offsetLeft + (b.x - layout.box.x) * k, y: sheet.offsetTop + (b.y - layout.box.y) * k, w: b.w * k, h: b.h * k })));
 }
 
+/** How far outside its words a ring runs. */
+const roomRound = (b: Box) => ({ x: Math.min(16, 7 + b.h * 0.12), y: Math.min(12, 5 + b.h * 0.08) });
+/** A box with the ring that is round it, if there is one: an arrow starts and ends at the ring, not inside it. */
+export function withRing(b: Box, item: AnyThing, m: { part: string | null; words: string | null }): Box {
+  if (!item.marks?.some((x) => x.by === "him" && x.how === "ring" && x.part === m.part && x.words === m.words)) return b;
+  const { x, y } = roomRound(b);
+  return { x: b.x - x, y: b.y - y, w: b.w + 2 * x, h: b.h + 2 * y };
+}
+
 /** A loop round a box, as a hand draws it: it ends a little past where it began. Long words get a flat one. */
 function loop(b: Box): Pt[] {
-  const px = Math.min(16, 7 + b.h * 0.12), py = Math.min(12, 5 + b.h * 0.08);
-  const w = b.w / 2 + px, h = b.h / 2 + py, cx = b.x + b.w / 2, cy = b.y + b.h / 2, n = 2 + Math.min(3, Math.max(0, w / h - 1.4) * 1.6);
+  const { x: px, y: py } = roomRound(b), w = b.w / 2 + px, h = b.h / 2 + py, cx = b.x + b.w / 2, cy = b.y + b.h / 2, n = 2 + Math.min(3, Math.max(0, w / h - 1.4) * 1.6);
   return Array.from({ length: 74 }, (_, i) => {
     const a = -2.3 + (i / 70) * 2 * Math.PI, c = Math.cos(a), s = Math.sin(a), k = 1 + 0.02 * (i / 70 - 0.5);
     return [cx + Math.sign(c) * Math.abs(c) ** (2 / n) * w * k, cy + Math.sign(s) * Math.abs(s) ** (2 / n) * h * k] as Pt;
@@ -54,11 +62,13 @@ function loop(b: Box): Pt[] {
 }
 
 /** The lines of a mark on these boxes, and how thick its pen is. */
-function linesFor(how: His["how"], boxes: Box[], seed: string): { d: string; width: number }[] {
+function linesFor(how: His["how"], boxes: Box[], seed: string, maths: boolean): { d: string; width: number }[] {
   if (!boxes.length) return [];
+  // Below the tails of the letters: a formula's box ends right at them, a line of text's a little further down.
+  const low = maths ? 5 : 0;
   switch (how) {
     case "ring": return [{ d: pathOf(byHand(loop(around(boxes)!), seed)), width: 3.4 }];
-    case "underline": return boxes.map((b, i) => ({ d: pathOf(byHand([[b.x - 2, b.y + b.h + 1], [b.x + b.w + 3, b.y + b.h]], `${seed}${i}`)), width: 3.4 }));
+    case "underline": return boxes.map((b, i) => ({ d: pathOf(byHand([[b.x - 2, b.y + b.h + low + 1], [b.x + b.w + 3, b.y + b.h + low]], `${seed}${i}`)), width: 3.4 }));
     case "strike": return boxes.map((b, i) => ({ d: pathOf(byHand([[b.x - 5, b.y + b.h * 0.6], [b.x + b.w + 5, b.y + b.h * 0.48]], `${seed}${i}`)), width: 3.4 }));
     case "highlight": return boxes.map((b) => ({ d: pathOf([[b.x - 1, b.y + b.h / 2 + 0.01], [b.x + b.w + 1, b.y + b.h / 2]]), width: Math.min(b.h * 0.92, 260) }));
     case "arrow": return [];
@@ -81,7 +91,7 @@ export function Marks({ item, content, pace }: Props) {
     const el = content.current;
     if (!el || !marks.length) return;
     const measure = () => {
-      const lines = Object.fromEntries(marks.flatMap((m, i) => (m.by === "him" && m.how !== "arrow" ? [[markKey(m), linesFor(m.how, markedBoxes(item, el, m, i), markKey(m))]] : [])));
+      const lines = Object.fromEntries(marks.flatMap((m, i) => (m.by === "him" && m.how !== "arrow" ? [[markKey(m), linesFor(m.how, markedBoxes(item, el, m, i), markKey(m), item.type === "write" && item.kind === "formula")]] : [])));
       const sig = JSON.stringify(lines);
       setDrawn((was) => (was.sig === sig ? was : { sig, lines }));
     };

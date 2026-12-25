@@ -397,6 +397,8 @@ export function BoardView(props: BoardViewProps) {
       putDrag(null);
       const t = L.things.find((x) => x.id === id);
       if (!t || same(d.target, d.origin)) return;
+      // Moved with the keyboard, it may land where they can't see it: the board goes along. A pointer took it there itself.
+      if (d.via === "keys") requestAnimationFrame(() => reveal(id));
       if (d.mode === "move") return putRects([{ id, rect: d.target }], id);
       // Resized: it keeps its corner, and what it now covers moves down. Text keeps the height they pulled it to.
       if (t.item.type === "write" && d.want) L.floors.set(id, { kind: t.item.kind, text: t.item.text, h: d.want });

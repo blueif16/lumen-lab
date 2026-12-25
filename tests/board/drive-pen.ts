@@ -1,0 +1,151 @@
+// The student's own pen and a drawing as a thing on the board, in headless Chromium on /dev/board. Run it by hand against a
+// dev server:  pnpm tsx tests/board/drive-pen.ts http://localhost:3111 /some/folder
+// Checks: their lines are seen for what they are (a ring round a word, a line under a stroke, a drawing of their own), undo,
+// rubbing out and Escape work, one stroke of a drawing can be picked, a drawing moves and grows as a whole with the keyboard,
+// it opens alone, a finger draws like a mouse, and nothing in the bar is cut off on a narrow board.
+import { strict as assert } from "node:assert";
+import { mkdirSync } from "node:fs";
+import { chromium, type Page } from "playwright";
+import type { BoardEvent, BoardThing } from "@/lib/board/types";
+import { letIn } from "../remote";
+import { BOARDS } from "./drawings";
+
+const [base = "http://localhost:3111", out = "/tmp/board-pen"] = process.argv.slice(2);
+mkdirSync(out, { recursive: true });
+const ok = (what: string) => console.log(`ok  ${what}`);
+const events = (page: Page) => page.evaluate(() => window.__board!.events as BoardEvent[]);
+const things = (page: Page) => page.evaluate(() => window.__board!.things as BoardThing[]);
+const drewLast = async (page: Page) => { const e = (await events(page)).filter((x) => x.type === "drew").at(-1); assert.ok(e?.type === "drew"); return e; };
+
+async function put(page: Page, n: number) {
+  await page.goto(`${base}/dev/board?case=draw`);
+  await page.waitForFunction(() => !!window.__board?.put, null, { timeout: 60000 });
+  await page.evaluate((list) => window.__board!.put!(list), BOARDS[n].items as never);
+  await page.waitForTimeout(1200);
+}
+/** A line through these points of the screen, drawn as a hand would: many small steps. */
+async function line(page: Page, points: [number, number][]) {
+  await page.mouse.move(...points[0]);
+  await page.mouse.down();
+  for (const p of points.slice(1)) await page.mouse.move(...p, { steps: 4 });
+  await page.mouse.up();
+  await page.waitForTimeout(150);
+}
+const round = (b: { x: number; y: number; width: number; height: number }, by: number): [number, number][] =>
+  Array.from({ length: 29 }, (_, i) => { const a = -2 + (i / 28) * Math.PI * 2.05; return [b.x + b.width / 2 + (b.width / 2 + by) * Math.cos(a), b.y + b.height / 2 + (b.height / 2 + by) * Math.sin(a)]; });
+const at = async (page: Page, css: string) => (await page.locator(css).first().boundingBox())!;
+
+async function main() {
+  const browser = await chromium.launch();
+  try {
+    const context = await browser.newContext({ viewport: { width: 1560, height: 1000 } });
+    await letIn(context, base);
+    const page = await context.newPage(), problems: string[] = [];
+    page.on("pageerror", (e) => problems.push(e.message));
+    page.on("console", (m) => { if (m.type() === "error" && !/favicon|404/.test(m.text())) problems.push(m.text().slice(0, 300)); });
+    await put(page, 0);
+
+    const pen = page.locator(".bd-draw-button");
+    await pen.click();
+    await line(page, round(await at(page, '[data-thing="t1"] strong'), 9));
+    let e = await drewLast(page);
+    assert.equal(e.id, "t1");
+    assert.match(e.stroke.seen, /friction/);
+    ok(`a ring round a word: ${e.id}, "${e.stroke.seen}"`);
+
+    const w = await at(page, '[data-thing="s1"] [data-label="up"]');
+    await line(page, [[w.x, w.y + w.height + 3], [w.x + w.width / 2, w.y + w.height + 4], [w.x + w.width, w.y + w.height + 2]]);
+    e = await drewLast(page);
+    assert.equal(e.id, "s1");
+    assert.match(e.stroke.seen, /s1\.up/);
+    ok(`a line under a label of his drawing: ${e.id}, "${e.stroke.seen}"`);
+
+    const t = await at(page, '[data-thing="t1"]');
+    await line(page, round({ x: t.x + 90, y: t.y + 250, width: 110, height: 90 }, 0));
+    await line(page, [[t.x + 145, t.y + 340], [t.x + 146, t.y + 420]]);
+    const own = (await things(page)).filter((x) => x.id.startsWith("yours"));
+    assert.equal(own.length, 1);
+    assert.equal(own[0].item.type === "sketch" && own[0].item.strokes.length, 2);
+    ok("two lines beside each other on the empty board: one drawing of their own");
+    await page.screenshot({ path: `${out}/1-pen.png` });
+
+    await page.getByRole("button", { name: "Undo" }).click();
+    assert.equal((await events(page)).at(-1)?.type, "rubbed");
+    await page.getByRole("button", { name: "Rub out" }).click();
+    const ring = (await at(page, '[data-thing="t1"] strong'));
+    await line(page, [[ring.x - 40, ring.y + ring.height / 2], [ring.x + 20, ring.y + ring.height / 2]]);
+    assert.equal((await things(page)).find((x) => x.id === "t1")!.item.marks?.filter((m) => m.by === "student").length ?? 0, 0);
+    ok("undo takes the last line back, and the pen turned round rubs out a line it goes over");
+    await page.keyboard.press("Escape");
+    assert.equal(await page.locator(".bd-pen-layer").count(), 0);
+    ok("Escape puts the pen down");
+
+    const l = await at(page, '[data-thing="s1"] [data-stroke="ladder"]');
+    await page.mouse.click(l.x + l.width / 4, l.y + (l.height * 3) / 4);
+    await page.waitForTimeout(100);
+    const picked = (await events(page)).at(-1)!;
+    assert.deepEqual([picked.type, picked.type === "selected" && picked.id, picked.type === "selected" && picked.text], ["selected", "s1", "ladder"]);
+    ok("a press on one stroke picks that stroke by its name");
+    await page.waitForTimeout(400);
+    await page.screenshot({ path: `${out}/2-picked.png` });
+
+    const before = (await things(page)).find((x) => x.id === "s1")!.rect!;
+    await page.locator('[data-thing="s1"]').focus();
+    await page.keyboard.press("Shift+ArrowRight");
+    await page.keyboard.press("Shift+ArrowRight");
+    await page.waitForTimeout(1000);
+    const bigger = (await things(page)).find((x) => x.id === "s1")!.rect!;
+    assert.ok(bigger.w === before.w + 2 && bigger.h > before.h, JSON.stringify([before, bigger]));
+    await page.keyboard.press("ArrowDown");
+    await page.waitForTimeout(1000);
+    // Down past what lies below it, as any thing.
+    assert.ok((await things(page)).find((x) => x.id === "s1")!.rect!.row > bigger.row);
+    ok("with the keyboard a drawing grows as a whole, and moves");
+    await page.screenshot({ path: `${out}/3-bigger.png` });
+
+    await page.locator('[data-thing="s1"]').hover();
+    await page.locator('[data-thing="s1"]').getByRole("button", { name: "Open alone" }).click();
+    await page.waitForTimeout(700);
+    await page.screenshot({ path: `${out}/4-alone.png` });
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(300);
+    assert.equal(await page.locator(".bd-focus").count(), 0);
+    ok("it opens alone, and Escape closes it");
+
+    // The bar of a narrow board: everything there, nothing cut off or lying over something else.
+    const side = 1560 - (await page.locator(".bd-pane").boundingBox())!.width;
+    for (const width of [1200, 700, 420]) {
+      await page.setViewportSize({ width: Math.round(side + width), height: 900 });
+      await page.waitForTimeout(500);
+      if (await page.locator(".bd-pen-bar").count() === 0) await pen.click();
+      await page.waitForTimeout(200);
+      const pane = await at(page, ".bd-pane");
+      for (const css of [".bd-bar > *", ".bd-pen-bar", ".bd-pen-bar > button"]) for (const b of await page.locator(css).all()) {
+        const r = await b.boundingBox();
+        if (r && r.width) assert.ok(r.x >= pane.x - 1 && r.x + r.width <= pane.x + pane.width + 1, `${css} is cut off at ${width}: ${JSON.stringify(r)} in ${JSON.stringify(pane)}`);
+      }
+      await page.locator(".bd-pane").screenshot({ path: `${out}/5-bar-${width}.png` });
+    }
+    ok("the bar and the pen's own bar fit at 1200, 700 and 420 pixels");
+    await context.close();
+
+    // A finger draws like a mouse: the board doesn't scroll away under it.
+    const touch = await browser.newContext({ viewport: { width: 1000, height: 800 }, hasTouch: true });
+    await letIn(touch, base);
+    const tab = await touch.newPage();
+    await put(tab, 5);
+    await tab.locator(".bd-draw-button").tap();
+    const n = await at(tab, '[data-thing="s1"] [data-label="n"]'), cdp = await touch.newCDPSession(tab), way = round(n, 14);
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: way[0][0], y: way[0][1] }] });
+    for (const [x, y] of way.slice(1)) await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x, y }] });
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+    await tab.waitForTimeout(200);
+    e = await drewLast(tab);
+    assert.match(e.stroke.seen, /s1\.n/);
+    ok(`a finger draws too: ${e.id}, "${e.stroke.seen}"`);
+    assert.deepEqual(problems, []);
+  } finally {
+    await browser.close();
+  }
+}
+main().catch((e) => { console.error(e); process.exit(1); });
