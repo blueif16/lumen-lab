@@ -127,10 +127,11 @@ try {
   await page.goto(`${base}/learn/${session.id}`);
   await waitFor("\"Ask me again\" brings it with the next visit, also today", /Welcome back.*one question/);
   await option("Not now").click();
-  await waitFor("\"Not now\" goes on with the lesson", "This is the last slide.");
+  // They had finished the course, and it stays at its end.
+  await waitFor("\"Not now\" leads back to where they were, the end of the course", "That's the last slide.");
   await page.waitForTimeout(1500);
   await page.reload();
-  await waitFor("and that's it for today", /We stopped here last time/);
+  await waitFor("and that's it for today", "That's the last slide.");
   await page.goto(`${base}/recall`);
   await listed();
   await item.getByRole("button", { name: "I know this" }).click();
