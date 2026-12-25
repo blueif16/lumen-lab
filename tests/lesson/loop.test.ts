@@ -1,7 +1,7 @@
 // Each row of the tables in docs/TEACHING.md, under the same headings.
 import { describe, expect, it } from "vitest";
 import {
-  aimOf, canApply, checkTap, countWords, currentStep, findTarget, lessonsToAsk, loop, memoryOf, playClock, readingMs, standing, stayMs, stepsOf, tapMeans, trackOf,
+  aimOf, canApply, checkTap, countWords, currentStep, findTarget, lessonsToAsk, loop, memoryOf, playClock, readingMs, standing, stayMs, stepKey, stepsOf, tapMeans, trackOf,
   type LoopAction,
 } from "../../lib/lesson/loop";
 import type { LessonStep, Play } from "../../lib/types";
@@ -188,6 +188,15 @@ describe("when teaching starts by itself", () => {
     const done = () => student(tree, all).do("next", "next", "next", jump("n1"));
     expect(done().do("next").at).toBe("n2 s1");
     expect(done().do("back").at).toBe("n1 s3");
+  });
+
+  it("what they picked is known for each slide's own question, though the steps have the same names, and after a reload too", () => {
+    const ask = step("s2", { act: { type: "choose", options: [{ label: "A", right: false, reply: "No." }, { label: "B", right: true, reply: "Yes." }, { label: "C", right: false, reply: "No." }] } });
+    const lessons = trunk.map((n) => lesson(n.id, ["s1", ask, "s3"]));
+    const me = student(trunk, lessons).do("next", { type: "choose", option: 1 }, "next", "next", "next", { type: "choose", option: 0 }, { type: "choose", option: 2 });
+    expect(me.at).toBe("n2 s2");
+    const again = student(trunk, [], null).do({ type: "opened", nodeId: "n2", teaching: true, lessons, places: Object.values(me.s.places), memory: JSON.parse(JSON.stringify(memoryOf(me.s))), fresh: false });
+    for (const { s } of [me, again]) expect(trunk.map((n) => s.chosen[stepKey(s, n.id, "s2")])).toEqual([1, 2, undefined]);
   });
 
   it("a session opened again waits at their place and offers to go on", () => {

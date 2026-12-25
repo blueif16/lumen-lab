@@ -287,7 +287,7 @@ export function createTeaching({ sessionId, get, act, connect }: World) {
     if (stopped || !nodeId) return;
     const step = currentStep(loop);
 
-    const worthKeeping = [loop.seen, loop.outbox, loop.home, loop.closed, loop.recall, loop.spared, loop.cameUp, loop.firsts, shown];
+    const worthKeeping = [loop.seen, loop.outbox, loop.home, loop.closed, loop.recall, loop.spared, loop.cameUp, loop.firsts, loop.chosen, shown];
     if (worthKeeping.some((x, i) => x !== saved[i])) {
       saved = worthKeeping;
       saveMemory(sessionId, { ...memoryOf(loop), shown });

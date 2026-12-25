@@ -133,6 +133,8 @@ export interface LoopState {
   cameUp: Record<string, Shown[]>;
   /** Their first answer to each question today ("<slide> <step>"), and whether they had help with it before that. */
   firsts: Record<string, { right: boolean; helped: boolean; at: number }>;
+  /** What they picked last at each question (stepKey), for the chat, where it can be read again. */
+  chosen: Record<string, number>;
   /** Slides where they got something wrong that the next slide's lesson hasn't heard of yet: it was written before. */
   untold: string[];
   /** Lessons for slides that have been corrected since. The server may still be writing one of them, and nobody hears it. */
@@ -143,7 +145,7 @@ export const initialLoop: LoopState = {
   teaching: true, nodeId: null, lessons: {}, asides: {}, spared: {}, closed: [], asking: false, home: null, seen: {}, places: {}, targets: {}, told: {},
   playing: false, wants: null, reply: null, picked: null, row: 0, paused: false, handsOn: false,
   boxed: false, away: false, stayed: false, late: false, finished: [], behind: {}, resumes: false, ended: false, outbox: [],
-  play: false, gap: 1500, voiced: {}, solved: [], board: null, recall: null, cameUp: {}, firsts: {}, untold: [], withdrawn: [],
+  play: false, gap: 1500, voiced: {}, solved: [], board: null, recall: null, cameUp: {}, firsts: {}, chosen: {}, untold: [], withdrawn: [],
 };
 
 /**
@@ -154,8 +156,8 @@ export const initialLoop: LoopState = {
 export interface Begins { pressed: boolean; due: boolean }
 
 /** Kept in the browser: the moves the server doesn't have yet, and what it doesn't say. Memory from before has only the first two. */
-export type LoopMemory = Pick<LoopState, "seen" | "outbox"> & Partial<Pick<LoopState, "told" | "home" | "closed" | "recall" | "spared" | "cameUp" | "firsts">>;
-export function memoryOf({ seen, outbox, told, home, closed, recall, spared, cameUp, firsts, lessons, asides }: LoopState): LoopMemory {
+export type LoopMemory = Pick<LoopState, "seen" | "outbox"> & Partial<Pick<LoopState, "told" | "home" | "closed" | "recall" | "spared" | "cameUp" | "firsts" | "chosen">>;
+export function memoryOf({ seen, outbox, told, home, closed, recall, spared, cameUp, firsts, chosen, lessons, asides }: LoopState): LoopMemory {
   // Only what the steps refer to, and whatever could be taken for it.
   const needed = Object.entries(told).map(([id, list]) => {
     const steps = [lessons[id], ...(asides[id] ?? [])].flatMap((l) => l?.steps ?? []);
@@ -163,7 +165,7 @@ export function memoryOf({ seen, outbox, told, home, closed, recall, spared, cam
     return [id, list.filter((t) => texts.has(plain(t.text)))];
   });
   // Ones they haven't begun are looked for again: the server has the same ones as long as nobody has answered them.
-  return { seen, outbox, home, closed, spared, cameUp, firsts, ...(recall?.phase === "going" && { recall }), told: Object.fromEntries(needed) };
+  return { seen, outbox, home, closed, spared, cameUp, firsts, chosen, ...(recall?.phase === "going" && { recall }), told: Object.fromEntries(needed) };
 }
 
 export type LoopAction =
@@ -285,6 +287,8 @@ export function stepsAt(s: LoopState, nodeId: string): LessonStep[] {
 /** The stream a step belongs to. */
 export const streamOf = (s: LoopState, nodeId: string, stepId: string): Lesson | null =>
   [s.lessons[nodeId], ...(s.asides[nodeId] ?? [])].find((l) => l?.steps.some((x) => x.id === stepId)) ?? null;
+/** The steps of every lesson are called s1, s2 and so on, so a step is known by its lesson too. */
+export const stepKey = (s: LoopState, nodeId: string, stepId: string) => `${streamOf(s, nodeId, stepId)?.id} ${stepId}`;
 /** They've seen something of this answer. */
 const hasBegun = (s: LoopState, aside: Lesson) => aside.steps.some((x) => s.seen[aside.nodeId]?.includes(x.id));
 /** The first step of an answer that they haven't seen anything of yet. */
@@ -1347,7 +1351,7 @@ function act(s: LoopState, a: LoopAction, c: LoopContext): LoopState {
       if (!step || !option || !s.nodeId || s.reply === "right") return s;
       const spot = { nodeId: s.nodeId, lessonId: streamOf(s, s.nodeId, step.id)!.id, stepId: step.id, at: c.now };
       const picked = {
-        ...s, reply: option.right ? "right" : "wrong", picked: a.option, paused: false,
+        ...s, reply: option.right ? "right" : "wrong", picked: a.option, chosen: { ...s.chosen, [stepKey(s, s.nodeId, step.id)]: a.option }, paused: false,
         ...noteFirst(s, step, option.right, c), voiced: unsaid(s.voiced, s.nodeId, step.id, a.option), solved: option.right ? [...s.solved, solvedKey(s.nodeId, step.id)] : s.solved,
       } satisfies LoopState;
       return emit(picked, [{ type: "chose", ...spot, option: a.option, right: option.right }], s.places[s.nodeId]);
@@ -1520,7 +1524,7 @@ function open(s: LoopState, a: Extract<LoopAction, { type: "opened" }>, c: LoopC
   for (const { place } of outbox) if (place) places[place.nodeId] = place;
   let next: LoopState = {
     ...initialLoop, teaching: a.teaching, places, seen: { ...a.memory?.seen }, spared: { ...a.memory?.spared }, outbox, boxed: s.boxed, away: s.away, targets: s.targets, told: { ...a.memory?.told, ...s.told },
-    play: s.play, gap: s.gap, paused: s.play, cameUp: { ...a.memory?.cameUp }, firsts: Object.fromEntries(Object.entries(a.memory?.firsts ?? {}).filter(([, x]) => isToday(x, c))),
+    play: s.play, gap: s.gap, paused: s.play, cameUp: { ...a.memory?.cameUp }, firsts: Object.fromEntries(Object.entries(a.memory?.firsts ?? {}).filter(([, x]) => isToday(x, c))), chosen: { ...a.memory?.chosen },
   };
   const asides: LoopState["asides"] = {};
   for (const l of a.lessons) if (l.aside) (asides[l.nodeId] ??= []).push(l);

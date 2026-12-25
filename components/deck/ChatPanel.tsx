@@ -12,7 +12,7 @@ import { ACTION, textButton, words, wordsFor } from "@/components/guide/words";
 import { copy } from "@/lib/copy";
 import { combine, useStore, WHOLE_SLIDE, type Exchange, type News, type SessionStore } from "@/lib/client/session-store";
 import type { Talk } from "@/lib/client/talk";
-import { currentStep } from "@/lib/lesson/loop";
+import { currentStep, stepKey } from "@/lib/lesson/loop";
 import type { LessonStep, OfferOption, TreeNode } from "@/lib/types";
 import { AnswerText, ExchangeFooter, keepScrollKeys } from "./AnswerCard";
 import { TextBox } from "@/components/guide/AskBox";
@@ -20,7 +20,7 @@ import { followEnd } from "./follow";
 import { Markdown } from "./Markdown";
 import { usePanelFocus } from "./panel";
 import { SlideCards } from "./PlanStatus";
-import { stepKey, transcriptOf, type Noted } from "./transcript";
+import { transcriptOf, type Noted } from "./transcript";
 import { aboutWhat, Button, CloseButton, cx, Question } from "./ui";
 
 interface Props {
@@ -70,7 +70,7 @@ export function ChatPanel({ store, list, noted, voice, news, nodes, current, onO
   /** The same words and buttons as in the bubble. `x`: the question it's the answer to. */
   const said = (step: LessonStep, nodeId: string, x?: Exchange) => {
     const isNow = nodeId === loop.nodeId && step.id === now?.id;
-    const picked = isNow && loop.picked !== null ? loop.picked : noted.picked[stepKey(loop, nodeId, step.id)] ?? null;
+    const picked = loop.chosen[stepKey(loop, nodeId, step.id)] ?? null;
     const { act } = step;
     const reply = act?.type === "choose" && picked !== null ? act.options[picked]?.reply : null;
     const isListed = act?.type === "make" && x?.cards.some((c) => c.nodeId === act.nodeId);

@@ -1,36 +1,27 @@
 // The chat as a transcript: what the companion has said in the lesson and what the student has asked, in the order it happened.
-// The steps and the questions come from the store. Only when a step first came up, and what was picked there, is noted here.
+// The steps and the questions come from the store. Only when a step first came up is noted here.
 import { useEffect, useState } from "react";
 import type { Exchange, SessionStore } from "@/lib/client/session-store";
 import { flatten } from "@/lib/client/tree";
-import { currentStep, streamOf, type LoopState } from "@/lib/lesson/loop";
+import { currentStep, stepKey, streamOf, type LoopState } from "@/lib/lesson/loop";
 import type { LessonStep, TreeNode } from "@/lib/types";
 
-/** The steps of every lesson are called s1, s2 and so on, so a step is known by its lesson too. */
-export const stepKey = (loop: LoopState, nodeId: string, stepId: string) => `${streamOf(loop, nodeId, stepId)?.id} ${stepId}`;
-
-export interface Noted {
-  /** When each step first came up (stepKey). null: on another day, and nobody knows when. */
-  at: Record<string, number | null>;
-  /** What they picked last, on a step with something to choose. */
-  picked: Record<string, number>;
-}
+/** When each step first came up (stepKey). null: on another day, and nobody knows when. */
+export type Noted = Record<string, number | null>;
 
 /** What is known as the page opens. The loop remembers the last hours, also over a reload. */
 export function notedBefore(loop: LoopState): Noted {
-  const at: Noted["at"] = {};
+  const at: Noted = {};
   for (const [nodeId, steps] of Object.entries(loop.seen)) for (const id of steps) {
     at[stepKey(loop, nodeId, id)] = loop.cameUp[nodeId]?.find((x) => x.stepId === id && x.lessonId === streamOf(loop, nodeId, id)?.id)?.at ?? null;
   }
-  return { at, picked: {} };
+  return at;
 }
 export function noteNow(was: Noted, loop: LoopState, now: number): Noted {
   const step = currentStep(loop);
   if (!step) return was;
   const key = stepKey(loop, loop.nodeId!, step.id);
-  const isNew = !(key in was.at), hasPicked = loop.picked !== null && was.picked[key] !== loop.picked;
-  if (!isNew && !hasPicked) return was;
-  return { at: isNew ? { ...was.at, [key]: now } : was.at, picked: hasPicked ? { ...was.picked, [key]: loop.picked! } : was.picked };
+  return key in was ? was : { ...was, [key]: now };
 }
 
 /** Notes it for as long as the page is open, also while the chat is closed. */
@@ -54,7 +45,7 @@ export type Item =
 const answerSteps = (loop: LoopState, x: Exchange): LessonStep[] =>
   loop.asides[x.nodeId]?.find((l) => l.aside?.eventId === (x.run?.eventId ?? x.key))?.steps ?? [];
 
-export function transcriptOf(loop: LoopState, nodes: TreeNode[], talk: Exchange[], { at }: Noted): Item[] {
+export function transcriptOf(loop: LoopState, nodes: TreeNode[], talk: Exchange[], at: Noted): Item[] {
   const asked = talk.map((x) => ({ time: x.at, item: { type: "asked" as const, x, steps: answerSteps(loop, x) } }));
   // A step nobody knows the time of was there before all the ones with a time: after the one before it, going down the slides,
   // and between the questions it was between.
