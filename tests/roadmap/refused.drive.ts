@@ -1,11 +1,12 @@
-// In the browser: what they read when a course or a unit can't be had now, and the card of a course that couldn't be planned.
+// In the browser: what they read when a course or a unit can't be had now, the card of a course that couldn't be planned, and the
+// files that were left out of an import.
 // Everything is answered here (page.route), so nothing is made. It needs a course that this browser may open, planned from a topic, with no
 // slides yet, on a server of your own (a row in courses without an owner, and one in maps that failed):
-//   pnpm tsx tests/roadmap/refused.drive.ts <base> <pictures folder> <course id>
+//   pnpm tsx tests/roadmap/refused.drive.ts <base> <pictures folder> <course id> [a course of imported slides]
 import { chromium } from "playwright";
 import { newPage } from "../remote";
 
-const [base, dir, course] = process.argv.slice(2);
+const [base, dir, course, imported] = process.argv.slice(2);
 let bad = 0;
 const check = (ok: boolean, what: string) => { if (!ok) bad++; console.log(`${ok ? "ok  " : "BAD "} ${what}`); };
 const USED = "You've used up your day. New lessons start again in 5 hours.";
@@ -24,7 +25,8 @@ try {
   await page.goto(`${base}/about`);
   await box.fill("knots");
   await page.getByRole("button", { name: /Plan a course on/ }).click();
-  check(await page.getByRole("alert").filter({ hasText: USED }).isVisible({ timeout: 5000 }).catch(() => false) || await page.getByText(USED).isVisible(), "the search box says in the server's words why there is no course now");
+  await page.getByText(USED).waitFor({ timeout: 5000 }).catch(() => {});
+  check(await page.getByText(USED).isVisible(), "the search box says in the server's words why there is no course now");
   await page.screenshot({ path: `${dir}/refused-search.png` });
 
   await page.route(`**/api/courses/${course}/map`, (r) => r.fulfill(json(map({ units: [unit(1, "ready"), unit(2, "planned")] }))));
@@ -46,6 +48,14 @@ try {
     await page.unroute(`**/api/maps/${course}/again`);
   }
   await page.screenshot({ path: `${dir}/refused-card.png`, fullPage: true });
+
+  if (imported) {
+    await page.evaluate((id) => sessionStorage.setItem(`learnease:skipped:${id}`, JSON.stringify(["week 3.odp"])), imported);
+    await page.goto(`${base}/courses/${imported}`);
+    const left = page.getByText("We couldn't read week 3.odp, so it was left out.");
+    await left.waitFor({ timeout: 8000 }).catch(() => {});
+    check(await left.isVisible(), "the page of an imported course names the file that was left out");
+  }
 } finally {
   await browser.close();
 }
