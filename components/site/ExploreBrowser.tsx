@@ -3,10 +3,10 @@
 import { useDeferredValue, useState } from "react";
 import { CATALOG, SUBJECTS, type CatalogEntry, type Subject } from "@/lib/catalog";
 import { copy } from "@/lib/copy";
-import { helpFor } from "@/lib/danger";
 import { EntryTile } from "./CourseTile";
 import { Star } from "./Marks";
 import { SubjectArt } from "./Pictures";
+import { useHelp } from "./useHelp";
 import { HelpWords } from "./withHelp";
 
 const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(" ");
@@ -16,7 +16,7 @@ export function ExploreBrowser({ added, start = null }: { added: Record<string, 
   const [query, setQuery] = useState("");
   const [subject, setSubject] = useState<Subject | null>(start);
   const q = useDeferredValue(query.trim().toLowerCase());
-  const help = helpFor(query);
+  const { help, danger } = useHelp(query);
   const found = CATALOG.filter((e) => (!subject || e.subject === subject) && (!q || q.split(/\s+/).every((w) => words(e).includes(w))));
   const grid = (list: CatalogEntry[]) => (
     <ul className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,21rem),1fr))] gap-x-10 gap-y-14">
@@ -56,8 +56,8 @@ export function ExploreBrowser({ added, start = null }: { added: Record<string, 
       </div>
 
       <div aria-live="polite" className="mt-16">
-        {help ? <HelpWords help={help} /> : found.length === 0 && <p className="max-w-xl font-display text-[21px] leading-snug text-navy/75">{copy.explore.none(query.trim())}</p>}
-        {!help && found.length > 0 && (q || subject ? grid(found) : SUBJECTS.map((s) => (
+        {help ? <HelpWords help={help} /> : !danger && found.length === 0 && <p className="max-w-xl font-display text-[21px] leading-snug text-navy/75">{copy.explore.none(query.trim())}</p>}
+        {!danger && found.length > 0 && (q || subject ? grid(found) : SUBJECTS.map((s) => (
           <section key={s} aria-labelledby={`shelf-${s}`} className="mb-24 last:mb-0">
             <h2 id={`shelf-${s}`} className="mb-10 font-display text-[clamp(2rem,3.4vw,2.8rem)] leading-tight">{copy.explore.subjects[s]}</h2>
             {grid(found.filter((e) => e.subject === s))}

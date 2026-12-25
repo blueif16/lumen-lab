@@ -7,11 +7,11 @@ import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { SUBJECTS, type Subject } from "@/lib/catalog";
 import { copy } from "@/lib/copy";
-import { helpFor } from "@/lib/danger";
 import type { SearchHit, SearchResult } from "@/lib/roadmap/types";
 import { planMap, searchFor } from "./api";
 import { Star } from "./Marks";
 import { EntryArt } from "./EntryArt";
+import { useHelp } from "./useHelp";
 import { HelpWords } from "./withHelp";
 
 const words = copy.search;
@@ -42,9 +42,9 @@ export function Search({ query: given, onQuery, className, size = "big" }: {
   const [active, setActive] = useState(-1);
   const [plan, setPlan] = useState<{ state: "idle" | "working" } | { state: "refused"; error: string }>({ state: "idle" });
   const q = query.trim();
-  const help = helpFor(q);
+  const { help, danger } = useHelp(q);
   /** There is something to look for. */
-  const asks = q.length >= 2 && !help;
+  const asks = q.length >= 2 && !danger;
 
   // Look as they type, a moment after the last key.
   useEffect(() => {
