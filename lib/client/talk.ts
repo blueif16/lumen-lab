@@ -217,10 +217,10 @@ export function createTalk(store: TalkStore, listen: (options: VoiceOptions) => 
         sentence = hear(sentence, words);
         if (isShown()) set({ words: sentence ? `${sentence.before} ${words.text}`.trim() : "", over: words.stage === "maybe" });
       },
-      onEnd: (why, usedUp = null) => {
+      onEnd: (why, usedUp) => {
         if (!isShown()) return;
         if (voice) letGo();
-        set({ ...SILENT, problem: why === "stopped" ? null : why, usedUp });
+        set({ ...SILENT, problem: why === "stopped" ? null : why, usedUp: usedUp ?? null });
       },
     });
     voice = mine;
