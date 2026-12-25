@@ -87,6 +87,12 @@
   [data-rail] > p { flex: 1 1 0; max-width: none; }
   [data-rail] > span, [data-rail] > div:has(li:only-child), [data-rail]:has(> div li + li) > p { display: none; }
   [data-rail] > nav { width: 34vw; max-width: 260px; }
+  /* One piece for each slide, as long as they fit beside the count. Upright that's twelve; with more the count says it alone. */
+  [data-rail] > nav ol { gap: 2px; }
+  [data-rail] > nav li { min-width: 3px; }
+  [data-rail] > nav li:has([aria-current]) { min-width: 8px; }
+  [data-rail] > nav:has(li:nth-child(13)) { width: auto; }
+  [data-rail] > nav ol:has(> li:nth-child(13)) { display: none; }
 
   /* The row the slide is in, and only that: an open board is a child of the page too, and fills the screen. */
   .decor-dots:has(> [data-rail]) > div:has(> main) { align-items: flex-start; }
@@ -143,7 +149,7 @@
   .dock [data-more] > button { height: 46px; padding: 0 14px; font-size: 16px; color: var(--color-ink); }
   .dock [data-more] .dock-name { display: inline; }
   /* At the end of the rail, right above the slide's corner: on the slide it would lie on words. */
-  .phone-closer { right: 1px; top: calc((var(--rail) - 42px) / 2); }
+  .phone-closer { right: 1px; top: max(0px, calc((var(--rail) - 42px) / 2)); }
   /* While a panel lies over the slide there is nothing to bring close. */
   .decor-dots:has(> [data-rail] ~ div [data-overlay]) .phone-closer, .decor-dots:has(main ~ aside) .phone-closer, .decor-dots[data-keys] .phone-closer { display: none; }
 
@@ -169,6 +175,8 @@
     --words-top: calc(var(--rail) + 2px); --tour: 0px !important; /* its card is on the slide */
   }
   [data-rail] > a { height: 32px; }
+  [data-rail] > nav:has(li:nth-child(13)) { width: 34vw; }
+  [data-rail] > nav ol:has(> li:nth-child(13)) { display: flex; }
   main [data-bubble] { font-size: 16px !important; }
   /* The four things they can always ask for, in one row. */
   main [data-bubble] > [role="group"] > button { padding: 0 7px; }
