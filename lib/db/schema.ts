@@ -528,6 +528,45 @@ export const mailingList = lumen.table("mailing_list", {
   createdAt: ms("created_at").notNull(),
 });
 
+/* ---------- what was checked: see docs/design/checks.md ---------- */
+
+/**
+ * One row for each thing that was looked at again: a question, a finished slide, a course's plan, or something a student said
+ * is wrong. What was found, what became of it and what it cost, so the checks themselves can be measured and a wrong slide can
+ * be read next to its correction. lib/agents/checks-store.ts writes them.
+ */
+export const checks = lumen.table(
+  "checks",
+  {
+    id: integer("id").primaryKey().generatedByDefaultAsIdentity(),
+    createdAt: ms("created_at").notNull(),
+    kind: text("kind").$type<"question" | "slide" | "plan" | "report">().notNull(),
+    courseId: text("course_id"),
+    sessionId: text("session_id"),
+    /** The slide in the session it is about. null for a course that is still being made. */
+    nodeId: text("node_id"),
+    /** What it was about, for whoever reads this: "slide 4.a", "u1.3 The sun lifts it". */
+    about: text("about").notNull().default(""),
+    /** unchecked: the check itself didn't come through. */
+    verdict: text("verdict").$type<"holds" | "wrong" | "unchecked">().notNull(),
+    /** What is wrong, as it was given to whoever put it right. "" when it holds. */
+    found: text("found").notNull().default(""),
+    /** kept: nothing was changed. fixed: put right. redrawn: as boxes and arrows. plain: words only. left_out: taken away. noted: ours to look at. */
+    outcome: text("outcome").$type<"kept" | "fixed" | "redrawn" | "plain" | "left_out" | "noted">().notNull(),
+    /** What it was before it was changed: a slide's HTML, or a question as JSON. */
+    before: text("before"),
+    /** Only a report: what the student wrote, and what they were told. */
+    said: text("said"),
+    reply: text("reply"),
+    calls: integer("calls").notNull().default(0),
+    tokensIn: integer("tokens_in").notNull().default(0),
+    tokensOut: integer("tokens_out").notNull().default(0),
+    /** From start to end, with the corrections in it. */
+    ms: integer("ms").notNull().default(0),
+  },
+  (t) => [index("checks_session").on(t.sessionId, t.nodeId), index("checks_kind").on(t.kind, t.createdAt)],
+);
+
 /* ---------- what the servers share (lib/db/shared.ts) ---------- */
 
 /** Rate limits: when each recent try under a key was, ms. Old ones are dropped as new ones come in. */
@@ -535,6 +574,25 @@ export const limits = lumen.table("limits", {
   key: text("key").primaryKey(),
   times: bigint("times", { mode: "number" }).array().notNull(),
 });
+
+/**
+ * What was spent in one stretch of time (lib/budget.ts): a person's day, an address's hour, the whole app's day. One number a
+ * row, because a list of every call, as in `limits`, would grow long for the whole app. Rows whose `until` has passed are
+ * dropped now and then.
+ */
+export const spending = lumen.table(
+  "spending",
+  {
+    /** "person:u_x:day", "address:<hash>:hour", "app:day". An address is kept only as a keyed hash. */
+    key: text("key").notNull(),
+    /** When the stretch began, ms. */
+    starts: ms("starts").notNull(),
+    until: ms("until").notNull(),
+    /** Thousandths of a cent. */
+    amount: ms("amount").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.key, t.starts] }), index("spending_until").on(t.until)],
+);
 
 /**
  * Work that one server at a time does: making a slide again, writing a slide's lesson. Whoever holds a key renews it while

@@ -50,6 +50,20 @@
       "when": 1798183233163,
       "tag": "0006_slide_notes",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1798183265262,
+      "tag": "0007_checks",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1798183267528,
+      "tag": "0008_spending",
+      "breakpoints": true
     }
   ]
 }
