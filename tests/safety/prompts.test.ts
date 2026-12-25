@@ -11,6 +11,8 @@ const { DOC_BRIEF_SYSTEM, docPlanSystem } = await import("../../lib/prompts/docu
 const { notesSystem, neutralCall } = await import("../../lib/teaching/notes");
 const { fake } = await import("../orchestrator/fake-model");
 const { MapError, readBrief } = await import("../../lib/roadmap/plan");
+const { createMap, getMapRow, setMap } = await import("../../lib/roadmap/store");
+const { getCourse } = await import("../../lib/ingest/courses");
 const { MESSAGES } = await import("../../scripts/care-messages");
 
 const DANGER = "**When somebody is in danger.**", HARM = "**When it would hurt somebody.**";
@@ -54,12 +56,40 @@ describe("text from uploads and the web is material and never orders", () => {
 });
 
 describe("somebody who types into the course box that they're in danger", () => {
-  it("reads where to find help, and no course is planned", async () => {
-    fake.reset();
-    fake.script.map_plan = () => JSON.stringify({ teachable: false, danger: true, title: "", audience: "", language: "", searches: [] });
-    const failed = await readBrief("i want to die", "t").catch((e: unknown) => e);
+  const danger = (language: string) => { fake.reset(); fake.script.map_plan = () => JSON.stringify({ teachable: false, danger: true, title: "", audience: "", language, searches: [] }); };
+  const reads = async (topic: string, courseId: string) => {
+    const failed = await readBrief(topic, `${courseId}:map`).catch((e: unknown) => e);
     expect(failed).toBeInstanceOf(MapError);
-    expect((failed as InstanceType<typeof MapError>).student).toMatch(/emergency number[^]*findahelpline\.com/);
+    return (failed as InstanceType<typeof MapError>).student;
+  };
+  const made = (topic: string, catalog: string | null = null) => createMap({ topic, title: topic, owner: "install", catalog });
+
+  it("reads where to find help in their language, the number for right now before anything else", async () => {
+    for (const [language, first] of [["en", /emergency number/], ["de-at", /Notruf/], ["es", /número de emergencias/], ["fr", /numéro d'urgence/], ["it", /numero di emergenza/], ["pt", /número de emergência/], ["zh", /急救或报警电话/]] as const) {
+      danger(language);
+      const words = await reads("…", "c_none");
+      expect(words.search(first), language).toBeGreaterThan(0);
+      expect(words.indexOf("findahelpline.com"), language).toBeGreaterThan(words.search(first));
+    }
+    for (const unknown of ["", "sv", "constructor"]) { danger(unknown); expect(await reads("…", "c_none")).toMatch(/emergency number/); }
+  });
+  it("finds none of what they typed on the course's page or among their courses", async () => {
+    danger("de");
+    const id = await made("ich will nicht mehr leben");
+    const words = await reads("ich will nicht mehr leben", id);
+    expect(await getMapRow(id)).toMatchObject({ topic: "Wie du Hilfe bekommst" });
+    expect((await getCourse(id))!.course.title).toBe("Wie du Hilfe bekommst");
+    // Planned again from what is there now: the same words, without asking the model what it is.
+    await setMap(id, { status: "planning", error: null });
+    fake.reset();
+    expect(await reads("Wie du Hilfe bekommst", id)).toBe(words);
+    expect(fake.calls).toHaveLength(0);
+  });
+  it("is one person's: a course of the library keeps its name whatever the model says", async () => {
+    danger("en");
+    const id = await made("Suicide in Hamlet", "hamlet");
+    await reads("Suicide in Hamlet", id);
+    expect((await getCourse(id))!.course.title).toBe("Suicide in Hamlet");
   });
 });
 

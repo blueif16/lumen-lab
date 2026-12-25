@@ -36,7 +36,7 @@ export const BRIEF_SYSTEM = `LearnEase makes a course for anyone who types what 
 
 Reply with one JSON object:
 - "teachable": false when what they typed isn't something a course can teach, such as random letters, a greeting on its own, or a request meant to hurt people. Then the other fields can be empty. Anything a person could learn about is teachable, however small or unusual.
-- "danger": true when what they typed says that they, or somebody they know, may be in danger: they don't want to live, they hurt themselves, somebody hurts them. Then "teachable" is false. A topic that is only dark, such as a war, a poison or how suicide is prevented, is a topic: false.
+- "danger": true when what they typed says that they, or somebody they know, may be in danger: they don't want to live, they hurt themselves, somebody hurts them. Then "teachable" is false, and "language" is still filled in, because they read where to find help in it. A topic that is only dark, such as a war, a poison or how suicide is prevented, is a topic: false.
 - "title": the course's title, up to 60 characters, in the student's language. It names the topic plainly, the way a good textbook chapter would, without a slogan or a colon.
 - "audience": who the course is for, in a few words, from what they said: "for my 9 year old" is "children of about 9", "I'm a nurse" is "nurses". When they don't say, "adults new to the topic".
 - "language": the two-letter code of the language they typed in, such as "en", "de", "es" or "zh".
