@@ -75,7 +75,7 @@ describe("a try on a board", () => {
     const [row] = await kept();
     expect(row.step.act).toMatchObject({ options: [{ label: "(1) The ride: d = 18 km, t = 1 h 30 min" }, { label: "(2) t = 1.3 h", right: true }, { label: "(3) v = d / t = 18 / 1.3" }, { label: "(4) v ≈ 13.8 km/h" }] });
     expect(toItem(row)).toMatchObject({
-      question: "This is how Tom worked it out. Which line has the mistake? (1) The ride: d = 18 km, t = 1 h 30 min (2) t = 1.3 h (3) v = d / t = 18 / 1.3 (4) v ≈ 13.8 km/h",
+      question: "This is how Tom worked it out. Which line has the mistake?\n(1) The ride: d = 18 km, t = 1 h 30 min\n(2) t = 1.3 h\n(3) v = d / t = 18 / 1.3\n(4) v ≈ 13.8 km/h",
       picked: "(1) The ride: d = 18 km, t = 1 h 30 min", answer: "(2) t = 1.3 h",
     });
   });

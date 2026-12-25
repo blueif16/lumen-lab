@@ -65,7 +65,7 @@ function Item({ item }: { item: RecallItem }) {
   const when = whenOf(item, useIsHere());
   return (
     <li data-item={item.id} className="border-t border-navy/12 py-5">
-      <p id={question} className="text-[18px] leading-snug">{item.question}</p>
+      <p id={question} className="whitespace-pre-line text-[18px] leading-snug">{item.question}</p>
       {item.slide && <p className="mt-1 text-[15px] text-navy-soft">{WORDS.slide(item.slide.order, item.slide.title)}</p>}
       {item.picked && item.standing === "shaky" && <p className="mt-1 text-[15px] text-navy-soft">{WORDS.picked(item.picked)}</p>}
       {/* Closed at first: reading the answer now would spoil the question later. */}

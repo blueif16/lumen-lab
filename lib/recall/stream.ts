@@ -55,8 +55,8 @@ export async function bringBack(session: SessionRow, { nodeId, why, midnight }: 
 
 /* ---------- what they see of it ---------- */
 
-/** The question as it can be read alone: a working comes with its lines. */
-const readAlone = ({ say, act }: LessonStep): string => (act?.type === "choose" && isNumbered(act.options) ? [say, ...act.options.map((o) => o.label)].join(" ") : say);
+/** The question as it can be read alone: a working comes with its lines, each on its own. */
+const readAlone = ({ say, act }: LessonStep): string => (act?.type === "choose" && isNumbered(act.options) ? [say, ...act.options.map((o) => o.label)].join("\n") : say);
 
 export const toItem = (row: KnownRow): RecallItem => ({
   id: row.id, courseId: row.courseId, course: row.course, slide: row.slide, question: readAlone(row.step), answer: answerOf(row.step),
