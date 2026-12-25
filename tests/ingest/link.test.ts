@@ -42,6 +42,8 @@ const answers: Record<string, (res: ServerResponse) => void> = {
     const more = () => { while (!res.destroyed && sentMb < 500) { sentMb++; if (!res.write(mb)) return void res.once("drain", more); } };
     more();
   },
+  // Nothing in the page says what its letters are in, only the server does. "Луна" in Windows' Cyrillic.
+  "/letters": (res) => res.writeHead(200, { "content-type": "text/html; charset=windows-1251" }).end(Buffer.concat([Buffer.from("<title>"), Buffer.from([0xcb, 0xf3, 0xed, 0xe0]), Buffer.from(`</title>${PAGE.slice(PAGE.indexOf("<article"))}`.replace("<h1>Tides</h1>", ""))])),
   "/never": (res) => { res.writeHead(200, { "content-type": "text/plain" }); res.write("One moment"); },
 };
 const server = createServer((req, res) => {
@@ -64,6 +66,10 @@ describe("a link a student pastes", () => {
     expect(await open("http://public.test/page")).toMatchObject({ form: "web", doc: { title: "Tides" }, link: "http://public.test/page" });
     expect(await open(to("http://public.test/page"))).toMatchObject({ doc: { title: "Tides" } });
     expect(net.connected).toEqual(Array(3).fill("93.184.216.34"));
+  });
+
+  it("is read in the letters its server names", async () => {
+    expect((await open("http://public.test/letters")).doc.title).toBe("Луна");
   });
 
   it("never reaches a private address, by its number or behind a name", async () => {

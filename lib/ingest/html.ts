@@ -11,6 +11,7 @@ import type { Browser, Frame } from "playwright";
 import { CANVAS } from "../types";
 import { timePart } from "../timing";
 import { fetchPublic, openStage, within, type Stage } from "./browser";
+import { decodeText } from "./encoding";
 import { shimTag, type Drive, type ShimConfig } from "./shim";
 
 export type Method = "whole" | "live" | "live-full" | "snapshot";
@@ -27,14 +28,9 @@ const stage = (browser: Browser, html: string) => openStage(browser, FRAME_HEAD 
 
 /* ---------- the source text ---------- */
 
-/** Bytes to text, honouring a byte order mark or the page's own charset. */
-export function decodeHtml(data: Buffer): string {
-  if (data[0] === 0xff && data[1] === 0xfe) return new TextDecoder("utf-16le").decode(data);
-  if (data[0] === 0xfe && data[1] === 0xff) return new TextDecoder("utf-16be").decode(data);
-  const charset = /<meta[^>]+charset\s*=\s*["']?\s*([\w-]+)/i.exec(data.toString("latin1", 0, 4096))?.[1];
-  if (charset && !/^utf-?8$/i.test(charset)) try { return new TextDecoder(charset).decode(data); } catch { /* an unknown name: read it as UTF-8 */ }
-  return new TextDecoder().decode(data);
-}
+/** Bytes to text, by the encoding its server named (`said`) or the page's own. */
+export const decodeHtml = (data: Buffer, said?: string): string =>
+  decodeText(data, said ?? /<meta[^>]+charset\s*=\s*["']?\s*([\w-]+)/i.exec(data.toString("latin1", 0, 4096))?.[1]);
 
 type El = DefaultTreeAdapterTypes.Element;
 interface SourceElement {

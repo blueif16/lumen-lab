@@ -14,21 +14,6 @@ export function cleanText(text: string): string {
     .split("\n").map((l) => l.trimEnd()).join("\n").replace(/\n{3,}/g, "\n\n").trim();
 }
 
-/** Bytes to text: by their byte order mark, else UTF-8, else, when that isn't what they are, Windows' Western letters. */
-export function decodeText(data: Uint8Array): string {
-  if (data[0] === 0xff && data[1] === 0xfe) return new TextDecoder("utf-16le").decode(data);
-  if (data[0] === 0xfe && data[1] === 0xff) return new TextDecoder("utf-16be").decode(data);
-  try { return new TextDecoder("utf-8", { fatal: true }).decode(data); } catch { /* not UTF-8 */ }
-  for (const name of ["gb18030", "shift_jis", "windows-1252"]) {
-    try {
-      const text = new TextDecoder(name, { fatal: true }).decode(data);
-      // Bytes of one encoding often make letters in another, but not many of the kind people write.
-      if (name === "windows-1252" || (text.match(name === "gb18030" ? /[\u4e00-\u9fff，。]/g : /[\u3040-\u30ff]/g)?.length ?? 0) > 0.2 * text.length) return text;
-    } catch { /* the next one */ }
-  }
-  return new TextDecoder().decode(data);
-}
-
 /** Looking for the end of a mark takes the longer the longer a line is, so one of a book's length is gone through in pieces of about this size. */
 const LONG_LINE = 5_000;
 const unmarked = (s: string): string => s.split(/(\$\$?[^$\n]+\$\$?|`[^`\n]+`)/).map((part, i) => (i % 2 ? part.replace(/^`|`$/g, "") : part

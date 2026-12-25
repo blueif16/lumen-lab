@@ -3,10 +3,11 @@
 import { fetchPublic } from "./browser";
 import { readDocx } from "./docx";
 import type { ReadDocument } from "./document";
+import { decodeText } from "./encoding";
 import { decodeHtml } from "./html";
 import { readPdf } from "./pdf";
 import { BadFile } from "./pptx";
-import { decodeText, readText } from "./text";
+import { readText } from "./text";
 import { readWebPage } from "./webpage";
 import type { DocumentForm } from "../roadmap/source";
 
@@ -17,6 +18,9 @@ export interface ReadFile { doc: ReadDocument; form: DocumentForm }
 const ZIP = 0x04034b50;
 const starts = (data: Uint8Array, bytes: string, within = 1) => Buffer.from(data.buffer, data.byteOffset, Math.min(data.length, bytes.length + within)).includes(bytes, 0, "latin1");
 
+/** The letters a server says a page or a text is in: "text/html; charset=windows-1251". */
+const charsetIn = (type: string) => /charset\s*=\s*["']?\s*([\w-]+)/i.exec(type)?.[1];
+
 /** Throws BadFile: "not something to read" for a kind we can't, and the readers' own reasons. */
 export async function readMaterial(data: Uint8Array, name: string, type = ""): Promise<ReadFile> {
   if (starts(data, "%PDF-", 1024)) return { form: "pdf", doc: await readPdf(data) };
@@ -25,12 +29,12 @@ export async function readMaterial(data: Uint8Array, name: string, type = ""): P
   if (starts(data, "\xd0\xcf\x11\xe0")) throw new BadFile("an old Word file, or one with a password");
   const head = Buffer.from(data.buffer, data.byteOffset, Math.min(data.length, 4096)).toString("latin1");
   if (/html/i.test(type) || /^\s*(<\?xml[^>]*>\s*)?(<!--[\s\S]*?-->\s*)*<(!doctype html|html|head|body)\b/i.test(head.replace(/^\u00ef\u00bb\u00bf/, "")) || (/\.html?$/i.test(name) && /<\w+[^>]*>/.test(head))) {
-    return { form: "web", doc: readWebPage(decodeHtml(Buffer.from(data.buffer, data.byteOffset, data.length))) };
+    return { form: "web", doc: readWebPage(decodeHtml(Buffer.from(data.buffer, data.byteOffset, data.length), charsetIn(type))) };
   }
   // A picture, a film or a program has bytes that no text has.
   const wide = (data[0] === 0xff && data[1] === 0xfe) || (data[0] === 0xfe && data[1] === 0xff);
   if (!wide && data.subarray(0, 4096).some((b) => b === 0 || (b < 9) || (b > 13 && b < 27))) throw new BadFile("not something to read");
-  return { form: /\.(md|markdown)$/i.test(name) || /markdown/i.test(type) ? "markdown" : "text", doc: readText(decodeText(data)) };
+  return { form: /\.(md|markdown)$/i.test(name) || /markdown/i.test(type) ? "markdown" : "text", doc: readText(decodeText(data, charsetIn(type))) };
 }
 
 const lastPart = (url: URL) => { const s = url.pathname.split("/").at(-1) ?? ""; try { return decodeURIComponent(s).slice(0, 200); } catch { return s.slice(0, 200); } };
