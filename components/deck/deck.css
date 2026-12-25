@@ -116,7 +116,9 @@
   main .guide[data-under] > :has(> [data-guide]) { position: fixed; left: auto; right: 10px; top: auto; bottom: calc(var(--words-end) - 40px); transform: none !important; }
   /* As many lines as there's room for, and always as many, so that nothing jumps from step to step. pages.ts cuts a long step by it. */
   main [data-says] { min-height: 0 !important; }
-  main [data-says] .flex-1.overflow-hidden { min-height: clamp(5em, calc(100dvh - var(--words-top) - var(--words-end) - var(--row, 51px) - 83px), 14em); }
+  main [data-says] .flex-1.overflow-hidden { min-height: clamp(5em, calc(100dvh - var(--words-top) - var(--words-end) - var(--row, 51px) - var(--you, 0px) - 83px), 14em); }
+  /* Their question stands over his words, on one line as a rule. */
+  main [data-bubble]:has([data-you]) { --you: 49px; }
   /* With a box to type in under them, the words take only what they need. */
   main [data-says]:has(textarea) .flex-1.overflow-hidden { min-height: 0; }
   main [data-bubble] button { min-width: 40px; min-height: 40px; }
