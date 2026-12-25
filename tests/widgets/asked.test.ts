@@ -43,9 +43,9 @@ describe("a quiz", () => {
   });
   it("asks for one place of an order, after the things that come before it, each in full", () => {
     expect(ask(fixture("quiz-bread"), "q2.3")).toMatchObject({
-      text: "Put the steps in the order a baker does them. Mix flour, water, yeast and salt → Knead the dough → ___", right: ["Let it rise"], wrong: ["Shape the loaf", "Bake it"], why: "The yeast needs time, and a net to blow up.",
+      text: "Put the steps in the order a baker does them: Mix flour, water, yeast and salt → Knead the dough → ___", right: ["Let it rise"], wrong: ["Shape the loaf", "Bake it"], why: "The yeast needs time, and a net to blow up.",
     });
-    expect(ask(fixture("quiz-bread"), "q2.1")).toMatchObject({ text: "Put the steps in the order a baker does them. ___ → Knead the dough", right: ["Mix flour, water, yeast and salt"], wrong: ["Let it rise", "Shape the loaf", "Bake it"] });
+    expect(ask(fixture("quiz-bread"), "q2.1")).toMatchObject({ text: "Put the steps in the order a baker does them: ___ → Knead the dough", right: ["Mix flour, water, yeast and salt"], wrong: ["Let it rise", "Shape the loaf", "Bake it"] });
     expect(ask(fixture("quiz-bread"), "q2.5")).toBeNull(); // the last one follows by itself
   });
   it("shows the whole working where one line of it is wrong, numbered and in its order", () => {
@@ -59,8 +59,17 @@ describe("a quiz", () => {
   it("puts a full stop between two reasons, and no space where the language has none", () => {
     expect(ask(fixture("quiz-chinese"), "q3")!.why).toBe("红茶是全发酵的，所以汤色偏红。乌龙茶只发酵一部分，味道在绿茶和红茶之间。");
   });
+  it("puts what is asked into the question's own sentence, which is the one he shows over the answers", () => {
+    expect(ask(fixture("quiz-german"), "q3.4")!.text).toBe("Welche Größe gehört zu welcher Einheit: Bremskraft?");
+    expect(ask(fixture("quiz-chinese"), "q2.2")!.text).toBe("把泡茶的步骤排好：把水烧开 → ___");
+    const pairs = ["It beats faster.", "Wait…", "Rest"].map((left, i) => ({ left, right: `Thing ${i}` }));
+    const text = (question: string, n: number) => ask(quiz({ question, pairs, why: "It is." }), `q1.${n}`)!.text;
+    expect(text("What does it lead to?", 1)).toBe("What does it lead to: It beats faster.");
+    expect(text("Think first. Match them", 3)).toBe("Think first. Match them: Rest");
+    expect(ask(quiz({ question: "Wait and fill the gap…", text: "It is [[red]].", extra: ["blue"], why: "It is." }), "q1")!.text).toBe("Wait and fill the gap… It is ___.");
+  });
   it("asks for the one pair or gap they got wrong", () => {
-    expect(ask(fixture("quiz-trip"), "q5.1")).toMatchObject({ text: "Match each trip with its usual speed. Walking", right: ["5 km/h"], wrong: ["18 km/h", "50 km/h", "300 km/h"] });
+    expect(ask(fixture("quiz-trip"), "q5.1")).toMatchObject({ text: "Match each trip with its usual speed: Walking", right: ["5 km/h"], wrong: ["18 km/h", "50 km/h", "300 km/h"] });
     expect(ask(fixture("quiz-mountain"), "q3.1")!.text).toBe("What is the weather like on the two sides? The side facing the wind is ___ and wet, and the far side is warm and dry.");
   });
   it("reads maths as letters", () => {

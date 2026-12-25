@@ -21,12 +21,18 @@ const LABEL = 80, ASK = 320;
 const ARROW = " → ";
 const same = (a: string, b: string) => a.normalize("NFKC").toLowerCase().replace(/\s+/g, " ").trim() === b.normalize("NFKC").toLowerCase().replace(/\s+/g, " ").trim();
 const clip = (s: string, max: number) => ([...s].length > max ? `${[...s].slice(0, max - 1).join("").trimEnd()}…` : s);
+/** Chinese and Japanese have their own punctuation, with no space after it. */
+const isWide = (s: string) => /(?:[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}][^\p{L}\p{N}]*|[。！？：；][”」』）]*)$/u.test(s);
+const ENDED = /[.!?…:;。！？：；।؟][”"’'»“)」』）]*$/u;
 /** One sentence after the other, each with its full stop: "t = 1.5 h" and "30 minutes are …" would run into each other. */
-const sentences = (list: (string | null | undefined)[]) => list.filter((s): s is string => !!s).reduce((all, s) => {
-  if (!all) return s;
-  const wide = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}。！？…：；][”」』）]*$/u.test(all);
-  return `${all}${/[.!?…:;。！？：；।؟][”"’'»“)」』）]*$/u.test(all) ? "" : wide ? "。" : "."}${wide ? "" : " "}${s}`;
-}, "");
+const sentences = (list: (string | null | undefined)[]) => list.filter((s): s is string => !!s).reduce((all, s) =>
+  (all ? `${all}${ENDED.test(all) ? "" : isWide(all) ? "。" : "."}${isWide(all) ? "" : " "}${s}` : s), "");
+/** What a question is asked of, in the question's own sentence: "Match each trip with its usual speed: Walking", "Which unit goes with
+ *  which quantity: Force?". He says a question sentence by sentence, and only the last one stands over the answers (components/guide/pages.ts). */
+const asked = (question: string, of: string) => {
+  const [, words, end] = /^([\s\S]*?)([.!?…:。！？：।؟]*)$/u.exec(question.trim())!;
+  return `${words}${isWide(words) ? "：" : ": "}${of}${ENDED.test(of) ? "" : /[?？؟]/.exec(end)?.[0] ?? ""}`;
+};
 
 interface Answer { text: string; why?: string | null }
 /** `theirs`: what they answered wrongly themselves, for a question that has too few wrong answers of its own. */
@@ -83,12 +89,12 @@ function fromQuiz(q: QuizQuestion, part: number, theirs: string[]): Question | n
     // One place of it, as one pair of a match: what follows on those before it, or what the second one follows on.
     const right = q.order[part - 1], before = q.order.slice(0, Math.max(0, part - 1)).map((o) => o.text), after = q.order.slice(part);
     if (!right) return null;
-    const ask = (line: string[]) => made(`${q.question} ${line.join(ARROW)}`, { text: right.text, why: right.why ?? why }, before.length ? after : after.slice(1));
+    const ask = (line: string[]) => made(asked(q.question, line.join(ARROW)), { text: right.text, why: right.why ?? why }, before.length ? after : after.slice(1));
     return before.length ? ask([...before, HOLE]) ?? ask([before.at(-1)!, HOLE]) : after.length ? ask([HOLE, after[0].text]) : null;
   }
   if ("pairs" in q) {
     const pair = q.pairs[part - 1];
-    return pair ? made(`${q.question} ${pair.left}`, { text: pair.right, why: pair.why ?? why }, q.pairs.filter((p) => p !== pair).map((p) => ({ text: p.right, why: pair.why ?? why }))) : null;
+    return pair ? made(asked(q.question, pair.left), { text: pair.right, why: pair.why ?? why }, q.pairs.filter((p) => p !== pair).map((p) => ({ text: p.right, why: pair.why ?? why }))) : null;
   }
   if ("lines" in q) return fromLines(q);
   if ("mistakes" in q) return made(q.question, { text: q.answer[0], why }, q.mistakes.map((m) => ({ text: m.answer, why: m.why })), theirs);
@@ -102,7 +108,7 @@ function fromQuiz(q: QuizQuestion, part: number, theirs: string[]): Question | n
       if (!q.any_order) others.push({ text: word.trim() });
       return word.trim();
     });
-    return want ? made(`${q.question} ${sentence}`, { text: want, why }, [...q.extra, ...others]) : null;
+    return want ? made(sentences([q.question, sentence]), { text: want, why }, [...q.extra, ...others]) : null;
   }
   const unit = q.unit ?? "";
   const say = (v: number) => (!unit ? String(v) : /^[°%′″]($|[^\p{L}])/u.test(unit) ? `${v}${unit}` : `${v} ${unit}`);
@@ -126,7 +132,7 @@ function fromCards(title: string, data: FlashcardsData, n: number, turned: boole
   const card = sides[n - 1];
   if (!card?.front || !card.back) return null;
   // Only a word or a name: what the deck is about says what to do with it.
-  const front = isSentence(card.front) ? card.front : plainText(`${title}: ${card.front}`) ?? card.front;
+  const front = isSentence(card.front) ? card.front : plainText(asked(title, card.front)) ?? card.front;
   if (front.length > ASK) return null;
   const readable = sides.flatMap((s) => (s.front && s.back ? [{ front: s.front, back: s.back, gap: s.gap }] : []));
   // A gap is filled with a word, so other words are offered first.
@@ -145,10 +151,10 @@ function fromSteps(data: StepsData, p: number, l: number, theirs: string[]): Que
   const filled = before.line.replace(/\[\[([^|\]]+)(?:\|[^\]]*)?\]\]/g, "$1");
   const did = how === "do" || !line.do ? "" : ` (${line.do})`;
   const gaps = stepsLogic.gapsOf(line.line);
-  const asked = how === "fill" ? gaps.reduce((s, g) => s.replace(`[[${g.answer}]]`, () => HOLE), line.line) : "?";
+  const next = how === "fill" ? gaps.reduce((s, g) => s.replace(`[[${g.answer}]]`, () => HOLE), line.line) : "?";
   // The numbers of a line are often only in the problem, and the second problem leans on the first ("The same car at 30 m/s").
   // Where that is too long together it isn't asked.
-  const ask = `${sentences(p === 2 ? [data.problem, problem.problem] : [problem.problem])} ${filled}${did}${ARROW}${asked}`;
+  const ask = sentences([p === 2 ? data.problem : null, problem.problem, `${filled}${did}${ARROW}${next}`]);
   if (how !== "fill") return made(ask, { text: (how === "do" ? line.do : line.line) ?? "", why: line.why }, (line.wrong ?? []).map((w) => ({ text: w[how] ?? "", why: w.why })));
   const maths = (g: { answer: string; where: string }, text: string) => (g.where === "maths" && !text.includes("$") ? `$${text}$` : text);
   const wrong = gaps.length === 1 ? (line.wrong ?? []).flatMap((w) => (w.answer ? [{ text: maths(gaps[0], w.answer), why: w.why }] : [])) : [];
@@ -172,7 +178,7 @@ function fromTimeline(title: string, data: TimelineData, id: string): Question |
     .sort((a, b) => Math.abs(a - at) - Math.abs(b - at));
   // A date as the student read it, or a plain year. "-221" and "1835-12-07" are how the data has it.
   const when = event.when ?? (typeof event.at === "string" && /^[1-9]\d{2,3}$/.test(event.at) ? event.at : null);
-  return made(`${title}: ${[HOLE, event.name, HOLE].join(ARROW)}`, { text: between(at), why: sentences([when, event.why ?? event.clue ?? event.text]) }, wrong.map((gap) => ({ text: between(gap), why: event.clue })));
+  return made(asked(title, [HOLE, event.name, HOLE].join(ARROW)), { text: between(at), why: sentences([when, event.why ?? event.clue ?? event.text]) }, wrong.map((gap) => ({ text: between(gap), why: event.clue })));
 }
 
 /* ---------- a map of ideas ---------- */
