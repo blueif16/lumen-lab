@@ -3,10 +3,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { FrameHandle } from "../../components/frame/SlideFrame";
 import { boardNotice, forgetAway } from "../../lib/client/away";
+import { words } from "../../components/guide/words";
 import { createBoardStore } from "../../lib/client/board-store";
 import { combine, createSessionStore, exchanges, outcome, speaking } from "../../lib/client/session-store";
 import { copy } from "../../lib/copy";
-import { currentStep } from "../../lib/lesson/loop";
+import { currentStep, hasExplained } from "../../lib/lesson/loop";
 import type { AskStreamEvent, LessonStreamEvent, SessionView, TrailRequest } from "../../lib/types";
 import { askOn, branch, node, view } from "../deck/fixtures";
 import { lesson, target } from "../lesson/fixtures";
@@ -91,6 +92,20 @@ describe("a slide", () => {
     expect([state().currentId, says()]).toEqual(["n2", copy.away.lessonTold]);
     await next();
     expect([state().currentId, says()]).toEqual(["n3", copy.away.lessonAgain]);
+  });
+
+  it("loaded again: he only says that they stopped here when he has explained something", async () => {
+    const greets = () => state().loop.resumes && words.resume(hasExplained(state().loop));
+    await open();
+    stop();
+    await open();
+    expect(greets()).toBe("We haven't started yet. Shall we begin?");
+    model = "working";
+    await next();
+    expect(says()).toBe("Words of s1");
+    stop();
+    await open();
+    expect(greets()).toBe("We stopped here last time. Shall we go on?");
   });
 
   it("begins by himself once he can think again", async () => {

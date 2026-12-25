@@ -12,7 +12,7 @@ import { isGame } from "@/lib/formats";
 import { hasStarted, noteStarted, useSpeech, type Speech } from "@/lib/client/speech";
 import type { Talk } from "@/lib/client/talk";
 import { useStore, WHOLE_SLIDE, type Exchange, type News, type NewsLine, type Pager, type SessionStore } from "@/lib/client/session-store";
-import { aimOf, askedBefore, canAskAgain, currentStep, findTarget, goesBack, isAsking, isCountingDown, isLocal, isTalking, lineKey, lineNow, playClock, replyTo, slideEnd, voiceNow, standing, stepsAt, streamOf, trackOf, upcoming, type Aim, type LoopState } from "@/lib/lesson/loop";
+import { aimOf, askedBefore, canAskAgain, currentStep, findTarget, goesBack, hasExplained, isAsking, isCountingDown, isLocal, isTalking, lineKey, lineNow, playClock, replyTo, slideEnd, voiceNow, standing, stepsAt, streamOf, trackOf, upcoming, type Aim, type LoopState } from "@/lib/lesson/loop";
 import { sentenceStart, tokensOf } from "@/lib/lesson/timing";
 import { shownIn } from "@/lib/tour/steps";
 import { useTour } from "@/lib/tour/store";
@@ -130,7 +130,7 @@ export function Guide({ store, stage, node, nodes, talk, voice, speech, onPlay, 
   const info = useStore(store, (s) => s.info)!;
   const end = loop.ended && !isLooking ? endOf(info.units, nodes, loop.places) : null;
   const says = covered || isQuiet || at?.bbox ? null : end ? (end.unit === null ? copy.deck.endOfCourse : words.courseEnd.unit(end.unit, end.open.length > 0)) : step ? step.say
-    : due ? words.welcomeBack(due) : loop.resumes && !isLooking ? words.resume : null;
+    : due ? words.welcomeBack(due) : loop.resumes && !isLooking ? words.resume(hasExplained(loop)) : null;
   const from = askedBefore(loop), went = slideEnd(loop);
   const note = from ? words.fromSlide(from.order, from.title) : went && words.slideEnd(went);
   const reply = says ? replyTo(loop) : null;
@@ -235,7 +235,9 @@ export function Guide({ store, stage, node, nodes, talk, voice, speech, onPlay, 
   const card = useRef<HTMLDivElement>(null);
   const region = useRef<HTMLDivElement>(null);
   const parts = useMemo(() => (says ? sentencesOf(says) : []), [says]);
-  const pageKey = `${node.id} ${step?.id} ${says} ${width} ${height}`;
+  // On a phone he waits under the slide while they play, and also before that where a full game leaves no free place (deck.css).
+  const isUnder = isPlaying || !!place?.at.onGame;
+  const pageKey = `${node.id} ${step?.id} ${says} ${width} ${height} ${isUnder}`;
   const [paging, setPaging] = useState<{ key: string; ends: number[]; at: number } | null>(null);
   const pages = paging?.key === pageKey ? paging : { key: pageKey, ends: [] as number[], at: 0 };
   const pageFrom = pages.at ? pages.ends[pages.at - 1] : 0;
@@ -366,7 +368,7 @@ export function Guide({ store, stage, node, nodes, talk, voice, speech, onPlay, 
   const strip = near && !bar && now !== "noSlide";
 
   return (
-    <div ref={root} data-aside={track.aside || undefined} data-playing={(isPlaying && !carried) || undefined} className="guide pointer-events-none absolute inset-0 z-20">
+    <div ref={root} data-aside={track.aside || undefined} data-under={(isUnder && !carried) || undefined} className="guide pointer-events-none absolute inset-0 z-20">
       {says && !carried && <Marks key={sentence} marks={marks} stage={stage} labels={place?.about === about ? place.labels : []} others={others} fontSize={fontSize} />}
       {/* Over the slide while it's carried, so that nothing in there reacts. */}
       {carried && <div className="pointer-events-auto absolute inset-0 cursor-grabbing" />}
@@ -435,7 +437,7 @@ export function Guide({ store, stage, node, nodes, talk, voice, speech, onPlay, 
                             <button type="button" onClick={goOn} className="h-9 cursor-pointer rounded-md bg-slide px-3.5 font-semibold hover:bg-slide/70">{words.askDue}</button>
                             <button type="button" onClick={() => store.teach({ type: "skipRecall" })} className="h-9 cursor-pointer rounded-md px-3 font-medium text-ink-dim hover:bg-soft">{words.notNow}</button>
                           </div>
-                        ) : loop.resumes && !step ? <button type="button" onClick={goOn} className="h-9 cursor-pointer rounded-md bg-slide px-3.5 font-semibold hover:bg-slide/70">{words.goOn}</button>
+                        ) : loop.resumes && !step ? <button type="button" onClick={goOn} className="h-9 cursor-pointer rounded-md bg-slide px-3.5 font-semibold hover:bg-slide/70">{words.goOn(hasExplained(loop))}</button>
                         : act && !spot ? <Act act={act} nodes={nodes} picked={loop.picked} onChoose={(option) => store.teach({ type: "choose", option })} onOffer={store.pick} onOpen={open} onGo={goOn} onRetry={store.retry} onNotes={openNotes} /> : null} />
                   </div>
                   {isReply && pageTo >= parts.length && (

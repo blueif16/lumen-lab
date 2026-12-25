@@ -112,7 +112,7 @@ function follow(lesson: HTMLElement, tell: (close: boolean) => void): Follow | n
       else if (!parts.length) parts.push({ x: x / size.w, y: y / size.h, w: w / size.w, h: w / size.h });
       const back = guide.querySelector<HTMLElement>("[data-resume]");
       const body = around([{ x, y, w, h: w }, ...(back ? [{ x: x + back.offsetLeft, y: y + back.offsetTop, w: back.offsetWidth, h: back.offsetHeight }] : [])])!;
-      him = { body, tip: far(tips[0]) <= far(tips[1]) ? tips[0] : tips[1] };
+      him = guide.matches("[data-under]") ? null : { body, tip: far(tips[0]) <= far(tips[1]) ? tips[0] : tips[1] };
     }
     const part = around(parts);
     return part && { part, on: several ? null : on, him };

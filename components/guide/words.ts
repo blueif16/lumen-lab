@@ -54,8 +54,9 @@ export const words = {
   asked: { voice: "Spoken", option: "Picked", drop: "Dropped on the slide" },
   /** The question, when it was put on something and nothing was typed. */
   droppedOn: "What about this?",
-  resume: "We stopped here last time. Shall we go on?",
-  goOn: "Go on",
+  /** The course is opened again. told: he has explained something in it before. When he was away all that time, he hasn't. */
+  resume: (told: boolean) => (told ? "We stopped here last time. Shall we go on?" : "We haven't started yet. Shall we begin?"),
+  goOn: (told: boolean) => (told ? "Go on" : "Start"),
   /** They're back on another day, and questions from earlier are due. */
   welcomeBack: (n: number) => (n === 1
     ? "Welcome back. Before we go on, I'd like to ask you one question from last time, to see if it stayed."

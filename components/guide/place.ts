@@ -42,6 +42,8 @@ export interface GuidePlace {
   body: Rect;
   beside: Rect | null;
   bubble: Rect | null;
+  /** The slide is so full of a game that he or his button lies on something it's played with, wherever he stands. */
+  onGame?: boolean;
 }
 
 /** Big enough to see the face, and in step with the slide. */
@@ -280,7 +282,8 @@ export function placeGuide({ stage, move, at, to, targets, print, bubble, beside
   let spots = priced(card ? spotsOn(card, seen, size, beside, -size * TIP - 2) : last ? spotsOn(last, seen, size, beside, undefined, !!game.length)
     : marked.length ? marked.flatMap((r) => spotsOn(r, seen, size, beside)) : spotsAtRest(stage, size, beside));
   if (isWaiting && game.length && spots[0].cost >= AVOID) spots = priced(spotsAtRest(stage, size, beside, true));
-  const placed = ({ tip, side, body, beside: button }: Spot, found: Rect | null): GuidePlace => ({ tip, side, body, beside: button, bubble: found });
+  const placed = ({ tip, side, body, beside: button }: Spot, found: Rect | null): GuidePlace =>
+    ({ tip, side, body, beside: button, bubble: found, ...(free.some((g) => overlap(body, g) > 0 || (button && overlap(button, g) > 0)) && { onGame: true }) });
   if (!bubble.length) return placed(spots[0], null);
 
   const shapes = bubble.map((b, i) => ({

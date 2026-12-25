@@ -307,7 +307,20 @@ describe("where the companion goes", () => {
         expect(inside(his, stage.w, stage.h), JSON.stringify(stage)).toBe(true);
         for (const g of game) expect(hits(his, g), JSON.stringify([stage, his, g])).toBe(0);
       }
+      expect(p.onGame).toBeUndefined();
     }
+  });
+
+  it("a game so full that he'd lie on a card wherever he stands: it says so, and on a phone he waits under the slide", () => {
+    const resume = { w: 103, h: 32 }, stage = { w: 360, h: 202 };
+    // Match pairs with five on each side, as the slide tells them (game_match).
+    const cards = Array.from({ length: 10 }, (_, i) => { const x = i < 5 ? 0.044 : 0.644, y = 0.193 + (i % 5) * 0.128; return thing(i + 2, [x, y, x + 0.312, y + 0.104], "card"); });
+    const title = thing(1, [0.044, 0.056, 0.956, 0.111], "title");
+    const put = (at: FrameTarget | null, game: FrameTarget[]) =>
+      placeGuide({ stage, move: at ? "ring" : "none", at, to: null, targets: [title, ...cards], bubble: [bubble], beside: resume, game: game.map((t) => onStage(t.bbox, fitCanvas(stage))) }).onGame;
+    expect(put(title, cards)).toBe(true);
+    // Once the game is over nobody needs the cards.
+    expect(put(title, [])).toBeUndefined();
   });
 
   it("the slide larger than the screen: he and his button are in one view with what he points at, or with its start", () => {

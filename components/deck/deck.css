@@ -111,8 +111,9 @@
     max-height: calc(100dvh - var(--words-top) - var(--words-end)); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none;
     padding-bottom: 4px; font-size: 17px !important; transition: none !important;
   }
-  /* While they play a game, the slide is all cards and places, and he has nothing to say: he waits where his words would be. */
-  main .guide[data-playing] > :has(> [data-guide]) { position: fixed; left: auto; right: 10px; top: auto; bottom: calc(var(--words-end) + 8px); transform: none !important; }
+  /* While they play a game, the slide is all cards and places: he waits under it, and what he says ends above him. */
+  main .guide[data-under] { --words-end: calc(var(--foot, 60px) + var(--tour, 0px) + 54px); }
+  main .guide[data-under] > :has(> [data-guide]) { position: fixed; left: auto; right: 10px; top: auto; bottom: calc(var(--words-end) - 40px); transform: none !important; }
   /* As many lines as there's room for, and always as many, so that nothing jumps from step to step. pages.ts cuts a long step by it. */
   main [data-says] { min-height: 0 !important; }
   main [data-says] .flex-1.overflow-hidden { min-height: clamp(5em, calc(100dvh - var(--words-top) - var(--words-end) - var(--row, 51px) - 83px), 14em); }
