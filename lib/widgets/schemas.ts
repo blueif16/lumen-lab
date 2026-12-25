@@ -5,12 +5,13 @@
 import { z } from "zod";
 import { DATA_KINDS } from "./kinds";
 import { FLASHCARD_LIMITS, flashcardsDataSchema, type FlashcardsData } from "./kinds/flashcards";
+import { QUIZ_LIMITS, quizDataSchema, type QuizData } from "./kinds/quiz";
 import { makeLab3dSchema } from "./lab3d";
 
 /* ---------- limits, also in the guide ---------- */
 
 export const LIMITS = {
-  quiz: { questions: [1, 5], options: [3, 4], question: 240, option: 120, why: 240 },
+  quiz: QUIZ_LIMITS,
   flashcards: FLASHCARD_LIMITS,
   lab: { controls: 8, readouts: 6, label: 60, script: 8000, aspect: [0.5, 4] },
 } as const;
@@ -23,33 +24,6 @@ const name = z
   .regex(/^[A-Za-z_][A-Za-z0-9_]{0,23}$/, 'an id is a short name the script can use, of letters, digits and _, such as "speed"');
 const num = z.number({ error: "a number" });
 const unit = z.string().trim().max(16, "at most 16 characters").nullish().transform((u) => u || null);
-
-/* ---------- quiz ---------- */
-
-const option = z.object({
-  text: words(LIMITS.quiz.option),
-  right: z.boolean().nullish().transform((r) => r === true),
-  /** One sentence: why it's right, or where that thinking goes wrong. */
-  why: words(LIMITS.quiz.why),
-});
-const question = z
-  .object({
-    question: words(LIMITS.quiz.question),
-    options: z.array(option).min(3, "3 or 4 options").max(4, "3 or 4 options"),
-  })
-  .superRefine((q, ctx) => {
-    const right = q.options.filter((o) => o.right).length;
-    if (right !== 1) ctx.addIssue({ code: "custom", path: ["options"], message: `exactly one option has "right": true, and this question has ${right}` });
-    const seen = new Set<string>();
-    q.options.forEach((o, i) => {
-      const key = o.text.toLowerCase();
-      if (seen.has(key)) ctx.addIssue({ code: "custom", path: ["options", i, "text"], message: "two options say the same" });
-      seen.add(key);
-    });
-  });
-export const quizDataSchema = z.object({
-  questions: z.array(question).min(1, "1 to 5 questions").max(5, "1 to 5 questions"),
-});
 
 /* ---------- lab ---------- */
 
@@ -221,7 +195,7 @@ export const DATA_SCHEMAS = { quiz: quizDataSchema, flashcards: flashcardsDataSc
   steps: DATA_KINDS.steps.schema, graph: DATA_KINDS.graph.schema, timeline: DATA_KINDS.timeline.schema, concepts: DATA_KINDS.concepts.schema,
 } as const;
 
-export type QuizData = z.infer<typeof quizDataSchema>;
+export { quizDataSchema, type QuizData };
 export { flashcardsDataSchema, type FlashcardsData };
 export type LabData = z.infer<typeof labDataSchema>;
 export type LabControl = LabData["controls"][number];

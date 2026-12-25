@@ -5,6 +5,7 @@
 import type { StateValue, WidgetSpec } from "../board/types";
 import { DATA_KINDS, isDataKind, type Kind } from "./kinds";
 import { flashcards } from "./kinds/flashcards";
+import { quiz } from "./kinds/quiz";
 import type { LabData } from "./schemas";
 
 export interface WidgetOffers {
@@ -19,7 +20,7 @@ export interface WidgetOffers {
 
 /** The states quiz and flashcards keep by themselves (quiz.js, cards.js), and their own mark. */
 export const BUILT_IN = {
-  quiz: { state: ["question", "questions", "answered", "right", "done"], marks: ["done"] },
+  quiz,
   flashcards,
 } as const;
 

@@ -4,11 +4,12 @@
 
 import { DATA_KINDS_MD } from "./kinds";
 import { flashcards } from "./kinds/flashcards";
+import { quiz } from "./kinds/quiz";
 
 export const WIDGET_KIT_MD = `A widget is \`{"kind", "title", "data", "marks"}\`: the kind, a title of up to 80 characters that says what it's for, the data below, and its marks (\`[]\` for none). The page draws it, lays it out, shuffles and judges, and puts "Save to my library" and "Open alone" on it.
 
 Every widget has a state, named values that say what's happening in it now: you read them in "On the board now".
-- quiz: \`question\` (the one they're on), \`questions\`, \`answered\`, \`right\` (at the first try) and \`done\`.
+- quiz: \`question\` (the one they're on), \`questions\`, \`answered\`, \`right\` (at the first try), \`done\`, \`answer\` and \`sure\` (what they have there now), \`q1\`, \`q2\` … (how each went: "wrong, sure: …" with their first answer), \`tries\`, \`hints\`, \`sure_misses\` (sure and wrong, the ones to talk about first), \`missed\` (each one missed, and what they said) and \`outcome\`. You can set \`question\`, \`pick\` (an option or line, counted as you wrote them) and \`value\` (on a scale or number line), and call \`check\`, \`hint\`, \`show\`, \`next\`, \`again\` and \`missed\` (redo those).
 - flashcards: \`card\` (the number of the one on top) and \`side\` ("front" or "back"), \`typed\` and \`judged\` (what they wrote for it and how it fits), \`cards\`, \`known\`, \`again\` (forgotten, still to come back), \`missed\` (forgotten the first time), \`hard\`, \`see_again\` (which ones, and what they wrote instead), \`grades\` (one per card in order, every try: 1 forgot, 2 hard, 3 knew it, - not seen) and \`done\`.
 - lab: every slider and toggle by its id, a handle as \`id.x\` and \`id.y\`, a button by its id (how often it was pressed), every readout by its id, and what its script keeps with \`report\`.
 
@@ -16,16 +17,7 @@ Any widget may also have \`"marks"\`, up to 8: the moments you want to hear abou
 
 Text in a widget may use **bold** and KaTeX between dollars: \`$v = d/t$\`. In JSON a backslash is written twice: \`"$\\\\frac{1}{2}$"\`.
 
-### quiz
-1 to 5 questions, shown one at a time. Each has 3 or 4 options and exactly one has \`"right": true\`. Every option has a \`why\`: one sentence on why it's right, or where that thinking goes wrong. A wrong pick shows its why and they try again. Questions are up to 240 characters, options up to 120, whys up to 240. The page shuffles the options.
-
-\`\`\`json
-{"kind": "quiz", "title": "Why bread rises", "data": {"questions": [
-  {"question": "What makes the holes in a loaf of bread?", "options": [
-    {"text": "Gas from the yeast", "right": true, "why": "Yes. Yeast eats sugar and gives off gas, which blows up bubbles in the dough."},
-    {"text": "Air beaten in while kneading", "why": "Kneading traps a little air, but the bubbles grow because the yeast keeps adding gas."},
-    {"text": "Water turning to steam", "why": "Steam helps in the first minutes in the oven, but the holes are there before it goes in."}]}]}, "marks": []}
-\`\`\`
+${quiz.guide}
 
 ${flashcards.guide}
 
