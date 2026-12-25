@@ -15,6 +15,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import path from "node:path";
 import { checkAnswers, drawingAsked } from "../tests/stand-in/checks";
+import { sceneAsked, sceneSlide } from "../tests/stand-in/scenes";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 const FOLDERS = ["tests/widgets/fixtures", "tests/lab3d/fixtures"];
@@ -71,7 +72,7 @@ const field = (user: string, name: string) => new RegExp(`"${name}": "((?:[^"\\\
 function live(user: string) {
   const asked = field(user, "question");
   const board = /\bboard\b/i.test(`${asked} ${field(user, "wants")}`);
-  const drawing = drawingAsked(asked);
+  const drawing = sceneAsked(asked) ?? drawingAsked(asked);
   if (drawing) return { want: "stand-in", steps: [step("The stand-in is drawing this for you.", null, { act: drawing })], said: [], rest: null };
   const act = board ? { type: "board", board: "new", layout: "full", topic: asked.slice(0, 60) || "Stand-in board" } : null;
   return {
@@ -127,6 +128,7 @@ function digest(user: string) {
 
 const ANSWERS: Record<string, (user: string) => unknown> = {
   ...checkAnswers, // a slide of his own, and the checks: "draw it with a mistake" (tests/stand-in/checks.ts)
+  slide_builder: (user) => sceneSlide(user) ?? checkAnswers.slide_builder(user), // "draw the pulley" (tests/stand-in/scenes.ts)
   warmup: () => "ok", lesson, live, board: boardTurn, digest, notes,
   lesson_change: () => ({ steps: [step("The game is over. This comment is the stand-in's.")] }),
   opening: (user) => ({ steps: [step(`Before this slide, the stand-in was told that you picked "${field(user, "picked")}". The right one was "${field(user, "right")}".`, stops(user, 1)[0] ?? null)] }),

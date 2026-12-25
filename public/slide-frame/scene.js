@@ -505,6 +505,8 @@
   const page = window.parent;
   /** Can the student operate this slide? A slide of a course map is kept as a still, and then the steps are only a list. */
   let live = document.currentScript.hasAttribute("data-live");
+  /** Someone who has animations off gets the next state at once. "data-moving" is for whoever wants to judge the movement. */
+  const moving = document.currentScript.hasAttribute("data-moving") || !matchMedia("(prefers-reduced-motion: reduce)").matches;
   const scenes = [];
   const goLive = () => { live = true; for (const s of scenes) s.live(); };
   // Before the runtime's own listener, which keeps the page's messages to itself.
@@ -612,10 +614,15 @@
     }
 
     let size = { w: 0, h: 0 };
-    let drawings = [];
+    let states = [];
+    let drawings = []; // of each state, at this size, once it is needed
+    let full = null; // the state with the most in it
+    let wrongs = [];
+    let early = false; // drawn while a font was still on its way
     let at = 0; // 0: the whole drawing, before any step
     let running = 0;
 
+    const drawing = (i) => (drawings[i] ??= { ...drawState(states[i], states, size, measure, lang), state: states[i] });
     const placed = (d) => { if (!d.placed) { d.labels = placeLabels(d); d.placed = true; } return d; };
 
     /** Places from the one state run to those of the next, so a label goes with its thing. */
@@ -690,8 +697,7 @@
 
     const focusOf = (i) => (i ? list(steps[i - 1]?.on).map(String) : []);
     /** A slide that is kept as a still has no steps to go through, so it shows the state with the most in it. */
-    const fullest = () => drawings.reduce((best, d, i) => (d.parts.size > drawings[best].parts.size ? i : best), 0);
-    const still = () => { const d = placed(drawings[live ? at : fullest()]); paint(d, focusOf(at), null, d, 1); };
+    const still = () => { const d = placed(drawing(live ? at : full)); paint(d, focusOf(at), null, d, 1); };
 
     function mark() {
       items.forEach((li, i) => {
@@ -702,13 +708,13 @@
     }
 
     function go(to) {
-      if (to === at || !drawings[to]) return;
-      const [a, b, focus] = [placed(drawings[at]), placed(drawings[to]), focusOf(to)];
+      if (to === at || !states[to]) return;
+      const [a, b, focus] = [placed(drawing(at)), placed(drawing(to)), focusOf(to)];
       for (const d of [a, b]) homesOf(d);
       at = to;
       mark();
       const id = ++running;
-      const states = drawings.map((d) => d.state);
+      if (!moving) return still();
       const started = performance.now();
       const frame = () => {
         if (id !== running) return;
@@ -731,14 +737,18 @@
       running++;
       sizes.clear();
       svg.setAttribute("viewBox", `0 0 ${size.w} ${size.h}`);
-      const states = statesOf(scene);
-      // Finding places for the labels is most of the work, so a step gets it when it's shown for the first time.
-      drawings = states.map((s) => ({ ...drawState(s, states, size, measure, lang), state: s }));
-      items.forEach((li, i) => {
-        const texts = [steps[i]?.name, steps[i]?.line].map((t) => filled(t, drawings[i + 1].facts));
-        [...li.children].forEach((el, k) => { if (el.dataset.is !== texts[k]) { el.dataset.is = texts[k]; el.replaceChildren(); write(el, texts[k]); } });
-      });
+      drawings = [];
+      // All of them once, for the numbers in the steps and for what is wrong. After that a state is drawn when it's shown,
+      // because the size changes a few times while the slide's text is fitted.
+      if (full === null) {
+        states = statesOf(scene);
+        const all = states.map((_, i) => drawing(i));
+        full = all.reduce((best, d, i) => (d.parts.size > all[best].parts.size ? i : best), 0);
+        wrongs = [...new Set(all.flatMap((d) => d.wrongs))];
+        items.forEach((li, i) => [steps[i]?.name, steps[i]?.line].forEach((t, k) => write(li.children[k], filled(t, all[i + 1].facts))));
+      }
       still();
+      early = document.fonts?.status === "loading"; // asked last: a font only starts to load when something is written in it
     }
 
     const me = {
@@ -753,16 +763,18 @@
           li.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); press(); } });
         });
         mark();
-        if (drawings.length) still();
+        if (size.w) still();
       },
       point(text) {
-        const same = (s) => s.replace(/\s+/g, " ").trim();
-        const i = items.findIndex((li) => { const own = same(li.textContent); return own && (own.startsWith(same(text)) || same(text).startsWith(own.slice(0, 160))); });
+        // Without spaces: between a step's name and its line the companion's list has one, and the page doesn't.
+        const same = (s) => String(s ?? "").replace(/\s+/g, "");
+        const i = items.findIndex((li) => { const own = same(li.textContent); return own && same(text) && (own.startsWith(same(text)) || same(text).startsWith(own.slice(0, 160))); });
         if (i >= 0) go(i + 1);
       },
       lay, go,
-      redraw() { size = { w: 0, h: 0 }; lay(); },
-      problems: () => [...new Set(drawings.flatMap((d) => d.wrongs))],
+      /** The letters may be wider or narrower now than when this was drawn. */
+      fonts() { if (early) { size = { w: 0, h: 0 }; lay(); } },
+      problems: () => wrongs,
     };
     if (live) me.live();
     return me;
@@ -781,7 +793,7 @@
     const clock = setInterval(lay, 30);
     setTimeout(() => clearInterval(clock), 2500);
     new ResizeObserver(lay).observe(document.querySelector(".scene-view"));
-    document.fonts?.ready.then(() => { for (const s of scenes) s.redraw(); });
+    document.fonts?.ready.then(() => { for (const s of scenes) s.fonts(); });
     for (const m of scenes.flatMap((s) => s.problems())) tell(m);
   });
 })();
