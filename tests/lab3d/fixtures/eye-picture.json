@@ -23,7 +23,7 @@
         },
         {
           "part": "retina",
-          "ask": "Where does the picture land?"
+          "ask": "Which part senses the light?"
         },
         {
           "part": "optic_nerve",
