@@ -51,6 +51,8 @@ export async function askJson<T>(opts: { system: string; user: string; schema: z
 
 const briefSchema = z.object({
   teachable: z.boolean(),
+  /** What they typed is about somebody in danger, most likely themselves. */
+  danger: z.boolean().default(false),
   title: z.string(),
   audience: z.string(),
   language: z.string(),
@@ -60,7 +62,7 @@ const briefSchema = z.object({
 const clean = (s: string) => s.replace(/\s+/g, " ").trim();
 
 export function checkBrief(b: z.infer<typeof briefSchema>): string[] {
-  if (!b.teachable) return [];
+  if (!b.teachable || b.danger) return [];
   const out: string[] = [];
   if (!clean(b.title) || clean(b.title).length > 80) out.push("title: write a title of up to 60 characters.");
   if (!/^[a-z]{2,3}(-[a-z]+)?$/i.test(clean(b.language))) out.push("language: a two-letter code, such as \"en\".");
@@ -68,9 +70,13 @@ export function checkBrief(b: z.infer<typeof briefSchema>): string[] {
   return out;
 }
 
+// COPY: what somebody reads who typed into the box that they're in danger. No course is made of it.
+const IN_DANGER = "That sounds hard, and we're glad you wrote it down. Please talk to somebody today, such as a person you trust or a doctor. If you're in danger right now, call the emergency number where you are. On findahelpline.com you can see who listens in your country, by phone or in writing, and it's free.";
+
 /** null: what was typed isn't something a course can teach. */
 export async function readBrief(topic: string, affinityKey: string, signal?: AbortSignal): Promise<MapBrief | null> {
   const b = await askJson({ system: BRIEF_SYSTEM, user: briefUser(topic), schema: briefSchema, check: checkBrief, affinityKey, nodeKey: "brief", signal });
+  if (b.danger) throw new MapError(IN_DANGER, "somebody may be in danger");
   if (!b.teachable) return null;
   return {
     title: clean(b.title).slice(0, 80), audience: clean(b.audience).slice(0, 120) || "adults new to the topic", language: clean(b.language).toLowerCase(),
