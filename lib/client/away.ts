@@ -1,0 +1,95 @@
+// Whether he can think at all right now, for the page. Nothing asks while all is well: only after something has failed does
+// the page ask GET /api/health, once for everything that failed together, and from then on every AGAIN_MS until it works.
+// What is said about it is in copy.away. The state itself is kept by lib/service.ts on the server.
+import { copy } from "../copy";
+
+/** offline: not even our own server answers. */
+export type Away = "refused" | "limited" | "unreachable" | "offline";
+const STATES: string[] = ["refused", "limited", "unreachable"] satisfies Away[];
+
+/** An answer this young still counts: a slide's lesson and a question often fail together. */
+const FRESH_MS = 2_000;
+/** The server may ask the model first, which takes it 5 s at most (lib/fireworks.ts). */
+const LIMIT_MS = 8_000;
+const AGAIN_MS = 20_000;
+
+let away: Away | null = null;
+let askedAt = -Infinity;
+let asking: Promise<Away | null> | null = null;
+let timer: ReturnType<typeof setTimeout> | undefined;
+const listeners = new Set<(away: Away | null) => void>();
+
+/** What the last look found. null: he can think, as far as anybody knows. */
+export const awayNow = () => away;
+
+async function ask(): Promise<Away | null> {
+  let res: Response;
+  try {
+    res = await fetch("/api/health?for=page", { cache: "no-store", signal: AbortSignal.timeout(LIMIT_MS) });
+  } catch {
+    return "offline";
+  }
+  const body = (await res.json().catch(() => null)) as { services?: { model?: { state?: string } } } | null;
+  const state = body?.services?.model?.state;
+  return state && STATES.includes(state) ? (state as Away) : null;
+}
+
+/** Looks whether he can think. Never throws. */
+export function look(): Promise<Away | null> {
+  if (asking) return asking;
+  if (performance.now() - askedAt < FRESH_MS) return Promise.resolve(away);
+  return (asking = ask().then((now) => {
+    asking = null;
+    askedAt = performance.now();
+    const changed = now !== away;
+    away = now;
+    if (changed) for (const l of listeners) l(now);
+    keepLooking();
+    return now;
+  }));
+}
+
+function keepLooking() {
+  clearTimeout(timer);
+  if (!away || !listeners.size) return;
+  // Nobody is looking at a hidden page, so it asks when it's opened again.
+  timer = setTimeout(() => (typeof document !== "undefined" && document.hidden ? keepLooking() : void look()), AGAIN_MS);
+}
+const lookNow = () => { if (away && !(typeof document !== "undefined" && document.hidden)) void look(); };
+
+/** Hears of every change, and keeps looking while he is away. Returns how to stop. */
+export function onAway(listener: (away: Away | null) => void): () => void {
+  listeners.add(listener);
+  if (listeners.size === 1 && typeof window !== "undefined") {
+    window.addEventListener("online", lookNow);
+    document.addEventListener("visibilitychange", lookNow);
+  }
+  keepLooking();
+  return () => {
+    listeners.delete(listener);
+    if (listeners.size) return;
+    clearTimeout(timer);
+    if (typeof window === "undefined") return;
+    window.removeEventListener("online", lookNow);
+    document.removeEventListener("visibilitychange", lookNow);
+  };
+}
+/** For tests. */
+export function forgetAway() {
+  clearTimeout(timer);
+  away = null;
+  askedAt = -Infinity;
+  asking = null;
+}
+
+/* ---------- his words ---------- */
+
+/** In place of a slide's lesson. again: he has said it on another slide already, so this time it's short. */
+export const lessonWords = (why: Away | null, again: boolean): string =>
+  !why ? copy.away.lessonOnce : again ? copy.away.lessonAgain : why === "offline" ? copy.away.lessonOffline : copy.away.lesson;
+export const questionWords = (why: Away): string => (why === "offline" ? copy.away.questionOffline : copy.away.question);
+/** On a board, in place of the server's line. */
+export async function boardWords(otherwise: string): Promise<string> {
+  const why = await look();
+  return !why ? otherwise : why === "offline" ? copy.away.boardOffline : copy.away.board;
+}

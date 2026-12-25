@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { FrameHandle } from "../../components/frame/SlideFrame";
 import { createSessionStore, exchanges, outcome } from "../../lib/client/session-store";
 import { packTrail } from "../../lib/client/teaching";
+import { copy } from "../../lib/copy";
 import { currentStep, LATE_MS, readingMs, standing, STAYED_MS } from "../../lib/lesson/loop";
 import type {
   AskEvent, AskStreamEvent, FrameTarget, Lesson, LessonRequest, LessonStreamEvent, Prefs, SessionView, TrailRequest,
@@ -148,11 +149,12 @@ describe("asking for lessons", () => {
     expect(at()).toBe("n2");
   });
 
-  it("takes no for an answer: one request, and the slide works as if it had no steps", async () => {
+  it("takes no for an answer: he says that there is no lesson, and the next slide is one press away", async () => {
     lessonStatus = 404;
     await open();
     await wait(5000);
-    expect(stands()).toBe("noLesson");
+    expect(stands()).toBe("step");
+    expect(currentStep(store.getState().loop)?.say).toBe(copy.away.lessonOnce);
     store.teach({ type: "next" });
     expect(at()).toBe("n2");
   });

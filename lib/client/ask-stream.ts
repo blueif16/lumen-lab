@@ -1,6 +1,7 @@
 // POST an AskEvent and read the Server-Sent Events that come back on the same response.
 // EventSource can't POST, so the body is parsed here by hand.
 import type { AskEvent, AskStreamEvent, LessonRequest, LessonStreamEvent } from "../types";
+import { look } from "./away";
 
 export interface SseMessage {
   event: string;
@@ -167,21 +168,36 @@ export interface AskStreamOptions {
   silenceMs?: number;
 }
 
-/** Resolves after `done`. Anything else throws an AskError. */
+/** That something didn't work. */
+const FAILURES: ReadonlySet<AskStreamEvent["type"]> = new Set(["error", "lesson.failed", "slide.failed"]);
+
+/**
+ * Resolves after `done`. Anything else throws an AskError. A failure, and what comes after it, is handed on once it's known
+ * whether he can think at all (./away.ts), because that decides what is said about it.
+ */
 export async function streamAsk(sessionId: string, ask: AskEvent, { onEvent, ...options }: AskStreamOptions): Promise<void> {
   let accepted = false;
+  let held: Promise<void> | null = null;
   const fail = (why: string) => new AskError(accepted ? "lost" : "rejected", why);
   const onMessage = (m: SseMessage) => {
     const e = parseAskEvent(m);
     if (!e) return false;
     if (e.type === "accepted") accepted = true;
-    onEvent(e);
+    if (held || FAILURES.has(e.type)) held = (held ?? look().then(() => {})).then(() => onEvent(e));
+    else onEvent(e);
     return e.type === "done";
   };
   const { status, finished } = await postForEvents(`/api/sessions/${encodeURIComponent(sessionId)}/ask`, ask, { ...options, onMessage })
-    .catch((err: unknown) => { throw fail(err instanceof Error ? err.message : String(err)); });
+    .catch(async (err: unknown) => {
+      if (!accepted && !options.signal?.aborted) await look();
+      throw fail(err instanceof Error ? err.message : String(err));
+    });
+  await held;
   if (status === 429) throw new AskError("tooMany", "Too many questions in one minute");
-  if (status >= 400) throw new AskError("rejected", `The server answered ${status}`);
+  if (status >= 400) {
+    await look();
+    throw new AskError("rejected", `The server answered ${status}`);
+  }
   if (!finished) throw fail("The connection closed before the work was finished");
 }
 
@@ -207,14 +223,23 @@ export class LessonError extends Error {
     this.name = "LessonError";
   }
 }
+/** As with a question, a failure is told once it's known whether he can think at all. */
 export async function streamLesson(sessionId: string, request: LessonRequest, { onEvent, ...options }: Omit<AskStreamOptions, "onEvent"> & { onEvent: (e: LessonStreamEvent) => void }): Promise<void> {
+  let failure: LessonStreamEvent | null = null;
   const onMessage = (m: SseMessage) => {
     const e = parseLessonEvent(m);
     if (!e) return false;
-    onEvent(e);
+    if (e.type === "lesson.failed") failure = e;
+    else onEvent(e);
     return e.type === "lesson.ready" || e.type === "lesson.failed";
   };
-  const { status, finished } = await postForEvents(`/api/sessions/${encodeURIComponent(sessionId)}/lessons`, request, { ...options, onMessage });
+  const { status, finished } = await postForEvents(`/api/sessions/${encodeURIComponent(sessionId)}/lessons`, request, { ...options, onMessage })
+    .catch(async (err: unknown) => {
+      if (!options.signal?.aborted) await look();
+      throw err;
+    });
+  if (failure || !finished) await look();
+  if (failure) onEvent(failure);
   if (status >= 400) throw new LessonError(status < 500 && status !== 429, `The server answered ${status}`);
   if (!finished) throw new LessonError(false, "The connection closed before the lesson was finished");
 }

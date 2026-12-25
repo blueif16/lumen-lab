@@ -3,16 +3,18 @@
 // `reduce` is pure and holds all the rules. `createSessionStore` adds the network and the timers.
 import { useSyncExternalStore } from "react";
 import type {
-  Answer, AskEvent, AskStreamEvent, Format, FrameIssue, FrameReport, FrameSelection, Lesson, OfferOption, PictureRequest, Prefs, Preset, RepairRequest, SavedAsk, Selection, SessionView, Stroke, TreeNode,
+  Answer, AskEvent, AskStreamEvent, Format, FrameIssue, FrameReport, FrameSelection, Lesson, LessonStep, OfferOption, PictureRequest, Prefs, Preset, RepairRequest, SavedAsk, Selection, SessionView, Stroke, TreeNode,
 } from "../types";
 import { DEFAULT_PREFS, MAX_STROKES } from "../types";
 import { FORMAT_INFO, formatOf } from "../formats";
 import { drawingOf } from "../ink";
 import { hasWords, nearestOn, PRESET_OUTPUT, type PresetOutput } from "../interactions";
 import {
-  currentStep, initialLoop, isLeading, loop, openAside, streamOf, trackOf, type LoopAction, type LoopContext, type LoopState,
+  currentStep, initialLoop, isLeading, isLocal, localStep, loop, openAside, streamOf, trackOf, type LoopAction, type LoopContext, type LoopState,
 } from "../lesson/loop";
+import { copy } from "../copy";
 import { AskError, streamAsk } from "./ask-stream";
+import { awayNow, lessonWords, onAway, questionWords } from "./away";
 import { createTeaching, readMemory, type Memory } from "./teaching";
 import { flatten } from "./tree";
 import type { FrameHandle } from "@/components/frame/SlideFrame";
@@ -30,7 +32,8 @@ export interface AskRun {
   nodeIds: string[];
   /** The answer is steps, and they have begun to come: the companion shows it on the slide. */
   shown?: boolean;
-  error: "tooMany" | "failed" | null;
+  /** away: he couldn't think (./away.ts). It's kept, and offered again when he can. */
+  error: "tooMany" | "failed" | "away" | null;
 }
 
 /** Something finished while the student was looking at something else. */
@@ -142,6 +145,10 @@ export type Action =
   | { type: "stream"; key: string; event: AskStreamEvent }
   | { type: "askFailed"; key: string; reason: "tooMany" | "failed" }
   | { type: "askLost"; key: string }
+  /** He can't think now, and says so on the slide. ended: nothing more comes for this question. */
+  | { type: "askAway"; key: string; say: string; ended: boolean }
+  /** He can think again. */
+  | { type: "thinksAgain" }
   | { type: "checked"; nodeId: string; html: string }
   | { type: "nodeBusy"; nodeId: string; retry: boolean }
   | { type: "nodeArrived"; node: TreeNode }
@@ -225,7 +232,7 @@ function teach(s: SessionState, what: LoopAction, now: number): SessionState {
 
 /** An answer has begun with its first step. */
 function noteShown(s: SessionState): SessionState {
-  const begun = new Set(asidesOf(s).flatMap((l) => (l.steps.length ? [l.aside!.eventId] : [])));
+  const begun = new Set(asidesOf(s).flatMap((l) => (l.steps.length && !isLocal(l.id) ? [l.aside!.eventId] : [])));
   const isNew = (r: AskRun) => !r.shown && !!r.eventId && begun.has(r.eventId);
   return {
     ...s, shown: [...new Set([...s.shown, ...begun])],
@@ -243,6 +250,40 @@ function isAwaited(s: SessionState): boolean {
   const run = lastAsk(s, s.currentId);
   if (!run || !isUnfinished(run) || run.shown || run.nodeIds.length) return false;
   return !s.nodes.some((n) => n.answers.some((a) => a.eventId === run.eventId && (a.text || s.live[a.id])));
+}
+
+/** Something he says about a question on this page alone, where its answer would have been. It goes under the question's key. */
+const sayOf = (s: SessionState, run: AskRun, id: string, step: LessonStep, now: number): SessionState =>
+  teach(s, { type: "lesson", lesson: { id: `here:${id}:${run.key}`, nodeId: run.event.nodeId, aside: { eventId: run.key, after: null }, version: 1, status: "ready", steps: [step] } }, now);
+/** What he said about it here isn't needed any more. */
+function unsayOf(s: SessionState, key: string, now: number): SessionState {
+  let next = s;
+  while (asidesOf(next).some((l) => isLocal(l.id) && l.aside!.eventId === key)) next = teach(next, { type: "forget", eventId: key }, now);
+  return next;
+}
+/** The question that what he's saying now is about, when it's one that he couldn't answer. */
+function keptQuestion(s: SessionState): AskRun | undefined {
+  const step = currentStep(s.loop);
+  const stream = step && s.currentId && streamOf(s.loop, s.currentId, step.id);
+  return stream && stream.aside && isLocal(stream.id) ? s.asks.find((r) => r.key === stream.aside!.eventId) : undefined;
+}
+
+/**
+ * He can think again: the lessons are asked for once more, and the questions he couldn't answer come back. If he's still
+ * talking about one of them he asks whether they want it now; the others are told as news, with a button each.
+ */
+function thinksAgain(s: SessionState, now: number): SessionState {
+  const kept = s.asks.filter((r) => r.error === "away" && !s.news.some((n) => n.kind === "failed" && n.key === r.key && n.state !== "read"));
+  const here = keptQuestion(s);
+  let next: SessionState = { ...s, asks: s.asks.map((r) => (r.error === "away" ? { ...r, error: "failed" } : r)) };
+  next = teach(next, { type: "again" }, now);
+  if (here) {
+    const option = (label: string): OfferOption => ({ question: null, label, format: null });
+    next = sayOf(next, here, "back", localStep(`back:${here.key}`, copy.away.back, { type: "offer", options: [option(copy.away.yes), option(copy.away.no)] }), now);
+  }
+  const last = exchanges(next).at(-1)?.key;
+  const news = kept.filter((r) => r !== here).map((r): News => ({ id: `failed:${r.key}:back`, key: r.key, kind: "failed", slides: [], by: "companion", state: next.chatOpen ? "read" : "new", after: last ?? r.key }));
+  return news.length ? { ...next, news: [...next.news, ...news] } : next;
 }
 
 /** No more steps will come for this question. */
@@ -576,7 +617,8 @@ function step(s: SessionState, a: Action, now: number): SessionState {
         nodeIds: [], shown: false, error: null,
       };
       const back = toTakeBack(s, a.replaces);
-      const before = back?.eventId ? takeBack(s, back.eventId, now) : s;
+      const cleared = a.replaces ? unsayOf(s, a.replaces, now) : s;
+      const before = back?.eventId ? takeBack(cleared, back.eventId, now) : cleared;
       // A failed question makes way for its second try, unless part of it did arrive.
       const replaced = (r: AskRun) => r.key === a.replaces && (!!back || !(r.eventId && hasTrace(s, r.eventId)));
       return {
@@ -601,6 +643,14 @@ function step(s: SessionState, a: Action, now: number): SessionState {
       return patchRun(endAside(s, s.asks.find((r) => r.key === a.key), now), a.key, () => ({ phase: "failed", error: a.reason }));
     case "askLost":
       return patchRun(s, a.key, (r) => (isActive(r) ? { phase: "recovering" } : {}));
+    case "askAway": {
+      const run = s.asks.find((r) => r.key === a.key);
+      if (!run || run.error === "away") return run && a.ended ? patchRun(s, a.key, () => ({ phase: "failed" })) : s;
+      const next = patchRun(a.ended ? endAside(s, run, now) : s, a.key, () => ({ error: "away", ...(a.ended && { phase: "failed" }) }));
+      return sayOf(next, run, "away", localStep(`away:${a.key}`, a.say), now);
+    }
+    case "thinksAgain":
+      return thinksAgain(s, now);
 
     case "checked": {
       if (s.passed[a.nodeId] === a.html && !s.checking.includes(a.nodeId)) return s;
@@ -738,7 +788,9 @@ function tell(before: SessionState, after: SessionState): SessionState {
       for (const id of mine) fresh.delete(id);
       add("slides", mine);
     }
-    if (outcome(x).state === "failed" && outcome(was).state !== "failed") add("failed");
+    // When he can't think at all he says so on the slide where they asked. Elsewhere it's news, as ever.
+    const isSaid = x.run?.error === "away" && x.nodeId === after.currentId;
+    if (outcome(x).state === "failed" && outcome(was).state !== "failed" && !isSaid) add("failed");
   }
   const changed = fresh.size !== after.fresh.length || [...fresh].some((id) => !after.fresh.includes(id));
   return news.length || changed ? { ...after, fresh: [...fresh], news: [...after.news, ...news] } : after;
@@ -965,7 +1017,7 @@ export function createSessionStore(sessionId: string): SessionStore {
   const teaching = createTeaching({
     sessionId,
     get: () => ({ loop: state.loop, context: contextOf(state, Date.now()), shown: state.shown, talking: speaking(state).length > 0 }),
-    act: (what) => dispatch({ type: "teach", what }),
+    act: (what) => dispatch({ type: "teach", what: what.type === "lessonFailed" || what.type === "lessonLost" ? withWords(what) : what }),
     connect(abort, nodeId) {
       const isWaitedFor = () => nodeId === state.loop.nodeId;
       if (isWaitedFor()) freeConnection();
@@ -975,6 +1027,15 @@ export function createSessionStore(sessionId: string): SessionStore {
       return () => disconnect(stream);
     },
   });
+
+  /** He has said on a slide that he can't think, since he can't. */
+  let told = false;
+  /** A lesson that won't come. Whoever is waiting for it hears why, instead of looking at an empty bubble. */
+  const withWords = (what: Extract<LoopAction, { type: "lessonFailed" | "lessonLost" }>): LoopAction => {
+    // What came before the connection broke can still be taught.
+    if (what.type === "lessonLost" && state.loop.lessons[what.nodeId]?.steps.length) return what;
+    return { type: "lessonFailed", nodeId: what.nodeId, say: lessonWords(awayNow(), told) };
+  };
 
   async function api<T>(url: string, body?: unknown, signal?: AbortSignal): Promise<T> {
     const res = await fetch(url, body === undefined
@@ -991,6 +1052,7 @@ export function createSessionStore(sessionId: string): SessionStore {
     state = next;
     if (next.currentId && next.currentId !== before.currentId) savePosition(sessionId, next.currentId);
     for (const id of next.checking) if (!before.checking.includes(id)) watchReport(id);
+    if (awayNow() && currentStep(next.loop)?.say === lessonWords(awayNow(), false)) told = true;
     if (action.type === "checked" && before.checking.includes(action.nodeId)) reportShown(action.nodeId);
     for (const l of listeners) l();
     schedulePoll();
@@ -1026,7 +1088,7 @@ export function createSessionStore(sessionId: string): SessionStore {
       if (stopped) return;
       for (const r of state.asks) {
         if (r.phase === "recovering" && Date.now() - (lostAt.get(r.key) ?? r.at) > RECOVER_MS && !(r.eventId && hasTrace(state, r.eventId))) {
-          dispatch({ type: "askFailed", key: r.key, reason: "failed" });
+          gaveUp(r.key);
         }
       }
       schedulePoll();
@@ -1057,7 +1119,7 @@ export function createSessionStore(sessionId: string): SessionStore {
     const step = nodeId === state.currentId ? currentStep(loop) : null;
     const stream = step && streamOf(loop, nodeId, step.id);
     return {
-      ...(stream && { lesson: { lessonId: stream.id, version: stream.version, stepId: step.id } }),
+      ...(stream && !isLocal(stream.id) && { lesson: { lessonId: stream.id, version: stream.version, stepId: step.id } }),
       ...(loop.targets[nodeId] && { targets: loop.targets[nodeId].map(({ n, kind, text, bbox }) => ({ n, kind, text, bbox })) }),
     };
   }
@@ -1088,6 +1150,13 @@ export function createSessionStore(sessionId: string): SessionStore {
     if (back?.eventId) streams.find((x) => x.key === back.key)?.abort.abort();
     void send(key, event, stands, accept, before?.eventId, seen);
     return key;
+  }
+
+  /** No answer will come. ended: nor anything else. */
+  function gaveUp(key: string, ended = true) {
+    const away = awayNow();
+    if (away) dispatch({ type: "askAway", key, say: questionWords(away), ended });
+    else if (ended) dispatch({ type: "askFailed", key, reason: "failed" });
   }
 
   async function send(
@@ -1129,7 +1198,9 @@ export function createSessionStore(sessionId: string): SessionStore {
         return;
       }
       flush();
+      if ((e.type === "error" || e.type === "lesson.failed") && awayNow()) return gaveUp(key);
       dispatch({ type: "stream", key, event: e });
+      if (e.type === "slide.failed") gaveUp(key, false);
       // The server has added it to their wishes, and the page still has the old ones.
       const isNoted = (l: Lesson) => l.steps.some((x) => x.act?.type === "remember");
       if (e.type === "done" && asidesOf(state).some((l) => l.aside!.eventId === e.eventId && isNoted(l))) void sync();
@@ -1149,21 +1220,29 @@ export function createSessionStore(sessionId: string): SessionStore {
       if (kind === "lost") {
         lostAt.set(key, Date.now());
         dispatch({ type: "askLost", key });
-      } else {
-        dispatch({ type: "askFailed", key, reason: kind === "tooMany" ? "tooMany" : "failed" });
-      }
+      } else if (kind === "tooMany") dispatch({ type: "askFailed", key, reason: "tooMany" });
+      else gaveUp(key);
     });
   }
 
   function pick({ question, label, format }: OfferOption) {
     const { loop, currentId: nodeId } = state;
     if (!nodeId) return;
+    const kept = label === copy.away.yes ? keptQuestion(state) : undefined;
+    if (kept) return void askKept(kept);
     if (!question && !format) return dispatch({ type: "teach", what: { type: "next" } });
     // The question they were offered this for, and what that was about.
     const step = currentStep(loop);
     const eventId = step && streamOf(loop, nodeId, step.id)?.aside?.eventId;
     const about = eventId && (state.asks.find((r) => r.eventId === eventId)?.event ?? state.saved.find((x) => x.eventId === eventId))?.selection;
     ask({ nodeId, selection: about || WHOLE_SLIDE, preset: null, question: question || label, ...(format && { format }), source: "option" });
+  }
+  /** A question he couldn't answer, once more: only the slides that failed if the rest did come. */
+  function askKept(run: AskRun) {
+    const slides = run.phase === "failed" ? [] : state.nodes.filter((n) => run.nodeIds.includes(n.id) && n.status === "failed");
+    if (!slides.length) return ask(run.event, run.key);
+    dispatch({ type: "teach", what: { type: "forget", eventId: run.key } });
+    for (const n of slides) void retry(n.id);
   }
   function drop(selection: Selection | FrameSelection) {
     const nodeId = state.currentId;
@@ -1269,8 +1348,14 @@ export function createSessionStore(sessionId: string): SessionStore {
       stopped = false;
       teaching.start();
       void load();
+      const stopListening = onAway((away) => {
+        if (away || stopped) return;
+        told = false;
+        dispatch({ type: "thinksAgain" });
+      });
       return () => {
         stopped = true;
+        stopListening();
         teaching.stop();
         if (pollTimer) clearTimeout(pollTimer);
         pollTimer = null;

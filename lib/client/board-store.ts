@@ -10,6 +10,7 @@
 // he has finished what he was saying; several of those go as one.
 import { useSyncExternalStore } from "react";
 import { createSseParser, readAll } from "./ask-stream";
+import { boardWords } from "./away";
 import { createBoardPlayer, type BoardPlayer, type Line, type PlayerVoice } from "./board-player";
 import type {
   Board, BoardEvent, BoardLayout, BoardStreamEvent, BoardThing, BoardTurn, BoardView, JobStreamEvent, SaidLine, StreamItem, Thing,
@@ -454,6 +455,9 @@ export function createBoardStore(boardId: string, deps: BoardStoreDeps): BoardSt
     }
   }
 
+  /** Why the turn came to nothing, in his words when he can't think at all (./away.ts). */
+  const failed = (message: string) => boardWords(message).then((problem) => { if (!disposed) set({ problem }); });
+
   async function turn(input: BoardTurn["input"]) {
     const events = queue.slice(0, MAX_EVENTS);
     queue = queue.slice(MAX_EVENTS);
@@ -494,7 +498,7 @@ export function createBoardStore(boardId: string, deps: BoardStoreDeps): BoardSt
           case "item.rejected":
             return;
           case "error":
-            set({ problem: e.message });
+            void failed(e.message);
             return;
           case "done":
             if (n !== null) player.ended(n);
@@ -504,7 +508,7 @@ export function createBoardStore(boardId: string, deps: BoardStoreDeps): BoardSt
       await readAll(res.body, parser.push);
       parser.end();
     } catch (e) {
-      if (!disposed) set({ problem: e instanceof Error ? e.message : String(e) });
+      void failed(e instanceof Error ? e.message : String(e));
     } finally {
       // A connection that broke ends the turn here too. What the server finished of it comes with the board next time.
       if (n !== null) player.ended(n);
