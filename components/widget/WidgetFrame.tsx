@@ -133,6 +133,7 @@ function Frame({ spec, id, interactive, size, scale, origin, hidden, onEvent, on
   const box = useRef<HTMLDivElement>(null);
   const iframe = useRef<HTMLIFrameElement>(null);
   const said = useRef<"ready" | "failed" | null>(null);
+  const gaveUp = useRef(false);
   // A 3D lab's assets (lib/assets): fetched by the page while the frame loads, handed in once both are there.
   const deep = isDeep(spec);
   const [names] = useState<string[]>(() => (deep && Array.isArray(spec.data.assets) ? spec.data.assets.map(String) : []));
@@ -163,8 +164,11 @@ function Frame({ spec, id, interactive, size, scale, origin, hidden, onEvent, on
       onEvent(m);
       return;
     }
-    // Ready once, failed once, and nothing after failed: a widget that broke while they played with it stays broken.
-    if (said.current === "failed" || (m.type === "ready" && said.current === "ready")) return;
+    // Ready once, failed once, and nothing after failed: a widget that broke while they played with it stays broken. Only one
+    // the page gave up waiting for never said so itself: when it comes up after all, it's there.
+    const waitedFor = m.type === "ready" && gaveUp.current;
+    if (!waitedFor && (said.current === "failed" || (m.type === "ready" && said.current === "ready"))) return;
+    gaveUp.current = m.type === "failed" && m.error === TIMED_OUT;
     said.current = m.type;
     channel?.event(id, m);
     onEvent(m);

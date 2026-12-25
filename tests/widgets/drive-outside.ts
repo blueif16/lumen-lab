@@ -40,6 +40,21 @@ const browser = await chromium.launch({ args: ["--use-angle=swiftshader", "--ena
   await page.close();
 }
 
+// So late that the page had given up on it: it still comes up. The first request is the first one in view.
+{
+  const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
+  let go = () => {};
+  const held = new Promise<void>((done) => { go = done; });
+  await page.route("**/widget-frame/runtime.js*", async (route) => { await held; await route.continue(); });
+  await page.goto(`${base}/dev/widgets`, { waitUntil: "domcontentloaded" });
+  const first = page.locator("[data-fixture] [data-widget-status]").first();
+  const gaveUp = await page.waitForFunction(() => document.querySelector("[data-widget-status]")?.getAttribute("data-widget-status") === "failed", null, { timeout: 45_000 }).then(() => true, () => false);
+  go();
+  await page.waitForFunction(() => document.querySelector("[data-widget-status]")?.getAttribute("data-widget-status") === "ready", null, { timeout: 15_000 }).catch(() => {});
+  check("one that comes up after the page gave up on it is shown", gaveUp && await first.getAttribute("data-widget-status") === "ready" && await first.getByText("This one didn't work.").count() === 0, { gaveUp });
+  await page.close();
+}
+
 // A phone: the board is drawn at less than half its size.
 {
   const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
