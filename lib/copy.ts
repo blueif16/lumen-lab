@@ -624,6 +624,8 @@ export const copy = {
   answer: {
     makeSlide: "Make this a slide",
     makingSlide: "Making the slide",
+    /** On the card of an answer he gave on a board. */
+    openBoard: "Open the board",
     failed: "The answer stopped partway.",
     dismiss: "Close",
   },
@@ -721,7 +723,9 @@ export const copy = {
     no: "Not now",
     board: "I can't put anything on the board right now, because the service I think with isn't working. Everything that's here stays, and you can still use it. Ask me again in a while.",
     boardOffline: "I can't reach our server right now. Maybe your internet is gone. Everything on the board stays here, so ask me again when you're back online.",
-    /** Under the board, in place of either of those, once it works again. */
+    /** They come back to a board and it doesn't come. */
+    boardWaits: "I can't get your board right now. I'll keep trying, and it comes up here as soon as I get through.",
+    /** Under the board, in place of either of the first two, once it works again. */
     boardBack: "I can think again. If you still want what you asked for, ask me once more.",
   },
   /** The line under a question while it's being worked on. The router writes its own for typed questions. */

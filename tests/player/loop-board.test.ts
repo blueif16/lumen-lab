@@ -1,7 +1,7 @@
 // A board opened from an answer (docs/design/board.md, "Opening and closing"): the lesson waits at the sentence it was on,
 // nothing of it is said or timed while the board is open, and closing it goes back there.
 import { describe, expect, it } from "vitest";
-import { lineKey, lineNow, linesAhead, stayMs, voiceNow, type LoopAction } from "../../lib/lesson/loop";
+import { boardStep, lineKey, lineNow, linesAhead, stayMs, voiceNow, type LoopAction } from "../../lib/lesson/loop";
 import type { LessonStep } from "../../lib/types";
 import { node } from "../deck/fixtures";
 import { lesson, step, student, target } from "../lesson/fixtures";
@@ -28,7 +28,7 @@ describe("a board from an answer", () => {
   it("opens when its step is shown, and the lesson waits: nothing said, nothing timed, no voices asked for", () => {
     const me = asked(start());
     expect(me.at).toBe("n1 q1");
-    expect(me.s.board).toEqual({ boardId: "b_1", layout: "full", topic: "How much water a roof collects", nodeId: "n1", lessonId: "l-q", stepId: "q1", say: "Let's work it out on a board." });
+    expect(me.s.board).toEqual({ boardId: "b_1", layout: "full", topic: "How much water a roof collects", nodeId: "n1", lessonId: "l-q", stepId: "q1", say: "Let's work it out on a board.", again: false });
     expect(saying(me)).toBeNull();
     expect(stayMs(me.s)).toBeNull();
     expect(linesAhead(me.s, { nodes: trunk, now: 0 })).toEqual([]);
@@ -56,9 +56,21 @@ describe("a board from an answer", () => {
     expect(me.s.voiced["n1 q1 say"]).toBe("done");
   });
 
-  it("opens again when they go back to its step", () => {
+  it("opens again when they go back to its step, as one they've been on", () => {
     const me = asked(start()).do({ type: "boardClosed" }, "back");
     expect(me.at).toBe("n1 q1");
-    expect(me.s.board?.boardId).toBe("b_1");
+    expect(me.s.board).toMatchObject({ boardId: "b_1", again: true });
+  });
+
+  it("is found from its answer and opens from there, also from another slide, and the lesson stays where it was", () => {
+    const me = asked(start(), ["q0", board]).do("next", { type: "boardClosed" }, { type: "goto", nodeId: "n2", teach: false });
+    const { at } = me;
+    const found = boardStep(me.s, "n1", "q")!;
+    expect(found.id).toBe("q1");
+    expect(boardStep(me.s, "n1", "another question")).toBeNull();
+    me.do({ type: "openBoard", nodeId: "n1", stepId: found.id });
+    expect(me.s.board).toMatchObject({ boardId: "b_1", nodeId: "n1", lessonId: "l-q", again: true });
+    me.do({ type: "boardClosed" });
+    expect([me.s.board, me.at]).toEqual([null, at]);
   });
 });

@@ -38,7 +38,11 @@ export interface Home { nodeId: string; stepId: string | null }
  * A board he opened with a step's act `board` (docs/design/board.md, "Opening and closing"). While it's open the lesson
  * waits at the sentence it was on: no voice, no clock. Closing it goes back there.
  */
-export interface OpenBoard { boardId: string; layout: BoardLayout; topic: string; nodeId: string; lessonId: string; stepId: string; say: string }
+export interface OpenBoard {
+  boardId: string; layout: BoardLayout; topic: string; nodeId: string; lessonId: string; stepId: string; say: string;
+  /** They've been at this step before, so they come back to the board: it's there as they left it, and nothing is asked of him. */
+  again: boolean;
+}
 
 /**
  * Questions that come back (lib/recall). asking: the server is looking whether there are any. `holds`: the lesson waits for
@@ -212,6 +216,8 @@ export type LoopAction =
   /* boards: a step with the act "board" opens one when it's shown */
   /** The board goes back to the slide: his `return`, or the button. The lesson goes on where it stopped. */
   | { type: "boardClosed" }
+  /** They open the board of an earlier answer again, from its card. The lesson waits meanwhile, as under any board. */
+  | { type: "openBoard"; nodeId: string; stepId: string }
   /* questions that come back */
   /** The page is open, so it's the moment to see whether any are due. Until that's known, nothing new begins. */
   | { type: "look" }
@@ -953,6 +959,12 @@ function emit(s: LoopState, all: TrailEvent[], at: LessonPlace | null): LoopStat
   return events.length || place ? { ...s, outbox: [...s.outbox, { events, place }] } : s;
 }
 
+const boardOf = ({ id: lessonId, nodeId }: Lesson, { id: stepId, act, say }: LessonStep, again: boolean): OpenBoard | null =>
+  (act?.type === "board" ? { boardId: act.boardId, layout: act.layout, topic: act.topic, nodeId, lessonId, stepId, say, again } : null);
+/** The step of the answer to this question that opened a board, if one did. */
+export const boardStep = (s: LoopState, nodeId: string, eventId: string): LessonStep | null =>
+  s.asides[nodeId]?.find((l) => l.aside?.eventId === eventId)?.steps.findLast((x) => x.act?.type === "board") ?? null;
+
 function show(s: LoopState, step: LessonStep, by: Extract<TrailEvent, { type: "step" }>["by"], c: LoopContext): LoopState {
   const nodeId = s.nodeId!;
   const stream = streamOf(s, nodeId, step.id)!;
@@ -975,9 +987,7 @@ function show(s: LoopState, step: LessonStep, by: Extract<TrailEvent, { type: "s
     // He says it from the beginning, unless they come back to where he was cut off.
     voiced: by === "resume" ? s.voiced : unsaid(s.voiced, nodeId, step.id),
     // The step that opens a board opens it as it's shown, also when they come back to it.
-    board: step.act?.type === "board"
-      ? { boardId: step.act.boardId, layout: step.act.layout, topic: step.act.topic, nodeId, lessonId, stepId: step.id, say: step.say }
-      : s.board,
+    board: boardOf(stream, step, been.includes(step.id)) ?? s.board,
   };
   const target = aimOf(step, s.targets[nodeId], s.told[nodeId]).at?.bbox ?? null;
   return unspare(emit(next, [{ type: "step", nodeId, lessonId, stepId: step.id, at: c.now, by, target }], place), nodeId);
@@ -1343,6 +1353,10 @@ function act(s: LoopState, a: LoopAction, c: LoopContext): LoopState {
       return s.voiced[a.key] === a.word ? s : { ...s, voiced: { ...s.voiced, [a.key]: a.word } };
     case "boardClosed":
       return closeBoard(s, c);
+    case "openBoard": {
+      const stream = streamOf(s, a.nodeId, a.stepId), step = stream?.steps.find((x) => x.id === a.stepId);
+      return { ...s, board: (stream && step && boardOf(stream, step, true)) ?? s.board };
+    }
 
     case "look":
       return s.teaching && s.nodeId && !currentStep(s) && !s.recall ? { ...s, recall: { phase: "asking", why: "back", holds: s.resumes } } : s;
