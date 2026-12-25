@@ -1,0 +1,57 @@
+{
+  "kind": "quiz",
+  "title": "Baking a loaf of bread",
+  "data": {
+    "questions": [
+      {
+        "question": "What makes the holes in a loaf of bread?",
+        "hint": "Think of what happens while the dough stands in a warm place and nobody touches it.",
+        "options": [
+          { "text": "Gas from the yeast", "right": true, "why": "Yes. Yeast eats sugar and gives off gas, which blows up bubbles in the dough." },
+          { "text": "Air beaten in while kneading", "why": "Kneading traps a little air, but the bubbles grow because the yeast keeps adding gas." },
+          { "text": "Water turning to steam", "why": "Steam helps in the first minutes in the oven, but the holes are there before it goes in." },
+          { "text": "Salt dissolving in the dough", "why": "Salt gives taste and slows the yeast down. It makes no gas." }
+        ]
+      },
+      {
+        "question": "Put the steps in the order a baker does them.",
+        "order": [
+          { "text": "Mix flour, water, yeast and salt", "why": "Until they are together, nothing else can start." },
+          { "text": "Knead the dough", "why": "Kneading needs a dough, and it builds the net that will hold the gas." },
+          { "text": "Let it rise", "why": "The yeast needs time, and a net to blow up." },
+          { "text": "Shape the loaf", "why": "Shaping comes after the long rise, because it presses some of the gas out again." },
+          { "text": "Bake it", "why": "The heat kills the yeast, so everything it has to do comes before." }
+        ],
+        "why": "Each step needs the one before it: the net has to be there before the gas, and the gas before the heat sets it."
+      },
+      {
+        "question": "How warm is the middle of a loaf when it's done?",
+        "scale": [20, 250],
+        "unit": "°C",
+        "answer": 95,
+        "within": 8,
+        "low": "At that point the starch is still raw, and the middle would be sticky.",
+        "high": "The oven is that hot, but the middle is wet, and wet dough can't get hotter than boiling water.",
+        "why": "The middle stays just under 100 °C because it is still full of water. Only the dry crust gets hotter."
+      },
+      {
+        "question": "Which of these make dough rise faster?",
+        "options": [
+          { "text": "A warmer kitchen", "right": true, "why": "Yeast works faster in the warm, up to about 35 °C." },
+          { "text": "More yeast", "right": true, "why": "More yeast makes more gas in the same time." },
+          { "text": "More salt", "why": "Salt takes water away from the yeast, so more of it slows the rise down." },
+          { "text": "Dough straight from the fridge", "why": "In the cold the yeast nearly stops. Bakers use that to let dough rise overnight." }
+        ]
+      },
+      {
+        "question": "Fill in what happens in the oven.",
+        "text": "In the first minutes the gas [[expands]], so the loaf grows. At about 60 °C the yeast [[dies]], and at the surface the crust turns [[brown]].",
+        "extra": [
+          { "text": "freezes", "why": "Nothing in an oven gets colder." },
+          { "text": "shrinks", "why": "Warm gas takes up more room, and the loaf grows with it." }
+        ],
+        "why": "The loaf gets its last push from gas that is already there. After that the heat fixes its shape."
+      }
+    ]
+  }
+}

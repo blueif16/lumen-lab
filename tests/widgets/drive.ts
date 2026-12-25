@@ -127,17 +127,20 @@ async function main() {
   await page.locator('[data-fixture="lab-projectile"]').screenshot({ path: `${shots}/lab-projectile.png` });
   check("a press in a widget tells the page (touch)", /touch/.test((await saidOf(page, "lab-projectile")) ?? ""));
 
-  // The quiz: a wrong pick shows why and allows another try, the right one fills a square.
+  // The quiz: a wrong answer says why and allows another try, the right one offers the next question.
   const quiz = await frameOf(page, "quiz");
-  const options = quiz.locator(".options.on .option");
+  const options = quiz.locator(".options .pick");
   const texts = await options.allTextContents();
   const wrongAt = texts.findIndex((t) => !/steeply/.test(t));
+  const task = await quiz.locator(".floor .lines > .note").textContent();
   await options.nth(wrongAt).click();
-  const why = await quiz.locator(".why.on").textContent();
-  check("a wrong pick is marked and says why", (await options.nth(wrongAt).getAttribute("class"))!.includes("missed") && !!why, why ?? "");
+  await quiz.getByRole("button", { name: "Check, I'm sure" }).click();
+  const why = await quiz.locator(".floor .lines > .note").textContent();
+  check("a wrong answer is marked and says why", (await options.nth(wrongAt).getAttribute("class"))!.includes("missed") && !!why && why !== task, why ?? "");
   await page.locator('[data-fixture="quiz"]').screenshot({ path: `${shots}/quiz-wrong.png` });
   await options.nth(texts.findIndex((t) => /steeply/.test(t))).click();
-  check("the right pick fills a square and offers Next", (await quiz.locator(".square.done").count()) === 1 && (await quiz.locator(".next.on").count()) === 1);
+  await quiz.getByRole("button", { name: "Check", exact: true }).click();
+  check("the right answer offers the next question", await quiz.getByRole("button", { name: "Next question" }).isVisible());
   await page.locator('[data-fixture="quiz"]').screenshot({ path: `${shots}/quiz-right.png` });
 
   // The cards: turn over, knew it, again.

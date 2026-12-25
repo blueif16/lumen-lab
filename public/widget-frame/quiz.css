@@ -1,44 +1,242 @@
-/* The widget kind "quiz": its layout. What it shares with the others is in house.css. */
+/* The widget kind "quiz": its layout. What it shares with the others is in house.css.
+   Above, the question and what they answer with; below, the floor the ways on stand on, where it says what to do and why.
+   Everything is in em of `main`, whose size quiz.js sets (fit): --k makes the type a little bigger where there is room. */
 
-/* The questions take what they need of the box and no more, and the footer comes right after them. The type is fitted so all
-   of it shows (runtime.js, fitType); in a box too small even for the smallest type, the questions scroll and Next stays. */
-main.quiz { display: grid; grid-template-rows: minmax(0, auto) auto; gap: 0.75rem; align-content: start; height: 100%; max-width: 48rem; margin: 0 auto; }
-.quiz > .body { display: grid; gap: 0.75rem; align-content: start; min-height: 0; overflow-y: auto; margin: -4px; padding: 4px; } /* room for the focus ring */
-.question { font-family: var(--font-heading); font-size: 1.12rem; font-weight: 600; line-height: 1.32; text-wrap: pretty; }
-/* Side by side when the box is wide enough, so a wide, low box holds them. */
-.options { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: 0.42rem; }
-.option {
-  display: flex;
-  gap: 0.62rem;
-  align-items: center;
-  padding: 0.55rem 0.8rem;
-  border: 1.5px solid var(--border);
-  border-radius: calc(var(--radius) * 0.6);
-  background: var(--surface);
-  text-align: left;
-  cursor: pointer;
-  transition: border-color 0.15s, background 0.15s, opacity 0.2s;
+main.quiz { display: grid; grid-template-rows: minmax(0, 1fr) auto; height: 100%; min-height: 0; padding: 0; font-size: calc(1rem * var(--k, 1)); }
+.quiz [hidden] { display: none !important; }
+.quiz .page { width: 100%; max-width: 54em; margin: 0 auto; }
+.top { min-height: 0; overflow: hidden auto; padding: 1.05em 1.25em 0.9em; }
+.top > .page { display: grid; grid-template-rows: auto auto minmax(0, 1fr); min-height: 100%; }
+.quiz .far { margin-bottom: 0.85em; }
+.quiz .far > i { width: 1.6em; height: 0.3em; }
+.question { max-width: 44em; font-size: 1.28em; font-weight: 600; line-height: 1.28; letter-spacing: -0.005em; text-wrap: pretty; }
+.zone { display: grid; align-content: safe center; min-height: 0; padding-top: 1em; }
+.zone.fill { align-content: stretch; }
+
+/* ---------- the floor ---------- */
+
+.floor { display: block; min-height: 0; padding: 0.8em 1.25em 1em; background: var(--floor, var(--answer-soft)); transition: background 0.2s; }
+.floor[data-tone="idle"] { --floor: #e9f0f8; }
+.floor[data-tone="miss"] { --floor: var(--miss-soft); }
+.floor[data-tone="good"] { --floor: var(--good-soft); }
+.floor[data-tone="nearly"] { --floor: var(--you-soft); }
+.lines { display: grid; align-items: end; margin-bottom: 0.7em; }
+.lines > *, .spare > * { grid-area: 1 / 1; }
+.spare { display: grid; visibility: hidden; }
+.note { max-width: 62em; line-height: 1.42; text-wrap: pretty; }
+.floor[data-tone="idle"] .note { color: var(--muted); }
+.ways { display: flex; align-items: center; justify-content: space-between; gap: 0.6em; }
+.ways > div { display: flex; gap: 0.5em; }
+.quiz .btn { min-height: 2.55em; padding: 0.3em 1em; border-radius: 0.6em; white-space: nowrap; }
+.quiz .btn.quiet { min-height: 2.55em; padding: 0.3em 0.8em; border-color: transparent; background: none; }
+.ways > .aside { margin-left: -0.8em; } /* their words line up with the lines above */
+.quiz .btn.quiet:hover { border-color: var(--ink); }
+.quiz .btn.quiet[aria-disabled="true"] { border-color: transparent; background: none; opacity: 0.55; }
+/* Both ways to check weigh the same, so neither is the one to press by habit. */
+.quiz .btn.calm { background: var(--surface); }
+.quiz .btn.calm[aria-disabled="true"] { background: var(--surface); }
+
+/* ---------- what can be taken hold of or picked: white, with a dark edge, standing a little off the ground ---------- */
+
+.pick, .deck .card, .pairs .card, .tile, .row { font: inherit; color: inherit; text-align: left; }
+.pick, .deck .card, .pairs .card, .tile {
+  border: var(--edge); border-radius: 0.6em; background: var(--surface); box-shadow: 0 0.17em 0 var(--ink);
+  transition: background 0.15s, border-color 0.15s, box-shadow var(--quick) var(--ease), translate var(--quick) var(--ease), opacity 0.2s;
 }
-.option[aria-disabled="true"] { cursor: default; }
-.option[aria-disabled="false"]:hover { border-color: var(--primary-line); }
-.option .mark {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 1.25rem;
-  height: 1.25rem;
-  border: 1.5px solid var(--border);
-  border-radius: 50%;
-  font-size: 0.78rem;
-  font-weight: 700;
-  line-height: 1;
-}
-.option.got { border-color: var(--primary-line); background: var(--primary-soft); }
-.option.got .mark { border-color: var(--primary); background: var(--primary); color: var(--on-primary); }
-.option.got .mark::after { content: "✓"; }
-.option.missed { border-color: var(--miss); }
-.option.missed .mark { border-color: var(--miss); background: var(--miss); color: #fff; }
-.option.missed .mark::after { content: "✕"; }
-.option.closed { opacity: 0.5; }
-.why { padding: 0.1rem 0 0.1rem 0.75rem; border-left: 3px solid var(--miss); font-size: 0.95rem; text-wrap: pretty; }
-.why.good { border-color: var(--primary); }
+:is(.pick, .deck .card, .pairs .card, .tile):hover { translate: 0 -1px; box-shadow: 0 0.23em 0 var(--ink); }
+/* Theirs is yellow, right is green, and a try that didn't work coral, on every kind of card. */
+:is(.pick.on, .card.held, .pairs .card.plugged, .tile.in) { background: var(--you-soft); }
+:is(.pick.got, .card.got, .tile.got, .deck .card.ok) { background: var(--good-soft); }
+:is(.pick.missed, .card.missed, .pairs .card.missed) { background: var(--miss-soft); }
+/* Settled: it lies flat, and nothing answers the mouse any more. */
+:is(.pick.got, .pick.missed, .pick.aside, .pick.out, .card.got, .tile.got):is(*, :hover) { translate: none; box-shadow: none; }
+:is(.pick.aside, .pick.out, .tile.aside):is(*, :hover) { border-color: var(--border); background: none; box-shadow: none; color: var(--muted); }
+
+/* ---------- pick one, pick all that fit ---------- */
+
+/* Two in a row, or three when there are three or six short ones; long ones and narrow boxes get a row each. */
+.picks { --least: 11em; --across: 2; display: grid; grid-template-columns: repeat(auto-fit, minmax(max(min(100%, var(--least)), calc(100% / var(--across) - 0.7em)), 1fr)); grid-auto-rows: 1fr; gap: 0.75em 0.7em; }
+.picks:is(.n3, .n6) { --across: 3; }
+.picks.long { --least: 19em; --across: 2; }
+.picks.long.n3 { --across: 1; }
+.pick { display: flex; align-items: center; gap: 0.7em; min-height: clamp(2.9em, 11.5vh, 4.4em); padding: 0.5em 0.9em 0.5em 0.8em; line-height: 1.32; cursor: pointer; }
+.pick .words { min-width: 0; text-wrap: pretty; }
+.box { position: relative; flex: none; width: 1.25em; height: 1.25em; border: 2px solid var(--ink); border-radius: 50%; background: var(--surface); transition: background 0.15s; }
+.many .box { border-radius: 0.3em; }
+.pick.on .box { background: var(--you); }
+.picks:not(.many) .pick.on .box::after { content: ""; position: absolute; inset: 0.23em; border-radius: 50%; background: var(--ink); }
+.pick.got .box { background: var(--good); }
+.pick.missed .box { background: var(--miss); }
+.pick:is(.aside, .out) .box { border-color: var(--border); }
+.pick.out .words { text-decoration: line-through; text-decoration-color: var(--muted); }
+.pick.out { cursor: default; }
+/* A tick or a cross, drawn: the same two everywhere. */
+.many .pick.on .box::after, .pick.got .box::after, .sign::after { content: ""; position: absolute; left: 50%; top: 44%; width: 0.28em; height: 0.56em; border: solid var(--ink); border-width: 0 0.15em 0.15em 0; transform: translate(-50%, -50%) rotate(42deg); }
+.pick.missed .box::before, .pick.missed .box::after, .seen.missed .sign::before, .seen.missed .sign::after { content: ""; position: absolute; left: 50%; top: 50%; width: 0.66em; height: 0.15em; border: 0; background: var(--ink); transform: translate(-50%, -50%) rotate(45deg); }
+.pick.missed .box::after, .seen.missed .sign::after { transform: translate(-50%, -50%) rotate(-45deg); }
+
+/* ---------- put in order ---------- */
+
+.deck { position: relative; display: grid; gap: 0.5em; width: min(100%, 36em); margin: 0 auto; padding: 0; list-style: none; }
+.deck .card { display: flex; align-items: center; gap: 0.75em; min-height: clamp(2.4em, 8vh, 3.2em); padding: 0.32em 0.8em; line-height: 1.3; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
+.nth { flex: none; width: 1.1em; color: var(--muted); font-weight: 600; font-variant-numeric: tabular-nums; text-align: center; }
+.deck .words { flex: 1; min-width: 0; }
+.grip { flex: none; width: 0.62em; height: 1em; background: radial-gradient(circle, var(--ink) 0.09em, transparent 0.11em) 0 0 / 0.31em 0.333em; opacity: 0.45; }
+.deck .card.dragged { z-index: 2; cursor: grabbing; box-shadow: 0 0.17em 0 var(--ink), 0 1em 1.2em -0.5em rgb(29 35 80 / 0.35); transition: background 0.15s; }
+.deck .card.got { cursor: default; }
+.deck .card.got .grip { visibility: hidden; }
+.deck .card.got .nth { color: var(--ink); }
+
+/* ---------- match pairs ---------- */
+
+.pairs { position: relative; display: grid; grid-template-columns: 1fr clamp(3em, 16%, 9em) 1fr; grid-auto-rows: 1fr; gap: 0.6em 0; }
+.pairs .card { position: relative; z-index: 1; display: flex; align-items: center; min-height: clamp(2.5em, 10vh, 3.8em); padding: 0.4em 1.1em; line-height: 1.3; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
+.pairs .card.left { grid-column: 1; }
+.pairs .card.right { grid-column: 3; }
+.pairs .words { min-width: 0; }
+.plug { position: absolute; top: 50%; width: 0.8em; height: 0.8em; border: 2px solid var(--ink); border-radius: 50%; background: var(--surface); translate: 0 -50%; transition: background 0.15s; }
+.left .plug { right: calc(-0.4em - 1px); }
+.right .plug { left: calc(-0.4em - 1px); }
+:is(.card.held, .plugged) .plug { background: var(--you); }
+.card.got .plug { background: var(--good); }
+.card.missed .plug { background: var(--miss); }
+.pairs .card.got { cursor: default; }
+.cables { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.cables path { fill: none; stroke-linecap: round; }
+.cables .under { stroke: var(--ink); stroke-width: 0.46em; }
+.cables .line { stroke: var(--you); stroke-width: 0.24em; transition: stroke 0.2s; }
+.cables .line.got { stroke: var(--good); }
+.cables .line.missed { stroke: var(--miss); }
+.cables .loose { stroke: var(--ink); stroke-width: 0.24em; }
+
+/* ---------- type a short answer ---------- */
+
+.typing { width: min(100%, 30em); margin: 0 auto; }
+.typed { display: block; width: 100%; padding: 0.4em 0.65em; border: var(--edge); border-radius: 0.45em; background: var(--surface); color: var(--ink); font: 500 1.45em/1.3 var(--font-body); caret-color: var(--ink); outline: none; }
+.typed::placeholder { color: var(--muted); opacity: 0.6; font-weight: 400; }
+.typed:focus-visible { outline: 0.14em solid var(--you); outline-offset: 0.08em; }
+.typed:not(:placeholder-shown) { background: var(--you-soft); }
+.typed.missed { background: var(--miss-soft); }
+.typed.nearly { background: var(--you-soft); }
+.typed.got { background: var(--good-soft); }
+.tried { display: flex; flex-wrap: wrap; gap: 0.2em 1em; min-height: 1.5em; margin-top: 0.5em; color: var(--muted); }
+.tried s { text-decoration-color: var(--miss); text-decoration-thickness: 0.12em; }
+
+/* ---------- a number on a scale, a place on a number line ---------- */
+
+.ruler { position: relative; height: 8.4em; margin: 0 1.2em; cursor: pointer; touch-action: none; user-select: none; -webkit-user-select: none; }
+.ruler::before { content: ""; position: absolute; inset: 0 -1.2em; } /* a little further than its ends, to take hold of */
+.base { position: absolute; left: 0; right: 0; top: 4em; height: 0.24em; border-radius: 1em; background: var(--ink); }
+.ticks > i { position: absolute; top: 4.24em; width: 2px; margin-left: -1px; background: var(--ink); }
+.ticks > .small { height: 0.4em; opacity: 0.35; }
+.ticks > .big { height: 0.75em; }
+.ticks span { position: absolute; top: 0.85em; left: 0; translate: -50% 0; color: var(--muted); font-style: normal; font-size: 0.92em; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ticks .hid { visibility: hidden; }
+.tag { position: absolute; top: 0; height: 4em; width: 0; padding: 0; border: 0; background: none; cursor: grab; outline: none; transition: top var(--travel) var(--ease); }
+.moving .tag { cursor: grabbing; }
+.tag::after { content: ""; position: absolute; left: -0.12em; top: 2.3em; width: 0.24em; height: 1.85em; border-radius: 1em; background: var(--ink); }
+.says { position: absolute; left: 0; top: 0; min-width: 2.6em; padding: 0.3em 0.65em; border: var(--edge); border-radius: 0.5em; background: var(--you); box-shadow: 0 0.17em 0 var(--ink); font-size: 1.15em; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1.25; text-align: center; white-space: nowrap; translate: var(--shift) 0; transition: background 0.15s; }
+.tag:focus-visible .says { outline: 2px solid var(--primary-line); outline-offset: 0.2em; }
+.tag.away { top: -0.35em; }
+.tag.away .says { background: var(--surface); border-style: dashed; box-shadow: none; }
+.tag.away::after { opacity: 0.25; }
+.tag.missed .says { background: var(--miss); }
+.out { position: absolute; top: 3.1em; height: 2em; background: repeating-linear-gradient(135deg, rgb(29 35 80 / 0.13) 0 2px, transparent 2px 0.5em); transition: width var(--travel) var(--ease); }
+.out:nth-child(1) { left: 0; }
+.out:nth-child(2) { right: 0; }
+.band { position: absolute; top: 3.3em; height: 1.65em; min-width: 0.24em; border-radius: 0.3em; background: var(--good); opacity: 0; }
+.real { position: absolute; top: 3.1em; width: 0; height: 3.4em; opacity: 0; }
+.real::before { content: ""; position: absolute; left: -0.12em; top: 0; width: 0.24em; height: 100%; border-radius: 1em; background: var(--good-ink); }
+.real b { position: absolute; top: 3.3em; left: 0; padding: 0.15em 0.6em; border-radius: 0.4em; background: var(--good-ink); color: #fff; font-weight: 600; white-space: nowrap; translate: var(--shift) 0; }
+.solved { cursor: default; }
+.solved .band { opacity: 0.75; }
+.solved .real { opacity: 1; transition: opacity 0.3s 0.2s; }
+.solved .tag { cursor: default; }
+.solved .tag.away { display: none; }
+
+/* ---------- fill the gaps ---------- */
+
+.filling { display: grid; gap: clamp(1.1em, 5vh, 2.4em); }
+.sentence { max-width: 38em; margin: 0 auto; font-size: 1.18em; line-height: 2.2; text-wrap: pretty; }
+.sentence .katex { font-size: 1.15em; }
+.gap { display: inline-grid; align-items: center; min-width: 3em; margin: 0 0.18em; border: 2px dashed color-mix(in srgb, var(--ink) 45%, transparent); border-radius: 0.5em; background: rgb(29 35 80 / 0.045); font: 400 1rem/1.42 var(--font-body); font-size: inherit; line-height: 1.3; vertical-align: baseline; transition: border-color 0.15s, background 0.15s; }
+.katex .gap { font-size: 0.86em; }
+.gap > * { grid-area: 1 / 1; }
+.gap.open { border-color: var(--ink); cursor: pointer; }
+.gap.over { border-color: var(--ink); background: var(--you-soft); }
+.gap.missed { border-color: var(--miss-ink); background: var(--miss-soft); }
+.gap.full { border-color: transparent; background: none; }
+.bank { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.6em; min-height: 2.6em; }
+.bank .nest { font-size: 1.05em; }
+.nest { display: grid; border-radius: 0.5em; background: rgb(29 35 80 / 0.06); }
+.nest > * { grid-area: 1 / 1; }
+.tile { padding: 0.24em 0.75em; border-radius: 0.5em; font: inherit; line-height: 1.3; text-align: center; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; white-space: nowrap; }
+.tile.ghost { visibility: hidden; box-shadow: none; }
+.gap .tile { margin: -2px; }
+.tile.held { position: relative; z-index: 3; cursor: grabbing; transition: none; }
+.tile.got, .tile.aside { cursor: default; }
+
+/* ---------- point at the place in a drawing ---------- */
+
+.stage { container-type: size; display: grid; place-items: center; min-height: 12em; }
+.paper { position: relative; width: min(100cqw, calc(100cqh * var(--ratio))); aspect-ratio: var(--ratio); border-radius: 0.6em; background: var(--surface); box-shadow: 0 0 0 1.5px var(--border); cursor: crosshair; touch-action: none; user-select: none; -webkit-user-select: none; }
+.paper svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: hidden; border-radius: inherit; }
+.paper svg > * { vector-effect: non-scaling-stroke; stroke-linejoin: round; stroke-linecap: round; }
+.solid { fill: var(--answer-soft); stroke: var(--answer-ink); stroke-width: 0.12em; }
+.stroke { fill: none; stroke: var(--answer-ink); stroke-width: 0.17em; }
+.head { fill: var(--answer-ink); }
+.name { position: absolute; width: max-content; max-width: 11em; translate: -50% -50%; font-size: 0.92em; line-height: 1.2; text-align: center; pointer-events: none; text-shadow: 0 0 0.2em #fff, 0 0 0.2em #fff, 0 0 0.3em #fff; }
+.name.above { translate: -50% -130%; }
+.name.above.left { translate: -100% -130%; }
+.name.beside { translate: 0.5em -50%; }
+.cables.above { z-index: 2; }
+.name.goal { max-width: 16em; text-wrap: balance; padding: 0.1em 0.5em; border-radius: 0.4em; background: var(--good-ink); color: #fff; font-weight: 600; text-shadow: none; translate: -50% 0.35em; }
+.goal { fill: color-mix(in srgb, var(--good) 45%, transparent); stroke: var(--good-ink); stroke-width: 0.17em; }
+.shade { position: absolute; border-radius: inherit; background: repeating-linear-gradient(135deg, rgb(29 35 80 / 0.16) 0 2px, transparent 2px 0.5em); pointer-events: none; }
+.pin { position: absolute; width: 0; height: 0; padding: 0; border: 0; background: none; outline: none; }
+.pin span { position: absolute; left: -0.72em; bottom: 0.3em; width: 1.44em; height: 1.44em; border: var(--edge); border-radius: 50% 50% 0 50%; background: var(--you); rotate: 45deg; transition: background 0.15s; }
+.pin span::after { content: ""; position: absolute; inset: 0.34em; border-radius: 50%; background: var(--ink); }
+.pin:focus-visible span { outline: 2px solid var(--primary-line); outline-offset: 0.15em; }
+.pin.away { opacity: 0; }
+.pin.away:focus-visible { opacity: 0.6; }
+.pin.missed span { background: var(--miss); }
+.stage:has(.rest) .paper { cursor: default; }
+
+/* ---------- find the mistake ---------- */
+
+.sheet { width: min(100%, 40em); margin: 0 auto; border: 1.5px solid var(--border); border-radius: 0.6em; background: var(--surface); overflow: hidden; }
+.row { display: flex; gap: 0.9em; width: 100%; min-height: clamp(2.5em, 9vh, 3.4em); align-items: center; padding: 0.4em 1em; border: 0; border-top: 1.5px solid var(--border); background: none; line-height: 1.35; cursor: pointer; transition: background 0.15s; }
+.row:first-child { border-top: 0; }
+.row:hover { background: #f3f7fc; }
+.row:focus-visible { outline-offset: -3px; }
+.row .words { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.15em 0.9em; min-width: 0; }
+.row.on { background: var(--you-soft); box-shadow: inset 0.3em 0 0 var(--you); }
+.row.fine { background: var(--miss-soft); }
+.row.fine, .row.out { cursor: default; }
+/* Struck through with a background, because a text's own line doesn't run through a formula. */
+.said-line { background: linear-gradient(var(--strike, transparent) 0 0) 0 54% / 0 0.13em no-repeat; }
+.row.out .said-line { --strike: var(--muted); color: var(--muted); background-size: 100% 0.08em; }
+.row.found { background: var(--good-soft); box-shadow: inset 0.3em 0 0 var(--good); }
+.row.found .said-line:has(+ .fix) { --strike: var(--miss); background-size: 100% 0.13em; transition: background-size var(--travel) var(--ease); }
+.fix { display: none; color: var(--good-ink); font-weight: 600; }
+.found .fix { display: inline; animation: come var(--travel) 0.12s var(--ease) backwards; }
+.fitting .fix { display: inline; }
+
+/* ---------- the end ---------- */
+
+.ended .question { font-size: 1.45em; }
+.zone.review { align-content: start; }
+.seen-all { margin: 0; padding: 0; list-style: none; }
+.seen { display: flex; gap: 0.85em; padding: 0.8em 0; border-top: 1.5px solid var(--border); }
+.seen:first-child { border-top: 0; padding-top: 0; }
+.sign { position: relative; flex: none; width: 1.3em; height: 1.3em; margin-top: 0.05em; border-radius: 50%; background: var(--good); }
+.seen.missed .sign { background: var(--miss); }
+.about { display: grid; gap: 0.28em; min-width: 0; }
+.ask { font-weight: 600; line-height: 1.32; }
+.mine, .truth { line-height: 1.5; }
+.you { padding: 0.05em 0.4em; border-radius: 0.3em; background: var(--you-soft); color: inherit; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
+.truth b { font-weight: 600; color: var(--good-ink); }
+.mine, .truth > span { color: var(--muted); }
+.mine .you { color: var(--ink); }
+.about .why { color: var(--muted); font-size: 0.95em; line-height: 1.45; max-width: 60em; text-wrap: pretty; }
+.later { color: var(--good-ink); font-weight: 600; font-size: 0.95em; }

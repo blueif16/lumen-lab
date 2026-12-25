@@ -1,0 +1,54 @@
+{
+  "kind": "quiz",
+  "title": "How fast was the bike ride?",
+  "data": {
+    "questions": [
+      {
+        "question": "Complete the formula for the average speed.",
+        "text": "$v = \\frac{[[d]]}{[[t]]}$, with $d$ the distance and $t$ the [[time]]",
+        "extra": ["speed"],
+        "why": "Speed is distance for each bit of time, so the distance goes on top and the time below."
+      },
+      {
+        "question": "Lena rides 12 km in 45 minutes. What is her average speed?",
+        "hint": "45 minutes are three quarters of an hour. How far would she get in a whole one?",
+        "answer": ["16 km/h"],
+        "mistakes": [
+          { "answer": "9 km/h", "why": "That's 12 times 0.75. In a whole hour she gets further than 12 km, so the speed has to be above 12." },
+          { "answer": "0.27 km/h", "why": "That's 12 divided by 45, which gives kilometres per minute." }
+        ],
+        "why": "12 km in 0.75 hours is 12 ÷ 0.75 = 16 km in each hour."
+      },
+      {
+        "question": "This is how Tom worked it out. Which line has the mistake?",
+        "lines": [
+          { "text": "The ride: $d = 18$ km, $t = 1$ h 30 min", "why": "These are the numbers of the ride, copied down as they were." },
+          { "text": "$t = 1.3$ h", "wrong": true, "fix": "$t = 1.5$ h" },
+          { "text": "$v = d / t = 18 / 1.3$", "why": "The formula is right, and he put in the time he had. The mistake is where that time comes from." },
+          { "text": "$v \\approx 13.8$ km/h", "why": "18 / 1.3 does give 13.8. The mistake came in earlier." }
+        ],
+        "why": "30 minutes are half an hour, so 1 h 30 min is 1.5 h. With that the speed is 12 km/h."
+      },
+      {
+        "question": "Where on this line are 45 minutes, counted in hours?",
+        "line": [0, 2],
+        "every": 1,
+        "answer": 0.75,
+        "within": 0.06,
+        "low": "45 minutes are more than half an hour.",
+        "high": "45 minutes are less than a whole hour.",
+        "why": "45 of 60 minutes are three quarters, so it sits halfway between a half and one."
+      },
+      {
+        "question": "Match each trip with its usual speed.",
+        "pairs": [
+          ["Walking", "5 km/h", "Think of how far you get on foot in an hour."],
+          ["Cycling", "18 km/h", "It's a few times as fast as walking, and slower than a car in town."],
+          ["A car in town", "50 km/h", "Remember the speed limit in town."],
+          ["A fast train", "300 km/h", "It's the only one that passes cars on the motorway."]
+        ],
+        "why": "Each one is roughly three to six times as fast as the one before it."
+      }
+    ]
+  }
+}

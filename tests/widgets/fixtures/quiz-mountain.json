@@ -1,0 +1,35 @@
+{
+  "kind": "quiz",
+  "title": "Why one side of a mountain is green",
+  "data": {
+    "questions": [
+      {
+        "question": "The wind blows from the sea. Where does most of the rain fall?",
+        "drawing": {
+          "x": [0, 100],
+          "y": [0, 50],
+          "shapes": [
+            { "area": [[0, 0], [0, 8], [30, 8], [36, 0]], "label": "Sea" },
+            { "area": [[30, 8], [45, 24], [58, 42], [66, 30], [76, 14], [100, 10], [100, 0], [36, 0]] },
+            { "arrow": [[8, 30], [30, 32]], "label": "Wind" },
+            { "text": [88, 20, "Valley"] }
+          ]
+        },
+        "spots": [
+          { "at": [48, 30], "r": 10, "right": true, "name": "The side facing the wind" },
+          { "at": [72, 24], "r": 10, "name": "The far side", "why": "By the time the air comes down this side it has lost its water, so it's the dry side." },
+          { "at": [15, 8], "r": 14, "name": "The sea", "why": "The air takes up water here. It only drops it when it cools, and here nothing pushes it up." },
+          { "at": [90, 11], "r": 10, "name": "The valley", "why": "The air sinks and gets warmer on its way here, so its clouds dissolve." }
+        ],
+        "why": "The slope pushes the air up, it cools, and the water in it falls as rain on that side."
+      },
+      {
+        "question": "What is the dry area behind a mountain called?",
+        "answer": ["rain shadow", "rainshadow"],
+        "mistakes": [{ "answer": "desert", "why": "It can become a desert, but there is a name for why it's dry: the mountain keeps something off it, as a tree keeps the sun off you." }],
+        "hint": "The mountain keeps the rain off, the way a tree keeps the sun off you.",
+        "why": "The mountain shades the land behind it from rain, so it's called a rain shadow."
+      }
+    ]
+  }
+}

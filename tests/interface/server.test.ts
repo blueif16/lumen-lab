@@ -63,13 +63,14 @@ describe("set and call", () => {
     expect(await readItem({ type: "set", id: "f1", values: { speed: 1 } }, boardId)).toBe("set f1: f1 is text, not a widget");
     expect(await readItem({ type: "set", id: "lab1", values: { range: 3 } }, boardId)).toBe("set lab1: lab1 has no control \"range\"; it has aim.x, aim.y, speed");
     expect(await readItem({ type: "set", id: "lab1", values: { speed: "fast" } }, boardId)).toBe("set lab1: speed takes a number");
-    expect(await readItem({ type: "set", id: "q1", values: { question: 2 } }, boardId)).toBe("set q1: a quiz has nothing to set");
+    expect(await readItem({ type: "set", id: "q1", values: { speed: 2 } }, boardId)).toMatch(/^set q1: q1 has no control "speed"; it has .*pick/);
   });
 
   it("call presses an action the widget has: every button of a lab", async () => {
     expect(await readItem({ type: "call", id: "lab1", action: "fire" }, boardId)).toEqual({ item: { type: "call", id: "lab1", action: "fire" }, changed: [] });
     expect(await readItem({ type: "call", id: "lab1", action: "reset" }, boardId)).toBe('call lab1: lab1 has no action "reset"; it has fire');
-    expect(await readItem({ type: "call", id: "q1", action: "next" }, boardId)).toBe('call q1: q1 has no action "next"; a quiz has none');
+    expect(await readItem({ type: "call", id: "q1", action: "next" }, boardId)).toEqual({ item: { type: "call", id: "q1", action: "next" }, changed: [] });
+    expect(await readItem({ type: "call", id: "q1", action: "skip" }, boardId)).toMatch(/^call q1: q1 has no action "skip"; it has check, hint/);
   });
 
   it("are refused on a widget that failed", async () => {

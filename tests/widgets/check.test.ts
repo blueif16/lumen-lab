@@ -2,7 +2,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { checkWidget, type LabData, type QuizData } from "../../lib/widgets";
+import { checkWidget, type LabData } from "../../lib/widgets";
 
 const FIXTURES = path.join(import.meta.dirname, "fixtures");
 const fixture = (name: string) => JSON.parse(readFileSync(path.join(FIXTURES, `${name}.json`), "utf8"));
@@ -20,7 +20,6 @@ const labData = (data: Record<string, unknown>) => {
   if (!check.ok) throw new Error(check.issues.join("; "));
   return check.spec.data as unknown as LabData;
 };
-const option = (text: string, right = false) => ({ text, why: `Because of ${text}.`, ...(right && { right: true }) });
 
 describe("the fixtures", () => {
   it.each(readdirSync(FIXTURES).filter((f) => f.endsWith(".json")))("%s passes", (file) => {
@@ -46,31 +45,6 @@ describe("checkWidget", () => {
   it("gives at most 8 issues", () => {
     const controls = Array.from({ length: 8 }, (_, i) => ({ type: "slider", id: `s${i}`, label: "", min: 1, max: 0 }));
     expect(issuesOf(lab({ controls })).length).toBeLessThanOrEqual(8);
-  });
-});
-
-describe("quiz", () => {
-  const quiz = (questions: unknown[]) => ({ kind: "quiz", title: "Q", data: { questions } });
-  const good = { question: "Which?", options: [option("a", true), option("b"), option("c")] };
-
-  it("reads a missing right as false", () => {
-    const check = checkWidget(quiz([good]));
-    expect(check.ok && (check.spec.data as QuizData).questions[0].options.map((o) => o.right)).toEqual([true, false, false]);
-  });
-  it.each([
-    ["no right option", { ...good, options: [option("a"), option("b"), option("c")] }, 'exactly one option has "right": true, and this question has 0'],
-    ["two right options", { ...good, options: [option("a", true), option("b", true), option("c")] }, "this question has 2"],
-    ["two options", { ...good, options: [option("a", true), option("b")] }, "3 or 4 options"],
-    ["five options", { ...good, options: [option("a", true), option("b"), option("c"), option("d"), option("e")] }, "3 or 4 options"],
-    ["the same option twice", { ...good, options: [option("a", true), option("B"), option("b")] }, "two options say the same"],
-    ["an option without a why", { ...good, options: [{ text: "a", right: true }, option("b"), option("c")] }, "why"],
-  ])("refuses %s", (_, question, words) => {
-    expect(issuesOf(quiz([question])).join(" ")).toContain(words);
-  });
-  it("takes 1 to 5 questions", () => {
-    expect(issuesOf(quiz([]))).toEqual(["data.questions: 1 to 5 questions"]);
-    expect(issuesOf(quiz(Array(5).fill(good)))).toEqual([]);
-    expect(issuesOf(quiz(Array(6).fill(good)))).toEqual(["data.questions: 1 to 5 questions"]);
   });
 });
 

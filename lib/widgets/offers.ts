@@ -4,6 +4,7 @@
 // and to tell him in the log. A script's own report('name') and action('name') are found where it names them in quotes.
 import type { StateValue, WidgetSpec } from "../board/types";
 import { DATA_KINDS, isDataKind, type Kind } from "./kinds";
+import { quiz } from "./kinds/quiz";
 import type { LabData } from "./schemas";
 
 export interface WidgetOffers {
@@ -18,7 +19,7 @@ export interface WidgetOffers {
 
 /** The states quiz and flashcards keep by themselves (quiz.js, cards.js), and their own mark. */
 export const BUILT_IN = {
-  quiz: { state: ["question", "questions", "answered", "right", "done"], marks: ["done"] },
+  quiz,
   flashcards: { state: ["card", "cards", "known", "again", "missed", "done"], marks: ["done"] },
 } as const;
 
@@ -31,12 +32,8 @@ const unique = (list: string[]) => [...new Set(list)];
 /** Never throws: a spec that didn't pass checkWidget simply offers less. */
 export function offersOf(spec: WidgetSpec): WidgetOffers {
   const marks = (spec.marks ?? []).map((m) => m.id);
-  if (spec.kind === "quiz" || spec.kind === "flashcards") {
-    const own = BUILT_IN[spec.kind];
-    return { state: [...own.state], settable: {}, actions: [], marks: unique([...own.marks, ...marks]), units: {} };
-  }
-  if (isDataKind(spec.kind)) {
-    const own: Kind = DATA_KINDS[spec.kind];
+  if (spec.kind === "quiz" || spec.kind === "flashcards" || isDataKind(spec.kind)) {
+    const own: Pick<Kind, "state" | "marks" | "offers"> = isDataKind(spec.kind) ? DATA_KINDS[spec.kind] : BUILT_IN[spec.kind];
     const more = own.offers?.(spec) ?? {};
     return {
       state: unique([...own.state, ...(more.state ?? []), ...Object.keys(more.settable ?? {})]), settable: more.settable ?? {},

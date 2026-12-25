@@ -1,0 +1,38 @@
+{
+  "kind": "quiz",
+  "title": "Geschwindigkeitsbegrenzungen und Bremswege",
+  "data": {
+    "questions": [
+      {
+        "question": "Was verlängert den Bremsweg eines voll beladenen Lastkraftwagens auf der Bundesstraße?",
+        "options": [
+          { "text": "Straßenverschmutzung durch Baustellenfahrzeuge und nasses Herbstlaub auf der Fahrbahn", "right": true, "why": "Ja. Schmutz und Laub liegen zwischen Reifen und Fahrbahn, und die Reibung wird kleiner." },
+          { "text": "Eine Geschwindigkeitsbegrenzung auf sechzig Kilometer pro Stunde", "why": "Wer langsamer fährt, braucht zum Anhalten weniger Weg, also wird er dadurch kürzer." },
+          { "text": "Ein Antiblockiersystem mit elektronischer Bremskraftverteilung", "why": "Damit bleiben die Räder am Rollen und der Wagen lenkbar. Auf nasser Straße wird der Weg eher kürzer." }
+        ]
+      },
+      {
+        "question": "Ordne die Vorgänge vom Erkennen der Gefahr bis zum Stillstand.",
+        "order": ["Gefahrenerkennung durch die Fahrerin", "Reaktionszeit bis zum Bremspedal", "Bremsdruckaufbau in den Leitungen", "Vollverzögerung bis zum Stillstand"],
+        "why": "Schon bevor die Bremse überhaupt greift, ist der Wagen ein gutes Stück weitergefahren."
+      },
+      {
+        "question": "Welche Größe gehört zu welcher Einheit?",
+        "pairs": [["Geschwindigkeit", "Kilometer pro Stunde"], ["Beschleunigung", "Meter pro Quadratsekunde"], ["Verkehrsaufkommen", "Fahrzeuge pro Stunde"], ["Bremskraft", "Newton"]],
+        "why": "Die Einheit sagt jeweils, was da geteilt oder gezählt wird."
+      },
+      {
+        "question": "Wie heißt der Weg vom Erkennen der Gefahr bis zum Bremsen?",
+        "answer": ["Reaktionsweg"],
+        "mistakes": [{ "answer": "Bremsweg", "why": "Der Bremsweg beginnt erst, wenn die Bremse greift. Gefragt ist das Stück davor." }],
+        "why": "In dieser Zeit reagiert die Fahrerin noch, und der Wagen fährt ungebremst weiter."
+      },
+      {
+        "question": "Ergänze den Satz.",
+        "text": "Bei doppelter Geschwindigkeit wird der Bremsweg [[viermal so lang]], weil die [[Bewegungsenergie]] mit dem Quadrat der Geschwindigkeit wächst.",
+        "extra": ["doppelt so lang", "Straßenverkehrsordnung"],
+        "why": "Doppelt so schnell heißt vierfache Energie, und die Bremsen müssen sie ganz abbauen."
+      }
+    ]
+  }
+}
