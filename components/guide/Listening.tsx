@@ -4,6 +4,7 @@ import { useCallback, useState, useSyncExternalStore, type ReactNode } from "rea
 import { cx, Icon, IconButton } from "@/components/deck/ui";
 import { copy } from "@/lib/copy";
 import { SILENT, type Talk, type TalkState } from "@/lib/client/talk";
+import { useTouch } from "@/lib/client/touch";
 import { words } from "./words";
 
 /** One thing about the listening. The loudness changes many times a second, so only what needs it should ask for it. */
@@ -46,11 +47,12 @@ interface YouProps {
 /** The student's side of the bubble: what it hears right now, or the question it's working on. Yellow, like everything that is theirs. */
 export function You({ talk, asked, isThinking, onProblemRead, under }: YouProps) {
   const [on, heard, over, late, problem, usedUp] = [useTalk(talk, (s) => s.on), useTalk(talk, (s) => s.words), useTalk(talk, (s) => s.over), useTalk(talk, (s) => s.late), useTalk(talk, (s) => s.problem), useTalk(talk, (s) => s.usedUp)];
+  const why = useTouch() ? words.problemTouch : words.problem;
   const line = cx("px-3.5 py-2", under && "border-t border-line");
   if (problem && onProblemRead && !on) {
     return (
       <div role="alert" className={cx(line, "flex items-start gap-2 pr-1.5")}>
-        <p className="min-w-0 flex-1 py-1 leading-snug text-failed-ink">{usedUp ?? words.problem[problem]}</p>
+        <p className="min-w-0 flex-1 py-1 leading-snug text-failed-ink">{usedUp ?? why[problem]}</p>
         <IconButton icon="close" label={copy.answer.dismiss} onClick={onProblemRead} />
       </div>
     );

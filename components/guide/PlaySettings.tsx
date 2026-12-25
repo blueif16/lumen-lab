@@ -5,6 +5,7 @@ import { useId } from "react";
 import { cx } from "@/components/deck/ui";
 import { copy } from "@/lib/copy";
 import { PAUSE_MS, SPEED, type PlayPrefs } from "@/lib/client/speech";
+import { useTouch } from "@/lib/client/touch";
 import { VOICE_IDS, voiceIdOf, type VoiceId } from "@/lib/voices";
 
 const text = copy.play;
@@ -42,11 +43,12 @@ function VoicePick({ value, onPick }: { value: VoiceId; onPick: (v: VoiceId) => 
 }
 
 export function PlaySettings({ value, onChange }: { value: PlayPrefs; onChange: (changes: Partial<PlayPrefs>) => void }) {
+  const touch = useTouch();
   return (
     <section aria-label={text.title} className="grid gap-3 text-ink">
       <div className="px-2">
         <h2 className="text-sm font-semibold">{text.title}</h2>
-        <p className="text-xs text-ink-dim">{text.about}</p>
+        <p className="text-xs text-ink-dim">{text.about}{!touch && ` ${text.aboutKeys}`}</p>
       </div>
       <Choice label={text.title} shown={false} value={value.play ? "play" : "step"} options={["step", "play"]} names={text.modes} onPick={(mode) => onChange({ play: mode === "play" })} />
       <Choice label={text.pauseLabel} value={value.pause} options={Object.keys(PAUSE_MS) as PlayPrefs["pause"][]} names={text.pauses} onPick={(pause) => onChange({ pause })} />

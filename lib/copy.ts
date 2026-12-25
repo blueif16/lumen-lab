@@ -642,7 +642,9 @@ export const copy = {
     backIn: (seconds: number) => `Back to the lesson in ${seconds}…`,
     /** In the settings. */
     title: "Play",
-    about: "In Play I read each step out loud and go on by myself. When you talk, type or touch the slide, I stop, and later I go on from the sentence I was in. Space pauses me.",
+    about: "In Play I read each step out loud and go on by myself. When you talk, type or touch the slide, I stop, and later I go on from the sentence I was in.",
+    /** After it, for somebody with keys (lib/client/touch.ts). */
+    aboutKeys: "Space pauses me.",
     modes: { step: "Step by step", play: "Play" },
     pauseLabel: "Pause after each step",
     pauses: { short: "Short", normal: "Normal", long: "Long" },
