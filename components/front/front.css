@@ -43,7 +43,8 @@
 
 /* ---------- the demo, in a soft glow of our colours ---------- */
 
-.front .f-demo { position: relative; isolation: isolate; width: min(100%, 58rem, calc((100svh - 26rem) * 16 / 9.6 + 18px)); margin-inline: auto; }
+/* As big as leaves the two buttons in the first view, but never too small to read: on a low window the buttons come after a scroll. */
+.front .f-demo { position: relative; isolation: isolate; width: min(100%, clamp(34rem, calc((100svh - 26rem) * 16 / 9.6 + 18px), 58rem)); margin-inline: auto; }
 .front .f-glow {
   position: absolute; inset: -6% -3% -4%; z-index: -1; pointer-events: none;
   background:
