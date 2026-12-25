@@ -36,10 +36,11 @@ export async function sendCourseFiles(courseId: string, files: File[]): Promise<
 }
 
 /**
- * Sends a PDF to make a course from, and answers as POST /api/maps/document does: 201 `{courseId}`, or an ApiError (429
+ * Sends a document to make a course from, and answers as POST /api/maps/document does: 201 `{courseId}`, or an ApiError (429
  * NotToday past the daily limit). Straight to the bucket first when the server keeps files there, as for course files.
+ * `title`: only what the student typed, "" when they left the name to us.
  */
-export async function sendPdf(file: File, title: string): Promise<Response> {
+export async function sendDocument(file: File, title: string): Promise<Response> {
   const route = "/api/maps/document";
   const sign = await fetch(`${route}/sign`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: file.name, size: file.size }) });
   if (!sign.ok) return sign;
@@ -47,10 +48,10 @@ export async function sendPdf(file: File, title: string): Promise<Response> {
   if (!upload) {
     const form = new FormData();
     form.append("file", file);
-    form.append("title", title);
+    if (title) form.append("title", title);
     return fetch(route, { method: "POST", body: form });
   }
-  const put = await fetch(upload.url, { method: "PUT", body: file, headers: { "content-type": "application/pdf" } }).catch(() => null);
+  const put = await fetch(upload.url, { method: "PUT", body: file, headers: { "content-type": file.type || "application/octet-stream" } }).catch(() => null);
   if (!put?.ok) return Response.json({ error: undefined }, { status: 502 });
   return fetch(route, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ staged: { path: upload.path, name: file.name }, ...(title && { title }) }) });
 }

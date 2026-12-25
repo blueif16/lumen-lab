@@ -1,8 +1,9 @@
 "use client";
-// The big box on /courses for their own slides (docs/design/courses.md). Empty, all of it takes a drop or a click. With files
-// chosen or text pasted, it asks for a name and makes the course. What it does is in components/course/useImport.ts. Yellow
+// The big box on /courses for their own slides and whatever else they want to learn from (docs/design/courses.md). Empty, all of
+// it takes a drop, a paste or a click. With files chosen or text pasted, it asks for a name and makes the course. What it does is in components/course/useImport.ts. Yellow
 // is the student and what they bring (docs/UI.md); it lights up while files are held over it.
 import type { CSSProperties } from "react";
+import { ACCEPT } from "@/components/course/picked";
 import { useImport } from "@/components/course/useImport";
 import { copy } from "@/lib/copy";
 import { TEXT_LIMITS } from "@/lib/roadmap/source";
@@ -38,22 +39,23 @@ const Side = ({ set, from }: { set: Rest[]; from: number }) => (
 );
 
 export function ImportBox({ id }: { id?: string }) {
-  const { input, files, left, aside, name, setName, pasting, text, setText, state, error, over, pdf, sending, length, drop, create, choose, textFits, startPasting, stopPasting } = useImport();
+  const { input, files, left, aside, name, setName, pasting, text, setText, state, error, over, written, sending, length, link, give, create, choose, textFits, startPasting, stopPasting } = useImport();
   const empty = !pasting && files.length === 0;
-  const picker = (
-    <input ref={input} type="file" multiple accept=".pptx,.html,.htm,.pdf" className="sr-only" disabled={sending}
-      onChange={(e) => { const list = [...(e.target.files ?? [])]; e.target.value = ""; choose(list); }} />
+  /** `behind`: a button opens it, so the keyboard stops at that and not here. */
+  const picker = (behind: boolean) => (
+    <input ref={input} type="file" multiple accept={ACCEPT} className="sr-only" disabled={sending} {...(behind && { tabIndex: -1, "aria-hidden": true })}
+      onChange={(e) => { const list = [...(e.target.files ?? [])]; e.target.value = ""; void choose(list); }} />
   );
   const nameField = (
-    <input value={name} onChange={(e) => setName(e.target.value)} required={!pasting} maxLength={120} autoComplete="off"
-      aria-label={say.name} placeholder={pasting ? words.nameLater : say.name} className="c-field" />
+    <input value={name} onChange={(e) => setName(e.target.value)} required={!written} maxLength={120} autoComplete="off"
+      aria-label={say.name} placeholder={written ? words.nameLater : say.name} className="c-field" />
   );
   const submit = (ready: boolean) => (
-    <button type="submit" disabled={sending || !ready} className="c-go c-go-big">{sending ? (pdf || pasting ? say.reading : say.sending) : say.create}</button>
+    <button type="submit" disabled={sending || !ready} className="c-go c-go-big">{sending ? (written ? say.reading : say.sending) : say.create}</button>
   );
 
   return (
-    <section id={id} data-tour="import" aria-labelledby="import-h" className="c-box" data-over={over || undefined} {...drop}>
+    <section id={id} data-tour="import" aria-labelledby="import-h" className="c-box" data-over={over || undefined} {...give}>
       <span aria-hidden className="c-floor"><Side set={LEFT} from={0} /><Side set={RIGHT} from={1} /></span>
       <div className="c-in">
         {empty ? (
@@ -62,7 +64,7 @@ export function ImportBox({ id }: { id?: string }) {
               <h1 id="import-h" className="c-title">{over ? say.dropNow : words.heading}</h1>
               <span className="c-body">{words.body}</span>
               <span className="c-go c-go-big">{words.choose}</span>
-              {picker}
+              {picker(false)}
             </label>
             <button type="button" onClick={startPasting} className="c-quiet">{say.paste}</button>
           </>
@@ -71,7 +73,7 @@ export function ImportBox({ id }: { id?: string }) {
             <h1 id="import-h" className="c-title">{words.paste}</h1>
             <textarea value={text} onChange={(e) => setText(e.target.value)} rows={6} autoFocus aria-label={say.pasteLabel} placeholder={say.pasteHint} className="c-field c-text" />
             {/* Not cut at the limit while pasting: they'd lose the end without seeing it. */}
-            <p className="c-count">{length > TEXT_LIMITS.max ? copy.documents.tooLong(TEXT_LIMITS.max) : say.count(length, TEXT_LIMITS.max)}</p>
+            <p className="c-count">{link ? say.isLink : length > TEXT_LIMITS.max ? copy.documents.tooLong(TEXT_LIMITS.max) : say.count(length, TEXT_LIMITS.max)}</p>
             <div className="c-row">{nameField}{submit(textFits)}</div>
             <button type="button" disabled={sending} onClick={stopPasting} className="c-quiet">{say.files}</button>
           </form>
@@ -79,15 +81,15 @@ export function ImportBox({ id }: { id?: string }) {
           <form onSubmit={create} className="c-form">
             <h1 id="import-h" className="c-title">{words.name}</h1>
             <ul className="c-files">{files.map((f, i) => <li key={i}>{f.name}</li>)}</ul>
-            <div className="c-row">{nameField}{submit(!!name.trim())}</div>
+            <div className="c-row">{nameField}{submit(written || !!name.trim())}</div>
             <button type="button" disabled={sending} onClick={() => input.current?.click()} className="c-quiet">{say.other}</button>
-            {picker}
+            {picker(true)}
           </form>
         )}
         <div role="alert" className="c-alert">
           {state === "none" && <p>{say.noneLeft}</p>}
           {state !== "none" && !pasting && left.length > 0 && <p>{say.skipped(left.join(", "))}</p>}
-          {!pasting && aside.length > 0 && <p>{say.pdfAlone(aside.join(", "))}</p>}
+          {!pasting && aside.length > 0 && <p>{say.alone(aside.join(", "))}</p>}
           {state === "failed" && <p>{error ?? copy.home.uploadFailed}</p>}
         </div>
       </div>

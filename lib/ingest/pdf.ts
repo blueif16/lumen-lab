@@ -20,12 +20,12 @@ import { boxOf, shapesOf, times, type Box, type Matrix } from "./drawings";
 import { inReadingOrder, toLines, withDrawings, type Formulas, type Line, type Piece } from "./lines";
 import { BadFile } from "./pptx";
 import { fromTheRight, mirror, mirrored, uprightOf } from "./upright";
+import { MATERIAL_BYTES } from "../roadmap/source";
 
 export { toLines } from "./lines";
 
-const MB = 1024 * 1024;
 export const PDF_LIMITS = {
-  bytes: 50 * MB,
+  bytes: MATERIAL_BYTES,
   /** Pages read. A longer document is read up to here. */
   pages: 2_000,
   pictures: 100,
