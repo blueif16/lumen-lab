@@ -730,7 +730,8 @@
       }
       panel.append(list);
     }
-    const masked = (r) => !!predict && !revealed && predict.of === r.r.id;
+    /** What a readout says waits for the guess. Without a clock everything the lab works out is there already, so they all wait. */
+    const masked = (r) => !!predict && !revealed && (predict.of === r.r.id || !clock);
     const writeReadout = (r) => {
       const text = masked(r) ? "?" : r.last;
       if (r.el.textContent !== text) r.el.textContent = text;
@@ -929,7 +930,6 @@
     function reveal() {
       if (revealed) return;
       revealed = true;
-      lock(false);
       for (const r of readouts.values()) writeReadout(r);
       if (!clock) go.classList.add("off");
       if (drawn && !clock) {
@@ -940,7 +940,14 @@
       redraw();
     }
     const clip = (text, n) => (text.length > n ? `${text.slice(0, n - 1)}…` : text);
+    /** How the lab stood when it opened: the case its question is about. */
+    let opening = "";
+    const caseOf = (all) => JSON.stringify(ownControls.filter((c) => c.type !== "button").map((c) => all[c.id]));
     function tellGuess() {
+      // Only now: a control moved while the curve still draws itself would change what their line is held against.
+      lock(false);
+      // The reason was written for that case. After he has set another one it may be false, so then only the numbers are said.
+      const why = caseOf((clock && runSettings) || settings()) === opening ? predict.why : "";
       const q = clip(predict.ask, 70);
       let words = "";
       let note = "";
@@ -978,7 +985,7 @@
           }
         }
       }
-      say(`${words} ${predict.why}`.trim(), close ? "good come" : "come", true);
+      say(`${words} ${why}`.trim(), close ? "good come" : "come", true);
       kitState("guess_said", clip(note, 199));
       host.mark("guess");
       if (goals.length) nextButton?.classList.remove("off");
@@ -1104,6 +1111,8 @@
         return { score: f.area, spots: [{ ...f, left: (w - f.w) / 2, top: (h - f.h) / 2 }] };
       }
       const gap = 0.6 * rem;
+      /** Both have to be seen: one of them very big doesn't make up for the other one tiny. */
+      const both = (a, b) => (0.9 * Math.sqrt(a) + Math.sqrt(b)) ** 2 / 2;
       const ways = [];
       for (const part of [0.3, 0.38, 0.46, 0.54, 0.62]) {
         // Beside each other: the drawing takes its shape, the graph the rest, both as tall as each other.
@@ -1111,11 +1120,11 @@
         const b = place(fitIn(graphPane, w - Math.min(a.w, w * part) - gap, linked() ? a.h : h, linked()), 0, 0);
         const wide = a.w + gap + b.w;
         const left = Math.max(0, (w - wide) / 2);
-        if (b.iw > 7 * rem) ways.push({ score: 0.8 * a.area + b.area, spots: [{ ...a, left, top: (h - a.h) / 2 }, { ...b, left: left + a.w + gap, top: (h - b.h) / 2 }] });
+        if (b.iw > 7 * rem) ways.push({ score: both(a.area, b.area), spots: [{ ...a, left, top: (h - a.h) / 2 }, { ...b, left: left + a.w + gap, top: (h - b.h) / 2 }] });
         const c = place(fitIn(mainPane, w, h * part - gap / 2), 0, 0);
         const d = place(fitIn(graphPane, w, h - Math.min(c.h, h * part) - gap), 0, 0);
         const top = Math.max(0, (h - c.h - gap - d.h) / 2);
-        if (d.ih > 4 * rem) ways.push({ score: (0.8 * c.area + d.area) * (linked() ? 0.6 : 1), spots: [{ ...c, left: (w - c.w) / 2, top }, { ...d, left: (w - d.w) / 2, top: top + c.h + gap }] });
+        if (d.ih > 4 * rem) ways.push({ score: both(c.area, d.area) * (linked() ? 0.6 : 1), spots: [{ ...c, left: (w - c.w) / 2, top }, { ...d, left: (w - d.w) / 2, top: top + c.h + gap }] });
       }
       if (!ways.length) {
         const a = place(fitIn(mainPane, w, h / 2 - gap / 2), 0, 0);
@@ -3245,6 +3254,7 @@
         begin0();
         if (dead) return;
         runSettings = settings();
+        opening = caseOf(runSettings);
         // A lab that stands still has no use for a pause.
         if (!ticking) for (const el of [pauseTool, stepTool, slowTool]) el?.remove();
         if (!tools.childElementCount) tools.remove();
@@ -3256,6 +3266,7 @@
         showAsk();
         tellAsk();
         if (predict) lock(true);
+        for (const r of readouts.values()) writeReadout(r);
         guessSlider?.el.classList.add("unset");
         if (guessSlider) {
           guessSlider.show((predict.range[0] + predict.range[1]) / 2);
