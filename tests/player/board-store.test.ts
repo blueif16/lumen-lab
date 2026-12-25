@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createBoardStore, FLUSH_MS, type BoardStore } from "../../lib/client/board-store";
 import type { JobStreamEvent, WidgetSpec } from "../../lib/board/types";
 import type { Line, PlayerVoice } from "../../lib/client/board-player";
+import { copy } from "../../lib/copy";
 import type { BoardStreamEvent, BoardTurn, BoardView, Place, StreamItem } from "../../lib/board/types";
 
 const place: Place = { where: "next", of: null, col: null, row: null, w: 6, h: null };
@@ -59,7 +60,7 @@ function handVoice() {
 
 const flushAll = () => vi.advanceTimersByTimeAsync(0);
 const view = (things: BoardView["things"] = []): BoardView => ({
-  board: { id: "b1", sessionId: "s1", nodeId: "n1", title: "Water", layout: "half", turns: 1, createdAt: 0, updatedAt: 0 }, things, said: [],
+  board: { id: "b1", sessionId: "s1", nodeId: "n1", title: "Water", layout: "half", turns: 1, createdAt: 0, updatedAt: 0 }, things, said: [], done: 1,
 });
 
 let server: ReturnType<typeof fakeServer>;
@@ -92,6 +93,72 @@ describe("opening", () => {
   });
 });
 
+describe("coming back", () => {
+  const old = { id: "h0", item: { type: "write" as const, id: "h0", place, kind: "heading" as const, text: "From before" }, rect, status: "ready" as const, error: null, turn: 1 };
+  const intro: Line = { key: "step l q", sayId: null, text: "On a board.", at: null, face: "attentive", source: { session: "s", lessonId: "l", stepId: "q" } };
+  const answers = (...views: (BoardView | number)[]) => {
+    const real = server.fetch.getMockImplementation()!;
+    server.fetch.mockImplementation(async (url, init) => {
+      if (init?.body || url.includes("/turn")) return real(url, init);
+      const next = views.length > 1 ? views.shift()! : views[0];
+      return typeof next === "number" ? new Response("{}", { status: next }) : Response.json(next);
+    });
+  };
+
+  it("shows it as it was: nothing is said, and nothing is asked of him", async () => {
+    make(view([old]));
+    store.open("Water", intro, true);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(server.turns).toEqual([]);
+    expect(server.calls.map((c) => c.url)).toEqual(["/api/boards/b1"]);
+    expect(v.playing).toBeNull();
+    expect(store.getState()).toMatchObject({ status: "ready", layout: "half", writing: false, notice: null });
+    expect(store.getState().things.map((t) => t.id)).toEqual(["h0"]);
+  });
+
+  it("asks for what it was opened for when nothing ever came of that", async () => {
+    make({ ...view(), board: { ...view().board, turns: 0 }, done: 0 });
+    store.open("Water", intro, true);
+    await flushAll();
+    expect(v.playing).toBe("step l q");
+    expect(server.turns.map((t) => t.body.input)).toEqual([{ source: "open", text: "Water" }]);
+  });
+
+  it("in the middle of what he was writing, shows what's there and then the rest as it comes", async () => {
+    make();
+    const half = view([old]), more = { ...old, id: "h1" };
+    answers({ ...half, done: 0 }, { ...half, things: [old, more], said: [{ sayId: "t1.1", turn: 1, text: "Hello.", at: null, heard: null }], done: 0 }, { ...half, things: [old, more], done: 1 });
+    store.open("Water", intro, true);
+    await flushAll();
+    expect([store.getState().writing, store.getState().things.map((t) => t.id)]).toEqual([true, ["h0"]]);
+    // They type at once. His answer comes after what he still had to write.
+    store.send({ source: "typed", text: "Why?" });
+    await flushAll();
+    server.turns[0].send({ type: "accepted", turn: 2 });
+    server.turns[0].send({ type: "item", item: { type: "write", id: "f2", place, kind: "text", text: "Because", turn: 2, seq: 1 } });
+    await vi.advanceTimersByTimeAsync(1_500);
+    expect(store.getState().things.map((t) => t.id)).toEqual(["h0", "h1", "f2"]);
+    expect(store.getState().said.map((s) => s.sayId)).toEqual(["t1.1"]);
+    server.turns[0].end();
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(store.getState().writing).toBe(false);
+    expect(server.fetch.mock.calls.filter(([url]) => url === "/api/boards/b1")).toHaveLength(3);
+    expect(server.turns).toHaveLength(1);
+  });
+
+  it("says so when it can't be got, and shows it as soon as it can", async () => {
+    make();
+    answers(500, 503, view([old]));
+    store.open("Water", intro, true);
+    await flushAll();
+    expect(store.getState().notice).toEqual({ text: copy.away.boardWaits, failed: false });
+    await vi.advanceTimersByTimeAsync(8_000);
+    expect(store.getState()).toMatchObject({ notice: null, status: "ready" });
+    expect(store.getState().things.map((t) => t.id)).toEqual(["h0"]);
+    expect(server.turns).toEqual([]);
+  });
+});
+
 describe("his items", () => {
   it("change the board only when the voice gets to them", async () => {
     make();
@@ -113,11 +180,32 @@ describe("his items", () => {
     store.event({ type: "widget", id: "lab1", state: "ready", error: null });
     v.finish();
     const things = store.getState().things;
-    expect(things.map((x) => [x.id, x.status, x.rect])).toEqual([["lab1", "ready", null], ["f1", "ready", null]]);
+    expect(things.map((x) => [x.id, x.status, x.rect])).toEqual([["f1", "ready", null], ["lab1", "ready", null]]);
     expect(store.getState().early).toEqual([]);
     // The board places it now, ready the moment it shows.
     store.event({ type: "placed", id: "lab1", rect: { col: 7, row: 1, w: 6, h: 8 } });
-    expect(store.getState().things[0]).toMatchObject({ status: "ready", rect: { col: 7, row: 1, w: 6, h: 8 } });
+    expect(store.getState().things[1]).toMatchObject({ status: "ready", rect: { col: 7, row: 1, w: 6, h: 8 } });
+  });
+
+  it("get their places in the order he wrote them, however early a widget was ready, and also what he writes again", async () => {
+    const old = { id: "h0", item: { type: "write" as const, id: "h0", place, kind: "heading" as const, text: "Before" }, rect, status: "ready" as const, error: null, turn: 1 };
+    make(view([old]));
+    store.open("Water");
+    await flushAll();
+    const t = server.turns[0];
+    const lab = (id: string, seq: number): StreamItem => ({ type: "widget", id, place: { ...place, h: 8 }, widget: { kind: "lab", title: id, data: {} }, turn: 2, seq });
+    const head = (id: string, seq: number): StreamItem => ({ type: "write", id, place, kind: "heading", text: id, turn: 2, seq });
+    t.send({ type: "accepted", turn: 2 });
+    t.send({ type: "item", item: { type: "say", text: "Two tanks.", at: null, face: "attentive", turn: 2, seq: 1, sayId: "t2.1" } });
+    for (const item of [head("h1", 2), lab("w1", 3), head("h2", 4), lab("w2", 5), head("h0", 6)]) t.send({ type: "item", item });
+    await flushAll();
+    expect(store.getState().early).toEqual(["w1", "w2"]);
+    for (const id of ["w2", "w1"]) store.event({ type: "widget", id, state: "ready", error: null });
+    v.finish();
+    const { things } = store.getState();
+    // What's on the page keeps its order: a frame that moves in it loads again.
+    expect(things.map((x) => x.id)).toEqual(["h0", "h1", "w1", "h2", "w2"]);
+    expect(things.filter((x) => !x.rect).sort((a, b) => a.wrote! - b.wrote!).map((x) => x.id)).toEqual(["h1", "w1", "h2", "w2", "h0"]);
   });
 
   it("builds a widget written again under an id on the board only when his voice gets to it, so the old one stays till then", async () => {
@@ -301,6 +389,55 @@ describe("talking over him", () => {
     store.send({ source: "typed", text: "ok" });
     await flushAll();
     expect(server.turns[1].body.input).toEqual({ source: "typed", text: "ok" });
+  });
+});
+
+describe("touching a widget", () => {
+  /** He has put up two labs, and says something about a mark that came from the first. */
+  async function onMark() {
+    make();
+    store.open("Water");
+    await flushAll();
+    const t = server.turns[0];
+    t.send({ type: "accepted", turn: 1 });
+    for (const id of ["w1", "w2"]) t.send({ type: "item", item: { type: "widget", id, place, widget: { kind: "lab", title: id, data: {} }, turn: 1, seq: 1 } });
+    t.send({ type: "done", turn: 1 });
+    t.end();
+    await flushAll();
+    for (const id of ["w1", "w2"]) store.event({ type: "widget", id, state: "ready", error: null });
+    store.touched("w1");
+    store.widgets.event("w1", { type: "mark", mark: "full", note: "The tank is full." });
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect(server.turns[1].body.input.source).toBe("mark");
+    server.turns[1].send({ type: "accepted", turn: 2 });
+    server.turns[1].send({ type: "item", item: { type: "say", text: "Now it runs over.", at: "w1", face: "pleased", turn: 2, seq: 1, sayId: "t2.1" } });
+    await flushAll();
+    expect(v.playing).toBe("board t2.1");
+  }
+
+  it("doesn't silence what he says about what they did in this very widget", async () => {
+    await onMark();
+    store.touched("w1");
+    expect(store.player.getState().doing).toBe("saying");
+  });
+
+  it.each([["another widget", "w2"], ["the board", null]])("stops him when they reach for %s", async (_, id) => {
+    await onMark();
+    store.touched(id);
+    expect(store.player.getState().doing).toBe("held");
+  });
+
+  it("stops him in what nobody's mark called for", async () => {
+    await onMark();
+    v.finish();
+    server.turns[1].end();
+    store.send({ source: "typed", text: "Why?" });
+    await flushAll();
+    server.turns[2].send({ type: "accepted", turn: 3 });
+    server.turns[2].send({ type: "item", item: { type: "say", text: "Because of the rain.", at: "w1", face: "attentive", turn: 3, seq: 1, sayId: "t3.1" } });
+    await flushAll();
+    store.touched("w1");
+    expect(store.player.getState().doing).toBe("held");
   });
 });
 

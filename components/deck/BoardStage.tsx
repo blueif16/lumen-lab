@@ -1,18 +1,20 @@
 "use client";
 // A board on the page (docs/design/board.md, "Opening and closing"): opened by a step with the act `board`, over the whole
-// lesson or beside the slide it came from. It sends the first turn at once with the topic, says the step's sentence while
-// that turn is being written, and plays his turns with his voice. Return, his or the button, closes it, and the lesson goes on
-// where it stopped (lib/lesson/loop.ts, "boardClosed").
+// lesson or beside the slide it came from. The first time it sends the topic at once, says the step's sentence while that turn
+// is being written, and plays his turns with his voice. When they come back to it, it's there as they left it. Return, his or
+// the button, closes it, and the lesson goes on where it stopped (lib/lesson/loop.ts, "boardClosed").
 import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { BoardView } from "@/components/board/BoardView";
 import { SlideFrame } from "@/components/frame/SlideFrame";
 import { words } from "@/components/board/words";
 import { BoardGuide, type PenTip, type Spot } from "@/components/guide/BoardGuide";
 import { createBoardVoice, type BoardVoice } from "@/components/guide/board-voice";
+import { MascotStyle } from "@/components/guide/Mascot";
 import { WidgetFrame } from "@/components/widget/WidgetFrame";
 import { createBoardStore, useBoard, type BoardStore } from "@/lib/client/board-store";
 import type { Line } from "@/lib/client/board-player";
-import type { SessionStore } from "@/lib/client/session-store";
+import { useStore, type SessionStore } from "@/lib/client/session-store";
 import { createTalk, type Talk, type TalkStore } from "@/lib/client/talk";
 import { copy } from "@/lib/copy";
 import { savedOf, saveThing } from "@/lib/widgets/saved";
@@ -75,7 +77,7 @@ function boardTalk(session: SessionStore, store: BoardStore, voice: BoardVoice):
     dispatch: () => {},
     // Their first word stops him. "Next" and "go on" let him go on.
     teach: (what) => {
-      if (what.type === "touched") store.player.hold();
+      if (what.type === "touched") store.player.hold(true);
       else if (what.type === "next" || (what.type === "hold" && !what.on)) store.player.goOn();
     },
     ask: (event) => {
@@ -142,7 +144,7 @@ export function BoardStage({ session, open, sessionId, node, tokens, speed, voic
     // After a moment, so a mount that React undoes at once (Strict Mode) sends nothing.
     const start = setTimeout(() => {
       mark("opened", null);
-      store.open(open.topic, intro);
+      store.open(open.topic, intro, open.again);
     }, 0);
     const closed = store.subscribe(() => { if (store.getState().closed) session.teach({ type: "boardClosed" }); });
     return () => {
@@ -154,10 +156,15 @@ export function BoardStage({ session, open, sessionId, node, tokens, speed, voic
       store.dispose();
       voice.dispose();
     };
-  }, [session, open.boardId, open.stepId, open.lessonId, open.topic, open.say, sessionId]);
+  }, [session, open.boardId, open.stepId, open.lessonId, open.topic, open.say, open.again, sessionId]);
 
+  const look = useStore(session, (s) => s.prefs.look);
   if (!live) return null;
-  return <Board live={live} open={open} node={node} tokens={tokens} rects={rects} onRects={setRects} note={note} />;
+  // Beside the lesson and not in it: nothing of the lesson can be reached while a board is open.
+  return createPortal(
+    <MascotStyle look={look}><Board live={live} open={open} node={node} tokens={tokens} rects={rects} onRects={setRects} note={note} /></MascotStyle>,
+    document.body,
+  );
 }
 
 function Board({ live, open, node, tokens, rects, onRects, note }: {
@@ -187,7 +194,7 @@ function Board({ live, open, node, tokens, rects, onRects, note }: {
       if (key === "v") {
         e.preventDefault();
         if (!e.repeat) {
-          if (!talk.getState().on) store.player.hold();
+          if (!talk.getState().on) store.player.hold(true);
           talk.down();
         }
       } else if (key === " " && !isPressed(e.target)) {
@@ -216,7 +223,7 @@ function Board({ live, open, node, tokens, rects, onRects, note }: {
     return talk.subscribe(() => {
       const now = talk.getState();
       const asked = store.getState().asked;
-      if (was.on && !now.on && !now.words && asked === sent && store.player.getState().doing === "held") store.player.goOn();
+      if (was.on && !now.on && !now.words && asked === sent) store.player.goOn();
       if (now.on && !was.on) sent = asked;
       was = now;
     });
@@ -227,18 +234,21 @@ function Board({ live, open, node, tokens, rects, onRects, note }: {
     store.event(e);
   };
   const at = line.speaking ? line.at : null;
+  // The keyboard comes to the board as it opens, so the first Tab goes to the first thing of its own.
+  const stage = useRef<HTMLDivElement>(null);
+  useEffect(() => stage.current?.focus({ preventScroll: true }), []);
 
   return (
-    <div data-board-stage className="fixed inset-0 z-[60] flex flex-col bg-ground">
+    <div ref={stage} tabIndex={-1} data-board-stage className="quiet-focus fixed inset-0 z-[60] flex flex-col bg-ground">
       <div className="min-h-0 flex-1">
         <BoardView board={board} things={things} layout={layout} speaking={at} pointing={at} early={early} arriving={making}
           slide={node && <SlideFrame html={node.html} source={node.kind === "trunk" ? "upload" : "generated"} tokens={tokens} title={node.title} interactive={false} />}
           onEvent={onEvent} onRects={onRects} onPen={pen.set} widgets={store.widgets}
           onReturn={() => store.close()}
           onLayout={(l: BoardLayout) => store.setLayout(l)}
-          onTouch={() => store.player.hold()} />
+          onTouch={(id) => store.touched(id)} />
       </div>
-      <BoardGuide store={store} voice={voice} talk={talk} rects={rects} pen={pen} onTyping={() => store.player.hold()} onDropped={() => store.player.goOn()} note={note} />
+      <BoardGuide store={store} voice={voice} talk={talk} rects={rects} pen={pen} onTyping={() => store.player.hold(true)} onDropped={() => store.player.goOn()} note={note} />
       {focused?.item.type === "widget" && (
         <div data-board-focus className="fixed inset-0 z-[80] grid place-items-center bg-ink/30 p-10" onPointerDown={(e) => { if (e.target === e.currentTarget) store.setFocus(null); }}>
           <div className="relative h-[min(80vh,760px)] w-[min(90vw,1200px)] overflow-hidden rounded-[10px] bg-card shadow-[var(--shadow-card)]">

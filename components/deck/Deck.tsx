@@ -109,6 +109,12 @@ function Study({ store }: { store: SessionStore }) {
   /** A board he opened. The lesson waits under it, and the board has its own keys and its own listening. */
   const board = useStore(store, (s) => s.loop.board);
   useEffect(() => { if (board) talk.stop(); }, [board, talk]);
+  // Under it nothing of the lesson can be reached. When it closes, the keyboard comes back from it.
+  const isCovered = !!board;
+  useEffect(() => {
+    const slide = stageRef.current;
+    if (isCovered) return () => slide?.focus({ preventScroll: true });
+  }, [isCovered]);
   const info = useStore(store, (s) => s.info)!;
   const saved = useStore(store, (s) => s.nodes);
   const checking = useStore(store, (s) => s.checking);
@@ -284,7 +290,7 @@ function Study({ store }: { store: SessionStore }) {
   const highlight: BBox | null = over ?? (marked?.kind === "drawing" ? null : marked?.bbox ?? null);
 
   return (
-    <div className="decor-dots flex h-dvh flex-col overflow-hidden">
+    <div className="decor-dots flex h-dvh flex-col overflow-hidden" inert={isCovered}>
       <Rail course={info.courseTitle} courseId={info.courseId} nodes={nodes} currentId={current.id} onJump={jump} />
       <div className="relative flex min-h-0 flex-1">
         <TreeDrawer nodes={nodes} currentId={current.id} course={info.courseTitle} open={treeOpen}

@@ -41,16 +41,17 @@ async function ask(): Promise<Away | null> {
 export function look(): Promise<Away | null> {
   if (asking) return asking;
   if (performance.now() - askedAt < FRESH_MS) return Promise.resolve(away);
-  return (asking = ask().then((now) => {
-    asking = null;
-    askedAt = performance.now();
-    const before = away;
-    away = now;
-    if (now !== before) for (const l of listeners) l(now, before);
-    keepLooking();
-    return now;
-  }));
+  return (asking = ask().then((now) => { asking = null; found(now); return now; }));
 }
+function found(now: Away | null) {
+  askedAt = performance.now();
+  const before = away;
+  away = now;
+  if (now !== before) for (const l of listeners) l(now, before);
+  keepLooking();
+}
+/** The server said with a failure that the model is away. That's as good as a look, and nobody waits for one. */
+export const heardAway = (why: Away) => found(why);
 
 function keepLooking() {
   clearTimeout(timer);
@@ -106,8 +107,10 @@ export function takeNotNow(nodeId: string): string | undefined {
 export const lessonWords = (why: Away | null, again: boolean): string =>
   !why ? copy.away.lessonOnce : again ? copy.away.lessonAgain : why === "offline" ? copy.away.lessonOffline : copy.away.lesson;
 export const questionWords = (why: Away): string => (why === "offline" ? copy.away.questionOffline : copy.away.question);
-/** On a board, in place of the server's line. */
-export async function boardWords(otherwise: string): Promise<string> {
+/** What he says on a board in place of an answer. failed: it went wrong. Otherwise it's how things stand, said like anything else he says. */
+export interface Notice { text: string; failed: boolean }
+/** About a turn that came to nothing: that he can't think at all, or else the server's line. */
+export async function boardNotice(otherwise: string): Promise<Notice> {
   const why = await look();
-  return !why ? otherwise : why === "offline" ? copy.away.boardOffline : copy.away.board;
+  return !why ? { text: otherwise, failed: true } : { text: why === "offline" ? copy.away.boardOffline : copy.away.board, failed: false };
 }

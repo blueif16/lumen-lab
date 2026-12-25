@@ -10,8 +10,9 @@
 // he has finished what he was saying; several of those go as one.
 import { useSyncExternalStore } from "react";
 import { copy } from "../copy";
+import { LATE_MS } from "../lesson/loop";
 import { createSseParser, readAll } from "./ask-stream";
-import { boardWords, onceBack } from "./away";
+import { awayNow, boardNotice, heardAway, look, onceBack, type Notice } from "./away";
 import { createBoardPlayer, type BoardPlayer, type Line, type PlayerVoice } from "./board-player";
 import { afterPen } from "../board/ink";
 import { changedBy, newSketch, splitPart } from "../board/sketch";
@@ -26,14 +27,14 @@ import { createTries, postTries } from "./tries";
 export interface BoardState {
   status: "loading" | "ready" | "failed";
   board: Board | null;
-  /** In the order they were first written. */
+  /** In the order he wrote them, also those built ahead of his voice. */
   things: BoardThing[];
   said: SaidLine[];
   layout: BoardLayout;
   /** A turn has been sent and isn't over yet. */
   writing: boolean;
-  /** What went wrong with the last turn, in the server's words. */
-  problem: string | null;
+  /** What he says in place of an answer: that he can't think now, or can again, that they've asked all they may, or that it went wrong. */
+  notice: Notice | null;
   /** The thing opened large. */
   focus: string | null;
   /** He or the student closed the board. */
@@ -57,12 +58,17 @@ export interface BoardStore {
   readonly player: BoardPlayer;
   /** Step 2: the widgets' state, his set and call, and their marks (lib/widgets/live.ts). Give it to BoardView. */
   readonly widgets: WidgetHub;
-  /** Loads what's on it and sends the turn that opens it. `intro`: the step's sentence, said first. */
-  open(topic: string, intro?: Line): void;
+  /**
+   * Loads what's on it and sends the turn that opens it. `intro`: the step's sentence, said first. `again`: they come back to it,
+   * so it's there as they left it, and nothing is said and nothing asked of him.
+   */
+  open(topic: string, intro?: Line, again?: boolean): void;
   /** The student said, typed or picked something: the next turn. */
   send(input: Omit<BoardTurn["input"], "cut">): void;
   /** Something happened on the board: it goes with the next turn, or on its own soon. */
   event(e: BoardEvent): void;
+  /** They touched the thing `id`, or the board (null): he stops, unless what he's saying is about what they've just done in this very widget. */
+  touched(id: string | null): void;
   setLayout(layout: BoardLayout): void;
   setFocus(id: string | null): void;
   /** The board goes back to the slide. What hasn't been sent yet goes now. */
@@ -85,6 +91,10 @@ export interface BoardStoreDeps {
 /** What happened on the board goes on its own after this long without a turn. */
 export const FLUSH_MS = 1500;
 const MAX_EVENTS = 200; // of one request
+/** They came back while he was still writing: what has come since is looked for this often. */
+const LOOK_AGAIN_MS = 1500;
+/** The board didn't come: it's asked for again this soon. */
+const LOAD_AGAIN_MS = 4000;
 
 const STREAM_TYPES: Record<BoardStreamEvent["type"], true> = { accepted: true, item: true, "item.rejected": true, error: true, done: true };
 const JOB_TYPES: Record<JobStreamEvent["type"], true> = { progress: true, widget: true, failed: true, error: true, done: true };
@@ -138,7 +148,7 @@ export function createBoardStore(boardId: string, deps: BoardStoreDeps): BoardSt
   const later = deps.setTimeout ?? ((f, ms) => setTimeout(f, ms));
   const cancel = deps.clearTimeout ?? ((t) => clearTimeout(t as ReturnType<typeof setTimeout>));
   const path = `/api/boards/${encodeURIComponent(boardId)}`;
-  let state: BoardState = { status: "loading", board: null, things: [], said: [], layout: "full", writing: false, problem: null, focus: null, closed: false, asked: null, early: [], making: [], parts: {} };
+  let state: BoardState = { status: "loading", board: null, things: [], said: [], layout: "full", writing: false, notice: null, focus: null, closed: false, asked: null, early: [], making: [], parts: {} };
   const listeners = new Set<() => void>();
   const set = (changes: Partial<BoardState>) => {
     state = { ...state, ...changes };
@@ -186,9 +196,20 @@ export function createBoardStore(boardId: string, deps: BoardStoreDeps): BoardSt
     const things = [...state.things];
     if (!next) {
       if (at >= 0) things.splice(at, 1);
-    } else if (at < 0) things.push(next);
-    else things[at] = next;
+    } else if (at < 0) {
+      // Whatever was built ahead comes later in what he wrote, though it's here already.
+      const ahead = things.findIndex((t) => state.early.includes(t.id));
+      things.splice(ahead < 0 ? things.length : ahead, 0, next);
+    } else things[at] = next;
     set({ things });
+  }
+
+  let wrote = 0;
+  /** It gets a place on the board now, after everything he put up before it. */
+  const toPlace = () => ({ rect: null, wrote: ++wrote });
+  /** The turn of something built ahead has come. */
+  function showEarly(id: string) {
+    set({ early: state.early.filter((x) => x !== id), things: state.things.map((t) => (t.id === id ? { ...t, ...toPlace() } : t)) });
   }
 
   /** A new widget is built the moment it comes, unseen, so it is ready when his voice reaches it. One written again under an
@@ -210,18 +231,18 @@ export function createBoardStore(boardId: string, deps: BoardStoreDeps): BoardSt
         return;
       case "widget":
         // Built ahead: it's there already, and only now gets its place.
-        if (state.early.includes(item.id)) return set({ early: state.early.filter((id) => id !== item.id) });
+        if (state.early.includes(item.id)) return showEarly(item.id);
         return upsert(item.id, () => {
           // The same widget written again (asked for what is already there): its frame is kept and never says ready a second
           // time, so it keeps the state it has. Marked "building", it stayed so for good.
           const there = thingAt(item.id);
           const same = there?.item.type === "widget" && JSON.stringify(there.item.widget) === JSON.stringify(item.widget);
-          return { id: item.id, item: thingOf(item), rect: null, status: same ? there.status : "building", error: same ? there.error : null, turn: item.turn };
+          return { id: item.id, item: thingOf(item), ...toPlace(), status: same ? there.status : "building", error: same ? there.error : null, turn: item.turn };
         });
       case "write":
       case "sketch":
         // Written or drawn again: it's placed again, where it is now said to go.
-        return upsert(item.id, () => ({ id: item.id, item: thingOf(item), rect: null, status: "ready", error: null, turn: item.turn, pace }));
+        return upsert(item.id, () => ({ id: item.id, item: thingOf(item), ...toPlace(), status: "ready", error: null, turn: item.turn, pace }));
       case "draw":
       case "rub":
       case "mark":
@@ -229,7 +250,7 @@ export function createBoardStore(boardId: string, deps: BoardStoreDeps): BoardSt
       case "job":
         return carryJob(item);
       case "move":
-        return upsert(item.id, (old) => (old ? { ...old, item: { ...old.item, place: item.place }, rect: null } : null));
+        return upsert(item.id, (old) => (old ? { ...old, item: { ...old.item, place: item.place }, ...toPlace() } : null));
       case "size":
         return upsert(item.id, (old) => (old ? { ...old, item: { ...old.item, size: item.size } } : null));
       case "remove":
@@ -282,18 +303,18 @@ export function createBoardStore(boardId: string, deps: BoardStoreDeps): BoardSt
 
   /** His voice reached the job item. */
   function carryJob(item: Extract<StreamItem, { type: "job" }>) {
-    if (state.early.includes(item.id)) return set({ early: state.early.filter((id) => id !== item.id) });
+    if (state.early.includes(item.id)) return showEarly(item.id);
     const there = thingAt(item.id);
     // The same job with a new brief: its widget stays until the new one is in, in the place he now gives.
     if (there?.job && there.item.type === "widget" && there.item.widget.kind === item.kind) {
-      if (JSON.stringify(there.item.place) !== JSON.stringify(item.place)) update(item.id, (t) => ({ ...t, item: { ...t.item, place: item.place }, rect: null }));
+      if (JSON.stringify(there.item.place) !== JSON.stringify(item.place)) update(item.id, (t) => ({ ...t, item: { ...t.item, place: item.place }, ...toPlace() }));
       return;
     }
     // Anything else under its id makes way for the job's widget, or for its card until that's in.
     const came = waitingWidget.get(item.id);
     waitingWidget.delete(item.id);
     upsert(item.id, () => ({
-      id: item.id, item: came ? { ...placeholderOf(item), widget: came } : placeholderOf(item), rect: null, status: "building", error: null, turn: item.turn,
+      id: item.id, item: came ? { ...placeholderOf(item), widget: came } : placeholderOf(item), ...toPlace(), status: "building", error: null, turn: item.turn,
       job: { state: came ? "ready" : "waiting", stage: null, attempts: 0 },
     }));
     if (came) fromJob.add(item.id);
@@ -434,11 +455,7 @@ export function createBoardStore(boardId: string, deps: BoardStoreDeps): BoardSt
   const onBoard = () => state.things.filter((t) => t.item.type === "widget").map((t) => t.id);
   const marks = createMarkTurns({
     busy: () => running > 0 || player.isBusy() || state.closed,
-    start: (fired) => {
-      // A tap on the widget held him, though he had nothing left to say: his answer to the mark plays.
-      player.goOn();
-      void turn({ source: "mark", text: markText(fired) });
-    },
+    start: (fired) => void turn({ source: "mark", text: markText(fired) }, fired.map((m) => m.id)),
     setTimeout: deps.setTimeout, clearTimeout: deps.clearTimeout,
   });
   widgets.onMark((m) => marks.push(m));
@@ -450,52 +467,85 @@ export function createBoardStore(boardId: string, deps: BoardStoreDeps): BoardSt
   let firstTurn: number | null = null;
   let loaded: BoardView | null = null;
   let running = 0;
+  /** They came back, and he is still writing what he had begun before. */
+  let writes = false;
+  /** What was put on the board before this page's first turn. */
+  const old = new Set<string>();
+  /** Asks him for what the board was opened for. Only while they've come back and nothing has ever come of that. */
+  let begin: (() => void) | null = null;
+  const setWriting = () => set({ writing: running > 0 || writes });
+  const isGone = () => disposed || state.closed;
 
   function showLoaded() {
     if (!loaded || (running && firstTurn === null)) return;
     const before = (turn: number) => firstTurn === null || turn < firstTurn;
     const view = loaded;
     loaded = null;
-    const mine = new Set(state.things.map((t) => t.id));
-    const from = view.things.filter((t) => before(t.turn) && !mine.has(t.id));
-    set({
-      status: "ready", board: view.board,
-      things: [...from, ...state.things],
-      said: [...view.said.filter((s) => before(s.turn)), ...state.said],
-      layout: firstTurn === null ? view.board.layout : state.layout,
-    });
+    const from = view.things.filter((t) => before(t.turn) && !old.has(t.id) && !thingAt(t.id));
+    const said = view.said.filter((s) => before(s.turn) && !state.said.some((x) => x.sayId === s.sayId));
+    // Between what came with an earlier look and what this page's own turns have put up.
+    const at = state.things.filter((t) => old.has(t.id)).length, saidAt = state.said.filter((s) => before(s.turn)).length;
+    for (const t of from) old.add(t.id);
+    set({ status: "ready", board: view.board, things: state.things.toSpliced(at, 0, ...from), said: state.said.toSpliced(saidAt, 0, ...said) });
     askAgain(from);
+    writes = (firstTurn ?? view.board.turns + 1) - 1 > view.done;
+    setWriting();
+    if (writes) later(() => void load(), LOOK_AGAIN_MS);
+    else if (begin && firstTurn === null && !state.things.length && !state.said.length) begin();
+    if (!writes) begin = null;
   }
 
   async function load() {
+    if (isGone()) return;
+    let isFinal = false;
     try {
       const res = await http(path, { cache: "no-store" });
+      isFinal = res.status >= 400 && res.status < 500;
       if (!res.ok) throw new Error(`${path} answered ${res.status}`);
       loaded = (await res.json()) as BoardView;
       if (!state.board) set({ layout: loaded.board.layout });
+      if (state.notice?.text === copy.away.boardWaits) set({ notice: null });
       showLoaded();
     } catch {
-      if (!disposed) set({ status: state.board ? "ready" : "failed" });
+      if (isGone()) return;
+      set({ status: state.board ? "ready" : "failed" });
+      if (isFinal) return;
+      if (begin && !running && !state.notice) set({ notice: { text: copy.away.boardWaits, failed: false } });
+      later(() => void load(), LOAD_AGAIN_MS);
     }
   }
 
-  /** Why the turn came to nothing, in his words when he can't think at all (./away.ts). It isn't left there once he can. */
   let waiting = () => {};
-  const failed = (message: string) => boardWords(message).then((problem) => {
+  /** He says it in place of an answer. That he can't think isn't left there once he can. */
+  function say(notice: Notice) {
     if (disposed) return;
-    set({ problem });
+    set({ notice });
     waiting();
-    waiting = onceBack(() => { if (state.problem === problem) set({ problem: copy.away.boardBack }); });
-  });
+    waiting = awayNow() ? onceBack(() => { if (state.notice === notice) set({ notice: { text: copy.away.boardBack, failed: false } }); }) : () => {};
+  }
 
-  async function turn(input: BoardTurn["input"]) {
+  /** The widgets whose marks called for a turn, by its number. */
+  const calledBy = new Map<number, string[]>();
+  let latest = 0;
+
+  /** `by`: the widgets whose marks called for it. */
+  async function turn(input: BoardTurn["input"], by: string[] = []) {
+    const mine = ++latest;
+    let isWaitedFor = true;
+    /** In place of an answer, unless they've asked for something else since. */
+    const instead = (notice: Notice) => { if (mine === latest) say(notice); };
+    let failure: Promise<void> | null = null;
+    const failed = (message: string) => { failure = boardNotice(message).then(instead); };
+    // As on a slide: if he can't think at all he says so by now, not when the last try has run out. What still comes is shown.
+    const late = later(() => void look().then((away) => { if (away && isWaitedFor) failed(copy.error.unexpected); }), LATE_MS);
     const events = queue.slice(0, MAX_EVENTS);
     queue = queue.slice(MAX_EVENTS);
     if (queue.length) flush();
     if (timer !== null) cancel(timer);
     timer = null;
     running++;
-    set({ writing: true, problem: null });
+    waiting();
+    set({ writing: true, notice: null });
     let n: number | null = null;
     deps.onTiming?.(`sent ${input.source}`, null);
     try {
@@ -503,9 +553,10 @@ export function createBoardStore(boardId: string, deps: BoardStoreDeps): BoardSt
       const body: BoardTurn = { input, events, ...(snapshot && { state: snapshot }) };
       const res = await http(`${path}/turn`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
       if (!res.ok || !res.body) {
-        // The server's own words to the student, such as that they've asked all they may for now.
         const body = (await res.json().catch(() => null)) as { error?: string } | null;
-        throw new Error(body?.error ?? `The board answered ${res.status}`);
+        // The server's own words to the student: they've asked all they may for now.
+        if (res.status === 429 && body?.error) return instead({ text: body.error, failed: false });
+        return failed(body?.error ?? copy.error.unexpected);
       }
       const parser = createSseParser((m) => {
         const e = parseEvent(m.data);
@@ -514,12 +565,15 @@ export function createBoardStore(boardId: string, deps: BoardStoreDeps): BoardSt
           case "accepted":
             n = e.turn;
             firstTurn ??= e.turn;
+            if (by.length) calledBy.set(e.turn, by);
             deps.onTiming?.("accepted", e.turn);
             player.accepted(e.turn);
             showLoaded();
             return;
           case "item":
             deps.onTiming?.(`item ${e.item.type}`, e.item.turn);
+            isWaitedFor = false;
+            if (mine === latest && state.notice) set({ notice: null });
             if (e.item.type === "say") set({ said: [...state.said.filter((s) => s.sayId !== e.item.sayId), { sayId: e.item.sayId!, turn: e.item.turn, text: e.item.text, at: e.item.at, heard: null }] });
             if (e.item.type === "widget") buildAhead(e.item);
             if (e.item.type === "job") arriveJob(e.item);
@@ -529,7 +583,8 @@ export function createBoardStore(boardId: string, deps: BoardStoreDeps): BoardSt
           case "item.rejected":
             return;
           case "error":
-            void failed(e.message);
+            if (e.away) heardAway(e.away);
+            failed(e.message);
             return;
           case "done":
             if (n !== null) player.ended(n);
@@ -538,14 +593,18 @@ export function createBoardStore(boardId: string, deps: BoardStoreDeps): BoardSt
       });
       await readAll(res.body, parser.push);
       parser.end();
-    } catch (e) {
-      void failed(e instanceof Error ? e.message : String(e));
+    } catch {
+      failed(copy.error.unexpected);
     } finally {
+      isWaitedFor = false;
+      cancel(late);
       // A connection that broke ends the turn here too. What the server finished of it comes with the board next time.
       if (n !== null) player.ended(n);
+      // Until he knows what to say about it, he is still thinking.
+      await failure;
       running--;
       if (!disposed) {
-        set({ writing: running > 0 });
+        setWriting();
         showLoaded();
         tellIfFree();
         marks.poke();
@@ -569,9 +628,13 @@ export function createBoardStore(boardId: string, deps: BoardStoreDeps): BoardSt
     },
     player,
     widgets,
-    open(topic, intro) {
-      if (intro) player.intro(intro);
-      void turn({ source: "open", text: topic });
+    open(topic, intro, again = false) {
+      const first = () => {
+        if (intro) player.intro(intro);
+        void turn({ source: "open", text: topic });
+      };
+      if (again) begin = first;
+      else first();
       void load();
     },
     send(input) {
@@ -603,6 +666,11 @@ export function createBoardStore(boardId: string, deps: BoardStoreDeps): BoardSt
       if (e.type === "pressed" && e.button === "save" && e.id) deps.onSave?.(e.id);
       if (e.type === "pressed" && e.button === "focus") set({ focus: e.id });
       event(e);
+    },
+    touched(id) {
+      const on = player.on();
+      if (id && on !== null && calledBy.get(on)?.includes(id)) return;
+      player.hold();
     },
     setLayout(layout) {
       if (layout !== state.layout) set({ layout });

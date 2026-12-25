@@ -54,7 +54,7 @@ export interface BoardViewHandle {
 
 export interface BoardViewProps {
   board: Board;
-  /** In the order they came. */
+  /** In the order he wrote them. */
   things: readonly BoardThing[];
   layout: BoardLayout;
   /** The slide the board was opened from, on the left in the half layout. It stays mounted in both layouts. */
@@ -732,11 +732,11 @@ export function BoardView(props: BoardViewProps) {
     return () => ro.disconnect();
   }, [api]);
 
-  // Things without a place get one: each is measured where it would go (unseen), then placed in the order they came, so
+  // Things without a place get one: each is measured where it would go (unseen), then placed in the order he wrote them, so
   // the next one is placed below the real height of the one before.
   useLayoutEffect(() => {
     const L = live.current;
-    const todo = things.filter((t) => !rectNow(t, L.own) && !early?.includes(t.id));
+    const todo = things.filter((t) => !rectNow(t, L.own) && !early?.includes(t.id)).sort((a, b) => (a.wrote ?? 0) - (b.wrote ?? 0));
     if (!todo.length) return;
     const placed = placedOf(things, L.own);
     const next = new Map(L.own);

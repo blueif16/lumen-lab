@@ -2,7 +2,7 @@
 // question is kept and offered again when he can think, and what the server hears of it.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { FrameHandle } from "../../components/frame/SlideFrame";
-import { boardWords, forgetAway } from "../../lib/client/away";
+import { boardNotice, forgetAway } from "../../lib/client/away";
 import { createBoardStore } from "../../lib/client/board-store";
 import { combine, createSessionStore, exchanges, outcome, speaking } from "../../lib/client/session-store";
 import { copy } from "../../lib/copy";
@@ -341,25 +341,84 @@ it("somebody who has used up what they may ask for now hears that, from the serv
 });
 
 it("a board says it in his words, and keeps the server's when he can think", async () => {
-  expect(await boardWords("Something went wrong on the board.")).toBe(copy.away.board);
+  // How things stand isn't a mistake, so only the server's own line about one is marked as failed.
+  expect(await boardNotice("Something went wrong on the board.")).toEqual({ text: copy.away.board, failed: false });
   forgetAway();
   model = "working";
-  expect(await boardWords("Something went wrong on the board.")).toBe("Something went wrong on the board.");
+  expect(await boardNotice("Something went wrong on the board.")).toEqual({ text: "Something went wrong on the board.", failed: true });
   forgetAway();
   model = "gone";
-  expect(await boardWords("x")).toBe(copy.away.boardOffline);
+  expect(await boardNotice("x")).toEqual({ text: copy.away.boardOffline, failed: false });
+});
+
+/** A board whose turns are answered by `turn`, and what the page has to say about them. */
+function boardOn(turn: (nth: number) => Response | Promise<Response>) {
+  let nth = 0;
+  const board = createBoardStore("b1", { voice: { want: () => {}, say: () => {}, stop: () => {} }, fetch: (async (url: string) => url.endsWith("/turn")
+    ? turn(nth++) : Response.json({ board: { id: "b1", layout: "full", turns: 0 }, things: [], said: [], done: 0 })) as unknown as typeof fetch });
+  stop = () => board.dispose();
+  board.open("Water");
+  return board;
+}
+const written1 = { type: "item", item: { type: "write", id: "f1", place: { where: "next", of: null, col: null, row: null, w: 6, h: null }, kind: "text", text: "Here", turn: 1, seq: 1 } };
+
+it("on a board he says at once that he can't think when the server says so with the failure, without another look", async () => {
+  const board = boardOn(() => sse([{ type: "accepted", turn: 1 }, { type: "error", message: "Something went wrong on the board.", away: "unreachable" }, { type: "done", turn: 1 }]));
+  await wait();
+  expect([board.getState().notice, board.getState().writing, looks]).toEqual([{ text: copy.away.board, failed: false }, false, 0]);
+});
+
+it("on a board he says it as soon as in a lesson while the try goes on, and what still comes takes its place", async () => {
+  let send!: (e: Record<string, unknown> & { type: string }) => void;
+  const board = boardOn(() => new Response(new ReadableStream<Uint8Array>({ start(c) {
+    send = (e) => c.enqueue(new TextEncoder().encode(`event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`));
+    send({ type: "accepted", turn: 1 });
+  } })));
+  await wait(3_000);
+  send({ type: "beat" });
+  await wait(2_900);
+  expect([board.getState().notice, board.getState().writing]).toEqual([null, true]);
+  await wait(200);
+  expect(board.getState().notice).toEqual({ text: copy.away.board, failed: false });
+  send(written1);
+  await wait();
+  expect(board.getState().notice).toBeNull();
+  expect(board.getState().things.map((t) => t.id)).toEqual(["f1"]);
+});
+
+it("on a board that's only slow he keeps thinking and says nothing", async () => {
+  model = "working";
+  const board = boardOn(() => new Promise<Response>(() => {}));
+  await wait(30_000);
+  expect([board.getState().notice, board.getState().writing]).toEqual([null, true]);
+});
+
+it("on a board, that they've asked all they may isn't a failure, and goes with the next thing they ask", async () => {
+  model = "working";
+  const board = boardOn((nth) => (nth ? sse([{ type: "accepted", turn: 2 }]) : Response.json({ error: "At most 12 questions a minute." }, { status: 429 })));
+  await wait();
+  expect([board.getState().notice, looks]).toEqual([{ text: "At most 12 questions a minute.", failed: false }, 0]);
+  board.send({ source: "typed", text: "Why?" });
+  expect([board.getState().notice, board.getState().asked]).toEqual([null, "Why?"]);
+});
+
+it("on a board, a turn that broke off is told in plain words, never in the browser's", async () => {
+  model = "working";
+  const board = boardOn(() => { throw new TypeError("Failed to fetch"); });
+  await wait();
+  expect(board.getState().notice).toEqual({ text: copy.error.unexpected, failed: true });
 });
 
 it("on the board that line goes once he can think again, and he says so", async () => {
   const silent = { want: () => {}, say: () => {}, stop: () => {} };
   const board = createBoardStore("b1", { voice: silent, fetch: (async (url: string) => url.endsWith("/turn")
     ? sse([{ type: "accepted", turn: 1 }, { type: "error", message: "Something went wrong on the board." }, { type: "done" }])
-    : Response.json({ board: { id: "b1", layout: "full" }, things: [], said: [] })) as unknown as typeof fetch });
+    : Response.json({ board: { id: "b1", layout: "full", turns: 0 }, things: [], said: [], done: 0 })) as unknown as typeof fetch });
   board.open("Water");
   await wait(100);
-  expect(board.getState().problem).toBe(copy.away.board);
+  expect(board.getState().notice?.text).toBe(copy.away.board);
   model = "working";
   await wait(20_000);
-  expect(board.getState().problem).toBe(copy.away.boardBack);
+  expect(board.getState().notice).toEqual({ text: copy.away.boardBack, failed: false });
   board.dispose();
 });

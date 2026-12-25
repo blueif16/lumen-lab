@@ -62,13 +62,13 @@ export interface PlayerDeps {
  * saying:   he's on a line (its voice may still be on its way).
  * waiting:  his voice has reached everything that has come, and the turn is still being written. He's thinking.
  * building: the next line is about the widget just put up, which isn't ready yet.
- * held:     the student paused him, or did something that stops his voice. He goes on when they let him.
+ * held:     the student stopped him in the middle of something. He goes on when they let him.
  */
 export type Doing = "idle" | "saying" | "waiting" | "building" | "held";
 
 export interface PlayerState {
   doing: Doing;
-  /** The line he's on, or the last one he said. */
+  /** The line he's on, or the last one he said. null once they've said something new, until he answers. */
   line: Line | null;
   /** The word of it he's saying, counted in the whole line. -1 before the first, the number of words once all of it is said. */
   word: number;
@@ -86,8 +86,12 @@ export interface BoardPlayer {
   ended(turn: number): void;
   /** A widget's frame has said ready or failed. */
   settled(id: string): void;
-  /** The student did something: his voice stops at once, and nothing more is carried out until `goOn` or `interrupt`. */
-  hold(): void;
+  /**
+   * The student did something: his voice stops at once, and nothing more is carried out until `goOn` or `interrupt`. When he
+   * isn't in the middle of anything there is nothing to stop, and what comes next is said. `busy`: they are typing or
+   * talking, so he doesn't begin on anything either, until they send it, drop it (`goOn`) or put it away (`hold` without it).
+   */
+  hold(busy?: boolean): void;
   /** He goes on, at the start of the sentence he was in. */
   goOn(): void;
   /**
@@ -97,6 +101,8 @@ export interface BoardPlayer {
   interrupt(): boolean;
   /** He still has something of a turn to say or carry out, or a turn is still being written. */
   isBusy(): boolean;
+  /** The turn he's on, the oldest that isn't over. 0 is the step's sentence. null: none. */
+  on(): number | null;
   /** The board is closed. */
   stop(): void;
 }
@@ -145,7 +151,8 @@ export function createBoardPlayer(boardId: string, deps: PlayerDeps): BoardPlaye
   /** The last turn that's over and gone from `turns`. */
   let over = -1;
   let stopped = false;
-  let held = false;
+  /** "busy": they are typing or talking, so it stays when he has nothing left to go on with. */
+  let held: false | "stopped" | "busy" = false;
   /** The line being said. */
   let now: { turn: Turn; line: Line } | null = null;
   /** The line he was stopped in by `hold`, and the word: he goes on from the start of that sentence. */
@@ -241,7 +248,10 @@ export function createBoardPlayer(boardId: string, deps: PlayerDeps): BoardPlaye
     if (stopped) return;
     for (;;) {
       const t = turns[0];
-      if (!t) return set({ doing: held ? "held" : "idle" });
+      if (!t) {
+        if (held === "stopped") held = false;
+        return set({ doing: "idle" });
+      }
       if (t.cut) {
         while (t.next < t.entries.length) {
           const e = t.entries[t.next++];
@@ -253,13 +263,13 @@ export function createBoardPlayer(boardId: string, deps: PlayerDeps): BoardPlaye
         over = turns.shift()!.n;
         continue;
       }
-      if (held) return set({ doing: "held" });
       if (now) return;
       if (t.next >= t.entries.length) {
-        if (!t.ended) return set({ doing: "waiting" });
+        if (!t.ended) return set({ doing: held && t.next ? "held" : "waiting" });
         over = turns.shift()!.n;
         continue;
       }
+      if (held) return set({ doing: "held" });
       const e = t.entries[t.next];
       if (e.kind === "do") {
         t.next++;
@@ -284,6 +294,8 @@ export function createBoardPlayer(boardId: string, deps: PlayerDeps): BoardPlaye
   }
 
   const isBusy = () => !!now || !!paused || turns.some((t) => !t.ended || t.next < t.entries.length);
+  /** He has begun on something and isn't done with it. Thinking about what they've just asked isn't that yet. */
+  const isMidway = () => !!now || turns.some((t) => !t.cut && (t.next < t.entries.length || (t.next > 0 && !t.ended)));
 
   return {
     getState: () => state,
@@ -331,9 +343,10 @@ export function createBoardPlayer(boardId: string, deps: PlayerDeps): BoardPlaye
       }
     },
 
-    hold() {
-      if (held || stopped) return;
-      held = true;
+    hold(busy = false) {
+      if (stopped) return;
+      held = busy ? "busy" : isMidway() && "stopped";
+      if (!held) return;
       if (now) {
         paused = { turn: now.turn, line: now.line, word: state.word };
         now = null;
@@ -361,10 +374,13 @@ export function createBoardPlayer(boardId: string, deps: PlayerDeps): BoardPlaye
         cutIn.turn.next++;
       }
       for (const t of turns) t.cut = true;
+      // What he said before isn't an answer to what they say now.
+      set({ line: null, word: -1 });
       pump();
       return busy;
     },
     isBusy,
+    on: () => turns[0]?.n ?? null,
     stop() {
       if (now) voice.stop();
       now = null;

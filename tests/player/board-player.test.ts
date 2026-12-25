@@ -275,8 +275,54 @@ describe("pausing", () => {
     expect(heard).toEqual([["t1.1", "all"]]);
   });
 
-  it("carries nothing out while held, also what comes meanwhile", () => {
+  it("isn't stopped by a touch when he isn't in the middle of anything, and says what comes next", () => {
     player.hold();
+    expect(player.getState().doing).toBe("idle");
+    player.accepted(1);
+    // He's thinking about what they asked. Trying something on the board meanwhile doesn't take the answer away.
+    player.hold();
+    expect(player.getState().doing).toBe("waiting");
+    player.item(say(1, "Here it is."));
+    expect(v.playing).toBe("board t1.1");
+    v.finish();
+    player.ended(1);
+    player.hold();
+    expect(player.getState().doing).toBe("idle");
+  });
+
+  it("is over with the last thing he had to do, so nothing is left to go on with", () => {
+    player.accepted(1);
+    player.item(say(1, "One two."));
+    v.finish();
+    expect(player.getState().doing).toBe("waiting");
+    player.hold();
+    expect(player.getState().doing).toBe("held");
+    player.ended(1);
+    expect(player.getState().doing).toBe("idle");
+    player.accepted(2);
+    player.item(say(2, "Another."));
+    expect(v.playing).toBe("board t2.2");
+  });
+
+  it("while they type or talk he doesn't begin on anything, also what comes meanwhile, and a touch then lets him begin", () => {
+    player.hold(true);
+    expect(player.getState().doing).toBe("idle");
+    player.hold();
+    player.accepted(1);
+    player.item(write(1, "f0"));
+    expect(carried).toEqual(["f0"]);
+    player.ended(1);
+    player.hold(true);
+    player.accepted(2);
+    expect(player.getState().doing).toBe("waiting");
+    player.item(write(2, "h1"));
+    expect([player.getState().doing, carried]).toEqual(["held", ["f0"]]);
+    player.goOn();
+    expect(carried).toEqual(["f0", "h1"]);
+  });
+
+  it("carries nothing out while held, also what comes meanwhile", () => {
+    player.hold(true);
     player.accepted(1);
     player.item(write(1, "h1"));
     player.item(say(1, "Hello there."));
@@ -333,6 +379,16 @@ describe("talking over him", () => {
     // The new turn isn't cut: it plays as usual.
     v.finish();
     expect(heard).toEqual([["t1.1", 0], ["t2.2", "all"]]);
+  });
+
+  it("takes away what he said before, so an old line doesn't stand under a new question", () => {
+    player.accepted(1);
+    player.item(say(1, "Old line."));
+    v.finish();
+    player.ended(1);
+    expect(player.getState().line?.text).toBe("Old line.");
+    player.interrupt();
+    expect(player.getState().line).toBeNull();
   });
 
   it("isn't a cut when he had finished", () => {

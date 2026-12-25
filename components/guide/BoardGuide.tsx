@@ -68,7 +68,7 @@ export function BoardGuide({ store, voice, talk, rects, pen, onTyping, onDropped
   const line = usePlayer(store, (s) => s.line);
   const asked = useBoard(store, (s) => s.asked);
   const writing = useBoard(store, (s) => s.writing);
-  const problem = useBoard(store, (s) => s.problem);
+  const notice = useBoard(store, (s) => s.notice);
   const sounding = useSyncExternalStore(voice.subscribe, () => voice.getState().speaking, () => false);
   const listening = useTalk(talk, (s) => s.on);
   const heard = useTalk(talk, (s) => s.words !== "");
@@ -81,7 +81,10 @@ export function BoardGuide({ store, voice, talk, rects, pen, onTyping, onDropped
   const him = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
 
-  const thinking = doing === "waiting" || (writing && doing === "idle" && !line);
+  // While he says that he can't, he isn't thinking about it either.
+  const thinking = !notice && (doing === "waiting" || (writing && doing === "idle"));
+  /** Where his line would be, once he isn't in the middle of one. */
+  const instead = doing === "saying" || doing === "held" ? null : notice;
   const face: Face = thinking ? "thinking" : listening ? "curious" : doing === "saying" && line ? line.face : "attentive";
   const isIdle = doing === "idle" && !writing;
 
@@ -144,7 +147,7 @@ export function BoardGuide({ store, voice, talk, rects, pen, onTyping, onDropped
   const left = Math.min(Math.max(EDGE, at.left - 8), width - PANEL - EDGE);
   const below = at.top + SIZE + 10 + 220 < height;
   const box = "rounded-card border-2 border-(--color-track) bg-card text-ink shadow-card";
-  const hasCaption = !!line || listening || heard || !!asked || !!onProblemRead || !!problem || !!note;
+  const hasCaption = !!line || listening || heard || !!asked || !!onProblemRead || !!notice || !!note;
 
   return (
     <>
@@ -210,8 +213,8 @@ export function BoardGuide({ store, voice, talk, rects, pen, onTyping, onDropped
                 <You talk={talk} asked={asked} isThinking={thinking && !line} onProblemRead={onProblemRead} under={false} />
               </div>
             )}
-            {line && <div className="[&_.md]:text-[18px] [&_.md]:leading-snug"><Caption text={line.text} offset={0} line={line.key} voiced={undefined} speech={voice} /></div>}
-            {problem && <p role="alert" className="text-sm text-failed-ink">{problem}</p>}
+            {line && !instead && <div className="[&_.md]:text-[18px] [&_.md]:leading-snug"><Caption text={line.text} offset={0} line={line.key} voiced={undefined} speech={voice} /></div>}
+            {instead && <p data-board-notice role={instead.failed ? "alert" : undefined} className={cx(instead.failed && "text-failed-ink")}>{instead.text}</p>}
             {note && (
               <p role="status" data-board-note className="text-sm text-ink-dim">
                 {note.text}

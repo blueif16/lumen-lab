@@ -130,7 +130,7 @@ export function Doubt({ sessionId }: { sessionId: string }) {
 
   return (
     // Only while there is a lesson: not on its loading page, and not when it couldn't be opened.
-    <div className="fixed bottom-5 left-3.5 z-40 flex flex-col items-start gap-3 max-lg:bottom-[84px] [body:not(:has(footer))_&]:hidden">
+    <div className="fixed bottom-5 left-3.5 z-40 flex flex-col items-start gap-3 max-lg:bottom-[84px] [body:not(:has(footer))_&]:hidden [body:has([data-board-stage])_&]:hidden">
       {first && !open && (
         <section role="status" className={PANEL}>
           <p className="font-semibold">{(first.taken ? words.taken : words.corrected)(first.title)}</p>
