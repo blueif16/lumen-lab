@@ -35,12 +35,15 @@ export async function readMaterial(data: Uint8Array, name: string, type = ""): P
 
 const lastPart = (url: URL) => { const s = url.pathname.split("/").at(-1) ?? ""; try { return decodeURIComponent(s).slice(0, 200); } catch { return s.slice(0, 200); } };
 
+/** A student waits for this one, and a lecture's PDF can be 20 MB on a slow server. */
+const LINK_MS = 30_000;
+
 /**
  * What is behind a link: a page, a PDF or any other file we read. It goes through the same fetch as everything else an
  * upload names, which reaches public addresses only, after every redirect too (./browser.ts).
  */
 export async function readLink(url: URL): Promise<ReadFile & { link: string }> {
-  const { body, contentType } = await fetchPublic(url).catch((e: Error) => { throw new BadFile(`the link gave nothing: ${e.message}`); });
+  const { body, contentType } = await fetchPublic(url, { ms: LINK_MS }).catch((e: Error) => { throw new BadFile(`the link gave nothing: ${e.message}`); });
   const read = await readMaterial(new Uint8Array(body.buffer, body.byteOffset, body.length), lastPart(url), contentType);
   return { ...read, link: url.href };
 }

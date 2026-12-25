@@ -276,14 +276,17 @@ const publicLookup: LookupFunction = (hostname, options, callback) =>
 
 const WEB_LIMIT = 20 * 1024 * 1024;
 
-/** Redirects are followed here and checked again at every step: the browser wouldn't show them to us. */
-export async function fetchPublic(url: URL, hops = 3): Promise<{ body: Buffer; contentType: string }> {
+/**
+ * Redirects are followed here and checked again at every step: the browser wouldn't show them to us. `ms`: for each step, with
+ * the whole answer in it. A slide's font or picture that takes longer is left out.
+ */
+export async function fetchPublic(url: URL, { ms = 6_000, hops = 3 }: { ms?: number; hops?: number } = {}): Promise<{ body: Buffer; contentType: string }> {
   if (url.protocol !== "https:" && url.protocol !== "http:") throw new Error("not a web address");
   const host = url.hostname.replace(/^\[|\]$/g, "");
   if (isIP(host) && !isPublicAddress(host)) throw new Error("not a public address");
   const result = await new Promise<{ body: Buffer; contentType: string } | URL>((resolve, reject) => {
     const get = url.protocol === "https:" ? https.get : http.get;
-    const req = get(url, { lookup: publicLookup, signal: AbortSignal.timeout(6_000), headers: { "user-agent": "Mozilla/5.0 Chrome/140" } }, (res) => {
+    const req = get(url, { lookup: publicLookup, signal: AbortSignal.timeout(ms), headers: { "user-agent": "Mozilla/5.0 Chrome/140" } }, (res) => {
       const status = res.statusCode ?? 0;
       if (status >= 300 && status < 400 && res.headers.location) {
         res.resume();
@@ -304,5 +307,5 @@ export async function fetchPublic(url: URL, hops = 3): Promise<{ body: Buffer; c
   });
   if (!(result instanceof URL)) return result;
   if (hops === 0) throw new Error("too many redirects");
-  return fetchPublic(result, hops - 1);
+  return fetchPublic(result, { ms, hops: hops - 1 });
 }
