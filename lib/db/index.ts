@@ -136,8 +136,8 @@ function choose(): Chosen {
   }
   const url = process.env.DATABASE_URL;
   if (!url) {
-    // Only an error when a query is made: `next build` loads the routes without needing a database.
-    const missing = () => { throw new Error("DATABASE_URL is not set: local dev runs on its own Postgres (see .env.example)."); };
+    // Only an error when a query is made: `next build` loads the routes without needing a database. chosen() asks for its $client.
+    const missing = (_: object, key: string | symbol) => { if (key === "$client") return undefined; throw new Error("DATABASE_URL is not set: local dev runs on its own Postgres (see .env.example)."); };
     return { db: new Proxy({}, { get: missing }) as Db, where: "none (DATABASE_URL is not set)" };
   }
   const pool = new Pool({ connectionString: url, max: 10, idleTimeoutMillis: 20_000, connectionTimeoutMillis: 10_000, options: "-c search_path=lumen" });
