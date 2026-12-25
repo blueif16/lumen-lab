@@ -101,6 +101,8 @@
   /* With a box to type in under them, the words take only what they need. */
   main [data-says]:has(textarea) .flex-1.overflow-hidden { min-height: 0; }
   main [data-bubble] button { min-width: 40px; min-height: 40px; }
+  /* When he says nothing, back and forward stand in the same row as what they can always ask for. */
+  main [data-bubble] > [role="group"]:has(> [aria-keyshortcuts="ArrowLeft"]) > button { padding: 0 1.2vw; }
   /* Under 16 pixels an iPhone zooms into the page as soon as someone types. */
   .decor-dots:has(> [data-rail]) :is(textarea, input) { font-size: 16px; }
 
