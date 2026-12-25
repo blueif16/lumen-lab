@@ -84,6 +84,15 @@ export function forgetAway() {
 
 /* ---------- his words ---------- */
 
+/** Slides whose lesson the server wouldn't write now, with its words for why (lib/budget.ts). Told once each. */
+const notNow = new Map<string, string>();
+export const noteNotNow = (nodeId: string, words: string) => void notNow.set(nodeId, words);
+export function takeNotNow(nodeId: string): string | undefined {
+  const words = notNow.get(nodeId);
+  notNow.delete(nodeId);
+  return words;
+}
+
 /** In place of a slide's lesson. again: he has said it on another slide already, so this time it's short. */
 export const lessonWords = (why: Away | null, again: boolean): string =>
   !why ? copy.away.lessonOnce : again ? copy.away.lessonAgain : why === "offline" ? copy.away.lessonOffline : copy.away.lesson;

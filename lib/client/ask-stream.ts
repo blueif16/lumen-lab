@@ -1,7 +1,7 @@
 // POST an AskEvent and read the Server-Sent Events that come back on the same response.
 // EventSource can't POST, so the body is parsed here by hand.
 import type { AskEvent, AskStreamEvent, LessonRequest, LessonStreamEvent } from "../types";
-import { look } from "./away";
+import { look, noteNotNow } from "./away";
 
 export interface SseMessage {
   event: string;
@@ -77,14 +77,14 @@ export function parseAskEvent(m: SseMessage): AskStreamEvent | null {
 }
 
 /**
- * tooMany:  429, more than 10 questions in a minute.
+ * tooMany:  429, more than 10 questions in a minute, or, with `words` for them, all they may ask for now.
  * rejected: the server said no, or couldn't be reached, so nothing was started.
  * lost:     the connection broke after the server took the question. The work goes on there and is
  *           saved, so the caller should pick the results up from the session instead of asking again.
  */
 export type AskErrorKind = "tooMany" | "rejected" | "lost";
 export class AskError extends Error {
-  constructor(readonly kind: AskErrorKind, message: string) {
+  constructor(readonly kind: AskErrorKind, message: string, readonly words?: string) {
     super(message);
     this.name = "AskError";
   }
@@ -119,8 +119,18 @@ interface PostOptions {
   /** For both: until the answer begins, and between two signs of life. */
   silenceMs?: number;
 }
-/** POSTs, and reads the events until the last one. Resolves to the status and whether that one came. Throws when the connection breaks. */
-export async function postForEvents(url: string, body: unknown, { onMessage, signal, fetch: send = fetch, silenceMs }: PostOptions): Promise<{ status: number; finished: boolean }> {
+/** What the server says to the student when they've used up what they may ask for now (NotToday, lib/budget.ts). */
+async function notNowWords(res: Response): Promise<string | undefined> {
+  if (res.status !== 429) return undefined;
+  const body = (await res.json().catch(() => null)) as { error?: unknown; opensAt?: unknown } | null;
+  return typeof body?.error === "string" && typeof body.opensAt === "number" ? body.error : undefined;
+}
+
+/**
+ * POSTs, and reads the events until the last one. Resolves to the status and whether that one came, with `notNow` when the
+ * server said why not now. Throws when the connection breaks.
+ */
+export async function postForEvents(url: string, body: unknown, { onMessage, signal, fetch: send = fetch, silenceMs }: PostOptions): Promise<{ status: number; finished: boolean; notNow?: string }> {
   const abort = new AbortController();
   const stop = () => abort.abort();
   signal?.addEventListener("abort", stop);
@@ -138,7 +148,7 @@ export async function postForEvents(url: string, body: unknown, { onMessage, sig
       body: JSON.stringify(body),
       signal: abort.signal,
     });
-    if (!res.ok || !res.body) return { status: res.ok ? 502 : res.status, finished: false };
+    if (!res.ok || !res.body) return { status: res.ok ? 502 : res.status, finished: false, notNow: await notNowWords(res) };
     heard();
     let finished = false;
     const parser = createSseParser((m) => { if (!finished) finished = onMessage(m); });
@@ -187,13 +197,13 @@ export async function streamAsk(sessionId: string, ask: AskEvent, { onEvent, ...
     else onEvent(e);
     return e.type === "done";
   };
-  const { status, finished } = await postForEvents(`/api/sessions/${encodeURIComponent(sessionId)}/ask`, ask, { ...options, onMessage })
+  const { status, finished, notNow } = await postForEvents(`/api/sessions/${encodeURIComponent(sessionId)}/ask`, ask, { ...options, onMessage })
     .catch(async (err: unknown) => {
       if (!accepted && !options.signal?.aborted) await look();
       throw fail(err instanceof Error ? err.message : String(err));
     });
   await held;
-  if (status === 429) throw new AskError("tooMany", "Too many questions in one minute");
+  if (status === 429) throw new AskError("tooMany", "Too many questions", notNow);
   if (status >= 400) {
     await look();
     throw new AskError("rejected", `The server answered ${status}`);
@@ -233,11 +243,15 @@ export async function streamLesson(sessionId: string, request: LessonRequest, { 
     else onEvent(e);
     return e.type === "lesson.ready" || e.type === "lesson.failed";
   };
-  const { status, finished } = await postForEvents(`/api/sessions/${encodeURIComponent(sessionId)}/lessons`, request, { ...options, onMessage })
+  const { status, finished, notNow } = await postForEvents(`/api/sessions/${encodeURIComponent(sessionId)}/lessons`, request, { ...options, onMessage })
     .catch(async (err: unknown) => {
       if (!options.signal?.aborted) await look();
       throw err;
     });
+  if (notNow) {
+    noteNotNow(request.nodeId, notNow);
+    throw new LessonError(true, "Not now");
+  }
   if (failure || !finished) await look();
   if (failure) onEvent(failure);
   if (status >= 400) throw new LessonError(status < 500 && status !== 429, `The server answered ${status}`);

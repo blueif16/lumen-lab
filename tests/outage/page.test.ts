@@ -12,6 +12,8 @@ import { lesson, target } from "../lesson/fixtures";
 
 const trunk = [node("n1", "1"), node("n2", "2"), node("n3", "3")];
 let model: "working" | "refused" | "gone";
+/** They've used up what they may ask for now: the server's words for it. */
+let spent: string | null;
 let tree: SessionView;
 let asked: { path: string; body: { nodeId?: string; question?: string; lesson?: unknown } }[];
 let trail: TrailRequest[];
@@ -25,7 +27,7 @@ const written = (id: string): LessonStreamEvent => ({ type: "lesson.ready", less
 beforeEach(() => {
   vi.useFakeTimers();
   forgetAway();
-  [model, asked, trail, looks] = ["refused", [], [], 0];
+  [model, spent, asked, trail, looks] = ["refused", null, [], [], 0];
   failing = [{ type: "accepted", eventId: "e1" }, { type: "error", message: "Something went wrong" }, { type: "done", eventId: "e1" }];
   tree = view(trunk, { prefs: { teaching: true, off: [] } });
   vi.stubGlobal("localStorage", { getItem: () => null, setItem: () => {} });
@@ -36,6 +38,7 @@ beforeEach(() => {
     if (path.startsWith("/api/health")) { looks++; return Response.json({ ok: model === "working", services: { model: { state: model } } }); }
     if (path.endsWith("/trail")) { trail.push(body); return new Response(null, { status: 204 }); }
     if (path.endsWith("/lessons") || path.endsWith("/ask")) asked.push({ path, body });
+    if (spent && /\/(lessons|ask)$/.test(path)) return Response.json({ error: spent, opensAt: Date.now() + 3600_000 }, { status: 429 });
     if (path.endsWith("/lessons")) return sse([model === "working" ? written(body.nodeId) : { type: "lesson.failed", nodeId: body.nodeId }]);
     if (path.endsWith("/ask")) return sse(model === "working" ? [{ type: "accepted", eventId: "e2" }, { type: "done", eventId: "e2" }] : failing);
     if (path.endsWith("/repair")) return Response.json(branch("b1", "n1", "1.a", 1, { status: "ready", html: "<p>made</p>" }));
@@ -178,6 +181,18 @@ describe("a question", () => {
     await question();
     expect([says(), news()]).toEqual(["Words of s1", ["failed 1"]]);
   });
+});
+
+it("somebody who has used up what they may ask for now hears that, from the server's own words, on the slide", async () => {
+  model = "working";
+  spent = "You've asked as much today as one person can.";
+  await open();
+  expect([says(), asked.length, looks]).toEqual([spent, 1, 0]);
+  spent = "You can ask again in 5 hours.";
+  store.ask(askOn("n1"));
+  await wait(100);
+  expect([says(), news()]).toEqual([spent, []]);
+  expect(exchanges(state()).map((x) => outcome(x).state)).toEqual(["failed"]);
 });
 
 it("a board says it in his words, and keeps the server's when he can think", async () => {

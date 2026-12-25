@@ -473,8 +473,9 @@ export function createBoardStore(boardId: string, deps: BoardStoreDeps): BoardSt
       const body: BoardTurn = { input, events, ...(snapshot && { state: snapshot }) };
       const res = await http(`${path}/turn`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
       if (!res.ok || !res.body) {
-        const body = (await res.json().catch(() => null)) as { error?: { message?: string }; message?: string } | null;
-        throw new Error(body?.error?.message ?? body?.message ?? `The board answered ${res.status}`);
+        // The server's own words to the student, such as that they've asked all they may for now.
+        const body = (await res.json().catch(() => null)) as { error?: string } | null;
+        throw new Error(body?.error ?? `The board answered ${res.status}`);
       }
       const parser = createSseParser((m) => {
         const e = parseEvent(m.data);

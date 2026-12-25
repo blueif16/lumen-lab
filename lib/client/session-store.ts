@@ -14,7 +14,7 @@ import {
 } from "../lesson/loop";
 import { copy } from "../copy";
 import { AskError, streamAsk } from "./ask-stream";
-import { awayNow, lessonWords, onAway, questionWords } from "./away";
+import { awayNow, lessonWords, onAway, questionWords, takeNotNow } from "./away";
 import { createTeaching, readMemory, type Memory } from "./teaching";
 import { flatten } from "./tree";
 import type { FrameHandle } from "@/components/frame/SlideFrame";
@@ -32,7 +32,7 @@ export interface AskRun {
   nodeIds: string[];
   /** The answer is steps, and they have begun to come: the companion shows it on the slide. */
   shown?: boolean;
-  /** away: he couldn't think (./away.ts). It's kept, and offered again when he can. */
+  /** away: he couldn't think (./away.ts), or they've asked all they may for now, and he has said so. It's kept, and offered again once he can think. */
   error: "tooMany" | "failed" | "away" | null;
 }
 
@@ -145,7 +145,7 @@ export type Action =
   | { type: "stream"; key: string; event: AskStreamEvent }
   | { type: "askFailed"; key: string; reason: "tooMany" | "failed" }
   | { type: "askLost"; key: string }
-  /** He can't think now, and says so on the slide. ended: nothing more comes for this question. */
+  /** He can't answer now, and says why on the slide. ended: nothing more comes for this question. */
   | { type: "askAway"; key: string; say: string; ended: boolean }
   /** He can think again. */
   | { type: "thinksAgain" }
@@ -1034,7 +1034,7 @@ export function createSessionStore(sessionId: string): SessionStore {
   const withWords = (what: Extract<LoopAction, { type: "lessonFailed" | "lessonLost" }>): LoopAction => {
     // What came before the connection broke can still be taught.
     if (what.type === "lessonLost" && state.loop.lessons[what.nodeId]?.steps.length) return what;
-    return { type: "lessonFailed", nodeId: what.nodeId, say: lessonWords(awayNow(), told) };
+    return { type: "lessonFailed", nodeId: what.nodeId, say: takeNotNow(what.nodeId) ?? lessonWords(awayNow(), told) };
   };
 
   async function api<T>(url: string, body?: unknown, signal?: AbortSignal): Promise<T> {
@@ -1220,7 +1220,8 @@ export function createSessionStore(sessionId: string): SessionStore {
       if (kind === "lost") {
         lostAt.set(key, Date.now());
         dispatch({ type: "askLost", key });
-      } else if (kind === "tooMany") dispatch({ type: "askFailed", key, reason: "tooMany" });
+      } else if (err instanceof AskError && err.words) dispatch({ type: "askAway", key, say: err.words, ended: true });
+      else if (kind === "tooMany") dispatch({ type: "askFailed", key, reason: "tooMany" });
       else gaveUp(key);
     });
   }
