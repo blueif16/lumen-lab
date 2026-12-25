@@ -53,6 +53,14 @@
 @keyframes bubble-in { from { opacity: 0; transform: translateY(4px); } }
 .bubble-in { animation: bubble-in 160ms ease-out; }
 
+/* "I think this is wrong" (components/check) is beside the toolbar. On the last slide of a branch the toolbar has the ways on too, and in a
+   window this wide it reaches that corner: the button goes above it, small, where it is in a narrower window. */
+@media (min-width: 1024px) and (max-width: 1399px) {
+  body:has(.dock-middle:not(:empty)) > .fixed.bottom-5 { bottom: 84px; }
+  body:has(.dock-middle:not(:empty)) > .fixed.bottom-5 > button { background: color-mix(in srgb, var(--color-card) 80%, transparent); }
+  body:has(.dock-middle:not(:empty)) > .fixed.bottom-5 > button > span { display: none; }
+}
+
 /*
  * The lesson on a phone (phone.tsx has the part that moves). A phone, not a narrow window: nothing here ever applies to a page
  * that is used with a mouse. Upright, the slide is across the top at the full width, his words are under it and the tools are one

@@ -29,7 +29,7 @@ function Tool({ icon, label, shortcut, on, bare, disabled, look, dot, onClick }:
         {dot && <span aria-hidden data-unread className="absolute -right-1.5 -top-1.5 size-2.5 rounded-full border-[1.5px] border-ink bg-companion" />}
       </span>
       {!bare && <span className="dock-name max-md:hidden">{label}</span>}
-      {!bare && shortcut && <Keycap k={shortcut} className="max-xl:hidden" />}
+      {!bare && shortcut && <Keycap k={shortcut} className="max-xl:hidden!" />}
     </button>
   );
 }
