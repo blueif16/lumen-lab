@@ -116,11 +116,12 @@ async function afterPlay(session: SessionRow, node: NodeRow, targets: Target[], 
   // The steps they never got to say how to play, and that's over.
   const seen = have ? await seenSteps(session.id, have) : new Set<string>();
   const steps = have?.steps.slice(0, have.steps.findLastIndex((s) => seen.has(s.id)) + 1) ?? [];
-  const about = await aboutSlide(node);
+  const [about, own] = await Promise.all([aboutSlide(node), fromDocument(session.courseId, { slide: node })]);
   // Another request may have started a writer while this one read: go by that one, as above.
   if (writers.has(node.id)) return afterPlay(session, node, targets, tell);
   return write(session, node, tell, {
-    role: "lesson_change", user: reviewUser({ ...about, targets, html: node.html, plays: round.plays }), rules: { targets, playing: false }, max: MAX_ADDED,
+    role: "lesson_change", user: putIn(reviewUser({ ...about, targets, html: node.html, plays: round.plays }), own), rules: { targets, playing: false }, max: MAX_ADDED,
+    document: own.places,
   }, { id: have?.id ?? newId("l"), nodeId: node.id, version: (have?.version ?? 0) + 1, status: "writing", steps }, cause,
   async () => !!have && await changedBy(have.id, cause!));
 }

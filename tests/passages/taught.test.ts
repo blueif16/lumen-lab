@@ -11,7 +11,7 @@ import { fake, liveJson, say } from "../orchestrator/fake-model";
 
 vi.mock("../../lib/fireworks", () => import("../orchestrator/fake-model"));
 
-const { db, maps, preparedLessons } = await import("../../lib/db");
+const { db, maps, nodes: nodeRows, preparedLessons } = await import("../../lib/db");
 const { seedCourse } = await import("../orchestrator/seed");
 const { SLIDE_TEMPLATES_MD } = await import("../../lib/slide-kit/templates");
 const { passagesOf } = await import("../../lib/passages/cut");
@@ -20,6 +20,7 @@ const { runsSettled } = await import("../../lib/jobs/run");
 const lib = await import("../../lib/sessions");
 const { startAsk } = await import("../../lib/orchestrator");
 const { teach } = await import("../../lib/agents/teacher");
+const { recordTrail } = await import("../../lib/agents/lesson-store");
 const { createBoard } = await import("../../lib/board/store");
 const { startTurn } = await import("../../lib/agents/board");
 
@@ -76,9 +77,9 @@ async function ask(courseId: string, question: string | null, over: Partial<AskE
   await (await startAsk(id, { nodeId: nodes[2].id, selection: { kind: "slide", bbox: null, text: "" }, preset: null, question, source: "popover", targets, ...over }, (e) => { if (e.type === "lesson.step") steps.push(e.step); })).finished;
   return steps;
 }
-const only = (role: "live" | "lesson" | "board") => { expect(fake.of(role)).toHaveLength(1); return fake.of(role)[0].user; };
+const only = (role: "live" | "lesson" | "lesson_change" | "board") => { expect(fake.of(role)).toHaveLength(1); return fake.of(role)[0].user; };
 /** The rest of the message is letter for letter the one the course without a document gets. */
-async function bothWays(role: "live" | "lesson" | "board", run: (courseId: string) => Promise<unknown>) {
+async function bothWays(role: "live" | "lesson" | "lesson_change" | "board", run: (courseId: string) => Promise<unknown>) {
   await run("plain");
   const plain = only(role);
   await run("own");
@@ -131,6 +132,18 @@ describe("a course made from the student's own document", () => {
     const user = await bothWays("lesson", async (c) => { fake.calls = []; fake.script.router = () => "{}"; await prepareTurn(`${c}-slide-3`, "test"); fake.calls = fake.of("lesson").slice(0, 1); });
     expect(user).toMatch(/Write every step in the language of this slide\.\n\nThis lesson is kept/);
     await db.delete(preparedLessons).where(eq(preparedLessons.courseId, "own"));
+  });
+
+  it("has the places about a quiz when he goes through what went wrong in it", async () => {
+    fake.script.lesson_change = () => JSON.stringify({ steps: [say("Water goes to the sugar.")] });
+    const user = await bothWays("lesson_change", async (c) => {
+      const { id, nodes } = await session(c);
+      const quiz = await lib.addBranch({ sessionId: id, parent: await lib.getNode(nodes[2].id), title: "What does the raisin do?", brief: "", template: "pop_quiz", eventId: null });
+      await db.update(nodeRows).set({ status: "ready", html: '<section data-slide class="pop_quiz"><p>Which way does the water go in a raisin?</p></section>' }).where(eq(nodeRows.id, quiz.id));
+      await recordTrail(id, async () => true, { events: [{ type: "played", nodeId: quiz.id, at: 1, play: { item: "Out", right: false, tries: 1, got: 1, total: 1, done: true } }], place: null });
+      await (await teach(id, { nodeId: quiz.id, targets, reason: "played" }, () => {})).finished;
+    });
+    expect(user).toContain("> A raisin left in a glass");
   });
 
   it("has them on a board: for what they ask, and else for what the board is about", async () => {
