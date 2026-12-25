@@ -2,13 +2,13 @@
 // kept original (lib/ingest/page-pictures.ts) and the model writes out what it sees. That becomes passages of the page
 // like any other (kind "seen"), so the plan, the slides, the search and his answers all get it by the same way as text.
 import { and, asc, desc, eq, gte, inArray, lt } from "drizzle-orm";
-import { db, first, passages } from "../db";
+import { db, first, maps, passages, type Executor } from "../db";
 import { callModel } from "../fireworks";
 import { drawPages } from "../ingest/page-pictures";
 import { readPage } from "../ingest/text";
 import type { PageLeft } from "../roadmap/source";
 import { awayFrom } from "../service";
-import { number, passagesOf, PER_PAGE } from "./cut";
+import { number, passagesOf, PER_PAGE, pieces, STEP } from "./cut";
 import { savePassages } from "./store";
 import type { Passage } from "./types";
 
@@ -43,18 +43,38 @@ export function kept(known: string, written: string): number {
   const [a, b] = [wordsOf(known), wordsOf(written)];
   return a.size ? [...a].filter((w) => b.has(w)).length / a.size : 1;
 }
-const MOSTLY = 0.6;
+/** Below this share it isn't the page's text put right but a part of it, or something else, and the text we have stays. */
+const MOSTLY = 0.8;
 
-/** What the model wrote, or null when it is of no use. */
-export function whatWasRead(answer: string, why: PageLeft["why"], known: string): string | null {
+const TOKENS = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}]|[\p{L}\p{N}]+/gu;
+/** This many words in a row that both texts have are the same place in both. */
+const IN_A_ROW = 5;
+/**
+ * A paragraph that begins on a page and ends on the next is one text. The model saw only the page it begins on: this gives
+ * what stands after the last words it wrote of it, so that the end isn't lost with the page's old text. All of it when
+ * nobody can tell, because twice is better than never.
+ */
+export function restOf(paragraph: string, written: string): string {
+  const words = [...paragraph.matchAll(TOKENS)];
+  const there = ` ${(written.match(TOKENS) ?? []).join(" ").toLowerCase()} `;
+  for (let end = words.length; end >= Math.min(IN_A_ROW, words.length) && end > 0; end--) {
+    const row = words.slice(Math.max(0, end - IN_A_ROW), end);
+    if (there.includes(` ${row.map((m) => m[0]).join(" ").toLowerCase()} `)) return end === words.length ? "" : paragraph.slice(row.at(-1)!.index + row.at(-1)![0].length).replace(/^[\s.,;:!?…。，、；：！？)\]”’»]+/u, "");
+  }
+  return paragraph;
+}
+
+/** What the model wrote, or null when it is of no use. `cut`: it ran out of room before the page's end. */
+export function whatWasRead(answer: string, why: PageLeft["why"], known: string, cut = false): string | null {
   const text = answer.trim().replace(/^```\w*\n([\s\S]*?)\n?```$/, "$1").trim();
   if (!text || /^\W*NOTHING\W*$/i.test(text) || !/[\p{L}\p{N}]/u.test(text.replaceAll("[unreadable]", ""))) return null;
-  if (why === "formulas" && kept(known, text) < MOSTLY) return null;
+  // Of a page whose text we have, half a page would take the rest away.
+  if (why === "formulas" && (cut || kept(known, text) < MOSTLY)) return null;
   if (why === "drawn" && known) {
-    const drawings = text.match(/\[Drawing: [^\]]+\]/g);
+    const drawings = text.match(/\[Drawing: (?:[^[\]]|\[[^[\]]*\])+\]/g);
     return drawings ? drawings.join("\n\n") : null;
   }
-  return text;
+  return cut ? `${text} […]\n\n[The rest of this page couldn't be read.]` : text;
 }
 
 const onPage = (courseId: string, page: number) => and(eq(passages.courseId, courseId), gte(passages.n, page * PER_PAGE), lt(passages.n, (page + 1) * PER_PAGE));
@@ -62,8 +82,9 @@ const PICTURE = /^\[Picture \d+[^\n]*\]$/gm;
 
 /** Puts what was read into the document: beside the page's text for a drawing, else in its place. */
 async function put(courseId: string, { page, why }: PageLeft, text: string, language: string | null) {
-
   await db.transaction(async (tx) => {
+    // Units are written at the same time, and each has pages of its own looked at: one after the other here, and in seePages.
+    await tx.select({ id: maps.courseId }).from(maps).where(eq(maps.courseId, courseId)).for("update");
     const old = await tx.select().from(passages).where(onPage(courseId, page)).orderBy(asc(passages.n));
     const add = why === "drawn" && old.length > 0;
     const before = add ? old.at(-1) : await first(tx.select().from(passages).where(and(eq(passages.courseId, courseId), lt(passages.n, page * PER_PAGE))).orderBy(desc(passages.n)).limit(1));
@@ -71,29 +92,59 @@ async function put(courseId: string, { page, why }: PageLeft, text: string, lang
     // The document's own pictures are shown by the marks in its text.
     const marks = add ? [] : old.flatMap((p) => p.text.match(PICTURE) ?? []);
     const read = passagesOf(blocks, new Map([[blocks.length, marks.map((m) => ({ text: m, page }))]]), before);
-    const numbers = number(read, add ? old.at(-1)!.n : page * PER_PAGE);
-    if (!add && old.length) await tx.delete(passages).where(and(eq(passages.courseId, courseId), inArray(passages.n, old.map((p) => p.n))));
-    await savePassages(courseId, numbers.map((p): Passage => ({ ...p, kind: p.kind === "aside" ? "aside" : "seen" })), tx, language);
+    const numbers = number(read, add ? old.at(-1)!.n : page * PER_PAGE).map((p): Passage => ({ ...p, kind: p.kind === "aside" ? "aside" : "seen" }));
+    if (!add && old.length) {
+      await tx.delete(passages).where(and(eq(passages.courseId, courseId), inArray(passages.n, old.map((p) => p.n))));
+      numbers.push(...await goingOver(courseId, page, old, text, tx));
+    }
+    await savePassages(courseId, numbers, tx, language);
   });
 }
 
-export interface Looked { seen: number[]; failed: number[] }
+/** The end of a paragraph that begins on `page`, for the top of the next one, unless that was looked at too and has it. */
+async function goingOver(courseId: string, page: number, old: Passage[], text: string, tx: Executor): Promise<Passage[]> {
+  const over = old.filter((p) => p.pageEnd !== null && p.pageEnd > page);
+  const rest = over.length ? restOf(over.map((p) => p.text).join(" "), text) : "";
+  if (!rest) return [];
+  const next = await tx.select({ text: passages.text }).from(passages).where(onPage(courseId, page + 1));
+  if (next.length && kept(rest, next.map((p) => p.text).join("\n")) >= MOSTLY) return [];
+  // Before the first passage of its own page: those are numbered from STEP on.
+  const cut = pieces(rest);
+  const fit = cut.length < STEP ? cut : [...cut.slice(0, STEP - 2), cut.slice(STEP - 2).join(" ")];
+  return fit.map((t, i) => ({ n: (page + 1) * PER_PAGE + 1 + i, page: page + 1, pageEnd: over.at(-1)!.pageEnd, section: over[0].section, level: null, text: t, kind: over[0].kind }));
+}
+
+export interface Looked {
+  seen: number[];
+  /** Looked at, and of no use. */
+  failed: number[];
+  /** The model went away before all of them were looked at: its error, for whoever can't go on without these pages. */
+  away: unknown;
+}
+
+/** A model that is only busy, or broke once, is asked for the same page again after this long, and this often at most. */
+const PAUSE_MS = 4_000;
+const MOST_PAUSES = 4;
 
 /**
- * Looks at `pages` and saves what is on them, each as soon as it is read. No page is begun after `ms`. When the model is
- * away, what was read until then stays read, and the error goes on to the caller.
+ * Looks at `pages` and saves what is on them, each as soon as it is read. No page is begun after `ms`, and with `hard` the
+ * calls that run by then are given up too. Pages that were never looked at are in neither list.
  */
 export async function lookAtPages(o: {
-  courseId: string; file: string; title: string; pages: PageLeft[]; affinityKey: string; ms: number; signal?: AbortSignal; onRead?: (done: number, of: number) => void;
+  courseId: string; file: string; title: string; pages: PageLeft[]; affinityKey: string; ms: number; hard?: boolean; signal?: AbortSignal; onRead?: (done: number, of: number) => void;
 }): Promise<Looked> {
-  const out: Looked = { seen: [], failed: [] };
+  const out: Looked = { seen: [], failed: [], away: null };
   if (!o.pages.length) return out;
   const until = Date.now() + o.ms;
-  const rows = await db.select({ n: passages.n, page: passages.page, text: passages.text, kind: passages.kind, language: passages.language }).from(passages).where(eq(passages.courseId, o.courseId)).orderBy(asc(passages.n));
+  const signals = [o.signal, o.hard ? AbortSignal.timeout(o.ms) : undefined].filter((s) => s !== undefined);
+  const signal = signals.length ? AbortSignal.any(signals) : undefined;
+  const rows = await db.select().from(passages).where(eq(passages.courseId, o.courseId)).orderBy(asc(passages.n));
   const textOn = (page: number) => rows.filter((r) => r.page === page).map((r) => r.text).join("\n\n");
-  const why = new Map(o.pages.map((p) => [p.page, p]));
+  /** Without what goes over to the next page, which the model can't see on this one. */
+  const seenOn = (page: number, written: string) => rows.filter((r) => r.page === page).map((r) => (r.pageEnd !== null && r.pageEnd > page ? r.text.slice(0, r.text.length - restOf(r.text, written).length) : r.text)).join("\n\n");
+  const why = new Map(o.pages.map((p) => [p.page, p.why]));
 
-  let away: unknown = null;
+  const stop = () => !!out.away || Date.now() > until || !!signal?.aborted;
   const waiting: (() => Promise<void>)[] = [];
   let running = 0, drawn = false, over = () => {};
   const done = new Promise<void>((r) => { over = r; });
@@ -105,27 +156,34 @@ export async function lookAtPages(o: {
     }
     if (drawn && !running && !waiting.length) over();
   };
-  const look = async (page: number, picture: string) => {
-    if (away || Date.now() > until || o.signal?.aborted) return;
-    const known = textOn(page);
+  const lost = (page: number, reason: string) => { if (signal?.aborted) return; out.failed.push(page); console.warn(`[pages] ${o.courseId} page ${page}: ${reason}`); };
+  const look = async (page: number, picture: string, pauses = 0): Promise<void> => {
+    if (stop()) return;
+    const w = why.get(page)!;
     try {
-      const { text } = await callModel({ role: "map_plan", system: LOOK_SYSTEM, user: lookUser(o.title, page, why.get(page)!.why, known), picture, affinityKey: o.affinityKey, nodeKey: `page-${page}`, signal: o.signal });
-      const read = whatWasRead(text, why.get(page)!.why, known);
+      const { text, record } = await callModel({ role: "map_plan", system: LOOK_SYSTEM, user: lookUser(o.title, page, w, textOn(page)), picture, affinityKey: o.affinityKey, nodeKey: `page-${page}`, signal });
+      const read = whatWasRead(text, w, w === "formulas" ? seenOn(page, text) : textOn(page), record.status === "truncated");
       if (read === null) out.failed.push(page);
-      else { await put(o.courseId, why.get(page)!, read, rows[0]?.language ?? null); out.seen.push(page); }
+      else { await put(o.courseId, { page, why: w }, read, rows[0]?.language ?? null); out.seen.push(page); }
     } catch (e) {
-      if (awayFrom(e)) away ??= e;
-      else { out.failed.push(page); console.warn(`[pages] ${o.courseId} page ${page}:`, (e as Error).message); }
+      // Stopped by us, which says nothing about the page.
+      if (signal?.aborted) return;
+      if (!awayFrom(e)) lost(page, (e as Error).message);
+      else if ((e as { fatal?: boolean }).fatal || pauses >= MOST_PAUSES || Date.now() + PAUSE_MS > until) { out.away ??= e; return; }
+      else { await new Promise((r) => setTimeout(r, PAUSE_MS)); return look(page, picture, pauses + 1); }
     }
     o.onRead?.(out.seen.length + out.failed.length, o.pages.length);
   };
   const started = performance.now();
-  await drawPages(o.file, o.pages.map((p) => p.page), (page, picture) => { waiting.push(() => look(page, picture)); next(); })
-    .catch((e: Error) => console.error(`[pages] ${o.courseId}: drawing its pages:`, e.message));
+  // A large file takes a while to open, and nobody waits for that longer than they said.
+  const givenUp = new Promise<void>((r) => { if (signal?.aborted) r(); else signal?.addEventListener("abort", () => r(), { once: true }); });
+  await Promise.race([givenUp, drawPages(o.file, o.pages.map((p) => p.page), (page, picture) => {
+    if (picture) waiting.push(() => look(page, picture)); else lost(page, "it couldn't be drawn");
+    next();
+  }, stop).catch((e: Error) => console.error(`[pages] ${o.courseId}: drawing its pages:`, e.message))]);
   drawn = true;
   next();
   await done;
-  console.log(`[pages] ${o.courseId}: looked at ${out.seen.length} of ${o.pages.length} pages in ${((performance.now() - started) / 1000).toFixed(1)} s${out.failed.length ? `, couldn't read ${out.failed.join(", ")}` : ""}`);
-  if (away && !out.seen.length) throw away;
+  console.log(`[pages] ${o.courseId}: looked at ${out.seen.length} of ${o.pages.length} pages in ${((performance.now() - started) / 1000).toFixed(1)} s${out.failed.length ? `, couldn't read ${out.failed.join(", ")}` : ""}${out.away ? `, and the model went away: ${(out.away as Error).message}` : ""}`);
   return out;
 }

@@ -14,6 +14,26 @@ export function ranges(pages: number[]): string {
   return out.map(([a, b]) => (a === b ? `${a}` : `${a}–${b}`)).join(", ");
 }
 
+/**
+ * What stands before a page's number in the languages of our courses. Chinese and Japanese have a word on both sides, and
+ * 第3章 is a chapter.
+ */
+const PAGE_MARK = /(?<!\p{L})(?:pp?\.|pages?|pg\.|S\.|Seiten?|págs?\.|páginas?|pagin[ae]|str\.|стр\.|с\.|p(?=\d))(?=\s*\d)|第(?=\s*\d{1,4}(?:\s*[-–—~至到]\s*\d{1,4})?\s*(?:页|頁|ページ))/giu;
+const PAGES_AFTER = /\s*(\d{1,4})(?:\s*[-–—~至到]\s*(\d{1,4}))?(?:\s*(?:,|、|，|&|and|und|et|y|и)\s*(?=\d))?/uy;
+
+/** The pages a text names, each mark with those behind it: "pp. 4–6, 9" → [[4, 5, 6, 9]]. A range is followed for `most` pages. */
+export function pagesNamedIn(text: string, most = 20): { at: number; pages: number[] }[] {
+  return [...text.matchAll(PAGE_MARK)].map((m) => {
+    const pages: number[] = [];
+    PAGES_AFTER.lastIndex = m.index + m[0].length;
+    for (let r = PAGES_AFTER.exec(text); r; r = PAGES_AFTER.exec(text)) {
+      const from = Number(r[1]), to = Math.min(Number(r[2] ?? from), from + most);
+      for (let n = from; n <= Math.max(from, to); n++) pages.push(n);
+    }
+    return { at: m.index, pages };
+  });
+}
+
 /** `ps` in the document's order. `all`: every passage of the document, to know where something is missing between two. */
 export function toText(ps: Shown[], all: Pick<Passage, "n">[]): string {
   const next = new Map(all.map((p, i) => [p.n, all[i + 1]?.n]));
@@ -38,12 +58,15 @@ const depth = (p: Pick<Passage, "section">) => Math.min(3, p.section.split(SECTI
 const length = (p: Pick<Passage, "text" | "section" | "level">) => p.text.length + (p.level ? headingOf(p).length + 6 : 0) + 4;
 export const sizeOf = (ps: Pick<Passage, "text" | "section" | "level">[]) => ps.reduce((n, p) => n + length(p), 0);
 
+/** The place at `at` or one before it where a text can be cut: never inside a character that takes two places, such as 𝑚 or 𠀀. Half of one can't be read back from the database. */
+export const cutAt = (text: string, at: number) => { const i = Math.floor(at); return i > 0 && i < text.length && /[\ud800-\udbff]/.test(text[i - 1]) ? i - 1 : i; };
+
 /** The start of a text, up to `max` characters, ended where a sentence does if that isn't too early. */
 export function startOf(text: string, max: number): string {
   if (text.length <= max) return text;
-  const cut = text.slice(0, max);
+  const cut = text.slice(0, cutAt(text, max));
   const end = Math.max(cut.lastIndexOf("\n"), ...[...cut.matchAll(/[.!?](?=\s)|[。！？]/gu)].slice(-1).map((m) => m.index + 1));
-  return (end > max * 0.5 ? cut.slice(0, end) : cut.slice(0, Math.max(cut.lastIndexOf(" "), max * 0.8))).trimEnd();
+  return (end > max * 0.5 ? cut.slice(0, end) : cut.slice(0, cutAt(cut, Math.max(cut.lastIndexOf(" "), max * 0.8)))).trimEnd();
 }
 
 /** Whether all of it goes into `max` characters. */
@@ -56,7 +79,7 @@ const CONTENTS_SHARE = 0.2;
 /**
  * What a plan is made from: the whole document while it fits into `max` characters. A longer one gives its contents, with
  * the page each part starts on, and then the start of each part: as many levels of headings as leave every part LEAST
- * characters, and more for the longer parts.
+ * characters, and more for the longer parts, from several places in the longest.
  */
 export function planText(all: Passage[], max: number): string {
   const ps = all.filter((p) => p.kind !== "aside");
@@ -73,8 +96,11 @@ export function planText(all: Passage[], max: number): string {
   const level = down(room, (hs) => (hs.length + 1) * (LEAST + 40));
   const parts: Passage[][] = [];
   for (const p of ps) if (!parts.length || (p.level && p.level <= level)) parts.push([p]); else parts.at(-1)!.push(p);
-  // A document without headings gives something from every part of it all the same.
-  const cut = parts.length < 4 ? slices(ps, Math.min(40, Math.floor(room / 1_500))) : parts;
+  // A part of a hundred pages says little by its first few, and a document without headings is one such part: with room for
+  // more starts than there are parts, the long ones give several, spread over them.
+  const starts = Math.min(40, Math.floor(room / 1_500));
+  const each = parts.length < starts ? sizeOf(ps) / starts : Infinity;
+  const cut = parts.flatMap((c) => slices(c, Math.max(1, Math.round(sizeOf(c) / each))));
   room -= cut.length * 30;
   const wants = cut.map((c) => sizeOf(c) + 12 * c.length);
   const share = shares(wants, room, Math.min(LEAST, Math.floor(room / cut.length)));

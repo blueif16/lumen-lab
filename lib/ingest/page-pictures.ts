@@ -22,8 +22,11 @@ globalThis.pdfLib = pdf;</script>`;
 interface Doc { getPage(n: number): Promise<{ getViewport(o: { scale: number }): { width: number; height: number }; render(o: object): { promise: Promise<void> }; cleanup(): void }> }
 interface InPage { pdfLib: { getDocument(o: object): { promise: Promise<Doc> } }; pdfDoc: Doc }
 
-/** Draws `pages` of a file kept with saveOriginal, and gives each to `each` as a data: URL as soon as it is there. A page that can't be drawn is left out. */
-export async function drawPages(file: string, pages: number[], each: (page: number, picture: string) => void): Promise<void> {
+/**
+ * Draws `pages` of a file kept with saveOriginal, and gives each to `each` as a data: URL as soon as it is there, or null for
+ * one that can't be drawn. `stop` is asked before each page: true and the rest is left.
+ */
+export async function drawPages(file: string, pages: number[], each: (page: number, picture: string | null) => void, stop: () => boolean = () => false): Promise<void> {
   if (!pages.length) return;
   // On Vercel a function holds only the files its trace lists. Without them the browser would wait half a minute for nothing.
   if (!existsSync(path.join(unpdf, "pdfjs.mjs"))) return console.error("[pages] PDF.js isn't among the files of this server, so no page can be looked at: next.config.ts, READ_AT_RUN_TIME");
@@ -46,6 +49,7 @@ export async function drawPages(file: string, pages: number[], each: (page: numb
         g.pdfDoc = await g.pdfLib.getDocument({ data, isEvalSupported: false, verbosity: 0 }).promise;
       }), OPEN_MS, "Opening the document");
       for (const n of pages) {
+        if (stop()) return;
         const picture = await within(tab.evaluate(async ({ n, side }) => {
           const page = await (globalThis as unknown as InPage).pdfDoc.getPage(n);
           const whole = page.getViewport({ scale: 1 });
@@ -60,7 +64,7 @@ export async function drawPages(file: string, pages: number[], each: (page: numb
           page.cleanup();
           return canvas.toDataURL("image/jpeg", 0.82);
         }, { n, side: SIDE }), DRAW_MS, `Drawing page ${n}`).catch((e: Error) => { console.warn(`[pages] page ${n} of ${file} couldn't be drawn:`, e.message); return null; });
-        if (picture) each(n, picture);
+        each(n, picture);
       }
     } finally {
       await context.close().catch(() => {});

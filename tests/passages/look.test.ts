@@ -3,11 +3,14 @@
 import "../roadmap/setup";
 import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { DocumentArticle } from "../../lib/roadmap/source";
+import type { DocumentArticle, PageLeft } from "../../lib/roadmap/source";
 import { at, makePdf, rule, type PdfItem } from "../fixtures/make-pdf";
 
 const asked: { page: number; system: string; user: string; picture?: string | null }[] = [];
-let read: (page: number) => string = () => "NOTHING";
+let read: (page: number) => string | Promise<string> = () => "NOTHING";
+/** What the service says about its answer. */
+let status = "ok";
+const undrawable = new Set<number>();
 let brief: { teachable: boolean; title: string; audience: string; language: string };
 let briefed = "";
 vi.mock("../../lib/fireworks", () => ({
@@ -15,26 +18,29 @@ vi.mock("../../lib/fireworks", () => ({
     if (o.nodeKey === "brief") { briefed = o.user; return { text: JSON.stringify(brief), record: { status: "ok" } }; }
     const page = Number(o.nodeKey!.slice(5));
     asked.push({ page, ...o });
-    return { text: read(page), record: { status: "ok" } };
+    return { text: await read(page), record: { status } };
   },
 }));
 vi.mock("../../lib/ingest/page-pictures", () => ({
-  drawPages: async (_: string, pages: number[], each: (n: number, p: string) => void) => { for (const n of pages) each(n, `data:image/jpeg;base64,page${n}`); },
+  drawPages: async (_: string, pages: number[], each: (n: number, p: string | null) => void) => { for (const n of pages) each(n, undrawable.has(n) ? null : `data:image/jpeg;base64,page${n}`); },
 }));
 
 const { db, maps } = await import("../../lib/db");
 const { readPdf } = await import("../../lib/ingest/pdf");
 const { ServiceError } = await import("../../lib/service");
-const { createDocumentMap, pdfArticle, readDocumentBrief, unitArticles } = await import("../../lib/roadmap/document");
+const { createDocumentMap, documentArticle, pdfArticle, readDocumentBrief, unitArticles } = await import("../../lib/roadmap/document");
 const { documentOf } = await import("../../lib/roadmap/source");
 const { allPassages } = await import("../../lib/passages/store");
 const { findPassages } = await import("../../lib/passages/find");
 const { documentPart } = await import("../../lib/passages/part");
-const { whatWasRead } = await import("../../lib/passages/look");
+const { restOf, whatWasRead } = await import("../../lib/passages/look");
 
 beforeEach(() => {
   asked.length = 0;
   read = () => "NOTHING";
+  status = "ok";
+  undrawable.clear();
+  briefed = "";
   brief = { teachable: true, title: "Volcanoes", audience: "adults new to the topic", language: "en" };
   for (const m of ["log", "warn", "error"] as const) vi.spyOn(console, m).mockImplementation(() => {});
 });
@@ -91,10 +97,41 @@ describe("a file that is half scanned", () => {
     const { courseId, doc } = await make([COVER, [scan], [scan], [scan]]);
     read = (n) => { if (n > 2) throw new ServiceError("model", "refused", 402, "away", true); return LAVA; };
     brief = { ...brief, teachable: true };
-    await readDocumentBrief(doc, "k").catch(() => {});
+    // Not planned without them: the step fails, is run again, and goes on with the two that are left.
+    await expect(readDocumentBrief(doc, "k")).rejects.toBeInstanceOf(ServiceError);
+    expect(briefed).toBe("");
     expect((await material(courseId)).document.look!.map((l) => [l.page, l.seen ?? false, l.tries ?? 0])).toEqual([[2, true, 0], [3, false, 0], [4, false, 0]]);
     read = () => { throw new ServiceError("model", "refused", 402, "away", true); };
     await expect(readDocumentBrief(await material(courseId), "k")).rejects.toBeInstanceOf(ServiceError);
+    asked.length = 0;
+    read = () => ASH;
+    await readDocumentBrief(await material(courseId), "k");
+    expect(asked.map((a) => a.page)).toEqual([3, 4]);
+  });
+
+  it("puts each page under the right heading, whichever of them is read first", async () => {
+    const { courseId, doc } = await make([COVER, [scan], [scan], [scan]]);
+    const slow: Record<number, number> = { 2: 60, 3: 30, 4: 0 };
+    read = async (n) => { await new Promise((r) => setTimeout(r, slow[n])); return n === 2 ? "# Lava\n\nBasalt lava runs like honey." : n === 3 ? ASH : "# Literatur\n\nSmith, Volcanoes, 1999."; };
+    await readDocumentBrief(doc, "k");
+    expect((await allPassages(courseId)).filter((p) => p.page! > 1).map((p) => [p.page, p.section.split(" › ").at(-1), p.kind])).toEqual([[2, "Lava", "seen"], [3, "Lava", "seen"], [4, "Literatur", "aside"]]);
+    expect((await findPassages(courseId, "lava planes"))[0]).toMatchObject({ page: 3 });
+  });
+
+  it("keeps the part of a very full page that was read, and says that there is more", async () => {
+    const { courseId, doc } = await make([COVER, [scan]]);
+    read = () => ASH;
+    status = "truncated";
+    await readDocumentBrief(doc, "k");
+    expect((await material(courseId)).text).toMatch(/planes can't fly through it\. \[…\]\n\n\[The rest of this page couldn't be read\.\]/);
+  });
+
+  it("counts a page that can't be drawn as tried, so that nobody waits for it again and again", async () => {
+    const { courseId, doc } = await make([COVER, [scan], [scan]]);
+    undrawable.add(3);
+    read = () => LAVA.repeat(20);
+    await readDocumentBrief(doc, "k");
+    expect((await material(courseId)).document.look!.map((l) => [l.page, l.seen ?? false, l.tries ?? 0])).toEqual([[2, true, 0], [3, false, 1]]);
   });
 });
 
@@ -117,6 +154,59 @@ describe("a page of formulas", () => {
     expect((await allPassages(courseId)).every((p) => p.kind === "seen" && p.page === 1)).toBe(true);
   });
 
+  const text = (s: string, page: number, pageEnd?: number) => ({ kind: "text" as const, level: 0, text: s, page, ...(pageEnd && { pageEnd }) });
+  /** A document whose first pages are to be looked at. */
+  const withLook = async (blocks: ReturnType<typeof text>[], look: PageLeft[]) => {
+    const title = "Learning";
+    const courseId = await createDocumentMap({ owner: "v_test0000000000z", title, named: true, topic: "l.pdf", article: (urls) => documentArticle({ title, pages: 9, read: 9, blocks, pictures: [], look, blank: [] }, title, urls, { form: "pdf" }) });
+    const [{ m }] = await db.select({ m: maps.material }).from(maps).where(eq(maps.courseId, courseId));
+    const doc = documentOf(m)!;
+    const kept: DocumentArticle = { ...doc, document: { ...doc.document, file: `courses/${courseId}/uploads/original.pdf` } };
+    await db.update(maps).set({ material: [kept] }).where(eq(maps.courseId, courseId));
+    return courseId;
+  };
+  const SLIDE = [{ title: "The slope", point: "The slope of the loss." }];
+  const unit = async (courseId: string, n = 1) => (await unitArticles(courseId, SLIDE, { n, of: 3 }, [await material(courseId)]))[0].text;
+
+  it("doesn't lose the end of a paragraph that goes over to the next page", async () => {
+    const [here, there] = ["The step is a small number, and it is multiplied with the slope", "before it is taken away from the weight, which is why a large one jumps over the valley."];
+    const courseId = await withLook([text(PROSE, 1), text(`${here} ${there}`, 1, 2), text("On page two another thing begins.", 2)], [{ page: 1, why: "formulas" }]);
+    read = () => `${PROSE}\n\nw := w − α · ∂L/∂w\n\n${here}`;
+    const now = await unit(courseId);
+    expect(now).toMatch(/w := w − α[\s\S]*multiplied with the slope\n\n\[Page 2\]\n\nbefore it is taken away[\s\S]*valley\.\n\nOn page two/);
+    expect(now.split("multiplied with the slope")).toHaveLength(2);
+    expect((await findPassages(courseId, "jump over the valley"))[0]).toMatchObject({ page: 2 });
+  });
+
+  it("keeps the text it has when only half a page came back", async () => {
+    const courseId = await withLook([text(`${PROSE} ${ASH}`, 1)], [{ page: 1, why: "formulas" }]);
+    read = () => `${PROSE} ${ASH}`;
+    status = "truncated";
+    expect(await unit(courseId)).toContain(ASH);
+    expect((await allPassages(courseId)).map((p) => p.kind)).toEqual(["text"]);
+    expect((await material(courseId)).document.look![0].tries).toBe(1);
+  });
+
+  it("is looked at once for a unit, so that all its slides are written from the same text", async () => {
+    const pages = Array.from({ length: 9 }, (_, i) => i + 1);
+    const courseId = await withLook(pages.map((n) => text(`${PROSE} This is page ${n}.`, n)), pages.map((page) => ({ page, why: "formulas" })));
+    read = (n) => `${PROSE} This is page ${n}.\n\nx_${n} = (a)/(b)`;
+    const first = await unit(courseId);
+    expect(asked).toHaveLength(6);
+    expect(await unit(courseId)).toBe(first);
+    expect(asked).toHaveLength(6);
+    // The next unit has the rest looked at.
+    await unit(courseId, 2);
+    expect(asked).toHaveLength(9);
+  });
+
+  it("finds where a paragraph goes on by the last words of it that were written", () => {
+    expect(restOf("one two three four five six seven eight", "zero. One two, three four five")).toBe("six seven eight");
+    expect(restOf("one two three four five six", "one two three four five six. And more")).toBe("");
+    expect(restOf("one two three four five six", "something else")).toBe("one two three four five six");
+    expect(restOf("潮汐是海水的涨落，由月球引起。每天两次。", "潮汐是海水的涨落，由月球引起。")).toBe("每天两次。");
+  });
+
   it("is not believed when it isn't the page's text that came back", () => {
     expect(whatWasRead("Volcanoes are mountains that open downward to a pool of molten rock.", "formulas", PROSE)).toBeNull();
     expect(whatWasRead(PROSE.replace("slope", "gradient"), "formulas", PROSE)).toContain("gradient");
@@ -125,5 +215,6 @@ describe("a page of formulas", () => {
     expect(whatWasRead("```markdown\nA line.\n```", "scan", "")).toBe("A line.");
     expect(whatWasRead(`${PROSE}\n\n[Drawing: a curve with "loss" on its upright axis]`, "drawn", PROSE)).toBe('[Drawing: a curve with "loss" on its upright axis]');
     expect(whatWasRead(PROSE, "drawn", PROSE)).toBeNull();
+    expect(whatWasRead('[Drawing: an axis "x [m]" and a curve]', "drawn", PROSE)).toBe('[Drawing: an axis "x [m]" and a curve]');
   });
 });

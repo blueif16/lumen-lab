@@ -21,7 +21,7 @@ import { linkIn, readLink, readMaterial, type ReadFile } from "../ingest/materia
 import { PDF_LIMITS } from "../ingest/pdf";
 import { BadFile } from "../ingest/pptx";
 import { cleanText, readText } from "../ingest/text";
-import { passagesOf } from "../passages/cut";
+import { passagesOf, resettled } from "../passages/cut";
 import { lookAtPages, MOST_TRIES } from "../passages/look";
 import { allPassages, savePassages } from "../passages/store";
 import { fits, planText, ranges, sizeOf, toText } from "../passages/text";
@@ -48,6 +48,9 @@ export const MATERIAL_CHARS = 60_000;
 /** Material that isn't in the database yet: createDocumentMap puts it there. */
 export type NewDocument = DocumentArticle & { whole: Passage[]; original?: { data: Uint8Array; ext: "pdf" } };
 
+/** Half a character, or none at all, is something Postgres can't keep or can't read back. A damaged file can have either. */
+const sound = (s: string) => s.toWellFormed().replaceAll("\0", "");
+
 const pictureMark = (p: { n: number; page: number | null; caption: string }) => `[Picture ${p.n}${p.page === null ? "" : `, page ${p.page}`}${p.caption ? `: ${p.caption}` : ""}]`;
 
 /**
@@ -61,14 +64,14 @@ export function documentArticle(doc: ReadDocument, name: string, urls: (string |
   doc.pictures.forEach((p, i) => {
     const url = urls[i];
     if (!url) return;
-    const picture = { n: pictures.length + 1, url, width: p.width, height: p.height, page: p.page, caption: p.caption };
+    const picture = { n: pictures.length + 1, url, width: p.width, height: p.height, page: p.page, caption: sound(p.caption) };
     pictures.push(picture);
     marks.set(p.before, [...(marks.get(p.before) ?? []), { text: pictureMark(picture), page: p.page }]);
   });
-  const whole = passagesOf(doc.blocks, marks);
+  const whole = passagesOf(doc.blocks.map((b) => ({ ...b, text: sound(b.text) })), marks);
   const { text, document: size } = sizesOf(whole);
   return {
-    title: name, url: from.link ?? "", text, whole,
+    title: sound(name), url: from.link ?? "", text, whole,
     ...(doc.original && doc.look.length > 0 && { original: { data: doc.original, ext: "pdf" as const } }),
     document: {
       kind: doc.pages === null ? "text" : "pdf", form: from.form, ...(from.link && { link: from.link }), pages: doc.pages, read: doc.read, pictures, ...(doc.morePictures && { morePictures: doc.morePictures }),
@@ -103,41 +106,57 @@ const A_PAGE = 2_000;
 const unread = (doc: DocumentArticle) => (doc.document.look ?? []).filter((l) => !l.seen && (l.tries ?? 0) < MOST_TRIES);
 const spread = <T>(xs: T[], n: number): T[] => (xs.length <= n ? xs : Array.from({ length: n }, (_, i) => xs[Math.floor((i * xs.length) / n)]));
 
-/** Has the model look at `pages`, and gives the document with what was read in it, as the map keeps it from now on. */
-async function seePages(doc: DocumentArticle, pages: PageLeft[], opts: { affinityKey: string; ms: number; signal?: AbortSignal; onRead?: (done: number, of: number) => void }): Promise<DocumentArticle> {
+/**
+ * Has the model look at `pages`, and gives the document with what was read in it, as the map keeps it from now on. `unit`: the
+ * unit they are for, which goes on without them when the model is away; the plan can't, and gets the error.
+ */
+async function seePages(doc: DocumentArticle, pages: PageLeft[], { unit, ...opts }: { affinityKey: string; ms: number; unit?: number; signal?: AbortSignal; onRead?: (done: number, of: number) => void }): Promise<DocumentArticle> {
   const { courseId, file } = doc.document;
   if (!courseId || !file || !pages.length) return doc;
-  const { seen, failed } = await lookAtPages({ courseId, file, title: doc.title, pages, ...opts });
-  if (!seen.length && !failed.length) return doc;
+  const { seen, failed, away } = await lookAtPages({ courseId, file, title: doc.title, pages, hard: unit !== undefined, ...opts });
   const bare = pages.some((p) => p.bare && seen.includes(p.page));
-  return db.transaction(async (tx) => {
+  const finished = unit !== undefined && !away;
+  const next = !seen.length && !failed.length && !finished ? doc : await db.transaction(async (tx) => {
     const [row] = await tx.select({ material: maps.material }).from(maps).where(eq(maps.courseId, courseId)).for("update");
     const now = documentOf(row?.material) ?? doc;
-    const all = await allPassages(courseId, tx);
-    // What language it is in shows better now than from its cover.
-    if (bare) await savePassages(courseId, all, tx, await languageOf(all.map((p) => p.text).join("\n"), tx));
+    let size = {}, { text } = now;
+    if (seen.length) {
+      const read = await allPassages(courseId, tx);
+      const moved = new Map(resettled(read).map((p) => [p.n, p]));
+      const all = read.map((p) => moved.get(p.n) ?? p);
+      // What language it is in shows better now than from its cover.
+      if (bare) await savePassages(courseId, all, tx, await languageOf(all.map((p) => p.text).join("\n"), tx));
+      else await savePassages(courseId, [...moved.values()], tx);
+      ({ text, document: size } = sizesOf(all));
+    }
     const look = now.document.look?.map((l): PageLeft => (seen.includes(l.page) ? { ...l, seen: true } : failed.includes(l.page) ? { ...l, tries: (l.tries ?? 0) + 1 } : l));
-    const { text, document: size } = sizesOf(all);
-    const next: DocumentArticle = { ...now, text, document: { ...now.document, ...size, look } };
+    const next: DocumentArticle = { ...now, text, document: { ...now.document, ...size, look, ...(finished && { lookedFor: [...new Set([...(now.document.lookedFor ?? []), unit])] }) } };
     if (row?.material) await tx.update(maps).set({ material: row.material.map((a) => (a === now ? next : a)) }).where(eq(maps.courseId, courseId));
     return next;
   });
+  if (away && unit === undefined) throw away;
+  return next;
 }
 
 /** Reads the pages that have no text at all, before anything is planned from the rest. */
 async function readBarePages(doc: DocumentArticle, affinityKey: string, signal?: AbortSignal): Promise<DocumentArticle> {
   const bare = unread(doc).filter((l) => l.bare);
-  if (!bare.length) return doc;
+  // Those looked at when this was tried before count too, or a long scan would have as many read again each time.
+  const room = BARE_AT_ONCE - (doc.document.look ?? []).filter((l) => l.bare && l.seen).length;
+  if (!bare.length || room <= 0) return doc;
   const { courseId } = doc.document;
-  const pages = bare.length <= BARE_AT_ONCE ? bare : [...bare.slice(0, BARE_FROM_START), ...spread(bare.slice(BARE_FROM_START), BARE_AT_ONCE - BARE_FROM_START)];
+  const first = Math.min(BARE_FROM_START, room);
+  const pages = bare.length <= room ? bare : [...bare.slice(0, first), ...spread(bare.slice(first), room - first)];
   // COPY: while the course is planned, under "Working out what the course should cover".
   const note = (done: number, of: number) => (of === 1 ? "Reading a page that is a picture" : `Reading the pages that are pictures: ${done} of ${of}`);
   const steps = inOrder();
   const tell = (done: number, of: number) => steps.add(async () => { if (courseId) await db.update(maps).set({ progress: { done: 0.05 + (0.15 * done) / of, note: note(done, of) } }).where(eq(maps.courseId, courseId)); });
   tell(0, pages.length);
-  const read = await seePages(doc, pages, { affinityKey, ms: BARE_MS, signal, onRead: tell });
-  await steps.done();
-  return read;
+  try {
+    return await seePages(doc, pages, { affinityKey, ms: BARE_MS, signal, onRead: tell });
+  } finally {
+    await steps.done();
+  }
 }
 
 /** A course from the cover of something we couldn't read teaches nobody, so then the map says which pages those are. */
@@ -200,8 +219,9 @@ export async function unitArticles(courseId: string, sections: Pick<Section, "ti
   const pages = new Set(own.map((p) => p.page));
   const worth = (l: PageLeft) => (l.bare ? Infinity : l.why === "formulas" ? 1 + (l.much ?? 0) : 0);
   const look = unread(doc).filter((l) => pages.has(l.page) || (l.bare && [1, 2].some((d) => pages.has(l.page - d) || pages.has(l.page + d))));
-  if (look.length) {
-    doc = await seePages(doc, look.sort((a, b) => (worth(a) === worth(b) ? a.page - b.page : worth(b) - worth(a))).slice(0, FOR_A_UNIT), { affinityKey: `${courseId}:map`, ms: UNIT_MS });
+  // A unit takes several steps, each of which comes here: pages looked at in between would change what its slides are written from.
+  if (look.length && !doc.document.lookedFor?.includes(place.n)) {
+    doc = await seePages(doc, look.sort((a, b) => (worth(a) === worth(b) ? a.page - b.page : worth(b) - worth(a))).slice(0, FOR_A_UNIT), { affinityKey: `${courseId}:map`, ms: UNIT_MS, unit: place.n });
     if (doc !== given) ({ all, own } = await choose());
   }
   if (!all.length) return put(doc.text);
@@ -221,7 +241,7 @@ export async function unitArticles(courseId: string, sections: Pick<Section, "ti
 export async function createDocumentMap(opts: {
   owner: string; title: string; named: boolean; topic: string; pictures?: Uint8Array[]; article: (urls: (string | null)[]) => DocumentArticle | NewDocument;
 }): Promise<string> {
-  const course = await createCourse(opts.title, null, ownerOf(opts.owner));
+  const course = await createCourse(sound(opts.title), null, ownerOf(opts.owner));
   const urls = await Promise.all((opts.pictures ?? []).map((p) => saveAsset(course.id, p, "image/webp")));
   const { whole = [], original, ...article } = opts.article(urls) as NewDocument;
   // Without the file its pages can't be looked at later; the course is made from its text all the same.
@@ -230,7 +250,7 @@ export async function createDocumentMap(opts: {
   await db.transaction(async (tx) => {
     await savePassages(course.id, whole, tx);
     await tx.insert(maps).values({
-      courseId: course.id, topic: opts.topic, owner: opts.owner, status: "planning", catalog: null, createdAt: Date.now(),
+      courseId: course.id, topic: sound(opts.topic), owner: opts.owner, status: "planning", catalog: null, createdAt: Date.now(),
       material: [{ ...article, document } as DocumentArticle], progress: { done: 0.05, note: copy.maps.notes.brief },
     });
   });
@@ -250,6 +270,7 @@ export type Given = { file: { name: string; type?: string; data: Uint8Array } } 
 // COPY: under the import box, when no course can be made from what they gave.
 const NOT_THIS = {
   tooLarge: "That file is larger than 50 MB, which is more than we can read.",
+  linkTooLarge: "What is behind that link is larger than 20 MB, and we can't open that much from a link. Download it, and give us the file instead.",
   oldWord: "That's an old Word file, or one with a password. Open it in Word, save it as .docx without a password, and give us that one.",
   kind: "We can't read that kind of file. A PDF, a Word file (.docx), a text file or a saved web page works.",
   link: "We couldn't open that link. If you have to sign in to see the page, save it as a PDF and give us the file.",
@@ -263,7 +284,7 @@ const nameOf = (file: string) => {
 };
 
 function refusal(e: BadFile, link: boolean): NoMaterial {
-  if (/too large/.test(e.message)) return new NoMaterial(413, NOT_THIS.tooLarge, e.message);
+  if (/too large/.test(e.message)) return new NoMaterial(413, link ? NOT_THIS.linkTooLarge : NOT_THIS.tooLarge, e.message);
   if (/^the link gave nothing/.test(e.message)) return new NoMaterial(422, NOT_THIS.link, e.message);
   if (e.message === "protected by a password") return new NoMaterial(415, copy.documents.locked, e.message);
   if (/old Word file/.test(e.message)) return new NoMaterial(415, NOT_THIS.oldWord, e.message);

@@ -2,8 +2,8 @@
 // says which page every part is on.
 import { describe, expect, it } from "vitest";
 import type { DocBlock } from "../../lib/ingest/document";
-import { passagesOf, PER_PAGE, pieces, STEP } from "../../lib/passages/cut";
-import { fits, planText, sizeOf, toText } from "../../lib/passages/text";
+import { passagesOf, PER_PAGE, pieces, resettled, STEP } from "../../lib/passages/cut";
+import { fits, planText, sizeOf, startOf, toText } from "../../lib/passages/text";
 
 const h = (level: number, text: string, page: number | null = 1): DocBlock => ({ kind: "heading", level, text, page });
 const p = (text: string, page: number | null = 1, pageEnd?: number): DocBlock => ({ kind: "text", level: 0, text, page, ...(pageEnd && { pageEnd }) });
@@ -45,6 +45,22 @@ describe("cutting a document into passages", () => {
     expect(pieces(chinese).join("")).toBe(chinese);
     expect(pieces("x".repeat(5_000)).join("")).toBe("x".repeat(5_000));
   });
+
+  it("never cuts a character in half, which the database couldn't read back", () => {
+    for (const lead of ["", "x"]) {
+      const cut = pieces(lead + "𠀀".repeat(3_000));
+      expect(cut.join("")).toBe(lead + "𠀀".repeat(3_000));
+      expect(cut.every((c) => c.isWellFormed())).toBe(true);
+      for (const max of [9, 10]) expect(startOf(lead + "𝑚".repeat(40), max).isWellFormed()).toBe(true);
+    }
+  });
+
+  it("puts passages back under the headings that stand before them", () => {
+    const all = passagesOf([h(1, "Tides"), p("a"), h(3, "Home › Moon"), p("b"), p("c", 2), h(2, "Sun", 2), h(1, "References", 3), p("d", 3), p("e", 4), h(1, "Boats", 4), p("f", 4)]);
+    expect(resettled(all)).toEqual([]);
+    const wrong = all.map((x) => (x.level ? x : { ...x, section: "Tides", kind: "text" as const }));
+    expect(resettled(wrong).map((x) => [x.text, x.section, x.kind])).toEqual([["c", "Tides › Home > Moon", "text"], ["e", "References", "aside"]]);
+  });
 });
 
 describe("the text for a plan", () => {
@@ -71,6 +87,14 @@ describe("the text for a plan", () => {
       page = Number(/^\[Page (\d+)\]$/.exec(line)?.[1] ?? page);
       for (const [, on] of line.matchAll(/, page (\d+)\./g)) expect(Number(on)).toBe(page);
     }
+  });
+
+  it("goes into a long chapter at several places and not only where it starts", () => {
+    const book = passagesOf([1, 2, 3, 4, 5].flatMap((n) => [h(1, `Chapter ${n}`, n * 100), ...Array.from({ length: 90 }, (_, k) => p(sentences(`page ${n * 100 + k}`, 12), n * 100 + k))]));
+    const text = planText(book, 60_000);
+    expect(text.length).toBeLessThanOrEqual(60_000);
+    const pages = [...text.matchAll(/^\[Page (\d+)\]$/gm)].map((m) => Number(m[1]));
+    for (const n of [1, 2, 3, 4, 5]) expect(Math.max(...pages.filter((x) => Math.floor(x / 100) === n))).toBeGreaterThan(n * 100 + 60);
   });
 
   it("gives something from everywhere when there are no headings", () => {

@@ -57,6 +57,8 @@ export interface DocumentInfo {
   /** The original file in our storage, to look at its pages with (lib/ingest/files.ts). */
   file?: string;
   look?: PageLeft[];
+  /** The units whose pages were looked at: once each, so that all slides of a unit are written from the same text. */
+  lookedFor?: number[];
   blank?: number[];
 }
 

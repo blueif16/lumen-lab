@@ -1,19 +1,12 @@
 // The passages one unit of a course is written from: the pages its slides are about, whole.
 import { findPassages } from "./find";
-import { sizeOf, slices } from "./text";
+import { pagesNamedIn, sizeOf, slices } from "./text";
 import type { Passage } from "./types";
 
 /** Passages looked at for each slide, best first. */
 const PER_SLIDE = 6;
-/** Pages named in a slide's point, such as "(p. 12)" or "pp. 12–14", in the ways the planner may write them. */
-const PAGES = /(?:\bpp?\.|\bpages?\b|\bS\.|\bSeiten?\b|第)\s*(\d{1,4})(?:\s*[-–—至到]\s*(\d{1,4}))?/giu;
-
-export function pagesNamed(text: string): number[] {
-  return [...text.matchAll(PAGES)].flatMap(([, from, to]) => {
-    const [a, b] = [Number(from), Math.min(Number(to ?? from), Number(from) + 20)];
-    return Array.from({ length: Math.max(1, b - a + 1) }, (_, i) => a + i);
-  });
-}
+/** The pages a slide's point names, such as "(p. 12)" or "pp. 12–14", in the ways the planner may write them. */
+export const pagesNamed = (text: string): number[] => pagesNamedIn(text).flatMap((m) => m.pages);
 
 /**
  * `all`: the document without its asides, longer than `max` characters. For each slide the passages that fit its title and
