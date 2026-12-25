@@ -52,6 +52,8 @@ export function framePolicy(source: SlideFrameProps["source"], origin: string): 
 const mayHaveMaths = (html: string) => /\$|\\\(|\\\[/.test(html);
 /** Boxes and arrows, which the page places itself. */
 const hasFlow = (html: string) => /class\s*=\s*["']?[^"'>]*\bflow\b/.test(html);
+/** Drawings the page works out from what is in them (scenes.ts). */
+const hasScene = (html: string) => /<script\b[^>]*\bclass\s*=\s*["']?[^"'>]*\bscene\b/i.test(html);
 /** Quizzes and card games, which the page runs itself. */
 const isGame = (html: string) => new RegExp(`<section\\b[^>]*\\b(${GAME_TEMPLATES.join("|")})\\b`, "i").test(html);
 
@@ -72,6 +74,10 @@ export function buildSrcdoc(slide: { html: string; title: string; tokens: StyleT
     // Before the runtime, which takes it away before the slide's own HTML is read.
     generated && isGame(slide.html)
       ? `<link rel="stylesheet" href="${kit}/lexend.css"><link rel="stylesheet" href="${kit}/games.css"><script src="${kit}/game.js"${moving ? " data-moving" : ""}></script>`
+      : "",
+    // Also before the runtime, which stops the page's messages for everyone behind it. A kept slide shows a scene as a still.
+    generated && hasScene(slide.html)
+      ? `<link rel="stylesheet" href="${kit}/scene.css"><script src="${kit}/scene.js"${config.interactive ? " data-live" : ""}></script><script src="${kit}/scene-science.js"></script><script src="${kit}/scene-maths.js"></script>`
       : "",
     // After the stylesheet: a script waits for the styles before it, and so does the slide behind it. Otherwise the runtime
     // can measure and colour a slide that has no styles yet.

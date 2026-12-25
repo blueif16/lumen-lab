@@ -1,0 +1,130 @@
+/* Scenes (scene.js): the drawings the page works out itself. Every colour comes from the deck, apart from two that belong to
+   the thing and not to the course: the colours of light, and the tints chemists give the atoms.
+   Sizes are pixels of the 1920 x 1080 slide, because the drawing is laid out in them: a line of 2.5 is 2.5 in every scene. */
+
+.scene-view { position: relative; flex: 1 1 0; width: 100%; min-height: 400px; contain: layout; }
+.scene-view > svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.scene-over { position: absolute; inset: 0; pointer-events: none; }
+.scene-ruler { visibility: hidden; }
+
+/* ---------- colours and weights ---------- */
+
+.scene-view .main { --c: var(--primary-line); --ink: var(--primary-ink); }
+.scene-view .accent { --c: var(--accent-line); --ink: var(--accent-ink); }
+.scene-view .ink { --c: var(--text); }
+.scene-view .quiet { --c: var(--muted); --ink: var(--muted); }
+.scene-view .grid { --c: var(--border); }
+.scene-view .paper { --c: var(--bg); }
+.scene-view .white { --c: #ffffff; }
+.scene-view .red { --c: #d8352a; }
+.scene-view .orange { --c: #e67a17; }
+.scene-view .yellow { --c: #d6ab00; }
+.scene-view .green { --c: #2c9a48; }
+.scene-view .blue { --c: #2477d4; }
+.scene-view .indigo { --c: #4646b8; }
+.scene-view .violet { --c: #8237b5; }
+.scene-view .sunlight { --c: #e0a100; }
+
+.scene-view .ln { fill: none; stroke: var(--c); stroke-linecap: round; stroke-linejoin: round; }
+.scene-view .w1 { stroke-width: 1.5px; }
+.scene-view .w2 { stroke-width: 2.5px; }
+.scene-view .w3 { stroke-width: 4px; }
+.scene-view .w4 { stroke-width: 5.5px; }
+.scene-view .dash { stroke-dasharray: 3 9; }
+.scene-view .w1.dash { stroke-dasharray: 2 7; }
+.scene-view .hd { fill: var(--c); stroke: none; }
+
+/* A see-through tint, so that what lies under it stays visible. */
+.scene-view .fl { stroke: none; fill: var(--c, var(--surface)); }
+.scene-view .fl.tint { fill: color-mix(in srgb, var(--c) 13%, transparent); stroke: color-mix(in srgb, var(--c) 70%, transparent); stroke-width: 1.5px; }
+.scene-view .fl.mid { fill: color-mix(in srgb, var(--c) 34%, var(--bg)); stroke: var(--c); stroke-width: 1.5px; }
+.scene-view .fl.full { fill: var(--c); }
+.scene-view .fl.none { fill: none; stroke: var(--c); stroke-width: 2.5px; }
+.scene-view .fl.edge { stroke: var(--c); stroke-width: 1.5px; }
+.scene-view .fl.edge3 { stroke: var(--c); stroke-width: 4px; stroke-linejoin: round; }
+.scene-view .fl.paper { fill: var(--bg); }
+.scene-view .fl.paper.edge { stroke: var(--text); stroke-width: 2.5px; }
+/* Layers and cells: neighbours differ, and black or white text isn't needed on them because their names stand beside. */
+.scene-view .t1 { fill: color-mix(in srgb, var(--primary-line) 58%, var(--bg)); }
+.scene-view .t2 { fill: color-mix(in srgb, var(--accent-line) 34%, var(--bg)); }
+.scene-view .t3 { fill: color-mix(in srgb, var(--primary-line) 40%, var(--bg)); }
+.scene-view .t4 { fill: color-mix(in srgb, var(--accent-line) 62%, var(--bg)); }
+.scene-view .t5 { fill: color-mix(in srgb, var(--primary-line) 20%, var(--bg)); }
+.scene-view .t6 { fill: color-mix(in srgb, var(--accent-line) 16%, var(--bg)); }
+.scene-view :is(.t1, .t2, .t3, .t4, .t5, .t6) { stroke: var(--bg); stroke-width: 2px; }
+
+.scene-view .day { fill: #fdf3d3; }
+.scene-view .night { fill: #2b3150; }
+.scene-view .sun { fill: #f6c945; }
+.scene-view .lit { fill: #fde58c; }
+.scene-view .glow { fill: #f6c945; opacity: 0.26; }
+
+.scene-view .atom-H { fill: #eef1f5; stroke: #8a94a3; stroke-width: 1.5px; }
+.scene-view .atom-C { fill: #4a5261; }
+.scene-view .atom-N { fill: #3f62c4; }
+.scene-view .atom-O { fill: #cf3a34; }
+.scene-view .atom-S { fill: #e3bb2f; }
+.scene-view .atom-P { fill: #d97e24; }
+.scene-view :is(.atom-F, .atom-Cl) { fill: #3f9f57; }
+.scene-view .atom-Br { fill: #9a4a2e; }
+.scene-view :is(.atom-Na, .atom-K) { fill: #8455b8; }
+.scene-view :is(.atom-Mg, .atom-Ca) { fill: #4c8a72; }
+.scene-view .atom-x { fill: #7d8796; }
+
+/* ---------- names ---------- */
+
+.scene-label {
+  position: absolute;
+  width: max-content;
+  color: var(--ink, var(--text));
+  min-width: min-content;
+  font-size: var(--fs-body);
+  line-height: 1.24;
+  overflow-wrap: normal;
+  text-align: center;
+  text-wrap: balance;
+  white-space: pre-line;
+  pointer-events: auto;
+}
+.scene-label.ink { --ink: var(--text); }
+.scene-label.small { font-size: max(24px, calc(var(--fs-body) * 0.82)); }
+.scene-label.big { font-size: calc(var(--fs-body) * 1.32); }
+.scene-label.strong { font-weight: 700; }
+.scene-label.left { text-align: left; }
+.scene-label.right { text-align: right; }
+.scene-label.on-accent { color: var(--on-accent-line, var(--on-accent)); }
+.scene-label.atom { color: #ffffff; font-weight: 700; }
+.scene-label.atom.dark { color: #1c2430; }
+.scene-label .katex { font-size: 1.05em; }
+.scene-part { position: absolute; }
+
+/* What a step is not about steps back, and stays readable. */
+.scene-view g { transition: opacity 0.35s; }
+.scene-view :is(g, .scene-label).dim { opacity: 0.36; }
+
+/* ---------- the steps ---------- */
+
+.scene-steps { counter-reset: scene-step; }
+.scene-steps > li { counter-increment: scene-step; display: grid; grid-template-columns: 2.1em minmax(0, 1fr); transition: color 0.2s; }
+.scene-steps > li > * { grid-column: 2; }
+.scene-steps > li::before {
+  content: counter(scene-step);
+  grid-area: 1 / 1 / 3 / 2;
+  display: grid;
+  place-items: center;
+  width: 1.45em;
+  height: 1.45em;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 2px var(--primary-line);
+  color: var(--primary-ink);
+  font: 700 calc(var(--t-small) * 1.02)/1 var(--font-body);
+  font-variant-numeric: lining-nums;
+  transition: background-color 0.2s, color 0.2s;
+}
+.scene-steps.live > li { cursor: pointer; }
+.scene-steps.live > li:hover::before { background: var(--primary-soft); }
+.scene-steps > li.on::before { background: var(--primary-line); color: var(--bg); }
+.scene-steps > li.off :is(h3, p) { color: var(--muted); }
+/* Under the drawing, when there are points beside it. */
+.scene-steps.below { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: calc(var(--gap) * 0.8); font-size: var(--t-small); }
+.scene-steps.below h3 { font-size: inherit; }
