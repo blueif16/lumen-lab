@@ -724,6 +724,8 @@ export const copy = {
     boardOffline: "I can't reach our server right now. Maybe your internet is gone. Everything on the board stays here, so ask me again when you're back online.",
     /** They come back to a board and it doesn't come. */
     boardWaits: "I can't get your board right now. I'll keep trying, and it comes up here as soon as I get through.",
+    /** They come back to a board on which nothing ever came. */
+    boardEmpty: "I didn't get anything onto this board last time. Ask me once more, and I'll put it up.",
     /** Under the board, in place of either of the first two, once it works again. */
     boardBack: "I can think again. If you still want what you asked for, ask me once more.",
   },

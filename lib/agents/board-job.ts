@@ -22,6 +22,7 @@ import { callModel } from "../fireworks";
 import { isRunning, launch } from "../jobs/run";
 import { oneLine } from "../prompts/build";
 import { boardSystem, jobBroken, jobChange, jobCheck, jobFirst, jobRepair, jobUser, type JobMessage } from "../prompts/board";
+import { failed } from "../service";
 import { affinityKey, getSession, HttpError, systemFor, type SessionRow } from "../sessions";
 import { assetListMd, checkWidget, LAB_3D_MD } from "../widgets";
 import { listAssets } from "../assets/store";
@@ -622,6 +623,7 @@ async function callJob(r: JobRef, kind: WidgetKind, system: string, thread: JobM
   } catch (e) {
     if (!text && busy(e)) throw new RetryableError(`the model answered ${(e as { status?: number }).status}`, { retryAfter: "5s" });
     const why = hung.signal.aborted ? `no first word after ${timing.firstWordMs} ms` : (e as Error).message;
+    if (hung.signal.aborted) await failed("model", { text: why }, { cause: e }); // only this knows that no answer came
     console.error(`board ${r.boardId} job ${r.id}:`, why);
     return { issues: [why], text: null };
   } finally {

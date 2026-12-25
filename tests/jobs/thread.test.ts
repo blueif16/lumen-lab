@@ -9,6 +9,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import type { BoardTurn, JobStreamEvent, StreamItem } from "../../lib/board/types";
 import { biology } from "../orchestrator/courses";
 import { fake, tick } from "../orchestrator/fake-model";
+import type { CallOptions } from "../../lib/fireworks";
 import { cell, job, next, reply, say, write } from "../brain/items";
 import { both, cards, fixed, gate, isJob, isRepair, jobOf, lab, quiz, spec, until } from "./helpers";
 
@@ -33,7 +34,8 @@ const lib = await import("../../lib/sessions");
 const store = await import("../../lib/board/store");
 const { readLog } = await import("../../lib/board/log");
 const { db, boardJobs } = await import("../../lib/db");
-const { startTurn, BOARD_SCHEMA } = await import("../../lib/agents/board");
+const { startTurn, timing, BOARD_SCHEMA } = await import("../../lib/agents/board");
+const { forgetServices, modelAway } = await import("../../lib/service");
 const { PARTS, finishing, finishWidget, startJob, jobSchema, jobTiming, writeRound, JOB_FAILED, NO_JOB, NOT_A_JOB, NOTHING_TO_REPAIR } = await import("../../lib/agents/board-job");
 const { runsSettled } = await import("../../lib/jobs/run");
 const { takeLease } = await import("../../lib/db/shared");
@@ -127,6 +129,21 @@ describe("a job", () => {
     expect(jobCalls()).toHaveLength(1);
     expect(await store.thingOn(boardId, "lab1")).toMatchObject({ status: "building", item: { widget: spec(lab()) }, job: { state: "ready", stage: null, attempts: 1 } });
     expect(await readLog(boardId)).toMatch(/- lab1 is done: a lab "Chunks and the arm"; controls: slider "Chunk length" \(h\) and button "Run" \(go\); it shows "Time waiting"\.\n$/);
+  });
+
+  it("that never gets a word tells the service so, like a turn: he is known to be away while nobody may ask again", async () => {
+    silent();
+    fake.script.board = (o: CallOptions) => new Promise<string>((_, reject) => o.signal!.addEventListener("abort", () => reject(new Error("aborted"))));
+    await takeLease("service:model:ask", 20_000, "somebody else");
+    timing.firstWordMs = 30;
+    try {
+      expect(await modelAway()).toBeNull();
+      expect((await runJob("lab1", { brief: await briefOf("lab1") })).at(-1)?.type).toBe("done");
+      expect(await modelAway()).toBe("unreachable");
+    } finally {
+      timing.firstWordMs = 8_000;
+      forgetServices();
+    }
   });
 
   it("names the parts of every kind as they come, and gives away nothing they are to work out", async () => {

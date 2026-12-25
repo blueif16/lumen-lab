@@ -116,12 +116,13 @@ describe("coming back", () => {
     expect(store.getState().things.map((t) => t.id)).toEqual(["h0"]);
   });
 
-  it("asks for what it was opened for when nothing ever came of that", async () => {
-    make({ ...view(), board: { ...view().board, turns: 0 }, done: 0 });
+  it("when nothing ever came on it, says so and leaves it to them to ask once more", async () => {
+    make();
     store.open("Water", intro, true);
     await flushAll();
-    expect(v.playing).toBe("step l q");
-    expect(server.turns.map((t) => t.body.input)).toEqual([{ source: "open", text: "Water" }]);
+    expect([server.turns, store.getState().notice]).toEqual([[], { text: copy.away.boardEmpty, failed: false }]);
+    store.send({ source: "typed", text: "The water board, please" });
+    expect(store.getState().notice).toBeNull();
   });
 
   it("in the middle of what he was writing, shows what's there and then the rest as it comes", async () => {

@@ -471,8 +471,8 @@ export function createBoardStore(boardId: string, deps: BoardStoreDeps): BoardSt
   let writes = false;
   /** What was put on the board before this page's first turn. */
   const old = new Set<string>();
-  /** Asks him for what the board was opened for. Only while they've come back and nothing has ever come of that. */
-  let begin: (() => void) | null = null;
+  /** They come back to it, and don't see it yet. */
+  let isReturning = false;
   const setWriting = () => set({ writing: running > 0 || writes });
   const isGone = () => disposed || state.closed;
 
@@ -490,9 +490,10 @@ export function createBoardStore(boardId: string, deps: BoardStoreDeps): BoardSt
     askAgain(from);
     writes = (firstTurn ?? view.board.turns + 1) - 1 > view.done;
     setWriting();
-    if (writes) later(() => void load(), LOOK_AGAIN_MS);
-    else if (begin && firstTurn === null && !state.things.length && !state.said.length) begin();
-    if (!writes) begin = null;
+    if (writes) return void later(() => void load(), LOOK_AGAIN_MS);
+    // Nothing ever came of it. He doesn't ask for it by himself: it would count as a question of theirs.
+    if (isReturning && firstTurn === null && !state.notice && !state.things.length && !state.said.length) say({ text: copy.away.boardEmpty, failed: false });
+    isReturning = false;
   }
 
   async function load() {
@@ -510,7 +511,7 @@ export function createBoardStore(boardId: string, deps: BoardStoreDeps): BoardSt
       if (isGone()) return;
       set({ status: state.board ? "ready" : "failed" });
       if (isFinal) return;
-      if (begin && !running && !state.notice) set({ notice: { text: copy.away.boardWaits, failed: false } });
+      if (isReturning && !running && !state.notice) set({ notice: { text: copy.away.boardWaits, failed: false } });
       later(() => void load(), LOAD_AGAIN_MS);
     }
   }
@@ -629,12 +630,11 @@ export function createBoardStore(boardId: string, deps: BoardStoreDeps): BoardSt
     player,
     widgets,
     open(topic, intro, again = false) {
-      const first = () => {
+      isReturning = again;
+      if (!again) {
         if (intro) player.intro(intro);
         void turn({ source: "open", text: topic });
-      };
-      if (again) begin = first;
-      else first();
+      }
       void load();
     },
     send(input) {
