@@ -1,7 +1,7 @@
 // Play mode (docs/TEACHING.md, "Play mode"): he says each step out loud and goes on by himself after a pause, stops the
 // moment the student does something, and later goes on from the start of the sentence he was in.
 import { describe, expect, it } from "vitest";
-import { COUNTDOWN_MS, isCountingDown, lineKey, lineNow, linesAhead, stayMs, voiceNow, type LoopAction } from "../../lib/lesson/loop";
+import { COUNTDOWN_MS, isCountingDown, isTalking, lineKey, lineNow, linesAhead, stayMs, voiceNow, type LoopAction } from "../../lib/lesson/loop";
 import type { LessonStep } from "../../lib/types";
 import { branch, node } from "../deck/fixtures";
 import { anchor, lesson, step, student, target } from "./fixtures";
@@ -181,6 +181,19 @@ describe("Play: an answer in the middle of the lesson", () => {
     // It came during the countdown.
     coming.nodes = there.nodes;
     expect(after(coming).at).toBe("n1 q1");
+  });
+
+  it("while that slide waits nothing runs, so the button plays: it goes on with the lesson", () => {
+    const makes = lesson("n1", [step("q1", { act: { type: "make", nodeId: "a" } })], { id: "l-q", aside: { eventId: "q", after: null } });
+    const me = start();
+    me.nodes = [...trunk, branch("a", "n1", "1.a", 1, { status: "ready" })];
+    me.do({ type: "asking", on: true }, { type: "lesson", lesson: makes }, { type: "asking", on: false });
+    expect(isTalking(me.s, me.nodes)).toBe(true); // he's still saying it
+    expect(me.do({ type: "hold", on: true }, { type: "hold", on: false }).at).toBe("n1 q1");
+    said(me);
+    expect(isTalking(me.s, me.nodes)).toBe(false);
+    me.do({ type: "hold", on: false });
+    expect([me.at, isTalking(me.s, me.nodes)]).toEqual(["n1 s1", true]);
   });
 
   it("at the end of the course nothing runs any more, so there is nothing to pause", () => {

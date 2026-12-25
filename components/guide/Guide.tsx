@@ -323,7 +323,7 @@ export function Guide({ store, stage, node, nodes, talk, voice, speech, onPlay, 
   };
   const steps = stream ? stepsAt(loop, node.id).filter((x) => stream.steps.includes(x)) : [];
   const replyLine = loop.play && reply ? lineNow(loop) : null;
-  const playing = !!step && isTalking(loop);
+  const playing = !!step && isTalking(loop, nodes);
   const countdown = loop.play && isCountingDown(loop, nodes) ? playClock(loop, nodes) : null;
   // An answer that is over has no way forward. What's left is the way back to the lesson.
   const canNext = morePages || (!loop.ended && (!stream?.aside || goesBack(loop) || (track.more && !!upcoming(loop))));

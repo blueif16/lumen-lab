@@ -13,7 +13,7 @@ export function Banner({ busy, onRefresh, onClose }: { busy: boolean; onRefresh:
         <span aria-hidden className="grid size-8 place-items-center rounded-[9px] bg-slide/25 text-slide-ink"><OutputIcon kind="slide" /></span>
         <span className="ml-1.5 mr-1">{copy.deck.newSlides}</span>
         <button type="button" onClick={onRefresh} disabled={busy}
-          className="key h-8 cursor-pointer rounded-[9px] bg-slide px-2.5 font-semibold text-ink hover:brightness-[1.04] disabled:opacity-50">
+          className="key h-8 shrink-0 cursor-pointer rounded-[9px] bg-slide px-2.5 font-semibold text-ink hover:brightness-[1.04] disabled:opacity-50">
           {copy.deck.refresh}
         </button>
         <CloseButton label={copy.answer.dismiss} onClick={onClose} />

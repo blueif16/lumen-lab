@@ -557,6 +557,14 @@ export function voiceNow(s: LoopState): { line: Line; from: number } | null {
 const isAnsweredFrom = (s: LoopState, nodeId: string, step: LessonStep) =>
   (s.asides[nodeId] ?? []).some((l) => l.aside?.after === step.id && hasBegun(s, l));
 
+/** The slide they asked for is there to be opened, and he has said all he had to say. That waits until they open it or go on with the lesson. */
+export function isOffering(s: LoopState, nodes: TreeNode[]): boolean {
+  const step = currentStep(s), act = step?.act;
+  if (act?.type !== "make" || !nodes.some((n) => n.id === act.nodeId && n.status === "ready")) return false;
+  const line = lineNow(s), stream = streamOf(s, s.nodeId!, step!.id)!, next = upcoming(s);
+  return !!stream.aside && !(line && s.voiced[lineKey(line)] !== "done") && !(next && stream.steps.includes(next)) && !isGrowing(s);
+}
+
 /**
  * In Play: what comes after the current step once he has said it, and how long after. next: the next step, also on the next
  * slide. home: the answer is over, so back to the lesson where he was cut off, after a countdown. null: he waits for them.
@@ -578,13 +586,11 @@ export function playClock(s: LoopState, nodes: TreeNode[] = []): { ms: number; t
   if (stream.aside?.help) return null;
   // An answer goes on through its own steps, and waits for the ones still being written. Then it goes back to the lesson.
   if (!stream.aside || (next && stream.steps.includes(next)) || isGrowing(s)) return { ms: s.gap, then: "next" };
-  // The slide they asked for is there to be opened. That waits until they open it or go back to the lesson themselves.
-  const { act } = step;
-  if (act?.type === "make" && nodes.some((n) => n.id === act.nodeId && n.status === "ready")) return null;
+  if (isOffering(s, nodes)) return null;
   return s.teaching && s.home ? { ms: COUNTDOWN_MS, then: "home" } : null;
 }
-/** In Play: he's going through it by himself right now. Not when he has been stopped, at the end, or while the map lies over the slide. */
-export const isTalking = (s: LoopState) => s.play && !s.paused && !s.away && !!currentStep(s);
+/** In Play: he's going through it by himself right now. Not when he has been stopped, at the end, while the map lies over the slide, or while a slide they asked for waits to be opened. */
+export const isTalking = (s: LoopState, nodes: TreeNode[] = []) => s.play && !s.paused && !s.away && !!currentStep(s) && !isOffering(s, nodes);
 /** In Play, at the end of an answer: the countdown before he goes back to the lesson is running. */
 export const isCountingDown = (s: LoopState, nodes: TreeNode[] = []) => playClock(s, nodes)?.then === "home";
 
@@ -1429,6 +1435,8 @@ function act(s: LoopState, a: LoopAction, c: LoopContext): LoopState {
       if (a.on) return s.paused ? s : { ...forgetPress(s), paused: true };
       // With nothing showing, going on means beginning.
       if (!currentStep(s)) return goNext(present(s), c);
+      // With only the slide they asked for left to offer, it means on with the lesson.
+      if (isOffering(s, c.nodes)) return goHome({ ...present(s), paused: false }, c);
       return s.paused ? settle({ ...s, paused: false }, c) : s;
     case "voiced":
       return s.voiced[a.key] === a.word ? s : { ...s, voiced: { ...s.voiced, [a.key]: a.word } };

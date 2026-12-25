@@ -103,10 +103,10 @@ function Study({ store }: { store: SessionStore }) {
   }, [store, speech, sessionId]);
   /** The play button, with its key: Play begins, or he pauses and goes on. At the end there's nothing to play. */
   const playOrPause = useCallback(() => {
-    const { loop } = store.getState();
+    const s = store.getState(), { loop } = s;
     if (loop.ended) return;
     if (!loop.play) return changePlay({ play: true });
-    store.teach({ type: "hold", on: isTalking(loop) });
+    store.teach({ type: "hold", on: isTalking(loop, shownNodes(s)) });
   }, [store, changePlay]);
   const [talk] = useState(() => createTalk(store, undefined, () => speech.saying()));
   useEffect(() => () => talk.stop(), [talk]);
@@ -138,7 +138,7 @@ function Study({ store }: { store: SessionStore }) {
   const answersOpen = useStore(store, (s) => s.answersOpen);
   const bannerClosed = useStore(store, (s) => s.bannerClosed);
   const refreshing = useStore(store, (s) => s.refreshing);
-  const playing = useStore(store, (s) => isTalking(s.loop));
+  const playing = useStore(store, (s) => isTalking(s.loop, shownNodes(s)));
   const ended = useStore(store, (s) => s.loop.ended);
   const helping = useStore(store, isHelping);
   const [speedOpen, setSpeedOpen] = useState(false);
@@ -290,7 +290,8 @@ function Study({ store }: { store: SessionStore }) {
   const { teaching } = prefs;
   const exit = branchExit(nodes, current.id);
   // With more units to come it isn't the end of the course, and his card there says what it is.
-  const atEnd = current.kind === "trunk" && !nextId(nodes, current.id) && !endOf(info.units, nodes, {}).next;
+  const { next } = endOf(info.units, nodes, {});
+  const atEnd = current.kind === "trunk" && !nextId(nodes, current.id) && !next;
   const marked = spot ?? focused?.ask.selection;
   const highlight: BBox | null = over ?? (marked?.kind === "drawing" ? null : marked?.bbox ?? null);
 
@@ -343,7 +344,8 @@ function Study({ store }: { store: SessionStore }) {
                 {answersOpen && <Answers list={answered} onPick={(key) => dispatch({ type: "openReply", key })} />}
               </>
             )}
-            {info.updateAvailable && !bannerClosed && (
+            {/* At the end of a unit his card has the way to the new slides. */}
+            {info.updateAvailable && !bannerClosed && !(ended && next?.status === "ready") && (
               <Banner busy={refreshing} onRefresh={store.refresh} onClose={() => dispatch({ type: "closeBanner" })} />
             )}
             {settingsOpen && <Settings prefs={prefs} onChange={store.setPrefs} play={play} onPlay={changePlay} onFresh={(fresh) => dispatch({ type: "prefs", prefs: fresh })} onClose={() => dispatch({ type: "panel", panel: "settings", open: false })} />}
