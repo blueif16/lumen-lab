@@ -73,8 +73,10 @@ async function main() {
     const after = say ? heardAt.get(`t1.${say}`)! : 0;
     const at = placedAt.get(step.id)!;
     assert.ok(at !== undefined, `${step.id} was placed`);
-    // The early widget's card is placed when its turn comes, that is right after the say before it.
-    assert.ok(at >= after - 0.05, `${step.id} landed at ${at}s, before the voice reached it (${after}s)`);
+    // Text is written while he says the line before it, once its writing fills what is left of the line. A widget comes at the
+    // line's end, the card of an early one too: that is when its turn comes.
+    const from = step.type === "write" && say ? (heardAt.get(`t1.${say - 1}`) ?? 0) : after;
+    assert.ok(at >= from - 0.05, `${step.id} landed at ${at}s, before the voice reached it (${from}s)`);
     assert.ok(at - after < 0.6, `${step.id} landed ${(at - after).toFixed(2)}s after the voice reached it`);
   }
   assert.deepEqual([...placedAt.keys()].filter((id) => order.includes(id)), order, "placed in the order they were written");

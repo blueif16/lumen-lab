@@ -54,6 +54,8 @@ export const SKETCH_PAD = { x: 14, y: 14 };
 const TALLEST = 560;
 const LABEL = 24, SMALL = 19, LINE_HEIGHT = 1.28;
 const WIDTH = 3.4, THIN = 2.2;
+/** The sizes words inside a shape may have, the free room a box keeps round them, and how much wider a box gets for them. */
+const INSIDE = [1, 0.86, 0.76], ROOM = { x: 18, y: 8 }, MOST_WIDER = 1.5;
 /** A pen that doesn't hurry: board pixels a second, and the least and the most one stroke takes. */
 const HAND = { speed: 640, least: 0.22, most: 1.3, lift: 0.1, glyph: 0.035, labelLeast: 0.2, labelMost: 1 };
 
@@ -188,7 +190,7 @@ export function drawnUpTo(runs: readonly Pt[][], length: number): { runs: Pt[][]
 
 const WIDE = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\uFF00-\uFFEF]/u;
 /** About how wide a word is, in widths of its type's size. */
-const wordWidth = (word: string) => [...word].reduce((sum, c) => sum + (WIDE.test(c) ? 1 : /[ilj.,:;'|!]/.test(c) ? 0.3 : /[mwMW@]/.test(c) ? 0.9 : /[A-Z]/.test(c) ? 0.68 : 0.57), 0);
+const wordWidth = (word: string) => [...word].reduce((sum, c) => sum + (WIDE.test(c) ? 1 : /[ilj.,:;'|!]/.test(c) ? 0.3 : /[mwMW@]/.test(c) ? 0.9 : /[A-Z]/.test(c) ? 0.7 : /[abdgpq]/.test(c) ? 0.64 : 0.57), 0);
 /** Maths as the glyphs that show: no commands, a fraction as wide as its wider half. */
 function mathWidth(tex: string): { w: number; tall: boolean } {
   let tall = false;
@@ -197,26 +199,27 @@ function mathWidth(tex: string): { w: number; tall: boolean } {
     was = t;
     t = t.replace(/\\d?t?frac\s*\{([^{}]*)\}\s*\{([^{}]*)\}/g, (_, a: string, b: string) => { tall = true; return a.length > b.length ? a : b; });
   }
-  t = t.replace(/\\(text|mathrm|vec|hat|bar|overline|operatorname)\s*/g, "").replace(/\\(?:left|right|,|;|!|quad|displaystyle)/g, "").replace(/\\[a-zA-Z]+/g, "x");
+  t = t.replace(/\\(?:sin|cos|tan|log|lim|max|min)\b/g, "xx").replace(/\\(text|mathrm|vec|hat|bar|overline|operatorname)\s*/g, "").replace(/\\(?:left|right|,|;|!|quad|displaystyle)/g, "").replace(/\\[a-zA-Z]+/g, "x");
   const small = (t.match(/[_^](\{[^{}]*\}|.)/g) ?? []).join("").replace(/[_^{}]/g, "").length;
-  return { w: (t.replace(/[_^{}\s$\\]/g, "").length - small) * 0.62 + small * 0.42 + (t.match(/[=+<>]|\\cdot/g) ?? []).length * 0.45, tall };
+  return { w: (t.replace(/[_^{}\s$\\]/g, "").length - small) * 0.62 + small * 0.42 + (t.match(/[=+<>]|\\cdot/g) ?? []).length * 0.65 + (t.match(/[A-Z]/g) ?? []).length * 0.25, tall };
 }
-/** About how big words come out, wrapped at `maxWidth`. */
+/** About how big words come out, wrapped at `maxWidth`, or at the longest word if that is wider: a word is never broken. */
 export function wordsSize(text: string, font: number, maxWidth: number): { w: number; h: number; lines: number } {
   const pieces = text.split(/(\$[^$]+\$)/).flatMap((p) => {
     if (/^\$[^$]+\$$/.test(p)) { const m = mathWidth(p.slice(1, -1)); return [{ w: m.w * font, tall: m.tall, space: false }]; }
     return (p.replace(/\*\*/g, "").match(/\s+|[^\s]+/g) ?? []).flatMap((word) => (/^\s/.test(word) ? [{ w: 0.28 * font, tall: false, space: true }]
       : WIDE.test(word) ? [...word].map((c) => ({ w: wordWidth(c) * font, tall: false, space: false })) : [{ w: wordWidth(word) * font, tall: false, space: false }]));
   });
+  const most = Math.max(maxWidth, ...pieces.map((p) => p.w));
   let w = 0, line = 0, lines = 1, tall = false;
   for (const p of pieces) {
-    if (line + p.w > maxWidth && line > 0 && !p.space) { lines++; line = 0; }
+    if (line + p.w > most && line > 0 && !p.space) { lines++; line = 0; }
     if (p.space && !line) continue;
     line += p.w;
     tall ||= p.tall;
     w = Math.max(w, line);
   }
-  return { w: Math.min(w, maxWidth), h: lines * font * LINE_HEIGHT + (tall ? font * 0.8 : 0), lines };
+  return { w: Math.min(w, most), h: lines * font * LINE_HEIGHT + (tall ? font * 0.8 : 0), lines };
 }
 
 /* ---------- strokes into shapes ---------- */
@@ -455,8 +458,12 @@ class Working {
         const rest = this.resting(s);
         if (rest) return rest;
         const [a, b] = points(2, 'two opposite corners (or "rests", "w" and "h")').map((p) => this.spot(p, s).at);
-        const x0 = Math.min(a[0], b[0]), x1 = Math.max(a[0], b[0]), y0 = Math.min(a[1], b[1]), y1 = Math.max(a[1], b[1]);
+        const y0 = Math.min(a[1], b[1]), y1 = Math.max(a[1], b[1]);
+        let x0 = Math.min(a[0], b[0]), x1 = Math.max(a[0], b[0]);
         if (x1 - x0 < 4 || y1 - y0 < 4) throw new Broken("its two corners are on one line, so it has no size");
+        // A box round its words is as wide as they need: he can't know how wide words come out. Everything tied to it goes along.
+        const more = !s.label || s.side || s.on ? 0 : this.wider(s.label, x1 - x0, y1 - y0);
+        [x0, x1] = [x0 - more / 2, x1 + more / 2];
         return this.closed(s, [[x0, y0], [x1, y0], [x1, y1], [x0, y1]], base);
       }
       case "circle": {
@@ -611,6 +618,17 @@ class Working {
     return { ...base, runs, way, middle: along(way, 0.5).at, f };
   }
 
+  /** How much wider a box must be for its words, at the smallest size they may have in it. 0: they fit, or it isn't made for them. */
+  private wider(text: string, w: number, h: number): number {
+    const font = LABEL * this.type * INSIDE.at(-1)!;
+    if (wordsSize(text, font, w - ROOM.x).h > h - ROOM.y && wordsSize(text, font, w * MOST_WIDER - ROOM.x).h > h - ROOM.y) return 0;
+    for (let more = 0; more <= w * (MOST_WIDER - 1); more += 4) {
+      const size = wordsSize(text, font, w + more - ROOM.x);
+      if (size.w <= w + more - ROOM.x && size.h <= h - ROOM.y) return more;
+    }
+    return 0;
+  }
+
   private axes(s: Stroke, [a, b]: [Pt, Pt], base: Omit<Shape, "runs" | "way" | "middle">): Shape {
     const { across, up } = s;
     if (!across || !up) throw new Broken('axes need "across" and "up", each with a label, from and to');
@@ -637,7 +655,13 @@ class Working {
       put(number(n), [ox - 11, py], "right", small, 80);
     }
     const name = LABEL * 0.9 * this.type, ticks = (across.marks?.length ?? 0) > 0;
-    if (across.label) put(across.label, [frame.x1 + 16, oy + (ticks ? small * 1.35 : 0) + 10 + name * 0.65], "right", name, (frame.x1 - frame.x0) * 0.95);
+    if (across.label) {
+      // At the end of its axis, in the row of the numbers if they leave it room there, else below them.
+      const long = (frame.x1 - frame.x0) * 0.95, row = labelAt(across.label, [frame.x1 + 16, oy + 8 + small * 0.65], "right", name, long);
+      const free = !ticks || (row.box.h < name * 1.6 && labels.every((l) => l.box.x + l.box.w < row.box.x - 12 || l.box.y > row.box.y + row.box.h || l.box.y + l.box.h < row.box.y));
+      if (free && ticks) labels.push(row);
+      else put(across.label, [frame.x1 + 16, oy + (ticks ? small * 1.35 : 0) + 10 + name * 0.65], "right", name, long);
+    }
     if (up.label) put(up.label, [ox - 6, frame.y0 - 24 - name * 0.65], "left", name, frame.x1 - ox + 16);
     return { ...base, runs, way: x, middle: [(frame.x0 + frame.x1) / 2, (frame.y0 + frame.y1) / 2], frame, labels };
   }
@@ -729,7 +753,7 @@ function strikes(ring: readonly Pt[], gap: number): Pt[][] {
 
 function labelAt(text: string, [x, y]: Pt, align: SketchLabel["align"], font: number, maxWidth: number): SketchLabel {
   const { w, h } = wordsSize(text, font, maxWidth);
-  return { text, x, y, align, font, maxWidth, box: { x: align === "left" ? x : align === "right" ? x - w : x - w / 2, y: y - h / 2, w, h } };
+  return { text, x, y, align, font, maxWidth: Math.max(maxWidth, w), box: { x: align === "left" ? x : align === "right" ? x - w : x - w / 2, y: y - h / 2, w, h } };
 }
 
 /** What is in the way so far: points along the lines, and the labels that have their place. */
@@ -746,8 +770,8 @@ function place(s: Shape, w: Working, taken: Taken): { label: SketchLabel; bad: n
   // Inside a closed stroke, if it fits there.
   if (ring && !stroke.side && stroke.draw !== "dot") {
     const b = boxOf(ring), own = stroke.draw === "hatch" ? [stroke.id, stroke.of] : [stroke.id];
-    const room = stroke.draw === "box" && !stroke.rests ? { w: b.w - 18, h: b.h - 8 } : stroke.draw === "circle" ? { w: b.w * 0.76, h: b.h * 0.7 } : { w: b.w * 0.6, h: b.h * 0.6 };
-    for (const f of [font, font * 0.86, font * 0.76]) {
+    const room = stroke.draw === "box" && !stroke.rests ? { w: b.w - ROOM.x, h: b.h - ROOM.y } : stroke.draw === "circle" ? { w: b.w * 0.76, h: b.h * 0.7 } : { w: b.w * 0.6, h: b.h * 0.6 };
+    for (const f of INSIDE.map((k) => font * k)) {
       const l = labelAt(text, middle, "center", f, Math.max(20, room.w));
       const longest = Math.max(...text.replace(/\$[^$]*\$/g, "x").split(/\s+/).map((word) => (WIDE.test(word) ? 1 : wordWidth(word)) * f));
       const { x, y, w: lw, h: lh } = l.box;
@@ -759,10 +783,11 @@ function place(s: Shape, w: Working, taken: Taken): { label: SketchLabel; bad: n
   }
 
   const size = wordsSize(text, font, maxOut), out: { label: SketchLabel; prefer: number }[] = [];
-  /** Beside a point, on the side `n` points to, clear of it by `gap`. */
-  const beside = (at: Pt, n: Pt, gap: number, prefer: number) => {
-    // The nearest corner of its box is `gap` away from the line, whichever way the line runs.
-    const away = gap + (Math.abs(n[0]) * size.w + Math.abs(n[1]) * size.h) / 2, c = add(at, n, away);
+  /** Beside a point, on the side `n` points to, clear of it by `gap`. `end`: there is nothing further that way, as at a line's end. */
+  const beside = (at: Pt, n: Pt, gap: number, prefer: number, end = false) => {
+    // The nearest corner of its box is `gap` away from the line, whichever way the line runs; from an end, the nearest edge.
+    const away = end ? Math.min((size.w / 2 + gap) / Math.max(0.01, Math.abs(n[0])), (size.h / 2 + gap) / Math.max(0.01, Math.abs(n[1]))) : gap + (Math.abs(n[0]) * size.w + Math.abs(n[1]) * size.h) / 2;
+    const c = add(at, n, away);
     const align = n[0] > 0.45 ? "left" as const : n[0] < -0.45 ? "right" as const : "center" as const;
     out.push({ label: labelAt(text, [c[0] + (align === "left" ? -size.w / 2 : align === "right" ? size.w / 2 : 0), c[1]], align, font, maxOut), prefer });
   };
@@ -786,8 +811,8 @@ function place(s: Shape, w: Working, taken: Taken): { label: SketchLabel; bad: n
       for (const [j, n] of ([up, [-up[0], -up[1]]] as Pt[]).entries()) if (agrees(n)) for (const [k, gap] of [9, 20].entries()) beside(at, n, gap, i * 1.2 + j * 0.6 + k * 2);
     });
     const tip = along(way, 1), start = along(way, 0);
-    if (agrees(tip.dir)) beside(tip.at, tip.dir, 10, stroke.draw === "arrow" ? 1.5 : 4);
-    if (agrees([-start.dir[0], -start.dir[1]])) beside(start.at, [-start.dir[0], -start.dir[1]], 10, 6);
+    if (agrees(tip.dir)) beside(tip.at, tip.dir, 10, stroke.draw === "arrow" ? 1.5 : 4, true);
+    if (agrees([-start.dir[0], -start.dir[1]])) beside(start.at, [-start.dir[0], -start.dir[1]], 10, 6, true);
     if (!out.length) beside(middle, wants ? wants : [0, -1], 10, 0);
   }
 
@@ -834,8 +859,18 @@ const dots = (run: readonly Pt[]) => { const l = lengthOf(run), n = Math.max(1, 
 
 const KIND_WORDS: Partial<Record<Stroke["draw"], string>> = { dot: "point", angle: "angle", hatch: "hatched area", axes: "axes" };
 
+/** A sketch is never changed in place, and it is laid out many times: for its height, its marks, its pace, every drawing. */
+const layouts = new WeakMap<Sketch, SketchLayout>();
+
 /** A sketch as lines to draw, with what couldn't be drawn as written. */
 export function layoutSketch(sketch: Sketch): SketchLayout {
+  const known = layouts.get(sketch);
+  if (known) return known;
+  const layout = layOut(sketch);
+  layouts.set(sketch, layout);
+  return layout;
+}
+function layOut(sketch: Sketch): SketchLayout {
   const w = new Working(sketch);
   const taken: Taken = { lines: [], labels: [], rings: [] };
   const lines: SketchLine[] = [];
@@ -850,7 +885,9 @@ export function layoutSketch(sketch: Sketch): SketchLayout {
     const mine = strokes.flatMap((s, i) => ((s.n ?? 0) === n ? [{ s, shape: shapes[i] }] : []));
     for (const { s, shape } of mine) {
       const runs = s.draw === "pen" ? [penRun(s, w.unit)] : shape?.runs ?? [];
-      taken.lines.push({ id: s.id, points: runs.flatMap(dots), ends: LINES.has(s.draw) && shape ? [shape.way[0], shape.way.at(-1)!] : [] });
+      // Hatching inside something makes room for any word (see `clear`), so only its edges are in the way.
+      const solid = s.draw === "hatch" && shape?.ring ? (shapes[strokes.findIndex((x) => x.id === s.of)]?.ring ? [] : runs.slice(0, 2)) : runs;
+      taken.lines.push({ id: s.id, points: solid.flatMap(dots), ends: LINES.has(s.draw) && shape ? [shape.way[0], shape.way.at(-1)!] : [] });
       if (shape?.ring && !shape.words && s.draw !== "dot") taken.rings.push({ id: s.id, ring: shape.ring });
       if (shape?.frame) { labels.set(s.id, shape.labels); taken.labels.push(...shape.labels.map((l) => l.box)); }
       // Words standing alone are where he put them, so the others keep clear of them.
@@ -877,11 +914,12 @@ export function layoutSketch(sketch: Sketch): SketchLayout {
       if (put.bad > 4) w.notes.push(`${s.id}: there is no free room beside it for its label, so the label covers other strokes`);
     }
   }
+  const words = strokes.flatMap((s) => (s.rubbed ? [] : labels.get(s.id) ?? []));
   strokes.forEach((s, i) => {
     const shape = shapes[i];
     if (s.rubbed || (s.draw !== "pen" && !shape)) return;
     const mine = labels.get(s.id) ?? [];
-    const runs = s.draw === "pen" ? [penRun(s, w.unit)] : s.draw === "hatch" ? shape!.runs.flatMap((r) => mine.reduce((rs, l) => rs.flatMap((x) => clear(x, l.box, 5)), [r])) : LINES.has(s.draw) ? besideWords(shape!, labels) : shape!.runs;
+    const runs = s.draw === "pen" ? [penRun(s, w.unit)] : s.draw === "hatch" ? shape!.runs.flatMap((r) => (shape!.ring ? words : mine).reduce((rs, l) => rs.flatMap((x) => clear(x, l.box, 5)), [r])) : LINES.has(s.draw) ? besideWords(shape!, labels) : shape!.runs;
     const lineBox = runs.length ? boxOf(runs.flat()) : mine[0].box;
     const over = { left: -lineBox.x, right: lineBox.x + lineBox.w - w.W, top: -lineBox.y, bottom: lineBox.y + lineBox.h - w.H }, most = Math.max(...Object.values(over));
     if (s.draw !== "pen" && sketch.kind === "sketch" && most > Math.max(w.W, w.H) * 0.03 + (s.draw === "axes" ? 40 : 0)) {

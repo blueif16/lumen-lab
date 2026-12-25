@@ -133,6 +133,21 @@ describe("labels", () => {
     const now = layoutSketch(withStrokes(s, [through])), at = line(now, "a").labels[0].box;
     for (const [x, y] of line(now, "c").runs[0]) expect(x > at.x && x < at.x + at.w && y > at.y && y < at.y + at.h).toBe(false);
   });
+  it("get a wider box when they need it, and everything tied to the box goes along", () => {
+    const l = lay([
+      { id: "a", draw: "box", points: [[4, 1], [8, 2.6]], label: "Rechtsausschussberatung" }, { id: "b", draw: "box", points: [[4, 5], [8, 6.6]], label: "Rat" },
+      { id: "ab", draw: "arrow", points: ["a", "b"] }, { id: "edge", draw: "line", points: ["a.right", [13, 1]] },
+    ]), a = line(l, "a"), words = a.labels[0].box;
+    expect(a.box.w).toBeGreaterThan(4 * l.unit);
+    expect(words.x > a.box.x && words.x + words.w < a.box.x + a.box.w).toBe(true);
+    expect(line(l, "b").box.w).toBeCloseTo(4 * l.unit, -1);
+    expect(line(l, "edge").runs[0][0][0]).toBeCloseTo(a.box.x + a.box.w, -1);
+  });
+  it("never break in the middle of a word", () => {
+    const l = lay([{ id: "a", draw: "line", points: [[1, 4], [13, 4]], label: "Geschwindigkeitsbegrenzungsschild" }]), label = line(l, "a").labels[0];
+    expect(label.box.h).toBeLessThan(label.font * 1.5);
+    expect(label.maxWidth).toBeGreaterThanOrEqual(label.box.w);
+  });
   it("go inside a box they fit in, and an arrow from its middle starts beside the word", () => {
     const l = lay([{ id: "b", draw: "box", points: [[3, 2], [9, 5]], label: "crate" }, { id: "w", draw: "arrow", points: ["b.center", { of: "b.center", dx: 0, dy: 4 }] }]);
     const word = line(l, "b").labels[0].box;
