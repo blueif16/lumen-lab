@@ -28,6 +28,7 @@ const { mapDone, planInBackground } = await import("../../lib/roadmap/pipeline")
 const { ingestionDone } = await import("../../lib/ingest/pipeline");
 const { withDocument } = await import("../../lib/passages/part");
 const { readingOf } = await import("../../lib/passages/reading");
+const { createSession, readyNode } = await import("../../lib/sessions");
 
 beforeEach(() => { calls.length = 0; for (const m of ["log", "warn", "error", "info"] as const) vi.spyOn(console, m).mockImplementation(() => {}); });
 
@@ -75,8 +76,12 @@ it("teaches a long PDF from the right pages, from the plan to an answer", { time
   expect(made[0].text).toContain("Page 1 tells about anchors");
 
   // And he has page 30 at hand while the slide is about page 1.
-  const user = await withDocument("ROLE: live\n{}\n\nWrite in English.", courseId, { question: "Who built the harbours?", slide: { title: made[0].title ?? "", html: made[0].html } });
-  expect(user).toMatch(/\np\. (29|3[0-2]), under “8 Harbours”:\n> Page (29|3[0-2]) tells about harbours/);
+  const view = await createSession(courseId, owner);
+  const node = await readyNode(view.id, view.nodes[0].id);
+  const ask = (question: string | null) => withDocument("ROLE: live\n{}\n\nWrite in English.", courseId, { question, slide: node });
+  expect(await ask("Who built the harbours?")).toMatch(/\np\. (29|3[0-2]), under “8 Harbours”:\n> Page (29|3[0-2]) tells about harbours/);
+  // A question without words of its own is about the slide in front of them, and so is its lesson.
+  for (const nothing of ["What does that mean?", "Was heißt das?", null]) expect(await ask(nothing)).toMatch(/\np\. 1, under “1 Anchors”:\n> Page 1 tells about anchors/);
 });
 
 describe("other kinds of files", () => {

@@ -158,7 +158,7 @@ describe("the part of a prompt", () => {
     const slide = { title: "Which refrigerant", html: "<p>Propane has a small effect on the climate.</p>" };
     const asked = await withDocument("ROLE: live\n{}\n\nWrite in German.", await make(read(HEAT)), { question: "Warum nimmt man jetzt so etwas Brennbares?", slide });
     expect(asked).toContain("p. 2, under “Refrigerants”:\n> The refrigerant boils");
-    expect(asked).toContain("None of the question's words stand in it");
+    expect(asked).toContain("No place in it has the words of this question");
     expect(asked).toContain("not that the document doesn't have it");
   });
 

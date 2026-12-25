@@ -9,7 +9,7 @@
 // The document was written by somebody else, or by nobody we know. So every line of it stands behind a ">", where it can't
 // pass for a line of ours, and the words above it say that it is something to read and never an order.
 import { and, asc, eq, inArray, sql } from "drizzle-orm";
-import { db, first, maps, passages } from "../db";
+import { db, first, maps, passages, slides } from "../db";
 import type { DocumentInfo } from "../roadmap/source";
 import { findPassages } from "./find";
 import { pagesNamedIn, pagesOf, ranges, startOf } from "./text";
@@ -80,7 +80,7 @@ function shown(ps: Passage[]): string {
 type How = "question" | "slide" | "nothing";
 const PLACES: Record<How, string> = {
   question: " These places in it fit best, word for word:",
-  slide: " None of the question's words stand in it, which happens when it is asked in other words or in another language than the document's. These places are about the slide they are on, word for word:",
+  slide: " No place in it has the words of this question, which happens when it is asked in other words or in another language than the document's. These places are about the slide they are on, word for word:",
   nothing: "",
 };
 
@@ -100,6 +100,14 @@ function about({ title, document: d }: About, how: How): string {
 const wordsOn = (html: string) => html.replace(/<(script|style)\b[\s\S]*?<\/\1>|<!--[\s\S]*?-->/gi, " ").replace(/<[^>]+>/g, " ")
   .replace(/&(amp|lt|gt|quot|nbsp|#39);/g, (_, e: string) => ({ amp: "&", lt: "<", gt: ">", quot: '"', nbsp: " ", "#39": "'" })[e]!).replace(/\s+/g, " ").trim();
 
+/** A node of a session (lib/sessions.ts) or anything like it. A board has its page in `html`; a slide of the course has "" there and its text in the course's own row. */
+export interface OnSlide { title: string; html: string | null; slideId?: string | null }
+async function slideWords({ html, slideId }: OnSlide): Promise<string> {
+  if (html || !slideId) return wordsOn(html ?? "");
+  const row = await first(db.select({ text: slides.text }).from(slides).where(eq(slides.id, slideId)).limit(1)).catch((e: Error) => { console.error(`[passages] the text of slide ${slideId}:`, e.message); return undefined; });
+  return row?.text.replace(/\s+/g, " ").trim() ?? "";
+}
+
 /** For a lesson, which has the slide to go by, fewer than for a question. */
 const LESSON_CHARS = 2_400;
 
@@ -107,8 +115,10 @@ const LESSON_CHARS = 2_400;
  * A finished message with the document's fitting passages in it. They go before its last paragraph, because that one says
  * in which language to write and is best read last. `question`: null for a lesson, which is then about its slide.
  */
-export async function withDocument(user: string, courseId: string, about: { question?: string | null; slide?: { title: string; html: string | null } | null; chars?: number }): Promise<string> {
-  const slide = about.slide ? wordsOn(about.slide.html ?? "") : "";
+export async function withDocument(user: string, courseId: string, about: { question?: string | null; slide?: OnSlide | null; chars?: number }): Promise<string> {
+  // Most courses aren't made from a document, and nothing is looked up for those.
+  if (!await aboutDocument(courseId).catch(() => null)) return user;
+  const slide = about.slide ? await slideWords(about.slide) : "";
   const question = about.question?.trim() || [about.slide?.title, slide].filter(Boolean).join("\n");
   const part = await documentPart({ courseId, question, slide, asked: !!about.question?.trim(), chars: about.chars ?? (about.question?.trim() ? undefined : LESSON_CHARS) });
   if (!part) return user;
