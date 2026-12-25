@@ -8,7 +8,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { parseFrameMessage } from "@/lib/slide-kit/messages";
 import type { FrameTarget } from "@/lib/types";
-import { around, BY_HAND, closeness, keyboardHeight, pointedAt, windowOn } from "./near";
+import { around, BY_HAND, closeness, himAt, keyboardHeight, pointedAt, windowOn, type Point } from "./near";
 import type { Rect } from "./place";
 
 /** The same two as in deck.css: upright, and on its side. Never a computer: its pointer isn't a finger. */
@@ -22,6 +22,11 @@ const WHOLE_FIRST_MS = 1200;
 /** Between two of his sentences there may be nothing marked for a moment. That isn't a reason to go back. */
 const LET_GO_MS = 600;
 const MOVE_MS = 280;
+/** He may find a better place once the slide is close, and then the window goes with him. Not for ever. */
+const MOST_MOVES = 4;
+
+/** What he points at and has marked, in fractions of the slide, and he himself: his box and his tip in pixels of the slide as it is now. */
+interface Pointed { part: Rect; on: FrameTarget | null; him: { body: Rect; tip: Point } | null }
 
 const watchPhone = (tell: () => void) => { const q = matchMedia(PHONE); q.addEventListener("change", tell); return () => q.removeEventListener("change", tell); };
 export const usePhone = () => useSyncExternalStore(watchPhone, () => matchMedia(PHONE).matches, () => false);
@@ -33,39 +38,61 @@ function follow(lesson: HTMLElement, tell: (close: boolean) => void): Follow | n
   const view = lesson.querySelector<HTMLElement>("main"), stage = view?.querySelector<HTMLElement>(":scope > .quiet-focus");
   if (!view || !stage) return null;
   const listed = new WeakMap<object, FrameTarget[]>();
-  /** What is shown now. */
-  let now = { close: 1, part: null as Rect | null };
-  let sentence: Element | null = null, slide: Window | null = null, wholeUntil = 0;
+  /** What is shown now: how close, and from where on the slide. */
+  let now = { close: 1, at: { x: 0, y: 0 } as Point };
+  let sentence: Element | null = null, words: Element | null = null, slide: Window | null = null, wholeUntil = 0, moves = 0;
   /** What they asked for themselves. It holds until he says the next thing. */
   let asked: "close" | "whole" | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined;
 
-  const show = (close: number, part: Rect | null, moves = true) => {
+  const show = (close: number, at: Point = { x: 0, y: 0 }, glides = true) => {
     clearTimeout(timer);
-    const was = stage.getBoundingClientRect();
+    // As it's drawn at this moment, also on its way from one place to the next.
+    const was = (stage.querySelector(":scope > div:not([inert]) iframe") ?? stage).getBoundingClientRect();
     const isSame = Math.abs(close - now.close) < 0.02;
     if (isSame && close === 1 && now.close === 1) return;
-    now = { close, part };
+    now = { close, at };
     tell(close > 1);
-    const at = windowOn(part ?? { x: 0, y: 0, w: 1, h: 1 }, close);
-    const to = { left: at.x * close * view.clientWidth, top: stage.offsetTop + at.y * close * (view.clientHeight - stage.offsetTop) };
-    if (close === 1) to.top = 0;
-    const still = !moves || matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (isSame) return view.scrollTo({ ...to, behavior: still ? "instant" : "smooth" });
+    const to = { left: at.x * close * view.clientWidth, top: close === 1 ? 0 : stage.offsetTop + at.y * close * (view.clientHeight - stage.offsetTop) };
+    if (isSame) return view.scrollTo({ ...to, behavior: glides ? "smooth" : "instant" });
     lesson.style.setProperty("--close", String(close));
     view.scrollTo({ ...to, behavior: "instant" });
-    if (still) return;
     // It is already where it goes. What they see gets there from where it was.
-    const is = stage.getBoundingClientRect();
-    const from = `translate(${was.x - is.x}px, ${was.y - is.y}px) scale(${was.width / is.width}, ${was.height / is.height})`;
-    for (const el of stage.querySelectorAll<HTMLElement>(":scope > :not(.guide), :scope > .guide > svg, :scope > .guide > [data-trail]")) {
-      if (getComputedStyle(el).position === "fixed") continue;
-      el.animate([{ transform: from, transformOrigin: "0 0" }, { transform: "none", transformOrigin: "0 0" }], { duration: MOVE_MS, easing: "cubic-bezier(0.3, 0, 0.2, 1)" });
-    }
+    glide(glides ? was : stage.getBoundingClientRect());
   };
 
-  /** What he points at and everything he has marked, in fractions of the slide. */
-  const pointed = (guide: Element, marks: SVGSVGElement): { part: Rect; on: FrameTarget | null } | null => {
+  let stopGliding = () => {};
+  /**
+   * Takes the slide and what he has drawn on it from `was` to where the stage is now. The stage has its new size at once, but
+   * what is in it is drawn again a frame or two later, on a slow phone more. So it's worked out from the size each thing really
+   * has, and again as soon as that changes: otherwise the slide jumps to a third of its size for a moment.
+   */
+  const glide = (was: DOMRect) => {
+    stopGliding();
+    const began = performance.now(), to = stage.getBoundingClientRect();
+    const things = [...stage.querySelectorAll<HTMLElement>(":scope > div:not([inert]):has(iframe), :scope > .guide > svg, :scope > .guide > [data-trail]")]
+      .map((el) => ({ el, drawn: el.querySelector("iframe") ?? el, run: null as Animation | null, size: 0 }));
+    const move = () => {
+      for (const x of things) {
+        const size = x.drawn.offsetWidth ? parseFloat(getComputedStyle(x.drawn.parentElement!).width) : x.el.clientWidth;
+        if (x.run && size === x.size) continue;
+        x.run?.cancel();
+        const from = x.el.getBoundingClientRect(), is = x.drawn.getBoundingClientRect();
+        if (!is.width) continue;
+        const onto = (r: DOMRect) => { const by = r.width / is.width; return `translate(${r.x - from.x - by * (is.x - from.x)}px, ${r.y - from.y - by * (is.y - from.y)}px) scale(${by})`; };
+        x.size = size;
+        x.run = x.el.animate([{ transform: onto(was), transformOrigin: "0 0" }, { transform: onto(to), transformOrigin: "0 0" }], { duration: MOVE_MS, easing: "cubic-bezier(0.3, 0, 0.2, 1)" });
+        x.run.currentTime = performance.now() - began;
+      }
+    };
+    move();
+    const drawnAgain = new MutationObserver(move);
+    drawnAgain.observe(stage, { subtree: true, attributes: true, attributeFilter: ["style", "width"] });
+    const over = setTimeout(() => stopGliding(), MOVE_MS);
+    stopGliding = () => { clearTimeout(over); drawnAgain.disconnect(); for (const x of things) x.run?.cancel(); stopGliding = () => {}; };
+  };
+
+  const pointed = (guide: Element, marks: SVGSVGElement): Pointed | null => {
     const size = { w: stage.clientWidth, h: stage.clientHeight };
     const parts: Rect[] = [];
     for (const g of marks.querySelectorAll<SVGGElement>(":scope > g")) {
@@ -75,44 +102,55 @@ function follow(lesson: HTMLElement, tell: (close: boolean) => void): Follow | n
     }
     const he = guide.querySelector<HTMLElement>("[data-guide]"), at = he?.parentElement?.style.transform.match(/translate\((-?[\d.]+)px, (-?[\d.]+)px\)/);
     const several = parts.length > 1;
-    let on: FrameTarget | null = null;
+    let on: FrameTarget | null = null, him: Pointed["him"] = null;
     if (he && at) {
       const [x, y, w] = [Number(at[1]), Number(at[2]), he.offsetWidth];
       const tips = [1 / 16, 15 / 16].map((side) => ({ x: x + w * side, y: y + w / 16 }));
+      const far = (tip: Point) => Math.min(...parts.map((r) => Math.hypot(Math.max(0, r.x * size.w - tip.x, tip.x - (r.x + r.w) * size.w), Math.max(0, r.y * size.h - tip.y, tip.y - (r.y + r.h) * size.h))));
       on = pointedAt(tips, (slide && listed.get(slide)) ?? [], size);
       if (on) parts.push({ x: on.bbox[0], y: on.bbox[1], w: on.bbox[2] - on.bbox[0], h: on.bbox[3] - on.bbox[1] });
       else if (!parts.length) parts.push({ x: x / size.w, y: y / size.h, w: w / size.w, h: w / size.h });
+      him = { body: { x, y, w, h: w }, tip: far(tips[0]) <= far(tips[1]) ? tips[0] : tips[1] };
     }
     const part = around(parts);
-    return part && { part, on: several ? null : on };
+    return part && { part, on: several ? null : on, him };
   };
 
+  /** The window on the slide with all of that in it. */
+  const placeOf = ({ part, him }: Pointed, close: number): Point =>
+    windowOn(part, close, him && himAt(him.body, him.tip, { w: stage.clientWidth, h: stage.clientHeight }, close, { w: view.clientWidth, h: view.clientWidth * 9 / 16 }));
+
   const look = () => {
+    // His next words are read from where they begin, also when the last ones were longer than the screen and had been scrolled.
+    const says = stage.querySelector("[data-bubble] [data-say]");
+    if (says && says !== words) says.closest("[data-bubble]")!.scrollTop = 0;
+    words = says;
     const frame = stage.querySelector<HTMLIFrameElement>(":scope > div:not([inert]) iframe")?.contentWindow ?? null;
     if (frame !== slide) {
       slide = frame;
       asked = null;
       wholeUntil = performance.now() + WHOLE_FIRST_MS;
-      show(1, null, false);
+      show(1, undefined, false);
     }
     const guide = stage.querySelector(":scope > .guide"), marks = guide?.querySelector<SVGSVGElement>(":scope > svg[data-move]") ?? null;
     // They're drawing, asking about something or carrying him: the slide stays under their finger as it is.
     if (!guide || (!marks && guide.querySelector("textarea, .cursor-grabbing"))) return clearTimeout(timer);
     if (marks !== sentence) {
       sentence = marks;
-      if (marks) asked = null;
+      if (marks) [asked, moves] = [null, 0];
     }
     if (asked) return;
     clearTimeout(timer);
-    if (!marks) return void (now.close > 1 && (timer = setTimeout(() => show(1, null), LET_GO_MS)));
+    if (!marks) return void (now.close > 1 && (timer = setTimeout(() => show(1), LET_GO_MS)));
     const early = wholeUntil - performance.now();
     if (early > 0) return void (timer = setTimeout(look, early));
     const he = pointed(guide, marks);
     if (!he) return;
     const close = closeness(he.part, he.on, { w: view.clientWidth, h: view.clientWidth * 9 / 16 });
-    // The same thing again, a hair off because the slide has another size now.
-    if (now.part && Math.abs(close - now.close) < 0.05 && Math.abs(he.part.x - now.part.x) + Math.abs(he.part.y - now.part.y) < 0.02) return;
-    show(close, he.part);
+    const at = close === 1 ? { x: 0, y: 0 } : placeOf(he, close);
+    // The same window again, a hair off because the slide has another size now.
+    if (Math.abs(close - now.close) < 0.05 && Math.abs(at.x - now.at.x) + Math.abs(at.y - now.at.y) < 0.02) return;
+    if (moves++ < MOST_MOVES) show(close, at);
   };
 
   let waiting = 0;
@@ -140,7 +178,7 @@ function follow(lesson: HTMLElement, tell: (close: boolean) => void): Follow | n
   const turned = new ResizeObserver(() => {
     if (view.clientWidth === width) return;
     width = view.clientWidth;
-    now = { close: 1, part: null };
+    now = { close: 1, at: { x: 0, y: 0 } };
     lesson.style.removeProperty("--close");
     view.scrollTo(0, 0);
     tell(false);
@@ -152,14 +190,15 @@ function follow(lesson: HTMLElement, tell: (close: boolean) => void): Follow | n
 
   return {
     toggle() {
-      if (now.close > 1) { asked = "whole"; return show(1, null); }
+      if (now.close > 1) { asked = "whole"; return show(1); }
       asked = "close";
       const guide = stage.querySelector(":scope > .guide"), marks = guide?.querySelector<SVGSVGElement>(":scope > svg[data-move]");
-      const part = (guide && marks && pointed(guide, marks)?.part) || { x: 0.5, y: 0.5, w: 0, h: 0 };
-      show(BY_HAND, part);
+      const he = guide && marks && pointed(guide, marks);
+      show(BY_HAND, he ? placeOf(he, BY_HAND) : windowOn({ x: 0.5, y: 0.5, w: 0, h: 0 }, BY_HAND));
     },
     stop() {
       clearTimeout(timer);
+      stopGliding();
       cancelAnimationFrame(waiting);
       moved.disconnect();
       came.disconnect();

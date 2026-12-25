@@ -1,7 +1,7 @@
 // How close a phone goes to what he points at, where the slide stands then, and what counts as an on-screen keyboard.
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { around, closeness, keyboardHeight, letterSize, pointedAt, windowOn } from "../../components/deck/near";
+import { around, closeness, himAt, keyboardHeight, letterSize, pointedAt, windowOn } from "../../components/deck/near";
 import { mascotSize, placeGuide } from "../../components/guide/place";
 import type { FrameTarget } from "../../lib/types";
 
@@ -48,6 +48,34 @@ describe("the window on the slide", () => {
     const at = windowOn({ x: 0.1, y: 0.4, w: 0.8, h: 0.1 }, 2.4);
     expect(at.x).toBeLessThan(0.1);
     expect(at.x).toBeGreaterThan(0.05);
+  });
+});
+
+describe("he himself", () => {
+  // Things all over a slide, small and large, in the middle and at each edge but the lowest one, where he has no room under them.
+  const things = [title, text, label, drawing, t(5, "text", [0.02, 0.1, 0.2, 0.2], "A few words here"), t(6, "label", [0.7, 0.4, 0.97, 0.45], "Pulmonary veins"), t(7, "figure", [0.35, 0.3, 0.65, 0.7])];
+  it.each([["upright", phone], ["on its side", side], ["small", { w: 320, h: 180 }]] as const)("is in the window with what he points at, %s", (_, view) => {
+    for (const x of things) {
+      const close = closeness(rect(x), x, view), stage = { w: view.w * close, h: view.h * close }, size = mascotSize(stage);
+      const { body } = placeGuide({ stage, move: "point", at: x, to: null, targets: things, bubble: [{ w: 340, h: 209 }] });
+      const tip = [1 / 16, 15 / 16].map((s) => ({ x: body.x + size * s, y: body.y + size / 16 }))
+        .sort((a, b) => Math.abs(a.x - (rect(x).x + rect(x).w / 2) * stage.w) - Math.abs(b.x - (rect(x).x + rect(x).w / 2) * stage.w))[0];
+      const at = windowOn(rect(x), close, himAt({ ...body, w: size, h: size }, tip, stage, close, view));
+      // What of him sticks out of the window, in pixels. His outline is a little smaller than his box.
+      const out = [at.x * stage.w - body.x, body.x + size - at.x * stage.w - view.w, at.y * stage.h - body.y, body.y + size - at.y * stage.h - view.h];
+      if (rect(x).w * close <= 1 - size / view.w) expect(Math.max(...out), `${x.kind} ${x.n} at ${close.toFixed(2)}`).toBeLessThan(6);
+    }
+  });
+  it("keeps his size and stays at the thing when the slide is brought close", () => {
+    const him = himAt({ x: 100, y: 80, w: 38, h: 38 }, { x: 102, y: 82 }, phone, 2, phone);
+    // His tip is on the same place of the slide, and he covers half as much of it.
+    expect(him.x + 2 / (phone.w * 2)).toBeCloseTo(102 / phone.w);
+    expect(him.y + 2 / (phone.h * 2)).toBeCloseTo(82 / phone.h);
+    expect(him.w).toBeCloseTo(19 / phone.w);
+  });
+  it("doesn't push out what he points at when both don't fit", () => {
+    const wide = { x: 0.1, y: 0.4, w: 0.8, h: 0.1 };
+    expect(windowOn(wide, 2.4, { x: 0.9, y: 0.5, w: 0.05, h: 0.08 }).x).toBe(windowOn(wide, 2.4).x);
   });
 });
 

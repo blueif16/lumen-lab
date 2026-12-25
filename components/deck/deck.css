@@ -163,4 +163,7 @@
   .decor-dots:has(> [data-rail]) aside:has(~ main) { left: 6px; width: min(380px, var(--slide-w) - 12px); }
   .decor-dots:has(> [data-rail]) main ~ aside { left: auto; width: max(var(--words-w), 340px); bottom: max(calc(var(--foot, 60px) + 4px), calc(var(--keys, 0px) + 4px)); }
 }
-@media (pointer: coarse) and (max-height: 499px) and (max-width: 739px) and (orientation: landscape) { .dock-ask .dock-name { display: none; } }
+@media (pointer: coarse) and (max-height: 499px) and (max-width: 739px) and (orientation: landscape) {
+  .dock-ask .dock-name { display: none; }
+  main [data-bubble] > [role="group"] > button { min-width: 36px; padding: 0 4px; font-size: 13px; }
+}
