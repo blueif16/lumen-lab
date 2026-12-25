@@ -48,7 +48,11 @@ export default async function Library() {
             const kind = WORDS.kind[s.kind], name = s.thing.type === "widget" ? s.title : null;
             return (
               <li key={s.id} data-saved={s.id} data-kind={s.kind}>
-                <Link href={`/library/${s.id}`} transitionTypes={FORWARD} aria-labelledby={`${s.id}-name`}><span className="l-sheet" inert><Shown thing={s.thing} /></span></Link>
+                {/* The way lies over the sheet, not around it: what he wrote can have links in it, and a link can't stand in a link. */}
+                <div className="c-saved-sheet">
+                  <Link href={`/library/${s.id}`} transitionTypes={FORWARD} aria-label={[kind, s.title].filter(Boolean).join(": ")} />
+                  <div className="l-sheet" inert><Shown thing={s.thing} /></div>
+                </div>
                 <p id={`${s.id}-name`} className="c-saved-name">{name ?? kind}</p>
                 <div className="c-saved-foot"><span>{name && `${kind} · `}<Day at={s.createdAt} /></span><Remove id={s.id} about={`${s.id}-name`} /></div>
               </li>
