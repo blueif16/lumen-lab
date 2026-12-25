@@ -125,6 +125,12 @@ describe("parseWidgetMessage", () => {
     expect(ok({ type: "key", key: "v", code: "KeyV", up: 1, repeat: true })).toEqual({ type: "key", key: "v", code: "KeyV", up: false, repeat: true });
     expect(ok({ type: "key", key: "x".repeat(21), code: "" })).toBeNull();
   });
+  it("passes on a try at a question only when all of it is right", () => {
+    const answer = { q: "q2.1", picked: "Spring", right: false, nth: 1, sure: true, missed: ["Autumn"] };
+    expect(ok({ type: "answer", answer: { ...answer, more: 1 } })).toEqual({ type: "answer", answer });
+    expect(ok({ type: "answer", answer: { q: "q1", picked: null, right: true, nth: 2 } })).not.toBeNull();
+    for (const wrong of [undefined, { ...answer, right: "yes" }, { ...answer, q: "" }, { ...answer, nth: 0 }, { ...answer, picked: "x".repeat(201) }]) expect(ok({ type: "answer", answer: wrong })).toBeNull();
+  });
   it("keeps an error to one line of 300 characters, as the board's log does", () => {
     const m = ok({ type: "failed", error: "x".repeat(1000) });
     expect(m?.type === "failed" && m.error.length).toBe(300);

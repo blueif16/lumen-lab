@@ -658,6 +658,7 @@ export function BoardView(props: BoardViewProps) {
       widget: (id, e: WidgetEvent) => {
         // Taking hold of a widget selects it, as a click on any other thing does.
         if (e.type === "touch") { L.props.onTouch?.(id); select(id, null); return; }
+        if (e.type === "answer") { emit({ type: "answered", id, at: Date.now(), answer: e.answer }); return; }
         // state, mark and parts are step 2's (lane interface): the player takes them from the frame, not the board.
         if (e.type !== "ready" && e.type !== "failed") return;
         const t = L.things.find((x) => x.id === id);
@@ -910,7 +911,8 @@ export function BoardView(props: BoardViewProps) {
       </section>
       {focused && (
         <Focused thing={focused} size={sizeNow(focused, sizes)} tokens={tokens}
-          onClose={() => { setAlone(null); props.onEvent({ type: "pressed", button: "focus", id: null }); }} />
+          onClose={() => { setAlone(null); props.onEvent({ type: "pressed", button: "focus", id: null }); }}
+          onTry={(answer) => props.onEvent({ type: "answered", id: focused.id, at: Date.now(), answer })} />
       )}
     </div>
     </WidgetChannel>

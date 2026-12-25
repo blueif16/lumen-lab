@@ -92,6 +92,25 @@ export type WidgetSpec = z.infer<typeof widgetSpecSchema>;
 /** Where a part of a widget is inside its frame, in CSS pixels of the frame, for him to point at ("w3.angle"). */
 export interface PartRect { x: number; y: number; w: number; h: number }
 
+/**
+ * One try at a question a widget asked, judged by the widget itself (lib/widgets/asked.ts makes the question of it again, from
+ * the widget's own data). `q`: which question, by its kind's own name for it ("q2", "card3"). `picked`: what they answered, in
+ * its own words, or null when they asked to see the answer. `missed`: what they answered wrongly before.
+ */
+export const trySchema = z.object({
+  q: z.string().trim().min(1).max(40),
+  picked: z.string().trim().max(200).nullable(),
+  right: z.boolean(),
+  /** 1 for their first answer to it since the widget was opened. */
+  nth: z.number().int().min(1).max(200),
+  /** They said how sure they were before they saw how it went. */
+  sure: z.boolean().optional(),
+  /** They had a hint before their first answer. */
+  helped: z.boolean().optional(),
+  missed: z.array(z.string().trim().min(1).max(200)).max(3).optional(),
+});
+export type Try = z.infer<typeof trySchema>;
+
 /** What a widget's frame tells the page. */
 export type WidgetEvent =
   /** Step 2: `offers` lists what it has: its state names, its actions (every button is one) and its marks. */
@@ -105,7 +124,9 @@ export type WidgetEvent =
   /** Step 2: a mark fired, with its note filled in. */
   | { type: "mark"; mark: string; note: string }
   /** Step 2: where its named parts are (controls, and shapes the script names with kit.part). */
-  | { type: "parts"; parts: Record<string, PartRect> };
+  | { type: "parts"; parts: Record<string, PartRect> }
+  /** They answered one of its questions: once for each try, only where there is a right answer. */
+  | { type: "answer"; answer: Try };
 
 /* ---------- drawing by hand (lib/board/sketch.ts turns it into lines) ---------- */
 
@@ -381,6 +402,8 @@ export const boardEventSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("pressed"), button: z.enum(["return", "full", "half", "save", "focus"]), id: itemId.nullable() }),
   /** Step 2: a widget's mark fired, with its note filled in. */
   z.object({ type: z.literal("mark"), id: itemId, mark: z.string().max(30), note: z.string().max(300) }),
+  /** They answered a question of a widget, at `at` by their clock: it's kept, and comes back on a later day (lib/recall). */
+  z.object({ type: z.literal("answered"), id: itemId, at: z.number().int().positive(), answer: trySchema }),
 ]);
 export type BoardEvent = z.infer<typeof boardEventSchema>;
 

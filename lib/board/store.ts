@@ -6,6 +6,7 @@ import { canSee, type OwnerId } from "../account/owner";
 import { boardJobs, boards, boardSaid, boardThings, db, first, nodes, sessions, type Executor } from "../db";
 import { oneLine } from "../prompts/build";
 import { appendPath, HttpError } from "../sessions";
+import { recordTry } from "../widgets/answers";
 import { offersOf } from "../widgets/offers";
 import { penOn, penSketch } from "./ink";
 import { changedBy, newSketch, splitPart, strokesIn } from "./sketch";
@@ -327,6 +328,12 @@ export async function applyEvents(boardId: string, events: BoardEvent[]) {
         if ((await anyOn(boardId, e.id))?.item.type !== "widget") continue;
         await appendLog(boardId, eventLine(e));
         break;
+      case "answered": {
+        // Kept for the person, not in the log: he reads how it went in the widget's state, and in the record of this learner.
+        const there = await anyOn(boardId, e.id);
+        if (there?.item.type === "widget") await recordTry(there.item.widget, e, { boardId, thingId: e.id });
+        break;
+      }
       case "heard":
         await heard(boardId, e.sayId, e.words);
         break;

@@ -94,6 +94,7 @@ export function createWidgetHub(now: () => number = () => Date.now()): WidgetHub
           for (const l of listeners) l({ id, mark: e.mark, note: e.note });
           return;
         case "touch":
+        case "answer": // the page's own (components/board/BoardView.tsx)
           return;
       }
     },

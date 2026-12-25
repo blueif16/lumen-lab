@@ -2151,9 +2151,12 @@
       if (l.misses.length === 2) stuck = true;
     }
     let stuck = false;
+    /** This try, for what they know: line 3 of the first problem is "p1.l3". */
+    const keep = (l, picked, right, helped) => host.tried(`p${l.problem + 1}.l${l.i + 1}`, { picked, right, helped });
 
     function pick(l, o, b) {
       if (!asking()) return;
+      if (!o.tried) keep(l, o.text, !!o.right, l.hinted);
       if (o.right) return settle(l, "right", true);
       // The reason stands below the answers, as wide as they are; pressed again, an answer that was tried says it again.
       const why = make("p", "said miss come");
@@ -2185,8 +2188,14 @@
         inputs[n].classList.toggle("off", verdict.miss);
         first ??= { verdict, n };
       });
-      if (!first) return settle(l, "right", true);
+      const typed_ = l.typed.map((t) => t.trim()).join(", ");
+      if (!first) {
+        keep(l, typed_, true, l.hinted);
+        return settle(l, "right", true);
+      }
       const { verdict, n } = first;
+      // One that is nearly there is no wrong try.
+      if (verdict.miss) keep(l, typed_, false, l.hinted);
       const known = verdict.known === undefined ? null : l.wrong[verdict.known];
       const words = known ? known.why : SAY[verdict.say](...(verdict.what ?? []));
       const box = make("p", `said come${verdict.miss ? " miss" : ""}`);
@@ -2235,6 +2244,7 @@
       const l = lines()[at];
       if (!asking()) return;
       const already = l.misses.length >= 2;
+      if (byStudent && !l.misses.length) keep(l, null, false, l.hinted); // they didn't know it; after a miss that's known already
       if (byStudent && !already) {
         tell();
         host.mark("stuck");

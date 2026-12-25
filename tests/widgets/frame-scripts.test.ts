@@ -14,4 +14,8 @@ describe("the widget frame's scripts", () => {
   it.each(scripts)("%s parses", (f) => {
     expect(() => new Script(readFileSync(join(DIR, f), "utf8"), { filename: f })).not.toThrow();
   });
+  // What they answer comes back on another day (lib/widgets/asked.ts). tests/widgets/drive-tries.ts plays each of them.
+  it.each(["quiz.js", "cards.js", "steps.js", "timeline.js", "concepts.js", "stage3d.js"])("%s says how each try went", (f) => {
+    expect(readFileSync(join(DIR, f), "utf8")).toMatch(/host\.tried\(/);
+  });
 });

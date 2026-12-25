@@ -190,8 +190,8 @@ export function heardLine(line: Pick<SaidLine, "sayId" | "text">, words: number 
   return `- They heard ${line.sayId} only up to ${quote(joined(line.text, wordsOf(line.text).slice(0, words)), 320)}.\n`;
 }
 
-/** What the student or the page did on the board. `heard` has its own line (heardLine), because it needs the words. */
-export function eventLine(e: Exclude<BoardEvent, { type: "heard" }>): string {
+/** What the student or the page did on the board. `heard` has its own line (heardLine), because it needs the words; `answered` none. */
+export function eventLine(e: Exclude<BoardEvent, { type: "heard" | "answered" }>): string {
   switch (e.type) {
     case "placed":
       return `- ${e.id} landed at ${rectText(e.rect)}.\n`;

@@ -1339,6 +1339,7 @@
           // The second half of a double press on the place itself, which the panel has just come under.
           if (e.detail > 1 || p.filled || b.getAttribute("aria-disabled") === "true") return;
           fillGaps(c.text, c.right ? "good" : "miss");
+          host.tried(isIdea ? `idea.${t.id}` : `link${t.e + 1}`, { picked: c.text, right: c.right === true }); // for what they know
           if (c.right) return got(c);
           const why = crossOut(b, c);
           p.tried = true;

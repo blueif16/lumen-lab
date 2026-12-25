@@ -88,6 +88,12 @@ const samePlace = (a: AskedAt, b: AskedAt) => SPOTS.every((k) => (a[k] ?? null) 
  */
 export function withAnswer(askings: Asking[], { picked, right, nth, at, sure, helped = false, again, from }: Omit<GivenAnswer, "question">): { askings: Asking[]; isNew: boolean } {
   const i = askings.findLastIndex((a) => samePlace(a.from, from) && Math.abs(at - a.at) < LATER_MS), same = askings[i];
+  if (same && from.boardId) {
+    // A widget forgets its tries when the page is loaded again, or it's opened alone: whatever number it gives this one, it's a
+    // further try at the same question, and only the clock tells it from one that has been counted.
+    if (at <= (same.lastAt ?? same.at)) return { askings, isNew: false };
+    return { askings: askings.with(i, { ...same, tries: same.tries + 1, solved: same.solved || right, lastAt: at }), isNew: false };
+  }
   if (same && (nth > 1 || at === same.at)) {
     if (nth <= same.tries) return { askings, isNew: false }; // the same answer once more
     return { askings: askings.with(i, { ...same, tries: nth, solved: same.solved || right }), isNew: false };

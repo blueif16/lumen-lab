@@ -350,6 +350,34 @@
     if (isReady && !isFailed) partsOut.poke();
   }
 
+  /* ---------- what they were asked, and how it went ---------- */
+
+  const TRY_TEXT = 200;
+  /** After a night it is asked anew (LATER_MS in lib/recall/schedule.ts): a widget may stay open that long. */
+  const NIGHT_MS = 8 * 3600000;
+  const asked = new Map();
+  /**
+   * They answered a question of the widget's, and it has been judged: the page keeps it for them (lib/recall), so that it comes
+   * back on a later day. Every kind calls it once for each try, and only where there is a right answer. `q` is the kind's own
+   * name for the question, which lib/widgets/asked.ts reads; `picked` what they said, or null when they asked to see it. The
+   * tries are counted here, and once a question was right, further tries at it say nothing new.
+   */
+  function tried(q, { picked = null, right, sure = null, helped = false }) {
+    if (!isReady || isFailed || !interactive || !P.STATE_NAME.test(q)) return;
+    let so = asked.get(q);
+    if (!so || Date.now() - so.at > NIGHT_MS) asked.set(q, so = { n: 0, missed: [], solved: false, at: 0 });
+    if (so.solved) return;
+    so.n++;
+    so.at = Date.now();
+    so.solved = right === true;
+    const said = picked === null ? null : String(picked).replace(/\s+/g, " ").trim().slice(0, TRY_TEXT) || null;
+    const before = so.missed.slice(-3);
+    if (!so.solved && said && !so.missed.includes(said)) so.missed.push(said);
+    send("answer", {
+      answer: { q, picked: said, right: so.solved, nth: so.n, ...(so.n === 1 && typeof sure === "boolean" && { sure }), ...(so.n === 1 && helped && { helped: true }), ...(before.length && { missed: before }) },
+    });
+  }
+
   /* ---------- ready ---------- */
 
   /**
@@ -382,6 +410,8 @@
     state, mark, action, parts: setParts,
     /** fn(values) when he sets values (`set`): the kind moves its controls as if the student did. */
     onSet: (f) => setters.push(f),
+    /** One try at a question, judged: tried("q2", {picked: "Gas", right: false, sure: true, helped: false}). */
+    tried,
     /** The kind's own marks, such as a quiz's "done". A mark of the spec with the same id is used instead. */
     marks: (list) => addMarks(Array.isArray(list) ? list : []),
     /** The state now, for the kind to read back. */

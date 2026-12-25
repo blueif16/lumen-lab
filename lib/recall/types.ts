@@ -20,6 +20,8 @@ export interface Asking {
   right: boolean;
   /** How many answers they have given this time. */
   tries: number;
+  /** On a board: when the last of them came. A widget that is loaded again starts counting at 1, and an answer may arrive twice. */
+  lastAt?: number;
   /** They got it in the end. */
   solved: boolean;
   /** They had help with it before their first answer. */

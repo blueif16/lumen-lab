@@ -3,18 +3,24 @@
 // thing alone with it (Focused), and so does the library (app/library/[id]).
 import { WidgetFrame } from "@/components/widget/WidgetFrame";
 import { TYPE_SCALE } from "@/lib/board/sizes";
-import type { WidgetEvent } from "@/lib/board/types";
+import type { Try } from "@/lib/board/types";
 import type { StyleTokens } from "@/lib/types";
 import type { SavedThing } from "@/lib/widgets/saved";
 import "./board.css";
 import { Written } from "./Written";
 
-const ignore = (e: WidgetEvent) => void e;
+interface Props {
+  thing: SavedThing;
+  id: string;
+  tokens: StyleTokens;
+  /** They answered a question of the widget's: it counts here as on the board. */
+  onTry: (answer: Try) => void;
+}
 
-export function ThingAlone({ thing, id, tokens }: { thing: SavedThing; id: string; tokens: StyleTokens }) {
+export function ThingAlone({ thing, id, tokens, onTry }: Props) {
   const size = thing.size ?? "m";
   if (thing.type === "widget") {
-    return <WidgetFrame spec={thing.widget} id={id} tokens={tokens} size={size} interactive onEvent={ignore} />;
+    return <WidgetFrame spec={thing.widget} id={id} tokens={tokens} size={size} interactive onEvent={(e) => { if (e.type === "answer") onTry(e.answer); }} />;
   }
   return (
     <div className="bd-alone" data-alone={id}>

@@ -985,6 +985,8 @@
       boxes[g].push(n);
       const forgotten = [...record[way][n]].filter((x) => x === "1").length;
       const wrote = misses.get(n);
+      // They say themselves how it went. What they typed first is what they answered; a clue after that was help.
+      host.tried(`${way ? "back" : "card"}${n + 1}`, { picked: wrote ?? (typed || null), right: g !== "forgot", helped: missedOnce });
       const stuck = g === "forgot" && forgotten > 1;
       if (stuck) stuckOn = `card ${n + 1}, "${nameOf(cards[n], 60)}"${wrote ? ` (they wrote "${wrote.slice(0, 40)}")` : ""}`;
       if (deck.length) deal(byHand);

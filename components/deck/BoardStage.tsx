@@ -239,7 +239,8 @@ function Board({ live, open, node, tokens, rects, onRects, note }: {
           <div className="relative h-[min(80vh,760px)] w-[min(90vw,1200px)] overflow-hidden rounded-[10px] bg-card shadow-[var(--shadow-card)]">
             <IconButton icon="close" label={copy.answer.dismiss} className="absolute right-2 top-2 z-10"
               onClick={() => { store.setFocus(null); store.event({ type: "pressed", button: "focus", id: null }); }} />
-            <WidgetFrame spec={focused.item.widget} id={focused.id} tokens={tokens} interactive chrome={false} onEvent={() => {}}
+            <WidgetFrame spec={focused.item.widget} id={focused.id} tokens={tokens} interactive chrome={false}
+              onEvent={(e) => { if (e.type === "answer") store.event({ type: "answered", id: focused.id, at: Date.now(), answer: e.answer }); }}
               onSave={() => store.event({ type: "pressed", button: "save", id: focused.id })} />
           </div>
         </div>

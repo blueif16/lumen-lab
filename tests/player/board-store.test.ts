@@ -189,6 +189,45 @@ describe("the student's events", () => {
       { events: [{ type: "selected", id: "f1", text: null }, { type: "pressed", button: "half", id: null }] },
     ]);
   });
+
+  describe("that answer a widget's question", () => {
+    const answered = (at: number, right: boolean) => ({ type: "answered" as const, id: "q1", at, answer: { q: "q2", picked: "Spring", right, nth: 1 } });
+    const sent = () => server.calls.filter((c) => c.url.endsWith("/events")).map((c) => (c.body as { events: { at?: number }[] }).events.map((e) => e.at));
+
+    it("go at once, by themselves", async () => {
+      make();
+      store.event({ type: "selected", id: "q1", text: null });
+      store.event(answered(1, false));
+      await flushAll();
+      expect(sent()).toEqual([[1]]);
+      store.event(answered(2, true));
+      await flushAll();
+      expect(sent()).toEqual([[1], [2]]);
+    });
+    it("are sent again when they didn't get there, the first one first", async () => {
+      make();
+      const works = server.fetch.getMockImplementation()!;
+      server.fetch.mockImplementationOnce(async (url, init) => { await works(url, init); throw new TypeError("offline"); });
+      server.fetch.mockImplementationOnce(async (url, init) => { await works(url, init); return new Response(null, { status: 503 }); });
+      store.event(answered(1, false));
+      await flushAll();
+      store.event(answered(2, true));
+      await flushAll();
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(sent().slice(0, 3)).toEqual([[1], [1, 2], [1, 2]]);
+      const n = sent().length;
+      await vi.advanceTimersByTimeAsync(120_000);
+      expect(sent()).toHaveLength(n); // they got there
+    });
+    it("aren't sent for ever when the server won't have them", async () => {
+      make();
+      const works = server.fetch.getMockImplementation()!;
+      server.fetch.mockImplementation(async (url, init) => { await works(url, init); return url.endsWith("/events") ? new Response(null, { status: 404 }) : new Response(null, { status: 204 }); });
+      store.event(answered(1, false));
+      await vi.advanceTimersByTimeAsync(300_000);
+      expect(sent()).toEqual([[1]]);
+    });
+  });
 });
 
 describe("talking over him", () => {

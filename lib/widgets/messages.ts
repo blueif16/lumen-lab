@@ -1,6 +1,6 @@
 // What a widget frame may say to the page. The frame also runs a lab's script, so every field is checked and rebuilt here,
 // and anything else is dropped. The token is checked first: nothing in the frame but runtime.js knows it.
-import type { PartRect, StateValue, WidgetEvent } from "../board/types";
+import { trySchema, type PartRect, type StateValue, type WidgetEvent } from "../board/types";
 
 export type WidgetFrameMessage =
   | WidgetEvent
@@ -67,6 +67,10 @@ export function parseWidgetMessage(data: unknown, token: string): WidgetFrameMes
     case "parts": {
       const parts = partRects(data.parts);
       return parts ? { type: "parts", parts } : null;
+    }
+    case "answer": {
+      const answer = trySchema.safeParse(data.answer);
+      return answer.success ? { type: "answer", answer: answer.data } : null;
     }
     case "touch":
       return { type: "touch" };

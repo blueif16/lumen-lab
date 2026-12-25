@@ -1527,6 +1527,8 @@
       flying = null;
       const line = known();
       const v = verdict(line, e, j);
+      // This try, for what they know: between which two they put it.
+      host.tried(`event.${e.id}`, { picked: [line[j - 1], e, line[j]].filter(Boolean).map((x) => plain(x.name)).join(" → "), right: !v });
       if (!v) return land(e, j, "right", at);
       const wrong = tries.get(e) ?? [];
       tries.set(e, [...wrong, j]);
@@ -1621,7 +1623,11 @@
     }
     again.addEventListener("click", () => { restart(); card.focus({ preventScroll: true }); });
     const showIt = () => { if (placing && queue.length) { if (now >= 0) now = -1; land(queue[0], placeOf(known(), queue[0]), "shown"); } };
-    show.addEventListener("click", showIt);
+    show.addEventListener("click", () => {
+      // They didn't know it. After a try that's known already, and when he shows it, it says nothing about them.
+      if (placing && queue.length && !tries.has(queue[0])) host.tried(`event.${queue[0].id}`, { right: false });
+      showIt();
+    });
 
     /* ---------- keys ---------- */
 

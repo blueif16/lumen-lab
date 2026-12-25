@@ -3,7 +3,7 @@
 // it is a widget. Escape, the close button or a click beside it closes it, which the board reports as `pressed` focus null.
 // A widget opened here starts afresh in a frame of its own; the one on the board keeps its own state.
 import { useEffect, useRef } from "react";
-import type { BoardThing, TextSize } from "@/lib/board/types";
+import type { BoardThing, TextSize, Try } from "@/lib/board/types";
 import type { StyleTokens } from "@/lib/types";
 import { savedOf } from "@/lib/widgets/saved";
 import { Drawing } from "./Drawing";
@@ -11,7 +11,16 @@ import { ThingAlone } from "./ThingAlone";
 import { labelOf } from "./ThingBox";
 import { words } from "./words";
 
-export function Focused({ thing, size, tokens, onClose }: { thing: BoardThing; size: TextSize; tokens: StyleTokens; onClose: () => void }) {
+interface Props {
+  thing: BoardThing;
+  size: TextSize;
+  tokens: StyleTokens;
+  onClose: () => void;
+  /** They answered a question of the widget here. */
+  onTry: (answer: Try) => void;
+}
+
+export function Focused({ thing, size, tokens, onClose, onTry }: Props) {
   const card = useRef<HTMLDivElement>(null);
   useEffect(() => { card.current?.focus({ preventScroll: true }); }, [thing.id]);
   const { item } = thing;
@@ -25,7 +34,7 @@ export function Focused({ thing, size, tokens, onClose }: { thing: BoardThing; s
         </button>
         {item.type === "sketch"
           ? <div className="bd-alone"><div className="bd-alone-sheet bd-sketch"><div className="bd-content"><Drawing sketch={{ ...item, size }} /></div></div></div>
-          : <ThingAlone thing={{ ...savedOf(item), size }} id={`${thing.id}-alone`} tokens={tokens} />}
+          : <ThingAlone thing={{ ...savedOf(item), size }} id={`${thing.id}-alone`} tokens={tokens} onTry={onTry} />}
       </div>
     </div>
   );

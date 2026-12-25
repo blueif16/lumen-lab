@@ -603,7 +603,8 @@
        notes     every line it may say later, so the floor keeps room for the longest
        has()     whether there is an answer to check (and a new one, after a try that didn't work)
        text()    that answer in words
-       check()   judges it, shows on the thing itself how it went, and gives {right, nearly?, note}
+       check()   judges it, shows on the thing itself how it went, and gives {right, nearly?, note}, and where it asks several
+                 things at once (pairs, gaps) `parts`: how each went, {n, said, right}
        show()    puts the right answer in place
        help()    a hint of our own, when the writer gave none: gives a little away, and says so
        parts()   what he can point at, by name
@@ -1013,11 +1014,12 @@
         fresh = false;
         for (const l of left) l.how = l.to.i === l.i ? "got" : "missed";
         const off = left.filter((l) => l.how === "missed");
+        const parts = left.map((l) => ({ n: l.i + 1, said: l.to.text, right: l.how === "got" })).sort((a, b) => a.n - b.n);
         draw();
-        if (!off.length) return { right: true, note: finish() };
+        if (!off.length) return { right: true, parts, note: finish() };
         off.forEach((l) => nudge(l.el));
         const [l] = off;
-        return { right: false, note: because(q, WORDS.match.wrong(quoted(l.text), quoted(l.to.text)), q.pairs[l.i].why) };
+        return { right: false, parts, note: because(q, WORDS.match.wrong(quoted(l.text), quoted(l.to.text)), q.pairs[l.i].why) };
       },
       show: finish,
       help() {
@@ -1380,14 +1382,15 @@
         }
         const off = gaps.filter((g) => !same(g.tile.text, g.want));
         for (const g of gaps) g.got = !off.includes(g);
-        if (!off.length) return { right: true, note: finish() };
+        const parts = gaps.map((g, i) => ({ n: i + 1, said: g.tile.text, right: g.got }));
+        if (!off.length) return { right: true, parts, note: finish() };
         const t = off[0].tile;
         // What doesn't fit goes back, and its gap stays marked until something else is in it.
         flip(all(), () => { for (const g of off) { g.tile.nest.append(g.tile.el); g.tile.in = null; g.tile = null; } });
         draw();
         for (const g of off) g.el.classList.add("missed");
         const elsewhere = gaps.some((g) => !g.got && same(g.want, t.text));
-        return { right: false, note: because(q, WORDS.gaps[elsewhere ? "other" : "wrong"](plain(t.text)), elsewhere ? null : t.why) };
+        return { right: false, parts, note: because(q, WORDS.gaps[elsewhere ? "other" : "wrong"](plain(t.text)), elsewhere ? null : t.why) };
       },
       show: finish,
       help() {
@@ -1855,6 +1858,7 @@
       // The first answer that was judged is the one that counts, with how sure they were of it.
       if (!now.first && round === 1) now.first = { text: plain(was.brief || was.text), rich: was.brief || was.text, right: result.right, sure: now.sure, hinted: now.hints > 0, shown: false, lead: was.lead };
       now.tries++;
+      keep(result, was.text);
       if (result.right || result.ends) {
         now.right = result.right && now.tries === 1 && !now.shown;
         settle(result.right ? "good" : "miss", result.note);
@@ -1864,6 +1868,18 @@
         look();
         view.focus();
       }
+    }
+
+    /**
+     * This try, for what they know (host.tried): the question itself, or where it asks several things at once the first of them
+     * they got wrong, and then the same one at every try.
+     */
+    function keep({ right, parts }, text) {
+      const how = { sure: now.sure, helped: now.hints > 0 };
+      if (!parts) return host.tried(`q${now.n}`, { picked: text || null, right, ...how });
+      now.part ??= (parts.find((p) => !p.right) ?? parts[0]).n;
+      const part = parts.find((p) => p.n === now.part);
+      host.tried(`q${now.n}.${part.n}`, { picked: part.said, right: part.right, ...how });
     }
 
     function settle(tone, text) {
@@ -1886,10 +1902,12 @@
       refresh();
     }
 
-    function showAnswer() {
+    function showAnswer(byThem = true) {
       if (phase !== "ask") return;
       if (!now.first && round === 1) now.first = { text: "", rich: "", right: false, sure: null, hinted: now.hints > 0, shown: true };
       now.shown = true;
+      // They didn't know it. After a try that's known already, and when he shows it, it says nothing about them.
+      if (byThem && !now.tries) keep({ right: false, parts: ["match", "gaps"].includes(now.q.type) ? [{ n: now.part ?? 1, said: null, right: false }] : null }, null);
       settle("plain", view.show());
     }
 
@@ -1966,7 +1984,7 @@
 
     host.action("check", () => judge(null));
     host.action("hint", giveHint);
-    host.action("show", showAnswer);
+    host.action("show", () => showAnswer(false));
     host.action("next", goOn);
     host.action("again", restart);
     host.action("missed", () => { if (phase === "end" || list.every((r) => r.done)) redoMissed(); });

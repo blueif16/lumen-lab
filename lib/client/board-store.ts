@@ -21,6 +21,7 @@ import type {
 } from "../board/types";
 import { needsImage } from "../images/schema";
 import { createMarkTurns, createWidgetHub, markText, type WidgetHub } from "../widgets/live";
+import { createTries, postTries } from "./tries";
 
 export interface BoardState {
   status: "loading" | "ready" | "failed";
@@ -163,8 +164,11 @@ export function createBoardStore(boardId: string, deps: BoardStoreDeps): BoardSt
         .catch(() => { /* lost: the next turn tells him what matters, the layout and where things are */ });
     }
   }
+  /** What they answered goes by itself, and isn't lost when it doesn't get there. */
+  const answered = createTries<Extract<BoardEvent, { type: "answered" }>>(postTries(`${path}/events`, (events) => ({ events }), http), later);
   function event(e: BoardEvent) {
     if (disposed) return;
+    if (e.type === "answered") return answered(e);
     queue = coalesce(queue, e);
     schedule();
   }

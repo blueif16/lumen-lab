@@ -3822,6 +3822,8 @@ uniform vec4 kitSpotTint;`;
         return drawAsk(reply("", null, WORDS.nothing));
       }
       tapped = hit.part.name;
+      // This try, for what they know. Asked for by its name alone, a part can only be found on the model, so that isn't kept.
+      if (it.ask) host.tried(`find${practice.i + 1}`, { picked: hit.part.label, right: hit.part === it.part });
       if (hit.part === it.part) return foundIt(true);
       practice.tries++;
       practice.wrong = true;
