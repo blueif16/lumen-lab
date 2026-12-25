@@ -9,7 +9,7 @@ const { passagesOf } = await import("../../lib/passages/cut");
 const { savePassages, allPassages } = await import("../../lib/passages/store");
 const { findPassages } = await import("../../lib/passages/find");
 const { languageOf, paired } = await import("../../lib/passages/words");
-const { documentPart, pagesOnSlide, ranges } = await import("../../lib/passages/part");
+const { documentPart, pagesOnSlide, ranges, withDocument } = await import("../../lib/passages/part");
 const { unitPassages, pagesNamed } = await import("../../lib/passages/unit");
 const { createDocumentMap, documentArticle, unitArticles, textArticle } = await import("../../lib/roadmap/document");
 const { getMapRow } = await import("../../lib/roadmap/store");
@@ -117,6 +117,19 @@ describe("the part of a prompt", () => {
     const look = [{ page: 5, why: "scan" as const, bare: true as const }, { page: 6, why: "scan" as const, bare: true as const }, { page: 2, why: "drawn" as const }];
     expect(await documentPart({ courseId: await make(read(HEAT, { look })), question: "refrigerant" })).toContain("Nobody could read pages 5–6: they are pictures without text.");
     expect(ranges([9, 2, 3, 4, 3])).toBe("2–4, 9");
+  });
+
+  it("goes into a finished message before its last words, which say the language", async () => {
+    const courseId = await make(read(HEAT));
+    const user = "ROLE: live\n{}\n\nOn the slide:\n1 Fan\n\nWrite `steps` in the language of the question.";
+    const slide = { title: "Noise", html: "<section><style>p{}</style><h1>The fan</h1><p class=\"source\">Source: “Heat pumps”, p.&nbsp;3</p></section>" };
+    const asked = await withDocument(user, courseId, { question: "Why?", slide });
+    expect(asked.startsWith("ROLE: live\n{}\n\nOn the slide:\n1 Fan\n\n# From the student's document\n")).toBe(true);
+    expect(asked.endsWith("\n\nWrite `steps` in the language of the question.")).toBe(true);
+    expect(asked).toContain("p. 3, under “Noise”");
+    // A lesson asks nothing: it's about its slide.
+    expect(await withDocument(user, courseId, { slide: { title: "Which refrigerant", html: "<p>Propane</p>" } })).toContain("p. 2, under “Refrigerants”");
+    expect(await withDocument(user, "c_nobody00001", { question: "heat" })).toBe(user);
   });
 
   it("is empty for a course that isn't made from a document, and for one nothing fits in", async () => {

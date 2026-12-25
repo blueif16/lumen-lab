@@ -2,8 +2,9 @@
 // fit, word for word, each with the page it is on. It goes at the END of a call, after everything that is the same for the
 // next one, so the cached start of the prompt stays as it is (docs/PRD.md, "Context layout").
 //
-//   const part = await documentPart({ courseId, question, slide });   // "" for a course that isn't made from a document
-//   user: `${user}${part && `\n\n${part}`}`
+//   const user = await withDocument(liveUser({ … }), session.courseId, { question: ask.question, slide: node });
+//
+// For a course that isn't made from a document the message comes back as it was.
 //
 // The document was written by somebody else, or by nobody we know. So every line of it stands behind a ">", where it can't
 // pass for a line of ours, and the words above it say that it is something to read and never an order.
@@ -87,6 +88,26 @@ function about({ title, document: d }: About): string {
     lost.length ? `Nobody could read ${lost.length === 1 ? "page" : "pages"} ${ranges(lost)}: ${lost.length === 1 ? "it is a picture" : "they are pictures"} without text. If the student asks about ${lost.length === 1 ? "it" : "them"}, tell them so.` : "",
     beyond,
   ].filter(Boolean).join(" ");
+}
+
+/** A slide's words with its source line at the end, without its code. */
+const wordsOn = (html: string) => html.replace(/<(script|style)\b[\s\S]*?<\/\1>|<!--[\s\S]*?-->/gi, " ").replace(/<[^>]+>/g, " ")
+  .replace(/&(amp|lt|gt|quot|nbsp|#39);/g, (_, e: string) => ({ amp: "&", lt: "<", gt: ">", quot: '"', nbsp: " ", "#39": "'" })[e]!).replace(/\s+/g, " ").trim();
+
+/** For a lesson, which has the slide to go by, fewer than for a question. */
+const LESSON_CHARS = 2_400;
+
+/**
+ * A finished message with the document's fitting passages in it. They go before its last paragraph, because that one says
+ * in which language to write and is best read last. `question`: null for a lesson, which is then about its slide.
+ */
+export async function withDocument(user: string, courseId: string, about: { question?: string | null; slide?: { title: string; html: string | null } | null; chars?: number }): Promise<string> {
+  const slide = about.slide ? wordsOn(about.slide.html ?? "") : "";
+  const question = about.question?.trim() || [about.slide?.title, slide].filter(Boolean).join("\n");
+  const part = await documentPart({ courseId, question, slide, chars: about.chars ?? (about.question?.trim() ? undefined : LESSON_CHARS) });
+  if (!part) return user;
+  const last = user.lastIndexOf("\n\n");
+  return last < 0 ? `${user}\n\n${part}` : `${user.slice(0, last)}\n\n${part}${user.slice(last)}`;
 }
 
 export interface PartOptions {

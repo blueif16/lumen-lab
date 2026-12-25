@@ -3,6 +3,7 @@
 import "../roadmap/setup";
 import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { DocumentArticle } from "../../lib/roadmap/source";
 import { at, makePdf, rule, type PdfItem } from "../fixtures/make-pdf";
 
 const asked: { page: number; system: string; user: string; picture?: string | null }[] = [];
@@ -105,7 +106,8 @@ describe("a page of formulas", () => {
   it("is written out again for the unit that is about it, and its text gives way", async () => {
     const { courseId, doc } = await make([[{ kind: "h1", text: "Learning" }, { kind: "p", text: PROSE }, formula(500)]]);
     const page = { page: 1, why: "formulas" as const, much: 0.4 };
-    await db.update(maps).set({ material: [{ ...doc, document: { ...doc.document, file: `courses/${courseId}/uploads/original.pdf`, look: [page] } }] }).where(eq(maps.courseId, courseId));
+    const now: DocumentArticle = { ...doc, document: { ...doc.document, file: `courses/${courseId}/uploads/original.pdf`, look: [page] } };
+    await db.update(maps).set({ material: [now] }).where(eq(maps.courseId, courseId));
     read = () => `# Learning\n\n${PROSE}\n\n(α)/(β) = ∑_{i=1}^{n} x_i`;
     const [a] = await unitArticles(courseId, [{ title: "The slope", point: "The slope of the loss." }], { n: 1, of: 1 }, [await material(courseId)]);
     expect(asked[0].user).toContain("The characters are right, but formulas came apart");

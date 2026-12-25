@@ -10,12 +10,14 @@
 //
 // On a board, name a kind of widget ("quiz", "graph", "a 3D lab") or a fixture ("steps-equation") and it puts up one of
 // tests/widgets/fixtures or tests/lab3d/fixtures; tests/stand-in/board/<name>.json holds whole turns ({"items": [...]}), such
-// as drawings, asked for by <name>. Roles it has no answer for (course plans, slides, games) are refused with a 501.
+// as drawings, asked for by <name>. A course is made from a document you give it (tests/stand-in/material.ts), not from a
+// topic. What it has no answer for (a topic's plan, games) is refused with a 501.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import path from "node:path";
 import { checkAnswers, drawingAsked } from "../tests/stand-in/checks";
+import { materialAnswers } from "../tests/stand-in/material";
 import { taught, teachingAnswers } from "../tests/stand-in/teaching";
 import { sceneAsked, sceneSlide } from "../tests/stand-in/scenes";
 
@@ -133,6 +135,7 @@ function digest(user: string) {
 const ANSWERS: Record<string, (user: string) => unknown> = {
   ...checkAnswers, // a slide of his own, and the checks: "draw it with a mistake" (tests/stand-in/checks.ts)
   ...teachingAnswers, // what he says compared with the course, and the students of scripts/teaching-eval
+  ...materialAnswers, // a course from a document, and the pages of it that are pictures (tests/stand-in/material.ts)
   slide_builder: (user) => sceneSlide(user) ?? checkAnswers.slide_builder(user), // "draw the pulley" (tests/stand-in/scenes.ts)
   warmup: () => "ok", lesson, live, board: boardTurn, digest, notes,
   lesson_change: () => ({ steps: [step("The game is over. This comment is the stand-in's.")] }),
@@ -146,6 +149,7 @@ export function answerTo(user: string): string | null {
   const make = Object.hasOwn(ANSWERS, role) ? ANSWERS[role] : null;
   if (!make) return null;
   const answer = make(user);
+  if (answer === null) return null;
   return typeof answer === "string" ? answer : JSON.stringify(answer);
 }
 
