@@ -2,6 +2,8 @@
 // its place. The schemas are in ./schemas.ts and the lab kit in public/widget-frame/lab.js: change the three together.
 // The examples come from everyday subjects on purpose, so that nothing in them leaks into a course.
 
+import { DATA_KINDS_MD } from "./kinds";
+
 export const WIDGET_KIT_MD = `A widget is \`{"kind", "title", "data", "marks"}\`: the kind, a title of up to 80 characters that says what it's for, the data below, and its marks (\`[]\` for none). The page draws it, lays it out, shuffles and judges, and puts "Save to my library" and "Open alone" on it.
 
 Every widget has a state, named values that say what's happening in it now: you read them in "On the board now".
@@ -97,4 +99,4 @@ draw((v) => {
   point(start + down * s, across * s, { size: 1.6, label: 'boat' });
 });
 \`\`\`
-`;
+${DATA_KINDS_MD && `\n${DATA_KINDS_MD}\n`}`;

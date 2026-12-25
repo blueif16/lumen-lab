@@ -6,7 +6,6 @@ import { runInThisContext } from "node:vm";
 import { parse, type DefaultTreeAdapterTypes as T } from "parse5";
 import { describe, expect, it } from "vitest";
 import type { WidgetSpec } from "../../lib/board/types";
-import { DEFAULT_TOKENS } from "../../lib/types";
 import { checkWidget } from "../../lib/widgets";
 import { LAB_3D_MD } from "../../lib/widgets/guide3d";
 import { KIT_3D } from "../../lib/widgets/lab3d";
@@ -47,12 +46,12 @@ describe("the policy of a 3D frame", () => {
 });
 
 describe("the document of a 3D lab", () => {
-  const scripts = (spec: WidgetSpec) => elements(parse(buildWidgetDoc(spec, DEFAULT_TOKENS, config)), "script").map(attrs).map((a) => a.src).filter(Boolean);
+  const scripts = (spec: WidgetSpec) => elements(parse(buildWidgetDoc(spec, config)), "script").map(attrs).map((a) => a.src).filter(Boolean);
   it("loads three.js and the stage after the runtime and before the lab kit, with the deep policy", () => {
     const spec = fixture("lantern");
     expect(isDeep(spec)).toBe(true);
     expect(scripts(spec)).toEqual(["pure.js", "runtime.js", "vendor/three.js", "stage3d.js", "lab.js"].map((f) => `${ORIGIN}/widget-frame/${f}`));
-    const doc = parse(buildWidgetDoc(spec, DEFAULT_TOKENS, config));
+    const doc = parse(buildWidgetDoc(spec, config));
     expect(elements(doc, "meta").map(attrs).find((m) => m["http-equiv"])?.content).toBe(widgetPolicy(ORIGIN, { deep: true }));
     expect(elements(doc, "link").map(attrs).map((l) => l.href)).toContain(`${ORIGIN}/widget-frame/stage3d.css`);
   });
@@ -62,7 +61,7 @@ describe("the document of a 3D lab", () => {
     expect(scripts(spec)).toEqual(["pure.js", "runtime.js", "lab.js"].map((f) => `${ORIGIN}/widget-frame/${f}`));
   });
   it("doesn't load KaTeX for the ${…} of template strings", () => {
-    const links = elements(parse(buildWidgetDoc(lab3d({ script: "box(1); const s = `${1 + 1} m`;" }), DEFAULT_TOKENS, config)), "link").map(attrs);
+    const links = elements(parse(buildWidgetDoc(lab3d({ script: "box(1); const s = `${1 + 1} m`;" }), config)), "link").map(attrs);
     expect(links.some((l) => /katex/.test(l.href ?? ""))).toBe(false);
   });
 });

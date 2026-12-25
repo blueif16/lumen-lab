@@ -11,7 +11,7 @@ import { buildWidgetDoc, scriptJson, widgetPolicy, type WidgetFrameConfig } from
 
 const config: WidgetFrameConfig = { token: "t0k3n", origin: "http://localhost:3000", interactive: true };
 const fixture = (name: string) => JSON.parse(readFileSync(path.join(import.meta.dirname, "fixtures", `${name}.json`), "utf8")) as WidgetSpec;
-const build = (spec: WidgetSpec) => buildWidgetDoc(spec, DEFAULT_TOKENS, config);
+const build = (spec: WidgetSpec) => buildWidgetDoc(spec, config, DEFAULT_TOKENS);
 
 type El = T.Element;
 function elements(node: T.Node, name: string, found: El[] = []): El[] {

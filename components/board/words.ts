@@ -22,8 +22,8 @@ export const words = {
   saved: "Saved to your library.",
   notSaved: "That didn't save. Try it again.",
   openSaved: "Open it",
-  kind: { lab: "Lab", quiz: "Quiz", flashcards: "Cards", image: "Picture" } satisfies Record<WidgetKind, string>,
-  building: { lab: "Building the lab", quiz: "Writing the questions", flashcards: "Writing the cards", image: "Making the picture" } satisfies Record<WidgetKind, string>,
+  kind: { lab: "Lab", quiz: "Quiz", flashcards: "Cards", image: "Picture", steps: "Steps", graph: "Graph", timeline: "Timeline", concepts: "Concept map" } satisfies Record<WidgetKind, string>,
+  building: { lab: "Building the lab", quiz: "Writing the questions", flashcards: "Writing the cards", image: "Making the picture", steps: "Writing the steps", graph: "Drawing the graph", timeline: "Laying out the timeline", concepts: "Drawing the map" } satisfies Record<WidgetKind, string>,
   failed: "This one didn't come out right.",
   slide: "The slide",
   /** What a screen reader calls each thing on the board. */

@@ -6,6 +6,7 @@ import { useCallback, useContext, useEffect, useEffectEvent, useLayoutEffect, us
 import { TYPE_SCALE } from "@/lib/board/sizes";
 import type { TextSize, WidgetEvent, WidgetSpec } from "@/lib/board/types";
 import { tokenVars } from "@/lib/slide-kit/tokens";
+import { HOUSE_TOKENS } from "@/lib/widgets/house";
 import type { StyleTokens } from "@/lib/types";
 import { fetchLabAssets } from "@/lib/assets/client";
 import type { HandedAsset } from "@/lib/assets/types";
@@ -96,12 +97,11 @@ function Framed({ spec, id, tokens, interactive, size, scale, chrome = true, onE
       data-widget-status={status.state}
     >
       {chrome && <Header title={spec.title} onSave={onSave} onFocus={onFocus} />}
-      <div className="relative min-h-0 flex-1" style={{ background: tokenVars(tokens)["--bg"] }}>
+      <div className="relative min-h-0 flex-1" style={{ background: tokenVars(HOUSE_TOKENS)["--bg"] }}>
         {origin && (
           <Frame
             spec={spec}
             id={id}
-            tokens={tokens}
             interactive={interactive}
             size={size}
             scale={scale}
@@ -121,13 +121,13 @@ function Framed({ spec, id, tokens, interactive, size, scale, chrome = true, onE
   );
 }
 
-function Frame({ spec, id, tokens, interactive, size, scale, origin, hidden, onEvent }: {
-  spec: WidgetSpec; id: string; tokens: StyleTokens; interactive: boolean; size?: TextSize; scale?: number; origin: string; hidden: boolean;
+function Frame({ spec, id, interactive, size, scale, origin, hidden, onEvent }: {
+  spec: WidgetSpec; id: string; interactive: boolean; size?: TextSize; scale?: number; origin: string; hidden: boolean;
   onEvent: (e: WidgetEvent) => void;
 }) {
   const channel = useContext(WidgetChannel);
   const [token] = useState(newToken);
-  const [srcdoc] = useState(() => buildWidgetDoc(spec, tokens, { token, origin, interactive }));
+  const [srcdoc] = useState(() => buildWidgetDoc(spec, { token, origin, interactive }));
   const box = useRef<HTMLDivElement>(null);
   const iframe = useRef<HTMLIFrameElement>(null);
   const said = useRef<"ready" | "failed" | null>(null);

@@ -75,7 +75,7 @@ export async function openFrames(tokens: StyleTokens, shots: string | null): Pro
       });
       frame.srcdoc = doc;
       document.body.append(frame);
-    }, { doc: buildWidgetDoc(spec, tokens, { token, origin: ORIGIN, interactive: true }), token, width, height });
+    }, { doc: buildWidgetDoc(spec, { token, origin: ORIGIN, interactive: true }, tokens), token, width, height });
 
     const first = () => said.find((m) => m.type === "failed") ?? said[0];
     while (!first() && Date.now() - t0 < READY_MS) await page.waitForTimeout(50);

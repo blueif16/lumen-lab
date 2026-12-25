@@ -73,7 +73,7 @@ export function withTick(l: Learning, k: Kind, on: boolean): Learning {
 }
 
 // COPY: what the widgets are called on the checklist, under "On a board". The formats have theirs in FORMAT_NAMES.
-export const WIDGET_NAMES: Record<WidgetKind, string> = { lab: "Lab", quiz: "Quiz", flashcards: "Flashcards", image: "Picture" };
+export const WIDGET_NAMES: Record<WidgetKind, string> = { lab: "Lab", quiz: "Quiz", flashcards: "Flashcards", image: "Picture", steps: "Steps", graph: "Graph", timeline: "Timeline", concepts: "Concept map" };
 
 /* ---------- what he reads ---------- */
 
@@ -83,6 +83,10 @@ const WIDGET_ABOUT: Record<WidgetKind, string> = {
   quiz: "a few questions with a reason for each answer",
   flashcards: "cards to flip",
   image: "a picture, drawn or found",
+  steps: "a problem worked out line by line, with lines for them to fill in",
+  graph: "functions, points and data on axes they can change and read off",
+  timeline: "what happened when, on a line they can walk along and put in order",
+  concepts: "ideas and how they hang together, with links they fill in",
 };
 
 const and = (items: string[]) => (items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`);

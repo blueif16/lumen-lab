@@ -8,6 +8,7 @@ import type { WidgetSpec } from "../board/types";
 import { guardLoops } from "../slide-kit/loops";
 import { tokensToCss } from "../slide-kit/tokens";
 import type { StyleTokens } from "../types";
+import { HOUSE_TOKENS } from "./house";
 
 /** What runtime.js is told. It reads this from its own script tag and removes the tag before anything else runs. */
 export interface WidgetFrameConfig {
@@ -21,6 +22,8 @@ const attr = (s: string) => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;").rep
 
 /** The kit's own files, and the two of KaTeX's that the slides already have. */
 const KATEX = ["slide-frame/katex.js", "slide-frame/katex.css"] as const;
+/** Lexend, the app's typeface, as data: URLs. */
+const LEXEND = "slide-frame/lexend.css";
 
 /**
  * Nothing is allowed by default: no connections, frames, forms, workers, media or plugins. Scripts and styles come only from
@@ -37,7 +40,7 @@ export function widgetPolicy(origin: string, { deep = false }: { deep?: boolean 
   return [
     "default-src 'none'",
     `script-src 'unsafe-inline'${deep ? " 'wasm-unsafe-eval'" : ""} ${kit} ${origin}/${KATEX[0]}`,
-    `style-src 'unsafe-inline' ${kit} ${origin}/${KATEX[1]}`,
+    `style-src 'unsafe-inline' ${kit} ${origin}/${KATEX[1]} ${origin}/${LEXEND}`,
     deep ? "img-src data: blob:" : "img-src data:",
     "font-src data:",
     "base-uri 'none'",
@@ -49,8 +52,11 @@ export function widgetPolicy(origin: string, { deep = false }: { deep?: boolean 
 export const isDeep = (spec: WidgetSpec) => spec.kind === "lab" && (spec.data as { stage?: unknown }).stage === "3d";
 const DEEP_SCRIPTS = ["vendor/three.js", "stage3d.js"] as const;
 
-/** The kinds that run in a frame. A picture runs no script and never gets one (WidgetFrame shows ImageWidget). */
-const KIND_SCRIPT: Record<Exclude<WidgetSpec["kind"], "image">, string> = { lab: "lab.js", quiz: "quiz.js", flashcards: "cards.js" };
+/** The kinds that run in a frame, each with a script and a stylesheet of this name. A picture runs no script and never gets one
+ *  (WidgetFrame shows ImageWidget). */
+const KIND_FILE: Record<Exclude<WidgetSpec["kind"], "image">, string> = {
+  lab: "lab", quiz: "quiz", flashcards: "cards", steps: "steps", graph: "graph", timeline: "timeline", concepts: "concepts",
+};
 
 /** KaTeX is 640 KB, so it only loads when some text could be maths. */
 const mayHaveMaths = (spec: WidgetSpec) => {
@@ -65,7 +71,8 @@ const mayHaveMaths = (spec: WidgetSpec) => {
 export const scriptJson = (value: unknown) =>
   JSON.stringify(value).replace(/</g, "\\u003c").replace(/>/g, "\\u003e").replace(/&/g, "\\u0026").replace(/\u2028/g, "\\u2028").replace(/\u2029/g, "\\u2029");
 
-export function buildWidgetDoc(spec: WidgetSpec, tokens: StyleTokens, config: WidgetFrameConfig): string {
+/** A widget has our own look in every course (./house.ts); `tokens` is only for a caller that must have another. */
+export function buildWidgetDoc(spec: WidgetSpec, config: WidgetFrameConfig, tokens: StyleTokens = HOUSE_TOKENS): string {
   const base = attr(config.origin);
   const kit = `${base}/widget-frame`;
   if (spec.kind === "image") throw new Error("A picture has no frame document: WidgetFrame shows it as ImageWidget.");
@@ -82,13 +89,16 @@ export function buildWidgetDoc(spec: WidgetSpec, tokens: StyleTokens, config: Wi
     `<title>${attr(spec.title)}</title>`,
     // Styles first: a script waits for the stylesheets before it, so everything is measured with its styles on.
     `<link rel="stylesheet" href="${kit}/widget.css">`,
-    deep ? `<link rel="stylesheet" href="${kit}/stage3d.css">` : "",
     maths ? `<link rel="stylesheet" href="${base}/${KATEX[1]}">` : "",
+    `<link rel="stylesheet" href="${base}/${LEXEND}">`,
     `<style>${tokensToCss(tokens)}</style>`,
+    `<link rel="stylesheet" href="${kit}/house.css">`,
+    `<link rel="stylesheet" href="${kit}/${KIND_FILE[spec.kind]}.css">`,
+    deep ? `<link rel="stylesheet" href="${kit}/stage3d.css">` : "",
     `<script src="${kit}/pure.js"></script>`,
     `<script src="${kit}/runtime.js" data-config="${attr(JSON.stringify(config))}"></script>`,
     ...(deep ? DEEP_SCRIPTS.map((file) => `<script src="${kit}/${file}"></script>`) : []),
-    `<script src="${kit}/${KIND_SCRIPT[spec.kind]}"></script>`,
+    `<script src="${kit}/${KIND_FILE[spec.kind]}.js"></script>`,
     maths ? `<script defer src="${base}/${KATEX[0]}"></script>` : "",
     `<body><script type="application/json" id="widget">${scriptJson({ kind: spec.kind, title: spec.title, data, ...(spec.marks?.length && { marks: spec.marks }) })}</script></body>`,
     "</html>",

@@ -1,0 +1,44 @@
+/* The widget kind "quiz": its layout. What it shares with the others is in house.css. */
+
+/* The questions take what they need of the box and no more, and the footer comes right after them. The type is fitted so all
+   of it shows (runtime.js, fitType); in a box too small even for the smallest type, the questions scroll and Next stays. */
+main.quiz { display: grid; grid-template-rows: minmax(0, auto) auto; gap: 0.75rem; align-content: start; height: 100%; max-width: 48rem; margin: 0 auto; }
+.quiz > .body { display: grid; gap: 0.75rem; align-content: start; min-height: 0; overflow-y: auto; margin: -4px; padding: 4px; } /* room for the focus ring */
+.question { font-family: var(--font-heading); font-size: 1.12rem; font-weight: 600; line-height: 1.32; text-wrap: pretty; }
+/* Side by side when the box is wide enough, so a wide, low box holds them. */
+.options { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: 0.42rem; }
+.option {
+  display: flex;
+  gap: 0.62rem;
+  align-items: center;
+  padding: 0.55rem 0.8rem;
+  border: 1.5px solid var(--border);
+  border-radius: calc(var(--radius) * 0.6);
+  background: var(--surface);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s, opacity 0.2s;
+}
+.option[aria-disabled="true"] { cursor: default; }
+.option[aria-disabled="false"]:hover { border-color: var(--primary-line); }
+.option .mark {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 1.25rem;
+  height: 1.25rem;
+  border: 1.5px solid var(--border);
+  border-radius: 50%;
+  font-size: 0.78rem;
+  font-weight: 700;
+  line-height: 1;
+}
+.option.got { border-color: var(--primary-line); background: var(--primary-soft); }
+.option.got .mark { border-color: var(--primary); background: var(--primary); color: var(--on-primary); }
+.option.got .mark::after { content: "✓"; }
+.option.missed { border-color: var(--miss); }
+.option.missed .mark { border-color: var(--miss); background: var(--miss); color: #fff; }
+.option.missed .mark::after { content: "✕"; }
+.option.closed { opacity: 0.5; }
+.why { padding: 0.1rem 0 0.1rem 0.75rem; border-left: 3px solid var(--miss); font-size: 0.95rem; text-wrap: pretty; }
+.why.good { border-color: var(--primary); }

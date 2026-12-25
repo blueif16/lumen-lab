@@ -1,0 +1,51 @@
+/* What every widget shares, after widget.css: the app's meaning colours and the few parts that come back in all of them.
+   A colour means the same thing everywhere (docs/UI.md): yellow is the student (what they chose, moved or are holding), blue
+   what he wrote or drew, green a right answer and going on, coral a try that didn't work, purple the companion.
+   A widget's own file (quiz.css, steps.css …) only adds its layout. */
+:root {
+  --you: #ffcc3e;      --you-soft: #fff4d1;      --you-ink: #7a5600;
+  --answer: #6cc0fa;   --answer-soft: #e3f2fe;   --answer-ink: #1667a8;
+  --good: #5fce73;     --good-soft: #e2f6e6;     --good-ink: #1f7a43;
+  --miss: #ff8270;     --miss-soft: #ffe9e5;     --miss-ink: #c23a25;
+  --him: #a98ff5;      --him-soft: #efeafd;      --him-ink: #5b3fb8;
+  --ink: var(--text);
+  /* Things to take hold of have a dark edge and stand a little off the ground, as in the sort game; everything else is flat. */
+  --edge: 2px solid var(--ink);
+  --lift: 0 3px 0 var(--ink);
+  --round: 0.6rem;
+  /* Type: a question or heading, the text, a quiet line. */
+  --t-head: 1.2rem;  --t-body: 1rem;  --t-small: 0.875rem;
+  /* Movement: something answers (quick), goes somewhere (travel), or settles. */
+  --quick: 0.12s;  --travel: 0.36s;  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+/* The way on: one per view. */
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 0.45rem;
+  min-height: 2.6rem; padding: 0 1.1rem;
+  border: var(--edge); border-radius: var(--round); box-shadow: var(--lift);
+  background: var(--good); color: var(--ink); font-weight: 600; line-height: 1.1; cursor: pointer;
+  transition: transform var(--quick) var(--ease), box-shadow var(--quick) var(--ease), background var(--quick);
+}
+.btn:hover { transform: translateY(-1px); box-shadow: 0 4px 0 var(--ink); }
+.btn:active { transform: translateY(3px); box-shadow: 0 0 0 var(--ink); }
+.btn[disabled], .btn[aria-disabled="true"] { border-color: var(--border); box-shadow: none; background: var(--surface); color: var(--muted); cursor: default; transform: none; }
+/* Everything else one can press: a hint, back, start again. */
+.btn.quiet { min-height: 2.2rem; padding: 0 0.75rem; border: 1.5px solid var(--border); box-shadow: none; background: var(--surface); }
+.btn.quiet:hover { border-color: var(--ink); transform: none; }
+
+/* A reason, a hint or a consequence, said in place. Coral or green says how it went, blue is his word. */
+.said { padding: 0.55rem 0.8rem; border-radius: var(--round); background: var(--answer-soft); font-size: 0.95rem; text-wrap: pretty; }
+.said.good { background: var(--good-soft); }
+.said.miss { background: var(--miss-soft); }
+
+/* How far: one short bar for each thing there is, never a number to chase. */
+.far { display: flex; gap: 0.3rem; }
+.far > * { width: 1.5rem; height: 0.3rem; border-radius: 1rem; background: var(--border); transition: background var(--travel); }
+.far > .now { background: var(--ink); }
+.far > .done { background: var(--good); }
+.far > .missed { background: var(--miss); }
+
+/* Comes in: from a little below, once. Leaves by being replaced. */
+@keyframes come { from { opacity: 0; transform: translateY(0.4rem); } }
+.come { animation: come var(--travel) var(--ease) backwards; }

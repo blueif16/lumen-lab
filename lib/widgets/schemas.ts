@@ -3,6 +3,7 @@
 // whatever can be put right without guessing is (a value outside its slider). The rest is an issue that says what to change.
 // The frame (public/widget-frame/*) relies on data having passed these, so the two change together, with lib/widgets/guide.ts.
 import { z } from "zod";
+import { DATA_KINDS } from "./kinds";
 import { makeLab3dSchema } from "./lab3d";
 
 /* ---------- limits, also in the guide ---------- */
@@ -224,7 +225,9 @@ const anyLabSchema = z.unknown().transform((data, ctx) => {
   return z.NEVER;
 });
 
-export const DATA_SCHEMAS = { quiz: quizDataSchema, flashcards: flashcardsDataSchema, lab: anyLabSchema } as const;
+export const DATA_SCHEMAS = { quiz: quizDataSchema, flashcards: flashcardsDataSchema, lab: anyLabSchema,
+  steps: DATA_KINDS.steps.schema, graph: DATA_KINDS.graph.schema, timeline: DATA_KINDS.timeline.schema, concepts: DATA_KINDS.concepts.schema,
+} as const;
 
 export type QuizData = z.infer<typeof quizDataSchema>;
 export type FlashcardsData = z.infer<typeof flashcardsDataSchema>;
