@@ -1,0 +1,25 @@
+{
+  "kind": "concepts",
+  "title": "Where rain comes from",
+  "data": {
+    "start": 2,
+    "ideas": [
+      { "id": "sun", "name": "The sun", "about": "It heats the sea a little every day.", "example": "A puddle is gone by the afternoon." },
+      { "id": "vapour", "name": "Water vapour", "about": "Water as a gas, which nobody can see." },
+      { "id": "air", "name": "Rising warm air", "about": "Warm air is lighter than cold air, so it floats up." },
+      { "id": "cloud", "name": "A cloud", "about": "Billions of drops, each far smaller than a grain of salt.", "example": "Fog is a cloud that lies on the ground." },
+      { "id": "rain", "name": "Rain" },
+      { "id": "river", "name": "Rivers and the sea" }
+    ],
+    "links": [
+      { "from": "sun", "to": "vapour", "says": "turns seawater into" },
+      { "from": "sun", "to": "air", "says": "warms" },
+      { "from": "air", "to": "vapour", "says": "carries up" },
+      { "from": "vapour", "to": "cloud", "says": "cools down and becomes" },
+      { "from": "cloud", "to": "rain", "says": "lets fall" },
+      { "from": "rain", "to": "river", "says": "fills" },
+      { "from": "river", "to": "vapour", "says": "dries up into" }
+    ],
+    "end": "The same water goes round and round, and the sun keeps it moving."
+  }
+}

@@ -1,0 +1,32 @@
+{
+  "kind": "concepts",
+  "title": "Wie eine Pflanze sich ernährt",
+  "data": {
+    "ideas": [
+      { "id": "licht", "name": "Sonnenlicht" },
+      { "id": "wasser", "name": "Wasser aus dem Boden" },
+      { "id": "co2", "name": "Kohlenstoffdioxid aus der Luft", "about": "Es kommt durch die Spaltöffnungen in das Blatt." },
+      { "id": "chloro", "name": "Chloroplasten in den Blattzellen", "about": "Kleine grüne Körperchen, in denen die Fotosynthese abläuft.", "example": "In einer einzigen Zelle können es fünfzig sein." },
+      { "id": "foto", "name": "Fotosynthese" },
+      { "id": "zucker", "name": "Traubenzucker", "not": { "Mineraldünger": "Dünger kommt aus dem Boden. Die Pflanze stellt ihn nicht her.", "Kohlenstoffdioxid": "Das braucht sie dafür. Es steht schon links auf der Karte." }, "about": "Aus ihm baut die Pflanze fast alles, woraus sie besteht." },
+      { "id": "sauerstoff", "name": "Sauerstoff" },
+      { "id": "staerke", "name": "Stärke als Energiespeicher", "example": "Die Kartoffel ist ein solcher Speicher." },
+      { "id": "zellulose", "name": "Zellulose für die Zellwände" },
+      { "id": "atmung", "name": "Zellatmung bei Tieren und Menschen" }
+    ],
+    "links": [
+      { "from": "licht", "to": "foto", "says": "liefert die Energie für" },
+      { "from": "wasser", "to": "foto", "says": "ist ein Ausgangsstoff der" },
+      { "from": "co2", "to": "foto", "says": "ist ein Ausgangsstoff der" },
+      { "from": "chloro", "to": "foto", "says": "sind der Ort der" },
+      { "from": "foto", "to": "zucker", "says": "stellt her" },
+      { "from": "foto", "to": "sauerstoff", "says": "setzt frei" },
+      { "from": "zucker", "to": "staerke", "says": "wird umgewandelt in" },
+      { "from": "zucker", "to": "zellulose", "says": "wird aufgebaut zu" },
+      { "from": "sauerstoff", "to": "atmung", "says": "ermöglicht" },
+      { "from": "zucker", "to": "atmung", "says": "liefert den Brennstoff für die" },
+      { "from": "atmung", "to": "co2", "says": "gibt wieder ab" }
+    ],
+    "end": "Pflanzen bauen aus Luft und Wasser Zucker auf, und die Zellatmung macht daraus wieder Luft und Wasser."
+  }
+}

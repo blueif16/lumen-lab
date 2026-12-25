@@ -1,0 +1,25 @@
+{
+  "kind": "concepts",
+  "title": "一碗米饭怎么变成力气",
+  "data": {
+    "ideas": [
+      { "id": "rice", "name": "米饭" },
+      { "id": "starch", "name": "淀粉", "about": "很多个葡萄糖手拉手连成的长链。" },
+      { "id": "enzyme", "name": "唾液和小肠里的酶", "about": "酶像剪刀，把长链一段一段剪开。", "example": "米饭在嘴里多嚼一会儿会变甜，就是因为它。" },
+      { "id": "glucose", "name": "葡萄糖" },
+      { "id": "blood", "name": "血液" },
+      { "id": "insulin", "name": "胰岛素", "about": "胰腺放出来的信号，告诉细胞可以把糖收进去了。" },
+      { "id": "muscle", "name": "肌肉细胞" },
+      { "id": "atp", "name": "能直接用的能量（ATP）" }
+    ],
+    "links": [
+      { "from": "rice", "to": "starch", "says": "主要是" },
+      { "from": "enzyme", "to": "starch", "says": "剪开" },
+      { "from": "starch", "to": "glucose", "says": "变成" },
+      { "from": "glucose", "to": "blood", "says": "进入" },
+      { "from": "blood", "to": "muscle", "says": "把糖送到" },
+      { "from": "insulin", "to": "muscle", "says": "给它开门", "why": "没有胰岛素，糖就留在血液里进不去。", "not": { "提供燃料给": "燃料是葡萄糖。胰岛素只是信号。", "破坏": "它不伤细胞，只是让糖能进去。" } },
+      { "from": "muscle", "to": "atp", "says": "用糖做出" }
+    ]
+  }
+}

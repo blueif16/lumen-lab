@@ -1,0 +1,23 @@
+{
+  "kind": "concepts",
+  "title": "What makes a good night's sleep",
+  "data": {
+    "ideas": [
+      { "id": "sleep", "name": "Good sleep", "about": "Seven to nine hours for most adults, without lying awake for long." },
+      { "id": "dark", "name": "A dark room", "about": "Light tells the body clock that it's still day.", "example": "A curtain that lets the street lamp in is enough to keep some people awake." },
+      { "id": "cool", "name": "A cool room", "about": "The body has to cool down by about one degree to fall asleep." },
+      { "id": "coffee", "name": "Coffee in the evening", "about": "Half of the caffeine is still in the blood about five hours later." },
+      { "id": "rhythm", "name": "The same bedtime every day", "about": "The body clock starts to get ready before you lie down." },
+      { "id": "memory", "name": "What you learned today", "about": "During sleep the brain goes over the day and keeps what matters." },
+      { "id": "mood", "name": "Your mood tomorrow" }
+    ],
+    "links": [
+      { "from": "dark", "to": "sleep", "says": "helps" },
+      { "from": "cool", "to": "sleep", "says": "helps" },
+      { "from": "coffee", "to": "sleep", "says": "puts off", "why": "Caffeine blocks the signal that makes you feel tired.", "not": { "deepens": "It does the opposite: sleep after coffee is lighter, even for people who fall asleep easily.", "doesn't touch": "Many people think so, because they fall asleep anyway. Their sleep is still lighter." } },
+      { "from": "rhythm", "to": "sleep", "says": "makes it easier to reach" },
+      { "from": "sleep", "to": "memory", "says": "keeps", "not": { "wipes out": "It's the other way: people who sleep after studying remember more than people who stay awake." } },
+      { "from": "sleep", "to": "mood", "says": "lifts" }
+    ]
+  }
+}

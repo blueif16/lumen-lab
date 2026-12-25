@@ -1,0 +1,45 @@
+{
+  "kind": "concepts",
+  "title": "Why cities get hotter than the country",
+  "data": {
+    "ideas": [
+      { "id": "asphalt", "name": "Dark asphalt and roofs", "about": "Dark surfaces take in most of the sunlight that falls on them." },
+      { "id": "trees", "name": "Few trees" },
+      { "id": "cars", "name": "Cars and air conditioners" },
+      { "id": "buildings", "name": "Tall buildings close together" },
+      { "id": "sunlight", "name": "Sunlight taken in" },
+      { "id": "shade", "name": "Shade" },
+      { "id": "evaporation", "name": "Water given off by leaves" },
+      { "id": "waste", "name": "Waste heat" },
+      { "id": "wind", "name": "Wind in the streets" },
+      { "id": "store", "name": "Heat stored in stone" },
+      { "id": "day", "name": "Hotter afternoons" },
+      { "id": "night", "name": "Warm nights", "about": "The country cools down after sunset, and the city stays warm until morning." },
+      { "id": "sleep", "name": "Poor sleep" },
+      { "id": "power", "name": "More electricity used" },
+      { "id": "health", "name": "Heatstroke and heart trouble" },
+      { "id": "plants", "name": "Trees that dry out" }
+    ],
+    "links": [
+      { "from": "asphalt", "to": "sunlight", "says": "raises" },
+      { "from": "trees", "to": "shade", "says": "means less" },
+      { "from": "trees", "to": "evaporation", "says": "means less" },
+      { "from": "cars", "to": "waste", "says": "give off" },
+      { "from": "buildings", "to": "wind", "says": "slow down" },
+      { "from": "buildings", "to": "store", "says": "hold more" },
+      { "from": "sunlight", "to": "store", "says": "becomes" },
+      { "from": "sunlight", "to": "day", "says": "causes" },
+      { "from": "shade", "to": "day", "says": "would soften" },
+      { "from": "evaporation", "to": "day", "says": "would cool" },
+      { "from": "waste", "to": "day", "says": "adds to" },
+      { "from": "wind", "to": "night", "says": "would end" },
+      { "from": "store", "to": "night", "says": "causes", "why": "Stone gives back at night what it took in during the day.", "not": { "prevents": "Stored heat comes back out after sunset, so it does the opposite.", "is part of": "The heat in the stone is one thing, and the warm air it leads to is another." } },
+      { "from": "night", "to": "sleep", "says": "leads to" },
+      { "from": "day", "to": "power", "says": "leads to" },
+      { "from": "power", "to": "cars", "says": "runs more" },
+      { "from": "day", "to": "health", "says": "brings" },
+      { "from": "sleep", "to": "health", "says": "adds to" },
+      { "from": "day", "to": "plants", "says": "leaves" }
+    ]
+  }
+}

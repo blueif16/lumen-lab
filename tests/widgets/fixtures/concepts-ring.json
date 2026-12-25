@@ -1,0 +1,18 @@
+{
+  "kind": "concepts",
+  "title": "Why a habit sticks",
+  "data": {
+    "ideas": [
+      { "id": "cue", "name": "A cue", "about": "Something you see, hear or feel just before.", "example": "Your phone buzzes." },
+      { "id": "craving", "name": "A craving", "about": "You want what usually comes next.", "example": "You want to know who wrote." },
+      { "id": "act", "name": "The habit itself", "about": "What you do, almost without deciding to.", "example": "You pick up the phone." },
+      { "id": "reward", "name": "A reward", "about": "It feels good, or something annoying stops.", "example": "A friend has answered." }
+    ],
+    "links": [
+      { "from": "cue", "to": "craving", "says": "wakes" },
+      { "from": "craving", "to": "act", "says": "leads to" },
+      { "from": "act", "to": "reward", "says": "brings" },
+      { "from": "reward", "to": "cue", "says": "makes you notice", "why": "The brain remembers what came just before something good, so the cue stands out more the next time." }
+    ]
+  }
+}

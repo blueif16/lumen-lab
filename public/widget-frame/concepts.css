@@ -1,1 +1,184 @@
-/* The widget kind "concepts": its layout only. What it shares with the others is in house.css. */
+/* The widget kind "concepts": its layout. What it shares with the others is in house.css. On the map itself every length is
+   in em of the map's own type (concepts.js picks it for the box); the panel and the line below it use the frame's rem.
+   Yellow is a place for the student and a link of theirs, blue what he brought, filled in or lights up, green what they
+   filled in rightly, coral a try that missed. */
+
+main.concepts { display: grid; grid-template-rows: minmax(0, 1fr) auto; height: 100%; padding: 0; }
+.concepts [hidden] { display: none !important; }
+.concepts .map { position: relative; overflow: hidden; }
+.world { position: absolute; inset: 0; transform-origin: 0 0; line-height: 1.2; transition: transform 0.55s var(--ease); }
+.lines { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.map.still :is(.world, .world *) { transition: none !important; }
+
+/* Every text in every width, unseen, to measure it. */
+.sizers { position: absolute; left: 0; top: 0; width: 1px; height: 1px; overflow: hidden; visibility: hidden; font-size: 20px; line-height: 1.2; }
+.sizers > div { position: absolute; width: 60em; }
+/* Letters keep their proportions at every size, so what was measured at one size holds at another. */
+.world, .world button, .sizers { text-rendering: geometricPrecision; }
+.concepts .words { display: block; width: max-content; max-width: var(--most); text-align: center; text-wrap: balance; overflow-wrap: normal; }
+.concepts .words.breaks { overflow-wrap: anywhere; }
+.concepts :is(.idea, .name) .katex { font-size: 1em; }
+
+/* ---------- ideas ---------- */
+
+.idea { font-size: 1em; font-weight: 600; }
+.world > .idea {
+  position: absolute; display: grid; place-items: center; padding: 0;
+  border: 0.11em solid var(--ink); border-radius: 0.5em; background: var(--surface); box-shadow: 0 0.17em 0 var(--ink);
+  color: var(--ink); cursor: pointer; touch-action: none; user-select: none;
+  visibility: hidden; opacity: 0; transform: translateY(0.5em);
+  transition: opacity 0.25s, transform 0.3s var(--ease), box-shadow var(--quick), background 0.25s, border-color 0.25s, color 0.25s, visibility 0s 0.25s;
+}
+/* A new idea lands when its line has reached it. */
+.world > .idea.here { visibility: visible; opacity: 1; transform: none; transition-delay: 0s; }
+.world > .idea.here.fresh { transition-delay: 0.3s, 0.3s, 0s, 0s, 0s, 0s, 0s; }
+.idea.here:hover { transform: translateY(-0.08em); box-shadow: 0 0.25em 0 var(--ink); }
+.idea.here:active { transform: translateY(0.12em); box-shadow: 0 0.05em 0 var(--ink); }
+/* Nothing more to read in it: it lies flat. */
+.map:not(.drawing) .idea.flat { box-shadow: none; transform: none; cursor: default; }
+.idea.hub { background: var(--ink); color: var(--surface); }
+.idea.fresh { background: var(--answer-soft); color: var(--ink); }
+.idea.open { border-style: dashed; background: var(--you-soft); box-shadow: none; color: var(--ink); }
+.idea.open:hover { background: var(--you); transform: none; box-shadow: none; }
+.idea .ask { font-size: 1.25em; }
+.idea.filled { background: var(--good-soft); color: var(--ink); }
+.idea.his { background: var(--answer-soft); color: var(--ink); }
+.idea.lit { background: var(--answer); color: var(--ink); transition-delay: calc(var(--turn) * 0.14s) !important; }
+.idea.on { background: var(--you); color: var(--ink); }
+
+/* ---------- links ---------- */
+
+/* Measured bold, as it gets when it matters, so it never needs more room than it has. */
+.name { font-size: 0.82em; font-weight: 600; }
+.world > .name { position: absolute; display: grid; place-items: center; padding: 0; border: 0; background: none; color: var(--muted); font-weight: 400; cursor: pointer; opacity: 0; visibility: hidden; transition: opacity 0.25s, visibility 0s 0.25s; }
+.world > .name.here { opacity: 1; visibility: visible; transition-delay: 0s; }
+.world > .name.here.fresh { transition-delay: 0.2s, 0s; }
+.world > .name .words { padding: 0.08em 0.3em; border-radius: 0.35em; background: var(--bg); transition: background 0.25s, color 0.25s; box-sizing: content-box; }
+.name.flat { cursor: default; }
+.name:not(.flat, .open) .words { text-decoration: underline dotted 0.08em; text-underline-offset: 0.25em; }
+.name:not(.flat, .open):hover .words { color: var(--ink); }
+.world > .name.open .words { min-width: 1.4em; padding: 0.1em 0.45em; border: 0.12em solid var(--ink); background: var(--you); box-shadow: 0 0.16em 0 var(--ink); color: var(--ink); font-weight: 700; transition: transform var(--quick) var(--ease), box-shadow var(--quick) var(--ease); }
+.world > .name.open:hover .words { transform: translateY(-0.08em); box-shadow: 0 0.24em 0 var(--ink); }
+.world > .name.filled .words { background: var(--good-soft); color: var(--good-ink); font-weight: 600; }
+.world > .name.his .words { background: var(--answer-soft); color: var(--answer-ink); font-weight: 600; }
+.world > .name.fresh .words, .world > .name.lit .words { color: var(--answer-ink); font-weight: 600; }
+.world > .name.lit .words { background: var(--answer-soft); transition-delay: calc(var(--turn) * 0.14s); }
+.world > .name.own .words { background: var(--you); color: var(--ink); font-weight: 600; text-decoration: none; }
+.world > .name.own.held .words { background: var(--good-soft); color: var(--good-ink); }
+.world > .name.on:not(.open) .words { color: var(--ink); }
+
+.link path { fill: none; stroke: var(--muted); stroke-width: 0.1em; }
+.link .line, .link .edge { stroke-dasharray: 1 1; stroke-dashoffset: 1; transition: stroke-dashoffset 0.36s var(--ease), stroke 0.25s, stroke-width 0.25s; }
+.link .edge { display: none; }
+.link .tip { fill: var(--muted); stroke: none; opacity: 0; transition: opacity 0.12s, fill 0.25s; }
+.link.back :is(.line, .edge) { stroke-dashoffset: -1; }
+.link.here :is(.line, .edge) { stroke-dashoffset: 0; }
+.link.here .tip { opacity: 1; }
+.link.here.fresh:not(.back) .tip { transition-delay: 0.28s, 0s; }
+.link.open :is(.line, .edge) { stroke-width: 0.1em; }
+.link.fresh .line, .link.his .line { stroke: var(--answer-ink); }
+.link.fresh .tip, .link.his .tip { fill: var(--answer-ink); }
+.link.filled .line { stroke: var(--good-ink); }
+.link.filled .tip { fill: var(--good-ink); }
+.link.lit .line { stroke: var(--answer-ink); stroke-width: 0.24em; transition-delay: 0s, calc(var(--turn) * 0.14s), calc(var(--turn) * 0.14s); }
+.link.lit .tip { fill: var(--answer-ink); transition-delay: 0s, calc(var(--turn) * 0.14s); }
+/* A link of theirs is a yellow cord with a dark edge, plain to tell from the map's own. */
+.link.own .edge { display: block; stroke: var(--ink); stroke-width: 0.42em; }
+.link.own .line { stroke: var(--you); stroke-width: 0.2em; }
+.link.own .tip { fill: var(--ink); }
+.link.own.pen :is(.line, .edge) { stroke-dasharray: none; transition: none; }
+.link.pen:not(.here) { display: none; }
+.link.own.held .edge { display: none; }
+.link.own.held .line { stroke: var(--good-ink); stroke-width: 0.12em; }
+.link.own.held .tip { fill: var(--good-ink); }
+.link.own.wrong .line { stroke: var(--miss); }
+.world > .name.own.wrong .words { background: var(--miss); }
+.link.wrong, .world > .name.wrong { animation: leave 0.4s 1.6s forwards; }
+@keyframes leave { to { opacity: 0; } }
+
+/* What isn't meant right now steps back. */
+.map.dim :is(.idea.here:not(.near), .name.here:not(.near)) { opacity: 0.25; }
+.map.dim .link:not(.near) { opacity: 0.18; }
+.link { transition: opacity 0.25s; }
+.link:not(.here) { visibility: hidden; }
+
+/* Where a link can start: a spot to take hold of on every idea. */
+.idea::after { content: ""; position: absolute; left: 50%; bottom: -0.42em; width: 0.62em; height: 0.62em; margin-left: -0.31em; border: 0.11em solid var(--ink); border-radius: 50%; background: var(--you); opacity: 0; transition: opacity 0.2s; pointer-events: none; }
+.map:is(.drawing, .asks) .idea.here:not(.open)::after { opacity: 1; }
+.map.drawing .name { pointer-events: none; }
+
+/* At the end everything lifts once, in the order the map is read. */
+.map.hop .idea.here { animation: hop 0.5s calc(var(--order) * 0.11s) var(--ease); }
+@keyframes hop { 40% { transform: translateY(-0.45em); box-shadow: 0 0.6em 0 var(--ink); } }
+
+/* ---------- the panel beside a thing ---------- */
+
+.panel {
+  position: absolute; z-index: 2; display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.6rem; align-content: start; width: min(18.5rem, calc(100% - 10px));
+  padding: 0.85rem 0.95rem 0.95rem; overflow-y: auto;
+  border: var(--edge); border-radius: var(--round); background: var(--surface);
+  transition: left var(--travel) var(--ease), top var(--travel) var(--ease);
+}
+.panel h2 { margin: 0; padding-right: 1.8rem; font-size: 1.1rem; font-weight: 600; line-height: 1.25; }
+.panel p { text-wrap: pretty; }
+.panel .lead { padding-right: 1.8rem; color: var(--muted); font-size: var(--t-small); }
+.panel .about { font-size: 0.95rem; }
+.panel .example { padding-top: 0.55rem; border-top: 1.5px solid var(--border); font-size: 0.95rem; }
+.panel .example .label { display: block; color: var(--muted); font-size: var(--t-small); }
+.panel .sentence { font-size: 1.02rem; line-height: 1.6; }
+.panel .sentence b { font-weight: 600; }
+.panel .says { color: var(--answer-ink); }
+.panel .says.yours { padding: 0.05em 0.35em; border-radius: 0.3em; background: var(--you); color: var(--ink); }
+.panel .said { font-size: 0.92rem; }
+.shut { position: absolute; right: 0.45rem; top: 0.45rem; width: 1.9rem; height: 1.9rem; border: 0; border-radius: var(--round); background: none; cursor: pointer; }
+.shut::before, .shut::after { content: ""; position: absolute; left: 0.5rem; right: 0.5rem; top: calc(50% - 1px); height: 2px; border-radius: 2px; background: var(--muted); rotate: 45deg; }
+.shut::after { rotate: -45deg; }
+.shut:hover { background: var(--bg); }
+
+.blank { display: inline-block; min-width: 3.6em; padding: 0 0.35em; border-bottom: 2px solid var(--ink); border-radius: 0.3em 0.3em 0 0; background: var(--you-soft); line-height: 1.35; text-align: center; }
+.blank:empty::before { content: "\00a0"; }
+.blank.yours { background: var(--you); }
+.blank.good { background: var(--good-soft); }
+.blank.miss { background: var(--miss-soft); }
+
+.choices, .panel .content, .panel .answer { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.45rem; }
+.panel :is(.answer, .content):empty { display: none; }
+.panel .pair { display: flex; gap: 0.5rem; }
+.panel .pair > * { flex: 1 1 auto; padding: 0 0.7rem; white-space: nowrap; }
+.choice { padding: 0.5rem 0.75rem; border: 1.5px solid var(--border); border-radius: var(--round); background: var(--surface); font-weight: 500; text-align: left; cursor: pointer; transition: border-color var(--quick), background var(--quick); }
+.panel .choice .words { width: auto; max-width: none; text-align: left; text-wrap: pretty; overflow-wrap: break-word; }
+.choice:hover { border-color: var(--ink); }
+.choice.missed { border-color: var(--miss); background: var(--miss-soft); color: var(--muted); cursor: default; }
+.choice.missed + .said { margin-top: -0.2rem; }
+
+.turnable { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
+/* Two arrows, one each way. */
+.turn { flex: none; position: relative; width: 2.1rem; height: 2.1rem; border: 1.5px solid var(--border); border-radius: var(--round); background: var(--surface); cursor: pointer; }
+.turn:hover { border-color: var(--ink); }
+.turn::before, .turn::after { content: "→"; position: absolute; left: 0; right: 0; top: 0.12rem; font-size: 0.95rem; line-height: 1.1; }
+.turn::after { content: "←"; top: 0.85rem; }
+.chips { display: flex; flex-wrap: wrap; gap: 0.35rem; }
+.chip { padding: 0.28rem 0.65rem; border: 1.5px solid var(--border); border-radius: var(--round); background: var(--surface); font-size: 0.92rem; cursor: pointer; }
+.chip .words { width: auto; max-width: none; }
+.chip:hover, .chip.on { border-color: var(--ink); }
+.chip.on { background: var(--you-soft); }
+.write { display: flex; gap: 0.5rem; }
+.write input { flex: 1; min-width: 0; padding: 0 0.7rem; border: 1.5px solid var(--border); border-radius: var(--round); background: var(--surface); color: inherit; font: inherit; }
+.write input::placeholder { color: var(--muted); opacity: 1; }
+.write input:focus { border-color: var(--ink); outline: 3px solid var(--you); outline-offset: 0; }
+
+/* ---------- the line below the map ---------- */
+
+.concepts > footer { gap: 0.9rem; min-height: 3.5rem; padding: 0.55rem 1rem 0.75rem; border-top: 1.5px solid var(--border); background: var(--surface); }
+.how { display: grid; gap: 0.45rem; min-width: 0; }
+.hint { color: var(--muted); font-size: var(--t-small); line-height: 1.35; text-wrap: pretty; }
+.hint.question { color: var(--ink); font-size: 1rem; font-weight: 500; text-wrap: balance; }
+.how .said { justify-self: start; }
+/* When it's finished, what the whole map says gets the full width. */
+.concepts > footer.ended { display: grid; grid-template-columns: 1fr auto; gap: 0.55rem 0.9rem; padding-top: 0.75rem; }
+.ended .how { display: contents; }
+.ended .buttons { grid-column: 2; }
+.ended .said { grid-column: 1 / -1; justify-self: stretch; order: -1; }
+.busy .btn:not(.quiet) { visibility: hidden; }
+.buttons { display: flex; flex: none; flex-wrap: wrap; justify-content: flex-end; gap: 0.5rem; }
+.far > .his { background: var(--answer); }

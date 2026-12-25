@@ -1,0 +1,39 @@
+{
+  "kind": "concepts",
+  "title": "Why bread rises",
+  "data": {
+    "ideas": [
+      { "id": "yeast", "name": "Yeast", "about": "A living fungus, so small that a packet holds billions of them.", "example": "The dry grains you buy are asleep. Warm water wakes them up." },
+      { "id": "sugar", "name": "Sugar in the flour", "about": "Flour is mostly starch, and a little of it breaks down into sugar once it gets wet." },
+      { "id": "gas", "name": "Gas bubbles", "about": "Carbon dioxide, the same gas as in fizzy water.", "example": "Cut a slice: every hole was one bubble." },
+      { "id": "kneading", "name": "Kneading", "about": "Pushing and folding the dough for about ten minutes." },
+      { "id": "gluten", "name": "Stretchy gluten", "about": "Two proteins in wheat join up into a net when they are wet and worked.", "example": "Well-kneaded dough can be pulled so thin that light shines through." },
+      { "id": "loaf", "name": "The loaf rises", "about": "The dough grows to about twice its size before it goes into the oven." },
+      { "id": "heat", "name": "The oven's heat", "about": "Yeast dies at about 60 °C, and the crust is far hotter than that." }
+    ],
+    "links": [
+      { "from": "yeast", "to": "sugar", "says": "eats" },
+      {
+        "from": "yeast", "to": "gas", "says": "gives off",
+        "why": "Yeast breaks the sugar down to live on it, and gas is what's left over.",
+        "not": {
+          "needs": "Yeast gets on fine without the gas. It's what the yeast leaves behind.",
+          "is made of": "Yeast is a living cell. The gas comes out of it."
+        }
+      },
+      { "from": "kneading", "to": "gluten", "says": "builds" },
+      {
+        "from": "gluten", "to": "gas", "says": "traps",
+        "why": "The net stretches round each bubble like the skin of a balloon.",
+        "not": {
+          "turns into": "Gluten is protein and stays protein. It only wraps round the gas.",
+          "lets out": "Then the dough would stay flat. That happens with rice flour, which has no gluten."
+        }
+      },
+      { "from": "gas", "to": "loaf", "says": "pushes up" },
+      { "from": "heat", "to": "yeast", "says": "kills", "find": "Something in the kitchen ends the yeast's work. Draw that link.", "why": "Above about 60 °C the cells die, so the loaf stops growing soon after it goes in." },
+      { "from": "heat", "to": "loaf", "says": "sets firm" }
+    ],
+    "end": "Yeast turns sugar into gas, the gluten holds the gas in, and the heat sets the loaf before it can sink."
+  }
+}
