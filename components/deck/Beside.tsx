@@ -4,6 +4,7 @@
 import "@/components/decor/decor.css";
 import { useLayoutEffect, useRef, useState, type ComponentProps } from "react";
 import type { BBox } from "@/lib/types";
+import { usePanelFocus } from "./panel";
 import { fitCanvas, onStage, placeCard, type Placement, type Size } from "./place";
 import { cx } from "./ui";
 
@@ -25,6 +26,7 @@ interface BesideProps extends ComponentProps<"div"> {
 
 export function Beside({ stage, bbox, width, reserve, className, children, ...props }: BesideProps) {
   const ref = useRef<HTMLDivElement>(null);
+  usePanelFocus(ref);
   const [place, setPlace] = useState<Placement | null>(null);
   const w = Math.min(width, stage.w - MARGIN * 2);
   const [x0, y0, x1, y1] = bbox ?? [0, 0, 0, 0];
@@ -52,8 +54,8 @@ export function Beside({ stage, bbox, width, reserve, className, children, ...pr
   return (
     <>
       {place?.clear && bbox && <Tether stage={stage} bbox={bbox} place={place} width={w} />}
-      <div {...props} ref={ref}
-        className={cx("tile absolute z-20 flex flex-col overflow-hidden text-ink", className)}
+      <div {...props} ref={ref} tabIndex={-1}
+        className={cx("quiet-focus tile absolute z-20 flex flex-col overflow-hidden text-ink", className)}
         // Not visibility: a hidden text box can't take the focus.
         style={{ width: w, left: place?.x ?? 0, top: place?.y ?? 0, maxHeight: place?.maxHeight, opacity: place ? undefined : 0 }}>
         {children}
