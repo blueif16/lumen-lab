@@ -59,6 +59,7 @@
  * row at the foot. On its side, the slide is on the left, and the words and the tools are in a column on the right.
  *   --close  how many times larger the slide is shown now, with main as the window on it
  *   --foot   how high the tools are, --keys how much the on-screen keyboard covers, --tour how high the tour's card on the tools is
+ *   --row    how high the row of buttons under his words is, for as long as it's there
  */
 @media (pointer: coarse) and (max-width: 599px) and (orientation: portrait), (pointer: coarse) and (max-height: 499px) and (orientation: landscape) {
   .decor-dots:has(> [data-rail]) {
@@ -98,7 +99,7 @@
   }
   /* As many lines as there's room for, and always as many, so that nothing jumps from step to step. pages.ts cuts a long step by it. */
   main [data-says] { min-height: 0 !important; }
-  main [data-says] .flex-1.overflow-hidden { min-height: clamp(5em, calc(100dvh - var(--words-top) - var(--words-end) - 134px), 14em); }
+  main [data-says] .flex-1.overflow-hidden { min-height: clamp(5em, calc(100dvh - var(--words-top) - var(--words-end) - var(--row, 51px) - 83px), 14em); }
   /* With a box to type in under them, the words take only what they need. */
   main [data-says]:has(textarea) .flex-1.overflow-hidden { min-height: 0; }
   main [data-bubble] button { min-width: 40px; min-height: 40px; }

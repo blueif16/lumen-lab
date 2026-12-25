@@ -77,14 +77,30 @@ function Tour({ store, home }: Place) {
   }, [closing]);
 
   if (tour && shownIn(tour, "deck", sessionId)) return <Running store={store} home={home} tour={tour} onClosed={setClosing} />;
-  if (closing) {
-    return (
-      <div className="pointer-events-none absolute bottom-4 left-4 z-30">
-        <Card tour={null} taskKey="closing" onLeave={() => setClosing(null)}><Said text={closing} /></Card>
-      </div>
-    );
-  }
-  return null;
+  return closing && <Closing line={closing} onLeave={() => setClosing(null)} />;
+}
+
+/** Upright on a phone the card stands between his words and the tools, and his words end above it (./tour.css, components/deck/deck.css). */
+function useRoom(cardRef: RefObject<HTMLDivElement | null>, isInLesson = true) {
+  const phone = usePhone();
+  useLayoutEffect(() => {
+    const card = cardRef.current, lesson = card?.closest<HTMLElement>(".decor-dots");
+    if (!phone || !isInLesson || !card || !lesson) return;
+    const observer = new ResizeObserver(() => lesson.style.setProperty("--tour", `${card.offsetHeight + 9}px`));
+    observer.observe(card);
+    return () => { observer.disconnect(); lesson.style.removeProperty("--tour"); };
+  }, [cardRef, phone, isInLesson]);
+}
+
+/** Its last line, once the tour is over or they left it. */
+function Closing({ line, onLeave }: { line: string; onLeave: () => void }) {
+  const card = useRef<HTMLDivElement>(null);
+  useRoom(card);
+  return (
+    <div className="pointer-events-none absolute bottom-4 left-4 z-30" data-tour-corner="closing">
+      <Card cardRef={card} tour={null} taskKey="closing" onLeave={onLeave}><Said text={line} /></Card>
+    </div>
+  );
 }
 
 interface View {
@@ -236,14 +252,7 @@ function Running({ store, home, tour, onClosed }: { store: SessionStore; home: R
     const timer = setInterval(measure, 250);
     return () => clearInterval(timer);
   }, [home, store, ringSelector, ghost, phone]);
-  // Upright on a phone it stands between his words and the tools, and his words end above it (./tour.css, components/deck/deck.css).
-  useLayoutEffect(() => {
-    const card = cardRef.current, lesson = card?.closest<HTMLElement>(".decor-dots");
-    if (!phone || !card || !lesson) return; // over a board it isn't in the lesson
-    const observer = new ResizeObserver(() => lesson.style.setProperty("--tour", `${card.offsetHeight + 9}px`));
-    observer.observe(card);
-    return () => { observer.disconnect(); lesson.style.removeProperty("--tour"); };
-  }, [phone, snap.board]);
+  useRoom(cardRef, !snap.board);
 
   const done = tour.phase === "done";
   // Over a board only something on the board can have the ring: the rest lies under it.
