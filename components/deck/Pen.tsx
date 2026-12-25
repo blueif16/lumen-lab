@@ -78,11 +78,11 @@ export function Pen({ stage, strokes, onStroke, onPause, onUndo, onDone }: Props
         onMouseDown={(e) => e.preventDefault()}
         onPointerMove={(e) => { if (drawing) add(e); }}
         onPointerUp={end} onPointerCancel={end} />
-      <div className="tile card-in absolute bottom-3 left-1/2 z-20 flex h-11 -translate-x-1/2 items-center gap-1 whitespace-nowrap pl-4 pr-1.5 text-sm text-ink">
+      <div className="tile card-in absolute bottom-3 left-1/2 z-20 flex h-11 w-max max-w-[calc(100%-16px)] -translate-x-1/2 items-center gap-1 pl-4 pr-1.5 text-sm text-ink">
         {strokes.length
-          ? <button type="button" onClick={onUndo} className="-ml-2 flex h-8 cursor-pointer items-center gap-2 rounded-md px-2.5 font-medium hover:bg-soft"><Icon name="undo" size={16} />{copy.pen.undo}</button>
-          : <p className="pr-2">{copy.pen.hint}</p>}
-        <button type="button" onClick={onDone} className="h-8 cursor-pointer rounded-md px-2.5 font-medium text-ink-dim hover:bg-soft hover:text-ink">{copy.pen.done}</button>
+          ? <button type="button" onClick={onUndo} className="-ml-2 flex h-8 shrink-0 cursor-pointer items-center gap-2 rounded-md px-2.5 font-medium hover:bg-soft"><Icon name="undo" size={16} />{copy.pen.undo}</button>
+          : <p className="pr-2 leading-[1.2] text-balance">{copy.pen.hint}</p>}
+        <button type="button" onClick={onDone} className="h-8 shrink-0 cursor-pointer rounded-md px-2.5 font-medium text-ink-dim hover:bg-soft hover:text-ink">{copy.pen.done}</button>
       </div>
     </>
   );

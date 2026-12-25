@@ -82,11 +82,11 @@
   .decor-dots:has(> [data-rail]):has(main > .quiet-focus:not(:first-child)) { --bar: 36px; }
 
   /* The way back, which course, and how far along. The slide's number is in the progress already, so the path only shows in a branch. */
-  [data-rail] { height: var(--rail); gap: 8px; padding: 2px 10px 0 4px; }
+  [data-rail] { height: var(--rail); gap: 8px; padding: 2px 46px 0 4px; }
   [data-rail] > a { width: 40px; height: 36px; }
   [data-rail] > p { flex: 1 1 0; max-width: none; }
   [data-rail] > span, [data-rail] > div:has(li:only-child), [data-rail]:has(> div li + li) > p { display: none; }
-  [data-rail] > nav { width: 40vw; max-width: 260px; }
+  [data-rail] > nav { width: 34vw; max-width: 260px; }
 
   /* The row the slide is in, and only that: an open board is a child of the page too, and fills the screen. */
   .decor-dots:has(> [data-rail]) > div:has(> main) { align-items: flex-start; }
@@ -105,6 +105,8 @@
     max-height: calc(100dvh - var(--words-top) - var(--words-end)); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none;
     padding-bottom: 4px; font-size: 17px !important; transition: none !important;
   }
+  /* While they play a game, the slide is all cards and places, and he has nothing to say: he waits where his words would be. */
+  main .guide[data-playing] > :has(> [data-guide]) { position: fixed; left: auto; right: 10px; top: auto; bottom: calc(var(--words-end) + 8px); transform: none !important; }
   /* As many lines as there's room for, and always as many, so that nothing jumps from step to step. pages.ts cuts a long step by it. */
   main [data-says] { min-height: 0 !important; }
   main [data-says] .flex-1.overflow-hidden { min-height: clamp(5em, calc(100dvh - var(--words-top) - var(--words-end) - var(--row, 51px) - 83px), 14em); }
@@ -124,7 +126,7 @@
   main > .quiet-focus > .tile[data-card] { left: var(--words-x) !important; top: var(--words-top) !important; bottom: auto; width: var(--words-w) !important; max-height: calc(100dvh - var(--words-top) - var(--words-end)) !important; }
   main > .quiet-focus > .bg-you[aria-hidden] { display: none; }
   /* The pen's own row, and the line about new slides. */
-  main > .quiet-focus > .tile.h-11 { left: calc(var(--words-x) + var(--words-w) / 2) !important; right: auto; width: max-content !important; }
+  main > .quiet-focus > .tile.h-11 { left: calc(var(--words-x) + var(--words-w) / 2) !important; right: auto; width: max-content !important; max-width: var(--words-w); height: auto; min-height: 44px; padding-block: 4px; }
   main > .quiet-focus > [role="status"].inset-x-3 { position: fixed; left: 0; right: auto; width: var(--slide-w); top: calc(var(--words-top) - 60px); bottom: auto; }
 
   .decor-dots:has(> [data-rail]) main ~ aside { inset: 4px 8px 4px 8px; bottom: max(4px, calc(var(--keys, 0px) - var(--foot, 60px) + 4px)); width: auto; }
@@ -140,7 +142,8 @@
   .dock [data-more] { right: 8px; bottom: var(--words-end); min-width: 190px; max-height: calc(100dvh - var(--words-end) - 58px); overflow-y: auto; }
   .dock [data-more] > button { height: 46px; padding: 0 14px; font-size: 16px; color: var(--color-ink); }
   .dock [data-more] .dock-name { display: inline; }
-  .phone-closer { left: calc(var(--slide-w) - 46px); top: calc(var(--rail) + var(--bar) + 1px); }
+  /* At the end of the rail, right above the slide's corner: on the slide it would lie on words. */
+  .phone-closer { right: 1px; top: calc((var(--rail) - 42px) / 2); }
   /* While a panel lies over the slide there is nothing to bring close. */
   .decor-dots:has(> [data-rail] ~ div [data-overlay]) .phone-closer, .decor-dots:has(main ~ aside) .phone-closer, .decor-dots[data-keys] .phone-closer { display: none; }
 
@@ -151,7 +154,7 @@
   .decor-dots[data-keys] main [data-bubble] form > div + div { display: none; }
 
   /* "I think this is wrong" (components/check) stands in the lesson's free corner. Here that corner is taken, so it comes with what is behind the last button. */
-  body:has([data-rail]) > .fixed.bottom-5 { left: auto; right: 8px; align-items: flex-end; bottom: max(66px, calc(var(--keys, 0px) + 8px)); }
+  body:has([data-rail]) > .fixed.bottom-5 { z-index: 40; left: auto; right: 8px; align-items: flex-end; bottom: max(66px, calc(var(--keys, 0px) + 8px)); }
   body:has(> .fixed.bottom-5) .dock [data-more] { bottom: calc(var(--words-end) + 54px); }
   body:has([data-rail]):not(:has([data-more])) > .fixed.bottom-5 > button { display: none; }
   body:has([data-rail]) > .fixed.bottom-5 > button { height: 46px; padding: 0 14px; font-size: 16px; color: var(--color-ink); background: var(--color-card); border: 1.5px solid var(--color-ink); box-shadow: 0 3px 0 var(--color-ink); }

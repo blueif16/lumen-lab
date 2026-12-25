@@ -100,11 +100,11 @@ it("a keyboard is one, and the browser's own bar or a pinch isn't", () => {
 it("nothing about the phone reaches a computer: every rule for it asks for a finger", () => {
   const css = readFileSync("components/deck/deck.css", "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
   const outside: string[] = [];
-  // Whatever is left when the blocks for a finger are taken out.
+  // Whatever is left when the blocks for a finger are taken out, and those that ask for a window wider than any phone.
   for (let i = 0; i < css.length;) {
-    const media = css.indexOf("@media (pointer: coarse)", i);
-    outside.push(css.slice(i, media < 0 ? undefined : media));
-    if (media < 0) break;
+    const media = css.slice(i).search(/@media \((?:pointer: coarse|min-width: 1024px)\)/) + i;
+    outside.push(css.slice(i, media < i ? undefined : media));
+    if (media < i) break;
     let depth = 0, end = css.indexOf("{", media);
     do { if (css[end] === "{") depth++; else if (css[end] === "}") depth--; end++; } while (depth);
     i = end;
