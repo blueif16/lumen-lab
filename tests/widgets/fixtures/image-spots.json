@@ -1,0 +1,71 @@
+{
+  "kind": "image",
+  "title": "A man on the Moon",
+  "data": {
+    "source": "web",
+    "url": "https://thumb.wikimedia.org/wikipedia/commons/thumb/9/98/Aldrin_Apollo_11_original.jpg/1920px-Aldrin_Apollo_11_original.jpg",
+    "link": "https://commons.wikimedia.org/wiki/File:Aldrin_Apollo_11_original.jpg",
+    "alt": "An astronaut in a white suit stands on the grey surface of the Moon.",
+    "caption": "Buzz Aldrin on the Moon in July 1969. Neil Armstrong took the photo.",
+    "seen": {
+      "of": "https://thumb.wikimedia.org/wikipedia/commons/thumb/9/98/Aldrin_Apollo_11_original.jpg/1920px-Aldrin_Apollo_11_original.jpg"
+    },
+    "spots": [
+      {
+        "name": "The visor",
+        "says": "It works like a curved mirror. In it you can see Neil Armstrong taking this photo, with the lander beside him.",
+        "look": "the gold visor of the helmet",
+        "at": {
+          "x": 0.452,
+          "y": 0.036,
+          "w": 0.124,
+          "h": 0.116
+        }
+      },
+      {
+        "name": "Chest pack",
+        "says": "With the switches on this box he worked his radio, and the fan and the pump that kept him cool.",
+        "look": "the white box with switches on his chest",
+        "at": {
+          "x": 0.484,
+          "y": 0.166,
+          "w": 0.094,
+          "h": 0.066
+        }
+      },
+      {
+        "name": "Footprints",
+        "says": "The Moon has no wind and no rain, so these can stay for millions of years.",
+        "look": "ribbed boot prints in the dust at the bottom",
+        "at": {
+          "x": 0.165,
+          "y": 0.86,
+          "w": 0.165,
+          "h": 0.115
+        }
+      },
+      {
+        "name": "The lander's foot",
+        "says": "The gold film around the lander's legs kept off the heat of the Sun.",
+        "look": "crumpled gold foil at the right edge",
+        "at": {
+          "x": 0.93,
+          "y": 0.675,
+          "w": 0.07,
+          "h": 0.17
+        }
+      },
+      {
+        "name": "Small crosses",
+        "says": "They aren't on the Moon. A glass plate in the camera put them on every photo, so that distances can be measured in it.",
+        "look": "a thin black cross on the ground, right of the helmet",
+        "at": {
+          "x": 0.672,
+          "y": 0.105,
+          "w": 0.04,
+          "h": 0.04
+        }
+      }
+    ]
+  }
+}

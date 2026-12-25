@@ -105,8 +105,8 @@ export function Picture({ data, id, marks, interactive, rem, scale, box, state, 
   const done = way === "find" ? got === toFind : way === "spots" ? seen.every(Boolean) : way === "compare" ? both.first && both.second : false;
   const searching = way === "find" && !done;
 
-  const live = useRef<{ view: View; divider: number; raf: number; pointers: Map<number, Point>; grab: Grab | null; tap: { at: Point; t: number } | null }>({
-    view: WHOLE, divider: 0.5, raf: 0, pointers: new Map(), grab: null, tap: null,
+  const live = useRef<{ view: View; goal: View | null; divider: number; raf: { view: number; divider: number }; pointers: Map<number, Point>; grab: Grab | null; tap: { at: Point; t: number } | null }>({
+    view: WHOLE, goal: null, divider: 0.5, raf: { view: 0, divider: 0 }, pointers: new Map(), grab: null, tap: null,
   });
   const stageEl = useRef<HTMLDivElement>(null);
   const root = useRef<HTMLDivElement>(null);
@@ -120,32 +120,42 @@ export function Picture({ data, id, marks, interactive, rem, scale, box, state, 
     live.current.view = held(v, pane, fit, most);
     setView(live.current.view);
   };
-  const run = (ms: number, step: (t: number) => void, end?: () => void) => {
-    cancelAnimationFrame(live.current.raf);
+  /** The view and the divider each move on their own: one doesn't stop the other half way. */
+  const run = (what: "view" | "divider", ms: number, step: (t: number) => void, end?: () => void) => {
+    cancelAnimationFrame(live.current.raf[what]);
     let t0 = 0;
     const frame = (now: number) => {
       t0 ||= now;
       const t = Math.min(1, (now - t0) / ms);
       step(t);
-      if (t < 1) live.current.raf = requestAnimationFrame(frame);
+      if (t < 1) live.current.raf[what] = requestAnimationFrame(frame);
       else end?.();
     };
-    live.current.raf = requestAnimationFrame(frame);
+    live.current.raf[what] = requestAnimationFrame(frame);
+  };
+  /** A hand on it stops whatever is under way. */
+  const halt = () => {
+    cancelAnimationFrame(live.current.raf.view);
+    live.current.goal = null;
+    setMoving(false);
   };
   /** Goes there so the eye can follow. Gives how long that takes. */
   const fly = (to: View): number => {
     if (!pane || !fit) return 0;
     const from = live.current.view;
     const goal = held(to, pane, fit, most);
-    if (Math.abs(from.k - goal.k) < 0.01 && Math.hypot(from.cx - goal.cx, from.cy - goal.cy) < 0.004) { setMoving(false); return 0; }
+    if (Math.abs(from.k - goal.k) < 0.01 && Math.hypot(from.cx - goal.cx, from.cy - goal.cy) < 0.004) { halt(); return 0; }
     const f = flight(from, goal, fit, pane);
+    live.current.goal = goal;
     setMoving(true);
-    run(f.ms, (t) => look(f.at(t)), () => setMoving(false));
+    run("view", f.ms, (t) => look(f.at(t)), () => { live.current.goal = null; setMoving(false); });
     return f.ms;
   };
+  /** Where it is, or is on its way to: pressing twice quickly goes twice as far. */
+  const heading = () => live.current.goal ?? live.current.view;
   const slide = (to: number, by: "you" | "him") => {
     const from = live.current.divider;
-    run(420, (t) => part(from + (to - from) * (1 - (1 - t) ** 3), by));
+    run("divider", 420, (t) => part(from + (to - from) * (1 - (1 - t) ** 3), by));
   };
   /** Puts the divider there: 1 shows only the first state, 0 only the second. */
   const part = (to: number, by: "you" | "him") => {
@@ -225,7 +235,7 @@ export function Picture({ data, id, marks, interactive, rem, scale, box, state, 
   const dividerAt = (x: number) => { const r = reach(live.current.view); return (x - r.from) / Math.max(1, r.to - r.from); };
   const zoomBy = (f: number, at?: Point) => {
     if (!pane || !fit) return;
-    const v = live.current.view;
+    const v = at ? live.current.view : heading();
     const to = zoomed(v, v.k * f, at ?? { x: pane.w / 2, y: pane.h / 2 }, pane, fit, most);
     if (to.k <= 1.01 && open) return whole();
     setOpen((o) => o && { ...o, dim: false });
@@ -240,8 +250,8 @@ export function Picture({ data, id, marks, interactive, rem, scale, box, state, 
     const p = local(e);
     L.pointers.set(e.pointerId, p);
     try { stageEl.current!.setPointerCapture(e.pointerId); } catch { /* the pointer is already gone */ }
-    cancelAnimationFrame(L.raf);
-    setMoving(false);
+    halt();
+    cancelAnimationFrame(L.raf.divider);
     setAim(null);
     const onHandle = !!(e.target as Element).closest("[data-divider]");
     if (L.pointers.size === 2) {
@@ -295,7 +305,7 @@ export function Picture({ data, id, marks, interactive, rem, scale, box, state, 
     const fast = Math.hypot(g.speed.x, g.speed.y) * scale;
     if (g.kind !== "pan" || L.view.k < 1.05 || fast < 0.25 || e.timeStamp - g.lastT > 60) return;
     const start = L.view;
-    run(520, (t) => {
+    run("view", 520, (t) => {
       const far = 150 * (1 - (1 - t) ** 3);
       look({ k: start.k, cx: start.cx - (g.speed.x * far) / (fit.w * start.k), cy: start.cy - (g.speed.y * far) / (fit.h * start.k) });
     });
@@ -323,8 +333,7 @@ export function Picture({ data, id, marks, interactive, rem, scale, box, state, 
     const by = Math.exp(-(e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY) * (pinch ? 0.01 : 0.0022));
     if (!pinch && ((by < 1 && v.k <= 1.001) || (by > 1 && v.k >= most - 0.001))) return;
     e.preventDefault();
-    cancelAnimationFrame(live.current.raf);
-    setMoving(false);
+    halt();
     const to = zoomed(v, v.k * by, local(e), pane, fit, most);
     setOpen((o) => o && { ...o, dim: false });
     look(to);
@@ -342,7 +351,8 @@ export function Picture({ data, id, marks, interactive, rem, scale, box, state, 
     return () => {
       el.removeEventListener("wheel", onWheel);
       el.removeEventListener("touchmove", onTouch);
-      cancelAnimationFrame(L.raf);
+      cancelAnimationFrame(L.raf.view);
+      cancelAnimationFrame(L.raf.divider);
     };
   }, []);
 
@@ -367,10 +377,11 @@ export function Picture({ data, id, marks, interactive, rem, scale, box, state, 
       } else if ((e.key === "Enter" || e.key === " ") && aim) { own(); judge(aim); }
       return;
     }
-    if (step && v.k > 1) {
+    const h = heading();
+    if (step && h.k > 1) {
       own();
       setOpen((o) => o && { ...o, dim: false });
-      fly({ ...v, cx: v.cx + (step[0] * 0.25 * pane.w) / (fit.w * v.k), cy: v.cy + (step[1] * 0.25 * pane.h) / (fit.h * v.k) });
+      fly({ ...h, cx: h.cx + (step[0] * 0.25 * pane.w) / (fit.w * h.k), cy: h.cy + (step[1] * 0.25 * pane.h) / (fit.h * h.k) });
     }
   };
   const dividerKeys = (e: KeyboardEvent<HTMLButtonElement>) => {
@@ -521,6 +532,8 @@ export function Picture({ data, id, marks, interactive, rem, scale, box, state, 
   const inCorner = (y: number) => !!ring && !!pane && ring.x + ring.w > pane.w - rem * 7.6 && ring.y + ring.h > y && ring.y < y + rem * 3;
   const toolsUp = !!pane && inCorner(pane.h - rem * 3) && !inCorner(0);
   const ringTag = ring && open && tags[open.i] && pane ? nameBy(ring, tags[open.i], pane, rem) : null;
+  // The opened spot's name lies over a mark that is under it, whole: half a mark beside it would look like part of the name.
+  const covered = (p: Point) => !!ringTag && p.x > ringTag.x - dot && p.x < ringTag.x + ringTag.w + dot && p.y > ringTag.y - dot && p.y < ringTag.y + ringTag.h + dot;
   const tone = !open ? "you" : how[open.i] === "found" ? "good" : how[open.i] === "shown" ? "answer" : open.by;
   const line = compare && pane && now && on && !apart ? (() => { const r = reach(now); return { x: r.from + divider * (r.to - r.from), ...r, top: Math.max(0, on.y), bottom: Math.min(pane.h, on.y + on.h) }; })() : null;
   const at = (r: Rect): CSSProperties => ({ left: r.x, top: r.y, width: r.w, height: r.h });
@@ -571,7 +584,7 @@ export function Picture({ data, id, marks, interactive, rem, scale, box, state, 
 
         {spots.map((s, i) => {
           const p = points[i];
-          const seenHere = !!p && !!pane && p.x > -dot && p.y > -dot && p.x < pane.w + dot && p.y < pane.h + dot;
+          const seenHere = !!p && !!pane && !covered(p) && p.x > -dot && p.y > -dot && p.x < pane.w + dot && p.y < pane.h + dot;
           const near = places[i] ?? (hover === i && p && tags[i] && pane ? forced(p, tags[i], pane, dot) : null);
           const spot = open?.i === i ? ringTag : near;
           return (

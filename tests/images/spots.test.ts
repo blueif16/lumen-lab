@@ -3,8 +3,9 @@
 import sharp from "sharp";
 import { describe, expect, it } from "vitest";
 import { HALVES, PICTURES } from "@/app/dev/images/look/pictures";
+import { IMAGE_GUIDE_MD, SPOTS_MD } from "@/lib/images/guide";
 import { boxOf, placeSpots, withPlaces, type See } from "@/lib/images/places";
-import { checkImageData, imageWrittenSchema, isMade, needsImage, needsPlaces, pictureOffers, spotsOf, wayOf, type ImageData, type ImageMade } from "@/lib/images/schema";
+import { checkImageData, imageWrittenSchema, isMade, needsImage, needsPlaces, pictureOffers, PLACES_ON, spotsOf, wayOf, type ImageData, type ImageMade } from "@/lib/images/schema";
 import { checkWidget } from "@/lib/widgets";
 
 const web = { source: "web", url: "https://a.example/street.jpg", alt: "A Roman street." };
@@ -65,6 +66,18 @@ describe("places", () => {
     expect(needsPlaces(made)).toBe(true);
     expect(needsImage({ kind: "image", data: made })).toBe(false);
     expect(await withPlaces(made)).toBe(made);
+  });
+});
+
+describe("what he is told", () => {
+  it("is how to compare, and nothing of spots while nobody could say where they are", () => {
+    expect(IMAGE_GUIDE_MD).toContain('"compare": {"names": ["Healthy", "Ill"]}');
+    expect(IMAGE_GUIDE_MD.includes(SPOTS_MD)).toBe(PLACES_ON);
+    expect(/"spots"/.test(IMAGE_GUIDE_MD)).toBe(PLACES_ON);
+  });
+  it("shows examples that pass", () => {
+    const spot = JSON.parse(SPOTS_MD.match(/`(\{"name".*?\})`/)![1]) as unknown;
+    expect(issues({ ...web, spots: [spot], find: SPOTS_MD.match(/"find": "(.*?)"/)![1] })).toEqual([]);
   });
 });
 

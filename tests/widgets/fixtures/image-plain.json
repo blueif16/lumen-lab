@@ -1,0 +1,10 @@
+{
+  "kind": "image",
+  "title": "Hubble above the Earth",
+  "data": {
+    "source": "web",
+    "url": "https://upload.wikimedia.org/wikipedia/commons/3/3f/HST-SM4.jpeg",
+    "alt": "The Hubble Space Telescope above the Earth, seen from the Space Shuttle in 2009.",
+    "caption": "Hubble orbits about 540 km up, above the air that blurs telescopes on the ground."
+  }
+}

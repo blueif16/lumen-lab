@@ -1,0 +1,72 @@
+{
+  "kind": "image",
+  "title": "The fall of Icarus",
+  "data": {
+    "source": "web",
+    "url": "https://upload.wikimedia.org/wikipedia/commons/c/c2/Pieter_Bruegel_de_Oude_-_De_val_van_Icarus.jpg",
+    "link": "https://commons.wikimedia.org/wiki/File:Pieter_Bruegel_de_Oude_-_De_val_van_Icarus.jpg",
+    "alt": "A painting of a coast: a man ploughs a field above a green sea with ships.",
+    "caption": "Landscape with the Fall of Icarus, about 1560, long thought to be by Pieter Bruegel.",
+    "find": "Icarus flew too close to the sun and fell. Where is he, and who goes on as if nothing had happened?",
+    "seen": {
+      "of": "https://upload.wikimedia.org/wikipedia/commons/c/c2/Pieter_Bruegel_de_Oude_-_De_val_van_Icarus.jpg"
+    },
+    "spots": [
+      {
+        "name": "Icarus",
+        "says": "Only his legs are still above the water. Without the title you would hardly see him.",
+        "look": "two bare legs just above the water",
+        "at": {
+          "x": 0.8,
+          "y": 0.71,
+          "w": 0.08,
+          "h": 0.075
+        }
+      },
+      {
+        "name": "The ploughman",
+        "says": "He is the biggest figure in the painting, and he looks only at his furrow.",
+        "look": "a man in a red shirt behind a plough",
+        "at": {
+          "x": 0.365,
+          "y": 0.5,
+          "w": 0.14,
+          "h": 0.38
+        }
+      },
+      {
+        "name": "The shepherd",
+        "says": "He leans on his stick and looks up, but away from the place where Icarus fell.",
+        "look": "a man with a stick among his sheep",
+        "at": {
+          "x": 0.493,
+          "y": 0.498,
+          "w": 0.046,
+          "h": 0.157
+        }
+      },
+      {
+        "name": "The angler",
+        "says": "He sits closest to Icarus and has eyes only for his line.",
+        "look": "a man sitting on the shore with his back to us",
+        "at": {
+          "x": 0.845,
+          "y": 0.868,
+          "w": 0.055,
+          "h": 0.1
+        }
+      },
+      {
+        "name": "The ship",
+        "says": "The splash is right beside it, and it sails on.",
+        "look": "a big ship with full sails",
+        "at": {
+          "x": 0.682,
+          "y": 0.278,
+          "w": 0.228,
+          "h": 0.38
+        }
+      }
+    ]
+  }
+}

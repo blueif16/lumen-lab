@@ -1,0 +1,18 @@
+{
+  "kind": "image",
+  "title": "The Aral Sea in 2000 and in 2018",
+  "data": {
+    "source": "web",
+    "url": "https://assets.science.nasa.gov/dynamicimage/assets/science/esd/eo/woc/images/aral/aralsea_tmo_2000238.jpg",
+    "link": "https://earthobservatory.nasa.gov/world-of-change/AralSea",
+    "alt": "The Aral Sea from space, in 2000 and in 2018: most of the water is gone.",
+    "caption": "The rivers that fed this sea were led off to water fields. The thin yellow line is its shore in 1960.",
+    "compare": {
+      "names": [
+        "2000",
+        "2018"
+      ],
+      "url": "https://assets.science.nasa.gov/dynamicimage/assets/science/esd/eo/woc/images/aral/aralsea_tmo_2018233.jpg"
+    }
+  }
+}
