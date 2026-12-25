@@ -1,7 +1,8 @@
 import { z } from "zod";
 import { askerId } from "@/lib/account";
-import { notNow, pay, payerOf } from "@/lib/budget";
+import { giveBack, notNow, pay, payerOf } from "@/lib/budget";
 import { repairNode } from "@/lib/orchestrator";
+import { awayFrom } from "@/lib/service";
 import { getNode, HttpError, ownSession, respond } from "@/lib/sessions";
 import { timed } from "@/lib/timing";
 
@@ -16,8 +17,12 @@ const handlePOST = (req: Request, { params }: { params: Promise<{ id: string }> 
   const { id, sessionId } = await getNode((await params).id);
   const who = await askerId(req);
   await ownSession(sessionId, who);
-  const no = await pay(payerOf(req, who), "slide");
-  return no ? notNow(no) : repairNode(id, parsed.data);
+  const [payer, now] = [payerOf(req, who), Date.now()];
+  const no = await pay(payer, "slide", 1, now);
+  if (no) return notNow(no);
+  const node = await repairNode(id, parsed.data);
+  if (node.status === "failed" && awayFrom(node.error)) await giveBack(payer, "slide", 1, now); // nothing could be made
+  return node;
 });
 
 // Where its time goes, in a Server-Timing header and the log (lib/timing.ts).

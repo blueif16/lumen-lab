@@ -224,6 +224,20 @@ describe("a question while the model is away", () => {
     expect((await told(await ask())).map((e) => e.type)).toContain("error");
     expect(await spent()).toBe(7000 + PAID.question.cents * 1000);
   });
+  it("a slide that is tried again, or made from an answer, costs nothing either until it's there", async () => {
+    const repair = (await import("../../app/api/nodes/[id]/repair/route")).POST, promote = (await import("../../app/api/answers/[id]/promote/route")).POST;
+    await told(await ask()); // an answer that is kept
+    fake.script.slide_builder = away;
+    await told(await ask({ question: null, preset: "visual" }));
+    const { nodes } = await lib.sessionView(session.id);
+    const failed = nodes.find((n) => n.status === "failed")!, answer = nodes[0].answers[0];
+    const again = async () => ({ ...(await (await repair(ann.post({ reason: "retry", issues: [] }), of(failed.id))).json()) }) as { status: string };
+    const keep = async () => (await (await promote(ann.post({}), of(answer.id))).json()) as { status: string };
+    const before = await spent();
+    expect([(await again()).status, (await keep()).status, await spent()]).toEqual(["failed", "failed", before]);
+    fake.script.slide_builder = () => '<section data-slide class="concept_bullets"><h1>Salt</h1><ul class="points"><li><p>Water moves.</p></li></ul><!-- summary: Water moves. --></section>';
+    expect([(await again()).status, (await keep()).status, await spent()]).toEqual(["ready", "ready", before + 2 * PAID.slide.cents * 1000]);
+  });
   it("on a board is given back too", async () => {
     const { createBoard } = await import("../../lib/board/store");
     const turn = (await import("../../app/api/boards/[id]/turn/route")).POST;
