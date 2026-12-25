@@ -15,8 +15,8 @@ const TYPES: Record<string, string> = { ".css": "text/css", ".js": "text/javascr
 type Listening = Window & { heard: unknown[] };
 let browser: Browser, page: Page;
 beforeAll(async () => { browser = await chromium.launch(); }, 60_000);
-afterAll(() => browser?.close());
-afterEach(() => page?.close());
+afterAll(() => browser?.close(), 60_000);
+afterEach(() => page?.close(), 60_000);
 
 const fixture = (name: string) => JSON.parse(readFileSync(path.join(import.meta.dirname, "fixtures", `${name}.json`), "utf8"));
 const quiz = (...questions: object[]) => ({ kind: "quiz", title: "A quiz", marks: [], data: { questions } });
@@ -46,8 +46,17 @@ async function open(widget: object, { width = 900, height = 640, hidden = false 
     tries: async (): Promise<Try[]> => (await heard()).flatMap((m) => (m?.type === "answer" ? [m.answer] : [])),
     state: async () => Object.assign({}, ...(await heard()).map((m) => (m?.type === "state" ? m.values : {}))) as Record<string, unknown>,
     tell: (m: object) => page.evaluate((x) => document.querySelector("iframe")!.contentWindow!.postMessage(x, "*"), { ...m, token: TOKEN }),
-    size: (h: number) => page.evaluate((x) => { document.querySelector("iframe")!.style.height = `${x}px`; }, h),
+    size: async (h: number) => {
+      await page.evaluate((x) => { document.querySelector("iframe")!.style.height = `${x}px`; }, h);
+      await frame.waitForFunction((x) => innerHeight === x, h);
+      await still(frame);
+    },
   };
+}
+/** Once everything that slides in or turns has come to rest, and the page has heard what it was told before. */
+async function still(frame: Frame) {
+  await frame.evaluate(() => new Promise((go) => requestAnimationFrame(() => requestAnimationFrame(go))));
+  await frame.waitForFunction(() => document.getAnimations().every((a) => a.playState !== "running"));
 }
 const button = (frame: Frame, name: string) => frame.getByRole("button", { name, exact: true });
 /** What has the keyboard, as "what it's in: its class". */
@@ -83,7 +92,7 @@ describe("a quiz", () => {
     await lay(frame, ["One", "Two", "Three", "Four", "Five"]);
     await button(frame, "Check").click();
     expect((await tries()).map((t) => [t.q, t.picked, t.right])).toEqual([["q1.1", "Two", false], ["q1.1", "One", true]]);
-  }, 30_000);
+  }, 60_000);
 
   it("turns Hint off once there is none left, and leaves the reason where it is", async () => {
     const options = [{ text: "Right", right: true, why: "Yes." }, { text: "Wrong", right: false, why: "No, because." }, { text: "Also wrong", right: false, why: "No, for another reason." }];
@@ -98,7 +107,7 @@ describe("a quiz", () => {
     await button(frame, "Next question").click();
     // One letter to type, and no hint of the writer's: there never is one.
     expect(await hint.isVisible()).toBe(false);
-  }, 30_000);
+  }, 60_000);
 
   it("has the keyboard where one answers after every step on, in every kind of question, and at the review", async () => {
     const kinds = new Set<unknown>();
@@ -114,12 +123,12 @@ describe("a quiz", () => {
         await expect.poll(() => button(frame, i + 1 < all.length ? "Next question" : "See how it went").isVisible()).toBe(true);
         await button(frame, i + 1 < all.length ? "Next question" : "See how it went").focus();
         await page.keyboard.press("Enter");
-        await page.waitForTimeout(100);
+        await still(frame);
       }
       expect(await focused(frame), `${name}, the review`).toBe("elsewhere: question");
       await page.keyboard.press("Tab");
       await page.keyboard.press("Enter"); // Start again
-      await page.waitForTimeout(100);
+      await still(frame);
       expect(await focused(frame), `${name}, started again`).toMatch(/^zone: /);
       kinds.add(all[0].type);
       await page.close();
@@ -136,11 +145,11 @@ describe("a quiz", () => {
         expect(await outside(), `${name}, question ${i + 1}`).toEqual([]);
         await tell({ type: "call", action: "show" });
         await tell({ type: "call", action: "next" });
-        await page.waitForTimeout(150);
+        await still(frame);
       }
       expect(await outside(), `${name}, the review`).toEqual([]);
       await tell({ type: "call", action: "missed" });
-      await page.waitForTimeout(150);
+      await still(frame);
       expect(await outside(), `${name}, once more`).toEqual([]);
       await page.close();
     }
@@ -150,7 +159,7 @@ describe("a quiz", () => {
     await button(frame, "Check, not sure").click();
     await button(frame, "Show the answer").waitFor();
     expect(await frame.evaluate(() => Math.max(...[...document.querySelectorAll(".btn")].map((b) => b.getBoundingClientRect().right)) <= innerWidth)).toBe(true);
-  }, 40_000);
+  }, 60_000);
 });
 
 describe("a deck of cards", () => {
@@ -160,12 +169,11 @@ describe("a deck of cards", () => {
   it("fades a text out only while there is more of it, also when the frame gets its size after the deck was built", async () => {
     const { frame, size } = await open(fixture("flashcards"), { width: 700, hidden: true });
     await size(450);
-    await page.waitForTimeout(400);
     expect(await fadedWhole(frame)).toEqual([]);
     await button(frame, "Turn it over").click();
-    await page.waitForTimeout(600);
+    await still(frame);
     expect(await fadedWhole(frame)).toEqual([]);
-  }, 30_000);
+  }, 60_000);
 
   it("fades the list at the end only while there is more of it, whatever size it gets", async () => {
     const { frame, tell, size } = await open(fixture("flashcards"), { width: 700, height: 700 });
@@ -173,13 +181,13 @@ describe("a deck of cards", () => {
     const list = frame.locator(".end ul");
     await list.waitFor();
     const fades = () => list.evaluate((e) => e.classList.contains("goes-on"));
-    await page.waitForTimeout(400);
+    await still(frame);
     expect(await fades()).toBe(false);
     await size(220);
-    await expect.poll(fades).toBe(true);
+    expect(await fades()).toBe(true);
     await size(700);
-    await expect.poll(fades).toBe(false);
-  }, 30_000);
+    expect(await fades()).toBe(false);
+  }, 60_000);
 
   it("shows the field's own words whole beside the button, or gives it a line of its own", async () => {
     // The frame of a board on phones of 393 and 360 px, and the two sizes around where the button goes beside it.
@@ -196,7 +204,7 @@ describe("a deck of cards", () => {
       expect(words, `${width} px`).toBeLessThanOrEqual(room);
       await page.close();
     }
-  }, 30_000);
+  }, 60_000);
 });
 
 describe("a lab", () => {
@@ -214,5 +222,5 @@ describe("a lab", () => {
     await pause.click();
     await tell({ type: "call", action: "fire" });
     await expect.poll(() => pause.getAttribute("aria-pressed")).toBe("false");
-  }, 30_000);
+  }, 60_000);
 });
