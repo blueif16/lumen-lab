@@ -1,11 +1,13 @@
 import { z } from "zod";
+import { payerOf, roomFor } from "@/lib/budget";
 import { copy } from "@/lib/copy";
 import { stagedPdfKey } from "@/lib/ingest/files";
 import { PDF_LIMITS } from "@/lib/ingest/pdf";
 import { mapsPerDay } from "@/lib/roadmap/limits";
 import { nextStart, startsOf } from "@/lib/roadmap/store";
 import type { NotToday } from "@/lib/roadmap/types";
-import { whoIsAsking } from "@/lib/roadmap/visitor";
+import { modelAway } from "@/lib/service";
+import { ownerOf, whoIsAsking } from "@/lib/roadmap/visitor";
 import { maxFileBytes, storage } from "@/lib/storage";
 import type { ApiError } from "@/lib/types";
 
@@ -36,6 +38,10 @@ export async function POST(request: Request) {
   const starts = await startsOf(asker.id, now);
   const at = nextStart(starts, mapsPerDay(), now);
   if (at !== null) return Response.json({ error: copy.maps.error.tooMany(starts.length, copy.maps.wait(at - now)), opensAt: at } satisfies NotToday, { status: 429 });
+  const room = await roomFor(payerOf(request, ownerOf(asker.id)), now);
+  if (room.state === "none") return Response.json({ error: room.words!, opensAt: room.opensAt! } satisfies NotToday, { status: 429 });
+  // Nobody sends 50 MB for a course that can't be written now.
+  if (await modelAway()) return refuse(503, copy.maps.error.modelDown);
   if (storage().kind === "disk") return Response.json({ upload: null } satisfies SignedDocument);
   const path = stagedPdfKey(asker.id);
   return Response.json({ upload: { path, url: (await storage().signedUpload(path))!.url } } satisfies SignedDocument);

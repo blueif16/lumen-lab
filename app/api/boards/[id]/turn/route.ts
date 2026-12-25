@@ -2,6 +2,7 @@ import { askerId } from "@/lib/account";
 import { startTurn, takeTurnSlot, TOO_MANY_TURNS } from "@/lib/agents/board";
 import { ownBoard } from "@/lib/board/store";
 import { boardTurnSchema, type BoardStreamEvent } from "@/lib/board/types";
+import { notNow, pay, payerOf } from "@/lib/budget";
 import { checkedStream, HttpError, respond } from "@/lib/sessions";
 import { timed } from "@/lib/timing";
 
@@ -10,8 +11,11 @@ const handlePOST = (req: Request, { params }: { params: Promise<{ id: string }> 
   const { id } = await params;
   const turn = boardTurnSchema.safeParse(await req.json().catch(() => null));
   if (!turn.success) throw new HttpError(400, turn.error.issues[0]?.message ?? "A turn needs {input, events}.");
-  await ownBoard(id, await askerId(req));
-  if (!(await takeTurnSlot(id))) throw new HttpError(429, TOO_MANY_TURNS);
+  const who = await askerId(req);
+  await ownBoard(id, who);
+  const [free, no] = await Promise.all([takeTurnSlot(id), pay(payerOf(req, who), "boardTurn")]);
+  if (!free) throw new HttpError(429, TOO_MANY_TURNS);
+  if (no) return notNow(no);
   return checkedStream<BoardStreamEvent>((send) => startTurn(id, turn.data, send));
 });
 

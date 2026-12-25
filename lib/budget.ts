@@ -104,8 +104,10 @@ const PRIVATE = /^(?:127\.|10\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.|169\.254\
  * Vercel writes these headers itself, so nobody can send their own; anywhere else they are only a claim, but there is no
  * better one. Of an IPv6 address the first half counts: a home has all of the second half to itself.
  */
-export function addressOf(request: Request): string | null {
-  const from = (request.headers.get("x-real-ip") ?? request.headers.get("x-forwarded-for")?.split(",")[0] ?? "").trim().replace(/^::ffff:(?=\d+\.)/i, "");
+export const addressOf = (request: Request): string | null => addressIn(request.headers);
+/** The same for a server page, which has only the headers. */
+export function addressIn(headers: Pick<Headers, "get">): string | null {
+  const from = (headers.get("x-real-ip") ?? headers.get("x-forwarded-for")?.split(",")[0] ?? "").trim().replace(/^::ffff:(?=\d+\.)/i, "");
   if (!from || PRIVATE.test(from)) return null;
   if (!from.includes(":")) return hashed(from);
   const [head, tail = ""] = from.toLowerCase().split("::");

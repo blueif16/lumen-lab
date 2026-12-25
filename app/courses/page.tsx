@@ -7,6 +7,7 @@ import { ImportBox } from "@/components/front/ImportBox";
 import { SidePiles } from "@/components/front/SidePiles";
 import { Top } from "@/components/front/Top";
 import { PageSlide } from "@/components/site/PageSlide";
+import { RoomNote } from "@/components/site/RoomNote";
 import { Shell } from "@/components/site/Shell";
 import { currentUser } from "@/lib/account";
 import { demoCourses, ownCourses } from "@/lib/collection";
@@ -51,6 +52,7 @@ export default async function Courses() {
         {own.length ? [yours, ours] : [ours, yours]}
       </main>
       <SidePiles />
+      <RoomNote who={who} />
     </Shell></PageSlide>
   );
 }

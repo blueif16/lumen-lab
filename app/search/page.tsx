@@ -3,6 +3,7 @@ import Link from "next/link";
 import { connection } from "next/server";
 import { CourseTile, EntryTile } from "@/components/site/CourseTile";
 import { Home } from "@/components/site/Home";
+import { RoomNote } from "@/components/site/RoomNote";
 import { Shell } from "@/components/site/Shell";
 import { CATALOG } from "@/lib/catalog";
 import { collection } from "@/lib/collection";
@@ -28,6 +29,7 @@ export default async function Main() {
   const picks = ["tides", "fractions", "characters"].map((slug) => CATALOG.find((e) => e.slug === slug)).filter((e) => !!e);
   return (
     <Shell at="home">
+      <RoomNote who={who} />
       <main>
         <Home>
           <div className="bg-paper">

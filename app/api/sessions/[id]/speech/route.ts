@@ -1,4 +1,5 @@
 import { askerId } from "@/lib/account";
+import { notNow, pay, payerOf } from "@/lib/budget";
 import { stepIn } from "@/lib/agents/lesson-store";
 import { eventStream, getNode, HttpError, ownSession, respond } from "@/lib/sessions";
 import { languageOf, speak } from "@/lib/speech";
@@ -14,14 +15,17 @@ function textOf(step: LessonStep, part: SpeechRequest["part"]): string | null {
 
 /** His voice for one line of a lesson or an answer, in the voice the student chose, sent while it is recorded, with the time of each word. */
 const handlePOST = (req: Request, { params }: { params: Promise<{ id: string }> }) => respond(async () => {
-  const { id } = await ownSession((await params).id, await askerId(req));
+  const who = await askerId(req);
+  const { id } = await ownSession((await params).id, who);
   const parsed = speechRequestSchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) throw new HttpError(400, "A line needs {lessonId, stepId, part}.");
   const { lessonId, stepId, part, voice } = parsed.data;
   const found = await stepIn(id, lessonId, stepId);
   const text = found && textOf(found.step, part);
   if (!found || !text) throw new HttpError(404, "This step isn't part of this study session.");
-  const slideLang = (await getNode(found.nodeId)).html.match(/<section\b[^>]*\slang=["']?([\w-]+)/i)?.[1] ?? null;
+  const [node, no] = await Promise.all([getNode(found.nodeId), pay(payerOf(req, who), "voice", text.length / 100)]);
+  if (no) return notNow(no); // the page goes on in words, at reading pace
+  const slideLang = node.html.match(/<section\b[^>]*\slang=["']?([\w-]+)/i)?.[1] ?? null;
   return eventStream<SpeechStreamEvent>((send) => speak(text, languageOf(text, slideLang), send, voice));
 });
 

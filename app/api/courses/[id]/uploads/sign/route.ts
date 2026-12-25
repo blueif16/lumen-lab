@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { askerId } from "@/lib/account";
+import { payerOf, roomFor } from "@/lib/budget";
 import { copy } from "@/lib/copy";
 import { stagedKey } from "@/lib/ingest/files";
 import { canAddSlides, courseOpenTo } from "@/lib/ingest/courses";
@@ -27,13 +28,17 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   const site = request.headers.get("sec-fetch-site");
   if (site && site !== "same-origin" && site !== "none") return refuse(403, copy.error.uploadElsewhere);
   const { id } = await params;
-  const course = await courseOpenTo(id, await askerId(request));
+  const who = await askerId(request);
+  const course = await courseOpenTo(id, who);
   if (!course) return refuse(404, copy.error.noCourse);
   if (!canAddSlides(course)) return refuse(403, copy.error.catalogShared);
   const body = asked.safeParse(await request.json().catch(() => null));
   if (!body.success) return refuse(400, copy.error.uploadEmpty);
   const { files } = body.data;
   if (files.length > UPLOAD_LIMITS.files) return refuse(413, copy.error.uploadTooBig);
+  // Told now, not after they have sent 150 MB. The upload itself pays.
+  const room = await roomFor(payerOf(request, who));
+  if (room.state === "none") return refuse(429, room.words!);
   if (storage().kind === "disk") return Response.json({ uploads: null, skipped: [] } satisfies SignedUploads);
 
   const most = maxFileBytes();

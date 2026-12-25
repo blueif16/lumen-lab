@@ -6,6 +6,7 @@ import { courseFill } from "@/components/front/fills";
 import { front } from "@/components/front/font";
 import { SidePiles } from "@/components/front/SidePiles";
 import { PageSlide } from "@/components/site/PageSlide";
+import { RoomNote } from "@/components/site/RoomNote";
 import { Shell } from "@/components/site/Shell";
 import { findEntry } from "@/lib/catalog";
 import { copy } from "@/lib/copy";
@@ -33,6 +34,7 @@ export default async function CoursePage({ params }: PageProps<"/courses/[id]">)
     <PageSlide><Shell at={null} corners={false} footer={false} className={`front ${front.variable}`}>
       <CourseView me={me} initial={detail} progress={await progressOf(id, who, whoseIn(row))} subject={slug ? findEntry(slug)?.subject ?? null : null} catalog={slug} fill={courseFill(slug)} />
       <SidePiles />
+      <RoomNote who={who} />
     </Shell></PageSlide>
   );
 }

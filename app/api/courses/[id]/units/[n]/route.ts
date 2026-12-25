@@ -1,4 +1,5 @@
 import { askerId } from "@/lib/account";
+import { notNow, pay, payerOf } from "@/lib/budget";
 import { copy } from "@/lib/copy";
 import { courseOpenTo } from "@/lib/ingest/courses";
 import { getCourseMap, startUnit } from "@/lib/roadmap/pipeline";
@@ -13,7 +14,8 @@ async function handlePOST(request: Request, { params }: RouteContext<"/api/cours
   if (site && site !== "same-origin" && site !== "none") return Response.json({ error: copy.maps.error.elsewhere } satisfies ApiError, { status: 403 });
   const { id, n: raw } = await params;
   const n = Number(raw);
-  const map = await courseOpenTo(id, await askerId(request)) ? await getCourseMap(id) : null;
+  const who = await askerId(request);
+  const map = await courseOpenTo(id, who) ? await getCourseMap(id) : null;
   if (!map) return Response.json({ error: copy.maps.error.noMap } satisfies ApiError, { status: 404 });
   if (!Number.isInteger(n) || n < 1) return Response.json({ error: copy.maps.error.noUnit(raw) } satisfies ApiError, { status: 404 });
   const rows = new Map((await getUnitRows(id)).map((r) => [r.n, r]));
@@ -24,6 +26,8 @@ async function handlePOST(request: Request, { params }: RouteContext<"/api/cours
       ? Response.json({ error: verdict.error, opensAt: verdict.opensAt } satisfies NotToday, { status: 429 })
       : Response.json({ error: verdict.error } satisfies ApiError, { status: verdict.status });
   }
+  const no = await pay(payerOf(request, who), "unit");
+  if (no) return notNow(no);
   await startUnit(id, n);
   return new Response(null, { status: 202 });
 }

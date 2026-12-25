@@ -1,4 +1,5 @@
-// How much one person may make: the user's rule that everyone can try course maps without unlimited use.
+// How many course maps one person may start in a day: the user's rule that everyone can try them without unlimited use. What they
+// and everything else may cost is counted in one place, lib/budget.ts.
 
 export const DAY_MS = 24 * 60 * 60 * 1000;
 

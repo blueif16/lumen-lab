@@ -1,5 +1,6 @@
 import { after } from "next/server";
 import { askerId } from "@/lib/account";
+import { notNow, pay, payerOf } from "@/lib/budget";
 import { keepingPicture, startPicture } from "@/lib/picture";
 import { getNode, HttpError, ownSession, respond } from "@/lib/sessions";
 import { pictureRequestSchema } from "@/lib/types";
@@ -10,12 +11,14 @@ import { timed } from "@/lib/timing";
  * the picture from storage, so this function stays alive until it is written there.
  */
 const handlePOST = (req: Request, { params }: { params: Promise<{ id: string }> }) => respond(async () => {
-  const { id } = await ownSession((await params).id, await askerId(req));
+  const who = await askerId(req);
+  const { id } = await ownSession((await params).id, who);
   const parsed = pictureRequestSchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) throw new HttpError(400, "A picture needs {nodeId, html, bbox, strokes}.");
   const { nodeId, html, bbox, strokes } = parsed.data;
-  const node = await getNode(nodeId);
+  const [node, no] = await Promise.all([getNode(nodeId), pay(payerOf(req, who), "picture")]);
   if (node.sessionId !== id) throw new HttpError(404, "This slide isn't part of this study session.");
+  if (no) return notNow(no);
   const picture = startPicture({ html, source: node.kind === "trunk" ? "upload" : "generated", bbox, strokes });
   try {
     after(() => keepingPicture(picture));

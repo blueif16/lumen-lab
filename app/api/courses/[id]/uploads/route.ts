@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { askerId } from "@/lib/account";
+import { notNow, pay, payerOf, type Payer } from "@/lib/budget";
 import { copy } from "@/lib/copy";
 import { isStaged } from "@/lib/ingest/files";
 import { storage } from "@/lib/storage";
@@ -20,10 +21,11 @@ async function handlePOST(request: Request, { params }: { params: Promise<{ id: 
   const site = request.headers.get("sec-fetch-site");
   if (site && site !== "same-origin" && site !== "none") return refuse(403, copy.error.uploadElsewhere);
   const { id } = await params;
-  const course = await courseOpenTo(id, await askerId(request));
+  const who = await askerId(request), payer = payerOf(request, who);
+  const course = await courseOpenTo(id, who);
   if (!course) return refuse(404, copy.error.noCourse);
   if (!canAddSlides(course)) return refuse(403, copy.error.catalogShared);
-  if ((request.headers.get("content-type") ?? "").startsWith("application/json")) return fromStorage(id, request);
+  if ((request.headers.get("content-type") ?? "").startsWith("application/json")) return fromStorage(id, request, payer);
   const length = Number(request.headers.get("content-length"));
   if (!length) return refuse(411, copy.error.uploadNoSize);
   if (length > UPLOAD_LIMITS.request) return refuse(413, copy.error.uploadTooBig);
@@ -31,6 +33,8 @@ async function handlePOST(request: Request, { params }: { params: Promise<{ id: 
   const files = form?.getAll("files").filter((f): f is File => typeof f !== "string") ?? [];
   if (!files.length) return refuse(400, copy.error.uploadEmpty);
   if (files.length > UPLOAD_LIMITS.files) return refuse(413, copy.error.uploadTooBig);
+  const no = await pay(payer, "upload", files.length);
+  if (no) return notNow(no);
   const result = await addUploads(id, await Promise.all(files.map(async (f) => ({ name: f.name, data: Buffer.from(await f.arrayBuffer()) }))));
   return Response.json(result, { status: result.slideIds.length ? 202 : 415 });
 }
@@ -40,7 +44,7 @@ async function handlePOST(request: Request, { params }: { params: Promise<{ id: 
  * checked again as it is (its size, then its bytes, as a form's are); it's then moved to the course's uploads, and what
  * isn't used is removed.
  */
-async function fromStorage(id: string, request: Request) {
+async function fromStorage(id: string, request: Request, payer: Payer) {
   const body = stagedBody.safeParse(await request.json().catch(() => null));
   if (!body.success) return refuse(400, copy.error.uploadEmpty);
   const { staged } = body.data;
@@ -50,6 +54,8 @@ async function fromStorage(id: string, request: Request) {
   const skipped: string[] = [];
   const mine = staged.filter(({ path }) => isStaged(id, path));
   try {
+    const no = await pay(payer, "upload", staged.length);
+    if (no) return notNow(no);
     for (const { name, path } of staged) {
       const ext = kindOf(name);
       // The kind is the path's, which the sign route chose from the name: a name that says otherwise isn't the same file.

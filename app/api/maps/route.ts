@@ -1,10 +1,12 @@
 import { z } from "zod";
+import { notNow, pay, payerOf } from "@/lib/budget";
 import { copy } from "@/lib/copy";
 import { mapsPerDay } from "@/lib/roadmap/limits";
 import { startMap } from "@/lib/roadmap/pipeline";
 import { mapOfCatalog, nextStart, startsOf } from "@/lib/roadmap/store";
 import type { NotToday } from "@/lib/roadmap/types";
-import { whoIsAsking } from "@/lib/roadmap/visitor";
+import { modelAway } from "@/lib/service";
+import { ownerOf, whoIsAsking } from "@/lib/roadmap/visitor";
 import type { ApiError } from "@/lib/types";
 import { timed } from "@/lib/timing";
 
@@ -15,7 +17,7 @@ const body = z.union([
 
 /**
  * Starts a course map: 201 `{courseId}` at once, and the planning goes on in the background (GET /api/courses/:id/map).
- * 200 with the course a catalog entry already became. 429 NotToday past the daily limit.
+ * 200 with the course a catalog entry already became. 429 NotToday past the daily limit. 503 while the model is away.
  */
 async function handlePOST(request: Request) {
   const site = request.headers.get("sec-fetch-site");
@@ -33,6 +35,10 @@ async function handlePOST(request: Request) {
   const at = nextStart(starts, mapsPerDay(), now);
   if (at !== null) return answer({ error: copy.maps.error.tooMany(starts.length, copy.maps.wait(at - now)), opensAt: at } satisfies NotToday, 429);
 
+  // Before anything is made or counted: what they typed stays in the box, and today's course is still theirs.
+  if (await modelAway()) return answer({ error: copy.maps.error.modelDown } satisfies ApiError, 503);
+  const no = await pay(payerOf(request, ownerOf(asker.id)), "course");
+  if (no) return notNow(no);
   const started = await startMap({ ...parsed.data, owner: asker.id });
   if ("error" in started) return answer({ error: started.error === "unknown" ? copy.error.noCatalog : copy.maps.error.catalogHasSlides } satisfies ApiError, started.error === "unknown" ? 404 : 409);
   return answer({ courseId: started.courseId }, started.created ? 201 : 200);

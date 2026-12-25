@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { notNow, pay, payerOf } from "@/lib/budget";
 import { copy } from "@/lib/copy";
 import { isStagedPdf } from "@/lib/ingest/files";
 import { PDF_LIMITS, readPdf } from "@/lib/ingest/pdf";
@@ -8,7 +9,8 @@ import { mapsPerDay } from "@/lib/roadmap/limits";
 import { planInBackground } from "@/lib/roadmap/pipeline";
 import { nextStart, startsOf } from "@/lib/roadmap/store";
 import type { NotToday } from "@/lib/roadmap/types";
-import { whoIsAsking } from "@/lib/roadmap/visitor";
+import { modelAway } from "@/lib/service";
+import { ownerOf, whoIsAsking } from "@/lib/roadmap/visitor";
 import { storage } from "@/lib/storage";
 import type { ApiError } from "@/lib/types";
 
@@ -62,6 +64,13 @@ export async function POST(request: Request) {
   const starts = await startsOf(asker.id, now);
   const at = nextStart(starts, mapsPerDay(), now);
   if (at !== null) return Response.json({ error: copy.maps.error.tooMany(starts.length, copy.maps.wait(at - now)), opensAt: at } satisfies NotToday, { status: 429 });
+  // Before anything is made or counted: their text or file stays in the box, and today's course is still theirs.
+  if (await modelAway()) {
+    if (staged && isStagedPdf(asker.id, staged.path)) await storage().remove([staged.path]).catch((e) => console.error("[documents] removing what was sent:", (e as Error).message));
+    return refuse(503, copy.maps.error.modelDown);
+  }
+  const no = await pay(payerOf(request, ownerOf(asker.id)), "course");
+  if (no) return notNow(no);
 
   if (staged) {
     // One the sign route made for this asker, read once and removed: it's read here as a form's file would be.
