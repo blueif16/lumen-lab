@@ -1,0 +1,49 @@
+{
+  "kind": "lab",
+  "title": "How DNA copies itself",
+  "data": {
+    "stage": "3d",
+    "assets": [
+      "dna"
+    ],
+    "explore": {
+      "tools": [],
+      "parts": [
+        {
+          "name": "old_left",
+          "label": "Old strand"
+        },
+        {
+          "name": "new_left",
+          "label": "New strand"
+        },
+        {
+          "name": "new_right",
+          "label": "New strand"
+        },
+        {
+          "name": "old_right",
+          "label": "Old strand"
+        }
+      ]
+    },
+    "controls": [],
+    "readouts": [
+      {
+        "id": "old",
+        "label": "Old strand"
+      },
+      {
+        "id": "fresh",
+        "label": "New strand"
+      },
+      {
+        "id": "pairs",
+        "label": "Copied",
+        "unit": "of 21 pairs",
+        "digits": 0
+      }
+    ],
+    "script": "// The first 21 pairs of a real gene. The strands come apart, and each old one gets a new partner: A takes T, C takes G.\nground(false);\nconst LETTERS = 'ATGGTGCATCTGACTCCTGAG', PARTNER = { A: 'T', T: 'A', G: 'C', C: 'G' }, N = LETTERS.length;\nconst two = [model('dna', { size: 3 }), model('dna', { size: 3 })];\nconst id = (i) => String(i + 1).padStart(2, '0');\nconst inner = (m) => m.node('strand_1').parent;\nconst made = material('solid', { color: 'accent' });\nconst rows = [];\nfor (let i = 0; i < N; i++) {\n  // The left copy keeps the old first strand and the right one the old second strand.\n  rows.push(two.map((m, side) => {\n    const old = m.node(`strand_${side + 1}_${id(i)}`), fresh = m.node(`strand_${2 - side}_${id(i)}`), bonds = m.node(`bonds_${id(i)}`);\n    fresh.traverse((x) => { if (x.isMesh && /^backbone/.test(x.material.name)) x.material = made; });\n    return { old, fresh, bonds, base: [old, fresh, bonds].map((n) => n.position.clone()), away: side ? 1 : -1 };\n  }));\n}\ntwo.forEach((m, side) => {\n  const [old, fresh] = side ? ['old_right', 'new_right'] : ['old_left', 'new_left'];\n  part(old, m.node(`strand_${side + 1}_${side ? '17' : '13'}`));\n  part(fresh, m.node(`strand_${2 - side}_${side ? '06' : '05'}`));\n});\nconst APART = 1.25; // in the model's nanometres\nconst ease = (x) => x * x * (3 - 2 * x);\nconst now = label([0, 0, 0], '', { color: 'accent' });\nconst place = vec();\nprocess({ seconds: 18, stops: [\n  { at: 0, label: 'Two strands, joined letter to letter' },\n  { at: 0.12, label: 'Each letter takes a partner' },\n  { at: 0.96, label: 'Two copies, each half old and half new' },\n] }, (k) => {\n  const front = clamp((k - 0.04) / 0.9, 0, 1) * (N + 6) - 3; // the pair that is just coming apart, from the bottom up\n  let done = 0;\n  rows.forEach((pair, i) => {\n    const gone = ease(clamp((front - i) / 3, 0, 1)), filled = ease(clamp((front - i - 2) / 1.5, 0, 1));\n    if (filled > 0.99) done = i + 1;\n    pair.forEach((p, side) => {\n      [p.old, p.fresh, p.bonds].forEach((n, j) => n.position.copy(p.base[j]).setX(p.base[j].x + p.away * APART * gone));\n      p.fresh.visible = filled > 0.01;\n      p.fresh.scale.setScalar(Math.max(0.01, filled));\n      p.bonds.visible = filled > 0.95 || (gone < 0.05 && side === 0);\n    });\n  });\n  const at = clamp(done, 0, N - 1), letter = LETTERS[at];\n  now.show(done > 0 && done < N);\n  if (done > 0 && done < N) {\n    now.text(`${letter} takes ${PARTNER[letter]}`);\n    now.position.copy(inner(two[0]).localToWorld(place.set(-APART - 1.15, rows[at][0].base[0].y, 0)));\n  }\n  show('old', LETTERS);\n  show('fresh', done ? [...LETTERS.slice(0, done)].map((l) => PARTNER[l]).join('') : 'not started');\n  show('pairs', done);\n});\nview('front');"
+  }
+}

@@ -26,8 +26,8 @@ const UPRIGHT = new THREE.Matrix4().makeRotationX(-90 * DEG).scale(new THREE.Vec
 const at = (i, [x, y, z = 0], other = false) => new THREE.Vector3(x, other ? -y : y, other ? -z : z).applyMatrix4(frame(i)).applyMatrix4(UPRIGHT).toArray();
 
 const L = {
-  A: m.look("#3f9f63", { rough: 0.5 }), T: m.look("#e0604a", { rough: 0.5 }), G: m.look("#f0b429", { rough: 0.5 }), C: m.look("#3b78d8", { rough: 0.5 }),
-  one: m.look("#3a4766", { rough: 0.45 }), two: m.look("#8b98b5", { rough: 0.45 }), sugar: m.look("#d8dbe3", { rough: 0.5 }), bond: m.look("#8b93a7", { rough: 0.6 }),
+  A: m.look("#3f9f63", { rough: 0.5, name: "adenine" }), T: m.look("#e0604a", { rough: 0.5, name: "thymine" }), G: m.look("#f0b429", { rough: 0.5, name: "guanine" }), C: m.look("#3b78d8", { rough: 0.5, name: "cytosine" }),
+  one: m.look("#3a4766", { rough: 0.45, name: "backbone_1" }), two: m.look("#8b98b5", { rough: 0.45, name: "backbone_2" }), sugar: m.look("#d8dbe3", { rough: 0.5, name: "sugar" }), bond: m.look("#8b93a7", { rough: 0.6, name: "bond" }),
 };
 /** A base as a plate, lying in its pair's plane. */
 const baseShape = (letter) => {

@@ -1,0 +1,70 @@
+{
+  "kind": "lab",
+  "title": "Why a thirsty plant makes less sugar",
+  "data": {
+    "stage": "3d",
+    "assets": [
+      "leaf"
+    ],
+    "explore": {
+      "model": "leaf",
+      "view": "front",
+      "parts": [
+        "cuticle",
+        "palisade_mesophyll",
+        "chloroplasts",
+        "spongy_mesophyll",
+        "air_space",
+        "guard_cells",
+        "xylem",
+        "phloem"
+      ],
+      "practice": [
+        {
+          "part": "guard_cells",
+          "ask": "What opens and shuts the pore?"
+        },
+        {
+          "part": "xylem",
+          "ask": "Which pipes bring the water?"
+        },
+        {
+          "part": "palisade_mesophyll",
+          "ask": "Where is most of the sugar made?"
+        }
+      ],
+      "tools": [
+        "parts"
+      ]
+    },
+    "controls": [
+      {
+        "type": "toggle",
+        "id": "sun",
+        "label": "Sunlight",
+        "value": true
+      },
+      {
+        "type": "toggle",
+        "id": "dry",
+        "label": "Dry soil",
+        "value": false
+      }
+    ],
+    "readouts": [
+      {
+        "id": "pore",
+        "label": "Pore"
+      },
+      {
+        "id": "sugar",
+        "label": "Sugar"
+      },
+      {
+        "id": "why",
+        "label": "Why"
+      }
+    ],
+    "script": "// The pore is the only way in for carbon dioxide and the way out for water. Shutting it saves water and nearly stops the sugar.\nconst leaf = model('leaf');\nconst cells = [leaf.node('guard_cell_left'), leaf.node('guard_cell_right')];\nconst ways = Object.fromEntries(['light', 'carbon_dioxide', 'oxygen', 'water', 'vapour', 'sugar'].map((n) => [n, flow(n, { seconds: 7 })]));\nprocess({ seconds: 7 }, () => {}); // time for what flows\nlet open = 1, wanted = 1;\nconst bend = () => cells.forEach((c, i) => { c.position.x = (i ? -1 : 1) * 4.6 * (1 - open); });\ndraw((v) => {\n  wanted = v.sun && !v.dry ? 1 : 0;\n  const makes = wanted === 1;\n  ways.light.show(v.sun);\n  for (const n of ['carbon_dioxide', 'oxygen', 'vapour', 'water', 'sugar']) ways[n].show(makes);\n  show('pore', wanted ? 'open' : 'shut');\n  show('sugar', makes ? 'being made' : v.sun ? 'almost none' : 'none');\n  show('why', makes ? 'light, water and carbon dioxide are all there' : v.dry ? 'shut to save water, so hardly any carbon dioxide gets in' : \"no light, so there's nothing to open for\");\n});\nloop((dt) => {\n  if (Math.abs(open - wanted) < 0.002) return;\n  open += (wanted - open) * (1 - Math.exp(-dt * 5));\n  bend();\n});\nview('front');"
+  }
+}

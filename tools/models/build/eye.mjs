@@ -138,7 +138,7 @@ eye.part("optic_nerve", nerve, L.nerve, { shade: 0.2 });
 eye.part("nerve_sheath", sheath, L.sheath, { shade: 0.4, parent: "optic_nerve" });
 eye.part("ciliary_body", behind(ciliary), L.ciliary, { shade: 0.5, reach: 2 });
 eye.part("zonules", fibres, L.fibres, { shade: 0, parent: "ciliary_body" });
-eye.part("lens", behind(lens), L.lens, { shade: 0 });
+eye.part("lens", behind(lens), L.lens, { at: [lensMid, 0, 0], shade: 0 });
 eye.part("iris", behind(iris), L.iris, {
   shade: 0.4, reach: 1.5,
   tint: (p) => {

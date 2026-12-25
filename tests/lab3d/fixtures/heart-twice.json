@@ -1,0 +1,84 @@
+{
+  "kind": "lab",
+  "title": "Blood goes through your heart twice",
+  "data": {
+    "stage": "3d",
+    "assets": [
+      "heart-inside"
+    ],
+    "explore": {
+      "model": "heart-inside",
+      "view": "front",
+      "parts": [
+        "superior_vena_cava",
+        "inferior_vena_cava",
+        "right_atrium",
+        "tricuspid_valve",
+        "right_ventricle",
+        "pulmonary_valve",
+        "pulmonary_trunk",
+        "pulmonary_veins",
+        "left_atrium",
+        "mitral_valve",
+        "left_ventricle",
+        "aortic_valve",
+        "aorta"
+      ],
+      "flows": [
+        "right_side",
+        "left_side"
+      ],
+      "tour": [
+        {
+          "title": "Two pumps side by side",
+          "text": "The blue side sends blood to the lungs. The red side sends it to the rest of the body. A wall keeps the two apart.",
+          "view": "front"
+        },
+        {
+          "title": "Back from the body",
+          "text": "This blood has just given oxygen to the body. It comes in through two big veins and collects in the right atrium.",
+          "look": "right_atrium",
+          "flow": "right_side"
+        },
+        {
+          "title": "Out to the lungs",
+          "text": "The right ventricle squeezes and the blood leaves for the lungs, where it picks up oxygen.",
+          "look": "right_ventricle",
+          "flow": "right_side"
+        },
+        {
+          "title": "Back from the lungs",
+          "text": "Now it's full of oxygen. It comes into the left atrium and goes on through the mitral valve.",
+          "look": "mitral_valve",
+          "flow": "left_side"
+        },
+        {
+          "title": "Out to the whole body",
+          "text": "The left ventricle has to push it all the way to your toes. Compare the walls: this one is much thicker.",
+          "look": "left_ventricle",
+          "flow": "left_side"
+        }
+      ],
+      "practice": [
+        {
+          "part": "right_ventricle",
+          "ask": "Which chamber pumps blood to the lungs?"
+        },
+        {
+          "part": "mitral_valve",
+          "ask": "Blood is in the left atrium. Which valve does it go through next?"
+        },
+        {
+          "part": "pulmonary_veins",
+          "ask": "Which veins carry blood that's full of oxygen?",
+          "why": "They come straight from the lungs. The two big veins from the body bring back blood that has given oxygen away."
+        },
+        {
+          "part": "left_ventricle",
+          "ask": "Which chamber has the thickest wall?",
+          "why": "It pumps blood round the whole body, and that takes the most force."
+        }
+      ]
+    }
+  }
+}

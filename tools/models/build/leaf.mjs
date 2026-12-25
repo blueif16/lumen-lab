@@ -121,11 +121,15 @@ m.part("palisade_chloroplasts", inBlock(discs(green.filter(inside))), L.chloro, 
 m.part("spongy_chloroplasts", inBlock(discs(greenBelow.filter(inside))), L.chloro, { parent: "spongy_mesophyll", shade: 0 });
 
 /* The pores: two bent cells round each, thicker towards the gap. */
-const guards = ([x, z, turn], k = 0) => all([-1, 1].map((s) => tube([[0, 8, -25], [s * 7, 8, -20], [s * 11.6, 8, -9], [s * 12.6, 8, 0], [s * 11.6, 8, 9], [s * 7, 8, 20], [0, 8, 25]], (t) => 7.2 - 0.9 * Math.cos(t * 6.283) - k, { n: 18, steps: 34 }))).rotate([0, turn, 0]).translate([x, 0, z]);
+const guards = ([x, z, turn], k = 0, sides = [-1, 1]) => all(sides.map((s) => tube([[0, 8, -25], [s * 7, 8, -20], [s * 11.6, 8, -9], [s * 12.6, 8, 0], [s * 11.6, 8, 9], [s * 7, 8, 20], [0, 8, 25]], (t) => 7.2 - 0.9 * Math.cos(t * 6.283) - k, { n: 18, steps: 34 }))).rotate([0, turn, 0]).translate([x, 0, z]);
 m.node("stoma", { at: [STOMA, 8, 0] });
-m.part("guard_cells", cutOpen(guards(PORES[0]).subtract(guards(PORES[0], 1.6))), L.guard, { parent: "stoma", sharp: 40, shade: 0.3, reach: 14 });
-m.part("guard_cells", behind(guards(PORES[0], 1.55), -2.5), L.sap, { shade: 0 });
-m.part("guard_cells", discs([[14.6, 11.4], [14.8, 4.6], [9.2, 9.2]].flatMap(([dx, y]) => [-1, 1].map((s) => [[STOMA + s * dx, y, -1.8], [s, 0, 0]])), 0.62), L.chloro, { shade: 0 });
+m.node("guard_cells", { parent: "stoma", at: [STOMA, 8, 0] });
+for (const [side, s] of [["left", -1], ["right", 1]]) {
+  const name = `guard_cell_${side}`;
+  m.part(name, cutOpen(guards(PORES[0], 0, [s]).subtract(guards(PORES[0], 1.6, [s]))), L.guard, { parent: "guard_cells", sharp: 40, shade: 0.3, reach: 14 });
+  m.part(name, behind(guards(PORES[0], 1.55, [s]), -2.5), L.sap, { shade: 0 });
+  m.part(name, discs([[14.6, 11.4], [14.8, 4.6], [9.2, 9.2]].map(([dx, y]) => [[STOMA + s * dx, y, -1.8], [s, 0, 0]]), 0.62), L.chloro, { shade: 0 });
+}
 m.part("more_stomata", inBlock(all(PORES.slice(1).map((p) => guards(p)))), L.guard, { parent: "lower_epidermis", sharp: 40, shade: 0.35, reach: 14 });
 
 const f = [0, 0.05, 1];
@@ -141,7 +145,7 @@ m.point("guard_cells", "Guard cells", [STOMA + 13, 13, 0], "Two cells that open 
 m.point("vein", "Vein", [VEIN[0], VEIN[1] + RING, 0], "A bundle of pipes that joins the leaf to the stem and the roots.", { node: "vein", apart: [0, 0, 110], from: f });
 m.point("xylem", "Xylem", [VEIN[0] + 4, VEIN[1] + 6.5, 0], "Pipes that bring water and minerals up from the roots.", { node: "xylem", from: f });
 m.point("phloem", "Phloem", [VEIN[0] - 1.5, VEIN[1] - 11.5, 0], "Pipes that take the sugar from the leaf to the rest of the plant.", { node: "phloem", from: f });
-m.point("bundle_sheath", "Bundle sheath", [ring[0][0], ring[0][1], 0], "A ring of cells around the vein that whatever goes in or out has to pass.", { node: "bundle_sheath", from: f });
+m.point("bundle_sheath", "Bundle sheath", [ring[0][0], ring[0][1], 0], "A tightly packed layer of cells that wraps the vein and protects it.", { node: "bundle_sheath", from: f });
 const near = STEP * 2, X = VEIN[0], Y = VEIN[1];
 m.path("light", "Sunlight", [[near + 40, 262, 10], [near + 14, 198, 6], [near + 3, 152, 3]], "Goes through the clear skin to the chloroplasts.", { carries: "Light", color: "#e8a800", through: ["cuticle", "upper_epidermis", "palisade_mesophyll"] });
 m.path("carbon_dioxide", "Carbon dioxide comes in", [[STOMA - 6, -52, 6], [STOMA - 1, -14, 5], [STOMA, 8, 4], [STOMA - 2, 34, 5], [STOMA - 12, 62, 6], [STOMA - 8, 92, 6], [near + 4, 118, 4]], "From the air, through the pore and the gaps between the cells, into a cell.", { carries: "Carbon dioxide", color: "#5a6478", through: ["stoma", "air_space", "spongy_mesophyll", "palisade_mesophyll"] });

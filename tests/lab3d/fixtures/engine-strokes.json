@@ -1,0 +1,53 @@
+{
+  "kind": "lab",
+  "title": "Four strokes, one push",
+  "data": {
+    "stage": "3d",
+    "assets": [
+      "engine"
+    ],
+    "explore": {
+      "model": "engine",
+      "view": "front",
+      "parts": [
+        "piston",
+        "intake_valve",
+        "exhaust_valve",
+        "spark_plug",
+        "connecting_rod",
+        "crankshaft",
+        "intake_camshaft",
+        "exhaust_camshaft"
+      ],
+      "practice": [
+        {
+          "part": "exhaust_valve",
+          "ask": "Which valve lets the burnt gas out?"
+        },
+        {
+          "part": "spark_plug",
+          "ask": "What lights the mixture?"
+        },
+        {
+          "part": "crankshaft",
+          "ask": "What turns twice while all of this happens once?",
+          "why": "Each stroke is half a turn, and there are four of them."
+        }
+      ]
+    },
+    "controls": [],
+    "readouts": [
+      {
+        "id": "stroke",
+        "label": "What happens"
+      },
+      {
+        "id": "turns",
+        "label": "Crankshaft",
+        "unit": "turns",
+        "digits": 1
+      }
+    ],
+    "script": "// One full cycle, two turns of the crankshaft, starting where the piston is at the top and the intake valve opens.\nconst engine = model('engine');\nconst cycle = engine.play('cycle');\ncycle.paused = true;\nconst inside = engine.node('cylinder'); // millimetres, the crankshaft at y = 0\nconst TOP = 208, PIN = 32, THROW = 40, ROD = 135;\nconst crown = (turn) => THROW * Math.cos(turn) + Math.sqrt(ROD * ROD - (THROW * Math.sin(turn)) ** 2) + PIN;\n\n// The gas in the cylinder: its colour says what it is, and it gets denser as it is squeezed.\nconst gas = material('glass', { color: '#4a94d6', opacity: 0.4 }).clone();\nconst filling = rod(39, 1, { parent: inside, material: gas });\nfilling.userData.kitSeeThrough = true;\nconst spark = ball(5, { parent: inside, at: [0, 219, 6], material: 'glow', color: '#ffd23f' });\nconst incoming = flow('intake_flow', { seconds: 8 }), outgoing = flow('exhaust_flow', { seconds: 8 });\nconst STROKES = [\n  { name: 'Intake', says: 'air and fuel come in' },\n  { name: 'Compression', says: 'the mixture is squeezed' },\n  { name: 'Power', says: 'it burns and pushes' },\n  { name: 'Exhaust', says: 'burnt gas goes out' },\n];\nconst COLOURS = ['#7db8e8', '#2f6fd0', '#ff7a1a', '#8a6a55'].map((c) => color(c));\nprocess({ seconds: 10, stops: STROKES.map((s, i) => ({ at: i / 4, label: s.name })) }, (k) => {\n  const at = k * 4, n = Math.min(3, Math.floor(at)), part = at - n;\n  cycle.time = ((k + 0.5) % 1) * 4; // the model's own cycle starts at the spark\n  const turn = k * 4 * Math.PI;\n  const y = crown(turn);\n  filling.position.y = y;\n  filling.scale.y = Math.max(0.5, TOP - y);\n  const next = COLOURS[(n + 1) % 4];\n  gas.color.copy(COLOURS[n]).lerp(n === 2 || n === 1 ? next : COLOURS[n], n === 1 ? 0 : part * part);\n  gas.opacity = [0.28, 0.28 + 0.4 * part, 0.92 - 0.4 * part, 0.42][n];\n  spark.visible = at > 1.94 && at < 2.1;\n  incoming.show(n === 0);\n  outgoing.show(n === 3);\n  show('stroke', STROKES[n].says);\n  show('turns', k * 2);\n});\nview('front');"
+  }
+}

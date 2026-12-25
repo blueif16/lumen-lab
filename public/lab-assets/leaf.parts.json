@@ -94,7 +94,7 @@
       "label": "Bundle sheath",
       "at": [-61, 78, 0],
       "node": "bundle_sheath",
-      "about": "A ring of cells around the vein that whatever goes in or out has to pass.",
+      "about": "A tightly packed layer of cells that wraps the vein and protects it.",
       "from": [0, 0.05, 1]
     }
   },
