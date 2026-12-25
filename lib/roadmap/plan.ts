@@ -3,6 +3,7 @@
 import { and, eq, isNull } from "drizzle-orm";
 import { z } from "zod";
 import { copy } from "../copy";
+import type { Help } from "../danger";
 import { courses, db, maps } from "../db";
 import { callModel } from "../fireworks";
 import { docPlanSystem, docPlanUser } from "../prompts/documents";
@@ -11,6 +12,7 @@ import { helpIn } from "./help";
 import { settlePlan } from "./plan-check";
 import type { Article, MapBrief, Section } from "./records";
 import { documentOf } from "./source";
+import { createMap, setCourseTitle, setMap, type MapRow } from "./store";
 
 /** Says what went wrong in words the student can read (lib/copy.ts), and what for the log. */
 export class MapError extends Error {
@@ -91,6 +93,17 @@ async function pointToHelp(language: string, topic: string, courseId: string): P
     if (theirs.length) await tx.update(courses).set({ title: help.title }).where(eq(courses.id, courseId));
   });
   throw inDanger(language);
+}
+
+/**
+ * The same page, at once, for a sentence that says it clearly (../danger.ts): no call is made, and what they typed is written
+ * down nowhere. `course`: one that couldn't be planned, and that they wanted planned from these words. Its id comes back.
+ */
+export async function openHelp({ language, title, words }: Help, owner: string, course?: Pick<MapRow, "courseId" | "topic">): Promise<string> {
+  const id = course?.courseId ?? await createMap({ topic: title, title, owner, catalog: null });
+  await setMap(id, { topic: title, status: "failed", error: words, brief: { title, audience: "", language, searches: [], danger: true } });
+  if (course) await setCourseTitle(id, title, course.topic);
+  return id;
 }
 
 /** null: what was typed isn't something a course can teach. `affinityKey`: "<course id>:map". */

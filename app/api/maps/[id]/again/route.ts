@@ -5,11 +5,13 @@ import { words } from "@/components/course/words";
 import { askerId } from "@/lib/account";
 import { giveBack, notNow, pay, payerOf } from "@/lib/budget";
 import { copy } from "@/lib/copy";
+import { helpFor } from "@/lib/danger";
 import { db, maps, mapUnits } from "@/lib/db";
 import { markBusy } from "@/lib/ingest/busy";
 import { courseOpenTo } from "@/lib/ingest/courses";
 import { mapsPerDay } from "@/lib/roadmap/limits";
 import { planInBackground } from "@/lib/roadmap/pipeline";
+import { openHelp } from "@/lib/roadmap/plan";
 import { getMapRow, nextStart, setCourseTitle, startsOf } from "@/lib/roadmap/store";
 import type { NotToday } from "@/lib/roadmap/types";
 import { whoIsAsking } from "@/lib/roadmap/visitor";
@@ -48,6 +50,12 @@ async function handlePOST(request: Request, { params }: RouteContext<"/api/maps/
   if (!parsed.success) return refuse(400, copy.maps.error.topic);
   const topic = why.topic !== null && parsed.data.topic !== why.topic ? parsed.data.topic : undefined;
 
+  // Theirs, or a topic from a day when nobody could read it: the page says where help is, and nothing is planned.
+  const help = why.topic !== null ? helpFor(topic ?? why.topic) : null;
+  if (help) {
+    await openHelp(help, map.owner, map);
+    return new Response(null, { status: 202 });
+  }
   const asker = await whoIsAsking(request), now = Date.now();
   const starts = await startsOf(asker.id, now);
   const at = nextStart(starts, mapsPerDay(), now);

@@ -1,8 +1,10 @@
 import { z } from "zod";
 import { giveBack, notNow, pay, payerOf } from "@/lib/budget";
 import { copy } from "@/lib/copy";
+import { helpFor } from "@/lib/danger";
 import { mapsPerDay } from "@/lib/roadmap/limits";
 import { startMap } from "@/lib/roadmap/pipeline";
+import { openHelp } from "@/lib/roadmap/plan";
 import { mapOfCatalog, nextStart, startsOf } from "@/lib/roadmap/store";
 import type { NotToday } from "@/lib/roadmap/types";
 import { modelAway } from "@/lib/service";
@@ -30,6 +32,9 @@ async function handlePOST(request: Request) {
   // An entry that is a course already costs nothing, so it doesn't wait for the limit.
   const before = "catalog" in parsed.data ? await mapOfCatalog(parsed.data.catalog) : null;
   if (before) return answer({ courseId: before }, 200);
+  // Whoever writes that they're in danger reads where help is: also today's fourth time, and while the model is away.
+  const help = "topic" in parsed.data ? helpFor(parsed.data.topic) : null;
+  if (help) return answer({ courseId: await openHelp(help, asker.id) }, 201);
   const now = Date.now();
   const starts = await startsOf(asker.id, now);
   const at = nextStart(starts, mapsPerDay(), now);

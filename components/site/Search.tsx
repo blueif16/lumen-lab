@@ -1,19 +1,26 @@
 "use client";
 // The search box of the main page (and of the landing page). It looks as you type, over the catalog and the courses here.
-// When nothing is close, it leads with planning a course map on what was typed (docs/design/explore.md, "The main page").
+// When nothing is close, it leads with planning a course map on what was typed (docs/design/explore.md, "The main page"). A
+// clear sentence of somebody in danger isn't looked up or planned: the help words stand there (docs/design/safety.md).
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { SUBJECTS, type Subject } from "@/lib/catalog";
 import { copy } from "@/lib/copy";
+import { helpFor } from "@/lib/danger";
 import type { SearchHit, SearchResult } from "@/lib/roadmap/types";
 import { planMap, searchFor } from "./api";
 import { Star } from "./Marks";
 import { EntryArt } from "./EntryArt";
+import { HelpWords } from "./withHelp";
 
 const words = copy.search;
 const asSubject = (s: string | null): Subject | null => (SUBJECTS as readonly string[]).includes(s ?? "") ? (s as Subject) : null;
 const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(" ");
+
+/** What comes down under the box. */
+const PANEL = "out-rise absolute inset-x-0 top-[calc(100%+14px)] z-20 max-h-[min(34rem,62vh)] overflow-y-auto rounded-[22px] border border-navy/15 bg-paper-raised/[0.97] text-left text-navy shadow-[0_40px_90px_rgb(21_24_58/0.22)] backdrop-blur-md";
+const RISE = { animationDuration: "380ms" };
 
 /** Controlled when the page gives `query` (the main page sets it from the subjects); otherwise it keeps its own. */
 export function Search({ query: given, onQuery, className, size = "big" }: {
@@ -35,18 +42,21 @@ export function Search({ query: given, onQuery, className, size = "big" }: {
   const [active, setActive] = useState(-1);
   const [plan, setPlan] = useState<{ state: "idle" | "working" } | { state: "refused"; error: string }>({ state: "idle" });
   const q = query.trim();
+  const help = helpFor(q);
+  /** There is something to look for. */
+  const asks = q.length >= 2 && !help;
 
   // Look as they type, a moment after the last key.
   useEffect(() => {
-    if (q.length < 2) return;
+    if (!asks) return;
     let live = true;
     const timer = setTimeout(() => {
       searchFor(q).then((r) => { if (live) { setResult(r); setActive(-1); setPlan({ state: "idle" }); } }, () => { if (live) setFailedFor(q); });
     }, 160);
     return () => { live = false; clearTimeout(timer); };
-  }, [q]);
+  }, [q, asks]);
   // Still looking: they've typed enough, and the answer for these words hasn't come (or failed) yet.
-  const looking = q.length >= 2 && result?.query !== q && failedFor !== q;
+  const looking = asks && result?.query !== q && failedFor !== q;
 
   // A topic put in from outside (the art) opens the results.
   const shownQuery = useRef(query);
@@ -57,7 +67,7 @@ export function Search({ query: given, onQuery, className, size = "big" }: {
 
   const hits = result?.query === q ? result.hits : [];
   const close = !!result && result.query === q && result.close;
-  const showPanel = open && q.length >= 2 && !!result && result.query === q;
+  const showPanel = open && asks && !!result && result.query === q;
 
   const make = async () => {
     if (plan.state === "working") return;
@@ -75,7 +85,7 @@ export function Search({ query: given, onQuery, className, size = "big" }: {
     if (e.key === "Escape") { setOpen(false); return; }
     if (e.key === "ArrowDown" && hits.length) { e.preventDefault(); setOpen(true); setActive((a) => Math.min(hits.length - 1, a + 1)); }
     if (e.key === "ArrowUp" && hits.length) { e.preventDefault(); setActive((a) => Math.max(-1, a - 1)); }
-    if (e.key === "Enter" && q.length >= 2) {
+    if (e.key === "Enter" && asks) {
       e.preventDefault();
       const pick = active >= 0 ? hits[active] : close ? hits[0] : null;
       if (pick) router.push(pick.href);
@@ -102,10 +112,11 @@ export function Search({ query: given, onQuery, className, size = "big" }: {
         </button>
       </div>
 
+      {/* It stays as long as the sentence does, also when they press beside it. */}
+      {help && <div className={cx(PANEL, "px-6.5 pt-6.5 pb-7.5")} style={RISE}><HelpWords help={help} /></div>}
       {showPanel && (
         <div id={`${ids}-list`} role="listbox" aria-label={words.label}
-          className="out-rise absolute inset-x-0 top-[calc(100%+14px)] z-20 max-h-[min(34rem,62vh)] overflow-y-auto rounded-[22px] border border-navy/15 bg-paper-raised/[0.97] p-2.5 text-left text-navy shadow-[0_40px_90px_rgb(21_24_58/0.22)] backdrop-blur-md"
-          style={{ animationDuration: "380ms" }}>
+          className={cx(PANEL, "p-2.5")} style={RISE}>
           {!close && (
             <div className="px-4 pt-4 pb-5">
               <p className="font-display text-[27px] leading-tight">{words.nothing(q)}</p>
