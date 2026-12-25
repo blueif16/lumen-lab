@@ -19,7 +19,7 @@ import { TextBox } from "@/components/guide/AskBox";
 import { followEnd } from "./follow";
 import { Markdown } from "./Markdown";
 import { SlideCards } from "./PlanStatus";
-import { transcriptOf, type Noted } from "./transcript";
+import { stepKey, transcriptOf, type Noted } from "./transcript";
 import { aboutWhat, Button, CloseButton, cx, Question } from "./ui";
 
 interface Props {
@@ -73,8 +73,8 @@ export function ChatPanel({ store, list, noted, voice, news, nodes, current, onO
     (x ? (items.find((i) => i.type === "asked" && i.x.key === x.key)?.steps ?? []) : (loop.lessons[nodeId]?.steps ?? [])).indexOf(step) + 1;
   /** The same words and buttons as in the bubble. `x`: the question it's the answer to. */
   const said = (step: LessonStep, nodeId: string, x?: Exchange) => {
-    const isNow = step.id === now?.id;
-    const picked = isNow && loop.picked !== null ? loop.picked : noted.picked[step.id] ?? null;
+    const isNow = nodeId === loop.nodeId && step.id === now?.id;
+    const picked = isNow && loop.picked !== null ? loop.picked : noted.picked[stepKey(loop, nodeId, step.id)] ?? null;
     const { act } = step;
     const reply = act?.type === "choose" && picked !== null ? act.options[picked]?.reply : null;
     const isListed = act?.type === "make" && x?.cards.some((c) => c.nodeId === act.nodeId);

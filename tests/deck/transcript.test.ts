@@ -1,6 +1,6 @@
 // The chat has everything in the order it happened, and what the companion is busy with has one answer for the whole page.
 import { describe, expect, it } from "vitest";
-import { transcriptOf } from "../../components/deck/transcript";
+import { notedBefore, noteNow, stepKey, transcriptOf } from "../../components/deck/transcript";
 import { doingOf } from "../../components/guide/doing";
 import type { Exchange } from "../../lib/client/session-store";
 import { initialLoop, type LoopState } from "../../lib/lesson/loop";
@@ -25,16 +25,46 @@ const loop: LoopState = {
 const read = (items: ReturnType<typeof transcriptOf>) => items.map((i) => (i.type === "said" ? i.steps.map((s) => s.id).join("") : `${i.x.key}(${i.steps.map((s) => s.id).join("")})`));
 
 describe("the transcript", () => {
+  const at = (times: Record<string, number>) => ({ at: Object.fromEntries(Object.entries(times).map(([step, t]) => [`${step[0] === "q" ? "q" : step === "x" ? "l2" : "l1"} ${step}`, t])), picked: {} });
   it("lesson, question with its steps, lesson again, the next slide. Steps they haven't seen aren't in it", () => {
-    const at = { a: 10, b: 20, q1: 40, q2: 50, c: 60, x: 70 };
-    expect(read(transcriptOf(loop, nodes, [asked("e1", "n1", 30)], { at, picked: {} }))).toEqual(["ab", "e1(q1q2)", "c", "x"]);
+    expect(read(transcriptOf(loop, nodes, [asked("e1", "n1", 30)], at({ a: 10, b: 20, q1: 40, q2: 50, c: 60, x: 70 })))).toEqual(["ab", "e1(q1q2)", "c", "x"]);
   });
-  it("after a reload nobody knows when a step was seen, but it still comes before or after its slide's questions", () => {
-    expect(read(transcriptOf(loop, nodes, [asked("e1", "n1", 30)], { at: {}, picked: {} }))).toEqual(["x", "ab", "e1(q1q2)", "c"]);
+  it("after a reload nobody knows when a step was seen, but it still comes before or after its slide's questions, and after the slide before", () => {
+    expect(read(transcriptOf(loop, nodes, [asked("e1", "n1", 30)], at({})))).toEqual(["ab", "e1(q1q2)", "c", "x"]);
+    // They were on the second slide when they went back and asked.
+    const later = { ...loop, seen: { n1: ["a", "b", "c", "q1", "q2"], n2: ["x"] } };
+    expect(read(transcriptOf(later, nodes, [asked("e1", "n1", 30)], at({})))).toEqual(["abc", "x", "e1(q1q2)"]);
+    // What came up since then comes after all of it.
+    expect(read(transcriptOf({ ...loop, seen: { n1: ["a", "b", "c", "d"], n2: ["x"] } }, nodes, [], at({ c: 900, d: 910 })))).toEqual(["ab", "x", "cd"]);
   });
   it("the steps of an answer are all there as soon as they're written", () => {
     const writing = { ...loop, seen: { n1: ["a", "q1"] } };
-    expect(read(transcriptOf(writing, nodes, [asked("e1", "n1", 30)], { at: { a: 10, q1: 40 }, picked: {} }))).toEqual(["a", "e1(q1q2)"]);
+    expect(read(transcriptOf(writing, nodes, [asked("e1", "n1", 30)], at({ a: 10, q1: 40 })))).toEqual(["a", "e1(q1q2)"]);
+  });
+
+  describe("the steps of every lesson have the same names", () => {
+    // What the server writes: s1, s2 and so on, on every slide.
+    const both: LoopState = { ...initialLoop, lessons: { n1: lesson("l1", "n1", ["s1", "s2"]), n2: lesson("l2", "n2", ["s1", "s2"]) } };
+    const on = (nodeId: string, stepId: string, picked: number | null, seen: LoopState["seen"]): LoopState =>
+      ({ ...both, nodeId, playing: true, picked, seen, places: { [nodeId]: { nodeId, lessonId: both.lessons[nodeId].id, stepId, done: false } } });
+    const walk: [LoopState, number][] = [
+      [on("n1", "s1", null, { n1: ["s1"] }), 10], [on("n1", "s2", null, { n1: ["s1", "s2"] }), 20], [on("n1", "s2", 0, { n1: ["s1", "s2"] }), 25],
+      [on("n2", "s1", null, { n1: ["s1", "s2"], n2: ["s1"] }), 30], [on("n2", "s2", 2, { n1: ["s1", "s2"], n2: ["s1", "s2"] }), 40],
+    ];
+    const noted = walk.reduce((was, [l, now]) => noteNow(was, l, now), notedBefore(initialLoop));
+    const names = (items: ReturnType<typeof transcriptOf>) => items.map((i) => `${i.type === "said" ? i.nodeId : ""} ${i.steps.map((s) => s.id).join("")}`);
+    it("one slide after the other", () => {
+      expect(names(transcriptOf(walk.at(-1)![0], nodes, [], noted))).toEqual(["n1 s1s2", "n2 s1s2"]);
+    });
+    it("each question keeps the answer they picked there", () => {
+      expect(noted.picked).toEqual({ [stepKey(both, "n1", "s2")]: 0, [stepKey(both, "n2", "s2")]: 2 });
+    });
+    it("after a reload the last hours are known, and what they come back to stays where it was", () => {
+      const saved = { ...walk.at(-1)![0], cameUp: { n1: [{ lessonId: "l1", stepId: "s1", at: 10 }, { lessonId: "l1", stepId: "s2", at: 20 }], n2: [{ lessonId: "l2", stepId: "s1", at: 30 }, { lessonId: "l2", stepId: "s2", at: 40 }] } };
+      const again = noteNow(notedBefore(saved), on("n1", "s1", null, saved.seen), 900);
+      expect(names(transcriptOf(saved, nodes, [asked("e", "n1", 25)], again))).toEqual(["n1 s1s2", " ", "n2 s1s2"]);
+      expect(noteNow(notedBefore({ ...saved, cameUp: {} }), on("n1", "s1", null, saved.seen), 900).at["l1 s1"]).toBeNull();
+    });
   });
 });
 
