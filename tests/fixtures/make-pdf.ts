@@ -7,7 +7,16 @@ import zlib from "node:zlib";
 export type PdfItem =
   | { kind: "title" | "h1" | "h2" | "p" | "caption"; text: string }
   /** `px`: the picture's own size; `pt`: how wide it is drawn on the page. */
-  | { kind: "picture"; px: [number, number]; pt: number; tint?: [number, number, number] };
+  | { kind: "picture"; px: [number, number]; pt: number; tint?: [number, number, number] }
+  /** A picture of a page and no text: what a scanner makes. */
+  | { kind: "scan"; tint?: [number, number, number] }
+  /** PDF drawing operators at places of their own, such as a formula, a table or a chart. F3 is the Symbol font. */
+  | { kind: "draw"; ops: string };
+
+/** One piece of text at a place, for `draw`. */
+export const at = (x: number, y: number, s: string, size = 11, font = "F1") => `BT /${font} ${size} Tf ${x} ${y} Td ${str(s)} Tj ET`;
+/** A straight line, for `draw`. */
+export const rule = (x0: number, y0: number, x1: number, y1: number) => `0.6 w ${x0} ${y0} m ${x1} ${y1} l S`;
 
 export interface PdfSpec {
   /** The document information dictionary's title. */
@@ -77,6 +86,7 @@ export function makePdf(spec: PdfSpec): Buffer {
   const catalog = later(), pagesId = later();
   const f1 = add("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>");
   const f2 = add("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>");
+  const f3 = add("<< /Type /Font /Subtype /Type1 /BaseFont /Symbol >>");
   const pageIds: number[] = [];
   const bookmarks: { title: string; page: number; y: number }[] = [];
 
@@ -88,16 +98,20 @@ export function makePdf(spec: PdfSpec): Buffer {
     if (spec.header) text("F1", 9, MARGIN, H - 40, spec.header);
     if (spec.numbers) text("F1", 9, W / 2, 36, String(p + 1));
     for (const item of items) {
-      if (item.kind === "picture") {
-        const [pw, ph] = item.px;
-        const drawnH = Math.round((item.pt * ph) / pw);
-        const data = zlib.deflateSync(picturePixels(item.px, item.tint ?? [40, 110, 200]));
+      if (item.kind === "draw") { ops.push(item.ops); continue; }
+      if (item.kind === "picture" || item.kind === "scan") {
+        const full = item.kind === "scan";
+        const px: [number, number] = full ? [W, H] : item.px;
+        const [pw, ph] = px;
+        const drawnH = full ? H : Math.round((item.pt * ph) / pw);
+        const data = zlib.deflateSync(picturePixels(px, item.tint ?? [40, 110, 200]));
         const id = add(Buffer.concat([
           Buffer.from(`<< /Type /XObject /Subtype /Image /Width ${pw} /Height ${ph} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /FlateDecode /Length ${data.length} >>\nstream\n`),
           data, Buffer.from("\nendstream"),
         ]));
         const name = `Im${Object.keys(images).length + 1}`;
         images[name] = id;
+        if (full) { ops.push(`q ${W} 0 0 ${H} 0 0 cm /${name} Do Q`); continue; }
         y -= drawnH;
         ops.push(`q ${item.pt} 0 0 ${drawnH} ${MARGIN} ${y} cm /${name} Do Q`);
         y -= 10;
@@ -114,7 +128,7 @@ export function makePdf(spec: PdfSpec): Buffer {
     const content = Buffer.from(ops.join("\n"));
     const contentId = add(Buffer.concat([Buffer.from(`<< /Length ${content.length} >>\nstream\n`), content, Buffer.from("\nendstream")]));
     const xobjects = Object.entries(images).map(([n, id]) => `/${n} ${id} 0 R`).join(" ");
-    pageIds.push(add(`<< /Type /Page /Parent ${pagesId} 0 R /MediaBox [0 0 ${W} ${H}] /Resources << /Font << /F1 ${f1} 0 R /F2 ${f2} 0 R >>${xobjects ? ` /XObject << ${xobjects} >>` : ""} >> /Contents ${contentId} 0 R >>`));
+    pageIds.push(add(`<< /Type /Page /Parent ${pagesId} 0 R /MediaBox [0 0 ${W} ${H}] /Resources << /Font << /F1 ${f1} 0 R /F2 ${f2} 0 R /F3 ${f3} 0 R >>${xobjects ? ` /XObject << ${xobjects} >>` : ""} >> /Contents ${contentId} 0 R >>`));
   });
 
   let outlines = "";

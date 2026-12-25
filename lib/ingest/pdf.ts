@@ -3,28 +3,32 @@
 // a Vercel function. Pictures are re-encoded with sharp, which the app already uses.
 //
 // A PDF only says where each piece of text is drawn and in which font, not what is a heading or a paragraph. So:
-//   lines       pieces of text on one baseline, in the order the file draws them, which is the reading order of
-//               nearly every PDF a word processor, LaTeX or a browser writes
+//   lines       pieces of text on one baseline, with raised and lowered characters, fractions and table rows (./lines.ts)
 //   furniture   running headers, footers and page numbers: the same line at the top or foot of many pages, dropped
 //   paragraphs  lines of one size and weight, closer together than the usual gap between paragraphs
 //   headings    short paragraphs larger than the body text, short bold ones on a line of their own, and any that match
 //               the document's bookmarks. Their sizes give their levels; the largest on page 1 is the title
 //   pictures    images drawn big enough to be content, placed before the first paragraph below them, with their caption
-// Drawings made of lines and shapes (most charts) aren't pictures to PDF.js and are left out; so are scanned pages,
-// which have no text to read.
+// Some pages can't be read this way: a scan is a picture of a page, some pages are drawings with no text at all, and a page
+// of formulas loses what stands above and below what. They are listed in `look`, for whoever can look at the page itself
+// (lib/roadmap/pictures.ts).
 import { createHash } from "node:crypto";
 import sharp from "sharp";
-import { extractImages, extractOutline, getDocumentProxy, getMeta } from "unpdf";
+import { extractImages, extractOutline, getDocumentProxy, getMeta, getResolvedPDFJS } from "unpdf";
+import { shapesOf, type Box } from "./drawings";
+import { inReadingOrder, toLines, withDrawings, type Formulas, type Line, type Piece } from "./lines";
 import { BadFile } from "./pptx";
+
+export { toLines } from "./lines";
 
 const MB = 1024 * 1024;
 export const PDF_LIMITS = {
   bytes: 50 * MB,
   /** Pages read. A longer document is read up to here. */
-  pages: 300,
-  pictures: 30,
-  /** Stop reading more pages after this long; what was read is kept. */
-  ms: 45_000,
+  pages: 2_000,
+  pictures: 100,
+  /** Stop reading more pages after this long; what was read is kept. An 875-page book takes about 15 s on a quiet machine. */
+  ms: 150_000,
   /** Pixels in one image, so a declared size can't take gigabytes. */
   imagePixels: 16_000_000,
 };
@@ -33,8 +37,24 @@ export interface PdfBlock {
   kind: "heading" | "text";
   /** 1 to 3 for a heading; 0 for text. */
   level: number;
+  /** A table has a line for each row, its cells apart by " | ". */
   text: string;
+  /** The page it starts on, and the one it ends on when that is another. */
   page: number;
+  pageEnd?: number;
+}
+
+/**
+ * scan: the page is a picture of a page. drawn: something on it is a drawing, such as a chart. formulas: its text lost how
+ * they stand. `bare`: there is no text on the page at all, so until somebody looks nothing of it is known.
+ */
+export type LookWhy = "scan" | "drawn" | "formulas";
+export interface PageToSee {
+  page: number;
+  why: LookWhy;
+  bare?: true;
+  /** How much of its formulas is lost, to look at the worst pages first when not all can be. */
+  much?: number;
 }
 
 export interface PdfPicture {
@@ -59,76 +79,52 @@ export interface PdfDocument {
   pictures: PdfPicture[];
   /** Pages that are a picture of a page with no text: scans. */
   scanned: number[];
+  /** Pages whose text doesn't say what is on them, so that somebody has to look at them. */
+  look: PageToSee[];
+  /** Pages with nothing on them. */
+  blank: number[];
 }
 
-/* ---------- lines ---------- */
-
-interface Line {
-  text: string;
-  page: number;
-  /** Baseline and left edge, in PDF units from the page's bottom left. */
-  x: number;
-  y: number;
-  /** The size most of its characters have, and whether most are bold. */
-  size: number;
-  bold: boolean;
-  pageHeight: number;
-}
-
-interface Piece { str: string; x: number; y: number; width: number; size: number; bold: boolean; eol: boolean }
-
-const BOLD = /bold|black|heavy|semibold|demi/i;
-
-/** Joins the pieces a page draws into lines. A piece below or far to the left of the one before starts a new line. */
-export function toLines(pieces: Piece[], page: number, pageHeight: number): Line[] {
-  const lines: Line[] = [];
-  let cur: { text: string; x: number; y: number; end: number; sizes: Map<number, number>; bold: number; chars: number } | null = null;
-  const close = () => {
-    if (cur && cur.text.trim()) {
-      const size = [...cur.sizes].sort((a, b) => b[1] - a[1])[0][0];
-      lines.push({ text: cur.text.replace(/\s+/g, " ").trim(), page, x: cur.x, y: cur.y, size, bold: cur.bold > cur.chars * 0.6, pageHeight });
-    }
-    cur = null;
-  };
-  for (const p of pieces) {
-    if (!p.str) {
-      if (p.eol) close();
-      continue;
-    }
-    if (cur && (Math.abs(p.y - cur.y) > 0.5 * p.size || p.x < cur.end - 3 * p.size)) close();
-    if (!cur) cur = { text: "", x: p.x, y: p.y, end: p.x, sizes: new Map(), bold: 0, chars: 0 };
-    // Words placed one by one carry no space between them; a gap on the line is one.
-    if (cur.text && p.x - cur.end > 0.2 * p.size && !/\s$/.test(cur.text) && !/^\s/.test(p.str)) cur.text += " ";
-    cur.text += p.str;
-    cur.end = Math.max(cur.end, p.x + p.width);
-    const n = p.str.replace(/\s/g, "").length;
-    const size = Math.round(p.size * 2) / 2;
-    cur.sizes.set(size, (cur.sizes.get(size) ?? 0) + n);
-    cur.chars += n;
-    if (p.bold) cur.bold += n;
-    if (p.eol) close();
-  }
-  close();
-  return lines;
-}
+/** What a font's name says: that it's bold, that it's made for formulas, that it holds tall brackets and large operators. */
+const BOLD = /bold|black|heavy|demi|medi(?!um)/i;
+const MATH = /^(cm(mi|sy|ex|bsy|mib)|msam|msbm|eu[fsr]m|rsfs|symbol|mt(mi|sy|ex)|wasy|stmary|[tp]x(sy|ex|mi))|math|stix.*(siz|var)/i;
+/** TeX's italic letters for formulas, where some PDFs don't say which character a few of its codes stand for. */
+const TEX_ITALIC = /^cm(mi|bmi|mib)/i;
+const fromTex = (s: string) => s.replace(/[\u000b-\u001f`]/g, (c) => (c === "`" ? "ℓ" : "αβγδϵζηθικλμνξπρστυφχ"[c.charCodeAt(0) - 0x0b]));
+const TALL = /^(cmex|mtex|euex|[tp]xex)|(size[1-4]|siz\w*sym)/i;
 
 /* ---------- running headers, footers and page numbers ---------- */
 
 const PAGE_NUMBER = /^(page\s*|p\.\s*|seite\s*|-\s*)?\d{1,4}(\s*(of|\/|von)\s*\d{1,4})?(\s*-)?$/i;
-const inMargin = (l: Line) => l.y > l.pageHeight * 0.91 || l.y < l.pageHeight * 0.09;
 const furnitureKey = (l: Line) => l.text.toLowerCase().replace(/\d+/g, "#");
 
-/** Lines in the top or bottom margin that come back on many pages, and page numbers there. */
+/**
+ * Lines in the top or bottom margin that come back on many pages, and page numbers there. The margin is the page's outer
+ * 9%, and also its first or last line within the outer 20%: some layouts leave a wide margin around their headers.
+ */
 export function dropFurniture(lines: Line[], pages: number): Line[] {
+  const edge = new Map<number, { top: number; foot: number }>();
+  for (const l of lines) {
+    const e = edge.get(l.page) ?? { top: -Infinity, foot: Infinity };
+    edge.set(l.page, { top: Math.max(e.top, l.y), foot: Math.min(e.foot, l.y) });
+  }
+  const inMargin = (l: Line) => {
+    const [at, e] = [l.y / l.pageHeight, edge.get(l.page)!];
+    return at > 0.91 || at < 0.09 || (at > 0.8 && l.y >= e.top - 1) || (at < 0.2 && l.y <= e.foot + 1);
+  };
   const seen = new Map<string, Set<number>>();
   for (const l of lines) if (inMargin(l)) seen.set(furnitureKey(l), (seen.get(furnitureKey(l)) ?? new Set()).add(l.page));
-  const often = Math.max(2, Math.ceil(pages * 0.3));
-  return lines.filter((l) => !inMargin(l) || !(PAGE_NUMBER.test(l.text) || (seen.get(furnitureKey(l))?.size ?? 0) >= often));
+  // A running header is often its chapter's name, so in a long document it comes back on far fewer than all pages, but on
+  // most of those it runs over. A word that only happens to begin a page now and then ("Solution") doesn't.
+  const often = Math.max(2, Math.min(5, Math.ceil(pages * 0.3)));
+  const running = new Set([...seen].filter(([, on]) => on.size >= often && on.size >= 0.3 * (Math.max(...on) - Math.min(...on) + 1)).map(([key]) => key));
+  return lines.filter((l) => !inMargin(l) || !(PAGE_NUMBER.test(l.text) || running.has(furnitureKey(l))));
 }
 
 /* ---------- paragraphs and headings ---------- */
 
-interface Para { lines: Line[]; text: string; size: number; bold: boolean; page: number; top: number; bottom: number }
+const ENDS_SENTENCE = /[.!?:;。！？：；]["”’)」]?$/;
+interface Para { lines: Line[]; text: string; size: number; bold: boolean; page: number; pageEnd: number; top: number; bottom: number }
 
 /** A bullet of any shape, or "1." or "(a)". */
 const LIST_ITEM = /^([^\p{L}\p{N}\s"'(“‘\[]|\(?\d{1,2}[.)]|\(?[a-z][.)])\s/u;
@@ -141,8 +137,13 @@ function bodySize(lines: Line[]): number {
   return [...chars].sort((a, b) => b[1] - a[1])[0]?.[0] ?? 12;
 }
 
+/** Scripts that put no space between words, so a line's end isn't one either. */
+const UNSPACED = "[\\p{Script=Han}\\p{Script=Hiragana}\\p{Script=Katakana}\\p{Script=Thai}\\p{Script=Khmer}\\p{Script=Lao}，。、；：？！（）《》「」]";
+const [ENDS_UNSPACED, STARTS_UNSPACED] = [new RegExp(`${UNSPACED}$`, "u"), new RegExp(`^${UNSPACED}`, "u")];
 /** A word broken at the end of a line is joined again: "photo-" + "synthesis". */
-const join = (a: string, b: string) => (/\p{Ll}-$/u.test(a) && /^\p{Ll}/u.test(b) ? a.slice(0, -1) + b : `${a} ${b}`);
+const join = (a: string, b: string) => (/\p{Ll}-$/u.test(a) && /^\p{Ll}/u.test(b) ? a.slice(0, -1) + b : ENDS_UNSPACED.test(a) && STARTS_UNSPACED.test(b) ? a + b : `${a} ${b}`);
+/** The dots that lead to a page number in a table of contents. */
+const LEADERS = /(\s?[.·…]){4,}\s*/g;
 
 export function toParagraphs(lines: Line[]): Para[] {
   const body = bodySize(lines);
@@ -161,19 +162,33 @@ export function toParagraphs(lines: Line[]): Para[] {
   for (const l of lines) {
     const gap = p ? p.bottom - l.y : 0;
     const sameLook = p && Math.abs(l.size - p.size) <= 0.6 && l.bold === p.bold;
-    // A paragraph carries on over a page break when it hadn't finished its sentence.
-    const carriesOn = p && l.page === p.page + 1 && sameLook && !/[.!?:;]["”’)]?$/.test(p.text);
-    const goesOn = p && sameLook && !LIST_ITEM.test(l.text) && (carriesOn || (l.page === p.page && gap > 0 && gap <= limit(l.size)));
+    // A table goes on over a page break with a row that has as many cells.
+    const cells = (row: string) => row.split(" | ").length;
+    if (p?.lines.at(-1)!.table && l.row && l.page === p.pageEnd + 1 && cells(l.row) === cells(p.text.split("\n")[0])) {
+      p.lines.push({ ...l, table: true });
+      p.text += `\n${l.row}`;
+      p.pageEnd = l.page;
+      p.bottom = l.y;
+      continue;
+    }
+    // A paragraph carries on over a page break when it hadn't finished its sentence. A heading doesn't: on slides kept as a
+    // PDF the next page begins with one too.
+    const carriesOn = p && l.size <= body * 1.08 && l.page === p.pageEnd + 1 && sameLook && !ENDS_SENTENCE.test(p.text);
+    // Or from the foot of one column to the top of the next.
+    const nextColumn = p && l.size <= body * 1.08 && l.page === p.pageEnd && sameLook && l.y > p.bottom + 4 * l.size && l.x > p.lines.at(-1)!.x + 6 * l.size && !ENDS_SENTENCE.test(p.text);
+    const goesOn = p && sameLook && !l.table && !l.drawing && !p.lines.at(-1)!.table && !LIST_ITEM.test(l.text) && (carriesOn || nextColumn || (l.page === p.pageEnd && gap > 0 && gap <= limit(l.size)));
     if (p && goesOn) {
       p.lines.push(l);
       p.text = join(p.text, l.text);
       p.bottom = l.y;
+      p.pageEnd = l.page;
       continue;
     }
     if (p) paras.push(p);
-    p = { lines: [l], text: l.text, size: l.size, bold: l.bold, page: l.page, top: l.y + l.size, bottom: l.y };
+    p = { lines: [l], text: l.text, size: l.size, bold: l.bold, page: l.page, pageEnd: l.page, top: l.y + l.size, bottom: l.bottom ?? l.y };
   }
   if (p) paras.push(p);
+  for (const q of paras) if (LEADERS.test(q.text)) q.text = q.text.replace(LEADERS, " … ").trim();
   return paras;
 }
 
@@ -191,9 +206,14 @@ function outlineLevels(items: Outline[], depth = 1, out = new Map<string, number
 /** Which paragraphs are headings, at which level, and which one is the title. */
 export function findHeadings(paras: Para[], outline: Map<string, number> = new Map()): { title: string | null; blocks: (PdfBlock & { para: Para })[] } {
   const body = bodySize(paras.flatMap((p) => p.lines));
-  const short = (p: Para) => p.lines.length <= 3 && p.text.length <= 160 && /\p{L}/u.test(p.text) && !LIST_ITEM.test(p.text);
-  const bySize = (p: Para) => short(p) && p.size >= body * 1.12;
-  const byWeight = (p: Para) => short(p) && p.bold && p.size >= body * 0.95 && p.text.length <= 100 && !/[.,;:]$/.test(p.text);
+  const wordy = (p: Para) => p.lines.length <= 3 && p.text.length <= 160 && /\p{L}{2}/u.test(p.text) && !p.lines[0].table && !p.lines[0].drawing;
+  const short = (p: Para) => wordy(p) && !LIST_ITEM.test(p.text);
+  // "1. Introduction" looks like a list item. It's a heading when it is larger than the text, or as bold as the others and
+  // has text of its own under it, which the items of a list don't: the next item follows at once.
+  const numbered = (p: Para) => wordy(p) && /^\(?\d{1,2}[.)]\s+\p{Lu}|^\d{1,2}[.)]\s*\p{Script=Han}/u.test(p.text);
+  const opens = new Set(paras.filter((p, i) => numbered(p) && paras[i + 1] && !LIST_ITEM.test(paras[i + 1].text)));
+  const bySize = (p: Para) => (short(p) || opens.has(p)) && p.size >= body * 1.12;
+  const byWeight = (p: Para) => (short(p) || opens.has(p)) && p.bold && p.size >= body * 0.95 && p.text.length <= 100 && !/[.,;:]$/.test(p.text);
   const sizes = [...new Set(paras.filter(bySize).map((p) => p.size))].sort((a, b) => b - a);
 
   // The title: the largest text on the first page, when nothing else in the document is as large.
@@ -206,11 +226,11 @@ export function findHeadings(paras: Para[], outline: Map<string, number> = new M
 
   const blocks = paras.filter((p) => p !== title).map((p) => {
     const marked = outline.get(norm(p.text));
-    const level = marked && short(p) ? Math.max(1, marked - lift)
+    const level = marked && wordy(p) ? Math.max(1, marked - lift)
       : bySize(p) ? Math.min(3, levels.indexOf(p.size) + 1)
       : byWeight(p) ? Math.min(3, levels.length + 1)
       : 0;
-    return { kind: level ? "heading" as const : "text" as const, level, text: p.text, page: p.page, para: p };
+    return { kind: level ? "heading" as const : "text" as const, level, text: p.text, page: p.page, ...(p.pageEnd > p.page && { pageEnd: p.pageEnd }), para: p };
   });
   // The top level in use is level 1.
   const top = Math.min(...blocks.filter((b) => b.level).map((b) => b.level));
@@ -234,6 +254,19 @@ interface Found { page: number; bounds: { x: number; y: number; width: number; h
 
 /* ---------- the whole document ---------- */
 
+/** A page with this many scraps of formulas left over has lost what they say. One with this many parts over each other reads badly. */
+const SCRAPS = 3;
+const STACKED = 14;
+/** Less text than this is no page of text: a page number, or a word on a drawing. */
+const NO_TEXT = 20;
+
+/** Whether the document's own hidden title names what is in it: it is often left over from the file it was copied from. */
+function fits(title: string, blocks: { text: string; page: number }[]): boolean {
+  const words = norm(title).split(" ").filter((w) => w.length > 3 || !/^\p{Script=Latin}+$/u.test(w));
+  const start = norm(blocks.filter((b) => b.page <= 3).map((b) => b.text).join(" "));
+  return words.length > 0 && words.filter((w) => start.includes(w)).length >= words.length * 0.6;
+}
+
 /** Reads the text, headings and pictures of a PDF. Throws BadFile for a file that isn't a PDF we can open. */
 export async function readPdf(data: Uint8Array, limits = PDF_LIMITS): Promise<PdfDocument> {
   if (data.length > limits.bytes) throw new BadFile("too large");
@@ -241,15 +274,22 @@ export async function readPdf(data: Uint8Array, limits = PDF_LIMITS): Promise<Pd
   // PDF.js takes the bytes over, so it gets a copy.
   const pdf = await getDocumentProxy(new Uint8Array(data), { verbosity: 0, fontExtraProperties: true, maxImageSize: limits.imagePixels })
     .catch((e: Error) => { throw new BadFile(e?.name === "PasswordException" ? "protected by a password" : `can't be opened: ${e?.message ?? e}`); });
+  const { OPS } = await getResolvedPDFJS();
+  const DRAWS = new Set<number>([OPS.constructPath, OPS.paintImageXObject, OPS.paintInlineImageXObject, OPS.paintImageMaskXObject, OPS.paintImageXObjectRepeat, OPS.shadingFill]);
   const started = performance.now();
   try {
     const pages = pdf.numPages;
     const lines: Line[] = [];
     const found: Found[] = [];
     const scanned: number[] = [];
+    const look: PageToSee[] = [];
+    const drawings = new Map<number, Box[]>();
+    const blank: number[] = [];
     let read = 0;
     for (let n = 1; n <= Math.min(pages, limits.pages); n++) {
       if (performance.now() - started > limits.ms) break;
+      // Reading a page keeps the process to itself; others on this server get their turn between two.
+      await new Promise((r) => setImmediate(r));
       const page = await pdf.getPage(n);
       const [, , w, h] = page.view;
       // The images first: drawing the page's operators loads its fonts, whose names say which text is bold.
@@ -257,26 +297,37 @@ export async function readPdf(data: Uint8Array, limits = PDF_LIMITS): Promise<Pd
         console.warn(`[pdf] page ${n}: its pictures couldn't be read:`, String(e).split("\n")[0]);
         return [];
       }) : [];
+      const drawn = await page.getOperatorList().catch(() => null);
+      const shapes = drawn && shapesOf(drawn, OPS, { width: w, height: h });
+      if (shapes) drawings.set(n, shapes.drawings);
       const content = await page.getTextContent();
-      const boldFont = new Map<string, boolean>();
-      const isBold = (font: string) => {
-        if (!boldFont.has(font)) {
+      const fonts = new Map<string, { bold: boolean; math: boolean; tall: boolean; tex: boolean }>();
+      const fontOf = (font: string) => {
+        if (!fonts.has(font)) {
           const face = page.commonObjs.has(font) ? (page.commonObjs.get(font) as { name?: string; bold?: boolean; black?: boolean }) : null;
-          boldFont.set(font, !!face && (!!face.bold || !!face.black || BOLD.test(face.name ?? "")));
+          const name = (face?.name ?? "").replace(/^[A-Z]{6}\+/, "");
+          fonts.set(font, { bold: !!face && (!!face.bold || !!face.black || BOLD.test(name)), math: MATH.test(name), tall: TALL.test(name), tex: TEX_ITALIC.test(name) });
         }
-        return boldFont.get(font)!;
+        return fonts.get(font)!;
       };
       // Turned text is a watermark or a note in the margin, such as arXiv's id up the side of a paper.
-      const pieces: Piece[] = content.items.flatMap((it) => ("str" in it && Math.abs(it.transform[1]) + Math.abs(it.transform[2]) < 0.1 * Math.abs(it.transform[0]) ? [{
-        str: it.str, x: it.transform[4], y: it.transform[5], width: it.width, eol: it.hasEOL,
-        size: Math.hypot(it.transform[2], it.transform[3]) || it.height, bold: isBold(it.fontName),
-      }] : []));
-      const own = toLines(pieces, n, h);
+      const pieces: Piece[] = content.items.flatMap((it) => {
+        if (!("str" in it) || Math.abs(it.transform[1]) + Math.abs(it.transform[2]) >= 0.1 * Math.abs(it.transform[0])) return [];
+        const { tex, ...font } = fontOf(it.fontName);
+        return [{ str: tex ? fromTex(it.str) : it.str, x: it.transform[4], y: it.transform[5], width: it.width, eol: it.hasEOL, size: Math.hypot(it.transform[2], it.transform[3]) || it.height, ...font }];
+      });
+      const formulas: Formulas = { stacked: 0, scraps: 0 };
+      const own = toLines(pieces, n, h, formulas, shapes ?? {});
       lines.push(...own);
       const textChars = own.reduce((s, l) => s + l.text.length, 0);
-      for (const img of images) {
-        const share = (img.bounds.width * img.bounds.height) / (w * h);
-        if (share > 0.8 && textChars < 200) { scanned.push(n); continue; }
+      const shares = images.map((img) => (img.bounds.width * img.bounds.height) / (w * h));
+      // The text on a scan is a stamp or a page number: less than a page has.
+      if (textChars < 200 && shares.some((s) => s > 0.8)) { scanned.push(n); look.push({ page: n, why: "scan", bare: true }); }
+      else if (textChars < NO_TEXT) { if (drawn?.fnArray.some((f) => DRAWS.has(f))) look.push({ page: n, why: "drawn", bare: true }); else blank.push(n); }
+      else if (formulas.scraps >= SCRAPS || formulas.stacked >= STACKED) look.push({ page: n, why: "formulas", much: 4 * formulas.scraps + formulas.stacked });
+      for (const [i, img] of images.entries()) {
+        const share = shares[i];
+        if (share > 0.8 && textChars < 200) continue;
         if (img.width < 64 || img.height < 64 || share < 0.015 || isStencil(img.data)) continue;
         if (found.length >= limits.pictures * 2) break;
         const hash = createHash("sha1").update(img.data).digest("hex");
@@ -290,11 +341,28 @@ export async function readPdf(data: Uint8Array, limits = PDF_LIMITS): Promise<Pd
       read = n;
     }
 
+    // The same shapes at the same place on several pages are a logo or an ornament.
+    const spot = (b: Box) => [b.x, b.y, b.end, b.top].map((v) => Math.round(v / 2)).join(" ");
+    const placed = new Map<string, number>();
+    for (const own of drawings.values()) for (const b of own) placed.set(spot(b), (placed.get(spot(b)) ?? 0) + 1);
+    const byPage = Map.groupBy(dropFurniture(lines, read), (l) => l.page);
+    const ordered: Line[] = [];
+    for (let n = 1; n <= read; n++) {
+      const own = inReadingOrder(byPage.get(n) ?? []);
+      const overPicture = (b: Box) => found.some((f) => f.page === n && Math.min(b.end, f.bounds.x + f.bounds.width) - Math.max(b.x, f.bounds.x) > 0.5 * (b.end - b.x) && Math.min(b.top, f.bounds.y + f.bounds.height) - Math.max(b.y, f.bounds.y) > 0.5 * (b.top - b.y));
+      const real = (drawings.get(n) ?? []).filter((b) => (placed.get(spot(b))! < 3 || read < 3) && !overPicture(b));
+      if (!own.length || !real.length) { ordered.push(...own); continue; }
+      const marked = withDrawings(own, real, n, own[0].pageHeight);
+      ordered.push(...marked.lines);
+      if (marked.marked && !look.some((l) => l.page === n)) look.push({ page: n, why: "drawn" });
+    }
+    look.sort((a, b) => a.page - b.page);
+
     const outline = outlineLevels(await extractOutline(pdf).catch(() => []));
-    const { title: heading, blocks: all } = findHeadings(toParagraphs(dropFurniture(lines, read)), outline);
+    const { title: heading, blocks: all } = findHeadings(toParagraphs(ordered), outline);
     const info = (await getMeta(pdf).catch(() => null))?.info as { Title?: string } | undefined;
     const fileTitle = info?.Title?.trim();
-    const realTitle = fileTitle && !/^(microsoft (word|powerpoint) - |untitled\b|document\d*$|slide\s*\d+$)|\.(docx?|pdf|tex|pptx?|odt|pages|rtf|txt|indd)$/i.test(fileTitle) ? fileTitle : null;
+    const realTitle = fileTitle && fits(fileTitle, all) && !/^(microsoft (word|powerpoint) - |untitled\b|document\d*$|slide\s*\d+$)|\.(docx?|pdf|tex|pptx?|odt|pages|rtf|txt|indd)$/i.test(fileTitle) ? fileTitle : null;
 
     // A logo or a rule that comes back on many pages is decoration.
     const pagesOf = new Map<string, Set<number>>();
@@ -319,15 +387,15 @@ export async function readPdf(data: Uint8Array, limits = PDF_LIMITS): Promise<Pd
     const shift: number[] = [];
     all.forEach((b, i) => {
       shift[i] = blocks.length;
-      if (!captions.has(i)) blocks.push({ kind: b.kind, level: b.level, text: b.text, page: b.page });
+      if (!captions.has(i)) blocks.push({ kind: b.kind, level: b.level, text: b.text, page: b.page, ...(b.pageEnd && { pageEnd: b.pageEnd }) });
     });
     shift[all.length] = blocks.length;
     for (const p of pictures) p.before = shift[p.before];
     pictures.sort((a, b) => a.before - b.before || a.page - b.page);
 
     if (read < pages) console.warn(`[pdf] read ${read} of ${pages} pages`);
-    console.log(`[pdf] ${read} pages, ${blocks.length} blocks, ${pictures.length} pictures, ${scanned.length} scanned pages in ${((performance.now() - started) / 1000).toFixed(1)} s`);
-    return { title: heading ?? realTitle, pages, read, blocks, pictures, scanned };
+    console.log(`[pdf] ${read} pages, ${blocks.length} blocks, ${pictures.length} pictures, ${scanned.length} scanned pages, ${look.length - scanned.length} more to look at, in ${((performance.now() - started) / 1000).toFixed(1)} s`);
+    return { title: heading ?? realTitle, pages, read, blocks, pictures, scanned, look, blank };
   } finally {
     await pdf.loadingTask.destroy().catch(() => {});
   }

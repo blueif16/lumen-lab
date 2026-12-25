@@ -1,0 +1,128 @@
+// What a PDF's positions say beyond its words: raised and lowered characters, fractions, roots, tables, columns, drawings,
+// and the pages that can't be read. The documents are made here.
+import "./setup";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { at, makePdf, rule, type PdfItem } from "../fixtures/make-pdf";
+
+const { readPdf } = await import("../../lib/ingest/pdf");
+const { toLines, inReadingOrder } = await import("../../lib/ingest/lines");
+
+beforeEach(() => {
+  for (const m of ["log", "warn"] as const) vi.spyOn(console, m).mockImplementation(() => {});
+});
+
+const draw = (...ops: string[]): PdfItem => ({ kind: "draw", ops: ops.join("\n") });
+const read = async (...pages: PdfItem[][]) => readPdf(makePdf({ pages }));
+const texts = async (...ops: string[]) => (await read([draw(...ops)])).blocks.map((b) => b.text);
+/** Text under the case, so that a page has a body size and is no page without text. */
+const BODY = at(72, 200, "This sentence stands at the foot of the page and is as long as body text is.");
+
+describe("formulas", () => {
+  it("keeps raised and lowered characters as ^ and _", async () => {
+    expect((await texts(at(72, 700, "E = mc"), at(107, 705, "2", 7), at(115, 700, "and x"), at(144, 697, "i+1", 7), at(156, 700, "and the 1"), at(202, 705, "st", 7), at(210, 700, "of May"), BODY))[0])
+      .toBe("E = mc^2 and x_{i+1} and the 1^{st} of May");
+  });
+
+  it("reads two pieces with a bar between them as a fraction, and the entries of a matrix not", async () => {
+    const [fraction, ...rest] = await texts(
+      at(72, 700, "v ="), at(95, 707, "s + 1"), rule(94, 703, 122, 703), at(105, 692, "t"), at(126, 700, "m"),
+      at(72, 600, "M ="), at(100, 608, "1"), at(100, 592, "0"), BODY);
+    expect(fraction).toBe("v = (s + 1)/t m");
+    expect(rest.join(" ")).not.toContain("/");
+  });
+
+  it("puts what stands under a root into the root, also when the sign is drawn with lines", async () => {
+    // A root sign from the Symbol font (its code 326 octal) with its bar, and a second one made of strokes.
+    const SIGN = String.raw`BT /F3 11 Tf 92 700 Td (\326) Tj ET`;
+    const [first, second] = await texts(
+      at(72, 700, "a ="), SIGN, rule(98, 709, 118, 709), at(98.5, 700, "2x"),
+      at(72, 600, "b ="), "0.6 w 92 603 m 94 598 l S", "0.6 w 94 598 m 98 610 l S", rule(98, 610, 106, 610), at(99, 600, "3"),
+      BODY);
+    expect(first).toBe("a = √(2x)");
+    expect(second).toBe("b = √3");
+  });
+
+  it("says which pages lost their formulas", async () => {
+    // Three rows of a matrix with nothing that says how they stand.
+    const scraps = Array.from({ length: 5 }, (_, i) => at(150 + i * 60, 600 - i * 40, "S", 11, "F3"));
+    const doc = await read([draw(BODY)], [draw(...scraps, BODY)]);
+    expect(doc.look).toMatchObject([{ page: 2, why: "formulas" }]);
+    expect(doc.look[0].bare).toBeUndefined();
+  });
+});
+
+describe("tables", () => {
+  it("keeps the rows of a table without borders together, cell by cell", async () => {
+    const rows = [["Plan", "Customers", "Price"], ["Basic", "120", "9 euros"], ["Family", "45", "19 euros"]];
+    expect((await texts(...rows.flatMap((r, i) => r.map((c, k) => at([72, 200, 330][k], 700 - i * 16, c))), BODY))[0])
+      .toBe("Plan | Customers | Price\nBasic | 120 | 9 euros\nFamily | 45 | 19 euros");
+  });
+
+  it("takes the cells from a table's borders where the text in them stands at different heights", async () => {
+    const [xs, ys] = [[72, 200, 300], [720, 680, 640]];
+    const borders = [...ys.map((y) => rule(xs[0], y, xs[2], y)), ...xs.map((x) => rule(x, ys[0], x, ys[2]))];
+    expect((await texts(...borders,
+      at(76, 705, "Heat pump with"), at(76, 692, "wind power"), at(205, 698, "11 g"),
+      at(76, 665, "Gas"), at(205, 665, "201 g"), BODY))[0]).toBe("Heat pump with wind power | 11 g\nGas | 201 g");
+  });
+});
+
+describe("the order of a page", () => {
+  const prose = (x: number, y: number, words: string[]) => words.map((w, i) => at(x, y - i * 14, w));
+  const LEFT = ["The left column begins here and it", "goes on for a second line, and also", "for a third one, then a fourth that", "ends the first half of the sentence", "without having finished it, because"];
+  const RIGHT = ["the rest of it stands at the top of", "the right column. A second sentence", "comes after that one, which is long", "enough to need more than one line,", "and then the page is over."];
+
+  it("reads two columns one after the other, and joins the sentence that goes on in the second", async () => {
+    expect((await texts(...prose(72, 700, LEFT), ...prose(320, 700, RIGHT)))[0]).toBe([...LEFT, ...RIGHT].join(" "));
+  });
+
+  it("reads them so too when the file draws them line by line across the page", async () => {
+    expect((await texts(...LEFT.flatMap((l, i) => [at(72, 700 - i * 14, l), at(320, 700 - i * 14, RIGHT[i])])))[0]).toBe([...LEFT, ...RIGHT].join(" "));
+  });
+
+  it("puts headings that are drawn last back over their text", () => {
+    const line = (text: string, y: number, size = 10, end = 400) => ({ text, y, x: 72, end, size, bold: false, page: 1, pageHeight: 842 });
+    const drawn = [line("first text", 700), line("more of it", 688), line("second text", 640), line("Two", 660, 14, 100), line("One", 720, 14, 100)];
+    expect(inReadingOrder(drawn).map((l) => l.text)).toEqual(["One", "first text", "more of it", "Two", "second text"]);
+  });
+
+  it("puts no space between Chinese lines", () => {
+    const piece = (str: string, y: number) => ({ str, x: 72, y, width: 300, size: 12, bold: false, eol: true });
+    expect(toLines([piece("植物白天", 700), piece("也在呼吸。", 684)], 1, 842).map((l) => l.text)).toEqual(["植物白天", "也在呼吸。"]);
+  });
+});
+
+describe("what can't be read", () => {
+  it("lists scans, drawings and empty pages", async () => {
+    const curve = "1 w 150 500 m 200 600 300 650 400 640 c S";
+    const doc = await read(
+      [{ kind: "title", text: "The cover" }, { kind: "p", text: "A course in three scanned parts, with a cover that has text of its own." }],
+      [{ kind: "scan" }], [{ kind: "scan", tint: [90, 90, 90] }],
+      [draw(curve)], [],
+      [draw(curve, at(180, 520, "slow"), at(360, 620, "fast"), BODY)],
+    );
+    expect(doc.look).toEqual([
+      { page: 2, why: "scan", bare: true }, { page: 3, why: "scan", bare: true }, { page: 4, why: "drawn", bare: true }, { page: 6, why: "drawn" },
+    ]);
+    expect(doc.blank).toEqual([5]);
+    // The words in a drawing stay together, where the drawing stands.
+    expect(doc.blocks.find((b) => b.page === 6)!.text).toBe("[drawing: slow, fast]");
+  });
+
+  it("doesn't take a frame around text for a drawing", async () => {
+    const frame = "1 w 70 640 m 70 645 75 650 80 650 c 500 650 l 505 650 510 645 510 640 c 510 580 l 70 580 l h S";
+    const doc = await read([draw(frame, at(80, 625, "Remember: a sentence in a box with round corners is still a sentence."), at(80, 611, "It goes on over two lines, and both are the text of the page here."), BODY)]);
+    expect(doc.look).toEqual([]);
+  });
+});
+
+describe("headings", () => {
+  it("finds numbered ones, and leaves a numbered list alone", async () => {
+    const doc = await read([
+      { kind: "h1", text: "1. Introduction" }, { kind: "p", text: "The introduction says what the paper is about, in a sentence that is long enough." },
+      { kind: "h1", text: "2. Method" }, { kind: "p", text: "The method is described here, in a sentence of about the same length as before." },
+      { kind: "p", text: "1. Take two samples." }, { kind: "p", text: "2. Weigh them." }, { kind: "p", text: "3. Write down both." },
+    ]);
+    expect(doc.blocks.filter((b) => b.kind === "heading").map((b) => b.text)).toEqual(["1. Introduction", "2. Method"]);
+  });
+});
