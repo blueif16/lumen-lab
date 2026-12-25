@@ -24,7 +24,7 @@ export const copy = {
     status: {
       pending: "Waiting", extracting: "Reading the slide", digesting: "Working out the key ideas", ready: "Ready", failed: "Didn't work",
     },
-    badFile: (name: string) => `${name} isn't a .pptx or .html file, so it was skipped.`,
+    badFile: (name: string) => `We couldn't read ${name}, so it was left out. PowerPoint (.pptx) and HTML files work here.`,
     uploadFailed: "The upload didn't go through. Try again.",
     uploading: "Uploading your files",
     finishing: "All the slides are read. The course will be ready in a few seconds.",
@@ -338,7 +338,19 @@ export const copy = {
     uploading: "Uploading your files",
     // A course map.
     asked: (topic: string) => `You asked to learn about \u201c${topic}\u201d.`,
-    madeFrom: (kind: "pdf" | "text", name: string) => (kind === "pdf" ? `Made from your PDF \u201c${name}\u201d.` : "Made from the text you pasted."),
+    /** `name`: the file's, or the link. */
+    madeFrom: {
+      pdf: (name: string) => `Made from your PDF \u201c${name}\u201d.`,
+      docx: (name: string) => `Made from your Word file \u201c${name}\u201d.`,
+      web: (name: string) => `Made from the web page you saved, \u201c${name}\u201d.`,
+      file: (name: string) => `Made from your file \u201c${name}\u201d.`,
+      link: (name: string) => `Made from the page behind your link, ${name}`,
+      text: () => "Made from the text you pasted.",
+    },
+    /** Over how much of their document we read (lib/passages/reading.ts). */
+    whatWeRead: "What we read of it",
+    /** In the course's field, after "We read 9 of its 12 pages.": a link down to the pages we didn't. */
+    whatIsMissing: "Which pages are missing?",
     planned: (units: number, sources: number) => `${units} units, planned from ${sources === 1 ? "1 source" : `${sources} sources`}. A new unit can be made each day.`,
     planning: "He's reading up on the topic and splitting it into units.",
     planFailed: "The plan couldn't be made.",

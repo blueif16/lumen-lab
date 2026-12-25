@@ -34,3 +34,6 @@ export async function pick(list: File[]): Promise<Picked> {
   const document = good.find((f) => !SLIDES.test(f.name) || (!withSlides && toRead.has(f))) ?? null;
   return document ? { document, slides: [], left, aside: names(good.filter((f) => f !== document)) } : { document: null, slides: good, left, aside: [] };
 }
+
+/** In sessionStorage, for the page of a course that was just made: the names of its files the server couldn't read. */
+export const skippedKey = (courseId: string) => `learnease:skipped:${courseId}`;

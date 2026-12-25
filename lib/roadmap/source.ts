@@ -40,6 +40,8 @@ export interface DocumentInfo {
   form?: DocumentForm;
   /** Where a web page or a linked file was read. */
   link?: string;
+  /** It was a file, also when its `form` is "text". Missing in maps from before Dec 25, where a "text" was always pasted. */
+  asFile?: true;
   /** The PDF's pages; null for text. */
   pages: number | null;
   /** Pages read, when the PDF is longer than we read. */
@@ -67,6 +69,14 @@ export type DocumentArticle = Article & { document: DocumentInfo };
 
 export const documentOf = (articles: Article[] | null | undefined): DocumentArticle | null =>
   (articles?.find((a) => !!(a as Partial<DocumentArticle>).document) as DocumentArticle | undefined) ?? null;
+
+/** How they gave it to us, for the course's page. "file" is a text file or Markdown, "text" what they pasted. */
+export type GivenAs = "pdf" | "docx" | "web" | "file" | "link" | "text";
+export function givenAs(d: DocumentInfo): GivenAs {
+  if (d.link) return "link";
+  if (d.kind === "pdf" || d.form === "docx" || d.form === "web") return d.kind === "pdf" ? "pdf" : (d.form as "docx" | "web");
+  return d.asFile ? "file" : "text";
+}
 
 /** Pasted text: below `min` it is a topic, which the search box takes; `max` is what the prompts get in full. */
 export const TEXT_LIMITS = { min: 120, max: 60_000 };

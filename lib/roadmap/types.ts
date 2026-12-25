@@ -7,6 +7,9 @@
 //   POST /api/courses/:id/units/:n       → 202 | 429 NotToday | 409 ApiError (not the next unit)
 //   GET  /api/slides/:id/still           → image/webp, a picture of the slide (made on first request, then kept) | 404
 
+import type { Reading } from "../passages/reading";
+import type { GivenAs } from "./source";
+
 /** One result of the search on the home page. */
 export interface SearchHit {
   /** catalog: an entry of lib/catalog.ts. course: a course in this app (imported, added from the catalog, or made from a course map). */
@@ -64,8 +67,10 @@ export interface CourseMap {
   units: Unit[];
   /** The material it was planned from. `url` is "" for the student's own material. */
   sources: { title: string; url: string }[];
-  /** Made from the student's own material, not a topic they typed: a PDF (`topic` is its file name) or pasted text. */
-  from?: "pdf" | "text";
+  /** Made from the student's own material, not a topic they typed, and how they gave it. `topic` is the file's name, or the link. */
+  from?: GivenAs;
+  /** How much of that material was read, and what wasn't. Once it is planned: until then its pages are still being read. */
+  reading?: Reading;
   createdAt: number;
   /** While planning: how far along (0..1) and a few words on what is happening now. */
   progress?: { done: number; note: string };

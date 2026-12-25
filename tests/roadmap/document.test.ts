@@ -211,7 +211,7 @@ describe("a course from a PDF", () => {
     for (const p of a.document.pictures) expect(await findAsset(courseId, p.url.split("/").pop()!)).not.toBeNull();
     expect((await courseRow(courseId)).title).toBe("How the tides work");
     await finished(courseId);
-    expect(await readMap(courseId)).toMatchObject({ status: "ready", topic: "week-4 tides.pdf", from: "pdf", units: [{ status: "ready" }, { status: "planned" }] });
+    expect(await readMap(courseId)).toMatchObject({ status: "ready", topic: "week-4 tides.pdf", from: "pdf", reading: { words: "We read all 2 pages." }, units: [{ status: "ready" }, { status: "planned" }] });
     expect(calls.find((c) => c.nodeKey === "brief")!.user).toContain("The student brought a PDF of 2 pages");
   }, 60_000);
 
@@ -220,7 +220,10 @@ describe("a course from a PDF", () => {
     expect(res.status).toBe(201);
     const { courseId } = await res.json();
     expect(documentOf((await mapRow(courseId)).material)!.document).toMatchObject({ form: "pdf", pages: 2, look: [{ page: 1, bare: true }, { page: 2, bare: true }] });
+    // Nobody has looked at them yet, so the course's page doesn't say yet what was read.
+    expect((await readMap(courseId))!.reading).toBeUndefined();
     await finished(courseId);
+    expect((await readMap(courseId))!.reading).toEqual({ pages: 2, words: "We read all 2 pages.", notes: [{ kind: "read", pages: [1, 2], words: "Pages 1–2 are pictures. We read what is on them." }] });
   }, 60_000);
 
   it("after a restart, reads its brief from the material again, not from Wikipedia", async () => {
@@ -243,19 +246,20 @@ describe("any other material, through the same route", () => {
   const said = async (res: Response) => [res.status, (await res.json()).error];
 
   it("a Word file, Markdown, plain text and a saved web page each make a course named after what they say themselves", async () => {
-    const files: [string, Uint8Array | string, string, string][] = [
-      ["lecture 3.docx", await makeDocx({ body: styled("Titel", "Tides, by the Moon") + styled("berschrift1", "Two bulges") + p(words) }), "docx", "Tides, by the Moon"],
-      ["w3.md", `# Tides and boats\n\n${words}`, "markdown", "Tides and boats"],
-      ["week-3_tides.txt", words, "text", "Week 3 tides"],
-      ["saved.html", `<!doctype html><html><head><title>Tides, explained</title></head><body><article><h1>Tides, explained</h1><p>${words}</p></article></body></html>`, "web", "Tides, explained"],
+    const files: [string, Uint8Array | string, string, string, string][] = [
+      ["lecture 3.docx", await makeDocx({ body: styled("Titel", "Tides, by the Moon") + styled("berschrift1", "Two bulges") + p(words) }), "docx", "Tides, by the Moon", "docx"],
+      ["w3.md", `# Tides and boats\n\n${words}`, "markdown", "Tides and boats", "file"],
+      ["week-3_tides.txt", words, "text", "Week 3 tides", "file"],
+      ["saved.html", `<!doctype html><html><head><title>Tides, explained</title></head><body><article><h1>Tides, explained</h1><p>${words}</p></article></body></html>`, "web", "Tides, explained", "web"],
     ];
-    for (const [name, data, form, title] of files) {
+    for (const [name, data, form, title, from] of files) {
       const res = await send(name, data);
       expect(res.status, name).toBe(201);
       const { courseId } = await res.json();
       expect(documentOf((await mapRow(courseId)).material), name).toMatchObject({ title, document: { form, named: false } });
       expect((await mapRow(courseId)).topic).toBe(name);
       await finished(courseId);
+      expect(await readMap(courseId), name).toMatchObject({ from, reading: { pages: null, words: "We read all of it.", notes: [] } });
       // The brief's title, because they gave it none.
       expect((await courseRow(courseId)).title, name).toBe("How the tides work");
     }

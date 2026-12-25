@@ -3,7 +3,7 @@
 // pictures; a course made from a course map shows as its roadmap of units (docs/design/explore.md, "The course page"). It
 // looks like the front page and /courses: the name on top, then a field in the course's colour (docs/design/courses.md).
 import { useRouter } from "next/navigation";
-import { startTransition, useCallback, useEffect, useRef, useState, type DragEvent, type FormEvent } from "react";
+import { startTransition, useCallback, useEffect, useRef, useState, useSyncExternalStore, type DragEvent, type FormEvent } from "react";
 import { Top } from "@/components/front/Top";
 import { Mascot } from "@/components/guide/Mascot";
 import { EntryArt } from "@/components/site/EntryArt";
@@ -14,10 +14,12 @@ import type { Me } from "@/lib/account/types";
 import type { Subject } from "@/lib/catalog";
 import { sendCourseFiles } from "@/lib/client/uploads";
 import { copy } from "@/lib/copy";
+import type { ReadingKind } from "@/lib/passages/reading";
 import type { CourseProgress } from "@/lib/progress";
 import type { CourseMap, Unit } from "@/lib/roadmap/types";
 import type { ApiError, CourseDetail, SessionView } from "@/lib/types";
 import { whenText } from "@/lib/when";
+import { skippedKey } from "./picked";
 import { api } from "./ui";
 import { HELP_AT, words as own, type Failure, type Plan } from "./words";
 
@@ -26,6 +28,8 @@ const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).jo
 type SlideItem = CourseDetail["slides"][number];
 /** A lesson being opened. `unit`: which unit's button they pressed, on a course map. */
 type Start = { state: "idle" | "starting" | "failed"; unit?: number };
+/** What of a document they'd want to know we don't have. The rest is there to read further down. */
+const MISSING: ReadingKind[] = ["unread", "later", "beyond"];
 const settled = (s: SlideItem) => s.status === "ready" || s.status === "failed";
 
 /** While a plan or its slides are being made, and while the server can't be reached: this long after the last look comes the next. */
@@ -116,6 +120,8 @@ export function CourseView({ me, initial, progress, subject, catalog = null, fil
           </p>
           {!isMap && slides.length > 0 && <Line items={slides.map((s) => ({ key: s.id, state: done.has(s.id) ? "done" : progress.started.includes(s.id) ? "started" : "todo", here: progress.at?.slideId === s.id }))} />}
           {isMap && why && why.fault !== "danger" && <PlanAgain courseId={course.id} why={why} onStarted={loadMap} />}
+          {/* Said at the top only when something of their document is missing. */}
+          {isMap && map.reading?.notes.some((n) => MISSING.includes(n.kind)) && <p className="c-note mt-4">{map.reading.words} <a href="#read" className="font-semibold underline underline-offset-4">{words.whatIsMissing}</a></p>}
           {isMap && map.units.length > 0 && <Line items={map.units.map((u) => ({ key: String(u.n), state: u.status === "ready" ? "done" : u.status === "making" ? "making" : "todo", here: false }))} />}
           {!isMap && map !== undefined && slides.length > 0 && (
             <div className="c-start">
@@ -187,7 +193,7 @@ function PlanAgain({ courseId, why, onStarted }: { courseId: string; why: Failur
 
 /** What they asked for, in their words, or what they gave us. */
 const AskedFor = ({ map, className }: { map: CourseMap; className?: string }) =>
-  <p className={cx("font-display text-[17px] leading-snug text-navy/70 italic", className)}>{map.from ? words.madeFrom(map.from, map.topic) : words.asked(map.topic)}</p>;
+  <p className={cx("font-display text-[17px] leading-snug text-navy/70 italic [overflow-wrap:anywhere]", className)}>{map.from ? words.madeFrom[map.from](map.topic) : words.asked(map.topic)}</p>;
 
 const STATUS_LINE = { pending: "w-0", extracting: "w-1/3", digesting: "w-3/4", ready: "w-full", failed: "w-0" } as const;
 
@@ -222,12 +228,19 @@ function Gallery({ detail, progress, onAdded }: { detail: CourseDetail; progress
   );
 }
 
+/** Nobody else writes it while the page is open. */
+const NEVER = () => () => {};
+
 function AddSlides({ courseId, big, onAdded }: { courseId: string; big: boolean; onAdded: () => Promise<void> }) {
   const [state, setState] = useState<{ busy: boolean; failed: boolean; skipped: string[] }>({ busy: false, failed: false, skipped: [] });
   const [over, setOver] = useState(false);
   const depth = useRef(0);
+  // What the import box couldn't bring along (./useImport.ts), until they add something here.
+  const before = useSyncExternalStore(NEVER, () => sessionStorage.getItem(skippedKey(courseId)), () => null);
+  const skipped = [...(before ? JSON.parse(before) as string[] : []), ...state.skipped];
   const add = async (files: File[]) => {
     if (!files.length || state.busy) return;
+    sessionStorage.removeItem(skippedKey(courseId));
     setState({ busy: true, failed: false, skipped: [] });
     try {
       const res = await sendCourseFiles(courseId, [...files].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true })));
@@ -254,7 +267,7 @@ function AddSlides({ courseId, big, onAdded }: { courseId: string; big: boolean;
       </label>
       <div role="alert" className="mt-3 space-y-1 text-[14px] text-byrne-red-ink empty:hidden">
         {state.failed && <p>{copy.home.uploadFailed}</p>}
-        {state.skipped.map((n, i) => <p key={i} className="[overflow-wrap:anywhere]">{copy.home.badFile(n)}</p>)}
+        {skipped.map((n, i) => <p key={i} className="[overflow-wrap:anywhere]">{copy.home.badFile(n)}</p>)}
       </div>
     </div>
   );
@@ -285,6 +298,13 @@ function Roadmap({ map, titleOf, done, onStudy, onChanged, start }: {
             ))}
           </ul>
         ) : <p className="mt-3 text-[15px] leading-relaxed text-navy/65">{words.sourcesNone}</p>}
+        {map.reading && (
+          <section id="read" aria-labelledby="read-h" className="mt-8 scroll-mt-10 text-[15px] leading-relaxed">
+            <h2 id="read-h" className="font-display text-[24px] leading-tight">{words.whatWeRead}</h2>
+            <p className="mt-3">{map.reading.words}</p>
+            {map.reading.notes.length > 0 && <ul className="mt-2 space-y-2 text-navy/75">{map.reading.notes.map((n) => <li key={n.kind}>{n.words}</li>)}</ul>}
+          </section>
+        )}
         <AskedFor map={map} className="mt-8" />
       </aside>
     </div>

@@ -8,11 +8,8 @@ import { sendCourseFiles, sendDocument } from "@/lib/client/uploads";
 import { linkIn } from "@/lib/ingest/link";
 import { TEXT_LIMITS } from "@/lib/roadmap/source";
 import type { Course } from "@/lib/types";
-import { isOurs, pick, type Picked } from "./picked";
+import { isOurs, pick, skippedKey, type Picked } from "./picked";
 import { api } from "./ui";
-
-/** The course page shows these once it opens: files the server couldn't read. */
-export const skippedKey = (courseId: string) => `learnease:skipped:${courseId}`;
 
 /** "week-3_vanishing gradients.pptx" → "Week 3 vanishing gradients" */
 export function nameFrom(file: string) {

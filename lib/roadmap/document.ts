@@ -58,7 +58,7 @@ const pictureMark = (p: { n: number; page: number | null; caption: string }) => 
  * where each page starts, so slides can say where their facts are, and each picture where it stands, by its number.
  * `urls`: where each of `doc.pictures` was saved, null for one that couldn't be; those are left out.
  */
-export function documentArticle(doc: ReadDocument, name: string, urls: (string | null)[], from: { form: DocumentForm; link?: string }): NewDocument {
+export function documentArticle(doc: ReadDocument, name: string, urls: (string | null)[], from: { form: DocumentForm; link?: string; asFile?: true }): NewDocument {
   const pictures: DocPicture[] = [];
   const marks = new Map<number, { text: string; page: number | null }[]>();
   doc.pictures.forEach((p, i) => {
@@ -74,7 +74,7 @@ export function documentArticle(doc: ReadDocument, name: string, urls: (string |
     title: sound(name), url: from.link ?? "", text, whole,
     ...(doc.original && doc.look.length > 0 && { original: { data: doc.original, ext: "pdf" as const } }),
     document: {
-      kind: doc.pages === null ? "text" : "pdf", form: from.form, ...(from.link && { link: from.link }), pages: doc.pages, read: doc.read, pictures, ...(doc.morePictures && { morePictures: doc.morePictures }),
+      kind: doc.pages === null ? "text" : "pdf", form: from.form, ...(from.link && { link: from.link }), ...(from.asFile && { asFile: true as const }), pages: doc.pages, read: doc.read, pictures, ...(doc.morePictures && { morePictures: doc.morePictures }),
       ...size,
       ...(doc.look.length > 0 && { look: doc.look.map(({ page, why, bare, much }) => ({ page, why, ...(bare && { bare }), ...(much && { much: Math.round(much * 100) / 100 }) })) }), ...(doc.blank.length > 0 && { blank: doc.blank }),
     },
@@ -243,12 +243,13 @@ export async function createDocumentMap(opts: {
 }): Promise<string> {
   const course = await createCourse(sound(opts.title), null, ownerOf(opts.owner));
   const urls = await Promise.all((opts.pictures ?? []).map((p) => saveAsset(course.id, p, "image/webp")));
-  const { whole = [], original, ...article } = opts.article(urls) as NewDocument;
+  const { whole, original, ...article } = opts.article(urls) as Omit<NewDocument, "whole"> & Partial<Pick<NewDocument, "whole">>;
   // Without the file its pages can't be looked at later; the course is made from its text all the same.
   const file = original && await saveOriginal(course.id, original.data, original.ext).catch((e: Error) => { console.error(`[documents] ${course.id}: keeping the file:`, e.message); return undefined; });
-  const document = { ...article.document, named: opts.named, ...(whole.length > 0 && { courseId: course.id }), ...(file && { file }) };
+  // Also when there are no passages yet: a document of nothing but scanned pages gets its first ones when they are looked at.
+  const document = { ...article.document, named: opts.named, ...(whole && { courseId: course.id }), ...(file && { file }) };
   await db.transaction(async (tx) => {
-    await savePassages(course.id, whole, tx);
+    if (whole) await savePassages(course.id, whole, tx);
     await tx.insert(maps).values({
       courseId: course.id, topic: sound(opts.topic), owner: opts.owner, status: "planning", catalog: null, createdAt: Date.now(),
       material: [{ ...article, document } as DocumentArticle], progress: { done: 0.05, note: copy.maps.notes.brief },
@@ -314,6 +315,6 @@ export async function createMapFrom(given: Given, { owner, title = "" }: { owner
   const name = doc.title || called || "Document";
   return createDocumentMap({
     owner, title: title || name, named: !!title, topic: ("file" in given ? given.file.name : link!.href).slice(0, 200), pictures: doc.pictures.map((p) => p.webp),
-    article: (urls) => documentArticle(doc, name, urls, { form, ...(link && { link: link.href }) }),
+    article: (urls) => documentArticle(doc, name, urls, { form, ...(link ? { link: link.href } : { asFile: true as const }) }),
   });
 }

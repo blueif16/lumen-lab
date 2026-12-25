@@ -5,10 +5,11 @@ import { copy } from "../copy";
 import { courses, db, first, maps, mapUnits, slides } from "../db";
 import { createCourse } from "../ingest/courses";
 import { isIngesting } from "../ingest/pipeline";
+import { readingOf } from "../passages/reading";
 import type { SlideStatus } from "../types";
 import { DAY_MS } from "./limits";
 import type { MapPhase, UnitPhase } from "./records";
-import { documentOf } from "./source";
+import { documentOf, givenAs } from "./source";
 import type { CourseMap, Unit, UnitStatus } from "./types";
 
 export type MapRow = typeof maps.$inferSelect;
@@ -122,11 +123,12 @@ function unitView(row: UnitRow, own: Map<string, SlideStatus>, ingesting: boolea
 export function viewMap(map: MapRow, rows: UnitRow[], own: Map<string, SlideStatus>, ingesting: boolean, now = Date.now()): CourseMap {
   const clocks = rows.map((r) => ({ n: r.n, phase: r.phase, startedAt: r.startedAt }));
   const status: MapPhase = map.status;
+  const doc = documentOf(map.material)?.document;
   return {
     courseId: map.courseId, topic: map.topic, status,
     units: rows.map((r) => unitView(r, own, ingesting, clocks, now)),
     sources: (map.material ?? []).map(({ title, url }) => ({ title, url })),
-    ...(documentOf(map.material) && { from: documentOf(map.material)!.document.kind }),
+    ...(doc && { from: givenAs(doc), ...(status === "ready" && { reading: readingOf(doc) }) }),
     createdAt: map.createdAt,
     ...(status === "planning" && { progress: map.progress ?? { done: 0, note: copy.maps.notes.brief } }),
     ...(status === "failed" && { error: map.error ?? copy.maps.error.planFailed }),
