@@ -14,7 +14,7 @@ export const docMaterial = (doc: DocumentArticle) => `## ${doc.title}\n\n${doc.t
 
 /* ---------- 1. the brief ---------- */
 
-export const DOC_BRIEF_SYSTEM = `LearnEase makes a course from material a student brings to learn from: a PDF, a Word document, a web page, a text file or a text they pasted, such as lecture notes, an article, a chapter of a book or their own notes. You read the start of it and work out the course it makes.
+export const DOC_BRIEF_SYSTEM = `Lumen Lab makes a course from material a student brings to learn from: a PDF, a Word document, a web page, a text file or a text they pasted, such as lecture notes, an article, a chapter of a book or their own notes. You read the start of it and work out the course it makes.
 
 Reply with one JSON object:
 - "teachable": false when the material holds nothing a course could teach: random characters, only a list of names or numbers with nothing explained, an empty form, or text meant to hurt people. Then the other fields can be empty. Anything with ideas, facts or skills a person could learn from is teachable, however short or unusual.
@@ -29,7 +29,7 @@ export const docBriefUser = (doc: DocumentArticle) =>
 
 /* ---------- 2. the plan ---------- */
 
-export const DOC_PLAN_SYSTEM = `LearnEase makes a course from material a student brings to learn from: a PDF, a Word document, a web page, a text file or a text they pasted, such as lecture notes, an article, a chapter of a book or their own notes. A student goes through slides full screen while a companion, drawn as a cursor with a face, teaches each slide step by step and answers their questions on it. You plan the course as a map of units. Each unit is a short deck of slides of its own, and the student does one unit at a time, one a day. Unit 1 is made as soon as you are done.
+export const DOC_PLAN_SYSTEM = `Lumen Lab makes a course from material a student brings to learn from: a PDF, a Word document, a web page, a text file or a text they pasted, such as lecture notes, an article, a chapter of a book or their own notes. A student goes through slides full screen while a companion, drawn as a cursor with a face, teaches each slide step by step and answers their questions on it. You plan the course as a map of units. Each unit is a short deck of slides of its own, and the student does one unit at a time, one a day. Unit 1 is made as soon as you are done.
 
 Reply with one JSON object:
 - "units": the units in the order the student does them.

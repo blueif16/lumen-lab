@@ -15,6 +15,6 @@ const cell = (v: string | number | null) => {
 export const GET = () => respond(async () => {
   const rows = await db.select().from(calls).orderBy(asc(calls.createdAt));
   return new Response([COLUMNS.join(","), ...rows.map((r) => COLUMNS.map((c) => cell(r[c])).join(","))].map((l) => `${l}\r\n`).join(""), {
-    headers: { "Content-Type": "text/csv; charset=utf-8", "Cache-Control": "no-store", "Content-Disposition": 'attachment; filename="learnease-calls.csv"' },
+    headers: { "Content-Type": "text/csv; charset=utf-8", "Cache-Control": "no-store", "Content-Disposition": 'attachment; filename="lumen-lab-calls.csv"' },
   });
 });

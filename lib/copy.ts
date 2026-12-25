@@ -99,7 +99,7 @@ export const copy = {
   account: {
     open: "Your account",
     guest: "Guest",
-    guestTitle: "You're trying LearnEase as a guest",
+    guestTitle: "You're trying Lumen Lab as a guest",
     guestBody: "Your courses are kept in this browser. Sign up to keep them when you use another one.",
     signUp: "Sign up",
     signIn: "Sign in",
@@ -258,14 +258,14 @@ export const copy = {
   landing: {
     heading: "Study your slides with someone who explains them",
     lede: "Open the slides from your class, and an instructor goes through them with you, one step at a time. He points at each part as he talks about it, and when something doesn't make sense, you can stop him and ask.",
-    importSlides: "Import your slides",
+    importSlides: "Bring your own slides or notes",
     explore: "Explore courses",
-    frame: "This is LearnEase itself, with sample answers in place of the model. Click the slide, then press → to go on.",
+    frame: "This is Lumen Lab itself, with sample answers in place of the model. Click the slide, then press → to go on.",
     keys: [["→", "next step"], ["/", "ask about the slide"], ["V", "hold and talk"]] as [string, string][],
     drag: "or drag him onto anything",
-    framePhone: "Here he goes through a slide one step at a time. Open the sample to try LearnEase itself, with sample answers in place of the model.",
+    framePhone: "Here he goes through a slide one step at a time. Open the sample to try Lumen Lab itself, with sample answers in place of the model.",
     openSample: "Open the sample full screen",
-    sampleTitle: "LearnEase sample",
+    sampleTitle: "Lumen Lab sample",
     meet: {
       heading: "Meet the instructor",
       lede: "He's the purple cursor with a face, and he works right on your slide, where you're already looking.",
@@ -312,9 +312,9 @@ export const copy = {
       remembered: "Remembered: wants small steps, numbers first",
     },
     import: {
-      heading: "Bring the slides from your class",
-      body: "Import a PowerPoint file or an HTML page, or several at once. Your slides keep the look your teacher gave them. Each one fills in as it's read, and you can start as soon as they're all ready.",
-      files: ["Week 3 vanishing gradients.pptx", "Lab notes.html"],
+      heading: "Bring the slides or the notes you have",
+      body: "Slides from your class can be PowerPoint or HTML files, and they keep the look your teacher gave them. If what you have is a PDF, a Word document, your own notes or a link, he plans a course from it and makes the slides himself. Either way you can start as soon as he has read it.",
+      files: ["Week 3 vanishing gradients.pptx", "Chapter 4.pdf"],
     },
     catalog: {
       heading: "Courses to start with",
@@ -322,8 +322,8 @@ export const copy = {
       all: "See all courses",
     },
     close: {
-      heading: "Start with the slides you have",
-      body: "Drop them here and give the course a name. He'll be ready to go through them with you once they're read.",
+      heading: "Start with what you have",
+      body: "Drop your slides, a document or your notes here, and he'll go through them with you once he has read them.",
     },
   },
   /** One course: its slides or its course map, and how far the student is (docs/design/explore.md, "The course page"). */
@@ -385,8 +385,6 @@ export const copy = {
     lede: "Everything you're learning, with where you stopped. Point at a course to see what's in it.",
     empty: "Nothing here yet. Search for something you want to learn, or bring your own slides.",
     search: "Find something to learn",
-    importHeading: "Bring your own slides",
-    importBody: "Import a PowerPoint file or an HTML page, and he'll teach you from it.",
     topics: "What's in it",
     map: "Course map",
     units: (n: number) => (n === 1 ? "1 unit" : `${n} units`),
@@ -407,7 +405,7 @@ export const copy = {
   },
   /** The main page: one box over the art (docs/design/explore.md). */
   search: {
-    title: "LearnEase: what do you want to learn?",
+    title: "Lumen Lab: what do you want to learn?",
     heading: "What do you want to learn?",
     label: "Search for a subject or a topic",
     placeholder: "Any subject or topic",
@@ -425,7 +423,7 @@ export const copy = {
     // COPY: for whatever went wrong when the server had no words for it, so it has to be true of all of it.
     failed: "We couldn't start this course just now. Nothing is wrong with your topic, so try it again later.",
     progress: (done: number, total: number) => `${done} of ${total} done`,
-    more: "What is LearnEase?",
+    more: "What is Lumen Lab?",
     yourCourses: "Your courses",
     allYours: "All your courses",
   },
@@ -793,7 +791,7 @@ export const copy = {
   speed: {
     title: "Speed",
     close: "Close the speed chart",
-    about: "How long LearnEase takes to answer and to make a slide, measured on every question and every model call.",
+    about: "How long Lumen Lab takes to answer and to make a slide, measured on every question and every model call.",
     empty: "Ask something, and you'll see here how long each step took.",
     running: "Still working on it",
     question: "The last question",

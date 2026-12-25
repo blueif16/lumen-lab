@@ -32,7 +32,7 @@ export const mapTemplatesMd = () => {
 
 /* ---------- 1. the brief ---------- */
 
-export const BRIEF_SYSTEM = `LearnEase makes a course for anyone who types what they want to learn. You read what a student typed and work out the course it asks for. Then articles are looked up on Wikipedia, and a course is planned from them.
+export const BRIEF_SYSTEM = `Lumen Lab makes a course for anyone who types what they want to learn. You read what a student typed and work out the course it asks for. Then articles are looked up on Wikipedia, and a course is planned from them.
 
 Reply with one JSON object:
 - "teachable": false when what they typed isn't something a course can teach, such as random letters, a greeting on its own, or a request meant to hurt people. Then the other fields can be empty. Anything a person could learn about is teachable, however small or unusual.
@@ -52,7 +52,7 @@ const material = (articles: Article[]) => articles.length
   ? articles.map((a, i) => `### [${i + 1}] ${a.title}\n${a.url}\n\n${a.text}`).join("\n\n")
   : "(Nothing was found. Plan from what is generally known about the topic.)";
 
-export const PLAN_SYSTEM = `LearnEase makes a course for anyone who types what they want to learn. A student goes through slides full screen while a companion, drawn as a cursor with a face, teaches each slide step by step and answers their questions on it. You plan the course as a map of units. Each unit is a short deck of slides of its own, and the student does one unit at a time, one a day. Unit 1 is made as soon as you are done.
+export const PLAN_SYSTEM = `Lumen Lab makes a course for anyone who types what they want to learn. A student goes through slides full screen while a companion, drawn as a cursor with a face, teaches each slide step by step and answers their questions on it. You plan the course as a map of units. Each unit is a short deck of slides of its own, and the student does one unit at a time, one a day. Unit 1 is made as soon as you are done.
 
 Reply with one JSON object:
 - "units": the units in the order the student does them.
@@ -109,7 +109,7 @@ const articleWords = (c: UnitContext): SourceWords => ({
 export function slideSystem(c: UnitContext): string {
   const doc = documentOf(c.articles);
   const w = doc ? docSlideWords(doc) : articleWords(c);
-  return `# LearnEase: the slides of a new course
+  return `# Lumen Lab: the slides of a new course
 
 A student goes through slides full screen. A companion, drawn as a cursor with a face, teaches each slide step by step: he points at one thing after another, says a sentence or two about each, and answers questions right on the slide. ${w.intro}
 

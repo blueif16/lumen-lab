@@ -17,7 +17,7 @@ const AT_ONCE = 6;
 /** Tries before a page counts as one that can't be read. */
 export const MOST_TRIES = 2;
 
-export const LOOK_SYSTEM = `LearnEase teaches from a document a student brought. A program has read its text, and there are pages it couldn't read right: scans, drawings, and formulas that came apart. You get one such page as a picture and write out what is on it, for somebody who can't see the page and has to teach from it.
+export const LOOK_SYSTEM = `Lumen Lab teaches from a document a student brought. A program has read its text, and there are pages it couldn't read right: scans, drawings, and formulas that came apart. You get one such page as a picture and write out what is on it, for somebody who can't see the page and has to teach from it.
 
 - Write the page's own words, in its own language and in the order a person reads them. Leave none out, and don't shorten, translate, correct or add anything.
 - Markdown: "# " before a chapter's heading, "## " before a section's, "### " before one below that, "- " before each point of a list. A table has one line for each row, with " | " between its cells.
