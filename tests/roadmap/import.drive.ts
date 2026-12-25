@@ -1,5 +1,5 @@
 // The import box in a browser, on /courses and on the About page: files chosen with the keyboard, dropped and pasted, a link
-// pasted, a file that can't be read, and what is sent for each. What the server answers is scripted here (page.route), so
+// pasted, a file that can't be read, and what is sent for each. And the list of courses when they come back to it. What the server answers is scripted here (page.route), so
 // nothing is made on the server it runs against. Run it by hand:
 //   pnpm tsx tests/roadmap/import.drive.ts [http://localhost:3111] [folder for pictures] [courses,about,phone]
 import { mkdirSync } from "node:fs";
@@ -132,13 +132,25 @@ async function run(page: Page, name: string, path: string) {
   check(await box.locator("input[type=file]").evaluate((el) => (el as HTMLInputElement).tabIndex) === -1, "the hidden chooser is no stop of its own");
 }
 
+/** The browser's Back brings the page as it was when they left it, so the list of courses is asked for again. */
+async function backToTheList(page: Page) {
+  const card = page.locator("a.c-card").first();
+  if (!(await card.count())) return console.log("     no course here to open and come back from");
+  await card.click();
+  await page.waitForURL(/\/courses\/c_/);
+  await page.waitForLoadState("networkidle").catch(() => {});
+  const again = page.waitForRequest((r) => new URL(r.url()).pathname === "/courses" && !r.headers()["next-router-prefetch"], { timeout: 5_000 }).then(() => true, () => false);
+  await page.goBack();
+  check(await again, "coming back from a course, the list is made again");
+}
+
 const browser = await chromium.launch();
 try {
   const only = process.argv[4];
   for (const [name, path, viewport] of [["courses", "/courses", { width: 1280, height: 900 }], ["about", "/about", { width: 1280, height: 900 }], ["phone", "/courses", { width: 390, height: 780 }]] as const) {
     if (only && !only.split(",").includes(name)) continue;
     const page = await newPage(browser, base, { viewport, permissions: ["clipboard-read", "clipboard-write"] });
-    await run(page, name, path).catch((e: Error) => check(false, `${name} broke off: ${e.message.split("\n").slice(0, 3).join(" ")}`));
+    await run(page, name, path).then(() => (name === "courses" ? page.goto(`${base}${path}`).then(() => backToTheList(page)) : undefined)).catch((e: Error) => check(false, `${name} broke off: ${e.message.split("\n").slice(0, 3).join(" ")}`));
     await page.context().close();
   }
 } finally {
