@@ -58,6 +58,18 @@ export const courseOpenTo = async (id: string, who: OwnerId) => {
 /** Slides go only into a course of your own (or the install's own): a catalog course is everyone's. */
 export const canAddSlides = (row: typeof courses.$inferSelect) => !row.catalog;
 
+/** A course this person made. One of the library is everyone's, and one from before accounts is nobody's. */
+export const isTheirs = (row: typeof courses.$inferSelect, who: OwnerId) => who !== null && !row.catalog && row.ownerId === who;
+
+/** Another name for a course they made. "shared": it's one of the library. null: it isn't theirs. */
+export async function renameCourse(id: string, who: OwnerId, title: string): Promise<Course | "shared" | null> {
+  const row = await courseOpenTo(id, who);
+  if (!row) return null;
+  if (!isTheirs(row, who)) return row.catalog ? "shared" : null;
+  await db.update(courses).set({ title }).where(eq(courses.id, id));
+  return asCourse({ ...row, title });
+}
+
 export async function getCourse(id: string, who: OwnerId = null): Promise<CourseDetail | null> {
   await resumeIngestion();
   const row = await courseOpenTo(id, who);

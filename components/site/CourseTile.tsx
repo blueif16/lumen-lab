@@ -4,6 +4,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { Constellation, Fan, Line } from "@/components/course/Figures";
+import { LINE, unitState } from "@/components/course/next";
 import { readPlan } from "@/components/course/plan";
 import { failedLine, type Plan } from "@/components/course/words";
 import { hasSlides, type CatalogEntry } from "@/lib/catalog";
@@ -56,15 +57,16 @@ export function CourseTile({ item, index = 0, wide = false }: { item: Collection
   const list = topics(item, map);
   const shown = list.slice(0, wide ? 6 : 4);
   const stopped = item.progress.at ? item.slides.find((s) => s.id === item.progress.at!.slideId)?.title : undefined;
+  const states = map?.units.map((u) => unitState(u, item.slides, item.progress)) ?? [];
   const line = map
-    ? map.units.map((u) => ({ key: String(u.n), state: u.status === "ready" ? "done" as const : u.status === "making" ? "making" as const : "todo" as const, here: false }))
+    ? map.units.map((u, i) => ({ key: String(u.n), state: LINE[states[i]], here: false }))
     : item.slides.map((s) => ({ key: s.id, state: done.has(s.id) ? "done" as const : item.progress.started.includes(s.id) ? "started" as const : "todo" as const, here: item.progress.at?.slideId === s.id }));
 
   return (
     <div className={cx("group relative", wide && "lg:grid lg:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)] lg:items-center lg:gap-12")}>
       <Link href={href} aria-hidden tabIndex={-1} className={cx("plate grain relative block overflow-hidden rounded-[22px] ring-1 ring-navy/10 transition-[box-shadow,transform] duration-700 ease-[cubic-bezier(0.2,0.7,0.1,1)] group-hover:-translate-y-1 group-hover:shadow-[0_40px_80px_-30px_rgb(21_24_58/0.3)] group-hover:ring-navy/25", wide ? "aspect-[16/9.5]" : "aspect-[16/10.5]")}>
         {item.slides.length > 0 ? <Fan slides={item.slides.slice(0, 3)} className="[&>div]:w-[56%]" />
-          : map && map.units.length > 0 ? <span className="absolute inset-[8%_10%_14%]"><Constellation units={map.units} seed={item.id} /></span>
+          : map && map.units.length > 0 ? <span className="absolute inset-[8%_10%_14%]"><Constellation units={map.units.map((u, i) => ({ n: u.n, state: states[i] }))} seed={item.id} /></span>
           : <EntryArt slug={item.catalog} subject={item.subject} seed={index} className="absolute inset-0 h-full w-full" />}
         {/* What's in it: rises over the picture when they point at the course. */}
         {shown.length > 0 && (

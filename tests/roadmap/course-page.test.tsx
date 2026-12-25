@@ -1,9 +1,11 @@
-// What a course's page says of the material it was made from: how much of it was read, which pages weren't, and what it was.
+// A course's page: where they are and what comes next, what it says of the material it was made from (how much of it was read,
+// which pages weren't, and what it was), and what stands at a button that failed.
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { makeUnit, planMap } from "../../components/site/api";
-import { HELP_AT, words, type Plan } from "../../components/course/words";
+import { HELP_AT, words as own, type Plan } from "../../components/course/words";
+import { api, fitted, whyNot } from "../../components/course/ui";
 import { copy } from "../../lib/copy";
 import { readingOf } from "../../lib/passages/reading";
 import { NONE } from "../../lib/progress";
@@ -13,14 +15,17 @@ import type { CourseMap } from "../../lib/roadmap/types";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: () => {}, refresh: () => {} }), usePathname: () => "/courses/c_1" }));
 const { CourseView } = await import("../../components/course/CourseView");
+const { stillOf } = await import("../../components/site/Pictures");
 const { statusOf } = await import("../../components/site/CourseTile");
 
 const course = { id: "c_1", title: "Tides", createdAt: "", latestPackVersion: 0, catalog: null };
 const unit = { n: 1, title: "Two bulges", about: "About.", sections: ["A", "B"], status: "planned" as const, opensAt: null, slideIds: [] };
-const show = (map: Partial<CourseMap>, why: Plan["why"] = null) => renderToStaticMarkup(createElement(CourseView, {
-  me: null, initial: { course, slides: [], ready: false } as never, progress: NONE, subject: null, fill: "#fff",
-  plan: { map: { courseId: "c_1", topic: "tides.pdf", status: "ready", units: [unit], sources: [{ title: "Tides", url: "" }], createdAt: 0, ...map }, why },
-})).replace(/<[^>]+>/g, "\n").replace(/&#x27;/g, "'").replace(/\n+/g, "\n");
+type Props = Parameters<typeof CourseView>[0];
+const page = (props: Partial<Props>) => renderToStaticMarkup(createElement(CourseView, {
+  me: null, initial: { course, slides: [], ready: false } as never, progress: NONE, subject: null, fill: "#fff", plan: { map: null, why: null }, asOf: 0, ...props,
+}));
+const planned = (map: Partial<CourseMap>, why: Plan["why"] = null): Plan => ({ map: { courseId: "c_1", topic: "tides.pdf", status: "ready", units: [unit], sources: [{ title: "Tides", url: "" }], createdAt: 0, ...map }, why });
+const show = (map: Partial<CourseMap>, why: Plan["why"] = null) => page({ plan: planned(map, why) }).replace(/<[^>]+>/g, "\n").replace(/&#x27;/g, "'").replace(/\n+/g, "\n");
 const doc = (more: Partial<DocumentInfo>): DocumentInfo => ({ kind: "pdf", form: "pdf", pages: 12, read: 12, pictures: [], chars: 100, kept: 100, courseId: "c_1", ...more });
 
 describe("the page of a course made from their own document", () => {
@@ -48,6 +53,77 @@ describe("the page of a course made from their own document", () => {
   });
 });
 
+describe("the first look at a course", () => {
+  const slides = (...ids: string[]) => ({ course, slides: ids.map((id, i) => ({ id, title: id, order: i + 1, status: "ready" })), ready: true }) as never;
+  const made = (n: number, ...slideIds: string[]) => ({ ...unit, n, status: "ready" as const, slideIds });
+  const head = (html: string) => html.slice(html.indexOf("<header class=\"c-head"), html.lastIndexOf("</header>"));
+  const words = (html: string) => html.replace(/<[^>]+>/g, "\n").replace(/&#x27;/g, "'").split("\n").filter(Boolean);
+  /** From the course's name on: the card to log in has a big button too. */
+  const big = (html: string) => [...html.slice(html.indexOf("<header class=\"c-head")).matchAll(/<button[^>]*c-go c-go-big[^>]*>([^<]*)/g)].map((m) => m[1]);
+  /** How often the yellow tick stands on the page. */
+  const ticks = (html: string) => html.split("bg-byrne-yellow").length - 1;
+
+  it("says where they are and has the one big button for what comes next, in the head", () => {
+    const html = page({ plan: planned({ units: [made(1, "a", "b"), { ...unit, n: 2 }] }), initial: slides("a", "b") });
+    expect(words(head(html))).toEqual(expect.arrayContaining(["Unit 1 is ready for you.", "Study unit 1"]));
+    expect([big(html), big(head(html))]).toEqual([["Study unit 1"], ["Study unit 1"]]);
+    const no = head(page({ plan: planned({ units: [{ ...unit, status: "failed", error: "Why." }, { ...unit, n: 2 }] }) }));
+    expect(words(no)).toContain("Unit 1 couldn't be made.");
+    expect(big(no)).toEqual([copy.course.tryAgain]);
+  });
+
+  it("a unit that is only made has no tick and no piece of the full line, and gets both when it's finished", () => {
+    const plan = planned({ units: [made(1, "a", "b"), made(2, "c")] }), initial = slides("a", "b", "c");
+    const fresh = page({ plan, initial });
+    expect([ticks(fresh), fresh.includes("var(--line,var(--color-byrne-blue))]")]).toEqual([0, false]);
+    // Two slides, their unit, and nothing for the other unit.
+    const done = page({ plan, initial, progress: { ...NONE, done: ["a", "b"], at: { slideId: "b", sessionId: "s" }, lastAt: 1 } });
+    expect(ticks(done)).toBe(3);
+    expect(words(done)).toEqual(expect.arrayContaining(["Look at unit 1 again", "2 of 2 slides finished", "Unit 2 is ready for you."]));
+  });
+
+  it("mentions the questions that wait, in the words of the card, for units and for slides", () => {
+    const progress = { ...NONE, done: ["a"], started: ["b"], at: { slideId: "b", sessionId: "s" }, lastAt: 1, due: 2 };
+    expect(words(page({ plan: planned({ units: [made(1, "a", "b")] }), initial: slides("a", "b"), progress }))).toContain("Unit 1: 1 of 2 slides finished, and 2 questions from last time are waiting.");
+    expect(words(page({ initial: slides("a", "b"), progress }))).toContain("You've finished 1 of 2 slides, and 2 questions from last time are waiting.");
+  });
+
+  it("says what the course is about when that is known, and which language its words are in", () => {
+    expect(words(head(page({ initial: slides("a"), about: "What a VLA is." })))).toContain("What a VLA is.");
+    expect(page({ plan: planned({ language: "de" }) })).toMatch(/<h3 lang="de"/);
+  });
+
+  it("offers another name and deleting only to the person who made it", () => {
+    expect(page({ initial: slides("a"), mine: true })).toContain(own.own.takes);
+    const ours = page({ initial: slides("a"), catalog: "heart" });
+    for (const never of [own.own.takes, own.own.more]) expect(ours).not.toContain(never);
+  });
+
+  it("has nothing to press while none of the slides could be read", () => {
+    const html = page({ initial: { course, slides: [{ id: "a", title: "", order: 1, status: "failed" }], ready: false } as never });
+    expect(words(head(html))).toEqual(expect.arrayContaining(["None of the slides could be read."]));
+    expect(big(html)).toEqual([]);
+  });
+});
+
+describe("a slide's picture", () => {
+  it("is asked for as soon as the slide is read, also on a page that was open before", () => {
+    expect(stillOf(null, null)).toBe("none");
+    expect(stillOf("sl_1", null)).toBe("loading");
+    expect(stillOf("sl_1", { id: "sl_1", state: "shown" })).toBe("shown");
+    expect(stillOf("sl_2", { id: "sl_1", state: "none" })).toBe("loading");
+  });
+});
+
+describe("a long word in a heading", () => {
+  it("is counted, so that the type gets smaller for it, and text without spaces is no long word", () => {
+    const longest = (t: string) => [(fitted(t).style as Record<string, number>)["--longest"], fitted(t)["data-long"] ?? false];
+    expect(longest("Die Donaudampfschifffahrtsgesellschaft und ihre Geschichte")).toEqual([34, true]);
+    expect(longest("How rain forms")).toEqual([5, false]);
+    expect(longest("为什么海水每天涨落两次而不是一次呢请你想一想")).toEqual([1, false]);
+  });
+});
+
 describe("a course that couldn't be planned, among their courses under the search box", () => {
   const none = { slides: [], ready: false, progress: NONE };
   const map = (status: CourseMap["status"]): CourseMap => ({ courseId: "c_1", topic: "tides", status, units: [], sources: [], createdAt: 0 });
@@ -61,8 +137,18 @@ describe("a course that couldn't be planned, among their courses under the searc
   it("shows where help is as a link when they wrote that somebody may be in danger, and nothing to plan again", () => {
     const text = show({ status: "failed", topic: "How to get help", units: [], error: "x" }, { fault: "danger", error: helpIn("en").words, topic: null });
     expect(text).toContain(`\n${HELP_AT}\n`);
-    for (const never of [words.again, copy.course.asked("How to get help")]) expect(text).not.toContain(never);
+    for (const never of [own.again, copy.course.asked("How to get help")]) expect(text).not.toContain(never);
     for (const language of ["en", "de", "es", "fr", "it", "pt", "zh"]) expect(helpIn(language).words, language).toContain(HELP_AT);
+  });
+});
+
+describe("what stands at a button that failed", () => {
+  it("is the server's reason, the internet when nothing came back, else the ordinary words", async () => {
+    const no = async (answer: () => Promise<Response>) => { vi.stubGlobal("fetch", answer); return api("/x").then(() => "", (e: unknown) => whyNot(e, "Ordinary.")); };
+    expect(await no(async () => Response.json({ error: "Tomorrow again." }, { status: 429 }))).toBe("Tomorrow again.");
+    expect(await no(async () => new Response("<html>", { status: 500 }))).toBe("Ordinary.");
+    expect(await no(async () => { throw new TypeError("Failed to fetch"); })).toBe(own.notSent);
+    vi.unstubAllGlobals();
   });
 });
 

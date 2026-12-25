@@ -21,13 +21,11 @@ export async function sendCourseFiles(courseId: string, files: File[]): Promise<
     for (const f of files) form.append("files", f);
     return fetch(route, { method: "POST", body: form });
   }
-  const sent = await Promise.all(uploads.map(async (u) => {
-    const file = files[u.i];
-    const put = await fetch(u.url, { method: "PUT", body: file, headers: { "content-type": file.type || "application/octet-stream" } }).catch(() => null);
-    return put?.ok ? u : null;
-  }));
-  const went = sent.filter((u) => u !== null);
-  const lost = [...skipped, ...uploads.filter((_, i) => !sent[i]).map((u) => u.name)];
+  const puts = await Promise.all(uploads.map(({ i, url }) => fetch(url, { method: "PUT", body: files[i], headers: { "content-type": files[i].type || "application/octet-stream" } }).catch(() => null)));
+  // Not one of them got an answer, so it's not about the files. The page says so, as when fetch itself fails (whyNot in components/course/ui.tsx).
+  if (uploads.length && puts.every((p) => p === null)) throw new TypeError("The files didn't get through.");
+  const went = uploads.filter((_, i) => puts[i]?.ok);
+  const lost = [...skipped, ...uploads.filter((_, i) => !puts[i]?.ok).map((u) => u.name)];
   if (!went.length) return Response.json({ slideIds: [], skipped: lost }, { status: 415 });
   const res = await fetch(route, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ staged: went.map(({ name, path }) => ({ name, path })) }) });
   const body = (await res.json().catch(() => null)) as { slideIds?: string[]; skipped?: string[] } | null;
@@ -51,7 +49,7 @@ export async function sendDocument(file: File, title: string): Promise<Response>
     if (title) form.append("title", title);
     return fetch(route, { method: "POST", body: form });
   }
-  const put = await fetch(upload.url, { method: "PUT", body: file, headers: { "content-type": file.type || "application/octet-stream" } }).catch(() => null);
-  if (!put?.ok) return Response.json({ error: undefined }, { status: 502 });
+  const put = await fetch(upload.url, { method: "PUT", body: file, headers: { "content-type": file.type || "application/octet-stream" } });
+  if (!put.ok) return Response.json({ error: undefined }, { status: 502 });
   return fetch(route, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ staged: { path: upload.path, name: file.name }, ...(title && { title }) }) });
 }

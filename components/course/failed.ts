@@ -9,7 +9,7 @@ import { copy } from "@/lib/copy";
 import { calls, db, first } from "@/lib/db";
 import { documentOf } from "@/lib/roadmap/source";
 import { helpIn } from "@/lib/roadmap/help";
-import { getMapRow, viewMap, type MapRow } from "@/lib/roadmap/store";
+import { getMapRow, mapOf, type MapRow } from "@/lib/roadmap/store";
 import { awayFrom, meaning } from "@/lib/service";
 import type { Failure, Plan } from "./words";
 
@@ -40,12 +40,12 @@ export async function whyFailed(map: Pick<MapRow, "courseId" | "status" | "error
 }
 
 /**
- * What the course's page knows at the first look, so that a reason, or somebody's own slides, stand there at once. null: the
- * browser asks for the plan, because it says in the student's own time when a unit opens.
+ * What the course's page knows at the first look, so that where they are and what comes next stand there at once. `asOf`: the
+ * time it is true for. The browser starts from the same one, and says when a unit opens in the student's own time.
  */
-export async function planAtFirst(courseId: string): Promise<Plan | null> {
+export async function planAtFirst(courseId: string, asOf = Date.now()): Promise<Plan & { asOf: number }> {
   const row = await getMapRow(courseId);
-  if (!row) return { map: null, why: null };
-  const why = await whyFailed(row);
-  return why && { map: viewMap(row, [], new Map(), false), why };
+  if (!row) return { map: null, why: null, asOf };
+  const [map, why] = await Promise.all([mapOf(row, asOf), whyFailed(row)]);
+  return { map, why, asOf };
 }

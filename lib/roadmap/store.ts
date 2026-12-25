@@ -91,8 +91,9 @@ export const setMap = async (courseId: string, set: Partial<Omit<MapRow, "course
 export const setUnit = async (courseId: string, n: number, set: Partial<Omit<UnitRow, "courseId" | "n">>) => {
   await db.update(mapUnits).set(set).where(and(eq(mapUnits.courseId, courseId), eq(mapUnits.n, n)));
 };
-export const setCourseTitle = async (courseId: string, title: string) => {
-  await db.update(courses).set({ title }).where(eq(courses.id, courseId));
+/** `instead`: only in place of this name, the one we gave it until now. A name they have given it themselves meanwhile stays. */
+export const setCourseTitle = async (courseId: string, title: string, instead: string) => {
+  await db.update(courses).set({ title }).where(and(eq(courses.id, courseId), eq(courses.title, instead)));
 };
 
 /** When this person started the maps that count against their day: all but those that failed before they had a plan. */
@@ -125,7 +126,7 @@ export function viewMap(map: MapRow, rows: UnitRow[], own: Map<string, SlideStat
   const status: MapPhase = map.status;
   const doc = documentOf(map.material)?.document;
   return {
-    courseId: map.courseId, topic: map.topic, status,
+    courseId: map.courseId, topic: map.topic, status, ...(map.brief?.language && { language: map.brief.language }),
     units: rows.map((r) => unitView(r, own, ingesting, clocks, now)),
     sources: (map.material ?? []).map(({ title, url }) => ({ title, url })),
     // Maps from before Dec 25 have no courseId and no record of what was read: a long document was cut, and nothing says where.
@@ -138,8 +139,13 @@ export function viewMap(map: MapRow, rows: UnitRow[], own: Map<string, SlideStat
 
 export async function readMap(courseId: string): Promise<CourseMap | null> {
   const map = await getMapRow(courseId);
-  if (!map) return null;
-  const rows = await getUnitRows(courseId);
-  const own = new Map((await db.select({ id: slides.id, status: slides.status }).from(slides).where(eq(slides.courseId, courseId))).map((s) => [s.id, s.status]));
-  return viewMap(map, rows, own, await isIngesting(courseId));
+  return map && mapOf(map);
+}
+
+export async function mapOf(map: MapRow, now = Date.now()): Promise<CourseMap> {
+  const { courseId } = map;
+  const [rows, own, ingesting] = await Promise.all([
+    getUnitRows(courseId), db.select({ id: slides.id, status: slides.status }).from(slides).where(eq(slides.courseId, courseId)), isIngesting(courseId),
+  ]);
+  return viewMap(map, rows, new Map(own.map((s) => [s.id, s.status])), ingesting, now);
 }

@@ -155,10 +155,41 @@
   border-radius: clamp(32px, 4vw, 52px);
 }
 @media (width >= 64rem) { .front .c-head { grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); min-height: min(30rem, 56svh); } }
-.front .c-head .c-title { max-width: none; font-size: clamp(2.3rem, 4.2vw, 3.8rem); line-height: 1.04; overflow-wrap: anywhere; }
+.front .c-head .c-title { --size: clamp(2.3rem, 4.2vw, 3.8rem); --least: 1.6rem; max-width: none; line-height: 1.04; }
+/* The type of a heading gets smaller until its longest word (--longest, in letters: components/course/ui.tsx, fitted) fits on a line
+   of .c-holds, down to --least. A word that is still too long is divided, at a syllable where the browser knows the language. */
+.front .c-holds { container-type: inline-size; }
+.front .c-fit { font-size: min(var(--size), max(var(--least), 100cqi / (var(--longest) * 0.5))); overflow-wrap: anywhere; }
+.front .c-fit[data-long] { hyphens: auto; }
+/* The name of a course they made, with its small menu, or the field in the name's place while they write another one. */
+.front .c-named { display: flex; align-items: flex-start; gap: 0.6rem; }
+.front .c-named > h1 { min-width: 0; }
+.front .c-rename {
+  flex: 1; min-width: 0; field-sizing: content; resize: none; margin: -0.12em -0.24em; padding: 0.12em 0.24em; border-radius: 18px; outline: none;
+  background: color-mix(in oklab, var(--color-paper-raised) 60%, transparent); font: inherit; font-variation-settings: inherit; letter-spacing: inherit; text-wrap: inherit;
+}
+.front .c-more { position: relative; flex: none; height: 40px; margin-top: calc(0.54em - 20px); font-size: inherit; }
+.front .c-dots { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; cursor: pointer; opacity: 0.65; transition: background-color 200ms ease, opacity 200ms ease; }
+.front .c-dots:is(:hover, [aria-expanded="true"]) { opacity: 1; background: color-mix(in oklab, var(--color-paper-raised) 55%, transparent); }
+.front .c-dots:focus-visible { outline: 3px solid var(--color-navy); outline-offset: 2px; }
+.front .c-menu {
+  position: absolute; z-index: 20; top: calc(100% + 6px); right: 0; display: grid; min-width: 9.5rem; padding: 7px; border-radius: 22px; background: var(--color-paper-raised);
+  box-shadow: 0 14px 40px -12px rgb(21 24 58 / 0.32); font-size: 1.05rem; font-weight: 600; line-height: 1; letter-spacing: -0.01em;
+}
+.front .c-menu > button { height: 44px; padding: 0 16px; border-radius: 16px; text-align: left; cursor: pointer; }
+.front .c-menu > button:is(:hover, :focus-visible) { background: var(--color-paper); outline: none; }
+/* The page for an address that leads nowhere (app/not-found.tsx): him beside the words, above them on a phone. */
+.front .c-nowhere { background: var(--color-you); }
+.front .c-nowhere > svg { justify-self: center; max-width: 100%; }
+@media (width < 64rem) { .front .c-nowhere { gap: 1.5rem; } .front .c-nowhere > svg { order: -1; justify-self: start; width: 104px; height: 104px; } }
 .front .c-lede { margin-top: 1rem; max-width: 34rem; font-size: clamp(1.08rem, 1.5vw, 1.25rem); line-height: 1.45; }
 .front .c-start { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem 1rem; margin-top: 2.2rem; }
-.front .c-start .c-quiet { margin-top: 0; }
+.front :is(.c-start, .c-do) .c-quiet { margin-top: 0; }
+.front .c-do .c-quiet { margin-left: -10px; }
+.front .c-quiet:disabled { cursor: default; opacity: 0.5; }
+/* What the course is about stands above it. */
+.front .c-where { font-weight: 600; }
 .front .c-note { font-size: 1.02rem; }
 .front .c-below { padding-bottom: 2rem; }
-.front .c-below > div { margin-top: clamp(2.5rem, 6vh, 4rem); }
+/* A section brings the distance of its heading. */
+.front .c-below > :not(section) { margin-top: clamp(2.5rem, 6vh, 4rem); }

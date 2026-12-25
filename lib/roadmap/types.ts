@@ -62,6 +62,8 @@ export interface CourseMap {
   courseId: string;
   /** What the student asked for, in their own words. */
   topic: string;
+  /** The code of the language it is written in, such as "de", once that is known. */
+  language?: string;
   /** planning: the units aren't written yet. */
   status: "planning" | "ready" | "failed";
   units: Unit[];

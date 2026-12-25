@@ -8,6 +8,10 @@ import { Mascot } from "@/components/guide/Mascot";
 
 const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(" ");
 
+/** What came of a slide's picture. `last`: what the browser said, and of which slide: that is nothing yet for a slide that was read meanwhile. */
+export const stillOf = (id: string | null, last: { id: string; state: "shown" | "none" } | null): "loading" | "shown" | "none" =>
+  id === null ? "none" : last?.id === id ? last.state : "loading";
+
 /**
  * A picture of one slide. Until its still exists (or when it can't be made), the slide's title is set on a sheet of its own,
  * like the title page of a book, so the tile never looks broken.
@@ -19,9 +23,10 @@ export function SlideStill({ id, title, n, className, done = false, here = false
   /** Where they stopped. */
   here?: boolean;
 }) {
-  const [state, setState] = useState<"loading" | "shown" | "none">(id ? "loading" : "none");
+  const [last, setLast] = useState<{ id: string; state: "shown" | "none" } | null>(null);
+  const state = stillOf(id, last);
   // The page comes from the server with the picture in it, so it's often loaded before React listens for that: look once.
-  const look = useCallback((img: HTMLImageElement | null) => { if (img?.complete && img.naturalWidth > 0) setState("shown"); }, []);
+  const look = useCallback((img: HTMLImageElement | null) => { if (id && img?.complete && img.naturalWidth > 0) setLast({ id, state: "shown" }); }, [id]);
   return (
     <span className={cx("relative block aspect-video overflow-hidden rounded-[6px] bg-paper-raised text-navy", className)}>
       <span className={cx("absolute inset-0 flex flex-col p-[7%] transition-opacity duration-500", state === "shown" && "opacity-0")}>
@@ -34,7 +39,7 @@ export function SlideStill({ id, title, n, className, done = false, here = false
       </span>
       {id && state !== "none" && (
         // eslint-disable-next-line @next/next/no-img-element -- a picture made on request, at whatever size the slide has
-        <img ref={look} src={`/api/slides/${id}/still`} alt="" loading="lazy" decoding="async" onLoad={() => setState("shown")} onError={() => setState("none")}
+        <img ref={look} src={`/api/slides/${id}/still`} alt="" loading="lazy" decoding="async" onLoad={() => setLast({ id, state: "shown" })} onError={() => setLast({ id, state: "none" })}
           className={cx("absolute inset-0 h-full w-full object-cover transition-opacity duration-500", state === "shown" ? "opacity-100" : "opacity-0")} />
       )}
       {done && <span aria-hidden className="absolute right-2 bottom-2 grid size-6 place-items-center rounded-full bg-byrne-yellow text-navy shadow-[0_2px_8px_rgb(21_24_58/0.15)]"><Tick /></span>}

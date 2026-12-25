@@ -162,7 +162,7 @@ async function planStage(courseId: string, map: NonNullable<Awaited<ReturnType<t
     if (!read) throw new MapError(doc ? copy.documents.notTeachable : copy.maps.error.notTeachable, "not something a course can teach");
     const brief = entry ? { ...read, title: entry.title, audience: entry.audience } : read;
     await setMap(courseId, { brief });
-    if (!entry && !doc?.document.named) await setCourseTitle(courseId, brief.title);
+    if (!entry && !doc?.document.named) await setCourseTitle(courseId, brief.title, doc?.title ?? map.topic);
     return false;
   }
   const brief = map.brief;

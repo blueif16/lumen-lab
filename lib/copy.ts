@@ -329,12 +329,13 @@ export const copy = {
   course: {
     back: "All courses",
     slidesLine: (n: number) => (n === 1 ? "1 slide" : `${n} slides`),
-    finished: (done: number, total: number) => (done === 0 ? "You haven't finished a slide yet." : done === total ? "You've finished every slide." : `You've finished ${done} of ${total} slides.`),
+    /** Without a full stop, because the questions that wait may follow. */
+    finished: (done: number, total: number) => (done === 0 ? "You haven't finished a slide yet" : done >= total ? "You've finished every slide" : `You've finished ${done} of ${total} slides`),
     keepStudying: "Keep studying",
     start: "Start studying",
-    startNew: "Start a new session",
+    startNew: "Start from the beginning",
     starting: "Opening",
-    startFailed: "The session didn't open. Try again.",
+    startFailed: "The lesson didn't open. Try again.",
     notReady: "You can start once all the slides are read.",
     theSlides: "The slides",
     stoppedHere: "You stopped here",
@@ -357,13 +358,14 @@ export const copy = {
     whatWeRead: "What we read of it",
     /** In the course's field, after "We read 9 of its 12 pages.": a link down to the pages we didn't. */
     whatIsMissing: "Which pages are missing?",
-    planned: (units: number, sources: number) => `${units} units, planned from ${sources === 1 ? "1 source" : `${sources} sources`}. A new unit can be made each day.`,
     planning: "He's reading up on the topic and splitting it into units.",
     planFailed: "The plan couldn't be made.",
     unit: (n: number) => `Unit ${n}`,
     making: "Being made",
     ready: "Ready",
     study: (n: number) => `Study unit ${n}`,
+    /** A unit they have finished. */
+    studyAgain: (n: number) => `Look at unit ${n} again`,
     make: (n: number) => `Make unit ${n}`,
     makingNow: "Starting",
     opens: (when: string) => `Opens ${when}`,
@@ -562,6 +564,8 @@ export const copy = {
     noneLeft: "We can't read that kind of file. PowerPoint (.pptx), PDF, Word (.docx), HTML and text files work.",
     alone: (names: string) => `We make one course from one document, so these were left out: ${names}. Import them on their own.`,
     reading: "Reading it",
+    /** For a text or a link. A file has copy.home.uploadFailed. */
+    failed: "The course wasn't made. Try again.",
     paste: "Paste text or a link instead",
     files: "Choose files instead",
     pasteLabel: "Text or a link to learn from",
@@ -732,12 +736,19 @@ export const copy = {
   error: {
     question: "Something went wrong with this question. Try it again.",
     unexpected: "Something went wrong. Try it again.",
+  /** The one page for every address that leads nowhere, also a course's or a lesson's that was deleted (app/not-found.tsx). */
+  notFound: {
+    title: "This page isn't here",
+    body: "It may have been deleted, or there's a mistake in the address.",
+    courses: "Go to the courses",
+  },
     tooMany: "At most 10 questions a minute. Wait a few seconds and ask again.",
     courseName: "Give the course a name of up to 120 characters.",
     noCourse: "This course doesn't exist.",
     noPack: "This course has no slides ready yet.",
     uploadElsewhere: "Uploads only work from this app.",
     uploadNoSize: "The upload didn't say how large it is.",
+    courseShared: "This course is there for everybody, so its name stays as it is.",
     uploadTooBig: "That's too much for one upload. Try fewer files at a time.",
     uploadEmpty: "There were no files in this upload.",
     noCatalog: "That course isn't in the library.",

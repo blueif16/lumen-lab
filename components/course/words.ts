@@ -26,6 +26,10 @@ export const words = {
   again: "Plan it again",
   /** The box above it, when we couldn't tell what to teach from their words. */
   topicLabel: "What would you like to learn?",
+  unmade: (n: number) => `Unit ${n} couldn't be made`,
+  /** Pressed, and the server gave no reason for its no. */
+  unmadeStill: "That didn't work. Try again in a moment.",
+  notPlanned: "It couldn't be planned again. Try again in a moment.",
   /** To a page that was left open while the course was planned in another tab. */
   isPlanned: "This course has its plan by now. Load the page again to see it.",
   /** The one line on a course's card: what is new in it, or what waits for them. ./news.ts picks. */
@@ -36,7 +40,7 @@ export const words = {
     failedOwn: "We couldn't find anything to teach in this",
     danger: "Open it to read where you can get help",
     making: (n: number) => `We're making unit ${n} now`,
-    unitFailed: (n: number) => `Unit ${n} couldn't be made. Open the course to try again`,
+    unitFailed: (n: number) => `${words.unmade(n)}. Open the course to try again`,
     unitReady: (n: number) => `Unit ${n} is ready for you`,
     canMake: (n: number) => `You can make unit ${n} now`,
     opens: (n: number, wait: string) => `Unit ${n} opens ${wait}`,
@@ -53,7 +57,17 @@ export const words = {
   /** On a course's page while the server can't be reached. */
   unreached: "We can't reach this course right now. We'll keep trying, so you can leave the page open.",
   /** What a page says when a press didn't get through at all. */
-  notSent: "That didn't reach us. Check your connection and press it again.",
+  notSent: "That didn't reach us. Maybe your internet is gone, so check it and try again.",
+  /** The small menu beside the name of a course they made. */
+  own: {
+    more: "Rename or delete this course",
+    rename: "Rename",
+    delete: "Delete",
+    ask: "Delete this course?",
+    takes: "Its slides and the files you gave us go with it, and so do your answers, your boards and the places where you stopped. Nobody can bring them back.",
+    renameFailed: "The new name wasn't saved. Try again.",
+    deleteFailed: "The course wasn't deleted. Try again in a moment.",
+  },
 };
 
 /** The line on a card of a course that couldn't be planned. `why` null: not known. */

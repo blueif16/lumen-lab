@@ -11,7 +11,7 @@
 import { createHash } from "node:crypto";
 import { and, eq, getTableColumns, getTableName, inArray, is, isNotNull, isNull, notInArray, or, sql, type SQL } from "drizzle-orm";
 import { PgTable, type PgColumn } from "drizzle-orm/pg-core";
-import { boards, boardSaid, courses, db, first, images, lessons, library, mailingList, maps, nodes, events, recall, sessions, slides, users, type Executor } from "../db";
+import { boards, boardSaid, courses, db, first, images, lessons, library, mailingList, maps, mapUnits, nodes, events, recall, sessions, slides, users, type Executor } from "../db";
 import { lock } from "../db/shared";
 import * as schema from "../db/schema";
 import { isIngesting } from "../ingest/pipeline";
@@ -194,8 +194,22 @@ export async function eraseLate(gone: Gone, kept: string[] = []) {
   await db.transaction((tx) => eraseRows(gone, tx, kept));
 }
 
-/** A course counts as being made while a server says so (lib/ingest/busy.ts: once a minute). */
+/** A server that works on a course says so once a minute (lib/ingest/busy.ts), and the last time stays there when it's done. */
 const BEING_MADE_MS = 90_000;
+
+/** Whether a run may still be writing in it: a server said so lately, and something in it isn't finished. */
+async function beingMade({ id, busyAt }: typeof courses.$inferSelect): Promise<boolean> {
+  if (await isIngesting(id)) return true;
+  if ((busyAt ?? 0) <= Date.now() - BEING_MADE_MS) return false;
+  const [map, making, own] = await Promise.all([
+    first(db.select({ status: maps.status }).from(maps).where(eq(maps.courseId, id)).limit(1)),
+    db.select({ n: mapUnits.n }).from(mapUnits).where(and(eq(mapUnits.courseId, id), inArray(mapUnits.phase, ["making", "importing"]))),
+    db.select({ status: slides.status }).from(slides).where(eq(slides.courseId, id)),
+  ]);
+  // Without a plan it is made from their slides, and before there are any its files are on their way.
+  if (map ? map.status === "planning" || making.length : !own.length) return true;
+  return own.some((s) => s.status !== "ready" && s.status !== "failed");
+}
 
 /**
  * One of their own courses with its slides, files and every study session in it, or a course of the library: that one stays for
@@ -205,7 +219,7 @@ export async function eraseCourse(id: string, who: OwnerId): Promise<"gone" | "m
   const course = await first(db.select().from(courses).where(eq(courses.id, id)).limit(1));
   if (!course || (!course.catalog && course.ownerId !== who) || (course.catalog && !who)) return null;
   const own = !course.catalog;
-  if (own && ((course.busyAt ?? 0) > Date.now() - BEING_MADE_MS || await isIngesting(id))) return "making";
+  if (own && await beingMade(course)) return "making";
   const theirs = (await db.select({ id: sessions.id }).from(sessions).where(own ? eq(sessions.courseId, id) : and(eq(sessions.courseId, id), eq(sessions.ownerId, who!)))).map((s) => s.id);
   const saved = who ? await db.select({ widget: library.widget }).from(library).where(eq(library.ownerId, who)) : [];
   await erase({ ...NOTHING, courses: own ? [id] : [], sessions: theirs, boards: await boardsOf(theirs) }, {

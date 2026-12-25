@@ -2,8 +2,8 @@
 // fan, and a course map as a constellation of its units.
 import { Mascot } from "@/components/guide/Mascot";
 import { SlideStill } from "@/components/site/Pictures";
-import type { Unit } from "@/lib/roadmap/types";
 import type { CourseDetail } from "@/lib/types";
+import type { UnitState } from "./next";
 
 const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(" ");
 type SlideItem = CourseDetail["slides"][number];
@@ -25,9 +25,9 @@ export function Line({ items, className = "mt-7 max-w-xl" }: { items: { key: str
   );
 }
 
-/** The first slides, fanned like cards on a table; pointing at them spreads them out. */
+/** The first slides, fanned like cards on a table. Pointing at them opens the fan up and down, where the field has room: at rest it is as wide as its place. */
 export function Fan({ slides, className }: { slides: Pick<SlideItem, "id" | "title" | "status">[]; className?: string }) {
-  const pose = ["-rotate-[9deg] -translate-x-[26%] translate-y-[6%] group-hover:-translate-x-[46%] group-hover:-rotate-[12deg]", "rotate-[7deg] translate-x-[24%] translate-y-[4%] group-hover:translate-x-[44%] group-hover:rotate-[10deg]", "-rotate-[1deg] group-hover:-translate-y-[6%]"];
+  const pose = ["-rotate-[9deg] -translate-x-[26%] translate-y-[6%] group-hover:-translate-x-[29%] group-hover:translate-y-[20%] group-hover:-rotate-[13deg]", "rotate-[7deg] translate-x-[24%] translate-y-[4%] group-hover:translate-x-[27%] group-hover:translate-y-[18%] group-hover:rotate-[11deg]", "-rotate-[1deg] group-hover:-translate-y-[16%]"];
   return (
     <div className={cx("group absolute inset-0 grid place-items-center", className)}>
       {slides.map((s, i) => (
@@ -40,8 +40,8 @@ export function Fan({ slides, className }: { slides: Pick<SlideItem, "id" | "tit
   );
 }
 
-/** A course map drawn as its units along a dotted way: a circle for each, bright once made, faint until it opens. */
-export function Constellation({ units, seed = "" }: { units: Unit[]; seed?: string }) {
+/** A course map drawn as its units along a dotted way: a small ring for one that isn't made, a white disc once it is, and yellow with the tick when they have finished it. */
+export function Constellation({ units, seed = "" }: { units: { n: number; state: UnitState }[]; seed?: string }) {
   const n = units.length;
   // Each course gets its own shape, the same every time.
   let h = 7;
@@ -57,15 +57,16 @@ export function Constellation({ units, seed = "" }: { units: Unit[]; seed?: stri
         <radialGradient id={`unit-glow-${seed}`}><stop offset="0" stopColor="var(--color-byrne-yellow)" stopOpacity={0.45} /><stop offset="1" stopColor="var(--color-byrne-yellow)" stopOpacity={0} /></radialGradient>
       </defs>
       <path d={`M${pts.map(([x, y]) => `${x} ${y}`).join(" L")}`} fill="none" stroke="var(--color-navy)" strokeOpacity={0.35} strokeWidth={1.2} strokeDasharray="2 6" className="out-fade" />
-      {units.map((u, i) => {
+      {units.map(({ n, state }, i) => {
         const [x, y] = pts[i];
-        const lit = u.status === "ready", making = u.status === "making";
-        const r = lit ? 16 : making ? 14 : 9;
+        const making = state === "making", there = state === "made" || state === "started" || state === "done";
+        const r = there ? 16 : making ? 14 : 9;
         return (
-          <g key={u.n} className="out-fade" style={{ animationDelay: `${300 + i * 160}ms`, transformOrigin: `${x}px ${y}px` }}>
-            {(lit || making) && <circle cx={x} cy={y} r={r * 3.2} fill={`url(#unit-glow-${seed})`} className={making ? "animate-pulse" : undefined} />}
-            <circle cx={x} cy={y} r={r} fill={lit || making ? "var(--color-byrne-yellow)" : "none"} stroke="var(--color-navy)" strokeOpacity={lit || making ? 0.7 : 0.5} strokeWidth={2} />
-            <text x={x} y={y + r + 24} textAnchor="middle" fontSize={15} fill="var(--color-navy)" opacity={lit || making ? 0.85 : 0.4} className="font-display italic">{u.n}</text>
+          <g key={n} className="out-fade" style={{ animationDelay: `${300 + i * 160}ms`, transformOrigin: `${x}px ${y}px` }}>
+            {(making || state === "done") && <circle cx={x} cy={y} r={r * 3.2} fill={`url(#unit-glow-${seed})`} className={making ? "animate-pulse" : undefined} />}
+            <circle cx={x} cy={y} r={r} fill={state === "done" ? "var(--color-byrne-yellow)" : there || making ? "var(--color-paper-raised)" : "none"} stroke="var(--color-navy)" strokeOpacity={there || making ? 0.8 : 0.5} strokeWidth={2} />
+            {state === "done" && <path d={`M${x - 6.5} ${y + 0.5} l4.5 4.5 l8.5 -9.5`} fill="none" stroke="var(--color-navy)" strokeWidth={3} strokeLinecap="round" strokeLinejoin="round" />}
+            <text x={x} y={y + r + 24} textAnchor="middle" fontSize={15} fill="var(--color-navy)" opacity={there || making ? 0.85 : 0.6} className="font-display italic">{n}</text>
           </g>
         );
       })}

@@ -11,7 +11,7 @@ import { RoomNote } from "@/components/site/RoomNote";
 import { Shell } from "@/components/site/Shell";
 import { findEntry } from "@/lib/catalog";
 import { copy } from "@/lib/copy";
-import { courseOpenTo, getCourse } from "@/lib/ingest/courses";
+import { courseOpenTo, getCourse, isTheirs } from "@/lib/ingest/courses";
 import { progressOf, whoseIn } from "@/lib/progress";
 import { currentUser, viewerId } from "@/lib/account";
 import { timedPage } from "@/lib/timing";
@@ -30,11 +30,11 @@ export default async function CoursePage({ params }: PageProps<"/courses/[id]">)
   const me = await currentUser(), who = me?.id ?? null;
   const [detail, row] = await Promise.all([getCourse(id, who), courseOpenTo(id, who)]); // someone else's course is a 404
   if (!detail || !row) notFound();
-  const [progress, plan] = await Promise.all([progressOf(id, who, whoseIn(row)), planAtFirst(id)]);
-  const slug = row.catalog;
+  const [progress, { asOf, ...plan }] = await Promise.all([progressOf(id, who, whoseIn(row)), planAtFirst(id)]);
+  const slug = row.catalog, entry = slug ? findEntry(slug) : null;
   return (
     <><RoomNote who={who} /><PageSlide><Shell at={null} corners={false} footer={false} className={`front ${front.variable}`}>
-      <CourseView me={me} initial={detail} progress={progress} plan={plan} subject={slug ? findEntry(slug)?.subject ?? null : null} catalog={slug} fill={courseFill(slug)} />
+      <CourseView me={me} initial={detail} progress={progress} plan={plan} asOf={asOf} subject={entry?.subject ?? null} about={entry?.about} catalog={slug} mine={isTheirs(row, who)} fill={courseFill(slug)} />
       <SidePiles />
     </Shell></PageSlide></>
   );

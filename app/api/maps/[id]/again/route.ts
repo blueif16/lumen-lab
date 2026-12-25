@@ -66,7 +66,7 @@ async function handlePOST(request: Request, { params }: RouteContext<"/api/maps/
   // Another tab was first, so this one planned nothing.
   if (!taken.length) await giveBack(payer, "course", 1, now);
   else {
-    if (topic) await setCourseTitle(id, topic);
+    if (topic) await setCourseTitle(id, topic, map.topic);
     await planInBackground(id);
   }
   return new Response(null, { status: 202 });

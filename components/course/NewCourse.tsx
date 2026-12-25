@@ -89,7 +89,7 @@ export function NewCourse({ id, tone = "paper" }: { id?: string; tone?: "paper" 
         {state === "none" && <p>{copy.importer.noneLeft}</p>}
         {state !== "none" && !pasting && left.length > 0 && <p className="[overflow-wrap:anywhere]">{copy.importer.skipped(left.join(", "))}</p>}
         {!pasting && aside.length > 0 && <p className="[overflow-wrap:anywhere]">{copy.importer.alone(aside.join(", "))}</p>}
-        {state === "failed" && <p>{error ?? copy.home.uploadFailed}</p>}
+        {state === "failed" && <p>{error}</p>}
       </div>
     </section>
   );

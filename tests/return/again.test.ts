@@ -40,7 +40,7 @@ vi.mock("../../lib/roadmap/slides", async (real) => ({
   makeUnitSlides: async (_b: unknown, _ctx: unknown, unit: { sections: { title: string }[] }) => unit.sections.map((s) => Buffer.from(`<!doctype html><section data-slide><h1>${s.title}</h1><p>Words.</p></section>`)),
 }));
 
-const { db, calls, courses, maps, services, spending } = await import("../../lib/db");
+const { db, calls, courses, maps, mapUnits, services, spending } = await import("../../lib/db");
 const { startMap, mapDone } = await import("../../lib/roadmap/pipeline");
 const { ingestionDone } = await import("../../lib/ingest/pipeline");
 const { createMap, getMapRow, readMap, setMap, startsOf } = await import("../../lib/roadmap/store");
@@ -163,9 +163,9 @@ describe("a course that couldn't be planned", () => {
     expect(said.error).toContain(HELP_AT);
     // The page has it at the first look, and nothing they typed.
     const page = await planAtFirst(id);
-    expect(page!.why).toEqual(said);
+    expect(page.why).toEqual(said);
     expect(JSON.stringify(page)).not.toContain(typed);
-    expect(lineOf({ map: page!.map, why: page!.why, slides: [], reading: false, progress: NONE, due: 0 })).toBe(words.card.danger);
+    expect(lineOf({ map: page.map, why: page.why, slides: [], reading: false, progress: NONE, due: 0 })).toBe(words.card.danger);
     // It is known by its mark, not by what it says: an ordinary course's reason may name the same place, and this one stays what
     // it is when the plan was cut off and ended in other words.
     expect((await getMapRow(id))!.brief).toMatchObject({ danger: true });
@@ -181,14 +181,15 @@ describe("a course that couldn't be planned", () => {
     expect([no.status, (await no.json()).error, asked.length, (await db.select().from(spending)).length]).toEqual([409, said.error, 0, 0]);
   }, 60_000);
 
-  it("the page knows at its first look what failed and what was never planned, and asks for the rest itself", async () => {
+  it("the page knows at its first look what failed, what is being made, and what was never planned", async () => {
     const failed = await createMap({ topic: "tides", title: "tides", owner: "install", catalog: null });
-    expect(await planAtFirst(failed)).toBeNull(); // being planned
+    expect(await planAtFirst(failed, 5)).toMatchObject({ map: { status: "planning" }, why: null, asOf: 5 });
     await setMap(failed, { status: "failed", error: copy.maps.error.notTeachable });
     expect(await planAtFirst(failed)).toMatchObject({ map: { status: "failed", topic: "tides" }, why: { fault: "topic", topic: "tides" } });
     await setMap(failed, { status: "ready", error: null });
-    expect(await planAtFirst(failed)).toBeNull();
-    expect(await planAtFirst((await createCourse("Their slides", null, null)).id)).toEqual({ map: null, why: null });
+    await db.insert(mapUnits).values({ courseId: failed, n: 1, title: "Two bulges", about: "", sections: [], phase: "making", startedAt: 1 });
+    expect(await planAtFirst(failed)).toMatchObject({ map: { status: "ready", units: [{ title: "Two bulges", status: "making" }] }, why: null });
+    expect(await planAtFirst((await createCourse("Their slides", null, null)).id, 5)).toEqual({ map: null, why: null, asOf: 5 });
   });
 
   it("stays as it is while the model is away, past the day's courses, and for a page of another site", async () => {

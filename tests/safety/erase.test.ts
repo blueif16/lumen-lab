@@ -219,6 +219,7 @@ describe("a course", () => {
     const fay = await busyLearner(), gus = browser();
     expect((await r.course.DELETE(gus.req("DELETE"), of(fay.own))).status).toBe(404);
     await db.update(courses).set({ busyAt: Date.now() }).where(eq(courses.id, fay.own));
+    await db.update(slides).set({ status: "digesting" }).where(eq(slides.courseId, fay.own));
     const res = await r.course.DELETE(fay.b.req("DELETE"), of(fay.own));
     expect(res.status).toBe(409);
     expect((await res.json() as { error: string }).error).toMatch(/still being made/);

@@ -19,16 +19,18 @@ import type { CourseProgress } from "@/lib/progress";
 import type { CourseMap, Unit } from "@/lib/roadmap/types";
 import type { ApiError, CourseDetail, SessionView } from "@/lib/types";
 import { whenText } from "@/lib/when";
+import { CourseName } from "./CourseName";
+import { LINE, mainOf, slidesOf, stepIn, stepLine, unitState, withDue, type UnitState } from "./next";
 import { skippedKey } from "./picked";
 import { readPlan } from "./plan";
-import { api } from "./ui";
+import { api, fitted, Refused, whyNot } from "./ui";
 import { HELP_AT, words as own, type Failure, type Plan } from "./words";
 
 const words = copy.course;
 const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(" ");
 type SlideItem = CourseDetail["slides"][number];
-/** A lesson being opened. `unit`: which unit's button they pressed, on a course map. */
-type Start = { state: "idle" | "starting" | "failed"; unit?: number };
+/** What was pressed last to open a lesson or to have a unit made: the big button, the one beside it, or a unit's own. What came of it stands there. */
+interface Press { by: "main" | "fresh" | number; busy: boolean; error: string | null }
 /** What of a document they'd want to know we don't have. The rest is there to read further down. */
 const MISSING: ReadingKind[] = ["unread", "later", "beyond"];
 const settled = (s: SlideItem) => s.status === "ready" || s.status === "failed";
@@ -36,22 +38,27 @@ const settled = (s: SlideItem) => s.status === "ready" || s.status === "failed";
 /** While a plan or its slides are being made, and while the server can't be reached: this long after the last look comes the next. */
 const LOOK_AGAIN_MS = 2000;
 
-/** `plan`: what the server knows of it (./failed.ts, planAtFirst). null: it isn't known yet. */
-export function CourseView({ me, initial, progress, subject, catalog = null, fill, plan }: {
-  me: Me | null; initial: CourseDetail; progress: CourseProgress; subject: Subject | null; catalog?: string | null; fill: string; plan: Plan | null;
+/** True once the page runs in the browser, which knows the student's own time. */
+const useInBrowser = () => useSyncExternalStore(NEVER, () => true, () => false);
+
+/** `plan` and `asOf`: what the server knows of it, and when it looked (./failed.ts, planAtFirst). `mine`: they made this course. */
+export function CourseView({ me, initial, progress, subject, about = null, catalog = null, mine = false, fill, plan, asOf }: {
+  me: Me | null; initial: CourseDetail; progress: CourseProgress; subject: Subject | null; about?: string | null; catalog?: string | null; mine?: boolean; fill: string; plan: Plan; asOf: number;
 }) {
   const router = useRouter();
   const [detail, setDetail] = useState(initial);
-  /** undefined: not known yet. */
-  const [{ map, why }, setPlan] = useState<Partial<Plan>>(plan ?? {});
+  const [{ map, why }, setPlan] = useState(plan);
   /** The server didn't answer. What the page has stays, and it looks again until it does. */
   const [lost, setLost] = useState(false);
   const [lastSession, setLastSession] = useState<string | null>(progress.at?.sessionId ?? null);
-  const [start, setStart] = useState<Start>({ state: "idle" });
+  const [press, setPress] = useState<Press | null>(null);
+  const [now, setNow] = useState(asOf);
+  useEffect(() => { const t = setInterval(() => setNow(Date.now()), 30_000); return () => clearInterval(t); }, []);
   const { course, slides, ready } = detail;
   const url = `/api/courses/${course.id}`;
 
-  const working = slides.length > 0 && !ready && !(slides.every(settled) && !slides.some((s) => s.status === "ready"));
+  const readable = slides.filter((s) => s.status === "ready").length;
+  const working = slides.length > 0 && !ready && !(slides.every(settled) && !readable);
   const mapBusy = !!map && (map.status === "planning" || map.units.some((u) => u.status === "making"));
   const refresh = useCallback(() => api<CourseDetail>(url).then(setDetail, () => {}), [url]);
   const loadMap = useCallback(() => readPlan(course.id).then((now) => { setPlan(now); setLost(false); }, () => setLost(true)), [course.id]);
@@ -60,7 +67,7 @@ export function CourseView({ me, initial, progress, subject, catalog = null, fil
   const isPlanned = map !== null;
   useEffect(() => { void (isPlanned ? loadMap().then(refresh) : refresh()); }, [isPlanned, refresh, loadMap]);
   // What they typed may have been taken off the page since (lib/roadmap/plan.ts, pointToHelp): the tab's own title is made on the server.
-  const inDanger = why?.fault === "danger" && !plan;
+  const inDanger = why?.fault === "danger" && plan.why?.fault !== "danger";
   useEffect(() => { if (inDanger) router.refresh(); }, [inDanger, router]);
   useEffect(() => {
     if (progress.at) return;
@@ -82,62 +89,89 @@ export function CourseView({ me, initial, progress, subject, catalog = null, fil
   }, [working, mapBusy, lost, refresh, loadMap]);
 
   /** On a course map with the unit they pressed: the lesson takes in its slides and opens there (app/learn/[sessionId]/unit.ts). */
-  const study = async ({ fresh = false, unit }: { fresh?: boolean; unit?: number } = {}) => {
-    setStart({ state: "starting", unit });
-    let session = fresh ? null : lastSession;
+  const study = async (by: Press["by"], unit: number | null = null) => {
+    setPress({ by, busy: true, error: null });
+    let session = by === "fresh" ? null : lastSession;
     try {
+      // Without the internet the browser would leave this page for its own error page.
+      if (!navigator.onLine) throw new TypeError("offline");
       session ??= (await api<SessionView>("/api/sessions", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ courseId: course.id }) })).id;
-    } catch {
-      return setStart({ state: "failed", unit });
+    } catch (e) {
+      return setPress({ by, busy: false, error: whyNot(e, words.startFailed) });
     }
     // The button says "Opening" until the lesson's page is there: the two changes go together.
     startTransition(() => {
       router.push(`/learn/${session}${unit ? `?unit=${unit}` : ""}`);
       setLastSession(session);
-      setStart({ state: "idle" });
+      setPress(null);
     });
   };
+  const make = async (by: Press["by"], unit: number) => {
+    setPress({ by, busy: true, error: null });
+    const error = await site.makeUnit(course.id, unit).then((r) => (r.ok ? null : r.error ?? own.unmadeStill), (e: unknown) => whyNot(e, own.unmadeStill));
+    // Also after a no: another tab may have been first.
+    await loadMap();
+    setPress(error ? { by, busy: false, error } : null);
+    void refresh();
+  };
 
-  const done = new Set(progress.done);
   const isMap = !!map;
-  const titleOf = new Map(slides.map((s) => [s.id, s.title]));
+  const step = map?.status === "ready" && map.units.length ? stepIn(map, slides, progress, now) : null;
+  const due = progress.due ?? 0;
+  const states = map?.units.map((u) => unitState(u, slides, progress)) ?? [];
+  const main = step && mainOf(step, due);
+  const line = step ? `${withDue(stepLine(step.next, now), due)}.`
+    : map ? (map.status === "planning" ? map.progress?.note ?? words.planning : <Reason why={why} />)
+    : !slides.length ? `${own.card.empty}.`
+    : !working && !readable ? `${own.card.noneRead}.`
+    : !slides.every(settled) ? `${own.card.reading(readable, slides.length)}.`
+    : !ready ? copy.home.finishing
+    : `${withDue(words.finished(progress.done.length, readable), due)}.`;
+  const failed = press?.error && typeof press.by !== "number" ? press.error : null;
 
   return (
     <main className="c-page">
       <Top back={{ href: "/courses", word: words.back, label: words.back }} me={me} />
       <header className="c-head" style={{ background: fill }}>
-        <div className="min-w-0">
-          <h1 className="c-title">{course.title}</h1>
-          <p className="c-lede">
-            {isMap ? (map.status === "planning" ? map.progress?.note ?? words.planning : map.status === "failed" ? <Reason why={why} /> : words.planned(map.units.length, map.sources.length)) : slides.length ? words.finished(progress.done.length, slides.length) : ""}
-          </p>
-          {!isMap && slides.length > 0 && <Line items={slides.map((s) => ({ key: s.id, state: done.has(s.id) ? "done" : progress.started.includes(s.id) ? "started" : "todo", here: progress.at?.slideId === s.id }))} />}
+        <div className="c-holds relative z-10 min-w-0">
+          <CourseName id={course.id} title={course.title} lang={map?.language} mine={mine} onNamed={(title) => setDetail((d) => ({ ...d, course: { ...d.course, title } }))} />
+          {about && <p className="c-lede">{about}</p>}
+          <p className={cx("c-lede", about && "c-where")}>{line}</p>
           {isMap && why && why.fault !== "danger" && <PlanAgain courseId={course.id} why={why} onStarted={loadMap} />}
           {/* Said at the top only when something of their document is missing. */}
           {isMap && map.reading?.notes.some((n) => MISSING.includes(n.kind)) && <p className="c-note mt-4">{map.reading.words} <a href="#read" className="font-semibold underline underline-offset-4">{words.whatIsMissing}</a></p>}
-          {isMap && map.units.length > 0 && <Line items={map.units.map((u) => ({ key: String(u.n), state: u.status === "ready" ? "done" : u.status === "making" ? "making" : "todo", here: false }))} />}
-          {!isMap && map !== undefined && slides.length > 0 && (
+          {isMap ? map.units.length > 0 && <Line items={map.units.map((u, i) => ({ key: String(u.n), state: LINE[states[i]], here: !!progress.at && u.slideIds.includes(progress.at.slideId) }))} />
+            : slides.length > 0 && <Line items={slides.map((s) => ({ key: s.id, state: progress.done.includes(s.id) ? "done" : progress.started.includes(s.id) ? "started" : "todo", here: progress.at?.slideId === s.id }))} />}
+          {main && (
             <div className="c-start">
-              <button type="button" disabled={!ready || start.state === "starting"} onClick={() => study()} className="c-go c-go-big">
-                {start.state === "starting" ? words.starting : lastSession ? words.keepStudying : words.start}
+              <button type="button" disabled={press?.busy} onClick={() => (main.does === "make" ? make("main", main.unit) : study("main", main.unit))} className="c-go c-go-big">
+                {press?.busy && press.by === "main" ? (main.does === "make" ? words.makingNow : words.starting) : main.label}
               </button>
-              {lastSession && ready && <button type="button" onClick={() => study({ fresh: true })} className="c-quiet">{words.startNew}</button>}
+              {failed && <p role="alert" className="c-note w-full">{failed}</p>}
+            </div>
+          )}
+          {!isMap && (readable > 0 || working) && (
+            <div className="c-start">
+              <button type="button" disabled={!ready || press?.busy} onClick={() => study("main")} className="c-go c-go-big">
+                {press?.busy ? words.starting : lastSession ? words.keepStudying : words.start}
+              </button>
+              {lastSession && ready && <button type="button" disabled={press?.busy} onClick={() => study("fresh")} className="c-quiet">{words.startNew}</button>}
               {!ready && <p className="c-note">{words.notReady}</p>}
-              {start.state === "failed" && <p role="alert" className="c-note w-full">{words.startFailed}</p>}
+              {failed && <p role="alert" className="c-note w-full">{failed}</p>}
             </div>
           )}
         </div>
         <div className="relative hidden h-full min-h-[21rem] lg:block" data-alive>
           {!isMap && slides.length > 0 ? <Fan slides={slides.slice(0, 3)} />
-            : isMap && map.units.length > 0 ? <Constellation units={map.units} seed={course.id} />
+            : isMap && map.units.length > 0 ? <Constellation units={map.units.map((u, i) => ({ n: u.n, state: states[i] }))} seed={course.id} />
             : <EntryArt slug={catalog} subject={subject} className="absolute inset-0 h-full w-full" />}
         </div>
       </header>
 
       <div className="c-below">
         {lost && <p role="status" className="mx-auto max-w-2xl text-center text-[17px] text-navy/75">{own.unreached}</p>}
-        {map === undefined ? null : isMap && map.status === "failed" ? why?.fault !== "danger" && <AskedFor map={map} className="mx-auto max-w-2xl text-center" /> : isMap
-          ? <Roadmap map={map} titleOf={titleOf} done={done} onStudy={(unit) => study({ unit })} onChanged={() => { void loadMap(); void refresh(); }} start={start} />
+        {isMap && map.status === "failed" ? why?.fault !== "danger" && <AskedFor map={map} className="mx-auto max-w-2xl text-center" /> : isMap
+          ? <Roadmap map={map} slides={slides} progress={progress} states={states} now={now} press={press} onStudy={(n) => study(n, n)} onMake={(n) => make(n, n)} />
           // One of our own courses is everyone's, so nobody adds slides to it (lib/ingest/courses.ts, canAddSlides).
           : <Gallery detail={detail} progress={progress} onAdded={catalog ? null : refresh} />}
       </div>
@@ -161,13 +195,13 @@ function PlanAgain({ courseId, why, onStarted }: { courseId: string; why: Failur
     if (state.busy) return;
     setState({ busy: true });
     try {
-      const res = await fetch(`/api/maps/${courseId}/again`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(asks ? { topic } : {}) });
-      // 409: another tab has planned it meanwhile, so this page only has to look again.
-      if (!res.ok && res.status !== 409) return setState({ busy: false, error: ((await res.json().catch(() => null)) as ApiError | null)?.error ?? own.notSent });
+      await api(`/api/maps/${courseId}/again`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(asks ? { topic } : {}) })
+        // 409: another tab has planned it meanwhile, so this page only has to look again.
+        .catch((e: unknown) => { if (!(e instanceof Refused && e.status === 409)) throw e; });
       await onStarted();
       setState({ busy: false });
-    } catch {
-      setState({ busy: false, error: own.notSent });
+    } catch (e) {
+      setState({ busy: false, error: whyNot(e, own.notPlanned) });
     }
   };
   return (
@@ -225,7 +259,7 @@ function Gallery({ detail, progress, onAdded }: { detail: CourseDetail; progress
 const NEVER = () => () => {};
 
 function AddSlides({ courseId, big, onAdded }: { courseId: string; big: boolean; onAdded: () => Promise<void> }) {
-  const [state, setState] = useState<{ busy: boolean; failed: boolean; skipped: string[] }>({ busy: false, failed: false, skipped: [] });
+  const [state, setState] = useState<{ busy: boolean; failed: string | null; skipped: string[] }>({ busy: false, failed: null, skipped: [] });
   const [over, setOver] = useState(false);
   const depth = useRef(0);
   // What the import box couldn't bring along (./useImport.ts), until they add something here.
@@ -234,15 +268,15 @@ function AddSlides({ courseId, big, onAdded }: { courseId: string; big: boolean;
   const add = async (files: File[]) => {
     if (!files.length || state.busy) return;
     sessionStorage.removeItem(skippedKey(courseId));
-    setState({ busy: true, failed: false, skipped: [] });
+    setState({ busy: true, failed: null, skipped: [] });
     try {
       const res = await sendCourseFiles(courseId, [...files].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true })));
-      const body = (await res.json().catch(() => null)) as { skipped?: string[] } | null;
-      if (!res.ok && !body?.skipped) throw new Error();
-      setState({ busy: false, failed: false, skipped: body?.skipped ?? [] });
+      const body = (await res.json().catch(() => null)) as ({ skipped?: string[] } & Partial<ApiError>) | null;
+      if (!res.ok && !body?.skipped) throw new Refused(res.status, body?.error ?? null);
+      setState({ busy: false, failed: null, skipped: body?.skipped ?? [] });
       await onAdded();
-    } catch {
-      setState({ busy: false, failed: true, skipped: [] });
+    } catch (e) {
+      setState({ busy: false, failed: whyNot(e, copy.home.uploadFailed), skipped: [] });
     }
   };
   const has = (e: DragEvent) => e.dataTransfer.types.includes("Files");
@@ -259,7 +293,7 @@ function AddSlides({ courseId, big, onAdded }: { courseId: string; big: boolean;
           onChange={(e) => { const files = [...(e.target.files ?? [])]; e.target.value = ""; void add(files); }} />
       </label>
       <div role="alert" className="mt-3 space-y-1 text-[14px] text-byrne-red-ink empty:hidden">
-        {state.failed && <p>{copy.home.uploadFailed}</p>}
+        {state.failed && <p>{state.failed}</p>}
         {skipped.map((n, i) => <p key={i} className="[overflow-wrap:anywhere]">{copy.home.badFile(n)}</p>)}
       </div>
     </div>
@@ -267,18 +301,15 @@ function AddSlides({ courseId, big, onAdded }: { courseId: string; big: boolean;
 }
 
 /** A course map: its units in order down a blue line, the first made, the rest opening a day apart. */
-function Roadmap({ map, titleOf, done, onStudy, onChanged, start }: {
-  map: CourseMap; titleOf: Map<string, string>; done: Set<string>; onStudy: (unit: number) => void; onChanged: () => void; start: Start;
+function Roadmap({ map, slides, progress, states, now, press, onStudy, onMake }: {
+  map: CourseMap; slides: SlideItem[]; progress: CourseProgress; states: UnitState[]; now: number; press: Press | null; onStudy: (unit: number) => void; onMake: (unit: number) => void;
 }) {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => { const t = setInterval(() => setNow(Date.now()), 30_000); return () => clearInterval(t); }, []);
-  const planning = map.status === "planning";
-  const units: (Unit | null)[] = planning ? [null, null, null, null] : map.units;
   return (
-    <div className="grid gap-14 lg:grid-cols-[minmax(0,1fr)_20rem]">
+    <div className="grid grid-cols-1 gap-14 lg:grid-cols-[minmax(0,1fr)_20rem]">
       <ol className="relative">
         <span aria-hidden className="road-line absolute top-3 bottom-10 left-[15px] w-px bg-gradient-to-b from-byrne-blue via-byrne-blue/50 to-byrne-blue/10" />
-        {units.map((u, i) => <UnitRow key={u?.n ?? `p${i}`} unit={u} index={i} map={map} now={now} titleOf={titleOf} done={done} onStudy={onStudy} onChanged={onChanged} start={start} />)}
+        {map.status === "planning" ? [0, 1, 2, 3].map((i) => <UnitToCome key={i} index={i} />)
+          : map.units.map((u, i) => <UnitRow key={u.n} unit={u} state={states[i]} index={i} map={map} slides={slides} progress={progress} now={now} press={press} onStudy={onStudy} onMake={onMake} />)}
       </ol>
       <aside className="lg:sticky lg:top-10 lg:self-start">
         <h2 className="font-display text-[24px]">{words.sources}</h2>
@@ -304,61 +335,65 @@ function Roadmap({ map, titleOf, done, onStudy, onChanged, start }: {
   );
 }
 
-function UnitRow({ unit, index, map, now, titleOf, done, onStudy, onChanged, start }: {
-  unit: Unit | null; index: number; map: CourseMap; now: number; titleOf: Map<string, string>; done: Set<string>; onStudy: (unit: number) => void; onChanged: () => void; start: Start;
+const rise = (index: number) => ({ animationDelay: `${index * 110}ms`, animationDuration: "800ms" });
+
+/** Planning: the shape of a unit, waiting for its words. */
+const UnitToCome = ({ index }: { index: number }) => (
+  <li className="out-rise relative pb-14 pl-14" style={rise(index)}>
+    <span aria-hidden className="absolute top-1 left-0 grid size-8 place-items-center rounded-full border border-byrne-blue/50 bg-paper"><span className="size-2 animate-pulse rounded-full bg-byrne-blue/70" /></span>
+    <span className="block h-4 w-20 animate-pulse rounded bg-navy/10" />
+    <span className="mt-3 block h-8 w-[min(28rem,80%)] animate-pulse rounded bg-navy/10" />
+    <span className="mt-6 flex gap-3 overflow-hidden">{[0, 1, 2, 3].map((k) => <span key={k} className="aspect-video w-36 shrink-0 rounded-[6px] border border-dashed border-navy/15" />)}</span>
+  </li>
+);
+
+/** The yellow tick means here what it means on a slide: they have finished it. A unit that is only made has its number in ink. */
+const MARK: Record<UnitState, string> = {
+  done: "bg-byrne-yellow text-navy", started: "border-[1.5px] border-navy bg-paper text-navy", made: "border-[1.5px] border-navy bg-paper text-navy",
+  making: "border border-byrne-blue bg-paper text-byrne-blue", failed: "border border-byrne-red bg-paper text-byrne-red-ink", planned: "border border-navy/25 bg-paper text-navy/65",
+};
+
+function UnitRow({ unit, state, index, map, slides, progress, now, press, onStudy, onMake }: {
+  unit: Unit; state: UnitState; index: number; map: CourseMap; slides: SlideItem[]; progress: CourseProgress; now: number; press: Press | null; onStudy: (unit: number) => void; onMake: (unit: number) => void;
 }) {
-  const [busy, setBusy] = useState<"idle" | "working" | { error: string }>("idle");
-  const delay = { animationDelay: `${index * 110}ms`, animationDuration: "800ms" };
-  if (!unit) {
-    // Planning: the shape of a unit, waiting for its words.
-    return (
-      <li className="out-rise relative pb-14 pl-14" style={delay}>
-        <span aria-hidden className="absolute top-1 left-0 grid size-8 place-items-center rounded-full border border-byrne-blue/50 bg-paper"><span className="size-2 animate-pulse rounded-full bg-byrne-blue/70" /></span>
-        <span className="block h-4 w-20 animate-pulse rounded bg-navy/10" />
-        <span className="mt-3 block h-8 w-[min(28rem,80%)] animate-pulse rounded bg-navy/10" />
-        <span className="mt-6 flex gap-3">{[0, 1, 2, 3].map((k) => <span key={k} className="aspect-video w-36 rounded-[6px] border border-dashed border-navy/15" />)}</span>
-      </li>
-    );
-  }
-  const prev = map.units.find((u) => u.n === unit.n - 1);
-  const canMake = unit.status === "planned" && (unit.opensAt === null || unit.opensAt <= now) && (!prev || prev.status === "ready");
+  const inBrowser = useInBrowser();
+  const isReady = unit.status === "ready";
+  const canMake = unit.status === "planned" && (unit.opensAt === null || unit.opensAt <= now) && (index === 0 || map.units[index - 1].status === "ready");
   const locked = unit.status === "planned" && !canMake;
-  const make = async () => {
-    setBusy("working");
-    const r = await site.makeUnit(map.courseId, unit.n).catch(() => ({ ok: false as const, error: null }));
-    if (r.ok) { setBusy("idle"); onChanged(); } else setBusy({ error: r.error ?? words.failed });
-  };
-  const made = unit.slideIds.filter((id) => done.has(id)).length;
+  const mine = press?.by === unit.n ? press : null;
+  const own = slidesOf(unit, slides);
+  /** The words of the course, in its own language. */
+  const theirs = { lang: map.language };
+  const quiet = (label: string, busy: string, go: () => void) => <button type="button" disabled={press?.busy} onClick={go} className="c-quiet">{mine?.busy ? busy : label}</button>;
   return (
-    <li className="out-rise relative pb-16 pl-14" style={delay}>
-      <span aria-hidden className={cx("absolute top-0.5 left-0 grid size-8 place-items-center rounded-full",
-        unit.status === "ready" ? "bg-byrne-yellow text-navy" : unit.status === "making" ? "border border-byrne-blue bg-paper text-byrne-blue" : unit.status === "failed" ? "border border-byrne-red bg-paper text-byrne-red-ink" : "border border-navy/25 bg-paper text-navy/65")}>
-        {unit.status === "making" ? <Mascot face="thinking" size={22} /> : unit.status === "ready" ? <Tick /> : locked ? <Lock /> : <span className="text-[13px]">{unit.n}</span>}
+    <li className="out-rise c-holds relative pb-16 pl-14" style={rise(index)}>
+      <span aria-hidden className={cx("absolute top-0.5 left-0 grid size-8 place-items-center rounded-full", MARK[state])}>
+        {state === "making" ? <Mascot face="thinking" size={22} /> : state === "done" ? <Tick /> : locked ? <Lock /> : <span className="text-[13px] font-medium">{unit.n}</span>}
       </span>
-      <p className={cx("text-[14px]", unit.status === "ready" ? "text-byrne-blue" : "text-navy/65")}>
+      <p className={cx("text-[14px]", isReady ? "text-byrne-blue" : "text-navy/65")}>
         {words.unit(unit.n)}
         {unit.status === "making" && <span className="ml-3 text-byrne-blue">{words.making}</span>}
       </p>
-      <h3 className={cx("mt-1 font-display text-[clamp(1.6rem,2.6vw,2.2rem)] leading-tight", locked ? "text-navy/65" : "text-navy")}>{unit.title}</h3>
-      <p className={cx("mt-2 max-w-2xl text-[16px] leading-relaxed", locked ? "text-navy/65" : "text-navy/75")}>{unit.about}</p>
+      <h3 {...theirs} {...fitted(unit.title)} className={cx("c-fit mt-1 font-display leading-tight [--least:1.3rem] [--size:clamp(1.6rem,2.6vw,2.2rem)]", locked ? "text-navy/65" : "text-navy")}>{unit.title}</h3>
+      <p {...theirs} className={cx("mt-2 max-w-2xl text-[16px] leading-relaxed [overflow-wrap:anywhere]", locked ? "text-navy/65" : "text-navy/75")}>{unit.about}</p>
 
       {locked ? (
         // A unit that isn't made yet: what it will cover, quietly.
-        <ol className="mt-5 flex max-w-3xl flex-wrap gap-2">
-          {unit.sections.map((sec, i) => <li key={i} className="rounded-full border border-navy/12 px-3 py-1 text-[13.5px] text-navy/65">{sec}</li>)}
+        <ol {...theirs} className="mt-5 flex max-w-3xl flex-wrap gap-2">
+          {unit.sections.map((sec, i) => <li key={i} className="max-w-full rounded-[1.1rem] border border-navy/12 px-3 py-1 text-[13.5px] text-navy/65 [overflow-wrap:anywhere]">{sec}</li>)}
         </ol>
-      ) : unit.status === "ready" && unit.slideIds.length > 0 ? (
-        <ul className="mt-6 grid max-w-4xl grid-cols-[repeat(auto-fill,minmax(min(100%,11rem),1fr))] gap-4">
-          {unit.slideIds.map((id, i) => <li key={id}><SlideStill id={id} title={titleOf.get(id) ?? unit.sections[i] ?? ""} n={i + 1} done={done.has(id)} className="shadow-[0_14px_34px_rgb(21_24_58/0.16)]" /></li>)}
+      ) : isReady && unit.slideIds.length > 0 ? (
+        <ul {...theirs} className="mt-6 grid max-w-4xl grid-cols-[repeat(auto-fill,minmax(min(100%,11rem),1fr))] gap-4">
+          {unit.slideIds.map((id, i) => <li key={id}><SlideStill id={id} title={slides.find((s) => s.id === id)?.title ?? unit.sections[i] ?? ""} n={i + 1} done={progress.done.includes(id)} className="shadow-[0_14px_34px_rgb(21_24_58/0.16)]" /></li>)}
         </ul>
       ) : (
-        <ul className="mt-6 grid max-w-4xl grid-cols-[repeat(auto-fill,minmax(min(100%,8.75rem),1fr))] gap-3">
+        <ul {...theirs} className="mt-6 grid max-w-4xl grid-cols-[repeat(auto-fill,minmax(min(100%,8.75rem),1fr))] gap-3">
           {unit.sections.map((sec, i) => {
-            const filled = unit.status === "ready" || (unit.status === "making" && i < Math.floor((unit.progress?.done ?? 0) * unit.sections.length));
+            const filled = isReady || (unit.status === "making" && i < Math.floor((unit.progress?.done ?? 0) * unit.sections.length));
             return (
               <li key={i} className={cx("flex aspect-video flex-col justify-between rounded-[6px] p-3 text-[13px] leading-snug transition-colors duration-700",
                 filled ? "bg-paper-raised text-navy" : unit.status === "making" ? "border border-dashed border-byrne-blue/45 text-navy/75" : "border border-dashed border-navy/15 text-navy/65")}>
-                <span className="line-clamp-3 font-display text-[15px]">{sec}</span>
+                <span className="line-clamp-3 font-display text-[15px] [overflow-wrap:anywhere]">{sec}</span>
                 <span className="self-end text-[12px] italic opacity-60">{i + 1}</span>
               </li>
             );
@@ -366,29 +401,20 @@ function UnitRow({ unit, index, map, now, titleOf, done, onStudy, onChanged, sta
         </ul>
       )}
 
-      <div className="mt-6 flex flex-wrap items-center gap-x-6 gap-y-2 text-[15px]">
+      {/* Quiet, because the one button to press is at the top. */}
+      <div className="c-do mt-5 flex flex-wrap items-center gap-x-4 gap-y-2 text-[15px]">
         {unit.status === "making" && unit.progress && (
           <div className="w-full max-w-md">
             <p className="text-navy/80">{unit.progress.note}</p>
             <span className="mt-2 block h-[3px] overflow-hidden rounded-full bg-navy/10"><span className="block h-full rounded-full bg-byrne-blue transition-[width] duration-1000" style={{ width: `${Math.round(unit.progress.done * 100)}%` }} /></span>
           </div>
         )}
-        {unit.status === "ready" && (
-          <>
-            <button type="button" onClick={() => onStudy(unit.n)} disabled={start.state === "starting"} className="c-go">{start.state === "starting" && start.unit === unit.n ? words.starting : words.study(unit.n)}</button>
-            {unit.slideIds.length > 0 && <span className="text-navy/65">{words.unitDone(made, unit.slideIds.length)}</span>}
-            {start.state === "failed" && start.unit === unit.n && <span role="alert" className="w-full text-byrne-red-ink">{words.startFailed}</span>}
-          </>
-        )}
-        {canMake && <button type="button" onClick={make} disabled={busy === "working"} className="c-go">{busy === "working" ? words.makingNow : words.make(unit.n)}</button>}
-        {locked && <span className="flex items-center gap-2 text-navy/65">{unit.opensAt ? words.opens(whenText(unit.opensAt, now)) : words.after(unit.n - 1)}</span>}
-        {unit.status === "failed" && (
-          <>
-            <span className="text-byrne-red-ink">{unit.error ?? words.failed}</span>
-            <button type="button" onClick={make} disabled={busy === "working"} className="corner-link cursor-pointer">{busy === "working" ? words.makingNow : words.tryAgain}</button>
-          </>
-        )}
-        {typeof busy === "object" && <span role="alert" className="text-byrne-red-ink">{busy.error}</span>}
+        {isReady && quiet(state === "done" ? words.studyAgain(unit.n) : words.study(unit.n), words.starting, () => onStudy(unit.n))}
+        {isReady && own.length > 0 && <span className="text-navy/65">{words.unitDone(own.filter((id) => progress.done.includes(id)).length, own.length)}</span>}
+        {canMake && quiet(words.make(unit.n), words.makingNow, () => onMake(unit.n))}
+        {locked && <span className="text-navy/65">{!unit.opensAt ? words.after(unit.n - 1) : inBrowser && words.opens(whenText(unit.opensAt, now))}</span>}
+        {unit.status === "failed" && <><span className="text-byrne-red-ink">{unit.error ?? words.failed}</span>{quiet(words.tryAgain, words.makingNow, () => onMake(unit.n))}</>}
+        {mine?.error && <span role="alert" className="w-full text-byrne-red-ink">{mine.error}</span>}
       </div>
     </li>
   );

@@ -7,9 +7,10 @@ import { useRef, useState, type ClipboardEvent, type DragEvent, type FormEvent }
 import { sendCourseFiles, sendDocument } from "@/lib/client/uploads";
 import { linkIn } from "@/lib/ingest/link";
 import { TEXT_LIMITS } from "@/lib/roadmap/source";
+import { copy } from "@/lib/copy";
 import type { Course } from "@/lib/types";
 import { isOurs, pick, skippedKey, type Picked } from "./picked";
-import { api } from "./ui";
+import { api, Refused, whyNot } from "./ui";
 
 /** "week-3_vanishing gradients.pptx" → "Week 3 vanishing gradients" */
 export function nameFrom(file: string) {
@@ -17,13 +18,14 @@ export function nameFrom(file: string) {
   return (base.charAt(0).toUpperCase() + base.slice(1)).slice(0, 120);
 }
 
-/** A course from the student's own material: the course page then shows it being planned. `title`: "" when they gave none. */
-async function startDocument(from: { file: File } | { text: string }, title: string): Promise<{ courseId?: string; error?: string }> {
+/** A course from the student's own material, by its id: its page then shows it being planned. `title`: "" when they gave none. */
+async function startDocument(from: { file: File } | { text: string }, title: string): Promise<string> {
   const res = "file" in from
     ? await sendDocument(from.file, title)
     : await fetch("/api/maps/document", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...from, ...(title && { title }) }) });
   const answer = (await res.json().catch(() => null)) as { courseId?: string; error?: string } | null;
-  return res.ok && answer?.courseId ? { courseId: answer.courseId } : { error: answer?.error };
+  if (!res.ok || !answer?.courseId) throw new Refused(res.status, answer?.error ?? null);
+  return answer.courseId;
 }
 
 const NOTHING: Picked = { document: null, slides: [], left: [], aside: [] };
@@ -70,29 +72,23 @@ export function useImport() {
     setState("idle");
   };
 
-  const failed = (message?: string) => {
-    setError(message ?? null);
-    setState("failed");
-  };
-
   const create = async (e: FormEvent) => {
     e.preventDefault();
     const title = name.trim();
     if (sending || (pasting ? !textFits : !files.length || (!document && !title))) return;
     setState("sending");
-    if (pasting || document) {
-      const made = await startDocument(pasting ? { text } : { file: document! }, title).catch(() => ({ error: undefined, courseId: undefined }));
-      return made.courseId ? router.push(`/courses/${made.courseId}`) : failed(made.error);
-    }
     try {
+      if (pasting || document) return router.push(`/courses/${await startDocument(pasting ? { text } : { file: document! }, title)}`);
       const course = await api<Course>("/api/courses", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ title }) });
       const res = await sendCourseFiles(course.id, files);
       const body = (await res.json().catch(() => null)) as { skipped?: string[] } | null;
       if (body?.skipped?.length) sessionStorage.setItem(skippedKey(course.id), JSON.stringify(body.skipped));
       // The course exists either way. Its page says what happened to each file and takes them again.
       router.push(`/courses/${course.id}`);
-    } catch {
-      failed();
+    } catch (e) {
+      // Of a text nothing was uploaded in their eyes.
+      setError(whyNot(e, pasting ? copy.importer.failed : copy.home.uploadFailed));
+      setState("failed");
     }
   };
 

@@ -90,7 +90,7 @@ export function ImportBox({ id }: { id?: string }) {
           {state === "none" && <p>{say.noneLeft}</p>}
           {state !== "none" && !pasting && left.length > 0 && <p>{say.skipped(left.join(", "))}</p>}
           {!pasting && aside.length > 0 && <p>{say.alone(aside.join(", "))}</p>}
-          {state === "failed" && <p>{error ?? copy.home.uploadFailed}</p>}
+          {state === "failed" && <p>{error}</p>}
         </div>
       </div>
     </section>

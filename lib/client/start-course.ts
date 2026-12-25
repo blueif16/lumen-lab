@@ -1,4 +1,5 @@
 // Library courses: opening one, for the course cards on /courses, and waiting for its slides, for the tour.
+import { api } from "@/components/course/ui";
 
 /** A course added from the library has its slides read first; a lesson can start once they're done (CourseDetail.ready). */
 export async function untilReady(id: string, waiting: () => void) {
@@ -13,7 +14,5 @@ export async function untilReady(id: string, waiting: () => void) {
 
 /** Puts a library course in their courses; the first time anyone does, its slides are read. Gives the course's id. */
 export async function addFromLibrary(slug: string): Promise<string> {
-  const res = await fetch(`/api/catalog/${slug}`, { method: "POST" });
-  if (!res.ok) throw new Error(String(res.status));
-  return ((await res.json()) as { id: string }).id;
+  return (await api<{ id: string }>(`/api/catalog/${slug}`, { method: "POST" })).id;
 }
