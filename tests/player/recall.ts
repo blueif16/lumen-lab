@@ -102,6 +102,10 @@ try {
   await page.locator("[data-course-end] [data-solid]").waitFor({ timeout: 15_000 });
   check("it says what stayed and what isn't sure", /stayed/.test(await page.locator("[data-solid]").textContent() ?? "") && /isn't sure yet/.test(await page.locator("[data-shaky]").textContent() ?? ""));
   await shot("3-end");
+  const [list] = await Promise.all([page.context().waitForEvent("page"), page.getByRole("link", { name: "See what you know" }).click()]);
+  check("its link leads to the questions he asked", await list.locator("[data-item]").first().waitFor({ timeout: 15_000 }).then(() => true, () => false));
+  if (process.env.SHOTS) await list.screenshot({ path: path.join(process.env.SHOTS, "3-end-link.png") });
+  await list.close();
   await option("Ask me the ones I missed").click();
   await waitFor("the missed one is asked once more", "Which side of the heart");
   await option("The right side").click();
