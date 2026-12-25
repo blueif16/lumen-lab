@@ -1,0 +1,208 @@
+{
+  "version": 1,
+  "unit": "mm",
+  "points": {
+    "cornea": {
+      "label": "Cornea",
+      "at": [-12.4733, 0, 0],
+      "node": "cornea",
+      "about": "The clear window at the front. It bends the light more than any other part of the eye, and it does so without moving.",
+      "apart": [-13, 0, 0],
+      "from": [-0.6, 0.25, 1]
+    },
+    "aqueous_humour": {
+      "label": "Aqueous humour",
+      "at": [-9.4, 1.4, -1],
+      "about": "Watery fluid that fills the space behind the cornea. It feeds the cornea and the lens, which have no blood vessels.",
+      "from": [0, 0, 1]
+    },
+    "iris": {
+      "label": "Iris",
+      "at": [-8, 4.1, 0],
+      "node": "iris",
+      "about": "The coloured ring. Its small muscles make the pupil smaller in bright light and larger in the dark.",
+      "apart": [-10, 0, 0],
+      "from": [-1, 0.2, 0.7]
+    },
+    "pupil": {
+      "label": "Pupil",
+      "at": [-7.7, 0, -0.4],
+      "about": "The opening in the middle of the iris. Light gets into the back of the eye only through here.",
+      "from": [-1, 0.1, 0.5]
+    },
+    "lens": {
+      "label": "Lens",
+      "at": [-5.1, 0, 0],
+      "node": "lens",
+      "about": "Clear and elastic. It gets rounder for near things and flatter for far ones, so the picture on the retina stays sharp.",
+      "apart": [-7, 0, 0],
+      "from": [-0.4, 0.2, 1]
+    },
+    "ciliary_body": {
+      "label": "Ciliary body",
+      "at": [-6.6, 7.6, 0],
+      "node": "ciliary_body",
+      "about": "A ring of muscle around the lens. When it tightens, the fibres that hold the lens go slack and the lens gets rounder.",
+      "apart": [-3.5, 0, 0],
+      "from": [0, 0, 1]
+    },
+    "zonules": {
+      "label": "Zonular fibres",
+      "at": [-6.7, 5.4, 0],
+      "node": "zonules",
+      "about": "Fine threads between the ciliary body and the lens. They hold the lens in place and pull it flat.",
+      "from": [0, 0, 1]
+    },
+    "vitreous_body": {
+      "label": "Vitreous body",
+      "at": [2, 0, 0],
+      "node": "vitreous_body",
+      "about": "Clear jelly that fills the eye behind the lens and keeps its round shape.",
+      "apart": [1, 0, 0],
+      "from": [0, 0, 1]
+    },
+    "retina": {
+      "label": "Retina",
+      "at": [3.6, 8.94, 0],
+      "node": "retina",
+      "about": "The inner coat. Its rods and cones turn light into nerve signals.",
+      "apart": [11, 0, 0],
+      "from": [-0.5, 0, 1]
+    },
+    "fovea": {
+      "label": "Fovea",
+      "at": [9.95, 0, -0.1],
+      "about": "A small dip in the middle of the retina, packed with cones. You see the finest detail with it, so you turn your eyes until things fall here.",
+      "from": [-1, 0.1, 0.7]
+    },
+    "choroid": {
+      "label": "Choroid",
+      "at": [-1.6, -10.35, 0],
+      "node": "choroid",
+      "about": "The middle coat, full of blood vessels that feed the retina.",
+      "apart": [16, 0, 0],
+      "from": [0, 0, 1]
+    },
+    "sclera": {
+      "label": "Sclera",
+      "at": [-3.4, -10.66, 0],
+      "node": "sclera",
+      "about": "The white of the eye: a tough outer coat that keeps its shape. The muscles that turn the eye hold on to it.",
+      "apart": [21, 0, 0],
+      "from": [0, 0, 1]
+    },
+    "optic_disc": {
+      "label": "Optic disc",
+      "at": [9.3695, 0, -2.5105],
+      "node": "optic_disc",
+      "about": "Where the nerve fibres leave the eye. There are no rods or cones here, so this is the blind spot.",
+      "from": [-1, 0.1, 0.7]
+    },
+    "optic_nerve": {
+      "label": "Optic nerve",
+      "at": [17.1935, 0, -4.607],
+      "node": "optic_nerve",
+      "about": "The cable of nerve fibres that carries the signals from the retina to the brain.",
+      "apart": [26, 0, -1],
+      "from": [0.6, 0.2, 1]
+    },
+    "superior_rectus": {
+      "label": "Superior rectus",
+      "at": [8, 11.6, 0],
+      "node": "superior_rectus",
+      "about": "One of six muscles that turn the eye. This one turns it up.",
+      "apart": [21, 5, 0],
+      "from": [0, 0, 1]
+    },
+    "inferior_rectus": {
+      "label": "Inferior rectus",
+      "at": [8, -11.6, 0],
+      "node": "inferior_rectus",
+      "about": "One of six muscles that turn the eye. This one turns it down.",
+      "apart": [21, -5, 0],
+      "from": [0, 0, 1]
+    }
+  },
+  "paths": {
+    "light_from_afar": {
+      "label": "Light from a far point",
+      "points": [
+        [-34, 0, 0],
+        [-23, 0, 0],
+        [-12.7733, 0, 0],
+        [-6.95, 0, 0],
+        [-3.25, 0, 0],
+        [9.8, 0, 0]
+      ],
+      "through": [
+        "cornea",
+        "aqueous_humour",
+        "pupil",
+        "lens",
+        "vitreous_body",
+        "fovea"
+      ],
+      "about": "Straight in through the cornea, the pupil and the lens to the fovea.",
+      "carries": "Light",
+      "color": "#f2b705"
+    },
+    "light_from_above": {
+      "label": "Light from the top of what you look at",
+      "points": [
+        [-30, 9.6, 0],
+        [-20, 5.9, 0],
+        [-12.6, 2.05, 0],
+        [-7.2, 0.3, 0],
+        [-3.4, -0.62, 0],
+        [3, -2.45, 0],
+        [9.05, -4.1, 0]
+      ],
+      "through": [
+        "cornea",
+        "pupil",
+        "lens"
+      ],
+      "about": "Light from above crosses over in the lens and lands low on the retina, so the picture there is upside down.",
+      "carries": "Light",
+      "color": "#d64533"
+    },
+    "light_from_below": {
+      "label": "Light from the bottom of what you look at",
+      "points": [
+        [-30, -9.6, 0],
+        [-20, -5.9, 0],
+        [-12.6, -2.05, 0],
+        [-7.2, -0.3, 0],
+        [-3.4, 0.62, 0],
+        [3, 2.45, 0],
+        [9.05, 4.1, 0]
+      ],
+      "through": [
+        "cornea",
+        "pupil",
+        "lens"
+      ],
+      "about": "Light from below lands high on the retina.",
+      "carries": "Light",
+      "color": "#2f6fd0"
+    },
+    "signal_to_brain": {
+      "label": "From the retina to the brain",
+      "points": [
+        [9.7, 0, -0.2],
+        [9.65, 0, -1.4],
+        [9.4661, 0, -2.5364],
+        [12.557, 0, -3.3646],
+        [17.773, 0, -4.7623]
+      ],
+      "through": [
+        "fovea",
+        "optic_disc",
+        "optic_nerve"
+      ],
+      "about": "Signals run over the inside of the retina to the optic disc and out along the optic nerve.",
+      "carries": "Nerve signals",
+      "color": "#7a4bd6"
+    }
+  }
+}

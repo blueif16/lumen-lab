@@ -1,0 +1,150 @@
+{
+  "version": 1,
+  "unit": "mm",
+  "points": {
+    "enamel": {
+      "label": "Enamel",
+      "at": [-4.9, 4.4, 0],
+      "node": "enamel",
+      "about": "The white outer layer and the hardest material in the body. It has no living cells, so it can't grow back.",
+      "apart": [0, 9, 0],
+      "from": [-0.4, 0.4, 1]
+    },
+    "dentin": {
+      "label": "Dentin",
+      "at": [0, 4.2, 0],
+      "node": "dentin",
+      "about": "The yellowish body of the tooth under the enamel, softer than enamel and a bit like bone.",
+      "from": [0, 0.1, 1]
+    },
+    "pulp": {
+      "label": "Pulp",
+      "at": [0, 1.6, -0.2],
+      "node": "pulp",
+      "about": "The soft, living middle of the tooth, with nerves and blood vessels. When decay gets this far, it hurts.",
+      "apart": [0, 0, 6],
+      "from": [0, 0.1, 1]
+    },
+    "root_canal": {
+      "label": "Root canal",
+      "at": [3.15, -6.4, -0.2],
+      "about": "The narrow tunnel in the root that joins the pulp to the nerve and the blood vessels in the jaw.",
+      "from": [0, 0.1, 1]
+    },
+    "cementum": {
+      "label": "Cementum",
+      "at": [-5.4, -6, 0],
+      "node": "cementum",
+      "about": "A thin, bone-like layer around the root. The fibres that hold the tooth are anchored in it.",
+      "apart": [0, -7, 0],
+      "from": [0, 0.1, 1]
+    },
+    "periodontal_ligament": {
+      "label": "Periodontal ligament",
+      "at": [5.55, -8.4, 0],
+      "node": "periodontal_ligament",
+      "about": "Short fibres between root and bone. They hold the tooth and cushion each bite.",
+      "apart": [0, -13, 0],
+      "from": [0, 0.1, 1]
+    },
+    "gum": {
+      "label": "Gum",
+      "at": [8.9, -0.6, 0],
+      "node": "gum",
+      "about": "Soft tissue that covers the bone and closes tightly around the tooth, so germs stay out. Dentists call it gingiva.",
+      "apart": [0, -7, 5],
+      "from": [0.4, 0.3, 1]
+    },
+    "jaw_bone": {
+      "label": "Jaw bone",
+      "at": [-10.2, -9.5, 0],
+      "node": "jaw_bone",
+      "about": "The tooth's socket is a hollow in this bone.",
+      "apart": [0, -21, 0],
+      "from": [0, 0.1, 1]
+    },
+    "spongy_bone": {
+      "label": "Spongy bone",
+      "at": [0, -11.5, 0],
+      "node": "spongy_bone",
+      "about": "The inside of the jaw bone: a net of fine beams, light and strong, with marrow between them.",
+      "apart": [0, -21, 0],
+      "from": [0, 0.1, 1]
+    },
+    "nerve": {
+      "label": "Nerve",
+      "at": [3.72, -16.6, 0],
+      "node": "nerve",
+      "about": "Tells the brain about pain, heat and cold.",
+      "from": [0, 0.1, 1]
+    },
+    "artery": {
+      "label": "Artery",
+      "at": [-3.9, -16.4, 0],
+      "node": "artery",
+      "about": "Brings the living parts of the tooth oxygen and food.",
+      "from": [0, 0.1, 1]
+    },
+    "vein": {
+      "label": "Vein",
+      "at": [-3.55, -15.6, 0],
+      "node": "vein",
+      "about": "Takes the used blood away.",
+      "from": [0, 0.1, 1]
+    },
+    "crown": {
+      "label": "Crown",
+      "at": [2.9, 7, -2.2],
+      "node": "tooth",
+      "about": "The part above the gum, covered in enamel.",
+      "apart": [0, 12, 0],
+      "from": [0.3, 0.9, 1]
+    },
+    "root": {
+      "label": "Root",
+      "at": [-3.4, -10.5, 0],
+      "about": "The part in the jaw. A lower molar usually has two.",
+      "from": [0, 0.1, 1]
+    }
+  },
+  "paths": {
+    "pain_route": {
+      "label": "From the tooth to the brain",
+      "points": [
+        [2.3, 3, -0.1],
+        [2, 0.6, -0.18],
+        [2.55, -2.5, -0.18],
+        [3.12, -7, -0.18],
+        [3.42, -11, -0.18],
+        [3.62, -14.8, -0.18],
+        [3.7, -17.4, -0.18]
+      ],
+      "through": [
+        "pulp",
+        "root_canal",
+        "nerve"
+      ],
+      "about": "A signal starts in the pulp and leaves through the tip of the root.",
+      "carries": "Nerve signals",
+      "color": "#7a4bd6"
+    },
+    "decay_route": {
+      "label": "How decay gets in",
+      "points": [
+        [0.2, 7.2, 0],
+        [0.15, 5.6, 0],
+        [0.1, 4.2, 0],
+        [0, 2.8, 0],
+        [0, 1.8, 0]
+      ],
+      "through": [
+        "enamel",
+        "dentin",
+        "pulp"
+      ],
+      "about": "Acid from bacteria makes a hole in the enamel first. In the softer dentin it goes faster, and then it reaches the pulp.",
+      "carries": "Decay",
+      "color": "#5a3a24"
+    }
+  }
+}

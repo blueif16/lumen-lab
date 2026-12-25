@@ -1,0 +1,304 @@
+{
+  "version": 1,
+  "unit": "mm",
+  "points": {
+    "frontal_lobe": {
+      "label": "Frontal lobe",
+      "at": [48.5302, 39.29, 35.898],
+      "node": "frontal_lobe_left",
+      "about": "Plans, decides and starts movements.",
+      "apart": [38, 14, 50],
+      "from": [1, 0.15, 0.1]
+    },
+    "parietal_lobe": {
+      "label": "Parietal lobe",
+      "at": [66.4384, 25.24, -25.2339],
+      "node": "parietal_lobe_left",
+      "about": "Handles what you feel: touch, pressure, pain and where your body is.",
+      "apart": [42, 52, -14],
+      "from": [1, 0.15, 0.1]
+    },
+    "temporal_lobe": {
+      "label": "Temporal lobe",
+      "at": [66.5609, -8.44, -7.7482],
+      "node": "temporal_lobe_left",
+      "about": "Handles hearing, and has a big part in memory.",
+      "apart": [72, -22, 4],
+      "from": [1, 0.15, 0.1]
+    },
+    "occipital_lobe": {
+      "label": "Occipital lobe",
+      "at": [37.8112, -6.38, -73.0313],
+      "node": "occipital_lobe_left",
+      "about": "Handles what you see. It's at the back, far from the eyes.",
+      "apart": [30, 0, -62],
+      "from": [0.8, 0.2, -0.6]
+    },
+    "precentral_gyrus": {
+      "label": "Precentral gyrus",
+      "at": [54.6128, 46.01, -3.0416],
+      "node": "precentral_gyrus_left",
+      "about": "The motor cortex. Cells here tell the muscles to move, each stretch of it another part of the body.",
+      "from": [1, 0.15, 0.1]
+    },
+    "postcentral_gyrus": {
+      "label": "Postcentral gyrus",
+      "at": [61.1075, 41.87, -16.593],
+      "node": "postcentral_gyrus_left",
+      "about": "The touch cortex. Each stretch of it feels another part of the body.",
+      "from": [1, 0.15, 0.1]
+    },
+    "inferior_frontal_gyrus": {
+      "label": "Inferior frontal gyrus",
+      "at": [55.0111, 18.15, 42.556],
+      "node": "inferior_frontal_gyrus_left",
+      "about": "Part of it is Broca's area, on the left side in most people. It helps to produce speech.",
+      "from": [1, 0.15, 0.1]
+    },
+    "superior_temporal_gyrus": {
+      "label": "Superior temporal gyrus",
+      "at": [65.7112, 0.74, -1.9196],
+      "node": "superior_temporal_gyrus_left",
+      "about": "Sound is worked out here. Its back part on the left helps to understand speech: Wernicke's area.",
+      "from": [1, 0.15, 0.1]
+    },
+    "superior_frontal_gyrus": {
+      "label": "Superior frontal gyrus",
+      "at": [22.7682, 61, 41.447],
+      "node": "superior_frontal_gyrus_left",
+      "about": "The long fold along the top of the frontal lobe.",
+      "from": [0.5, 1, 0.4]
+    },
+    "superior_parietal_lobule": {
+      "label": "Superior parietal lobule",
+      "at": [28.4442, 47.05, -62.2117],
+      "node": "superior_parietal_lobule_left",
+      "about": "The upper back part of the parietal lobe, behind the touch cortex.",
+      "from": [0.6, 1, -0.3]
+    },
+    "cingulate_gyrus": {
+      "label": "Cingulate gyrus",
+      "at": [3.182, 25.73, 10.0503],
+      "node": "cingulate_gyrus_left",
+      "about": "A fold that arches over the corpus callosum, on the inner side of each half.",
+      "from": [-1, 0.1, 0.1]
+    },
+    "cerebellum": {
+      "label": "Cerebellum",
+      "at": [44.5159, -42.5, -53.734],
+      "node": "cerebellum",
+      "about": "Compares the movement you wanted with the one you're making and corrects it. It keeps you in balance.",
+      "apart": [0, -42, -50],
+      "from": [0.8, -0.1, -0.6]
+    },
+    "brain_stem": {
+      "label": "Brain stem",
+      "at": [11.5418, -37.94, 11.1931],
+      "node": "brain_stem",
+      "about": "Joins the brain to the spinal cord. It has three parts: midbrain, pons and medulla.",
+      "apart": [0, -62, 10],
+      "from": [0.8, -0.1, 0.5]
+    },
+    "midbrain": {
+      "label": "Midbrain",
+      "at": [-0.6462, -17.99, 1.2782],
+      "node": "midbrain",
+      "about": "Brings together what you see, hear and feel around you.",
+      "from": [1, 0.15, 0.1]
+    },
+    "pons": {
+      "label": "Pons",
+      "at": [3.0465, -37.5, 13.7579],
+      "node": "pons",
+      "about": "The bridge between the cerebrum and the cerebellum.",
+      "from": [0.3, 0, 1]
+    },
+    "medulla": {
+      "label": "Medulla",
+      "at": [-0.6646, -69.87, -12.1748],
+      "node": "medulla",
+      "about": "Keeps breathing, heartbeat and blood pressure going.",
+      "from": [1, 0.15, 0.1]
+    },
+    "corpus_callosum": {
+      "label": "Corpus callosum",
+      "at": [3.5869, 25.72, 6.5636],
+      "node": "corpus_callosum",
+      "about": "A thick band of nerve fibres that joins the two halves.",
+      "apart": [0, 78, 0],
+      "from": [0.7, 0.6, 0.3]
+    },
+    "thalamus": {
+      "label": "Thalamus",
+      "at": [11.6406, -1.09, 0.115],
+      "node": "thalamus_left",
+      "about": "Passes what the senses report on to the cortex. Only smell takes another way.",
+      "apart": [22, 0, 0],
+      "from": [1, 0.15, 0.1]
+    },
+    "hypothalamus": {
+      "label": "Hypothalamus",
+      "at": [3.642, -12.885, 21.2084],
+      "node": "hypothalamus_left",
+      "about": "Keeps the body in balance: temperature, hunger, thirst and hormones.",
+      "apart": [14, -26, 18],
+      "from": [1, 0.15, 0.1]
+    },
+    "pituitary_gland": {
+      "label": "Pituitary gland",
+      "at": [-0.6357, -25.945, 25.834],
+      "node": "pituitary_gland",
+      "about": "Hangs under the hypothalamus and sends out hormones that control other glands.",
+      "apart": [0, -36, 24],
+      "from": [1, 0.15, 0.1]
+    },
+    "pineal_gland": {
+      "label": "Pineal gland",
+      "at": [-0.518, -10.965, -15.1206],
+      "node": "pineal_gland",
+      "about": "Makes melatonin, which tells the body that it's night.",
+      "from": [1, 0.15, 0.1]
+    },
+    "hippocampus": {
+      "label": "Hippocampus",
+      "at": [26.6191, -14.755, 0.8791],
+      "node": "hippocampus_left",
+      "about": "Turns what just happened into long-term memories.",
+      "apart": [48, -24, 0],
+      "from": [1, 0.15, 0.1]
+    },
+    "amygdala": {
+      "label": "Amygdala",
+      "at": [24.8168, -16.61, 18.4202],
+      "node": "amygdala_left",
+      "about": "Gives what you live through its feeling, above all fear.",
+      "apart": [48, -24, 14],
+      "from": [1, 0.15, 0.1]
+    },
+    "caudate_nucleus": {
+      "label": "Caudate nucleus",
+      "at": [17.7935, 3.79, 12.1524],
+      "node": "caudate_nucleus_left",
+      "about": "Part of the basal nuclei, which help to start and hold back movements.",
+      "apart": [30, 26, 6],
+      "from": [1, 0.15, 0.1]
+    },
+    "putamen": {
+      "label": "Putamen",
+      "at": [25.3146, 3.485, 16.9392],
+      "node": "putamen_left",
+      "about": "Part of the basal nuclei too. It gets its input from the cortex.",
+      "apart": [48, 6, 6],
+      "from": [1, 0.15, 0.1]
+    },
+    "globus_pallidus": {
+      "label": "Globus pallidus",
+      "at": [20.6501, -0.04, 14.8607],
+      "node": "globus_pallidus_left",
+      "about": "Where the basal nuclei send their signals out from, towards the thalamus.",
+      "apart": [36, 0, 0],
+      "from": [1, 0.15, 0.1]
+    },
+    "insula": {
+      "label": "Insula",
+      "at": [43.3366, 9.84, 18.252],
+      "node": "insula_left",
+      "about": "A part of the cortex hidden under the folds of the other lobes.",
+      "apart": [58, 4, 10],
+      "from": [1, 0.15, 0.1]
+    },
+    "lateral_ventricle": {
+      "label": "Lateral ventricle",
+      "at": [18.8186, -0.175, -7.7242],
+      "node": "lateral_ventricle_left",
+      "about": "A space filled with cerebrospinal fluid, one in each half.",
+      "apart": [0, 40, 0],
+      "from": [1, 0.15, 0.1]
+    },
+    "optic_chiasm": {
+      "label": "Optic chiasm",
+      "at": [-0.6681, -15.04, 25.2715],
+      "node": "optic_chiasm",
+      "about": "Half of the fibres from each eye cross to the other side here.",
+      "from": [0.2, -1, 0.4]
+    },
+    "optic_nerve": {
+      "label": "Optic nerve",
+      "at": [29.6368, -31.57, 70.654],
+      "node": "optic_nerve_left",
+      "about": "Brings the signals from one eye.",
+      "from": [0.5, -0.5, 1]
+    },
+    "white_matter": {
+      "label": "White matter",
+      "at": [35.6202, 53.07, 10.1914],
+      "node": "white_matter_left",
+      "about": "The wiring: nerve fibres that link the folds with each other and with the rest of the brain.",
+      "from": [0.6, 0.8, 0.3]
+    }
+  },
+  "paths": {
+    "seeing": {
+      "label": "From the eye to the back of the brain",
+      "points": [
+        [29.6368, -31.57, 70.654],
+        [15.9957, -23.74, 46.9355],
+        [-0.6681, -15.04, 25.2715],
+        [15, -5, 4],
+        [20.6406, -4.09, -8.885],
+        [27, 0, -45],
+        [11.0281, -14.24, -83.3293]
+      ],
+      "through": [
+        "optic_nerve",
+        "optic_chiasm",
+        "thalamus",
+        "occipital_lobe"
+      ],
+      "about": "The signals go through the thalamus to the occipital lobe.",
+      "carries": "What you see",
+      "color": "#d99a00"
+    },
+    "moving": {
+      "label": "From the motor cortex to the muscles",
+      "points": [
+        [46.967, 46.01, -3.0416],
+        [27, 26, 4],
+        [19, 8, 2],
+        [6.3538, -17.99, 5.2782],
+        [3.3355, -38.625, 3.7807],
+        [1.3354, -65.87, -10.1748],
+        [-4.6646, -83.87, -12.1748]
+      ],
+      "through": [
+        "precentral_gyrus",
+        "midbrain",
+        "pons",
+        "medulla"
+      ],
+      "about": "The fibres cross to the other side in the medulla, so the left half moves the right hand.",
+      "carries": "The order to move",
+      "color": "#2f5fb4"
+    },
+    "feeling": {
+      "label": "From the skin to the touch cortex",
+      "points": [
+        [-4.6646, -83.87, -16.1748],
+        [2.3354, -67.87, -16.1748],
+        [5.3355, -38.625, -10.2193],
+        [7.3538, -17.99, -1.7218],
+        [11.6406, -1.09, 0.115],
+        [28, 24, -14],
+        [52.5524, 41.87, -16.593]
+      ],
+      "through": [
+        "medulla",
+        "thalamus",
+        "postcentral_gyrus"
+      ],
+      "about": "What the skin feels stops at the thalamus and goes on to the parietal lobe.",
+      "carries": "What you feel",
+      "color": "#c67f0a"
+    }
+  }
+}

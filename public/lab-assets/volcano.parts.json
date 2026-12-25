@@ -1,0 +1,176 @@
+{
+  "version": 1,
+  "unit": null,
+  "points": {
+    "magma_chamber": {
+      "label": "Magma chamber",
+      "at": [0.1, -5, 0],
+      "node": "magma_chamber",
+      "about": "A pool of molten rock and hot gas under the volcano. When the pressure in it gets too high, it erupts.",
+      "apart": [0, -2.6, 0],
+      "from": [0, 0.12, 1]
+    },
+    "conduit": {
+      "label": "Conduit",
+      "at": [-0.1148, -0.9, 0],
+      "node": "main_pipe",
+      "about": "The pipe the magma climbs through to the top.",
+      "apart": [0, 0, 4],
+      "from": [0, 0.12, 1]
+    },
+    "crater": {
+      "label": "Crater",
+      "at": [-0.3, 2.42, -0.2],
+      "about": "The bowl at the top, around the opening of the conduit.",
+      "from": [0.1, 0.8, 1]
+    },
+    "vent": {
+      "label": "Main vent",
+      "at": [0.0367, 2.12, 0],
+      "about": "The opening where lava, ash and gas come out.",
+      "from": [0.1, 0.5, 1]
+    },
+    "side_vent": {
+      "label": "Side vent",
+      "at": [2.75, 0.7916, 0],
+      "node": "side_pipe",
+      "about": "Magma that found another way out. It can build a small cone of its own.",
+      "from": [0, 0.12, 1]
+    },
+    "sill": {
+      "label": "Sill",
+      "at": [-2.4, -2.55, 0],
+      "node": "sill",
+      "about": "Magma that pushed in between two layers of rock and hardens there.",
+      "apart": [-3, 0, 2.5],
+      "from": [0, 0.12, 1]
+    },
+    "lava_flow": {
+      "label": "Lava flow",
+      "at": [2.05, 0.6433, -1.55],
+      "node": "lava_flow",
+      "about": "Magma is called lava once it's out. It runs downhill until it's cold enough to be rock.",
+      "apart": [0.5, 1.5, 0.5],
+      "from": [0.5, 0.6, 1]
+    },
+    "ash_layers": {
+      "label": "Layers of ash",
+      "at": [-1.3, 0.72, 0],
+      "node": "ash_layers",
+      "about": "Ash and cinders from eruptions that threw them into the air.",
+      "apart": [0, 2.6, 0],
+      "from": [0, 0.12, 1]
+    },
+    "lava_layers": {
+      "label": "Layers of lava",
+      "at": [-0.62, 1.3, 0],
+      "node": "lava_layers",
+      "about": "Old lava flows, now hard rock. They hold the loose ash together, so the cone can get steep.",
+      "apart": [0, 5, 0],
+      "from": [0, 0.12, 1]
+    },
+    "bedrock": {
+      "label": "Bedrock",
+      "at": [-4.4, -3.4, 0],
+      "node": "bedrock",
+      "about": "Older rock that was here before the volcano.",
+      "from": [0, 0.12, 1]
+    },
+    "ash_cloud": {
+      "label": "Ash cloud",
+      "at": [0.7, 5.2, 1],
+      "node": "ash_cloud",
+      "about": "Hot gas full of tiny bits of rock and glass. The wind can carry it for thousands of kilometres.",
+      "apart": [0, 3.4, 0],
+      "from": [0, 0.12, 1]
+    },
+    "bombs": {
+      "label": "Volcanic bombs",
+      "at": [0.95, 2.62, -0.2],
+      "node": "bombs",
+      "about": "Lumps of lava thrown out while still soft. They harden in the air.",
+      "from": [0, 0.12, 1]
+    }
+  },
+  "paths": {
+    "magma_rise": {
+      "label": "Magma rises",
+      "points": [
+        [-1.2, -5.1, 0.06],
+        [-0.3, -4.95, 0.06],
+        [0.1028, -4.6, 0.06],
+        [0.1242, -3.7625, 0.06],
+        [-0.0524, -2.925, 0.06],
+        [-0.0387, -2.0875, 0.06],
+        [-0.0842, -1.25, 0.06],
+        [-0.0977, -0.4125, 0.06],
+        [0.0998, 0.425, 0.06],
+        [0.0825, 1.2625, 0.06],
+        [0.0394, 2.1, 0.06]
+      ],
+      "through": [
+        "magma_chamber",
+        "conduit",
+        "vent"
+      ],
+      "about": "It's lighter than the rock around it and full of gas, so it pushes up through the conduit.",
+      "carries": "Magma",
+      "color": "#d6400c"
+    },
+    "ash_rise": {
+      "label": "Ash and gas go up",
+      "points": [
+        [0.0428, 1.6, 0.1],
+        [0.0394, 2.2, 0.15],
+        [0.05, 2.9, 0.5],
+        [0.2, 3.8, 0.9],
+        [0.6, 4.8, 1.3],
+        [1.4, 5.7, 1.5],
+        [2.6, 6.2, 1.4]
+      ],
+      "through": [
+        "vent",
+        "ash_cloud"
+      ],
+      "about": "Gas bubbles tear the magma into ash and shoot it high into the air.",
+      "carries": "Ash and gas",
+      "color": "#6b7280"
+    },
+    "lava_run": {
+      "label": "Lava runs down",
+      "points": [
+        [0.0345, 2.1, 0.03],
+        [0.36, 2.225, 0],
+        [0.72, 2.5111, -0.28],
+        [1.15, 1.8362, -0.42],
+        [1.65, 1.2239, -0.85],
+        [2.05, 0.6933, -1.55],
+        [2.5, 0.4951, -2.1],
+        [3.1, 0.3108, -2.45]
+      ],
+      "through": [
+        "vent",
+        "lava_flow"
+      ],
+      "about": "Over the edge of the crater and down the side.",
+      "carries": "Lava",
+      "color": "#ff7a1a"
+    },
+    "side_rise": {
+      "label": "Out at the side",
+      "points": [
+        [-0.0428, -1.6, 0.05],
+        [1.75, 0, 0.06],
+        [2.75, 0.92, 0.06],
+        [2.85, 1.4716, 0.1]
+      ],
+      "through": [
+        "conduit",
+        "side_vent"
+      ],
+      "about": "Some of the magma takes the way to the side vent.",
+      "carries": "Magma",
+      "color": "#d6400c"
+    }
+  }
+}

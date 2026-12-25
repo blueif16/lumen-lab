@@ -1,0 +1,163 @@
+{
+  "version": 1,
+  "points": {
+    "cell_membrane": {
+      "label": "Cell membrane",
+      "at": [9.35, -2.2, 0],
+      "node": "cell_membrane",
+      "about": "A double layer of fat molecules with proteins in it. It decides what gets in and out.",
+      "apart": [0, 0, -14],
+      "from": [0.7, 0.1, 0.8]
+    },
+    "cytoplasm": {
+      "label": "Cytoplasm",
+      "at": [6.1, -5.6, -0.5],
+      "node": "cytoplasm",
+      "about": "Everything between the membrane and the nucleus: a watery gel where much of the cell's chemistry happens.",
+      "apart": [0, 0, -6],
+      "from": [0, 0.05, 1]
+    },
+    "nucleus": {
+      "label": "Nucleus",
+      "at": [-4.4, 3.8, 1],
+      "node": "nucleus",
+      "about": "Keeps the cell's DNA and controls which proteins get made.",
+      "apart": [0, 0, 7],
+      "from": [0.35, 0.3, 1]
+    },
+    "nuclear_envelope": {
+      "label": "Nuclear envelope",
+      "at": [-3, -0.5, 2.2],
+      "node": "nuclear_envelope",
+      "about": "Two membranes around the nucleus. RNA leaves through its many pores.",
+      "from": [0.35, 0.3, 1]
+    },
+    "nucleolus": {
+      "label": "Nucleolus",
+      "at": [-1.7, 1.95, 0.9],
+      "node": "nucleolus",
+      "about": "The dark spot in the nucleus. The parts of ribosomes are made here.",
+      "from": [0.35, 0.3, 1]
+    },
+    "chromatin": {
+      "label": "Chromatin",
+      "at": [-0.7, 2.7, 0.25],
+      "node": "chromatin",
+      "about": "DNA wound around proteins. Before the cell divides, it packs up tightly into chromosomes.",
+      "from": [0.35, 0.3, 1]
+    },
+    "rough_er": {
+      "label": "Rough ER",
+      "at": [-7.5, -0.7, 0.1],
+      "node": "rough_er",
+      "about": "Folded sheets joined to the nuclear envelope. The ribosomes on them make proteins that are sent out or built into membranes.",
+      "apart": [-3, 0, 3.5],
+      "from": [0, 0.05, 1]
+    },
+    "smooth_er": {
+      "label": "Smooth ER",
+      "at": [1.2, -6.8, 0],
+      "node": "smooth_er",
+      "about": "Tubes without ribosomes. Fats and hormones are made here, and poisons are broken down.",
+      "apart": [0, -2, 4],
+      "from": [0, 0.05, 1]
+    },
+    "ribosomes": {
+      "label": "Ribosomes",
+      "at": [4.748, -6.7062, -0.42],
+      "node": "ribosomes",
+      "about": "They read RNA and join amino acids into proteins. Some float free, others sit on the rough ER.",
+      "from": [0, 0.05, 1]
+    },
+    "golgi_apparatus": {
+      "label": "Golgi apparatus",
+      "at": [4.7, 2.9, 0.2],
+      "node": "golgi_apparatus",
+      "about": "A stack of flat sacs. It finishes the proteins from the ER, sorts them and packs them into vesicles.",
+      "apart": [2, 1, 5],
+      "from": [0, 0.05, 1]
+    },
+    "vesicles": {
+      "label": "Vesicles",
+      "at": [7.5, 2.9, 0.25],
+      "node": "vesicles",
+      "about": "Small bubbles of membrane that carry things around the cell or out of it.",
+      "apart": [3, 1, 5],
+      "from": [0, 0.05, 1]
+    },
+    "mitochondrion": {
+      "label": "Mitochondrion",
+      "at": [4.9, -2.6, 0.2],
+      "node": "mitochondrion_1",
+      "about": "Makes most of the cell's ATP, the molecule cells use for energy, from sugar and oxygen.",
+      "apart": [2, -1.5, 5.5],
+      "from": [0, 0.05, 1]
+    },
+    "lysosome": {
+      "label": "Lysosome",
+      "at": [2.5, -4.4, 0.1],
+      "node": "lysosomes",
+      "about": "A bag of enzymes that breaks down worn-out parts and food.",
+      "apart": [0, 0, 4],
+      "from": [0, 0.05, 1]
+    },
+    "centrosome": {
+      "label": "Centrosome",
+      "at": [2.05, 4.45, 0.4],
+      "node": "centrosome",
+      "about": "Two centrioles at right angles. The cell's microtubules grow from here, and it helps pull the chromosomes apart when the cell divides.",
+      "apart": [0, 1, 6],
+      "from": [0, 0.05, 1]
+    },
+    "microtubules": {
+      "label": "Microtubules",
+      "at": [6.183, -0.229, -0.5],
+      "node": "microtubules",
+      "about": "Stiff tubes that hold the cell in shape and serve as tracks for moving vesicles.",
+      "from": [0, 0.05, 1]
+    }
+  },
+  "paths": {
+    "protein_route": {
+      "label": "A protein on its way out of the cell",
+      "points": [
+        [-7.2, -0.5, 0.4],
+        [-4.1, -3.7, 0.5],
+        [2.6, -0.6, 0.6],
+        [3.6, 1.9, 0.6],
+        [4.7, 2.9, 0.7],
+        [5.9, 3.8, 0.6],
+        [7.5, 2.9, 0.5],
+        [9.3, 3.2, 0.3],
+        [11.6, 3.6, 0.3]
+      ],
+      "through": [
+        "rough_er",
+        "golgi_apparatus",
+        "vesicles",
+        "cell_membrane"
+      ],
+      "about": "Made on the rough ER, finished in the Golgi, packed into a vesicle and let out through the membrane.",
+      "carries": "Protein",
+      "color": "#5b3fd6"
+    },
+    "message_route": {
+      "label": "The message from the nucleus",
+      "points": [
+        [-1.3, 2.4, 0.5],
+        [-1.7, 1.3, 2],
+        [-3.2, -1.1, 3],
+        [-5.3, -1.8, 1.8],
+        [-6.3, -1.2, 0.5]
+      ],
+      "through": [
+        "chromatin",
+        "nuclear_envelope",
+        "rough_er"
+      ],
+      "about": "RNA copied from the DNA leaves through a pore and goes to a ribosome on the rough ER.",
+      "carries": "RNA",
+      "color": "#d64533"
+    }
+  }
+}

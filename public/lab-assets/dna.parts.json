@@ -1,0 +1,188 @@
+{
+  "version": 1,
+  "points": {
+    "adenine": {
+      "label": "Adenine (A)",
+      "at": [-0.257, 0.664, -0.1199],
+      "node": "strand_1_13",
+      "about": "One of the four bases. It always pairs with thymine.",
+      "from": [0.3, 0.1, 1]
+    },
+    "thymine": {
+      "label": "Thymine (T)",
+      "at": [0.0943, 0, -0.3605],
+      "node": "strand_1_11",
+      "about": "One of the four bases. It always pairs with adenine.",
+      "from": [0.3, 0.1, 1]
+    },
+    "guanine": {
+      "label": "Guanine (G)",
+      "at": [-0.1475, 0.332, -0.2499],
+      "node": "strand_1_12",
+      "about": "One of the four bases. It always pairs with cytosine.",
+      "from": [0.3, 0.1, 1]
+    },
+    "cytosine": {
+      "label": "Cytosine (C)",
+      "at": [0.2767, -0.332, -0.2479],
+      "node": "strand_1_10",
+      "about": "One of the four bases. It always pairs with guanine.",
+      "from": [0.3, 0.1, 1]
+    },
+    "base_pair": {
+      "label": "Base pair",
+      "at": [0, 1.66, 0],
+      "node": "bonds_16",
+      "about": "Two bases joined across the middle: A with T, or G with C. One side tells you the other, and that's how DNA can be copied."
+    },
+    "hydrogen_bonds": {
+      "label": "Hydrogen bonds",
+      "at": [0, 2.324, 0],
+      "node": "bonds_18",
+      "about": "The weak bonds between two bases: two between A and T, three between G and C. Together they hold the strands, yet they let go when DNA is copied or read."
+    },
+    "phosphate": {
+      "label": "Phosphate",
+      "at": [-0.8793, 0.788, -0.1438],
+      "about": "It links one sugar to the next. Phosphates and sugars take turns along the outside and make the backbone."
+    },
+    "sugar": {
+      "label": "Sugar",
+      "at": [0.6966, -1.0136, 0.1453],
+      "about": "Deoxyribose, a ring of five atoms. It carries a base on one side and joins the backbone on the other. It's the D in DNA."
+    },
+    "first_strand": {
+      "label": "First strand",
+      "at": [0.8481, 2.448, 0.2732],
+      "node": "strand_1",
+      "about": "The dark backbone. Its direction, 5' to 3', goes up.",
+      "apart": [0, 0, 1.6]
+    },
+    "second_strand": {
+      "label": "Second strand",
+      "at": [0.8481, -2.116, -0.2732],
+      "node": "strand_2",
+      "about": "The light backbone. It runs the other way, from the top down.",
+      "apart": [0, 0, -1.6]
+    },
+    "major_groove": {
+      "label": "Major groove",
+      "at": [0.0135, -0.6972, 0.8999],
+      "about": "The wider gap, about 2.2 nm. The edges of the bases show here, and many proteins read the letters through it."
+    },
+    "minor_groove": {
+      "label": "Minor groove",
+      "at": [-0.0135, -2.4568, 0.8999],
+      "about": "The narrower gap, about 1.2 nm."
+    }
+  },
+  "paths": {
+    "up_the_first_strand": {
+      "label": "Along the first strand, 5' to 3'",
+      "points": [
+        [0.0777, -3.528, -0.8876],
+        [-0.1874, -3.362, -0.8711],
+        [-0.4358, -3.196, -0.7771],
+        [-0.6455, -3.03, -0.6141],
+        [-0.7979, -2.864, -0.3966],
+        [-0.8793, -2.698, -0.1438],
+        [-0.8826, -2.532, 0.1218],
+        [-0.8075, -2.366, 0.3766],
+        [-0.6607, -2.2, 0.5978],
+        [-0.4551, -2.034, 0.766],
+        [-0.2091, -1.868, 0.8661],
+        [0.0555, -1.702, 0.8893],
+        [0.3152, -1.536, 0.8334],
+        [0.5468, -1.37, 0.7035],
+        [0.7299, -1.204, 0.5111],
+        [0.8481, -1.038, 0.2732],
+        [0.8909, -0.872, 0.0111],
+        [0.8546, -0.706, -0.252],
+        [0.7424, -0.54, -0.4927],
+        [0.5642, -0.374, -0.6896],
+        [0.3358, -0.208, -0.8253],
+        [0.0777, -0.042, -0.8876],
+        [-0.1874, 0.124, -0.8711],
+        [-0.4358, 0.29, -0.7771],
+        [-0.6455, 0.456, -0.6141],
+        [-0.7979, 0.622, -0.3966],
+        [-0.8793, 0.788, -0.1438],
+        [-0.8826, 0.954, 0.1218],
+        [-0.8075, 1.12, 0.3766],
+        [-0.6607, 1.286, 0.5978],
+        [-0.4551, 1.452, 0.766],
+        [-0.2091, 1.618, 0.8661],
+        [0.0555, 1.784, 0.8893],
+        [0.3152, 1.95, 0.8334],
+        [0.5468, 2.116, 0.7035],
+        [0.7299, 2.282, 0.5111],
+        [0.8481, 2.448, 0.2732],
+        [0.8909, 2.614, 0.0111],
+        [0.8546, 2.78, -0.252],
+        [0.7424, 2.946, -0.4927],
+        [0.5642, 3.112, -0.6896],
+        [0.3358, 3.278, -0.8253]
+      ],
+      "about": "The way a strand is read and the way a new one grows.",
+      "color": "#5b3fd6"
+    },
+    "down_the_second_strand": {
+      "label": "Along the second strand, 5' to 3'",
+      "points": [
+        [-0.4358, 3.528, 0.7771],
+        [-0.6455, 3.362, 0.6141],
+        [-0.7979, 3.196, 0.3966],
+        [-0.8793, 3.03, 0.1438],
+        [-0.8826, 2.864, -0.1218],
+        [-0.8075, 2.698, -0.3766],
+        [-0.6607, 2.532, -0.5978],
+        [-0.4551, 2.366, -0.766],
+        [-0.2091, 2.2, -0.8661],
+        [0.0555, 2.034, -0.8893],
+        [0.3152, 1.868, -0.8334],
+        [0.5468, 1.702, -0.7035],
+        [0.7299, 1.536, -0.5111],
+        [0.8481, 1.37, -0.2732],
+        [0.8909, 1.204, -0.0111],
+        [0.8546, 1.038, 0.252],
+        [0.7424, 0.872, 0.4927],
+        [0.5642, 0.706, 0.6896],
+        [0.3358, 0.54, 0.8253],
+        [0.0777, 0.374, 0.8876],
+        [-0.1874, 0.208, 0.8711],
+        [-0.4358, 0.042, 0.7771],
+        [-0.6455, -0.124, 0.6141],
+        [-0.7979, -0.29, 0.3966],
+        [-0.8793, -0.456, 0.1438],
+        [-0.8826, -0.622, -0.1218],
+        [-0.8075, -0.788, -0.3766],
+        [-0.6607, -0.954, -0.5978],
+        [-0.4551, -1.12, -0.766],
+        [-0.2091, -1.286, -0.8661],
+        [0.0555, -1.452, -0.8893],
+        [0.3152, -1.618, -0.8334],
+        [0.5468, -1.784, -0.7035],
+        [0.7299, -1.95, -0.5111],
+        [0.8481, -2.116, -0.2732],
+        [0.8909, -2.282, -0.0111],
+        [0.8546, -2.448, 0.252],
+        [0.7424, -2.614, 0.4927],
+        [0.5642, -2.78, 0.6896],
+        [0.3358, -2.946, 0.8253],
+        [0.0777, -3.112, 0.8876],
+        [-0.1874, -3.278, 0.8711]
+      ],
+      "about": "The second strand runs the opposite way.",
+      "color": "#5b3fd6"
+    },
+    "axis": {
+      "label": "Through the middle",
+      "points": [
+        [0, -3.818, 0],
+        [0, 0.166, 0],
+        [0, 3.818, 0]
+      ],
+      "about": "The line the two strands wind around. One full turn is 10.5 pairs and about 3.5 nm."
+    }
+  }
+}

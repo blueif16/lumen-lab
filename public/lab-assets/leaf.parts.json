@@ -1,0 +1,213 @@
+{
+  "version": 1,
+  "points": {
+    "cuticle": {
+      "label": "Cuticle",
+      "at": [-20, 195, -30],
+      "node": "cuticle",
+      "about": "A thin layer of wax. It lets the light through and keeps the water in.",
+      "apart": [0, 95, 0],
+      "from": [0.2, 0.5, 1]
+    },
+    "upper_epidermis": {
+      "label": "Upper epidermis",
+      "at": [100, 182, 0],
+      "node": "upper_epidermis",
+      "about": "The leaf's skin: one layer of clear cells that light passes through.",
+      "apart": [0, 60, 0],
+      "from": [0.2, 0.3, 1]
+    },
+    "palisade_mesophyll": {
+      "label": "Palisade mesophyll",
+      "at": [26, 140, 0],
+      "node": "palisade_mesophyll",
+      "about": "Columns packed close to the light and full of chloroplasts. Most of the sugar is made here.",
+      "apart": [0, 26, 0],
+      "from": [0, 0.05, 1]
+    },
+    "chloroplasts": {
+      "label": "Chloroplasts",
+      "at": [86.4, 135, 0],
+      "node": "palisade_chloroplasts",
+      "about": "They catch the light and use it to make sugar from carbon dioxide and water.",
+      "from": [0, 0.05, 1]
+    },
+    "spongy_mesophyll": {
+      "label": "Spongy mesophyll",
+      "at": [53.5466, 85.093, 0],
+      "node": "spongy_mesophyll",
+      "about": "Loose, round cells. The gaps between them let gases move around inside the leaf.",
+      "from": [0, 0.05, 1]
+    },
+    "air_space": {
+      "label": "Air space",
+      "at": [62, 34, -4],
+      "about": "The room above the pore, where gases go in and out of the cells.",
+      "from": [0, 0.05, 1]
+    },
+    "lower_epidermis": {
+      "label": "Lower epidermis",
+      "at": [118, 8, 0],
+      "node": "lower_epidermis",
+      "about": "The skin on the underside, with most of the pores.",
+      "apart": [0, -48, 0],
+      "from": [0.2, -0.3, 1]
+    },
+    "stoma": {
+      "label": "Stoma",
+      "at": [62, 7, 0],
+      "node": "stoma",
+      "about": "A pore. Carbon dioxide comes in through it, oxygen and water vapour go out.",
+      "apart": [0, -48, 0],
+      "from": [0, -0.3, 1]
+    },
+    "guard_cells": {
+      "label": "Guard cells",
+      "at": [75, 13, 0],
+      "node": "guard_cells",
+      "about": "Two cells that open the pore by swelling up and close it when the leaf is short of water.",
+      "from": [0, -0.3, 1]
+    },
+    "vein": {
+      "label": "Vein",
+      "at": [-88, 111, 0],
+      "node": "vein",
+      "about": "A bundle of pipes that joins the leaf to the stem and the roots.",
+      "apart": [0, 0, 110],
+      "from": [0, 0.05, 1]
+    },
+    "xylem": {
+      "label": "Xylem",
+      "at": [-84, 84.5, 0],
+      "node": "xylem",
+      "about": "Pipes that bring water and minerals up from the roots.",
+      "from": [0, 0.05, 1]
+    },
+    "phloem": {
+      "label": "Phloem",
+      "at": [-89.5, 66.5, 0],
+      "node": "phloem",
+      "about": "Pipes that take the sugar from the leaf to the rest of the plant.",
+      "from": [0, 0.05, 1]
+    },
+    "bundle_sheath": {
+      "label": "Bundle sheath",
+      "at": [-61, 78, 0],
+      "node": "bundle_sheath",
+      "about": "A ring of cells around the vein that whatever goes in or out has to pass.",
+      "from": [0, 0.05, 1]
+    }
+  },
+  "paths": {
+    "light": {
+      "label": "Sunlight",
+      "points": [
+        [92, 262, 10],
+        [66, 198, 6],
+        [55, 152, 3]
+      ],
+      "through": [
+        "cuticle",
+        "upper_epidermis",
+        "palisade_mesophyll"
+      ],
+      "about": "Goes through the clear skin to the chloroplasts.",
+      "carries": "Light",
+      "color": "#e8a800"
+    },
+    "carbon_dioxide": {
+      "label": "Carbon dioxide comes in",
+      "points": [
+        [56, -52, 6],
+        [61, -14, 5],
+        [62, 8, 4],
+        [60, 34, 5],
+        [50, 62, 6],
+        [54, 92, 6],
+        [56, 118, 4]
+      ],
+      "through": [
+        "stoma",
+        "air_space",
+        "spongy_mesophyll",
+        "palisade_mesophyll"
+      ],
+      "about": "From the air, through the pore and the gaps between the cells, into a cell.",
+      "carries": "Carbon dioxide",
+      "color": "#5a6478"
+    },
+    "oxygen": {
+      "label": "Oxygen goes out",
+      "points": [
+        [46, 124, 5],
+        [60, 94, 8],
+        [66, 64, 8],
+        [66, 34, 7],
+        [64, 8, 6],
+        [68, -16, 7],
+        [78, -52, 8]
+      ],
+      "through": [
+        "palisade_mesophyll",
+        "air_space",
+        "stoma"
+      ],
+      "about": "It's left over when water is split, and leaves the way the carbon dioxide came.",
+      "carries": "Oxygen",
+      "color": "#d64533"
+    },
+    "water": {
+      "label": "Water arrives",
+      "points": [
+        [-84, 84.5, -100],
+        [-84, 84.5, 3],
+        [-62, 100, 7],
+        [-36, 112, 7],
+        [-26, 126, 4]
+      ],
+      "through": [
+        "xylem",
+        "bundle_sheath",
+        "palisade_mesophyll"
+      ],
+      "about": "Up from the roots through the xylem and on to the green cells.",
+      "carries": "Water",
+      "color": "#2f7fd6"
+    },
+    "vapour": {
+      "label": "Water vapour goes out",
+      "points": [
+        [84, 44, 7],
+        [72, 30, 8],
+        [63, 8, 7],
+        [60, -18, 8],
+        [48, -50, 10]
+      ],
+      "through": [
+        "air_space",
+        "stoma"
+      ],
+      "about": "Water dries off the cells into the air space and out of the pore. That pulls more water up from the roots.",
+      "carries": "Water vapour",
+      "color": "#6fb3e8"
+    },
+    "sugar": {
+      "label": "Sugar leaves",
+      "points": [
+        [-52, 118, 4],
+        [-50, 92, 7],
+        [-68, 72, 6],
+        [-89.5, 66.5, 3],
+        [-89.5, 66.5, -100]
+      ],
+      "through": [
+        "palisade_mesophyll",
+        "bundle_sheath",
+        "phloem"
+      ],
+      "about": "Made in the green cells, it goes out through the phloem to where it's needed.",
+      "carries": "Sugar",
+      "color": "#e8973a"
+    }
+  }
+}

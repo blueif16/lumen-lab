@@ -1,0 +1,105 @@
+{
+  "version": 1,
+  "points": {
+    "cell_wall": {
+      "label": "Cell wall",
+      "at": [-16.3, -1.2, 0],
+      "node": "cell_wall",
+      "about": "A stiff outer wall made of cellulose. It holds the cell in shape and stops it from bursting. Animal cells have none.",
+      "apart": [0, 0, -18],
+      "from": [0.4, 0.3, 1]
+    },
+    "cell_membrane": {
+      "label": "Cell membrane",
+      "at": [15.55, -0.4, 0],
+      "node": "cell_membrane",
+      "about": "Lies just inside the wall and decides what gets in and out.",
+      "apart": [0, 0, -9],
+      "from": [-0.4, 0.3, 1]
+    },
+    "vacuole": {
+      "label": "Central vacuole",
+      "at": [3, 0, -0.5],
+      "node": "vacuole",
+      "about": "A big bag of watery sap. Full, it presses the cell firm; when it empties, the plant wilts.",
+      "apart": [0, 0, 7],
+      "from": [0, 0.05, 1]
+    },
+    "chloroplast": {
+      "label": "Chloroplast",
+      "at": [-5.4, -8.9, 0.1],
+      "node": "chloroplast_1",
+      "about": "Catches sunlight and uses it to build sugar from water and carbon dioxide.",
+      "apart": [0, -4, 7],
+      "from": [0, 0.05, 1]
+    },
+    "granum": {
+      "label": "Granum",
+      "at": [3.6, 8.75, 0],
+      "node": "grana_2",
+      "about": "A stack of thylakoids, flat sacs full of chlorophyll. This is where light is caught.",
+      "from": [0, 0.05, 1]
+    },
+    "nucleus": {
+      "label": "Nucleus",
+      "at": [-12.7, 5.7, 1.3],
+      "node": "nucleus",
+      "about": "Keeps the cell's DNA and controls which proteins get made.",
+      "apart": [-3, 2, 8],
+      "from": [0.3, 0.3, 1]
+    },
+    "nucleolus": {
+      "label": "Nucleolus",
+      "at": [-10.55, 4.85, 0.5],
+      "node": "nucleolus",
+      "about": "The parts of ribosomes are made here.",
+      "from": [0.3, 0.3, 1]
+    },
+    "rough_er": {
+      "label": "Rough ER",
+      "at": [-11.4, 0, 0],
+      "node": "rough_er",
+      "about": "Folded sheets with ribosomes on them, where proteins are made.",
+      "apart": [-2, 0, 5],
+      "from": [0, 0.05, 1]
+    },
+    "golgi_apparatus": {
+      "label": "Golgi apparatus",
+      "at": [-9.6, -3.6, 0.2],
+      "node": "golgi_apparatus",
+      "about": "Finishes, sorts and packs what the cell makes, such as the material for the wall.",
+      "apart": [-4, -1, 6],
+      "from": [0, 0.05, 1]
+    },
+    "mitochondrion": {
+      "label": "Mitochondrion",
+      "at": [-10.6, -8.5, 0.1],
+      "node": "mitochondrion_1",
+      "about": "Releases energy from sugar. Plants need it too, day and night.",
+      "apart": [-4, -4, 7],
+      "from": [0, 0.05, 1]
+    },
+    "ribosomes": {
+      "label": "Ribosomes",
+      "at": [-0.8802, -9.1596, -0.58],
+      "node": "ribosomes",
+      "about": "They join amino acids into proteins.",
+      "from": [0, 0.05, 1]
+    },
+    "plasmodesmata": {
+      "label": "Plasmodesmata",
+      "at": [0.5, 11.3, 0],
+      "node": "plasmodesmata",
+      "about": "Fine channels through the wall that join the cell to its neighbours.",
+      "from": [0, 0.05, 1]
+    },
+    "cytoplasm": {
+      "label": "Cytoplasm",
+      "at": [-13.8, -9, -0.6],
+      "node": "cytoplasm",
+      "about": "The watery gel around everything, pressed into a thin layer by the vacuole.",
+      "apart": [0, 0, -3.5],
+      "from": [0, 0.05, 1]
+    }
+  }
+}

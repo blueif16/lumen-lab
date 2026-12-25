@@ -1,0 +1,89 @@
+{
+  "version": 1,
+  "points": {
+    "water": {
+      "label": "Water, H₂O",
+      "at": [-14.4, 9.2978, 0],
+      "node": "water",
+      "about": "Two hydrogens on one oxygen, bent at 104.5 degrees. The bend gives it a positive and a negative side, and that's why water dissolves so much.",
+      "from": [0, 0, 1]
+    },
+    "carbon_dioxide": {
+      "label": "Carbon dioxide, CO₂",
+      "at": [-4.8, 8.92, 0],
+      "node": "carbon_dioxide",
+      "about": "One carbon between two oxygens in a straight line, with double bonds. You breathe it out, and plants build sugar from it.",
+      "from": [0, 0, 1]
+    },
+    "oxygen": {
+      "label": "Oxygen, O₂",
+      "at": [4.8, 8.9, 0],
+      "node": "oxygen",
+      "about": "Two oxygens with a double bond. It's about a fifth of the air.",
+      "from": [0, 0, 1]
+    },
+    "nitrogen": {
+      "label": "Nitrogen, N₂",
+      "at": [14.4, 8.91, 0],
+      "node": "nitrogen",
+      "about": "Two nitrogens with a triple bond, which is very hard to break. It's about four fifths of the air.",
+      "from": [0, 0, 1]
+    },
+    "methane": {
+      "label": "Methane, CH₄",
+      "at": [-14.4, 4.8603, 0],
+      "node": "methane",
+      "about": "One carbon with four hydrogens at the corners of a tetrahedron, 109.5 degrees apart. Natural gas is mostly methane.",
+      "from": [0, 0, 1]
+    },
+    "ammonia": {
+      "label": "Ammonia, NH₃",
+      "at": [-4.8, 4.8941, 0],
+      "node": "ammonia",
+      "about": "A low pyramid: three hydrogens and a pair of electrons that takes up the room on the fourth side. Most of it goes into fertiliser.",
+      "from": [0, 0, 1]
+    },
+    "ethene": {
+      "label": "Ethene, C₂H₄",
+      "at": [4.8, 4.8917, 0],
+      "node": "ethene",
+      "about": "Two carbons with a double bond, all six atoms in one plane. Polythene is made from it, and ripening fruit gives it off.",
+      "from": [0, 0, 1]
+    },
+    "ethanol": {
+      "label": "Ethanol, C₂H₅OH",
+      "at": [14.4, 5.1267, 0],
+      "node": "ethanol",
+      "about": "The alcohol in drinks. Its OH end mixes with water.",
+      "from": [0, 0, 1]
+    },
+    "benzene": {
+      "label": "Benzene, C₆H₆",
+      "at": [-14.4, -1.4932, 0],
+      "node": "benzene",
+      "about": "A flat ring of six carbons. Its bonds are all the same length, somewhere between single and double.",
+      "from": [0, 0, 1]
+    },
+    "glucose": {
+      "label": "Glucose, C₆H₁₂O₆",
+      "at": [-4.8, -0.9912, 0],
+      "node": "glucose",
+      "about": "The sugar cells burn for energy, here in the ring shape it mostly has in water.",
+      "from": [0, 0, 1]
+    },
+    "caffeine": {
+      "label": "Caffeine, C₈H₁₀N₄O₂",
+      "at": [4.8, -0.5283, 0],
+      "node": "caffeine",
+      "about": "The molecule in coffee and tea that keeps you awake. It blocks the receptors that would make you sleepy.",
+      "from": [0, 0, 1]
+    },
+    "salt": {
+      "label": "Table salt, NaCl",
+      "at": [14.4, 0.6983, 0],
+      "node": "salt",
+      "about": "Sodium and chloride ions take turns in every direction. There is no single salt molecule, only a crystal that goes on and on.",
+      "from": [0, 0, 1]
+    }
+  }
+}

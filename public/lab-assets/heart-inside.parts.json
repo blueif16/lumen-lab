@@ -1,0 +1,206 @@
+{
+  "version": 1,
+  "unit": "mm",
+  "points": {
+    "right_atrium": {
+      "label": "Right atrium",
+      "at": [-30.508, -3.61, -1.9947],
+      "node": "right_atrium",
+      "about": "Collects the blood that comes back from the body, low in oxygen.",
+      "apart": [-70, 20, 0],
+      "from": [0.13302222155948906, 0.6427876096865394, 0.754406506735489]
+    },
+    "right_ventricle": {
+      "label": "Right ventricle",
+      "at": [4, -26, 14],
+      "about": "Pumps the blood to the lungs. They're close by, so its wall is thin.",
+      "from": [0.13302222155948906, 0.6427876096865394, 0.754406506735489]
+    },
+    "left_atrium": {
+      "label": "Left atrium",
+      "at": [-1.0305, 2.37, -26.1242],
+      "node": "left_atrium",
+      "about": "Collects the blood that comes back from the lungs, full of oxygen.",
+      "apart": [30, 55, -60],
+      "from": [0.13302222155948906, 0.6427876096865394, 0.754406506735489]
+    },
+    "left_ventricle": {
+      "label": "Left ventricle",
+      "at": [23.3569, -17.19, -2.5382],
+      "about": "Pumps the blood through the whole body, so its wall is the thickest.",
+      "from": [0.13302222155948906, 0.6427876096865394, 0.754406506735489]
+    },
+    "ventricles": {
+      "label": "Wall of the ventricles",
+      "at": [53.4977, -31.8912, -2.1435],
+      "node": "ventricles",
+      "about": "Heart muscle. When it tightens, the chambers get smaller and the blood is pressed out.",
+      "apart": [0, -75, 0],
+      "from": [0.13302222155948906, 0.6427876096865394, 0.754406506735489]
+    },
+    "septum": {
+      "label": "Septum",
+      "at": [16.4693, -29.7529, 2.5636],
+      "about": "The wall between the two sides. It keeps the blood that's low in oxygen apart from the blood that's full of it.",
+      "from": [0.13302222155948906, 0.6427876096865394, 0.754406506735489]
+    },
+    "tricuspid_valve": {
+      "label": "Tricuspid valve",
+      "at": [-15, -19, 10],
+      "node": "tricuspid_valve",
+      "about": "Lets blood from the right atrium into the right ventricle and stops it from going back.",
+      "apart": [-55, -45, 45],
+      "from": [0.13302222155948906, 0.6427876096865394, 0.754406506735489]
+    },
+    "mitral_valve": {
+      "label": "Mitral valve",
+      "at": [17, -14, -15],
+      "node": "mitral_valve",
+      "about": "Lets blood from the left atrium into the left ventricle and stops it from going back. It has two flaps.",
+      "apart": [75, 0, 30],
+      "from": [0.13302222155948906, 0.6427876096865394, 0.754406506735489]
+    },
+    "pulmonary_valve": {
+      "label": "Pulmonary valve",
+      "at": [12, 17, 19],
+      "node": "pulmonary_valve",
+      "about": "Opens when the right ventricle pumps and closes when it relaxes.",
+      "apart": [20, 45, 60],
+      "from": [0.2, 0.9, 0.6]
+    },
+    "aortic_valve": {
+      "label": "Aortic valve",
+      "at": [5, 9, -6],
+      "node": "aortic_valve",
+      "about": "Opens when the left ventricle pumps and closes when it relaxes.",
+      "apart": [-10, 50, 45],
+      "from": [0, 1, 0.6]
+    },
+    "papillary_muscles": {
+      "label": "Papillary muscles",
+      "at": [29.0669, -26.77, 17.272],
+      "node": "papillary_muscles",
+      "about": "They pull on the cords of the valves, so the flaps can't be pushed back into the atria.",
+      "apart": [0, -60, 60],
+      "from": [0.13302222155948906, 0.6427876096865394, 0.754406506735489]
+    },
+    "aorta": {
+      "label": "Aorta",
+      "at": [-10, 34, 12],
+      "node": "aorta",
+      "about": "The largest artery. Blood full of oxygen leaves for the whole body here.",
+      "apart": [0, 75, 0],
+      "from": [0, 0.2, 1]
+    },
+    "pulmonary_trunk": {
+      "label": "Pulmonary trunk",
+      "at": [15, 42, 24],
+      "node": "pulmonary_trunk",
+      "about": "Takes blood that's low in oxygen to the lungs. It splits into one artery for each.",
+      "apart": [35, 65, 35],
+      "from": [0, 0.2, 1]
+    },
+    "superior_vena_cava": {
+      "label": "Superior vena cava",
+      "at": [-29, 60, 0],
+      "node": "superior_vena_cava",
+      "about": "Brings back blood from the head, the arms and the chest.",
+      "apart": [-45, 70, 0],
+      "from": [-0.2, 0.2, 1]
+    },
+    "inferior_vena_cava": {
+      "label": "Inferior vena cava",
+      "at": [-31, -62, 0],
+      "node": "inferior_vena_cava",
+      "about": "Brings back blood from the belly and the legs.",
+      "apart": [-45, -50, 0],
+      "from": [-0.2, 0, 1]
+    },
+    "pulmonary_veins": {
+      "label": "Pulmonary veins",
+      "at": [29.9586, 27.335, -34.1341],
+      "node": "pulmonary_veins",
+      "about": "Four veins, two from each lung. They bring blood full of oxygen, which other veins don't.",
+      "apart": [0, 20, -95],
+      "from": [0.3, 0.3, -1]
+    }
+  },
+  "paths": {
+    "right_side": {
+      "label": "Through the right side to the lungs",
+      "points": [
+        [-30, 84, -10],
+        [-30, 56, -10],
+        [-30, 22, -5],
+        [-28, -6, 0],
+        [-14, -20, 10],
+        [2, -32, 18],
+        [12, -16, 26],
+        [12, 4, 26],
+        [12, 17, 19],
+        [13, 34, 13],
+        [13, 50, 2],
+        [10, 56, -16]
+      ],
+      "through": [
+        "superior_vena_cava",
+        "right_atrium",
+        "tricuspid_valve",
+        "right_ventricle",
+        "pulmonary_valve",
+        "pulmonary_trunk"
+      ],
+      "about": "From the body into the right atrium, through the tricuspid valve into the right ventricle, and out through the pulmonary valve to the lungs.",
+      "carries": "Blood low in oxygen",
+      "color": "#3f63c8"
+    },
+    "from_below": {
+      "label": "From the legs and the belly",
+      "points": [
+        [-30, -84, -9],
+        [-30, -62, -9],
+        [-30, -36, -7],
+        [-28, -8, 0]
+      ],
+      "through": [
+        "inferior_vena_cava",
+        "right_atrium"
+      ],
+      "about": "Blood from below the heart comes in through the inferior vena cava.",
+      "carries": "Blood low in oxygen",
+      "color": "#3f63c8"
+    },
+    "left_side": {
+      "label": "Through the left side to the body",
+      "points": [
+        [48, 34, -36],
+        [32, 27, -34],
+        [10, 12, -32],
+        [14, -8, -22],
+        [24, -24, -10],
+        [32, -34, 0],
+        [22, -14, 0],
+        [10, 2, -5],
+        [4, 10, -6],
+        [-5, 26, -2],
+        [-9, 44, 2],
+        [-6, 62, -6],
+        [4, 72, -24],
+        [12, 66, -48],
+        [14, 50, -62],
+        [15, 34, -66]
+      ],
+      "through": [
+        "pulmonary_veins",
+        "left_atrium",
+        "mitral_valve",
+        "left_ventricle",
+        "aortic_valve",
+        "aorta"
+      ],
+      "about": "From the lungs into the left atrium, through the mitral valve into the left ventricle, and out through the aortic valve to the body.",
+      "carries": "Blood full of oxygen",
+      "color": "#d63a2f"
+    }
+  }
+}

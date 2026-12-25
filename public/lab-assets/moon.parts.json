@@ -1,0 +1,77 @@
+{
+  "version": 1,
+  "points": {
+    "mare_imbrium": {
+      "label": "Mare Imbrium",
+      "at": [-0.3907, 0.9362, 1.3992],
+      "about": "A plain of dark lava, over 1,100 km across, that filled a giant impact basin. Early astronomers took such plains for seas: mare is Latin for sea.",
+      "from": [-0.226, 0.542, 0.81]
+    },
+    "mare_serenitatis": {
+      "label": "Mare Serenitatis",
+      "at": [0.4586, 0.8108, 1.4543],
+      "about": "The Sea of Serenity, one of the dark lava plains you can see without a telescope.",
+      "from": [0.266, 0.469, 0.842]
+    },
+    "mare_tranquillitatis": {
+      "label": "Mare Tranquillitatis",
+      "at": [0.8933, 0.2562, 1.4634],
+      "about": "The Sea of Tranquillity. The first people on the Moon landed at its edge.",
+      "from": [0.515, 0.148, 0.844]
+    },
+    "mare_crisium": {
+      "label": "Mare Crisium",
+      "at": [1.4139, 0.5038, 0.8462],
+      "about": "A round, dark plain near the Moon's eastern edge, easy to find by eye.",
+      "from": [0.821, 0.292, 0.491]
+    },
+    "oceanus_procellarum": {
+      "label": "Oceanus Procellarum",
+      "at": [-1.3819, 0.5457, 0.8838],
+      "about": "The Ocean of Storms, the largest of the dark lava plains.",
+      "from": [-0.799, 0.316, 0.511]
+    },
+    "apollo_11": {
+      "label": "Apollo 11 landing site",
+      "at": [0.6878, 0.0208, 1.587],
+      "about": "Neil Armstrong and Buzz Aldrin landed here in July 1969.",
+      "from": [0.398, 0.012, 0.917]
+    },
+    "tycho": {
+      "label": "Tycho",
+      "at": [-0.248, -1.1871, 1.2346],
+      "about": "A young crater, 85 km wide. The bright streaks around it are rock thrown out by the impact.",
+      "from": [-0.143, -0.686, 0.713]
+    },
+    "copernicus": {
+      "label": "Copernicus",
+      "at": [-0.5835, 0.2881, 1.5963],
+      "about": "A crater about 93 km wide, with stepped walls and peaks in the middle.",
+      "from": [-0.339, 0.167, 0.926]
+    },
+    "kepler": {
+      "label": "Kepler",
+      "at": [-1.0517, 0.2431, 1.3461],
+      "about": "A small, bright crater with rays of its own.",
+      "from": [-0.61, 0.141, 0.78]
+    },
+    "montes_apenninus": {
+      "label": "Montes Apenninus",
+      "at": [-0.0856, 0.5952, 1.633],
+      "about": "A mountain range at the edge of Mare Imbrium, pushed up by the impact that made its basin.",
+      "from": [-0.049, 0.342, 0.938]
+    },
+    "mare_orientale": {
+      "label": "Mare Orientale",
+      "at": [-1.6264, -0.5734, -0.0795],
+      "about": "An impact basin like a target, with rings of mountains. It sits right at the edge of the side we see.",
+      "from": [-0.942, -0.332, -0.046]
+    },
+    "south_pole_aitken": {
+      "label": "South Pole–Aitken basin",
+      "at": [-0.1962, -1.3642, -1.0091],
+      "about": "On the far side: about 2,500 km across and one of the largest impact basins known in the Solar System.",
+      "from": [-0.115, -0.799, -0.591]
+    }
+  }
+}

@@ -1,0 +1,180 @@
+{
+  "version": 1,
+  "unit": "mm",
+  "points": {
+    "piston": {
+      "label": "Piston",
+      "at": [0, 203, 20],
+      "node": "piston",
+      "about": "It slides up and down in the cylinder. The burning gas pushes it down; on the other three strokes the crankshaft moves it.",
+      "apart": [0, 40, 130],
+      "from": [-0.4, 0.15, 1]
+    },
+    "connecting_rod": {
+      "label": "Connecting rod",
+      "at": [0, 105, 8],
+      "node": "connecting_rod",
+      "about": "It joins the piston to the crankshaft and turns the up and down into round and round.",
+      "apart": [0, -10, 200],
+      "from": [0, 0, 1]
+    },
+    "crankshaft": {
+      "label": "Crankshaft",
+      "at": [0, -20, 27],
+      "node": "crankshaft",
+      "about": "It turns twice in one cycle. Its heavy weights keep it running smoothly through the strokes that make no power.",
+      "apart": [0, -110, 110],
+      "from": [-0.5, 0.2, 1]
+    },
+    "cylinder": {
+      "label": "Cylinder",
+      "at": [-41.5, 140, 0],
+      "node": "cylinder",
+      "about": "The smooth tube the piston runs in.",
+      "apart": [-150, 0, 60],
+      "from": [0, 0, 1]
+    },
+    "combustion_chamber": {
+      "label": "Combustion chamber",
+      "at": [0, 214, -2],
+      "about": "The space between the piston and the head. The fuel burns here.",
+      "from": [0, 0, 1]
+    },
+    "intake_valve": {
+      "label": "Intake valve",
+      "at": [-20.8681, 223.2588, 0],
+      "node": "intake_valve",
+      "about": "Opens to let fresh air and fuel in, and stays shut for the other strokes.",
+      "apart": [-70, 95, 60],
+      "from": [0, 0, 1]
+    },
+    "exhaust_valve": {
+      "label": "Exhaust valve",
+      "at": [20.8681, 223.2588, 0],
+      "node": "exhaust_valve",
+      "about": "Opens to let the burnt gas out.",
+      "apart": [70, 95, 60],
+      "from": [0, 0, 1]
+    },
+    "intake_camshaft": {
+      "label": "Intake camshaft",
+      "at": [-52.676, 310.6502, 0],
+      "node": "intake_camshaft",
+      "about": "Its egg-shaped cam pushes the intake valve open. It turns once for every two turns of the crankshaft.",
+      "apart": [-70, 130, 60],
+      "from": [-0.3, 0.5, 1]
+    },
+    "exhaust_camshaft": {
+      "label": "Exhaust camshaft",
+      "at": [52.676, 310.6502, 0],
+      "node": "exhaust_camshaft",
+      "about": "Its cam pushes the exhaust valve open, once in every two turns of the crankshaft.",
+      "apart": [70, 130, 60],
+      "from": [0.3, 0.5, 1]
+    },
+    "spark_plug": {
+      "label": "Spark plug",
+      "at": [0, 267, 0],
+      "node": "spark_plug",
+      "about": "Makes the spark that lights the squeezed mixture, just before the piston reaches the top.",
+      "apart": [0, 170, 0],
+      "from": [0, 0, 1]
+    },
+    "intake_port": {
+      "label": "Intake port",
+      "at": [-112, 262, 0],
+      "node": "intake_port",
+      "about": "The way in for air and fuel.",
+      "apart": [-110, 40, 0],
+      "from": [0, 0, 1]
+    },
+    "exhaust_port": {
+      "label": "Exhaust port",
+      "at": [112, 246, 0],
+      "node": "exhaust_port",
+      "about": "The way out for the burnt gas.",
+      "apart": [110, 40, 0],
+      "from": [0, 0, 1]
+    },
+    "cylinder_head": {
+      "label": "Cylinder head",
+      "at": [0, 238, 0],
+      "node": "cylinder_head",
+      "about": "Closes the top of the cylinder and holds the valves, their ports and the spark plug.",
+      "apart": [0, 60, -40],
+      "from": [0, 0, 1]
+    },
+    "camshaft_cover": {
+      "label": "Camshaft cover",
+      "at": [-62, 292, 0],
+      "node": "camshaft_cover",
+      "about": "Keeps the oil in and the dirt out where the camshafts turn.",
+      "apart": [0, 190, -40],
+      "from": [0, 0, 1]
+    },
+    "cooling_water": {
+      "label": "Cooling water",
+      "at": [-52.5, 120, 0],
+      "node": "cooling_water",
+      "about": "Water flows through channels round the cylinder and carries heat away.",
+      "from": [0, 0, 1]
+    },
+    "cylinder_block": {
+      "label": "Cylinder block",
+      "at": [-60, 90, 0],
+      "node": "cylinder_block",
+      "about": "The solid body that holds the cylinder and the crankshaft.",
+      "from": [0, 0, 1]
+    },
+    "oil_pan": {
+      "label": "Oil pan",
+      "at": [0, -80, 0],
+      "node": "oil_pan",
+      "about": "Holds the oil that keeps the moving parts from rubbing on each other.",
+      "apart": [0, -150, 0],
+      "from": [0, 0, 1]
+    }
+  },
+  "paths": {
+    "intake_flow": {
+      "label": "Air and fuel on their way in",
+      "points": [
+        [-150, 274, 0],
+        [-92, 254, 0],
+        [-60, 253, 0],
+        [-26.3404, 238.2939, 0],
+        [-20.184, 221.3794, 0],
+        [-14, 198, 0],
+        [-6, 148, 0]
+      ],
+      "through": [
+        "intake_port",
+        "intake_valve",
+        "combustion_chamber"
+      ],
+      "about": "Through the intake port, past the open valve and down behind the falling piston.",
+      "carries": "Air and fuel",
+      "color": "#2f7fd6"
+    },
+    "exhaust_flow": {
+      "label": "Burnt gas on its way out",
+      "points": [
+        [6, 148, 0],
+        [14, 198, 0],
+        [20.184, 221.3794, 0],
+        [26.3404, 238.2939, 0],
+        [60, 253, 0],
+        [92, 254, 0],
+        [150, 232, 0]
+      ],
+      "through": [
+        "combustion_chamber",
+        "exhaust_valve",
+        "exhaust_port"
+      ],
+      "about": "The rising piston pushes it past the open valve and out through the exhaust port.",
+      "carries": "Burnt gas",
+      "color": "#8a5a4a"
+    }
+  }
+}
