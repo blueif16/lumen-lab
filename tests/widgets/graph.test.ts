@@ -111,6 +111,13 @@ describe("judging a sketch", () => {
     expect(v.off).toBeGreaterThan(0.1);
   });
   it("says what is wrong: all of it too high", () => expect(judge((x) => cubic(x) + 4).why).toMatchObject({ kind: "shift", by: 4 }));
+  it("a shift that the edge of the view cuts off is still told in full", () => {
+    const high = (x: number) => Math.min(10, x ** 3 / 4 - 3 * x + 3);
+    const why = judge(high).why as { by: number; x: number; y: number; you: number };
+    expect(why).toMatchObject({ kind: "shift" });
+    expect(why.by).toBeCloseTo(3, 1);
+    expect(why.you - why.y).toBeCloseTo(3, 1); // the place it points at shows just that much
+  });
   it("goes the other way", () => expect(judge((x) => 1.5 * x).why).toMatchObject({ kind: "way", from: -2, to: 2, up: false }));
   it("a turn in the wrong place", () => expect(judge((x) => cubic(x - 1)).why).toMatchObject({ kind: "moved", what: "max", x: -2 }));
   it("a turn that isn't there", () => expect(judge(() => 2, (x) => (x * x) / 3).why).toMatchObject({ kind: "missing", what: "min", x: 0 }));
@@ -137,6 +144,27 @@ describe("what the model writes", () => {
     expect(d.curves).toEqual([{ id: "f", f: "a*sin(b*x)" }]);
     expect(d.sliders.map((s) => s.id)).toEqual(["a", "b"]);
     expect(d.x.pi).toBe(true);
+  });
+  it("a formula that says its own name is called by it", () => {
+    const d = good({ curves: ["g(x) = x^2 - 3", "h(x) = g(x) + 2"] }) as unknown as { curves: { id: string }[]; sliders?: unknown };
+    expect(d.curves.map((c) => c.id)).toEqual(["g", "h"]);
+    expect(d.sliders).toBeUndefined();
+    const v = good({ curves: ["d = v*x"], x: [0, 5] }) as unknown as { curves: { id: string }[]; sliders: { id: string }[] };
+    expect([v.curves[0].id, v.sliders.map((s) => s.id)]).toEqual(["d", ["v"]]);
+    expect(M.world(v).curves.d.kind).toBe("fn");
+    expect((good({ curves: ["f'(x) = 2x"] }) as unknown as { curves: { label: string }[] }).curves[0].label).toBe("$f'(x)$");
+    // With a slider r, "r = x" stays the place where x is r.
+    expect(M.world(good({ curves: ["r = x"], sliders: [{ id: "r" }] })).curves.f.kind).toBe("relation");
+  });
+  it("takes the near misses it is sure about", () => {
+    expect(good({ curves: ["x^2"], x: { min: 0, max: 4 } })).toMatchObject({ x: { range: [0, 4] } });
+    expect(good({ bars: { Mon: 3, Tue: 4 } })).toMatchObject({ bars: [{ name: "Mon", value: 3 }, { name: "Tue", value: 4 }] });
+    expect(good({ bars: [{ label: "Mon", value: 3 }, { label: "Tue", value: 4 }] })).toMatchObject({ bars: [{ name: "Mon" }, { name: "Tue" }] });
+  });
+  it("keeps no more states than a widget can have, whatever is in it", () => {
+    const most = { curves: ["a*x+b", "c*x^2+d"], tangent: 1, secant: [0, 2], area: { under: "f", from: 0, to: 1, strips: 4 }, points: Array.from({ length: 6 }, (_, i) => ({ x: i, y: 0, drag: true })), task: { do: "match", to: { a: 2 } } };
+    const o = graph.offers!({ kind: "graph", title: "t", data: good(most) } as never);
+    expect(new Set([...o.state!, ...Object.keys(o.settable!)]).size).toBeLessThanOrEqual(40); // MAX_STATES in runtime.js: one more, and the widget stops
   });
   it("names no curve like a letter that is in use", () => expect((good({ curves: ["a(x-h)^2+k", "f*x"] }) as unknown as { curves: { id: string }[] }).curves.map((c) => c.id)).not.toContain("h"));
   it("shows as much of x as there is to see", () => {
@@ -166,6 +194,13 @@ describe("what the model writes", () => {
     [{ curves: ["x^2 + y^2 = 4"], task: { do: "sketch" } }, /one y for each x/],
     [{ bars: [["A", 1], ["B", 2]], curves: ["x"] }, /bars stand on names/],
     [{ curves: ["a*x+b*x+c*x+d*x+k*x"] }, /at most 4 sliders/],
+    [{ curves: ["T(t) = 20 + 65e^(-t/18)"] }, /always x/],
+    [{ curves: ["5t^2"] }, /always x/],
+    [{ points: Array.from({ length: 7 }, (_, i) => ({ x: i, y: 0, drag: true })) }, /at most 6 points they can move/],
+    [{ curves: ["6x-x^2"], points: [{ id: "P", x: 1, on: "f" }], task: { do: "place", to: { P: [3, 8] } } }, /at y = 9, not 8/],
+    [{ points: [{ id: "P", x: 1, y: 1, drag: true }], x: [-2, 2], task: { do: "place", to: { P: [3, 1] } } }, /isn't in view/],
+    [{ curves: ["a*x"], x: [1, 5], y: [0, 5], task: { do: "match", to: { a: -3 } } }, /have to reach isn't in view/],
+    [{ histogram: [1, 2, 2, 3, 3, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 6, 9, 12, 20], curves: ["1/(sd*sqrt(2pi))*e^(-(x-mean)^2/(2sd^2))"] }, /density/],
   ])("%j is refused with a reason", (data, reason) => expect(issues(data)).toMatch(reason));
 
   it("offers what he can read and move", () => {

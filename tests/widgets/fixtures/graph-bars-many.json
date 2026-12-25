@@ -1,0 +1,76 @@
+{
+ "kind": "graph",
+ "title": "Wofür wir Zeit brauchen",
+ "data": {
+  "bars": [
+   [
+    "Schlafen und Ausruhen im eigenen Zimmer",
+    9.5
+   ],
+   [
+    "Hausaufgabenbetreuung",
+    1.5
+   ],
+   [
+    "Straßenbahnfahrten zur Schule und zurück",
+    1
+   ],
+   [
+    "Rechtsschutzversicherungsgesellschaften",
+    0.1
+   ],
+   [
+    "Essen",
+    1.2
+   ],
+   [
+    "Sport",
+    1
+   ],
+   [
+    "Freundinnen und Freunde treffen",
+    2
+   ],
+   [
+    "Musikinstrument üben",
+    0.5
+   ],
+   [
+    "Aufräumen",
+    0.3
+   ],
+   [
+    "Zähneputzen",
+    0.1
+   ],
+   [
+    "Fernsehen",
+    1.4
+   ],
+   [
+    "Lesen",
+    0.6
+   ],
+   [
+    "Einkaufen",
+    0.5
+   ],
+   [
+    "Kochen",
+    0.7
+   ],
+   [
+    "Telefonieren",
+    0.9
+   ],
+   [
+    "Nichts",
+    1.7
+   ]
+  ],
+  "y": {
+   "label": "Stunden am Tag",
+   "unit": "h"
+  }
+ }
+}

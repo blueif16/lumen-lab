@@ -199,11 +199,24 @@
   }
 
   /**
+   * The name a formula gives itself: "g(x) = x^2", "f'(x) = 2x", "d = v*x". `of` is the letter in the brackets, `letters` the
+   * ones that stand for a number: with a slider r, "r = x" is where x is r and no curve called r.
+   */
+  function named(source, letters = []) {
+    const m = /^\s*([A-Za-z][A-Za-z0-9_]{0,11})\s*(?:('*)\s*\(\s*([A-Za-z])\s*\))?\s*=(?!=)(.*)$/s.exec(plain(source));
+    if (!m || m[1] === "x" || m[1] === "y" || letters.includes(m[1]) || TAKEN.has(m[1])) return null;
+    const body = m[4];
+    if (!m[3] && (new RegExp(`(?<![A-Za-z])${m[1]}(?![A-Za-z0-9_])`).test(body) || /(?<![A-Za-z])y(?![A-Za-z])/.test(body))) return null;
+    return { name: m[1], primes: (m[2] ?? "").length, of: m[3] ?? null, body };
+  }
+
+  /**
    * What a curve is: `fn`, a value for each x ("x^2", "y = x^2", "f(x) = x^2"), or `relation`, all points where both sides are
    * the same ("x^2 + y^2 = 9", "x = 2"). An inequality is a region's, and says so.
    */
   function parseCurve(source, ctx) {
-    const text = plain(source).replace(/^\s*(?:y|[A-Za-z]'*\s*\(\s*x\s*\))\s*=(?!=)/, "");
+    const head = named(source, ctx?.letters);
+    const text = head ? head.body : plain(source).replace(/^\s*y\s*=(?!=)/, "");
     const tree = parse(text, ctx);
     if (tree[0] === "rel" && tree[1] === "=") {
       const [, , left, right] = tree;
@@ -796,7 +809,8 @@
     const d = M.map((m, i) => m - I[i]);
     const mean = (list) => list.reduce((s, v) => s + v, 0) / list.length;
     const off = mean(d.map(Math.abs));
-    const by = mean(d);
+    // How much too high or low all of it is: the middle one, which the few places at the edge of the view don't pull along.
+    const by = [...d].sort((a, b) => a - b)[Math.floor(d.length / 2)];
     const height = Math.max(Math.max(...I) - Math.min(...I), tall * 0.35);
     const gaps = d.map(Math.abs).sort((a, b) => a - b);
     const ok = off <= height * 0.07 && gaps[Math.floor((gaps.length - 1) * 0.95)] <= height * 0.2;
@@ -804,7 +818,11 @@
     const gap = { kind: "gap", x: X[worst], y: I[worst], you: M[worst] };
     if (ok) return { ok, off, worst: gap, why: null };
 
-    if (Math.abs(by) > off * 0.7 && mean(d.map((v) => Math.abs(v - by))) <= height * 0.06) return { ok, off, worst: gap, why: { kind: "shift", by, x: X[worst], y: I[worst], you: M[worst] } };
+    if (Math.abs(by) > off * 0.7 && mean(d.map((v) => Math.abs(v - by))) <= height * 0.06) {
+      // Shown where it is just that much, as near the middle as can be.
+      const typical = d.reduce((b, v, i) => { const c = Math.abs(v - by) / height + (Math.abs(i / (d.length - 1) - 0.5) * 0.02); return c < b.c ? { c, i } : b; }, { c: Infinity, i: 0 }).i;
+      return { ok, off, worst: gap, why: { kind: "shift", by, x: X[typical], y: I[typical], you: M[typical] } };
+    }
     const least = height * 0.12;
     const [theirs, real] = [bigTurns(X, M, least), bigTurns(X, I, least)];
     // The stretches between its turns: the longest one they drew the other way round.
@@ -938,7 +956,7 @@
   }
 
   const M = {
-    world, FormulaError, FUNCTIONS, TAKEN, LOOSE, plain, parse, parseCurve, parseRegion, uses, compile, constant, toTex, nameTex, derivative, tidy,
+    world, FormulaError, FUNCTIONS, TAKEN, LOOSE, plain, parse, named, parseCurve, parseRegion, uses, compile, constant, toTex, nameTex, derivative, tidy,
     sample, zeros, turns, gaps, contour, integral, niceStep, fitRange, binned, stats, bigTurns, judgeSketch, judgeBars, judgePlace, least,
   };
   globalThis.graphMath = M;
@@ -963,9 +981,9 @@
     askMatch: "Move your curve onto the dashed one.", askData: "Get your line as close to all the dots as you can.",
     askPlace: (list) => `Move ${list}.`, askPlaceOne: (p, to) => `${p} to ${to}`,
     drawHint: "Draw across the yellow part, from one side to the other.", drawMore: "Go on to the end of the yellow part.", drawReady: "You can draw over any part again.",
-    barsHint: (n, all) => (n ? `${n} of ${all} set` : "Each bar has a knob to pull."),
+    barsHint: (n, all) => (!n ? "Each bar has a knob to pull." : n < all ? `${n} of ${all} set` : "All of them are set. You can still change any."), barsLeft: (names) => `Still to do: ${names}.`,
     placeHint: "Drag the yellow point, or use the arrow keys.",
-    off: (v) => `${v} off on average`,
+    off: (v) => `${v}${NB}off on average`,
     right: (v) => `That's it, only ${v} off on average.`, exact: "That's it.",
     fits: "It fits.", best: (v) => `That's as close as it gets: the dots are still ${v} away on average.`,
     placed: "Yes, that's the place.",
@@ -981,11 +999,11 @@
     signs: "The numbers are right, but both signs are the other way round.",
     signX: "The height is right, but it's on the other side: look at the sign of the first number.",
     signY: "That's the right way along, but up and down are mixed up: look at the sign of the second number.",
-    go: (ways) => `Go further ${ways}.`, heightRight: (ways) => `The height is right. Go further ${ways}.`, alongRight: (ways) => `It's right above or below. Go further ${ways}.`,
+    go: (ways) => `Go further ${ways}.`, heightRight: (ways) => `The height is right. Go further ${ways}.`, alongRight: (ways) => `That's far enough along. Go further ${ways}.`,
     left: "left", right_: "right", up: "up", down: "down", and: " and ",
     tooSmall: (name) => `Try ${name}: it's still too small.`, tooBig: (name) => `Try ${name}: it's still too big.`, movePoint: (name, ways) => `Try ${name}: move it further ${ways}.`,
     shown: "This is what it looks like.",
-    slope: "slope", area: "area", strips: (n) => (n === 1 ? "1 strip" : `${n} strips`), noValue: "–", goal: "goal", yours: "yours", count: "How many",
+    slope: "slope", noSlope: "no slope here", area: "area", bothHold: "both hold", allHold: "all hold", strips: (n) => (n === 1 ? "1 strip" : `${n} strips`), noValue: "–", goal: "goal", yours: "yours", count: "How many",
     plot: "Use the left and right arrow keys to move along the curve.",
   };
 
@@ -1145,7 +1163,7 @@
       if (e.same !== same) {
         e.same = same;
         e.el.className = `word ${className}`;
-        tex(e.el, text);
+        tex(e.el, /^(name|note)/.test(className) ? hyphened(text, Math.min((/narrow/.test(className) ? 7 : 15) * rem, wideWords) - 0.5 * rem, 0.86 * rem, 600) : text);
         e.w = e.el.offsetWidth;
         e.h = e.el.offsetHeight;
       }
@@ -1164,6 +1182,7 @@
     /* ---------- the view ---------- */
 
     let rem = 16;
+    let wideWords = 240; // how wide a name in the plane may be
     let size = { w: 0, h: 0 };
     let box = { l: 0, t: 0, w: 1, h: 1 };
     /** What it first shows. A relation (a circle) and an inequality have the same scale on both axes, so they keep their shape. */
@@ -1177,6 +1196,7 @@
     function heights() {
       const out = [...dots.flatMap((s) => s.points.map((p) => p[1])), ...(bins ?? []).map((b) => b.y)];
       for (const p of d.points ?? []) if (!p.on) { const v = W.value(p.y); if (finite(v)) out.push(v); }
+      if (task?.do === "place") for (const [, y] of Object.values(task.to)) out.push(W.value(y));
       const look = (list = []) => {
         for (const c of curves) if (c.kind === "fn") for (let i = 0; i <= 240; i++) list.push(c.f(range[0] + ((range[1] - range[0]) * i) / 240));
         return list;
@@ -1188,10 +1208,9 @@
       let turning = false;
       const core = [0, ...dots.flatMap((s) => s.points.map((p) => p[1])), ...marks0()];
       for (const c of curves) if (c.kind === "fn") {
-        const { runs } = M.sample(c.f, ...range, 240, 1);
-        const at2 = M.turns(c.f, runs, range[1] - range[0], 1).map((t) => t.y);
+        const { at2, ends } = landmarks(c);
         turning ||= at2.length > 0;
-        core.push(...[...at2, c.f(0)].filter(finite));
+        core.push(...[...at2, ...ends, c.f(0)].filter(finite));
         for (const o of curves) if (o !== c && o.kind === "fn") core.push(...M.zeros((x) => c.f(x) - o.f(x), ...range).slice(0, 12).map(c.f).filter(finite));
       }
       const [low, high] = [Math.min(...core), Math.max(...core)];
@@ -1205,10 +1224,18 @@
       for (const s of letters.values()) for (const v of [s.min, s.max]) {
         const all = withLetters({ [s.id]: v }, () => look()).filter(finite);
         if (!all.length) continue;
-        const [lo, hi] = [Math.min(...all), Math.max(...all)];
-        if (hi - lo < wide * 2.4) out.push(clamp(lo, now[0] - wide * 0.6, now[1]), clamp(hi, now[0], now[1] + wide * 0.6));
+        // How high the waves go matters, how far a branch shoots up doesn't.
+        const peaks = withLetters({ [s.id]: v }, () => curves.filter((c) => c.kind === "fn").flatMap((c) => landmarks(c).at2));
+        const [lo, hi] = peaks.length > 1 ? [Math.min(...peaks), Math.max(...peaks)] : [Math.min(...all), Math.max(...all)];
+        if (peaks.length > 1) out.push(clamp(lo, now[0] - wide * 0.8, now[1]), clamp(hi, now[0], now[1] + wide * 0.8));
+        else if (hi - lo < wide * 2.4) out.push(clamp(lo, now[0] - wide * 0.6, now[1]), clamp(hi, now[0], now[1] + wide * 0.6));
       }
       return out;
+    }
+    /** The heights one looks at on a curve: where it turns, and both ends of a jump. */
+    function landmarks(c) {
+      const { runs, breaks } = M.sample(c.f, ...range, 240, 1);
+      return { at2: M.turns(c.f, runs, range[1] - range[0], 1).map((t) => t.y), ends: breaks.filter((b) => !b.pole && !b.end).flatMap((b) => [b.left, b.right]) };
     }
     function marks0() { return (d.points ?? []).filter((p) => !p.on).map((p) => W.value(p.y)).filter(finite); }
     /** What `fn` gives with other values for some letters. */
@@ -1240,6 +1267,34 @@
       for (let i = Math.ceil(lo / step - 1e-9); i * step <= hi + step * 1e-9 && list.length < 80; i++) list.push(unit === "pi" ? i * step : Number((i * step).toPrecision(12)) + 0);
       return { step, list };
     }
+    /** The finest round steps whose numbers have `need` pixels each. `least`: things that are counted have no halves. */
+    function roomy(lo, hi, room, need, unit = null, least = 0) {
+      const perPx = (hi - lo) / Math.max(1, room);
+      let step = M.niceStep(Math.max(least, perPx * rem), unit);
+      for (let n = 0; n < 16 && step / perPx < need(step); n++) step = M.niceStep(step * 1.01, unit);
+      return step;
+    }
+    const every = (lo, hi, step, unit = null) => {
+      const list = [];
+      for (let i = Math.ceil(lo / step - 1e-9); i * step <= hi + step * 1e-9 && list.length < 120; i++) list.push(unit === "pi" ? i * step : Number((i * step).toPrecision(12)) + 0);
+      return { step, list };
+    };
+    const apartY = (h) => Math.max(1.5 * rem, h / 9);
+    const whole = (list) => list.length > 0 && list.every(Number.isInteger);
+    /** Months, days and years are counted, and so are the values in a bin. */
+    const leastX = !curves.length && !bins && dots.length && whole(dots.flatMap((s) => s.points.map((p) => p[0]))) ? 1 : 0;
+    const leastY = bins && !d.histogram.density ? 1 : 0;
+    /** The numbers on both axes. A plane with one scale has the same steps on both. */
+    function numbers() {
+      const small = rem * 0.8;
+      let x = roomy(view.x0, view.x1, box.w, (st) => {
+        const { list } = every(view.x0, view.x1, st, xUnit);
+        return Math.max(1.9 * rem, box.w / 13, ...list.map((v) => widthOf(tickText(v, st, xUnit), small) + 1.1 * rem));
+      }, xUnit, leastX);
+      let y = roomy(view.y0, view.y1, box.h, () => apartY(box.h), null, leastY);
+      if (square && !xUnit) x = y = Math.max(x, y);
+      return { x: every(view.x0, view.x1, x, xUnit), y: every(view.y0, view.y1, y) };
+    }
     const tickText = (v, step, unit) => (v === 0 ? "0" : unit === "pi" ? pi(v) ?? num(v, step * 10) : Math.abs(v) >= 1e6 || step < 1e-4 ? minus(P.fmt(v)) : minus(P.fmt(v, P.decimalsOf(step))));
 
     const pen = document.createElement("canvas").getContext("2d");
@@ -1247,8 +1302,30 @@
       pen.font = `${weight} ${px}px Lexend, system-ui, sans-serif`;
       return pen.measureText(text).width;
     };
+    const VOWEL = /[aeiouyäöüáàâãåæéèêëíìîïóòôõøœúùûаеёиоуыэюя]/i;
+    /**
+     * A word that is wider than its place gets soft hyphens between its syllables, so the browser breaks it there and writes
+     * the hyphen; every other word stays whole. Before the consonant a vowel follows is right in German and good enough
+     * elsewhere: Ge-schwin-dig-keit. Chinese breaks between any two characters by itself.
+     */
+    const hyphened = (text, wide, px, weight = 400) => (/\$/.test(text) ? text : text.replace(/[\p{L}\p{M}]{7,}/gu, (w) => {
+      if (/[\u2e80-\u9fff\uac00-\ud7af\u3040-\u30ff]/.test(w) || widthOf(w, px, weight) <= wide) return w;
+      let out = "";
+      let since = 0;
+      for (let i = 0; i < w.length; i++) {
+        const pair = /^(sch|ch|ck|ph|th|sh|qu)/i.exec(w.slice(i))?.[0].length ?? 1;
+        const inPair = /(sc|c|p|t|s|q)$/i.test(w.slice(0, i)) && /^(sch|ch|ck|ph|th|sh|qu)/i.test(w.slice(i - 1));
+        const joint = /(ung|[hk]eit|ion|tät|schaft)s$/i.test(w.slice(0, i)); // Geschwindigkeits-messung
+        if (joint && w.length - i >= 3) { out += "\u00ad"; since = 0; } else if (since >= 2 && w.length - i >= 3 && !inPair && !(w[i] === "s" && /(ung|[hk]eit|ion|tät|schaft)$/i.test(w.slice(0, i))) && !VOWEL.test(w[i]) && VOWEL.test(w[i + pair] ?? "") && VOWEL.test(w.slice(i - since, i))) { out += "\u00ad"; since = 0; }
+        out += w[i];
+        since++;
+      }
+      return out;
+    }));
     const axisName = (a, fallback) => [a.label ?? (a.unit && !TIGHT.test(a.unit) ? null : fallback), a.unit && `(${a.unit})`].filter(Boolean).join(" ");
 
+    let tableOpen = false;
+    let tableAuto = d.table === true && !isBars; // there from the start, as long as they haven't opened or closed it
     let settled = "";
     let fitting = false;
     /** The largest type in which everything fits, looked for again; host.onSize stays quiet meanwhile. */
@@ -1274,21 +1351,45 @@
       // What one moves and reads stands under the plane or beside it, whichever leaves the plane more room, each tried in the
       // type that fits it. It's settled for a size of the box, not again when a sentence gets longer, so nothing jumps about.
       const now = [main.clientWidth, main.clientHeight, fonts].join();
+      if (isBars && now !== settled) {
+        // Many bars with long names lie down, and each needs a line: the type gets smaller until they have it.
+        settled = now;
+        main.style.removeProperty("--least-plot");
+        refit();
+        const slot = (plot.offsetWidth - 2 * host.rem()) / d.bars.length;
+        const lying = Math.max(...d.bars.map((b) => widthOf(b.name, host.rem() * 0.85))) > slot - 0.5 * host.rem();
+        if (lying) main.style.setProperty("--least-plot", `${Math.max(6.5, d.bars.length * (task ? 1.2 : 1.05) + (named(d.y) ? 1.7 : 0.2) + (task ? 1.6 : 0.3)).toFixed(2)}rem`);
+        refit();
+      }
       if (letters.size && now !== settled) {
         settled = now;
         main.classList.remove("tight");
+        measureFormulas();
         const room = (side) => {
           main.classList.toggle("side", side);
+          nameSliders();
           refit();
+          nameSliders();
           return Math.min(plot.offsetWidth - 3 * host.rem(), (plot.offsetHeight - 2.5 * host.rem()) * 1.35);
         };
         if (room(false) >= room(true)) room(false);
       }
       rem = host.rem();
+      fitFormulas();
+      // A table that would show only a line or two takes the plane's place instead, until it's closed.
+      main.classList.remove("over");
+      if (tableAuto) showTable(true);
+      if (tableOpen) {
+        const over = main.classList.contains("side") ? table.offsetHeight < 9 * rem : plot.offsetWidth < 19 * rem;
+        // One that was there from the start stays closed instead, so the first thing they see is the graph.
+        if (over && tableAuto) showTable(false);
+        else main.classList.toggle("over", over);
+      }
       const r = plot.getBoundingClientRect();
       const k = plot.offsetWidth ? r.width / plot.offsetWidth || 1 : 1; // the frame's own pixels
       size = { w: Math.max(40, Math.floor(r.width / k)), h: Math.max(40, Math.floor(r.height / k)) };
-      words.style.setProperty("--wide", `${r1(Math.max(7 * rem, size.w * 0.44))}px`);
+      wideWords = Math.max(7 * rem, size.w * 0.44);
+      words.style.setProperty("--wide", `${r1(wideWords)}px`);
       svg.setAttribute("width", size.w);
       svg.setAttribute("height", size.h);
       svg.setAttribute("viewBox", `0 0 ${size.w} ${size.h}`);
@@ -1298,10 +1399,13 @@
     function gutters() {
       if (isBars) return;
       const small = rem * 0.8;
-      const t = (named(d.y) || bins ? 1.55 : 0.6) * rem;
+      // With nothing else at the top the few tools stand in the plane's own margin (graph.css, .bare.mute).
+      const alone = !tools.hidden && main.classList.contains("bare") && main.classList.contains("mute") && !main.classList.contains("side");
+      const t = (named(d.y) || bins || alone ? 1.7 : 0.6) * rem;
+      topRoom = alone ? tools.offsetWidth + 0.5 * rem : 0;
       const b = (named(d.x) ? 2.7 : 1.65) * rem;
       const h = Math.max(20, size.h - t - b);
-      const { step, list } = ticks(view.y0, view.y1, h / (2.6 * rem));
+      const { step, list } = every(view.y0, view.y1, roomy(view.y0, view.y1, h, () => apartY(h), null, leastY));
       const wide = Math.max(1.4 * rem, ...list.map((v) => widthOf(tickText(v, step), small))) + 0.6 * rem;
       const l = Math.ceil(wide / 4) * 4;
       box = { l, t, w: Math.max(20, size.w - l - 0.9 * rem), h };
@@ -1317,6 +1421,7 @@
       }
       for (const [k2, v] of Object.entries({ x: box.l, y: box.t, width: box.w, height: box.h, rx: 0.25 * rem })) clipRect.setAttribute(k2, r1(v));
     }
+    let topRoom = 0; // what the tools take of the line with the y axis's name
     const named = (a) => !!(a.label || (a.unit && !TIGHT.test(a.unit)));
 
     /* ---------- movement ---------- */
@@ -1384,9 +1489,9 @@
         input.style.setProperty("--k", `${((at[s.id] - s.min) / (s.max - s.min)) * 100}%`);
         out.textContent = withUnit(letterText(s.id), s.unit);
       };
-      inputs.set(s.id, { el, input, show });
+      inputs.set(s.id, { el, input, show, name, letter, out });
       input.addEventListener("input", () => { touched(); at[s.id] = Number(input.value); show(); redraw(); });
-      input.addEventListener("change", () => letGo());
+      input.addEventListener("change", () => letGo(s.id));
       show();
       sliders.append(el);
     }
@@ -1455,10 +1560,23 @@
       const pts = drawn.map((y, i) => [columnX(i), y]).filter((p) => finite(p[1]));
       return (x) => (!pts.length ? NaN : x <= pts[0][0] ? pts[0][1] : x >= pts.at(-1)[0] ? pts.at(-1)[1] : between(pts, x));
     };
+    let hadAt = null; // where the hand was, also when that was beside the part they draw
     function drawTo(px, py, fresh) {
-      const i = clamp(Math.round(((unX(px) - stretch[0]) / (stretch[1] - stretch[0])) * COLUMNS), 0, COLUMNS);
+      const u = ((unX(px) - stretch[0]) / (stretch[1] - stretch[0])) * COLUMNS;
       const y = clamp(unY(py), view.y0, view.y1);
-      setPencil(i, y, fresh);
+      const was = fresh ? null : hadAt;
+      hadAt = { u, y };
+      const inside = (v) => v >= -0.5 && v <= COLUMNS + 0.5;
+      /** Its height where the hand went over the end of the part: what it does beyond doesn't bend the line. */
+      const atEnd = (end) => was.y + ((y - was.y) * (end - was.u)) / (u - was.u);
+      if (inside(u)) {
+        if (was && !inside(was.u)) { const end = was.u < 0 ? 0 : COLUMNS; setPencil(end, atEnd(end), true); }
+        setPencil(Math.round(clamp(u, 0, COLUMNS)), y, fresh || !pencil);
+      } else if (was && (inside(was.u) || was.u < 0 !== u < 0)) {
+        const ends = u < 0 ? [COLUMNS, 0] : [0, COLUMNS];
+        if (!inside(was.u)) setPencil(ends[0], atEnd(ends[0]), true); // all the way across in one go
+        setPencil(ends[1], atEnd(ends[1]));
+      }
     }
     function setPencil(i, y, fresh = false) {
       const from = pencil && !fresh ? pencil : { i, y };
@@ -1520,7 +1638,8 @@
       // Where the question didn't give the formula away, it's said now.
       const formula = target && !isData && task.ask ? `$y=${formulaOf(target)}$` : null;
       say([text, formula].filter(Boolean).join(" "), kind);
-      host.state({ done: true, tries, mistake: mistake || "no mistakes", ...(matching && { hints }) });
+      mistake = solved ? "they were shown it" : mistake || "no mistakes";
+      host.state({ done: true, tries, mistake, ...(matching && { hints }) });
       if (!solved) host.mark("done");
     }
     function missedOnce(text, note) {
@@ -1563,7 +1682,7 @@
         }
         show();
       } else if (isBars) {
-        if (guess.some((g) => g === null)) { say(WORDS.barsHint(guess.filter((g) => g !== null).length, guess.length), "miss"); return panel(); }
+        if (guess.some((g) => g === null)) { say(WORDS.barsLeft(d.bars.filter((_, i) => guess[i] === null).slice(0, 3).map((b) => b.name).join(", ")), "miss"); return panel(); }
         const result = M.judgeBars(guess, d.bars.map((b) => b.value));
         tries++;
         off = result.off;
@@ -1612,14 +1731,14 @@
 
     function again() {
       if (!task) return;
-      if (phase === "done") { tries = 0; mistake = ""; hints = 0; solved = false; }
+      if (phase === "done") { tries = 0; mistake = ""; hints = 0; solved = false; stuckSaid = false; lastMove = { name: "", at: 0 }; }
       if (phase === "done" && target) drawn.fill(NaN);
       const restart = phase === "done";
       phase = "do";
       why = null;
       say(null);
       inRow = restart ? 0 : inRow;
-      host.state({ done: false, tries, mistake });
+      host.state({ done: false, tries, mistake, ...(matching && { hints }) });
       if (isBars && restart) guess.fill(null);
       panel();
       if (restart && (matching || placing)) glide(start);
@@ -1652,6 +1771,7 @@
       }
       if (!most) return;
       hints++;
+      host.state({ hints });
       pointed = most.name;
       const [id, axis] = most.name.split(".");
       if (axis) say(WORDS.movePoint(id, axis === "x" ? (most.gap > 0 ? WORDS.right_ : WORDS.left) : most.gap > 0 ? WORDS.up : WORDS.down));
@@ -1667,12 +1787,29 @@
       if (phase === "seen" && placing) phase = "do";
       if (phase === "do" && verdictNow && !sketching) { say(null); why = null; panel(); }
     }
-    /** They let go of a slider or a point. */
-    function letGo() {
+    let lastMove = { name: "", at: 0 };
+    let stuckSaid = false;
+    let offAtFirst = null;
+    /** What is still wrong in a match, in words for him: "b is 4.4, it has to be 3.4". */
+    function stillOff() {
+      const goal = goalWith ?? best().at;
+      return Object.entries(goal).filter(([name, v]) => {
+        const s = letters.get(name);
+        return Math.abs(at[name] - v) > (s ? Math.max(s.step * 0.51, (s.max - s.min) * 0.02) : 1e-6 + snapX() * 0.51);
+      }).map(([name, v]) => `${name} is ${letterText(name, true)}, ${fitTo ? "best is about" : "it has to be"} ${minus(P.fmt(Number(v.toPrecision(3))))}`).join("; ");
+    }
+    /** They let go of a slider or a point. A row of arrow keys on the same one is one move. */
+    function letGo(name = "") {
       if (!matching || phase !== "do") return;
-      tries++;
+      const now = performance.now();
+      if (name !== lastMove.name || now - lastMove.at > 1200) tries++;
+      lastMove = { name, at: now };
       off = distance();
-      if (fits()) finish(fitTo ? WORDS.best(withUnit(num(off, home.y1 - home.y0, true), d.y.unit)) : WORDS.fits);
+      const fit = fits();
+      mistake = fit ? "" : stillOff();
+      if (!fit) host.state({ tries, off, mistake });
+      if (!fit && !stuckSaid && (tries >= 8 || hints >= 3) && off > offAtFirst * 0.3) { stuckSaid = true; host.mark("stuck"); }
+      if (fit) finish(fitTo ? WORDS.best(withUnit(num(off, home.y1 - home.y0, true), d.y.unit)) : WORDS.fits);
       panel();
       redraw();
     }
@@ -1721,6 +1858,49 @@
       top.classList.toggle("come", over);
     }
     const rows = new Map();
+    /** How wide each formula with its numbers can get, in em, measured with the longest ones: its line keeps that much, so nothing moves while they do. */
+    const widest = new Map();
+    function measureFormulas() {
+      const probe2 = make("span", "now");
+      const holder = make("span", "formula", probe2);
+      holder.style.cssText = "position:absolute;visibility:hidden";
+      formulas.append(holder);
+      const px = parseFloat(getComputedStyle(probe2).fontSize) || 16;
+      for (const c of curves) {
+        if (!(c.kind === "fn" && letterful(c.tree))) continue;
+        const longest = (name) => {
+          const s = letters.get(name);
+          const all = s ? [s.min, s.max, s.min + s.step] : name in at && name.includes(".") ? [range[0], range[1], range[0] + snapX()] : null;
+          return all && all.map((v) => minus(P.fmt(v, s ? P.decimalsOf(s.step) : 2))).sort((a, b) => b.length - a.length)[0].replace(/^−/, "");
+        };
+        tex(probe2, `$${curves.length === 1 ? "y=" : `${M.nameTex(c.id)}(x)=`}${M.toTex(c.tree, { now: longest })}$`);
+        widest.set(c.id, probe2.offsetWidth / px + 0.2);
+      }
+      holder.remove();
+    }
+    function fitFormulas() {
+      const room = formulas.clientWidth;
+      for (const [key, e] of rows) {
+        const em = widest.get(key);
+        const now = e.el.children[2];
+        if (!em) continue;
+        const px = 1.02 * rem;
+        const k = Math.min(1, (room - 2) / (em * px));
+        now.style.fontSize = k < 1 ? `${k.toFixed(3)}em` : "";
+        now.style.minWidth = `${em.toFixed(2)}em`;
+      }
+    }
+    /** The names beside the sliders, with places to break a word that is longer than its line. */
+    function nameSliders() {
+      const r = host.rem();
+      const side = main.classList.contains("side");
+      for (const [id, i] of inputs) {
+        if (!i.name) continue;
+        const wide = side ? i.el.clientWidth - i.out.offsetWidth - i.letter.offsetWidth - 2 * r : 9.5 * r - i.letter.offsetWidth - 0.6 * r;
+        const text = hyphened(letters.get(id).label, Math.max(3 * r, wide), 0.92 * r);
+        if (i.said !== text) { i.said = text; tex(i.name, text); }
+      }
+    }
     function legend() {
       const list = [];
       const lone = curves.length === 1;
@@ -1732,7 +1912,7 @@
         list.push({ key: c.id, colour: isTheirs(c) ? "you" : c.hue[0], shape: "line", text: `$${own2}${formulaOf(c)}$`, now: live ? `$${main.classList.contains("tight") ? own2 : "="}${formulaOf(c, true)}$` : "" });
       }
       regions.forEach((r, i) => list.push({ key: `region${i}`, colour: r.hue[0], shape: "patch", text: `$${M.toTex(r.tree)}$`, now: "" }));
-      for (const s of dots) if (s.label && !(target === s && phase === "do")) list.push({ key: s.id, colour: s.hue[0], shape: s.line ? "line" : "dot", text: s.label, now: "" });
+      for (const s of dots) if (s.label && s.label !== d.y.label && !(target === s && phase === "do")) list.push({ key: s.id, colour: s.hue[0], shape: s.line ? "line" : "dot", text: s.label, now: "" });
       const seen = new Set();
       for (const l of list) {
         seen.add(l.key);
@@ -1757,8 +1937,8 @@
     const goHome = button("tool", WORDS.home, () => toHome(), ICON.home);
     const tableButton = button("tool", WORDS.table, () => openTable(!tableOpen), ICON.table);
     if (!isBars) tools.append(goHome, zoomOut, zoomIn);
-    tools.append(tableButton);
-    if (task && sketching && isBars) tableButton.hidden = true;
+    if (!isBars) tools.append(tableButton); // every bar already says its number
+    else tools.hidden = true;
 
     const checkButton = button("btn", WORDS.check, () => check());
     const againButton = button("btn", WORDS.again, () => again());
@@ -1813,6 +1993,7 @@
     let dot = null; // the place being read: {key, x, y?}
     let probe = null; // a point tried in a region
     let taken = []; // boxes with words in them already
+    let bodies = []; // the bars of a histogram: words lie better beside them than on them
     let held = null; // the handle in their hand
     let binAt = -1;
 
@@ -1827,6 +2008,7 @@
       if (b[0] < X(0) && b[2] > X(0) && inX(0)) c += rem * 3;
       if (b[1] < Y(0) && b[3] > Y(0)) c += rem * 3;
       for (const t of taken) c += across(b, t) * 40;
+      for (const t of bodies) c += across(b, t) * 4;
       if (overCurves) for (const curve of [...shownCurves, ...rulers]) {
         if (!curve.heights) continue;
         for (let px = b[0]; px <= b[2]; px += 4) {
@@ -1838,7 +2020,7 @@
     }
     /** Puts words by a place: the first of these sides where they lie well, or else the best of them. */
     const SIDES = { ne: [1, -1], nw: [-1, -1], se: [1, 1], sw: [-1, 1], n: [0, -1], s: [0, 1], e: [1, 0], w: [-1, 0] };
-    function beside(key, className, text, px, py, { sides = "ne nw se sw n s e w", gap = 0.45, colour = null, or = [] } = {}) {
+    function beside(key, className, text, px, py, { sides = "ne nw se sw n s e w", gap = 0.45, colour = null, or = [], free = false } = {}) {
       const e = label(key, className, text);
       let best = null;
       let n = 0;
@@ -1853,6 +2035,10 @@
         if (!best || c < best.c) best = { c, cx, cy, b, n };
         n++;
       });
+      // Words that can be left out are, before they lie on others.
+      const off2 = free && taken.reduce((sum, t) => sum + across(best.b, t), 0) > e.w * e.h * 0.12;
+      if (off2 !== !!e.away) { e.away = off2; e.el.style.visibility = off2 ? "hidden" : ""; }
+      if (off2) return e;
       lastAt.set(key, best.n);
       const cx = clamp(best.cx, e.w / 2 + 1, Math.max(e.w / 2 + 1, size.w - e.w / 2 - 1));
       const cy = clamp(best.cy, e.h / 2 + 1, Math.max(e.h / 2 + 1, size.h - e.h / 2 - 1));
@@ -1906,17 +2092,20 @@
     function drawGround() {
       put("ground", "plane", "rect", { class: "plane", x: r1(box.l), y: r1(box.t), width: r1(box.w), height: r1(box.h), rx: r1(0.25 * rem) });
       const small = rem * 0.8;
-      const xs = ticks(view.x0, view.x1, box.w / (Math.max(3.2, 1.6 + widthOf(tickText(view.x1, spanX() / 8, xUnit), small) / rem) * rem), xUnit);
-      const ys = ticks(view.y0, view.y1, box.h / (2.6 * rem));
+      const { x: xs, y: ys } = numbers();
       const grid = (list, sub, lo, hi, line) => {
         const out = [];
         for (let i = Math.ceil(lo / sub - 1e-9); i * sub <= hi + sub * 1e-9 && out.length < 400; i++) out.push(line(i * sub));
         return out.join("");
       };
-      const subOf = (t, unit) => t.step / (unit === "pi" || unit === "deg" ? 2 : /^2/.test(String(Number(t.step.toPrecision(1)) / 10 ** Math.floor(Math.log10(t.step) + 1e-9))) ? 4 : 5);
+      /** The fine lines cut a step into round parts, no closer together than one can tell apart. */
+      const subOf = (t, unit, perPx, least) => {
+        const parts = unit === "pi" || unit === "deg" ? [2] : /^2/.test(String(Number(t.step.toPrecision(1)) / 10 ** Math.floor(Math.log10(t.step) + 1e-9))) ? [4, 2] : [5, ...(/^1/.test(String(Number(t.step.toPrecision(1)) / 10 ** Math.floor(Math.log10(t.step) + 1e-9))) ? [2] : [])];
+        return t.step / (parts.find((n) => t.step / n / perPx >= 0.42 * rem && t.step / n >= least) ?? 1);
+      };
       const up = (x) => `M${r1(X(x))} ${r1(box.t)}V${r1(box.t + box.h)}`;
       const flat = (y) => `M${r1(box.l)} ${r1(Y(y))}H${r1(box.l + box.w)}`;
-      put("grid", "fine", "path", { class: "fine", d: grid(xs, subOf(xs, xUnit), view.x0, view.x1, up) + grid(ys, subOf(ys), view.y0, view.y1, flat) });
+      put("grid", "fine", "path", { class: "fine", d: grid(xs, subOf(xs, xUnit, spanX() / box.w, leastX), view.x0, view.x1, up) + grid(ys, subOf(ys, null, spanY() / box.h, leastY), view.y0, view.y1, flat) });
       put("grid", "grid", "path", { class: "gridline", d: xs.list.map(up).join("") + ys.list.map(flat).join("") });
       const zero = (inX(0) ? up(0) : "") + (view.y0 <= 0 && view.y1 >= 0 ? flat(0) : "");
       put("axes", "zero", "path", { class: "axis", d: zero });
@@ -1943,7 +2132,7 @@
         put("numbers", "xname", "text", { class: "axis-name letter", x: r1(box.l + box.w - 0.4 * rem), y: r1(y), "text-anchor": "end", "font-size": r1(rem) }, nameX);
         taken.push([box.l + box.w - 1.1 * rem, y - 0.6 * rem, box.l + box.w, y + 0.2 * rem]);
       }
-      if (named(d.y) || bins) put("numbers", "yname", "text", { class: "axis-name", x: r1(Math.max(2, box.l - Math.min(box.l - 2, 2 * rem))), y: r1(box.t - 0.55 * rem), "font-size": r1(sized(nameY, size.w - 4)) }, nameY);
+      if (named(d.y) || bins) put("numbers", "yname", "text", { class: "axis-name", x: r1(Math.max(2, box.l - Math.min(box.l - 2, 2 * rem))), y: r1(box.t - 0.7 * rem), "font-size": r1(sized(nameY, size.w - 4 - topRoom)) }, nameY);
       else {
         const x = clamp(X(0), box.l, box.l + box.w - 1.2 * rem) + 0.45 * rem;
         put("numbers", "yname", "text", { class: "axis-name letter", x: r1(x), y: r1(box.t + 0.85 * rem), "font-size": r1(rem) }, nameY);
@@ -1963,7 +2152,35 @@
         if (everywhere?.sig !== sig) everywhere = { ...M.contour((x, y) => Math.min(...regions.map((r) => r.F(x, y))), view, Math.round(box.w / 7), Math.round(box.h / 7)), sig };
         const all = everywhere;
         put("fills", "all", "path", { class: "region all", d: all.fill.map((p) => `${path(p)}Z`).join("") });
+        const text = regions.length > 2 ? WORDS.allHold : WORDS.bothHold;
+        const e = label("all", "holds", text);
+        e.el.style.visibility = "hidden";
+        if (all.deep === undefined) all.deep = deepest((x, y) => regions.every((r) => r.F(x, y) > 0), e.w / 2 + 0.3 * rem, e.h / 2 + 0.2 * rem);
+        // A basket being tried says itself which rules hold.
+        if (all.deep && !probe) { e.el.style.visibility = ""; moveTo(e, ...all.deep); taken.push([all.deep[0] - e.w / 2, all.deep[1] - e.h / 2, all.deep[0] + e.w / 2, all.deep[1] + e.h / 2]); }
+
       }
+    }
+
+    /** The middle of the widest place where `holds`, with room for words of this half size, in pixels; null where there is none. */
+    function deepest(holds, halfW, halfH) {
+      const [cols, rows] = [40, 26];
+      const [cw, ch] = [box.w / cols, box.h / rows];
+      const grid = Array.from({ length: rows }, (_, j) => Array.from({ length: cols }, (_, i) => holds(unX(box.l + (i + 0.5) * cw), unY(box.t + (j + 0.5) * ch))));
+      let best = null;
+      for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
+        if (!grid[j][i]) continue;
+        // How many times larger than the words the free room around this cell is.
+        let k = 0;
+        for (let grown = true; grown && k < 12; ) {
+          const [a, b] = [Math.ceil(((k + 1) * halfW) / cw), Math.ceil(((k + 1) * halfH) / ch)];
+          grown = i - a >= 0 && i + a < cols && j - b >= 0 && j + b < rows;
+          for (let q = -b; grown && q <= b; q++) for (let p = -a; p <= a; p++) if (!grid[j + q][i + p]) { grown = false; break; }
+          if (grown) k += 0.5;
+        }
+        if (k && (!best || k > best.k)) best = { k, at: [box.l + (i + 0.5) * cw, box.t + (j + 0.5) * ch] };
+      }
+      return best?.at ?? null;
     }
 
     function drawBins() {
@@ -1972,6 +2189,7 @@
         const [l, r] = [X(b.from) + w, X(b.to) - w];
         const [t, base] = [Y(b.y), Y(0)];
         if (r < box.l || l > box.l + box.w) return;
+        bodies.push([l, t, r, base]);
         put("fills", `b${i}`, "rect", { class: `bar${binAt === i ? " on" : ""}`, x: r1(l), y: r1(t), width: r1(Math.max(1, r - l)), height: r1(Math.max(0, base - t)), rx: r1(Math.min(3, (r - l) / 4)) });
       });
       const b = bins[binAt];
@@ -2054,8 +2272,9 @@
 
     const lineOf = (key, c, cls = "") => put("curves", key, "path", { class: `curve ${cls}`, d: c.runs.map(path).join(""), stroke: c.hue[0], "stroke-dasharray": c.spec.dash ? `${r1(0.55 * rem)} ${r1(0.4 * rem)}` : null });
     function theirLine(key, dPath, layer = "curves") {
+      // Two names of its own: a line that was a plain curve before would otherwise keep its place under the edge.
       put(layer, `${key}-edge`, "path", { class: "yours-edge", d: dPath });
-      put(layer, key, "path", { class: "yours", d: dPath });
+      put(layer, `${key}-core`, "path", { class: "yours", d: dPath });
     }
     function drawCurves() {
       if (goalWith) {
@@ -2130,7 +2349,7 @@
       // A hand's line, a little smoothed.
       const soft = pieces.map((p) => p.map(([x, y], i) => [x, p.length < 5 ? y : (p[Math.max(0, i - 2)][1] + p[Math.max(0, i - 1)][1] + y + p[Math.min(p.length - 1, i + 1)][1] + p[Math.min(p.length - 1, i + 2)][1]) / 5]));
       if (soft.length) theirLine("sketch", soft.map(path).join(""), "over");
-      if (phase === "do" && interactive()) {
+      if (phase === "do" && interactive() && (pencil || !drawn.some(finite))) {
         const [x, y] = pencil ? [columnX(pencil.i), pencil.y] : [columnX(4), (view.y0 + view.y1) / 2];
         put("marks", "pencil", "circle", { class: "pencil", cx: r1(X(x)), cy: r1(Y(y)), r: r1(0.5 * rem) });
       }
@@ -2191,6 +2410,7 @@
         const m = slopeAt(touch.on.f, x);
         touch.slope = m;
         if (finite(y) && finite(m)) through("tangent", x, y, m);
+        else if (inView(x, y)) beside("slope", "tagged", WORDS.noSlope, X(x), Y(y), { gap: 0.9 });
         if (inView(x, y) && finite(m)) {
           const run = M.niceStep(spanX() / 9, xUnit) * (x + spanX() / 5 > view.x1 ? -1 : 1);
           if (Math.abs(Y(y + m * run) - Y(y)) > 0.8 * rem) legs("rise", x, y, x + run, y + m * run);
@@ -2227,8 +2447,10 @@
         if (!f.on && crowd(f.curve)) return;
         put("marks", `f${f.curve.id}${f.kind}${i}`, "circle", { class: `found${f.on ? " on" : ""}${hover === f ? " hover" : ""}`, cx: r1(X(f.x)), cy: r1(Y(f.y)), r: r1((f.on || hover === f ? 0.34 : 0.23) * rem), style: `--c: ${f.curve.hue[0]}` });
       });
-      const said2 = found.filter((f) => f.on || hover === f);
-      said2.slice(0, 14).forEach((f, i) => beside(`f${f.curve.id}${f.kind}${i}`, "pin", pairText(f.x, f.y), X(f.x), Y(f.y), { sides: f.kind === "max" || f.also === "max" ? "n ne nw e w s" : f.kind === "min" || f.also === "min" ? "s se sw e w n" : "ne nw se sw n s" }));
+      // What they tapped comes first, then the rest while there is room. A lot of zeros say only where on the axis they are.
+      const said2 = found.filter((f) => f.on || hover === f).sort((a, b) => (b.pinned || hover === b ? 1 : 0) - (a.pinned || hover === a ? 1 : 0));
+      const many = said2.length > 6;
+      said2.slice(0, 24).forEach((f) => beside(`f${f.curve.id}${f.with?.id ?? ""}${f.kind}${found.indexOf(f)}`, "pin", many && f.kind === "zero" && !f.pinned && hover !== f ? textX(f.x, true) : pairText(f.x, f.y), X(f.x), Y(f.y), { free: !f.pinned && hover !== f, sides: f.kind === "max" || f.also === "max" ? "n ne nw e w s" : f.kind === "min" || f.also === "min" ? "s se sw e w n" : "ne nw se sw n s" }));
     }
 
     function drawNames() {
@@ -2320,7 +2542,7 @@
         e.el.append(svgEl("circle", { class: "hit" }), svgEl("circle", { class: "under" }), svgEl("circle", { class: "knob" }));
         e.el.dataset.grip = key;
         e.el.addEventListener("keydown", (ev) => nudge(ev, key));
-        e.el.addEventListener("keyup", (ev) => { if (/^Arrow/.test(ev.key)) letGo(); });
+        e.el.addEventListener("keyup", (ev) => { if (/^Arrow/.test(ev.key)) letGo(key); });
       }
       if (e.rem !== rem) {
         e.rem = rem;
@@ -2333,6 +2555,12 @@
       grips.set(key, { ...cfg, px, py });
     }
     function nudge(ev, key) {
+      if (isBars && (ev.key === "Enter" || ev.key === " ")) { // it belongs where it is
+        ev.preventDefault();
+        const i = Number(key.slice(3));
+        setGuess(i, guess[i] ?? clamp(0, ...barView));
+        return redraw();
+      }
       const way = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] }[ev.key];
       const g = grips.get(key);
       if (!way || !g) return;
@@ -2349,6 +2577,8 @@
       next(y, wy, 1, snapY());
     };
     function drawGrips() {
+      const names = [];
+      for (const p of marks) { const [px, py] = [X(p.x.get()), Y(p.y.get())]; if (finite(px) && finite(py)) taken.push([px - 0.4 * rem, py - 0.4 * rem, px + 0.4 * rem, py + 0.4 * rem]); }
       marks.forEach((p) => {
         const [x, y] = [p.x.get(), p.y.get()];
         if (!finite(x) || !finite(y) || !inView(x, y)) return;
@@ -2359,8 +2589,11 @@
         const text = p.label ?? (p.theirs ? p.id : null);
         // Where it is, while it's in their hand; in a task, once they've said that's the place.
         if (wrong || (!placing && held === p.id)) beside(`at${p.id}`, "pin", pairText(x, y), px, py, { gap: 0.8, sides: "se sw ne nw s n" });
-        if (text) beside(`p${p.id}`, "name dark", text, px, py, { gap: p.theirs ? 0.75 : 0.5 });
+        if (text) names.push(() => beside(`p${p.id}`, `name dark${marks.length > 7 ? " narrow" : ""}`, text, px, py, { gap: p.theirs ? 0.75 : 0.5 }));
       });
+      // Among many points the first ones take the room of the last, so each finds its place again once all of them stand.
+      const boxes = names.map((put3) => { put3(); return taken.at(-1); });
+      for (let round = 0; round < 2 && names.length > 5; round++) names.forEach((put3, i) => { taken.splice(taken.indexOf(boxes[i]), 1); put3(); boxes[i] = taken.at(-1); });
       if (touch?.at.set && !hides(touch.on)) grip("tangent", touch.at.get(), touch.on.f(touch.at.get()), { name: WORDS.slope, move: mover(touch.at, null) });
       if (chord && !hides(chord.on)) for (const [k, p] of [["secant.from", chord.from], ["secant.to", chord.to]]) if (p.set) grip(k, p.get(), chord.on.f(p.get()), { name: WORDS.slope, move: mover(p, null) });
       if (shade && !hides(shade.f)) for (const [k, p] of [["area.from", shade.a], ["area.to", shade.b]]) {
@@ -2387,13 +2620,14 @@
       const small = rem * 0.85;
       const reads = !!task; // while they guess they need the numbers on the axis; otherwise each bar says its own
       const nameW = d.bars.map((b) => widthOf(b.name, small));
+      const longest = Math.max(...nameW);
       const valueText = (v) => withUnit(num(v, barSpan(), true), named(d.y) && !TIGHT.test(d.y.unit ?? "") && !MONEY.test(d.y.unit ?? "") ? null : d.y.unit);
       const { step, list } = ticks(barView[0], barView[1], reads ? 5 : 1);
       const tickW = reads ? Math.max(...list.map((v) => widthOf(tickText(v, step), rem * 0.8))) + 0.6 * rem : 0.3 * rem;
-      across2 = Math.max(...nameW) > (size.w - tickW - rem) / n - 0.5 * rem;
+      across2 = longest > (size.w - tickW - rem) / n - 0.5 * rem;
       const title = named(d.y) ? 1.5 * rem : 0;
       if (across2) {
-        const l = Math.min(size.w * 0.42, Math.max(...nameW) + 0.9 * rem);
+        const l = Math.min(size.w * (n > 8 ? 0.56 : 0.42), longest + 0.9 * rem);
         const room = Math.max(...d.bars.map((b) => widthOf(valueText(b.value), rem * 0.9, 600))) + 0.9 * rem;
         box = { l, t: title + 0.2 * rem, w: size.w - l - (reads ? 0.9 * rem : room), h: size.h - title - 0.2 * rem - (reads ? 1.6 * rem : 0.3 * rem) };
       } else {
@@ -2402,8 +2636,10 @@
       }
       for (const [k, v] of Object.entries({ x: box.l, y: box.t, width: box.w, height: box.h })) clipRect.setAttribute(k, r1(v));
       const V = (v) => (across2 ? box.l + ((v - barView[0]) / barSpan()) * box.w : box.t + box.h - ((v - barView[0]) / barSpan()) * box.h);
-      const slot = (across2 ? box.h : box.w) / n;
-      const thick = Math.min(slot * 0.62, 3 * rem);
+      // Two or three bars stand together in the middle, not at the ends of a wide box.
+      const slot = across2 ? box.h / n : Math.min(box.w / n, 9 * rem);
+      const first = across2 ? box.t : box.l + (box.w - slot * n) / 2;
+      const thick = Math.min(slot * 0.62, across2 ? 3 * rem : 4.5 * rem);
       if (reads) {
         put("ground", "plane", "rect", { class: "plane", x: r1(box.l), y: r1(box.t), width: r1(box.w), height: r1(box.h), rx: 3 });
         put("grid", "grid", "path", { class: "gridline", d: list.map((v) => (across2 ? `M${r1(V(v))} ${r1(box.t)}V${r1(box.t + box.h)}` : `M${r1(box.l)} ${r1(V(v))}H${r1(box.l + box.w)}`)).join("") });
@@ -2411,9 +2647,10 @@
       }
       if (title) put("numbers", "yname", "text", { class: "axis-name", x: r1(across2 ? box.l : 2), y: r1(0.95 * rem), "font-size": r1(rem * 0.85) }, axisName(d.y, ""));
       barBoxes = [];
+      if (across2) nameRows(slot, small);
       const known2 = phase !== "do" || !sketching;
       d.bars.forEach((b, i) => {
-        const mid = (across2 ? box.t : box.l) + slot * (i + 0.5);
+        const mid = first + slot * (i + 0.5);
         const rect = (key, cls, v, layer = "bars") => {
           const [p, q] = [V(0), V(v)].sort((a, z) => a - z);
           put(layer, key, "rect", { class: cls, x: r1(across2 ? p : mid - thick / 2), y: r1(across2 ? mid - thick / 2 : p), width: r1(across2 ? q - p : thick), height: r1(across2 ? thick : q - p), rx: 3 });
@@ -2445,10 +2682,8 @@
           if (across2) moveTo(e, Math.min(from + neg * (e.w / 2 + 0.4 * rem), size.w - e.w / 2 - 1), mid);
           else moveTo(e, mid, from - neg * (e.h / 2 + 0.2 * rem));
         }
-        const name = label(`name${i}`, across2 ? "bar-name row" : "bar-name", across2 ? parted(b.name, box.l - 0.8 * rem, small) : b.name);
+        const name = label(`name${i}`, across2 ? "bar-name row" : "bar-name", across2 ? hyphened(b.name, box.l - 0.8 * rem, small) : b.name);
         if (across2) {
-          name.el.style.maxWidth = `${r1(box.l - 0.6 * rem)}px`;
-          if (name.for !== `${box.l}|${name.same}`) { name.for = `${box.l}|${name.same}`; name.w = name.el.offsetWidth; name.h = name.el.offsetHeight; }
           moveTo(name, box.l - 0.5 * rem - name.w / 2, mid);
         } else moveTo(name, mid, box.t + box.h + 1.25 * rem);
         if (why && ((why.kind === "order" && (why.more === i || why.less === i)) || (why.kind === "gap" && why.i === i))) name.el.classList.add("called");
@@ -2463,14 +2698,19 @@
       });
       put("axes", "base", "path", { class: "axis", d: across2 ? `M${r1(V(0))} ${r1(box.t)}V${r1(box.t + box.h)}` : `M${r1(box.l)} ${r1(V(0))}H${r1(box.l + box.w)}` });
     }
-    /** A word that is wider than its place, with places to break it in even parts, so no single letter is left over. */
-    const parted = (text, wide, px) => text.replace(/\S+/g, (w) => {
-      const n = Math.ceil(widthOf(w, px) / wide);
-      if (n < 2) return w;
-      const chars = [...w];
-      const part = Math.ceil(chars.length / n);
-      return Array.from({ length: n }, (_, i) => chars.slice(i * part, (i + 1) * part).join("")).join("\u200b");
-    });
+    /** The names of bars that lie, all in one size: the largest in which each has all its lines in its own row. */
+    let namedFor = "";
+    function nameRows(slot, small) {
+      const now = `${box.l}|${slot}|${rem}|${fonts}|${size.w}`;
+      if (now === namedFor) return;
+      namedFor = now;
+      const els = d.bars.map((b, i) => label(`name${i}`, "bar-name row", hyphened(b.name, box.l - 0.8 * rem, small)));
+      for (let px = 0.85; ; px -= 0.05) {
+        for (const e of els) Object.assign(e.el.style, { maxWidth: `${r1(box.l - 0.6 * rem)}px`, fontSize: `${px.toFixed(2)}rem` });
+        for (const e of els) [e.w, e.h] = [e.el.offsetWidth, e.el.offsetHeight];
+        if (px <= 0.5 || els.every((e) => e.h <= Math.max(slot, 0.6 * rem))) return;
+      }
+    }
     function setGuess(i, v) {
       guess[i] = clamp(onStop(v, stop(barSpan())), ...barView);
       say(null);
@@ -2487,6 +2727,7 @@
       stamp++;
       grips.clear();
       taken = [];
+      bodies = [];
       rulers = [];
       headline();
       if (isBars) drawBars();
@@ -2496,7 +2737,7 @@
         // Curves and regions are worked out again when the view or a letter has changed, not for a pointer that goes over them.
         sig = JSON.stringify([view, box, at]);
         for (const c of shownCurves) if (c.sig !== sig) { look(c); c.sig = sig; }
-        if (matching && phase === "do") { off = distance(); panel(); }
+        if (matching && phase === "do") { off = distance(); offAtFirst ??= off; panel(); }
         if (drawn.some(finite)) rulers.push({ heights: Array.from({ length: Math.floor(box.w / 4) + 2 }, (_, i) => { const k = Math.round(((unX(box.l + i * 4) - stretch[0]) / (stretch[1] - stretch[0])) * COLUMNS); return drawn[k] === undefined ? NaN : Y(drawn[k]); }) });
         drawGround();
         if (regions.length) drawRegions();
@@ -2522,14 +2763,18 @@
 
     /* ---------- the table ---------- */
 
-    let tableOpen = false;
     let tableNow = "";
-    function openTable(on) {
-      if (on === tableOpen) return;
+    function showTable(on) {
       tableOpen = on;
       table.hidden = !on;
       main.classList.toggle("tabled", on);
       tableButton.setAttribute("aria-pressed", String(on));
+      if (on) fillTable();
+    }
+    function openTable(on) {
+      if (on === tableOpen || isBars) return;
+      tableAuto = false;
+      showTable(on);
       layout();
       draw();
     }
@@ -2537,10 +2782,7 @@
       const xName = d.x.label ?? "$x$";
       let head;
       let body;
-      if (isBars) {
-        head = [d.x.label ?? "", axisName(d.y, "")];
-        body = d.bars.map((b) => ({ cells: [b.name, sketching && phase === "do" ? WORDS.noValue : withUnit(num(b.value, barSpan(), true), d.y.unit)] }));
-      } else if (bins && !curves.length) {
+      if (bins && !curves.length) {
         head = [axisName(d.x, "$x$"), d.y.label ?? WORDS.count];
         body = bins.map((b) => ({ cells: [`${textX(b.from, true)} – ${textX(b.to, true)}`, String(b.count)] }));
       } else {
@@ -2558,7 +2800,11 @@
       const cell = (tag, text) => { const c = make(tag, null); tex(c, text); return c; };
       const t = make("table", null, make("thead", null, make("tr", null, ...head.map((h) => cell("th", h)))), make("tbody", null, ...body.map((r, i) => {
         const row = make("tr", i === at2 ? "on" : null, ...r.cells.map((c) => cell("td", c)));
-        if (r.key) row.addEventListener("click", () => { dot = { key: r.key, x: r.x, stays: true }; redraw(); });
+        if (r.key) row.addEventListener("click", () => {
+          dot = { key: r.key, x: r.x, stays: true };
+          if (main.classList.contains("over")) return openTable(false); // the place is shown in the plane under it
+          redraw();
+        });
         return row;
       })));
       const top2 = table.scrollTop;
@@ -2613,6 +2859,8 @@
 
     /* ---------- hands ---------- */
 
+    /** A place under a pointer, as exact as it is written: at "6.00" the height is the one at 6, not at 6.003. */
+    const readable = (near) => near && (near.y !== undefined || !finite(near.x) ? near : { ...near, x: clamp(Number(near.x.toFixed(clamp(Math.ceil(-Math.log10(spanX() / 250)), 0, 8))), view.x0, view.x1) });
     const pointAt = (e) => {
       const r = plot.getBoundingClientRect();
       const k = plot.offsetWidth ? r.width / plot.offsetWidth || 1 : 1;
@@ -2660,6 +2908,7 @@
       if (g && grips.has(g)) {
         const cfg = grips.get(g);
         touched();
+        if (!dot?.stays) dot = null;
         held = g;
         hand = { mode: "grip", key: g, from: p, off: [cfg.px - p[0], cfg.py - p[1]] };
         pool.get(`handles/${g}`)?.el.focus({ preventScroll: true });
@@ -2676,7 +2925,7 @@
       } else if (inPlane(p, 4)) {
         const near = nearest(p);
         hand = near && near.far < reach ? { mode: "read", key: near.key, from: p } : { mode: "pan", from: p, view, square };
-        if (hand.mode === "read") dot = { ...near, stays: true };
+        if (hand.mode === "read") dot = { ...readable(near), stays: true };
       } else return;
       hand.start = p;
       e.preventDefault();
@@ -2687,7 +2936,7 @@
       if (!interactive()) return;
       const p = pointAt(e);
       if (fingers.has(e.pointerId)) fingers.set(e.pointerId, p);
-      if (!hand) { if (e.pointerType === "mouse" && !fingers.size) glance(p); return; }
+      if (!hand) { if (e.pointerType === "mouse" && !fingers.size) glance(p, !!e.target.closest?.("[data-grip]")); return; }
       if (Math.hypot(p[0] - hand.start?.[0], p[1] - hand.start?.[1]) > 5) hand.dragged = true;
       if (hand.mode === "pinch") return pinchTo();
       if (hand.mode === "grip") {
@@ -2700,7 +2949,7 @@
         drawTo(...p, false);
       } else if (hand.mode === "read") {
         const near = nearest(p, hand.key);
-        if (near) dot = { ...near, x: near.y === undefined ? clamp(near.x, view.x0, view.x1) : near.x, stays: true };
+        if (near) dot = { ...readable(near), stays: true };
       } else if (hand.mode === "pan" && hand.dragged) {
         const dx = ((p[0] - hand.from[0]) / box.w) * (hand.view.x1 - hand.view.x0);
         const dy = ((p[1] - hand.from[1]) / box.h) * (hand.view.y1 - hand.view.y0);
@@ -2716,7 +2965,11 @@
       hand = null;
       held = null;
       plot.classList.remove("panning");
-      if (was.mode === "grip") letGo();
+      if (was.mode === "grip") {
+        // A bar that belongs where its knob already is: a tap on the knob says so.
+        if (isBars && !was.dragged && sketching && phase === "do") { const i = Number(was.key.slice(3)); setGuess(i, guess[i] ?? clamp(0, ...barView)); }
+        letGo(was.key);
+      }
       else if (e.type === "pointerup" && !was.dragged && (was.mode === "read" || was.mode === "pan")) tap(was.start, e.pointerType === "mouse" ? rem : 1.6 * rem);
       redraw();
     };
@@ -2739,7 +2992,7 @@
         return;
       }
       const near = nearest(p);
-      if (near && near.far < reach) { dot = { ...near, stays: true }; return; }
+      if (near && near.far < reach) { dot = { ...readable(near), stays: true }; return; }
       dot = null;
       if (regions.length && inPlane(p)) {
         const s = [snapX(), snapY()];
@@ -2751,7 +3004,7 @@
     const KIND = { zero: "zero", max: "highest point nearby", min: "lowest point nearby", start: "crosses the y axis", cross: "crossing" };
     const readOut = (f) => host.state({ read: `${f.curve.spec.label ?? f.curve.id}${f.with ? ` and ${f.with.spec.label ?? f.with.id}` : ""}: ${KIND[f.kind]} at ${pairText(f.x, f.y)}` });
     /** The mouse goes over the drawing: the nearest curve is read where it is, and marked places answer. */
-    function glance(p) {
+    function glance(p, onGrip = false) {
       const had = [hover, binAt, dot?.x, dot?.key].join();
       if (isBars) binAt = barBoxes.findIndex((b) => p[0] >= b[0] && p[0] <= b[2] && p[1] >= b[1] && p[1] <= b[3]);
       else {
@@ -2760,7 +3013,7 @@
         binAt = bins && inside ? bins.findIndex((b) => unX(p[0]) >= b.from && unX(p[0]) < b.to && Y(b.y) - rem <= p[1] && p[1] <= Y(0)) : -1;
         if (!dot?.stays) {
           const near = inside && !hover && !(matching && phase !== "done") ? nearest(p) : null;
-          dot = near && near.far < 2.2 * rem ? near : null;
+          dot = near && near.far < 2.2 * rem && !onGrip ? readable(near) : null;
         }
       }
       plot.classList.toggle("near", !!(hover || dot));
@@ -2817,7 +3070,8 @@
       if (e.key === "Enter" || e.key === " ") {
         const r = reading();
         const f = r && nearFound([X(r.x), Y(r.y)], 0.6 * rem);
-        if (f) { e.preventDefault(); tap([X(f.x), Y(f.y)], rem); redraw(); }
+        // The place stays the one they stand on, so the next arrow goes on from there.
+        if (f) { e.preventDefault(); const at2 = dot; tap([X(f.x), Y(f.y)], rem); dot = at2; redraw(); }
         return;
       }
       if (!way && !rise) return;
@@ -2848,7 +3102,9 @@
 
     /* ---------- what he sees and does ---------- */
 
-    const six = (v) => (typeof v === "number" ? Number(v.toPrecision(6)) : v);
+    /** Where there is no number he is told so, and doesn't go on reading the last one. */
+    const six = (v) => (typeof v === "number" ? (finite(v) ? (Math.abs(v) < 1e-12 ? 0 : Number(v.toPrecision(6))) : "none") : v);
+    let hasRead = false;
     function report() {
       const out = {};
       for (const id of letters.keys()) out[id] = six(at[id]);
@@ -2857,9 +3113,11 @@
       if (chord) { out["secant.from"] = six(chord.from.get()); out["secant.to"] = six(chord.to.get()); out["secant.slope"] = six(chord.slope); }
       if (shade) { out["area.from"] = six(shade.a.get()); out["area.to"] = six(shade.b.get()); out.area = six(shade.value); if (shade.sum !== undefined) out["area.strips"] = six(shade.sum); }
       const r = reading();
-      if (r && dot.stays) { out.x = six(r.x); out.y = six(r.y); }
+      if (r && dot.stays) { out.x = six(r.x); out.y = six(r.y); hasRead = true; }
+      else if (hasRead) out.x = out.y = "none";
+      if (!isBars) plot.setAttribute("aria-valuetext", r ? pairText(r.x, r.y) : "");
       if (!isBars) Object.assign(out, { "view.left": six(view.x0), "view.right": six(view.x1), "view.bottom": six(view.y0), "view.top": six(view.y1) });
-      out.table = tableOpen;
+      if (!isBars) out.table = tableOpen;
       if (task) { out.tries = tries; out.off = six(off); }
       host.state(out);
       const where = {};
@@ -2928,7 +3186,7 @@
       host.action("solve", solve);
       host.marks([
         { id: "done", when: null, note: matching ? `They got it to fit, in {tries} moves and with {hints} hints.` : "They got it at try {tries}. Before that: {mistake}." },
-        { id: "stuck", when: null, note: "Two tries in a row didn't work. {mistake}." },
+        { id: "stuck", when: null, note: matching ? "They've moved things {tries} times, with {hints} hints, and it doesn't fit yet: {mistake}." : "Two tries in a row didn't work: {mistake}." },
       ]);
       host.state({ tries: 0, off: 0, mistake: "", done: false, ...(matching && { hints: 0 }) });
     }
@@ -2936,7 +3194,6 @@
     /* ---------- start ---------- */
 
     document.body.append(main);
-    if (d.table && !(sketching && isBars)) { tableOpen = true; table.hidden = false; main.classList.add("tabled"); tableButton.setAttribute("aria-pressed", "true"); }
     headline();
     legend0();
     panel();

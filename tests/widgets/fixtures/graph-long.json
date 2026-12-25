@@ -1,0 +1,71 @@
+{
+ "kind": "graph",
+ "title": "Bremsen und Beschleunigen auf der Autobahnauffahrt",
+ "data": {
+  "curves": [
+   {
+    "f": "a*x^2+b*x+c",
+    "label": "Fahrzeug auf dem Beschleunigungsstreifen der Autobahn"
+   },
+   {
+    "f": "d*x+2",
+    "label": "Lastwagen mit gleichbleibender Durchschnittsgeschwindigkeit"
+   }
+  ],
+  "sliders": [
+   {
+    "id": "a",
+    "label": "Beschleunigungsveränderung in jeder einzelnen Sekunde",
+    "min": -5,
+    "max": 5,
+    "value": 1,
+    "unit": "m/s²"
+   },
+   {
+    "id": "b",
+    "label": "Anfangsgeschwindigkeit beim Einfahren auf die Auffahrt",
+    "min": -5,
+    "max": 5,
+    "value": 1,
+    "unit": "m/s"
+   },
+   {
+    "id": "c",
+    "label": "Entfernung vom Straßenschild am Anfang der Messung",
+    "min": -5,
+    "max": 5,
+    "value": 1,
+    "unit": "m"
+   },
+   {
+    "id": "d",
+    "label": "Durchschnittsgeschwindigkeit des Lastwagens",
+    "min": -5,
+    "max": 5,
+    "value": 1,
+    "unit": "m/s"
+   }
+  ],
+  "x": {
+   "label": "Zeit seit dem Vorbeifahren am Schild",
+   "unit": "Sekunden",
+   "range": [
+    -5,
+    5
+   ]
+  },
+  "y": {
+   "label": "Entfernung vom Straßenschild",
+   "unit": "Meter"
+  },
+  "notice": "Je größer der Beschleunigungskoeffizient, desto schneller wächst die zurückgelegte Entfernung, und desto weiter liegen Bremsweg und Reaktionsweg auseinander, was auf nassen Straßen besonders gefährlich werden kann, vor allem bei Nacht.",
+  "task": {
+   "do": "match",
+   "to": {
+    "a": 2,
+    "b": -1
+   },
+   "ask": "Verschiebe die Regler so lange, bis deine Kurve genau auf der gestrichelten liegt. Überlege dir vorher, welcher Regler die Krümmung verändert und welcher die Kurve nach oben oder unten schiebt. Los!"
+  }
+ }
+}

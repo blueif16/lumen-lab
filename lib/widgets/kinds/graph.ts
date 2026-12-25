@@ -30,12 +30,14 @@ export interface GraphMath {
   zeros(f: Fn, x0: number, x1: number): number[];
   sample(f: Fn, x0: number, x1: number, n: number, tall: number): { runs: number[][][] };
   turns(f: Fn, runs: number[][][], wide: number, tall: number): { x: number; y: number }[];
+  binned(values: number[], width?: number | null): { count: number }[];
+  named(source: string, letters?: string[]): { name: string; primes: number; of: string | null; body: string } | null;
 }
 const M = (globalThis as unknown as { graphMath: GraphMath }).graphMath;
 
 /* ---------- what the model writes ---------- */
 
-export const GRAPH_LIMITS = { curves: 4, series: 4, sliders: 4, points: 12, lines: 6, regions: 3, dots: 200, bars: 16, values: 500, label: 60, name: 40, ask: 200, notice: 240 } as const;
+export const GRAPH_LIMITS = { curves: 4, series: 4, sliders: 4, points: 12, drag: 6, lines: 6, regions: 3, dots: 200, bars: 16, values: 500, label: 60, name: 40, ask: 200, notice: 240 } as const;
 const L = GRAPH_LIMITS;
 
 const words = (max: number) => z.string().trim().min(1, "can't be empty").max(max, `at most ${max} characters`);
@@ -44,7 +46,7 @@ const num = z.number({ error: "a number" });
 /** A number, or a formula in the letters: 2, "a", "2pi", "f(a)". */
 const amount = z.union([z.number(), z.string().trim().min(1).max(80)], { error: 'a number, or a formula as text such as "a" or "2pi"' });
 const formula = z.string({ error: 'a formula as text, such as "x^2 - 4"' }).trim().min(1, "can't be empty").max(160, "at most 160 characters");
-const id = z.string().trim().regex(/^[A-Za-z][A-Za-z0-9_]{0,11}$/, 'a short name of letters, digits and _, such as "a" or "speed"');
+const id = z.string({ error: 'its letter, such as "a"' }).trim().regex(/^[A-Za-z][A-Za-z0-9_]{0,11}$/, 'a short name of letters, digits and _, such as "a" or "speed"');
 /** One thing where a list is meant is a list of one. */
 const listOf = <T extends z.ZodType>(item: T, max: number, what: string) =>
   z.preprocess((v) => (v === null || v === undefined ? [] : Array.isArray(v) ? v : [v]), z.array(item).max(max, `at most ${max} ${what}`));
@@ -53,7 +55,12 @@ const short = <T extends z.ZodType>(turn: (v: unknown) => unknown, item: T) => z
 const isText = (v: unknown) => typeof v === "string" || typeof v === "number";
 
 const axis = short(
-  (v) => (Array.isArray(v) ? { range: v } : typeof v === "string" ? { label: v } : (v ?? {})),
+  (v) => {
+    if (Array.isArray(v)) return { range: v };
+    if (typeof v === "string") return { label: v };
+    const o = (v ?? {}) as Record<string, unknown>;
+    return o.range === undefined && o.min !== undefined && o.max !== undefined ? { ...o, range: [o.min, o.max] } : o;
+  },
   z.object({
     label: maybe(L.name),
     unit: maybe(12),
@@ -85,7 +92,7 @@ const series = short((v) => (Array.isArray(v) ? { points: v } : v), z.object({
   points: z.array(pair).min(1, "at least one point").max(L.dots, `at most ${L.dots} points`),
   line: z.boolean().nullish().transform((v) => v === true),
 }));
-const bar = short((v) => (Array.isArray(v) ? { name: v[0], value: v[1] } : v), z.object({ name: z.coerce.string().trim().min(1, "can't be empty").max(L.name, `at most ${L.name} characters`), value: num }));
+const bar = short((v) => (Array.isArray(v) ? { name: v[0], value: v[1] } : v && typeof v === "object" && "label" in v && !("name" in v) ? { ...v, name: v.label } : v), z.object({ name: z.coerce.string().trim().min(1, "can't be empty").max(L.name, `at most ${L.name} characters`), value: num }));
 const histogram = short((v) => (Array.isArray(v) ? { values: v } : v), z.object({
   values: z.array(num).min(2, "at least 2 values").max(L.values, `at most ${L.values} values`),
   width: z.number().positive("more than 0").nullish().transform((v) => v ?? null),
@@ -112,7 +119,7 @@ const written = z.object({
   sliders: listOf(slider, L.sliders, "sliders"),
   points: z.preprocess((v) => (Array.isArray(v) && v.length && !Array.isArray(v[0]) && typeof v[0] !== "object" ? [v] : (v ?? [])), z.array(point).max(L.points, `at most ${L.points} points`)),
   data: z.preprocess((v) => (Array.isArray(v) && Array.isArray(v[0]) && typeof v[0][0] === "number" ? [v] : v), listOf(series, L.series, "series")),
-  bars: z.array(bar).min(2, "at least 2 bars").max(L.bars, `at most ${L.bars} bars`).nullish().transform((v) => v ?? null),
+  bars: z.preprocess((v) => (v && typeof v === "object" && !Array.isArray(v) ? Object.entries(v) : v), z.array(bar).min(2, "at least 2 bars").max(L.bars, `at most ${L.bars} bars`).nullish()).transform((v) => v ?? null),
   histogram: histogram.nullish().transform((v) => v ?? null),
   lines: listOf(line, L.lines, "lines"),
   regions: listOf(region, L.regions, "regions"),
@@ -181,11 +188,16 @@ function complete(w: Written, issue: Issue) {
   for (const o of [w.area && [w.area.from, w.area.to, w.area.strips], w.tangent && [w.tangent.at], w.secant && [w.secant.from, w.secant.to]]) o?.forEach(collect);
   // A curve isn't called h while a formula uses h as a number: a(x - h)^2 + k.
   const asLetter = (c: string) => texts.some((t) => new RegExp(`(?<![A-Za-z])${c}(?![A-Za-z'’(]|\\s*['’(])`).test(t));
+  // "g(x) = 2x" and "d = v*x" say their name themselves.
+  const declared = w.sliders.map((s) => s.id);
+  const heads = w.curves.map((c) => { try { return M.named(c.f, declared); } catch { return null; } }); // what can't be read is said below
+  const own = w.curves.map((c, i) => c.name ?? (c.id && !c.id.startsWith("curve") ? c.id : null) ?? (heads[i] && !heads[i].primes && !M.TAKEN.has(heads[i].name) && !OWN.includes(heads[i].name) ? heads[i].name : null));
   const curves = w.curves.map((c, i) => {
-    let name = c.name ?? (c.id && !c.id.startsWith("curve") ? c.id : null);
-    if (!name) name = CURVE_NAMES.find((n) => !known.has(n) && !w.curves.some((o) => o.name === n || o.id === n) && !asLetter(n)) ?? `curve${i + 1}`;
+    const name = own[i] ?? CURVE_NAMES.find((n) => !known.has(n) && !own.includes(n) && !asLetter(n)) ?? `curve${i + 1}`;
     claim(name, ["curves", i, "name"]);
-    return { id: name, f: c.f, label: c.label, from: c.from, to: c.to, dash: c.dash };
+    const head = heads[i];
+    // "f'(x) = 2x" is no curve one can call by that name, so the name is written on it instead.
+    return { id: name, f: c.f, label: c.label ?? (head?.primes ? `$${head.name}${"'".repeat(head.primes)}(x)$` : null), from: c.from, to: c.to, dash: c.dash };
   });
   const names = curves.map((c) => c.id);
 
@@ -209,7 +221,15 @@ function complete(w: Written, issue: Issue) {
     }
   };
   curves.forEach((c, i) => {
-    read(["curves", i, "f"], c.f, "curve", names.slice(0, i));
+    // Along the axis it is always x: "T(t) = 20 + 65e^(-t/18)" would make a slider of t, and a flat line.
+    const head = heads[i];
+    const inT = head?.of && head.of !== "x" ? head.of : null;
+    const tree = inT ? null : read(["curves", i, "f"], c.f, "curve", names.slice(0, i));
+    const flat = !!tree && !M.uses(tree).has("x") && !M.uses(tree).has("y") && M.uses(tree).has("t") && !letters.includes("t");
+    if (inT || flat) {
+      broken = true;
+      issue(["curves", i, "f"], `"${c.f}": the letter along the axis is always x here, also for time: write x for ${inT ?? "t"}, and say what it is in "x": {"label": "time"}`);
+    }
     read(["curves", i, "from"], c.from);
     read(["curves", i, "to"], c.to);
   });
@@ -238,6 +258,8 @@ function complete(w: Written, issue: Issue) {
   if (slope) read(["tangent", "at"], slope.at);
   if (chord) { read(["secant", "from"], chord.from); read(["secant", "to"], chord.to); }
   if (shade) { read(["area", "from"], shade.from); read(["area", "to"], shade.to); read(["area", "strips"], shade.strips); }
+  const moved = points.filter((p) => p.drag || p.on !== null);
+  if (moved.length > L.drag) { issue(["points"], `at most ${L.drag} points they can move, and ${moved.map((p) => p.id).join(", ")} are ${moved.length}`); return null; }
   if (broken) return null;
 
   w.sliders.forEach((s, i) => { if (!used.has(s.id)) issue(["sliders", i, "id"], `no formula uses "${s.id}", so moving it changes nothing${M.TAKEN.has(`${s.id}sin`) && texts.some((t) => t.includes(`${s.id}sin`)) ? `; "${s.id}sin" is the inverse of sin, so write "${s.id}*sin(…)"` : ""}`); });
@@ -270,7 +292,7 @@ function complete(w: Written, issue: Issue) {
     const trig = curves.some((c) => /(sin|cos|tan)\b|(sin|cos|tan)[ (a-z]/i.test(c.f));
     if (w.data.length || w.histogram) {
       const [lo, hi] = [Math.min(...at), Math.max(...at)];
-      const pad = (hi - lo || Math.abs(hi) || 1) * 0.06;
+      const pad = hi > lo ? (hi - lo) * 0.06 : Math.abs(hi) > 100 ? Math.abs(hi) * 0.05 : 2;
       const step = niceStep((hi - lo + 2 * pad) / 20);
       const near0 = lo >= 0 && lo < (hi - lo) * 0.35;
       range = [near0 ? 0 : Math.floor((lo - pad) / step) * step, hi <= 0 && -hi < (hi - lo) * 0.35 ? 0 : Math.ceil((hi + pad) / step) * step].map((v) => Number(v.toPrecision(12)) + 0) as [number, number];
@@ -298,6 +320,15 @@ function complete(w: Written, issue: Issue) {
     if (!heights.length) issue(["curves", i, "f"], `"${c.f}" has no value anywhere from x = ${range[0]} to ${range[1]}; change x's range or the formula`);
     else if (y.range && !heights.some((v) => v >= y.range![0] && v <= y.range![1])) issue(["y", "range"], `none of "${c.f}" is in view: from x = ${range[0]} to ${range[1]} it runs from ${Number(Math.min(...heights).toPrecision(3))} to ${Number(Math.max(...heights).toPrecision(3))}`);
   });
+  if (w.histogram && !w.histogram.density) {
+    const tallest = Math.max(...M.binned(w.histogram.values, w.histogram.width).map((b) => b.count));
+    curves.forEach((c) => {
+      const { kind, f } = there.curves[c.id];
+      if (kind !== "fn" || !range) return;
+      const top = Math.max(...Array.from({ length: 121 }, (_, k) => Math.abs(f(range[0] + ((range[1] - range[0]) * k) / 120))).filter(Number.isFinite));
+      if (top > 0 && top < tallest * 0.08) issue(["histogram"], `the bars count up to ${tallest}, and "${c.f}" is at most ${Number(top.toPrecision(2))}, so it would lie flat on the ground: for a curve of shares, "histogram": {"values": […], "density": true}`);
+    });
+  }
   if (w.task) out.task = readTask(w.task, out, there, issue);
   return out;
 }
@@ -338,7 +369,7 @@ function prune<T>(v: T): T {
 }
 
 /** What they are asked to do, with everything it names there, and possible. */
-function readTask(t: NonNullable<Written["task"]>, g: { curves: { id: string; f: string }[]; sliders: { id: string; min: number; max: number; step: number; value: number }[]; points: { id: string; drag: boolean; on: string | null; x: unknown; y: unknown }[]; data: { label: string | null; line: boolean; points: number[][] }[]; bars: unknown; x: { range: [number, number] | null } }, there: World, issue: Issue): Task | null {
+function readTask(t: NonNullable<Written["task"]>, g: { curves: { id: string; f: string }[]; sliders: { id: string; min: number; max: number; step: number; value: number }[]; points: { id: string; drag: boolean; on: string | null; x: unknown; y: unknown }[]; data: { label: string | null; line: boolean; points: number[][] }[]; bars: unknown; x: { range: [number, number] | null }; y: { range: [number, number] | null } }, there: World, issue: Issue): Task | null {
   if (t.do === "sketch") {
     if (g.bars) return { do: "sketch", ask: t.ask, what: "bars", from: null, to: null };
     const things = [...g.curves.map((c) => c.id), ...g.data.map((_, i) => `data${i + 1}`)];
@@ -358,7 +389,16 @@ function readTask(t: NonNullable<Written["task"]>, g: { curves: { id: string; f:
     if (!names.length) { issue(["task", "to"], 'say where each point belongs: {"P": [3, -2]}'); return null; }
     for (const n of names) {
       if (!mine.some((p) => p.id === n)) { issue(["task", "to", n], `there is no point "${n}" they can drag${mine.length ? `; there are ${mine.map((p) => p.id).join(", ")}` : '; give one "drag": true'}`); return null; }
-      try { t.to[n].forEach((v) => there.value(v)); } catch (e) { issue(["task", "to", n], (e as Error).message); return null; }
+      try {
+        const [px, py] = t.to[n].map((v) => there.value(v));
+        const on = mine.find((p) => p.id === n)?.on;
+        const real = on ? there.curves[on].f(px) : py;
+        if (!(Math.abs(real - py) <= 0.01 * (1 + Math.abs(real)))) { issue(["task", "to", n], `${n} stays on ${on}, and at x = ${px} that is at y = ${Number(real.toPrecision(6))}, not ${py}`); return null; }
+        for (const [axis, v] of [["x", px], ["y", py]] as const) {
+          const r = g[axis].range;
+          if (r && (v < r[0] || v > r[1])) { issue(["task", "to", n], `${axis} = ${v} isn't in view, ${axis} runs from ${r[0]} to ${r[1]}: change its range`); return null; }
+        }
+      } catch (e) { issue(["task", "to", n], (e as Error).message); return null; }
     }
     return { do: "place", ask: t.ask, to: t.to };
   }
@@ -388,6 +428,14 @@ function readTask(t: NonNullable<Written["task"]>, g: { curves: { id: string; f:
   const moving = fns.filter((c) => [...uses(c.id)].some((n) => n in goal)).map((c) => c.id);
   if (!moving.length) { issue(["task", "to"], 'no curve with one y for each x uses these letters; to put a point somewhere, "do" is "place"'); return null; }
   if (Object.entries(goal).every(([n, v]) => Math.abs(there.at[n] - v) < 1e-9)) { issue(["task", "to"], "they are there already when it starts: give the sliders another value to start from"); return null; }
+  const [xr, yr] = [g.x.range, g.y.range];
+  if (xr && yr) {
+    const had = { ...there.at };
+    Object.assign(there.at, goal);
+    const seen = moving.some((id) => Array.from({ length: 241 }, (_, k) => there.curves[id].f(xr[0] + ((xr[1] - xr[0]) * k) / 240)).filter((v) => v >= yr[0] && v <= yr[1]).length > 12);
+    Object.assign(there.at, had);
+    if (!seen) { issue(["y", "range"], "the curve they have to reach isn't in view: change y's range, or leave it out"); return null; }
+  }
   return { do: "match", ask: t.ask, to: goal, curves: moving };
 }
 
@@ -436,7 +484,7 @@ function offers(spec: WidgetSpec): ReturnType<NonNullable<Kind["offers"]>> {
     if ((d.curves?.length ?? 0) > 1) actions.push("crossings");
     if (d.curves?.length) actions.push("clear");
   }
-  settable.table = { type: "boolean" };
+  if (!d.bars) settable.table = { type: "boolean" }; // every bar already says its number
   if (d.task) {
     state.push("tries", "off", "mistake", "done", ...(d.task.do === "match" ? ["hints"] : []));
     actions.push(...(d.task.do === "match" ? ["hint"] : ["check"]), "again", "solve");
