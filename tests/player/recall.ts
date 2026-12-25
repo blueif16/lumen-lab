@@ -3,7 +3,7 @@
 // server whose database this machine can write to, because it puts a short lesson of its own into the session it makes:
 //   pnpm tsx --env-file=.env.local tests/player/recall.ts http://localhost:3111 [courseId]
 //   SHOTS=<folder>: a picture of each state.
-// Its guest carries the mark of a check. About half a minute.
+// Its guest carries the mark of a check. Half a minute on a quiet machine.
 import path from "node:path";
 import { chromium } from "playwright";
 import type { Lesson, LessonStep, SessionView, TrailEvent } from "../../lib/types";
@@ -58,7 +58,14 @@ try {
   const opened = Date.now();
   await waitFor("he welcomes them back and offers two questions", /Welcome back.*2 questions/);
   console.log(`     ${((Date.now() - opened) / 1000).toFixed(1)} s after the page was there`);
+  await page.waitForTimeout(1800); // his words come line by line
   await shot("1-welcome");
+  await page.reload();
+  await waitFor("he does so again when the page is loaded again before they've begun", /Welcome back.*2 questions/);
+  const tab = await page.context().newPage();
+  await tab.goto(`${base}/learn/${session.id}`);
+  check("and in a second tab", await tab.locator("[data-says] [data-say]", { hasText: /Welcome back.*2 questions/ }).first().waitFor({ timeout: 20_000 }).then(() => true, () => false));
+  await tab.close();
   await option("Ask me").click();
   await waitFor("the one they got right comes first", "What do valves do?");
   check("it says which slide it's from", /slide 2/.test(await page.locator("[data-note]").textContent() ?? ""));
@@ -95,14 +102,42 @@ try {
   await page.locator("[data-course-end] [data-solid]").waitFor({ timeout: 15_000 });
   check("it says what stayed and what isn't sure", /stayed/.test(await page.locator("[data-solid]").textContent() ?? "") && /isn't sure yet/.test(await page.locator("[data-shaky]").textContent() ?? ""));
   await shot("3-end");
+  await option("Ask me the ones I missed").click();
+  await waitFor("the missed one is asked once more", "Which side of the heart");
+  await option("The right side").click();
+  await page.locator('[data-reply="right"]').waitFor();
+  await next();
+  await waitFor("and then it's the end again", "That's the last slide.");
+  await page.locator("[data-course-end] [data-shaky]").waitFor({ timeout: 15_000 });
+  await page.waitForTimeout(1500);
+  check("there's nothing left to ask once more", await page.locator("[data-again]").count() === 0);
 
   await page.goto(`${base}/recall`);
   const item = page.locator('[data-standing="shaky"] [data-item]');
-  await item.waitFor({ timeout: 30_000 });
+  // The day it comes back is written once the page can be used.
+  const listed = () => item.locator("[data-when]", { hasText: /I'll ask/ }).waitFor({ timeout: 30_000 });
+  await listed();
   await shot("4-list");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await shot("5-list-phone");
+  check("nothing on it is cut off on a phone", await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await page.setViewportSize({ width: 1440, height: 810 });
+  await item.getByRole("button", { name: "Ask me again" }).click();
+  await item.locator("[data-when]", { hasText: "the next time you open the course" }).waitFor({ timeout: 10_000 });
+  await page.goto(`${base}/learn/${session.id}`);
+  await waitFor("\"Ask me again\" brings it with the next visit, also today", /Welcome back.*one question/);
+  await option("Not now").click();
+  await waitFor("\"Not now\" goes on with the lesson", "This is the last slide.");
+  await page.waitForTimeout(1500);
+  await page.reload();
+  await waitFor("and that's it for today", /We stopped here last time/);
+  await page.goto(`${base}/recall`);
+  await listed();
   await item.getByRole("button", { name: "I know this" }).click();
   check("\"I know this\" takes it off the questions to come", await page.locator('[data-standing="known"] [data-item]').waitFor({ timeout: 10_000 }).then(() => true, () => false));
-  await page.locator('[data-standing="known"] [data-item]').getByRole("button", { name: "Remove" }).click();
+  const known = page.locator('[data-standing="known"] [data-item]');
+  await known.getByRole("button", { name: "Remove" }).click();
+  await known.getByRole("button", { name: "Remove it for good?" }).click();
   check("\"Remove\" takes it off the list", await page.locator('[data-standing="known"]').waitFor({ state: "detached", timeout: 10_000 }).then(() => true, () => false));
 } finally {
   await browser.close();

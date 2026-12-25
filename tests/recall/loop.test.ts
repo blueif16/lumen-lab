@@ -1,6 +1,6 @@
 // The questions that come back, in the loop: offered before anything new, one at a time, skippable, and then the lesson.
 import { describe, expect, it } from "vitest";
-import { currentStep, goesBack, initialLoop, lessonsToAsk, loop, memoryOf, askedBefore, slideEnd, trackOf, type LoopState } from "../../lib/lesson/loop";
+import { currentStep, goesBack, initialLoop, lessonsToAsk, loop, memoryOf, askedBefore, canAskAgain, slideEnd, trackOf, type LoopAction, type LoopState } from "../../lib/lesson/loop";
 import type { RecallStream } from "../../lib/recall/types";
 import type { LessonStep, TreeNode } from "../../lib/types";
 import { lesson, step, student } from "../lesson/fixtures";
@@ -13,9 +13,10 @@ const stream = (why: "back" | "end" = "back", nodeId = "n1"): RecallStream => ({
   why, about: { "r_a.1": { order: 1, title: "T1" } },
   lesson: { id: "q", nodeId, aside: { eventId: "recall:e", after: null }, version: 1, status: "ready", steps: [question("r_a.1"), question("r_b.2")] },
 });
-/** The page of a course that is opened again: the lesson arrives after it has looked. */
-const back = (lessons = own) => student(nodes, []).do({ type: "look" }, ...lessons.map((l) => ({ type: "lesson", lesson: l }) as const));
 const own = [lesson("n1", ["s1", "s2", "s3"]), lesson("n2", ["t1", "t2"])];
+const opened = (over: Partial<Extract<LoopAction, { type: "opened" }>> = {}): LoopAction => ({ type: "opened", nodeId: "n1", teaching: true, lessons: [], places: [], memory: null, fresh: false, ...over });
+/** The page of a course that is opened again: the lesson arrives after it has looked, and they press "Go on" at once. */
+const back = (lessons = own) => student(nodes, []).do(opened(), { type: "look" }, { type: "goto", nodeId: "n1", teach: true }, ...lessons.map((l) => ({ type: "lesson", lesson: l }) as const));
 
 describe("coming back", () => {
   it("looks for due questions before today's lesson begins, and goes on at once when there are none", () => {
@@ -25,7 +26,7 @@ describe("coming back", () => {
   });
 
   it("still offers them when they come late, as long as nothing has begun", () => {
-    const waiting = student(nodes, []).do({ type: "look" }, { type: "recall", stream: null }, { type: "recall", stream: stream() });
+    const waiting = student(nodes, []).do({ type: "recall", stream: null }, { type: "recall", stream: stream() });
     expect(waiting.s.recall?.phase).toBe("offered");
     const begun = back().do({ type: "recall", stream: null }, { type: "recall", stream: stream() });
     expect(begun.s.recall).toBeNull();
@@ -52,16 +53,17 @@ describe("coming back", () => {
     expect(me.events.flatMap((e) => (e.type === "chose" ? [`${e.stepId} ${e.right}`] : []))).toEqual(["r_a.1 false", "r_a.1 true", "r_b.2 true"]);
   });
 
-  it("lets them say not now", () => {
+  it("lets them say not now, and the server hears of it", () => {
     const me = back().do({ type: "recall", stream: stream() }, { type: "skipRecall" });
     expect(me.at).toBe("n1 s1");
+    expect(me.events[0]).toMatchObject({ type: "left", lessonId: "q", stepId: "r_a.1" });
     expect(me.do("next").at).toBe("n1 s2");
   });
 
   it("goes back to where the lesson was left, also when they stop in the middle", () => {
     let s = loop(initialLoop, { type: "opened", nodeId: "n1", teaching: true, lessons: own, places: [{ nodeId: "n1", lessonId: "l-n1", stepId: "s2", done: false }], memory: { seen: { n1: ["s1", "s2"] }, outbox: [] }, fresh: false }, { nodes, now: 1 });
     s = loop(s, { type: "look" }, { nodes, now: 1 });
-    expect(s.recall).toEqual({ phase: "asking", why: "back" });
+    expect(s.recall).toEqual({ phase: "asking", why: "back", holds: true });
     const go = (a: Parameters<typeof loop>[1]) => { s = loop(s, a, { nodes, now: 2 }); return currentStep(s)?.id; };
     go({ type: "recall", stream: stream() });
     expect(go({ type: "next" })).toBe("r_a.1");
@@ -90,6 +92,38 @@ describe("coming back", () => {
     expect(me.do("next").at).toBe("n1 s1");
   });
 
+  it("doesn't hold up a new session: the lesson begins as soon as it's there", () => {
+    const me = student(nodes, []).do({ type: "look" }, { type: "lesson", lesson: own[0] });
+    expect(me.at).toBe("n1 s1");
+    expect(me.do({ type: "recall", stream: stream() }).at).toBe("n1 s1");
+    expect(me.events.some((e) => e.type === "left")).toBe(false); // nobody saw them, so they still come another time
+    // It's still being written, so there is time for them.
+    expect(student(nodes, []).do({ type: "look" }, { type: "recall", stream: stream() }).s.recall?.phase).toBe("offered");
+  });
+
+  it("counts them as turned down when they go to another slide instead", () => {
+    const me = back().do({ type: "recall", stream: stream() }, { type: "goto", nodeId: "n2", teach: true });
+    expect(me.at).toBe("n2 t1");
+    expect(me.events[0]).toMatchObject({ type: "left", nodeId: "n1", lessonId: "q" });
+  });
+
+  it("looks again after a reload before they've begun, and never shows them as the answer to something", () => {
+    const me = back().do({ type: "recall", stream: stream() });
+    const memory = memoryOf(me.s);
+    expect(memory.recall).toBeUndefined();
+    const again = student(nodes, []).do(opened({ lessons: [...own, stream().lesson], memory }), { type: "look" });
+    expect(again.s.recall?.phase).toBe("asking");
+    // The server didn't answer in time, and they go on.
+    expect(again.do({ type: "recall", stream: null }, { type: "goto", nodeId: "n1", teach: true }).at).toBe("n1 s1");
+  });
+
+  it("starts at the first one, also when the same ones had been left before", () => {
+    const me = back().do({ type: "recall", stream: stream() }, "next", "next", { type: "resume" });
+    expect(me.at).toBe("n1 s1");
+    me.do(opened({ lessons: [...own, stream().lesson], memory: memoryOf(me.s), places: Object.values(me.s.places) }), { type: "look" }, { type: "recall", stream: stream() }, "next");
+    expect(me.at).toBe("n1 r_a.1");
+  });
+
   it("keeps the ones that are open over a reload", () => {
     const me = back().do({ type: "recall", stream: stream() }, "next");
     const memory = memoryOf(me.s);
@@ -102,6 +136,13 @@ describe("coming back", () => {
 });
 
 describe("the end of a course", () => {
+  it("can ask the missed ones also when some were left in the middle on another slide", () => {
+    const me = back().do({ type: "recall", stream: stream() }, "next", { type: "goto", nodeId: "n2", teach: true }, "next", "next");
+    expect(me.s).toMatchObject({ ended: true, recall: { phase: "going" } });
+    expect(canAskAgain(me.s)).toBe(true);
+    const missed = { ...stream("end", "n2"), lesson: { ...stream("end", "n2").lesson, id: "q2" } };
+    expect(me.do({ type: "askAgain" }, { type: "recall", stream: missed }).at).toBe("n2 r_a.1");
+  });
   it("asks the missed ones once more, and is at the end again after them", () => {
     const me = student(nodes.slice(0, 1), own.slice(0, 1)).do({ type: "recall", stream: null }, "next", "next", "next");
     expect(me.s.ended).toBe(true);

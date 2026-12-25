@@ -19,7 +19,7 @@ const lib = await import("../../lib/sessions");
 const { saveLesson } = await import("../../lib/agents/lesson-store");
 const { startAsk } = await import("../../lib/orchestrator");
 const { DAY_MS } = await import("../../lib/recall/schedule");
-const { cardQuestion, moveRecall, recallOf, recordBoardAnswer } = await import("../../lib/recall/store");
+const { cardQuestion, dueIn, moveRecall, recallOf, recordAnswer, recordBoardAnswer } = await import("../../lib/recall/store");
 const { learnerNote } = await import("../../lib/recall/learner");
 const route = {
   lessons: (await import("../../app/api/sessions/[id]/lessons/route")).POST,
@@ -47,13 +47,14 @@ const lessonOn = async (node: TreeNode, over: Partial<Lesson> = {}, session = se
   return l;
 };
 const at = (daysAgo: number) => Date.now() - daysAgo * DAY_MS;
-type Move = [type: "step" | "chose" | "tapped", stepId: string, right?: boolean];
+type Move = [type: "step" | "left" | "chose" | "tapped", stepId: string, right?: boolean];
 /** What the page would send, a second between two moves. */
 const did = async (l: Lesson, daysAgo: number, moves: Move[]) => {
   const start = at(daysAgo);
   const events = moves.map(([type, stepId, right], i): TrailEvent => {
     const spot = { nodeId: l.nodeId, lessonId: l.id, stepId, at: start + i * 1000 };
     if (type === "step") return { type, ...spot, by: "next", target: null };
+    if (type === "left") return { type, ...spot };
     if (type === "tapped") return { type, ...spot, n: 2, right: !!right };
     const step = l.steps.find((s) => s.id === stepId)!;
     return { type, ...spot, option: step.act?.type === "choose" ? step.act.options.findIndex((o) => o.right === !!right) : 0, right: !!right };
@@ -62,15 +63,16 @@ const did = async (l: Lesson, daysAgo: number, moves: Move[]) => {
 };
 const rows = () => recallOf(null, "bio");
 const comeBack = async (why: "back" | "end" = "back", nodeId = trunk[3].id) => {
-  const res = await send(route.back.POST, { nodeId, why });
+  const res = await send(route.back.POST, { nodeId, why, midnight: new Date().setHours(0, 0, 0, 0) });
   expect(res.status).toBe(200);
   return (await res.json()).stream;
 };
-const open = async (node: TreeNode) => {
+const events = async (node: TreeNode) => {
   const res = await send(route.lessons, { nodeId: node.id, targets, reason: "open" });
-  const text = await res.text();
-  return text.split("\n").filter((l) => l.startsWith("data:")).map((l) => JSON.parse(l.slice(5)) as LessonStreamEvent).flatMap((e) => (e.type === "lesson.ready" ? [e.lesson] : []))[0];
+  return (await res.text()).split("\n").filter((l) => l.startsWith("data:")).map((l) => JSON.parse(l.slice(5)) as LessonStreamEvent);
 };
+const readyIn = (all: LessonStreamEvent[]) => all.flatMap((e) => (e.type === "lesson.ready" ? [e.lesson] : []))[0];
+const open = async (node: TreeNode) => readyIn(await events(node));
 
 beforeAll(async () => { await seedCourse("bio", biology, SLIDE_TEMPLATES_MD); });
 beforeEach(async () => {
@@ -140,6 +142,34 @@ describe("an answer is kept", () => {
   });
 });
 
+describe("an answer that comes late, or from a wrong clock", () => {
+  const question = { text: "What is 3 + 4?", options: [{ label: "7", right: true, reply: "Yes." }, { label: "12", right: false, reply: "That's times." }] };
+  const whose = { ownerId: null, courseId: "bio", slideId: null };
+  const give = (daysAgo: number, right: boolean, over = {}) => recordAnswer(whose, { question, picked: null, right, nth: 1, at: at(daysAgo), from: { thingId: `t${daysAgo}` }, ...over });
+
+  it("takes its place among the others and changes nothing that newer ones have said", async () => {
+    await give(5, true);
+    await give(1, true, { again: true });
+    const [before] = await rows();
+    await give(3, false); // from a tablet that was offline
+    const [row] = await rows();
+    expect(row.askings.map((a) => a.right)).toEqual([true, false, true]);
+    expect(row).toMatchObject({ gap: before.gap, lastAt: before.lastAt, dueAt: before.dueAt });
+  });
+  it("isn't put off by a year when the clock is a year ahead", async () => {
+    await give(-365, false);
+    expect((await rows())[0].dueAt).toBeLessThanOrEqual(Date.now() + DAY_MS);
+  });
+  it("keeps questions apart that differ in a sign, or in a vowel sign", async () => {
+    await give(1, true);
+    await give(1, true, { question: { ...question, text: "What is 3 × 4?" } });
+    await give(1, true, { question: { ...question, text: "दिन" } });
+    await give(1, true, { question: { ...question, text: "दान" } });
+    expect(await rows()).toHaveLength(4);
+    expect(cardQuestion({ front: "more", back: "+" }, [{ front: "more", back: "+" }, { front: "less", back: "−" }])?.options).toHaveLength(2);
+  });
+});
+
 describe("it comes back", () => {
   it("on a later day, once, with its options and replies, and without the model", async () => {
     const l = await lessonOn(trunk[1]);
@@ -152,9 +182,45 @@ describe("it comes back", () => {
     expect(step.act.options).toEqual(expect.arrayContaining(options));
     expect(stream.about[step.id]).toMatchObject({ order: 2 });
     expect(fake.calls).toEqual([]);
-    expect(await comeBack()).toBeNull(); // today's have been offered
+    // Nobody has seen it yet: a reload, another tab, or an answer that got lost on the way brings the same one.
+    expect((await comeBack()).lesson).toEqual(stream.lesson);
+    expect((await rows())[0].offeredAt).toBeNull();
+    await did(stream.lesson, 0, [["step", step.id]]);
+    expect(await comeBack()).toBeNull(); // they had it today
     // It's one of the session's streams now, so a reload has it.
     expect((await lib.sessionView(sessionId)).lessons!.some((x) => x.id === stream.lesson.id)).toBe(true);
+  });
+
+  it("not again the same day after \"Not now\"", async () => {
+    await did(await lessonOn(trunk[1]), 1.5, [["step", "s2"], ["chose", "s2", false]]);
+    const { lesson } = await comeBack();
+    await did(lesson, 0, [["left", lesson.steps[0].id]]);
+    expect(await comeBack()).toBeNull();
+    expect((await rows())[0].askings).toHaveLength(1);
+  });
+
+  it("counts on the card what he'll ask, and no more", async () => {
+    for (const i of [1, 2, 4]) await did(await lessonOn(trunk[i]), 5, [["step", "s2"], ["chose", "s2", false], ["step", "s3"], ["tapped", "s3", false]]);
+    const n = (await comeBack()).lesson.steps.length;
+    expect(n).toBe(2);
+    expect(await dueIn(["bio", "nowhere"], null)).toEqual({ bio: n });
+  });
+
+  it("asks about other slides before the one that is in view and may show the answer, and names only those", async () => {
+    await did(await lessonOn(trunk[3]), 5, [["step", "s2"], ["chose", "s2", false]]);
+    const here = await comeBack();
+    expect(here.about).toEqual({}); // it's the slide they're on
+    for (const i of [1, 2]) await did(await lessonOn(trunk[i]), 5, [["step", "s2"], ["chose", "s2", true]]);
+    const { lesson, about } = await comeBack();
+    expect(lesson.steps.map((s: LessonStep) => about[s.id]?.order)).toEqual([2, 3]);
+  });
+
+  it("isn't helped by the other questions that came with it", async () => {
+    for (const i of [1, 2]) await did(await lessonOn(trunk[i]), 5, [["step", "s2"], ["chose", "s2", true]]);
+    const { lesson } = await comeBack();
+    const [a, b] = lesson.steps.map((s: LessonStep) => s.id);
+    await did(lesson, 0, [["step", a], ["step", b], ["step", a], ["chose", a, true]]);
+    expect((await rows()).flatMap((r) => r.askings.filter((x) => x.again))).toMatchObject([{ right: true, helped: false }]);
   });
 
   it("not on the day it was answered, and a tap only on its own slide", async () => {
@@ -163,7 +229,8 @@ describe("it comes back", () => {
     expect(await comeBack()).toBeNull();
     await did(l, 4, [["step", "s3"], ["tapped", "s3", false]]);
     expect(await comeBack()).toBeNull();
-    expect((await comeBack("back", trunk[1].id)).lesson.steps).toMatchObject([{ say: taps.say }]);
+    const { lesson } = await comeBack("back", trunk[1].id);
+    expect(lesson.steps).toMatchObject([{ say: taps.say }]);
   });
 
   it("further apart once they know it alone, and the next day after a miss", async () => {
@@ -213,6 +280,22 @@ describe("they put it right", () => {
     expect((await comeBack()).lesson.steps).toHaveLength(1);
     expect((await send(route.one.POST, { say: "maybe" }, id)).status).toBe(400);
   });
+  it("asks again on the same day when they ask for it, also after today's questions", async () => {
+    for (const i of [1, 2]) await did(await lessonOn(trunk[i]), 2, [["step", "s2"], ["chose", "s2", false]]);
+    const { lesson } = await comeBack();
+    const [first] = lesson.steps as LessonStep[];
+    await did(lesson, 0, [["step", first.id], ["chose", first.id, true]]);
+    expect(await comeBack()).toBeNull();
+    const id = first.id.split(".")[0];
+    await send(route.one.POST, { say: "again" }, id);
+    const again = (await comeBack()).lesson;
+    expect(again.steps.map((s: LessonStep) => s.id.split(".")[0])).toEqual([id]);
+    expect(await dueIn(["bio"], null)).toEqual({ bio: 1 });
+    await did(again, 0, [["step", again.steps[0].id], ["chose", again.steps[0].id, true]]);
+    expect(await comeBack()).toBeNull();
+    // Twice right on one day says no more than once.
+    expect((await rows()).find((r) => r.id === id)).toMatchObject({ gap: 1 });
+  });
   it("removes it for good", async () => {
     const id = await missed();
     expect((await send(route.one.DELETE, undefined, id)).status).toBe(204);
@@ -230,7 +313,26 @@ describe("signing in", () => {
     await db.transaction((tx) => moveRecall(null, "u_me", tx));
     const mine = await recallOf("u_me", "bio");
     expect(mine).toHaveLength(2);
-    expect(mine.find((r) => r.id === "r_theirs")).toMatchObject({ gap: 1, askings: [{ right: true }, { right: false }] });
+    // Under the guest's id: a question that is in front of them right now is answered to that.
+    expect(mine.find((r) => r.id === q.id)).toMatchObject({ gap: 1, askings: [{ right: true }, { right: false }] });
+    expect(await rows()).toEqual([]);
+  });
+  it("in the middle of a question that came back: the answer finds its row, under the account", async () => {
+    await did(await lessonOn(trunk[1]), 2, [["step", "s2"], ["chose", "s2", false]]);
+    const { lesson } = await comeBack();
+    const [q] = await rows();
+    await db.insert(recall).values({ ...q, id: "r_theirs", seq: undefined, ownerId: "u_me" } as never);
+    await db.transaction(async (tx) => {
+      await tx.update(sessions).set({ ownerId: "u_me" });
+      await moveRecall(null, "u_me", tx);
+    });
+    const { recordTrail } = await import("../../lib/agents/lesson-store");
+    const [step] = lesson.steps as LessonStep[];
+    const spot = { nodeId: lesson.nodeId, lessonId: lesson.id, stepId: step.id, at: Date.now() };
+    await recordTrail(sessionId, async () => true, { events: [{ type: "step", ...spot, by: "asked", target: null }, { type: "chose", ...spot, at: spot.at + 1, option: 0, right: true }], place: null });
+    const mine = await recallOf("u_me", "bio");
+    expect(mine).toHaveLength(1);
+    expect(mine[0].askings.at(-1)).toMatchObject({ again: true });
     expect(await rows()).toEqual([]);
   });
 });
@@ -263,7 +365,10 @@ describe("the next lesson takes up the last answer", () => {
     const l = await lessonOn(trunk[1]);
     await ahead();
     await did(l, 0, [["step", "s2"], ["chose", "s2", false]]);
-    const now = await open(trunk[2]);
+    const heard = await events(trunk[2]);
+    // Whoever is waiting for the lesson has it before the model is asked for anything.
+    expect(heard[0]).toMatchObject({ type: "lesson.started", lesson: { version: 1, status: "ready", steps: [{ id: "s1" }, { id: "s2" }] } });
+    const now = readyIn(heard);
     expect(now.steps.map((s) => s.id)).toEqual([expect.stringMatching(/^o\d+$/), "s1", "s2"]);
     expect(now).toMatchObject({ version: 2, steps: [{ at: 2, move: "point", check: null }, {}, {}] });
     const { user } = fake.calls[0];

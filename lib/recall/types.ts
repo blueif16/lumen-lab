@@ -33,9 +33,12 @@ export interface Asking {
 
 /* ---------- the questions that come back, as a stream of steps beside the lesson ---------- */
 
-/** What such a stream has in place of the question it answers: `Lesson.aside.eventId`. */
+/** What such a stream has in place of the question it answers: `Lesson.aside.eventId`, with why it was brought. */
 export const RECALL = "recall:";
-export const isRecall = (lesson: { aside?: { eventId: string } } | null | undefined): boolean => !!lesson?.aside?.eventId.startsWith(RECALL);
+type Beside = { aside?: { eventId: string } | null } | null | undefined;
+export const isRecall = (lesson: Beside): boolean => !!lesson?.aside?.eventId.startsWith(RECALL);
+/** It was for a returning learner, and not the missed ones at the end of a course. */
+export const bringsBack = (lesson: Beside): boolean => !!lesson?.aside?.eventId.startsWith(`${RECALL}back:`);
 /** Its steps are named after the rows they ask about: "r_4k2j….8f3a", another one each time it's asked. */
 export const rowIdIn = (stepId: string): string | null => stepId.match(/^(r_\w+)\.\w+$/)?.[1] ?? null;
 
@@ -45,7 +48,7 @@ export interface RecallStream {
   /** An aside on the slide they're on: one step for each question. */
   lesson: import("../types").Lesson;
   why: RecallWhy;
-  /** By step: the slide the question is from. */
+  /** By step: the slide the question is from, when it's another one than the one they're on. */
   about: Record<string, { order: number; title: string }>;
 }
 /** Body of POST /api/sessions/:id/recall. midnight: when the learner's day began, by their own clock. */
@@ -63,9 +66,11 @@ export interface RecallItem {
   answer: string;
   /** What they picked the last time they got it wrong. */
   picked: string | null;
+  /** It asks for a tap on something, so it can only come back on its own slide. */
+  onSlide: boolean;
   standing: import("./schedule").Standing;
   lastAt: number;
-  /** null: it doesn't come back. */
+  /** null: it doesn't come back. WISHED (./schedule.ts): with their next visit. */
   dueAt: number | null;
 }
 /** What GET /api/sessions/:id/recall says about the course: counts are for the page to word, never a score. */

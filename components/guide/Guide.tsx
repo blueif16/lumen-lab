@@ -12,7 +12,7 @@ import { isGame } from "@/lib/formats";
 import { useSpeech, type Speech } from "@/lib/client/speech";
 import type { Talk } from "@/lib/client/talk";
 import { useStore, WHOLE_SLIDE, type Exchange, type News, type NewsLine, type Pager, type SessionStore } from "@/lib/client/session-store";
-import { aimOf, askedBefore, currentStep, findTarget, goesBack, isAsking, isCountingDown, lineKey, lineNow, playClock, replyTo, slideEnd, voiceNow, standing, stepsAt, streamOf, trackOf, upcoming, type Aim, type LoopState } from "@/lib/lesson/loop";
+import { aimOf, askedBefore, canAskAgain, currentStep, findTarget, goesBack, isAsking, isCountingDown, lineKey, lineNow, playClock, replyTo, slideEnd, voiceNow, standing, stepsAt, streamOf, trackOf, upcoming, type Aim, type LoopState } from "@/lib/lesson/loop";
 import { sentenceStart, tokensOf } from "@/lib/lesson/timing";
 import type { BBox, Face, FrameSelection, FrameTarget, Preset, TreeNode } from "@/lib/types";
 import { Act } from "./Act";
@@ -414,7 +414,7 @@ export function Guide({ store, stage, node, nodes, talk, voice, speech, onPlay, 
                       caption={sayKey && page ? <Caption text={page} offset={pageWords[pages.at] ?? 0} line={sayKey} voiced={sayVoiced} speech={speech} /> : undefined}
                       replyCaption={replyLine && reply ? <Caption text={reply} offset={0} line={lineKey(replyLine)} voiced={loop.voiced[lineKey(replyLine)]} speech={speech} /> : undefined}
                       reply={reply && loop.reply ? { text: reply, right: loop.reply === "right" } : null}
-                      act={loop.ended ? <CourseEnd sessionId={store.getState().info!.id} nodeId={node.id} nodes={nodes} places={loop.places} onAgain={loop.recall ? undefined : () => store.teach({ type: "askAgain" })} />
+                      act={loop.ended ? <CourseEnd sessionId={store.getState().info!.id} nodeId={node.id} nodes={nodes} places={loop.places} isSent={!loop.outbox.length} onAgain={canAskAgain(loop) ? () => store.teach({ type: "askAgain" }) : undefined} />
                         : due ? (
                           <div className="flex gap-1.5">
                             <button type="button" onClick={goOn} className="h-9 cursor-pointer rounded-md bg-slide px-3.5 font-semibold hover:bg-slide/70">{words.askDue}</button>

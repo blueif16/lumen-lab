@@ -91,7 +91,7 @@ describe("a unit opened on purpose", () => {
     for (const say of ["Two.", "One.", "Two."]) { day1.store.teach({ type: "next" }); await day1.untilHe(say); }
     expect(day1.title()).toBe(ONE[1]);
     day1.store.teach({ type: "next" });
-    expect(day1.store.getState().loop.ended).toBe(true);
+    await vi.waitFor(() => expect(day1.store.getState().loop.ended).toBe(true)); // the press waits while that lesson is still being written
     await vi.waitFor(async () => expect((await db.select().from(places).where(eq(places.sessionId, id))).map((p) => p.done)).toEqual([true, true]));
     day1.stop();
 

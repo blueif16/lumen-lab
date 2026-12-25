@@ -4,7 +4,7 @@
 // there hasn't begun: whoever pressed "Study unit 2" has already said that they want it.
 import { createContext, use, useCallback, useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
 import { readPlay } from "@/lib/client/speech";
-import { dayOf, isDue } from "@/lib/recall/schedule";
+import { dayOf, dueToday } from "@/lib/recall/schedule";
 
 /** A question from an earlier day that could be asked on the slide that opens (lib/recall/schedule.ts says when it's due). */
 export interface Waiting { dueAt: number | null; lastAt: number; offeredAt: number | null }
@@ -25,8 +25,7 @@ const positionKey = (sessionId: string) => `learnease:position:${sessionId}`;
 
 /** Questions from an earlier day come before anything new, so then the lesson waits for them (lib/recall/stream.ts). */
 export function bringsBack(waiting: UnitOpened["waiting"], midnight: number, now: number): boolean {
-  const day = dayOf(midnight, now);
-  return !waiting.some((w) => w.offeredAt !== null && w.offeredAt >= day.from) && waiting.some((w) => isDue(w, day));
+  return dueToday(waiting, dayOf(midnight, now)).length > 0;
 }
 
 /** Puts the student at the place in this browser. True: the lesson there is to begin as soon as the deck is there. */

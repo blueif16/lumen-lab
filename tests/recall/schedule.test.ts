@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { choose, DAY_MS, dayOf, gapAfter, isDue, standingOf } from "../../lib/recall/schedule";
+import { choose, DAY_MS, dayOf, gapAfter, isDue, standingOf, todays, WISHED } from "../../lib/recall/schedule";
 import type { Asking } from "../../lib/recall/types";
 
 const NOW = 100 * DAY_MS;
@@ -44,10 +44,22 @@ describe("their day", () => {
 });
 
 describe("which ones", () => {
-  const row = (id: string, slideId: string, askings: Asking[], dueAt = 0) => ({ id, slideId, askings, dueAt, lastAt: askings.at(-1)!.at });
+  const row = (id: string, slideId: string, askings: Asking[], dueAt = 1) => ({ id, slideId, askings, dueAt, lastAt: askings.at(-1)!.at });
   it("takes what they missed first, one for each slide, and starts with the one they'll most likely know", () => {
     const rows = [row("known", "a", [ask(0, true)]), row("missed", "b", [ask(0, false)]), row("sure", "c", [ask(0, false, { sure: true })]), row("same slide", "c", [ask(0, false)])];
     expect(choose(rows).map((r) => r.id)).toEqual(["known", "missed", "sure"]);
     expect(choose(rows, 2).map((r) => r.id)).toEqual(["missed", "sure"]);
+    expect(choose(rows, 2, "c").map((r) => r.id)).toEqual(["known", "missed"]);
+  });
+  it("puts what they asked for first, once a day for the rest, and never more than three", () => {
+    const day = dayOf(NOW, NOW + 9 * 3_600_000);
+    const all = [
+      ...[1, 2, 3, 4].map((i) => ({ ...row(`due ${i}`, `s${i}`, [ask(90, false)]), dueAt: 91 * DAY_MS, offeredAt: null as number | null })),
+      { ...row("wished", "s1", [ask(100, true)]), dueAt: WISHED, offeredAt: null },
+    ];
+    const names = (rows: typeof all) => todays(rows, day).map((r) => r.id);
+    expect(names(all)).toEqual(["wished", "due 1"]);
+    expect(names(all.map((r, i) => (i === 3 ? { ...r, offeredAt: NOW - DAY_MS } : r)))).toHaveLength(3);
+    expect(names(all.map((r, i) => (i === 3 ? { ...r, offeredAt: NOW + 1 } : r)))).toEqual(["wished"]);
   });
 });

@@ -72,6 +72,7 @@ export const words = {
     more: (n: number) => (n === 1 ? "and one more" : `and ${n} more`),
     fresh: (n: number) => (n === 1 ? "You got one right just after I explained it, so I'll ask it again on another day." : `You got ${n} right just after I explained them, so I'll ask those again on another day.`),
     askMissed: "Ask me the ones I missed",
+    noAnswer: "I couldn't get your questions just now. Check your connection and try again.",
     see: "See what you know",
   },
   /** In the settings, and at the end of a course: the page that lists it all (app/recall). */

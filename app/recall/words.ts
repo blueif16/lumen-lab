@@ -16,9 +16,17 @@ export const WORDS = {
   picked: (what: string) => `The last time you missed it, you picked "${what}".`,
   show: "Show the answer",
   comesBack: (day: string) => `I'll ask you again from ${day}.`,
-  comesNext: "I'll ask you the next time you open this course.",
+  /** Its day has come. Only a few are asked on one visit, so it can take more than one. */
+  comesSoon: "I'll ask you this one again on one of your next visits.",
+  /** They pressed "Ask me again". */
+  comesNext: "I'll ask you this one the next time you open the course.",
+  /** It's answered by tapping on something on its slide. */
+  comesThere: (order: number) => `You answer this one by tapping on slide ${order}, so I'll ask you when you're back on that slide.`,
+  more: (n: number) => (n === 1 ? "Show one more" : `Show ${n} more`),
   know: "I know this",
   again: "Ask me again",
   remove: "Remove",
+  /** On the same button, after the first press. */
+  removeForGood: "Remove it for good?",
   failed: "That didn't get through. Please try again.",
 } as const;

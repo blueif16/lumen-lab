@@ -1,13 +1,13 @@
 // What each person was asked and how it went: written where an answer comes in, read for his prompts, for the questions that
 // come back, and for the page where they see and change it (docs/design/memory.md).
 import { createHash } from "node:crypto";
-import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { ownedBy, type OwnerId, type visibleTo } from "../account/owner";
 import { boards, courses, db, first, nodes, recall, sessions, slides, type Executor, type Tx } from "../db";
-import { locked } from "../db/shared";
+import { lock } from "../db/shared";
 import { newId } from "../ids";
 import type { LessonStep, StepAct } from "../types";
-import { DAY_MS, dayOf, gapAfter, isDue, LATER_MS } from "./schedule";
+import { DAY_MS, dayOf, gapAfter, LATER_MS, todays, WISHED } from "./schedule";
 import type { AskedAt, Asking } from "./types";
 
 export type RecallRow = typeof recall.$inferSelect;
@@ -71,7 +71,8 @@ function keptStep(q: LessonStep | Question): LessonStep | null {
 export const answerOf = ({ act, check, anchors }: LessonStep): string =>
   (act?.type === "choose" ? act.options.find((o) => o.right)?.label : anchors.find((a) => a.n === check?.n)?.text) ?? "";
 
-const letters = (s: string) => s.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+/** Without case and punctuation. Signs stay, because "3 + 4" isn't "3 × 4", and so do marks, which are vowels in Hindi or Thai. */
+const letters = (s: string) => s.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{M}\p{N}\p{S}]+/gu, " ").trim();
 const keyOf = ({ courseId, slideId }: Whose, step: LessonStep) =>
   createHash("sha256").update([courseId, slideId ?? "", letters(step.say), letters(answerOf(step))].join("\n")).digest("hex").slice(0, 32);
 
@@ -80,29 +81,46 @@ const keyOf = ({ courseId, slideId }: Whose, step: LessonStep) =>
 const SPOTS = ["sessionId", "nodeId", "lessonId", "stepId", "boardId", "thingId"] as const;
 const samePlace = (a: AskedAt, b: AskedAt) => SPOTS.every((k) => (a[k] ?? null) === (b[k] ?? null));
 
-/** The askings with this answer in them. A further try belongs to the time it was asked, and changes nothing about its first answer. */
+/**
+ * The askings with this answer in them, in the order they happened. A further try belongs to the time it was asked, and changes
+ * nothing about its first answer. isNew: this is the latest time now. An answer from a page that was offline for a while can
+ * come after newer ones: it's kept in its place, and what the newer ones say about the question holds.
+ */
 export function withAnswer(askings: Asking[], { picked, right, nth, at, sure, helped = false, again, from }: Omit<GivenAnswer, "question">): { askings: Asking[]; isNew: boolean } {
-  const last = askings.at(-1);
-  if (last && samePlace(last.from, from) && at - last.at < LATER_MS && (nth > 1 || at === last.at)) {
-    if (nth <= last.tries) return { askings, isNew: false }; // the same answer once more
-    return { askings: [...askings.slice(0, -1), { ...last, tries: nth, solved: last.solved || right }], isNew: false };
+  const i = askings.findLastIndex((a) => samePlace(a.from, from) && Math.abs(at - a.at) < LATER_MS), same = askings[i];
+  if (same && (nth > 1 || at === same.at)) {
+    if (nth <= same.tries) return { askings, isNew: false }; // the same answer once more
+    return { askings: askings.with(i, { ...same, tries: nth, solved: same.solved || right }), isNew: false };
   }
   // The first answer never got here when this is a later one, but it can't have been right.
   const asking: Asking = { at, picked, right: right && nth === 1, tries: nth, solved: right, helped, ...(sure !== undefined && { sure }), ...(again && { again }), from };
-  return { askings: [...askings, asking], isNew: true };
+  const place = askings.findLastIndex((a) => a.at <= at) + 1;
+  return { askings: askings.toSpliced(place, 0, asking), isNew: place === askings.length };
 }
+
+/**
+ * Whose session this is, and in which course. It can't change hands until the transaction ends: signing in moves a session
+ * and its rows to the account, and what is written meanwhile would stay behind under the guest, who is gone.
+ */
+export const holdSession = (id: string, tx: Tx) =>
+  first(tx.select({ ownerId: sessions.ownerId, courseId: sessions.courseId }).from(sessions).where(eq(sessions.id, id)).limit(1).for("share"));
 
 /**
  * Writes one answer down: the row for this person and question is made or goes on, and when it comes back is set by the first
  * answer of each time. This is the one way in, for lessons, quizzes and boards. `rowId`: the row itself, when it was asked
  * from there. Returns the row's id, or null when the question can't be asked again (no right option, or nothing wrong to pick).
  */
-export async function recordAnswer(whose: Whose, given: GivenAnswer, { ex = db, rowId }: { ex?: Executor; rowId?: string } = {}): Promise<string | null> {
-  const step = keptStep(given.question);
+export async function recordAnswer(whose: Whose, answer: GivenAnswer, { ex = db, rowId }: { ex?: Executor; rowId?: string } = {}): Promise<string | null> {
+  const step = keptStep(answer.question);
   if (!step) return null;
   const key = keyOf(whose, step);
-  return locked(`recall:${whose.ownerId ?? ""}`, async (tx) => {
-    const mine = ownedBy(recall.ownerId, whose.ownerId);
+  // A clock that runs ahead would keep the question away until it's right.
+  const given = { ...answer, at: Math.min(answer.at, Date.now()) };
+  return ex.transaction(async (tx) => {
+    const session = given.from.sessionId && await holdSession(given.from.sessionId, tx);
+    const ownerId = session ? session.ownerId : whose.ownerId;
+    await lock(tx, `recall:${ownerId ?? ""}`);
+    const mine = ownedBy(recall.ownerId, ownerId);
     const row = await first(tx.select().from(recall).where(and(mine, rowId ? eq(recall.id, rowId) : eq(recall.key, key))).limit(1));
     if (rowId && !row) return null; // they removed it meanwhile
     const { askings, isNew } = withAnswer(row?.askings ?? [], given);
@@ -115,9 +133,9 @@ export async function recordAnswer(whose: Whose, given: GivenAnswer, { ex = db, 
       return row.id;
     }
     const id = `r${newId("l").slice(1)}`;
-    await tx.insert(recall).values({ id, ...whose, key, step, askings, gap, lastAt: given.at, dueAt: given.at + gap * DAY_MS, createdAt: given.at });
+    await tx.insert(recall).values({ id, ...whose, ownerId, key, step, askings, gap, lastAt: given.at, dueAt: given.at + gap * DAY_MS, createdAt: given.at });
     return id;
-  }, ex);
+  });
 }
 
 /**
@@ -166,21 +184,36 @@ export async function recallOf(who: OwnerId, courseId?: string, ex: Executor = d
   return rows.map(({ row, order, title, course }) => ({ ...row, course, slide: order === null ? null : { order, title: title ?? "" } }));
 }
 
-/** How many questions wait today in each of these courses: for "3 to go over" beside a course. Courses with none are left out. */
+/** A thing to tap is only on its own slide. Everything else can be asked anywhere. */
+export const isAnywhere = ({ act }: Pick<LessonStep, "act">): boolean => act?.type === "choose";
+
+/**
+ * How many questions he'll ask today in each of these courses, for the line on its card. Courses with none are left out. One
+ * to tap isn't counted, because it's only asked when they open its slide.
+ */
 export async function dueIn(courseIds: string[], who: OwnerId, whose: typeof visibleTo = ownedBy, now = Date.now()): Promise<Record<string, number>> {
   if (!courseIds.length) return {};
-  const rows = await db.select({ courseId: recall.courseId, dueAt: recall.dueAt, lastAt: recall.lastAt, offeredAt: recall.offeredAt }).from(recall)
-    .where(and(inArray(recall.courseId, courseIds), whose(recall.ownerId, who)));
-  const day = dayOf(undefined, now), out: Record<string, number> = {};
-  for (const r of rows) if (isDue(r, day)) out[r.courseId] = (out[r.courseId] ?? 0) + 1;
-  return out;
+  const rows = await db.select({
+    courseId: recall.courseId, slideId: recall.slideId, askings: recall.askings, dueAt: recall.dueAt, lastAt: recall.lastAt, offeredAt: recall.offeredAt,
+    anywhere: sql<boolean>`${recall.step}->'act'->>'type' = 'choose'`,
+  }).from(recall).where(and(inArray(recall.courseId, courseIds), whose(recall.ownerId, who)));
+  const day = dayOf(undefined, now);
+  return Object.fromEntries(courseIds.flatMap((id) => {
+    const n = todays(rows.filter((r) => r.courseId === id), day, { canAsk: (r) => r.anywhere }).length;
+    return n ? [[id, n]] : [];
+  }));
+}
+
+/** He has begun with these today, or they said not now. */
+export async function markOffered(ids: string[], who: OwnerId, at: number, ex: Executor = db): Promise<void> {
+  if (ids.length) await ex.update(recall).set({ offeredAt: at }).where(and(inArray(recall.id, ids), ownedBy(recall.ownerId, who)));
 }
 
 /* ---------- they put it right ---------- */
 
-/** known: it isn't asked any more. again: it's the first thing to come the next time they're in the course. */
-export async function sayAbout(id: string, who: OwnerId, what: "known" | "again", now = Date.now()): Promise<boolean> {
-  const set = what === "known" ? { dueAt: null } : { dueAt: now, offeredAt: null, gap: 1 };
+/** known: it isn't asked any more. again: it's the first thing to come the next time they open the course, also today. */
+export async function sayAbout(id: string, who: OwnerId, what: "known" | "again"): Promise<boolean> {
+  const set = what === "known" ? { dueAt: null } : { dueAt: WISHED, offeredAt: null, gap: 1 };
   return (await db.update(recall).set(set).where(and(eq(recall.id, id), ownedBy(recall.ownerId, who))).returning({ id: recall.id })).length > 0;
 }
 
@@ -190,11 +223,12 @@ export const removeRecall = async (id: string, who: OwnerId): Promise<boolean> =
 
 /**
  * When a guest signs in, or the first account takes the install's own: what `from` was asked is `to`'s from now on. A question
- * both were asked becomes one, with every time it was asked, and comes back as the newer of the two says. Part of the
- * sign-in's transaction (lib/account/people.ts).
+ * both were asked becomes one, with every time it was asked, and comes back as the newer of the two says. It keeps the id it
+ * has for `from`: that's who is sitting here, maybe in the middle of answering it. Part of the sign-in's transaction, after
+ * the sessions have moved (lib/account/people.ts).
  */
 export async function moveRecall(from: OwnerId, to: string, tx: Tx): Promise<number> {
-  const theirs = await tx.select().from(recall).where(from ? eq(recall.ownerId, from) : isNull(recall.ownerId)).orderBy(asc(recall.seq));
+  const theirs = await tx.select().from(recall).where(ownedBy(recall.ownerId, from)).orderBy(asc(recall.seq));
   if (!theirs.length) return 0;
   const have = new Map((await tx.select().from(recall).where(eq(recall.ownerId, to))).map((r) => [r.key, r]));
   for (const row of theirs) {
@@ -205,8 +239,10 @@ export async function moveRecall(from: OwnerId, to: string, tx: Tx): Promise<num
     }
     const newer = row.lastAt > same.lastAt ? row : same;
     const askings = [...same.askings, ...row.askings].sort((a, b) => a.at - b.at);
-    await tx.update(recall).set({ askings, gap: newer.gap, lastAt: newer.lastAt, dueAt: newer.dueAt, offeredAt: newer.offeredAt }).where(eq(recall.id, same.id));
-    await tx.delete(recall).where(eq(recall.id, row.id));
+    // One they said they know stays away, unless it turned out that they don't.
+    const isKnown = (row.dueAt === null || same.dueAt === null) && !!askings.at(-1)?.right;
+    await tx.delete(recall).where(eq(recall.id, same.id));
+    await tx.update(recall).set({ ownerId: to, askings, gap: newer.gap, lastAt: newer.lastAt, dueAt: isKnown ? null : newer.dueAt, offeredAt: newer.offeredAt }).where(eq(recall.id, row.id));
   }
   return theirs.length;
 }

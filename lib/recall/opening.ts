@@ -17,6 +17,9 @@ import type { Lesson, LessonStep, Target, TrailEvent } from "../types";
 import { answerOf } from "./store";
 import { isOpening } from "./types";
 
+/** By then they've been on the next slide for a while, or it isn't coming. */
+const LATE_MS = 8000;
+
 type Answered = Extract<TrailEvent, { type: "chose" | "tapped" }>;
 
 /** The last question of the slide before that they got wrong at the first try. `at`: when. */
@@ -66,7 +69,7 @@ export async function takeUp(session: SessionRow, node: NodeRow, targets: Target
       const [system, about] = await Promise.all([systemFor(session), aboutSlide(node)]);
       const written: NewStep[] = [];
       const user = openingUser({ ...about, targets, missed, first: lesson.steps.find((s) => !isOpening(s.id))!.say });
-      await writeSteps({ system, affinityKey: affinityKey(session), packVersion: session.packVersion }, { role: "lesson_change", user, rules: { targets, playing: false }, label: node.label, max: 1 }, (s) => written.push(s));
+      await writeSteps({ system, affinityKey: affinityKey(session), packVersion: session.packVersion, signal: AbortSignal.timeout(LATE_MS) }, { role: "lesson_change", user, rules: { targets, playing: false }, label: node.label, max: 1 }, (s) => written.push(s));
       const step = written.at(-1);
       const now = await currentLesson(node.id);
       // They may have gone on meanwhile, or the lesson may have been changed.

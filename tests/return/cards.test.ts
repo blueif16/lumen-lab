@@ -72,7 +72,7 @@ describe("as the page reads them", () => {
     await db.insert(sessions).values({ id: "s1", courseId: course, packVersion: 1, p2: "", createdAt: t - 9 * H, ownerId: who });
     await db.insert(nodes).values(["sl1", "sl2"].map((id, i) => ({ id: `n${i}`, sessionId: "s1", parentId: null, kind: "trunk" as const, slideId: id, label: `${i + 1}`, order: i + 1, title: id, status: "ready" as const })) as never);
     await db.insert(places).values(["n0", "n1"].map((nodeId) => ({ sessionId: "s1", nodeId, lessonId: "l", stepId: "x", done: true })));
-    await db.insert(recall).values({ id: "r1", ownerId: who, courseId: course, slideId: "sl1", key: "k", step: {} as never, askings: [], gap: 1, lastAt: t - 30 * H, dueAt: t - H, createdAt: t - 30 * H });
+    await db.insert(recall).values({ id: "r1", ownerId: who, courseId: course, slideId: "sl1", key: "k", step: { act: { type: "choose" } } as never, askings: [{ at: t - 30 * H, picked: null, right: false, tries: 1, solved: false, helped: false, from: {} }], gap: 1, lastAt: t - 30 * H, dueAt: t - H, createdAt: t - 30 * H });
     const other = await createCourse("Bob's", null, "u_bob");
     const lines = await linesOf(who);
     expect(lines).toEqual({ [failed]: "We couldn't plan it. Open it to try again", [course]: "Unit 2 opens in 14 hours, and a question from last time is waiting" });

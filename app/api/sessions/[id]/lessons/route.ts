@@ -27,6 +27,9 @@ const handlePOST = (req: Request, { params }: { params: Promise<{ id: string }> 
   return checkedStream<LessonStreamEvent>(async (send) => {
     const begin = () => withLearner(note, () => teach(session.id, parsed.data, send));
     if (!up?.what) return begin();
+    // The lesson as it is goes first: whoever is waiting for it here begins at once, and the new step is only for someone
+    // who isn't here yet.
+    send({ type: "lesson.started", lesson: up.what.lesson });
     return { finished: takeUp(session, up.node, parsed.data.targets, up.what).then(begin).then((run) => run.finished) };
   });
 });
