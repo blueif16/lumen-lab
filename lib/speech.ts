@@ -10,6 +10,7 @@
 import { createHash } from "node:crypto";
 import { waitUntil } from "@vercel/functions";
 import { alignWords, guessTimes, partsOf, speakable, tokensOf, type Heard, type Timed } from "./lesson/timing";
+import { failed, worked, type ServiceName } from "./service";
 import { getText, storage } from "./storage";
 import { mark, note } from "./timing";
 import type { SpeechStreamEvent } from "./types";
@@ -119,25 +120,38 @@ function key(): string {
   return value;
 }
 
+/** One request to Deepgram. How it went is kept (lib/service.ts), so an outage is known at once. */
+async function ask(service: ServiceName, what: string, route: string, init: { headers: Record<string, string>; body: BodyInit }): Promise<Response> {
+  const authorization = `Token ${key()}`;
+  const res = await fetch(`${API}${route}`, { method: "POST", ...init, headers: { Authorization: authorization, ...init.headers } })
+    .catch(async (e: unknown) => { throw (await failed(service, { text: e instanceof Error ? e.message : "" }, { cause: e })) ?? e; });
+  if (res.ok && res.body) return res;
+  const text = (await res.text()).slice(0, 200);
+  const wait = res.headers.get("retry-after");
+  throw (await failed(service, { status: res.status, text, retryAfterMs: wait === null ? null : Number(wait) * 1000 })) ?? new Error(`Deepgram ${what} answered ${res.status}: ${text}`);
+}
+
 /** The voice's mp3, piece by piece as it is made. */
 async function* say(text: string, voice: string): AsyncGenerator<Uint8Array> {
   const version = voice.startsWith("flux-") ? "v2" : "v1";
-  const res = await fetch(`${API}/${version}/speak?model=${encodeURIComponent(voice)}`, {
-    method: "POST", headers: { Authorization: `Token ${key()}`, "Content-Type": "application/json" }, body: JSON.stringify({ text: text.slice(0, MAX_CHARS) }),
-  });
-  if (!res.ok || !res.body) throw new Error(`Deepgram speak answered ${res.status}: ${(await res.text()).slice(0, 200)}`);
+  const began = Date.now(), t0 = performance.now();
+  const res = await ask("speechOut", "speak", `/${version}/speak?model=${encodeURIComponent(voice)}`, { headers: { "Content-Type": "application/json" }, body: JSON.stringify({ text: text.slice(0, MAX_CHARS) }) });
   let any = false;
   // Node's streams can be read like this; the browser's types don't say so.
-  for await (const piece of res.body as unknown as AsyncIterable<Uint8Array>) if (piece.length) { any = true; yield piece; }
+  for await (const piece of res.body as unknown as AsyncIterable<Uint8Array>) {
+    if (!piece.length) continue;
+    if (!any) worked("speechOut", began, performance.now() - t0);
+    any = true;
+    yield piece;
+  }
   if (!any) throw new Error("Deepgram speak sent no sound");
 }
 
 async function hear(audio: Buffer, lang: string): Promise<{ heard: Heard[]; duration: number | null }> {
   const query = new URLSearchParams({ model: LISTEN_MODEL, language: lang, punctuate: "false", smart_format: "false" });
-  const res = await fetch(`${API}/v1/listen?${query}`, {
-    method: "POST", headers: { Authorization: `Token ${key()}`, "Content-Type": "audio/mpeg" }, body: new Uint8Array(audio),
-  });
-  if (!res.ok) throw new Error(`Deepgram listen answered ${res.status}: ${(await res.text()).slice(0, 200)}`);
+  const began = Date.now(), t0 = performance.now();
+  const res = await ask("speechIn", "listen", `/v1/listen?${query}`, { headers: { "Content-Type": "audio/mpeg" }, body: new Uint8Array(audio) });
+  worked("speechIn", began, performance.now() - t0);
   const body = (await res.json()) as { metadata?: { duration?: number }; results?: { channels?: { alternatives?: { words?: Heard[] }[] }[] } };
   const words = body.results?.channels?.[0]?.alternatives?.[0]?.words ?? [];
   return { heard: words.map(({ word, start, end }) => ({ word, start, end })), duration: body.metadata?.duration ?? null };

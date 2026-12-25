@@ -280,7 +280,7 @@ describe("runImageJob, for the board's job route", () => {
     const out = await runImageJob("w2", gen("A picture the service won't make for us."), { sessionId: "s_job", boardId: "b_job" }, (e) => sent.push(e as { type: string; error?: string }));
     expect(out).toBeNull();
     expect(sent.map((e) => e.type)).toEqual(["progress", "failed", "done"]);
-    expect(sent[1].error).toMatch(/answered 401/);
+    expect(sent[1].error).toMatch(/can't be made right now.*from the web still work/);
     expect(sent[1].error).not.toMatch(/test-key/);
   });
 });

@@ -2,6 +2,7 @@
 import OpenAI from "openai";
 import { calls, db } from "./db";
 import { newId } from "./ids";
+import { failed, isAway, known, ServiceError, worked, worthRetrying, type Trouble } from "./service";
 import { current, mark, note } from "./timing";
 import type { CallRecord, CallRole } from "./types";
 
@@ -55,6 +56,8 @@ export interface CallOptions {
   eventId?: string;
   nodeKey?: string;
   packVersion?: number;
+  /** Made only to find out whether the model works (lib/service.ts): asked once, and given up on soon. */
+  check?: boolean;
 }
 export interface CallResult {
   text: string;
@@ -62,28 +65,46 @@ export interface CallResult {
 }
 
 const num = (v: unknown) => (v === undefined || v === null || Number.isNaN(Number(v)) ? null : Number(v));
+const CHECK_TIMEOUT_MS = 5_000;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-/** Streams one call. Retries once on 429, 5xx, timeouts and network errors, but never after text has been passed to onDelta. */
+/** What an error of the SDK says about the model as a service. */
+const troubleOf = (e: unknown): Trouble => {
+  const { status, headers } = e as { status?: number; headers?: Headers };
+  const wait = Number(headers?.get?.("retry-after") ?? NaN);
+  return { status, text: (e as Error)?.message?.replace(/^\d{3} /, ""), retryAfterMs: Number.isNaN(wait) ? null : wait * 1000 };
+};
+
+/**
+ * Streams one call. Retries once on 429, 5xx, timeouts and network errors, but never after text has been passed to onDelta,
+ * and never where it can't help: when the plan is over, or while the model is known to be away (lib/service.ts). An error
+ * that is the model's fault and not the request's is a ServiceError.
+ */
 export async function callModel(opts: CallOptions): Promise<CallResult> {
+  // Filling the cache of a model that isn't there helps nobody.
+  const away = known("model");
+  if (opts.role === "warmup" && !opts.check && isAway(away)) throw new ServiceError("model", away, undefined, "not asked: it is away", false);
   for (let attempt = 0; ; attempt++) {
-    let emitted = false;
+    let emitted = false, answered = false;
     try {
-      return await attemptCall(opts, attempt, () => (emitted = true));
+      return await attemptCall(opts, attempt, () => { answered = true; emitted = !!opts.onDelta; });
     } catch (e) {
-      const status = (e as { status?: number }).status;
-      const retryable = status === undefined || status === 429 || status >= 500;
-      if (attempt > 0 || emitted || !retryable || opts.signal?.aborted) throw e;
+      // Whoever asked took it back.
+      if (opts.signal?.aborted) throw e;
+      const trouble = troubleOf(e);
+      // It had begun to answer, so it's there.
+      const theirs = answered ? null : await failed("model", trouble, { cause: e, sure: opts.check });
+      if (attempt > 0 || emitted || opts.check || !worthRetrying("model", trouble)) throw theirs ?? e;
       await sleep(300 + Math.random() * 200);
     }
   }
 }
 
-async function attemptCall(opts: CallOptions, retries: number, onEmit: () => void): Promise<CallResult> {
+async function attemptCall(opts: CallOptions, retries: number, onAnswer: () => void): Promise<CallResult> {
   const limit = LIMITS[opts.role];
-  const timeout = AbortSignal.timeout(limit.timeoutMs);
+  const timeout = AbortSignal.timeout(opts.check ? CHECK_TIMEOUT_MS : limit.timeoutMs);
   const signal = opts.signal ? AbortSignal.any([timeout, opts.signal]) : timeout;
-  const t0 = performance.now();
+  const t0 = performance.now(), began = Date.now();
   const timing = current();
   let ttft: number | null = null;
   let text = "", servedModel = "", finish = "";
@@ -147,11 +168,12 @@ async function attemptCall(opts: CallOptions, retries: number, onEmit: () => voi
       finish = chunk.choices[0]?.finish_reason ?? finish;
       const delta = chunk.choices[0]?.delta?.content;
       if (!delta) continue;
-      if (ttft === null) { ttft = performance.now() - t0; mark("model", timing); }
+      if (ttft === null) { ttft = performance.now() - t0; mark("model", timing); onAnswer(); }
       text += delta;
-      if (opts.onDelta) { onEmit(); opts.onDelta(delta); }
+      opts.onDelta?.(delta);
     }
     if (timeout.aborted) throw new Error("timed out");
+    worked("model", began, ttft ?? undefined);
     return { text, record: finishRecord(finish === "length" && opts.role !== "warmup" ? "truncated" : "ok", null) };
   } catch (e) {
     finishRecord(timeout.aborted ? "timeout" : "error", String((e as Error).message ?? e).slice(0, 500));

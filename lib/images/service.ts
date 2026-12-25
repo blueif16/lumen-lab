@@ -8,6 +8,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { failed, worked, worthRetrying } from "../service";
 
 const API = process.env.SHYFAI_API_BASE || "https://agent3.shyfai.cn/v1";
 /** The newest GPT image model our key lists (`shyfai_image.py --list-models`, Dec 20: gpt-image-2.6). */
@@ -62,6 +63,9 @@ interface Task {
   usage?: unknown;
 }
 
+/** For him, when making pictures is away altogether: another prompt won't help, a picture from the web may. */
+const AWAY = "Pictures can't be made right now, whatever the prompt: the image service is away. Pictures from the web still work.";
+
 const errText = (t: Task) => {
   const e = t.error;
   const text = typeof e === "string" ? e : e?.message || e?.code || "";
@@ -70,7 +74,7 @@ const errText = (t: Task) => {
 };
 
 async function call(method: "GET" | "POST", route: string, body: unknown, headers: Record<string, string>, timeoutMs: number)
-  : Promise<{ code: number; task: Task }> {
+  : Promise<{ code: number; task: Task; retryAfterMs?: number | null }> {
   try {
     const res = await imageDeps.fetch(API + route, {
       method,
@@ -81,7 +85,8 @@ async function call(method: "GET" | "POST", route: string, body: unknown, header
     const raw = await res.text();
     let task: Task;
     try { task = JSON.parse(raw) as Task; } catch { task = { error: { message: raw.slice(0, 200) } }; }
-    return { code: res.status, task };
+    const wait = res.headers.get("retry-after");
+    return { code: res.status, task, retryAfterMs: wait === null ? null : Number(wait) * 1000 };
   } catch (e) {
     if (e instanceof ImageError) throw e;
     return { code: 0, task: { error: { message: `network: ${(e as Error).name}` } } };
@@ -116,11 +121,14 @@ export async function generate(req: GenerateRequest, onTask?: (requestId: string
   let last = "";
   let askedAgain = false;
   for (let i = 0; i < ATTEMPTS && imageDeps.now() < until; i++) {
-    const { code, task } = await call("POST", "/images/generations", body, { "idempotency-key": idem },
+    const began = Date.now();
+    const { code, task, retryAfterMs } = await call("POST", "/images/generations", body, { "idempotency-key": idem },
       Math.max(1_000, Math.min(POST_TIMEOUT_MS, until - imageDeps.now())));
     const err = typeof task.error === "object" && task.error ? task.error : {};
     const rid = task.request_id || err.request_id || null;
     if (rid) onTask?.(rid);
+    // It took the task, whatever becomes of the picture.
+    if (rid && code >= 200 && code < 300) worked("pictures", began);
     if (code === 200 && DONE.has(task.status ?? "")) return { ...(await finish(task)), requestId: rid, attempts: i + 1, model: IMAGE_MODEL };
     if (rid && ([200, 202, 408, 504].includes(code) || err.code === "task_still_running_query_by_request_id")) {
       return { ...(await finish(await pollTask(rid, until))), requestId: rid, attempts: i + 1, model: IMAGE_MODEL };
@@ -135,7 +143,12 @@ export async function generate(req: GenerateRequest, onTask?: (requestId: string
       idem = crypto.randomUUID();
       continue;
     }
+    // The plan or the key is refused, or it is known to be away (lib/service.ts): asked no more, and he gets words he can pass on.
+    const trouble = { status: code, text: errText(task), retryAfterMs };
+    const away = await failed("pictures", trouble);
+    if (away?.fatal) throw new ImageError("service", AWAY);
     if (code && !RETRY.has(code)) throw new ImageError("service", `The image service answered ${last}`);
+    if (away && !worthRetrying("pictures", trouble)) throw new ImageError("service", AWAY);
     if (i + 1 < ATTEMPTS) await imageDeps.sleep(5_000 * 2 ** i);
   }
   throw new ImageError("service", `The image service didn't make the picture (${last || "out of time"}).`);

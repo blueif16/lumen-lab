@@ -52,7 +52,8 @@ export const copy = {
       topic: "Type what you'd like to learn, in up to 200 characters.",
       notTeachable: "We couldn't tell what to teach from that. Try a subject or a question, such as \"how volcanoes work\".",
       planFailed: "The plan for this course didn't come together. Try again, perhaps with a few more words about what you'd like to learn.",
-      modelDown: "The model that writes the course couldn't be reached. Try again in a minute.",
+      // COPY: also what a course's page says when its plan or a unit couldn't be written.
+      modelDown: "We can't write a course right now, because the service we write them with isn't working. Nothing is wrong with what you gave us, so try the same again later. The courses that are already made still open.",
       unitFailed: "This unit's slides couldn't be made. Try again.",
       noSlides: "None of this unit's slides could be read, so the unit is empty. Try making it again.",
       stopped: "The server stopped twice while this was being made. Try again.",
@@ -401,7 +402,8 @@ export const copy = {
     making: "Planning your course",
     closest: "The closest we have",
     alsoMake: (q: string) => `Or plan a new course on \u201c${q}\u201d`,
-    failed: "That didn't go through. Try again.",
+    // COPY: for whatever went wrong, so it has to be true of all of it.
+    failed: "We couldn't start this course just now. Nothing is wrong with your topic, so try it again later.",
     notToday: (when: string) => `You can plan your next course ${when}.`,
     progress: (done: number, total: number) => `${done} of ${total} done`,
     more: "What is LearnEase?",
@@ -581,7 +583,8 @@ export const copy = {
     submit: "Ask",
     close: "Close",
     thinking: "Reading your question",
-    failed: "That question didn't get through. Try it again.",
+    // COPY: beside a button that asks it again. It may have failed a moment ago or days ago.
+    failed: "This question didn't get an answer. It's kept here, so you can ask it again.",
     tooMany: "That's a lot of questions in one minute. Give it a few seconds and ask again.",
     retry: "Try again",
   },
@@ -666,11 +669,31 @@ export const copy = {
     slidesReady: (n: number) => `I made ${n} slides for you.`,
     answerReady: (label: string) => `I answered your question on slide ${label}.`,
     answersReady: (n: number) => `I answered ${n} of your questions.`,
-    failed: (label: string) => `Your question on slide ${label} didn't work out.`,
-    failedMany: (n: number) => `${n} of your questions didn't work out.`,
+    // COPY
+    failed: (label: string) => `I couldn't answer your question on slide ${label}. I've kept it, so you can ask it again.`,
+    failedMany: (n: number) => `I couldn't answer ${n} of your questions. I've kept them, so you can ask them again.`,
     open: "Open it",
     read: "Read it",
     stay: "Not now",
+  },
+  /** What he says when he can't think, because the model or our own server doesn't answer (lib/client/away.ts). */
+  away: {
+    // COPY: all of these.
+    /** In place of a slide's lesson. */
+    lesson: "I can't explain this slide right now, because the service I think with isn't working. You can still read all the slides, and what I've already told you is still here. I'll start by myself as soon as it works again.",
+    /** On the slides after that. */
+    lessonAgain: "I still can't explain anything, so read this slide on your own for now. I'll start by myself as soon as I can.",
+    lessonOffline: "I can't reach our server right now. Maybe your internet is gone. You can still read the slides you've already opened, and I'll start by myself as soon as I get through.",
+    /** Only this one lesson went wrong. */
+    lessonOnce: "I couldn't work out how to explain this slide. When you come back to it I'll try again. For now you can go on to the next one.",
+    question: "I can't answer that right now, because the service I think with isn't working. I've kept your question, and when it works again I'll ask if you still want the answer.",
+    questionOffline: "I can't answer that right now, because I can't reach our server. I've kept your question, and as soon as I get through I'll ask if you still want the answer.",
+    /** It works again, and his question to them has these two buttons. */
+    back: "I can think again. Shall I answer your question now?",
+    yes: "Yes, answer it",
+    no: "Not now",
+    board: "I can't put anything on the board right now, because the service I think with isn't working. Everything that's here stays, and you can still use it. Ask me again in a while.",
+    boardOffline: "I can't reach our server right now. Maybe your internet is gone. Everything on the board stays here, so ask me again when you're back online.",
   },
   /** The line under a question while it's being worked on. The router writes its own for typed questions. */
   status: {
