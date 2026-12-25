@@ -228,11 +228,15 @@
 .bd-pen-tools button:disabled { color: var(--color-ink-dim); opacity: 0.55; cursor: default; }
 .bd-pen-tools button[aria-pressed="true"] { background: var(--color-you); }
 .bd-pen-hint { display: none; flex: 1; min-width: 0; font-size: 13px; line-height: 1.35; color: var(--color-ink-dim); text-wrap: pretty; }
-.bd-pen-hint[data-full] { display: block; font-weight: 600; color: var(--color-ink); }
-.bd-pane[data-pen]:has(.bd-pen-hint[data-full]) .bd-title { display: none; }
-@container pane (min-width: 1040px) {
+.bd-pen-hint[data-full] { font-weight: 600; color: var(--color-ink); }
+@container pane (min-width: 1180px) {
   .bd-pane[data-pen] .bd-title { display: none; }
   .bd-pen-hint { display: block; }
+}
+/* That the board is full is said at any width: without room in the bar, right under it, and what lies there can still be rubbed out. */
+@container pane (max-width: 1179.98px) {
+  .bd-pen-hint[data-full] { display: block; position: absolute; z-index: 6; top: 66px; left: 50%; translate: -50% 0; width: max-content; max-width: calc(100% - 40px); padding: 8px 14px;
+    border-radius: 10px; background: var(--color-card); box-shadow: 0 0 0 1px var(--color-line), 0 6px 18px rgb(27 31 74 / 0.12); pointer-events: none; }
 }
 
 /* ---------- a narrow board ---------- */

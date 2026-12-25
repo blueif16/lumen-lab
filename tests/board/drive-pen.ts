@@ -138,6 +138,25 @@ async function main() {
     }
     ok("the bar with the pen's tools in it fits at 1200, 700 and 420 pixels");
 
+    // A board full of their lines says so at any width, whole and outside the bar's buttons.
+    await page.evaluate(() => {
+      const strokes = Array.from({ length: 200 }, (_, i) => ({ id: `pen${i + 100}`, draw: "pen", path: [[(i % 20) * 9, Math.floor(i / 20) * 5], [(i % 20) * 9 + 5, Math.floor(i / 20) * 5 + 3]], seen: "a line" }));
+      window.__board!.put!([{ type: "sketch", id: "yours99", kind: "pen", units: [272, 172], place: { where: "cell", of: null, col: 9, row: 30, w: 3, h: null }, strokes }] as never);
+    });
+    for (const width of [1300, 1100, 700, 420]) {
+      await page.setViewportSize({ width: Math.round(side + width), height: 900 });
+      await page.waitForTimeout(500);
+      const hint = page.locator(".bd-pen-hint[data-full]"), box = (await hint.boundingBox())!, pane = await at(page, ".bd-pane");
+      const whole = await hint.evaluate((el) => el.scrollHeight <= el.clientHeight + 1 && el.scrollWidth <= el.clientWidth + 1);
+      assert.ok(whole && box.height < 60 && box.x >= pane.x && box.x + box.width <= pane.x + pane.width && box.y >= pane.y, `full, at ${width}: ${JSON.stringify([box, pane])}`);
+      for (const b of await page.locator(".bd-bar button").all()) { const r = await b.boundingBox(); if (r) assert.ok(r.x >= box.x + box.width || r.x + r.width <= box.x || r.y >= box.y + box.height || r.y + r.height <= box.y, `it lies on a button at ${width}`); }
+    }
+    ok("a board full of their lines says so at any width");
+    await put(page, 0);
+    await page.setViewportSize({ width: Math.round(side + 420), height: 900 });
+    await page.waitForTimeout(500);
+    if (await page.locator(".bd-pen-tools").count() === 0) await pen.click();
+
     // On a phone the things stand one below another, big enough to read, and what they draw stays on what it was drawn on.
     await page.locator(".bd-scroll").evaluate((el) => el.scrollTo(0, 0));
     const word = page.locator('[data-thing="t1"] strong');
