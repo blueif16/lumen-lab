@@ -316,9 +316,10 @@ function viewOf(t: TourState, snap: Snap, { popover, hinted, store, apply, words
       // They switched to their own pace before he said a step: P brings Play back.
       if (!snap.play) return { text: words.listen.stepMode, ring: { selector: PLAY_SWITCH, key: "P" }, canSkip: true };
       if (!snap.paused) return { text: words.listen.listening, canSkip: true };
+      // Start works before his first words are there too, when the button beside them isn't yet.
       return {
         text: words.listen.task, hint: hinted ? words.listen.hint : null, ring: { selector: PLAY_BUTTON, key: "Space" }, canSkip: true,
-        actions: <button type="button" className={goButton} onClick={() => document.querySelector<HTMLElement>(PLAY_BUTTON)?.click()}>{words.listen.start}</button>,
+        actions: <button type="button" className={goButton} onClick={() => store.teach({ type: "hold", on: false })}>{words.listen.start}</button>,
       };
     case "ask": {
       if (t.phase === "waiting") return { text: words.ask.waiting, canSkip: true };
