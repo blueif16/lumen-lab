@@ -1548,16 +1548,17 @@ uniform vec4 kitSpotTint;`;
       };
     }
     function addLabel({ parent, owner = null, text = "", small = false, color: c, side = false, kit = false }) {
-      // A part's name is also a way to it: pressing it flies there.
-      const el = make("button", `label3d${small ? " small" : ""}${side ? " side" : ""}`);
+      // A part's name is also a way to it: pressing it flies there. It begins unseen, and shows once it has its place: until the model has
+      // come, all names would lie on one heap in the corner.
+      const el = make("button", `label3d gone${small ? " small" : ""}${side ? " side" : ""}`);
       el.type = "button";
       el.tabIndex = -1;
       const words = make("span", "words");
       el.append(words);
       if (c !== undefined) el.style.setProperty("--pin", `#${color(c).getHexString()}`);
-      const halo = svgEl("path", { class: "halo" });
-      const lead = svgEl("path", { class: "lead" });
-      const pin = svgEl("circle", { class: "pin", r: 3 });
+      const halo = svgEl("path", { class: "halo gone" });
+      const lead = svgEl("path", { class: "lead gone" });
+      const pin = svgEl("circle", { class: "pin gone", r: 3 });
       if (c !== undefined) pin.style.setProperty("--pin", `#${color(c).getHexString()}`);
       leads.append(halo, lead, pin);
       labelLayer.append(el);
