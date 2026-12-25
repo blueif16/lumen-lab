@@ -1,13 +1,16 @@
 "use client";
-// The tour outside the deck: the invitation on a first visit to the main page, and the last step, which happens on the real
-// My courses page and course page, where students add their own slides (docs/design/tour.md, "Start, replay, skip, end").
+// The tour outside the deck: its last step, which happens on the real My courses page and course page, where students add their
+// own slides, and the invitation, which the search page has for somebody who hasn't studied yet (docs/design/tour.md, "Start,
+// replay, skip, end").
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { MascotStyle } from "@/components/guide/Mascot";
+import { useTouch } from "@/lib/client/touch";
 import { copy } from "@/lib/copy";
 import { gateMs, IMPORT_PAGE, type TourState } from "@/lib/tour/steps";
 import { tourStore, useTour } from "@/lib/tour/store";
+import { tourWords } from "@/lib/tour/words";
 import type { MascotLook } from "@/lib/types";
 import { Card, Said, textButton } from "./Card";
 import { Ring } from "./Ring";
@@ -15,8 +18,8 @@ import { Ring } from "./Ring";
 const words = copy.tour;
 const NEW_COURSE = '[data-tour="import"]';
 const DROP_ZONE = 'label:has(> input[type="file"])';
-/** Pages that have their own tour, or none. */
-const ELSEWHERE = /^\/(learn|tour|design|dev)(\/|$)/;
+/** Pages that have their own tour, or none. The front page has it in its box. */
+const ELSEWHERE = /^\/((learn|tour|design|dev)(\/|$)|$)/;
 
 const neverAsked = () => true;
 /** The outside pages' buttons: the yellow leaf for going on, a hairline for the other answer. */
@@ -26,12 +29,7 @@ const plainButton = "h-10 cursor-pointer rounded-full border border-navy/30 px-5
 export function TourOnPages() {
   const path = usePathname();
   const tour = useTour();
-  const asked = useSyncExternalStore(tourStore.subscribe, tourStore.wasAsked, neverAsked);
   const [closing, setClosing] = useState<string | null>(null);
-  const [look, setLook] = useState<MascotLook | undefined>();
-  useEffect(() => {
-    fetch("/api/prefs").then((r) => (r.ok ? r.json() : null)).then((p) => p?.look && setLook(p.look), () => {});
-  }, []);
   useEffect(() => {
     if (!closing) return;
     const timer = setTimeout(() => setClosing(null), gateMs(closing) + 1500);
@@ -39,30 +37,55 @@ export function TourOnPages() {
   }, [closing]);
 
   if (!path || ELSEWHERE.test(path)) return null;
-  let content: React.ReactNode = null;
-  if (tour?.status === "on" && tour.step === "import") content = <Coach tour={tour} path={path} onClosed={setClosing} />;
-  else if (closing) content = <Card tour={null} taskKey="closing" onLeave={() => setClosing(null)}><Said text={closing} /></Card>;
-  else if (path === "/search" && !asked && tour?.status !== "on") content = <Invite />;
-  if (!content) return null;
+  if (tour?.status === "on" && tour.step === "import") return <InCorner><Coach tour={tour} path={path} onClosed={setClosing} /></InCorner>;
+  if (closing) return <InCorner><Card tour={null} taskKey="closing" onLeave={() => setClosing(null)}><Said text={closing} /></Card></InCorner>;
+  return null;
+}
+
+/** The card's place on these pages, with him as they've made him look. */
+function InCorner({ children, ref }: { children: ReactNode; ref?: React.Ref<HTMLDivElement> }) {
+  const [look, setLook] = useState<MascotLook | undefined>();
+  useEffect(() => {
+    fetch("/api/prefs").then((r) => (r.ok ? r.json() : null)).then((p) => p?.look && setLook(p.look), () => {});
+  }, []);
   return (
     <MascotStyle look={look}>
-      <div className="tour-outside pointer-events-none fixed bottom-5 right-5 z-50">{content}</div>
+      <div ref={ref} className="tour-outside pointer-events-none fixed bottom-5 right-5 z-50">{children}</div>
     </MascotStyle>
   );
 }
 
-function Invite() {
+/**
+ * "New here?", until it's answered. It's for somebody who is only looking around: with the first thing they do on the page it
+ * goes, so it never lies over what comes of that, and it's there again on their next visit.
+ */
+export function TourInvite() {
+  const tour = useTour();
+  const asked = useSyncExternalStore(tourStore.subscribe, tourStore.wasAsked, neverAsked);
+  const [busy, setBusy] = useState(false);
+  const card = useRef<HTMLDivElement>(null);
+  const isShown = !asked && !busy && tour?.status !== "on";
+  useEffect(() => {
+    if (!isShown) return;
+    const onDo = (e: Event) => { if (!card.current?.contains(e.target as Node)) setBusy(true); };
+    document.addEventListener("click", onDo, true);
+    document.addEventListener("input", onDo, true);
+    return () => { document.removeEventListener("click", onDo, true); document.removeEventListener("input", onDo, true); };
+  }, [isShown]);
+  if (!isShown) return null;
   return (
-    <Card tour={null} taskKey="invite" onLeave={() => tourStore.answered("no")}
-      actions={(
-        <>
-          <Link href="/tour" onClick={() => tourStore.answered("yes")} className={`${goButton} inline-grid place-items-center`}>{words.invite.start}</Link>
-          <button type="button" onClick={() => tourStore.answered("no")} className={plainButton}>{words.invite.later}</button>
-        </>
-      )}>
-      <span className="block font-display text-[22px] leading-snug">{words.invite.title}</span>
-      <span className="mt-1.5 block text-[15px] text-ink-dim">{words.invite.body}</span>
-    </Card>
+    <InCorner ref={card}>
+      <Card tour={null} taskKey="invite" onLeave={() => tourStore.answered("no")}
+        actions={(
+          <>
+            <Link href="/tour" onClick={() => tourStore.answered("yes")} className={`${goButton} inline-grid place-items-center`}>{words.invite.start}</Link>
+            <button type="button" onClick={() => tourStore.answered("no")} className={plainButton}>{words.invite.later}</button>
+          </>
+        )}>
+        <span className="block font-display text-[22px] leading-snug">{words.invite.title}</span>
+        <span className="mt-1.5 block text-[15px] text-ink-dim">{words.invite.body}</span>
+      </Card>
+    </InCorner>
   );
 }
 
@@ -78,6 +101,7 @@ async function slidesOf(id: string): Promise<number | null> {
 function Coach({ tour, path, onClosed }: { tour: TourState; path: string; onClosed: (line: string) => void }) {
   const courseId = courseOn(path);
   const isSample = courseId === tour.courseId;
+  const own = tourWords(useTouch());
 
   // The courses that exist as they set off, so the one they make can be told apart from one they already had.
   const known = !!tour.known;
@@ -123,7 +147,7 @@ function Coach({ tour, path, onClosed }: { tour: TourState; path: string; onClos
   if (path === "/courses") {
     return (
       <>
-        <Card tour={tour} taskKey="import-home" onLeave={leave} footer={finish}><Said text={words.import.home} /></Card>
+        <Card tour={tour} taskKey="import-home" onLeave={leave} footer={finish}><Said text={own.import.home} /></Card>
         <Ring selector={NEW_COURSE} />
         <ScrollTo selector={NEW_COURSE} />
       </>
@@ -132,7 +156,7 @@ function Coach({ tour, path, onClosed }: { tour: TourState; path: string; onClos
   if (courseId && !isSample && tour.course?.id === courseId) {
     return (
       <>
-        <Card tour={tour} taskKey="import-course" onLeave={leave} footer={finish}><Said text={words.import.course} /></Card>
+        <Card tour={tour} taskKey="import-course" onLeave={leave} footer={finish}><Said text={own.import.course} /></Card>
         <Ring selector={DROP_ZONE} />
       </>
     );

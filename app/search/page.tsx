@@ -5,6 +5,7 @@ import { CourseTile, EntryTile } from "@/components/site/CourseTile";
 import { Home } from "@/components/site/Home";
 import { RoomNote } from "@/components/site/RoomNote";
 import { Shell } from "@/components/site/Shell";
+import { TourInvite } from "@/components/tour/TourOnPages";
 import { CATALOG } from "@/lib/catalog";
 import { collection } from "@/lib/collection";
 import { copy } from "@/lib/copy";
@@ -24,6 +25,7 @@ export default async function Main() {
   const items = await collection(who);
   const added = await addedFromCatalog(who);
   const feature = items[0]?.progress.at ? items[0] : null;
+  const hasStudied = items.some((item) => item.progress.at);
   const recent = (feature ? items.slice(1) : items).slice(0, 3);
   // One from each of three subjects, so the first look at the library is varied.
   const picks = ["tides", "fractions", "characters"].map((slug) => CATALOG.find((e) => e.slug === slug)).filter((e) => !!e);
@@ -61,6 +63,6 @@ export default async function Main() {
           </div>
         </Home>
       </main>
-    </Shell></>
+    </Shell>{!hasStudied && <TourInvite />}</>
   );
 }
