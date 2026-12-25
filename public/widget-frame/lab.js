@@ -668,6 +668,8 @@
         const press = () => {
           values[c.id]++;
           changed(c.id);
+          // What it starts is there to be seen, also when the lab was paused. A lab with a clock has its own way on, "Go on".
+          if (!clock && status === "paused") pause(false);
         };
         button.addEventListener("click", () => {
           acted = true;
