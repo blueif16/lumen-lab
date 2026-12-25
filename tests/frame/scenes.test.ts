@@ -246,6 +246,31 @@ describe("forces and motion", () => {
   });
 });
 
+describe("the number of an angle", () => {
+  /** Other fonts are wider or taller, and then a number has less room beside its arc. Without the rule in pen.angle, 13 of these end up in another angle. */
+  const other = (k: number, tall: number) => (text: string, cls: string, wide: number) => { const b = sceneEngine.guess(text, cls, wide); return { w: b.w * k, h: b.h * tall }; };
+  it.each([0.9, 1, 1.1, 1.2, 1.3, 1.45].flatMap((k) => [0.9, 1.1, 1.25].map((tall) => [k, tall])))("stands between the sides of its own angle, with letters %s times as wide and %s times as tall", (k, tall) => {
+    for (const [id, part, sides] of [
+      ["light-water", "ray.angles", [["ray.in", UP], ["ray.inside", DOWN]]], ["total-reflection", "lamp.angles", [["lamp.in", DOWN], ["lamp.out", UP], ["lamp.reflected", DOWN]]],
+      ["mirror", "strahl.angles", [["strahl.in", UP], ["strahl.reflected", UP]]],
+    ] as [string, string, [string, P][]][]) for (const size of [SIZE, { w: 1070, h: 606 }, { w: 1111, h: 645 }]) {
+      const s = scene(id);
+      const states = sceneEngine.statesOf(s.scene);
+      states.forEach((state, i) => {
+        const d = sceneEngine.drawState(state, states, size, other(k, tall), s.lang);
+        const corner = line(d, `${id === "mirror" ? "strahl" : id === "light-water" ? "ray" : "lamp"}.in`).b;
+        const wedges = sides.filter(([ray]) => d.parts.has(ray)).map(([ray, normal]) => { const l = line(d, ray); return { normal, along: far(l.a, corner) < 1 ? l.d : sub(l.a, l.b) }; }).map((w) => ({ ...w, size: angle(w.normal, w.along) }));
+        for (const l of sceneEngine.placeLabels(d).filter((l) => l.part === part)) {
+          const to = [l.x + l.w / 2 - corner[0], l.y + l.h / 2 - corner[1]];
+          const home = wedges.find((w) => angle(w.normal, to) < w.size && angle(w.along, to) < w.size);
+          expect(home, `${id}, step ${i}: ${l.text} is in one of its angles`).toBeDefined();
+          near(home!.size, parseFloat(l.text), 0.51);
+        }
+      });
+    }
+  });
+});
+
 /** From pixels back to the numbers on the axes, read off two marks. */
 function axes(d: SceneDrawing) {
   const marks = d.labels.filter((l) => l.part === "axes" && /^[−\d.]+$/.test(l.text)).map((l) => ({ v: Number(l.text.replace("−", "-")), x: l.x + l.w / 2, y: l.y + l.h / 2, cls: l.cls }));

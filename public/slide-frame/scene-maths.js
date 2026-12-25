@@ -466,7 +466,7 @@
           const arc = g.arc(m, r, d1, d2);
           pen.area([m, ...arc], "accent tint", { soft: true, ghost: true });
           pen.line(arc, "accent w2");
-          pen.label([name, value].filter(Boolean).join(" = "), { at: m, r, dir: [size > 179 ? d1 + (d2 - d1) / 2 : between], gap: 7, cls: "accent" });
+          pen.angle([name, value].filter(Boolean).join(" = "), m, r, d1, d2, { cls: "accent" });
         }, { of: isObject(x) ? x : undefined });
       }
       for (const x of list(s.lengths)) {

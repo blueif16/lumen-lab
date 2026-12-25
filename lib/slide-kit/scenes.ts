@@ -16,6 +16,7 @@ interface Engine {
   statesOf(scene: Scene): Scene[];
   between(a: unknown, b: unknown, t: number): Scene;
   drawAll(scene: Scene, size: { w: number; h: number }, measure?: undefined, lang?: string): SceneDrawing[];
+  placeLabels(drawing: SceneDrawing): SceneLabel[];
   drawState(state: Scene, all: Scene[], size: { w: number; h: number }, measure: Engine["guess"], lang?: string): SceneDrawing;
   check(scene: Scene, size?: { w: number; h: number }, lang?: string): string[];
   words(scene: Scene, lang?: string): string[];
@@ -221,6 +222,7 @@ export const SCENES_MD = `**A scene**, for anything with a true shape, place, an
 - Every part takes \`id\`, a \`name\` of up to 3 words, and \`"hidden": true\` until a step sets it to false.
 - Numbers the page works out go into names and lines as \`{id.key}\`, with the keys given below in braces. Don't work them out yourself.
 - If sizes or distances aren't true to scale, as in an orbit or a cell, say so in the \`<figcaption>\`.
+- The colours come from the deck, so don't call a thing in the drawing by its colour.
 
 What \`draw\` can be, with its fields:
 - \`light\`: body {shape: pool, slab, prism, drop, mirror or fibre; n}, around {n}, normal (its name), turn: true (the angle it is turned by), rays [{angle from the normal, or height from -1 to 1 on a drop; from: "body" if it starts inside; colour, also white; the names of its stretches: in, inside, back, out, reflected}], spread {times, note} for wider colours. {ray.in, inside, out, reflected, turn, critical}

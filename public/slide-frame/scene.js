@@ -253,6 +253,8 @@
         const box = measure(String(text), opts.cls ?? "", opts.wide ?? 250);
         labels.push({ part: now, text: String(text), gap: 12, cls: "", ...opts, ...box, key: `${now ?? ""}#${labels.filter((l) => l.part === now).length}` });
       },
+      /** What an angle at `corner` is called, between its sides from `a` to `b` degrees and outside its arc. Where it's crowded it goes further out, and never over a side: there it would name another angle. */
+      angle(text, corner, r, a, b, opts = {}) { this.label(text, { at: corner, r, dir: [0.5, 0.36, 0.64].map((k) => a + (b - a) * k), only: true, gap: 7, ...opts }); },
       /** Numbers for the names and the steps: "{id.key}". A number and its unit stay on one line. */
       fact(id, values) { facts[id] ??= {}; for (const [k, v] of Object.entries(values)) facts[id][k] = String(v).replace(/ /g, "\u00a0"); },
       n: (x, digits) => show(x, lang, digits),
@@ -368,7 +370,7 @@
     }
     if (l.at) {
       const wished = list(l.dir);
-      const dirs = [...wished, ...ANY.filter((d) => !wished.includes(d))];
+      const dirs = l.only ? wished : [...wished, ...ANY.filter((d) => !wished.includes(d))];
       for (const [i, d] of dirs.entries()) {
         const u = g.way(d);
         const reach = Math.abs(u[0]) * l.w / 2 + Math.abs(u[1]) * l.h / 2 + l.gap + (l.r ?? 0);
@@ -413,8 +415,9 @@
       }
       return found;
     };
-    // Those with the least choice go first.
-    const order = labels.map((_, i) => i).sort((a, b) => (options[a].length > 6 ? 1 : 0) - (options[b].length > 6 ? 1 : 0) || labels[b].w * labels[b].h - labels[a].w * labels[a].h);
+    // Those with the least choice go first, and the quiet ones take what the others leave.
+    const quiet = (l) => (/\bquiet\b/.test(l.cls) ? 1 : 0);
+    const order = labels.map((_, i) => i).sort((a, b) => quiet(labels[a]) - quiet(labels[b]) || (options[a].length > 6 ? 1 : 0) - (options[b].length > 6 ? 1 : 0) || labels[b].w * labels[b].h - labels[a].w * labels[a].h);
     for (let round = 0; round < 4; round++) {
       let moved = false;
       for (const i of order) {

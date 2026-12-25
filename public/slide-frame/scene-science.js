@@ -197,12 +197,19 @@
 
         if (angles && !ray.hidden) for (const m of main.meets.slice(0, thing.flat ? 2 : 4)) {
           const spot = m.p.map(Math.round).join();
+          // A narrow angle gets its number further out, where there is room between its sides.
+          const wide = pen.size("88°", "small", 200).w / 2 + 6;
+          const reach = (angle, least) => (angle < 1 ? least : clamp(wide / Math.tan((angle / 2) * RAD), least, 190));
+          const inner = [58, 74]; // how far out an angle's number stands at least, before the surface and behind it
+          const bounce = m.what === "bounce";
+          // The normal goes on past the numbers beside it, so its name has a free end to stand at.
+          const long = [bounce ? [m.angle, m.turned] : [m.angle], bounce ? [] : [m.turned]].map((angles, k) => Math.max(158, ...angles.map((a) => reach(a, inner[k]) + 74)));
           if (!seenNormals.has(spot)) pen.in("normal", () => {
-            pen.line([add(m.p, m.normal, 158), add(m.p, m.normal, thing.mirror ? 0 : -158)], "quiet w1 dash");
+            pen.line([add(m.p, m.normal, long[0]), add(m.p, m.normal, thing.mirror ? 0 : -long[1])], "quiet w1 dash");
             if (!seenNormals.size) {
               // At one end of its line or the other, whichever the rays leave free.
-              const [out, up] = [add(m.p, m.normal, 158), g.deg(m.normal)];
-              const back = thing.mirror ? [] : [[add(m.p, m.normal, -158), up + 180]];
+              const [out, up] = [add(m.p, m.normal, long[0]), g.deg(m.normal)];
+              const back = thing.mirror ? [] : [[add(m.p, m.normal, -long[1]), up + 180]];
               pen.label(s.normal, { beside: [[out, up], ...back, [add(out, m.normal, -14), up - 90], [add(out, m.normal, -14), up + 90]], gap: 4, cls: "quiet small" });
             }
           }, { kind: "arrow", back: true });
@@ -212,14 +219,13 @@
               let [a, b] = [g.deg(u), g.deg(v)];
               if (Math.abs(b - a) > 180) { if (a < b) a += 360; else b += 360; }
               if (Math.abs(b - a) < 1) return;
-              // A narrow angle gets its number further out, where there is room between its sides.
-              const r = clamp(27 / Math.tan((Math.abs(b - a) / 2) * RAD), least, 132);
+              const r = reach(Math.abs(b - a), least);
               pen.line(g.arc(m.p, r, a, b), "ink w1", { soft: true });
-              pen.label(deg(pen, size), { at: g.at(m.p, r, (a + b) / 2), dir: [(a + b) / 2], gap: 7, cls: "small" });
+              pen.angle(deg(pen, size), m.p, r, a, b, { cls: "small" });
             };
-            corner(m.normal, [-m.d[0], -m.d[1]], 58, m.angle);
-            if (m.what === "bounce") corner(m.normal, m.out, 58, m.turned);
-            else corner([-m.normal[0], -m.normal[1]], m.out, 74, m.turned);
+            corner(m.normal, [-m.d[0], -m.d[1]], inner[0], m.angle);
+            if (bounce) corner(m.normal, m.out, inner[0], m.turned);
+            else corner([-m.normal[0], -m.normal[1]], m.out, inner[1], m.turned);
           }, { of: ray });
         }
         if (s.turn && last.name === "out") {
@@ -236,7 +242,7 @@
             // A narrow angle gets its number further out, where there is room between its sides.
             const r = clamp(30 / Math.tan((Math.abs(b - a) / 2) * RAD), 64, h * 0.3);
             pen.line(g.arc(x, r, a, b), "ink w2");
-            pen.label(deg(pen, back ? 180 - turned : turned), { at: g.at(x, r, (a + b) / 2), dir: [(a + b) / 2], gap: 8, cls: "strong" });
+            pen.angle(deg(pen, back ? 180 - turned : turned), x, r, a, b, { cls: "strong" });
           });
         }
       }
@@ -392,7 +398,7 @@
         }
         const from = wide ? x + dir * 62 : c[0] - dir * (r + size + 100);
         for (const k of [-0.66, 0, 0.66]) pen.line([[from, h / 2 + k * r], [from + dir * 74, h / 2 + k * r]], "sunlight w2", { arrow: true });
-        pen.label(s.sun?.name, wide ? { at: [from, h / 2 + 0.33 * r], dir: [90], gap: 2 } : { at: [from + dir * 37, h / 2 - 0.66 * r], dir: [90], gap: 8 });
+        pen.label(s.sun?.name, wide ? { at: [from, h / 2 + 0.33 * r], dir: [90], gap: 2 } : { at: [from + dir * 37, h / 2 + 0.66 * r], dir: [270, 90], gap: 8 }); // under its arrows: over them it runs into the name of the view
       }, { back: true });
       pen.in("way", () => {
         pen.circle(c, r, "ln quiet w1 dash", { soft: true });
@@ -528,7 +534,7 @@
           pen.line([[x0, y0], [x0 + wide, y0]], "ink w1");
           const r = clamp(wide * 0.2, 54, 96);
           pen.line(g.arc([x0, y0], r, 0, tilt), "ink w1");
-          pen.label(deg(pen, tilt), { at: at([x0, y0], r, tilt / 2), dir: [tilt / 2, 0], gap: 8, cls: "small" });
+          pen.angle(deg(pen, tilt), [x0, y0], r, 0, tilt, { cls: "small" });
           c = add(mix([x0, y0], top, 0.52), off, side / 2);
         }
         const wide = Math.min(w * 0.72, (h * 0.6) / Math.tan(Math.max(tilt, 0.5) * RAD));
@@ -690,7 +696,7 @@
         if ((s.angle ?? 45) < 4) return;
         pen.line(g.arc(to(0), 60, 0, s.angle ?? 45), "ink w1");
         if (f.y0 > 0) pen.line([to(0), add(to(0), [84, 0])], "quiet w1 dash");
-        pen.label(deg(pen, s.angle ?? 45), { at: at(to(0), 60, (s.angle ?? 45) / 2), dir: [(s.angle ?? 45) / 2], gap: 8, cls: "small" });
+        pen.angle(deg(pen, s.angle ?? 45), to(0), 60, 0, s.angle ?? 45, { cls: "small" });
       }, { back: true });
       if (s.top) pen.in("top", () => {
         const p = to(f.top);
@@ -1032,7 +1038,7 @@
     });
     if (opts.angle && angle && angle.value < 180) pen.in("angle", () => {
       pen.line(g.arc(p[angle.hub], bond * 0.52, angle.from, angle.to), "accent w2");
-      pen.label(`${pen.n(angle.value, 4)}°`, { at: at(p[angle.hub], bond * 0.52, (angle.from + angle.to) / 2), dir: [(angle.from + angle.to) / 2], gap: 8, cls: "strong" });
+      pen.angle(`${pen.n(angle.value, 4)}°`, p[angle.hub], bond * 0.52, angle.from, angle.to, { cls: "strong" });
     }, { of: isObject(opts.angle) ? opts.angle : undefined });
     return { spots: p, angle, names };
   }

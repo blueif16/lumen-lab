@@ -119,7 +119,7 @@ export const SCENES: SceneExample[] = [
   {
     id: "seasons", subject: "Geography", title: "Why it's summer in June",
     lead: "The earth's axis is tilted, and it points the same way all year.",
-    caption: "Seen from above. The orange dot is the North Pole. Sizes and distances are not to scale.",
+    caption: "Seen from above. The dot is the North Pole. Sizes and distances are not to scale.",
     scene: {
       draw: "orbit", title: "The earth goes round the sun with its axis tilted",
       centre: { name: "Sun", shines: true }, body: { name: "Earth", at: "june", tilt: 23.4 },
