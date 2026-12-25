@@ -19,6 +19,8 @@ import { redigestRun } from "./redigest-flow";
 
 const KEY = "redigest";
 const LEASE_MS = 5 * 60_000;
+/** What a run had to leave is looked for this often, over all servers: an import that was still going on, a server that stopped. */
+const LEFT_OVER_MS = 6 * 3600_000;
 /** A step reads about this many slides, some at once, well within a function's 300 s. */
 const TURN_SLIDES = 40;
 const AT_ONCE = 4;
@@ -59,6 +61,11 @@ export async function digestAgain(): Promise<void> {
   }
 }
 
+/** The same without an outage before it, now and then (lib/service.ts). Never throws. */
+export async function digestLeftOver(): Promise<void> {
+  if (await takeLease(`${KEY}:look`, LEFT_OVER_MS, randomUUID()).catch(() => false)) await digestAgain();
+}
+
 export type Place = { courseId: string; order: number };
 
 /** One step of the run: the next course's slides, as many as fit. Gives where to go on, or null when it's done or the model is away again. */
@@ -75,20 +82,20 @@ export async function redigestTurn(holder: string, after: Place | null): Promise
   if (course && await untilRead(courseId)) {
     const titles = await db.select({ order: slides.order, title: slides.title }).from(slides).where(eq(slides.courseId, courseId)).orderBy(asc(slides.order));
     const queue = [...part];
-    let made = 0;
+    const made = new Map<string, Digest>();
     await Promise.all(Array.from({ length: AT_ONCE }, async () => {
       for (let row; !isAway(known("model")) && (row = queue.shift()); ) {
         const { order, title, text, notes } = row;
         const input: SlideInput = { order, title, text, notes, before: titles.filter((s) => s.order < order && s.title).slice(-3).map((s) => s.title) };
         const { digest, fallback } = await digestSlide(courseId, course.title, input);
-        if (fallback) continue;
-        await db.update(slides).set({ digest }).where(eq(slides.id, row.id));
-        made++;
+        if (!fallback) made.set(row.id, digest);
       }
     }));
-    if (made) {
-      await writePack(courseId, course.title, holder);
-      console.log(`[ingest] ${courseId}: ${made} slides read again after an outage`);
+    // The pack first. Until the slides have their digests too they still count as waiting, so whatever stops this in between
+    // only means that it's done once more, and never that he goes on teaching from the old words.
+    if (made.size && await writePack(courseId, course.title, made, holder)) {
+      for (const [id, digest] of made) await db.update(slides).set({ digest }).where(eq(slides.id, id));
+      console.log(`[ingest] ${courseId}: ${made.size} slides read again after an outage`);
       await startNotes(courseId);
     }
   }
@@ -110,22 +117,32 @@ async function untilRead(courseId: string): Promise<boolean> {
   return true;
 }
 
-/** The pack once more, from the digests as they are now. */
-async function writePack(courseId: string, courseTitle: string, holder: string) {
-  const prev = (await getPack(courseId))?.json;
-  if (!prev) return;
-  const rows = await db.select().from(slides).where(and(eq(slides.courseId, courseId), eq(slides.status, "ready"))).orderBy(asc(slides.order));
-  const last = prev.records.at(-1)?.order ?? 0;
-  const records: PackJson["records"] = extendRecords([], rows.filter((s) => s.order <= last).map((s) => ({ order: s.order, digest: s.digest as Digest, text: s.text })));
-  const { summary, tone } = await summarizeCourse(courseId, courseTitle, records);
-  // The style was set by the first slides and stays; only how the teacher sounds may still be missing.
-  const style = tone && prev.style.tone === DEFAULT_TOKENS.tone ? { ...prev.style, tone } : prev.style;
-  while (!(await takeLease(readingKey(courseId), 30_000, holder))) if (!(await untilRead(courseId))) return;
-  try {
-    // Slides that came in while the summary was written have records of their own by now, and those stay.
-    const added = (await getPack(courseId))!.json.records.slice(records.length);
-    await savePack(courseId, assemblePack({ ...prev, style, records: [...records, ...added], summary }));
-  } finally {
-    await dropLease(readingKey(courseId), holder);
+/**
+ * The pack once more, with these new digests. false: it wasn't written, because the model went away again, an import is taking
+ * its time, or the course is gone.
+ */
+async function writePack(courseId: string, courseTitle: string, made: Map<string, Digest>, holder: string): Promise<boolean> {
+  for (;;) {
+    const prev = (await getPack(courseId))?.json;
+    if (!prev) return false;
+    const rows = await db.select().from(slides).where(and(eq(slides.courseId, courseId), eq(slides.status, "ready"))).orderBy(asc(slides.order));
+    const last = prev.records.at(-1)?.order ?? 0;
+    const records: PackJson["records"] = extendRecords([], rows.filter((s) => s.order <= last).map((s) => ({ order: s.order, digest: made.get(s.id) ?? (s.digest as Digest), text: s.text })));
+    const { summary, tone } = await summarizeCourse(courseId, courseTitle, records);
+    if (isAway(known("model"))) return false;
+    while (!(await takeLease(readingKey(courseId), 30_000, holder))) if (!(await untilRead(courseId))) return false;
+    try {
+      const now = (await getPack(courseId))?.json;
+      if (!now) return false;
+      // Slides came in while the summary was written, and it has to know them.
+      if ((now.records.at(-1)?.order ?? 0) !== last) continue;
+      // The style was set by the first slides and stays; only how the teacher sounds may still be missing.
+      const style = tone && now.style.tone === DEFAULT_TOKENS.tone ? { ...now.style, tone } : now.style;
+      // Without a goal it's only the slides' titles (fallbackSummary), and what was there may be better.
+      await savePack(courseId, assemblePack({ ...now, style, records, summary: summary.goal || !now.summary.goal ? summary : now.summary }));
+      return true;
+    } finally {
+      await dropLease(readingKey(courseId), holder);
+    }
   }
 }

@@ -8,6 +8,8 @@ import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { makePptx } from "../fixtures/make-pptx";
 
 let away = true;
+/** Called with each role before it is answered: where a test lets something happen in the middle. */
+let before: (role: string) => unknown = () => {};
 const asked: string[] = [];
 let server: Server;
 beforeAll(async () => {
@@ -18,6 +20,8 @@ beforeAll(async () => {
     const user = (JSON.parse(raw) as { messages: { content: string }[] }).messages[1].content;
     const role = /ROLE: (\w+)/.exec(user)![1], n = /^Slide (\d+)/m.exec(user)?.[1];
     asked.push(role === "digest" ? `digest ${n}` : role);
+    await before(role);
+    if (away) return void res.writeHead(402, { "content-type": "application/json" }).end(JSON.stringify({ error: { message: "Your plan has ended" } }));
     const text = role === "digest"
       ? JSON.stringify({ title: "T", keyPoints: ["k"], concepts: ["c"], prerequisites: ["p"], likelyConfusions: ["They think it falls."], summary: `What slide ${n} is for.` })
       : JSON.stringify({ goal: "They can explain it.", conceptMap: [{ text: "A", level: 0 }], misconceptions: ["m"], tone: "Plain and friendly." });
@@ -34,13 +38,14 @@ beforeAll(async () => {
 afterAll(() => { server.close(); vi.unstubAllEnvs(); });
 beforeEach(() => { for (const m of ["log", "warn", "error"] as const) vi.spyOn(console, m).mockImplementation(() => {}); });
 
-const { db, slides } = await import("../../lib/db");
+const { courses, db, leases, packs, slides } = await import("../../lib/db");
 const { callModel } = await import("../../lib/fireworks");
 const { createCourse } = await import("../../lib/ingest/courses");
 const { addUploads, ingestionDone } = await import("../../lib/ingest/pipeline");
 const { getPack } = await import("../../lib/ingest/pack");
-const { isFallback } = await import("../../lib/ingest/redigest");
+const { digestAgain, digestLeftOver, isFallback } = await import("../../lib/ingest/redigest");
 const { runsSettled } = await import("../../lib/jobs/run");
+const { forgetServices } = await import("../../lib/service");
 void dir;
 
 const deck = (...titles: string[]) => makePptx(titles.map((t) => ({ items: [{ kind: "title", lines: [t] }, { kind: "body", lines: [`${t} goes round and round.`, "It rises."] }] })));
@@ -51,13 +56,13 @@ it("slides read in during an outage are read again when it's over, only those, a
   await addUploads(id, [{ name: "a.pptx", data: await deck("Rain", "Rivers") }]);
   await ingestionDone(id);
   expect((await rows(id)).map((s) => [s.status, isFallback(s)])).toEqual([["ready", true], ["ready", true]]);
-  const before = (await getPack(id))!;
-  expect(before.json.summary.goal).toBe("");
+  const old = (await getPack(id))!;
+  expect(old.json.summary.goal).toBe("");
 
   away = false;
   // Anybody's next question is what finds out.
   await callModel({ role: "live", system: "s", user: "ROLE: live", affinityKey: "k" });
-  await vi.waitFor(async () => expect((await getPack(id))!.version).toBeGreaterThan(before.version), { timeout: 10_000 });
+  await vi.waitFor(async () => expect((await getPack(id))!.version).toBeGreaterThan(old.version), { timeout: 10_000 });
   await runsSettled();
   expect((await rows(id)).map((s) => [isFallback(s), s.title, s.digest?.summary])).toEqual([[false, "Rain", "What slide 1 is for."], [false, "Rivers", "What slide 2 is for."]]);
   const pack = (await getPack(id))!;
@@ -66,9 +71,86 @@ it("slides read in during an outage are read again when it's over, only those, a
   expect(asked.filter((a) => a.startsWith("digest")).sort()).toEqual(["digest 1", "digest 2"]);
 
   // A deck read in by the model is left alone.
-  const { digestAgain } = await import("../../lib/ingest/redigest");
   asked.length = 0;
   await digestAgain();
   await runsSettled();
   expect(asked).toEqual([]);
+}, 60_000);
+
+/** A deck read in while the model was away, and the model back without anybody having noticed yet. */
+async function readWhileAway(title: string, ...titles: string[]) {
+  away = true;
+  before = () => {};
+  const { id } = await createCourse(title);
+  await addUploads(id, [{ name: "a.pptx", data: await deck(...titles) }]);
+  await ingestionDone(id);
+  away = false;
+  asked.length = 0;
+  return id;
+}
+/** The model works, as this server knows, and nobody has begun to read slides again. */
+async function worksAgain() {
+  await callModel({ role: "live", system: "s", user: "ROLE: live", affinityKey: "k" });
+  await vi.waitFor(() => expect(asked.length).toBeGreaterThan(0));
+  await new Promise((r) => setTimeout(r, 200));
+  await runsSettled();
+}
+const waits = async (id: string) => (await rows(id)).map(isFallback);
+
+it("the model goes away again before the course's overview is written: nothing is half done, and the next time does all of it", async () => {
+  const id = await readWhileAway("Fire", "Sparks", "Smoke");
+  before = (role) => { if (role === "course_summary") away = true; };
+  const version = (await getPack(id))!.version;
+  await worksAgain();
+  expect([await waits(id), (await getPack(id))!.version]).toEqual([[true, true], version]);
+  away = false;
+  before = () => {};
+  await worksAgain();
+  expect(await waits(id)).toEqual([false, false]);
+  expect((await getPack(id))!.json.summary.goal).toBe("They can explain it.");
+}, 60_000);
+
+it("slides that come in while the overview is being written are in it, and in the pack once", async () => {
+  const id = await readWhileAway("Air", "Wind", "Storm");
+  let once = false;
+  before = async (role) => {
+    if (role !== "course_summary" || once) return;
+    once = true;
+    await addUploads(id, [{ name: "b.pptx", data: await deck("Calm") }]);
+    await vi.waitFor(async () => expect((await getPack(id))!.json.records).toHaveLength(3), { timeout: 25_000 });
+  };
+  await worksAgain();
+  before = () => {};
+  const pack = (await getPack(id))!;
+  expect(pack.json.records.map((r) => [r.order, r.digest.summary])).toEqual([1, 2, 3].map((n) => [n, `What slide ${n} is for.`]));
+  expect(await waits(id)).toEqual([false, false, false]);
+}, 60_000);
+
+it("a course that is deleted in the middle takes nothing else with it", async () => {
+  const [gone, stays] = [await readWhileAway("Earth", "Clay"), await readWhileAway("Metal", "Iron")];
+  before = async (role) => {
+    if (role !== "course_summary" || !(await db.select().from(courses).where(eq(courses.id, gone))).length) return;
+    for (const table of [slides, packs]) await db.delete(table).where(eq(table.courseId, gone));
+    await db.delete(courses).where(eq(courses.id, gone));
+  };
+  await worksAgain();
+  before = () => {};
+  expect([await getPack(gone), await waits(stays)]).toEqual([null, [false]]);
+}, 60_000);
+
+it("what was left over is looked for now and then, not with every call", async () => {
+  const id = await readWhileAway("Wood", "Bark");
+  await db.delete(leases);
+  forgetServices(); // as on a server that never saw the outage
+  await digestLeftOver();
+  await runsSettled();
+  expect(await waits(id)).toEqual([false]);
+  const second = await readWhileAway("Glass", "Sand");
+  forgetServices();
+  await digestLeftOver();
+  await runsSettled();
+  expect(await waits(second)).toEqual([true]);
+  await digestAgain();
+  await runsSettled();
+  expect(await waits(second)).toEqual([false]);
 }, 60_000);
