@@ -67,6 +67,16 @@ async function main() {
     await still();
     assert.equal(await state("found"), "1");
   });
+  await check("a double tap in a search goes in and counts no miss", touch, "find", async ({ state, still }) => {
+    const p = (await touch.locator(".pic-plate").first().boundingBox())!;
+    const [x, y] = [p.x + 0.2 * p.width, p.y + 0.2 * p.height];
+    await touch.touchscreen.tap(x, y);
+    await touch.waitForTimeout(60);
+    await touch.touchscreen.tap(x, y);
+    await still();
+    assert.match(await state("view"), /times larger/);
+    assert.equal(await state("misses"), "0");
+  });
   await check("a finger pulls the divider", touch, "years", async ({ stage, state, still }) => {
     const y = stage.y + stage.height * 0.75, x = stage.x + stage.width / 2;
     await fingers([[x, y]], [[x + stage.width * 0.3, y]]);
@@ -94,6 +104,17 @@ async function main() {
     await keys.locator(".pic-stage").focus();
     for (let i = 0; i < 12 && (await state("found")) !== "1"; i++) { await press(["ArrowDown", "Enter"]); await still(); }
     assert.equal(await state("found"), "1");
+  });
+  await check("Enter on a mark goes there, and the keys go on from the picture", keys, "spots", async ({ state, still }) => {
+    const focused = () => keys.evaluate(() => document.activeElement?.className ?? "");
+    await keys.locator(".pic-mark").first().focus();
+    await press(["Enter"]);
+    await still();
+    assert.match(await state("spot"), /^[1-5]$/);
+    assert.match(await focused(), /pic-stage/);
+    await press(["0"]);
+    await still();
+    assert.equal(await state("view"), "whole picture");
   });
   await check("keys move the divider", keys, "years", async ({ state, still }) => {
     await keys.getByRole("slider").focus();

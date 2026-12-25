@@ -9,7 +9,7 @@ import { chromium, type Locator, type Page } from "playwright";
 const [base = "http://localhost:3111", out = "/tmp/picture-shots", only, one] = process.argv.slice(2);
 mkdirSync(out, { recursive: true });
 const boxes = one ? [Number(one)] : [0, 1, 2];
-const names = only ? [only] : ["spots", "find", "years", "halves", "plain", "unplaced", "german", "chinese"];
+const names = only ? [only] : ["spots", "find", "years", "halves", "plain", "unplaced", "german", "chinese", "most", "mostspots", "one", "apart", "prints"];
 
 /** Until the picture has stopped moving and what it says has come in. */
 async function still(pic: Locator) {
@@ -34,9 +34,12 @@ async function drive(page: Page, name: string, n: number) {
   assert.deepEqual(await log(pic), ["ready"], `${name}: ready once`);
   await shot("1-first");
   const tap = async (x: number, y: number) => { const [a, b] = await pointAt(pic, x, y); await page.mouse.click(a, b); await page.waitForTimeout(420); };
+  /** The picture never changes size, whatever is said beside it. */
+  const size = async () => { const r = (await pic.locator(".pic-stage").boundingBox())!; return [Math.round(r.width), Math.round(r.height)]; };
+  const first = await size();
   const him = (label: string) => pic.getByRole("button", { name: label, exact: true }).click();
 
-  if (name === "spots" || name === "german") {
+  if (name === "spots" || name === "german" || name === "mostspots") {
     await pic.locator(".pic-btn").click();
     await page.waitForTimeout(250);
     await shot("2-going");
@@ -56,11 +59,16 @@ async function drive(page: Page, name: string, n: number) {
     await shot("6-end");
     assert.match(await state(pic), /done = true/);
   }
-  if (name === "find" || name === "chinese") {
-    await tap(0.5, 0.2);
+  if (name === "find" || name === "chinese" || name === "most") {
+    const question = await pic.locator(".pic-head").first().textContent();
+    // Three places in the sky, where nothing of any of these pictures is.
+    await tap(0.85, 0.1);
     await shot("2-miss");
-    await tap(0.72, 0.72);
-    await tap(0.74, 0.76);
+    // The question stays readable, and what the miss says is beside the place they tapped.
+    assert.equal(await pic.locator(".pic-head").first().textContent(), question);
+    assert.ok(await pic.locator(".pic-miss-said").isVisible());
+    await tap(0.15, 0.1);
+    await tap(0.9, 0.06);
     await shot("3-miss-hint");
     await tap(0.84, 0.745);
     await page.waitForTimeout(500);
@@ -71,9 +79,42 @@ async function drive(page: Page, name: string, n: number) {
     await still(pic);
     await shot("5-shown");
     while (/done = false/.test(await state(pic))) { await him("show"); await still(pic); }
-    await pic.locator('.pic-tools button[aria-label="Whole picture"]').click();
+    // Then the whole picture, how it went, and what to take away.
+    await pic.locator(".pic-btn").click();
     await still(pic);
     await shot("6-end");
+    assert.match((await pic.locator(".pic-panel").textContent()) ?? "", /You found \d of \d yourself/);
+  }
+  if (name === "one") {
+    assert.equal(await pic.locator(".pic-list").count(), 0);
+    await tap(0.5, 0.75);
+    await shot("2-miss");
+    await pic.locator(".pic-btn").click();
+    await still(pic);
+    await shot("3-shown");
+    assert.match(await state(pic), /shown = 1, misses = 1, done = true/);
+  }
+  if (name === "prints") {
+    // Any footprint is right, and one more of a kind they have is no miss.
+    await tap(0.105, 0.575);
+    assert.match(await state(pic), /found = 1, shown = 0, misses = 0/);
+    await shot("2-other-one");
+    await tap(0.25, 0.65);
+    assert.match(await state(pic), /found = 1, shown = 0, misses = 0/);
+    await tap(0.56, 0.54);
+    await still(pic);
+    assert.match((await log(pic)).join("\n"), /done: They found 2 of 2 by themselves/);
+    await shot("3-all");
+  }
+  if (name === "apart") {
+    assert.match(await state(pic), /divider = none/);
+    assert.equal(await pic.getByRole("slider").count(), 0);
+    // Both whole, each in its half.
+    const stage = (await pic.locator(".pic-stage").boundingBox())!;
+    for (const img of await pic.locator(".pic-stage img").all()) { const r = (await img.boundingBox())!; assert.ok(r.x >= stage.x - 1 && r.y >= stage.y - 1 && r.x + r.width <= stage.x + stage.width + 1 && r.y + r.height <= stage.y + stage.height + 1, "whole"); }
+    await pic.locator('.pic-tools button[aria-label="Zoom in"]').click();
+    await still(pic);
+    await shot("2-zoomed");
   }
   if (name === "years" || name === "halves") {
     const line = (await pic.locator(".pic-handle").boundingBox())!;
@@ -115,6 +156,7 @@ async function drive(page: Page, name: string, n: number) {
     await still(pic);
     await shot("2-spot1");
   }
+  assert.deepEqual(await size(), first, `${name}: the picture keeps its size`);
   const end = await log(pic);
   console.log(`${name} in box ${n}: ${await state(pic)}${end.length > 1 ? `\n   ${end.slice(1).join("\n   ")}` : ""}`);
 }

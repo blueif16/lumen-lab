@@ -1,8 +1,9 @@
 // Where things are when a picture is looked into (components/widget/picture/geometry.ts).
 import { describe, expect, it } from "vitest";
 import {
-  boxOnStage, deepest, dock, fitted, flight, held, hit, lines, middle, names, nearest, plate, ringOf, toPicture, toStage, viewOf, viewText, WHOLE, zoomed,
+  boxOnStage, deepest, dock, emOf, fitted, flight, headSize, held, hit, lines, middle, names, nearest, plate, ringOf, sideFor, tagLines, toPicture, toStage, viewOf, viewText, WHOLE, zoomed,
 } from "@/components/widget/picture/geometry";
+import { langOf, words } from "@/components/widget/picture/words";
 
 const stage = { w: 600, h: 400 };
 const wide = { w: 2000, h: 1000 };
@@ -98,6 +99,59 @@ describe("finding", () => {
   });
 });
 
+describe("what a miss says", () => {
+  const room = { w: 150, h: 60 };
+  it("stands away from where it sends them, while there is room", () => {
+    expect(sideFor({ x: 300, y: 200 }, { x: "right", y: "down", near: false }, stage, room)).toBe("above");
+    expect(sideFor({ x: 300, y: 200 }, { x: null, y: "up", near: true }, stage, room)).toBe("below");
+    expect(sideFor({ x: 300, y: 200 }, { x: "left", y: null, near: false }, stage, room)).toBe("right");
+    // No room above: to the other side, not in the way.
+    expect(sideFor({ x: 300, y: 20 }, { x: "right", y: "down", near: false }, stage, room)).toBe("left");
+    expect(sideFor({ x: 20, y: 20 }, { x: null, y: "down", near: false }, stage, room)).toBe("right");
+  });
+  it("finds a side in a picture too small for any", () => {
+    expect(sideFor({ x: 50, y: 40 }, { x: "right", y: null, near: false }, { w: 100, h: 60 }, room)).toBe("above");
+    expect(sideFor({ x: 50, y: 10 }, { x: "right", y: null, near: false }, { w: 100, h: 60 }, room)).toBe("below");
+  });
+  it("counts what is left", () => {
+    expect(words.toFind(5, 5)).toMatch(/5 things/);
+    expect(words.toFind(1, 5)).toMatch(/^One more/);
+    expect(words.toFind(1, 1)).not.toMatch(/more|things/);
+    expect(words.miss({ x: "left", y: "up", near: false }, true)).toBe("Not here. It's further up and to the left.");
+  });
+});
+
+describe("a name on its plate", () => {
+  it("breaks between words into lines of about the same length", () => {
+    expect(tagLines("Footprints", 14)).toEqual(["Footprints"]);
+    expect(tagLines("Das Dreimasthandelsschiff mit Vollzeug", 14.5)).toEqual(["Das Dreimasthandelsschiff", "mit Vollzeug"]);
+    expect(tagLines("a b c d e f", 2)).toHaveLength(3);
+  });
+  it("breaks Chinese anywhere, but never before a comma, and a compound after its hyphen", () => {
+    const zh = tagLines("掉进海里的伊卡洛斯，只剩两条腿", 8);
+    expect(zh).toHaveLength(2);
+    expect(zh.join("")).toBe("掉进海里的伊卡洛斯，只剩两条腿");
+    expect(zh[1]).not.toMatch(/^，/);
+    expect(tagLines("Hubble-Weltraumteleskop 2009", 14)).toEqual(["Hubble-", "Weltraumteleskop 2009"]);
+  });
+  it("never loses a word, however narrow, and keeps a word whole", () => {
+    for (const most of [1, 3, 8, 20]) expect(tagLines("Der Bauer hinter dem Pflug", most).join(" ")).toBe("Der Bauer hinter dem Pflug");
+  });
+  it("makes a heading smaller only when its longest word needs it", () => {
+    expect(headSize("What is this?", 160, 15)).toBe(1.1);
+    const long = "Donaudampfschifffahrtsgesellschaft";
+    expect(headSize(long, 200, 15)).toBeLessThan(1.1);
+    expect(headSize(long, 20, 15)).toBe(0.8);
+    expect(emOf("只剩下")).toBe(3);
+  });
+  it("guesses the language only when the small words say it", () => {
+    expect(langOf("Der Bauer hinter dem Pflug sieht nicht auf, und die Schafe weiden.")).toBe("de");
+    expect(langOf("The rivers that fed this sea were led off to water fields.")).toBe("en");
+    expect(langOf("水面上只剩下他的两条腿")).toBeUndefined();
+    expect(langOf("Osmosis")).toBeUndefined();
+  });
+});
+
 describe("names and outlines", () => {
   const room = { x: 0, y: 0, ...stage };
   it("puts each name beside its mark, never over another or out of the picture", () => {
@@ -138,9 +192,23 @@ describe("the room for the words", () => {
     expect(dock({ w: 700, h: 414 }, { w: 1000, h: 1000 }, 17, { head: "A caption.", spots }).list).toBe(false);
     expect(dock({ w: 1200, h: 714 }, { w: 1000, h: 1000 }, 18, { head: "A caption.", spots }).list).toBe(true);
   });
+  it("never lists a single spot, and keeps room for what a search says under each text and at its end", () => {
+    const big = { w: 1200, h: 714 }, square = { w: 1000, h: 1000 };
+    expect(dock(big, square, 18, { head: "A question?", spots: spots.slice(0, 1) }).list).toBe(false);
+    // Just enough room for the list: with a long text at the end there isn't.
+    const end = "A sentence about what to take away from this picture. ".repeat(6);
+    const least = (says: { end?: string }) => { let h = 300; while (!dock({ w: 1200, h }, square, 18, { head: "A question?", spots, search: true, ...says }).list) h += 5; return h; };
+    expect(least({ end })).toBeGreaterThan(least({}));
+  });
+  it("keeps the end of a search free under the picture where the picture hardly pays for it", () => {
+    const says = { head: "A question about what there is to see in this picture?", end: "What to take away from it, in a sentence as long as a caption may be, so that it takes two lines or even three of them.", spots, search: true };
+    const wide = { w: 1600, h: 900 };
+    expect(dock({ w: 1200, h: 714 }, wide, 18, says)).toMatchObject({ at: "below", end: true });
+    expect(dock({ w: 420, h: 320 }, wide, 14, { ...says, spots: spots.map((s) => ({ ...s, says: "Short." })) })).toMatchObject({ at: "below", end: false });
+  });
   it("leaves a caption under the picture unless the picture gains a lot, and nothing to say takes no room", () => {
     expect(dock({ w: 700, h: 414 }, { w: 1600, h: 1100 }, 17, { head: "A short caption.", spots: [] }).at).toBe("below");
-    expect(dock({ w: 1200, h: 700 }, { w: 900, h: 1200 }, 18, { head: null, spots: [] })).toEqual({ at: "below", size: 0, list: false });
+    expect(dock({ w: 1200, h: 700 }, { w: 900, h: 1200 }, 18, { head: null, spots: [] })).toEqual({ at: "below", size: 0, list: false, end: false });
   });
   it("knows Chinese is wider", () => {
     expect(lines("水面上只剩下他的两条腿水面上只剩下他的两条腿", 300, 16)).toBeGreaterThan(lines("Only his legs are left", 300, 16));

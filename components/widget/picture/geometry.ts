@@ -144,6 +144,16 @@ export function nearest(p: Point, boxes: (Box | undefined)[], natural: Size): { 
   return { index, way: { x, y, near: d < 0.14 } };
 }
 
+export type Side = "left" | "right" | "above" | "below";
+/** Where what a miss says stands beside the place they tapped: never on the way it sends them, if another side has the `room`. */
+export function sideFor(p: Point, way: Way, stage: Size, room: Size): Side {
+  const free: Record<Side, boolean> = { left: p.x >= room.w, right: stage.w - p.x >= room.w, above: p.y >= room.h, below: stage.h - p.y >= room.h };
+  const there = [way.y && (way.y === "down" ? "below" : "above"), way.x].filter(Boolean) as Side[];
+  const back = [way.y && (way.y === "down" ? "above" : "below"), way.x && (way.x === "right" ? "left" : "right")].filter(Boolean) as Side[];
+  const beside = (["above", "below", "left", "right"] as const).filter((s) => !there.includes(s) && !back.includes(s));
+  return [...back, ...beside, ...there].find((s) => free[s]) ?? (p.y > stage.h / 2 ? "above" : "below");
+}
+
 /* ---------- the names beside the marks ---------- */
 
 /**
@@ -177,11 +187,44 @@ export function names(marks: (Point | null)[], sizes: (Size | undefined)[], room
 
 /* ---------- the room ---------- */
 
-/** About how many lines a text takes: a Chinese, Japanese or Korean character is as wide as the type is high, others about half. */
-export function lines(text: string, width: number, px: number): number {
+const WIDE = "\\u1100-\\u11ff\\u2e80-\\u9fff\\uac00-\\ud7af\\uf900-\\ufaff\\uff00-\\uff60";
+const isWide = new RegExp(`[${WIDE}]`);
+/** What can't be broken: a word with the hyphen after it, or one wide character with what may not start a line. */
+const PIECES = new RegExp(`\\s+|[${WIDE}][、。，！？：；）」』》]*|[^\\s${WIDE}-]+-?|-`, "g");
+
+/** About how wide a text is, in heights of its type: a Chinese, Japanese or Korean character is as wide as it is high, others about half. */
+export function emOf(text: string): number {
   let em = 0;
-  for (const c of text) em += /[\u1100-\u11ff\u2e80-\u9fff\uac00-\ud7af\uf900-\ufaff\uff00-\uff60]/.test(c) ? 1 : 0.58;
-  return text ? Math.max(1, Math.ceil((em * px * 1.06) / Math.max(px, width))) : 0;
+  for (const c of text) em += isWide.test(c) ? 1 : 0.58;
+  return em;
+}
+/** About how many lines a text takes. */
+export const lines = (text: string, width: number, px: number): number => (text ? Math.max(1, Math.ceil((emOf(text) * px * 1.06) / Math.max(px, width))) : 0);
+
+/**
+ * A name in lines of about the same length, none longer than `most` (in heights of its type) unless one word is. The page breaks it
+ * there, so the plate behind a name is as wide as its words and not as wide as it was allowed to be.
+ */
+export function tagLines(name: string, most: number): string[] {
+  const pieces = name.trim().match(PIECES) ?? [];
+  const wrap = (width: number) => {
+    const out: string[] = [];
+    let line = "";
+    for (const piece of pieces) {
+      if (line && emOf(line + piece.trimEnd()) > width) { out.push(line.trimEnd()); line = ""; }
+      line = line || piece.trim() ? line + piece : line;
+    }
+    return line.trim() ? [...out, line.trimEnd()] : out;
+  };
+  const n = wrap(most).length;
+  for (let width = emOf(name) / n; width < most; width += 0.25) if (wrap(width).length <= n) return wrap(width);
+  return wrap(most);
+}
+
+/** The size for a heading whose longest word has to fit `width`: `most` em, or less for a very long word, so it isn't cut in two. */
+export function headSize(text: string, width: number, rem: number, most = 1.1): number {
+  const longest = Math.max(1, ...(text.match(PIECES) ?? []).map((p) => emOf(p.trim())));
+  return Math.round(clamp(width / (longest * 1.08 * rem), Math.min(most, 0.8), most) * 100) / 100;
 }
 
 export interface Dock {
@@ -189,28 +232,49 @@ export interface Dock {
   at: "side" | "below"; size: number;
   /** Beside the picture with room for every spot as a list, the opened one unfolded. Otherwise one spot shows at a time. */
   list: boolean;
+  /** Under the picture, whether the end of a search has its room from the start. Where that would make the picture small, it scrolls. */
+  end: boolean;
 }
+export interface Says {
+  /** The question or the caption that opens it, and for a search what stands at its end (under a picture that takes no room of its own). */
+  head: string | null; end?: string | null;
+  spots: { name: string; says: string }[];
+  /** While they search, every text has a line under it: how many are left, or what to look for. */
+  search?: boolean;
+}
+/** Under a picture its words take this much of the box at most, and scroll beyond (picture.css, .pic-read). */
+const MOST_BELOW = 0.46;
+/** What the end of a search may cost the picture under which it stands, as a part of the picture's height. */
+const END_COSTS = 0.07;
 /**
  * Beside the picture or under it: whichever leaves the picture bigger, from what there is to say. A caption alone goes under it,
  * as captions do, unless the picture gains a lot. `rem` is the size of the type.
  */
-export function dock(box: Size, natural: Size, rem: number, says: { head: string | null; spots: { name: string; says: string }[] }): Dock {
+export function dock(box: Size, natural: Size, rem: number, says: Says): Dock {
   const LINE = 1.42 * rem;
-  const { head, spots } = says;
-  if (!head && !spots.length) return { at: "below", size: 0, list: false };
+  const { head, end = null, spots, search } = says;
+  if (!head && !spots.length) return { at: "below", size: 0, list: false, end: false };
   const narrow = box.w < 34 * rem;
   const wide = box.w - (narrow || !spots.length ? 1.8 : 12) * rem;
-  const below = spots.length
-    ? Math.max(lines(head ?? "", wide, rem * 1.1) * LINE + rem, ...spots.map((s) => lines(s.says, wide, rem) * LINE + 1.5 * rem)) + (narrow ? 3 : 0) * rem + 3 * rem
-    : lines(head ?? "", wide, rem) * LINE + 2.8 * rem;
+  const quiet = search ? 1.25 * rem : 0;
+  const texts = [
+    lines(head ?? "", wide, rem * 1.1) * LINE + rem,
+    ...spots.map((s) => lines(s.says, wide, rem) * LINE + 1.5 * rem + quiet),
+  ];
+  const under = (text: number) => Math.min(MOST_BELOW * box.h, text) + (narrow ? 3 : 0) * rem + 3 * rem;
+  const texted = Math.max(...texts);
+  const ended = search && end ? Math.max(texted, (1.1 + lines(end, wide, rem)) * LINE + 1.5 * rem) : texted;
+  const ends = ended <= MOST_BELOW * box.h && under(ended) - under(texted) <= END_COSTS * (box.h - under(texted));
+  const below = spots.length ? under(ends ? ended : texted) : lines(head ?? "", wide, rem) * LINE + 2.8 * rem;
   const size = clamp(box.w * 0.34, rem * 13, rem * 22);
   const area = (w: number, h: number) => { const f = fitted({ w: Math.max(1, w), h: Math.max(1, h) }, natural); return f.w * f.h; };
   const gain = area(box.w - size, box.h) / area(box.w, box.h - below);
-  if (gain < (spots.length ? 1 : 1.2) || box.w - size < 8 * rem) return { at: "below", size: 0, list: false };
+  if (gain < (spots.length ? 1 : 1.2) || box.w - size < 8 * rem) return { at: "below", size: 0, list: false, end: ends };
   const text = size - 1.8 * rem;
   const long = Math.max(0, ...spots.map((s) => lines(s.says, text - 1.4 * rem, rem)));
-  const all = lines(head ?? "", text, rem * 1.1) * LINE * 1.05 + spots.reduce((h, s) => h + lines(s.name, text - 1.4 * rem, rem) * 1.3 * rem + rem, 0) + long * LINE + 11 * rem;
-  return { at: "side", size, list: spots.length > 0 && all <= box.h };
+  const top = Math.max(lines(head ?? "", text, rem * 1.1) * LINE * 1.05, end ? lines(end, text, rem) * LINE + 1.5 * rem : 0);
+  const all = top + spots.reduce((h, s) => h + lines(s.name, text - 1.4 * rem, rem) * 1.3 * rem + rem, 0) + long * LINE + 11 * rem;
+  return { at: "side", size, list: spots.length > 1 && all <= box.h, end: true };
 }
 
 /** In words for him: which part of the picture is in view, and how much larger. */
