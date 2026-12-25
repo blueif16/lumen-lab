@@ -1,0 +1,229 @@
+// What he has to say beyond the slide (notes), and the lesson that is there when the model isn't (prepared), through the real
+// modules with a scripted model: lib/teaching, lib/agents/teacher.ts.
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { eq } from "drizzle-orm";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { CallOptions } from "../../lib/fireworks";
+import type { LessonStreamEvent, Target } from "../../lib/types";
+import { biology } from "../orchestrator/courses";
+import { fake, say, tick, type Written } from "../orchestrator/fake-model";
+
+process.env.LEARNEASE_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "learnease-teaching-"));
+vi.mock("../../lib/fireworks", () => import("../orchestrator/fake-model"));
+vi.mock("../../lib/picture", () => ({ readPicture: async () => null }));
+
+const { courses, db, leases, preparedLessons, slideNotes, slides } = await import("../../lib/db");
+const { seedCourse } = await import("../orchestrator/seed");
+const { SLIDE_TEMPLATES_MD } = await import("../../lib/slide-kit/templates");
+const { runsSettled } = await import("../../lib/jobs/run");
+const lib = await import("../../lib/sessions");
+const { savePrefs } = await import("../../lib/prefs");
+const { teach } = await import("../../lib/agents/teacher");
+const { startNotes } = await import("../../lib/teaching/notes");
+const { keptLesson } = await import("../../lib/teaching/kept");
+
+const targets: Target[] = [{ n: 1, kind: "title", text: "Osmosis" }, { n: 2, kind: "text", text: "Water moves" }, { n: 3, kind: "box", text: "Cell" }];
+const question = (use: "first" | "fresh", ask: string, right: string, ...wrong: string[]) => ({
+  use, ask, working: "From the slide.", right: { label: right, reply: "Yes, that's it." }, wrong: wrong.map((label) => ({ label, belief: `Thinks ${label}.`, nudge: "Think of the salt." })),
+});
+const notes = (over: Record<string, unknown> = {}) => JSON.stringify({
+  why: "Salt can't get through, so water does.", everyday: "A raisin swells in water.", mistake: { mistake: "They say salt moves.", belief: "What there is more of moves.", shows: "The skin lets no salt through." },
+  terms: [{ term: "membrane", means: "a thin skin with tiny holes" }], before: ["What a cell is"],
+  questions: [question("first", "What will a raisin do in a glass overnight?", "Swell up", "Shrink", "Stay as it is"), question("fresh", "And in syrup?", "Lose water", "Burst open")], beyond: ["the raisin"], ...over,
+});
+const written = (words: string, over: Partial<Written> = {}) => say(words, { added: null, ...over } as Partial<Written>);
+const asking = (ask: string, right: string, ...wrong: string[]) =>
+  written(ask, { act: { type: "choose", options: [{ label: right, right: true, reply: "Yes." }, ...wrong.map((label) => ({ label, right: false, reply: "Think again." }))] } });
+const lesson = (...steps: unknown[]) => JSON.stringify({ missed: "Why.", ask: "a", stops: [], alone: "b", steps });
+const good = lesson(written("Look at this one."), asking("What will a raisin do in a glass overnight?", "Swell up", "Shrink", "Stay as it is"), written("It fills with water, because its sugar holds on to it."), written("So what happens to a root?"));
+
+/** Solves the questions put to it: it picks these answers wherever they are listed. */
+const solver = (...right: string[]) => ({ user }: CallOptions) => JSON.stringify({
+  answers: user.split(/^## Question /m).slice(1).map((q, i) => ({ n: i + 1, because: "Worked it out.", fits: [...q.matchAll(/^(\d+)\. (.*)$/gm)].filter((m) => right.includes(m[2])).map((m) => Number(m[1])) })),
+});
+const RIGHT = ["Swell up", "Lose water"];
+const refused = () => new Error("402 payment required");
+const isNotes = (c: CallOptions) => c.user.startsWith("ROLE: notes");
+
+let courseId = "", slideId = "", count = 0;
+const session = async () => {
+  const s = await lib.createSession(courseId);
+  await lib.warmedUp(s.id);
+  return { id: s.id, nodes: (await lib.sessionView(s.id)).nodes };
+};
+async function open(s: { id: string; nodes: { id: string }[] }, i = 2, on = targets) {
+  const seen: LessonStreamEvent[] = [];
+  await (await teach(s.id, { nodeId: s.nodes[i].id, targets: on, reason: "open" }, (e) => seen.push(e))).finished;
+  const ready = seen.find((e) => e.type === "lesson.ready") as Extract<LessonStreamEvent, { type: "lesson.ready" }> | undefined;
+  return { types: seen.map((e) => e.type), says: ready?.lesson.steps.map((x) => x.say) ?? [], lesson: ready?.lesson };
+}
+const noted = async () => (await db.select().from(slideNotes).where(eq(slideNotes.courseId, courseId))).sort((a, b) => a.slideId.localeCompare(b.slideId));
+const kept = async () => (await db.select().from(preparedLessons).where(eq(preparedLessons.slideId, slideId)))[0];
+const quiet = () => { for (const m of ["error", "warn", "log"] as const) vi.spyOn(console, m).mockImplementation(() => {}); };
+
+beforeEach(async () => {
+  vi.restoreAllMocks();
+  quiet();
+  await runsSettled();
+  fake.reset();
+  fake.script = { course_summary: () => notes(), router: solver(...RIGHT), lesson: () => good };
+  courseId = `bio${++count}`;
+  slideId = `${courseId}-slide-3`;
+  await seedCourse(courseId, biology, SLIDE_TEMPLATES_MD);
+});
+
+describe("a slide's notes", () => {
+  it("are written once for each slide, with their questions solved by a call that doesn't see the key", async () => {
+    await startNotes(courseId);
+    await runsSettled();
+    expect(await noted()).toHaveLength(biology.slides.length);
+    expect((await noted())[0].notes).toMatchObject({ why: "Salt can't get through, so water does.", questions: [{ use: "first" }, { use: "fresh" }] });
+    const asked = fake.of("course_summary");
+    expect(new Set(asked.map((c) => c.system)).size).toBe(1); // the instructions and the outline are cached
+    expect(asked[0].system).toContain(`Slide 2: ${biology.slides[1].digest.title}`);
+    for (const { user } of fake.of("router")) expect(user).not.toMatch(/right.*Swell up|Swell up.*right/i);
+
+    fake.calls = [];
+    await startNotes(courseId);
+    await runsSettled();
+    expect(fake.calls).toEqual([]);
+  });
+
+  it("lose a question that doesn't hold, after one more try that says what was wrong", async () => {
+    fake.script.router = solver("Swell up", "Burst open"); // solved blind, the second one comes out differently
+    await startNotes(courseId);
+    await runsSettled();
+    expect((await noted())[0].notes!.questions.map((q) => q.ask)).toEqual(["What will a raisin do in a glass overnight?"]);
+    const again = fake.of("course_summary").filter((c) => /can't be used/.test(c.user));
+    expect(again).toHaveLength(biology.slides.length);
+    expect(again[0].user).toMatch(/"And in syrup\?": .*"Burst open" came out right/);
+  });
+
+  it("lose a question whose answer the slide prints", async () => {
+    const line = biology.slides[0].shapes.map((x) => x.text).filter(Boolean).at(-1)!.split("\n")[0];
+    fake.script.course_summary = () => notes({ questions: [question("first", line, line.slice(0, 70), "Nothing at all")] });
+    fake.script.router = solver(line.slice(0, 70));
+    await startNotes(courseId);
+    await runsSettled();
+    expect((await noted()).find((n) => n.slideId === `${courseId}-slide-1`)!.notes!.questions).toEqual([]);
+  });
+
+  it("aren't asked for again right away when the model is refused", async () => {
+    fake.script.course_summary = refused;
+    await startNotes(courseId);
+    await runsSettled();
+    expect(await noted()).toEqual([]);
+    const before = fake.calls.length;
+    await startNotes(courseId);
+    await runsSettled();
+    expect(fake.calls).toHaveLength(before);
+    await db.update(leases).set({ until: 0 }).where(eq(leases.key, `notes:${courseId}`)); // ten minutes later
+    fake.script.course_summary = () => notes();
+    await startNotes(courseId);
+    await runsSettled();
+    expect(await noted()).toHaveLength(biology.slides.length);
+  });
+
+  it("reach the lesson in its own message, and an older course gets them with its first lesson", async () => {
+    const one = await session();
+    expect((await open(one)).types.at(-1)).toBe("lesson.ready");
+    expect(fake.of("lesson")[0].user).not.toContain("Your notes on this slide");
+    await runsSettled();
+    expect(await noted()).toHaveLength(biology.slides.length);
+
+    fake.calls = [];
+    const two = await session();
+    await open(two);
+    const [call] = fake.of("lesson");
+    expect(call.user).toMatch(/^ROLE: lesson\nYour notes on this slide:\n- Why it is so: Salt can't get through/);
+    expect(call.user).toContain('Wrong: "Shrink", from thinking: Thinks Shrink.');
+    expect(call.user.indexOf("On the slide:")).toBeGreaterThan(call.user.indexOf("Your notes"));
+    expect(call.system).toBe(await lib.systemFor(await lib.getSession(two.id))); // the cached part knows nothing of them
+  });
+});
+
+describe("a prepared lesson", () => {
+  const ready = async () => { await startNotes(courseId); await runsSettled(); fake.calls = []; };
+
+  it("is written after the first lesson on a slide, by a call that knows nothing about the student", async () => {
+    await ready();
+    await savePrefs({ teaching: true, off: [], wishes: "Talk like a pirate." });
+    await open(await session());
+    await runsSettled();
+    const [theirs, anyones] = fake.of("lesson");
+    expect(theirs.user).toContain("pirate");
+    expect(anyones.user + anyones.system).not.toContain("pirate");
+    expect(anyones.user).toMatch(/This lesson is kept/);
+    expect(await kept()).toMatchObject({ version: 1, problems: [], steps: [{ say: "Look at this one." }, {}, {}, {}] });
+    await savePrefs({ teaching: true, off: [], wishes: "" });
+  });
+
+  it("is played when the model is refused, and saved as this student's lesson", async () => {
+    await ready();
+    await open(await session());
+    await runsSettled();
+    fake.script.lesson = refused;
+    const s = await session();
+    const { types, says } = await open(s);
+    expect(types).toEqual(["lesson.started", "lesson.step", "lesson.step", "lesson.step", "lesson.step", "lesson.ready"]);
+    expect(says[1]).toBe("What will a raisin do in a glass overnight?");
+    expect((await open(s)).types).toEqual(["lesson.ready"]);
+    // A slide without one has to say so, as before.
+    expect((await open(s, 3)).types).toEqual(["lesson.started", "lesson.failed"]);
+  });
+
+  it("is played when nothing has come after four seconds, and what comes later isn't mixed in", async () => {
+    await ready();
+    await open(await session());
+    await runsSettled();
+    let late = false;
+    fake.script.lesson = async () => { await tick(5000); late = true; return lesson(written("Too late.")); };
+    const s = await session();
+    const { says, types } = await open(s);
+    expect(late).toBe(true);
+    expect(types.at(-1)).toBe("lesson.ready");
+    expect(says).toHaveLength(4);
+    expect(says).not.toContain("Too late.");
+  }, 20_000);
+
+  it("isn't kept when a question in it doesn't hold, and says why", async () => {
+    await ready();
+    fake.script.lesson = () => lesson(written("Look."), asking("Which way does the salt go?", "In", "Out"), written("So."));
+    fake.script.router = solver("Out");
+    await open(await session());
+    await runsSettled();
+    const row = await kept();
+    expect(row).toMatchObject({ steps: null, checkedAt: null });
+    expect(row.problems[0]).toMatch(/Which way does the salt go\?.*"Out" came out right/);
+    expect(fake.of("lesson").filter((c) => /You've written it once/.test(c.user))).toHaveLength(1);
+  });
+
+  it("needs no answer from the model: one that asks for their own words is written again", async () => {
+    await ready();
+    let own = 0;
+    fake.script.lesson = (c) => (/This lesson is kept/.test(c.user) && !own++ ? lesson(written("Look."), written("What do you think?", { act: { type: "reply" } }), written("So.")) : good);
+    await open(await session());
+    await runsSettled();
+    expect((await kept()).steps!.map((s) => s.say)).toContain("What will a raisin do in a glass overnight?");
+  });
+});
+
+describe("a course that comes with the app", () => {
+  const deck = (JSON.parse(fs.readFileSync(path.resolve(import.meta.dirname, "../fixtures/deck-targets.json"), "utf8")) as Record<string, { title: string; targets: Target[] }[]>).heart;
+
+  it("is taught from the first slide to the last without the model, and nothing is written for it", async () => {
+    await db.update(courses).set({ catalog: "heart" }).where(eq(courses.id, courseId));
+    for (const [i, s] of deck.slice(0, biology.slides.length).entries()) await db.update(slides).set({ title: s.title }).where(eq(slides.id, `${courseId}-slide-${i + 1}`));
+    fake.script = { lesson: refused, course_summary: refused, router: refused };
+    const s = await session();
+    for (const i of biology.slides.keys()) {
+      const { says } = await open(s, i, deck[i].targets);
+      expect(says).toEqual(keptLesson("heart", deck[i].title)!.map((x) => x.say));
+    }
+    await runsSettled();
+    expect(fake.calls.filter(isNotes)).toEqual([]);
+    expect(await noted()).toEqual([]);
+  });
+});
