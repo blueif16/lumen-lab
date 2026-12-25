@@ -802,6 +802,8 @@
           return (!last || last.offsetTop + last.offsetHeight <= room + 1) && says.scrollWidth <= says.clientWidth + 1;
         };
         el.classList.remove("tight", "scrolls");
+        says.classList.remove("goes-on");
+        says.onscroll = null;
         const step = STEPS.some((z) => { el.style.setProperty("--z", z); return fits(); });
         if (step) continue;
         el.classList.add("tight");
@@ -1235,7 +1237,12 @@
     document.addEventListener("keyup", (e) => { if (ours.delete(e.code)) e.stopPropagation(); });
 
     table.addEventListener("transitionend", (e) => { if (e.propertyName === "transform" || e.propertyName === "translate") parts(); });
-    host.onSize(() => { squeezed(); lay(); parts(); });
+    host.onSize(() => {
+      squeezed();
+      if (over) fade(end.querySelector("ul"));
+      lay();
+      parts();
+    });
 
     host.fit([main, sizer]);
     start(everyCard(), false);

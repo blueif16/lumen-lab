@@ -88,11 +88,13 @@ main.cards {
 
 /* ---------- answering ---------- */
 
-.reply { display: flex; gap: 0.55rem; width: 100%; max-width: 32rem; margin: 0 auto; }
+/* Beside each other where the field has room for its own words, else the field on a line of its own. */
+.reply { display: flex; flex-wrap: wrap; gap: 0.55rem; width: 100%; max-width: 32rem; margin: 0 auto; }
 .reply.alone { justify-content: center; }
-.reply > .btn { flex: none; min-width: 8.2rem; }
+.reply > .btn { flex: 1 0 auto; min-width: 8.2rem; }
+.reply.alone > .btn { flex: none; }
 .typed {
-  flex: 1; min-width: 0; padding: 0 0.8rem;
+  flex: 999 1 10.6rem; min-width: 0; min-height: 2.6rem; padding: 0 0.8rem;
   border: 1.5px solid var(--border); border-radius: var(--round); background: var(--bg);
   font: inherit; color: inherit; transition: border-color var(--quick), background var(--quick);
 }
@@ -101,7 +103,7 @@ main.cards {
 .typed:focus { outline: none; border-color: var(--you); background: var(--you-soft); box-shadow: 0 0 0 1.5px var(--you); }
 .typed.miss { border-color: var(--miss); box-shadow: none; background: var(--miss-soft); }
 /* In a gap the line to type on is the gap itself. */
-.words .typed { max-width: 100%; height: 1.45em; margin: 0 0.12em; padding: 0 0.25em; border-width: 0 0 0.09em; border-color: var(--ink); border-radius: 0.2em 0.2em 0 0; background: var(--bg); font-weight: 500; text-align: center; vertical-align: baseline; }
+.words .typed { max-width: 100%; height: 1.45em; min-height: 0; margin: 0 0.12em; padding: 0 0.25em; border-width: 0 0 0.09em; border-color: var(--ink); border-radius: 0.2em 0.2em 0 0; background: var(--bg); font-weight: 500; text-align: center; vertical-align: baseline; }
 .words .typed:focus { border-color: var(--ink); background: var(--you-soft); box-shadow: none; }
 .words .typed.miss { border-color: var(--miss); background: var(--miss-soft); }
 .clue { min-height: 1.35em; color: var(--muted); font-size: 0.92rem; line-height: 1.35; text-align: center; text-wrap: balance; }
