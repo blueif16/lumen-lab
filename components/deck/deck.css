@@ -79,7 +79,8 @@
   [data-rail] > span, [data-rail] > div:has(li:only-child), [data-rail]:has(> div li + li) > p { display: none; }
   [data-rail] > nav { width: 40vw; max-width: 260px; }
 
-  .decor-dots:has(> [data-rail]) > div { align-items: flex-start; }
+  /* The row the slide is in, and only that: an open board is a child of the page too, and fills the screen. */
+  .decor-dots:has(> [data-rail]) > div:has(> main) { align-items: flex-start; }
   .decor-dots:has(> [data-rail]) main {
     flex: none; display: block; width: var(--slide-w); height: calc(var(--slide-h) + var(--bar));
     overflow: auto; overscroll-behavior: contain; scrollbar-width: none;
