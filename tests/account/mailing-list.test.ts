@@ -34,7 +34,7 @@ it("says so when it isn't an address, and keeps nothing", async () => {
 
 it("takes addresses only from this app's pages, and not without end", async () => {
   expect((await send({ email: "ada@example.com" }, "cross-site")).status).toBe(403);
-  for (let i = 0; i < 10; i++) expect((await send({ email: `p${i}@example.com` })).status).toBe(200);
+  for (let i = 0; i < 60; i++) expect((await send({ email: `p${i}@example.com` })).status).toBe(200);
   expect((await send({ email: "one-more@example.com" })).status).toBe(429);
-  expect(await list()).toHaveLength(10);
+  expect(await list()).toHaveLength(60);
 });
