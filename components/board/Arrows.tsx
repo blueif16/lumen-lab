@@ -4,19 +4,23 @@
 import { useEffect, useRef } from "react";
 import { byHand, lengthOf, pathOf, splitPart, type Box, type Pt } from "@/lib/board/sketch";
 import type { BoardThing, ThingMark } from "@/lib/board/types";
-import { labelBoxes, markedBoxes, markKey, pointsOf, withRing } from "./Marks";
+import { labelBoxes, markedBoxes, markKey, pointsOf, sidesAlong, withRing, type Side } from "./Marks";
 import { around, inkOf } from "./measure";
 
 type Arrow = Extract<ThingMark, { by: "him" }>;
 /** Everything on the board glides for less than this. */
 const GLIDE_MS = 700;
 
-type Side = [Pt, Pt];
-const sidesOf = (b: Box, by: number): Side[] => [
+/** What an arrow goes from or to: something with a box, or the places where it can meet a line, and the box of the line's name. */
+export type End = Box | { sides: Side[]; name: Box | null };
+const sidesOf = (b: End, by: number): Side[] => ("sides" in b ? [
+  ...b.sides.map(([[x, y], out]): Side => [[x + out[0] * by, y + out[1] * by], out]),
+  ...(b.name ? sidesOf(b.name, by) : []),
+] : [
   [[b.x + b.w / 2, b.y - by], [0, -1]], [[b.x + b.w / 2, b.y + b.h + by], [0, 1]], [[b.x - by, b.y + b.h / 2], [-1, 0]], [[b.x + b.w + by, b.y + b.h / 2], [1, 0]],
   // Long things, such as a line of text, also a little in from their ends.
   ...(b.w > 200 ? [b.x + b.w * 0.2, b.x + b.w * 0.8].flatMap((x): Side[] => [[[x, b.y - by], [0, -1]], [[x, b.y + b.h + by], [0, 1]]]) : []),
-];
+]);
 
 /** A curve through four points, at 33 places along it. */
 const CURVE = Array.from({ length: 33 }, (_, i) => { const t = i / 32, u = 1 - t; return [u * u * u, 3 * u * u * t, 3 * u * t * t, t * t * t]; });
@@ -24,10 +28,10 @@ const CURVE = Array.from({ length: 33 }, (_, i) => { const t = i / 32, u = 1 - t
 const MOST_ACROSS = 12;
 
 /**
- * From one box to another, bent a little as a hand draws it, and its head. Of the ways there, the one that stays on the sheet and crosses the
+ * From one thing to another, bent a little as a hand draws it, and its head. Of the ways there, the one that stays on the sheet and crosses the
  * fewest words (`words`) is taken, then the fewest lines of drawings (`lines`, as points), and of those the shortest and straightest.
  */
-export function arrowBetween(a: Box, b: Box, words: readonly Box[], lines: readonly Pt[], seed: string): Pt[][] {
+export function arrowBetween(a: End, b: End, words: readonly Box[], lines: readonly Pt[], seed: string): Pt[][] {
   // This runs on every frame while things glide, so a way that can't win any more isn't looked at.
   const found: { way: Pt[]; cost: number }[] = [], near = words.map((w) => [w.x - 9, w.x + w.w + 9, w.y - 2, w.y + w.h + 2]);
   let enough = Infinity;
@@ -88,14 +92,19 @@ export function Arrows({ things, elements, scale }: Props) {
     const svg = root.current;
     if (!svg || !arrows.length) return;
     const origin = svg.parentElement!;
-    const place = (t: BoardThing, part: string | null, words: string | null, index: number): Box | null => {
+    const place = (t: BoardThing, part: string | null, words: string | null, index: number): End | null => {
       const el = elements(t.id);
       if (!el || "measuring" in el.box.dataset) return null;
       const at = around(markedBoxes(t.item, el.content, { part, words }, index));
       if (!at) return null;
       const inner = withRing(at, t.item, { part, words });
       const o = origin.getBoundingClientRect(), r = el.content.getBoundingClientRect(), k = o.width / origin.offsetWidth;
-      return { ...inner, x: inner.x + (r.left - o.left) / k, y: inner.y + (r.top - o.top) / k };
+      const dx = (r.left - o.left) / k, dy = (r.top - o.top) / k, on = (b: Box): Box => ({ ...b, x: b.x + dx, y: b.y + dy });
+      // A ring round it is what the arrow meets, line or not.
+      const sides = t.item.type === "sketch" && part && inner === at ? sidesAlong(t.item, el.content, part) : null;
+      if (!sides || t.item.type !== "sketch") return on(inner);
+      const name = labelBoxes(t.item, el.content).find((l) => l.stroke === part)?.box;
+      return { sides: sides.map(([[x, y], out]): Side => [[x + dx, y + dy], out]), name: name ? on(name) : null };
     };
     /** Every word on the board: the lines of texts and formulas, the labels of drawings. */
     const wordsOn = (): Box[] => things.flatMap((t) => {

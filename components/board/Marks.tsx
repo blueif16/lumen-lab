@@ -35,6 +35,21 @@ export function strokeBox(item: Extract<AnyThing, { type: "sketch" }>, content: 
   return { x: sheet.offsetLeft + (b.x - layout.box.x) * k, y: sheet.offsetTop + (b.y - layout.box.y) * k, w: b.w * k, h: b.h * k };
 }
 
+/** A place to start or end at, and the way out from there. */
+export type Side = [Pt, Pt];
+/** Where an arrow can meet a line of a sketch: on either side of it, at places along it. The box round a slanted line is mostly
+ *  empty, or full of other strokes, so its sides say little about where the line is. Null for anything that isn't a line. */
+export function sidesAlong(item: Extract<AnyThing, { type: "sketch" }>, content: HTMLElement, id: string): Side[] | null {
+  const layout = layoutSketch(item), line = layout.lines.find((l) => l.id === id), sheet = content.querySelector<HTMLElement>(".bd-draw-sheet");
+  if (!line || !sheet || !["line", "arrow", "curve"].includes(line.kind)) return null;
+  const run = [...line.runs].sort((a, b) => lengthOf(b) - lengthOf(a))[0], k = sheet.offsetWidth / layout.fit;
+  if (!run) return null;
+  return [0.5, 0.25, 0.75].flatMap((t): Side[] => {
+    const { at: [x, y], dir: [dx, dy] } = along(run, t), at: Pt = [sheet.offsetLeft + (x - layout.box.x) * k, sheet.offsetTop + (y - layout.box.y) * k];
+    return [[at, [dy, -dx]], [at, [-dy, dx]]];
+  });
+}
+
 /** Where the words of a sketch are, and the stroke they belong to. */
 export function labelBoxes(item: Extract<AnyThing, { type: "sketch" }>, content: HTMLElement): { stroke: string; text: string; box: Box }[] {
   const layout = layoutSketch(item), sheet = content.querySelector<HTMLElement>(".bd-draw-sheet");

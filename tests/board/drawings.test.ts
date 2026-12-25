@@ -33,3 +33,24 @@ describe.each(BOARDS.map((b) => [b.topic, b.items] as const))("%s", (_, items) =
     }
   });
 });
+
+describe("the name of a shaded area", () => {
+  const graph = (label: string, other: string) => newSketch(boardItemSchema.parse({
+    type: "sketch", id: "g", place: { where: "next", of: null, col: null, row: null, w: 7, h: null }, units: [14, 8],
+    strokes: [
+      { id: "ax", draw: "axes", points: [[1.5, 6.6], [12.8, 0.8]], across: { label: "t", from: 0, to: 5, marks: [1, 2, 3, 4] }, up: { label: "v", from: 0, to: 20, marks: [5, 10, 15] } },
+      { id: "steep", draw: "curve", on: "ax", fn: "4x" }, { id: "gentle", draw: "curve", on: "ax", fn: other },
+      { id: "far", draw: "hatch", of: "steep", between: [0, 3], label },
+    ],
+  }) as Extract<ReturnType<typeof boardItemSchema.parse>, { type: "sketch" }>);
+  // Another line goes through the area, lower or higher.
+  it.each(["18 m", "18", "$18\\,m$", "18 米", "Weg"].flatMap((label) => ["1.5x", "2.2x", "x"].map((other) => [label, other])))("%s never stands among the numbers of an axis (beside %s)", (label, other) => {
+    const thing = graph(label, other);
+    for (const w of [7, 6]) {
+      const { lines } = layoutSketch({ ...thing, place: { ...thing.place, w } }), of = (id: string) => lines.find((l) => l.id === id)!;
+      const numbers = of("ax").labels.filter((l) => /^\d+$/.test(l.text)).map((l) => l.box), across = numbers.slice(0, 4), name = of("far").labels[0].box;
+      expect(across).toHaveLength(4);
+      expect(name.y + name.h <= across[0].y + 1 || name.y >= across[0].y + across[0].h - 1 || name.x > across[3].x + across[3].w || name.x + name.w < across[0].x, `${w} columns`).toBe(true);
+    }
+  });
+});

@@ -239,6 +239,8 @@ interface Frame { x0: number; x1: number; y0: number; y1: number; across: { from
 interface Shape {
   stroke: Stroke;
   runs: Pt[][];
+  /** Axes: where the numbers along each of them stand. */
+  rows?: Box[];
   /** The outline of a closed stroke: arrows end on it, labels go inside it, hatching fills it. */
   ring: Pt[] | null;
   /** The line anchors go along: an open stroke's own, or the outline. */
@@ -694,6 +696,7 @@ class Working {
       runs.push([[ox - 5, py], [ox + 5, py]]);
       put(number(n), [ox - 11, py], "right", small, 80);
     }
+    const rows = [labels.filter((l) => l.align === "center"), labels.filter((l) => l.align === "right")].flatMap((row) => (row.length ? [row.map((l) => l.box).reduce(join)] : []));
     const name = LABEL * 0.9 * this.type, ticks = (across.marks?.length ?? 0) > 0;
     if (across.label) {
       // At the end of its axis, in the row of the numbers if they leave it room there, else below them.
@@ -703,7 +706,7 @@ class Working {
       else put(across.label, [frame.x1 + 16, oy + (ticks ? small * 1.35 : 0) + 10 + name * 0.65], "right", name, long);
     }
     if (up.label) put(up.label, [ox - 6, frame.y0 - 24 - name * 0.65], "left", name, frame.x1 - ox + 16);
-    return { ...base, runs, way: x, middle: [(frame.x0 + frame.x1) / 2, (frame.y0 + frame.y1) / 2], frame, labels };
+    return { ...base, runs, way: x, middle: [(frame.x0 + frame.x1) / 2, (frame.y0 + frame.y1) / 2], frame, labels, rows };
   }
 
   private hatched(s: Stroke, o: Shape): { runs: Pt[][]; ring: Pt[] | null } {
@@ -797,7 +800,7 @@ function labelAt(text: string, [x, y]: Pt, align: SketchLabel["align"], font: nu
 }
 
 /** What is in the way so far: points along the lines, and the labels that have their place. */
-interface Taken { lines: { id: string; points: Pt[]; ends: Pt[] }[]; labels: Box[]; rings: { id: string; ring: Pt[] }[] }
+interface Taken { lines: { id: string; points: Pt[]; ends: Pt[] }[]; labels: Box[]; rings: { id: string; ring: Pt[] }[]; /** The numbers along each axis. */ rows: Box[] }
 
 /** Finds the place for a stroke's label where it covers least, the likeliest place first. */
 function place(s: Shape, w: Working, taken: Taken): { label: SketchLabel; bad: number } | null {
@@ -811,11 +814,13 @@ function place(s: Shape, w: Working, taken: Taken): { label: SketchLabel; bad: n
   if (ring && !stroke.side && stroke.draw !== "dot") {
     const b = boxOf(ring), own = stroke.draw === "hatch" ? [stroke.id, stroke.of] : [stroke.id];
     const room = stroke.draw === "box" && !stroke.rests ? { w: b.w - ROOM.x, h: b.h - ROOM.y } : stroke.draw === "circle" ? { w: b.w * 0.76, h: b.h * 0.7 } : { w: b.w * 0.6, h: b.h * 0.6 };
-    for (const f of INSIDE.map((k) => font * k)) {
-      const l = labelAt(text, middle, "center", f, Math.max(20, room.w));
+    // A shape's name stands at its middle. A shaded area's may stand anywhere in it, as near its middle as other lines let it.
+    const spots: Pt[] = stroke.draw !== "hatch" ? [middle] : [middle, ...Array.from({ length: 77 }, (_, i): Pt => [b.x + (b.w * ((i % 11) + 1)) / 12, b.y + (b.h * (Math.floor(i / 11) + 1)) / 8]).sort((p, q) => far(p, middle) - far(q, middle))];
+    for (const f of INSIDE.map((k) => font * k)) for (const spot of spots) {
+      const l = labelAt(text, spot, "center", f, Math.max(20, room.w));
       const longest = Math.max(...text.replace(/\$[^$]*\$/g, "x").split(/\s+/).map((word) => (WIDE.test(word) ? 1 : wordWidth(word)) * f));
       const { x, y, w: lw, h: lh } = l.box;
-      const fits = lh <= room.h && longest <= room.w && ([[x, y], [x + lw, y], [x, y + lh], [x + lw, y + lh]] as Pt[]).every((c) => inside(c, ring));
+      const fits = lh <= room.h && longest <= room.w && ([[x, y], [x + lw / 2, y], [x + lw, y], [x, y + lh], [x + lw / 2, y + lh], [x + lw, y + lh]] as Pt[]).every((c) => inside(c, ring));
       // An arrow that starts or ends at its middle is no hindrance: it gives way to the words (see `clear`).
       const box = l.box;
       if (fits && cover(box, taken, (line) => own.includes(line.id) || line.ends.some((p) => within(p, box))) < 3) return { label: l, bad: 0 };
@@ -879,7 +884,9 @@ function place(s: Shape, w: Working, taken: Taken): { label: SketchLabel; bad: n
     const crowded = taken.labels.some((o) => Math.min(b.x + b.w, o.x + o.w) - Math.max(b.x, o.x) > 0 && Math.min(b.y + b.h, o.y + o.h) - Math.max(b.y, o.y) > -9) ? 2 : 0;
     const edge: Pt = [Math.min(b.x + b.w, Math.max(b.x, at[0])), Math.min(b.y + b.h, Math.max(b.y, at[1]))], way = dots([at, edge]).slice(1);
     const behind = taken.lines.some((l) => l.id !== stroke.id && l.points.some((p) => far(p, at) > 7 && way.some((q) => far(p, q) < 6))) ? 5 : 0;
-    const cost = bad * 6 + off * 0.12 + prefer + crowded + behind + (stroke.draw === "angle" ? 0 : within);
+    // Among the numbers of an axis it would be read as one of them.
+    const among = taken.rows.some((o) => Math.min(b.x + b.w, o.x + o.w) - Math.max(b.x, o.x) > 0 && Math.min(b.y + b.h, o.y + o.h) - Math.max(b.y, o.y) > 0) ? 14 : 0;
+    const cost = bad * 6 + off * 0.12 + prefer + crowded + behind + among + (stroke.draw === "angle" ? 0 : within);
     if (!best || cost < best.cost) best = { label, bad, cost };
   }
   return best;
@@ -930,7 +937,7 @@ export function layoutSketch(sketch: Sketch): SketchLayout {
 }
 function layOut(sketch: Sketch): SketchLayout {
   const w = new Working(sketch);
-  const taken: Taken = { lines: [], labels: [], rings: [] };
+  const taken: Taken = { lines: [], labels: [], rings: [], rows: [] };
   const lines: SketchLine[] = [];
   let box: Box = { x: 0, y: 0, w: w.W, h: w.H };
   const strokes = sketch.strokes;
@@ -955,7 +962,7 @@ function layOut(sketch: Sketch): SketchLayout {
       const solid = s.draw === "hatch" && shape?.ring ? (shapes[strokes.findIndex((x) => x.id === s.of)]?.ring ? [] : runs.slice(0, 2)) : runs;
       taken.lines.push({ id: s.id, points: solid.flatMap(dots), ends: LINES.has(s.draw) && shape ? [shape.way[0], shape.way.at(-1)!] : [] });
       if (shape?.ring && !shape.words && s.draw !== "dot") taken.rings.push({ id: s.id, ring: shape.ring });
-      if (shape?.frame) { labels.set(s.id, shape.labels); taken.labels.push(...shape.labels.map((l) => l.box)); }
+      if (shape?.frame) { labels.set(s.id, shape.labels); taken.labels.push(...shape.labels.map((l) => l.box)); taken.rows.push(...(shape.rows ?? [])); }
       // Words standing alone are where he put them, so the others keep clear of them.
       if (shape?.words) { const l = place(shape, w, taken)!.label; labels.set(s.id, [l]); taken.labels.push(l.box); }
     }

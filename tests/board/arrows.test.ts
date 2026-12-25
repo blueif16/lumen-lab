@@ -22,6 +22,16 @@ describe("an arrow from thing to thing", () => {
     expect(crossing(arrowBetween(from, to, [], [], "s")[0])).toBeGreaterThan(0);
     expect(crossing(arrowBetween(from, to, [], wall.flatMap(([x, y]): Pt[] => [[x, y], [x + 6, y], [x - 6, y]]), "s")[0])).toBe(0);
   });
+  it("ends beside a slanted line or its name, not at the empty side of the box round it", () => {
+    // Down to the left, as the pull along a slope, with its name over it; the arrow comes from under it.
+    const from: Pt = [300, 100], to: Pt = [160, 170], n: Pt = [70 / 156.5, 140 / 156.5], name: Box = { x: 150, y: 95, w: 70, h: 24 };
+    const end = { sides: [0.5, 0.25, 0.75].flatMap((t): [Pt, Pt][] => { const at: Pt = [from[0] + (to[0] - from[0]) * t, from[1] + (to[1] - from[1]) * t]; return [[at, n], [at, [-n[0], -n[1]]]]; }), name };
+    const [x, y] = arrowBetween({ x: 240, y: 400, w: 100, h: 40 }, end, [name], [], "s")[0].at(-1)!;
+    const off = Math.abs((x - from[0]) * n[0] + (y - from[1]) * n[1]);
+    expect(off).toBeGreaterThan(4);
+    expect(off).toBeLessThan(14);
+    expect(x).toBeGreaterThan(to[0]); expect(x).toBeLessThan(from[0] + 8);
+  });
   it("is straight between neighbours", () => {
     const [way] = arrowBetween({ x: 100, y: 100, w: 80, h: 40 }, { x: 300, y: 100, w: 80, h: 40 }, [], [], "s");
     for (const [x, y] of way) { expect(x).toBeGreaterThan(178); expect(x).toBeLessThan(300); expect(Math.abs(y - 120)).toBeLessThan(20); }
