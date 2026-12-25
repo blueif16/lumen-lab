@@ -145,7 +145,7 @@ function handVoice() {
 }
 
 const flushAll = () => vi.advanceTimersByTimeAsync(0);
-const view: BoardView = { board: { id: "b1", sessionId: "s1", nodeId: "n1", title: "Throws", layout: "full", turns: 0, createdAt: 0, updatedAt: 0 }, things: [], said: [] };
+const view: BoardView = { board: { id: "b1", sessionId: "s1", nodeId: "n1", title: "Throws", layout: "full", turns: 0, createdAt: 0, updatedAt: 0 }, things: [], said: [], done: 0 };
 const say = (text: string, turn: number, seq: number): StreamItem => ({ type: "say", text, at: null, face: "attentive", turn, seq, sayId: `t${turn}.${seq}` });
 const lab: StreamItem = { type: "widget", id: "lab1", place, widget: { kind: "lab", title: "Throw", data: {} }, turn: 1, seq: 2 };
 

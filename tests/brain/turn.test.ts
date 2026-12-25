@@ -31,7 +31,8 @@ const lib = await import("../../lib/sessions");
 const store = await import("../../lib/board/store");
 const { readLog } = await import("../../lib/board/log");
 const { recordBoardAnswer } = await import("../../lib/recall/store");
-const { BOARD_SCHEMA, readItem, startTurn, timing } = await import("../../lib/agents/board");
+const { ServiceError } = await import("../../lib/service");
+const { BOARD_SCHEMA, readItem, startTurn, timing, TURN_FAILED } = await import("../../lib/agents/board");
 
 let sessionId = "", boardId = "";
 const turn = (text: string | null, over: Partial<BoardTurn["input"]> = {}, events: BoardTurn["events"] = []): BoardTurn =>
@@ -139,6 +140,22 @@ describe("a turn", () => {
     } finally {
       timing.firstWordMs = 8_000;
     }
+  });
+
+  it("says with the error that the model is away, also when it only never answered, and nothing of it when the reply was no good", async () => {
+    silent();
+    const errorOf = async (t: BoardTurn) => (await run(t)).seen.find((e) => e.type === "error");
+    fake.script.board = () => new ServiceError("model", "refused", 402, "402 the plan has ended", true);
+    expect(await errorOf(turn("hello"))).toEqual({ type: "error", message: TURN_FAILED, away: "refused" });
+    timing.firstWordMs = 30;
+    try {
+      fake.script.board = (o: CallOptions) => new Promise<string>((_, reject) => o.signal!.addEventListener("abort", () => reject(new Error("aborted"))));
+      expect(await errorOf(turn("and now?"))).toEqual({ type: "error", message: TURN_FAILED, away: "unreachable" });
+    } finally {
+      timing.firstWordMs = 8_000;
+    }
+    fake.script.board = () => "not json at all";
+    expect(await errorOf(turn("again"))).toEqual({ type: "error", message: TURN_FAILED });
   });
 
   it("keeps what came of a reply that broke off", async () => {

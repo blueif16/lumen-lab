@@ -301,6 +301,21 @@ describe("GET /api/health", () => {
     await fail();
     expect(modelIn((await health()).text)).toBe("unreachable");
   });
+
+  it("a call that fails just after it was asked and answered is still its fault, for as long as nobody may ask it again", async () => {
+    answers = () => ({ status: 503 });
+    await fail();
+    answers = () => OK;
+    expect(modelIn((await health()).text)).toBe("working"); // that was the question for these 20 s
+    answers = () => ({ status: 503 });
+    await fail();
+    expect(modelIn((await health()).text)).toBe("unreachable");
+    // One failure from long ago says nothing, whoever has asked since.
+    const now = Date.now();
+    vi.spyOn(Date, "now").mockImplementation(() => now + 60_000);
+    await db.update(leases).set({ until: now + 80_000 });
+    expect(modelIn((await health()).text)).not.toBe("unreachable");
+  });
 });
 
 describe("the others", () => {

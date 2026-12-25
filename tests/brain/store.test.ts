@@ -11,7 +11,7 @@ import { below, cell, next } from "./items";
 process.env.LEARNEASE_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "learnease-board-store-"));
 vi.mock("../../lib/fireworks", () => import("../orchestrator/fake-model"));
 
-const { db, sessions } = await import("../../lib/db");
+const { boards, db, sessions } = await import("../../lib/db");
 const { seedCourse } = await import("../orchestrator/seed");
 const { SLIDE_TEMPLATES_MD } = await import("../../lib/slide-kit/templates");
 const lib = await import("../../lib/sessions");
@@ -59,6 +59,17 @@ describe("a board", () => {
     expect([await store.nextTurn(boardId), await store.nextTurn(boardId)]).toEqual([1, 2]);
     expect((await store.boardsOn(sessionId, nodeId)).map((b) => b.id)).toContain(boardId);
     expect(await store.boardsOn(sessionId, "n_other")).toEqual([]);
+  });
+
+  it("says which turn is the last that's over, and one that shows no sign of life for a minute is", async () => {
+    const done = async () => (await store.boardView(boardId)).done;
+    expect(await done()).toBe(0);
+    await store.nextTurn(boardId);
+    await store.nextTurn(boardId);
+    await store.finishTurn(boardId, 1);
+    expect(await done()).toBe(1);
+    await db.update(boards).set({ updatedAt: Date.now() - store.TURN_QUIET_MS - 1 }).where(eq(boards.id, boardId));
+    expect(await done()).toBe(2);
   });
 });
 

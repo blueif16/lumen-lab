@@ -6,7 +6,7 @@ import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { appendLog, brokeOffLine, changedLine, inputLine, readLog, rejectedLine } from "../board/log";
 import {
-  applyEvents, findBoard, finishTurn, getBoard, nextTurn, saveItem, selectionOn, thingsOn, unheardBefore,
+  applyEvents, findBoard, finishTurn, getBoard, nextTurn, saveItem, selectionOn, thingsOn, TURN_QUIET_MS, unheardBefore,
 } from "../board/store";
 import { changedBy, layoutSketch, newSketch, splitPart, strokesIn } from "../board/sketch";
 import { bareTex, findTerm, inText } from "../board/terms";
@@ -18,7 +18,7 @@ import { fromDocument, putIn } from "../passages/part";
 import { getPrefs, ownerOfSession } from "../prefs";
 import { boardSystem, boardUser } from "../prompts/board";
 import { learnerNote } from "../recall/learner";
-import { awayFrom } from "../service";
+import { awayFrom, failed, type Away } from "../service";
 import { affinityKey, getSession, systemFor } from "../sessions";
 import { checkWidget, offersOf } from "../widgets";
 import { inOrder } from "./context";
@@ -331,7 +331,7 @@ const TURNS_PER_MINUTE = 12;
 export const takeTurnSlot = (boardId: string, now = Date.now()): Promise<boolean> => takeTry(`turn:${boardId}`, TURNS_PER_MINUTE, 60_000, now);
 
 /** How often a turn looks whether the one before it is over, and how long that one may show no sign of life before it counts as cut off. */
-export const turnWait = { pollMs: 250, quietMs: 60_000 };
+export const turnWait = { pollMs: 250, quietMs: TURN_QUIET_MS };
 
 /**
  * Waits until the turn before is over, wherever it runs: boards.turn_done. A turn on this server waits for the one before it
@@ -393,7 +393,7 @@ const DOCUMENT_CHARS = 5_000;
 
 const langOf = (html: string) => html.match(/<section\b[^>]*\slang=["']?([\w-]+)/i)?.[1] ?? null;
 
-/** Whether nothing came of it because the model couldn't be reached. */
+/** Whether nothing came of it because the model couldn't be reached. The page hears that with the failure, so he can say so at once. */
 async function runTurn(boardId: string, turn: number, input: BoardTurn["input"], emit: (e: BoardStreamEvent) => void, widgets?: BoardTurn["state"]): Promise<boolean> {
   if (input.cut) await unheardBefore(boardId, turn);
   const board = await getBoard(boardId);
@@ -423,7 +423,7 @@ async function runTurn(boardId: string, turn: number, input: BoardTurn["input"],
     return false;
   }
 
-  let seq = 0, says = 0, whole = false, written = 0, away = false;
+  let seq = 0, says = 0, whole = false, written = 0, away: Away | null = null;
   // A mark is his to take up or not: a whole reply with nothing in it is his choice then, and not a reply that failed.
   const quiet = () => input.source === "mark" && whole && !written;
   // A reply without a single usable item is asked for once more, because nobody has seen anything of it yet.
@@ -457,10 +457,12 @@ async function runTurn(boardId: string, turn: number, input: BoardTurn["input"],
         nodeKey: `${boardId}#${turn}`, signal: hung.signal, onDelta: (t) => { clearTimeout(watch); stream.push(t); },
       });
       whole = record.status === "ok" && stream.complete;
-      away = false;
+      away = null;
     } catch (e) {
-      away = hung.signal.aborted || !!awayFrom(e);
-      problems.push(hung.signal.aborted ? `no first word after ${timing.firstWordMs} ms` : (e as Error).message);
+      // It was given up on here, so only this knows that the model didn't answer.
+      const silent = hung.signal.aborted ? `no first word after ${timing.firstWordMs} ms` : null;
+      away = (silent ? await failed("model", { text: silent }, { cause: e }) : awayFrom(e))?.state ?? null;
+      problems.push(silent ?? (e as Error).message);
       whole = false;
       if (!hung.signal.aborted) attempt++; // callModel has already tried again
     } finally {
@@ -470,6 +472,6 @@ async function runTurn(boardId: string, turn: number, input: BoardTurn["input"],
     if (problems.length) console.error(`board ${boardId} turn ${turn}:`, problems.join(" | "));
   }
   if (!whole) await appendLog(boardId, brokeOffLine(turn, seq > 0));
-  if (!seq && !quiet()) emit({ type: "error", message: TURN_FAILED });
-  return !seq && away;
+  if (!seq && !quiet()) emit({ type: "error", message: TURN_FAILED, ...(away && { away }) });
+  return !seq && !!away;
 }

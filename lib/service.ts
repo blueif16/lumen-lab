@@ -259,5 +259,8 @@ export async function modelAway(): Promise<Away | null> {
       return awayFrom(e)?.state ?? null;
     }
   }
-  return isAway(row?.state) ? row.state : isAway(m.state) ? m.state : null;
+  if (isAway(row?.state)) return row.state;
+  if (isAway(m.state)) return m.state;
+  // Somebody has asked it within these seconds, and a call failed here within them too: what was found out may be from before that.
+  return m.failures && Date.now() - m.lastFailure < ASK_AGAIN_MS ? m.kind : null;
 }

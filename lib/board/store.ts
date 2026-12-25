@@ -138,8 +138,14 @@ export const jobOn = async (boardId: string, id: string): Promise<JobRow | undef
 export const saidOn = async (boardId: string): Promise<SaidLine[]> =>
   (await db.select().from(boardSaid).where(eq(boardSaid.boardId, boardId)).orderBy(asc(boardSaid.turn), asc(boardSaid.seq))).map(toSaid);
 
+/** A turn that has changed nothing on its board for this long (its log, things, said lines and turn_done all move with it) was cut off. */
+export const TURN_QUIET_MS = 60_000;
+
 export async function boardView(id: string): Promise<BoardView> {
-  return { board: toBoard(await getBoard(id)), things: await thingsOn(id), said: await saidOn(id) };
+  // Read first: a turn that ends in between brings a thing too much then, never one too few.
+  const row = await getBoard(id);
+  const done = Date.now() - row.updatedAt > TURN_QUIET_MS ? row.turns : row.turnDone;
+  return { board: toBoard(row), things: await thingsOn(id), said: await saidOn(id), done };
 }
 
 /* ---------- his items ---------- */

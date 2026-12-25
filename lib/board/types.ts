@@ -1,6 +1,7 @@
 // The board: a space where the companion teaches live, writing and placing things while he talks. See docs/design/board.md.
 // Shared by every lane. Only the lead changes this file: a lane that needs a change asks for it in its report.
 import { z } from "zod";
+import type { Away } from "../service";
 import { FACES } from "../types";
 
 /* ---------- the grid ---------- */
@@ -364,6 +365,8 @@ export interface BoardThing {
   job?: JobProgress;
   /** Only on the page: how many seconds he takes to put up what came last, so it keeps step with his voice. 0: it's just there. */
   pace?: number;
+  /** Only on the page: counts up with everything that needs a place, in the order he wrote it. That's the order they get their places in. */
+  wrote?: number;
 }
 
 /** Step 2. waiting: three jobs are already running on this board. writing: the model is writing it (stage: what's in so far). */
@@ -373,8 +376,8 @@ export interface JobProgress { state: JobState; stage: "title" | "controls" | "d
 /** One spoken line, kept for its voice and for the transcript. heard: words they heard, or null while it's unknown. */
 export interface SaidLine { sayId: string; turn: number; text: string; at: string | null; heard: number | "all" | null }
 
-/** GET /api/boards/:id */
-export interface BoardView { board: Board; things: BoardThing[]; said: SaidLine[] }
+/** GET /api/boards/:id. done: the last turn that is over, so any after it is still being written. */
+export interface BoardView { board: Board; things: BoardThing[]; said: SaidLine[]; done: number }
 
 /* ---------- the student, on a board ---------- */
 
@@ -439,7 +442,8 @@ export type BoardStreamEvent =
   | { type: "item"; item: StreamItem }
   /** An item that couldn't be used. Nothing else changes; the next turn is told. */
   | { type: "item.rejected"; turn: number; reason: string }
-  | { type: "error"; message: string }
+  /** Nothing came of it. away: because the model couldn't be reached, and how it is. */
+  | { type: "error"; message: string; away?: Away }
   | { type: "done"; turn: number };
 
 /**
