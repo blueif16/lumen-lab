@@ -6,7 +6,8 @@ import { shelve } from "./account/shelf";
 import { currentLessons, endStuck, placesIn } from "./agents/lesson-store";
 import { answers, courses, db, events, first, nodes, sessions, slides, type Executor, type Tx } from "./db";
 import { dropOldLeases, takeLease, takeTry } from "./db/shared";
-import { callModel } from "./fireworks";
+import { callModel } from "./model";
+import { provider } from "./providers";
 import { newId } from "./ids";
 import { launch, runsSettled } from "./jobs/run";
 import { warmRun } from "./sessions-flow";
@@ -263,23 +264,21 @@ async function addTrunk(sessionId: string, courseId: string) {
   });
 }
 
-/** The benchmark sets this to compare. */
-const CACHE_KEYS = Number(process.env.LEARNEASE_CACHE_KEYS) || 4;
-/** After this long the provider may have dropped the prompt, so a session that is opened again is warmed up again. */
-const WARM_MS = 10 * 60_000;
+/** The benchmark sets LEARNEASE_CACHE_KEYS to compare. */
+const cacheKeys = () => Number(process.env.LEARNEASE_CACHE_KEYS) || provider().cacheKeys;
 
 /**
- * Puts the session's prompt into the cache before the first question, under a few keys, and keeps the key that answers
- * fastest. A key decides which machine gets the calls, and about half of them are twice as far away: measured Dec 15 over
- * 16 keys, the first word took 0.7 s or 1.4 s, and a key kept its speed.
+ * Puts the session's prompt into the cache before the first question. Claude has one cache for all our calls. On Fireworks it
+ * goes in under a few keys, and the key that answers fastest is kept: a key decides which machine gets the calls, and about
+ * half of them are twice as far away. Measured Dec 15 over 16 keys, the first word took 0.7 s or 1.4 s, and a key kept its speed.
  * Nobody waits for this, and it may fail. It is a Workflow run of one step (./sessions-flow.ts, 5 to 6 events), so it is
- * done also when the request that started it has long answered; a session is warmed up at most once in WARM_MS, by whichever
+ * done also when the request that started it has long answered; a session is warmed up at most once while the provider keeps it, by whichever
  * server takes its lease first.
  */
 async function warmUp(session: SessionRow) {
   state.warm.set(session.id, Date.now());
   try {
-    if (!(await takeLease(`warm:${session.id}`, WARM_MS))) return;
+    if (!(await takeLease(`warm:${session.id}`, provider().cacheMs))) return;
     await launch(warmRun, [session.id]);
   } catch (e) {
     console.error("prompt warm-up couldn't be started:", (e as Error).message);
@@ -297,6 +296,7 @@ export async function warmSession(sessionId: string) {
   if (!session) return;
   const call = { role: "warmup" as const, system: await systemFor(session), user: "ROLE: warmup", packVersion: session.packVersion };
   const keep = (n: number) => db.update(sessions).set({ cacheKey: n }).where(eq(sessions.id, session.id));
+  if (cacheKeys() === 1) return void await callModel({ ...call, affinityKey: affinityKey(session) }).catch((e: Error) => console.error("prompt warm-up failed:", e.message));
   let kept: number | null = null;
   const time = async (n: number) => {
     const once = () => callModel({ ...call, affinityKey: affinityKey(session, n) });
@@ -304,7 +304,7 @@ export async function warmSession(sessionId: string) {
     if (kept === null) await keep(kept = n);
     return { n, ms: (await once()).record.totalMs };
   };
-  const tried = await Promise.allSettled(Array.from({ length: CACHE_KEYS }, (_, n) => time(n)));
+  const tried = await Promise.allSettled(Array.from({ length: cacheKeys() }, (_, n) => time(n)));
   const worked = tried.flatMap((t) => (t.status === "fulfilled" ? [t.value] : []));
   for (const t of tried) if (t.status === "rejected") console.error("prompt warm-up failed:", (t.reason as Error).message);
   if (!worked.length) return;
@@ -361,7 +361,7 @@ async function savedAsks(sessionId: string): Promise<SavedAsk[]> {
 async function upToDate(session: SessionRow): Promise<{ session: SessionRow; newSlides: boolean }> {
   const latest = await packFor(session.courseId);
   if (latest.version === session.packVersion) {
-    if (Date.now() - (state.warm.get(session.id) ?? 0) > WARM_MS) await warmUp(session);
+    if (Date.now() - (state.warm.get(session.id) ?? 0) > provider().cacheMs) await warmUp(session);
     return { session, newSlides: false };
   }
   const own = await packFor(session.courseId, session.packVersion);

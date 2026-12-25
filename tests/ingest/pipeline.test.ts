@@ -8,7 +8,7 @@ import { makePptx } from "../fixtures/make-pptx";
 // Stands in for the model. `reply` decides what it says to each call.
 let reply: (call: { role: string; user: string }) => string;
 const asked: { role: string; user: string; system: string }[] = [];
-vi.mock("../../lib/fireworks", () => ({
+vi.mock("../../lib/model", () => ({
   callModel: async (call: { role: string; user: string; system: string }) => {
     asked.push(call);
     await new Promise((r) => setTimeout(r, 5));

@@ -9,7 +9,7 @@ import type { Browser } from "playwright";
 import { saveCheck } from "../agents/checks-store";
 import { renderSlide, settleSlide, type AboutSlide, type Bench } from "../agents/look";
 import { plainSlide, type SlideJob } from "../agents/slide-builder";
-import { callModel } from "../fireworks";
+import { callModel } from "../model";
 import { repairUser } from "../prompts/build";
 import { slideSystem, slideUser, type UnitContext } from "../prompts/maps";
 import { storage } from "../storage";

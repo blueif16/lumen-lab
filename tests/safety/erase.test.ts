@@ -11,7 +11,7 @@ import { fake } from "../orchestrator/fake-model";
 
 process.env.LEARNEASE_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "learnease-erase-"));
 process.env.DEEPGRAM_API_KEY = "not-a-real-key";
-vi.mock("../../lib/fireworks", () => import("../orchestrator/fake-model"));
+vi.mock("../../lib/model", () => import("../orchestrator/fake-model"));
 vi.mock("workflow", async (real) => ({ ...(await real<object>()), sleep: () => slept }));
 /** What a run's sleep waits for: nothing, unless a test holds it. */
 let slept = Promise.resolve();

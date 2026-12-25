@@ -6,7 +6,7 @@ import fs from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("../../lib/fireworks", () => ({
+vi.mock("../../lib/model", () => ({
   callModel: async (call: { role: string; user: string }) => ({
     text: JSON.stringify(call.role === "digest"
       ? { title: "T", keyPoints: ["k"], concepts: ["c"], prerequisites: [], likelyConfusions: [], summary: "S." }

@@ -2,7 +2,7 @@
 // over the moment it closes.
 import { z } from "zod";
 import { LAYOUTS } from "../board/types";
-import { callModel } from "../fireworks";
+import { callModel } from "../model";
 import { NO_WORDS } from "../prompts/build";
 import { awayFrom } from "../service";
 import { FORMATS, stepActSchema, writtenStepSchema, type LessonStep, type StepAct, type Target } from "../types";

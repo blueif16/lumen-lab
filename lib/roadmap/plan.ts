@@ -5,7 +5,7 @@ import { z } from "zod";
 import { copy } from "../copy";
 import type { Help } from "../danger";
 import { courses, db, first, maps } from "../db";
-import { callModel } from "../fireworks";
+import { callModel } from "../model";
 import { docPlanSystem, docPlanUser } from "../prompts/documents";
 import { BRIEF_SYSTEM, briefUser, MAP_TEMPLATES, planSystem, planUser } from "../prompts/maps";
 import { helpIn } from "./help";

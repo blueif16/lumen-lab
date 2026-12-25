@@ -8,7 +8,7 @@ In Lumen Lab a small companion teaches you. He goes through your course slides o
 
 He also learns how you like to learn. Tell him you learn best from quizzes and he'll reach for a quiz first. Search for any topic and he can plan a course on it. He reads up on it, splits it into units, and turns the first one into slides you can study the same day.
 
-Behind him are AI agents on open models, served through Fireworks Nexus, and Deepgram gives him his voice.
+Behind him are AI agents on Claude, and Deepgram gives him his voice.
 
 ## Run it
 
@@ -22,7 +22,7 @@ pnpm dev
 
 Open http://localhost:3000. The keys in `.env.local`:
 
-- `FIREWORKS_API_KEY`: every model call goes through Fireworks Nexus (`model: "auto"`).
+- `ANTHROPIC_API_KEY`: every model call goes to Claude, Sonnet or Haiku depending on the job (`docs/design/model.md`).
 - `DEEPGRAM_API_KEY`: his voice, and hearing yours when you talk to him.
 - `SHYFAI_API_KEY`: the image service for pictures he draws.
 - `EXA_API_KEY`: web search, for pictures from the web and for reading up on a topic.
@@ -39,4 +39,4 @@ pnpm test
 
 ## Built with
 
-Next.js, React, Tailwind, SQLite with Drizzle, Playwright for rendering slides, Fireworks for the models and Deepgram for speech.
+Next.js, React, Tailwind, SQLite with Drizzle, Playwright for rendering slides, Claude for the thinking and Deepgram for speech.

@@ -68,7 +68,7 @@ describe("paying", () => {
     set(`app.hour=${questions(5)}`);
     const log = vi.mocked(console.error);
     for (let i = 0; i < 4; i++) await pay(kim, "question", 1, NOW);
-    expect(log.mock.calls.flat().join(" ")).toMatch(/app\.hour has reached \$0\.02 of \$0\.02/);
+    expect(log.mock.calls.flat().join(" ")).toContain(`app.hour has reached $${questions(4).toFixed(2)} of $${questions(5).toFixed(2)}`);
     await pay(kim, "question", 1, NOW);
     expect((await pay(far, "question", 1, NOW))?.scope).toBe("app");
     expect(log.mock.calls.flat().join(" ")).toMatch(/app\.hour is used up/);
@@ -88,7 +88,7 @@ describe("what was paid for and then not done", () => {
 
 describe("a lesson that has begun", () => {
   it("isn't begun without room for all of it, and then goes on past the limit", async () => {
-    const day = LESSON_CENTS + 1;
+    const day = LESSON_CENTS + PAID.session.cents + 1;
     set(`person.day=${day / 100}`);
     expect(await pay(kim, "session", 1, NOW)).toBeNull();
     expect((await pay(kim, "session", 1, NOW))?.asks).toBe("start"); // a second one wouldn't fit
@@ -115,7 +115,7 @@ describe("before they start", () => {
     await pay(kim, "lesson", (0.5 * LESSON_CENTS) / PAID.lesson.cents, NOW);
     expect(await roomFor(kim, NOW)).toMatchObject({ state: "none", opensAt: Date.UTC(2027, 0, 6) });
     expect(await pay(kim, "session", 1, NOW)).not.toBeNull(); // and what it says is so
-    expect(await amounts()).toMatchObject({ "app:day": 100 }); // reading counts nothing
+    expect(await amounts()).toMatchObject({ "app:day": 2 * LESSON_CENTS }); // reading counts nothing
   });
 
   it("gives waits in words", () => {

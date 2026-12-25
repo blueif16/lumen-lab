@@ -8,7 +8,7 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { BoardEvent, Try, WidgetSpec } from "../../lib/board/types";
 
 process.env.LEARNEASE_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "learnease-recall-board-"));
-vi.mock("../../lib/fireworks", () => ({ callModel: () => { throw new Error("tests never call Fireworks"); } }));
+vi.mock("../../lib/model", () => ({ callModel: () => { throw new Error("tests never call Fireworks"); } }));
 
 const { db, boards, boardThings, courses, packs, recall, sessions } = await import("../../lib/db");
 const { COOKIE, newToken } = await import("../../lib/account/cookie");

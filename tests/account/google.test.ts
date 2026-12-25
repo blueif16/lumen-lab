@@ -10,7 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { GoogleProfile } from "../../lib/account/google";
 
 process.env.LEARNEASE_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "learnease-google-"));
-vi.mock("../../lib/fireworks", () => import("../orchestrator/fake-model"));
+vi.mock("../../lib/model", () => import("../orchestrator/fake-model"));
 
 const { db, courses, logins, prefs, sessions, shelf, users } = await import("../../lib/db");
 const people = await import("../../lib/account/people");

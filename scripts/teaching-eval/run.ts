@@ -51,7 +51,7 @@ async function talkAndJudge() {
     process.env.STAND_IN_WAIT ??= "60";
     const { serve } = await import("../stand-in-model");
     const port = await serve(0, () => {});
-    Object.assign(process.env, { FIREWORKS_BASE_URL: `http://127.0.0.1:${port}/v1`, FIREWORKS_API_KEY: "stand-in" });
+    Object.assign(process.env, { MODEL_PROVIDER: "fireworks", FIREWORKS_BASE_URL: `http://127.0.0.1:${port}/v1`, FIREWORKS_API_KEY: "stand-in" });
   }
   await import("../own-db");
   const { liveCourse } = await import("../live-courses");

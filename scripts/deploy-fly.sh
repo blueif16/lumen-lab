@@ -38,7 +38,7 @@ fi
 
 echo "4/5 the keys, as Fly secrets"
 {
-  grep -E '^(FIREWORKS_API_KEY|FIREWORKS_BASE_URL|FIREWORKS_MODEL|DEEPGRAM_API_KEY|EXA_API_KEY|SHYFAI_API_KEY|SHYFAI_API_BASE|IMAGE_MODEL|WIKIPEDIA_USER_AGENT)=' "$root/.env.local" | sed -E 's/^([A-Z_]+)=["'\'']?(.*[^"'\''])["'\'']?$/\1=\2/'
+  grep -E '^(ANTHROPIC_API_KEY|MODEL_PROVIDER|FIREWORKS_API_KEY|FIREWORKS_BASE_URL|FIREWORKS_MODEL|DEEPGRAM_API_KEY|EXA_API_KEY|SHYFAI_API_KEY|SHYFAI_API_BASE|IMAGE_MODEL|WIKIPEDIA_USER_AGENT)=' "$root/.env.local" | sed -E 's/^([A-Z_]+)=["'\'']?(.*[^"'\''])["'\'']?$/\1=\2/'
   if ! grep -q '^SHYFAI_API_KEY=' "$root/.env.local" && [ -f "$HOME/.shyfai_key" ]; then echo "SHYFAI_API_KEY=$(head -1 "$HOME/.shyfai_key")"; fi
 } | "$FLY" secrets import -a "$app" --stage >/dev/null
 echo "    set: $("$FLY" secrets list -a "$app" --json | grep -o '"Name": *"[A-Z_]*"' | sed 's/.*"\([A-Z_]*\)"/\1/' | tr '\n' ' ')"

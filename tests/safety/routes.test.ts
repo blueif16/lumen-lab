@@ -9,7 +9,7 @@ import { fake, liveJson, making, say } from "../orchestrator/fake-model";
 import { makePptx } from "../fixtures/make-pptx";
 
 process.env.LEARNEASE_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "learnease-budget-routes-"));
-vi.mock("../../lib/fireworks", () => import("../orchestrator/fake-model"));
+vi.mock("../../lib/model", () => import("../orchestrator/fake-model"));
 // The slides of a file are counted and paid for here; reading them, in a real browser, is tests/ingest's.
 vi.mock("../../lib/ingest/flow", () => ({ ingestRun: async () => {} }));
 vi.mock("../../lib/picture", () => ({ readPicture: async () => null, startPicture: () => "pic_x", keepingPicture: async () => {} }));
@@ -24,7 +24,7 @@ const { COOKIE, newToken } = await import("../../lib/account/cookie");
 const { personFor } = await import("../../lib/account/people");
 const lib = await import("../../lib/sessions");
 const { newId } = await import("../../lib/ids");
-const { limitsNow, PAID } = await import("../../lib/budget");
+const { LESSON_CENTS, limitsNow, PAID } = await import("../../lib/budget");
 const r = {
   sessions: await import("../../app/api/sessions/route"),
   tree: await import("../../app/api/sessions/[id]/tree/route"),
@@ -122,8 +122,8 @@ describe("a file with many slides", () => {
     // Room to begin, but not for all that is in it: as if each slide cost far more, so that four are too many.
     const many = await own(), price = PAID.readSlide as { cents: number }, { cents } = price;
     await db.delete(spending);
-    vi.stubEnv("LEARNEASE_BUDGET", "person.day=0.51");
-    price.cents = 30;
+    vi.stubEnv("LEARNEASE_BUDGET", `person.day=${(LESSON_CENTS + 1) / 100}`);
+    price.cents = LESSON_CENTS;
     try {
       const no = await send(many);
       expect(no.status).toBe(429);

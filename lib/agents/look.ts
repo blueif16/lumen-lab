@@ -10,7 +10,7 @@ import path from "node:path";
 import type { Browser } from "playwright-core";
 import sharp from "sharp";
 import { z } from "zod";
-import { callModel } from "../fireworks";
+import { callModel } from "../model";
 import { FAKE_ORIGIN, openPage, within } from "../ingest/browser";
 import { fallbackFontDirs } from "../ingest/fonts";
 import { repairUser } from "../prompts/build";

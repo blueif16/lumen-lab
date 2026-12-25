@@ -5,7 +5,7 @@ import { dir } from "./setup";
 import { eq } from "drizzle-orm";
 import { copy } from "../../lib/copy";
 
-vi.mock("../../lib/fireworks", () => import("../orchestrator/fake-model"));
+vi.mock("../../lib/model", () => import("../orchestrator/fake-model"));
 const { db, courses, maps, mapUnits, slides } = await import("../../lib/db");
 const { COOKIE, newToken } = await import("../../lib/account/cookie");
 const { personFor } = await import("../../lib/account/people");

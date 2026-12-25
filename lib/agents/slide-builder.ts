@@ -1,7 +1,7 @@
 // The slide builder: one call, one repair if the check finds something, then a plain slide made in code. What comes back goes
 // to the student at once. Whether it is also true is looked at behind their back (./second-look.ts), and put right in place.
 // Whoever lets a slide built here go out starts that look: one that another takes the place of isn't looked at.
-import { callModel } from "../fireworks";
+import { callModel } from "../model";
 import { isGame } from "../formats";
 import { agentUser, oneLine, repairUser } from "../prompts/build";
 import type { FrameIssue, TemplateName } from "../types";

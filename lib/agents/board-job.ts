@@ -18,7 +18,7 @@ import { failWidget, getBoard, isActive, jobLeases, jobOn, progressOf, putWidget
 import { widgetSpecSchema, type JobProgress, type JobStreamEvent, type WidgetKind, type WidgetSpec } from "../board/types";
 import { boardJobs, db } from "../db";
 import { dropLease, isLeased, locked, takeLease } from "../db/shared";
-import { callModel } from "../fireworks";
+import { callModel } from "../model";
 import { isRunning, launch } from "../jobs/run";
 import { oneLine } from "../prompts/build";
 import { boardSystem, jobBroken, jobChange, jobCheck, jobFirst, jobRepair, jobUser, type JobMessage } from "../prompts/board";
@@ -50,8 +50,8 @@ export const MAX_WRITING = 3;
  * run stopped touching it is asked after in the World. Tests shorten these.
  */
 export const jobTiming = { pollMs: 200, beatMs: 2_000, placeMs: 100_000, followMs: 270_000, checkMs: 5_000 };
-/** A round's call stops by then, well inside the 300 s a step's function may run. */
-const ROUND_MS = 240_000;
+/** A round's call stops by then: with the wait for a place before it, inside the 300 s a step's function may run. A lab takes about 45 s. */
+const ROUND_MS = 150_000;
 
 /**
  * What the page asks: {brief} writes or changes a job's widget, {error} repairs it after its frame reported the error, and {}
@@ -610,7 +610,8 @@ async function callJob(r: JobRef, kind: WidgetKind, system: string, thread: JobM
   try {
     const { record } = await callModel({
       role: "board", system, user: jobUser(thread), schema: jobSchema(kind, repair), affinityKey: affinityKey(session),
-      packVersion: session.packVersion, nodeKey, signal: AbortSignal.any([hung.signal, AbortSignal.timeout(ROUND_MS)]),
+      packVersion: session.packVersion, nodeKey, isCareful: true, signal: AbortSignal.any([hung.signal, AbortSignal.timeout(ROUND_MS)]),
+      onBegin: () => clearTimeout(watch),
       onDelta: (t) => {
         clearTimeout(watch);
         text += t;

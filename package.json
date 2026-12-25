@@ -23,6 +23,7 @@
   "packageManager": "pnpm@10.10.0",
   "dependencies": {
     "@aiden0z/pptx-renderer": "1.4.0",
+    "@anthropic-ai/sdk": "^1.25.0",
     "@expo-google-fonts/arimo": "0.4.3",
     "@expo-google-fonts/cousine": "0.4.3",
     "@expo-google-fonts/noto-color-emoji": "0.4.8",

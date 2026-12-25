@@ -657,6 +657,8 @@ export type CallRole = "router" | "answer" | "slide_builder" | "repair" | "diges
   | "live"
   /** Course maps: reads what the student asked for and plans the units (lib/roadmap). */
   | "map_plan"
+  /** Reads a page of a document from its picture (lib/passages/look.ts). */
+  | "read_page"
   /** Course maps: one slide of a unit's deck. */
   | "map_slide"
   /** One turn on a board: what he says and writes there (docs/design/board.md). */

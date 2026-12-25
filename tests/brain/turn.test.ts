@@ -5,13 +5,13 @@ import os from "node:os";
 import path from "node:path";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { BoardStreamEvent, BoardTurn, WrittenItem } from "../../lib/board/types";
-import type { CallOptions } from "../../lib/fireworks";
+import type { CallOptions } from "../../lib/model";
 import { biology } from "../orchestrator/courses";
 import { fake, tick } from "../orchestrator/fake-model";
 import { below, cell, job, next, reply, say, widget, write } from "./items";
 
 process.env.LEARNEASE_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "learnease-board-turn-"));
-vi.mock("../../lib/fireworks", () => import("../orchestrator/fake-model"));
+vi.mock("../../lib/model", () => import("../orchestrator/fake-model"));
 // The kit's own checks belong to lane widgets. Here a widget with `broken` in its data fails them, whatever the kit becomes.
 vi.mock("../../lib/widgets", async (original) => {
   const real = await original<typeof import("../../lib/widgets")>();

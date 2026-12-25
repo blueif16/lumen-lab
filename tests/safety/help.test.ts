@@ -11,7 +11,7 @@ import { biology } from "../orchestrator/courses";
 import { fake, liveJson, say, type Reply } from "../orchestrator/fake-model";
 
 process.env.LEARNEASE_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "learnease-help-"));
-vi.mock("../../lib/fireworks", () => import("../orchestrator/fake-model"));
+vi.mock("../../lib/model", () => import("../orchestrator/fake-model"));
 vi.mock("../../lib/picture", async (real) => ({ ...(await real<object>()), warmBrowser: async () => { throw new Error("no browser here"); } }));
 vi.mock("../../lib/roadmap/still", () => ({ slideStill: async () => null }));
 
@@ -167,6 +167,9 @@ describe("on a board", () => {
     fake.script.board = never;
     await helped(await typed(DANGER));
     expect(fake.of("board")).toHaveLength(1);
+    // Nor is one that is there, but thinks before it says anything.
+    fake.script.board = (o) => { o.onBegin?.(); return never(o); };
+    await helped(await typed(DANGER));
   });
   it("an ordinary question is refused as before", async () => {
     await usedUp();

@@ -12,7 +12,7 @@ import { fake, liveJson, making } from "../orchestrator/fake-model";
 
 process.env.LEARNEASE_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "learnease-checks-"));
 process.env.LEARNEASE_SECOND_LOOK = "on";
-vi.mock("../../lib/fireworks", () => import("../orchestrator/fake-model"));
+vi.mock("../../lib/model", () => import("../orchestrator/fake-model"));
 
 const { answers, checks, db, lessons, nodes, places, sessions, spending } = await import("../../lib/db");
 const { seedCourse } = await import("../orchestrator/seed");

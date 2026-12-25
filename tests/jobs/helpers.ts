@@ -1,5 +1,5 @@
 // Widgets as a job writes them, and a scripted model that answers turns and jobs apart. Nothing here knows a course.
-import type { CallOptions } from "../../lib/fireworks";
+import type { CallOptions } from "../../lib/model";
 import type { JobStreamEvent } from "../../lib/board/types";
 import { checkWidget } from "../../lib/widgets";
 import type { Reply } from "../orchestrator/fake-model";

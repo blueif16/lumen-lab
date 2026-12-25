@@ -4,7 +4,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 
-vi.mock("../../lib/fireworks", () => import("../orchestrator/fake-model"));
+vi.mock("../../lib/model", () => import("../orchestrator/fake-model"));
 const { assembleSystem, getP0 } = await import("../../lib/prompts/build");
 const { boardSystem } = await import("../../lib/prompts/board");
 const { p0Part, planSystem, slideSystem, BRIEF_SYSTEM } = await import("../../lib/prompts/maps");

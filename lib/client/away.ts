@@ -9,7 +9,7 @@ const STATES: string[] = ["refused", "limited", "unreachable"] satisfies Away[];
 
 /** That he's away, heard this short a time ago, still counts: a slide's lesson and a question often fail together. */
 const FRESH_MS = 2_000;
-/** The server may ask the model first, which takes it 5 s at most (lib/fireworks.ts). */
+/** The server may ask the model first, which takes it 5 s at most (lib/model.ts). */
 const LIMIT_MS = 8_000;
 const AGAIN_MS = 20_000;
 

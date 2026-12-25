@@ -99,7 +99,7 @@ const BARE_FROM_START = 12;
 const BARE_MS = 120_000;
 /** Pages looked at for one unit: one round of calls. */
 const FOR_A_UNIT = 6;
-const UNIT_MS = 20_000;
+const UNIT_MS = 60_000;
 /** Less text than this makes no course when most of the document couldn't be read: about one page. */
 const A_PAGE = 2_000;
 

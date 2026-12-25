@@ -19,7 +19,7 @@ const planReply = {
 };
 const calls: { role: string; nodeKey?: string; system: string; user: string }[] = [];
 let slideReply = "";
-vi.mock("../../lib/fireworks", () => ({
+vi.mock("../../lib/model", () => ({
   callModel: async (o: { role: string; nodeKey?: string; system: string; user: string }) => {
     calls.push(o);
     const text = o.role === "map_plan" ? JSON.stringify(o.nodeKey === "brief" ? briefReply : planReply)
@@ -83,6 +83,7 @@ The Earth's axis is tilted by about 23.5 degrees. As the Earth goes round the Su
 The half that leans towards the Sun gets its light more directly and for more hours a day, so it has summer. The other half has winter.`;
 
 beforeEach(() => {
+  vi.stubEnv("LEARNEASE_BUDGET", "person.day=100 address.hour=100 address.day=100 app.hour=100 app.day=100"); // one person makes them all
   calls.length = 0;
   made.length = 0;
   slideReply = "";

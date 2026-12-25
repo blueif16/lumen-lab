@@ -6,7 +6,7 @@
 //   pnpm tsx --env-file-if-exists=.env.local scripts/scenes.ts <folder for the pictures> [--runs 2] [--only moon]
 //
 // About a minute. Without the model, against the stand-in (it only shows that the script runs):
-//   pnpm tsx scripts/stand-in-model.ts &   FIREWORKS_BASE_URL=http://localhost:3190/v1 FIREWORKS_API_KEY=stand-in pnpm tsx scripts/scenes.ts /tmp/scenes
+//   pnpm tsx scripts/stand-in-model.ts &   MODEL_PROVIDER=fireworks FIREWORKS_BASE_URL=http://localhost:3190/v1 FIREWORKS_API_KEY=stand-in pnpm tsx scripts/scenes.ts /tmp/scenes
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
@@ -34,7 +34,7 @@ const out = positionals[0];
 if (!out) { console.error("Where should the pictures go? pnpm tsx scripts/scenes.ts <folder>"); process.exit(1); }
 
 async function main() {
-  const { callModel } = await import("../lib/fireworks");
+  const { callModel } = await import("../lib/model");
   const { renderPack } = await import("../lib/ingest/pack");
   const { withBrowser, openPage, FAKE_ORIGIN } = await import("../lib/ingest/browser");
   const { agentUser, assembleSystem, repairUser } = await import("../lib/prompts/build");

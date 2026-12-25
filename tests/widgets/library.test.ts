@@ -7,7 +7,7 @@ import path from "node:path";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 
 process.env.LEARNEASE_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "learnease-library-"));
-vi.mock("../../lib/fireworks", () => ({ callModel: () => { throw new Error("tests never call Fireworks"); } }));
+vi.mock("../../lib/model", () => ({ callModel: () => { throw new Error("tests never call Fireworks"); } }));
 
 const { db, boards, courses, packs, sessions } = await import("../../lib/db");
 const { COOKIE, newToken } = await import("../../lib/account/cookie");

@@ -13,7 +13,7 @@ let status = "ok";
 const undrawable = new Set<number>();
 let brief: { teachable: boolean; title: string; audience: string; language: string };
 let briefed = "";
-vi.mock("../../lib/fireworks", () => ({
+vi.mock("../../lib/model", () => ({
   callModel: async (o: { nodeKey?: string; system: string; user: string; picture?: string | null }) => {
     if (o.nodeKey === "brief") { briefed = o.user; return { text: JSON.stringify(brief), record: { status: "ok" } }; }
     const page = Number(o.nodeKey!.slice(5));

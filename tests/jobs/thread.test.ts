@@ -9,12 +9,12 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import type { BoardTurn, JobStreamEvent, StreamItem } from "../../lib/board/types";
 import { biology } from "../orchestrator/courses";
 import { fake, tick } from "../orchestrator/fake-model";
-import type { CallOptions } from "../../lib/fireworks";
+import type { CallOptions } from "../../lib/model";
 import { cell, job, next, reply, say, write } from "../brain/items";
 import { both, cards, fixed, gate, isJob, isRepair, jobOf, lab, quiz, spec, until } from "./helpers";
 
 process.env.LEARNEASE_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "learnease-board-jobs-"));
-vi.mock("../../lib/fireworks", () => import("../orchestrator/fake-model"));
+vi.mock("../../lib/model", () => import("../orchestrator/fake-model"));
 // The kit's own checks belong to lane widgets. Here a widget with `broken` in its data fails them, whatever the kit becomes.
 vi.mock("../../lib/widgets", async (original) => {
   const real = await original<typeof import("../../lib/widgets")>();

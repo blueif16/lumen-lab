@@ -8,7 +8,7 @@
 // Every time is in ms from the request's start; "n/ms" is how many and their time added up (they may overlap). head: until
 // the answer's headers; end: until its last byte; first.<part>: when the first one of them came. db.wait is time spent
 // waiting for a connection, db.new the connections opened; model.ttft each call's wait for its first word, model.gpu
-// Fireworks' own part of that wait, model.cached% how much of each prompt was cached. Services called by fetch (storage,
+// the provider's own part of that wait, model.cached% how much of each prompt was cached. Services called by fetch (storage,
 // search, pictures, the Workflow World) are counted until their headers arrive, by their host. cold: the first request
 // this instance served; up: how long the instance had been running when it came. Workflow steps log the same way, as
 // "step <name>" (lib/jobs/run.ts, timedStep). Outside a timed route nothing is counted, and nothing costs.
@@ -170,7 +170,7 @@ export async function timedPage(name: string) {
 /* ---------- what is counted without being asked ---------- */
 
 /** Services called by fetch, by their host; the model's and the voice's are counted where they are called. */
-const OWN = /(^|\.)(fireworks\.ai|deepgram\.com)$/;
+const OWN = /(^|\.)(anthropic\.com|fireworks\.ai|deepgram\.com)$/;
 const label = (host: string) => (/supabase\.(co|in)$/.test(host) ? "storage" : /(^|\.)vercel/.test(host) ? `vercel:${host.split(".")[0]}` : host.replace(/^(www|api)\./, ""));
 
 if (!state.listening) {

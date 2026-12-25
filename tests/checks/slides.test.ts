@@ -6,7 +6,7 @@ import { claimsOf, checkSlide, drawingIn, questionsOf } from "../../lib/validate
 import { fake } from "../orchestrator/fake-model";
 import { checkAnswers, drawingAsked } from "../stand-in/checks";
 
-vi.mock("../../lib/fireworks", () => import("../orchestrator/fake-model"));
+vi.mock("../../lib/model", () => import("../orchestrator/fake-model"));
 const { asSolved, examineSlide, inPieces } = await import("../../lib/agents/look");
 
 const { slides } = JSON.parse(readFileSync(path.resolve(import.meta.dirname, "../fixtures/checks/slides.json"), "utf8")) as { slides: { id: string; set: string; title: string; html: string; wrong: string | null }[] };

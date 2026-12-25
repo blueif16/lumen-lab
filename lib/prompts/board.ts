@@ -10,6 +10,7 @@ import { IMAGE_GUIDE_MD } from "../images/guide";
 import { offersOf, valueText, WIDGET_KIT_MD } from "../widgets";
 import { SNAPSHOT_LIMITS } from "../widgets/live";
 import { learnerPart, oneLine, wishesNote } from "./build";
+import { BOARD_LOG, BOARD_MANUAL } from "./parts";
 
 let md: string | undefined;
 export const getBoardMd = () =>
@@ -17,7 +18,7 @@ export const getBoardMd = () =>
 
 /** `session` is systemFor(session), untouched. Pure, so tests can build it twice and compare. */
 export const boardSystem = (session: string, log: string) =>
-  `${session}\n\n# Board\n\n${getBoardMd()}\n\n${WIDGET_KIT_MD.trim()}\n\n${IMAGE_GUIDE_MD.trim()}\n\n## On the board so far\n\n${log}`;
+  `${session}${BOARD_MANUAL}${getBoardMd()}\n\n${WIDGET_KIT_MD.trim()}\n\n${IMAGE_GUIDE_MD.trim()}${BOARD_LOG}${log}`;
 
 export interface BoardAsk {
   turn: number;

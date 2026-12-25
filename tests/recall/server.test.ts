@@ -9,7 +9,7 @@ import { biology } from "../orchestrator/courses";
 import { fake, liveJson, say } from "../orchestrator/fake-model";
 
 process.env.LEARNEASE_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "learnease-recall-"));
-vi.mock("../../lib/fireworks", () => import("../orchestrator/fake-model"));
+vi.mock("../../lib/model", () => import("../orchestrator/fake-model"));
 vi.mock("../../lib/picture", () => ({ readPicture: async () => null }));
 
 const { boards, db, lessons, recall, sessions, trail } = await import("../../lib/db");

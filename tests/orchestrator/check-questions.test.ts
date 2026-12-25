@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Target } from "../../lib/types";
 import { fake, say, tick } from "./fake-model";
 
-vi.mock("../../lib/fireworks", () => import("./fake-model"));
+vi.mock("../../lib/model", () => import("./fake-model"));
 
 const { checkQuestions, disagreement, noCost, questionGuard, questionOf } = await import("../../lib/agents/check");
 const { checks, db } = await import("../../lib/db");

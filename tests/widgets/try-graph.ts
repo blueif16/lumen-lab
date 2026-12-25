@@ -8,7 +8,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { z } from "zod";
 import { widgetSpecSchema } from "../../lib/board/types";
-import { callModel } from "../../lib/fireworks";
+import { callModel } from "../../lib/model";
 import { checkWidget, WIDGET_KIT_MD } from "../../lib/widgets";
 
 const TOPICS = [

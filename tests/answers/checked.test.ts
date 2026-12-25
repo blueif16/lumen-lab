@@ -10,7 +10,7 @@ import { biology } from "../orchestrator/courses";
 import { fake, handoff, liveJson, making, say, slideHtml, tick } from "../orchestrator/fake-model";
 
 process.env.LEARNEASE_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "learnease-answers-"));
-vi.mock("../../lib/fireworks", () => import("../orchestrator/fake-model"));
+vi.mock("../../lib/model", () => import("../orchestrator/fake-model"));
 const search = vi.hoisted(() => vi.fn());
 vi.mock("../../lib/web/search", () => ({ webSearch: search }));
 

@@ -3,7 +3,7 @@
 // like any other (kind "seen"), so the plan, the slides, the search and his answers all get it by the same way as text.
 import { and, asc, desc, eq, gte, inArray, lt } from "drizzle-orm";
 import { db, first, maps, passages, type Executor } from "../db";
-import { callModel } from "../fireworks";
+import { callModel } from "../model";
 import { drawPages } from "../ingest/page-pictures";
 import { readPage } from "../ingest/text";
 import type { PageLeft } from "../roadmap/source";
@@ -161,7 +161,7 @@ export async function lookAtPages(o: {
     if (stop()) return;
     const w = why.get(page)!;
     try {
-      const { text, record } = await callModel({ role: "map_plan", system: LOOK_SYSTEM, user: lookUser(o.title, page, w, textOn(page)), picture, affinityKey: o.affinityKey, nodeKey: `page-${page}`, signal });
+      const { text, record } = await callModel({ role: "read_page", system: LOOK_SYSTEM, user: lookUser(o.title, page, w, textOn(page)), picture, affinityKey: o.affinityKey, nodeKey: `page-${page}`, signal });
       const read = whatWasRead(text, w, w === "formulas" ? seenOn(page, text) : textOn(page), record.status === "truncated");
       if (read === null) out.failed.push(page);
       else { await put(o.courseId, { page, why: w }, read, rows[0]?.language ?? null); out.seen.push(page); }

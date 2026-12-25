@@ -5,7 +5,7 @@ import type { CourseNow } from "../../components/course/news";
 import { copy } from "../../lib/copy";
 import type { CourseMap, Unit } from "../../lib/roadmap/types";
 
-vi.mock("../../lib/fireworks", () => import("../orchestrator/fake-model"));
+vi.mock("../../lib/model", () => import("../orchestrator/fake-model"));
 const { lineOf, linesFor, newsIn } = await import("../../components/course/news");
 const { newsOf } = await import("../../components/course/next");
 const { db, courses, mapUnits, nodes, places, recall, sessions, slides } = await import("../../lib/db");

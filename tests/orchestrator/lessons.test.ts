@@ -9,7 +9,7 @@ import { GAMES } from "../frame/harness/samples";
 import { fake, liveJson, making, say, tick, type Written } from "./fake-model";
 
 process.env.LEARNEASE_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "learnease-lessons-"));
-vi.mock("../../lib/fireworks", () => import("./fake-model"));
+vi.mock("../../lib/model", () => import("./fake-model"));
 vi.mock("../../lib/picture", () => ({ readPicture: async () => null }));
 
 const { db, lessons, nodes, trail } = await import("../../lib/db");

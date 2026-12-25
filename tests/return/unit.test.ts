@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { dir } from "../roadmap/setup";
 import { fake, say } from "../orchestrator/fake-model";
 
-vi.mock("../../lib/fireworks", () => import("../orchestrator/fake-model"));
+vi.mock("../../lib/model", () => import("../orchestrator/fake-model"));
 vi.mock("../../lib/picture", () => ({ readPicture: async () => null }));
 vi.mock("../../lib/roadmap/material", () => ({ findMaterial: async () => [{ title: "Vaccine", url: "https://en.wikipedia.org/wiki/Vaccine", text: "Vaccines…" }] }));
 vi.mock("../../lib/roadmap/slides", async (real) => ({

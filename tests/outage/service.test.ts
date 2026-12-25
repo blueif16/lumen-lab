@@ -32,6 +32,7 @@ beforeAll(async () => {
   });
   await new Promise<void>((up) => server.listen(0, "127.0.0.1", up));
   const at = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  vi.stubEnv("MODEL_PROVIDER", "fireworks");
   vi.stubEnv("FIREWORKS_BASE_URL", `${at}/v1`);
   vi.stubEnv("FIREWORKS_API_KEY", KEY);
   vi.stubEnv("SERVICE_WEBHOOK_URL", `${at}/hook`);
@@ -42,7 +43,7 @@ beforeAll(async () => {
 afterAll(() => { server.close(); vi.unstubAllEnvs(); });
 
 const { db, services, limits, leases, maps } = await import("../../lib/db");
-const { callModel } = await import("../../lib/fireworks");
+const { callModel } = await import("../../lib/model");
 const service = await import("../../lib/service");
 const { GET } = await import("../../app/api/health/route");
 const { imageDeps, generate } = await import("../../lib/images/service");
@@ -218,7 +219,7 @@ describe("trouble that may pass", () => {
     vi.stubEnv("FIREWORKS_API_KEY", "");
     vi.stubEnv("DEEPGRAM_API_KEY", "");
     vi.resetModules();
-    const { callModel: cold } = await import("../../lib/fireworks");
+    const { callModel: cold } = await import("../../lib/model");
     await cold({ role: "live", system: "s", user: "u", affinityKey: "k" }).catch(() => {});
     await speak(`Words without a key ${Date.now()}.`, "en", () => {});
     vi.stubEnv("FIREWORKS_API_KEY", KEY);

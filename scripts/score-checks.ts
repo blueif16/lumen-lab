@@ -7,7 +7,7 @@
 //   pnpm tsx --env-file-if-exists=.env.local scripts/score-checks.ts slides --all        [slides | questions | plans]
 //
 // Without the model, against the stand-in (it only shows that the script runs; its scores mean nothing):
-//   FIREWORKS_BASE_URL=http://localhost:3190/v1 FIREWORKS_API_KEY=stand-in pnpm tsx scripts/score-checks.ts
+//   MODEL_PROVIDER=fireworks FIREWORKS_BASE_URL=http://localhost:3190/v1 FIREWORKS_API_KEY=stand-in pnpm tsx scripts/score-checks.ts
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { onPglite, pgliteReady } from "../lib/db/pglite";

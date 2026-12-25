@@ -5,7 +5,7 @@
 // is off, to try it before it is turned on. Not run yet: the model answers 402 since Dec 24, 2026.
 import { z } from "zod";
 import { widgetSpecSchema } from "../../lib/board/types";
-import { callModel } from "../../lib/fireworks";
+import { callModel } from "../../lib/model";
 import { IMAGE_GUIDE_MD, SPOTS_MD } from "../../lib/images/guide";
 import { PLACES_ON, type ImageData } from "../../lib/images/schema";
 import { checkWidget, WIDGET_KIT_MD } from "../../lib/widgets";

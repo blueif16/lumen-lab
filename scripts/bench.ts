@@ -193,8 +193,7 @@ const markdown = `# Benchmark ${stamp} UTC${args.label ? `: ${args.label}` : ""}
 The 20 fixed questions in \`scripts/bench-questions.ts\`, asked ${runs === 1 ? "once" : `${runs} times`} about \`samples/vla-deck.html\`. Every four questions are a new study session, and one question is asked at a time.
 
 - Code: ${git("rev-parse --short HEAD") || "unknown"}${git("status --porcelain -- app components lib public scripts") ? " with uncommitted changes" : ""}
-- Model asked for: \`${process.env.FIREWORKS_MODEL || "auto"}\`, reasoning off
-- Cache keys tried for each session: ${process.env.LEARNEASE_CACHE_KEYS || 4}
+- Models that answered: ${report.byModel.map((m) => m.name).join(", ")}
 
 ## Against the targets
 

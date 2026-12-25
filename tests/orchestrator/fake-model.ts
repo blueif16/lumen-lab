@@ -1,5 +1,5 @@
 // A scripted callModel. Each role has a function that returns what the model would reply.
-import type { CallOptions, CallResult } from "../../lib/fireworks";
+import type { CallOptions, CallResult } from "../../lib/model";
 import type { CallRecord, CallRole, WrittenStep } from "../../lib/types";
 
 export type Reply = string | { text: string; status?: CallRecord["status"]; chunk?: number } | Error;

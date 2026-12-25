@@ -24,10 +24,10 @@ const MAX_GAME_STEPS = 2;
 /** What is said about a game that was played. */
 const MAX_ADDED = 4;
 /**
- * A slide with a prepared lesson waits this long for the first step of one written for this student. It comes after about a
- * second; the page stops waiting after 6 (LATE_MS in lib/lesson/loop.ts).
+ * A slide with a prepared lesson waits this long for the first step of one written for this student. It comes after about
+ * three seconds (Dec 25, on Claude); the page stops waiting after 6 (LATE_MS in lib/lesson/loop.ts).
  */
-const SLOW_MS = 4000;
+const SLOW_MS = 5000;
 
 type Tell = (e: LessonStreamEvent) => void;
 interface Writer {

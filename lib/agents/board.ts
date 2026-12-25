@@ -14,7 +14,7 @@ import { strokeSchema, boardItemSchema, BOARD_COLUMNS, BOARD_ITEMS, type BoardSt
 import { db, first, nodes } from "../db";
 import { sleep, takeTry } from "../db/shared";
 import { helpFor } from "../danger";
-import { callModel } from "../fireworks";
+import { callModel } from "../model";
 import { fromDocument, putIn } from "../passages/part";
 import { getPrefs, ownerOfSession } from "../prefs";
 import { boardSystem, boardUser } from "../prompts/board";
@@ -429,7 +429,7 @@ async function runTurn(boardId: string, turn: number, input: BoardTurn["input"],
   // A mark is his to take up or not: a whole reply with nothing in it is his choice then, and not a reply that failed.
   const quiet = () => input.source === "mark" && whole && !written;
   // A reply without a single usable item is asked for once more, because nobody has seen anything of it yet. Somebody who
-  // writes that they're in danger doesn't wait for that: the help words stand ready (./help.ts).
+  // writes that they're in danger doesn't wait for that, nor for a model that thinks first: the help words stand ready (./help.ts).
   const [tries, waitMs] = helpFor(input.text ?? "") ? [1, helpAfter.ms] : [2, timing.firstWordMs];
   for (let attempt = 0; attempt < tries && !seq && !quiet(); attempt++) {
     const problems: string[] = [];
@@ -458,7 +458,7 @@ async function runTurn(boardId: string, turn: number, input: BoardTurn["input"],
     try {
       const { record } = await callModel({
         role: "board", system, user, schema: BOARD_SCHEMA, affinityKey: affinityKey(session), packVersion: session.packVersion,
-        nodeKey: `${boardId}#${turn}`, signal: hung.signal, onDelta: (t) => { clearTimeout(watch); stream.push(t); },
+        nodeKey: `${boardId}#${turn}`, signal: hung.signal, onBegin: () => { if (tries > 1) clearTimeout(watch); }, onDelta: (t) => { clearTimeout(watch); stream.push(t); },
       });
       whole = record.status === "ok" && stream.complete;
       away = null;

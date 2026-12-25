@@ -36,6 +36,7 @@ beforeAll(async () => {
     res.end("data: [DONE]\n\n");
   });
   await new Promise<void>((up) => server.listen(0, "127.0.0.1", up));
+  vi.stubEnv("MODEL_PROVIDER", "fireworks");
   vi.stubEnv("FIREWORKS_BASE_URL", `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`);
   vi.stubEnv("FIREWORKS_API_KEY", "test-key");
 });
@@ -43,7 +44,7 @@ afterAll(() => { server.close(); vi.unstubAllEnvs(); });
 beforeEach(() => { for (const m of ["log", "warn", "error"] as const) vi.spyOn(console, m).mockImplementation(() => {}); });
 
 const { courses, db, leases, packs, slides } = await import("../../lib/db");
-const { callModel } = await import("../../lib/fireworks");
+const { callModel } = await import("../../lib/model");
 const { createCourse } = await import("../../lib/ingest/courses");
 const { addUploads, ingestionDone } = await import("../../lib/ingest/pipeline");
 const { getPack } = await import("../../lib/ingest/pack");

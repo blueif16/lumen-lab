@@ -9,7 +9,7 @@ import { biology } from "../orchestrator/courses";
 import { eventsOf } from "./voice-events";
 
 process.env.LEARNEASE_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "learnease-board-voice-"));
-vi.mock("../../lib/fireworks", () => import("../orchestrator/fake-model"));
+vi.mock("../../lib/model", () => import("../orchestrator/fake-model"));
 const spoken: { text: string; lang: string; voice?: string }[] = [];
 vi.mock("../../lib/speech", async (real) => ({
   ...(await real<typeof import("../../lib/speech")>()),

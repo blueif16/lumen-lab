@@ -8,7 +8,7 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { biology } from "../orchestrator/courses";
 
 process.env.LEARNEASE_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "learnease-own-lines-"));
-vi.mock("../../lib/fireworks", () => import("../orchestrator/fake-model"));
+vi.mock("../../lib/model", () => import("../orchestrator/fake-model"));
 const spoken: [text: string, lang: string, voice?: string][] = [];
 vi.mock("../../lib/speech", async (real) => ({
   ...(await real<typeof import("../../lib/speech")>()),

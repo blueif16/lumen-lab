@@ -4,7 +4,7 @@ import "../roadmap/setup";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Section } from "../../lib/roadmap/records";
 
-vi.mock("../../lib/fireworks", () => import("../orchestrator/fake-model"));
+vi.mock("../../lib/model", () => import("../orchestrator/fake-model"));
 const { fake } = await import("../orchestrator/fake-model");
 const { checks, db } = await import("../../lib/db");
 const { settlePlan, strangeNumbers, usable } = await import("../../lib/roadmap/plan-check");

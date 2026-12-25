@@ -80,7 +80,9 @@ async function ask(id: string, body: object): Promise<Ask> {
     while ((cut = buf.indexOf("\n\n")) >= 0) {
       const block = buf.slice(0, cut);
       buf = buf.slice(cut + 2);
-      const e = JSON.parse(block.split("\n").find((l) => l.startsWith("data: "))!.slice(6)) as JobStreamEvent;
+      const data = block.split("\n").find((l) => l.startsWith("data: "));
+      if (!data) continue; // only a sign that it's still there
+      const e = JSON.parse(data.slice(6)) as JobStreamEvent;
       const at = since();
       if (e.type === "progress") {
         run.firstProgressMs ??= at;

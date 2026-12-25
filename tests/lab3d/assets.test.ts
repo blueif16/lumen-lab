@@ -9,7 +9,7 @@ import { describe, expect, it, vi } from "vitest";
 import { Credits } from "../../components/widget/Credits";
 
 process.env.LEARNEASE_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "learnease-lab-assets-"));
-vi.mock("../../lib/fireworks", () => ({ callModel: () => { throw new Error("tests never call Fireworks"); } }));
+vi.mock("../../lib/model", () => ({ callModel: () => { throw new Error("tests never call Fireworks"); } }));
 
 const { COOKIE, newToken } = await import("../../lib/account/cookie");
 const { personFor } = await import("../../lib/account/people");

@@ -9,7 +9,9 @@ import { biology } from "./courses";
 import { buildFromHandoff, fake, handoff, liveJson, making, say, slideHtml, tick } from "./fake-model";
 
 process.env.LEARNEASE_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "learnease-orch-"));
-vi.mock("../../lib/fireworks", () => import("./fake-model"));
+// The keys of the cache are Fireworks' own; with Claude there is one.
+vi.stubEnv("MODEL_PROVIDER", "fireworks");
+vi.mock("../../lib/model", () => import("./fake-model"));
 const PICTURE = "data:image/webp;base64,AAAA";
 vi.mock("../../lib/picture", () => ({ readPicture: async (id?: string) => (id === "pic_there" ? PICTURE : null) }));
 

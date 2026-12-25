@@ -14,13 +14,13 @@ import path from "node:path";
 import { eq } from "drizzle-orm";
 import { onPglite } from "../lib/db/pglite";
 
-const REAL = process.env.FIREWORKS_BASE_URL || "https://api.fireworks.ai/inference/v1";
+const REAL = "https://api.anthropic.com";
 let away = true;
 const between = createServer(async (req, res) => {
   const parts: Buffer[] = [];
   for await (const part of req) parts.push(part as Buffer);
-  if (away) return void res.writeHead(402, { "content-type": "application/json" }).end(JSON.stringify({ error: { message: "The plan is over, says the check." } }));
-  const answer = await fetch(`${REAL}${req.url!.replace(/^\/v1/, "")}`, { method: "POST", headers: { "content-type": "application/json", authorization: req.headers.authorization! }, body: Buffer.concat(parts) })
+  if (away) return void res.writeHead(402, { "content-type": "application/json" }).end(JSON.stringify({ type: "error", error: { type: "billing_error", message: "The plan is over, says the check." } }));
+  const answer = await fetch(`${REAL}${req.url!}`, { method: "POST", headers: Object.fromEntries(["content-type", "x-api-key", "authorization", "anthropic-version", "anthropic-beta"].flatMap((h) => (req.headers[h] ? [[h, String(req.headers[h])]] : []))), body: Buffer.concat(parts) })
     .catch(() => null);
   if (!answer) return void res.writeHead(502).end();
   res.writeHead(answer.status, { "content-type": answer.headers.get("content-type") ?? "text/event-stream" });
@@ -28,7 +28,8 @@ const between = createServer(async (req, res) => {
   res.end();
 });
 await new Promise<void>((up) => between.listen(0, "127.0.0.1", up));
-process.env.FIREWORKS_BASE_URL = `http://127.0.0.1:${(between.address() as AddressInfo).port}/v1`;
+process.env.MODEL_PROVIDER = "claude";
+process.env.ANTHROPIC_BASE_URL = `http://127.0.0.1:${(between.address() as AddressInfo).port}`;
 process.env.LEARNEASE_DATA_DIR = mkdtempSync(path.join(os.tmpdir(), "lumen-outage-"));
 process.env.STORAGE = "disk";
 delete process.env.SERVICE_WEBHOOK_URL;

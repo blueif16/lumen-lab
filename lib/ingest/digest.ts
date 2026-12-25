@@ -1,7 +1,7 @@
 // What the tutor needs to know about each slide, and about the course as a whole: one small model call per slide and one
 // for the summary. Both have a fallback made from the slides' own words, so a failed call never stops a course.
 import { z } from "zod";
-import { callModel } from "../fireworks";
+import { callModel } from "../model";
 import { digestSchema, type CourseSummary, type Digest, type PackJson } from "../types";
 
 /** Cuts at a word, or at a character in scripts without spaces. */

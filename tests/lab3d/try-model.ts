@@ -10,7 +10,7 @@ import path from "node:path";
 import { z } from "zod";
 import { listAssets } from "../../lib/assets/store";
 import { widgetSpecSchema } from "../../lib/board/types";
-import { callModel } from "../../lib/fireworks";
+import { callModel } from "../../lib/model";
 import { assetListMd, checkWidget, LAB_3D_MD, WIDGET_KIT_MD } from "../../lib/widgets";
 
 // Briefs as the board would write them for a job: what it must show and do. The first two are the demo labs;

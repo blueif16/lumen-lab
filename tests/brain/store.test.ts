@@ -9,7 +9,7 @@ import { biology } from "../orchestrator/courses";
 import { below, cell, next } from "./items";
 
 process.env.LEARNEASE_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "learnease-board-store-"));
-vi.mock("../../lib/fireworks", () => import("../orchestrator/fake-model"));
+vi.mock("../../lib/model", () => import("../orchestrator/fake-model"));
 
 const { boards, db, sessions } = await import("../../lib/db");
 const { seedCourse } = await import("../orchestrator/seed");

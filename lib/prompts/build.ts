@@ -1,5 +1,5 @@
 // Assembles the system prompt: P0 (p0.md) + P1 (the course pack) + how this student likes to learn + P2 (the session path).
-// The same state must always give the same bytes, or Fireworks can't reuse its prompt cache. So: no dates,
+// The same state must always give the same bytes, or the provider can't reuse its prompt cache. So: no dates,
 // no ids, fixed key order in JSON, and P2 only ever grows at the end.
 // How they like to learn is the person's, so it comes after the pack: everyone who studies the same course shares P0 and P1.
 import fs from "node:fs";
@@ -9,6 +9,7 @@ import { FORMAT_NAMES, SWITCHES_TITLE } from "../interactions";
 import type { SeenStep, SoFar } from "../agents/lesson-store";
 import { learnerNow } from "../recall/current";
 import { guessesOf } from "../validate";
+import { COURSE_PACK, SESSION_PATH } from "./parts";
 import type { AskEvent, Format, FrameIssue, Handoff, Play, Preset, Target } from "../types";
 
 let p0: string | undefined;
@@ -17,7 +18,7 @@ export const getP0 = () =>
 
 /** Pure, so tests can build it twice and compare. `packMarkdown` goes in untouched. `learning` is learningBlock's, or "". */
 export const assembleSystem = (packMarkdown: string, p2: string, learning = "") =>
-  `${getP0()}\n\n# Course pack\n\n${packMarkdown}${learning && `\n\n${learning}`}\n\n# Session path\n\n${p2}`;
+  `${getP0()}${COURSE_PACK}${packMarkdown}${learning && `\n\n${learning}`}${SESSION_PATH}${p2}`;
 
 export interface PromptState {
   sessionId: string;

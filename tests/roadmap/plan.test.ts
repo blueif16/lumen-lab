@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 // Stands in for the model: each call takes the next reply.
 const replies: string[] = [];
 const asked: { role: string; user: string; system: string }[] = [];
-vi.mock("../../lib/fireworks", () => ({
+vi.mock("../../lib/model", () => ({
   callModel: async (call: { role: string; user: string; system: string }) => {
     asked.push(call);
     return { text: replies.shift() ?? "{}", record: { status: "ok" } };

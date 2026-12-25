@@ -5,7 +5,7 @@
 // about how well the companion teaches: never judge, measure, demo or deploy with it.
 //
 //   pnpm tsx scripts/stand-in-model.ts [3190]
-//   FIREWORKS_BASE_URL=http://localhost:3190/v1 FIREWORKS_API_KEY=stand-in pnpm dev -p 3111
+//   MODEL_PROVIDER=fireworks FIREWORKS_BASE_URL=http://localhost:3190/v1 FIREWORKS_API_KEY=stand-in pnpm dev -p 3111
 //   curl -d 402 localhost:3190/outage     the plan is over (or 429, 503, hang); -d over: it works again (docs/design/outage.md)
 //
 // On a board, name a kind of widget ("quiz", "graph", "a 3D lab") or a fixture ("steps-equation") and it puts up one of

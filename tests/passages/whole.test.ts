@@ -9,7 +9,7 @@ import { makePdf, type PdfItem } from "../fixtures/make-pdf";
 
 process.env.LEARNEASE_MAPS_PER_DAY = "100";
 const calls: { nodeKey?: string; system: string; user: string; picture?: string | null }[] = [];
-vi.mock("../../lib/fireworks", async () => {
+vi.mock("../../lib/model", async () => {
   const { answerTo } = await import("../../scripts/stand-in-model");
   return {
     callModel: async (o: { nodeKey?: string; system: string; user: string; picture?: string | null; onDelta?: (t: string) => void }) => {

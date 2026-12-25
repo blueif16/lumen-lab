@@ -43,7 +43,7 @@ if (positionals[0] === "c") {
     }
     return { sessionId: view.id, out, first };
   }));
-  if (/localhost|127\.0\.0\.1/.test(process.env.FIREWORKS_BASE_URL ?? "")) console.log("THESE ANSWERS ARE THE STAND-IN'S. They say nothing about him.");
+  if (process.env.MODEL_PROVIDER === "fireworks" && /localhost|127\.0\.0\.1/.test(process.env.FIREWORKS_BASE_URL ?? "")) console.log("THESE ANSWERS ARE THE STAND-IN'S. They say nothing about him.");
   for (const d of done) console.log(d.out.join("\n"));
   const rows = (await db.select().from(checks).where(inArray(checks.sessionId, done.map((d) => d.sessionId))).orderBy(desc(checks.id))).filter((r) => r.kind === "answer");
   const wrong = rows.filter((r) => r.verdict === "wrong"), answersAsked = done.reduce((n, d) => n + d.first.length, 0);

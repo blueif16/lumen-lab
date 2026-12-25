@@ -12,7 +12,7 @@
 // puts it right. null: it didn't hold twice, so leave it out.
 import { createHash } from "node:crypto";
 import { z } from "zod";
-import { callModel, type CallOptions } from "../fireworks";
+import { callModel, type CallOptions } from "../model";
 import { putRightUser, rewriteQuestionUser, solveUser, withPlaces, type AskedBlind } from "../prompts/check";
 import type { CallRole, Target } from "../types";
 import { saveCheck } from "./checks-store";

@@ -1,4 +1,4 @@
-import type { CallOptions } from "../fireworks";
+import type { CallOptions } from "../model";
 
 /** What every agent of one event shares. `call.system` is one snapshot, so all of them hit the same cached prompt. */
 export interface AgentContext {

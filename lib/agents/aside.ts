@@ -58,7 +58,7 @@ interface Checking {
 const TOGETHER = 3;
 /** A step doesn't wait longer than this for its comparison. The one before it takes about 7 s to read. */
 const HOLD_MS = 3500;
-/** What a comparison finds after that is put right once everything is out. This is all the time its call has ("router", lib/fireworks.ts). */
+/** What a comparison finds after that is put right once everything is out. This is all the time its call has ("router", lib/model.ts). */
 export const CHECK_MS = 8000;
 /** questionGuard settles by itself within 6 s, and leaves out a question it has found wrong. This is for when it doesn't. */
 const QUESTION_MS = 7000;

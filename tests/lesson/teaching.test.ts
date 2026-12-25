@@ -5,14 +5,14 @@ import os from "node:os";
 import path from "node:path";
 import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { CallOptions } from "../../lib/fireworks";
+import type { CallOptions } from "../../lib/model";
 import type { NotedQuestion } from "../../lib/teaching/types";
 import type { LessonStreamEvent, Target } from "../../lib/types";
 import { biology } from "../orchestrator/courses";
 import { fake, say, tick, type Written } from "../orchestrator/fake-model";
 
 process.env.LEARNEASE_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "learnease-teaching-"));
-vi.mock("../../lib/fireworks", () => import("../orchestrator/fake-model"));
+vi.mock("../../lib/model", () => import("../orchestrator/fake-model"));
 vi.mock("../../lib/picture", () => ({ readPicture: async () => null }));
 
 const { courses, db, leases, preparedLessons, slideNotes, slides } = await import("../../lib/db");

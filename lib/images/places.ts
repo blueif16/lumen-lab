@@ -13,7 +13,7 @@
 // Server only.
 import sharp from "sharp";
 import { z } from "zod";
-import { callModel } from "../fireworks";
+import { callModel } from "../model";
 import { storage } from "../storage";
 import { boxSchema, LIMITS, needsPlaces, pictureKey, PLACES_ON, spotsOf, type Box, type ImageMade, type Spot } from "./schema";
 import { imageKey } from "./store";

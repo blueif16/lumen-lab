@@ -19,13 +19,13 @@ const { NOT, OK, BRIEF } = vi.hoisted(() => {
 let model: "works" | "refuses" | "nonsense" = "works";
 let brief: object = BRIEF;
 const asked: { nodeKey?: string; user: string }[] = [];
-vi.mock("../../lib/fireworks", () => ({
+vi.mock("../../lib/model", () => ({
   callModel: async (o: { role: string; nodeKey?: string; user: string; affinityKey: string }) => {
     const { ServiceError } = await import("../../lib/service");
     const { db, calls } = await import("../../lib/db");
     asked.push(o);
     const refuses = model === "refuses";
-    // As the real one does (lib/fireworks.ts, finishRecord): every call is written down with how it went.
+    // As the real one does (lib/model.ts, finishRecord): every call is written down with how it went.
     await db.insert(calls).values({ id: `c${Math.random()}`, createdAt: Date.now(), role: o.role as never, nodeKey: o.nodeKey, servedModel: "m", affinityKey: o.affinityKey, totalMs: 1, reasoningEffort: "none", retries: 0,
       status: refuses ? "error" : "ok", error: refuses ? "402 The plan is over." : null });
     if (refuses) throw new ServiceError("model", "refused", 402, "402 The plan is over.", true) satisfies ServiceError;

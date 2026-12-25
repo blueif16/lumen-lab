@@ -251,7 +251,7 @@ export async function modelAway(): Promise<Away | null> {
   const isStuck = [...m.open].some((call) => Date.now() - call.at > STUCK_MS);
   if (!isAway(row?.state) && !m.failures && !isStuck) return null;
   if (await takeLease("service:model:ask", ASK_AGAIN_MS, crypto.randomUUID())) {
-    const { callModel } = await import("./fireworks");
+    const { callModel } = await import("./model");
     try {
       await callModel({ role: "warmup", system: "You are a check.", user: "ROLE: warmup", affinityKey: "service:check", check: true });
       return null;

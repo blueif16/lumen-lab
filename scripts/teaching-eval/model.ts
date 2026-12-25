@@ -1,6 +1,6 @@
-// The student's and the judge's calls, through lib/fireworks.ts. They borrow two roles whose limits fit: `digest` (700 tokens)
+// The student's and the judge's calls, through lib/model.ts. They borrow two roles whose limits fit: `digest` (700 tokens)
 // for the student and `course_summary` (2,000 tokens) for the judge.
-const { callModel } = await import("../../lib/fireworks");
+const { callModel } = await import("../../lib/model");
 
 export interface Used { who: "student" | "judge"; model: string; prompt: number; cached: number; written: number }
 export const used: Used[] = [];

@@ -28,7 +28,7 @@ export const WORDS = {
     title: "Who else sees some of it",
     lede: "He needs the services of other companies to do his work. Those that help him teach get what their part needs, and we never send them your name or your email address. If you write your name in a question yourself, it's in that question. What each company does with what it gets, and for how long, is in its own privacy policy.",
     items: [
-      { who: "Fireworks", link: "https://fireworks.ai/privacy-policy", what: "runs the language model, which is what he thinks with. It gets your questions, your slides, the picture of a slide you marked, the text of a document you made a course from, pictures of those pages of it that need another look, and what he remembers about you." },
+      { who: "Anthropic", link: "https://www.anthropic.com/legal/privacy", what: "makes and runs Claude, the language model he thinks with. It gets your questions, your slides, the picture of a slide you marked, the text of a document you made a course from, pictures of those pages of it that need another look, and what he remembers about you." },
       { who: "Deepgram", link: "https://deepgram.com/privacy", what: "turns what you say into text and what he says into sound. It gets the sound from your microphone, only while you have it switched on, and the sentences he says to you." },
       { who: "Exa", link: "https://exa.ai/privacy-policy", what: "searches the web when he looks something up for you. It gets the words he searches for." },
       { who: "Our picture service", link: null, what: "draws a picture when he wants one for your board. It gets his description of the picture." },

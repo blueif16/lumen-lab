@@ -12,7 +12,7 @@ const planReply = (first = ["Water goes round", "The sun lifts it", "Clouds let 
 });
 let plan: object = planReply();
 const roles: string[] = [];
-vi.mock("../../lib/fireworks", () => ({
+vi.mock("../../lib/model", () => ({
   callModel: async ({ role, nodeKey }: { role: string; nodeKey?: string }) => {
     roles.push(nodeKey === "brief" || nodeKey === "plan" ? nodeKey : role);
     const text = role === "map_plan" ? JSON.stringify(nodeKey === "brief" ? briefReply : plan)
