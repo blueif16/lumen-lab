@@ -134,7 +134,7 @@ main.quiz { display: grid; grid-template-rows: minmax(0, 1fr) auto; height: 100%
 
 /* ---------- a number on a scale, a place on a number line ---------- */
 
-.ruler { position: relative; height: 8.4em; margin: 0 1.2em; cursor: pointer; touch-action: none; user-select: none; -webkit-user-select: none; }
+.ruler { position: relative; container-type: inline-size; height: 8.4em; margin: 0 1.2em; cursor: pointer; touch-action: none; user-select: none; -webkit-user-select: none; }
 .ruler::before { content: ""; position: absolute; inset: 0 -1.2em; } /* a little further than its ends, to take hold of */
 .base { position: absolute; left: 0; right: 0; top: 4em; height: 0.24em; border-radius: 1em; background: var(--ink); }
 .ticks > i { position: absolute; top: 4.24em; width: 2px; margin-left: -1px; background: var(--ink); }
@@ -148,7 +148,9 @@ main.quiz { display: grid; grid-template-rows: minmax(0, 1fr) auto; height: 100%
 .tag { position: absolute; top: 0; height: 4em; width: 0; padding: 0; border: 0; background: none; cursor: grab; outline: none; transition: top var(--travel) var(--ease); }
 .moving .tag { cursor: grabbing; }
 .tag::after { content: ""; position: absolute; left: -0.12em; top: 2.3em; width: 0.24em; height: 1.85em; border-radius: 1em; background: var(--ink); }
-.says { position: absolute; left: 0; top: 0; min-width: 2.6em; padding: 0.3em 0.65em; border: var(--edge); border-radius: 0.5em; background: var(--you); box-shadow: 0 0.17em 0 var(--ink); font-size: 1.15em; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1.25; text-align: center; white-space: nowrap; translate: var(--shift) 0; transition: background 0.15s; }
+/* What a pin says stands over the middle of it, and gives way only where it would leave the box. --at is 0 to 100. */
+.says, .real b { translate: clamp(var(--at) * -1cqw - 1em, -50%, (100 - var(--at)) * 1cqw + 1em - 100%) 0; }
+.says { position: absolute; left: 0; top: 0; min-width: 2.6em; padding: 0.3em 0.65em; border: var(--edge); border-radius: 0.5em; background: var(--you); box-shadow: 0 0.17em 0 var(--ink); font-size: 1.15em; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1.25; text-align: center; white-space: nowrap; transition: background 0.15s; }
 .tag:focus-visible .says { outline: 2px solid var(--primary-line); outline-offset: 0.2em; }
 .tag.away { top: -0.35em; }
 .tag.away .says { background: var(--surface); border-style: dashed; box-shadow: none; }
@@ -160,7 +162,7 @@ main.quiz { display: grid; grid-template-rows: minmax(0, 1fr) auto; height: 100%
 .band { position: absolute; top: 3.3em; height: 1.65em; min-width: 0.24em; border-radius: 0.3em; background: var(--good); opacity: 0; }
 .real { position: absolute; top: 3.1em; width: 0; height: 3.4em; opacity: 0; }
 .real::before { content: ""; position: absolute; left: -0.12em; top: 0; width: 0.24em; height: 100%; border-radius: 1em; background: var(--good-ink); }
-.real b { position: absolute; top: 3.3em; left: 0; padding: 0.15em 0.6em; border-radius: 0.4em; background: var(--good-ink); color: #fff; font-weight: 600; white-space: nowrap; translate: var(--shift) 0; }
+.real b { position: absolute; top: 3.3em; left: 0; padding: 0.15em 0.6em; border-radius: 0.4em; background: var(--good-ink); color: #fff; font-weight: 600; white-space: nowrap; }
 .solved { cursor: default; }
 .solved .band { opacity: 0.75; }
 .solved .real { opacity: 1; transition: opacity 0.3s 0.2s; }

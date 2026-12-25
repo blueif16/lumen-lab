@@ -591,7 +591,10 @@
     return clip(say(0, 8), most);
   }
 
-  const logic = { plain, folds, quantity, unitOf, judgeTyped, standing, scaleStep, judgePlace, truth, valueText, allowed, recordText, missedText, holes, swapped };
+  /** Sentences one after the other. Chinese and Japanese leave no space behind a full stop. */
+  const inOne = (sentences) => sentences.filter(Boolean).join(" ").replace(/([。！？；：，]) /g, "$1");
+
+  const logic = { plain, folds, quantity, unitOf, judgeTyped, standing, scaleStep, judgePlace, truth, valueText, allowed, recordText, missedText, holes, swapped, inOne };
 
   /* ================================================================================================================
      The nine ways to answer. Each takes the question and gives back:
@@ -627,7 +630,7 @@
     });
   }
   /** What went wrong and why. Where the writer gave this try no reason, the question's hint says what to think of. */
-  const because = (q, what, why) => [what, why ?? q.hint].filter(Boolean).join(" ");
+  const because = (q, what, why) => inOne([what, why ?? q.hint]);
   /** It didn't fit: a short push back. */
   const nudge = (el) => el.animate([{ translate: "0" }, { translate: "-6px" }, { translate: "4px" }, { translate: "0" }], { duration: 260, easing: "ease-out" });
 
@@ -723,7 +726,7 @@
       });
     }
     /** All their reasons when they are short, or the first. */
-    const reason = () => { const all = rights.map((o) => o.why).join(" "); return all.length <= 260 ? all : rights[0].why; };
+    const reason = () => { const all = inOne(rights.map((o) => o.why)); return all.length <= 260 ? all : rights[0].why; };
     const finish = () => {
       done = true;
       for (const o of items) { if (o.right) o.how = "got"; o.on = false; }
@@ -889,6 +892,8 @@
     return e;
   };
 
+  /** How long the partners take to find each other, slow enough to follow one with the eye. */
+  const SETTLE = 520;
   function matching(q, ctx) {
     const card = (side, text, i) => {
       const el = ctx.make("button", `card ${side}`, ctx.rich("span", "words", text), ctx.make("span", "plug"));
@@ -980,7 +985,20 @@
         l.how = "got";
         if (was !== r) l.line.animate([{ opacity: 0 }, { opacity: 1 }], { duration: TRAVEL });
       }
+      // Each partner comes next to its card, so it can be read across. The lines go along with them.
+      flip(right.map((r) => r.el), () => { for (const l of left) l.el.after(l.to.el); }, SETTLE);
       draw();
+      const until = performance.now() + SETTLE;
+      const along = () => {
+        const { top } = el.getBoundingClientRect();
+        const moving = performance.now() < until;
+        for (const l of moving ? left : []) {
+          const [to, box] = [plugOf(l.to), l.to.el.getBoundingClientRect()];
+          for (const p of [l.under, l.line]) p.setAttribute("d", cable(plugOf(l), [to[0], box.top + box.height / 2 - top]));
+        }
+        if (moving) sheet.frame(along); else draw();
+      };
+      along();
       return q.why;
     };
     draw();
@@ -1139,8 +1157,7 @@
       said.textContent = value === null ? "?" : line ? WORDS.number.you : text(value);
       tag.setAttribute("aria-valuenow", String(at));
       tag.setAttribute("aria-valuetext", value === null ? "?" : line ? `${Math.round(pos(at))}%` : text(value));
-      // Words at the ends of the scale stay inside it.
-      tag.style.setProperty("--shift", `${-between(pos(at), 0, 100)}%`);
+      tag.style.setProperty("--at", String(pos(at)));
       out[0].style.width = `${pos(min)}%`;
       out[1].style.width = `${100 - pos(max)}%`;
     }
@@ -1179,7 +1196,7 @@
       band.style.left = `${pos(a)}%`;
       band.style.width = `${pos(b) - pos(a)}%`;
       real.style.left = `${pos(q.answer)}%`;
-      real.style.setProperty("--shift", `${-between(pos(q.answer), 0, 100)}%`);
+      real.style.setProperty("--at", String(pos(q.answer)));
       el.classList.add("solved");
       clear();
       const origin = b > a ? ((q.answer - a) / (b - a)) * 100 : 50;
@@ -1631,7 +1648,7 @@
   function build(host, spec) {
     const { make, tex } = host;
     const rich = (tag, cls, text) => { const e = make(tag, cls); tex(e, text); return e; };
-    const button = (cls, words, fn) => { const b = make("button", cls, words); b.type = "button"; b.addEventListener("click", () => { if (b.getAttribute("aria-disabled") !== "true") fn(); }); return b; };
+    const button = (cls, words, fn) => { const b = make("button", cls, words); b.type = "button"; b.addEventListener("click", (e) => { if (b.getAttribute("aria-disabled") !== "true") fn(e); }); return b; };
     host.marks([DONE]);
 
     /** Per question: the first answer of all, and how it went in this round. */
@@ -1657,7 +1674,8 @@
     spare.setAttribute("aria-hidden", "true");
     const lines = make("div", "lines", spare, note);
     note.setAttribute("aria-live", "polite");
-    const [hint, show, again] = [button("btn quiet", WORDS.hint, () => giveHint()), button("btn quiet", WORDS.show, () => showAnswer()), button("btn quiet", WORDS.again, () => restart())];
+    // "Show the answer" can turn up right under the finger that pressed "Check", and the second half of a double click isn't a wish to see it.
+    const [hint, show, again] = [button("btn quiet", WORDS.hint, () => giveHint()), button("btn quiet", WORDS.show, (e) => { if (e.detail < 2) showAnswer(); }), button("btn quiet", WORDS.again, () => restart())];
     const [unsure, sure, check, next, redo] = [
       button("btn half", WORDS.unsure, () => judge(false)), button("btn half", WORDS.sure, () => judge(true)), button("btn", WORDS.check, () => judge(null)),
       button("btn", WORDS.next, () => goOn()), button("btn", "", () => redoMissed()),
@@ -1755,6 +1773,8 @@
     function fit() {
       if (fitting) return;
       fitting = true;
+      // What is still sliding in would count as too wide, and the type would shrink for it and stay small.
+      for (const moving of main.getAnimations({ subtree: true })) moving.finish();
       main.classList.add("fitting"); // everything that comes later counts as there
       grow(1);
       main.classList.remove("short", "tight");
@@ -1905,7 +1925,7 @@
       const W = WORDS.end;
       const { first, q } = r;
       const right = first.right;
-      const why = q.why ?? q.options?.filter((o) => o.right).map((o) => o.why).join(" ") ?? "";
+      const why = q.why ?? inOne((q.options ?? []).filter((o) => o.right).map((o) => o.why));
       const real = truth(q);
       const how = first.sure === null ? "" : first.sure ? W.wasSure : W.wasNot;
       const row = make("li", `seen ${right ? "right" : r.fixed ? "fixed" : "missed"}`, make("span", "sign"), make("div", "about",

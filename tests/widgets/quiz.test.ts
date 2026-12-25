@@ -19,6 +19,7 @@ interface Logic {
   missedText(records: object[], most?: number): string;
   allowed(q: object): number;
   holes(text: string): { holed: string; wants: string[]; extra: (t: string) => string; rows: number[][] };
+  inOne(sentences: (string | null | undefined)[]): string;
   swapped(wants: string[], said: (string | null)[], rows: number[][], same: (a: string, b: string) => boolean): string[];
 }
 // Run as the frame runs them: classic scripts that hang what they have on the window.
@@ -185,6 +186,10 @@ describe("the other types", () => {
     expect(L.allowed(q(312, 0))).toBe(5);
     expect(L.allowed(q(312, 25))).toBe(25);
     expect(L.allowed(q(33, 1, 50))).toBe(25);
+  });
+  it("puts sentences one after the other the way their language does", () => {
+    expect(L.inOne(["It isn't there.", undefined, "Look higher."])).toBe("It isn't there. Look higher.");
+    expect(L.inOne(["不在那里。", null, "往上看。"])).toBe("不在那里。往上看。");
   });
   it("writes a value with its unit the way people do", () => {
     const q = { type: "number", scale: [0, 100], answer: 37.5, within: 2, step: null };
