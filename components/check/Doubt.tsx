@@ -3,6 +3,7 @@
 // (lib/agents/report.ts). The same corner tells them when a slide he had made was wrong and has been corrected, whether they
 // noticed it or he did (lib/agents/second-look.ts).
 import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
+import { cx } from "@/components/deck/ui";
 import "@/components/decor/decor.css";
 import { withHelp } from "@/components/site/withHelp";
 import type { Correction, Corrections } from "@/app/api/sessions/[id]/corrections/route";
@@ -145,8 +146,8 @@ export function Doubt({ sessionId }: { sessionId: string }) {
 
   return (
     // Only while there is a lesson: not on its loading page, and not when it couldn't be opened. With a panel open it's as wide as
-    // that, and what is beside its button is the toolbar.
-    <div className="pointer-events-none fixed bottom-5 left-3.5 z-40 flex flex-col items-start gap-3 max-lg:bottom-[84px] [body:not(:has(footer))_&]:hidden [body:has([data-board-stage])_&]:hidden">
+    // that, and what is beside its button is the toolbar. The button alone lies on the canvas, under his words and every panel they open.
+    <div className={cx("pointer-events-none fixed bottom-5 left-3.5 flex flex-col items-start gap-3 max-lg:bottom-[84px] [body:not(:has(footer))_&]:hidden [body:has([data-board-stage])_&]:hidden", (open && doubt) || first ? "z-40" : "z-[15]")}>
       {first && !open && (
         <section role="status" className={PANEL}>
           <p className="font-semibold">{(first.taken ? words.taken : words.corrected)(first.title)}</p>
