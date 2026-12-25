@@ -1,0 +1,135 @@
+// The questions that come back, in the loop: offered before anything new, one at a time, skippable, and then the lesson.
+import { describe, expect, it } from "vitest";
+import { currentStep, goesBack, initialLoop, lessonsToAsk, loop, memoryOf, askedBefore, slideEnd, trackOf, type LoopState } from "../../lib/lesson/loop";
+import type { RecallStream } from "../../lib/recall/types";
+import type { LessonStep, TreeNode } from "../../lib/types";
+import { lesson, step, student } from "../lesson/fixtures";
+
+const node = (id: string, order: number): TreeNode => ({ id, parentId: null, kind: "trunk", order, label: String(order), title: `T${order}`, status: "ready" }) as TreeNode;
+const nodes = [node("n1", 1), node("n2", 2)];
+const options = [{ label: "yes", right: true, reply: "Right." }, { label: "no", right: false, reply: "Not quite." }];
+const question = (id: string): LessonStep => step(id, { act: { type: "choose", options } });
+const stream = (why: "back" | "end" = "back", nodeId = "n1"): RecallStream => ({
+  why, about: { "r_a.1": { order: 1, title: "T1" } },
+  lesson: { id: "q", nodeId, aside: { eventId: "recall:e", after: null }, version: 1, status: "ready", steps: [question("r_a.1"), question("r_b.2")] },
+});
+/** The page of a course that is opened again: the lesson arrives after it has looked. */
+const back = (lessons = own) => student(nodes, []).do({ type: "look" }, ...lessons.map((l) => ({ type: "lesson", lesson: l }) as const));
+const own = [lesson("n1", ["s1", "s2", "s3"]), lesson("n2", ["t1", "t2"])];
+
+describe("coming back", () => {
+  it("looks for due questions before today's lesson begins, and goes on at once when there are none", () => {
+    const me = back();
+    expect(me.at).toBe("n1");
+    expect(me.do({ type: "recall", stream: null }).at).toBe("n1 s1");
+  });
+
+  it("offers them, asks one at a time, and then the lesson begins", () => {
+    const me = back().do({ type: "recall", stream: stream() });
+    expect(me.at).toBe("n1");
+    expect(me.s.resumes).toBe(true);
+    me.do({ type: "goto", nodeId: "n1", teach: true });
+    expect(me.at).toBe("n1 r_a.1");
+    expect(askedBefore(me.s)).toEqual({ order: 1, title: "T1" });
+    me.do({ type: "choose", option: 1 });
+    expect(me.s.reply).toBe("wrong");
+    me.do({ type: "choose", option: 0 }, "next");
+    expect(me.at).toBe("n1 r_b.2");
+    me.do({ type: "choose", option: 0 });
+    expect(goesBack(me.s)).toBe(true);
+    expect(trackOf(me.s, { nodes, now: 0 }).more).toBe(true);
+    expect(me.do("next").at).toBe("n1 s1");
+    expect(me.s.recall).toBeNull();
+    expect(me.do("next").at).toBe("n1 s2");
+    expect(me.events.flatMap((e) => (e.type === "chose" ? [`${e.stepId} ${e.right}`] : []))).toEqual(["r_a.1 false", "r_a.1 true", "r_b.2 true"]);
+  });
+
+  it("lets them say not now", () => {
+    const me = back().do({ type: "recall", stream: stream() }, { type: "skipRecall" });
+    expect(me.at).toBe("n1 s1");
+    expect(me.do("next").at).toBe("n1 s2");
+  });
+
+  it("goes back to where the lesson was left, also when they stop in the middle", () => {
+    let s = loop(initialLoop, { type: "opened", nodeId: "n1", teaching: true, lessons: own, places: [{ nodeId: "n1", lessonId: "l-n1", stepId: "s2", done: false }], memory: { seen: { n1: ["s1", "s2"] }, outbox: [] }, fresh: false }, { nodes, now: 1 });
+    s = loop(s, { type: "look" }, { nodes, now: 1 });
+    expect(s.recall).toEqual({ phase: "asking", why: "back" });
+    const go = (a: Parameters<typeof loop>[1]) => { s = loop(s, a, { nodes, now: 2 }); return currentStep(s)?.id; };
+    go({ type: "recall", stream: stream() });
+    expect(go({ type: "next" })).toBe("r_a.1");
+    expect(go({ type: "resume" })).toBe("s2");
+    expect(s.recall).toBeNull();
+    expect(go({ type: "next" })).toBe("s3");
+  });
+
+  it("doesn't call them back once the lesson has begun, or from another slide", () => {
+    const me = back().do("next");
+    expect(me.at).toBe("n1 s1");
+    expect(me.do({ type: "recall", stream: stream() }).at).toBe("n1 s1");
+    const away = back().do({ type: "goto", nodeId: "n2", teach: true }, { type: "recall", stream: stream() });
+    expect(away.s.recall).toBeNull();
+    expect(away.at).toBe("n2 t1");
+  });
+
+  it("goes on with the rest after an answer about one of them", () => {
+    const me = back().do({ type: "recall", stream: stream() }, "next");
+    const answer = { ...lesson("n1", ["q.1"]), id: "ans", aside: { eventId: "ev", after: "r_a.1" } };
+    me.do({ type: "asking", on: true }, { type: "lesson", lesson: answer });
+    if (me.at !== "n1 q.1") me.do("next");
+    expect(me.at).toBe("n1 q.1");
+    me.do("next");
+    expect(me.at).toBe("n1 r_b.2");
+    expect(me.do("next").at).toBe("n1 s1");
+  });
+
+  it("keeps the ones that are open over a reload", () => {
+    const me = back().do({ type: "recall", stream: stream() }, "next");
+    const memory = memoryOf(me.s);
+    const places = Object.values(me.s.places);
+    const s = loop(initialLoop, { type: "opened", nodeId: "n1", teaching: true, lessons: [...own, stream().lesson], places, memory, fresh: false }, { nodes, now: 1 });
+    expect(s.recall?.phase).toBe("going");
+    const on = loop(s, { type: "goto", nodeId: "n1", teach: true }, { nodes, now: 2 });
+    expect(currentStep(on)?.id).toBe("r_a.1");
+  });
+});
+
+describe("the end of a course", () => {
+  it("asks the missed ones once more, and is at the end again after them", () => {
+    const me = student(nodes.slice(0, 1), own.slice(0, 1)).do({ type: "recall", stream: null }, "next", "next", "next");
+    expect(me.s.ended).toBe(true);
+    me.do({ type: "askAgain" }, { type: "recall", stream: stream("end") });
+    expect(me.at).toBe("n1 r_a.1");
+    me.do("next", "next");
+    expect(me.s.ended).toBe(true);
+    expect(me.s.recall).toBeNull();
+  });
+});
+
+describe("what the next lesson hears", () => {
+  const asks = [lesson("n1", ["s1", question("s2"), "s3"]), own[1]];
+  const wrong = () => student(nodes, asks).do({ type: "recall", stream: null }, "next", { type: "choose", option: 1 }, { type: "stayed", nodeId: "n1" });
+  const ahead = (s: LoopState) => lessonsToAsk(s, { nodes, now: 0 });
+
+  it("asks for the lesson ahead once more after a miss, until it has heard", () => {
+    const me = wrong();
+    expect(ahead(me.s)).toEqual(["n2"]);
+    expect(ahead(me.do({ type: "heard", nodeId: "n1" }).s)).toEqual([]);
+  });
+  it("puts the new step in front, and leaves it out once the lesson has begun without it", () => {
+    const next = lesson("n2", [step("o3"), "t1", "t2"], { version: 2 });
+    const me = wrong().do({ type: "choose", option: 0 }, "next", { type: "lesson", lesson: next }, "next");
+    expect(me.at).toBe("n2 o3");
+    expect(me.do("next").at).toBe("n2 t1");
+    const late = wrong().do({ type: "choose", option: 0 }, "next", "next");
+    expect(late.at).toBe("n2 t1");
+    expect(late.do({ type: "lesson", lesson: next }, "next").at).toBe("n2 t2");
+  });
+  it("doesn't ask again for what they got right", () => {
+    expect(ahead(student(nodes, asks).do({ type: "recall", stream: null }, "next", { type: "choose", option: 0 }, { type: "stayed", nodeId: "n1" }).s)).toEqual([]);
+  });
+  it("says at the last step how the questions went", () => {
+    const me = wrong().do({ type: "choose", option: 0 });
+    expect(slideEnd(me.s)).toBeNull();
+    expect(slideEnd(me.do("next").s)).toEqual({ missed: 1, alone: 0 });
+  });
+});

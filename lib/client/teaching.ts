@@ -5,6 +5,7 @@ import {
   LATE_MS, lessonsToAsk, memoryOf, standing, STAYED_MS, stayMs, currentStep,
   type LoopAction, type LoopContext, type LoopMemory, type LoopState,
 } from "../lesson/loop";
+import type { RecallRequest, RecallStream } from "../recall/types";
 import type { FrameTarget, LessonStreamEvent, TrailRequest } from "../types";
 import { LessonError, streamLesson } from "./ask-stream";
 
@@ -13,6 +14,8 @@ const FRAME_MS = 4000;
 /** Moves that follow each other closely go to the server together. */
 const TRAIL_MS = 300;
 const MAX_EVENTS = 100; // of one TrailRequest
+/** The lesson doesn't wait longer than this to hear whether questions from earlier are due. */
+const RECALL_MS = 1500;
 
 /* ---------- kept in the browser ---------- */
 
@@ -172,20 +175,27 @@ export function createTeaching({ sessionId, get, act, connect }: World) {
   function startLesson(nodeId: string, reason: "open" | "played") {
     const abort = new AbortController();
     lessons.set(nodeId, abort);
+    // Whatever went wrong until now is on the server, and the lesson that comes back has heard it (lib/recall/opening.ts).
+    const news = nodeId === get().loop.nodeId ? [] : get().loop.untold;
     void fetchLesson(nodeId, reason, abort).then((how) => {
       if (lessons.get(nodeId) !== abort) return; // the page was left, and maybe opened again
       lessons.delete(nodeId);
       if (how === "later") {
         postponed.add(nodeId);
         if (reason === "played") played.add(nodeId);
-      } else postponed.clear();
+      } else {
+        postponed.clear();
+        for (const id of news) if (!stopped) act({ type: "heard", nodeId: id });
+      }
       if (!stopped) update();
     });
   }
 
   function askForLessons() {
     const { loop, context } = get();
-    for (const id of lessonsToAsk(loop, context)) if (!lessons.has(id) && !postponed.has(id)) startLesson(id, "open");
+    // The lesson ahead takes up what they got wrong here, so the server has to have that first. It takes a moment.
+    const untold = loop.outbox.some((x) => x.events.some((e) => (e.type === "chose" || e.type === "tapped") && !e.right));
+    for (const id of lessonsToAsk(loop, context)) if (!lessons.has(id) && !postponed.has(id) && !(untold && id !== loop.nodeId)) startLesson(id, "open");
     for (const id of loop.finished) if (!told.has(id)) {
       told.add(id);
       if (loop.teaching) played.add(id);
@@ -196,6 +206,27 @@ export function createTeaching({ sessionId, get, act, connect }: World) {
       played.delete(id);
       startLesson(id, "played");
     }
+  }
+
+  /* questions that come back */
+
+  let looking: AbortController | null = null;
+  /** Asks once for each time the loop wants to know. No answer in time is the same as none: today's lesson goes on. */
+  function lookForDue() {
+    const { recall, nodeId } = get().loop;
+    if (recall?.phase !== "asking") return looking?.abort();
+    if (looking || !nodeId) return;
+    const abort = looking = new AbortController();
+    const body: RecallRequest = { nodeId, why: recall.why, midnight: new Date().setHours(0, 0, 0, 0) };
+    // They asked for the ones at the end themselves, so those may take longer.
+    const timer = recall.why === "back" ? setTimeout(() => abort.abort(), RECALL_MS) : undefined;
+    void fetch(`${path}/recall`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal: abort.signal })
+      .then(async (res) => (res.ok ? ((await res.json()) as { stream?: RecallStream | null }).stream ?? null : null), () => null).catch(() => null)
+      .then((stream) => {
+        clearTimeout(timer);
+        looking = null;
+        if (!stopped) act({ type: "recall", stream });
+      });
   }
 
   /* the server hears about every move */
@@ -225,16 +256,22 @@ export function createTeaching({ sessionId, get, act, connect }: World) {
   const late = createClock();
   const stayed = createClock();
   let here: string | null = null;
+  let hasLooked = false;
   let saved: unknown[] = [];
 
   function update() {
+    if (!hasLooked && !stopped && get().loop.nodeId) {
+      // Once for every time the course is opened. The loop knows whether there's room for it.
+      hasLooked = true;
+      act({ type: "look" });
+    }
     const { loop, context, shown, talking } = get();
     const { nodeId } = loop;
     // Nothing is open yet, and what the last visit left in the browser is still to be read.
     if (stopped || !nodeId) return;
     const step = currentStep(loop);
 
-    const worthKeeping = [loop.seen, loop.outbox, loop.home, loop.closed, shown];
+    const worthKeeping = [loop.seen, loop.outbox, loop.home, loop.closed, loop.recall, shown];
     if (worthKeeping.some((x, i) => x !== saved[i])) {
       saved = worthKeeping;
       saveMemory(sessionId, { ...memoryOf(loop), shown });
@@ -254,6 +291,7 @@ export function createTeaching({ sessionId, get, act, connect }: World) {
     late(isWaiting ? `${nodeId} ${step?.id}` : null, LATE_MS, () => act({ type: "late", nodeId }));
     stayed(loop.teaching && !loop.away && !loop.stayed ? nodeId : null, STAYED_MS, () => act({ type: "stayed", nodeId }));
 
+    lookForDue();
     askForLessons();
     sendTrail();
   }
@@ -276,6 +314,8 @@ export function createTeaching({ sessionId, get, act, connect }: World) {
       for (const clock of [auto, late, stayed]) clock(null);
       if (sending) clearTimeout(sending);
       sending = null;
+      looking?.abort();
+      looking = null;
       for (const abort of lessons.values()) abort.abort();
       lessons.clear();
       postponed.clear();
