@@ -202,7 +202,10 @@
     return names.find((n) => plain(n) === plain(wanted) || plain(labelOf(n)) === plain(wanted)) ?? null;
   }
 
-  globalThis.widgetStage3dSums = { spread, sides, inRows, takeApart, stopsOf, openShare, nameLike };
+  /** The parts a practice can ask for: those that are there to be tapped. `n` stays its number in the lab, by which a try at it is told. */
+  const practiceOf = (list, find) => (list ?? []).map((q, i) => ({ ...q, n: i + 1, part: find(q.part) })).filter((q) => q.part && !q.part.path);
+
+  globalThis.widgetStage3dSums = { spread, sides, inRows, takeApart, stopsOf, openShare, nameLike, practiceOf };
 
   const T = globalThis.widgetThree;
   delete globalThis.widgetThree;
@@ -3860,7 +3863,7 @@ uniform vec4 kitSpotTint;`;
       }
       tapped = hit.part.name;
       // This try, for what they know. Asked for by its name alone, a part can only be found on the model, so that isn't kept.
-      if (it.ask) host.tried(`find${practice.i + 1}`, { picked: hit.part.label, right: hit.part === it.part });
+      if (it.ask) host.tried(`find${it.n}`, { picked: hit.part.label, right: hit.part === it.part });
       if (hit.part === it.part) return foundIt(true);
       practice.tries++;
       practice.wrong = true;
@@ -3973,7 +3976,7 @@ uniform vec4 kitSpotTint;`;
         model: asked?.model ?? null,
         parts: all,
         tour: (asked?.tour ?? []).map((s) => ({ ...s, part: s.look ? findPart(s.look) : null, flow: s.flow ? findPath(s.flow) : null })),
-        practice: (asked?.practice ?? []).map((q) => ({ ...q, part: findPart(q.part) })).filter((q) => q.part && !q.part.path),
+        practice: practiceOf(asked?.practice, findPart),
         loose: false,
       };
       explorer.loose = loose().length > 1;

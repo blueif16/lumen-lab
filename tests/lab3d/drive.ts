@@ -294,6 +294,8 @@ try {
     check("the practice leaves the bulb as it is", apart === 0 && xray === false, JSON.stringify({ apart, xray }));
     await bulb.tapPart("glass", 0.5, 0.12);
     check("and a tap on the glass finds the glass", await bulb.until((s) => s.found === 1 && s.first_try === 1), String((await bulb.said()).state.tapped));
+    // The lab asks for a lead wire first, which its script never made: the try still belongs to the question that was asked.
+    check("a try is told by its question's own number in the lab", (await bulb.said()).tries.map((t) => t.q).join() === "find2", JSON.stringify((await bulb.said()).tries));
     await bulb.page.close();
 
     // On a stage with no room for both, the card takes the list's place.

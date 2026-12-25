@@ -6,7 +6,7 @@
 // No words of ours go into it: a course may be in any language. What the writer wrote is put together with →, ___ and ?.
 import type { Try, WidgetSpec } from "../board/types";
 import { cardQuestion, type Question } from "../recall/store";
-import type { Lab3dData } from "./lab3d";
+import { partLike, type Lab3dData } from "./lab3d";
 import type { ConceptsData } from "./kinds/concepts";
 import type { FlashcardsData } from "./kinds/flashcards";
 import { GAP, type QuizData } from "./kinds/quiz";
@@ -185,9 +185,9 @@ function fromConcepts({ ideas, links }: ConceptsData, kind: "idea" | "link", whi
 function fromPractice({ explore }: Lab3dData, n: number, labelOf: (part: string) => string | null, theirs: string[]): Question | null {
   const it = explore?.practice[n - 1];
   if (!explore || !it?.ask) return null;
-  const label = (part: string) => explore.parts.find((p) => p.name === part)?.label ?? labelOf(part) ?? "";
+  const label = (part: string) => partLike(part, explore.parts)?.label ?? labelOf(part) ?? "";
   if (!label(it.part)) return null;
-  return made(it.ask, { text: label(it.part), why: it.why ?? explore.parts.find((p) => p.name === it.part)?.about }, [...theirs.map((t) => ({ text: t })), ...explore.practice.filter((p) => p.part !== it.part).map((p) => ({ text: label(p.part) }))]);
+  return made(it.ask, { text: label(it.part), why: it.why ?? partLike(it.part, explore.parts)?.about }, [...theirs.map((t) => ({ text: t })), ...explore.practice.filter((p) => p.part !== it.part).map((p) => ({ text: label(p.part) }))]);
 }
 
 /**

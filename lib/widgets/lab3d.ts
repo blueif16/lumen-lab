@@ -50,8 +50,12 @@ type KitControl = Kit & (
 /* ---------- a lab as data ---------- */
 
 const words = (max: number) => z.string().trim().min(1, "can't be empty").max(max, `at most ${max} characters`);
+const plain = (n: string) => n.toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/[^\p{L}\p{N}]+/gu, "_").replace(/^_+|_+$/g, "");
 /** A part or path by the name its parts file or the script gives it. A name written as words ("Left ventricle") becomes one. */
-const plainName = (n: string) => (/^[A-Za-z_][A-Za-z0-9_]*$/.test(n) ? n : n.toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/[^\p{L}\p{N}]+/gu, "_").replace(/^_+|_+$/g, "") || n);
+const plainName = (n: string) => (/^[A-Za-z_][A-Za-z0-9_]*$/.test(n) ? n : plain(n) || n);
+/** Which of these parts a name means, also one written loosely, or the part's label. The same as nameLike in the stage (stage3d.js). */
+export const partLike = <T extends { name: string; label?: string | null }>(wanted: string, parts: readonly T[]): T | undefined =>
+  parts.find((p) => p.name === wanted) ?? parts.find((p) => plain(p.name) === plain(wanted) || (!!p.label && plain(p.label) === plain(wanted)));
 const partName = words(LAB3D_LIMITS.label).transform(plainName);
 const cssColor = words(40);
 /** How far, in percent. true is the tool's own (half open, all apart), and a share from 0 to 1 is one too. */

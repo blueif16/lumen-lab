@@ -28,6 +28,10 @@
       ],
       "practice": [
         {
+          "part": "lead_wire",
+          "ask": "What carries the current to the wire?"
+        },
+        {
           "part": "glass",
           "ask": "What keeps the air away from the hot wire?"
         },

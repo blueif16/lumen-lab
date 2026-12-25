@@ -84,6 +84,7 @@ interface Sums {
   stopsOf(samples: number[][], points: number[][]): number[];
   openShare(position: number[], index: number[] | null): number;
   nameLike(wanted: string, names: string[], labelOf: (n: string) => string): string | null;
+  practiceOf(list: { part: string; ask?: string }[] | undefined, find: (name: string) => { name: string; path?: object } | null): { n: number; part: { name: string } }[];
 }
 const S = (() => {
   runInThisContext(readFileSync(path.join(process.cwd(), "public/widget-frame/stage3d.js"), "utf8"));
@@ -160,5 +161,11 @@ describe("the rest of its sums", () => {
     expect(S.nameLike("Left Ventricle", ["left_ventricle", "kammer"], label)).toBe("left_ventricle");
     expect(S.nameLike("linke_herzkammer", ["left_ventricle", "kammer"], label)).toBe("kammer");
     expect(S.nameLike("liver", ["left_ventricle"], label)).toBeNull();
+  });
+  it("leaves out of a practice what the model hasn't got, and tells a try at the next one by its own number", () => {
+    const there: Record<string, { name: string; path?: object }> = { iris: { name: "iris" }, light: { name: "light", path: {} }, lens: { name: "lens" } };
+    const asked = S.practiceOf([{ part: "eyelash" }, { part: "iris" }, { part: "light" }, { part: "lens" }], (n) => there[n] ?? null);
+    expect(asked.map((q) => [q.n, q.part.name])).toEqual([[2, "iris"], [4, "lens"]]);
+    expect(S.practiceOf(undefined, () => null)).toEqual([]);
   });
 });

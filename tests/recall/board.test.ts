@@ -95,6 +95,17 @@ describe("a try on a board", () => {
     expect(await log()).toBe(before);
     expect(await kept()).toHaveLength(1);
   });
+  it("is kept for a part of a model, also where the lab writes its name a little differently", async () => {
+    const checked = checkWidget({ kind: "lab", title: "The heart", data: { stage: "3d", explore: { model: "heart", practice: [
+      { part: "Aorta", ask: "Which vessel takes the blood to the body?" }, { part: "Left_Ventricle", ask: "Which chamber pumps the hardest?" }, { part: "right_atrium", ask: "Where does the blood come in?" },
+    ] } } });
+    if (!checked.ok) throw new Error(checked.issues.join("; "));
+    await put("heart1", checked.spec);
+    await send(answered("heart1", Date.now() - HOUR, { q: "find2", picked: "Aorta", right: false }));
+    const [row] = await kept();
+    expect(row.step.say).toBe("Which chamber pumps the hardest?");
+    expect(row.step.act).toMatchObject({ options: expect.arrayContaining([expect.objectContaining({ label: "Left ventricle", right: true }), expect.objectContaining({ label: "Aorta", right: false }), expect.objectContaining({ label: "Right atrium", right: false })]) });
+  });
   it("keeps nothing where there is no question to ask again", async () => {
     await send(answered("graph1", Date.now(), { q: "q1", right: true }), answered("quiz1", Date.now(), { q: "q77", right: true }), answered("gone", Date.now(), { q: "q1", right: true }));
     expect(await kept()).toEqual([]);

@@ -6,6 +6,7 @@ import { boards, db, first, sessions } from "../db";
 import { findAsset } from "../assets/store";
 import { recordBoardAnswer } from "../recall/store";
 import { questionOf } from "./asked";
+import { partLike } from "./lab3d";
 import { plainText } from "./plain";
 
 /** What the parts of a 3D lab's model are called. They are in the model's parts file; the lab names a part only where it says it otherwise. */
@@ -13,8 +14,8 @@ async function labels(widget: WidgetSpec, boardId: string): Promise<(part: strin
   const model = (widget.data.explore as { model?: unknown } | null | undefined)?.model;
   if (widget.kind !== "lab" || typeof model !== "string") return () => null;
   const board = await first(db.select({ ownerId: sessions.ownerId }).from(boards).innerJoin(sessions, eq(sessions.id, boards.sessionId)).where(eq(boards.id, boardId)).limit(1));
-  const points = (await findAsset(model, board?.ownerId ?? null).catch(() => null))?.info.parts?.points ?? {};
-  return (part) => (Object.hasOwn(points, part) ? points[part].label : null);
+  const points = Object.entries((await findAsset(model, board?.ownerId ?? null).catch(() => null))?.info.parts?.points ?? {}).map(([name, p]) => ({ name, label: p.label }));
+  return (part) => partLike(part, points)?.label ?? null;
 }
 
 /**
