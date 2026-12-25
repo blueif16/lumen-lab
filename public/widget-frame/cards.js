@@ -1077,7 +1077,13 @@
       main.classList.add("over");
       // The list is to see at a glance which ones: a long text shows its first lines, and the rest when they ask.
       for (const li of list.children) {
-        if (![...li.querySelectorAll(".q, .a, .whole")].some((x) => x.scrollHeight > x.clientHeight + 2)) continue;
+        // Open and closed are compared: a fraction is taller than its line, and nothing of it is missing.
+        const texts = [...li.querySelectorAll(".q, .a, .whole")];
+        const closed = texts.map((x) => x.offsetHeight);
+        li.classList.add("open");
+        const cut = texts.some((x, i) => x.offsetHeight > closed[i] + 2);
+        li.classList.remove("open");
+        if (!cut) continue;
         const open = button("plain", WORDS.whole, (e) => {
           li.classList.add("open");
           open.remove();

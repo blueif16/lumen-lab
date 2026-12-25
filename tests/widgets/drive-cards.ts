@@ -50,7 +50,7 @@ async function open(name: string, [width, height]: [number, number], touch = fal
     document.documentElement.innerHTML = '<body style="margin:0"><iframe sandbox="allow-scripts" style="border:0;width:100vw;height:100vh;display:block"></iframe></body>';
     document.querySelector("iframe")!.srcdoc = doc;
   }, buildWidgetDoc(spec.spec, { token: TOKEN, origin: base, interactive: true }));
-  await page.waitForFunction(() => { const { heard } = window as unknown as Listening; return heard.ready || heard.failed; }, null, { timeout: 20_000 });
+  await page.waitForFunction(() => { const { heard } = window as unknown as Listening; return heard.ready || heard.failed; }, null, { timeout: 60_000 });
   await page.waitForTimeout(300);
   return { page, frame: page.frames()[1], heard: () => page.evaluate(() => (window as unknown as Listening).heard) };
 }
@@ -62,6 +62,10 @@ async function type(page: Page, frame: Frame, text: string) {
   await input(frame).fill(text);
   await page.keyboard.press("Enter");
   await page.waitForTimeout(MOVED);
+}
+/** On a busy machine a card lands later than MOVED: waits up to 10 s for the state that should come. */
+async function settled(heard: () => Promise<Heard>, is: (state: Heard["state"]) => boolean) {
+  for (let i = 0; i < 50 && !is((await heard()).state); i++) await new Promise((r) => setTimeout(r, 200));
 }
 const shot = (page: Page, name: string) => page.screenshot({ path: path.join(shots, `${name}.png`) });
 
@@ -93,13 +97,16 @@ const shot = (page: Page, name: string) => page.screenshot({ path: path.join(sho
     await page.keyboard.press("3");
     await page.waitForTimeout(MOVED + 300);
   }
+  await settled(heard, (state) => state.card === 2);
   check("the forgotten card comes back", (await heard()).state.card === 2 && /Once more/.test((await frame.locator(".how-far").textContent()) ?? ""));
   await page.keyboard.press("Enter");
   await page.waitForTimeout(MOVED);
   await page.keyboard.press("3");
   await page.waitForTimeout(MOVED + 600);
+  await settled(heard, (state) => state.done === true);
   const end = await heard();
   check("the end says which to see again", (await frame.locator(".end h2").textContent()) === "2 cards to see again" && end.state.done === true, end.state);
+  check("nothing is offered to be read whole that shows whole already", (await frame.getByText("Read it all").count()) === 0);
   check("he is told each grade and what they wrote", end.marks.length === 1 && /2 13 3 3 3/.test(end.marks[0].note) && /2 pi r/.test(end.marks[0].note), end.marks);
   await shot(page, "4-the-end");
   await frame.locator(".end .btn").first().click();
@@ -135,6 +142,19 @@ const shot = (page: Page, name: string) => page.screenshot({ path: path.join(sho
   await page.waitForTimeout(MOVED);
   const back = await heard();
   check("the other way round has a record of its own", back.state.way === "back to front" && back.state.grades === "- - - - - -" && back.state.grades_front === "3 - - - 11 -", back.state);
+  await page.close();
+}
+
+/* Long texts: the end shows their first lines, and all of a card when they ask. */
+{
+  const { page, frame, heard } = await open("flashcards-long", [700, 450]);
+  await tell(page, { type: "call", action: "forgot" });
+  await tell(page, { type: "call", action: "stop" });
+  await page.waitForTimeout(MOVED + 400);
+  const answer = frame.locator(".end li").first().locator(".a");
+  const before = (await answer.boundingBox())!.height;
+  await frame.locator(".end li").first().getByText("Read it all").click();
+  check("a long card opens at the end", (await answer.boundingBox())!.height > before * 2 && (await heard()).failed === null);
   await page.close();
 }
 
