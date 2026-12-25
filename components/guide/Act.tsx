@@ -69,8 +69,9 @@ export function Act({ act, nodes, picked, onChoose, onOffer, onOpen, onGo, onRet
       const node = nodes.find((n) => n.id === act.nodeId);
       if (!node) return null;
       return (
-        <div className="flex items-center gap-1.5">
-          <div className="min-w-0 flex-1"><SlideRow card={{ title: node.title, label: node.label, nodeId: node.id, status: node.status }} open={copy.companion.open} onOpen={onOpen} /></div>
+        <div className="flex flex-wrap items-center justify-end gap-1.5">
+          {/* In a narrow bubble the button goes under it, so that the slide's name isn't squeezed. */}
+          <div className="min-w-0 flex-[1_1_15rem]"><SlideRow card={{ title: node.title, label: node.label, nodeId: node.id, status: node.status }} open={copy.companion.open} onOpen={onOpen} /></div>
           {node.status === "failed" && <button type="button" onClick={() => onRetry(node.id)} className={cx(button, "shrink-0 bg-you/30 hover:bg-you/60")}>{copy.ask.retry}</button>}
         </div>
       );

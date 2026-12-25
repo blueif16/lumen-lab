@@ -27,16 +27,19 @@ export function SlideRow({ card: c, open, onOpen }: { card: Omit<SlideCard, "key
       className={cx("flex w-full cursor-pointer items-center gap-3 rounded-md px-3 py-2 text-left text-sm disabled:cursor-default",
         c.status === "ready" ? "bg-slide/20 hover:bg-slide/45" : c.status === "failed" ? "bg-failed/20 hover:bg-failed/35" : "bg-soft enabled:hover:bg-line")}>
       <OutputIcon kind="slide" state={c.status} size={26} className={c.status === "failed" ? "text-failed-ink" : "text-slide-ink"} />
-      <span className="min-w-0 flex-1 leading-snug [overflow-wrap:anywhere]">
-        {c.label && c.status !== "ready" && <span className="mr-2 text-[13px] text-slide-ink">{c.label}</span>}
-        {c.title}
-      </span>
-      {c.status === "ready" && c.label && <span className="shrink-0 font-semibold text-slide-ink">{open ?? copy.marker.openSlide(c.label)}</span>}
-      {c.status !== "ready" && (
-        <span className={cx("shrink-0 text-[13px]", c.status === "failed" ? "text-failed-ink" : "text-ink-dim")}>
-          {c.status === "failed" ? copy.tree.failed : copy.tree.pending}
+      {/* What it says beside the name goes under it before a word of the name has to be divided. */}
+      <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 leading-snug">
+        <span className="min-w-0 flex-[1_1_7rem] [overflow-wrap:anywhere]">
+          {c.label && c.status !== "ready" && <span className="mr-2 text-[13px] text-slide-ink">{c.label}</span>}
+          {c.title}
         </span>
-      )}
+        {c.status === "ready" && c.label && <span className="shrink-0 font-semibold text-slide-ink">{open ?? copy.marker.openSlide(c.label)}</span>}
+        {c.status !== "ready" && (
+          <span className={cx("shrink-0 text-[13px]", c.status === "failed" ? "text-failed-ink" : "text-ink-dim")}>
+            {c.status === "failed" ? copy.tree.failed : copy.tree.pending}
+          </span>
+        )}
+      </span>
     </button>
   );
 }
