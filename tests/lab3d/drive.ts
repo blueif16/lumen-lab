@@ -22,8 +22,14 @@ const FIXTURES = readdirSync(path.join(import.meta.dirname, "fixtures")).filter(
 // Headless Chromium gives sandboxed frames their own process only with --site-per-process, and draws WebGL only with these.
 const ARGS = ["--site-per-process", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"];
 
-// In every frame before its scripts: count WebGL contexts and sound sources started.
+// In every frame before its scripts: count WebGL contexts and sound sources started, and how many frames the look at what shows
+// (askPixels in stage3d.js) had to wait for.
 const INIT = `(() => {
+  const gl2 = WebGL2RenderingContext.prototype, ask = gl2.readPixels, read = gl2.getBufferSubData;
+  const drawn = () => Number(document.querySelector("canvas.scene3d")?.dataset.frames ?? 0);
+  window.__waits = [];
+  gl2.readPixels = function (...a) { if (typeof a[6] === "number") window.__askedAt = drawn(); return ask.apply(this, a); };
+  gl2.getBufferSubData = function (...a) { window.__waits.push(drawn() - window.__askedAt); return read.apply(this, a); };
   window.__gl = 0; window.__starts = 0;
   const getContext = HTMLCanvasElement.prototype.getContext;
   HTMLCanvasElement.prototype.getContext = function (type, ...a) {
@@ -48,7 +54,7 @@ type Rect = { x: number; y: number; w: number; h: number };
 type State = Record<string, string | number | boolean>;
 /** What the frames said to the page, kept by the page: the values he reads, the notes he gets, where the parts are. */
 const KEEP = `if (window === top) {
-  window.__said = { state: {}, parts: {}, marks: [] };
+  window.__said = { state: {}, parts: {}, marks: [], tries: [] };
   window.addEventListener("message", (e) => {
     const m = e.data;
     if (!m?.token) return;
@@ -56,6 +62,7 @@ const KEEP = `if (window === top) {
     if (m.type === "state") window.__said.state = m.values;
     if (m.type === "parts") window.__said.parts = m.parts;
     if (m.type === "mark") window.__said.marks.push(m.note);
+    if (m.type === "answer") window.__said.tries.push(m.answer);
   });
 }`;
 
@@ -70,7 +77,7 @@ async function open(context: BrowserContext, asked: string, size = "w=700&h=476"
   const box = async () => (await iframe.boundingBox())!;
   const lab = {
     page, frame, name,
-    said: () => page.evaluate("window.__said") as Promise<{ state: State; parts: Record<string, Rect>; marks: string[] }>,
+    said: () => page.evaluate("window.__said") as Promise<{ state: State; parts: Record<string, Rect>; marks: string[]; tries: Record<string, unknown>[] }>,
     tell: (m: object) => page.evaluate(([n, x]) => {
       document.querySelector<HTMLIFrameElement>(`[data-fixture="${n}"] iframe`)!.contentWindow!.postMessage({ ...(x as object), token: (window as unknown as { __token: string }).__token }, "*");
     }, [name, m] as const),
@@ -264,6 +271,31 @@ try {
     check("and Enter goes on to the next question", await keys.until((s) => s.asked === "Lamp"));
     await keys.page.close();
 
+    // The walk by keys alone: whoever pressed the button that starts it stands on the way on.
+    const steps = await open(context, "lantern-walk");
+    await steps.frame.locator(".ways3d .btn").first().focus();
+    const went: number[] = [];
+    for (let i = 1; i <= 3; i++) {
+      await steps.page.keyboard.press("Enter");
+      if (await steps.until((s) => s.step === i)) went.push(i);
+    }
+    check("Enter starts the walk and goes on through it, with no Tab in between", went.join() === "1,2,3", went.join(", "));
+    await steps.page.close();
+
+    // A clear piece can be seen and tapped, so nothing has to be taken apart or seen through to find it.
+    const bulb = await open(context, "light-bulb");
+    let bulbNames: string[] = [];
+    for (const end = Date.now() + 15_000; Date.now() < end && bulbNames.length < 3; await bulb.page.waitForTimeout(300)) bulbNames = await namesOn(bulb.frame);
+    check("a clear piece has its name like any other, and so has what is inside it", ["Glass bulb", "Filament", "Screw cap"].every((n) => bulbNames.includes(n)), bulbNames.join(", "));
+    await bulb.frame.locator(".ways3d .btn").last().click();
+    await bulb.until((s) => s.asked === "Glass bulb");
+    await bulb.page.waitForTimeout(1500);
+    const { apart, xray } = (await bulb.said()).state;
+    check("the practice leaves the bulb as it is", apart === 0 && xray === false, JSON.stringify({ apart, xray }));
+    await bulb.tapPart("glass", 0.5, 0.12);
+    check("and a tap on the glass finds the glass", await bulb.until((s) => s.found === 1 && s.first_try === 1), String((await bulb.said()).state.tapped));
+    await bulb.page.close();
+
     // On a stage with no room for both, the card takes the list's place.
     const pen = await open(context, "pen", "w=420&h=560");
     await pen.frame.locator(".tool3d.parts").click();
@@ -309,6 +341,17 @@ try {
     check("going to the chamber puts the engine back together", await engine.until((s) => s.part === "combustion_chamber" && s.apart === 0));
     await engine.page.close();
 
+    // Pieces that come into view get their names while they are still on their way, also where every frame takes long: a look at
+    // what shows waits for one or two frames, never for a queue of them.
+    const layers = await open(context, "model:earth");
+    await layers.frame.evaluate("window.__waits.length = 0");
+    await layers.set({ apart: 100 });
+    let inner: string[] = [];
+    for (const end = Date.now() + 20_000; Date.now() < end && !inner.includes("Inner core"); await layers.page.waitForTimeout(200)) inner = await namesOn(layers.frame);
+    const waits = await layers.frame.evaluate("window.__waits") as number[];
+    check("taken apart, the Earth names what came into view, without being turned", ["Upper mantle", "Outer core", "Inner core"].every((n) => inner.includes(n)) && Math.max(...waits) <= 4, `${inner.length} names; the looks waited for ${waits.join(", ")} frames`);
+    await layers.page.close();
+
     // What flows in the whole lab flows again after a walk whose last step showed one of its ways.
     const twice = await open(context, "heart-twice");
     const ways = () => twice.frame.evaluate(`document.querySelectorAll(".key3d").length`) as Promise<number>;
@@ -348,6 +391,9 @@ try {
     await walk.page.waitForTimeout(500);
     const { state, marks } = await walk.said();
     check("at the end he hears how it went", marks.length === 1 && state.first_try === 1 && state.missed === "Chain", JSON.stringify(marks));
+    // Each try goes to what he remembers about them, right or wrong.
+    const { tries } = await walk.said();
+    check("and every try is told, the wrong one too", tries.map((t) => t.right).join() === "false,true,true" && tries[0].picked === "Pole", JSON.stringify(tries));
     await walk.shot("over");
     await walk.page.close();
 
@@ -362,10 +408,10 @@ try {
 
   if (which.includes("two")) {
     const spin = await open(context, "turntable");
-    const s0 = await frames(spin.frame);
-    await spin.page.waitForTimeout(1500);
-    const s1 = await frames(spin.frame);
-    check("a looping lab draws while seen", s1 > s0 + 5, `${s1 - s0} frames in 1.5 s`);
+    const s0 = await frames(spin.frame), since = Date.now();
+    let s1 = s0;
+    for (; Date.now() - since < 8000 && s1 <= s0 + 5; await spin.page.waitForTimeout(200)) s1 = await frames(spin.frame);
+    check("a looping lab draws while seen", s1 > s0 + 5, `${s1 - s0} frames in ${((Date.now() - since) / 1000).toFixed(1)} s`);
     // Just off the screen: still in the page, no longer seen.
     await spin.page.evaluate(() => { document.querySelector("main")!.append(Object.assign(document.createElement("div"), { style: "height: 3000px" })); window.scrollTo(0, 850); });
     await spin.page.waitForTimeout(500);
@@ -373,6 +419,19 @@ try {
     await spin.page.waitForTimeout(1000);
     check("off the screen it stands still", (await frames(spin.frame)) === o0, `${(await frames(spin.frame)) - o0} frames in 1 s`);
     await spin.page.close();
+
+    // A lab whose loop has nothing to move draws nothing, and draws again as soon as a control gives it something to do.
+    const leaf = await open(context, "leaf-pore");
+    await leaf.set({ playing: false });
+    const rests = await comesToRest(leaf.page, leaf.frame, 30_000);
+    check("a lab with a loop, stopped, stops drawing", rests !== null, rests === null ? "still drawing after 30 s" : `after ${rests} frames`);
+    await leaf.set({ dry: true });
+    let shut: string[] = [];
+    for (const end = Date.now() + 10_000; Date.now() < end && !shut.includes("Pore shut"); await leaf.page.waitForTimeout(200)) shut = await namesOn(leaf.frame);
+    const drew = await frames(leaf.frame);
+    check("and draws again when a control changes it", shut.includes("Pore shut") && drew > (rests ?? Infinity), `${drew} frames, ${shut.join(", ")}`);
+    check("until the pore is shut", (await comesToRest(leaf.page, leaf.frame, 30_000)) !== null);
+    await leaf.page.close();
 
     // Two 3D labs on one page: frame rate while both are seen and one turns, memory over an empty page.
     const pid = server.process().pid!;

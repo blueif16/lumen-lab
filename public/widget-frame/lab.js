@@ -2783,6 +2783,7 @@
     let last = null;
     let asked = 0;
     let pending = false;
+    let wanted = false; // whether anything but the loop asked for the next drawing
     const steps = P.stepper(STEP, MOST_STEPS);
     const cost = [];
     let tired = 0;
@@ -2943,7 +2944,7 @@
 
     /** Not before their guess; and what belongs to a curve that draws itself, not before it is there. */
     const hiddenNow = (s) => (s.o?.answer === true && (!revealed || !!sweep)) || (!revealed && drawn !== null && (s.o?.label === drawn || s.o?.of === drawn));
-    function pass() {
+    function pass(looping = false) {
       if (dead) return;
       shapes = [];
       phase = "pass";
@@ -2956,7 +2957,12 @@
       }
       phase = "idle";
       try {
-        if (three) return three.render(time);
+        if (three) {
+          // The loop alone draws the scene only when it changed something: a lab that stands still costs the computer next to nothing.
+          const all = !looping || wanted;
+          wanted = false;
+          return three.render(time, all);
+        }
         if (drawn && !revealed) hiddenCurve = shapes.concat(fixed).find((s) => s.type === "plot" && s.o.label === drawn)?.f ?? null;
         // Axes and what never changes, then the last setting in pale, then what is there now.
         const old = drawTraces();
@@ -3013,7 +3019,7 @@
       const n = steps((last === null ? 0 : (now - last) / 1000) * (slow ? SLOW : 1));
       last = now;
       if (!advance(n)) return;
-      pass();
+      pass(true);
       if (ending) return finish();
       if (!clock) {
         // A goal's number is judged once it has stood still for a moment.
@@ -3039,6 +3045,7 @@
     /** After a control moved: the next frame draws it, whether the lab is moving or not. */
     function redraw() {
       if (phase === "top" || dead) return;
+      wanted = true;
       if (moving() && awake()) return schedule();
       if (pending) return;
       pending = true;

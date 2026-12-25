@@ -753,8 +753,10 @@ uniform vec4 kitSpotTint;`;
      * asking for another pass from there would draw it again every frame, for ever, as a cut moved in draw did.
      */
     const changed = () => {
+      touched = true;
       if (lab.phase() !== "pass") lab.redraw();
     };
+    let touched = false;
     const opts = (o) => (o && typeof o === "object" && !Array.isArray(o) && !(o instanceof THREE.Object3D) ? o : {});
     const isPart = (x) => x && typeof x === "object" && x.kitPart === true;
     function need(object, what) {
@@ -1412,7 +1414,9 @@ uniform vec4 kitSpotTint;`;
     };
     const glowing = new Map(); // part name → its colour, lit by the script
     function glow(p, on, o) {
-      if (on) glowing.set(p.name, pageColor(opts(o).color, "accent"));
+      const c = on ? pageColor(opts(o).color, "accent") : null;
+      if (c?.toArray().join() === glowing.get(p.name)?.toArray().join()) return;
+      if (on) glowing.set(p.name, c);
       else glowing.delete(p.name);
       // A path lights up as its line.
       if (p.path) {
@@ -1526,10 +1530,11 @@ uniform vec4 kitSpotTint;`;
         /** Where it is: for a label put at [x, y, z], its place in the scene; for one on an object or part, how far off it. */
         position: owner || at instanceof THREE.Object3D ? l.obj.position : parent.position,
         text: (s) => {
-          l.say(String(s ?? ""));
+          if (l.say(String(s ?? ""))) changed();
           return l;
         },
         show: (on = true) => {
+          if (l.wanted === !!on) return;
           l.wanted = !!on;
           changed();
         },
@@ -1558,10 +1563,11 @@ uniform vec4 kitSpotTint;`;
       const l = {
         obj, el, halo, lead, pin, owner, side, kit, wanted: true, size: null, text: null, on: false, x: 0, y: 0, was: null,
         say(s) {
-          if (s === l.text) return;
+          if (s === l.text) return false;
           l.text = s;
           tex(words, s);
           l.size = null;
+          return true;
         },
         remove() {
           obj.removeFromParent();
@@ -1635,7 +1641,7 @@ uniform vec4 kitSpotTint;`;
     const LOOK_PX = 320;
     const LOOK_MS = 300;
     const sightOf = new Map(); // part → where it shows, in its own numbers; null when none of it does
-    const seer = { target: null, view: null, asked: null, at: -Infinity, paints: [] };
+    const seer = { target: null, view: null, asked: null, at: -Infinity, paints: [], clears: [] };
     const samples = new WeakMap(); // geometry → some of its points, spread over it
     const pointsOf = (g, most) => {
       const p = g.attributes.position, n = Math.min(most, p?.count ?? 0);
@@ -1679,29 +1685,51 @@ uniform vec4 kitSpotTint;`;
       m.customProgramCacheKey = () => "kit-piece";
       return m;
     }
-    /** Draws the scene with each of these pieces in a red of its own, its number from 1. Gives the meshes that aren't clear. */
+    /** The same for a clear one, over what shows through it: its blue is one bit, and each counts once wherever it shows. */
+    function clearInk(k) {
+      const bit = 1 << k;
+      return new THREE.MeshBasicMaterial({
+        color: new THREE.Color().setRGB(0, 0, bit / 255), toneMapped: false, side: THREE.DoubleSide, transparent: true, depthWrite: false,
+        blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor,
+        stencilWrite: true, stencilRef: bit, stencilFunc: THREE.NotEqualStencilFunc, stencilFuncMask: bit, stencilWriteMask: bit, stencilZPass: THREE.ReplaceStencilOp,
+      });
+    }
+    const lookTarget = (w, h) => new THREE.WebGLRenderTarget(w, h, { stencilBuffer: true });
+    /** Whether one sees through it to what is behind. It can be seen and tapped itself all the same. */
+    function isClear(x) {
+      const m = list(x.material)[0];
+      return (m.userData.kitWas ?? m).transparent && m.opacity < 0.6;
+    }
+    /**
+     * Draws the scene with each of these pieces in a red of its own, its number from 1, and the clear ones among them over it.
+     * Gives the meshes in it, and who(px, at): the pieces that show at a place of the picture, by their index.
+     */
     function drawPieces(all, cam, target) {
       const of = new Map(all.map((p, i) => [p.object, i]));
       const innermost = (x) => {
         for (let o = x; o; o = o.parent) if (of.has(o)) return of.get(o);
         return -1;
       };
-      const painted = [], solids = [], helpers = [];
+      const painted = [], ours = [], helpers = [], clears = [];
       for (const x of census.meshes) {
         if (!x.isMesh) continue;
         const m = list(x.material)[0];
         painted.push([x, x.material, x.visible]);
-        if (x.userData.kitSeeThrough || ((m.userData.kitWas ?? m).transparent && m.opacity < 0.6)) {
+        const id = innermost(x) + 1 || 255;
+        const clear_ = isClear(x);
+        if (x.userData.kitSeeThrough || (clear_ && (id === 255 || !m.opacity))) {
           x.visible = false;
           continue;
         }
-        const id = innermost(x) + 1 || 255;
-        const own = (seer.paints[id] ??= pieceInk(id));
+        if (clear_ && !clears.includes(id - 1)) clears.push(id - 1);
+        // Eight clear ones have a bit each; more than that share them.
+        const k = clears.indexOf(id - 1) % 8;
+        const own = clear_ ? (seer.clears[k] ??= clearInk(k)) : (seer.paints[id] ??= pieceInk(id));
         const planes = m.clippingPlanes ?? null;
         if ((own.clippingPlanes?.length ?? 0) !== (planes?.length ?? 0)) own.needsUpdate = true;
         own.clippingPlanes = planes;
         x.material = own;
-        solids.push(x);
+        ours.push(x);
       }
       scene.traverse((o) => { if (o.visible && (o.userData.kitHelper || o.isLine || o.isPoints)) helpers.push(o); });
       for (const o of helpers) o.visible = false;
@@ -1714,7 +1742,12 @@ uniform vec4 kitSpotTint;`;
       renderer.shadowMap.needsUpdate = shadows;
       for (const o of helpers) o.visible = true;
       for (const [x, m, on] of painted) Object.assign(x, { material: m, visible: on });
-      return solids;
+      const who = (px, at) => {
+        const out = px[at] && px[at] <= all.length ? [px[at] - 1] : [];
+        if (px[at + 2]) clears.forEach((i, k) => { if (px[at + 2] & (1 << k % 8) && !out.includes(i)) out.push(i); });
+        return out;
+      };
+      return { drawn: ours, who };
     }
     /** Those of these pieces nobody can see from any corner while the thing is as it is now, so nobody can tap them either. */
     function hiddenOf(pieces) {
@@ -1724,16 +1757,16 @@ uniform vec4 kitSpotTint;`;
       takeCensus();
       const { centre, radius: r } = census.whole;
       const w = 160, px = new Uint8Array(w * w * 4), most = all.map(() => 0);
-      const target = new THREE.WebGLRenderTarget(w, w);
+      const target = lookTarget(w, w);
       const cam = new THREE.OrthographicCamera(-r, r, r, -r, 0, r * 4);
       for (const x of [-1, 1]) for (const y of [-1, 1]) for (const z of [-1, 1]) {
         cam.position.set(x, y * 0.7, z).setLength(r * 2).add(centre);
         cam.lookAt(centre);
         cam.updateMatrixWorld();
-        drawPieces(all, cam, target);
+        const { who } = drawPieces(all, cam, target);
         renderer.readRenderTargetPixels(target, 0, 0, w, w, px);
         const seen = all.map(() => 0);
-        for (let i = 0; i < px.length; i += 4) if (px[i] && px[i] <= all.length) seen[px[i] - 1]++;
+        for (let i = 0; i < px.length; i += 4) for (const p of who(px, i)) seen[p]++;
         // A piece made of others shows where any of them does.
         all.forEach((p, i) => (most[i] = Math.max(most[i], all.reduce((sum, q, k) => sum + (inside(q.object, p.object) ? seen[k] : 0), 0))));
       }
@@ -1748,16 +1781,16 @@ uniform vec4 kitSpotTint;`;
       if (seer.view === view_) return false;
       if (performance.now() - seer.at < LOOK_MS) return true;
       const w = LOOK_PX, h = Math.max(20, Math.round((LOOK_PX * size.h) / Math.max(1, size.w)));
-      seer.target ??= new THREE.WebGLRenderTarget(w, h);
+      seer.target ??= lookTarget(w, h);
       seer.target.setSize(w, h);
-      const solids = drawPieces(all, camera, seer.target);
+      const { drawn: there, who } = drawPieces(all, camera, seer.target);
       const lens = new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
       // The cut as it is in this picture, which is read a few frames later.
       const cut = cuts.find((c) => c.on && c.depth > 0.0015);
       const plane = cut?.plane.clone(), eye = camera.position.clone();
       const filled = new Set((cut?.faces ?? []).filter((f) => f.face).map((f) => f.x));
       // A lobe shows where any of its folds does.
-      const placed = all.map((p) => ({ p, open: !!cut?.targets.some((t) => inside(p.object, t)), full: [...filled].some((x) => inside(x, p.object)), ids: new Set(all.flatMap((o, i) => (inside(o.object, p.object) ? [i + 1] : []))), world: p.object.matrixWorld.clone(), pin: pinOf(p), solid: solids.some((x) => inside(x, p.object)) }));
+      const placed = all.map((p) => ({ p, open: !!cut?.targets.some((t) => inside(p.object, t)), full: [...filled].some((x) => inside(x, p.object)), ids: new Set(all.flatMap((o, i) => (inside(o.object, p.object) ? [i + 1] : []))), world: p.object.matrixWorld.clone(), pin: pinOf(p), drawn: there.some((x) => inside(x, p.object)) }));
       const read = (px) => {
         const v = new THREE.Vector3();
         /**
@@ -1767,13 +1800,14 @@ uniform vec4 kitSpotTint;`;
         const seen = (at, { ids, open, full }) => {
           v.copy(at).applyMatrix4(lens);
           const x = Math.round(((v.x + 1) / 2) * w - 0.5), y = Math.round(((v.y + 1) / 2) * h - 0.5);
-          const is = (i, j) => i >= 0 && j >= 0 && i < w && j < h && ids.has(px[(j * w + i) * 4]);
+          const is = (i, j) => i >= 0 && j >= 0 && i < w && j < h && who(px, (j * w + i) * 4).some((p) => ids.has(p + 1));
           // One pixel around it counts too: a chain is thinner than this picture is fine.
           if (!is(x, y) && !is(x + 1, y) && !is(x - 1, y) && !is(x, y + 1) && !is(x, y - 1)) return { at, n: 0 };
           let n = 0, within = 0;
           for (let i = -4; i <= 4; i++) for (let j = -4; j <= 4; j++) if (is(x + i, y + j)) {
             n++;
-            if (px[((y + j) * w + x + i) * 4 + 1] > 127) within++;
+            const p = ((y + j) * w + x + i) * 4;
+            if (ids.has(px[p]) && px[p + 1] > 127) within++;
           }
           if (!open) return { at, n };
           if (full && within * 2 > n) {
@@ -1783,10 +1817,10 @@ uniform vec4 kitSpotTint;`;
           return { at, n: plane.distanceToPoint(at) < 0 ? 0 : n };
         };
         for (const one of placed) {
-          const { p, world, pin, solid } = one;
+          const { p, world, pin } = one;
           const back = world.clone().invert();
           let at = null;
-          if (!solid) at = pin;
+          if (!one.drawn) at = pin;
           else {
             const points = [];
             eachMesh(p.object, (x) => points.push(...samplesOf(x.geometry).map((s) => s.clone().applyMatrix4(x.matrixWorld))));
@@ -2566,10 +2600,7 @@ uniform vec4 kitSpotTint;`;
       for (let o = object; o; o = o.parent) for (const p of parts.values()) if (isPiece(p) && p.object === o) return p;
       return null;
     };
-    const clear = (h) => {
-      const m = list(h.object.material)[0];
-      return m.userData.kitWas ? m.userData.kitWas.transparent && m.opacity < 0.6 : m.transparent && m.opacity < 0.6;
-    };
+    const clear = (h) => isClear(h.object);
     /** How wide a piece is on the stage at its thinner, in pixels: a chain, a nerve, a wire. */
     function widthOf(p) {
       const px = size.h / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2) * Math.max(1e-6, camera.position.distanceTo(middleOf(p))));
@@ -2855,7 +2886,14 @@ uniform vec4 kitSpotTint;`;
       };
       flows.push(f);
       startClock({ seconds, stops: clock.stops.length ? clock.stops : stopsAlong(p, o.stops) });
-      return { path: p, show: (on = true) => { f.on = f.wanted = !!on; changed(); } };
+      return {
+        path: p,
+        show: (on = true) => {
+          if (f.wanted === !!on) return;
+          f.on = f.wanted = !!on;
+          changed();
+        },
+      };
     }
     /** The named places a path passes, with where on the way they come. */
     function stopsAlong(p, own) {
@@ -3339,7 +3377,7 @@ uniform vec4 kitSpotTint;`;
       const all = [...parts.values()].filter((p) => isPiece(p) && shown(p.object));
       if (all.length < 4) return "front";
       const { centre, radius: r } = census.whole;
-      const w = 160, px = new Uint8Array(w * w * 4), target = new THREE.WebGLRenderTarget(w, w);
+      const w = 160, px = new Uint8Array(w * w * 4), target = lookTarget(w, w);
       const cam = new THREE.OrthographicCamera(-r, r, r, -r, 0, r * 4);
       const count = {};
       saw.c.on = true;
@@ -3349,10 +3387,10 @@ uniform vec4 kitSpotTint;`;
         cam.position.set(...way).setLength(r * 2).add(centre);
         cam.lookAt(centre);
         cam.updateMatrixWorld();
-        drawPieces(all, cam, target);
+        const { who } = drawPieces(all, cam, target);
         renderer.readRenderTargetPixels(target, 0, 0, w, w, px);
         const seen = all.map(() => 0);
-        for (let i = 0; i < px.length; i += 4) if (px[i] && px[i] <= all.length) seen[px[i] - 1]++;
+        for (let i = 0; i < px.length; i += 4) for (const p of who(px, i)) seen[p]++;
         count[side] = seen.filter((n) => n > 12).length;
       }
       target.dispose();
@@ -3780,14 +3818,13 @@ uniform vec4 kitSpotTint;`;
       const out = [];
       if (solid.length) {
         const w = LOOK_PX, h = Math.max(20, Math.round((LOOK_PX * size.h) / Math.max(1, size.w)));
-        const target = new THREE.WebGLRenderTarget(w, h), px = new Uint8Array(w * h * 4);
-        drawPieces(solid, camera, target);
+        const target = lookTarget(w, h), px = new Uint8Array(w * h * 4);
+        const { who } = drawPieces(solid, camera, target);
         renderer.readRenderTargetPixels(target, 0, 0, w, h, px);
         target.dispose();
         const sum = solid.map(() => [0, 0, 0]);
         for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-          const at = sum[px[(y * w + x) * 4] - 1];
-          if (at) for (const [i, n] of [x + 0.5, h - y - 0.5, 1].entries()) at[i] += n;
+          for (const p of who(px, (y * w + x) * 4)) for (const [i, n] of [x + 0.5, h - y - 0.5, 1].entries()) sum[p][i] += n;
         }
         solid.forEach((p, i) => { if (sum[i][2]) out.push({ p, x: (sum[i][0] / sum[i][2] / w) * size.w, y: (sum[i][1] / sum[i][2] / h) * size.h }); });
         // Too thin for this small picture, but asked for: it stands where its middle is.
@@ -4048,7 +4085,74 @@ uniform vec4 kitSpotTint;`;
       if ((out || small) && !tween) aimAt(goal);
       else if (out || small) valuesWere = ""; // on its way already: looked at again once it is there
     }
-    function render(time) {
+    /**
+     * What the picture depends on, as one number: where everything is, what it is made of, the light, the camera. A script's loop
+     * goes on for as long as the lab is seen, and most of the time it changes nothing. null: a shader or a callback of the script's
+     * own is in it, and what those do can't be known from here.
+     */
+    function pictureNow() {
+      scene.updateMatrixWorld();
+      camera.updateMatrixWorld();
+      let sign = 0, known = true;
+      const seen = new Set();
+      const mix = (n) => { sign = (Math.imul(sign ^ (Math.round(n * 65536) | 0), 16777619) + 1) | 0; };
+      const add = (v) => {
+        if (typeof v === "number") mix(v);
+        else if (typeof v === "boolean") mix(v ? 1 : 2);
+        else if (!v || typeof v !== "object") return;
+        else if (v.isTexture) for (const n of [v.id, v.version, v.offset.x, v.offset.y, v.repeat.x, v.repeat.y, v.rotation]) mix(n);
+        else if (v.isPlane) [...v.normal.toArray(), v.constant].forEach(mix);
+        else if (Array.isArray(v) || ArrayBuffer.isView(v)) for (const x of v) add(x);
+        else if (typeof v.toArray === "function") v.toArray().forEach(mix);
+      };
+      const material = (m) => {
+        if (seen.has(m)) return;
+        seen.add(m);
+        if (fxOf.has(m) ? fxOf.get(m).before : Object.hasOwn(m, "onBeforeCompile")) known = false;
+        for (const k of Object.keys(m)) add(m[k]);
+        for (const u of Object.values(m.uniforms ?? {})) add(u?.value);
+      };
+      const walk = (o) => {
+        // What the kit put there itself changes only in a drawing, with the rest.
+        if (!o.visible || o.userData.kitHelper || o.userData.kitSeeThrough) return;
+        for (const n of [o.id, o.renderOrder, o.layers.mask]) mix(n);
+        add(o.matrixWorld);
+        if (Object.hasOwn(o, "onBeforeRender") || Object.hasOwn(o, "onAfterRender")) known = false;
+        if (o.isLight) for (const k of ["color", "groundColor", "intensity", "distance", "angle", "penumbra", "decay"]) add(o[k]);
+        if (o.geometry) {
+          const g = o.geometry;
+          for (const n of [g.id, g.drawRange.start, Math.min(g.drawRange.count, 1e9), g.index?.version ?? 0]) mix(n);
+          for (const a of Object.values(g.attributes)) mix(a.version ?? a.data?.version ?? 0);
+          for (const n of [o.count ?? 0, o.instanceMatrix?.version ?? 0, o.instanceColor?.version ?? 0]) mix(n);
+          add(o.morphTargetInfluences);
+        }
+        if (o.material) list(o.material).forEach(material);
+        for (const c of o.children) walk(c);
+      };
+      walk(scene);
+      for (const v of [scene.background, scene.environment, scene.fog?.color, scene.fog?.near, scene.fog?.far, scene.fog?.density, camera.matrixWorld, camera.projectionMatrix]) add(v);
+      return known ? sign : null;
+    }
+    let looping = false; // whether the lab has a loop that comes round by itself
+    let pictured = null;
+    // Frames the graphics haven't finished yet. A computer without a graphics card falls behind: the frames wait in a queue, the
+    // model follows the hand seconds late, and the look at what shows (lookForPieces) stands at the end of that queue, so names
+    // only came once everything had stood still for a while. The next frame waits until there is room.
+    const inWork = [];
+    const MOST_IN_WORK = 3; // with a graphics card no slower than without a limit: 60 frames a second
+    function behind() {
+      const gl = renderer.getContext();
+      while (inWork.length && gl.clientWaitSync(inWork[0], 0, 0) !== gl.TIMEOUT_EXPIRED) gl.deleteSync(inWork.shift());
+      return inWork.length >= MOST_IN_WORK;
+    }
+    function handedIn() {
+      const gl = renderer.getContext();
+      const done = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+      if (done) inWork.push(done); // none on a context that is lost
+      gl.flush();
+    }
+    /** all: something asked for this drawing. Without it the lab's loop came round, and the scene is drawn only if it changed. */
+    function render(time, all = true) {
       if (released) return;
       if (typeof time === "number") {
         const dt = lastTime === null ? 0 : Math.max(0, time - lastTime);
@@ -4060,6 +4164,12 @@ uniform vec4 kitSpotTint;`;
         return;
       }
       stale = false;
+      if (!all) {
+        looping = true;
+        if (!underWay && !touched && pictured !== null && pictureNow() === pictured) return;
+      }
+      if (behind()) return lab.redraw();
+      touched = false;
       // The kit's own movements go by the clock on the wall; after a rest they start from one frame's worth, not from the rest. A
       // slow frame is no rest: a computer that draws two a second gets there in two steps, not in slow motion.
       const now = performance.now();
@@ -4097,6 +4207,8 @@ uniform vec4 kitSpotTint;`;
       moving = placeLabels(dt) || moving;
       transport?.tick?.();
       canvas.dataset.frames = String(++frames);
+      handedIn();
+      if (looping) pictured = pictureNow();
       tellParts(moving);
       underWay = moving;
       if (moving) lab.redraw();
@@ -4175,6 +4287,7 @@ uniform vec4 kitSpotTint;`;
 
     /** ground(false): no stand under it. */
     const ground = (on = true) => {
+      if (stand.on === on) return;
       stand.on = on;
       changed();
     };

@@ -1,5 +1,5 @@
 // Which 3D labs keep drawing when nothing moves: opens /dev/lab3d (or a query) in a tall window, waits, and counts each
-// lab's frames over two seconds. Only a lab with a loop should draw.
+// lab's frames over two seconds. Only a lab in which something moves should draw.
 //   pnpm tsx tests/lab3d/idle.ts [url]
 import { chromium } from "playwright";
 import { newPage } from "../remote";
