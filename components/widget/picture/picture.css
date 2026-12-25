@@ -92,7 +92,8 @@
 .pic-panel p { margin: 0; text-wrap: pretty; }
 .pic-caption, .pic-read, .pic-from { grid-column: 1; }
 .pic-panel .pic-quiet, .pic-from { color: var(--dim); font-size: 0.875em; }
-.pic-panel .pic-from { min-width: 0; overflow: hidden; text-overflow: ellipsis; text-wrap: nowrap; }
+/* Two lines at most, broken after a dot of the address: beside the button that is no higher than the button. */
+.pic-panel .pic-from { min-width: 0; max-height: 2lh; overflow: hidden; text-overflow: ellipsis; text-wrap: nowrap; }
 .pic-from a { text-decoration: underline; text-underline-offset: 0.16em; }
 .pic-from a:hover { color: var(--ink); }
 .pic-head { font-size: 1.1em; font-weight: 600; line-height: 1.3; }
@@ -140,7 +141,9 @@
 [data-dock="side"] .pic-panel { display: flex; flex-direction: column; gap: calc(var(--r) * 0.7); width: var(--side); padding: calc(var(--r) * 0.9); border-top: 0; border-left: calc(var(--r) * 0.07) solid var(--line); }
 [data-dock="side"] .pic-read { flex: 1; min-height: 0; overflow-y: auto; margin: 0 calc(var(--r) * -0.4); padding: 0 calc(var(--r) * 0.4); }
 [data-dock="side"] .pic-way { align-items: stretch; }
-[data-dock="side"] .pic-from { text-wrap: wrap; overflow-wrap: anywhere; }
+[data-dock="side"] .pic-panel .pic-from { max-height: none; text-wrap: wrap; overflow-wrap: anywhere; }
+/* The address stays whole on a line of its own, and breaks after a dot only when it is longer than that. */
+[data-dock="side"] .pic-from a { display: inline-block; max-width: 100%; }
 [data-dock="side"] .pic-caption { flex: 1; min-height: 0; overflow-y: auto; }
 [data-list] .pic-far { display: none; }
 .pic-list { margin: calc(var(--r) * 0.8) 0 0; padding: 0; list-style: none; }
