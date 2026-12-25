@@ -81,6 +81,18 @@ describe("a slide", () => {
     expect(trail).toEqual([]);
   });
 
+  it("speaks of what he has told them already only when there is something", async () => {
+    model = "working";
+    await open();
+    expect(says()).toBe("Words of s1");
+    model = "refused";
+    await next();
+    await next();
+    expect([state().currentId, says()]).toEqual(["n2", copy.away.lessonTold]);
+    await next();
+    expect([state().currentId, says()]).toEqual(["n3", copy.away.lessonAgain]);
+  });
+
   it("begins by himself once he can think again", async () => {
     await open();
     model = "working";
@@ -413,7 +425,7 @@ it("our server is there again and the model still isn't: lessons that are writte
   expect(says()).toBe("Words of s1");
   await next();
   await next();
-  expect([state().currentId, says()]).toEqual(["n2", copy.away.lesson]);
+  expect([state().currentId, says()]).toEqual(["n2", copy.away.lessonTold]);
 });
 
 it("a lesson whose connection breaks in the middle goes on as soon as our server is there again", async () => {

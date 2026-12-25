@@ -298,6 +298,9 @@ function newAnswer(s: LoopState, nodeId: string): LessonStep | null {
  * steps, so nothing about them goes there (emit).
  */
 export const isLocal = (lessonId: string) => lessonId === "" || lessonId.startsWith("here:");
+/** He has explained something in this course, today or on an earlier visit, and it's there to go back to. */
+export const hasExplained = (s: LoopState): boolean =>
+  Object.values(s.cameUp).some((steps) => steps.length > 0) || Object.values(s.places).some((p) => !isLocal(p.lessonId));
 /** A step of such a stream: he only says something, and maybe offers something. */
 export const localStep = (id: string, say: string, act?: StepAct): LessonStep =>
   ({ id, detour: false, say, move: "none", at: null, to: null, face: "attentive", pace: "press", check: null, anchors: [], ...(act && { act }) });

@@ -10,11 +10,11 @@ import { FORMAT_INFO, formatOf } from "../formats";
 import { drawingOf } from "../ink";
 import { hasWords, nearestOn, PRESET_OUTPUT, type PresetOutput } from "../interactions";
 import {
-  currentStep, initialLoop, isLeading, isLocal, localStep, loop, openAside, streamOf, trackOf, type Begins, type LoopAction, type LoopContext, type LoopState,
+  currentStep, hasExplained, initialLoop, isLeading, isLocal, localStep, loop, openAside, streamOf, trackOf, type Begins, type LoopAction, type LoopContext, type LoopState,
 } from "../lesson/loop";
 import { copy } from "../copy";
 import { AskError, notNowOf, streamAsk, type NotNow } from "./ask-stream";
-import { awayNow, lessonWords, look as lookAway, onAway, pressWords, questionWords, takeNotNow, type Away } from "./away";
+import { awayNow, isLongLesson, lessonWords, look as lookAway, onAway, pressWords, questionWords, takeNotNow, type Away } from "./away";
 import { createTeaching, readMemory, type Memory } from "./teaching";
 import { flatten } from "./tree";
 import type { FrameHandle } from "@/components/frame/SlideFrame";
@@ -1182,7 +1182,7 @@ export function createSessionStore(sessionId: string, startsAt?: (() => StartHer
   const withWords = (what: Extract<LoopAction, { type: "lessonFailed" | "lessonLost" }>): LoopAction => {
     // What came before the connection broke can still be taught.
     if (what.type === "lessonLost" && state.loop.lessons[what.nodeId]?.steps.length) return what;
-    return { type: "lessonFailed", nodeId: what.nodeId, say: takeNotNow(what.nodeId) ?? lessonWords(awayNow(), told) };
+    return { type: "lessonFailed", nodeId: what.nodeId, say: takeNotNow(what.nodeId) ?? lessonWords(awayNow(), { again: told, told: hasExplained(state.loop) }) };
   };
 
   /** They have waited for this lesson for a while. If he can't think at all he says so now, not when the last try has run out. The lesson still comes if it does. */
@@ -1213,7 +1213,7 @@ export function createSessionStore(sessionId: string, startsAt?: (() => StartHer
     if (next.currentId && next.currentId !== before.currentId) savePosition(sessionId, next.currentId);
     if (next.asks !== before.asks) { keep(before.asks, next.asks); waitToOffer(); }
     for (const id of next.checking) if (!before.checking.includes(id)) watchReport(id);
-    if (awayNow() && currentStep(next.loop)?.say === lessonWords(awayNow(), false)) told = true;
+    if (awayNow() && isLongLesson(currentStep(next.loop)?.say)) told = true;
     if (action.type === "checked" && before.checking.includes(action.nodeId)) reportShown(action.nodeId);
     // They've come to the end of a unit. The next one may have been made since this page was opened.
     if (next.loop.ended && !before.loop.ended && before.status === "ready" && next.info?.units) void sync();

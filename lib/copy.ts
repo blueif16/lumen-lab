@@ -638,6 +638,8 @@ export const copy = {
     play: "Play",
     pause: "Pause",
     goOn: "Go on",
+    /** Beside the play button, until they have started him once. */
+    start: "Press Play and I'll start.",
     /** At the end of an answer, before he goes back to the lesson by himself. */
     backIn: (seconds: number) => `Back to the lesson in ${seconds}…`,
     /** In the settings. */
@@ -706,7 +708,9 @@ export const copy = {
   away: {
     // COPY: all of these.
     /** In place of a slide's lesson. */
-    lesson: "I can't explain this slide right now, because the service I think with isn't working. You can still read all the slides, and what I've already told you is still here. I'll start by myself as soon as it works again.",
+    lesson: "I can't explain this slide right now, because the service I think with isn't working. You can still read all the slides, and I'll start by myself as soon as it works again.",
+    /** The same, when he has explained something in this course already. */
+    lessonTold: "I can't explain this slide right now, because the service I think with isn't working. You can still read all the slides, and what I've already told you is still here. I'll start by myself as soon as it works again.",
     /** On the slides after that. */
     lessonAgain: "I still can't explain anything, so read this slide on your own for now. I'll start by myself as soon as I can.",
     lessonOffline: "I can't reach our server right now. Maybe your internet is gone. You can still read the slides you've already opened, and I'll start by myself as soon as I get through.",

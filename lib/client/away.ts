@@ -109,9 +109,11 @@ export function takeNotNow(nodeId: string): string | undefined {
   return words;
 }
 
-/** In place of a slide's lesson. again: he has said it on another slide already, so this time it's short. */
-export const lessonWords = (why: Away | null, again: boolean): string =>
-  !why ? copy.away.lessonOnce : again ? copy.away.lessonAgain : why === "offline" ? copy.away.lessonOffline : copy.away.lesson;
+/** In place of a slide's lesson. again: he has said it on another slide already, so this time it's short. told: he has explained something here before, which they can go back to. */
+export const lessonWords = (why: Away | null, { again = false, told = false } = {}): string =>
+  !why ? copy.away.lessonOnce : again ? copy.away.lessonAgain : why === "offline" ? copy.away.lessonOffline : told ? copy.away.lessonTold : copy.away.lesson;
+/** Is this the long line, the first time he says that he can't think? */
+export const isLongLesson = (say: string | undefined): boolean => say !== undefined && [copy.away.lesson, copy.away.lessonTold, copy.away.lessonOffline].some((x) => x === say);
 export const questionWords = (why: Away): string => (why === "offline" ? copy.away.questionOffline : copy.away.question);
 /** About something else they pressed, which isn't kept: a slide once more, an answer made into a slide. */
 export const pressWords = (why: Away): string => (why === "offline" ? copy.away.pressOffline : copy.away.press);
