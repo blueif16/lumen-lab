@@ -75,7 +75,7 @@ beforeEach(async () => {
   vi.spyOn(console, "error").mockImplementation(() => {});
   vi.spyOn(console, "warn").mockImplementation(() => {});
   fake.reset();
-  helpAfter.ms = 8_000;
+  helpAfter.ms = 5_000;
   for (const t of [spending, services, maps, checks, answers, events, boards, sessions]) await db.delete(t);
   forgetServices();
   session = await lib.createSession("bio", me);
@@ -163,11 +163,9 @@ describe("on a board", () => {
     expect(lines(await typed(DANGER))).toEqual([EN.words]);
   });
   it("a silent model is waited for once, not twice", async () => {
-    const { timing } = await import("../../lib/agents/board");
-    const was = timing.firstWordMs;
-    timing.firstWordMs = 40;
+    helpAfter.ms = 40;
     fake.script.board = never;
-    try { await helped(await typed(DANGER)); } finally { timing.firstWordMs = was; }
+    await helped(await typed(DANGER));
     expect(fake.of("board")).toHaveLength(1);
   });
   it("an ordinary question is refused as before", async () => {

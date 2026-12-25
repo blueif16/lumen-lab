@@ -524,7 +524,9 @@ export const lineKey = ({ nodeId, stepId, part }: Pick<Line, "nodeId" | "stepId"
 const solvedKey = (nodeId: string, stepId: string) => `${nodeId} ${stepId}`;
 
 function lineOf(s: LoopState, nodeId: string, step: LessonStep, part: Line["part"] = "say"): Line | null {
-  const lessonId = streamOf(s, nodeId, step.id)?.id;
+  const stream = streamOf(s, nodeId, step.id), lessonId = stream?.id;
+  // The help words are only to read: somebody else may be in the room, and they stay until the student goes on.
+  if (stream?.aside?.help) return null;
   const act = step.act;
   const text = part === "say" ? step.say : typeof part === "number" ? (act?.type === "choose" ? act.options[part]?.reply : undefined) : step.check?.[part];
   return lessonId && text ? { nodeId, lessonId, stepId: step.id, part, text } : null;
@@ -569,7 +571,6 @@ export function playClock(s: LoopState, nodes: TreeNode[] = []): { ms: number; t
   const next = upcoming(s);
   // There's no lesson here, only his word about that. He doesn't run on through the slides with nothing to say about them.
   if (!stream.aside && isLocal(stream.id)) return null;
-  // The help words stay until they go on themselves.
   if (stream.aside?.help) return null;
   // An answer goes on through its own steps, and waits for the ones still being written. Then it goes back to the lesson.
   if (!stream.aside || (next && stream.steps.includes(next)) || isGrowing(s)) return { ms: s.gap, then: "next" };

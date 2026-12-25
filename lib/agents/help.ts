@@ -12,8 +12,11 @@ import type { Help } from "../danger";
 import { newId } from "../ids";
 import type { AskStreamEvent } from "../types";
 
-/** So long he has for a first word of his own: it comes after about 1.1 s. Tests shorten it. */
-export const helpAfter = { ms: 8_000 };
+/**
+ * So long he has for a first word of his own, which comes after about 1.1 s. After 6 s the page says that he's away
+ * (lib/lesson/loop.ts, LATE_MS), and the help words come before that. Tests shorten it.
+ */
+export const helpAfter = { ms: 5_000 };
 
 /** The help words as his answer to what they asked on a slide. "here:" is a lesson that only the page knows, so nothing of it goes to the trail. */
 export const helpAside = (eventId: string, nodeId: string, { words }: Help): AskStreamEvent => ({

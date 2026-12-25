@@ -23,6 +23,7 @@ import { awayFrom, failed, type Away } from "../service";
 import { affinityKey, getSession, systemFor } from "../sessions";
 import { checkWidget, offersOf } from "../widgets";
 import { inOrder } from "./context";
+import { helpAfter } from "./help";
 import { JsonStream } from "./json-stream";
 
 // COPY: what the student is told when a turn on the board brought nothing, and when they've asked too much at once.
@@ -429,7 +430,7 @@ async function runTurn(boardId: string, turn: number, input: BoardTurn["input"],
   const quiet = () => input.source === "mark" && whole && !written;
   // A reply without a single usable item is asked for once more, because nobody has seen anything of it yet. Somebody who
   // writes that they're in danger doesn't wait for that: the help words stand ready (./help.ts).
-  const tries = helpFor(input.text ?? "") ? 1 : 2;
+  const [tries, waitMs] = helpFor(input.text ?? "") ? [1, helpAfter.ms] : [2, timing.firstWordMs];
   for (let attempt = 0; attempt < tries && !seq && !quiet(); attempt++) {
     const problems: string[] = [];
     written = 0;
@@ -453,7 +454,7 @@ async function runTurn(boardId: string, turn: number, input: BoardTurn["input"],
     const stream = new JsonStream({ items: take }, (problem) => problems.push(problem));
     // A call that hasn't written a word by now has hung, and asking again is faster than waiting for its own time limit.
     const hung = new AbortController();
-    const watch = setTimeout(() => hung.abort(), timing.firstWordMs);
+    const watch = setTimeout(() => hung.abort(), waitMs);
     try {
       const { record } = await callModel({
         role: "board", system, user, schema: BOARD_SCHEMA, affinityKey: affinityKey(session), packVersion: session.packVersion,
@@ -463,7 +464,7 @@ async function runTurn(boardId: string, turn: number, input: BoardTurn["input"],
       away = null;
     } catch (e) {
       // It was given up on here, so only this knows that the model didn't answer.
-      const silent = hung.signal.aborted ? `no first word after ${timing.firstWordMs} ms` : null;
+      const silent = hung.signal.aborted ? `no first word after ${waitMs} ms` : null;
       away = (silent ? await failed("model", { text: silent }, { cause: e }) : awayFrom(e))?.state ?? null;
       problems.push(silent ?? (e as Error).message);
       whole = false;

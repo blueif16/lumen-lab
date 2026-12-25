@@ -236,7 +236,7 @@ export function Guide({ store, stage, node, nodes, talk, voice, speech, onPlay, 
   const page = says && pages.ends.length > 1 ? says.slice(parts[pageFrom][0], parts[pageTo - 1][1]).trim() : says;
   const morePages = pages.at < pages.ends.length - 1;
   /* in Play: his words as he says them, and the pages turn with his voice */
-  const sayKey = step && loop.play ? lineKey({ nodeId: node.id, stepId: step.id, part: "say" }) : null;
+  const sayKey = step && loop.play && !stream?.aside?.help ? lineKey({ nodeId: node.id, stepId: step.id, part: "say" }) : null;
   const sayVoiced = sayKey ? loop.voiced[sayKey] : undefined;
   // The first word of each page, counted in the whole step.
   const pageWords = useMemo(() => (says ? pages.ends.map((_, i) => (i ? tokensOf(says.slice(0, parts[pages.ends[i - 1]][0])).length : 0)) : []), [says, parts, pages.ends]);
