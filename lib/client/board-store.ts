@@ -580,6 +580,8 @@ export function createBoardStore(boardId: string, deps: BoardStoreDeps): BoardSt
             deps.onTiming?.(`item ${e.item.type}`, e.item.turn);
             isWaitedFor = false;
             if (mine === latest && state.notice) set({ notice: null });
+            // Where help is stands there in full ink until they go on: he doesn't say it aloud, and nothing takes its place by itself.
+            if (e.item.type === "say" && e.item.help) return void (mine === latest && set({ notice: { text: e.item.text, failed: false } }));
             if (e.item.type === "say") set({ said: [...state.said.filter((s) => s.sayId !== e.item.sayId), { sayId: e.item.sayId!, turn: e.item.turn, text: e.item.text, at: e.item.at, heard: null }] });
             if (e.item.type === "widget") buildAhead(e.item);
             if (e.item.type === "job") arriveJob(e.item);

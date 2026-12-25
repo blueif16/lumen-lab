@@ -35,7 +35,7 @@ export function answerWithHelp(nodeId: string, help: Help, emit: (e: AskStreamEv
 }
 
 const helpLine = (turn: number, { words }: Help): BoardStreamEvent =>
-  ({ type: "item", item: { type: "say", turn, seq: 1, sayId: `t${turn}.1`, text: words, at: null, face: "attentive" } });
+  ({ type: "item", item: { type: "say", turn, seq: 1, sayId: `t${turn}.1`, text: words, at: null, face: "attentive", help: true } });
 
 /** The same on a board: one line of his, which isn't kept with the board. `events`: what they did there since the last turn. */
 export async function turnWithHelp(boardId: string, events: BoardTurn["events"], help: Help, emit: (e: BoardStreamEvent) => void): Promise<void> {

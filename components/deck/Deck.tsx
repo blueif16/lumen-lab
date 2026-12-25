@@ -12,7 +12,7 @@ import { Settings } from "@/components/guide/Settings";
 import { TourInDeck } from "@/components/tour/TourInDeck";
 import { BranchEndBar } from "@/components/tree/BranchEndBar";
 import { TreeDrawer } from "@/components/tree/TreeDrawer";
-import { combine, createSessionStore, exchanges, shownNodes, speaking, useStore, WHOLE_SLIDE, type News, type SessionStore } from "@/lib/client/session-store";
+import { combine, createSessionStore, exchanges, isHelping, shownNodes, speaking, useStore, WHOLE_SLIDE, type News, type SessionStore } from "@/lib/client/session-store";
 import { createSpeech, PAUSE_MS, readPlay, savePlay, SPEED, type PlayPrefs } from "@/lib/client/speech";
 import { openLesson } from "@/lib/client/open-lesson";
 import { createTalk } from "@/lib/client/talk";
@@ -140,6 +140,7 @@ function Study({ store }: { store: SessionStore }) {
   const refreshing = useStore(store, (s) => s.refreshing);
   const playing = useStore(store, (s) => isTalking(s.loop));
   const ended = useStore(store, (s) => s.loop.ended);
+  const helping = useStore(store, isHelping);
   const [speedOpen, setSpeedOpen] = useState(false);
   /** What the companion is being carried over. */
   const [over, setOver] = useState<BBox | null>(null);
@@ -284,7 +285,7 @@ function Study({ store }: { store: SessionStore }) {
   if (!current) return null;
   // An answer he says on the slide himself isn't news.
   const isSaid = (n: News) => n.kind === "answer" && !!history.find((x) => x.key === n.key)?.shown;
-  const lines = combine(speaking({ news, popover, answersOpen, chatOpen, reply, asks, saved: savedAsks, currentId }).filter((n) => !isSaid(n)));
+  const lines = combine(speaking({ news, popover, answersOpen, chatOpen, reply, asks, saved: savedAsks, currentId }, helping).filter((n) => !isSaid(n)));
   const ready = current.status === "ready";
   const { teaching } = prefs;
   const exit = branchExit(nodes, current.id);

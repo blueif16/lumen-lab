@@ -333,8 +333,11 @@ export type Thing = Extract<WrittenItem, { type: "write" | "widget" }> & Marked;
 /** Everything that stays on the board. */
 export type AnyThing = Thing | Sketch;
 
-/** An item as the page gets it: checked, with its place in the turn. A say gets an id of its own, "t3.2", for its voice. */
-export type StreamItem = WrittenItem & { turn: number; seq: number; sayId?: string };
+/**
+ * An item as the page gets it: checked, with its place in the turn. A say gets an id of its own, "t3.2", for its voice. help: the
+ * help words, in place of an answer he couldn't give (lib/agents/help.ts). They are only to read.
+ */
+export type StreamItem = WrittenItem & { turn: number; seq: number; sayId?: string; help?: true };
 
 /* ---------- saved ---------- */
 

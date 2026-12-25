@@ -659,7 +659,7 @@ function step(s: SessionState, a: Action, now: number): SessionState {
       if (s.pen) return { ...s, pen: null };
       if (s.answersOpen) return { ...s, answersOpen: false };
       if (hasCard(s)) return { ...s, reply: null };
-      if (speaking(s).length) return setNews(s, "unread", (n) => n.state === "new");
+      if (speaking(s, isHelping(s)).length) return setNews(s, "unread", (n) => n.state === "new");
       // Without a lesson to go back to, an answer is simply put away.
       if (!s.loop.teaching && currentStep(s.loop)) return teach(s, { type: "resume" }, now);
       if (s.treeOpen) return { ...s, treeOpen: false };
@@ -669,7 +669,7 @@ function step(s: SessionState, a: Action, now: number): SessionState {
       // A slide they asked for waits for them, until they open it or say not now. So does an answer he offers.
       return setNews(s, "unread", (n) => n.state === "new" && n.kind !== "slides" && !isOffer(s, n));
     case "notNow": {
-      const said = new Set(speaking(s).map((n) => n.key));
+      const said = new Set(speaking(s, isHelping(s)).map((n) => n.key));
       return markRead({ ...s, asks: s.asks.map((r) => (r.error === "offered" && said.has(r.key) ? { ...r, error: "failed" } : r)) }, () => true);
     }
     case "declined":
@@ -797,9 +797,17 @@ function toggleChat(s: SessionState, open: boolean): SessionState {
   return markRead({ ...s, chatOpen: open, reply: open && !unread ? s.reply : null }, () => open);
 }
 
-/** What the companion is saying now. It waits while a box or a card is open, and in the chat it's part of the conversation. */
-export function speaking(s: Pick<SessionState, "news" | "popover" | "answersOpen" | "chatOpen" | "reply" | "asks" | "saved" | "currentId">): News[] {
-  if (s.popover || s.answersOpen || s.chatOpen || (s.reply && replyNode(s) === s.currentId)) return [];
+/** The help words stand in front of them (lib/agents/help.ts). */
+export function isHelping({ loop, currentId }: Pick<SessionState, "loop" | "currentId">): boolean {
+  const step = currentStep(loop);
+  return !!step && !!currentId && !!streamOf(loop, currentId, step.id)?.aside?.help;
+}
+/**
+ * What the companion is saying now. It waits while a box or a card is open, and in the chat it's part of the conversation. Beside
+ * the help words it waits too: "I couldn't answer your question. Try again" about an earlier one reads there as if it were about this one.
+ */
+export function speaking(s: Pick<SessionState, "news" | "popover" | "answersOpen" | "chatOpen" | "reply" | "asks" | "saved" | "currentId">, helping = false): News[] {
+  if (helping || s.popover || s.answersOpen || s.chatOpen || (s.reply && replyNode(s) === s.currentId)) return [];
   return s.news.filter((n) => n.state === "new");
 }
 
@@ -1130,7 +1138,7 @@ export function createSessionStore(sessionId: string, startsAt?: (() => StartHer
 
   const teaching = createTeaching({
     sessionId,
-    get: () => ({ loop: state.loop, context: contextOf(state, Date.now()), shown: state.shown, talking: speaking(state).length > 0 }),
+    get: () => ({ loop: state.loop, context: contextOf(state, Date.now()), shown: state.shown, talking: speaking(state, isHelping(state)).length > 0 }),
     act(what) {
       dispatch({ type: "teach", what: what.type === "lessonFailed" || what.type === "lessonLost" ? withWords(what) : what });
       if (what.type === "late") void sayIfAway(what.nodeId);

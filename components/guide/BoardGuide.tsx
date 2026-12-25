@@ -7,6 +7,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { isTyping } from "@/components/deck/keys";
 import { cx, Icon } from "@/components/deck/ui";
+import { withHelp } from "@/components/site/withHelp";
 import { useBoard, type BoardStore } from "@/lib/client/board-store";
 import type { PlayerState } from "@/lib/client/board-player";
 import type { Talk } from "@/lib/client/talk";
@@ -214,7 +215,7 @@ export function BoardGuide({ store, voice, talk, rects, pen, onTyping, onDropped
               </div>
             )}
             {line && !instead && <div className="[&_.md]:text-[18px] [&_.md]:leading-snug"><Caption text={line.text} offset={0} line={line.key} voiced={undefined} speech={voice} /></div>}
-            {instead && <p data-board-notice role={instead.failed ? "alert" : undefined} className={cx(instead.failed && "text-failed-ink")}>{instead.text}</p>}
+            {instead && <p data-board-notice role={instead.failed ? "alert" : undefined} className={cx(instead.failed && "text-failed-ink")}>{withHelp(instead.text)}</p>}
             {note && (
               <p role="status" data-board-note className="text-sm text-ink-dim">
                 {note.text}
