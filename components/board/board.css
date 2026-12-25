@@ -191,7 +191,7 @@
 /* The tip of his pen, only while he draws. */
 .bd-nib { fill: var(--color-companion); opacity: 0; transition: opacity 0.2s; pointer-events: none; }
 .bd-nib[data-on] { opacity: 1; }
-.bd-label { position: absolute; width: max-content; color: var(--word); font-weight: 500; line-height: 1.28; text-align: center; border-radius: 0.3em; transition: background-color 0.25s, left 0.35s ease, top 0.35s ease;
+.bd-label { position: absolute; width: max-content; text-wrap: balance; color: var(--word); font-weight: 500; line-height: 1.28; text-align: center; border-radius: 0.3em; transition: background-color 0.25s, left 0.35s ease, top 0.35s ease;
   text-shadow: 0 0 0.16em var(--color-card), 0 0 0.16em var(--color-card), 0 0 0.24em var(--color-card), 0 0 0.24em var(--color-card); }
 .bd-label[data-align="left"] { text-align: left; }
 .bd-label[data-align="right"] { text-align: right; }

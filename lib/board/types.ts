@@ -179,9 +179,15 @@ export interface PenStroke {
   path: number[][];
   /** What it looks like and where, as the page made it out: "a ring around ball". */
   seen: string;
+  /** On a text, a formula or a widget: what it was drawn on, so that it stays there when that is laid out anew. */
+  on?: PenAnchor;
 }
-/** A stroke on the board. n: which addition to the sketch it came with, so later ones don't move its label. */
-export type DrawnStroke = (Stroke | PenStroke) & { n?: number; rubbed?: true };
+/** The words a line of the student's is about, as they read (null: all that is written there), which of the places they stand at,
+ *  counted from 0, and the box they had when it was drawn, [x, y, w, h]. */
+export interface PenAnchor { words: string | null; nth: number; box: number[] }
+/** A stroke on the board. n: which addition to the sketch it came with, so later ones don't move its label. rubbed: it was rubbed
+ *  out, and the first addition that came without it. */
+export type DrawnStroke = (Stroke | PenStroke) & { n?: number; rubbed?: number };
 
 /** How he marks what is on the board already. arrow: from the marked thing to `to`. */
 export const MARKINGS = ["underline", "ring", "strike", "highlight", "arrow"] as const;
@@ -359,7 +365,10 @@ export const boardEventSchema = z.discriminatedUnion("type", [
    */
   z.object({
     type: z.literal("drew"), id: itemId, rect: rectSchema.nullable(),
-    stroke: z.object({ id: itemId, path: z.array(z.array(z.number()).length(2)).min(1).max(200), seen: z.string().max(200) }),
+    stroke: z.object({
+      id: itemId, path: z.array(z.array(z.number()).length(2)).min(1).max(200), seen: z.string().max(200),
+      on: z.object({ words: z.string().max(200).nullable(), nth: z.number().int().min(0), box: z.array(z.number()).length(4) }).optional(),
+    }),
   }),
   /** They rubbed out a line of their own. */
   z.object({ type: z.literal("rubbed"), id: itemId, stroke: itemId }),

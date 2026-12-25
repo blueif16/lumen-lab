@@ -54,6 +54,14 @@ describe("places", () => {
     near(last(l, "l"), [12.5 * l.unit, 2.2 * l.unit]);
   });
 
+  it("starts from a line of the student's, a ring with its inside or a line with its ends", () => {
+    const ring = Array.from({ length: 30 }, (_, i) => [10 + 2 * Math.cos((i / 29) * 2 * Math.PI), 4 + 1.5 * Math.sin((i / 29) * 2 * Math.PI)]);
+    const s = withStrokes(sketch([ramp]), [{ id: "pen1", draw: "pen", path: ring, seen: "a ring" }, { id: "pen2", draw: "pen", path: [[2, 2], [4, 2]], seen: "a line" }]);
+    const l = layoutSketch(withStrokes(s, [{ id: "to", draw: "arrow", points: ["pen2.end", "pen1"], label: "look" }]));
+    expect(l.dropped).toEqual([]);
+    near(first(l, "to"), [4 * l.unit, 2 * l.unit]);
+    expect(last(l, "to")[0]).toBeLessThan(8.6 * l.unit);
+  });
   it("stands something about where he says on a line of several pieces", () => {
     const l = lay([{ id: "ground", draw: "line", points: [[1, 7], [5, 7], [9, 5], [13, 5]] }, { id: "hut", draw: "box", rests: "ground", at: [11, 4], w: 1.5, h: 1 }, { id: "stone", draw: "circle", rests: "ground", at: [7, 5], r: 0.5 }]);
     const hut = line(l, "hut").box;
@@ -101,6 +109,12 @@ describe("what goes wrong", () => {
     expect(l.box.x + l.box.w).toBeGreaterThanOrEqual(18 * l.unit);
     expect(l.notes.join()).toContain("far leaves s1 at the right, to x = 18");
   });
+  it("leaves out a stroke that is far outside, so that one slip doesn't shrink the rest to nothing", () => {
+    const l = lay([ramp, { id: "slip", draw: "line", points: [[12, 3], [130, 3]] }, { id: "down", draw: "arrow", points: ["ramp.3", { of: "ramp.3", dx: 0, dy: 60 }] }, { id: "sun", draw: "circle", at: [5, 5], r: 80 }]);
+    expect(l.lines.map((x) => x.id)).toEqual(["ramp"]);
+    expect(l.dropped.map((d) => d.why)).toEqual(["[130, 3] is far outside s1, which is 14 by 9 units", "0 right and 60 down of ramp.3 is far outside s1, which is 14 by 9 units", "it goes far outside s1, which is 14 by 9 units"]);
+    expect(l.fit).toBe(lay([ramp]).fit);
+  });
 });
 
 describe("labels", () => {
@@ -126,6 +140,21 @@ describe("labels", () => {
     const less = layoutSketch(changedBy(s, { type: "rub", id: "s1", strokes: ["b"] }) as Sketch);
     expect(less.lines.map((x) => x.id)).toEqual(["a"]);
     expect(line(less, "a").labels).toEqual(line(was, "a").labels);
+  });
+  it("stand clear of the boxes a short arrow goes between, however long they are", () => {
+    for (const words of ["gibt ab", "wird umgewandelt in", "释放出二氧化碳"]) {
+      const l = lay([
+        { id: "a", draw: "box", points: [[1, 3], [5, 5]] }, { id: "b", draw: "box", points: [[6.2, 3], [10.2, 5]] }, { id: "ab", draw: "arrow", points: ["a", "b"], label: words },
+      ]), at = line(l, "ab").labels[0].box;
+      for (const id of ["a", "b"]) expect(apart(at, line(l, id).box), `${words}: ${JSON.stringify([at, line(l, id).box])}`).toBe(true);
+    }
+  });
+  it("take the room of what was rubbed out before, and rubbing out moves nothing", () => {
+    const s = sketch([{ id: "a", draw: "line", points: [[1, 4], [12, 4]], label: "ground" }, { id: "wide", draw: "line", points: [[12, 5], [16, 5]] }]);
+    const rubbed = changedBy(s, { type: "rub", id: "s1", strokes: ["a", "wide"] }) as Sketch;
+    expect(layoutSketch(rubbed).box).toEqual(layoutSketch(s).box);
+    const again = layoutSketch(withStrokes(rubbed, [{ id: "b", draw: "line", points: [[1, 4], [12, 4]], label: "ground" }]));
+    expect(line(again, "b").labels[0].box).toEqual(line(layoutSketch(s), "a").labels[0].box);
   });
   it("make room when a new line would run through them", () => {
     const s = sketch([{ id: "a", draw: "line", points: [[1, 4], [12, 4]], label: "ground" }]), was = line(layoutSketch(s), "a").labels[0].box, u = layoutSketch(s).unit;

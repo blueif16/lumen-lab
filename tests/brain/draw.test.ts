@@ -133,7 +133,7 @@ describe("the student's pen", () => {
       { type: "drew", id: "yours1", rect: { col: 8, row: 1, w: 3, h: 3 }, stroke: { id: "pen2", path: [[10, 10], [60, 60]], seen: "a dot" } },
       { type: "rubbed", id: "yours1", stroke: "pen1" },
     ]);
-    expect((await store.anyOn(boardId, "yours1"))).toMatchObject({ rect: { col: 8, w: 3 }, item: { strokes: [{ id: "pen1", path: [[110, 10], [160, 60]], rubbed: true }, { id: "pen2" }] } });
+    expect((await store.anyOn(boardId, "yours1"))).toMatchObject({ rect: { col: 8, w: 3 }, item: { strokes: [{ id: "pen2" }] } });
     await store.applyEvents(boardId, [{ type: "rubbed", id: "yours1", stroke: "pen2" }]);
     expect(await store.anyOn(boardId, "yours1")).toBeUndefined();
     expect((await store.thingsOn(boardId)).map((t) => t.id)).toEqual(["t1", "s1"]);

@@ -56,6 +56,9 @@ const LABEL = 24, SMALL = 19, LINE_HEIGHT = 1.28;
 const WIDTH = 3.4, THIN = 2.2;
 /** The sizes words inside a shape may have, the free room a box keeps round them, and how much wider a box gets for them. */
 const INSIDE = [1, 0.86, 0.76], ROOM = { x: 18, y: 8 }, MOST_WIDER = 1.5;
+/** How far outside the sketch a stroke may go, in parts of its longer side. Up to there the sketch grows with it; a number
+ *  further out is a slip, and growing for it would shrink everything else to nothing. */
+const REACH = 0.4;
 /** A pen that doesn't hurry: board pixels a second, and the least and the most one stroke takes. */
 const HAND = { speed: 640, least: 0.22, most: 1.3, lift: 0.1, glyph: 0.035, labelLeast: 0.2, labelMost: 1 };
 
@@ -121,6 +124,11 @@ function crossing(from: Pt, to: Pt, ring: readonly Pt[]): Pt | null {
     if (t >= 0 && t <= 1 && u >= 0 && u <= 1 && (best === null || t < best)) best = t;
   }
   return best === null ? null : add(from, d, best);
+}
+/** Whether a line drawn by hand comes back to about where it began, with something of an inside: a ring, and not there and back. */
+export function comesBack(path: readonly Pt[]): boolean {
+  const length = lengthOf(path), b = boxOf(path), thin = Math.min(b.w, b.h);
+  return far(path[0], path.at(-1)!) < Math.max(26, length * 0.22) && thin > 14 && thin > length * 0.06;
 }
 /** A smooth line through the points. */
 function smooth(pts: readonly Pt[]): Pt[] {
@@ -262,6 +270,8 @@ class Working {
   readonly dropped: { id: string; why: string }[] = [];
   readonly notes: string[] = [];
   private readonly byId: Map<string, Stroke>;
+  /** The student's own lines: he can start from them and point at them, as from any stroke. */
+  private readonly pens: Map<string, PenStroke>;
   private readonly busy = new Set<string>();
   private readonly failed = new Set<string>();
 
@@ -273,21 +283,48 @@ class Working {
     this.H = h * this.unit;
     this.type = TYPE_SCALE[sketch.size ?? "m"];
     this.byId = new Map(sketch.strokes.flatMap((s) => (s.draw === "pen" ? [] : [[s.id, s] as const])));
+    this.pens = new Map(sketch.strokes.flatMap((s) => (s.draw === "pen" ? [[s.id, s] as const] : [])));
   }
+
+  /** What is there to be named: not what was rubbed out, though a stroke that started from that stays where it is. */
+  private names(asker: string): string[] {
+    return this.sketch.strokes.filter((s) => s.id !== asker && !s.rubbed && !this.failed.has(s.id)).map((s) => s.id);
+  }
+  /** A line of the student's, as a place to start from: a ring has an inside, anything else is a line. */
+  private inked(p: PenStroke): Shape {
+    const way = penRun(p, this.unit), ring = comesBack(way) ? way : null, middle = ring ? centre(ring) : along(way, 0.5).at;
+    return {
+      stroke: { id: p.id, draw: "curve" }, runs: [way], way: ring ? [...way, way[0]] : way, ring, corners: [], middle,
+      sides: ring ? sidesOf(boxOf(ring)) : null, frame: null, f: null, labels: [], words: false,
+    };
+  }
+  /** Whether a place is so far outside the sketch that it can't be meant. */
+  private lost([x, y]: Pt): boolean {
+    const by = Math.max(this.W, this.H) * REACH;
+    return !(x > -by && y > -by && x < this.W + by && y < this.H + by);
+  }
+  private readonly size = () => `${this.sketch.id}, which is ${this.sketch.units.join(" by ")} units`;
 
   /** The stroke with this name, worked out: also one written further down. */
   shape(id: string, asker: string): Shape {
     const done = this.shapes.get(id);
     if (done) return done;
+    const pen = this.pens.get(id);
+    if (pen) {
+      const shape = this.inked(pen);
+      this.shapes.set(id, shape);
+      return shape;
+    }
     const stroke = this.byId.get(id);
     if (!stroke || this.failed.has(id)) {
-      const names = [...this.byId.keys()].filter((n) => n !== asker && !this.failed.has(n));
+      const names = this.names(asker);
       throw new Broken(this.failed.has(id) ? `it needs ${id}, which couldn't be drawn` : `there is no "${id}" in ${this.sketch.id}${names.length ? `; it has ${names.slice(0, 12).join(", ")}` : ""}`);
     }
     if (this.busy.has(id)) throw new Broken(`it and ${asker} each start from the other`);
     this.busy.add(id);
     try {
       const shape = this.build(stroke);
+      if (!stroke.on && shape.runs.some((run) => run.some((p) => this.lost(p)))) throw new Broken(`it goes far outside ${this.size()}`);
       this.shapes.set(id, shape);
       return shape;
     } finally {
@@ -401,7 +438,9 @@ class Working {
     if (!Array.isArray(p)) {
       const from = this.named(p.of, s);
       const k: Pt = frame ? [(frame.x1 - frame.x0) / (frame.across.to - frame.across.from), -(frame.y1 - frame.y0) / (frame.up.to - frame.up.from)] : [this.unit, this.unit];
-      return { at: [from.at[0] + p.dx * k[0], from.at[1] + p.dy * k[1]], ...(from.dir && { dir: from.dir }) };
+      const at: Pt = [from.at[0] + p.dx * k[0], from.at[1] + p.dy * k[1]];
+      if (this.lost(at)) throw new Broken(`${p.dx} right and ${p.dy} down of ${p.of} is far outside ${this.size()}`);
+      return { at, ...(from.dir && { dir: from.dir }) };
     }
     const [x, y] = p;
     if (frame) {
@@ -411,6 +450,7 @@ class Working {
       return { at: this.value(frame, x, y) };
     }
     const at: Pt = [x * this.unit, y * this.unit];
+    if (this.lost(at)) throw new Broken(`[${x}, ${y}] is far outside ${this.size()}`);
     if (!snap) return { at };
     const near = Math.max(this.W, this.H) * 0.022;
     let best: { at: Pt; away: number } | null = null;
@@ -782,15 +822,22 @@ function place(s: Shape, w: Working, taken: Taken): { label: SketchLabel; bad: n
     }
   }
 
-  const size = wordsSize(text, font, maxOut), out: { label: SketchLabel; prefer: number }[] = [];
+  // Its words in as few lines as they need, all about as long, and where that finds no room in one or two lines more: a long
+  // name then stands over a short arrow, and not over what lies left and right of it.
+  const all = wordsSize(text, font, Infinity).w, fewest = Math.max(1, Math.ceil(all / maxOut));
+  const wraps = [0, 1, 2].flatMap((more) => {
+    const width = fewest + more === 1 ? maxOut : Math.min(maxOut, all / (fewest + more) + font * 0.7);
+    return more && all < 110 ? [] : [{ size: wordsSize(text, font, width), width, prefer: more * 2.5 }];
+  }).filter((x, i, list) => !i || x.size.w < list[i - 1].size.w * 0.9);
+  const out: { label: SketchLabel; prefer: number; at: Pt }[] = [];
   /** Beside a point, on the side `n` points to, clear of it by `gap`. `end`: there is nothing further that way, as at a line's end. */
-  const beside = (at: Pt, n: Pt, gap: number, prefer: number, end = false) => {
+  const beside = (at: Pt, n: Pt, gap: number, prefer: number, end = false) => wraps.forEach(({ size, width, prefer: less }) => {
     // The nearest corner of its box is `gap` away from the line, whichever way the line runs; from an end, the nearest edge.
     const away = end ? Math.min((size.w / 2 + gap) / Math.max(0.01, Math.abs(n[0])), (size.h / 2 + gap) / Math.max(0.01, Math.abs(n[1]))) : gap + (Math.abs(n[0]) * size.w + Math.abs(n[1]) * size.h) / 2;
     const c = add(at, n, away);
     const align = n[0] > 0.45 ? "left" as const : n[0] < -0.45 ? "right" as const : "center" as const;
-    out.push({ label: labelAt(text, [c[0] + (align === "left" ? -size.w / 2 : align === "right" ? size.w / 2 : 0), c[1]], align, font, maxOut), prefer });
-  };
+    out.push({ label: labelAt(text, [c[0] + (align === "left" ? -size.w / 2 : align === "right" ? size.w / 2 : 0), c[1]], align, font, width), prefer: prefer + less, at });
+  });
   const wants = stroke.side && OUT[stroke.side];
   const agrees = (n: Pt) => !wants || n[0] * wants[0] + n[1] * wants[1] > 0.3;
   if (stroke.draw === "angle") {
@@ -799,7 +846,7 @@ function place(s: Shape, w: Working, taken: Taken): { label: SketchLabel; bad: n
   } else if (ring || s.sides) {
     const gap = stroke.draw === "dot" ? 9 : 11, sides = s.sides!;
     const order = stroke.draw === "dot" ? (["top", "right", "left", "bottom"] as const) : stroke.draw === "brace" || stroke.draw === "bracket" ? (["top"] as const) : (["bottom", "top", "right", "left"] as const);
-    order.forEach((name, i) => { if (agrees(sides[name].out)) for (const [j, more] of [0, 12, 26].entries()) beside(sides[name].at, sides[name].out, gap + more, i + j * 2.5); });
+    order.forEach((name, i) => { if (agrees(sides[name].out)) for (const [j, more] of [0, 12, 26, 44].entries()) beside(sides[name].at, sides[name].out, gap + more, i + j * 2.5); });
     if (stroke.draw === "dot") ([[0.75, -0.7], [-0.75, -0.7], [0.75, 0.7], [-0.75, 0.7]] as Pt[]).forEach((n, i) => { if (agrees(n)) beside(middle, n, 9, 0.5 + i); });
     if (!out.length) beside(middle, wants ? wants : [0, 1], gap, 0);
   } else {
@@ -808,7 +855,7 @@ function place(s: Shape, w: Working, taken: Taken): { label: SketchLabel; bad: n
     const spots = axes && span.w > (axes.x1 - axes.x0) * 0.45 ? [0.92, 0.8, 0.98, 0.65, 0.5, 0.3] : stroke.draw === "arrow" ? [0.5, 0.6, 0.4, 0.75, 0.25] : [0.5, 0.35, 0.65, 0.2, 0.8];
     spots.forEach((t, i) => {
       const { at, dir } = along(way, t), up = upward(left(dir));
-      for (const [j, n] of ([up, [-up[0], -up[1]]] as Pt[]).entries()) if (agrees(n)) for (const [k, gap] of [9, 20].entries()) beside(at, n, gap, i * 1.2 + j * 0.6 + k * 2);
+      for (const [j, n] of ([up, [-up[0], -up[1]]] as Pt[]).entries()) if (agrees(n)) for (const [k, gap] of [9, 20, 34, 50, 68].entries()) beside(at, n, gap, i * 1.2 + j * 0.6 + k * 2);
     });
     const tip = along(way, 1), start = along(way, 0);
     if (agrees(tip.dir)) beside(tip.at, tip.dir, 10, stroke.draw === "arrow" ? 1.5 : 4, true);
@@ -817,11 +864,17 @@ function place(s: Shape, w: Working, taken: Taken): { label: SketchLabel; bad: n
   }
 
   let best: { label: SketchLabel; bad: number; cost: number } | null = null;
-  for (const { label, prefer } of out) {
+  for (const { label, prefer, at } of out) {
     const b = label.box, bad = cover(b, taken);
     const off = Math.max(0, -b.x) + Math.max(0, b.x + b.w - w.W) + Math.max(0, -b.y) + Math.max(0, b.y + b.h - w.H);
-    const c: Pt = [b.x + b.w / 2, b.y + b.h / 2], within = taken.rings.some((r) => r.id !== stroke.id && inside(c, r.ring)) ? 3 : 0;
-    const cost = bad * 6 + off * 0.12 + prefer + (stroke.draw === "angle" ? 0 : within);
+    const c: Pt = [b.x + b.w / 2, b.y + b.h / 2], 
+      // Inside another shape it would be that shape's name, unless its own stroke is in there too.
+      within = taken.rings.some((r) => r.id !== stroke.id && inside(c, r.ring) && !inside(middle, r.ring)) ? 9 : 0;
+    // Close under or over another's words it reads as one text with them, and behind another line it seems to be that line's.
+    const crowded = taken.labels.some((o) => Math.min(b.x + b.w, o.x + o.w) - Math.max(b.x, o.x) > 0 && Math.min(b.y + b.h, o.y + o.h) - Math.max(b.y, o.y) > -9) ? 2 : 0;
+    const edge: Pt = [Math.min(b.x + b.w, Math.max(b.x, at[0])), Math.min(b.y + b.h, Math.max(b.y, at[1]))], way = dots([at, edge]).slice(1);
+    const behind = taken.lines.some((l) => l.id !== stroke.id && l.points.some((p) => far(p, at) > 7 && way.some((q) => far(p, q) < 6))) ? 5 : 0;
+    const cost = bad * 6 + off * 0.12 + prefer + crowded + behind + (stroke.draw === "angle" ? 0 : within);
     if (!best || cost < best.cost) best = { label, bad, cost };
   }
   return best;
@@ -881,7 +934,15 @@ function layOut(sketch: Sketch): SketchLayout {
   const shapes = strokes.map((s) => (s.draw === "pen" ? null : w.try(s.id)));
   const batches = [...new Set(strokes.map((s) => s.n ?? 0))].sort((a, b) => a - b);
   const labels = new Map<string, SketchLabel[]>();
+  /** What was rubbed out before this addition came leaves its room to it. */
+  const gone = (n: number) => new Set(strokes.flatMap((s) => (s.rubbed && s.rubbed <= n ? [s.id] : [])));
   for (const n of batches) {
+    const off = gone(n);
+    if (off.size) {
+      taken.lines = taken.lines.filter((l) => !off.has(l.id));
+      taken.rings = taken.rings.filter((r) => !off.has(r.id));
+      taken.labels = [...labels].flatMap(([id, ls]) => (off.has(id) ? [] : ls.map((l) => l.box)));
+    }
     const mine = strokes.flatMap((s, i) => ((s.n ?? 0) === n ? [{ s, shape: shapes[i] }] : []));
     for (const { s, shape } of mine) {
       const runs = s.draw === "pen" ? [penRun(s, w.unit)] : shape?.runs ?? [];
@@ -897,7 +958,7 @@ function layOut(sketch: Sketch): SketchLayout {
     const fresh = new Set(mine.map(({ s }) => s.id));
     strokes.forEach((s, i) => {
       const old = labels.get(s.id)?.[0], shape = shapes[i];
-      if (!old || !shape || shape.words || shape.frame || fresh.has(s.id)) return;
+      if (!old || !shape || shape.words || shape.frame || fresh.has(s.id) || off.has(s.id)) return;
       const hit = cover(old.box, { ...taken, labels: [], lines: taken.lines.filter((l) => fresh.has(l.id) && !l.ends.some((p) => within(p, old.box))) });
       if (hit < 2) return;
       const others = { ...taken, labels: taken.labels.filter((b) => b !== old.box) }, put = place(shape, w, others);
@@ -915,11 +976,18 @@ function layOut(sketch: Sketch): SketchLayout {
     }
   }
   const words = strokes.flatMap((s) => (s.rubbed ? [] : labels.get(s.id) ?? []));
+  const there = new Map([...labels].filter(([id]) => !strokes.find((s) => s.id === id)?.rubbed));
   strokes.forEach((s, i) => {
     const shape = shapes[i];
-    if (s.rubbed || (s.draw !== "pen" && !shape)) return;
+    if (s.draw !== "pen" && !shape) return;
+    // Rubbing something out never moves the rest: the sketch keeps the size it had with it.
+    if (s.rubbed) {
+      if (shape?.runs.length) box = join(box, grown(boxOf(shape.runs.flat())));
+      if (shape) for (const l of labels.get(s.id) ?? []) box = join(box, grown(l.box));
+      return;
+    }
     const mine = labels.get(s.id) ?? [];
-    const runs = s.draw === "pen" ? [penRun(s, w.unit)] : s.draw === "hatch" ? shape!.runs.flatMap((r) => (shape!.ring ? words : mine).reduce((rs, l) => rs.flatMap((x) => clear(x, l.box, 5)), [r])) : LINES.has(s.draw) ? besideWords(shape!, labels) : shape!.runs;
+    const runs = s.draw === "pen" ? [penRun(s, w.unit)] : s.draw === "hatch" ? shape!.runs.flatMap((r) => (shape!.ring ? words : mine).reduce((rs, l) => rs.flatMap((x) => clear(x, l.box, 5)), [r])) : LINES.has(s.draw) ? besideWords(shape!, there) : shape!.runs;
     const lineBox = runs.length ? boxOf(runs.flat()) : mine[0].box;
     const over = { left: -lineBox.x, right: lineBox.x + lineBox.w - w.W, top: -lineBox.y, bottom: lineBox.y + lineBox.h - w.H }, most = Math.max(...Object.values(over));
     if (s.draw !== "pen" && sketch.kind === "sketch" && most > Math.max(w.W, w.H) * 0.03 + (s.draw === "axes" ? 40 : 0)) {
@@ -928,9 +996,8 @@ function layOut(sketch: Sketch): SketchLayout {
       w.notes.push(`${s.id} leaves ${sketch.id} ${where}, so ${sketch.id} was made bigger there; its units are ${ux} by ${uy}`);
     }
     const thin = s.draw === "hatch" || s.draw === "angle";
-    const pad = 4;
     // The student's own line never changes the size of what it's drawn on: it may go over the edge.
-    if (s.draw !== "pen") for (const b of [lineBox, ...mine.map((l) => l.box)]) box = join(box, { x: b.x - pad, y: b.y - pad, w: b.w + 2 * pad, h: b.h + 2 * pad });
+    if (s.draw !== "pen") for (const b of [lineBox, ...mine.map((l) => l.box)]) box = join(box, grown(b));
     const drawn = s.draw === "pen" || s.draw === "dot" ? runs : runs.map((r, k) => byHand(r, `${s.id} ${k}`));
     const line = {
       id: s.id, kind: s.draw, runs: drawn, length: drawn.reduce((n, r) => n + lengthOf(r), 0),
@@ -942,6 +1009,7 @@ function layOut(sketch: Sketch): SketchLayout {
   });
   return { lines, box, fit: Math.max(w.fit, box.w), unit: w.unit, dropped: w.dropped, notes: w.notes };
 }
+const grown = (b: Box, by = 4): Box => ({ x: b.x - by, y: b.y - by, w: b.w + 2 * by, h: b.h + 2 * by });
 /** A line or an arrow that starts or ends on the words inside a stroke starts or ends beside them. */
 function besideWords(shape: Shape, labels: Map<string, SketchLabel[]>): Pt[][] {
   const [way, ...rest] = shape.runs;
@@ -987,9 +1055,12 @@ export function withStrokes(sketch: Sketch, strokes: readonly (Stroke | PenStrok
   const kept = sketch.strokes.map((s): DrawnStroke => { const f = fresh.get(s.id); fresh.delete(s.id); return f ?? s; });
   return { ...sketch, strokes: [...kept, ...fresh.values()] };
 }
-/** With strokes rubbed out. They stay in the list unseen, so what was drawn around them or from them stays where it is. */
-export const withoutStrokes = (sketch: Sketch, ids: readonly string[]): Sketch =>
-  ({ ...sketch, strokes: sketch.strokes.map((s) => (ids.includes(s.id) ? { ...s, rubbed: true as const } : s)) });
+/** With strokes rubbed out. They stay in the list unseen, so what was drawn around them or from them stays where it is; a line of
+ *  the student's that nothing starts from is simply gone. */
+export const withoutStrokes = (sketch: Sketch, ids: readonly string[]): Sketch => {
+  const rubbed = Math.max(0, ...sketch.strokes.map((s) => s.n ?? 0)) + 1, his = JSON.stringify(sketch.strokes.filter((s) => s.draw !== "pen"));
+  return { ...sketch, strokes: sketch.strokes.flatMap((s) => (!ids.includes(s.id) || s.rubbed ? [s] : s.draw === "pen" && !his.includes(s.id) ? [] : [{ ...s, rubbed }])) };
+};
 
 /** The strokes to see, by name. */
 export const strokesIn = (sketch: Sketch): string[] => sketch.strokes.filter((s) => !s.rubbed).map((s) => s.id);

@@ -1,6 +1,6 @@
 // The student's pen (lib/board/ink.ts): what a line of theirs is called, and how it goes onto the board.
 import { describe, expect, it } from "vitest";
-import { afterPen, cellsAround, lookOf, penSketch, seenAs, thin, type Near } from "@/lib/board/ink";
+import { afterPen, cellsAround, headFor, lookOf, penSketch, seenAs, thin, type Near } from "@/lib/board/ink";
 import { layoutSketch, newSketch, type Pt } from "@/lib/board/sketch";
 import type { BoardEvent, BoardThing, Sketch } from "@/lib/board/types";
 
@@ -18,6 +18,8 @@ describe("what a line looks like", () => {
     expect(lookOf([...straight([0, 0], [200, 0]), [180, -14], [200, 0], [182, 14]])).toBe("arrow");
     expect(lookOf([[0, 0], [5, 10], [10, 20], [20, 0], [35, -30]])).toBe("tick");
     expect(lookOf([[10, 10], [11, 11]])).toBe("dot");
+    // A straight shaft is two points once it is thinned.
+    expect(lookOf([[0, 0], [100, 0], [86, -10], [100, 0], [86, 10]])).toBe("arrow");
   });
 });
 
@@ -33,6 +35,16 @@ describe("what it is about", () => {
     expect(seenAs(straight([95, 29], [145, 29]), near)).toBe('a line through "2x" in f1');
     expect(seenAs([...straight([130, 330], [398, 340]), [380, 326], [398, 340], [380, 352]], near)).toBe("an arrow from s1.ball to s1.wall");
   });
+});
+
+it("knows the head that comes after its line, at either end, and nothing else as one", () => {
+  const line = { path: straight([130, 330], [398, 340]), seen: "a line from s1.ball to s1.wall" };
+  expect(headFor([[380, 326], [399, 341], [380, 354]], line)).toBe("an arrow from s1.ball to s1.wall");
+  expect(headFor([[150, 318], [129, 331], [148, 346]], line)).toBe("an arrow from s1.wall to s1.ball");
+  expect(headFor([[380, 326], [399, 341], [380, 354]], { ...line, seen: "a curved line from s1.ball to s1.wall" })).toBe("a curved arrow from s1.ball to s1.wall");
+  expect(headFor([[250, 300], [260, 330], [270, 300]], line)).toBe(null);
+  expect(headFor(straight([398, 340], [480, 340]), line)).toBe(null);
+  expect(headFor([[380, 326], [399, 341]], { ...line, seen: "a ring around s1.ball" })).toBe(null);
 });
 
 it("keeps a line's shape in few points", () => {
