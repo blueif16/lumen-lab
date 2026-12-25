@@ -138,8 +138,10 @@ describe("a job", () => {
     expect(Object.keys(PARTS).sort()).toEqual(WIDGET_KINDS.filter((k) => k !== "image").toSorted());
     fake.script.board = both(() => reply(say("A deck."), job("c1", "Words", "flashcards")), () => JSON.stringify({ kind: "flashcards", title: "Words", data: { cards: [{ front: "The {{yeast}} makes bread rise." }, { front: "chunk", back: "x" }] } }));
     await runTurn(turn("cards"));
-    const seen = await runJob("c1", { brief: await briefOf("c1") });
-    expect(seen.flatMap((e) => (e.type === "progress" && e.controls ? [e.controls] : [])).at(-1)).toEqual(["The ___ makes bread rise.", "chunk"]);
+    await runJob("c1", { brief: await briefOf("c1") });
+    // As the job's row has them: the page may miss a step that comes and goes between two looks at it.
+    const [row] = await db.select().from(boardJobs).where(and(eq(boardJobs.boardId, boardId), eq(boardJobs.id, "c1")));
+    expect(row.parts?.controls).toEqual(["The ___ makes bread rise.", "chunk"]);
   });
 
   it("is one call of the role board, on the session's cache key, with the board's prompt and its own message", async () => {

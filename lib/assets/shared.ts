@@ -47,11 +47,11 @@ export const SHARED_ASSETS: readonly SharedAsset[] = [
     file: "heart.glb",
     title: "Human heart, seen from the front",
     credit: {
-      title: "Human heart, made for LearnEase with Hyper3D Rodin Gen-2.5-Low from a picture made with gpt-image-2.6",
-      author: "LearnEase, after Patrick J. Lynch's drawing \"Heart anterior exterior view\"",
-      licence: "CC BY 2.5 (the drawing it follows)",
+      title: "Heart anterior exterior view",
+      author: "Patrick J. Lynch",
+      licence: "CC BY 2.5",
       url: "https://commons.wikimedia.org/wiki/File:Heart_anterior_exterior_view.jpg",
-      changes: "simplified from 200,000 to 50,000 triangles and compressed (meshopt, textures as 2K WebP) with tools/models/clean.sh; its parts placed by hand from its bounds",
+      changes: "his drawing made into a model for LearnEase: a picture after it with gpt-image-2.6, the model from that with Hyper3D Rodin Gen-2.5-Low, simplified from 200,000 to 50,000 triangles and compressed (meshopt, textures as 2K WebP) with tools/models/clean.sh; its parts placed by hand from its bounds",
     },
   },
   {
@@ -74,8 +74,9 @@ export const SHARED_ASSETS: readonly SharedAsset[] = [
     file: "brain.glb",
     title: "Human brain in its parts: every lobe and fold, and what lies deep inside",
     credit: {
-      title: "BodyParts3D, © The Database Center for Life Science licensed under CC Attribution 4.0 International",
+      title: "BodyParts3D",
       author: "The Database Center for Life Science",
+      line: "BodyParts3D, © The Database Center for Life Science licensed under CC Attribution 4.0 International",
       licence: "CC BY 4.0",
       url: "https://dbarchive.biosciencedbc.jp/en/bodyparts3d/download.html",
       changes: "65 of its parts thinned, coloured by lobe, named and put into one file: tools/models/build/brain.mjs",
@@ -87,8 +88,9 @@ export const SHARED_ASSETS: readonly SharedAsset[] = [
     file: "heart-inside.glb",
     title: "Human heart cut open: its four chambers, valves and vessels",
     credit: {
-      title: "BodyParts3D, © The Database Center for Life Science licensed under CC Attribution 4.0 International",
+      title: "BodyParts3D",
       author: "The Database Center for Life Science",
+      line: "BodyParts3D, © The Database Center for Life Science licensed under CC Attribution 4.0 International",
       licence: "CC BY 4.0",
       url: "https://dbarchive.biosciencedbc.jp/en/bodyparts3d/download.html",
       changes: "the front of the walls cut off, the vessels made hollow, the wall of the ventricles parted into left and right, the chambers coloured by the blood they hold: tools/models/build/heart-inside.mjs",

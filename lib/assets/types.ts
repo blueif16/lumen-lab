@@ -28,10 +28,12 @@ export const ASSET_TYPES: Record<AssetKind, readonly string[]> = {
   sound: ["audio/mp4", "audio/mpeg", "audio/ogg", "audio/wav"],
 };
 
-/** Who made it, under which licence. The page doesn't show it with a lab yet. */
+/** Who made it, under which licence. The student sees it under every lab that uses it (./credit.ts). */
 export interface AssetCredit {
   title: string;
   author: string;
+  /** The words its maker asks to be named with, the licence among them. */
+  line?: string;
   licence: string;
   url: string;
   /** What we did to it: "compressed with meshopt, textures as 2K WebP". */

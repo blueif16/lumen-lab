@@ -8,12 +8,14 @@ import type { TextSize, WidgetEvent, WidgetSpec } from "@/lib/board/types";
 import { tokenVars } from "@/lib/slide-kit/tokens";
 import { HOUSE_TOKENS } from "@/lib/widgets/house";
 import { fetchLabAssets } from "@/lib/assets/client";
+import type { CreditLine } from "@/lib/assets/credit";
 import type { HandedAsset } from "@/lib/assets/types";
 import { parseWidgetMessage, type WidgetFrameMessage } from "@/lib/widgets/messages";
 import { buildWidgetDoc, isDeep } from "@/lib/widgets/srcdoc";
 import { ImageWidget } from "./ImageWidget";
 import { WidgetChannel } from "./channel";
 import { PATIENCE, PATIENCE_3D, readyClock } from "./clock";
+import { Credits } from "./Credits";
 import { WidgetHeader } from "./WidgetHeader";
 
 export interface WidgetFrameProps {
@@ -87,6 +89,7 @@ function Script(props: WidgetFrameProps) {
 
 function Framed({ spec, id, interactive, size, scale, chrome = true, onEvent, onSave, onFocus, origin }: WidgetFrameProps & { origin: string | null }) {
   const [status, setStatus] = useState<Status>({ state: "building" });
+  const [credits, setCredits] = useState<CreditLine[]>([]);
   return (
     <div
       className={`flex h-full w-full flex-col overflow-hidden ${chrome ? "rounded-card bg-card shadow-[0_0_0_1px_var(--color-line)]" : ""}`}
@@ -103,6 +106,7 @@ function Framed({ spec, id, interactive, size, scale, chrome = true, onEvent, on
             scale={scale}
             origin={origin}
             hidden={chrome && status.state !== "ready"}
+            onCredits={setCredits}
             onEvent={(e) => {
               if (e.type === "late") setStatus({ state: "building", late: true });
               if (e.type === "ready") setStatus({ state: "ready" });
@@ -114,13 +118,14 @@ function Framed({ spec, id, interactive, size, scale, chrome = true, onEvent, on
         {chrome && status.state === "building" && <Building late={!!status.late} />}
         {chrome && status.state === "failed" && <Failed error={status.error} />}
       </div>
+      {credits.length > 0 && status.state === "ready" && <Credits lines={credits} />}
     </div>
   );
 }
 
-function Frame({ spec, id, interactive, size, scale, origin, hidden, onEvent }: {
+function Frame({ spec, id, interactive, size, scale, origin, hidden, onEvent, onCredits }: {
   spec: WidgetSpec; id: string; interactive: boolean; size?: TextSize; scale?: number; origin: string; hidden: boolean;
-  onEvent: (e: WidgetEvent) => void;
+  onEvent: (e: WidgetEvent) => void; onCredits: (lines: CreditLine[]) => void;
 }) {
   const channel = useContext(WidgetChannel);
   const [token] = useState(newToken);
@@ -165,6 +170,7 @@ function Frame({ spec, id, interactive, size, scale, origin, hidden, onEvent }: 
     onEvent(m);
   });
 
+  const named = useEffectEvent(onCredits);
   const sayLate = useEffectEvent(() => onEvent({ type: "late" }));
 
   useLayoutEffect(() => {
@@ -198,8 +204,9 @@ function Frame({ spec, id, interactive, size, scale, origin, hidden, onEvent }: 
     if (!names.length) return;
     const stop = new AbortController();
     fetchLabAssets(names, stop.signal).then(
-      (list) => {
+      ({ assets: list, credits }) => {
         assets.current.list = list;
+        named(credits);
         hand();
       },
       (e: unknown) => {
