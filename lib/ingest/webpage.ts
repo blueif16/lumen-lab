@@ -4,6 +4,7 @@
 import { parse, type DefaultTreeAdapterTypes } from "parse5";
 import type { DocBlock, ReadDocument } from "./document";
 import { mathml } from "./mathml";
+import { BadFile } from "./pptx";
 
 type El = DefaultTreeAdapterTypes.Element;
 type Any = DefaultTreeAdapterTypes.ChildNode;
@@ -22,7 +23,10 @@ const BLOCK = new Set(["address", "article", "blockquote", "body", "center", "dd
 /** What its own style says about how it's shown. The last word counts, as in a browser. */
 const shownAs = (e: El) => [...(attr(e, "style") ?? "").matchAll(/(?:^|;)\s*display\s*:\s*([\w-]+)/gi)].at(-1)?.[1].toLowerCase();
 const isMath = (e: El) => e.tagName === "math" || /(^|\s)(mwe-math-element|katex|mathjax)(\s|$)/.test(classes(e));
+/** Boxes that hold the page's text, whatever they are called (textBoxes). */
+const HOLDS_TEXT = new WeakSet<El>();
 function around(e: El): boolean {
+  if (HOLDS_TEXT.has(e)) return false;
   if (NOT_TEXT.has(e.tagName)) return true;
   if (e.tagName === "body" || e.tagName === "html" || e.tagName === "main" || isMath(e)) return false;
   const role = attr(e, "role");
@@ -31,6 +35,31 @@ function around(e: El): boolean {
   if (e.tagName === "header") return true;
   return AROUND.test(classes(e));
 }
+
+/** What other people wrote about a page, or what it wants before it shows itself. Never its text, however long. */
+const NOT_ITS_OWN = /(^|[\s_-])(cookies?|consent|comments?|related|recommended|reflist)([\s_-]|$)/;
+const A_GOOD_PART = 0.4;
+/**
+ * A name says little about a box that has the whole text in it: many sites wrap a page in "content-sidebar-wrap" or
+ * "has-sidebar", a lesson can be "social-studies", and pages made with ASP.NET stand in one form. So a box with a good part
+ * of the page's running text in it is never left out for its name.
+ */
+function textBoxes(body: El) {
+  const boxes: [El, number][] = [];
+  const prose = (e: El): number => {
+    const named = AROUND.test(classes(e));
+    // A page that can have comments often says so on its body.
+    if (e !== body && (e.tagName !== "form" && NOT_TEXT.has(e.tagName) || (named && e.tagName !== "main" && NOT_ITS_OWN.test(classes(e))))) return 0;
+    let own = 0, inside = 0;
+    for (const c of kids(e)) if (isEl(c)) inside += c.tagName === "a" ? 0 : /^(b|i|em|strong|span|sup|sub|code|q|mark|small|u|abbr|cite|font)$/.test(c.tagName) ? lettersOf(c) : prose(c); else if ("value" in c) own += c.value.trim().length;
+    const n = inside + (own >= 40 ? own : 0);
+    if (named || e.tagName === "form") boxes.push([e, n]);
+    return n;
+  };
+  const all = prose(body);
+  for (const [e, n] of boxes) if (n >= A_GOOD_PART * all && n >= 200) HOLDS_TEXT.add(e);
+}
+const lettersOf = (e: El): number => kids(e).reduce((n, c) => n + (isEl(c) ? lettersOf(c) : "value" in c ? c.value.trim().length : 0), 0);
 
 /* ---------- the words of one line ---------- */
 
@@ -45,13 +74,23 @@ function texOf(e: El): string {
 }
 const raw = (e: El): string => kids(e).map((n) => (isEl(n) ? raw(n) : "value" in n ? n.value : "")).join("");
 
+/** Pages for school often explain a word when it's pressed. Such a button is a word of its sentence and not something to press. */
+function inSentence(e: El): boolean {
+  if (attr(e, "hidden") !== undefined || attr(e, "aria-hidden") === "true") return false;
+  for (let p = e.parentNode; p && "tagName" in p; p = p.parentNode) {
+    if (p.childNodes.some((c) => c.nodeName === "#text" && "value" in c && /\p{L}{2}|\p{Script=Han}/u.test(c.value))) return true;
+    if (BLOCK.has(p.tagName)) return false;
+  }
+  return false;
+}
+
 function inline(n: Any): string {
   if (!isEl(n)) return n.nodeName === "#text" && "value" in n ? n.value.replace(/\s+/g, " ") : "";
   if (n.tagName === "script" && TEX.test(attr(n, "type") ?? "")) return ` $${raw(n).trim()}$ `;
   if (isMath(n)) return texOf(n) || (n.tagName === "math" ? ` ${mathml(n).replace(/\s+/g, " ").trim()} ` : kids(n).map(inline).join(""));
   if (n.tagName === "br") return "\n";
   if (n.tagName === "img") { const alt = (attr(n, "alt") ?? "").trim(); return /\\[a-z]+/i.test(alt) && alt.length < 400 ? ` $${alt.replace(/^\{\\displaystyle\s*([\s\S]*)\}$/, "$1")}$ ` : ""; }
-  if (around(n)) return "";
+  if (around(n) && !(n.tagName === "button" && inSentence(n))) return "";
   const text = kids(n).map(inline).join("");
   if (n.tagName === "sup" || n.tagName === "sub") {
     const t = text.trim();
@@ -175,12 +214,22 @@ const first = (e: El, test: (e: El) => boolean): El | null => {
   return null;
 };
 
+/** Throws BadFile for one whose boxes stand in each other by the thousands, which no page that is read has. */
 export function readWebPage(html: string): ReadDocument {
+  try {
+    return readPage(html);
+  } catch (e) {
+    throw e instanceof RangeError ? new BadFile("nested too deep") : e;
+  }
+}
+
+function readPage(html: string): ReadDocument {
   const page = parse(html);
   const top = page.childNodes.find((n): n is El => isEl(n) && n.tagName === "html");
   const body = top && kids(top).find((n): n is El => isEl(n) && n.tagName === "body");
   const empty: ReadDocument = { title: null, pages: null, read: null, blocks: [], pictures: [], look: [], blank: [] };
   if (!top || !body) return empty;
+  textBoxes(body);
   const memo = new Map<El, number>();
   const blocks = blocksIn(textRoot(body, memo));
 

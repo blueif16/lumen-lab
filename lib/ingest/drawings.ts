@@ -10,15 +10,15 @@
 export interface Box { x: number; y: number; end: number; top: number }
 
 interface Operators { fnArray: number[]; argsArray: unknown[] }
-type Matrix = [number, number, number, number, number, number];
+export type Matrix = [number, number, number, number, number, number];
 type Ops = Record<"save" | "restore" | "transform" | "paintFormXObjectBegin" | "paintFormXObjectEnd" | "constructPath" | "endPath", number>;
 
-const times = (m: Matrix, n: Matrix): Matrix => [
+export const times = (m: Matrix, n: Matrix): Matrix => [
   m[0] * n[0] + m[2] * n[1], m[1] * n[0] + m[3] * n[1], m[0] * n[2] + m[2] * n[3], m[1] * n[2] + m[3] * n[3],
   m[0] * n[4] + m[2] * n[5] + m[4], m[1] * n[4] + m[3] * n[5] + m[5],
 ];
 
-function boxOf(m: Matrix, [x0, y0, x1, y1]: ArrayLike<number> & Iterable<number>): Box {
+export function boxOf(m: Matrix, [x0, y0, x1, y1]: ArrayLike<number> & Iterable<number>): Box {
   const xs = [x0, x1].flatMap((x) => [y0, y1].map((y) => m[0] * x + m[2] * y + m[4]));
   const ys = [x0, x1].flatMap((x) => [y0, y1].map((y) => m[1] * x + m[3] * y + m[5]));
   return { x: Math.min(...xs), y: Math.min(...ys), end: Math.max(...xs), top: Math.max(...ys) };
@@ -91,9 +91,9 @@ function gridOf(g: Box & { of: Shape[] }): Grid | null {
   return xs.length >= 3 && ys.length >= 3 ? { xs, ys } : null;
 }
 
-/** The drawings and the tables' borders on a page, in PDF units from its bottom left. */
-export function shapesOf(list: Operators, ops: Ops, page: { width: number; height: number }): { drawings: Box[]; grids: Grid[]; bars: Box[]; roots: Box[] } {
-  let now: Matrix = [1, 0, 0, 1, 0, 0];
+/** The drawings and the tables' borders on a page, in PDF units from its bottom left. `from`: how the page is turned (./upright.ts). */
+export function shapesOf(list: Operators, ops: Ops, page: { width: number; height: number }, from: Matrix = [1, 0, 0, 1, 0, 0]): { drawings: Box[]; grids: Grid[]; bars: Box[]; roots: Box[] } {
+  let now = from;
   const kept: Matrix[] = [];
   const shapes: Shape[] = [];
   for (let i = 0; i < list.fnArray.length && shapes.length < MOST_SHAPES; i++) {

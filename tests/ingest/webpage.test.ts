@@ -4,6 +4,7 @@ import path from "node:path";
 import { isArticle } from "../../lib/ingest/article";
 import { readWebPage } from "../../lib/ingest/webpage";
 import { linkIn, readLink, readMaterial } from "../../lib/ingest/material-file";
+import { readText } from "../../lib/ingest/text";
 import { makeDocx, p } from "../fixtures/make-docx";
 
 const BODY = "The sea climbs up the beach twice a day and falls back again, because the Moon pulls the water on the near side harder than the Earth under it. ".repeat(5);
@@ -40,6 +41,31 @@ describe("a web page", () => {
     expect(readWebPage("").blocks).toEqual([]);
     expect(readWebPage("<html><head><title>App</title></head><body><div id=root></div></body></html>")).toMatchObject({ title: "App", blocks: [] });
   });
+
+  it.each([
+    ["a wrapper named after its sidebar", `<div class="content-sidebar-wrap">§</div>`], ["a subject that sounds like sharing", `<div class="lesson social-studies">§</div>`],
+    ["one form around everything", `<form id="aspnetForm">§</form>`], ["a body that says comments are open", `<body class="post has-comments has-sidebar"><div class="has-sidebar">§</div></body>`],
+  ])("isn't lost to %s", (_, wrap) => {
+    const page = `${wrap.replace("§", `<p>${BODY}</p><p>${BODY}</p><div class="sidebar"><p>Ten beaches you should see before you are old.</p></div>`)}<div class="comments"><p>${"I was there, and it was cold and wet. ".repeat(60)}</p></div>`;
+    expect(readWebPage(page).blocks.map((b) => b.text)).toEqual([BODY.trim(), BODY.trim()]);
+  });
+
+  it("keeps a word that explains itself when it's pressed, and no other button", () => {
+    const page = `<p>${BODY}</p><p>One item of <span><button><dfn>data</dfn></button><span hidden role="definition">Facts and figures.</span></span> among many.</p><p><button>Copy link</button></p>`;
+    expect(readWebPage(page).blocks.map((b) => b.text)).toEqual([BODY.trim(), "One item of data among many."]);
+  });
+
+  it("is refused, and breaks nothing, when its boxes stand in each other without end", () => {
+    expect(() => readWebPage(`${"<div>".repeat(20_000)}x`)).toThrow("nested too deep");
+  });
+
+  it("takes no longer for a file that opens a thousand things and closes none", () => {
+    const start = performance.now();
+    for (const mark of ["<!--", "<script", "<a ", "![", "[a](", "**a "]) { isArticle(mark.repeat(20_000)); readText(mark.repeat(20_000)); }
+    readText(`Tides${" ".repeat(200_000)}rise.`);
+    // It was minutes for some of these. The bound is wide because this machine can be busy.
+    expect(performance.now() - start).toBeLessThan(20_000);
+  }, 60_000);
 
   it("is told from slides", () => {
     expect(isArticle(PAGE)).toBe(false); // hardly a page of text

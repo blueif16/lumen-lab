@@ -2,6 +2,8 @@
 // file, so the import box can ask before it sends one: an article becomes a course (lib/ingest/webpage.ts), slides are
 // imported as they are (lib/ingest/html.ts).
 
+import { withoutBetween, withoutElements } from "./between";
+
 /** Our own kit, reveal.js, Marp, impress.js, remark and Slidev: slides, whatever is on them. */
 const DECK = /\bdata-slide\b|class\s*=\s*["'][^"']*\b(reveal|marpit|remark-slide|slidev-[\w-]+)\b|\bid\s*=\s*["']impress["']/i;
 /** Slides of somebody's own making, or a row of pictures at the top of an article. */
@@ -13,12 +15,12 @@ const ENOUGH = 2_500;
 const ENOUGH_BESIDE_SLIDES = 8_000;
 
 export function isArticle(html: string): boolean {
-  const text = html.replace(/<(script|style|svg|nav|footer|template|noscript|head)\b[\s\S]*?<\/\1\s*>/gi, " ").replace(/<!--[\s\S]*?-->/g, " ");
+  const text = withoutBetween(withoutElements(html, ["script", "style", "svg", "nav", "footer", "template", "noscript", "head"]), "<!--", "-->");
   if (DECK.test(text)) return false;
   const enough = SLIDES.test(text) ? ENOUGH_BESIDE_SLIDES : ENOUGH;
   let prose = 0;
   for (const part of text.split(BREAK)) {
-    const words = part.replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim();
+    const words = part.replace(/<[^<>]+>/g, "").replace(/\s+/g, " ").trim();
     // Chinese and Japanese say as much in about half the characters.
     const size = words.length + (words.match(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/gu)?.length ?? 0);
     if (size >= LINES && (prose += size) >= enough) return true;

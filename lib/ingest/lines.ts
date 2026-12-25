@@ -59,6 +59,11 @@ interface Run { text: string; x: number; end: number; y: number; size: number; b
 
 /** Glyphs without a meaning of their own. */
 const PRIVATE = /[\ue000-\uf8ff]/g;
+/** Thai fonts keep a second and third shape of the signs above and below a letter there, for tall letters, and many PDFs give those. */
+const THAI = "ฐ\u0e34\u0e35\u0e36\u0e37\u0e48\u0e49\u0e4a\u0e4b\u0e4c\u0e48\u0e49\u0e4a\u0e4b\u0e4cญ\u0e31\u0e4d\u0e47\u0e48\u0e49\u0e4a\u0e4b\u0e4c\u0e38\u0e39\u0e3a";
+const meant = (s: string) => (/[\ue000-\uf8ff]/.test(s) ? s.replace(/[\uf700-\uf71a]/g, (c) => THAI[c.charCodeAt(0) - 0xf700]).replace(PRIVATE, "") : s)
+  // The two halves that "am" is drawn as.
+  .replace(/\u0e4d([\u0e48-\u0e4b]?)\u0e32/g, "$1\u0e33");
 /** What some fonts leave in place of a character they can't name. */
 const CONTROL = /[\u0000-\u001f\u007f-\u009f\ufffd]+/g;
 const count = (s: string) => s.replace(/\s/g, "").length;
@@ -68,7 +73,7 @@ function toRuns(pieces: Piece[]): Run[] {
   let spaced = false;
   for (const p of pieces) {
     if (!p.str.trim()) { spaced ||= p.str.length > 0; continue; }
-    const text = p.str.replace(PRIVATE, "").replace(CONTROL, " ");
+    const text = meant(p.str).replace(CONTROL, " ");
     if (!text.trim() && !p.tall) continue;
     const chars = count(text);
     const last = runs.at(-1);

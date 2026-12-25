@@ -16,9 +16,10 @@ import { createHash } from "node:crypto";
 import sharp from "sharp";
 import { extractImages, extractOutline, getDocumentProxy, getMeta, getResolvedPDFJS } from "unpdf";
 import { PICTURE_SIDE, type DocBlock, type DocumentPicture, type PageToSee, type ReadDocument } from "./document";
-import { shapesOf, type Box } from "./drawings";
+import { boxOf, shapesOf, times, type Box, type Matrix } from "./drawings";
 import { inReadingOrder, toLines, withDrawings, type Formulas, type Line, type Piece } from "./lines";
 import { BadFile } from "./pptx";
+import { fromTheRight, mirror, mirrored, uprightOf } from "./upright";
 
 export { toLines } from "./lines";
 
@@ -56,7 +57,8 @@ const TALL = /^(cmex|mtex|euex|[tp]xex)|(size[1-4]|siz\w*sym)/i;
 /* ---------- running headers, footers and page numbers ---------- */
 
 const PAGE_NUMBER = /^(page\s*|p\.\s*|seite\s*|-\s*)?\d{1,4}(\s*(of|\/|von)\s*\d{1,4})?(\s*-)?$/i;
-const furnitureKey = (l: Line) => l.text.toLowerCase().replace(/\d+/g, "#");
+/** What makes two lines the same one again. Large words are a heading, and "Problem 1" on one page isn't "Problem 2" on the next. */
+const furnitureKey = (l: Line, body: number) => (l.size >= body * 1.12 && /\p{L}{2}/u.test(l.text) ? l.text.toLowerCase() : l.text.toLowerCase().replace(/\d+/g, "#"));
 
 /**
  * Lines in the top or bottom margin that come back on many pages, and page numbers there. The margin is the page's outer
@@ -72,13 +74,15 @@ export function dropFurniture(lines: Line[], pages: number): Line[] {
     const [at, e] = [l.y / l.pageHeight, edge.get(l.page)!];
     return at > 0.91 || at < 0.09 || (at > 0.8 && l.y >= e.top - 1) || (at < 0.2 && l.y <= e.foot + 1);
   };
+  const body = bodySize(lines);
+  const keyOf = (l: Line) => furnitureKey(l, body);
   const seen = new Map<string, Set<number>>();
-  for (const l of lines) if (inMargin(l)) seen.set(furnitureKey(l), (seen.get(furnitureKey(l)) ?? new Set()).add(l.page));
+  for (const l of lines) if (inMargin(l)) seen.set(keyOf(l), (seen.get(keyOf(l)) ?? new Set()).add(l.page));
   // A running header is often its chapter's name, so in a long document it comes back on far fewer than all pages, but on
   // most of those it runs over. A word that only happens to begin a page now and then ("Solution") doesn't.
   const often = Math.max(2, Math.min(5, Math.ceil(pages * 0.3)));
   const running = new Set([...seen].filter(([, on]) => on.size >= often && on.size >= 0.3 * (Math.max(...on) - Math.min(...on) + 1)).map(([key]) => key));
-  return lines.filter((l) => !inMargin(l) || !(PAGE_NUMBER.test(l.text) || running.has(furnitureKey(l))));
+  return lines.filter((l) => !inMargin(l) || !(PAGE_NUMBER.test(l.text) || running.has(keyOf(l))));
 }
 
 /* ---------- paragraphs and headings ---------- */
@@ -265,16 +269,20 @@ export async function readPdf(data: Uint8Array, limits = PDF_LIMITS): Promise<Pd
       // Reading a page keeps the process to itself; others on this server get their turn between two.
       await new Promise((r) => setImmediate(r));
       const page = await pdf.getPage(n);
-      const [, , w, h] = page.view;
       // The images first: drawing the page's operators loads its fonts, whose names say which text is bold.
       const images = found.length < limits.pictures * 2 ? await extractImages(pdf, n).catch((e) => {
         console.warn(`[pdf] page ${n}: its pictures couldn't be read:`, String(e).split("\n")[0]);
         return [];
       }) : [];
       const drawn = await page.getOperatorList().catch(() => null);
-      const shapes = drawn && shapesOf(drawn, OPS, { width: w, height: h });
-      if (shapes) drawings.set(n, shapes.drawings);
       const content = await page.getTextContent();
+      const texts = content.items.filter((it) => "str" in it);
+      const { matrix, width: w, height: h } = uprightOf(texts, page.view);
+      const right = fromTheRight(texts);
+      const turned: Matrix = right ? times(mirror(w), matrix) : matrix;
+      const shapes = drawn && shapesOf(drawn, OPS, { width: w, height: h }, turned);
+      if (shapes) drawings.set(n, shapes.drawings);
+      const boundsOf = ({ x, y, width, height }: Found["bounds"]) => { const b = boxOf(turned, [x, y, x + width, y + height]); return { x: b.x, y: b.y, width: b.end - b.x, height: b.top - b.y }; };
       const fonts = new Map<string, { bold: boolean; math: boolean; tall: boolean; tex: boolean }>();
       const fontOf = (font: string) => {
         if (!fonts.has(font)) {
@@ -284,14 +292,15 @@ export async function readPdf(data: Uint8Array, limits = PDF_LIMITS): Promise<Pd
         }
         return fonts.get(font)!;
       };
-      // Turned text is a watermark or a note in the margin, such as arXiv's id up the side of a paper.
-      const pieces: Piece[] = content.items.flatMap((it) => {
-        if (!("str" in it) || Math.abs(it.transform[1]) + Math.abs(it.transform[2]) >= 0.1 * Math.abs(it.transform[0])) return [];
+      // Text that is turned another way than the page's own is a watermark or a note in the margin, such as arXiv's id up the side of a paper.
+      const pieces: Piece[] = texts.flatMap((it) => {
+        const t = times(matrix, it.transform as Matrix);
+        if (Math.abs(t[1]) + Math.abs(t[2]) >= 0.1 * Math.abs(t[0])) return [];
         const { tex, ...font } = fontOf(it.fontName);
-        return [{ str: tex ? fromTex(it.str) : it.str, x: it.transform[4], y: it.transform[5], width: it.width, eol: it.hasEOL, size: Math.hypot(it.transform[2], it.transform[3]) || it.height, ...font }];
+        return [{ str: tex ? fromTex(it.str) : it.str, x: t[4], y: t[5], width: it.width, eol: it.hasEOL, size: Math.hypot(t[2], t[3]) || it.height, ...font }];
       });
       const formulas: Formulas = { stacked: 0, scraps: 0 };
-      const own = toLines(pieces, n, h, formulas, shapes ?? {});
+      const own = toLines(right ? mirrored(pieces, w) : pieces, n, h, formulas, shapes ?? {});
       lines.push(...own);
       const textChars = own.reduce((s, l) => s + l.text.length, 0);
       const shares = images.map((img) => (img.bounds.width * img.bounds.height) / (w * h));
@@ -301,7 +310,8 @@ export async function readPdf(data: Uint8Array, limits = PDF_LIMITS): Promise<Pd
       else if (formulas.scraps >= SCRAPS || formulas.stacked >= STACKED) look.push({ page: n, why: "formulas", much: 4 * formulas.scraps + formulas.stacked });
       for (const [i, img] of images.entries()) {
         const share = shares[i];
-        if (share > 0.8 && textChars < 200) continue;
+        // A page that is one picture is a scan, also when a program has put its words behind it, or has a background.
+        if (share > 0.8) continue;
         if (img.width < 64 || img.height < 64 || share < 0.015 || isStencil(img.data)) continue;
         if (found.length >= limits.pictures * 2) break;
         const hash = createHash("sha1").update(img.data).digest("hex");
@@ -309,7 +319,7 @@ export async function readPdf(data: Uint8Array, limits = PDF_LIMITS): Promise<Pd
         const webp = same?.webp ?? await sharp(Buffer.from(img.data.buffer, img.data.byteOffset, img.data.byteLength), { raw: { width: img.width, height: img.height, channels: 4 } })
           .resize({ width: PICTURE_SIDE, height: PICTURE_SIDE, fit: "inside", withoutEnlargement: true }).webp({ quality: 82 }).toBuffer();
         const scale = Math.min(1, PICTURE_SIDE / Math.max(img.width, img.height));
-        found.push({ page: n, bounds: img.bounds, width: Math.round(img.width * scale), height: Math.round(img.height * scale), webp, hash });
+        found.push({ page: n, bounds: boundsOf(img.bounds), width: Math.round(img.width * scale), height: Math.round(img.height * scale), webp, hash });
       }
       page.cleanup();
       read = n;

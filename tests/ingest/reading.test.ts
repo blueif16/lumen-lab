@@ -6,6 +6,7 @@ import { at, makePdf, rule, type PdfItem } from "../fixtures/make-pdf";
 
 const { readPdf } = await import("../../lib/ingest/pdf");
 const { toLines, inReadingOrder } = await import("../../lib/ingest/lines");
+const { fromTheRight, mirrored } = await import("../../lib/ingest/upright");
 
 beforeEach(() => {
   for (const m of ["log", "warn"] as const) vi.spyOn(console, m).mockImplementation(() => {});
@@ -92,6 +93,43 @@ describe("the order of a page", () => {
   });
 });
 
+describe("how a page is held", () => {
+  const TEXT = ["The pier is 340 metres long and stands on oak", "posts that were driven into the sand by hand."];
+  /** The same text up the side of the sheet, down it, and on its head. */
+  const turned = (a: number, b: number, c: number, d: number, x: number, y: number) => TEXT.map((t, i) => `BT /F1 11 Tf ${a} ${b} ${c} ${d} ${x - c * 14 * i} ${y - d * 14 * i} Tm (${t}) Tj ET`).join("\n");
+
+  it.each([["up", turned(0, 1, -1, 0, 200, 100)], ["down", turned(0, -1, 1, 0, 300, 700)], ["on its head", turned(-1, 0, 0, -1, 500, 300)]])("reads a page whose text runs %s", async (_, ops) => {
+    const doc = await read([draw(BODY)], [draw(ops)]);
+    expect(doc.blocks.filter((b) => b.page === 2).map((b) => b.text)).toEqual([TEXT.join(" ")]);
+    expect([doc.look, doc.blank]).toEqual([[], []]);
+  });
+
+  it("still leaves out what stands up the side of a page that is upright", async () => {
+    expect(await texts(`BT /F1 20 Tf 0 1 -1 0 40 300 Tm (arXiv:1706.03762v7) Tj ET`, BODY)).toEqual(["This sentence stands at the foot of the page and is as long as body text is."]);
+  });
+
+  it("reads Arabic from the right, with its numbers and Latin words from the left", () => {
+    // Drawn from the left, word by word, as programs do; the first word that is read is stored by the shapes of its letters.
+    const word = (str: string, x: number, width = 40) => ({ str, x, y: 700, width, size: 12, bold: false, eol: false });
+    const drawn = [word("معلومة", 100), word("R", 160, 10), word("290", 174, 20), word("\ufe8d\ufedf\ufeb4\ufefc\ufee1", 240)];
+    expect(fromTheRight(drawn)).toBe(true);
+    expect(toLines(mirrored(drawn, 595), 1, 842).map((l) => l.text)).toEqual(["السلام R 290 معلومة"]);
+    expect(fromTheRight([{ str: "The word السلام means peace." }])).toBe(false);
+  });
+
+  it("gives Thai its signs back, which fonts keep in a place of their own", () => {
+    const piece = { str: "น\u0e4d\u0e49าท\uf70bาปี\uf70a", x: 72, y: 700, width: 60, size: 12, bold: false, eol: false };
+    expect(toLines([piece], 1, 842)[0].text).toBe("น้ำท้าปี่");
+  });
+
+  it("doesn't show a scanned page as a picture of the document because a program has put its words behind it", async () => {
+    const doc = await read([{ kind: "scan" }, draw(...Array.from({ length: 8 }, (_, i) => at(72, 700 - i * 14, `${TEXT[0]} ${i}`)))]);
+    expect(doc.pictures).toEqual([]);
+    expect(doc.look).toEqual([]);
+    expect(doc.blocks[0].text).toContain("The pier is 340 metres long");
+  });
+});
+
 describe("what can't be read", () => {
   it("takes the level of a heading from its number where they look alike, and no label or author for one", async () => {
     const text = (n: number) => ({ kind: "p" as const, text: `Part ${n} says how the model looks at every word of a sentence at once and weighs them.` });
@@ -128,6 +166,15 @@ describe("what can't be read", () => {
 });
 
 describe("headings", () => {
+  it("doesn't take headings that differ in their number for the line at the top of every page", async () => {
+    const page = (n: number): PdfItem[] => [{ kind: "h1", text: `Problem ${n}` }, { kind: "p", text: `What problem ${n} asks is said in a sentence of its own, and it is long enough to be one.` }];
+    for (const header of ["Physics 101, sheet 3", undefined]) {
+      const doc = await readPdf(makePdf({ header, numbers: true, pages: [1, 2, 3, 4].map(page) }));
+      expect(doc.blocks.filter((b) => b.level).map((b) => b.text)).toEqual(["Problem 1", "Problem 2", "Problem 3", "Problem 4"]);
+      expect(doc.blocks.some((b) => /Physics 101|^\d$/.test(b.text))).toBe(false);
+    }
+  });
+
   it("finds numbered ones, and leaves a numbered list alone", async () => {
     const doc = await read([
       { kind: "h1", text: "1. Introduction" }, { kind: "p", text: "The introduction says what the paper is about, in a sentence that is long enough." },

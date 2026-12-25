@@ -2,6 +2,7 @@
 // small file that unpacks to gigabytes costs nothing, and read into a plain tree.
 import path from "node:path";
 import JSZip from "jszip";
+import { withoutBetween } from "./between";
 import { BadFile } from "./pptx";
 
 const MB = 1024 * 1024;
@@ -20,7 +21,10 @@ export const unescape = (s: string) => (s.includes("&") ? s.replace(/&(?:#(\d+)|
   return code > 0 && code <= 0x10ffff && !(code >= 0xd800 && code < 0xe000) ? String.fromCodePoint(code) : "";
 }) : s);
 
-const TOKEN = /<!--[\s\S]*?-->|<!\[CDATA\[([\s\S]*?)\]\]>|<\?[\s\S]*?\?>|<!DOCTYPE[^>]*>|<\/([^\s>]+)\s*>|<([^\s/>]+)((?:\s+[^\s=>]+\s*=\s*(?:"[^"]*"|'[^']*'))*)\s*(\/?)>|([^<]+)/g;
+const TOKEN = /<\/([^\s>]+)\s*>|<([^\s/>]+)((?:\s+[^\s=>]+\s*=\s*(?:"[^"]*"|'[^']*'))*)\s*(\/?)>|([^<]+)/g;
+const escaped = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;");
+/** Only tags and text: comments, instructions and declarations say nothing about the document. */
+const plain = (xml: string) => withoutBetween(withoutBetween(withoutBetween(withoutBetween(xml, "<!--", "-->"), "<![CDATA[", "]]>", escaped), "<?", "?>"), "<!DOCTYPE", ">");
 
 /** The root element. Nothing outside the text is read: no entities of its own, no other files. */
 export function parseXml(xml: string): Node {
@@ -31,11 +35,10 @@ export function parseXml(xml: string): Node {
     const at = name.indexOf(":");
     return at < 0 ? name : `${prefixes.get(name.slice(0, at)) ?? name.slice(0, at)}:${name.slice(at + 1)}`;
   };
-  for (const m of xml.matchAll(TOKEN)) {
-    const [, cdata, closed, opened, attrs, empty, text] = m;
+  for (const m of plain(xml).matchAll(TOKEN)) {
+    const [, closed, opened, attrs, empty, text] = m;
     const parent = open.at(-1)!;
-    if (cdata !== undefined) parent.children.push(cdata);
-    else if (text !== undefined) { if (open.length > 1) parent.children.push(unescape(text)); }
+    if (text !== undefined) { if (open.length > 1) parent.children.push(unescape(text)); }
     else if (closed) { if (open.length > 1) open.pop(); }
     else if (opened) {
       const own: [string, string][] = [];

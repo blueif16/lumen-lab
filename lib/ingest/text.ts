@@ -1,15 +1,17 @@
 // Pasted text, a .txt or a .md → its paragraphs and headings. Markdown says which lines are headings. Plain text doesn't:
 // there a heading is a short line that stands alone, isn't a sentence, and has text of its own below it.
+import { withoutBetween } from "./between";
 import type { DocBlock, ReadDocument } from "./document";
 
 const FENCE = /^\s*(```|~~~)/;
 const LIST_ITEM = /^\s*([-*+•‣▪–]|\(?\d{1,3}[.)]|\(?[a-z][.)])\s+/i;
-const MARKDOWN = [/^#{1,6} \S/m, /^\s*\|.*\|\s*$/m, /^\s*(```|~~~)/m, /\*\*\S[^*\n]*\*\*/, /\[[^\]\n]+\]\([^)\s]+\)/, /^(=|-){3,}\s*$/m];
+const MARKDOWN = [/^#{1,6} \S/m, /^\s*\|.*\|\s*$/m, /^\s*(```|~~~)/m, /\*\*\S[^*\n]*\*\*/, /\[[^[\]\n]{1,300}\]\([^)\s]{1,2000}\)/, /^(=|-){3,}\s*$/m];
 
 /** Line breaks made plain, control characters and runs of blank lines taken out. */
 export function cleanText(text: string): string {
-  return text.replace(/\r\n?/g, "\n").replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\u200b\ufeff]/g, "").replace(/\u00a0/g, " ")
-    .replace(/[ \t]+$/gm, "").replace(/\n{3,}/g, "\n\n").trim();
+  return text.toWellFormed().replace(/\r\n?/g, "\n").replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\u200b\ufeff]/g, "").replace(/\u00a0/g, " ")
+    // Line by line: one pattern for the spaces at every line's end takes minutes on a text with a long run of them inside.
+    .split("\n").map((l) => l.trimEnd()).join("\n").replace(/\n{3,}/g, "\n\n").trim();
 }
 
 /** Bytes to text: by their byte order mark, else UTF-8, else, when that isn't what they are, Windows' Western letters. */
@@ -27,13 +29,23 @@ export function decodeText(data: Uint8Array): string {
   return new TextDecoder().decode(data);
 }
 
-/** Markdown's marks inside a line, down to the words. A formula between dollar signs stays as it is. */
-export function plainLine(s: string): string {
-  return s.split(/(\$\$?[^$\n]+\$\$?|`[^`\n]+`)/).map((part, i) => (i % 2 ? part.replace(/^`|`$/g, "") : part
+/** Looking for the end of a mark takes the longer the longer a line is, so one of a book's length is gone through in pieces of about this size. */
+const LONG_LINE = 5_000;
+const unmarked = (s: string): string => s.split(/(\$\$?[^$\n]+\$\$?|`[^`\n]+`)/).map((part, i) => (i % 2 ? part.replace(/^`|`$/g, "") : part
     .replace(/!\[([^\]]*)\]\([^)]*\)/g, (_, alt: string) => (alt.trim() ? `[picture: ${alt.trim()}]` : ""))
     .replace(/\[([^\]]+)\]\([^)\s]*(?:\s+"[^"]*")?\)/g, "$1").replace(/\[\^[^\]]+\]/g, "")
     .replace(/(\*\*|__)(?=\S)([^\n]*?\S)\1/g, "$2").replace(/(?<![\w*])\*(?=[^\s*])([^*\n]*[^\s*])\*(?![\w*])/g, "$1").replace(/(?<!\w)_(?=[^\s_])([^_\n]*[^\s_])_(?!\w)/g, "$1")
-    .replace(/<\/?[a-z][^>\n]*>/gi, "").replace(/\\([\\`*_{}[\]()#+.!|-])/g, "$1"))).join("").trim();
+    .replace(/<\/?[a-z][^<>\n]*>/gi, "").replace(/\\([\\`*_{}[\]()#+.!|-])/g, "$1"))).join("");
+/** Markdown's marks inside a line, down to the words. A formula between dollar signs stays as it is. */
+export function plainLine(s: string): string {
+  let out = "", from = 0;
+  while (s.length - from > LONG_LINE) {
+    const space = s.lastIndexOf(" ", from + LONG_LINE);
+    const to = space > from ? space : from + LONG_LINE;
+    out += unmarked(s.slice(from, to));
+    from = to;
+  }
+  return (out + unmarked(s.slice(from))).trim();
 }
 
 const cellsOf = (line: string) => line.trim().replace(/^\||\|$/g, "").split(/(?<!\\)\|/).map((c) => plainLine(c));
@@ -59,7 +71,7 @@ export function readText(source: string): ReadDocument {
     text = text.slice(front[0].length);
   }
   const markdown = MARKDOWN.filter((m) => m.test(text)).length > 0;
-  if (markdown) text = text.replace(/<!--[\s\S]*?-->/g, "");
+  if (markdown) text = withoutBetween(text, "<!--", "-->");
   const blocks = blocksOf(text, markdown);
   // One heading above all others is the document's name.
   const top = Math.min(...blocks.filter((b) => b.level).map((b) => b.level));
