@@ -79,7 +79,7 @@ async function run(page: Page, name: string, path: string) {
   check(await box.getByText(word.name).isVisible(), "a picture dropped on it isn't taken, and the file they had stays");
   await give(page, "drop", { files: [{ name: "tides.html", text: ARTICLE }, { name: "b.pdf", text: "x" }] });
   await alert.getByText(say.alone("tides.html")).waitFor({ timeout: 5_000 });
-  check(await box.getByText("b.pdf", { exact: true }).isVisible() && await title.inputValue() === "My tides", "of two documents it takes one and names the other, and the name they typed stays");
+  check(await box.getByText("b.pdf", { exact: true }).isVisible() && await title.inputValue() === "", "of two documents it takes one and names the other, and the name they typed for the last one doesn't go to it");
 
   await open();
   await give(page, "drop", { files: [{ name: "tides.html", text: ARTICLE }] });
@@ -109,7 +109,7 @@ async function run(page: Page, name: string, path: string) {
   check(sent.at(-1)?.text === "example.org/tides" && sent.at(-1)?.title === null, "the link is sent, without a title");
   check(await box.locator("textarea").inputValue() === "example.org/tides", "refused, the link is still in the field");
   await box.locator("textarea").fill("tides and the moon");
-  check(await go.isDisabled(), "a few words are too little");
+  check(await go.isDisabled() && await box.getByText(say.short(18, 120)).isVisible() && !(await alert.count()), "a few words are too little and it says so, and what was said about the link is gone");
   await give(page, "paste", { files: [{ name: "image.png", text: "x", type: "image/png" }], data: { "text/plain": "words" } });
   check(await box.locator("textarea").isVisible(), "a text copied in Word, which brings a picture of itself, stays a text");
   await give(page, "paste", { files: [{ name: "essay.docx", text: "x" }] });

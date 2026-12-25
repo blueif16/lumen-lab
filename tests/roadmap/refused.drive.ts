@@ -37,16 +37,10 @@ try {
   check(await page.getByText(USED).isVisible(), "a unit says in the server's words why it isn't made now");
   await page.screenshot({ path: `${dir}/refused-unit.png`, fullPage: true });
 
+  // Its card is made on the server, from the row as it is: the lines themselves are in tests/return/cards.test.ts.
+  await page.goto(`${base}/search`);
   const tile = page.locator("li, div.group").filter({ has: page.locator(`a[href="/courses/${course}"]`) }).last();
-  for (const [why, says] of [[{ fault: "ours", error: "x", topic: "Tides" }, "We couldn't plan it. Open it to try again"], [{ fault: "danger", error: "x", topic: null }, "Open it to read where you can get help"]] as const) {
-    await page.unroute(`**/api/courses/${course}/map`);
-    await page.route(`**/api/courses/${course}/map`, (r) => r.fulfill(json(map({ status: "failed", error: "x" }))));
-    await page.route(`**/api/maps/${course}/again`, (r) => r.fulfill(json(why)));
-    await page.goto(`${base}/search`);
-    await tile.getByText(says).waitFor({ timeout: 8000 }).catch(() => {});
-    check(await tile.getByText(says).isVisible() && !(await page.getByText("0 of 0 units").count()), `its card under the search box says "${says}"`);
-    await page.unroute(`**/api/maps/${course}/again`);
-  }
+  check(/We couldn't plan it|We couldn't tell what to teach|Open it to read where you can get help/.test(await tile.innerText()), "its card under the search box says that it couldn't be planned");
   await page.screenshot({ path: `${dir}/refused-card.png`, fullPage: true });
 
   if (imported) {
