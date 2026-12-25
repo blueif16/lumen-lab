@@ -76,7 +76,8 @@ const match = z.object({ type: z.literal("match"), ...asked, why, pairs: list(pa
     twice(ctx, q.pairs.map((p) => p.right), (i) => ["pairs", i], "two on the right say the same, so nobody could tell which is meant");
   });
 
-const answerText = z.preprocess((v) => (typeof v === "number" ? String(v) : v), words(L.answer));
+/** As somebody would type it, so nothing they'd have to write in LaTeX. */
+const answerText = z.preprocess((v) => (typeof v === "number" ? String(v) : v), words(L.answer).refine((s) => !/\\[a-zA-Z]/.test(s), "as somebody would type it: 1/2 or x^2, no LaTeX"));
 const typed = z.object({
   type: z.literal("type"), ...asked, why,
   /** Every way to say it that counts. Case, accents, spaces, units and small slips are the frame's business. */
@@ -114,6 +115,8 @@ const gaps = z.object({
   text: words(L.sentence),
   /** Words that fit no gap, each with why not if that's worth saying. */
   extra: z.array(extra).max(L.extra, `at most ${L.extra} words that don't fit`).nullish().transform((e) => e ?? []),
+  /** Words of a list may stand in any order: "plants need [[light]] and [[water]]". */
+  any_order: yes,
 }).superRefine((q, ctx) => {
   const inside = [...q.text.matchAll(GAP)].map((m) => m[1].trim());
   const [least, most] = L.gaps;
@@ -229,13 +232,13 @@ export type QuizData = z.infer<typeof quizDataSchema>;
 const guide = `### quiz
 1 to 5 questions, one at a time, and one quiz can mix the types. Pick the type by what they should be able to do: tell apart, order, connect, recall, estimate, use in a sentence, find in a picture, check somebody's work. The page shuffles, judges, and says what was wrong so they can go again. They answer as sure or not sure, and at the end they see every first answer and can redo what they missed.
 
-Every question has a \`question\` (up to 240 characters), a \`why\` (one sentence, up to 240, on why the answer is what it is) and, if it helps, a \`hint\` that leaves the thinking to them. Then what it's made of, which also decides its type:
+Every question has a \`question\` (up to 240 characters), a \`why\` (one sentence, up to 240, on why the answer is what it is) and, if it helps, a \`hint\` that leaves the thinking to them (it's also said after a wrong try that has no reason of its own). Then what it's made of, which also decides its type:
 - pick one: \`options\`, 3 or 4 of \`{"text", "right", "why"}\`, exactly one right. Each option has its own \`why\`, and the question has none: why it's right, or where that thinking goes wrong. Pick all that fit: the same with 3 to 6 options, several right, and \`"type": "many"\`.
-- order: \`order\`, 3 to 6 texts in the right order, or \`{"text", "why"}\` to say why one comes where it does.
-- match: \`pairs\`, 3 to 5 of \`["one", "its partner", "why, if it isn't plain"]\`.
-- type it: \`answer\`, the forms that count (\`["200 ml", "0.2 l"]\`). Case, accents, spaces, how a unit is written and slips of the finger are forgiven, so list other words for it, never spellings. \`mistakes\`: \`[{"answer", "why"}]\` for wrong answers you expect, above all a word that looks like the right one.
+- order: \`order\`, 3 to 6 texts in the only order that is right, or \`{"text", "why"}\` to say why one comes where it does.
+- match: \`pairs\`, 3 to 5 of \`["one", "its partner", "why, if it isn't plain"]\`. No partner may fit two of them.
+- type it: \`answer\`, the forms that count, as somebody would type them (\`["evaporation", "vaporization"]\`, \`"200 ml"\`, \`"3/4"\`). Case, accents, spaces, slips of the finger, other units and number words are forgiven, so list other words for it, never spellings. \`mistakes\`: \`[{"answer", "why"}]\` for wrong answers you expect, above all a word that looks like the right one.
 - set a number: \`scale\` \`[lowest, highest]\`, \`answer\`, \`within\` (how far off still counts), \`unit\`, and \`low\` and \`high\`: what to say when they are too low or too high.
-- fill gaps: \`text\` with 1 to 5 gaps, \`"Yeast eats [[sugar]]."\`, also inside a formula: \`"$v = \\\\frac{[[d]]}{[[t]]}$"\`. \`extra\`: up to 4 words that fit nowhere, as texts or \`{"text", "why"}\`.
+- fill gaps: \`text\` with 1 to 5 gaps, \`"Yeast eats [[sugar]]."\`, also inside a formula: \`"$v = \\\\frac{[[d]]}{[[t]]}$"\`. \`extra\`: up to 4 words that fit nowhere, as texts or \`{"text", "why"}\`. \`"any_order": true\` where the words of a list could change places (\`"Plants need [[light]] and [[water]]."\`).
 - point at it: a \`drawing\` of \`shapes\` on a sheet 100 wide and 60 high with y going up (or your own \`x\` and \`y\` ranges): \`{"rect": [x, y, w, h]}\`, \`{"circle": [x, y, r]}\`, \`{"line": [[x, y], …]}\`, \`curve\` and \`area\` the same way, \`{"arrow": [[x, y], [x, y]]}\`, \`{"text": [x, y, "Sea"]}\`, each with a \`label\` if it needs one that doesn't give the answer away. \`spots\`: \`{"at": [x, y], "r": 6, "name", "right": true}\`, and the wrong places they may point at, each with a \`why\`. Or a number line: \`line\` \`[lowest, highest]\` with \`answer\`, \`within\`, \`every\` (a number under every so many), \`low\` and \`high\`.
 - find the mistake: \`lines\`, 3 to 7 texts, exactly one as \`{"text", "wrong": true, "fix": "how it should read"}\`. A right line that looks wrong can have a \`why\`.
 

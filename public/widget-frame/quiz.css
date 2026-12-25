@@ -7,19 +7,20 @@ main.quiz { display: grid; grid-template-rows: minmax(0, 1fr) auto; height: 100%
 .quiz .page { width: 100%; max-width: 54em; margin: 0 auto; }
 .top { min-height: 0; overflow: hidden auto; padding: 1.05em 1.25em 0.9em; }
 .top > .page { display: grid; grid-template: auto auto minmax(0, 1fr) / minmax(0, 1fr); min-height: 100%; }
-.quiz .far { margin-bottom: 0.85em; }
+.quiz .far { grid-row: 1; margin-bottom: 0.85em; }
 .quiz .far > i { width: 1.6em; height: 0.3em; }
-.question { max-width: 44em; font-size: 1.28em; font-weight: 600; line-height: 1.28; letter-spacing: -0.005em; text-wrap: pretty; }
-.zone { display: grid; grid-template-columns: minmax(0, 1fr); align-content: safe center; min-height: 0; padding-top: 1em; }
+.question { grid-row: 2; max-width: 44em; font-size: 1.28em; font-weight: 600; line-height: 1.28; letter-spacing: -0.005em; text-wrap: pretty; }
+.zone { grid-row: 3; display: grid; grid-template-columns: minmax(0, 1fr); align-content: safe center; min-height: 0; padding-top: 1em; }
 .zone.fill { align-content: stretch; }
 
 /* ---------- the floor ---------- */
 
-.floor { display: block; min-height: 0; padding: 0.8em 1.25em 1em; background: var(--floor, var(--answer-soft)); transition: background 0.2s; }
+.floor { position: relative; display: block; min-height: 0; padding: 0.8em 1.25em 1em; background: var(--floor, var(--answer-soft)); transition: background 0.2s; }
 .floor[data-tone="idle"] { --floor: #e9f0f8; }
 .floor[data-tone="miss"] { --floor: var(--miss-soft); }
 .floor[data-tone="good"] { --floor: var(--good-soft); }
 .floor[data-tone="nearly"] { --floor: var(--you-soft); }
+.more .floor { box-shadow: 0 -0.7em 0.9em -0.5em rgb(29 35 80 / 0.28); }
 .lines { display: grid; align-items: end; margin-bottom: 0.7em; }
 .lines > *, .spare > * { grid-area: 1 / 1; }
 .spare { display: grid; visibility: hidden; }
@@ -35,9 +36,11 @@ main.quiz { display: grid; grid-template-rows: minmax(0, 1fr) auto; height: 100%
 .ways > .aside { margin-left: -0.8em; } /* their words line up with the lines above */
 .quiz .btn.quiet:hover { border-color: var(--ink); }
 .quiz .btn.quiet[aria-disabled="true"] { border-color: transparent; background: none; opacity: 0.55; }
-/* Both ways to check weigh the same, so neither is the one to press by habit. */
-.quiz .btn.calm { background: var(--surface); }
-.quiz .btn.calm[aria-disabled="true"] { background: var(--surface); }
+/* One way on in two halves of the same weight, so neither is the one to press by habit. */
+.quiz .btn.half { border-radius: 0.6em 0 0 0.6em; }
+.quiz .btn.half + .half { margin-left: calc(-0.5em - 2px); border-radius: 0 0.6em 0.6em 0; }
+.quiz .btn.half:not([aria-disabled="true"], :active):hover { transform: none; box-shadow: var(--lift); background: color-mix(in srgb, var(--good) 82%, #fff); }
+.quiz .btn.half:focus-visible { z-index: 1; }
 
 /* ---------- what can be taken hold of or picked: white, with a dark edge, standing a little off the ground ---------- */
 
@@ -48,7 +51,7 @@ main.quiz { display: grid; grid-template-rows: minmax(0, 1fr) auto; height: 100%
 }
 :is(.pick, .deck .card, .pairs .card, .tile):hover { translate: 0 -1px; box-shadow: 0 0.23em 0 var(--ink); }
 /* Theirs is yellow, right is green, and a try that didn't work coral, on every kind of card. */
-:is(.pick.on, .card.held, .pairs .card.plugged, .tile.in) { background: var(--you-soft); }
+:is(.pick.on, .card.held, .card.over, .pairs .card.plugged, .tile.in) { background: var(--you-soft); }
 :is(.pick.got, .card.got, .tile.got, .deck .card.ok) { background: var(--good-soft); }
 :is(.pick.missed, .card.missed, .pairs .card.missed) { background: var(--miss-soft); }
 /* Settled: it lies flat, and nothing answers the mouse any more. */
@@ -84,7 +87,11 @@ main.quiz { display: grid; grid-template-rows: minmax(0, 1fr) auto; height: 100%
 .deck .card { display: flex; align-items: center; gap: 0.75em; min-height: clamp(2.4em, 8vh, 3.2em); padding: 0.32em 0.8em; line-height: 1.3; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
 .nth { flex: none; width: 1.1em; color: var(--muted); font-weight: 600; font-variant-numeric: tabular-nums; text-align: center; }
 .deck .words { flex: 1; min-width: 0; }
-.grip { flex: none; width: 0.62em; height: 1em; background: radial-gradient(circle, var(--ink) 0.09em, transparent 0.11em) 0 0 / 0.31em 0.333em; opacity: 0.45; }
+.grip { position: relative; flex: none; width: 0.62em; height: 1em; background: radial-gradient(circle, var(--ink) 0.09em, transparent 0.11em) 0 0 / 0.31em 0.333em; opacity: 0.45; }
+/* Where the question scrolls, a finger on a card scrolls it, and the dots take hold of the card. */
+.short .deck .card, .short .pairs .card { touch-action: pan-y; }
+.short .grip { touch-action: none; }
+.grip::before { content: ""; position: absolute; inset: -0.9em -0.8em; }
 .deck .card.dragged { z-index: 2; cursor: grabbing; box-shadow: 0 0.17em 0 var(--ink), 0 1em 1.2em -0.5em rgb(29 35 80 / 0.35); transition: background 0.15s; }
 .deck .card.got { cursor: default; }
 .deck .card.got .grip { visibility: hidden; }
@@ -100,7 +107,7 @@ main.quiz { display: grid; grid-template-rows: minmax(0, 1fr) auto; height: 100%
 .plug { position: absolute; top: 50%; width: 0.8em; height: 0.8em; border: 2px solid var(--ink); border-radius: 50%; background: var(--surface); translate: 0 -50%; transition: background 0.15s; }
 .left .plug { right: calc(-0.4em - 1px); }
 .right .plug { left: calc(-0.4em - 1px); }
-:is(.card.held, .plugged) .plug { background: var(--you); }
+:is(.card.held, .card.over, .plugged) .plug { background: var(--you); }
 .card.got .plug { background: var(--good); }
 .card.missed .plug { background: var(--miss); }
 .pairs .card.got { cursor: default; }
@@ -134,6 +141,9 @@ main.quiz { display: grid; grid-template-rows: minmax(0, 1fr) auto; height: 100%
 .ticks > .small { height: 0.4em; opacity: 0.35; }
 .ticks > .big { height: 0.75em; }
 .ticks span { position: absolute; top: 0.85em; left: 0; translate: -50% 0; color: var(--muted); font-style: normal; font-size: 0.92em; font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* The numbers at both ends stay inside the box, however long they are. */
+.ticks .lo { translate: max(-50%, -1.2em) 0; }
+.ticks .hi { translate: min(-50%, 1.2em - 100%) 0; }
 .ticks .hid { visibility: hidden; }
 .tag { position: absolute; top: 0; height: 4em; width: 0; padding: 0; border: 0; background: none; cursor: grab; outline: none; transition: top var(--travel) var(--ease); }
 .moving .tag { cursor: grabbing; }
@@ -144,9 +154,9 @@ main.quiz { display: grid; grid-template-rows: minmax(0, 1fr) auto; height: 100%
 .tag.away .says { background: var(--surface); border-style: dashed; box-shadow: none; }
 .tag.away::after { opacity: 0.25; }
 .tag.missed .says { background: var(--miss); }
-.out { position: absolute; top: 3.1em; height: 2em; background: repeating-linear-gradient(135deg, rgb(29 35 80 / 0.13) 0 2px, transparent 2px 0.5em); transition: width var(--travel) var(--ease); }
-.out:nth-child(1) { left: 0; }
-.out:nth-child(2) { right: 0; }
+.ruler > .out { position: absolute; top: 3.1em; height: 2em; background: repeating-linear-gradient(135deg, rgb(29 35 80 / 0.13) 0 2px, transparent 2px 0.5em); transition: width var(--travel) var(--ease); }
+.ruler > .out:nth-child(1) { left: 0; }
+.ruler > .out:nth-child(2) { right: 0; }
 .band { position: absolute; top: 3.3em; height: 1.65em; min-width: 0.24em; border-radius: 0.3em; background: var(--good); opacity: 0; }
 .real { position: absolute; top: 3.1em; width: 0; height: 3.4em; opacity: 0; }
 .real::before { content: ""; position: absolute; left: -0.12em; top: 0; width: 0.24em; height: 100%; border-radius: 1em; background: var(--good-ink); }
@@ -160,15 +170,22 @@ main.quiz { display: grid; grid-template-rows: minmax(0, 1fr) auto; height: 100%
 /* ---------- fill the gaps ---------- */
 
 .filling { display: grid; gap: clamp(1.1em, 5vh, 2.4em); }
+.filling.prose { justify-self: start; max-width: 45em; }
+.prose .bank { justify-content: flex-start; }
+.prose .sentence { margin: 0; }
+/* Where the sentence scrolls, the words stay in reach. */
+.short .bank { position: sticky; bottom: -0.9em; z-index: 1; max-height: 7.6em; margin: 0 -0.3em; padding: 0.6em 0.3em 0.9em; overflow: hidden auto; background: var(--bg); box-shadow: 0 -1.5px 0 var(--border); }
 .sentence { max-width: 38em; margin: 0 auto; font-size: 1.18em; line-height: 2.2; text-wrap: pretty; }
-.sentence .katex { font-size: 1.15em; }
+/* KaTeX lays its own empty boxes over a fraction, and they would keep the pointer from what is in a gap. */
+.sentence .katex { font-size: 1.15em; pointer-events: none; }
+.katex .gap { pointer-events: auto; }
 .gap { display: inline-grid; align-items: center; min-width: 3em; margin: 0 0.18em; border: 2px dashed color-mix(in srgb, var(--ink) 45%, transparent); border-radius: 0.5em; background: rgb(29 35 80 / 0.045); font: 400 1rem/1.42 var(--font-body); font-size: inherit; line-height: 1.3; vertical-align: baseline; transition: border-color 0.15s, background 0.15s; }
 .katex .gap { font-size: 0.86em; }
 .gap > * { grid-area: 1 / 1; }
 .gap.open { border-color: var(--ink); cursor: pointer; }
 .gap.over { border-color: var(--ink); background: var(--you-soft); }
 .gap.missed { border-color: var(--miss-ink); background: var(--miss-soft); }
-.gap.full { border-color: transparent; background: none; }
+.gap.full:not(:has(> .held)) { border-color: transparent; background: none; }
 .bank { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.6em; min-height: 2.6em; }
 .bank .nest { font-size: 1.05em; }
 .nest { display: grid; border-radius: 0.5em; background: rgb(29 35 80 / 0.06); }
@@ -176,7 +193,8 @@ main.quiz { display: grid; grid-template-rows: minmax(0, 1fr) auto; height: 100%
 .tile { padding: 0.24em 0.75em; border-radius: 0.5em; font: inherit; line-height: 1.3; text-align: center; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; white-space: nowrap; }
 .tile.ghost { visibility: hidden; box-shadow: none; }
 .gap .tile { margin: -2px; }
-.tile.held { position: relative; z-index: 3; cursor: grabbing; transition: none; }
+.gap.over .tile { background: var(--you); }
+.tile.held { position: fixed; z-index: 3; margin: 0; cursor: grabbing; transition: none; }
 .tile.got, .tile.aside { cursor: default; }
 
 /* ---------- point at the place in a drawing ---------- */
@@ -235,6 +253,8 @@ main.quiz { display: grid; grid-template-rows: minmax(0, 1fr) auto; height: 100%
 .sign { position: relative; flex: none; width: 1.3em; height: 1.3em; margin-top: 0.05em; border-radius: 50%; background: var(--good); }
 .seen.missed .sign { background: var(--miss); }
 .about { display: grid; gap: 0.28em; min-width: 0; }
+.ask { display: flex; gap: 0.5em; }
+.ask .nth { width: auto; }
 .ask { font-weight: 600; line-height: 1.32; }
 .mine, .truth { line-height: 1.5; }
 .you { padding: 0.05em 0.4em; border-radius: 0.3em; background: var(--you-soft); color: inherit; box-decoration-break: clone; -webkit-box-decoration-break: clone; }

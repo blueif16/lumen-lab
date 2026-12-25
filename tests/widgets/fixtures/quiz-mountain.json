@@ -29,6 +29,14 @@
         "mistakes": [{ "answer": "desert", "why": "It can become a desert, but there is a name for why it's dry: the mountain keeps something off it, as a tree keeps the sun off you." }],
         "hint": "The mountain keeps the rain off, the way a tree keeps the sun off you.",
         "why": "The mountain shades the land behind it from rain, so it's called a rain shadow."
+      },
+      {
+        "question": "What is the weather like on the two sides?",
+        "text": "The side facing the wind is [[cool]] and [[wet]], and the far side is [[warm]] and [[dry]].",
+        "extra": [{ "text": "frozen", "why": "High up it can freeze, but that's the top, on both sides." }],
+        "any_order": true,
+        "hint": "Think of what the air does: it goes up on one side and comes down on the other.",
+        "why": "Air that is pushed up cools and rains. On the way down it warms up, and it has little water left."
       }
     ]
   }

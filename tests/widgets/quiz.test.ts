@@ -8,7 +8,7 @@ import { checkWidget, offersOf, type QuizData } from "../../lib/widgets";
 
 type Q = QuizData["questions"][number];
 interface Logic {
-  judgeTyped(typed: string, q: { answer: string[]; mistakes: { answer: string; why: string }[] }): { verdict: string; why?: string; near?: string; slip?: string };
+  judgeTyped(typed: string, q: { question: string; answer: string[]; mistakes: { answer: string; why: string }[] }): { verdict: string; why?: string; near?: string; slip?: string };
   unitOf(text: string): { factor: number; dims: string } | null;
   standing(now: number[]): Set<number>;
   scaleStep(range: [number, number], answer: number, within: number, given: number | null): number;
@@ -17,7 +17,9 @@ interface Logic {
   valueText(q: object, value: number): string;
   recordText(r: object): string;
   missedText(records: object[], most?: number): string;
-  holes(text: string): { holed: string; wants: string[]; extra: (t: string) => string };
+  allowed(q: object): number;
+  holes(text: string): { holed: string; wants: string[]; extra: (t: string) => string; rows: number[][] };
+  swapped(wants: string[], said: (string | null)[], rows: number[][], same: (a: string, b: string) => boolean): string[];
 }
 // Run as the frame runs them: classic scripts that hang what they have on the window.
 const g = globalThis as unknown as { window?: unknown; widgetKinds?: { quiz: { logic: Logic } } };
@@ -45,7 +47,7 @@ describe("what a question may hold", () => {
     expect(read({ question: "q", why, answer: "yeast" })).toMatchObject({ type: "type", answer: ["yeast"], mistakes: [] });
     expect(read({ question: "q", why, answer: 12 })).toMatchObject({ type: "type", answer: ["12"] });
     expect(read({ question: "q", why, scale: [0, 200], answer: 37 })).toMatchObject({ type: "number", within: 10, step: null, unit: null });
-    expect(read({ question: "q", why, text: "a [[b]] c", extra: ["d"] })).toMatchObject({ type: "gaps", extra: [{ text: "d", why: null }] });
+    expect(read({ question: "q", why, text: "a [[b]] c", extra: ["d"] })).toMatchObject({ type: "gaps", extra: [{ text: "d", why: null }], any_order: false });
     expect(read({ question: "q", why, line: [0, 1], answer: 0.75 })).toMatchObject({ type: "place", within: 0.05 });
     expect(read({ question: "q", why, drawing: { shapes: [{ circle: [50, 30, 10] }] }, spots: [{ at: [50, 30], right: true }] })).toMatchObject({ type: "place", drawing: { x: [0, 100], y: [0, 60] }, spots: [{ r: 6 }] });
     expect(read({ question: "q", why, lines: ["1 + 1 = 2", { text: "2 + 2 = 5", wrong: true }, "3 + 3 = 6"] })).toMatchObject({ type: "mistake", lines: [{ wrong: false }, { wrong: true, fix: null }, {}] });
@@ -77,6 +79,7 @@ describe("what a question may hold", () => {
     ["a spot outside the drawing", { question: "q", why, drawing: { shapes: [{ circle: [1, 1, 1] }] }, spots: [{ at: [120, 1], right: true }] }, "outside the drawing"],
     ["two wrong lines", { question: "q", why, lines: [{ text: "a", wrong: true }, { text: "b", wrong: true }, "c"] }, 'exactly one line has "wrong": true, and this question has 2'],
     ["a mistake that is also an answer", { question: "q", why, answer: "a", mistakes: [{ answer: "a", why }] }, "also one of the answers"],
+    ["an answer nobody could type", { question: "q", why, answer: "\\frac{1}{2}" }, "as somebody would type it: 1/2 or x^2, no LaTeX"],
     ["a question that is no object", "What?", "a question is an object"],
   ])("refuses %s, and says what to change", (_, question, words) => {
     expect(issues(question)).toContain(words);
@@ -96,8 +99,8 @@ describe("what a question may hold", () => {
 });
 
 describe("a typed answer", () => {
-  const judge = (typed: string, answer: string | string[], mistakes: [string, string][] = []) =>
-    L.judgeTyped(typed, { answer: [answer].flat(), mistakes: mistakes.map(([a, why]) => ({ answer: a, why })) });
+  const judge = (typed: string, answer: string | string[], mistakes: [string, string][] = [], question = "What is it?") =>
+    L.judgeTyped(typed, { question, answer: [answer].flat(), mistakes: mistakes.map(([a, why]) => ({ answer: a, why })) });
 
   it.each([
     ["photosynthesis", "Photosynthesis"], ["  the yeast. ", "yeast"], ["café", "cafe"], ["Oesterreich", "Österreich"], ["Osterreich", "Österreich"],
@@ -109,7 +112,18 @@ describe("a typed answer", () => {
     ["16 Kilometer pro Stunde", "16 km/h"], ["9.81 m s^-2", "9.81 m/s²"], ["9,81 m/s2", "9.81 m/s²"], ["20 degrees Celsius", "20 °C"], ["20 C", "20 °C"], ["20°", "20 °C"], ["1.000 kg", "1000 kg"], ["1 t", "1000 kg"],
     ["1,000", "1000"], ["3 x 10^8 m/s", "300000000 m/s"], ["3e8 m/s", "300000 km/s"], ["1/2", "0.5"], ["½", "0.5"], ["50%", "0.5"], ["v = 16 km/h", "16 km/h"], ["−5 °C", "-5 °C"], ["3.14", "3.14159"], ["4 square metres", "4 m²"],
     ["12 Joule", "12 N m"], ["$5", "5 $"], ["7 apples", "7 apple"],
+    // Said with more around the number than was asked for, or with less where it says nothing.
+    ["8 legs", "8"], ["46 chromosomes", "46"], ["12 km", "12"], ["78%", "78"], ["in 1789", "1789"], ["5th", "5"], ["12", "12 apples"], ["2·x", "2x"],
+    // In words, and in the other ways people write numbers.
+    ["four", "4"], ["vier", "4"], ["四", "4"], ["84 million", "84,000,000"], ["8400万", "84,000,000"], ["minus 3", "-3"], ["10³", "1000"],
+    ["1 1/2", "1.5"], ["1½", "3/2"], ["1 h 30 min", "90 min"], ["1h30", "90 min"], ["1 m 20 cm", "1.2 m"], ["12 kms", "12 km"], ["5 euros", "5 €"], ["£5", "5 pounds"],
+    // Rounded well, or more exact than the answer we have.
+    ["6.02 x 10^23", "6.022e23"], ["13.846 km/h", "13.8 km/h"], ["1/3", "0.33"], ["1/6", "0.17"], ["299792 km/s", "300000 km/s"], ["33.3%", "1/3"], ["13.5", "13.45"], ["2.68", "2.675"],
   ])("%s is right for %s", (typed, answer) => expect(judge(typed, answer).verdict).toBe("right"));
+
+  it.each([
+    ["Die Hefe", "Hefe"], ["Romeo & Juliet", "Romeo and Juliet"], ["xray", "X-ray"], ["vitamin c", "Vitamin-C"], ["July 14, 1789", "14 July 1789"], ["Sept 11, 2001", "11 September 2001"],
+  ])("%s is right for %s, however it's written", (typed, answer) => expect(judge(typed, answer).verdict).toBe("right"));
 
   it("takes a slip of the finger for right, and says how it's spelled", () => {
     expect(judge("photosynthsis", "photosynthesis")).toEqual({ verdict: "right", slip: "photosynthesis" });
@@ -117,14 +131,26 @@ describe("a typed answer", () => {
     expect(judge("photosynthesas", "photosynthesis").verdict).toBe("nearly");
   });
   it.each([
-    ["fotosynthesis", "photosynthesis", "spelling"], ["16", "16 km/h", "unit"], ["9.8 m/s²", "9.81 m/s²", "round"], ["carbon", "carbon dioxide", "part"], ["I think it is yeast", "yeast", "more"], ["光和作用", "光合作用", "spelling"],
+    ["fotosynthesis", "photosynthesis", "spelling"], ["16", "16 km/h", "unit"], ["9.8 m/s²", "9.81 m/s²", "round"], ["carbon", "carbon dioxide", "part"], ["I think it is yeast", "yeast", "more"], ["光和作用", "光合作用", "character"],
+    ["2/4", "1/2", "reduce"], ["6:8", "3:4", "reduce"], ["78", "78%", "unit"], ["14 July", "14 July 1789", "part"], ["12 pears", "12 apples", "after"], ["2^3", "8", "form"], ["300000 km/s", "299792 km/s", "round"], ["13.4", "13.45", "round"],
   ])("%s is nearly right for %s: %s", (typed, answer, near) => expect(judge(typed, answer)).toEqual({ verdict: "nearly", near }));
 
   it.each([["200 g", "200 ml", "unitwrong"], ["2500 m", "250 m", "scale"], ["-5", "5", "sign"]])("%s for %s is wrong, and it can say why: %s", (typed, answer, near) => expect(judge(typed, answer)).toEqual({ verdict: "wrong", near }));
 
   it.each([
     ["increase", "decrease"], ["hyperthermia", "hypothermia"], ["asymmetric", "symmetric"], ["mitosis", "meiosis"], ["iron", "ion"], ["1798", "1789"], ["10", "100"], ["not yeast", "yeast"], ["CO2", "CO"], ["salt", "yeast"], ["不是咖啡因", "咖啡因"],
+    ["ascending", "descending"], ["afferent", "efferent"], ["emigration", "immigration"], ["adsorption", "absorption"], ["it doesn't increase", "increase"],
+    ["11/2", "1 1/2"], ["2 3", "23"], ["2x-3", "2x+3"], ["3x+1", "3x+2"], ["1788", "1789"], ["1789", "1800"], ["366 days", "365 days"], ["3.4", "3"], ["5 or 6", "5"], ["1 h 20 min", "90 min"], ["15 July 1789", "14 July 1789"], ["500 kg", "500 g"],
   ])("%s is never taken for %s", (typed, answer) => expect(judge(typed, answer).verdict).toBe("wrong"));
+
+  it("doesn't take what the question gives for an answer to it", () => {
+    expect(judge("2 m", "200 cm", [], "Write 2 m in cm.")).toEqual({ verdict: "nearly", near: "form" });
+    expect(judge("10 m/s", "36 km/h", [], "How fast is 10 m/s in km/h?")).toEqual({ verdict: "nearly", near: "form" });
+    expect(judge("6/8", "3/4", [["6/8", "Divide both by 2."]], "Simplify 6/8.")).toEqual({ verdict: "wrong", why: "Divide both by 2." });
+    expect(judge("200 cm", "2 m", [], "How tall is the door?")).toEqual({ verdict: "right" });
+    expect(judge("12 m", "1200 cm", [], "A wall of 112 m gets 12 mm of paint.")).toEqual({ verdict: "right" });
+  });
+  it("reads an answer the writer put in maths marks", () => expect(judge("3", "$3$").verdict).toBe("right"));
 
   it("lets a mistake the writer named win over its own forgiveness", () => {
     const named: [string, string][] = [["adsorption", "That's on the surface."]];
@@ -150,9 +176,15 @@ describe("the other types", () => {
   it("scale: about a hundred round stops, one of which counts as right", () => {
     expect(L.scaleStep([0, 100], 37, 5, null)).toBe(1);
     expect(L.scaleStep([0, 1], 0.75, 0.05, null)).toBe(0.01);
-    expect(L.scaleStep([0, 1000], 312, 0, null)).toBe(1);
-    expect(L.scaleStep([0, 10], 3.14, 0, null)).toBe(0.01);
+    expect(L.scaleStep([0, 10], 3.1, 0, null)).toBe(0.1);
     expect(L.scaleStep([1900, 2000], 1969, 0, 0.5)).toBe(0.5);
+  });
+  it("scale: never finer than a finger can set, and then the stop nearest to the answer counts", () => {
+    const q = (answer: number, within: number, step: number | null = null) => ({ type: "number", scale: [0, 1000], answer, within, step });
+    expect(L.scaleStep([0, 1000], 312, 0, null)).toBe(10);
+    expect(L.allowed(q(312, 0))).toBe(5);
+    expect(L.allowed(q(312, 25))).toBe(25);
+    expect(L.allowed(q(33, 1, 50))).toBe(25);
   });
   it("writes a value with its unit the way people do", () => {
     const q = { type: "number", scale: [0, 100], answer: 37.5, within: 2, step: null };
@@ -163,7 +195,8 @@ describe("the other types", () => {
   it("place: a right spot wins, a wrong one gives its reason, and elsewhere it says which way", () => {
     const spots = [{ at: [50, 30] as [number, number], r: 6, right: true }, { at: [60, 30] as [number, number], r: 6, right: false, why: "No." }];
     expect(L.judgePlace([55, 30], spots).right).toBe(true);
-    expect(L.judgePlace([63, 30], spots)).toMatchObject({ right: false, spot: { why: "No." } });
+    // Also inside a wrong spot it knows the way, for a spot without a reason of its own.
+    expect(L.judgePlace([63, 30], spots)).toMatchObject({ right: false, spot: { why: "No." }, ways: ["left"] });
     expect(L.judgePlace([41, 30], spots)).toEqual({ right: false, near: true, ways: ["right"] });
     expect(L.judgePlace([10, 60], spots)).toEqual({ right: false, near: false, ways: ["right", "down"] });
   });
@@ -172,6 +205,21 @@ describe("the other types", () => {
     expect(mixed.wants).toEqual(["$d$", "$t$", "time"]);
     expect(mixed.extra("speed")).toBe("speed");
     expect(L.holes("$F = [[m]] a$").extra("v")).toBe("$v$");
+  });
+  it("gaps: a word in a formula stays a word", () => {
+    const h = L.holes("$\\text{speed} = \\frac{[[distance]]}{[[travel time]]}$");
+    expect(h.wants).toEqual(["distance", "travel time"]);
+    expect([h.extra("mass"), h.extra("m"), h.extra("v_0"), h.extra("\\text{mass}"), h.extra("质量")]).toEqual(["mass", "$m$", "$v_0$", "$\\text{mass}$", "质量"]);
+  });
+  it("gaps: knows which words stand in a list, and what each gap wants once two of them are swapped", () => {
+    expect(L.holes("Plants take in [[water]], [[light]] and [[carbon dioxide]] and give off [[oxygen]].").rows).toEqual([[0, 1, 2]]);
+    expect(L.holes("$F = [[m]] \\cdot [[a]]$").rows).toEqual([[0, 1]]);
+    expect(L.holes("$v = \\frac{[[d]]}{[[t]]}$").rows).toEqual([]);
+    expect(L.holes("植物需要[[水]]、[[光]]和[[二氧化碳]]。").rows).toEqual([[0, 1, 2]]);
+    expect(L.holes("The [[heart]] pumps [[blood]].").rows).toEqual([]);
+    const same = (a: string, b: string) => a === b;
+    expect(L.swapped(["a", "b", "c", "d"], ["b", "a", "c", "d"], [[0, 1, 2]], same)).toEqual(["b", "a", "c", "d"]);
+    expect(L.swapped(["a", "b", "c", "d"], ["d", "a", null, "c"], [[0, 1, 2]], same)).toEqual(["b", "a", "c", "d"]);
   });
   it("says the right answer in words for each of them", () => {
     const why = "w";

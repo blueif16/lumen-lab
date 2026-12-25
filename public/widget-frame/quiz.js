@@ -30,6 +30,7 @@
       type: "Type your answer.",
       number: "Drag the marker to where you think it is.",
       gaps: "Put a word into each gap.",
+      gap: "Pick the word that goes into the gap.",
       place: "Tap the place in the drawing.",
       line: "Tap the place on the line.",
       mistake: "One of these lines is wrong. Tap it.",
@@ -56,13 +57,19 @@
       spelling: "Nearly. Look at the spelling once more.",
       unit: "The number is right. Which unit is it in?",
       unitwrong: "The number is right, but the unit isn't.",
+      after: "The number is right. Look again at what comes after it.",
       sign: "The number is right, but the sign isn't.",
       scale: "The digits are right, but the number is too big or too small.",
-      round: "Nearly. Give it a little more exactly.",
+      round: "Very close, but not quite that number.",
+      reduce: "That's the same amount. Now write it as simply as you can.",
+      form: "That's the same amount. Now write it the way the question asks for it.",
+      character: "Nearly. One character isn't right.",
       part: "That's part of it. Something is still missing.",
       more: "It's in there. Give only the answer itself.",
       hint: (first, n) => `It starts with “${first}” and has ${n} ${n === 1 ? "character" : "characters"}.`,
       hintNumber: (n) => `It's a number that starts with ${n}.`,
+      hintDigit: "It's a number with only one digit.",
+      hintFraction: "It's a fraction or a ratio.",
     },
     number: {
       low: "Too low.",
@@ -73,6 +80,7 @@
       hint: "It isn't in the shaded part.",
     },
     gaps: {
+      swap: "The right words are in there. Try them in another order.",
       wrong: (a) => `“${a}” doesn't go there.`,
       other: (a) => `“${a}” goes into another gap.`,
       hint: (a) => `The first open gap is “${a}”.`,
@@ -82,6 +90,7 @@
       near: (way) => `Very close. A little further ${way}.`,
       off: (way) => `Not there. Look further ${way}.`,
       up: "up", down: "down", left: "to the left", right: "to the right", and: " and ",
+      too: (way) => `too far ${way}`,
       hint: "It isn't in the shaded part.",
     },
     mistake: {
@@ -100,6 +109,8 @@
       redo: "You can go through the missed ones once more.",
       good: "Nothing left to do again.",
       said: "You said",
+      pointed: "You pointed",
+      pointedAt: "You pointed at",
       wasSure: "and were sure",
       wasNot: "and weren't sure",
       unsure: "and you weren't sure of it",
@@ -115,11 +126,14 @@
 
   /** The words of a text without its bold and its maths marks, for his states and for comparing. */
   const plain = (text) => P.splitText(String(text ?? "")).map((p) => p.text).join("").replace(/\s+/g, " ").trim();
+  const between = (n, lo, hi) => Math.min(hi, Math.max(lo, n));
+  /** A card's words inside a sentence of ours: only as much as it takes to know which one is meant. */
+  const quoted = (text) => clip(plain(text), 48);
   const clip = (s, n) => (s.length > n ? `${s.slice(0, Math.max(1, n - 1)).trimEnd()}…` : s);
 
   const SUPER = "⁰¹²³⁴⁵⁶⁷⁸⁹";
   /** One way to write what can be written in several: x² as x^2, a real minus as -, full-width signs as plain ones. */
-  const written = (s) => String(s)
+  const written = (s) => String(s).replace(/(\d)\s*(?=[¼-¾⅐-⅞])/g, "$1 ")
     .replace(/[⁺⁻⁰¹²³⁴-⁹]+/g, (m) => `^${[...m].map((c) => (c === "⁻" ? "-" : c === "⁺" ? "" : SUPER.indexOf(c))).join("")}`)
     .replace(/[−–—]/g, "-").replace(/[×·⋅∙]/g, "*").replace(/÷/g, "/").replace(/[’‘`´ʼ]/g, "'")
     .normalize("NFKC").replace(/⁄/g, "/").replace(/\*\*/g, "^").trim();
@@ -127,9 +141,10 @@
   const ARTICLE = /^(?:the|an?|der|die|das|den|dem|ein|eine|einen|le|la|les|une?|el|los|las|una|il|lo|gli)\s+(?=\p{L}{3})|^l'(?=\p{L}{3})/u;
   /** The forms a text is compared in: without case, accents, spaces and full stops, and ä as both a and ae. */
   function folds(s) {
-    const base = written(s).toLowerCase().replace(/ß/g, "ss").replace(/\s+/g, " ").replace(/[.!?。！？,;:，；]+$/u, "").replace(/^["'“”„«»]+|["'“”„«»]+$/gu, "").replace(ARTICLE, "");
+    const base = written(s).toLowerCase().replace(/ß/g, "ss").replace(/\s+/g, " ").replace(/[.!?。！？,;:，；]+$/u, "").replace(/^["'“”„«»]+|["'“”„«»]+$/gu, "").replace(ARTICLE, "").replace(/\s+(?:and|und|et|y|&)\s+/g, "&");
+    // Between two numbers a space stays: 1 1/2 isn't 11/2. A hyphen goes where one side is a word: X-ray, but not x-y.
     const tight = (t) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").normalize("NFC")
-      .replace(/(\p{L}{2})[-'](?=\p{L}{2})/gu, "$1").replace(/[\s"“”„«»]/g, "").replace(/(\D)[.,;:](?=\D)/g, "$1");
+      .replace(/(?<=\p{L}{2})[-'](?=\p{L}{2})|(?<=\p{L}{3})-(?=\p{L})|(?<=\p{L})-(?=\p{L}{3})/gu, "").replace(/["“”„«»]/g, "").replace(/(?<!\d)\s+|\s+(?!\d)/g, "").replace(/(\D)[.,;:](?=\D)/g, "$1");
     const spelt = base.replace(/[äæ]/g, "ae").replace(/[öøœ]/g, "oe").replace(/ü/g, "ue");
     return [...new Set([tight(base), tight(spelt)])];
   }
@@ -154,7 +169,8 @@
     ["t", 1e3, { kg: 1 }, "tonnes?|tonnen?|tons?|吨"], ["ha", 1e4, { m: 2 }, "hect[aá]reas?|hectares?|hektar|公顷"],
     ["in", 0.0254, { m: 1 }, "inch(es)?"], ["ft", 0.3048, { m: 1 }, "foot|feet"], ["mi", 1609.344, { m: 1 }, "miles?|meilen?"], ["lb", 0.45359237, { kg: 1 }, "lbs|pounds?"], ["oz", 0.028349523125, { kg: 1 }, "ounces?"],
     ["mph", 0.44704, { m: 1, s: -1 }, ""], ["°", 1, { deg: 1 }, "deg|degrees?|grad|degr[eé]s?|grados?|度"], ["°C", 1, { C: 1 }, "(deg|degrees?|grad|degr[eé]s?|grados?)? ?(c|celsius|centigrade)|摄氏度|°c"], ["°F", 1, { F: 1 }, "(deg|degrees?|grad)? ?(f|fahrenheit)|华氏度|°f"],
-    ["%", 0.01, {}, "percent|per cent|pct|prozent|pour ?cent|por ?ciento|pro ?cent"], ["斤", 0.5, { kg: 1 }, ""], ["公里", 1e3, { m: 1 }, "公里"], ["公斤", 1, { kg: 1 }, "公斤"],
+    ["%", 0.01, {}, "percent|per cent|pct|prozent|pour ?cent|por ?ciento|pro ?cent"], ["€", 1, { eur: 1 }, "euros?|eur|欧元"], ["$", 1, { usd: 1 }, "dollars?|usd|美元"], ["£", 1, { gbp: 1 }, "gbp|quid|pounds? sterling|英镑"], ["¥", 1, { cny: 1 }, "yuan|rmb|cny|yen|jpy|元|人民币|日元"],
+    ["斤", 0.5, { kg: 1 }, ""], ["公里", 1e3, { m: 1 }, "公里"], ["公斤", 1, { kg: 1 }, "公斤"],
   ];
   const named = new Map();
   for (const [symbol, factor, dims, names] of [...UNITS, ...PLAIN_UNITS]) named.set(symbol, { factor, dims, names: names ? new RegExp(`^(?:${names})$`, "i") : null });
@@ -175,7 +191,8 @@
     const low = name.toLowerCase();
     if (low !== name) return oneUnit(low);
     const loose = [...named.keys()].find((s) => s.toLowerCase() === low);
-    return loose ? named.get(loose) : null;
+    if (loose) return named.get(loose);
+    return name.length > 2 && name.endsWith("s") ? oneUnit(name.slice(0, -1)) : null; // 12 kms
   }
 
   /** "km/h", "m s^-2", "square metres" → {factor, dims: "m:1 s:-1"}, or null for something that is no unit we know. */
@@ -204,11 +221,18 @@
   }
   const dimText = (dims) => Object.entries(dims).filter(([, p]) => p).sort(([a], [b]) => (a < b ? -1 : 1)).map(([d, p]) => `${d}:${p}`).join(" ");
 
-  /** What "1,000" can mean: a thousand, or one. Every reading, with how many decimals it was written with. */
+  /**
+   * What "1,000" can mean: a thousand, or one. Every reading, with how exact it was written: its decimals and its figures
+   * that count (0.050 has two), and `round`, the figures without the zeros at the end of a whole number (300 has one).
+   */
   function readings(s) {
     const t = s.replace(/(?<=\d)[ '_](?=\d{3}(?!\d))/g, "");
+    if (/[ '_]/.test(t)) return [];
     const signs = t.replace(/[^.,]/g, "");
-    const read = (x, decimals) => ({ value: Number(x), decimals });
+    const read = (x, decimals) => {
+      const figures = x.replace(".", "").replace(/^0+(?=\d)/, "");
+      return { value: Number(x), decimals, figures: figures.length, round: decimals ? figures.length : figures.replace(/0+$/, "").length || 1 };
+    };
     if (!signs) return [read(t, 0)];
     const last = Math.max(t.lastIndexOf("."), t.lastIndexOf(","));
     const decimal = read(`${t.slice(0, last).replace(/[.,]/g, "")}.${t.slice(last + 1)}`, t.length - last - 1);
@@ -218,50 +242,116 @@
     return new Set(signs).size > 1 ? [decimal] : grouped ? [thousands] : [];
   }
 
+  /** Small numbers written out, from zero to twelve. The ones that are also "a" (ein, un) stay words. */
+  const SAID = new Map(["zero null zéro cero 零", "one eins uno 一", "two zwei deux dos 二 两", "three drei trois tres 三", "four vier quatre cuatro 四", "five fünf cinq cinco 五", "six sechs seis 六",
+    "seven sieben sept siete 七", "eight acht huit ocho 八", "nine neun neuf nueve 九", "ten zehn dix diez 十", "eleven elf onze 十一", "twelve zwölf douze doce 十二"].flatMap((row, n) => row.split(" ").map((w) => [w, n])));
+  const TIMES = [[1e3, "thousand|tausend|mille|mil"], [1e6, "millions?|millionen|millones|mio\\.?|百万"], [1e9, "billions?|milliarden?|milliards?|mrd\\.?|十亿"], [1e4, "万"], [1e8, "亿"]].map(([n, words]) => [n, new RegExp(`^(?:${words})(?!\\p{L})\\s*`, "iu")]);
+  const EXACT = { decimals: 0, figures: Infinity, round: Infinity };
+  /** Things that stand before a number and say nothing about it. */
+  const BEFORE = /^(?:=|≈|~|about|around|approx\.?|ca\.?|circa|etwa|ungefähr|environ|(?:in )?the year|in|im jahre?|im|en|约|大约)(?![\p{L}])\s*/iu;
+
   /** "v = 3,5 × 10³ m/s" → its readings, the unit as written and as we know it. null when it isn't a number. */
   function quantity(text) {
-    const t = written(text).replace(/^\s*\p{L}[\p{L}\d_]{0,5}\s*=\s*/u, "").replace(/^(?:=|≈|~|about|around|approx\.?|ca\.?|circa|etwa|ungefähr|约|大约)\s*/i, "");
-    const money = /^([$€£¥])\s*/.exec(t);
-    const m = /^([+-]?)\s*(\d(?:[\d.,'_ ]*\d)?|[.,]\d+)(?:\s*[eE]([+-]?\d+)(?![\p{L}])|\s*[x*]\s*10\s*\^?\s*([+-]?\d+))?(?:\s*\/\s*(\d+(?:[.,]\d+)?)(?![\d]))?\s*(.*)$/u.exec(money ? t.slice(money[0].length) : t);
+    let t = written(text).replace(/^\s*\p{L}[\p{L}\d_]{0,5}\s*=\s*/u, "").replace(BEFORE, "").replace(/^(?:minus|negative?|moins|menos|负)\s*(?=\d)/i, "-");
+    const word = /^\p{L}+/u.exec(t)?.[0];
+    if (word && SAID.has(word.toLowerCase())) t = `${SAID.get(word.toLowerCase())}${t.slice(word.length)}`;
+    const parts = summed(t);
+    if (parts) return parts;
+    const ratio = /^(\d+)\s*:\s*(\d+)$/.exec(t);
+    if (ratio) return Number(ratio[2]) ? { values: [{ ...EXACT, value: ratio[1] / ratio[2] }], unit: "", known: unitOf(""), fraction: [Number(ratio[1]), Number(ratio[2])], ratio: true } : null;
+    const money = /^([+-]?)\s*([$€£¥])\s*/.exec(t);
+    if (money) t = `${money[1]}${t.slice(money[0].length)} ${money[2]}`;
+    const of = (values, rest, more) => {
+      let times = 1;
+      for (const [n, words] of TIMES) if (words.test(rest)) { times = n; rest = rest.replace(words, ""); break; }
+      // What only says "the 5th", and a full stop at the end, are no unit, and neither is the dot of 2·x.
+      const unit = rest.replace(/^(?:st|nd|rd|th|ter?|tes?|er|ère|e|[ºª.])(?![\p{L}])/iu, "").replace(/^\s*\*\s*/, "").replace(/[.!?,;]+$/, "").trim();
+      const known = unitOf(unit);
+      // A word with a number in it is no unit: "14 July 1789", "3x + 2".
+      return !values.length || (!known && /[\d+=<>]/.test(unit)) ? null : { values: values.map((r) => ({ ...r, value: r.value * times, ...(times > 1 && { decimals: 0 }) })), unit, known, ...more };
+    };
+    const minus = (sign) => (sign === "-" ? -1 : 1);
+    const mixed = /^([+-]?)\s*(\d+)\s+([1-9]\d*)\s*\/\s*(\d+)(?!\d)\s*(.*)$/u.exec(t);
+    if (mixed && Number(mixed[3]) < Number(mixed[4])) return of([{ ...EXACT, value: minus(mixed[1]) * (Number(mixed[2]) + mixed[3] / mixed[4]) }], mixed[5], { fraction: [Number(mixed[3]), Number(mixed[4])] });
+    const power = /^([+-]?)(\d+(?:[.,]\d+)?)\s*\^\s*\(?([+-]?\d+)\)?(?!\d)\s*(.*)$/u.exec(t);
+    if (power) return of([{ ...EXACT, value: minus(power[1]) * Number(power[2].replace(",", ".")) ** Number(power[3]) }], power[4], { power: power[2] !== "10" });
+    const m = /^([+-]?)\s*(\d(?:[\d.,'_ ]*\d)?|[.,]\d+)(?:\s*[eE]([+-]?\d+)(?![\p{L}])|\s*[x*]\s*10\s*\^?\s*([+-]?\d+))?(?:\s*\/\s*(\d+(?:[.,]\d+)?)(?![\d]))?\s*(.*)$/u.exec(t);
     if (!m) return null;
     const [, sign, digits, e1, e2, under, rest] = m;
-    const factor = (sign === "-" ? -1 : 1) * 10 ** Number(e1 ?? e2 ?? 0) / (under ? Number(under.replace(",", ".")) : 1);
-    const unit = `${rest}${money ? money[1] : ""}`.trim();
-    return { values: readings(digits).map((r) => ({ value: r.value * factor, decimals: factor === 1 || factor === -1 ? r.decimals : null })), unit, known: unitOf(unit) };
+    const read = readings(digits);
+    if (under) {
+      const [over, below] = [read[0]?.value, Number(under.replace(",", "."))];
+      return below ? of(read.map((r) => ({ ...EXACT, value: (minus(sign) * r.value) / below })), rest, { fraction: Number.isInteger(over) && Number.isInteger(below) ? [over, below] : null }) : null;
+    }
+    const exp = Number(e1 ?? e2 ?? 0);
+    return of(read.map((r) => ({ ...r, value: Number(`${minus(sign) * r.value}e${exp}`), decimals: exp ? 1 : r.decimals })), rest);
+  }
+  /** 1 h 30 min, 5 ft 3 in, 1h30: one amount said in several units. */
+  function summed(t) {
+    const french = /^(\d+)\s*h\s*(\d\d)$/i.exec(t);
+    const parts = [...(french ? `${french[1]} h ${french[2]} min` : t).matchAll(/(\d+(?:[.,]\d+)?)\s*(\p{L}+|["'°])\s*(?:and|und|et|y)?\s*/gu)];
+    if (parts.length < 2 || !french && parts.map((p) => p[0]).join("") !== t) return null;
+    const units = parts.map((p) => unitOf(p[2]));
+    if (units.some((u) => !u?.dims || u.dims !== units[0].dims)) return null;
+    return { values: [{ ...EXACT, value: parts.reduce((sum, p, i) => sum + Number(p[1].replace(",", ".")) * units[i].factor, 0) / units[0].factor }], unit: parts[0][2], known: units[0] };
   }
 
   const alike = (a, b) => Math.abs(a - b) <= 1e-9 * Math.max(Math.abs(a), Math.abs(b), 1e-300);
-  const figures = (r) => String(Math.abs(r.value)).replace(/e.*$/, "").replace(".", "").replace(/^0+/, "").length + Math.max(0, r.decimals - (String(r.value).split(".")[1] ?? "").length);
+  // A five at the end goes up, as it's taught: 13.45 is stored as a hair less and would go down to 13.4.
+  const toFigures = (x, n) => Number((x * (1 + 1e-12)).toPrecision(between(n, 1, 12)));
 
   /** People write a bare ° or C for °C, and C is also a coulomb. */
   const LOOSE = [["deg:1", "C:1"], ["deg:1", "F:1"], ["A:1 s:1", "C:1"]];
   const sameDims = (a, b) => a === b || LOOSE.some(([p, q]) => (a === p && b === q) || (a === q && b === p));
-  /** How a typed quantity stands to the one that's wanted: "same", "round", "sign", "scale", "unit", "unitwrong", or null. */
-  function weigh(got, want) {
+  const NOUN = /\p{L}{3}|[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}]/u;
+  /** "pounds" is money where the other one is, and a weight otherwise. */
+  const asMoney = (a, b) => (b.unit === "£" && /^pounds?$/i.test(a.unit) ? { ...a, unit: "£", known: b.known } : a);
+
+  /**
+   * How a typed amount stands to the one that's wanted: "same", "round" (very close), "unit" (none given), "after" (another
+   * word after it), "unitwrong", "part", "sign", "scale", or null.
+   */
+  function weigh(typed, wanted) {
+    if (!!typed.ratio !== !!wanted.ratio) return null;
+    const [got, want] = [asMoney(typed, wanted), asMoney(wanted, typed)];
+    const rank = ["same", "round", "unit", "after", "part", "unitwrong", "sign", "scale"];
     let best = null;
-    const rank = ["same", "round", "unit", "unitwrong", "sign", "scale"];
     const take = (v) => { if (v && (best === null || rank.indexOf(v) < rank.indexOf(best))) best = v; };
-    const sameUnit = got.known && want.known ? sameDims(got.known.dims, want.known.dims)
-      : folds(got.unit)[0] === folds(want.unit)[0] || !!slip(got.unit, want.unit);
+    const both = got.known && want.known;
+    const like = both ? sameDims(got.known.dims, want.known.dims)
+      : folds(got.unit)[0] === folds(want.unit)[0] || !!slip(got.unit, want.unit) || (!!got.unit && !!want.unit && [[got, want], [want, got]].some(([a, b]) => folds(b.unit)[0].includes(folds(a.unit)[0]) && NOUN.test(a.unit)));
+    const measured = !!want.known?.dims;
     for (const g of got.values) for (const w of want.values) {
-      const [gf, wf] = got.known && want.known && sameUnit ? [got.known.factor, want.known.factor] : [1, 1];
-      const a = g.value * gf;
-      const b = w.value * wf;
-      const equal = alike(a, b);
-      if (sameUnit) {
-        if (equal) take("same");
-        else {
-          // As exact as they wrote it: 3.14 for 3.14159 is right, 3.1 is nearly.
-          const rounded = g.decimals !== null && alike(Number((b / gf).toFixed(Math.min(12, g.decimals))), g.value);
-          if (rounded) take(figures(g) >= 3 ? "same" : "round");
-          if (a && alike(a, -b)) take("sign");
-          // Only when the digits say something: 10 for 100 is just another number.
-          const ten = a && b && figures({ value: w.value / 10 ** Math.floor(Math.log10(Math.abs(w.value))), decimals: 0 }) > 1 ? Math.log10(Math.abs(a / b)) : 0.5;
-          if (Math.sign(a) === Math.sign(b) && Math.abs(ten - Math.round(ten)) < 1e-9) take("scale");
-        }
-      } else if (alike(g.value, w.value)) take(got.unit ? "unitwrong" : "unit");
+      if (like) take(against(g, w, both ? got.known.factor / want.known.factor : 1, measured));
+      // The number by itself. Where no unit is asked for, what they put after it is their business: 8 legs, 78 %.
+      const plainly = against(g, w, 1, measured);
+      if (!want.unit) take(got.unit ? (plainly === "same" || plainly === "round" ? plainly : null) : plainly);
+      else if (plainly !== "same") continue;
+      else if (!got.unit) take(want.known ? "unit" : NOUN.test(want.unit) ? "same" : "part");
+      else if (!like) take(both ? "unitwrong" : want.known || NOUN.test(want.unit) ? "after" : null);
     }
     return best;
+  }
+  /** One number against another, when one of theirs is `factor` of ours. */
+  function against(g, w, factor, measured) {
+    const [a, b] = [g.value * factor, w.value];
+    if (alike(a, b)) return "same";
+    if (!a || !b) return null;
+    if (alike(a, -b)) return "sign";
+    const off = Math.abs(a - b) / Math.abs(b);
+    const whole = !g.decimals && !w.decimals && g.figures < Infinity;
+    // Rounded: 3.14 for 3.14159 is right, 3.1 is nearly.
+    if (g.figures < w.figures && alike(toFigures(b / factor, g.figures), g.value)) return g.figures >= 3 ? "same" : "round";
+    // More exact than the answer we have: 13.846 for 13.8, 1/6 for 0.17, 299,792 km/s for 300,000 km/s.
+    if (g.figures > w.round && off <= 0.05 && alike(toFigures(a, w.round), b)) {
+      if (w.decimals ? w.round >= 2 && (g.figures >= w.round + 2 || off <= 0.01) : measured && w.figures - w.round > 1 && off <= 0.005) return "same";
+      if (w.decimals || (!whole && off <= 0.02)) return "round";
+    }
+    // Close, where being exact isn't the point. A year or a count that is one off is another year.
+    if (off <= 0.01 && (!whole || (measured && (w.round < w.figures || g.round < g.figures - 1)))) return "round";
+    const ten = Math.log10(Math.abs(a / b));
+    // Only when the digits say something: 10 for 100 is just another number.
+    return a > 0 === b > 0 && w.round > 1 && Math.abs(ten - Math.round(ten)) < 1e-9 ? "scale" : null;
   }
 
   /* ---- words: slips of the finger, and what is only nearly the word ---- */
@@ -285,9 +375,10 @@
     }
     return rows[a.length][b.length];
   }
-  const digits = (s) => s.replace(/\D/g, "");
+  /** What no slip explains away: the numbers in it, and the signs between them. */
+  const digits = (s) => s.replace(/[^\d+*/^=<>%-]/g, "");
   /** One small prefix turns these words into their opposites, so a letter there is never a slip: hypo- and hyper-, in- and ex-. */
-  const TURNS = [["hypo", "hyper"], ["endo", "exo"], ["intra", "inter"], ["micro", "macro"], ["anti", "ante"], ["in", "de"], ["in", "ex"], ["im", "ex"], ["", "a"], ["", "un"], ["", "in"], ["", "im"], ["", "ir"], ["", "il"], ["", "non"], ["", "dis"], ["", "anti"]];
+  const TURNS = [["hypo", "hyper"], ["endo", "exo"], ["intra", "inter"], ["micro", "macro"], ["anti", "ante"], ["in", "de"], ["in", "ex"], ["im", "ex"], ["e", "im"], ["a", "de"], ["ab", "ad"], ["af", "ef"], ["", "a"], ["", "un"], ["", "in"], ["", "im"], ["", "ir"], ["", "il"], ["", "non"], ["", "dis"], ["", "anti"]];
   const turned = (a, b) => TURNS.some(([p, q]) => (a.startsWith(p) && b.startsWith(q) && a.slice(p.length) === b.slice(q.length)) || (a.startsWith(q) && b.startsWith(p) && a.slice(q.length) === b.slice(p.length)));
   const pairs = (a, b) => folds(a).flatMap((x) => folds(b).map((y) => [x, y]));
   /** A slip of the finger: one letter too many, too few, swapped, or the key next to it, in a word of five letters or more. */
@@ -296,46 +387,75 @@
   const close = (typed, answer) => pairs(typed, answer).some(([t, a]) => a.length >= 4 && digits(t) === digits(a) && !turned(t, a) && edits(t, a) <= (a.length >= 8 ? 2 : 1));
   const far = (typed, answer) => Math.min(...pairs(typed, answer).map(([t, a]) => edits(t, a)));
 
-  const same = (a, b) => {
-    if (pairs(a, b).some(([x, y]) => x === y || (y.length >= 3 && x === `${y}s`) || (x.length >= 3 && y === `${x}s`))) return true;
-    const [p, q] = [quantity(a), quantity(b)];
-    return !!p && !!q && weigh(p, q) === "same";
-  };
+  /** The same words, but for how they are written. */
+  const reads = (a, b) => pairs(a, b).some(([x, y]) => x === y || (y.length >= 3 && x === `${y}s`) || (x.length >= 3 && y === `${x}s`)) || sameDay(a, b);
+  const amount = (a, b) => { const [p, q] = [quantity(a), quantity(b)]; return !!p && !!q && weigh(p, q) === "same"; };
+  /** 14 July 1789, July 14th, 1789 and 14. Juli are written in either order. */
+  function dayOf(s) {
+    const t = written(s).toLowerCase();
+    const m = /^(\d{1,2})(?:st|nd|rd|th|\.)?\s+(?:of |de )?(\p{L}{3,})\.?,?(?:\s+(?:de )?(\d{3,4}))?$/u.exec(t);
+    const n = m ?? /^(\p{L}{3,})\.?\s+(\d{1,2})(?:st|nd|rd|th)?(?:,?\s+(\d{3,4}))?$/u.exec(t);
+    return n && (m ? { day: n[1], month: n[2], year: n[3] } : { day: n[2], month: n[1], year: n[3] });
+  }
+  function sameDay(a, b) {
+    const [p, q] = [dayOf(a), dayOf(b)];
+    return !!p && !!q && Number(p.day) === Number(q.day) && p.year === q.year && (p.month.startsWith(q.month) || q.month.startsWith(p.month));
+  }
+  /** Whether what they typed stands in the question just so: then the same amount again is no answer (2 m for 200 cm). */
+  function given(typed, question) {
+    const t = [...written(typed).toLowerCase().replace(/\s+/g, "")].map((c) => c.replace(/[\\^$.*+?()[\]{}|/]/, "\\$&")).join("\\s*");
+    return new RegExp(`(?<![\\d.,/^])${t}(?![\\d/^\\p{L}])`, "u").test(written(plain(question)).toLowerCase());
+  }
+  const divisor = (a, b) => (b ? divisor(b, a % b) : a);
+  /** The same amount, but not in the form that's asked for: 2/4 for 1/2, 6/8 when 6/8 is what to simplify, 2³ for 8. */
+  function unfinished(typed, answer, question) {
+    const [p, q] = [quantity(typed), quantity(answer)];
+    if (p.fraction && q.fraction && divisor(...p.fraction) > 1 && divisor(...q.fraction) === 1) return "reduce";
+    return given(typed, question) || !!p.power !== !!q.power ? "form" : null;
+  }
+
   /** In a script written without spaces every character counts as a word. */
   const UNSPACED = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}]/u;
-  const wordsIn = (s) => written(s).toLowerCase().split(/[^\p{L}\p{N}^%°.,-]+/u).filter(Boolean).flatMap((w) => (UNSPACED.test(w) ? [...w] : [folds(w)[0]]));
-  const longEnough = (w) => w.join("").length >= (UNSPACED.test(w.join("")) ? 2 : 3);
+  const wordsIn = (s) => written(s).toLowerCase().split(/[^\p{L}\p{N}^%°.,'-]+/u).filter(Boolean).flatMap((w) => (UNSPACED.test(w) ? [...w] : [folds(w)[0]]));
+  const SMALL = /^(?:the|an?|of|and|or|in|der|die|das|und|oder|le|la|les|et|ou|el|los|las|y|o)$/;
+  const longEnough = (w) => w.some((x) => !SMALL.test(x)) && w.join("").length >= (UNSPACED.test(w.join("")) ? 2 : 3);
+  const DENIED = /^(?:not?|never|cannot|(?:do|does|did|is|are|was|were|ca|wo|would|could|should|has|have|had)n'?t|nicht|nie|kein\w*|pas|ne|sin|不|没|非)$/;
   /** Whether the words of `few` stand in `many`, in a row. */
   const within = (few, many) => few.length > 0 && many.some((_, i) => few.every((w, j) => many[i + j] === w));
 
   /**
-   * What they typed: {verdict: "right" | "nearly" | "wrong", why, slip, near}. A mistake the writer named always wins over
-   * our own forgiveness, so "adsorption" is never taken for a slip in "absorption" once it is named.
+   * What they typed: {verdict: "right" | "nearly" | "wrong", why, slip, near}. It is held against the answers and against the
+   * mistakes the writer named, first as it stands, then however it is written, then as an amount, so a named mistake always
+   * wins over our own forgiveness: "adsorption" is never taken for a slip in "absorption" once it is named.
    */
   function judgeTyped(typed, q) {
-    const raw = String(typed ?? "").trim();
-    const exact = (list) => list.some((a) => a.trim() === raw);
-    if (exact(q.answer)) return { verdict: "right" };
-    const named = q.mistakes.find((m) => m.answer.trim() === raw);
-    if (named) return { verdict: "wrong", why: named.why };
-    if (q.answer.some((a) => same(raw, a))) return { verdict: "right" };
-    const usual = q.mistakes.find((m) => same(raw, m.answer));
-    if (usual) return { verdict: "wrong", why: usual.why };
-    const nearest = Math.min(...q.answer.map((a) => far(raw, a)));
-    const mixed = q.mistakes.find((m) => far(raw, m.answer) <= nearest && (slip(raw, m.answer) || close(raw, m.answer)));
+    const raw = plain(typed);
+    const answers = q.answer.map(plain);
+    const mistakes = q.mistakes.map((m) => ({ ...m, answer: plain(m.answer) }));
+    for (const like of [(a, b) => a === b, reads, amount]) {
+      const hit = answers.find((a) => like(raw, a));
+      const near = hit !== undefined && like === amount ? unfinished(raw, hit, q.question) : null;
+      if (hit !== undefined && !near) return { verdict: "right" };
+      const named = mistakes.find((m) => like(raw, m.answer));
+      if (named) return { verdict: "wrong", why: named.why };
+      if (near) return { verdict: "nearly", near };
+    }
+    const nearest = Math.min(...answers.map((a) => far(raw, a)));
+    const mixed = mistakes.find((m) => far(raw, m.answer) <= nearest && (slip(raw, m.answer) || close(raw, m.answer)));
     if (mixed) return { verdict: "wrong", why: mixed.why };
     const got = quantity(raw);
     if (got) {
-      const found = q.answer.map((a) => { const want = quantity(a); return want && weigh(got, want); }).find(Boolean);
-      if (found) return { verdict: found === "unit" || found === "round" ? "nearly" : "wrong", near: found };
-      if (q.answer.some((a) => quantity(a))) return { verdict: "wrong" };
+      const found = answers.map((a) => { const want = quantity(a); return want && weigh(got, want); }).find(Boolean);
+      if (found) return { verdict: /^(?:unit|round|after|part)$/.test(found) ? "nearly" : "wrong", near: found };
+      if (answers.some((a) => quantity(a))) return { verdict: "wrong" };
     }
-    const slipped = q.answer.find((a) => slip(raw, a));
+    const slipped = answers.find((a) => slip(raw, a));
     if (slipped) return { verdict: "right", slip: slipped };
-    if (q.answer.some((a) => close(raw, a))) return { verdict: "nearly", near: "spelling" };
+    // Another character is often another word (二月 and 十月), so there it says only that.
+    if (answers.some((a) => close(raw, a))) return { verdict: "nearly", near: UNSPACED.test(raw) ? "character" : "spelling" };
     const mine = wordsIn(raw);
-    if (q.answer.some((a) => { const w = wordsIn(a); return w.length > mine.length && longEnough(mine) && within(mine, w); })) return { verdict: "nearly", near: "part" };
-    if (q.answer.some((a) => { const w = wordsIn(a); return longEnough(w) && mine.length > w.length && mine.length <= w.length + 5 && within(w, mine) && !mine.some((x) => /^(not?|nicht|kein\w*|pas|ne|sin|不|没|非)$/.test(x)); })) return { verdict: "nearly", near: "more" };
+    if (answers.some((a) => { const w = wordsIn(a); return w.length > mine.length && longEnough(mine) && within(mine, w); })) return { verdict: "nearly", near: "part" };
+    if (answers.some((a) => { const w = wordsIn(a); return longEnough(w) && mine.length > w.length && mine.length <= w.length + 5 && within(w, mine) && !mine.some((x) => DENIED.test(x)); })) return { verdict: "nearly", near: "more" };
     return { verdict: "wrong" };
   }
 
@@ -356,9 +476,12 @@
     let power = 10 ** Math.floor(Math.log10(most));
     let step = [5, 2, 1].map((m) => m * power).find((s) => s <= most * 1.001) ?? power;
     const reached = () => Math.abs(P.snap(answer, lo, hi, step) - answer) <= within + 1e-9 * (hi - lo);
-    for (let i = 0; i < 6 && !reached(); i++) { power /= 10; step = power; }
+    // Never finer than a finger can set.
+    while (!reached() && power / 10 >= (hi - lo) / 250) { power /= 10; step = power; }
     return Number(step.toPrecision(6));
   }
+  /** How far off counts as right: what the writer says, and always the stop nearest to the answer. */
+  const allowed = (q) => Math.max(q.within, scaleStep(q.scale ?? q.line, q.answer, q.within, q.step) / 2);
 
   /** Where a tap in a drawing fell: in a right spot, in one with a reason of its own, or which way the right one is. */
   function judgePlace([x, y], spots) {
@@ -367,12 +490,11 @@
     const right = byNearest(spots.filter((s) => s.right));
     if (off(right) <= 1) return { right: true, spot: right };
     const hit = byNearest(spots.filter((s) => !s.right && off(s) <= 1));
-    if (hit) return { right: false, spot: hit };
     const [dx, dy] = [right.at[0] - x, right.at[1] - y];
     const ways = [];
     if (Math.abs(dx) >= Math.abs(dy) * 0.4) ways.push(dx > 0 ? "right" : "left");
     if (Math.abs(dy) >= Math.abs(dx) * 0.4) ways.push(dy > 0 ? "up" : "down");
-    return { right: false, near: off(right) <= 2, ways };
+    return { right: false, ways, ...(hit ? { spot: hit } : { near: off(right) <= 2 }) };
   }
 
   /** The right answer in words, for the review. With its bold and maths. */
@@ -397,8 +519,39 @@
     const wants = [];
     const holed = text.replace(GAP, (_, want) => { wants.push(want.trim()); return String.fromCharCode(HOLE + wants.length - 1); });
     const maths = new Set(P.splitText(holed).filter((p) => p.kind === "maths").flatMap((p) => [...p.text].map((c) => c.charCodeAt(0) - HOLE).filter((i) => i >= 0 && i < wants.length)));
-    const asMaths = (t) => (t.includes("$") ? t : `$${t}$`);
-    return { holed, wants: wants.map((w, i) => (maths.has(i) ? asMaths(w) : w)), extra: (t) => (maths.size === wants.length ? asMaths(t) : t) };
+    // A word in a formula stays a word: distance over time, not d·i·s·t·a·n·c·e.
+    const wordy = (t) => !/[\\^_{]/.test(t) && /\p{L}{3}|[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u.test(t);
+    const asMaths = (t) => (t.includes("$") || wordy(t) ? t : `$${t}$`);
+    return { holed, wants: wants.map((w, i) => (maths.has(i) ? asMaths(w) : w)), extra: (t) => (maths.size === wants.length ? asMaths(t) : t), rows: rowsOf(holed) };
+  }
+  /** Which gaps stand in a row with nothing but "," or "and" between them: [[0, 1, 2]] for "[[a]], [[b]] and [[c]] make [[d]]". */
+  function rowsOf(holed) {
+    const rows = [];
+    let before = null;
+    for (const m of holed.matchAll(/[\ua500-\ua510]/g)) {
+      const joint = before === null ? null : holed.slice(before + 1, m.index);
+      if (joint !== null && BETWEEN.test(joint)) rows.at(-1).push(m[0].charCodeAt(0) - HOLE); else rows.push([m[0].charCodeAt(0) - HOLE]);
+      before = m.index;
+    }
+    return rows.filter((r) => r.length > 1);
+  }
+  const BETWEEN = /^(?:\s|[,;、，；&+·×*$]|\\cdot|\\times|\\,|\b(?:and|or|as well as|und|oder|sowie|et|ou|y|e|o|u)\b|和|与|或|及|以及|还有)*$/i;
+  /**
+   * What each gap wants, given what is in it: in a row, words that are only swapped each count for the gap they are in.
+   * `said` is what's in the gaps now, or null for an empty one.
+   */
+  function swapped(wants, said, rows, same) {
+    const out = [...wants];
+    for (const row of rows) {
+      const left = row.map((i) => wants[i]);
+      const open = [];
+      for (const i of row) {
+        const at = said[i] === null ? -1 : left.findIndex((w) => same(w, said[i]));
+        if (at < 0) open.push(i); else out[i] = left.splice(at, 1)[0];
+      }
+      for (const i of open) out[i] = left.shift();
+    }
+    return out;
   }
   /** A number with its unit: 37 °C, 45°, 20%. */
   function valueText(q, value) {
@@ -438,7 +591,7 @@
     return clip(say(0, 8), most);
   }
 
-  const logic = { plain, folds, quantity, unitOf, judgeTyped, standing, scaleStep, judgePlace, truth, valueText, recordText, missedText, holes };
+  const logic = { plain, folds, quantity, unitOf, judgeTyped, standing, scaleStep, judgePlace, truth, valueText, allowed, recordText, missedText, holes, swapped };
 
   /* ================================================================================================================
      The nine ways to answer. Each takes the question and gives back:
@@ -458,7 +611,6 @@
 
   const EASE = "cubic-bezier(0.2, 0.8, 0.2, 1)";
   const TRAVEL = 320;
-  const between = (n, lo, hi) => Math.min(hi, Math.max(lo, n));
 
   /** Only while they are in the quiz: when he presses something in it, the keyboard stays where they have it. */
   const focusOn = (el) => { if (el && document.hasFocus()) el.focus({ preventScroll: true }); };
@@ -474,26 +626,47 @@
       if (before[i].width && Math.abs(dx) + Math.abs(dy) > 1) e.animate([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: "none" }], { duration: ms, easing: EASE });
     });
   }
+  /** What went wrong and why. Where the writer gave this try no reason, the question's hint says what to think of. */
+  const because = (q, what, why) => [what, why ?? q.hint].filter(Boolean).join(" ");
   /** It didn't fit: a short push back. */
   const nudge = (el) => el.animate([{ translate: "0" }, { translate: "-6px" }, { translate: "4px" }, { translate: "0" }], { duration: 260, easing: "ease-out" });
 
-  /** Takes hold of `el` with a finger or the mouse. A hold that never moved is a tap: end(false). */
+  /** What the question scrolls in, and the runtime's clock. Set once by build. */
+  let sheet = null;
+  /**
+   * Takes hold of `el` with a finger or the mouse. A hold that never moved is a tap: end(false). Where the question scrolls, it
+   * scrolls along while what's held is near its edge.
+   */
   function hold(el, { can = () => true, start, move, end }) {
     el.addEventListener("pointerdown", (down) => {
       if (!down.isPrimary || down.button !== 0 || !can()) return;
       let moved = false;
+      let last = null;
+      let turning = 0;
+      const from = sheet.el.scrollTop;
       el.setPointerCapture(down.pointerId);
+      const go = () => move?.(last.clientX - down.clientX, last.clientY - down.clientY + sheet.el.scrollTop - from, last);
+      const along = () => {
+        const box = sheet.el.getBoundingClientRect();
+        const past = Math.max(0, last.clientY - (box.bottom - 32)) - Math.max(0, box.top + 32 - last.clientY);
+        const was = sheet.el.scrollTop;
+        if (past) sheet.el.scrollTop += Math.sign(past) * Math.min(12, 1 + Math.abs(past) / 4);
+        if (sheet.el.scrollTop !== was) go();
+        turning = sheet.frame(along);
+      };
       const onMove = (e) => {
-        const [dx, dy] = [e.clientX - down.clientX, e.clientY - down.clientY];
-        if (!moved && Math.hypot(dx, dy) < 5) return;
-        if (!moved) { moved = true; start?.(down); }
-        move?.(dx, dy, e);
+        if (!moved && Math.hypot(e.clientX - down.clientX, e.clientY - down.clientY) < 5) return;
+        last = e;
+        if (!moved) { moved = true; start?.(down); turning = sheet.frame(along); }
+        go();
       };
       const stop = (e) => {
         el.removeEventListener("pointermove", onMove);
         el.removeEventListener("pointerup", stop);
         el.removeEventListener("pointercancel", stop);
-        end?.(moved, e);
+        sheet.unframe(turning);
+        // The browser took it over to scroll the page: that is no tap.
+        if (moved || e.type === "pointerup") end?.(moved, e);
       };
       el.addEventListener("pointermove", onMove);
       el.addEventListener("pointerup", stop);
@@ -686,7 +859,7 @@
     number();
     return {
       el, task: WORDS.task.order,
-      notes: [q.why, ...cards.map((c) => `${WORDS.order.earlier(plain(c.text))} ${c.why ?? ""}`)],
+      notes: [q.why, ...cards.map((c) => because(q, WORDS.order.earlier(quoted(c.text)), c.why))],
       has: () => fresh,
       text: () => now.map((c) => c.text).join(" → "),
       check() {
@@ -698,10 +871,10 @@
         off.forEach((c) => nudge(c.el));
         const c = off.sort((a, b) => a.i - b.i)[0];
         const earlier = now.slice(0, now.indexOf(c)).some((x) => keep.has(x.i) && x.i > c.i);
-        return { right: false, note: `${WORDS.order[earlier ? "earlier" : "later"](plain(c.text))}${c.why ? ` ${c.why}` : ""}` };
+        return { right: false, note: because(q, WORDS.order[earlier ? "earlier" : "later"](quoted(c.text)), c.why) };
       },
       show: finish,
-      help() { const first = cards.find((c) => c.i === 0); moveTo(first, 0); return WORDS.order.hint(plain(first.text)); },
+      help() { const first = cards.find((c) => c.i === 0); moveTo(first, 0); return WORDS.order.hint(quoted(first.text)); },
       parts: () => Object.fromEntries(cards.map((c) => [`card${c.i + 1}`, c.el])),
       set() {},
       focus: () => focusOn(now[0].el),
@@ -767,6 +940,8 @@
       held = held === c ? null : c;
       draw();
     }
+    /** The card of the other side that the end of the cable is over. */
+    const under = (c, e) => { const el = document.elementFromPoint(e.clientX, e.clientY)?.closest(".card"); return [...left, ...right].find((x) => x.el === el && x.side !== c.side && !locked(x)) ?? null; };
     for (const c of [...left, ...right]) {
       hold(c.el, {
         can: () => !locked(c),
@@ -778,14 +953,16 @@
         },
         move(_, __, e) {
           const box = el.getBoundingClientRect();
-          const at = [e.clientX - box.left, e.clientY - box.top];
+          const over = under(c, e);
+          for (const x of [...left, ...right]) x.el.classList.toggle("over", x === over);
+          const at = over ? plugOf(over) : [e.clientX - box.left, e.clientY - box.top];
           loose.setAttribute("d", c.side === "left" ? cable(plugOf(c), at) : cable(at, plugOf(c)));
         },
         end(moved, e) {
           loose.setAttribute("d", "");
           if (!moved) return tap(c);
-          const over = e.type === "pointerup" ? document.elementFromPoint(e.clientX, e.clientY)?.closest(".card") : null;
-          const to = [...left, ...right].find((x) => x.el === over && x.side !== c.side && !locked(x));
+          const to = e.type === "pointerup" ? under(c, e) : null;
+          for (const x of [...left, ...right]) x.el.classList.remove("over");
           held = null;
           if (to) link(c.side === "left" ? c : to, c.side === "left" ? to : c, true);
           else draw();
@@ -809,7 +986,7 @@
     draw();
     return {
       el, task: WORDS.task.match,
-      notes: [q.why, ...q.pairs.map((p, i) => `${WORDS.match.wrong(plain(p.left), plain(q.pairs[(i + 1) % q.pairs.length].right))} ${p.why ?? ""}`)],
+      notes: [q.why, ...q.pairs.map((p, i) => because(q, WORDS.match.wrong(quoted(p.left), quoted(q.pairs[(i + 1) % q.pairs.length].right)), p.why))],
       has: () => fresh && left.every((l) => l.to),
       text: () => left.map((l) => `${l.text} – ${l.to?.text ?? "?"}`).join("; "),
       /** Only the pairs that are wrong: that's what he wants to hear. */
@@ -822,8 +999,7 @@
         if (!off.length) return { right: true, note: finish() };
         off.forEach((l) => nudge(l.el));
         const [l] = off;
-        const why = q.pairs[l.i].why;
-        return { right: false, note: `${WORDS.match.wrong(plain(l.text), plain(l.to.text))}${why ? ` ${why}` : ""}` };
+        return { right: false, note: because(q, WORDS.match.wrong(quoted(l.text), quoted(l.to.text)), q.pairs[l.i].why) };
       },
       show: finish,
       help() {
@@ -834,7 +1010,7 @@
         link(l, r);
         l.how = "got";
         draw();
-        return WORDS.match.hint(plain(l.text), plain(r.text));
+        return WORDS.match.hint(quoted(l.text), quoted(r.text));
       },
       parts: () => Object.fromEntries([...left.map((c) => [`left${c.i + 1}`, c.el]), ...right.map((c) => [`right${c.i + 1}`, c.el])]),
       set() {},
@@ -846,7 +1022,8 @@
   /* ---------- type a short answer ---------- */
 
   function typing(q, ctx) {
-    const input = ctx.make("input", "typed");
+    const { make } = ctx;
+    const input = make("input", "typed");
     Object.assign(input, { type: "text", placeholder: WORDS.type.placeholder, autocomplete: "off", spellcheck: false, enterKeyHint: "go", maxLength: 80 });
     input.setAttribute("autocapitalize", "off");
     input.setAttribute("autocorrect", "off");
@@ -855,17 +1032,21 @@
     const el = ctx.make("div", "typing", input, tried);
     let last = null;
     let hinted = false;
-    input.addEventListener("input", () => { input.classList.remove("missed", "nearly"); ctx.changed(); });
+    input.addEventListener("input", () => {
+      // What didn't work is kept below once they write something else.
+      if (input.classList.contains("missed")) tried.append(make("s", null, last));
+      input.classList.remove("missed", "nearly");
+      ctx.changed();
+    });
     input.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); ctx.enter(); } });
     const finish = (text) => {
       const words = ctx.rich("p", "typed got", text);
       if (input.isConnected) input.replaceWith(words);
       return q.why;
     };
-    const wrong = () => `${WORDS.type.wrong}${q.hint ? ` ${q.hint}` : ""}`;
     return {
       el, task: WORDS.task.type,
-      notes: [`${WORDS.type.spelled(q.answer[0])} ${q.why}`, wrong(), ...q.mistakes.map((m) => m.why), WORDS.type.scale],
+      notes: [`${WORDS.type.spelled(q.answer[0])} ${q.why}`, because(q, WORDS.type.wrong), ...q.mistakes.map((m) => m.why), WORDS.type.scale],
       has: () => !!input.value.trim() && input.value.trim() !== last,
       text: () => input.value.trim(),
       check() {
@@ -875,16 +1056,17 @@
         input.classList.add(verdict === "nearly" ? "nearly" : "missed");
         if (verdict === "nearly") return { right: false, nearly: true, note: WORDS.type[near] };
         nudge(input);
-        tried.append(ctx.make("s", null, last));
-        return { right: false, note: why ?? (near ? WORDS.type[near] : wrong()) };
+        return { right: false, note: why ?? (near ? WORDS.type[near] : because(q, WORDS.type.wrong)) };
       },
       show: () => finish(q.answer[0]),
       help() {
         if (hinted) return null;
         hinted = true;
-        const n = quantity(q.answer[0]);
-        const first = [...q.answer[0]][0];
-        return n ? WORDS.type.hintNumber(first) : WORDS.type.hint(first, [...q.answer[0]].length);
+        const answer = plain(q.answer[0]);
+        const letters = [...answer];
+        const n = quantity(answer) && /\d[\d.,]*/.exec(answer)?.[0].replace(/\D/g, "");
+        if (n) return /\d\s*[/:]\s*\d/.test(answer) ? WORDS.type.hintFraction : n.length < 2 ? WORDS.type.hintDigit : WORDS.type.hintNumber(n[0]);
+        return letters.length > 1 ? WORDS.type.hint(letters[0], letters.length) : null;
       },
       parts: () => ({ answer: el.firstElementChild }),
       set() {},
@@ -900,6 +1082,7 @@
     const line = q.type === "place";
     const [lo, hi] = q.scale ?? q.line;
     const step = scaleStep([lo, hi], q.answer, q.within, q.step);
+    const reach = allowed(q);
     const pos = (v) => ((v - lo) / (hi - lo)) * 100;
     const text = (v) => valueText(q, v);
     const said = make("span", "says", "?");
@@ -922,8 +1105,9 @@
     /** Numbers under the line where there is room for them, always at both ends, and small marks between. */
     function rule() {
       const em = parseFloat(getComputedStyle(el).fontSize) || 16;
-      const label = Math.max(...[lo, hi, (lo + hi) / 2].map((v) => String(P.fmt(v)).length));
-      const room = between(Math.floor(el.clientWidth / em / (label * 0.62 + 2)), 2, 10);
+      const written = (v, big) => P.fmt(v, Math.max(P.decimalsOf(big) > 6 ? 2 : P.decimalsOf(q.every ?? (line ? 1 : big)), P.decimalsOf(Math.abs(v) || 1)));
+      const label = Math.max(...[lo, hi].map((v) => written(v, P.niceTicks(lo, hi, 5).step).length));
+      const room = between(Math.floor(el.clientWidth / em / (label * 0.56 + 1.4)), 2, 10);
       const { step: big, ticks: at } = q.every ? { step: q.every, ticks: Array.from({ length: Math.min(40, Math.floor((hi - lo) / q.every + 1e-9) + 1) }, (_, i) => Number((lo + i * q.every).toPrecision(12))) }
         : line ? { step: hi - lo, ticks: [] } : P.niceTicks(lo, hi, room);
       const gap = (100 / room) * 0.55;
@@ -932,7 +1116,21 @@
       const small = big / (lead === 2 ? 4 : 5);
       const minor = line ? [] : P.niceTicks(lo, hi, 1e9).ticks.length ? Array.from({ length: Math.min(120, Math.floor((hi - lo) / small + 1e-9) + 1) }, (_, i) => (Math.ceil(lo / small - 1e-9) + i) * small).filter((v) => v <= hi + small * 1e-6) : [];
       const mark = (v, cls, ...kids) => { const t = make("i", cls, ...kids); t.style.left = `${pos(v)}%`; return t; };
-      ticks.replaceChildren(...minor.map((v) => mark(v, "small")), ...shown.map((v) => mark(v, "big", make("span", null, P.fmt(v, Math.max(P.decimalsOf(big) > 6 ? 2 : P.decimalsOf(q.every ?? (line ? 1 : big)), P.decimalsOf(Math.abs(v) || 1)))))));
+      ticks.replaceChildren(...minor.map((v) => mark(v, "small")), ...shown.map((v) => mark(v, "big", make("span", v === lo ? "lo" : v === hi ? "hi" : null, written(v, big)))));
+      clear();
+    }
+    /** A number that would lie on another one goes: the true value stays before both ends, and they stay before the rest. */
+    function clear() {
+      const spans = [...ticks.querySelectorAll("span")];
+      const kept = done ? [real.firstChild.getBoundingClientRect()] : [];
+      const end = (n) => n.matches(".lo, .hi");
+      for (const n of [...spans.filter(end), ...spans.filter((x) => !end(x))]) {
+        n.classList.remove("hid");
+        const b = n.getBoundingClientRect();
+        const off = kept.some((k) => b.right + 4 > k.left && b.left - 4 < k.right);
+        n.classList.toggle("hid", off);
+        if (!off) kept.push(b);
+      }
     }
     function draw() {
       const at = value ?? (lo + hi) / 2;
@@ -977,15 +1175,13 @@
       done = true;
       [min, max] = [lo, hi];
       draw();
-      const [a, b] = [Math.max(lo, q.answer - q.within), Math.min(hi, q.answer + q.within)];
+      const [a, b] = [Math.max(lo, q.answer - reach), Math.min(hi, q.answer + reach)];
       band.style.left = `${pos(a)}%`;
       band.style.width = `${pos(b) - pos(a)}%`;
       real.style.left = `${pos(q.answer)}%`;
       real.style.setProperty("--shift", `${-between(pos(q.answer), 0, 100)}%`);
       el.classList.add("solved");
-      // A number the true value's own label would lie on makes way for it.
-      const name = real.firstChild.getBoundingClientRect();
-      for (const n of ticks.querySelectorAll("span")) { const b = n.getBoundingClientRect(); n.classList.toggle("hid", b.right > name.left && b.left < name.right); }
+      clear();
       const origin = b > a ? ((q.answer - a) / (b - a)) * 100 : 50;
       band.animate([{ clipPath: `inset(0 ${100 - origin}% 0 ${origin}%)` }, { clipPath: "inset(0 0 0 0)" }], { duration: 520, easing: EASE });
       return q.why;
@@ -995,23 +1191,23 @@
     draw();
     return {
       el, task: WORDS.task[line ? "line" : "number"],
-      notes: [q.why, ...[true, false].map((low) => `${lead(low)} ${wrongWay(low) ?? ""}`), WORDS.number.hint],
+      notes: [q.why, ...[true, false].map((low) => because(q, lead(low), wrongWay(low))), WORDS.number.hint],
       has: () => value !== null && value !== last,
       text: () => (value === null ? "" : text(value)),
       check() {
         last = value;
-        if (Math.abs(value - q.answer) <= q.within + 1e-9 * (hi - lo)) return { right: true, note: finish() };
+        if (Math.abs(value - q.answer) <= reach + 1e-9 * (hi - lo)) return { right: true, note: finish() };
         const low = value < q.answer;
         if (low) min = Math.max(min, value); else max = Math.min(max, value);
         tag.classList.add("missed");
         nudge(tag);
         draw();
-        return { right: false, note: `${lead(low)}${wrongWay(low) ? ` ${wrongWay(low)}` : ""}` };
+        return { right: false, note: because(q, lead(low), wrongWay(low)) };
       },
       show: finish,
       help() {
         // Takes away the bigger part of what can't be right, up to halfway to the answer.
-        const [below, above] = [q.answer - q.within - min, max - q.within - q.answer];
+        const [below, above] = [q.answer - reach - min, max - reach - q.answer];
         if (Math.max(below, above) < (hi - lo) * 0.08) return null;
         if (below > above) min += below * 0.6; else max -= above * 0.6;
         draw();
@@ -1028,7 +1224,7 @@
 
   function filling(q, ctx) {
     const { make } = ctx;
-    const { holed, wants, extra } = holes(q.text);
+    const { holed, wants, extra, rows } = holes(q.text);
     const same = (a, b) => plain(a).toLowerCase() === plain(b).toLowerCase();
     const tiles = P.shuffled([...wants.map((text) => ({ text })), ...q.extra.map((e) => ({ ...e, text: extra(e.text) }))], (t) => t.text + ctx.salt).map((t) => {
       const el = ctx.rich("button", "tile", t.text);
@@ -1059,7 +1255,8 @@
       if (!/[\ua500-\ua510]/.test(node.data)) continue;
       node.replaceWith(...node.data.split(/([\ua500-\ua510])/).filter(Boolean).map((s) => (/^[\ua500-\ua510]$/.test(s) ? gaps[s.charCodeAt(0) - HOLE].el : document.createTextNode(s))));
     }
-    const el = make("div", "filling", sentence, bank);
+    // A sentence and its words share a left edge; a formula stands in the middle.
+    const el = make("div", `filling${P.splitText(holed).filter((p) => p.kind !== "maths").map((p) => p.text).join("").trim().length > 16 ? " prose" : ""}`, sentence, bank);
     let active = null; // the gap they tapped, which the next word goes into
     let done = false;
     let fresh = false;
@@ -1077,24 +1274,36 @@
     const all = () => tiles.map((t) => t.el);
     function put(t, g) {
       if (done || t.in?.got || g?.got) return;
+      const focused = document.activeElement === t.el;
       flip(all(), () => {
-        if (g?.tile && g.tile !== t) { g.tile.nest.append(g.tile.el); g.tile.in = null; }
-        if (t.in) t.in.tile = null;
+        const [there, from] = [g?.tile && g.tile !== t ? g.tile : null, t.in];
+        if (from) from.tile = null;
+        // Dropped on another word, the two change places.
+        if (there) { there.in = from; if (from) { from.tile = there; from.el.append(there.el); } else there.nest.append(there.el); }
         t.in = g;
         if (g) { g.tile = t; g.el.append(t.el); } else t.nest.append(t.el);
       });
       active = null;
       fresh = true;
       draw();
+      // What moves in the page loses the keyboard: it goes on to the next word, or stays with this one.
+      if (focused) focusOn((g && gaps.some((x) => !x.tile) && tiles.find((x) => !x.in && !x.out)?.el) || t.el);
       ctx.changed();
     }
     const tap = (t) => (t.in ? put(t, null) : put(t, active ?? gaps.find((g) => !g.tile) ?? null));
     for (const t of tiles) {
+      let grab = [0, 0];
       hold(t.el, {
         can: () => !done && !t.out && !t.in?.got,
-        start: () => t.el.classList.add("held"),
-        move(dx, dy, e) {
-          t.el.style.transform = `translate(${dx}px, ${dy}px)`;
+        // Off the page while it's held, so nothing that scrolls cuts it off.
+        start(down) {
+          const b = t.el.getBoundingClientRect();
+          grab = [down.clientX, down.clientY];
+          t.el.classList.add("held");
+          Object.assign(t.el.style, { left: `${b.left}px`, top: `${b.top}px`, width: `${b.width}px` });
+        },
+        move(_, __, e) {
+          t.el.style.transform = `translate(${e.clientX - grab[0]}px, ${e.clientY - grab[1]}px)`;
           const over = nearest(e);
           for (const g of gaps) g.el.classList.toggle("over", g === over);
         },
@@ -1104,7 +1313,7 @@
           for (const g of gaps) g.el.classList.remove("over");
           // From where it was let go to where it belongs.
           const from = t.el.getBoundingClientRect();
-          t.el.style.transform = "";
+          t.el.removeAttribute("style");
           t.el.classList.remove("held");
           if (over !== t.in) put(t, over);
           for (const a of t.el.getAnimations()) a.cancel();
@@ -1137,12 +1346,21 @@
     };
     draw();
     return {
-      el, task: WORDS.task.gaps,
-      notes: [q.why, ...tiles.map((t) => `${WORDS.gaps.wrong(plain(t.text))} ${t.why ?? ""}`), ...tiles.map((t) => WORDS.gaps.other(plain(t.text)))],
+      el, task: WORDS.task[gaps.length > 1 ? "gaps" : "gap"],
+      notes: [q.why, ...(rows.length ? [WORDS.gaps.swap] : []), ...tiles.map((t) => because(q, WORDS.gaps.wrong(plain(t.text)), t.why)), ...tiles.map((t) => because(q, WORDS.gaps.other(plain(t.text))))],
       has: () => fresh && gaps.every((g) => g.tile),
       text: () => gaps.map((g) => g.tile?.text ?? "…").join(", "),
       check() {
         fresh = false;
+        const said = gaps.map((g) => g.tile.text);
+        const also = swapped(gaps.map((g) => g.want), said, rows, same);
+        if (q.any_order) gaps.forEach((g, i) => { g.want = also[i]; });
+        // Only the order of words in a row is off. Whether it matters there, only the writer knows, so it's no wrong try.
+        else if (gaps.some((g) => !same(g.tile.text, g.want)) && said.every((t, i) => same(t, also[i]))) {
+          for (const g of gaps) g.got = same(g.tile.text, g.want);
+          draw();
+          return { right: false, nearly: true, note: WORDS.gaps.swap };
+        }
         const off = gaps.filter((g) => !same(g.tile.text, g.want));
         for (const g of gaps) g.got = !off.includes(g);
         if (!off.length) return { right: true, note: finish() };
@@ -1152,7 +1370,7 @@
         draw();
         for (const g of off) g.el.classList.add("missed");
         const elsewhere = gaps.some((g) => !g.got && same(g.want, t.text));
-        return { right: false, note: elsewhere ? WORDS.gaps.other(plain(t.text)) : `${WORDS.gaps.wrong(plain(t.text))}${t.why ? ` ${t.why}` : ""}` };
+        return { right: false, note: because(q, WORDS.gaps[elsewhere ? "other" : "wrong"](plain(t.text)), elsewhere ? null : t.why) };
       },
       show: finish,
       help() {
@@ -1291,21 +1509,25 @@
     draw();
     return {
       el, fill: true, task: WORDS.task.place,
-      notes: [q.why, WORDS.place.off(`${WORDS.place.right}${WORDS.place.and}${WORDS.place.down}`), ...q.spots.map((s) => s.why ?? "")],
+      notes: [q.why, because(q, WORDS.place.off(`${WORDS.place.right}${WORDS.place.and}${WORDS.place.down}`)), ...q.spots.map((s) => s.why ?? "")],
       has: () => fresh,
       text() {
         if (!spot) return "";
-        const { spot: hit } = judgePlace(spot, q.spots);
-        return hit?.name ?? `(${spot.map((n) => P.fmt(n)).join(", ")})`;
+        const { spot: hit, ways } = judgePlace(spot, q.spots);
+        if (hit?.name || !ways) return hit?.name ?? "";
+        const back = { up: "down", down: "up", left: "right", right: "left" };
+        return WORDS.place.too(ways.map((w) => WORDS.place[back[w]]).join(WORDS.place.and));
       },
+      /** How the review leads up to it. */
+      lead: () => WORDS.end[judgePlace(spot, q.spots).spot?.name ? "pointedAt" : "pointed"],
       check() {
         fresh = false;
         const { right, spot: hit, near, ways } = judgePlace(spot, q.spots);
         if (right) return { right: true, note: finish() };
         pin.classList.add("missed");
         nudge(pin);
-        const way = ways?.map((w) => WORDS.place[w]).join(WORDS.place.and);
-        return { right: false, note: hit?.why ?? WORDS.place[near ? "near" : "off"](way) };
+        const way = ways.map((w) => WORDS.place[w]).join(WORDS.place.and);
+        return { right: false, note: hit?.why ?? because(q, WORDS.place[near ? "near" : "off"](way)) };
       },
       show: finish,
       help() {
@@ -1359,7 +1581,7 @@
     }
     function pick(l) {
       if (done) return l.why && ctx.say(l.wrong ? "good" : "plain", l.why);
-      if (l.how === "fine") return ctx.say("miss", l.why ?? WORDS.mistake.fine);
+      if (l.how) return ctx.say(l.how === "fine" ? "miss" : "plain", l.why ?? WORDS.mistake.fine);
       on = l;
       fresh = true;
       draw();
@@ -1370,7 +1592,7 @@
     draw();
     return {
       el, task: WORDS.task.mistake,
-      notes: [q.why, WORDS.mistake.hint, ...items.map((l) => l.why ?? "")],
+      notes: [q.why, WORDS.mistake.hint, ...items.map((l) => l.why ?? because(q, WORDS.mistake.fine))],
       has: () => fresh,
       text: () => (on ? `${on.n}: ${on.text}` : ""),
       check() {
@@ -1381,7 +1603,7 @@
         on = null;
         nudge(l.el);
         draw();
-        return { right: false, note: l.why ?? WORDS.mistake.fine };
+        return { right: false, note: l.why ?? because(q, WORDS.mistake.fine) };
       },
       show: finish,
       help() {
@@ -1429,6 +1651,7 @@
     const zone = make("div", "zone");
     const asked = make("p", "question");
     const body = make("div", "top", make("div", "page", far, asked, zone));
+    sheet = { el: body, frame: host.frame, unframe: host.unframe };
     const note = make("p", "note");
     const spare = make("div", "spare");
     spare.setAttribute("aria-hidden", "true");
@@ -1436,7 +1659,7 @@
     note.setAttribute("aria-live", "polite");
     const [hint, show, again] = [button("btn quiet", WORDS.hint, () => giveHint()), button("btn quiet", WORDS.show, () => showAnswer()), button("btn quiet", WORDS.again, () => restart())];
     const [unsure, sure, check, next, redo] = [
-      button("btn calm", WORDS.unsure, () => judge(false)), button("btn", WORDS.sure, () => judge(true)), button("btn", WORDS.check, () => judge(null)),
+      button("btn half", WORDS.unsure, () => judge(false)), button("btn half", WORDS.sure, () => judge(true)), button("btn", WORDS.check, () => judge(null)),
       button("btn", WORDS.next, () => goOn()), button("btn", "", () => redoMissed()),
     ];
     const floor = make("footer", "floor", make("div", "page", lines, make("div", "ways", make("div", "aside", hint, show, again), make("div", "on", unsure, sure, check, next, redo))));
@@ -1469,7 +1692,7 @@
       }
       // How sure they are is asked once, with the first answer: after a try they know how it went.
       const first = round === 1 && now.tries === 0 && now.sure === null;
-      only(hint, ...(now.tries ? [show] : []), ...(first ? [unsure, sure] : [check]));
+      only(hint, ...(now.tries || now.close ? [show] : []), ...(first ? [unsure, sure] : [check]));
       hint.setAttribute("aria-disabled", String(now.hints > 1 || now.stuck === true));
       canCheck(view.has());
     }
@@ -1539,8 +1762,10 @@
       let best = sizeAt("99999px");
       if (best < LEGIBLE) { main.classList.add("tight"); best = sizeAt("99999px"); }
       let got = sizeAt("");
-      if (got < best * SMALLEST) { main.classList.add("short"); got = sizeAt(""); }
-      if (got < best * SMALLEST) grow((best * SMALLEST) / got);
+      // The review is read from top to bottom anyway, so it keeps the size the questions had.
+      const least = best * (phase === "end" ? 1 : SMALLEST);
+      if (got < least) { main.classList.add("short"); got = sizeAt(""); }
+      if (got < least) grow(least / got);
       else {
         for (let k = Math.min(BIGGEST, window.innerWidth / (40 * got), window.innerHeight / (25 * got)); k > 1.02; k -= 0.04) {
           grow(k);
@@ -1551,9 +1776,13 @@
       main.classList.remove("fitting");
       view?.sized?.();
       fitting = false;
+      goesOn();
       if (sized) point();
     }
     host.onSize(fit);
+    /** A shade over the floor's edge says that there is more under it. */
+    const goesOn = () => main.classList.toggle("more", body.scrollTop + body.clientHeight < body.scrollHeight - 4);
+    body.addEventListener("scroll", () => { goesOn(); point(); }, { passive: true });
 
     /** Where not everything fits, what was just judged comes into sight above the line that says why. */
     function look() {
@@ -1593,16 +1822,18 @@
     function judge(isSure) {
       if (phase !== "ask" || !view.has()) return;
       if (round === 1 && now.tries === 0 && now.sure === null) now.sure = isSure;
-      const was = { text: view.text(), brief: view.brief?.() };
+      const was = { text: view.text(), brief: view.brief?.(), lead: view.lead?.() };
       const result = view.check();
+      if (now.q.hint && result.note.includes(now.q.hint)) now.told = true;
       if (result.nearly) {
+        now.close = true;
         say("nearly", result.note);
         refresh();
         view.focus();
         return;
       }
       // The first answer that was judged is the one that counts, with how sure they were of it.
-      if (!now.first && round === 1) now.first = { text: plain(was.brief || was.text), rich: was.brief || was.text, right: result.right, sure: now.sure, hinted: now.hints > 0, shown: false };
+      if (!now.first && round === 1) now.first = { text: plain(was.brief || was.text), rich: was.brief || was.text, right: result.right, sure: now.sure, hinted: now.hints > 0, shown: false, lead: was.lead };
       now.tries++;
       if (result.right || result.ends) {
         now.right = result.right && now.tries === 1 && !now.shown;
@@ -1629,7 +1860,7 @@
 
     function giveHint() {
       if (phase !== "ask" || now.stuck) return;
-      const text = now.hints === 0 && now.q.hint ? now.q.hint : view.help();
+      const text = now.hints === 0 && now.q.hint && !now.told ? now.q.hint : view.help();
       if (text) now.hints++; else now.stuck = true;
       say("plain", text ?? WORDS.noHint);
       refresh();
@@ -1651,7 +1882,7 @@
       if (view.ready) view.focus();
     }
 
-    const fresh = (r) => Object.assign(r, { done: false, right: false, sure: null, tries: 0, hints: 0, shown: false, stuck: false });
+    const fresh = (r) => Object.assign(r, { done: false, right: false, sure: null, tries: 0, hints: 0, shown: false, stuck: false, close: false, told: false });
     function restart() {
       for (const r of records) Object.assign(fresh(r), { first: null, fixed: false });
       round = 1;
@@ -1678,8 +1909,8 @@
       const real = truth(q);
       const how = first.sure === null ? "" : first.sure ? W.wasSure : W.wasNot;
       const row = make("li", `seen ${right ? "right" : r.fixed ? "fixed" : "missed"}`, make("span", "sign"), make("div", "about",
-        rich("p", "ask", q.question),
-        right ? null : make("p", "mine", first.shown ? W.shown : make("span", null, W.said, " ", rich("mark", "you", first.rich), how ? ` ${how}` : "")),
+        make("p", "ask", records.length > 1 ? make("span", "nth", `${r.n}`) : null, rich("span", null, q.question)),
+        right ? null : make("p", "mine", first.shown ? W.shown : make("span", null, first.lead ?? W.said, " ", rich("mark", "you", first.rich), how ? ` ${how}` : "")),
         real ? make("p", "truth", right ? null : make("span", null, W.is, " "), rich("b", null, real), right && first.sure === false ? make("span", null, ` ${W.unsure}`) : null) : null,
         rich("p", "why", why),
         r.fixed ? make("p", "later", W.fixed) : null,

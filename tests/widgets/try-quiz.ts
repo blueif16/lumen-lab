@@ -21,6 +21,8 @@ const ASKED = [
   "考考我光合作用。",
 ];
 const SYSTEM = `${WIDGET_KIT_MD}\nWrite one widget of the kind "quiz" for what the student asks, in their language, as JSON: {"kind", "title", "data", "marks"}.`;
+const name = process.argv[2] ?? `quiz-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-")}`;
+if (!/^\w[\w-]*$/.test(name)) throw new Error("usage: pnpm tsx --env-file=.env.local tests/widgets/try-quiz.ts [name of the run], in letters, digits and -");
 const OUT = path.join(import.meta.dirname, "model-runs");
 
 async function one(topic: string) {
@@ -42,8 +44,10 @@ async function one(topic: string) {
 }
 
 const runs = await Promise.all(ASKED.map(one));
+// The dev page shows the latest run, so one in which the model never answered doesn't take the place of a real one.
+const answered = runs.some((r) => r.model);
+const files = answered ? [`${name}.json`, "latest.json"] : [];
 mkdirSync(OUT, { recursive: true });
-const name = process.argv[2] ?? `quiz-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-")}`;
-for (const file of ["latest.json", `${name}.json`]) writeFileSync(path.join(OUT, file), `${JSON.stringify(runs, null, 2)}\n`);
+for (const file of files) writeFileSync(path.join(OUT, file), `${JSON.stringify(runs, null, 2)}\n`);
 for (const r of runs) console.log(`\n## ${r.topic}\n${r.ms} ms, ${r.tokens} tokens, ${r.model}\n${r.issues ? `checkWidget: ${r.issues.join(" | ")}` : `types: ${r.types.join(", ")}`}`);
-console.log(`\n${runs.filter((r) => !r.issues).length} of ${runs.length} passed checkWidget, with ${new Set(runs.flatMap((r) => r.types)).size} of the 9 types between them. Saved as ${name}.json and latest.json in ${OUT}`);
+console.log(`\n${runs.filter((r) => !r.issues).length} of ${runs.length} passed checkWidget, with ${new Set(runs.flatMap((r) => r.types)).size} of the 9 types between them. ${answered ? `Saved as ${files.join(" and ")} in ${OUT}` : "The model never answered, so nothing is saved."}`);
