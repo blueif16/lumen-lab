@@ -45,9 +45,9 @@ async function show(html: string, props: Partial<SlideFrameProps> = {}, p = page
 const said = async (p = page) => {
   await p.waitForTimeout(40);
   return p.evaluate(() => {
-    const { plays, selections, keys } = (window as unknown as Win).harness;
-    return { plays: plays.splice(0), selections: selections.splice(0), keys: keys.splice(0) };
-  }) as unknown as Promise<{ plays: Play[]; selections: (FrameSelection | null)[]; keys: string[] }>;
+    const { plays, selections, keys, touches } = (window as unknown as Win).harness;
+    return { plays: plays.splice(0), selections: selections.splice(0), keys: keys.splice(0), touches: touches.splice(0).length };
+  }) as unknown as Promise<{ plays: Play[]; selections: (FrameSelection | null)[]; keys: string[]; touches: number }>;
 };
 /** What the slide looks like to the student: where everything lies, and the reason that shows. */
 const look = (p = page) => frameOf(p).evaluate(() => ({
@@ -299,6 +299,8 @@ describe.each(CARD_GAMES)("%s", (name) => {
   it("is played with the keyboard, and the arrow keys stay the deck's", async () => {
     await show(html);
     await me.key(wrong.card);
+    // Picking up a card by key is touching the slide, as it is with the mouse: he makes room for the game.
+    expect((await said()).touches).toBe(1);
     await page.keyboard.press("ArrowRight");
     await page.keyboard.press("ArrowLeft");
     await me.key(wrong.place, " ");

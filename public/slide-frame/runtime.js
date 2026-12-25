@@ -1526,6 +1526,12 @@
     return control.matches("input, textarea, select, [contenteditable]") || ROLES.test(control.getAttribute("role"));
   }
 
+  // Somebody without a mouse touches a control by a key it takes for itself: Enter on a card picks it up. Before the game has it.
+  window.addEventListener("keydown", (e) => {
+    if (!interactive || !e.isTrusted || e.repeat || e.isComposing || e.ctrlKey || e.metaKey || e.altKey || !(e.target instanceof Element)) return;
+    if (!/^(Tab|Shift|Escape|CapsLock|F\d+)$/.test(e.key) && isControl(e.target) && usesKey(e.target, e.key)) send("touch", {});
+  }, true);
+
   /** Keys that the page knows are down. */
   const passed = new Set();
   window.addEventListener("keydown", (e) => {

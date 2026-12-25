@@ -1,5 +1,5 @@
 // Mounts the real components on a bare page. Only the tests load this: it isn't a route of the app.
-import { createRef, StrictMode, type ReactNode } from "react";
+import { createRef, StrictMode, type ComponentProps, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { BranchEndBar } from "@/components/tree/BranchEndBar";
 import { Breadcrumbs } from "@/components/tree/Breadcrumbs";
@@ -21,19 +21,23 @@ const harness = {
   jumps: [] as string[],
   /** What a game says about each move, as it arrives from the frame. */
   plays: [] as Record<string, unknown>[],
+  /** Each time they've touched something in the slide that can be pressed. */
+  touches: [] as true[],
 
   frame(props: Partial<SlideFrameProps> & { html: string }, box = "width:100vw;height:100vh") {
     harness.selections = [];
     harness.reports = [];
     harness.keys = [];
     harness.plays = [];
-    let now: SlideFrameProps = {
+    harness.touches = [];
+    let now: ComponentProps<typeof SlideFrame> = {
       source: "generated",
       tokens: DEFAULT_TOKENS,
       title: "Test slide",
       onSelect: (s) => harness.selections.push(s),
       onReport: (r) => harness.reports.push(r),
       onKey: (k) => harness.keys.push(k),
+      onTouch: () => harness.touches.push(true),
       ...props,
     };
     const style = Object.fromEntries(box.split(";").filter(Boolean).map((r) => r.split(":").map((s) => s.trim())));
