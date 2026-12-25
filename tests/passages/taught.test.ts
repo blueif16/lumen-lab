@@ -65,8 +65,10 @@ beforeEach(async () => {
   fake.script = { live: () => liveJson([say("Here.")]), lesson: () => lesson, router: () => "{}" };
 });
 
+/** Each time somebody new, or he'd know from the last time what they asked. */
+let people = 0;
 const session = async (courseId: string) => {
-  const { id } = await lib.createSession(courseId);
+  const { id } = await lib.createSession(courseId, `v_reader${String(++people).padStart(8, "0")}`);
   await lib.warmedUp(id);
   fake.calls = [];
   return { id, nodes: (await lib.sessionView(id)).nodes };
