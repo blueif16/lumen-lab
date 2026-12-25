@@ -13,7 +13,7 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { callModel, type CallOptions } from "../fireworks";
-import { putRightUser, rewriteQuestionUser, solveUser, type AskedBlind } from "../prompts/check";
+import { putRightUser, rewriteQuestionUser, solveUser, withPlaces, type AskedBlind } from "../prompts/check";
 import type { CallRole, Target } from "../types";
 import { saveCheck } from "./checks-store";
 import type { AgentContext } from "./context";
@@ -33,9 +33,11 @@ const SHORT: CallRole = "router";
 
 /** One check's call: JSON that fits `schema`. Never part of a question's own timings. Throws when nothing usable came. */
 export async function askCheck<T>(call: Call, o: { name: string; user: string; schema: z.ZodType<T>; cost: Cost; role?: CallRole; picture?: string | null }): Promise<T> {
+  const { document, ...by } = call;
+  const user = withPlaces(o.user, await document);
   const t0 = performance.now();
   const opts: CallOptions = {
-    ...call, eventId: undefined, role: o.role ?? SHORT, nodeKey: `check ${o.name}`, user: o.user, picture: o.picture ?? null,
+    ...by, eventId: undefined, role: o.role ?? SHORT, nodeKey: `check ${o.name}`, user, picture: o.picture ?? null,
     schema: z.toJSONSchema(o.schema) as Record<string, unknown>,
   };
   o.cost.calls++;
@@ -217,7 +219,8 @@ export function questionGuard(call: Call, o: StepRules & { label: string; holdMs
   async function oneStep(by: Call, user: string, cost: Cost): Promise<NewStep | null> {
     let written: NewStep | null = null;
     cost.calls++;
-    await writeSteps(by, { role: "lesson_change", label: o.label, max: 1, rules: { targets: o.targets, playing: false }, user }, (s) => { written ??= s; }).catch(() => {});
+    const withOwn = withPlaces(user, await by.document);
+    await writeSteps(by, { role: "lesson_change", label: o.label, max: 1, rules: { targets: o.targets, playing: false }, user: withOwn }, (s) => { written ??= s; }).catch(() => {});
     return written;
   }
 

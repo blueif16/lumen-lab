@@ -2,7 +2,10 @@ import type { CallOptions } from "../fireworks";
 
 /** What every agent of one event shares. `call.system` is one snapshot, so all of them hit the same cached prompt. */
 export interface AgentContext {
-  call: Pick<CallOptions, "system" | "affinityKey" | "packVersion" | "eventId" | "picture" | "signal">;
+  call: Pick<CallOptions, "system" | "affinityKey" | "packVersion" | "eventId" | "picture" | "signal"> & {
+    /** The places in the student's own document that the writer had at hand (lib/passages/part.ts). A check counts them like slide records. */
+    document?: string | null | Promise<string | null>;
+  };
   /** Runs a model call when one of the event's places is free. */
   gate: <T>(run: () => Promise<T>) => Promise<T>;
 }

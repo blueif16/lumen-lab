@@ -80,22 +80,24 @@ const askedIn = ({ question, preset, format, selection, source }: AskEvent): str
 };
 
 /** The same system message as the answer's own call, so it comes out of the cache. */
-async function checkingFor(sessionId: string, eventId: string, nodeId: string): Promise<Checking> {
+async function checkingFor(sessionId: string, eventId: string, nodeId: string, document: AgentContext["call"]["document"]): Promise<Checking> {
   const session = await getSession(sessionId);
   const [system, { label }, { wishes }] = await Promise.all([systemFor(session), getNode(nodeId), getPrefs(session.ownerId)]);
-  return { call: { system, affinityKey: affinityKey(session), packVersion: session.packVersion, eventId }, label, wishes: wishesNote(wishes ?? null) };
+  return { call: { system, affinityKey: affinityKey(session), packVersion: session.packVersion, eventId, document }, label, wishes: wishesNote(wishes ?? null) };
 }
 
 /**
  * It begins with its first step. Until then there is nothing to show and nothing to save. Everything is saved only while the
  * question is still asked (whileAsked). `targets`: everything on the slide that can be pointed at. Without it, a question that
- * is answered with a tap isn't solved blind (./check.ts).
+ * is answered with a tap isn't solved blind (./check.ts). `document`: the places in the student's own document that the
+ * answer is written with.
  */
 export async function openAside(
   sessionId: string, eventId: string, ask: AskEvent, after: string | null, emit: (e: AskStreamEvent) => void, targets: Target[] = [],
+  document: AgentContext["call"]["document"] = null,
 ): Promise<Aside> {
   // Begun before the first step is there, so that nothing waits for it later.
-  const checking = checkingFor(sessionId, eventId, ask.nodeId).catch((e) => { console.error("an answer goes out without its check:", e); return null; });
+  const checking = checkingFor(sessionId, eventId, ask.nodeId, document).catch((e) => { console.error("an answer goes out without its check:", e); return null; });
   const start: Lesson = { id: newId("l"), nodeId: ask.nodeId, aside: { eventId, after }, version: 1, status: "writing", steps: [] };
   const nextId = await stepIds(start.id, true);
   const answerId = newId("a");

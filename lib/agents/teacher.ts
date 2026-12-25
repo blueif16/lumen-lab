@@ -4,6 +4,7 @@ import { db, events, first, nodes } from "../db";
 import { isLeased, sleep, withLease } from "../db/shared";
 import { isGame } from "../formats";
 import { newId } from "../ids";
+import { fromDocument, putIn } from "../passages/part";
 import { getPrefs, ownerOfSession } from "../prefs";
 import { lessonUser, reviewUser, type LessonSlide } from "../prompts/build";
 import { affinityKey, getSession, readyNode, systemFor, type NodeRow, type SessionRow } from "../sessions";
@@ -13,7 +14,7 @@ import type { Lesson, LessonRequest, LessonStep, LessonStreamEvent, Target } fro
 import { playable, type Doing } from "./acts";
 import { questionGuard } from "./check";
 import { inOrder, type AgentContext } from "./context";
-import { writeSteps, type Ahead, type NewStep } from "./lesson";
+import { writeSteps, type Ahead, type LessonCall, type NewStep } from "./lesson";
 import { changedBy, currentLesson, lastRound, saveLesson, seenSteps, stepIds, type SoFar } from "./lesson-store";
 
 const MAX_STEPS = 8;
@@ -71,11 +72,12 @@ async function open(session: SessionRow, node: NodeRow, targets: Target[], tell:
     return;
   }
   const playing = isGame(node.template);
-  const [about, teaching] = await Promise.all([aboutSlide(node), teachingOf(node.slideId)]);
+  const [about, teaching, own] = await Promise.all([aboutSlide(node), teachingOf(node.slideId), fromDocument(session.courseId, { slide: node })]);
   // Another request may have started writing it while this one read: then it is that one's.
   if (writers.has(node.id)) return open(session, node, targets, tell);
   await write(session, node, tell, {
-    role: "lesson", user: withNotes(lessonUser({ ...about, targets, playing }), teaching?.notes ?? null), rules: { targets, playing }, max: playing ? MAX_GAME_STEPS : MAX_STEPS,
+    role: "lesson", user: putIn(withNotes(lessonUser({ ...about, targets, playing }), teaching?.notes ?? null), own), rules: { targets, playing }, max: playing ? MAX_GAME_STEPS : MAX_STEPS,
+    document: own.places,
   }, { id: newId("l"), nodeId: node.id, version: 1, status: "writing", steps: [] }, null, async () => (await currentLesson(node.id))?.status === "ready", teaching, async () => {
     // The model is there: whatever this slide or its course still lacks is written beside the lessons, for the next ones.
     if (teaching) await prepare(teaching, targets);
@@ -113,7 +115,7 @@ async function afterPlay(session: SessionRow, node: NodeRow, targets: Target[], 
  * before it had explained anything. `after`: once the model has written one.
  */
 function write(
-  session: SessionRow, node: NodeRow, tell: Tell, call: Omit<Parameters<typeof writeSteps>[1], "label">, start: Lesson, cause: string | null,
+  session: SessionRow, node: NodeRow, tell: Tell, { document, ...call }: Omit<LessonCall, "label"> & Pick<AgentContext["call"], "document">, start: Lesson, cause: string | null,
   done: () => Promise<boolean>, teaching: Teaching | null = null, after: () => Promise<void> = async () => {},
 ): Promise<void> {
   const writer: Writer = { lesson: null, listeners: new Set([tell]), done: Promise.resolve() };
@@ -175,7 +177,7 @@ function write(
     };
     const late = setTimeout(playKept, SLOW_MS, `the model took longer than ${SLOW_MS / 1000} s`);
     try {
-      const asking = { ...(await callFor(session)), signal: stop.signal };
+      const asking = { ...(await callFor(session)), signal: stop.signal, document };
       // A question is answered blind before the student gets it, unless it is one of the slide's notes: those have been.
       const sure = questionGuard(asking, { ...call.rules, label: node.label });
       ({ complete } = await writeSteps(asking, { ...call, label: node.label }, (step) => {

@@ -15,6 +15,7 @@ import { answers, db, events, first as firstRow, lessons, nodes, slides, type Tx
 import { isLeased, sleep, withLease } from "./db/shared";
 import { FORMAT_INFO, isGame } from "./formats";
 import { newId } from "./ids";
+import { fromDocument, putIn } from "./passages/part";
 import { readPicture } from "./picture";
 import { getPrefs, ownerOfSession, remember, unremember } from "./prefs";
 import { answerLine, liveUser, oneLine, slideLine, type AskedFor, type Pictured } from "./prompts/build";
@@ -181,12 +182,14 @@ async function answer({ session, node, ask, selectionText, targets, eventId, sig
   let repairs = 0, fallbacks = 0;
 
   emit({ type: "accepted", eventId });
+  // Begun before anything else is read, so that nobody waits for it.
+  const own = fromDocument(session.courseId, { question: ask.question, slide: node });
   const gate = makeGate(MAX_PARALLEL);
   const picture = await readPicture(ask.selection.picture);
   const pictureMs = ask.selection.picture ? since() : null;
   if (signal.aborted) return;
   const ctx: AgentContext = {
-    call: { system: await systemFor(session), affinityKey: affinityKey(session), packVersion: session.packVersion, eventId, picture, signal },
+    call: { system: await systemFor(session), affinityKey: affinityKey(session), packVersion: session.packVersion, eventId, picture, signal, document: own.then((o) => o.places) },
     gate,
   };
   const asked = askedFor(ask);
@@ -242,7 +245,7 @@ async function answer({ session, node, ask, selectionText, targets, eventId, sig
 
   /* the steps */
 
-  const aside = await openAside(session.id, eventId, ask, where.after, emit);
+  const aside = await openAside(session.id, eventId, ask, where.after, emit, targets, ctx.call.document);
   const seen = await seenBefore(session.id, ask.insteadOf);
   const direct = slideBy(asked, node.title, isOn);
   let ahead: Ahead = { said: [], rest: [], complete: true };
@@ -253,10 +256,10 @@ async function answer({ session, node, ask, selectionText, targets, eventId, sig
   } else {
     const playing = isGame(node.template) && !(await lastRound(session.id, node.id));
     const board = opensBoard(session.id, node.id);
-    const user = liveUser({
+    const user = putIn(liveUser({
       ...(await aboutSlide(node)), ask, selectionText, wants: wantedBy(asked, seen), pictured, targets, playing, soFar: where, off,
       formats: FORMATS.filter((f) => isOn(f) && FORMAT_INFO[f].template), boards: await boardsOn(session.id, node.id),
-    });
+    }), await own);
     // Each step is carried out and saved before the next: a step may start a slide or a board that a later one points at.
     const steps = inOrder();
     ahead = await gate(() => writeSteps(ctx.call, { role: "live", label: node.label, max: MAX_STEPS, rules: { targets, playing }, user }, (step) => steps.add(async () => {

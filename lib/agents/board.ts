@@ -14,6 +14,7 @@ import { strokeSchema, boardItemSchema, BOARD_COLUMNS, BOARD_ITEMS, type BoardSt
 import { db, first, nodes } from "../db";
 import { sleep, takeTry } from "../db/shared";
 import { callModel } from "../fireworks";
+import { fromDocument, putIn } from "../passages/part";
 import { getPrefs, ownerOfSession } from "../prefs";
 import { boardSystem, boardUser } from "../prompts/board";
 import { affinityKey, getSession, systemFor } from "../sessions";
@@ -384,20 +385,25 @@ export async function startTurn(boardId: string, { input, events, state: widgets
  */
 export const timing = { firstWordMs: 8_000 };
 
+/** A board goes on for longer than an answer and has more room for what the student's own document says. */
+const DOCUMENT_CHARS = 5_000;
+
 const langOf = (html: string) => html.match(/<section\b[^>]*\slang=["']?([\w-]+)/i)?.[1] ?? null;
 
 async function runTurn(boardId: string, turn: number, input: BoardTurn["input"], emit: (e: BoardStreamEvent) => void, widgets?: BoardTurn["state"]) {
   if (input.cut) await unheardBefore(boardId, turn);
   const board = await getBoard(boardId);
   const session = await getSession(board.sessionId);
-  const node = board.nodeId ? await first(db.select({ label: nodes.label, html: nodes.html }).from(nodes).where(eq(nodes.id, board.nodeId)).limit(1)) : undefined;
+  const node = board.nodeId ? await first(db.select({ label: nodes.label, title: nodes.title, html: nodes.html, slideId: nodes.slideId }).from(nodes).where(eq(nodes.id, board.nodeId)).limit(1)) : undefined;
+  // What they ask, or else what the board is for. Begun here, so that it's there when the other reads are.
+  const own = fromDocument(session.courseId, { question: input.text || board.title, slide: node, chars: DOCUMENT_CHARS });
   // Read before this turn's own line goes in: the next turn's prompt is this one with everything after it added.
   const system = boardSystem(await systemFor(session), await readLog(boardId));
-  const user = boardUser({
+  const user = putIn(boardUser({
     turn, title: board.title, slide: node?.label ?? null, lang: node ? langOf(node.html) : null, layout: board.layout, input,
     selection: await selectionOn(boardId), things: await thingsOn(boardId), wishes: (await getPrefs(await ownerOfSession(session.id))).wishes ?? null,
     state: widgets ?? null,
-  });
+  }), await own);
   await appendLog(boardId, inputLine(turn, input));
 
   // The tour's board answers its two prepared asks at once (lib/tour/board.ts).

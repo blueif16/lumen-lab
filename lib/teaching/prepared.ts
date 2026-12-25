@@ -13,6 +13,7 @@ import { dropLease, takeLease } from "../db/shared";
 import { shorten } from "../ingest/digest";
 import { getPack } from "../ingest/pack";
 import { launch } from "../jobs/run";
+import { fromDocument, putIn } from "../passages/part";
 import { lessonUser } from "../prompts/build";
 import { isAway, known } from "../service";
 import type { LessonStep, Target } from "../types";
@@ -200,10 +201,12 @@ export async function prepareTurn(slideId: string, holder: string): Promise<void
   const { slide, targets, notes } = row;
   const next = await first(db.select({ order: slides.order, title: slides.title }).from(slides)
     .where(and(eq(slides.courseId, slide.courseId), eq(slides.status, "ready"), gt(slides.order, slide.order))).orderBy(asc(slides.order)).limit(1));
-  const call = neutralCall(pack), label = String(slide.order), rules = { targets, playing: false };
-  const user = `${withNotes(lessonUser({
+  // The document belongs to the course, so what it says is for everyone who studies it.
+  const own = await fromDocument(slide.courseId, { slide: { title: slide.title, html: "", slideId: slide.id } });
+  const call = { ...neutralCall(pack), document: own.places }, label = String(slide.order), rules = { targets, playing: false };
+  const user = `${putIn(withNotes(lessonUser({
     label, title: slide.title, next: next ? `Slide ${next.order}: ${next.title}` : null, madeFor: null, lang: null, wishes: null, learner: "", targets, playing: false,
-  }), notes)}\n\n${FOR_ANYONE}`;
+  }), notes), own)}\n\n${FOR_ANYONE}`;
 
   const tries: { steps: NewStep[]; found: Found }[] = [];
   while (tries.length < 2) {
