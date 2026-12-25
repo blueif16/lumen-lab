@@ -19,7 +19,7 @@ import { addUploads, isIngesting, resumeCourse, resumeIngestion } from "../inges
 import { launch, runsSettled } from "../jobs/run";
 import { awayFrom } from "../service";
 import { courseLearning } from "../prefs";
-import { readDocumentBrief } from "./document";
+import { readDocumentBrief, unitArticles } from "./document";
 import { mapRun, unitRun } from "./flow";
 import { findMaterial } from "./material";
 import { MapError, makePlan, readBrief } from "./plan";
@@ -235,7 +235,7 @@ export async function unitStep(courseId: string, n: number, holder: string): Pro
     const started = performance.now();
     try {
       const ctx = {
-        courseId, brief: map.brief, articles: map.material ?? [], units: rows.map(({ n, title, about, sections }) => ({ n, title, about, sections })),
+        courseId, brief: map.brief, articles: await unitArticles(courseId, unit.sections, { n, of: rows.length }, map.material ?? []), units: rows.map(({ n, title, about, sections }) => ({ n, title, about, sections })),
         // As they are when this unit is made: a unit made later follows what they've set by then.
         learning: await courseLearning(courseId),
       };

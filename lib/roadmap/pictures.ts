@@ -19,7 +19,9 @@ export function pictureIssues(html: string, pictures: DocPicture[]): FrameIssue[
   const imgs = numbered(html);
   if (!imgs.length) return [];
   const known = pictures.map((p) => p.n);
-  const which = known.length ? `The material's pictures are numbered ${known.length === 1 ? "1" : `1 to ${known.length}`}.` : "The material has no pictures, so draw instead.";
+  // A unit of a long document has only the pictures on its own pages, so the numbers can have gaps.
+  const inRow = known.every((n, i) => n === i + 1);
+  const which = known.length ? `The material's pictures are numbered ${known.length === 1 ? known[0] : inRow ? `1 to ${known.length}` : known.join(", ")}.` : "The material has no pictures, so draw instead.";
   const out: FrameIssue[] = [];
   for (const { n } of imgs) {
     if (Number.isNaN(n)) out.push(issue(`An <img> needs data-picture="…" with the number of one of the material's pictures. ${which}`));

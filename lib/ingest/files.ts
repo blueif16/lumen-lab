@@ -56,6 +56,20 @@ export async function readUpload(file: string): Promise<Buffer> {
   return data;
 }
 
+/**
+ * A learner's own document as they gave it, kept with its course (and deleted with it) so that pages without text can be
+ * looked at as pictures (lib/roadmap/pictures.ts).
+ */
+export async function saveOriginal(courseId: string, data: Uint8Array, ext: "pdf"): Promise<string> {
+  const key = `${courseDir(courseId, "uploads")}/original.${ext}`;
+  await storage().put(key, data, { type: "application/pdf" });
+  return key;
+}
+export async function readOriginal(key: string): Promise<Buffer | null> {
+  if (!/^courses\/[a-z]{1,4}_[0-9a-z]{6,40}\/uploads\/original\.pdf$/.test(key)) throw new Error("bad path of an original");
+  return storage().get(key);
+}
+
 /* ---------- uploads the browser sent straight to storage ---------- */
 
 const STAGED = /^courses\/([a-z]{1,4}_[0-9a-z]{6,40})\/incoming\/[0-9a-v]{16}\.(pptx|html)$/;

@@ -15,6 +15,7 @@
 import { createHash } from "node:crypto";
 import sharp from "sharp";
 import { extractImages, extractOutline, getDocumentProxy, getMeta, getResolvedPDFJS } from "unpdf";
+import { PICTURE_SIDE, type DocBlock, type DocumentPicture, type PageToSee, type ReadDocument } from "./document";
 import { shapesOf, type Box } from "./drawings";
 import { inReadingOrder, toLines, withDrawings, type Formulas, type Line, type Piece } from "./lines";
 import { BadFile } from "./pptx";
@@ -33,56 +34,15 @@ export const PDF_LIMITS = {
   imagePixels: 16_000_000,
 };
 
-export interface PdfBlock {
-  kind: "heading" | "text";
-  /** 1 to 3 for a heading; 0 for text. */
-  level: number;
-  /** A table has a line for each row, its cells apart by " | ". */
-  text: string;
-  /** The page it starts on, and the one it ends on when that is another. */
-  page: number;
-  pageEnd?: number;
-}
-
-/**
- * scan: the page is a picture of a page. drawn: something on it is a drawing, such as a chart. formulas: its text lost how
- * they stand. `bare`: there is no text on the page at all, so until somebody looks nothing of it is known.
- */
-export type LookWhy = "scan" | "drawn" | "formulas";
-export interface PageToSee {
-  page: number;
-  why: LookWhy;
-  bare?: true;
-  /** How much of its formulas is lost, to look at the worst pages first when not all can be. */
-  much?: number;
-}
-
-export interface PdfPicture {
-  page: number;
-  /** Pixels, after scaling down to at most 1600 on the longer side. */
-  width: number;
-  height: number;
-  webp: Buffer;
-  /** Its caption, such as "Figure 2: …", or "". The caption is not in `blocks` then. */
-  caption: string;
-  /** The index in `blocks` it comes before: it is drawn above that block. blocks.length: after all of them. */
-  before: number;
-}
-
-export interface PdfDocument {
-  /** From the largest heading on page 1, or the file's own title when it is a real one. */
-  title: string | null;
+export type PdfBlock = DocBlock & { page: number };
+export type PdfPicture = DocumentPicture & { page: number };
+export interface PdfDocument extends ReadDocument {
   pages: number;
-  /** Pages read: fewer than `pages` when the document is longer than the limit. */
   read: number;
   blocks: PdfBlock[];
   pictures: PdfPicture[];
   /** Pages that are a picture of a page with no text: scans. */
   scanned: number[];
-  /** Pages whose text doesn't say what is on them, so that somebody has to look at them. */
-  look: PageToSee[];
-  /** Pages with nothing on them. */
-  blank: number[];
 }
 
 /** What a font's name says: that it's bold, that it's made for formulas, that it holds tall brackets and large operators. */
@@ -241,7 +201,6 @@ export function findHeadings(paras: Para[], outline: Map<string, number> = new M
 /* ---------- pictures ---------- */
 
 const CAPTION = /^(fig(ure|\.)?|table|tab\.|chart|diagram|graph|photo|image|plate|map|illustration|abb(ildung|\.)?|tabelle|bild|figura|tableau|tabla|图|表)\s*[\dIVXivx]*\s*[.:\-–—]?\s*/i;
-const SIDE = 1600;
 
 /** A stencil (an image mask) comes out black where it paints: nothing to show on a slide. */
 function isStencil(rgba: Uint8Array): boolean {
@@ -333,8 +292,8 @@ export async function readPdf(data: Uint8Array, limits = PDF_LIMITS): Promise<Pd
         const hash = createHash("sha1").update(img.data).digest("hex");
         const same = found.find((f) => f.hash === hash);
         const webp = same?.webp ?? await sharp(Buffer.from(img.data.buffer, img.data.byteOffset, img.data.byteLength), { raw: { width: img.width, height: img.height, channels: 4 } })
-          .resize({ width: SIDE, height: SIDE, fit: "inside", withoutEnlargement: true }).webp({ quality: 82 }).toBuffer();
-        const scale = Math.min(1, SIDE / Math.max(img.width, img.height));
+          .resize({ width: PICTURE_SIDE, height: PICTURE_SIDE, fit: "inside", withoutEnlargement: true }).webp({ quality: 82 }).toBuffer();
+        const scale = Math.min(1, PICTURE_SIDE / Math.max(img.width, img.height));
         found.push({ page: n, bounds: img.bounds, width: Math.round(img.width * scale), height: Math.round(img.height * scale), webp, hash });
       }
       page.cleanup();
@@ -395,7 +354,7 @@ export async function readPdf(data: Uint8Array, limits = PDF_LIMITS): Promise<Pd
 
     if (read < pages) console.warn(`[pdf] read ${read} of ${pages} pages`);
     console.log(`[pdf] ${read} pages, ${blocks.length} blocks, ${pictures.length} pictures, ${scanned.length} scanned pages, ${look.length - scanned.length} more to look at, in ${((performance.now() - started) / 1000).toFixed(1)} s`);
-    return { title: heading ?? realTitle, pages, read, blocks, pictures, scanned, look, blank };
+    return { title: heading ?? realTitle, pages, read, blocks, pictures, scanned, look, blank, original: data, ...(kept.length > limits.pictures && { morePictures: kept.length - limits.pictures }) };
   } finally {
     await pdf.loadingTask.destroy().catch(() => {});
   }

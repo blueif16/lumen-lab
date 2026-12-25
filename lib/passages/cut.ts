@@ -1,0 +1,79 @@
+// A document that was read (lib/ingest/document.ts) → its passages. Every passage is on one page, or is one paragraph that
+// goes over from a page to the next, so whatever is picked out of the document later still knows where it stands.
+import type { DocBlock } from "../ingest/document";
+import { SECTION_SEP, type Passage } from "./types";
+
+/** A passage is closed once it has this many characters: about a paragraph or two, small enough to find one idea in. */
+const FULL = 900;
+/** A single paragraph longer than this is cut between two of its sentences. A table is cut between two rows. */
+const LONGEST = 1_800;
+/** Numbers left free between two passages, for what is read off a page's picture later. */
+export const STEP = 100;
+
+/** Parts that only list other places to read, thank people, or say where things are. Numbering in front is allowed. */
+const NOT_CONTENT = /^(?:[\dA-Z]{1,3}[.)]?\s+)?(references|bibliography|works cited|literature cited|sources|further reading|external links|see also|acknowledge?ments?|(table of )?contents|index|literatur(verzeichnis)?|quellen(verzeichnis)?|einzelnachweise|weblinks|siehe auch|danksagung|inhalt(sverzeichnis|sübersicht)?|stichwortverzeichnis|références|bibliographie|remerciements|table des matières|sommaire|referencias|bibliografía|agradecimientos|índice|contenido|参考文献|致谢|参考资料|目录|索引)$/i;
+export const isAside = (heading: string) => NOT_CONTENT.test(heading.trim());
+
+/** Cuts a long text at the ends of sentences, or of rows, into pieces of about `size`. */
+export function pieces(text: string, size = FULL, longest = LONGEST): string[] {
+  if (text.length <= longest) return [text];
+  const table = text.includes("\n") && text.split("\n").every((r) => r.includes(" | "));
+  const parts = table ? text.split(/(?<=\n)/) : text.split(/(?<=[.!?。！？…]["”’)」]?\s)|(?<=[。！？])|(?<=\n)/u);
+  const out: string[] = [];
+  let now = "";
+  for (const part of parts) {
+    if (now && now.length + part.length > size) { out.push(now.trim()); now = ""; }
+    now += part;
+    // A sentence without an end, such as a page of numbers.
+    while (now.length > longest) {
+      const cut = now.lastIndexOf(" ", size);
+      out.push(now.slice(0, cut > size / 2 ? cut : size).trim());
+      now = now.slice(cut > size / 2 ? cut : size);
+    }
+  }
+  if (now.trim()) out.push(now.trim());
+  return out;
+}
+
+/** `marks`: lines of our own that stand before the block with that index, such as "[Picture 2, page 3: …]". */
+export function passagesOf(blocks: DocBlock[], marks: Map<number, { text: string; page: number | null }[]> = new Map()): Passage[] {
+  const out: Passage[] = [];
+  const path: string[] = [];
+  let aside = 0;
+  let open: Passage | null = null;
+  const close = () => { if (open && (open.text || open.level)) out.push({ ...open, n: (out.length + 1) * STEP }); open = null; };
+  const begin = (page: number | null, level: number | null) => {
+    close();
+    open = { n: 0, page, pageEnd: page, section: path.filter(Boolean).join(SECTION_SEP), level, text: "", kind: aside ? "aside" : "text" };
+    return open;
+  };
+  const put = (text: string, page: number | null, pageEnd: number | null) => {
+    // Several drawings in a row without a word in them say no more than one.
+    if (text === "[drawing]" && open?.text.endsWith(text)) return;
+    for (const piece of pieces(text)) {
+      let p = open;
+      // A heading at the foot of a page belongs to the text that follows it.
+      if (p && !p.text && p.level) { if (p.page !== page) { p.page = page; p.pageEnd = page; } }
+      else if (!p || p.page !== page || p.pageEnd !== page || p.text.length + piece.length > FULL * 1.35 || p.text.length >= FULL) p = begin(page, null);
+      p.text += (p.text ? "\n\n" : "") + piece;
+      p.pageEnd = pageEnd;
+    }
+  };
+  for (let i = 0; i <= blocks.length; i++) {
+    for (const m of marks.get(i) ?? []) put(m.text, m.page, m.page);
+    const b = blocks[i];
+    if (!b) break;
+    if (b.kind === "heading") {
+      const level = Math.min(3, Math.max(1, b.level));
+      // An aside goes on until the next heading of its own level or above.
+      if (aside && level <= aside) aside = 0;
+      if (!aside && isAside(b.text)) aside = level;
+      path.length = level - 1;
+      path[level - 1] = b.text.replace(/\s+/g, " ").trim();
+      for (let k = 0; k < level - 1; k++) path[k] ??= "";
+      begin(b.page, level);
+    } else put(b.text, b.page, b.pageEnd ?? b.page);
+  }
+  close();
+  return out;
+}

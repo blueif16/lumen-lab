@@ -88,23 +88,10 @@ describe("the material", () => {
   it("cleans pasted text and keeps all of it when it fits", () => {
     expect(doc.cleanText("A\r\nB\u0000\u200b  \n\n\n\nC\u00a0D  ")).toBe("A\nB\n\nC D");
     const a = doc.textArticle(NOTES, "Seasons");
-    expect(a).toMatchObject({ title: "Seasons", url: "", text: doc.cleanText(NOTES), document: { kind: "text", pages: null, pictures: [], chars: doc.cleanText(NOTES).length } });
+    // Its first line is its name, which the prompts say already.
+    const body = doc.cleanText(NOTES).split("\n\n").slice(1).join("\n\n");
+    expect(a).toMatchObject({ title: "Seasons", url: "", text: body, document: { kind: "text", form: "text", pages: null, pictures: [], chars: body.length } });
     expect(a.document.kept).toBe(a.document.chars);
-  });
-
-  it("drops reference lists and thanks, with what is under them", () => {
-    const text = "## 1 Tides\n\nThe Moon pulls.\n\n## 7. References\n\nSmith, J. (2001).\n\n### Further\n\nJones.\n\n## Acknowledgements\n\nThanks to all.\n\n## 8 Appendix\n\nA table.";
-    expect(doc.dropNotContent(text)).toBe("## 1 Tides\n\nThe Moon pulls.\n\n## 8 Appendix\n\nA table.");
-  });
-
-  it("cuts a long material so that every section keeps its beginning, within the limit", () => {
-    const part = (n: number, len: number) => `## Part ${n}\n\n${Array.from({ length: len }, (_, i) => `Sentence ${i} of part ${n} says something.`).join(" ")}\n\nA second paragraph of part ${n}.`;
-    const text = [part(1, 400), part(2, 40), part(3, 400)].join("\n\n");
-    const fitted = doc.fitMaterial(text, 6_000);
-    expect(fitted.length).toBeLessThanOrEqual(6_000);
-    for (const n of [1, 2, 3]) expect(fitted).toContain(`## Part ${n}\n\nSentence 0 of part ${n}`);
-    expect(fitted).toContain("[…]");
-    expect(doc.fitMaterial("short", 6_000)).toBe("short");
   });
 
   it("writes a PDF with its pages, headings and pictures by number, and leaves out a picture that couldn't be saved", async () => {

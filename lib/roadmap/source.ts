@@ -1,6 +1,7 @@
 // What a course map made from the student's own material keeps in its one article (lib/roadmap/document.ts), and how the
 // pipeline tells such a map from one of a topic. Types and one small function, so the planner and the prompts can use them
 // without the database.
+import type { LookWhy } from "../ingest/document";
 import type { Article } from "./records";
 
 /** One of the material's pictures, which a slide may show by its number (lib/roadmap/pictures.ts). */
@@ -10,22 +11,47 @@ export interface DocPicture {
   url: string;
   width: number;
   height: number;
-  page: number;
+  /** null in a document without pages. */
+  page: number | null;
   caption: string;
 }
 
+/** What a file was before it became text. "text" is what was pasted into the box. */
+export type DocumentForm = "pdf" | "docx" | "web" | "markdown" | "text";
+
+/** A page whose text doesn't say what is on it (lib/ingest/document.ts). `seen`: the model has looked at it since. */
+export interface PageLeft {
+  page: number;
+  why: LookWhy;
+  bare?: true;
+  seen?: true;
+}
+
 export interface DocumentInfo {
+  /** Whether it has pages. */
   kind: "pdf" | "text";
+  /** Missing in maps from before Dec 25: a PDF is a PDF, anything else was pasted. */
+  form?: DocumentForm;
+  /** Where a web page or a linked file was read. */
+  link?: string;
   /** The PDF's pages; null for text. */
   pages: number | null;
   /** Pages read, when the PDF is longer than we read. */
   read: number | null;
   pictures: DocPicture[];
-  /** Characters of the material, and how many of them the prompts get (fewer for a long one: see fitMaterial). */
+  /** Pictures left out because there were too many. */
+  morePictures?: number;
+  /** Characters of the material, and how many of them the prompts get (fewer for a long one: see planText). */
   chars: number;
   kept: number;
   /** The student gave the course its name. Otherwise the brief's title becomes the course's. */
   named?: boolean;
+  /** Its course, whose passages table has the whole text (lib/passages). Missing in maps from before Dec 25, which have none. */
+  courseId?: string;
+  /** The original file in our storage, to look at its pages with (lib/ingest/files.ts). */
+  file?: string;
+  look?: PageLeft[];
+  blank?: number[];
 }
 
 /** The map's one article when it is made from the student's material. `title` is its name, `url` is "". */
