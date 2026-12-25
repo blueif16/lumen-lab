@@ -177,7 +177,11 @@ export function BoardGuide({ store, voice, talk, rects, room, pen, onTyping, onD
   const panelAt = docked ? { left: (width - panelWidth) / 2, bottom: `calc(var(--keys, 0px) + ${EDGE}px)` }
     : { left: Math.max(EDGE, Math.min((at?.x ?? 0) - 8, width - panelWidth - EDGE)), ...(isUnder ? { top: under } : { bottom: height - (at?.y ?? 0) + 10 }) };
   const box = "rounded-card border-2 border-(--color-track) bg-card text-ink shadow-card";
-  const hasCaption = (!!line || listening || heard || !!asked || !!onProblemRead || !!notice || !!note) && !(open && docked);
+  // What they say, and why he can't hear them: in his caption, or in the box they talk from where that stands in its place.
+  const isTalking = listening || heard || !!onProblemRead;
+  const yours = <You talk={talk} asked={asked} isThinking={thinking && !line} onProblemRead={onProblemRead} under={false} />;
+  const inTheBox = open && docked;
+  const hasCaption = (!!line || isTalking || !!asked || !!notice || !!note) && !inTheBox;
 
   return (
     <>
@@ -206,6 +210,7 @@ export function BoardGuide({ store, voice, talk, rects, room, pen, onTyping, onD
 
       {open && (
         <div ref={panel} role="group" aria-label={placeholder} data-board-options className={cx(box, "fixed z-[75] overflow-hidden")} style={{ width: panelWidth, ...panelAt }}>
+          {inTheBox && isTalking && <div className="border-b border-line bg-you/15 text-[16px]">{yours}</div>}
           <AskBox selection={null} placeholder={placeholder} draft={draft} voice={talk} home={him}
             onDraft={(text) => {
               if (text && !typing.current) {
@@ -240,11 +245,7 @@ export function BoardGuide({ store, voice, talk, rects, room, pen, onTyping, onD
         <div className="pointer-events-none fixed inset-x-0 bottom-5 z-[65] flex justify-center px-6">
           <div ref={captionRef} data-board-caption aria-live="polite"
             className="pointer-events-auto w-fit max-w-[46rem] space-y-1.5 rounded-2xl bg-card/80 px-5 py-2.5 text-[18px] leading-snug shadow-[0_6px_28px_rgb(0_0_0/0.10)] backdrop-blur-md">
-            {(listening || heard || asked || onProblemRead) && (
-              <div className="rounded-md bg-you/15 text-[16px]">
-                <You talk={talk} asked={asked} isThinking={thinking && !line} onProblemRead={onProblemRead} under={false} />
-              </div>
-            )}
+            {(isTalking || asked) && <div className="rounded-md bg-you/15 text-[16px]">{yours}</div>}
             {line && !instead && <div className="[&_.md]:text-[18px] [&_.md]:leading-snug"><Caption text={line.text} offset={0} line={line.key} voiced={undefined} speech={voice} /></div>}
             {instead && <p data-board-notice role={instead.failed ? "alert" : undefined} className={cx(instead.failed && "text-failed-ink")}>{withHelp(instead.text)}</p>}
             {note && (
