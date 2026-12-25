@@ -37,6 +37,7 @@ beforeAll(async () => {
   vi.stubEnv("SERVICE_WEBHOOK_URL", `${at}/hook`);
   vi.stubEnv("DEEPGRAM_API_KEY", "dg-key-0123456789abcdef0123");
   vi.stubEnv("SHYFAI_API_KEY", "img-key-0123456789abcdef0123");
+  vi.stubEnv("EXA_API_KEY", "exa-key-0123456789abcdef0123");
 });
 afterAll(() => { server.close(); vi.unstubAllEnvs(); });
 
@@ -319,6 +320,21 @@ describe("the others", () => {
     await expect(generate({ prompt: "p", width: 100, height: 100, reference: "r" })).rejects.toThrow(/can't be made right now.*from the web still work/);
     Object.assign(imageDeps, real);
     expect([asked, (await row("pictures"))?.state]).toEqual([1, "refused"]);
+  });
+
+  it("web search: used-up credits are known after one search, and one that comes through says that it works again", async () => {
+    const { webSearch } = await import("../../lib/web/search");
+    let used = true;
+    vi.stubGlobal("fetch", ((real) => async (url: string, init?: RequestInit) => !String(url).includes("exa.ai") ? real(url, init)
+      : used ? Response.json({ error: "You have run out of credits" }, { status: 402 }) : Response.json({ results: [] }))(fetch));
+    await expect(webSearch("heart valves")).rejects.toThrow("Web search answered 402");
+    expect((await row("search"))?.state).toBe("refused");
+    used = false;
+    await new Promise((r) => setTimeout(r, 5)); // a search made in the same moment says nothing about after it
+    await expect(webSearch("heart valves")).resolves.toEqual([]);
+    await vi.waitFor(async () => expect((await row("search"))?.state).toBe("working"));
+    vi.unstubAllGlobals();
+    expect(await row("model")).toBeUndefined();
   });
 });
 
