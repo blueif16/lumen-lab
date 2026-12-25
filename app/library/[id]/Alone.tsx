@@ -5,13 +5,12 @@ import Link from "next/link";
 import { useState } from "react";
 import { ThingAlone } from "@/components/board/ThingAlone";
 import { createTries, postTries } from "@/lib/client/tries";
-import type { StyleTokens } from "@/lib/types";
 import type { SavedThing } from "@/lib/widgets/saved";
 import { WORDS } from "../words";
 
-export function Alone({ id, thing, tokens }: { id: string; thing: SavedThing; tokens: StyleTokens }) {
+export function Alone({ id, thing }: { id: string; thing: SavedThing }) {
   const [tried] = useState(() => createTries(postTries(`/api/library/${encodeURIComponent(id)}/answers`, (tries) => ({ tries }))));
-  const alone = <ThingAlone thing={thing} id={id} tokens={tokens} onTry={(answer) => tried({ at: Date.now(), answer })} />;
+  const alone = <ThingAlone thing={thing} id={id} onTry={(answer) => tried({ at: Date.now(), answer })} />;
   return (
     <main className="flex h-dvh flex-col bg-ground p-3 sm:p-6">
       <Link href="/library" className="mb-3 self-start rounded-md px-1 text-sm text-ink-dim hover:text-ink">{WORDS.back}</Link>

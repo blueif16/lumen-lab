@@ -78,7 +78,7 @@ describe("set and call", () => {
     await store.saveItem(boardId, { type: "widget", id: "p1", place, widget: pair, turn: 1, seq: 4 });
     expect(await readItem({ type: "set", id: "p1", values: { divider: 30 } }, boardId)).toEqual({ item: { type: "set", id: "p1", values: { divider: 30 } }, changed: [] });
     expect(await readItem({ type: "call", id: "p1", action: "next" }, boardId)).toMatch(/^call p1: p1 has no action "next"/);
-    await store.applyEvents(boardId, [{ type: "widget", id: "p1", state: "ready" }]);
+    await store.applyEvents(boardId, [{ type: "widget", id: "p1", state: "ready", error: null }]);
     expect(await readLog(boardId)).toContain("- In p1 you can read view, divider, done; set divider; and you hear when done fires.\n");
   });
 

@@ -4,11 +4,10 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { ImageWidget } from "@/components/widget/ImageWidget";
 import type { WidgetSpec } from "@/lib/board/types";
-import { DEFAULT_TOKENS } from "@/lib/types";
 
 /** What is drawn, without the places where a long address may break. */
 const html = (spec: WidgetSpec) =>
-  renderToStaticMarkup(<ImageWidget spec={spec} id="w1" tokens={DEFAULT_TOKENS} interactive chrome onEvent={() => {}} onSave={() => {}} onFocus={() => {}} />).replaceAll("<wbr/>", "");
+  renderToStaticMarkup(<ImageWidget spec={spec} id="w1" interactive chrome onEvent={() => {}} onSave={() => {}} onFocus={() => {}} />).replaceAll("<wbr/>", "");
 
 describe("ImageWidget", () => {
   it("shows it is being made or found until it has its asset, with no picture yet", () => {

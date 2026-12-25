@@ -30,7 +30,6 @@ import {
   BOARD_COLUMNS, COLUMN_PX, MOST_PEN_LINES, ROW_PX,
   type AnyThing, type Board, type BoardEvent, type BoardLayout, type BoardThing, type Rect, type TextSize, type WidgetEvent, type WidgetSpec,
 } from "@/lib/board/types";
-import type { StyleTokens } from "@/lib/types";
 import type { WidgetHub } from "@/lib/widgets/live";
 import { WidgetChannel } from "@/components/widget/channel";
 import { Arrows } from "./Arrows";
@@ -64,7 +63,6 @@ export interface BoardViewProps {
   speaking?: string | null;
   /** The thing he is pointing at. */
   pointing?: string | null;
-  tokens: StyleTokens;
   /** Widgets whose turn has come while their item is still being written: the card only, no frame yet. */
   arriving?: readonly string[];
   /** The thing open alone, over the board (his `focus`, or the student's "Open alone"). Closing it reports `pressed` focus null. */
@@ -174,7 +172,7 @@ function usePaper(): [Paper, (p: Paper) => void] {
 
 export function BoardView(props: BoardViewProps) {
   const [paper, setPaper] = usePaper();
-  const { board, things, layout, slide, speaking = null, pointing = null, tokens, arriving, focus = null, early, widgets = null, ref } = props;
+  const { board, things, layout, slide, speaking = null, pointing = null, arriving, focus = null, early, widgets = null, ref } = props;
   const scroller = useRef<HTMLDivElement>(null);
   const sheet = useRef<HTMLDivElement>(null);
   const [pane, setPane] = useState({ width: 0, height: 0 });
@@ -887,7 +885,7 @@ export function BoardView(props: BoardViewProps) {
                       widgetState={stateOf(thing)} arriving={!!arriving?.includes(thing.id)} selected={!gone && selected?.id === thing.id}
                       part={talked?.id === thing.id ? talked.part : pointed?.id === thing.id ? pointed.part : null} picked={selected?.id === thing.id ? selected.part : null}
                       speaking={!gone && talked?.id === thing.id} pointing={!gone && pointed?.id === thing.id} dragging={!!dragged}
-                      resizing={resizing} leaving={!!gone} tokens={tokens} on={api.on} onPen={api.penAt} />
+                      resizing={resizing} leaving={!!gone} on={api.on} onPen={api.penAt} />
                   );
                 })}
                 <Arrows things={shown} elements={api.elements} scale={scale} />
@@ -907,7 +905,7 @@ export function BoardView(props: BoardViewProps) {
         )}
       </section>
       {focused && (
-        <Focused thing={focused} size={sizeNow(focused, sizes)} tokens={tokens}
+        <Focused thing={focused} size={sizeNow(focused, sizes)}
           onClose={() => { setAlone(null); props.onEvent({ type: "pressed", button: "focus", id: null }); }}
           onTry={(answer) => props.onEvent({ type: "answered", id: focused.id, at: Date.now(), answer })} />
       )}

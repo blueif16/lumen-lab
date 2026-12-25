@@ -11,7 +11,6 @@ import { BoardGuide, type Spot } from "@/components/guide/BoardGuide";
 import type { BoardThing, Sketch } from "@/lib/board/types";
 import type { BoardStore } from "@/lib/client/board-store";
 import type { Talk } from "@/lib/client/talk";
-import { DEFAULT_TOKENS } from "@/lib/types";
 import { savedOf } from "@/lib/widgets/saved";
 
 const place = { where: "next", of: null, col: null, row: null, w: 7, h: null } as const;
@@ -21,7 +20,7 @@ describe("a drawing", () => {
   const box = (item: BoardThing["item"]) => renderToStaticMarkup(
     <ThingBox thing={{ id: "x1", item, rect: { col: 1, row: 1, w: 7, h: 4 }, status: "ready", error: null, turn: 1 }} rect={{ col: 1, row: 1, w: 7, h: 4 }} at={null} size="m" scale={1}
       widgetState="ready" arriving={false} selected part={null} picked={null} speaking={false} pointing={false} dragging={false} resizing={false} leaving={false}
-      tokens={DEFAULT_TOKENS} on={{ attach: () => {}, content: () => {} } as unknown as ThingHandlers} />);
+      on={{ attach: () => {}, content: () => {} } as unknown as ThingHandlers} />);
   it("can be saved from the board, like a text or a formula", () => {
     for (const item of [sketch, { type: "write", id: "f1", kind: "formula", text: "E = mc^2", place } as const]) {
       expect(box(item)).toContain(`aria-label="${words.save}"`);
@@ -31,7 +30,7 @@ describe("a drawing", () => {
   it("is drawn in the library's list, and when it's opened alone", () => {
     const saved = savedOf(sketch);
     if (saved.type === "widget") throw new Error("not a drawing");
-    for (const html of [renderToStaticMarkup(<Preview thing={saved} />), renderToStaticMarkup(<ThingAlone thing={saved} id="w_1" tokens={DEFAULT_TOKENS} onTry={() => {}} />)]) {
+    for (const html of [renderToStaticMarkup(<Preview thing={saved} />), renderToStaticMarkup(<ThingAlone thing={saved} id="w_1" onTry={() => {}} />)]) {
       expect(html).toContain('data-stroke="ball"');
       expect(html).toMatch(/data-label="ball"[^>]*>.*ball/);
     }

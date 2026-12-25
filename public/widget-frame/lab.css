@@ -100,9 +100,12 @@ body.more::after { opacity: 1; }
 
 .control.slider { display: grid; flex: 1 1 10rem; align-self: start; gap: 0.1rem; min-width: 9rem; max-width: 26rem; cursor: pointer; }
 .side .control.slider { align-self: stretch; max-width: none; flex: none; }
-.control .head { display: flex; align-items: baseline; justify-content: space-between; gap: 0.6rem; font-size: 0.9rem; line-height: 1.25; }
-.control output { border-radius: 0.1rem; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; transition: background var(--quick); }
+/* A name and its value stand on one line. Where they don't both fit, the value goes under the name, so a long one never squeezes the
+   name to a letter in each line. */
+.control .head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 0.6rem; font-size: 0.9rem; line-height: 1.25; }
+.control output { border-radius: 0.1rem; font-weight: 600; font-variant-numeric: tabular-nums; transition: background var(--quick); }
 .control .head > :first-child, .readouts dt, .control.toggle, .task p { min-width: 0; overflow-wrap: anywhere; hyphens: auto; }
+.control .head output, .readouts dd { max-width: 100%; margin: 0 0 0 auto; text-align: right; }
 .control.held output { background: var(--you); box-shadow: 0 0 0 0.25rem var(--you); }
 /* The rail runs under the knob: yellow as far as they have set it, from the left or from 0. */
 .rail { --k: 1.3rem; --now: 0; position: relative; display: block; height: 1.7rem; }
@@ -192,11 +195,11 @@ body.more::after { opacity: 1; }
 
 /* Under the drawing, the readouts run in a row and wrap when there are more than fit, rather than run off the edge. */
 .lab:not(.side) .readouts { display: flex; flex-wrap: wrap; gap: 0.2rem 1.3rem; }
-.readouts div { display: flex; align-items: baseline; justify-content: space-between; gap: 0.75rem; }
+.readouts div { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 0.75rem; }
 .readouts dt { color: var(--muted); }
-.readouts dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.readouts dd { font-weight: 600; font-variant-numeric: tabular-nums; }
 /* Room for a number of a few figures from the start, so the panel doesn't move while the numbers change. */
-.readouts .value { display: inline-block; min-width: 3.2ch; text-align: right; }
+.readouts .value { display: inline-block; max-width: 100%; min-width: 3.2ch; text-align: right; }
 .readouts .unit { margin-left: 0.25em; font-weight: 400; }
 .readouts .unit.tight, .readouts .unit.money { margin-left: 0; }
 .readouts .unit.money + .value { min-width: 0; }
@@ -209,7 +212,7 @@ body.more::after { opacity: 1; }
 .side:not(.in-3d) .readouts { gap: 0.6rem 1.6rem; padding-top: 0.7rem; border-top: 1.5px solid var(--border); }
 .lab:not(.in-3d) .readouts div { display: block; }
 .lab:not(.in-3d) .readouts dt { max-width: 14rem; font-size: 0.8rem; line-height: 1.2; }
-.lab:not(.in-3d) .readouts dd { font-size: 1.3rem; line-height: 1.25; }
+.lab:not(.in-3d) .readouts dd { margin: 0; font-size: 1.3rem; line-height: 1.25; text-align: left; white-space: nowrap; }
 .lab:not(.in-3d) .readouts .value { min-width: 0; text-align: left; }
 .lab:not(.in-3d) .readouts div { min-width: 5.6rem; }
 .lab:not(.in-3d) .readouts .empty .unit { display: none; }

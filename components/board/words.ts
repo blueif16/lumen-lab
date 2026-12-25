@@ -24,6 +24,8 @@ export const words = {
   openSaved: "Open it",
   kind: { lab: "Lab", quiz: "Quiz", flashcards: "Cards", image: "Picture", steps: "Steps", graph: "Graph", timeline: "Timeline", concepts: "Concept map" } satisfies Record<WidgetKind, string>,
   building: { lab: "Building the lab", quiz: "Writing the questions", flashcards: "Writing the cards", image: "Making the picture", steps: "Writing the steps", graph: "Drawing the graph", timeline: "Laying out the timeline", concepts: "Drawing the map" } satisfies Record<WidgetKind, string>,
+  /** It isn't ready after the time one usually takes. It still can be. */
+  late: "This is taking longer than usual.",
   failed: "This one didn't come out right.",
   slide: "The slide",
   /** The student's own pen on the board. */

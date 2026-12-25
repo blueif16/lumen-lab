@@ -4,7 +4,6 @@
 import { WidgetFrame } from "@/components/widget/WidgetFrame";
 import { TYPE_SCALE } from "@/lib/board/sizes";
 import type { Try } from "@/lib/board/types";
-import type { StyleTokens } from "@/lib/types";
 import { sketchOf, type SavedThing } from "@/lib/widgets/saved";
 import "./board.css";
 import { Drawing } from "./Drawing";
@@ -13,15 +12,14 @@ import { Written } from "./Written";
 interface Props {
   thing: SavedThing;
   id: string;
-  tokens: StyleTokens;
   /** They answered a question of the widget's: it counts here as on the board. */
   onTry: (answer: Try) => void;
 }
 
-export function ThingAlone({ thing, id, tokens, onTry }: Props) {
+export function ThingAlone({ thing, id, onTry }: Props) {
   const size = thing.size ?? "m";
   if (thing.type === "widget") {
-    return <WidgetFrame spec={thing.widget} id={id} tokens={tokens} size={size} interactive onEvent={(e) => { if (e.type === "answer") onTry(e.answer); }} />;
+    return <WidgetFrame spec={thing.widget} id={id} size={size} interactive onEvent={(e) => { if (e.type === "answer") onTry(e.answer); }} />;
   }
   return (
     <div className="bd-alone" data-alone={id}>

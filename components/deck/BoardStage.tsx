@@ -231,7 +231,7 @@ function Board({ live, open, node, tokens, rects, onRects, note }: {
   return (
     <div data-board-stage className="fixed inset-0 z-[60] flex flex-col bg-ground">
       <div className="min-h-0 flex-1">
-        <BoardView board={board} things={things} layout={layout} tokens={tokens} speaking={at} pointing={at} early={early} arriving={making}
+        <BoardView board={board} things={things} layout={layout} speaking={at} pointing={at} early={early} arriving={making}
           slide={node && <SlideFrame html={node.html} source={node.kind === "trunk" ? "upload" : "generated"} tokens={tokens} title={node.title} interactive={false} />}
           onEvent={onEvent} onRects={onRects} onPen={pen.set} widgets={store.widgets}
           onReturn={() => store.close()}
@@ -244,7 +244,7 @@ function Board({ live, open, node, tokens, rects, onRects, note }: {
           <div className="relative h-[min(80vh,760px)] w-[min(90vw,1200px)] overflow-hidden rounded-[10px] bg-card shadow-[var(--shadow-card)]">
             <IconButton icon="close" label={copy.answer.dismiss} className="absolute right-2 top-2 z-10"
               onClick={() => { store.setFocus(null); store.event({ type: "pressed", button: "focus", id: null }); }} />
-            <WidgetFrame spec={focused.item.widget} id={focused.id} tokens={tokens} interactive chrome={false}
+            <WidgetFrame spec={focused.item.widget} id={focused.id} interactive chrome={false}
               onEvent={(e) => { if (e.type === "answer") store.event({ type: "answered", id: focused.id, at: Date.now(), answer: e.answer }); }}
               onSave={() => store.event({ type: "pressed", button: "save", id: focused.id })} />
           </div>

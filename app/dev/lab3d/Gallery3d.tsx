@@ -1,10 +1,10 @@
 "use client";
 // The 3D labs, each in a box about the size it would get on a board, with what its frame said and when.
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { WidgetFrame } from "@/components/widget/WidgetFrame";
 import type { WidgetEvent } from "@/lib/board/types";
-import { DEFAULT_TOKENS } from "@/lib/types";
 import type { WidgetCheck } from "@/lib/widgets";
+import { useNear } from "../near";
 
 export interface Shown3d { name: string; topic?: string; check: WidgetCheck }
 
@@ -46,24 +46,9 @@ function Section({ title, items, interactive, ...box }: { title: string; items: 
   );
 }
 
-/**
- * Whether the box is near the screen. A browser keeps about 16 WebGL pictures at a time and drops the oldest, so a page with
- * more labs than that holds only the ones you can see.
- */
-function useNear() {
-  const box = useRef<HTMLDivElement>(null);
-  const [near, setNear] = useState(false);
-  useEffect(() => {
-    if (!box.current) return;
-    const watch = new IntersectionObserver(([e]) => setNear(e.isIntersecting), { rootMargin: "400px" });
-    watch.observe(box.current);
-    return () => watch.disconnect();
-  }, []);
-  return [box, near] as const;
-}
-
 function Item({ item, interactive, width, height = 480 }: { item: Shown3d; interactive: boolean } & Box) {
-  const [box, near] = useNear();
+  // A browser keeps about 16 WebGL pictures at a time and drops the oldest, so only the labs in view hold one.
+  const [box, near] = useNear(false);
   const [said, setSaid] = useState<string[]>([]);
   const [touches, setTouches] = useState(0);
   const [start] = useState(() => (typeof performance === "undefined" ? 0 : performance.now()));
@@ -83,7 +68,7 @@ function Item({ item, interactive, width, height = 480 }: { item: Shown3d; inter
       </div>
       {check.ok ? (
         <div style={{ height }}>
-          {near && <WidgetFrame spec={check.spec} id={item.name} tokens={DEFAULT_TOKENS} interactive={interactive} onEvent={onEvent} />}
+          {near && <WidgetFrame spec={check.spec} id={item.name} interactive={interactive} onEvent={onEvent} />}
         </div>
       ) : (
         <ul className="rounded-card bg-card p-4 font-mono text-xs text-failed-ink shadow-[0_0_0_1px_var(--color-line)]" data-widget-status="rejected">

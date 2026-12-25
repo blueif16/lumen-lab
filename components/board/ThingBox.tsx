@@ -8,7 +8,6 @@ import { placeWidth, rectPx } from "@/lib/board/place";
 import { stepSize, TYPE_SCALE } from "@/lib/board/sizes";
 import { COLUMN_PX } from "@/lib/board/types";
 import type { AnyThing, BoardThing, Rect, TextSize, WidgetEvent } from "@/lib/board/types";
-import type { StyleTokens } from "@/lib/types";
 import { Drawing } from "./Drawing";
 import { Grip, ToolIcon } from "./icons";
 import { Marks, termsOf } from "./Marks";
@@ -54,7 +53,6 @@ interface Props {
   dragging: boolean;
   resizing: boolean;
   leaving: boolean;
-  tokens: StyleTokens;
   on: ThingHandlers;
   /** Where the tip of his pen is on the screen while he draws. */
   onPen?: (at: { x: number; y: number } | null) => void;
@@ -74,7 +72,7 @@ const sameContent = (a: AnyThing, b: AnyThing) =>
 const GROW_MS = 320;
 
 export const ThingBox = memo(function ThingBox(props: Props) {
-  const { thing, rect, at, size, scale, widgetState, arriving, selected, part, picked, speaking, pointing, dragging, resizing, leaving, tokens, on, onPen } = props;
+  const { thing, rect, at, size, scale, widgetState, arriving, selected, part, picked, speaking, pointing, dragging, resizing, leaving, on, onPen } = props;
   const { id, item, pace } = thing;
   const box = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
@@ -154,7 +152,7 @@ export const ThingBox = memo(function ThingBox(props: Props) {
           <Drawing sketch={sketch} part={part} picked={picked} pace={pace} ready={!!rect && !measuring} onPen={onPen} />
         </div>
       ) : item.type === "widget" && (
-        <WidgetSlot id={id} item={item} size={size} scale={scale} state={widgetState} arriving={arriving} tokens={tokens} onWidget={on.widget} />
+        <WidgetSlot id={id} item={item} size={size} scale={scale} state={widgetState} arriving={arriving} onWidget={on.widget} />
       )}
       {placed && !!item.marks?.length && <Marks item={item} content={item.type === "widget" ? box : content} pace={pace} />}
       {placed && !leaving && (

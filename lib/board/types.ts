@@ -115,8 +115,10 @@ export type Try = z.infer<typeof trySchema>;
 export type WidgetEvent =
   /** Step 2: `offers` lists what it has: its state names, its actions (every button is one) and its marks. */
   | { type: "ready"; offers?: { state: string[]; actions: string[]; marks: string[] } }
-  /** Its script threw, or it didn't get ready in time. `error` is one line, for the companion to fix it. */
+  /** Its script threw, or it never got ready. `error` is one line, for the companion to fix it. */
   | { type: "failed"; error: string }
+  /** It takes longer than usual to get ready. Only the page says so: it can still come up. */
+  | { type: "late" }
   /** The student took hold of it: this stops his voice, like a tap on a slide. */
   | { type: "touch" }
   /** Step 2: the state now. The page keeps it in memory only; it never goes to the server on its own. */

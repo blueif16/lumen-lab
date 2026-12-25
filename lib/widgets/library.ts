@@ -1,13 +1,10 @@
 // A person's library of things saved from boards (docs/design/widgets.md, "Decided": every thing on the board can be saved,
-// text, formulas and drawings as well as widgets): saving one, listing theirs, and opening one alone in the look of the course it came
-// from. Server only: the routes and the pages use it. The shape is in ./saved.ts.
+// text, formulas and drawings as well as widgets): saving one, listing theirs, and opening one alone. Server only: the routes and the pages use it. The shape is in ./saved.ts.
 import { and, desc, eq } from "drizzle-orm";
 import { customAlphabet } from "nanoid";
 import { canSee, type OwnerId } from "../account/owner";
 import { layoutSketch } from "../board/sketch";
 import { boards, db, first, library, sessions } from "../db";
-import { getPack } from "../ingest/pack";
-import { DEFAULT_TOKENS, type StyleTokens } from "../types";
 import { checkWidget } from "./index";
 import { canonical, kindOf, savedThingSchema, sketchOf, titleOf, type SavedThing, type ThingKind } from "./saved";
 
@@ -21,10 +18,9 @@ export interface SavedItem {
   createdAt: number;
 }
 
-/** One saved thing, ready to open: the thing and the look of the course it was made in. */
+/** One saved thing, ready to open. */
 export interface SavedOne extends SavedItem {
   thing: SavedThing;
-  tokens: StyleTokens;
 }
 
 /** Why saving didn't happen, for the route to answer with. */
@@ -113,19 +109,11 @@ export const listSaved = async (who: OwnerId): Promise<SavedItem[]> => (who ? (a
 export const listSavedThings = async (who: OwnerId): Promise<(SavedItem & { thing: SavedThing })[]> =>
   who ? (await rowsOf(who)).map((row) => { const thing = thingOf(row); return { ...itemOf(row, thing), thing }; }) : [];
 
-/** The course look a board was made in; the app's own when the board, its session or its course is gone. */
-export async function tokensOf(boardId: string | null): Promise<StyleTokens> {
-  const board = boardId ? await first(db.select({ sessionId: boards.sessionId }).from(boards).where(eq(boards.id, boardId)).limit(1)) : undefined;
-  const session = board && await first(db.select({ courseId: sessions.courseId, packVersion: sessions.packVersion }).from(sessions)
-    .where(eq(sessions.id, board.sessionId)).limit(1));
-  return (session && (await getPack(session.courseId, session.packVersion))?.json.style) ?? DEFAULT_TOKENS;
-}
-
 /** One saved thing, if it is `who`'s. Someone else's is as good as missing. */
 export async function getSaved(id: string, who: OwnerId): Promise<SavedOne | null> {
   if (!who) return null;
   const row = await first(db.select().from(library).where(and(eq(library.id, id), eq(library.ownerId, who))).limit(1));
   if (!row) return null;
   const thing = thingOf(row);
-  return { ...itemOf(row, thing), thing, tokens: await tokensOf(row.boardId) };
+  return { ...itemOf(row, thing), thing };
 }

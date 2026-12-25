@@ -7,20 +7,19 @@ import { TYPE_SCALE } from "@/lib/board/sizes";
 import type { TextSize, WidgetEvent, WidgetSpec } from "@/lib/board/types";
 import { tokenVars } from "@/lib/slide-kit/tokens";
 import { HOUSE_TOKENS } from "@/lib/widgets/house";
-import type { StyleTokens } from "@/lib/types";
 import { fetchLabAssets } from "@/lib/assets/client";
 import type { HandedAsset } from "@/lib/assets/types";
 import { parseWidgetMessage, type WidgetFrameMessage } from "@/lib/widgets/messages";
 import { buildWidgetDoc, isDeep } from "@/lib/widgets/srcdoc";
 import { ImageWidget } from "./ImageWidget";
 import { WidgetChannel } from "./channel";
+import { PATIENCE, PATIENCE_3D, readyClock } from "./clock";
+import { WidgetHeader } from "./WidgetHeader";
 
 export interface WidgetFrameProps {
   spec: WidgetSpec;
   /** Its id on the board, or in the library. */
   id: string;
-  /** The course's look, like a generated slide's. */
-  tokens: StyleTokens;
   /** false: shown, not playable (a preview). */
   interactive: boolean;
   /** The size of the type inside it, as for text on the board (lib/board/sizes.ts); left out, its own. */
@@ -42,13 +41,10 @@ const WORDS = {
   save: "Save to my library",
   focus: "Open alone",
   building: "Getting it ready",
+  late: "This is taking longer than usual.",
   failed: "This one didn't work.",
 };
 
-/** A widget that hasn't said it's ready by then has failed. Only time in which it could have answered counts. */
-const READY_TIMEOUT_MS = 4000;
-/** A 3D lab reads its models and compiles its shaders first; its time starts once the page has handed it its assets. */
-const READY_TIMEOUT_3D_MS = 10_000;
 const STEP_MS = 100;
 const TIMED_OUT = "It didn't get ready in time. A script may be stuck, or too slow.";
 
@@ -70,7 +66,7 @@ function forbidFrameNavigation() {
   document.head.append(meta);
 }
 
-type Status = { state: "building" } | { state: "ready" } | { state: "failed"; error: string };
+type Status = { state: "building"; late?: boolean } | { state: "ready" } | { state: "failed"; error: string };
 
 /** Fills its parent. */
 export function WidgetFrame(props: WidgetFrameProps) {
@@ -83,13 +79,13 @@ function Script(props: WidgetFrameProps) {
   // The frame needs the page's address for its policy, so it's only drawn in the browser.
   const origin = useSyncExternalStore<string | null>(never, readOrigin, noOrigin);
   // Another widget, or the same one written again, is a new frame: its script starts from the beginning.
-  const key = JSON.stringify([props.spec, props.tokens]);
+  const key = JSON.stringify(props.spec);
   const [load, setLoad] = useState({ key, n: 0 });
   if (load.key !== key) setLoad({ key, n: load.n + 1 });
   return <Framed key={load.n} {...props} origin={origin} />;
 }
 
-function Framed({ spec, id, tokens, interactive, size, scale, chrome = true, onEvent, onSave, onFocus, origin }: WidgetFrameProps & { origin: string | null }) {
+function Framed({ spec, id, interactive, size, scale, chrome = true, onEvent, onSave, onFocus, origin }: WidgetFrameProps & { origin: string | null }) {
   const [status, setStatus] = useState<Status>({ state: "building" });
   return (
     <div
@@ -108,13 +104,14 @@ function Framed({ spec, id, tokens, interactive, size, scale, chrome = true, onE
             origin={origin}
             hidden={chrome && status.state !== "ready"}
             onEvent={(e) => {
+              if (e.type === "late") setStatus({ state: "building", late: true });
               if (e.type === "ready") setStatus({ state: "ready" });
               if (e.type === "failed") setStatus({ state: "failed", error: e.error });
               onEvent(e);
             }}
           />
         )}
-        {chrome && status.state === "building" && <Building />}
+        {chrome && status.state === "building" && <Building late={!!status.late} />}
         {chrome && status.state === "failed" && <Failed error={status.error} />}
       </div>
     </div>
@@ -168,6 +165,8 @@ function Frame({ spec, id, interactive, size, scale, origin, hidden, onEvent }: 
     onEvent(m);
   });
 
+  const sayLate = useEffectEvent(() => onEvent({ type: "late" }));
+
   useLayoutEffect(() => {
     forbidFrameNavigation();
     const listen = (event: MessageEvent) => {
@@ -178,13 +177,14 @@ function Frame({ spec, id, interactive, size, scale, origin, hidden, onEvent }: 
     window.addEventListener("message", listen);
     // Counted in short steps, so only time in which the widget could have answered counts: a frame in a display: none has
     // no layout and can't draw anything yet.
-    let left = deep ? READY_TIMEOUT_3D_MS : READY_TIMEOUT_MS;
+    const waited = readyClock(deep ? PATIENCE_3D : PATIENCE);
     const clock = window.setInterval(() => {
       if (said.current) return window.clearInterval(clock);
       if (!iframe.current?.getClientRects().length) return;
       if (names.length && !assets.current.sent) return;
-      left -= STEP_MS;
-      if (left > 0) return;
+      const now = waited(STEP_MS);
+      if (now === "late") sayLate();
+      if (now !== "failed") return;
       window.clearInterval(clock);
       receive({ type: "failed", error: TIMED_OUT });
     }, STEP_MS);
@@ -265,8 +265,7 @@ function Frame({ spec, id, interactive, size, scale, origin, hidden, onEvent }: 
 
 function Header({ title, onSave, onFocus }: { title: string; onSave?: () => void; onFocus?: () => void }) {
   return (
-    <div className="@container flex h-9 shrink-0 items-center gap-2 border-b border-line bg-card pl-3 pr-1.5">
-      <h3 className="min-w-0 flex-1 truncate text-sm font-semibold text-ink">{title}</h3>
+    <WidgetHeader title={title}>
       {onSave && (
         <HeaderButton label={WORDS.save} onClick={onSave}>
           <path d="M6 3.5h8a1 1 0 0 1 1 1v12l-5-3.2-5 3.2v-12a1 1 0 0 1 1-1Z" />
@@ -277,7 +276,7 @@ function Header({ title, onSave, onFocus }: { title: string; onSave?: () => void
           <path d="M11.5 3.5h5v5M16.5 3.5l-6 6M8.5 16.5h-5v-5M3.5 16.5l6-6" />
         </HeaderButton>
       )}
-    </div>
+    </WidgetHeader>
   );
 }
 
@@ -298,13 +297,13 @@ function HeaderButton({ label, onClick, children }: { label: string; onClick: ()
   );
 }
 
-function Building() {
+function Building({ late }: { late: boolean }) {
   return (
     <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-3" role="status">
       <div className="h-1 w-24 overflow-hidden rounded-full bg-soft">
         <div className="h-full w-1/3 animate-[widget-building_1.6s_ease-in-out_infinite] rounded-full bg-line" />
       </div>
-      <p className="text-xs text-ink-dim">{WORDS.building}</p>
+      <p className="text-xs text-ink-dim">{late ? WORDS.late : WORDS.building}</p>
       <style>{"@keyframes widget-building{0%{transform:translateX(-100%)}100%{transform:translateX(300%)}}"}</style>
     </div>
   );

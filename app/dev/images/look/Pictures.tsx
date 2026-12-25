@@ -6,7 +6,6 @@ import { WidgetChannel } from "@/components/widget/channel";
 import { WidgetFrame } from "@/components/widget/WidgetFrame";
 import type { StateValue, WidgetEvent, WidgetSpec } from "@/lib/board/types";
 import { checkImageData, pictureOffers } from "@/lib/images/schema";
-import { DEFAULT_TOKENS } from "@/lib/types";
 import { createWidgetHub } from "@/lib/widgets/live";
 
 export function Pictures({ pictures, box }: { pictures: { name: string; spec: WidgetSpec }[]; box: { w: number; h: number; scale: number } }) {
@@ -35,7 +34,7 @@ function One({ name, spec, box, set, call }: {
       <h2 className="mb-1 font-mono text-xs font-semibold">{name}</h2>
       <div style={{ width: box.w * box.scale, height: box.h * box.scale }}>
         <div data-box style={{ width: box.w, height: box.h, transform: box.scale === 1 ? undefined : `scale(${box.scale})`, transformOrigin: "0 0" }}>
-          <WidgetFrame spec={spec} id={name} tokens={DEFAULT_TOKENS} interactive scale={box.scale} onEvent={onEvent} />
+          <WidgetFrame spec={spec} id={name} interactive scale={box.scale} onEvent={onEvent} />
         </div>
       </div>
       <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs">

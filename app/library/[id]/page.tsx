@@ -1,5 +1,5 @@
-// A saved thing, opened alone: the whole window, a widget playable in the look of the course it was made in, or what he wrote
-// or drew on a sheet of the board's.
+// A saved thing, opened alone: the whole window, a widget playable, or what he wrote or drew on a sheet
+// of the board's.
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
@@ -18,5 +18,5 @@ export default async function SavedPage({ params }: PageProps<"/library/[id]">) 
   await connection(); // a person's own library, read on every visit
   const saved = await getSaved((await params).id, await viewerId()); // someone else's is a 404
   if (!saved) notFound();
-  return <Alone id={saved.id} thing={saved.thing} tokens={saved.tokens} />;
+  return <Alone id={saved.id} thing={saved.thing} />;
 }

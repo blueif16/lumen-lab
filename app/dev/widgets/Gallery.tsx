@@ -1,10 +1,11 @@
 "use client";
-// The widget gallery: each widget in a box about the size it would get on a board, with what its frame said.
+// The widget gallery: each widget in a box about the size it would get on a board, with what its frame said. Each starts when it
+// comes into view: sixty at once keep a browser busy for so long that good ones are late.
 import { useState } from "react";
 import { WidgetFrame } from "@/components/widget/WidgetFrame";
 import type { WidgetEvent, WidgetSpec } from "@/lib/board/types";
-import { DEFAULT_TOKENS } from "@/lib/types";
 import type { WidgetCheck } from "@/lib/widgets";
+import { useNear } from "../near";
 
 export interface Shown { name: string; topic?: string; check: WidgetCheck }
 
@@ -56,6 +57,7 @@ async function saveToLibrary(widget: WidgetSpec): Promise<string> {
 }
 
 function Item({ item, interactive, bare }: { item: Shown; interactive: boolean; bare?: boolean }) {
+  const [box, near] = useNear(true);
   const [said, setSaid] = useState<string[]>([]);
   const [touches, setTouches] = useState(0);
   const onEvent = (e: WidgetEvent) => {
@@ -64,7 +66,7 @@ function Item({ item, interactive, bare }: { item: Shown; interactive: boolean; 
   };
   const { check } = item;
   return (
-    <div className={bare ? "h-full w-full" : "flex flex-col gap-2"} data-fixture={bare ? undefined : item.name}>
+    <div ref={box} className={bare ? "h-full w-full" : "flex flex-col gap-2"} data-fixture={bare ? undefined : item.name}>
       {!bare && (
         <div className="flex items-baseline gap-3 text-xs">
           <span className="font-mono font-semibold">{item.name}</span>
@@ -74,15 +76,14 @@ function Item({ item, interactive, bare }: { item: Shown; interactive: boolean; 
       )}
       {check.ok ? (
         <div className={bare ? "h-full w-full" : "h-[440px]"}>
-          <WidgetFrame
+          {near && <WidgetFrame
             spec={check.spec}
             id={item.name}
-            tokens={DEFAULT_TOKENS}
             interactive={interactive}
             onEvent={onEvent}
             onSave={() => saveToLibrary(check.spec).then((id) => setSaid((s) => [...s, `saved as ${id}`]), (e: Error) => setSaid((s) => [...s, `not saved: ${e.message}`]))}
             onFocus={() => setSaid((s) => [...s, "open alone pressed"])}
-          />
+          />}
         </div>
       ) : (
         <ul className="rounded-card bg-card p-4 font-mono text-xs text-failed-ink shadow-[0_0_0_1px_var(--color-line)]" data-widget-status="rejected">

@@ -3,7 +3,6 @@
 import { useState } from "react";
 import { ImageWidget } from "@/components/widget/ImageWidget";
 import type { WidgetEvent, WidgetSpec } from "@/lib/board/types";
-import { DEFAULT_TOKENS } from "@/lib/types";
 
 export function DevImage({ spec, place, note, failed }: { spec: WidgetSpec; place: { w: number; h: number }; note: string; failed?: boolean }) {
   const [events, setEvents] = useState<string[]>([]);
@@ -13,7 +12,7 @@ export function DevImage({ spec, place, note, failed }: { spec: WidgetSpec; plac
       <div style={{ width: place.w * 100, height: place.h * 40 }}>
         {failed
           ? <div className="flex h-full items-center justify-center rounded-xl border border-[#dcdccf] bg-white p-4 text-sm">{spec.title}</div>
-          : <ImageWidget spec={spec} id={spec.title} tokens={DEFAULT_TOKENS} interactive chrome onEvent={log} onSave={() => log("save")} onFocus={() => log("open alone")} />}
+          : <ImageWidget spec={spec} id={spec.title} interactive chrome onEvent={log} onSave={() => log("save")} onFocus={() => log("open alone")} />}
       </div>
       <p className="mt-1 text-xs text-[#5c6b63]">
         w {place.w} × h {place.h} · {note}

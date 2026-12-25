@@ -10,7 +10,6 @@ import { afterPen } from "@/lib/board/ink";
 import { HURRY, putUpSeconds } from "@/lib/board/pace";
 import { changedBy, newSketch, splitPart } from "@/lib/board/sketch";
 import type { Board, BoardEvent, BoardLayout, BoardThing, Place, StreamItem, Thing, WidgetSpec, WrittenItem } from "@/lib/board/types";
-import { DEFAULT_TOKENS } from "@/lib/types";
 import { saveThing } from "@/lib/widgets/saved";
 import { DRAW_TITLE, DRAW_TURNS } from "./draw";
 import { BOARD_TITLE, CARDS, HEART_TITLE, HEART_TURNS, place, QUIZ, TURNS as GRADIENT_TURNS, type Step } from "./script";
@@ -333,7 +332,7 @@ export function BoardDemo({ pace: initialPace, autoplay, scene }: { pace: number
       <main className="relative min-w-0 flex-1">
         {open ? (
           <BoardView ref={board} board={boardData} things={things} layout={layout} slide={<StandInSlide />} speaking={speaking} pointing={speaking}
-            tokens={DEFAULT_TOKENS} arriving={arriving} focus={focus} onEvent={onEvent} onRects={onRects} onPen={setDrawing}
+            arriving={arriving} focus={focus} onEvent={onEvent} onRects={onRects} onPen={setDrawing}
             onReturn={() => { note("page", "onReturn"); setOpen(false); stopVoice("return"); }}
             onLayout={(l) => { note("page", `onLayout(${l})`); setLayout(l); stopVoice("layout"); }}
             onTouch={(id) => { note("page", `onTouch(${id ?? "board"})`); stopVoice("touch"); }} />

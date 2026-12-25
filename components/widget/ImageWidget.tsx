@@ -3,7 +3,7 @@
 // sandboxed frame: there is no script in it, only our own code and an <img>: a generated picture from our own
 // GET /api/images/:id, a web one straight from its address. It says ready when the picture has loaded, failed if it can't, and a
 // web picture shows where it came from as a link. This file is its outside; what one does with the picture is in
-// picture/Picture.tsx. Like every widget it has our own look in every course (lib/widgets/house.ts), so `tokens` isn't used.
+// picture/Picture.tsx. Like every widget it has our own look in every course (lib/widgets/house.ts).
 import { useEffect, useEffectEvent, useRef, useState, type CSSProperties } from "react";
 import { TYPE_SCALE } from "@/lib/board/sizes";
 import { checkImageData, isMade, pictureKey } from "@/lib/images/schema";
@@ -11,6 +11,7 @@ import type { Size } from "./picture/geometry";
 import { Picture } from "./picture/Picture";
 import { words } from "./picture/words";
 import type { WidgetFrameProps } from "./WidgetFrame";
+import { WidgetHeader } from "./WidgetHeader";
 
 /** The page a web picture came from, as its host: "en.wikipedia.org". */
 const hostOf = (url: string) => { try { return new URL(url).hostname.replace(/^www\./, ""); } catch { return url; } };
@@ -81,11 +82,10 @@ export function ImageWidget({ spec, id, interactive, size, scale: told, chrome =
       style={{ "--r": room ? `${rem}px` : `calc(${rem} * var(--px, 1px))` } as CSSProperties}
       onPointerDown={interactive ? () => onEvent({ type: "touch" }) : undefined}>
       {chrome && (
-        <header className="@container flex h-9 shrink-0 items-center gap-2 border-b border-line bg-card pl-3 pr-1.5">
-          <h3 className="min-w-0 flex-1 truncate text-sm font-semibold text-ink">{spec.title}</h3>
+        <WidgetHeader title={spec.title}>
           {state === "ready" && onSave && <HeadButton label={words.save} d={ICONS.save} onClick={onSave} />}
           {state === "ready" && onFocus && <HeadButton label={words.open} d={ICONS.open} onClick={onFocus} />}
-        </header>
+        </WidgetHeader>
       )}
       <div ref={box} className="pic-box">
         {made && shown && state !== "failed" && (

@@ -52,13 +52,12 @@ const save = async (who: typeof ann, body: unknown) => {
 };
 
 describe("saving", () => {
-  it("gives an id, and the widget opens in the look of its board's course", async () => {
+  it("gives an id, and the widget opens as it was", async () => {
     const { status, body } = await save(ann, { widget: fixture("lab-wave"), boardId: "b_ann", thingId: "t_1" });
     expect(status).toBe(200);
     expect(body.id).toMatch(/^w_[0-9a-z]{12}$/);
     const one = await (await r.one.GET(ann.req(), params(body.id))).json();
     expect(one).toMatchObject({ id: body.id, kind: "lab", title: fixture("lab-wave").title, boardId: "b_ann", thingId: "t_1" });
-    expect(one.tokens.colors.primary).toBe("#7a3cff");
     expect(one.thing.type).toBe("widget");
     expect(one.thing.widget.data.controls[0].step).toBe(0.1); // as checkWidget left it
   });
@@ -68,11 +67,6 @@ describe("saving", () => {
     expect((await save(ann, { widget: fixture("quiz"), boardId: "b_ann", thingId: "t_q" })).body.id).toBe(first);
     const changed = { ...fixture("quiz"), title: "The seasons, again" };
     expect((await save(ann, { widget: changed, boardId: "b_ann", thingId: "t_q" })).body.id).not.toBe(first);
-  });
-
-  it("opens in the app's own look when it came from no board", async () => {
-    const { body } = await save(bob, { widget: fixture("flashcards") });
-    expect((await (await r.one.GET(bob.req(), params(body.id))).json()).tokens).toEqual(DEFAULT_TOKENS);
   });
 
   it("refuses a widget that doesn't pass its check, with what is wrong", async () => {
@@ -107,7 +101,6 @@ describe("saving what he wrote", () => {
     const one = await (await r.one.GET(ann.req(), params(body.id))).json();
     expect(one).toMatchObject({ id: body.id, kind: "formula", boardId: "b_ann", thingId: "f1", thing: { ...formula, size: "l" } });
     expect(one.title).toBe(formula.text);
-    expect(one.tokens.colors.primary).toBe("#7a3cff");
   });
 
   it("names text by its first words, without its markup", async () => {
@@ -197,7 +190,7 @@ describe("reading", () => {
     const bobList = (await (await r.library.GET(bob.req())).json()).widgets;
     expect(annList.map((w: { kind: string }) => w.kind)).toEqual(["flashcards", "formula", "formula", "text", "formula", "quiz", "quiz", "lab"]);
     expect(annList.slice(-3).map((w: { title: string }) => w.title)).toEqual(["The seasons, again", "What makes the seasons", fixture("lab-wave").title]);
-    expect(bobList.map((w: { kind: string }) => w.kind)).toEqual(["flashcards", "quiz"]);
+    expect(bobList.map((w: { kind: string }) => w.kind)).toEqual(["quiz"]);
     expect(annList[0]).not.toHaveProperty("thing");
     expect((await (await r.library.GET(noCookie())).json()).widgets).toEqual([]);
   });

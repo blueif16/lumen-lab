@@ -45,6 +45,8 @@ async function main() {
   // Everything says what it is within the frame's own time limit.
   const started = Date.now();
   for (const name of names) {
+    // A widget starts when it comes into view.
+    await page.locator(`[data-fixture="${name}"]`).scrollIntoViewIfNeeded();
     await page.waitForFunction((n) => {
       const s = document.querySelector(`[data-fixture="${n}"] [data-widget-status]`)?.getAttribute("data-widget-status");
       return s && s !== "building";
