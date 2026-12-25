@@ -6,6 +6,7 @@
 //
 //   pnpm tsx scripts/stand-in-model.ts [3190]
 //   FIREWORKS_BASE_URL=http://localhost:3190/v1 FIREWORKS_API_KEY=stand-in pnpm dev -p 3111
+//   curl -d 402 localhost:3190/outage     the plan is over (or 429, 503, hang); -d over: it works again (docs/design/outage.md)
 //
 // On a board, name a kind of widget ("quiz", "graph", "a 3D lab") or a fixture ("steps-equation") and it puts up one of
 // tests/widgets/fixtures or tests/lab3d/fixtures; tests/stand-in/board/<name>.json holds whole turns ({"items": [...]}), such
@@ -131,11 +132,20 @@ const LETTERS = 96;
 const EVERY_MS = 20;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+/** Set by POST /outage: a status that every call gets, or "hang" for no answer at all. null: it works. */
+let outage: string | null = null;
+
 function serve(port: number) {
   createServer(async (req, res) => {
-    if (req.method !== "POST" || !req.url?.endsWith("/chat/completions")) return void res.writeHead(404).end();
+    if (req.method !== "POST" || !/\/(chat\/completions|outage)$/.test(req.url ?? "")) return void res.writeHead(404).end();
     let body = "";
     for await (const part of req) body += part;
+    if (req.url!.endsWith("/outage")) {
+      outage = body.trim() === "over" ? null : body.trim();
+      return void res.end(`${outage ? `Away: ${outage}` : "Working"}\n`);
+    }
+    if (outage === "hang") return void console.log("no answer: hang");
+    if (outage) return void res.writeHead(Number(outage), { "content-type": "application/json" }).end(JSON.stringify({ error: { message: "The stand-in was told to be away." } }));
     const { messages } = JSON.parse(body) as { messages: { role: string; content: string | { type: string; text?: string }[] }[] };
     const last = messages.at(-1)!.content;
     const user = typeof last === "string" ? last : last.map((p) => p.text ?? "").join("");
