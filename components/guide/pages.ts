@@ -5,9 +5,25 @@ import { sentencesOf } from "@/lib/lesson/timing";
 export { sentencesOf };
 
 /**
+ * Where each page ends, with as many of the `count` sentences on it as fit, and one at least. `gap`: the sentence with a gap ("The
+ * ___ pumps the blood"), when there are answers to put into it (-1: none). They come on the last page, so it isn't cut in between.
+ */
+export function cutsOf(count: number, fits: (from: number, to: number) => boolean, gap = -1): number[] {
+  const ends: number[] = [];
+  for (let from = 0; from < count;) {
+    let to = count;
+    while (to > from + 1 && !fits(from, to)) to--;
+    if (from <= gap && gap < to && to < count) to = from === gap ? count : gap;
+    ends.push(to);
+    from = to;
+  }
+  return ends;
+}
+
+/**
  * Where each page of a step ends, counted in sentences: as many as fit at the bubble's own height, and on the last one also
- * what the step does. Tried on a hidden copy, because only the browser knows how the lines break. A sentence that is too
- * long by itself gets a page of its own, and only then does the bubble get higher.
+ * what the step does. Tried on a hidden copy, because only the browser knows how the lines break. Only a page that can't be
+ * cut makes the bubble higher.
  */
 export function pagesOf(card: HTMLElement, region: HTMLElement, say: string, parts: [number, number][], height: number): number[] {
   const others = [...card.children].reduce((sum, c) => sum + (c === region ? 0 : (c as HTMLElement).offsetHeight), 0);
@@ -22,13 +38,8 @@ export function pagesOf(card: HTMLElement, region: HTMLElement, say: string, par
     text!.textContent = say.slice(parts[from][0], parts[to - 1][1]).trim();
     return copy.scrollHeight <= copy.clientHeight + 1;
   };
-  const ends: number[] = [];
-  for (let from = 0; from < parts.length;) {
-    let to = parts.length;
-    while (to > from + 1 && !fits(from, to)) to--;
-    ends.push(to);
-    from = to;
-  }
+  const gap = act?.childElementCount ? parts.findIndex(([from, to]) => /_{3,}/.test(say.slice(from, to))) : -1;
+  const ends = cutsOf(parts.length, fits, gap);
   copy.remove();
   return ends;
 }
