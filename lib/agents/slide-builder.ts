@@ -1,4 +1,5 @@
-// The slide builder: one call, one repair if the check finds something, then a plain slide made in code.
+// The slide builder: one call, one repair if the check finds something, then a plain slide made in code. What comes back goes
+// to the student at once. Whether it is also true is looked at behind their back (./second-look.ts), and put right in place.
 import { callModel } from "../fireworks";
 import { isGame } from "../formats";
 import { agentUser, oneLine, repairUser } from "../prompts/build";
@@ -6,6 +7,7 @@ import type { FrameIssue, TemplateName } from "../types";
 import { checkSlide, headingOf, textBlocks, type CheckedSlide } from "../validate";
 import type { AgentContext } from "./context";
 import { fallbackSlide } from "./fallback";
+import { lookLater } from "./second-look";
 
 export interface BuiltSlide {
   html: string;
@@ -48,12 +50,22 @@ export async function buildSlide(ctx: AgentContext, job: SlideJob, handoff: Para
     ...ctx.call, role: "slide_builder", nodeKey: job.label, user: agentUser(handoff),
   }));
   const slide = checkSlide(text, { ...job, truncated: record.status === "truncated" });
-  if (!slide.issues.length) return finished(job, slide, 0);
-  return repairSlide(ctx, { ...job, summary: slide.summary ?? undefined }, slide.html || text, slide.issues);
+  const built = slide.issues.length
+    ? await repaired(ctx, { ...job, summary: slide.summary ?? undefined }, slide.html || text, slide.issues)
+    : finished(job, slide, 0);
+  lookLater(ctx, job, built, handoff.brief);
+  return built;
+}
+
+/** A slide that was shown already, made again: the browser found something. It's another slide now, so it is looked at again. */
+export async function repairSlide(ctx: AgentContext, job: SlideJob, html: string, issues: FrameIssue[]): Promise<BuiltSlide> {
+  const built = await repaired(ctx, job, html, issues);
+  lookLater(ctx, job, built, job.plainText ?? "");
+  return built;
 }
 
 /** What can't be repaired becomes the plain slide. Throws when there isn't enough to put on one. */
-export async function repairSlide(ctx: AgentContext, job: SlideJob, html: string, issues: FrameIssue[]): Promise<BuiltSlide> {
+async function repaired(ctx: AgentContext, job: SlideJob, html: string, issues: FrameIssue[]): Promise<BuiltSlide> {
   let last = html;
   try {
     const { text, record } = await ctx.gate(() => callModel({

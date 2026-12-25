@@ -616,7 +616,7 @@ export const escapeHtml = (s: string) =>
 /* ---------- what a slide asks and claims, for the checks (lib/agents/look.ts) ---------- */
 
 /** Something on a slide with one right answer. `right`: places in `options`, from 0. */
-export interface SlideQuestion { ask: string; options: string[]; right: number[] }
+export interface SlideQuestion { ask: string; options: string[]; right: number[]; /** They stand on the slide in this order, and it matters. */ how?: "tap" }
 
 /**
  * The questions a quiz or a game puts to the student, with their answers: each card of a game is one ("Which group does it
@@ -659,16 +659,17 @@ export function questionsOf(html: string): SlideQuestion[] | null {
     }
     case "game_spot": {
       const lines = readLines(section);
-      return [{ ask: "Exactly one of these lines has a mistake in it. Which one?", options: lines.map((l) => l.wrote), right: lines.flatMap((l, i) => (l.wrong.length ? [i] : [])) }];
+      return [{ ask: "Exactly one of these lines has a mistake in it. Which one?", how: "tap", options: lines.map((l) => l.wrote), right: lines.flatMap((l, i) => (l.wrong.length ? [i] : [])) }];
     }
     default: return null;
   }
 }
 
-/** What a slide is drawn with: by hand (or by a script), or as boxes and arrows that the page places. null: words only. */
-export function drawingIn(html: string): "free" | "flow" | null {
+/** What a slide is drawn with: by hand (or by a script), as a scene the page works out, or as boxes and arrows it places. null: words only. */
+export function drawingIn(html: string): "free" | "scene" | "flow" | null {
   const all = [...walk(parseFragment(html))];
   if (all.some((el) => hasClass(el, "flow"))) return "flow";
+  if (all.some((el) => el.tagName === "script" && hasClass(el, "scene"))) return "scene";
   return all.some((el) => el.tagName === "svg" || el.tagName === "canvas") ? "free" : null;
 }
 

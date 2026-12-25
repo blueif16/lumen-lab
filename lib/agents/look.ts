@@ -95,13 +95,14 @@ export type Seen =
 /** The repair cuts each issue at 400 characters, so a longer one is told in several. */
 const MOST = 390;
 export function inPieces(text: string): FrameIssue[] {
+  const sentences = text.replace(/\s+/g, " ").trim().split(/(?<=[.!?]["'”’»)]*) |(?<=[。！？][”」』）]*)(?![”」』）])/u);
   const out: string[] = [];
-  for (const sentence of text.replace(/\s+/g, " ").trim().match(/[^.!?。！？]+(?:[.!?。！？]+(?=\s|$)|[。！？]|$)|[.!?]+/g) ?? []) {
+  for (const sentence of sentences) {
     const last = out.at(-1);
-    if (last !== undefined && last.length + sentence.length <= MOST) out[out.length - 1] = last + sentence;
-    else out.push(sentence.trimStart());
+    if (last !== undefined && last.length + 1 + sentence.length <= MOST) out[out.length - 1] = `${last} ${sentence}`;
+    else for (let i = 0; i < sentence.length; i += MOST) out.push(sentence.slice(i, i + MOST));
   }
-  return out.map((message) => ({ kind: "error", message: message.trim() })).filter((i) => i.message) as FrameIssue[];
+  return out.filter((message) => message.trim()).map((message) => ({ kind: "error", message }));
 }
 
 /** Goes over one finished slide. Never throws. `picture`: from renderSlide. */
@@ -192,7 +193,7 @@ export async function settleSlide(b: Bench, about: AboutSlide, html: string, sho
 
   const fixed = await attempt(repairUser({ title: about.title, html, issues: first.issues }));
   if (!Array.isArray(fixed)) return end({ outcome: "fixed", ...fixed });
-  if (drawingIn(html) === "free") {
+  if (![null, "flow"].includes(drawingIn(html))) {
     const flow = await attempt(redrawUser({ title: about.title, point: about.point, html, wrong: first.issues.map((i) => i.message) }), "concept_diagram");
     if (!Array.isArray(flow)) return end({ outcome: "redrawn", ...flow });
     fixed.push(...flow);

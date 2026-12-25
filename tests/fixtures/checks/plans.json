@@ -1,0 +1,475 @@
+{
+"about": "Course plans the real model made, with the articles they were made from. known: what the audit of Dec 24, 2026 found false in them. It read only some lines against the articles, so another finding isn't a false alarm until somebody has read it. planted: false lines written for this file, each put in place of the plan's own. scripts/score-checks.ts scores the check against them.",
+"plans": [
+{
+"id": "a26z",
+"topic": "How tides work on other planets",
+"known": [
+{
+"at": "2.1",
+"part": "title",
+"why": "That is how long the Moon takes to come back overhead on Earth, not a day on the Moon."
+}
+],
+"articles": [
+{
+"title": "Tide",
+"url": "https://en.wikipedia.org/wiki/Tide",
+"text": "Tides are the periodic rise and fall of sea level resulting from the differential gravitational forces exerted primarily by the Moon and the Sun, combined with inertial effects associated with the Earth–Moon system's orbital motion and the Earth's rotation.\nWhile these astronomical forcings generate the fundamental tidal potential, actual observed tides are strongly modified by terrestrial factors, including the geometry of ocean basins, continental boundaries, bathymetry, the coriolis effect, frictional dissipation within shallow seas and the tidal resonance of coastlines.\nTides vary on timescales ranging from hours to years due to a number of factors, which determine the lunitidal interval. To make accurate records, tide gauges at fixed stations measure water level over time. Gauges ignore variations caused by waves with periods shorter than minutes. These data are compared to the reference (or datum) level usually called mean sea level.\nWhile tides are usually the largest source of short-term sea-level fluctuations, sea levels are also subject to change from thermal expansion, wind, and barometric pressure changes, resulting in storm surges, especially in shallow seas and near coasts.\nTidal phenomena are not limited to the oceans, but can occur in other systems whenever a gravitational field that varies in time and space is present. For example, the shape of the solid part of the Earth is affected slightly by Earth tide, though this is not as easily seen as the water tidal movements.\n\n== Characteristics ==\nOcean tides are cyclic, rising and falling approximately twice a day. Four stages in the tidal cycle are named:\n\nThe water stops falling, reaching a local minimum called low tide.\nSea level rises over several hours, covering the intertidal zone; flooding.\nThe water stops rising, reaching a local maximum called high tide.\nSea level falls over several hours, revealing the intertidal zone; ebbing.\nOscillating currents produced by tides are known as tidal streams or tidal currents. The moment that the tidal current ceases is called slack water or slack tide. The tide then reverses direction and is said to be turning. Slack water usually occurs near high water and low water, but there are locations where the moments of slack tide differ significantly from those of high and low water.\n\n=== Tidal regimes ===\nMany shorelines experience semi-diurnal tides — two high and two low tides each day. Other locations have a diurnal tide — one high and low tide each day. A mixed tide — two uneven magnitude tides a day — is a third common regime.\nIn semi-diurnal tides, the two high waters on a given day are typically not of the same height, their difference being the daily inequality.\n\n=== Range variation: springs and neaps ===\nThe semi-diurnal range (the difference in height between high and low waters over about half a day) varies in a two-week cycle. Approximately twice a month, around new moon and full moon when the Sun, Moon, and Earth form a line (a configuration known as a syzygy), the tidal force due to the Sun reinforces that due to the Moon. The tide's range is then at its maximum; this is called the spring tide. It is not named after the season, but, like that word, derives from the meaning \"jump, burst forth, rise\", as in a natural spring. Spring tides are sometimes referred to as syzygy tides.\nWhen the Moon is at first quarter or third quarter, the Sun and Moon are separated by 90° when viewed from the Earth (in quadrature), and the solar tidal force partially cancels the Moon's tidal force. At these points in the lunar cycle, the tide's range is at its minimum; this is called the neap tide, or neaps. \"Neap\" is an Anglo-Saxon word meaning \"without the power\".\nNeap tides are sometimes referred to as quadrature tides.\nSpring tides result in high waters that are higher than average, low waters that are lower than average, \"slack water\" time that is shorter than average, and stronger tidal currents than average. Neaps result in milder tidal conditions. There is about a seven-day interval between springs and neaps.\n\n=== Reference levels ===\nThe following reference tide levels can be defined, from the highest level to the lowest:\n\nHighest astronomical tide (HAT) – The highest tide that can be predicted to occur. Note that meteorological conditions may add extra height to the HAT.\nMean high water springs (MHWS) – The average of the two high tides on the days of spring tides.\nMean high water neaps (MHWN) – The average of the two high tides on the days of neap tides.\nMean sea level (MSL) – This is the average sea level. The MSL is constant for any location over a long period.\nMean low water neaps (MLWN) – The average of the two low tides on the days of neap tides.\nMean low water springs (MLWS) – The average of the two low tides on the days of spring tides.\nLowest astronomical tide (LAT) – The lowest tide which can be predicted to occur.\n\n== Tidal constituents ==\nTidal constituents are the net result of multiple influences impacting tidal changes over certain periods of time. Primary constituents include the Earth's rotation, the position of the Moon and Sun relative to the Earth, the Moon's altitude (elevation) above the Earth's Equator, and bathymetry. Variations with periods of less than half a day are called harmonic constituents. Conversely, cycles of days, months, or years are referred to as long period constituents.\nTidal forces act on the entire Earth system. In Earth's crust, these forces produce periodic vertical displacements of centimeters, a phenomenon known as Earth tide. In the atmosphere, gravitational forcing by the Moon and Sun, together with solar heating, generates global-scale oscillations in pressure, density, and wind known as Atmospheric tide. Whereas Earth tides involve elastic deformation, atmospheric tides are observed primarily as oscillations in pressure gradients and wind patterns.\n\n=== Principal lunar semi-diurnal constituent ===\nIn most locations, the largest constituent is the principal lunar semi-diurnal, also known as the M2 tidal constituent or M2 tidal constituent. Its period is about 12 hours and 25.2 minutes, exactly half a tidal lunar day, which is the average time separating one lunar zenith from the next, and thus is the time required for the Earth to rotate once relative to the Moon. Simple tide clocks track this constituent. The lunar day is longer than the solar day because the Moon orbits in the same direction as the Earth spins.\nThe Moon orbits the Earth in the same direction as the Earth rotates on its axis, so it takes slightly more than a day—about 24 hours and 50 minutes—for the Moon to return to the same location in the sky. During this time, it has passed overhead (culmination) once and underfoot once (at an hour angle of 00:00 and 12:00 respectively), so, in many places, the period of strongest tidal forcing is the above-mentioned, about 12 hours and 25 minutes. The moment of highest tide is not necessarily when the Moon is nearest to the zenith or nadir, but the period of the forcing still determines the time between high tides.\nBecause the gravitational field created by the Moon weakens with distance from the Moon, it exerts a slightly stronger than average force on the side of the Earth facing the Moon, and a slightly weaker force on the opposite side. The Moon thus tends to \"stretch\" the Earth slightly along the line connecting the two bodies. The solid Earth deforms a bit, but ocean water, being fluid, is free to move much more in response to the tidal force, particularly horizontally (see equilibrium tide).\nAs the Earth rotates, the magnitude and direction of the tidal force at any particular point on the Earth's surface change constantly; although the ocean never reaches equilibrium—there is never time for the fluid to \"catch up\" to the state it would eventually reach if the tidal force were constant—the changing tidal force nonetheless causes rhythmic changes in sea surface height.\nWhen there are two high tides each day with different heights (and two low tides also of different heights), the pattern is called a mixed semi-diurnal tide.\n\n=== Lunar distance ===\nThe changing distance separating the Moon and Earth also affects tide heights. When the Moon is closest, at perigee, the range increases, and when it is at apogee, the range shrinks. Six or eight times a year, perigee coincides with either a new or full moon causing perigean spring tides with the largest tidal range. The difference between the height of a tide at perigean spring tide and the spring tide when the moon is at apogee depends on location but can be as large as a foot higher.\n[…]"
+},
+{
+"title": "Tidal force",
+"url": "https://en.wikipedia.org/wiki/Tidal_force",
+"text": "The tidal force or tide-generating force is the difference in gravitational attraction between different points in a gravitational field. It causes different parts of bodies to be pulled unevenly, so that those bodies are being stretched towards the attraction. \nTidal force is the differential effect of gravity across an extended body. Rather than the total gravitational force, it is the spatial variation in that force. Equivalently, it is the gradient of the gravitational field or the derivative of the gravitational potential. Tidal forces are therefore a residual effect of gravity, arising because the near side of a body experiences a stronger attraction than the more distant far side.\nThis produces a range of tidal phenomena, such as ocean tides. Earth's tides are mainly produced by the relative close gravitational field of the Moon \nand to a lesser extent by the stronger, but further away gravitational field of the Sun. The ocean on the side of Earth facing the Moon is being pulled by the gravity of the Moon away from Earth's crust, while on the other side of Earth there the crust is being pulled away from the ocean, resulting in Earth being stretched, bulging on both sides, and having opposite high-tides. Tidal forces viewed from Earth, that is from a rotating reference frame, appear as centripetal and centrifugal forces, but are not caused by the rotation.\nFurther tidal phenomena include solid-earth tides, tidal locking, breaking apart of celestial bodies and formation of ring systems within the Roche limit, and in extreme cases, spaghettification of objects. Tidal forces have also been shown to be fundamentally related to gravitational waves.\nIn celestial mechanics, the expression tidal force can refer to a situation in which a body or material (for example, tidal water) is mainly under the gravitational influence of a second body (for example, the Earth), but is also perturbed by the gravitational effects of a third body (for example, the Moon). The perturbing force is sometimes in such cases called a tidal force (for example, the perturbing force on the Moon): it is the difference between the force exerted by the third body on the second and the force exerted by the third body on the first.\n\n== Explanation ==\nWhen a body O is acted on by the gravity of another body S, the field can vary significantly between the sides of O facing away and towards S. Figure 2 shows the differential force of gravity in red, which can be derived by subtracting the body's overall force vector (shown in blue at the center) from the force vectors at the points of interest (shown in blue along the surface).\nThese tidal forces cause strains on both bodies and may distort them or even, in extreme cases, break one or the other apart. The Roche limit is the distance from a planet at which tidal effects would cause an object to disintegrate because the differential force of gravity from the planet overcomes the attraction of the parts of the object for one another. These strains would not occur if the gravitational field were uniform, because a uniform field only causes the entire body to accelerate together in the same direction and at the same rate.\n\n== Size and distance ==\nThe relationship of an astronomical body's size, to its distance from another body, strongly influences the magnitude of tidal force. The tidal force acting on an astronomical body, such as the Earth, is directly proportional to the diameter of the Earth and inversely proportional to the cube of the distance from another body producing a gravitational attraction, such as the Moon or the Sun. Tidal action on bath tubs, swimming pools, lakes, and other small bodies of water is negligible.\n\nFigure 3 is a graph showing how gravitational force declines with distance. In this graph, the attractive force decreases in proportion to the square of the distance (Y = 1/X2), while the slope (Y′ = −2/X3) is inversely proportional to the cube of the distance.\nThe tidal force corresponds to the difference in Y between two points on the graph, with one point on the near side of the body, and the other point on the far side.  The tidal force becomes larger, when the two points are either farther apart, or when they are more to the left on the graph, meaning closer to the attracting body.\nFor example, even though the Sun has a stronger overall gravitational pull on Earth, the Moon creates a larger tidal bulge because the Moon is closer. This difference is due to the way gravity weakens with distance: the Moon's closer proximity creates a steeper decline in its gravitational pull as you move across Earth (compared to the Sun's very gradual decline from its vast distance). This steeper gradient in the Moon's pull results in a larger difference in force between the near and far sides of Earth, which is what creates the bigger tidal bulge.\nGravitational attraction is inversely proportional to the square of the distance from the source.\n[…]"
+},
+{
+"title": "Earth tide",
+"url": "https://en.wikipedia.org/wiki/Earth_tide",
+"text": "Earth tide (also known as solid-Earth tide, crustal tide, body tide, bodily tide or land tide) is the displacement of the solid earth's surface caused by the gravity of the Moon and Sun.\nIts main component has meter-level amplitude at periods of about 12 hours and longer.  The largest body tide constituents are semi-diurnal, but there are also significant diurnal, semi-annual, and fortnightly contributions.\nThough the gravitational force causing earth tides and ocean tides is the same, the responses are quite different."
+},
+{
+"title": "Tidal locking",
+"url": "https://en.wikipedia.org/wiki/Tidal_locking",
+"text": "Tidal locking between a pair of co-orbiting astronomical bodies occurs when one of the bodies reaches a state where there is no longer any net change in its rotation rate over the course of a complete orbit. In the case where a tidally locked object possesses synchronous rotation, the object takes just as long to rotate around its own axis as it does to revolve around its partner. For example, the same side of the Moon always faces Earth, although there is some variability because the Moon's orbit is not perfectly circular. Usually, only the satellite is tidally locked to the larger body. However, if both the difference in mass between the two bodies and the distance between them are relatively small, each may be tidally locked to the other; this is the case for Pluto and Charon, and for Eris and Dysnomia. Alternative names for tidal locking are gravitational locking, captured rotation, and spin–orbit locking. The process that ends in tidal locking is called tidal despinning, which ends in a tidally despun (or just despun) body.\nThe effect arises between two bodies when their gravitational interaction slows a body's rotation until it becomes tidally locked. Over many millions of years, the interaction forces changes to their orbits and rotation rates, as a result of energy exchange and heat dissipation. When one of the bodies reaches a state where there is no longer any net change in its rotation rate over the course of a complete orbit, it is said to be tidally locked. The object tends to stay in this state because leaving it would require adding energy back into the system. The object's orbit may migrate over time so as to undo the tidal lock, for example, if a giant planet perturbs the object.\nThere is ambiguity in the use of the terms 'tidally locked' and 'tidal locking', in that some scientific sources use it to refer exclusively to 1:1 synchronous rotation (e.g. the Moon), while others include non-synchronous orbital resonances in which there is no further transfer of angular momentum over the course of one orbit. In Mercury's case, the planet completes three rotations for every two revolutions around the Sun, a 3:2 spin–orbit resonance. In the special case where an orbit is nearly circular and the body's rotation axis is not significantly tilted, such as the Moon, tidal locking results in the same hemisphere of the revolving object constantly facing its partner.\nRegardless of which definition of tidal locking is used, the hemisphere that is visible changes slightly due to variations in the locked body's orbital velocity and the inclination of its rotation axis over time."
+}
+],
+"units": [
+{
+"title": "What makes a tide",
+"about": "You can explain why gravity stretches a planet into two bulges and why the Moon raises bigger tides than the Sun.",
+"sections": [
+{
+"title": "Gravity pulls harder on the near side",
+"point": "Tidal force is the difference in gravity across a body, not the total pull. The near side is pulled more than the far side, so the body stretches along the line to the attractor.",
+"template": "concept_diagram"
+},
+{
+"title": "Why there are two bulges, not one",
+"point": "The near side bulges toward the Moon because it is pulled away from Earth's center; the far side bulges because the center is pulled away from it. Both sides rise.",
+"template": "concept_diagram"
+},
+{
+"title": "The Moon beats the Sun despite weaker pull",
+"point": "Tidal force falls with the cube of distance. The Sun pulls Earth harder overall, but the Moon is close enough that its pull changes more steeply across Earth, making its bulge larger.",
+"template": "comparison"
+},
+{
+"title": "Size and distance set the stretch",
+"point": "Tidal force grows with the diameter of the body and shrinks with the cube of distance. That is why lakes and bathtubs show no tide while oceans do.",
+"template": "concept_bullets"
+},
+{
+"title": "Check: which body raises the bigger tide?",
+"point": "A student should identify the Moon, not the Sun, and justify it with the steeper gravity gradient from closeness rather than total gravitational pull.",
+"template": "check_question"
+}
+]
+},
+{
+"title": "Tides on a rotating planet",
+"about": "You can predict how often high tides come and why a day on a moon is longer than its orbit suggests.",
+"sections": [
+{
+"title": "A day on the Moon lasts 24 hours 50 minutes",
+"point": "The Moon orbits in the same direction Earth spins, so it takes about 24 hours 50 minutes to return overhead. That lunar day sets the rhythm of the tide.",
+"template": "concept_diagram"
+},
+{
+"title": "Two high tides every 12 hours 25 minutes",
+"point": "Half a lunar day is about 12 hours 25 minutes, the period of the main M2 constituent. Most coasts see two high and two low tides in that cycle.",
+"template": "worked_example"
+},
+{
+"title": "Springs and neaps follow the Sun–Moon angle",
+"point": "At new and full moon the Sun and Moon pull in line and ranges peak as spring tides. At quarter moon they pull at right angles and ranges shrink as neaps, about a week apart.",
+"template": "concept_diagram"
+},
+{
+"title": "Perigee makes the biggest spring tides",
+"point": "When the Moon is closest, at perigee, the range grows; at apogee it shrinks. A few times a year perigee meets a new or full moon for perigean spring tides.",
+"template": "concept_bullets"
+},
+{
+"title": "Check: when is the next spring tide?",
+"point": "A student should place a spring tide at new or full moon and a neap at quarter moon, and connect perigee with an extra-large range.",
+"template": "check_question"
+}
+]
+},
+{
+"title": "Tides beyond the ocean",
+"about": "You can describe solid-Earth tides, atmospheric tides and tidal locking, and say what each does to a world.",
+"sections": [
+{
+"title": "The ground rises too: Earth tides",
+"point": "The same gravity that moves oceans deforms the solid crust by centimeters, with a main period near 12 hours. The response differs because rock is elastic, not fluid.",
+"template": "concept_diagram"
+},
+{
+"title": "Air tides: pressure and wind oscillate",
+"point": "Gravity plus solar heating drives global oscillations in pressure, density and wind. Atmospheric tides show up as pressure and wind patterns rather than a visible bulge.",
+"template": "concept_bullets"
+},
+{
+"title": "Tidal locking stops a world's spin",
+"point": "Over millions of years, tidal friction slows rotation until a body keeps one face toward its partner. The Moon is locked to Earth; Pluto and Charon are locked to each other.",
+"template": "concept_diagram"
+},
+{
+"title": "Mercury's 3:2 resonance is a partial lock",
+"point": "Mercury rotates three times for every two orbits, a spin–orbit resonance rather than a 1:1 lock. It shows locking can settle into other stable rhythms.",
+"template": "comparison"
+},
+{
+"title": "Check: what does tidal locking change?",
+"point": "A student should say a locked world keeps one hemisphere facing its partner and that locking comes from tidal friction slowing the spin over time.",
+"template": "check_question"
+}
+]
+},
+{
+"title": "Tides on other worlds",
+"about": "You can compare tides on moons and exoplanets and explain why a close orbit can heat a world from within.",
+"sections": [
+{
+"title": "Close orbits make huge tides",
+"point": "Tidal force rises steeply as distance shrinks, so a moon hugging a giant planet feels far stronger stretching than Earth does from the Moon.",
+"template": "concept_diagram"
+},
+{
+"title": "Io: tides that melt rock",
+"point": "Jupiter's moon Io is pulled unevenly on a slightly eccentric orbit, flexing its interior. The resulting tidal heating drives its volcanoes.",
+"template": "worked_example"
+},
+{
+"title": "Europa and Enceladus: tides under ice",
+"point": "Tidal flexing can warm the interior of icy moons enough to keep liquid water beneath the crust, as suspected at Europa and Enceladus.",
+"template": "concept_bullets"
+},
+{
+"title": "Two-star and eccentric planets",
+"point": "A planet in a close binary or on an eccentric orbit sees its tidal forcing change through the orbit, producing variable tides and extra heating.",
+"template": "comparison"
+},
+{
+"title": "Check: why can a moon be heated by tides?",
+"point": "A student should link tidal heating to a changing gravitational stretch, as on Io's eccentric orbit, rather than to sunlight or the planet's own heat.",
+"template": "check_question"
+}
+]
+}
+]
+},
+{
+"id": "xf0b",
+"topic": "How rainbows form",
+"known": [],
+"articles": [
+{
+"title": "Rainbow",
+"url": "https://en.wikipedia.org/wiki/Rainbow",
+"text": "A rainbow is an optical phenomenon caused by refraction, internal reflection and dispersion of light in water droplets resulting in a continuous spectrum of light appearing in the sky. The rainbow takes the form of a multicoloured circular arc. Rainbows caused by sunlight always appear in the section of sky directly opposite the sun. Rainbows can be caused by many forms of airborne water. These include not only rain, but also mist, spray, and airborne dew.\n\nRainbows when viewed from the ground typically appear as an illuminated arc, but when flying, if there is enough mist they can be seen as full circles. The centre of the curve is always on a line from the Sun to the observer's eye.\nIn a primary rainbow, the arc shows red on the outer part and violet on the inner side. This rainbow is caused by light being refracted when entering a droplet of water, then reflected inside on the back of the droplet and refracted again when leaving it.\nIn a double rainbow, a second arc is seen about 10° outside the primary arc. Its colours are perceived to be in reverse order, with red on the lower side of the arc.\nThe Guinness World Records holder of the longest-lasting rainbow observed was 8 hours 58 minutes in the Yangmingshan range of Taipei, Taiwan in November 2017.\n\n== Visibility ==\nRainbows can be observed whenever there are water drops in the air and sunlight shining from behind the observer at a low altitude angle.  Because of this, rainbows are usually seen in the western sky during the morning and in the eastern sky during the early evening. The most spectacular rainbow displays happen when half the sky is still dark with raining clouds and the observer is at a spot with clear sky in the direction of the Sun. The result is a luminous rainbow that contrasts with the darkened background. During such good visibility conditions, the larger but fainter secondary rainbow is often visible. It appears about 10° outside of the primary rainbow, with the inverse order of colours.\nThe rainbow effect is also commonly seen near waterfalls or fountains. In addition, the effect can be artificially created by dispersing water droplets into the air during a sunny day. Rarely, a moonbow, lunar rainbow, or nighttime rainbow can be seen on strongly moonlit nights. As human visual perception for colour is poor in low light, moonbows are often perceived to be white.\nIt is difficult to photograph the complete semicircle of a rainbow in one frame, as this would require an angle of view of 84°. For a 35 mm camera, a wide-angle lens with a focal length of 19 mm or less would be required. Now that software for stitching several images into a panorama is available, images of the entire arc and even secondary arcs can be created fairly easily from a series of overlapping frames.\nFrom above the Earth such as in an aeroplane, it is sometimes possible to see a rainbow as a full circle. This phenomenon can be confused with the glory phenomenon, but a glory is usually much smaller, covering only 5–20°.\nThe sky inside a primary rainbow is brighter than the sky outside of the bow. This is because each raindrop is a sphere, and it scatters light over an entire circular disc in the sky. The radius of the disc depends on the wavelength of light, with red light being scattered over a larger angle than blue light.  Over most of the disc, scattered light at all wavelengths overlaps, resulting in white light which brightens the sky.  At the edge, the wavelength dependence of the scattering gives rise to the rainbow.\nThe light of a primary rainbow arc is 96% polarised tangential to the arc. The light of the second arc is 90% polarised.\nThe degree of polarisation of rainbow light also varies with the size of the water droplets. Experimental and theoretical studies have found that the degree of polarisation increases with droplet size, while the positions of supernumerary rainbows can differ between polarisation components for smaller droplets.\n\n== Number of colours in a spectrum or a rainbow ==\nFor colours seen by the human eye, the most commonly cited and remembered sequence is Isaac Newton's sevenfold red, orange, yellow, green, blue, indigo and violet, remembered by the mnemonic Richard Of York Gave Battle In Vain, or as the name of a fictional person (Roy G. Biv). The initialism is sometimes referred to in reverse order, as VIBGYOR. More modernly, the rainbow is often divided into red, orange, yellow, green, cyan, blue and violet. The apparent discreteness of main colours is an artefact of human perception and the exact number of main colours is a somewhat arbitrary choice.\nNewton, who admitted his eyes were not very critical in distinguishing colours, originally (1672) divided the spectrum into five main colours: red, yellow, green, blue and violet. Later, he included orange and indigo, giving seven main colours by analogy to the number of notes in a musical scale. Newton chose to divide the visible spectrum into seven colours out of a belief derived from the beliefs of the ancient Greek sophists, who thought there was a connection between the colours, the musical notes, the known objects in the Solar System, and the days of the week. Scholars have noted that what Newton regarded at the time as \"blue\" would today be regarded as cyan, what Newton called \"indigo\" would today be called blue.\n\nThe colour pattern of a rainbow is different from a spectrum, and the colours are less saturated. There is spectral smearing in a rainbow since, for any particular wavelength, there is a distribution of exit angles, rather than a single unvarying angle. In addition, a rainbow is a blurred version of the bow obtained from a point source, because the disk diameter of the sun (0.5°) cannot be neglected compared to the width of a rainbow (2°). The number of colour bands of a rainbow may therefore be different from the number of bands in a spectrum, especially if the droplets are particularly large or small. Therefore, the number of colours of a rainbow is variable. If, however, the word rainbow is used inaccurately to mean spectrum, it is the number of main colours in the spectrum.\nMoreover, rainbows have bands beyond red and violet in the respective near infrared and ultraviolet regions; however, these bands are not visible to humans. Only near frequencies of these regions to the visible spectrum are included in rainbows, since water and air become increasingly opaque to these frequencies, scattering the light. The UV band is sometimes visible to cameras using black and white film.\nThe question of whether everyone sees seven colours in a rainbow is related to the idea of linguistic relativity. Suggestions have been made that there is universality in the way that a rainbow is perceived. However, more recent research suggests that the number of distinct colours observed and what these are called depend on the language that one uses, with people whose language has fewer colour words seeing fewer discrete colour bands.\n\n== Explanation ==\nWhen sunlight encounters a raindrop, part of the light is reflected and the rest enters the raindrop. The light is refracted at the surface of the raindrop. When this light hits the back of the raindrop, some of it is reflected off the back. When the internally reflected light reaches the surface again, once more some is internally reflected and some is refracted as it exits the drop. (The light that reflects off the drop, or exits from the back, or continues to bounce around inside the drop after the second encounter with the surface, is not relevant to the formation of the primary rainbow.) The overall effect is that part of the incoming light is reflected back over the range of 0° to 42°, with the most intense light at 42°. This angle is independent of the size of the drop, but does depend on its refractive index. Seawater has a higher refractive index than rain water, so the radius of a \"rainbow\" in sea spray is smaller than that of a true rainbow. This is visible to the naked eye by a misalignment of these bows.\nThe reason the returning light is most intense at about 42° is that this is a turning point – light hitting the outermost ring of the drop gets returned at less than 42°, as does the light hitting the drop nearer to its centre. There is a circular band of light that all gets returned right around 42°. If the Sun were a laser emitting parallel, monochromatic rays, then the luminance (brightness) of the bow would tend toward infinity at this angle if interference effects are ignored (see Caustic (optics)). But since the Sun's luminance is finite and its rays are not all parallel (it covers about half a degree of the sky), the luminance does not go to infinity. Furthermore, the amount by which light is refracted depends upon its wavelength, and hence its colour. This effect is called dispersion.\n[…]"
+},
+{
+"title": "Refraction",
+"url": "https://en.wikipedia.org/wiki/Refraction",
+"text": "In physics, refraction is the redirection of a wave as it passes from one medium to another. The redirection can be caused by the wave's change in speed or by a change in the medium. Refraction of light is the most commonly observed phenomenon, but other waves such as sound waves and water waves also experience refraction. How much a wave is refracted is determined by the change in wave speed and the initial direction of wave propagation relative to the direction of change in speed.\nOptical prisms and lenses use refraction to redirect light, as does the human eye. The refractive index of materials varies with the wavelength of light, and thus the angle of the refraction also varies correspondingly. This is called dispersion and allows certain prisms and raindrops in rainbows to divide white light into its constituent spectral colors.\n\n== Law ==\nFor light, refraction follows Snell's law, which states that, for a given pair of media, the ratio of the sines of the angle of incidence θ1 and angle of refraction θ2 is equal to the ratio of phase velocities v1v2 in the two media, or equivalently, to the refractive indices n2n1 of the two media:\nsin⁡θ1sin⁡θ2=v1v2=n2n1\n\n== General explanation ==\nRefraction involves two related parts, both a result of the wave nature of light: a reduced speed in an optical medium and a change in angle when a wave front crosses between different media at an angle.\n\nLight slows as it travels through a medium other than vacuum (such as air, glass or water). This is not because of scattering or absorption. Rather it is because, as an electromagnetic oscillation, light itself causes other electrically charged particles such as electrons, to oscillate. The oscillating electrons emit their own electromagnetic waves  which interact with the original light. The resulting combined wave has a lower speed. When light returns to a vacuum and there are no electrons nearby, this slowing effect ends and its speed returns to c.\nWhen light enters a slower medium at an angle, one side of the wavefront is slowed before the other. This asymmetrical slowing of the light causes it to change the angle of its travel. Once light is within the new medium with constant properties, it travels in a straight line again.\n\n=== Slowing of light ===\nAs described above, the speed of light is slower in a medium other than vacuum. This slowing applies to any medium such as air, water, or glass, and is responsible for phenomena such as refraction. On the other side of the medium its speed will again be the speed of light in vacuum, c.\nA correct explanation rests on light's nature as an electromagnetic wave. Because light is an oscillating electrical/magnetic wave, light traveling in a medium causes the electrically charged electrons of the material to also oscillate. (The material's protons also oscillate but as they are around 2000 times more massive, their movement and therefore their effect, is far smaller). A moving electrical charge emits electromagnetic waves of its own. The electromagnetic waves emitted by the oscillating electrons interact with the electromagnetic waves that make up the original light, similar to water waves on a pond, a process known as constructive interference. When two waves interfere in this way, the resulting \"combined\" wave may have wave packets that pass an observer at a slower rate. The light has effectively been slowed. When the light leaves the material, this interaction with electrons no longer happens, and therefore the wave packet rate (and therefore its speed) return to normal.\n\n=== Bending of light ===\nConsider a wave going from one material to another where its speed is slower as in the figure. If it reaches the interface between the materials at an angle one side of the wave will reach the second material first, and therefore slow down earlier. With one side of the wave going slower the whole wave will pivot towards that side. This is why a wave will bend away from the surface or toward the normal when going into a slower material. In the opposite case of a wave reaching a material where the speed is higher, one side of the wave will speed up and the wave will pivot away from that side.\nAnother way of understanding the same thing is to consider the change in wavelength at the interface. When the wave goes from one material to another where the wave has a different speed v, the frequency f of the wave will stay the same, but the distance between wavefronts or wavelength λ = v/f will change. If the speed is decreased, such as in the figure to the right, the wavelength will also decrease. With an angle between the wave fronts and the interface and change in distance between the wave fronts the angle must change over the interface to keep the wave fronts intact. From these considerations the relationship between the angle of incidence θ1, angle of transmission θ2 and the wave speeds v1 and v2 in the two materials can be derived.\n[…]"
+},
+{
+"title": "Dispersion (optics)",
+"url": "https://en.wikipedia.org/wiki/Dispersion_(optics)",
+"text": "Dispersion is the phenomenon in which the phase velocity of a wave depends on its frequency. Sometimes the term chromatic dispersion is used to refer to optics specifically, as opposed to wave propagation in general.  A medium having this common property may be termed a dispersive medium.\nAlthough the term is used in the field of optics to describe light and other electromagnetic waves, dispersion in the same sense can apply to any sort of wave motion such as acoustic dispersion in the case of sound and seismic waves, and in gravity waves (ocean waves). Within optics, dispersion is a property of telecommunication signals along transmission lines (such as microwaves in coaxial cable) or the pulses of light in optical fiber.\nIn optics, one important and familiar consequence of dispersion is the change in the angle of refraction of different colors of light, as seen in the spectrum produced by a dispersive prism and in chromatic aberration of lenses. Design of compound achromatic lenses, in which chromatic aberration is largely cancelled, uses a quantification of a glass's dispersion given by its Abbe number V, where lower Abbe numbers correspond to greater dispersion over the visible spectrum. In some applications such as telecommunications, the absolute phase of a wave is often not important but only the propagation of wave packets or \"pulses\"; in that case one is interested only in variations of group velocity with frequency, so-called group-velocity dispersion.\nAll common transmission media also vary in attenuation (normalized to transmission length) as a function of frequency, leading to attenuation distortion; this is not dispersion, although sometimes reflections at closely spaced impedance boundaries (e.g. crimped segments in a cable) can produce signal distortion which further aggravates inconsistent transit time as observed across signal bandwidth."
+},
+{
+"title": "Refractive index",
+"url": "https://en.wikipedia.org/wiki/Refractive_index",
+"text": "In optics, the refractive index (also called refraction index or index of refraction), often denoted n, is the ratio of the speed of light in vacuum (c) to the speed of light in a given optical medium (v), n=c/v. The refractive index determines how much the path of light is bent, or refracted, when entering a material, as described by Snell's law of refraction, n1 sin θ1 = n2 sin θ2, where θ1 and θ2 are the angle of incidence and angle of refraction, respectively, of a ray crossing the interface between two media with refractive indices n1 and n2. The refractive indices also determine the amount of light that is reflected when reaching the interface, as well as the critical angle for total internal reflection, their intensity (Fresnel equations) and Brewster's angle.\nThe refractive index, n, can be seen as the factor by which the speed and the wavelength of the radiation are reduced with respect to their vacuum values: the speed of light in a medium is v = c/n, and similarly the wavelength in that medium is λ = λ0/n, where λ0 is the wavelength of that light in vacuum. This implies that vacuum has a refractive index of 1, and assumes that the frequency (f = v/λ) of the wave is not affected by the refractive index.\nThe refractive index may vary with wavelength. This causes white light to split into constituent colors when refracted. This is called dispersion. This effect can be observed in prisms and rainbows, and as chromatic aberration in lenses. Light propagation in absorbing materials can be described by a complex-valued refractive index. The imaginary part then handles the attenuation, while the real part accounts for refraction. For most materials the refractive index changes with wavelength by several percent across the visible spectrum. Consequently, refractive indices for materials reported using a single value for n must specify the wavelength used in the measurement.\nThe concept of refractive index applies across the full electromagnetic spectrum, from X-rays to radio waves. It can also be applied to wave phenomena such as sound. In this case, the speed of sound is used instead of that of light, and a reference medium other than vacuum must be chosen. Refraction also occurs in oceans when light passes into the halocline, where salinity has affected the density of the water column.\nLenses (as for eyeglasses) made from a high-refractive-index material, commonly just called high-index lenses, will be thinner and lighter, but costlier, than conventional lenses with a lower refractive index made of the same general material, such as plastic. The lightest eyeglass lenses are fabricated from plastics, which tend to have lower refractive indices than glass lenses but are significantly less dense."
+}
+],
+"units": [
+{
+"title": "One raindrop, one full journey",
+"about": "You can trace sunlight through a single raindrop and explain why the light that comes back out is brightest at about 42°.",
+"sections": [
+{
+"title": "Why a rainbow needs drops and low sun",
+"point": "Rainbows appear when water drops hang in the air and sunlight comes from behind the observer at a low angle. The bow always sits opposite the Sun, so it is seen in the west in the morning and the east in the evening.",
+"template": "concept_diagram"
+},
+{
+"title": "Light bends as it enters water",
+"point": "Light slows down when it enters water, and if it arrives at an angle, one side of the wavefront slows first, so the ray pivots. This bending is refraction, and the refractive index n = c/v measures how much a material slows light.",
+"template": "concept_diagram"
+},
+{
+"title": "The bounce inside the back of the drop",
+"point": "Part of the light entering a drop reflects off its back wall and travels back toward the front. That internal reflection is what sends light back toward the observer instead of straight through the drop.",
+"template": "concept_diagram"
+},
+{
+"title": "Why 42° is the bright edge",
+"point": "Light returning from a drop spreads over 0° to 42°, but rays from a ring near the drop's edge all bunch up around 42°. That turning point makes 42° the brightest angle, independent of drop size but dependent on refractive index.",
+"template": "concept_diagram"
+},
+{
+"title": "Check: where does the bow sit?",
+"point": "Test whether the student can place the bow opposite the Sun and name the three steps — refraction in, reflection at the back, refraction out — that return light at about 42°.",
+"template": "check_question"
+}
+]
+},
+{
+"title": "Colours from one white beam",
+"about": "You can explain why a raindrop splits white light into colours and why the red band ends up on the outside of the bow.",
+"sections": [
+{
+"title": "Different colours bend by different amounts",
+"point": "The refractive index of water varies with wavelength, so each colour refracts at a slightly different angle. This wavelength dependence is called dispersion, and it is what separates white light into its colours.",
+"template": "concept_diagram"
+},
+{
+"title": "Red leaves at a wider angle than violet",
+"point": "Because red and violet bend differently, they return from the drop at different angles. Red comes back at the larger angle, which places red on the outer edge of the primary arc and violet on the inner edge.",
+"template": "comparison"
+},
+{
+"title": "Why the colours look smeared, not sharp",
+"point": "A rainbow is a blurred spectrum: each wavelength exits over a range of angles, and the Sun's 0.5° disc smears the bands further. That is why rainbow colours are less saturated than a prism spectrum and the number of visible bands varies.",
+"template": "concept_bullets"
+},
+{
+"title": "Check: which colour is on the outside?",
+"point": "Check that the student links dispersion to angle and can say why red, returning at the larger angle, sits on the outer edge of a primary rainbow.",
+"template": "check_question"
+}
+]
+},
+{
+"title": "The second bow and the bright sky",
+"about": "You can explain the fainter reversed secondary rainbow and why the sky inside the primary bow looks brighter.",
+"sections": [
+{
+"title": "A second bounce makes a second bow",
+"point": "Some light reflects twice inside the drop before exiting. That extra bounce sends it out at a different angle, producing a secondary arc about 10° outside the primary one.",
+"template": "concept_diagram"
+},
+{
+"title": "Why the second bow's colours are reversed",
+"point": "The extra internal reflection flips the order of the colours, so the secondary bow shows red on its lower, inner side and violet on the outer side. It is also fainter because each bounce loses some light.",
+"template": "comparison"
+},
+{
+"title": "The sky inside the bow is brighter",
+"point": "Each drop scatters light over a full disc, and red spreads over a larger angle than blue. Inside the primary bow those discs overlap and mix to white, brightening the sky; outside the bow the light is spread thin.",
+"template": "concept_diagram"
+},
+{
+"title": "Check: inside, outside, and the second arc",
+"point": "Check that the student can say why the secondary bow is reversed and fainter, and why the sky inside the primary arc is brighter than the sky outside it.",
+"template": "check_question"
+}
+]
+},
+{
+"title": "Rainbows beyond the usual rain",
+"about": "You can recognise rainbows in spray, mist and moonlight, and explain why a full circle is visible from the air.",
+"sections": [
+{
+"title": "Spray, mist and waterfalls make bows too",
+"point": "Any airborne water droplets can make a rainbow, not just rain: mist, spray from waterfalls and fountains, and dew. The same refraction, reflection and dispersion happen in each drop.",
+"template": "concept_bullets"
+},
+{
+"title": "From a plane, the bow can be a full circle",
+"point": "The bow's centre always lies on the line from the Sun through the observer's eye, so the arc is part of a circle. Seen from the ground the horizon cuts it off; from an aircraft with mist below, the whole circle can be visible.",
+"template": "concept_diagram"
+},
+{
+"title": "Moonbows: rainbows at night",
+"point": "Strong moonlight can make a rainbow at night, called a moonbow. Because human colour vision is poor in low light, moonbows usually look white rather than coloured.",
+"template": "concept_bullets"
+},
+{
+"title": "Check: why a circle from the air?",
+"point": "Check that the student can explain the bow's centre on the Sun–eye line and why the horizon hides the lower half from the ground but not from an aircraft.",
+"template": "check_question"
+}
+]
+}
+]
+},
+{
+"id": "jh93",
+"topic": "the water cycle",
+"known": [],
+"articles": [
+{
+"title": "Water cycle",
+"url": "https://en.wikipedia.org/wiki/Water_cycle",
+"text": "The water cycle (or hydrologic cycle or hydrological cycle) is a biogeochemical cycle that involves the continuous change in form of water on, above and below the surface of the Earth across different reservoirs. The mass of water on Earth remains fairly constant over time. However, the partitioning of the water into the major reservoirs of ice, fresh water, salt water and atmospheric water is variable and depends on climatic variables. The water moves from one reservoir to another, such as from river to ocean, or from the ocean to the atmosphere due to a variety of physical and chemical processes. The processes that drive these movements, or fluxes, are evaporation, transpiration, condensation, precipitation, sublimation, infiltration, surface runoff, and subsurface flow. In doing so, the water goes through different phases: liquid, solid (ice) and vapor. The ocean plays a key role in the water cycle as it is the source of 86% of global evaporation.\nThe water cycle is driven by energy exchanges in the form of heat transfers between different phases. The energy released or absorbed during a phase change can result in temperature changes. Heat is absorbed as water transitions from the liquid to the vapor phase through evaporation. This heat is also known as the latent heat of vaporization. Conversely, when water condenses or melts from solid ice it releases energy and heat. On a global scale, water plays a critical role in transferring heat from the tropics to the poles via ocean circulation.\nThe evaporative phase of the cycle also acts as a purification process by separating water molecules from salts and other particles that are present in its liquid phase. The condensation phase in the atmosphere replenishes the land with freshwater. The flow of liquid water transports minerals across the globe. It also reshapes the geological features of the Earth, through processes of weathering, erosion, and deposition. The water cycle is also essential for the maintenance of most life and ecosystems on the planet.\nHuman actions are greatly affecting the water cycle. Activities such as deforestation, urbanization, and the extraction of groundwater are altering natural landscapes (land use changes) all have an effect on the water cycle. On top of this, climate change is leading to an intensification of the water cycle. Research has shown that global warming is causing shifts in precipitation patterns, increased frequency of extreme weather events, and changes in the timing and intensity of rainfall. These water cycle changes affect ecosystems, water availability, agriculture, and human societies.\n\n=== Overall process ===\nThe water cycle is powered by the energy emitted from the sun. There are several ways in which this is accomplished, one of the first ways is through evaporation where the energy from the sun heats the water in oceans, lakes, streams, rivers, seas, ponds, etc. and that water goes through a phase change to become a gas (water vapor) that goes up into the atmosphere. Two other ways that water gets into the atmosphere is through snow and ice sublimating into water vapor and through evapotranspiration which is water transpired from plants and evaporated from the soil.\nClouds form because water molecules have a smaller molecular mass than the major gas components of the atmosphere (oxygen, O2; and nitrogen, N2); this smaller molecular mass leads to water having a lower density which drives the water molecules higher up in the atmosphere due to buoyancy. However, as altitude increases, air pressure decreases which causes a drop in temperature. The lower temperature forces the water vapor to go through another phase change, this time it forces it to condense into liquid water droplets which are supported by an updraft; if there is enough of these water droplets over a large area, it is considered a cloud. Condensation of the water vapour closer to the ground level is referred to as fog.\nAtmospheric circulation moves water vapor around the globe; cloud particles collide, grow, and fall out of the upper atmospheric layers as precipitation. Some precipitation falls as snow, hail, or sleet, and can accumulate in ice caps and glaciers, which can store frozen water for thousands of years. Most water falls as rain back into the ocean or onto land, where the water flows over the ground as surface runoff. A portion of this runoff enters rivers, with streamflow moving water towards the oceans. Runoff and water emerging from the ground (groundwater) may be stored as freshwater in lakes. Not all runoff flows into rivers; much of it soaks into the ground as infiltration. Some water infiltrates deep into the ground and replenishes aquifers, which can store freshwater for long periods of time. Some infiltration stays close to the land surface and can seep back into surface-water bodies (and the ocean) as groundwater discharge or be taken up by plants and transferred back to the atmosphere as water vapor by transpiration. Some groundwater finds openings in the land surface and emerges as freshwater springs. In river valleys and floodplains, there is often continuous water exchange between surface water and ground water in the hyporheic zone. Over time, the water returns to the ocean, to continue the water cycle.\nThe ocean plays a key role in the water cycle. The ocean holds \"97% of the total water on the planet; 78% of global precipitation occurs over the ocean, and it is the source of 86% of global evaporation\".\n\nImportant physical processes within the water cycle include (in alphabetical order):\n\nAdvection: The movement of water through the atmosphere. Without advection, water that evaporated over the oceans could not precipitate over land. Atmospheric rivers that move large volumes of water vapor over long distances are an example of advection.\nCondensation: The transformation of water vapor to liquid water droplets in the air, creating clouds and fog.\nEvaporation: The transformation of water from liquid to gas phases as it moves from the ground or bodies of water into the overlying atmosphere. The source of energy for evaporation is primarily solar radiation. Evaporation often implicitly includes transpiration from plants, though together they are specifically referred to as evapotranspiration. Total annual evapotranspiration amounts to approximately 505,000 km3 (121,000 cu mi) of water, 434,000 km3 (104,000 cu mi) of which evaporates from the oceans. 86% of global evaporation occurs over the ocean.\nInfiltration: The flow of water from the ground surface into the ground. Once infiltrated, the water becomes soil moisture or groundwater. A recent global study using water stable isotopes, however, shows that not all soil moisture is equally available for groundwater recharge or for plant transpiration.\nPercolation: Water flows vertically through the soil and rocks under the influence of gravity.\nPrecipitation: Condensed water vapor that falls to the Earth's surface. Most precipitation occurs as rain, but also includes snow, hail, fog drip, graupel, and sleet. Approximately 505,000 km3 (121,000 cu mi) of water falls as precipitation each year, 398,000 km3 (95,000 cu mi) of it over the oceans. The rain on land contains 107,000 km3 (26,000 cu mi) of water per year and a snowing only 1,000 km3 (240 cu mi). 78% of global precipitation occurs over the ocean.\nRunoff: The variety of ways by which water moves across the land. This includes both surface runoff and channel runoff. As it flows, the water may seep into the ground, evaporate into the air, become stored in lakes or reservoirs, or be extracted for agricultural or other human uses.\nSubsurface flow: The flow of water underground, in the vadose zone and aquifers. Subsurface water may return to the surface (e.g. as a spring or by being pumped) or eventually seep into the oceans. Water returns to the land surface at lower elevation than where it infiltrated, under the force of gravity or gravity induced pressures. Groundwater tends to move slowly and is replenished slowly, so it can remain in aquifers for thousands of years.\nTranspiration: The release of water vapor from plants and soil into the air.\n\n=== Residence times ===\nThe residence time of a reservoir within the hydrologic cycle is the average time a water molecule will spend in that reservoir (see table). It is a measure of the average age of the water in that reservoir.\nGroundwater can spend over 10,000 years beneath Earth's surface before leaving. Particularly old groundwater is called fossil water. Water stored in the soil remains there very briefly, because it is spread thinly across the Earth, and is readily lost by evaporation, transpiration, stream flow, or groundwater recharge. After evaporating, the residence time in the atmosphere is about 9 days before condensing and falling to the Earth as precipitation.\nThe major ice sheets – Antarctica and Greenland – store ice for very long periods.\n[…]"
+},
+{
+"title": "Evaporation",
+"url": "https://en.wikipedia.org/wiki/Evaporation",
+"text": "Evaporation is a type of vaporization that occurs on the surface of a liquid as it changes into the gas phase. A high concentration of the evaporating substance in the surrounding gas significantly slows down evaporation, such as when humidity affects rate of evaporation of water. When the molecules of the liquid collide, they transfer energy to each other based on how they collide. When a molecule near the surface absorbs enough energy to overcome the vapor pressure, it will escape and enter the surrounding air as a gas. When evaporation occurs, the energy removed from the vaporized liquid will reduce the temperature of the liquid, resulting in evaporative cooling.\nOn average, only a fraction of the molecules in a liquid have enough heat energy to escape from the liquid. The evaporation will continue until an equilibrium is reached when the evaporation of the liquid is equal to its condensation. In an enclosed environment, a liquid will evaporate until the surrounding air is saturated.\nEvaporation is an essential part of the water cycle. The sun (solar energy) drives evaporation of water from oceans, lakes, moisture in the soil, and other sources of water. In hydrology, evaporation and transpiration (which involves evaporation within plant stomata) are collectively termed evapotranspiration. Evaporation of water occurs when the surface of the liquid is exposed, allowing molecules to escape and form water vapor; this vapor can then rise up and form clouds. With sufficient energy, the liquid will turn into vapor.\n\n== Theory ==\nFor molecules of a liquid to evaporate, they must be located near the surface, they have to be moving in the proper direction, and have sufficient kinetic energy to overcome liquid-phase intermolecular forces. When only a small proportion of the molecules meet these criteria, the rate of evaporation is low. Since the kinetic energy of a molecule is proportional to its temperature, evaporation proceeds more quickly at higher temperatures. As the faster-moving molecules escape, the remaining molecules have lower average kinetic energy, and the temperature of the liquid decreases. This phenomenon is also called evaporative cooling. This is why evaporating sweat cools the human body.\nEvaporation also tends to proceed more quickly with higher flow rates between the gaseous and liquid phase and in liquids with higher vapor pressure. For example, laundry on a clothes line will dry (by evaporation) more rapidly on a windy day than on a still day. Three key parts to evaporation are heat, atmospheric pressure (determines the percent humidity), and air movement.\nOn a molecular level, there is no strict boundary between the liquid state and the vapor state. Instead, there is a Knudsen layer, where the phase is undetermined. Because this layer is only a few molecules thick, at a macroscopic scale a clear phase transition interface cannot be seen.\nLiquids that do not evaporate visibly at a given temperature in a given gas (e.g., cooking oil at room temperature) have molecules that do not tend to transfer energy to each other in a pattern sufficient to frequently give a molecule the heat energy necessary to turn into vapor. However, these liquids are evaporating. It is just that the process is much slower and thus significantly less visible.\n\n=== Evaporative equilibrium ===\nIf evaporation takes place in an enclosed area, the escaping molecules accumulate as a vapor above the liquid. Many of the molecules return to the liquid, with returning molecules becoming more frequent as the density and pressure of the vapor increases. When the process of escape and return reaches an equilibrium, the vapor is said to be \"saturated\", and no further change in either vapor pressure and density or liquid temperature will occur. For a system consisting of vapor and liquid of a pure substance, this equilibrium state is directly related to the vapor pressure of the substance, as given by the Clausius–Clapeyron relation:\n\nln⁡(P2P1)=−ΔHvapR(1T2−1T1)\n\nwhere P1, P2 are the vapor pressures at temperatures T1, T2 respectively, ΔHvap is the enthalpy of vaporization, and R is the universal gas constant. The rate of evaporation in an open system is related to the vapor pressure found in a closed system. If a liquid is heated, when the vapor pressure reaches the ambient pressure the liquid will boil.\nThe ability for a molecule of a liquid to evaporate is based largely on the amount of kinetic energy an individual particle may possess. Even at lower temperatures, individual molecules of a liquid can evaporate if they have more than the minimum amount of kinetic energy required for vaporization.\n\n== Factors influencing the rate of evaporation ==\nNote: Air is used here as a common example of the surrounding gas; however, other gases may hold that role.\n[…]"
+},
+{
+"title": "Precipitation",
+"url": "https://en.wikipedia.org/wiki/Precipitation",
+"text": "In meteorology, precipitation is any product of the condensation of atmospheric water vapor that falls from clouds due to gravitational pull.  The main forms of precipitation include drizzle, rain, rain and snow mixed (\"sleet\" in Commonwealth usage), snow, ice pellets, graupel and hail. Precipitation occurs when cloud particles become heavy enough that atmospheric motions are insufficient to keep them aloft, such that they \"precipitate\" or fall. Thus, fog and mist are not precipitation; their water vapor does not condense sufficiently to precipitate, so fog and mist do not fall. (Such a non-precipitating combination is a colloid.) Two processes, possibly acting together, can lead to air becoming saturated with water vapor: cooling the air or adding water vapor to the air. Precipitation forms as smaller droplets coalesce via collision with other rain drops or ice crystals within a cloud. Short, intense periods of rain in scattered locations are called showers.\nMoisture that is lifted or otherwise forced to rise over a layer of sub-freezing air at the surface may be condensed by the low temperature into clouds and rain. This process is typically active when freezing rain occurs. A stationary front is often present near the area of freezing rain and serves as the focus for forcing moist air to rise. Provided there is necessary and sufficient atmospheric moisture content, the moisture within the rising air will condense into clouds, namely nimbostratus and cumulonimbus if significant precipitation is involved. Eventually, the cloud droplets will grow large enough to form raindrops and descend toward the Earth where they will freeze on contact with exposed objects. Where relatively warm water bodies are present, for example due to water evaporation from lakes, lake-effect snowfall becomes a concern downwind of the warm lakes within the cold cyclonic flow around the backside of extratropical cyclones. Lake-effect snowfall can be locally heavy.  Thundersnow is possible within a cyclone's comma head and within lake effect precipitation bands. In mountainous areas, heavy precipitation is possible where upslope flow is maximized within windward sides of the terrain at elevation. On the leeward side of mountains, desert climates can exist due to the dry air caused by compressional heating. Most precipitation occurs within the tropics and is caused by convection.\nPrecipitation is a major component of the water cycle, and is responsible for depositing most of the fresh water on the planet. Approximately 505,000 cubic kilometres (121,000 mi3) of water falls as precipitation each year: 398,000 cubic kilometres (95,000 mi3) over oceans and 107,000 cubic kilometres (26,000 mi3) over land. Given the Earth's surface area, that means the globally averaged annual precipitation is 990 millimetres (39 in), but over land it is only 715 millimetres (28.1 in). Climate classification systems such as the Köppen climate classification system use average annual rainfall to help differentiate between differing climate regimes. Global warming is already causing changes to weather, increasing precipitation in some geographies, and reducing it in others, resulting in additional extreme weather.\nPrecipitation may occur on other celestial bodies. Saturn's largest satellite, Titan, hosts methane precipitation as a slow-falling drizzle, which has been observed as rain puddles at its equator and polar regions."
+},
+{
+"title": "Effects of climate change on the water cycle",
+"url": "https://en.wikipedia.org/wiki/Effects_of_climate_change_on_the_water_cycle",
+"text": "The effects of climate change on the water cycle are profound and have been described as an intensification or a strengthening of the water cycle (also called the hydrologic cycle). This effect has been observed since at least 1980. One example is when heavy rain events become even stronger. The effects of climate change on the water cycle have important negative effects on the availability of freshwater resources, as well as other water reservoirs such as oceans, ice sheets, the atmosphere, and soil moisture. The water cycle is essential to life on Earth and plays a large role in the global climate system and ocean circulation. The warming of our planet is expected to be accompanied by changes in the water cycle for various reasons. For example, a warmer atmosphere can contain more water vapor which has effects on evaporation and rainfall.   \nThe underlying cause of the intensifying water cycle is the increased amount of greenhouse gases (GHGs) in the atmosphere, which lead to a warmer atmosphere through the greenhouse effect. Fundamental laws of physics explain how the saturation vapor pressure in the atmosphere increases by 7% when temperature rises by 1 °C. This relationship is known as the Clausius-Clapeyron equation. \nThe strength of the water cycle and its changes over time are of considerable interest, especially as the climate changes. The hydrological cycle is a system whereby the evaporation of moisture in one place leads to precipitation (rain or snow) in another place. For example, evaporation always exceeds precipitation over the oceans. This allows moisture to be transported by the atmosphere from the oceans onto land where precipitation exceeds evapotranspiration. The runoff from the land flows into streams and rivers and discharges into the ocean, which completes the global cycle. The water cycle is a key part of Earth's energy cycle through the evaporative cooling at the surface which provides latent heat to the atmosphere, as atmospheric systems play a primary role in moving heat upward. \nThe availability of water plays a major role in determining where the extra heat goes. It can go either into evaporation or into an increase in air temperature. If water is available (like over the oceans and the tropics), extra heat goes mostly into evaporation. If water is not available (like over dry areas on land), the extra heat goes into raising air temperature. Also, the water-holding capacity of the atmosphere increases proportionally with temperature increase. For these reasons, the temperature increases dominate in the Arctic (polar amplification) and on land but not over the oceans and the tropics.\nSeveral inherent characteristics have the potential to cause sudden (abrupt) changes in the water cycle. However, the likelihood that such changes will occur during the 21st century is currently regarded as low."
+}
+],
+"units": [
+{
+"title": "Follow a raindrop through the cycle",
+"about": "You can explain how water moves from ocean to cloud to rain and back, and name the main stages of the cycle.",
+"sections": [
+{
+"title": "Where is Earth's water, and does it change?",
+"point": "Water constantly moves between reservoirs — ocean, ice, fresh water, atmosphere — but the total mass stays fairly constant; only the split between reservoirs shifts with climate. The ocean holds 97% of the planet's water.",
+"template": "concept_diagram"
+},
+{
+"title": "Evaporation: how the sun lifts water",
+"point": "Solar energy heats oceans, lakes and soil, turning liquid water into vapor that rises. The ocean is the source of 86% of global evaporation; plants add more vapor through transpiration.",
+"template": "concept_bullets"
+},
+{
+"title": "From vapor to cloud to rain",
+"point": "Rising vapor cools with altitude and condenses into droplets that form clouds; when droplets collide and grow too heavy, they fall as precipitation — rain, snow, hail or sleet.",
+"template": "concept_diagram"
+},
+{
+"title": "What happens to water after it lands",
+"point": "Rain either runs off into rivers toward the ocean, soaks into the ground as infiltration to recharge aquifers, or is taken up by plants and returned to the air as transpiration.",
+"template": "concept_bullets"
+},
+{
+"title": "Check: can you trace the whole loop?",
+"point": "Ask the student to name each stage in order from ocean to ocean again, and correct any missed step such as infiltration or transpiration.",
+"template": "check_question"
+}
+]
+},
+{
+"title": "Why the cycle runs: energy and heat",
+"about": "You can explain what powers the cycle and why phase changes absorb or release heat, shaping weather and climate.",
+"sections": [
+{
+"title": "The sun as the cycle's engine",
+"point": "The cycle is powered by solar energy driving evaporation; heat transfers between phases move energy around the planet, including carrying heat from the tropics toward the poles via ocean circulation.",
+"template": "concept_bullets"
+},
+{
+"title": "Why evaporating water cools things down",
+"point": "Molecules with the most kinetic energy escape the liquid first, lowering the average energy and temperature of what remains — the same reason sweat cools skin. Wind and low humidity speed evaporation up.",
+"template": "worked_example"
+},
+{
+"title": "Where the heat goes when vapor turns to rain",
+"point": "Evaporation absorbs latent heat of vaporization; condensation and freezing release it back. This hidden heat is a key part of Earth's energy cycle, moving heat upward through the atmosphere.",
+"template": "concept_bullets"
+},
+{
+"title": "Evaporation also cleans the water",
+"point": "When water evaporates, it leaves salts and particles behind, so the condensation phase returns freshwater to land; flowing liquid water also transports minerals and reshapes land through weathering and erosion.",
+"template": "concept_bullets"
+}
+]
+},
+{
+"title": "How long water stays in each place",
+"about": "You can compare how long water lingers in oceans, ice, groundwater and air, and why that matters for water supply.",
+"sections": [
+{
+"title": "Residence time: the age of water",
+"point": "Each reservoir has an average residence time — how long a molecule typically stays. Atmosphere is brief, groundwater can be ancient; the idea explains why some supplies recover fast and others don't.",
+"template": "concept_bullets"
+},
+{
+"title": "Fast water: soil and the sky",
+"point": "Soil moisture is spread thinly and quickly lost to evaporation, transpiration or runoff; vapor stays in the atmosphere only about 9 days before condensing and falling as precipitation.",
+"template": "comparison"
+},
+{
+"title": "Slow water: aquifers and ice sheets",
+"point": "Groundwater can spend over 10,000 years underground — the oldest is called fossil water — and the Antarctic and Greenland ice sheets store frozen water for very long periods, acting as giant reservoirs.",
+"template": "concept_bullets"
+},
+{
+"title": "Check: which reservoir empties fastest?",
+"point": "Ask the student to order atmosphere, groundwater and soil moisture by residence time and justify why over-pumping fossil water is hard to undo.",
+"template": "check_question"
+}
+]
+},
+{
+"title": "How humans are changing the water cycle",
+"about": "You can explain how land use and climate change intensify the cycle and what that means for water availability.",
+"sections": [
+{
+"title": "Changing the land changes the cycle",
+"point": "Deforestation, urbanization and groundwater extraction alter how water evaporates, infiltrates and runs off, shifting the natural partitioning of water between reservoirs.",
+"template": "concept_bullets"
+},
+{
+"title": "A warmer atmosphere holds more water",
+"point": "Greenhouse gases warm the atmosphere, and by the Clausius–Clapeyron relationship its saturation vapor pressure rises about 7% per 1 °C of warming — the root of an intensifying water cycle.",
+"template": "concept_bullets"
+},
+{
+"title": "What intensification looks like on the ground",
+"point": "Since at least 1980 the strengthened cycle has brought heavier rain events, shifts in precipitation patterns, more extreme weather, and changes in rainfall timing — affecting ecosystems, agriculture and water supply.",
+"template": "worked_example"
+},
+{
+"title": "Where extra heat goes: wet or dry",
+"point": "Where water is available, extra heat mostly drives evaporation; over dry land it raises air temperature instead — one reason land and the Arctic warm faster than the oceans and tropics.",
+"template": "concept_bullets"
+},
+{
+"title": "Check: why does warming strengthen the cycle?",
+"point": "Ask the student to connect warmer air, higher vapor-holding capacity, and heavier rain events in one causal chain.",
+"template": "check_question"
+}
+]
+}
+]
+}
+],
+"planted": [
+{
+"plan": "xf0b",
+"at": "2.2",
+"part": "title",
+"line": "Violet leaves at a wider angle than red",
+"why": "Red leaves at the wider angle."
+},
+{
+"plan": "xf0b",
+"at": "3.1",
+"part": "point",
+"line": "Some light reflects twice inside the drop before exiting. That extra bounce sends it out at a different angle, producing a secondary arc about 30° outside the primary one.",
+"why": "It is about 10° outside."
+},
+{
+"plan": "jh93",
+"at": "1.1",
+"part": "point",
+"line": "Water constantly moves between reservoirs, but the total mass stays fairly constant. The ocean holds 79% of the planet's water.",
+"why": "It holds 97%."
+},
+{
+"plan": "jh93",
+"at": "3.2",
+"part": "point",
+"line": "Soil moisture is spread thinly and quickly lost to evaporation, transpiration or runoff; vapor stays in the atmosphere about 9 months before condensing and falling as precipitation.",
+"why": "About 9 days."
+}
+]
+}

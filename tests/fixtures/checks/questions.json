@@ -1,0 +1,15 @@
+{
+"about": "What the audit of Dec 24, 2026 found wrong in the questions of the 34 lessons in ../judged-lessons.json: the other 30 questions have the right key and only one right answer. taps: what could be tapped on the slide for the questions answered by a tap, and which of them count as right (places from 0).",
+"wrong": {
+"l_s48399vxa4av": "Octo (May 2024) made actions continuous before pi0 did, so the right tap is refused.",
+"l_qj6mtdy0vmsk": "At the very start of the squeeze all four valves are shut, and that option is marked wrong.",
+"l_sa7za9mb6zkc": "Step 4 says the model predicts 6 tokens, and the question marks \"6 tokens in total\" as wrong.",
+"l_8ttrnkjb9fdi": "It rests on a wrong fact: FAST doesn't write a fixed number of tokens that are mostly zero."
+},
+"taps": {
+"l_y23u17s7gcjx": { "options": ["Vena cava", "Aorta", "Pulmonary artery", "Pulmonary veins", "Lungs", "The body", "Right atrium", "Right ventricle", "Left atrium", "Left ventricle"], "right": [2] },
+"l_f1sgjn23gv7q": { "options": ["Vena cava", "Aorta", "Pulmonary artery", "Pulmonary veins", "Lungs", "The body", "Right atrium", "Right ventricle", "Left atrium", "Left ventricle"], "right": [2] },
+"l_8ttrnkjb9fdi": { "options": ["RT-2 style, 2023: bins, 50 tokens", "π0-FAST, 2025: FAST, 6 non-zero", "π0, 2024: flow, 50 real numbers"], "right": [1] },
+"l_s48399vxa4av": { "options": ["RT-2, Jul 2023: actions as text tokens", "Open X-Embodiment, Oct 2023: 22 robots, one dataset", "Octo, May 2024: open diffusion policy", "π0, Oct 2024: flow-matching expert", "π0.5, Apr 2025: co-training, new homes", "π*0.6, Nov 2025: RL from deployment", "DreamZero, Feb 2026: world action model", "π0.7, Apr 2026: steerable context", "Gemini Robotics 2, Jul 2026: whole-body VLA"], "right": [3] }
+}
+}
