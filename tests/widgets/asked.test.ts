@@ -109,6 +109,10 @@ describe("steps, a timeline and a map", () => {
     expect(ask(fixture("steps-code"), "p1.l4")).toBeNull();
     expect(ask(fixture("steps-physics"), "p1.l1")).toBeNull();
   });
+  it("tells the first problem with a line of the second, which leans on it", () => {
+    const made = ask(fixture("steps-german"), "p2.l2")!;
+    expect(made.text).toMatch(/^Setze den Satz ins Passiv: „Die Straßenbahngesellschaft renoviert den Hauptbahnhof.“ Jetzt du: „Der Bäcker verkaufte die Brötchen.“ /);
+  });
   it("asks nothing where the problem doesn't fit beside the line, because its numbers would be missing", () => {
     const long = structuredClone(fixture("steps-physics"));
     long.data.problem = `${long.data.problem} ${"It is a long story. ".repeat(12)}`;

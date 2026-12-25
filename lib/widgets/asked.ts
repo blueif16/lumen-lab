@@ -146,8 +146,9 @@ function fromSteps(data: StepsData, p: number, l: number, theirs: string[]): Que
   const did = how === "do" || !line.do ? "" : ` (${line.do})`;
   const gaps = stepsLogic.gapsOf(line.line);
   const asked = how === "fill" ? gaps.reduce((s, g) => s.replace(`[[${g.answer}]]`, () => HOLE), line.line) : "?";
-  // The numbers of a line are often only in the problem, so where the two are too long together it isn't asked.
-  const ask = `${problem.problem} ${filled}${did}${ARROW}${asked}`;
+  // The numbers of a line are often only in the problem, and the second problem leans on the first ("The same car at 30 m/s").
+  // Where that is too long together it isn't asked.
+  const ask = `${sentences(p === 2 ? [data.problem, problem.problem] : [problem.problem])} ${filled}${did}${ARROW}${asked}`;
   if (how !== "fill") return made(ask, { text: (how === "do" ? line.do : line.line) ?? "", why: line.why }, (line.wrong ?? []).map((w) => ({ text: w[how] ?? "", why: w.why })));
   const maths = (g: { answer: string; where: string }, text: string) => (g.where === "maths" && !text.includes("$") ? `$${text}$` : text);
   const wrong = gaps.length === 1 ? (line.wrong ?? []).flatMap((w) => (w.answer ? [{ text: maths(gaps[0], w.answer), why: w.why }] : [])) : [];
