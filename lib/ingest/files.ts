@@ -92,6 +92,15 @@ export function stagedDocumentKey(asker: string): string {
   return `incoming/${asker}/${fresh()}`;
 }
 export const isStagedDocument = (asker: string, key: string) => STAGED_DOCUMENT.exec(key)?.[1] === asker;
+/** A file is read right after it has arrived, and that takes five minutes at most. */
+const UNCLAIMED_MS = 60 * 60_000;
+/** Removes a document once it is read, and with it what the same person sent before and nobody read, because the page was closed on the way. */
+export async function clearStaged(asker: string, key: string): Promise<void> {
+  const folder = `incoming/${asker}`;
+  const others = (await storage().list(folder)).map((name) => `${folder}/${name}`).filter((k) => k !== key);
+  const sent = await Promise.all(others.map(async (k) => [k, (await storage().stat(k))?.modified] as const));
+  await storage().remove([key, ...sent.flatMap(([k, at]) => (at && at < Date.now() - UNCLAIMED_MS ? [k] : []))]);
+}
 
 /* ---------- extracted files ---------- */
 

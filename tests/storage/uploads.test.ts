@@ -1,7 +1,9 @@
 // Files the browser sends straight to storage (the bucket on Vercel): the sign route, and the uploads route taking their
 // paths. Here on disk, where the sign route says "send a form"; the flow against the real bucket is checked by hand with a
 // second dev server (STORAGE=supabase), see the commit.
-import "../ingest/setup";
+import { dir } from "../ingest/setup";
+import fs from "node:fs";
+import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../../lib/fireworks", () => ({
@@ -113,12 +115,17 @@ describe("a document to make a course from", () => {
     expect(res.status).toBe(201);
     expect((await res.json()).courseId).toMatch(/^c_/);
     expect(await storage().get(path)).toBeNull();
-    // One that can't be read is refused with the reason, and doesn't stay in storage either.
-    const bad = stagedDocumentKey("install");
+    // One that can't be read is refused with the reason, and doesn't stay in storage either. Nor does one from hours ago that nobody
+    // read, because the page was closed after it was sent. One that has just arrived is another tab's.
+    const [bad, left, other] = [stagedDocumentKey("install"), stagedDocumentKey("install"), stagedDocumentKey("install")];
     await storage().put(bad, Buffer.from("%PDF-1.7 and then nothing of a PDF"));
+    for (const key of [left, other]) await storage().put(key, makePdf(TIDES));
+    const hoursAgo = new Date(Date.now() - 3 * 3600_000);
+    fs.utimesSync(join(dir, left), hoursAgo, hoursAgo);
     const no = await fromPdf(json({ staged: { path: bad, name: "x.pdf" } }));
     expect([no.status, (await no.json()).error]).toEqual([415, copy.documents.broken]);
-    expect(await storage().get(bad)).toBeNull();
+    expect([await storage().get(bad), await storage().get(left)]).toEqual([null, null]);
+    expect(await storage().get(other)).not.toBeNull();
     // Someone else's, one that isn't there, and one that isn't a place we made.
     const theirs = stagedDocumentKey("v_someone0000");
     await storage().put(theirs, makePdf(TIDES));

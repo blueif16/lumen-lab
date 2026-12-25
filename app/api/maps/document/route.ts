@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { giveBack, notNow, pay, payerOf } from "@/lib/budget";
 import { copy } from "@/lib/copy";
-import { isStagedDocument } from "@/lib/ingest/files";
+import { clearStaged, isStagedDocument } from "@/lib/ingest/files";
 import { PDF_LIMITS } from "@/lib/ingest/pdf";
 import { createMapFrom, NoMaterial, type Given } from "@/lib/roadmap/document";
 import { mapsPerDay } from "@/lib/roadmap/limits";
@@ -70,7 +70,7 @@ export async function POST(request: Request) {
     });
   } finally {
     // Sent for this one request, so it goes with it, whatever came of it.
-    if (staged) await storage().remove([staged.path]).catch((e) => console.error("[documents] removing what was sent:", (e as Error).message));
+    if (staged) await clearStaged(asker.id, staged.path).catch((e) => console.error("[documents] removing what was sent:", (e as Error).message));
   }
 }
 
