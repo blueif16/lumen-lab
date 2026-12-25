@@ -17,6 +17,7 @@ import { withBrowser } from "../ingest/browser";
 import { busyWith, markBusy, nothingLeft, takeOver } from "../ingest/busy";
 import { addUploads, isIngesting, resumeCourse, resumeIngestion } from "../ingest/pipeline";
 import { launch, runsSettled } from "../jobs/run";
+import { awayFrom } from "../service";
 import { courseLearning } from "../prefs";
 import { readDocumentBrief } from "./document";
 import { mapRun, unitRun } from "./flow";
@@ -82,8 +83,8 @@ export async function mapDone(courseId: string) {
   }
 }
 
-/** What the student reads when something failed. */
-const readable = (e: unknown, otherwise: string) => (e instanceof MapError ? e.student : (e as { status?: number })?.status !== undefined || /fetch|network|timed out|ECONN|abort/i.test(String((e as Error)?.message)) ? copy.maps.error.modelDown : otherwise);
+/** What the student reads when something failed. The model being away is never their topic's fault, also when only an error's message is left of it. */
+const readable = (e: unknown, otherwise: string) => (e instanceof MapError ? e.student : awayFrom(e)?.service === "model" || (e as { status?: number })?.status !== undefined || /fetch|network|timed out|ECONN|abort/i.test(String((e as Error)?.message)) ? copy.maps.error.modelDown : otherwise);
 
 /* ---------- starting ---------- */
 
@@ -173,7 +174,7 @@ async function planStage(courseId: string, map: NonNullable<Awaited<ReturnType<t
   const material = map.material;
   const started = performance.now();
   await setMap(courseId, { progress: { done: 0.5, note: copy.maps.notes.planning } });
-  const plan = await makePlan({ topic: map.topic, brief, articles: material, firstUnit: entry?.topics ?? null, affinityKey: key, learning: await courseLearning(courseId) });
+  const plan = await makePlan({ topic: map.topic, brief, articles: material, firstUnit: entry?.topics ?? null, affinityKey: key, courseId, learning: await courseLearning(courseId) });
   const now = Date.now();
   // Unit 1 starts in the same step, so a restart can't leave a plan with nothing being made.
   await db.transaction(async (tx) => {
@@ -247,6 +248,8 @@ export async function unitStep(courseId: string, n: number, holder: string): Pro
       await progress.done();
       if (!files) return "more";
       const made = performance.now();
+      // A check question that didn't hold was left out (./slides.ts), so the map doesn't promise it either.
+      if (files.length < unit.sections.length) await setUnit(courseId, n, { sections: unit.sections.filter((s) => s.template !== "check_question") });
       // The slides this unit already has in the course, when a restart cut the hand-over short: each file is one slide.
       let fromOrder = (await getUnitRows(courseId)).find((u) => u.n === n)!.fromOrder;
       if (fromOrder === null) {

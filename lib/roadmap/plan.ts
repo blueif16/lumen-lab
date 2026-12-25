@@ -5,6 +5,7 @@ import { copy } from "../copy";
 import { callModel } from "../fireworks";
 import { docPlanSystem, docPlanUser } from "../prompts/documents";
 import { BRIEF_SYSTEM, briefUser, MAP_TEMPLATES, planSystem, planUser } from "../prompts/maps";
+import { settlePlan } from "./plan-check";
 import type { Article, MapBrief, Section } from "./records";
 import { documentOf } from "./source";
 
@@ -153,8 +154,11 @@ export function toPlan(p: RawPlan, articles: Article[]): Plan {
   };
 }
 
-/** `learning`: how the student likes to learn, when the course is theirs alone (courseLearning in lib/prefs.ts). */
-export async function makePlan(opts: { topic: string; brief: MapBrief; articles: Article[]; firstUnit: string[] | null; affinityKey: string; learning?: string; signal?: AbortSignal }): Promise<Plan> {
+/**
+ * `learning`: how the student likes to learn, when the course is theirs alone (courseLearning in lib/prefs.ts). `courseId`:
+ * for the record of its check. The plan that comes back has been held against its articles (./plan-check.ts).
+ */
+export async function makePlan(opts: { topic: string; brief: MapBrief; articles: Article[]; firstUnit: string[] | null; affinityKey: string; courseId?: string; learning?: string; signal?: AbortSignal }): Promise<Plan> {
   // A course from the student's own material is planned from it (lib/prompts/documents.ts).
   const doc = documentOf(opts.articles);
   const raw = await askJson({
@@ -162,5 +166,8 @@ export async function makePlan(opts: { topic: string; brief: MapBrief; articles:
     user: doc ? docPlanUser(opts.brief, doc, unitsFor(doc.document.chars)) : planUser(opts.topic, opts.brief, opts.articles, opts.firstUnit), schema: planSchema,
     check: (p) => checkPlan(p, opts.articles.length, opts.firstUnit), affinityKey: opts.affinityKey, nodeKey: "plan", signal: opts.signal,
   });
-  return toPlan(raw, opts.articles);
+  // What it was planned from is what it's held against; an article about something else has nothing to say here.
+  const used = opts.articles.filter((_, i) => raw.used.includes(i + 1));
+  const { plan } = await settlePlan({ ...raw, used: [] }, { ...opts, articles: used.length ? used : opts.articles });
+  return toPlan({ ...plan, used: raw.used }, opts.articles);
 }

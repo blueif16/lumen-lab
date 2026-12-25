@@ -552,3 +552,64 @@ export function checkSlide(raw: string, { title, template: asked, truncated = fa
 
 export const escapeHtml = (s: string) =>
   s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
+
+/* ---------- what a slide asks and claims, for the checks (lib/agents/look.ts) ---------- */
+
+/** Something on a slide with one right answer. `right`: places in `options`, from 0. */
+export interface SlideQuestion { ask: string; options: string[]; right: number[] }
+
+/**
+ * The questions a quiz or a game puts to the student, with their answers: each card of a game is one ("Which group does it
+ * belong in?"). null for a slide that asks nothing with a key. A label game is told by its drawing instead.
+ */
+export function questionsOf(html: string): SlideQuestion[] | null {
+  const section = inside(parseFragment(html), "section")[0];
+  const template = section && ALL_TEMPLATES.find((t) => hasClass(section, t));
+  if (!section || !template) return null;
+  if (template === "check_question") {
+    const options = inside(section, "details");
+    if (options.length < 2) return null;
+    const ask = [...walk(section)].find((el) => hasClass(el, "question"));
+    return [{ ask: textOf(ask) || (headingOf(html) ?? ""), options: options.map((o) => textOf(inside(o, "summary")[0])), right: options.flatMap((o, i) => (hasClass(o, "right") ? [i] : [])) }];
+  }
+  const groups = readGroups(section);
+  const cards = groups.flatMap((g) => g.cards).filter((c) => c.words[0]);
+  const words = cards.map((c) => c.words[0]);
+  switch (template) {
+    case "pop_quiz":
+      return groups.map((g) => ({ ask: g.name ?? "", options: g.cards.map((c) => c.words[0] ?? ""), right: g.cards.flatMap((c, i) => (c.right ? [i] : [])) }));
+    case "game_order":
+      return [
+        { ask: "In the right order, which of these comes first?", options: words, right: [0] },
+        ...words.slice(1).map((_, i) => {
+          const others = words.filter((_, k) => k !== i);
+          return { ask: `In the right order, which of these comes directly after "${words[i]}", with nothing left out in between?`, options: others, right: [others.indexOf(words[i + 1])] };
+        }),
+      ];
+    case "game_sort":
+      return groups.flatMap((g, i) => g.cards.map((c) => ({ ask: `Which group does "${c.words[0] ?? ""}" belong in?`, options: groups.map((x) => x.name ?? ""), right: [i] })));
+    case "game_match": {
+      const partners = cards.map((c) => c.words[1] ?? "");
+      return cards.map((c, i) => ({ ask: `What goes with "${c.words[0]}"?`, options: partners, right: [i] }));
+    }
+    case "game_gap": {
+      const spare = [...walk(section)].filter((el) => hasClass(el, "extra")).flatMap((el) => inside(el, "b").map(textOf)).filter(Boolean);
+      const all = [...words.filter((w) => !spare.includes(w)), ...spare];
+      return cards.filter((c) => c.around.includes("___") && !spare.includes(c.words[0])).map((c) => ({ ask: `Which word is missing here? ${c.around}`, options: all, right: [all.indexOf(c.words[0])] }));
+    }
+    default: return null;
+  }
+}
+
+/** What a slide is drawn with: by hand (or by a script), or as boxes and arrows that the page places. null: words only. */
+export function drawingIn(html: string): "free" | "flow" | null {
+  const all = [...walk(parseFragment(html))];
+  if (all.some((el) => hasClass(el, "flow"))) return "flow";
+  return all.some((el) => el.tagName === "svg" || el.tagName === "canvas") ? "free" : null;
+}
+
+/** Everything a slide states in words, with what its drawing says it shows. */
+export function claimsOf(html: string): string[] {
+  const drawings = inside(parseFragment(html), "svg").map((svg) => textOf(inside(svg, "title")[0])).filter(Boolean);
+  return [...textBlocks(html), ...drawings.map((t) => `(the drawing's own description) ${t}`)];
+}

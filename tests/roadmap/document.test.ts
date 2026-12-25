@@ -263,8 +263,8 @@ describe("a slide that shows one of the PDF's pictures", () => {
     const ctx = { courseId, brief: { ...briefReply, searches: [] }, articles: [article], units: [{ ...unit, about: "About." }] };
     const madeSlide = await withBrowser((browser) => makeSlide(browser, ctx, unit, 0));
     expect(madeSlide).toMatchObject({ fallback: false, repairs: 0 });
-    expect(madeSlide.html).toContain(`src="${article.document.pictures[0].url}"`);
-    expect(madeSlide.html).not.toContain("data:image/webp");
+    expect(madeSlide!.html).toContain(`src="${article.document.pictures[0].url}"`);
+    expect(madeSlide!.html).not.toContain("data:image/webp");
     expect(calls.filter((c) => c.role === "repair")).toEqual([]);
     expect(fs.existsSync(path.join(dir, "courses", courseId, "assets"))).toBe(true);
   }, 60_000);
