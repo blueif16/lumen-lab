@@ -2,7 +2,7 @@
 // evaluation (scripts/teaching-eval). In the app: "get it wrong" and he says something false, notices it, and puts it right in
 // his next step; "tell me more than the slide" and the step gets its mark; "what do you mean" and he asks which of two things
 // you meant, with nothing marked right or wrong; "how do we know that?" and he looks it up on the web, for real if there is a
-// key for it.
+// key for it. With "right away" in the second or the third, it is the first thing he says, so it's checked while you read it.
 const field = (user: string, name: string) => new RegExp(`"${name}": "((?:[^"\\\\]|\\\\.)*)"`).exec(user)?.[1] ?? "";
 type Step = (say: string, at?: string | null, more?: Record<string, unknown>) => unknown;
 
@@ -17,12 +17,13 @@ export function taught(user: string, step: Step): unknown[] | null {
   }
   const asked = field(user, "question");
   if (/get it wrong/i.test(asked)) return [step(`${WRONG}: three comes before two.`), step("And this is its second step.")];
-  if (/more than the slide/i.test(asked)) return [step("This much is on your slide."), step(`${BEYOND}.`)];
+  const atOnce = (first: unknown, second: unknown) => (/right away/i.test(asked) ? [second] : [first, second]);
+  if (/more than the slide/i.test(asked)) return atOnce(step("This much is on your slide."), step(`${BEYOND}.`));
   if (/how do we know/i.test(asked)) return [step("The stand-in says first what it knows."), step(`${LOOKS}.`)];
   if (/what do you mean/i.test(asked)) {
-    return [step("There are two things that could be."), step("Which one did you mean?", null, {
+    return atOnce(step("There are two things that could be."), step("Which one did you mean?", null, {
       face: "curious", act: { type: "choose", options: [{ label: "The first thing", right: true, reply: "Good." }, { label: "The second thing", right: false, reply: "Good." }] },
-    })];
+    }));
   }
   return null;
 }
