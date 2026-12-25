@@ -578,6 +578,8 @@ export function playClock(s: LoopState, nodes: TreeNode[] = []): { ms: number; t
 }
 /** In Play, at the end of an answer: the countdown before he goes back to the lesson is running. */
 export const isCountingDown = (s: LoopState, nodes: TreeNode[] = []) => playClock(s, nodes)?.then === "home";
+/** In Play: he's going through it by himself right now. Not when he has been stopped, at the end, or while the map lies over the slide. */
+export const isTalking = (s: LoopState) => s.play && !s.paused && !s.away && !!currentStep(s);
 
 /** In Play: what he'll say soon, the most urgent first, so its voice can be made before it's needed. */
 export function linesAhead(s: LoopState, c: LoopContext): Line[] {

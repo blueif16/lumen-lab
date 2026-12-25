@@ -83,6 +83,10 @@ describe("keys, from the window and from a slide alike", () => {
     expect(all(true, moves)).toEqual(["step", "step", "stepBack", "next", "previous"]);
     expect(all(false, moves)).toEqual(["next", null, "previous", null, "parent"]);
   });
+  it("are the play button's: P always, and Space too while he talks", () => {
+    expect(commandFor("P", true, false)).toBe("play");
+    expect([commandFor("p", true, true), commandFor(" ", true, true)]).toEqual(["play", "play"]);
+  });
   it("only move slides when they're held down", () => {
     expect(all(true, moves).map(canRepeat)).toEqual([false, false, false, true, true]);
   });

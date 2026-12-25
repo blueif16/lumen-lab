@@ -16,7 +16,7 @@ import { createSpeech, PAUSE_MS, readPlay, savePlay, SPEED, type PlayPrefs } fro
 import { createTalk } from "@/lib/client/talk";
 import { branchExit, nextId, parentId, prevId, slideAfter, slideBefore } from "@/lib/client/tree";
 import { copy } from "@/lib/copy";
-import { currentStep, isLeading, tapMeans } from "@/lib/lesson/loop";
+import { currentStep, isLeading, isTalking, tapMeans } from "@/lib/lesson/loop";
 import type { BBox, FrameSelection, FrameTap, Selection } from "@/lib/types";
 import { AnswerCard, tryAgain } from "./AnswerCard";
 import { BoardStage } from "./BoardStage";
@@ -98,11 +98,12 @@ function Study({ store }: { store: SessionStore }) {
     speech.setVoice(next.voice);
     store.teach({ type: "pace", play: next.play, gap: PAUSE_MS[next.pause], start: true });
   }, [store, speech, sessionId]);
-  /** The play button: Play begins, or he pauses and goes on. */
+  /** The play button, with its key: Play begins, or he pauses and goes on. At the end there's nothing to play. */
   const playOrPause = useCallback(() => {
     const { loop } = store.getState();
     if (!loop.play) return changePlay({ play: true });
-    store.teach({ type: "hold", on: !loop.paused && !!currentStep(loop) });
+    if (loop.ended) return;
+    store.teach({ type: "hold", on: isTalking(loop) });
   }, [store, changePlay]);
   const [talk] = useState(() => createTalk(store, undefined, () => speech.saying()));
   useEffect(() => () => talk.stop(), [talk]);
@@ -134,8 +135,8 @@ function Study({ store }: { store: SessionStore }) {
   const answersOpen = useStore(store, (s) => s.answersOpen);
   const bannerClosed = useStore(store, (s) => s.bannerClosed);
   const refreshing = useStore(store, (s) => s.refreshing);
-  /** He's speaking his way through the lesson by himself. */
-  const playing = useStore(store, (s) => s.loop.play && !s.loop.paused && !!currentStep(s.loop));
+  const playing = useStore(store, (s) => isTalking(s.loop));
+  const ended = useStore(store, (s) => s.loop.ended);
   const [speedOpen, setSpeedOpen] = useState(false);
   /** What the companion is being carried over. */
   const [over, setOver] = useState<BBox | null>(null);
@@ -200,10 +201,9 @@ function Study({ store }: { store: SessionStore }) {
         return;
       case "talk": return talk.down();
       case "escape": return dispatch({ type: "escape" });
-      case "play": return changePlay({ play: !s.loop.play });
-      case "pause": return playOrPause();
+      case "play": return playOrPause();
     }
-  }, [store, dispatch, jump, talk, changePlay, playOrPause]);
+  }, [store, dispatch, jump, talk, playOrPause]);
 
   /** The one handler. Keys pressed inside a slide arrive here too, through SlideFrame. */
   const onKey = useCallback((key: string, repeat: boolean) => {
@@ -359,7 +359,7 @@ function Study({ store }: { store: SessionStore }) {
           node={nodes.find((n) => n.id === board.nodeId) ?? null} tokens={info.tokens} speed={SPEED[play.speed]} voice={play.voice} />
       )}
 
-      <Toolbar run={run} teaching={teaching} playing={playing} onPlay={playOrPause}
+      <Toolbar run={run} teaching={teaching} playing={playing} canPlay={!ended} onPlay={playOrPause}
         canPrevious={!!(teaching ? slideBefore : prevId)(nodes, current.id)} canNext={!!(teaching ? slideAfter : nextId)(nodes, current.id)} canAsk={ready}
         middle={exit ? <BranchEndBar nodes={nodes} currentId={current.id} onJump={jump} />
           : atEnd && <p className="px-2 text-sm whitespace-nowrap text-ink-dim">{copy.deck.endOfCourse}</p>}

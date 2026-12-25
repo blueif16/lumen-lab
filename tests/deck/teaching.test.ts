@@ -5,7 +5,7 @@ import type { FrameHandle } from "../../components/frame/SlideFrame";
 import { createSessionStore, exchanges, outcome } from "../../lib/client/session-store";
 import { packTrail } from "../../lib/client/teaching";
 import { copy } from "../../lib/copy";
-import { currentStep, LATE_MS, readingMs, standing, STAYED_MS } from "../../lib/lesson/loop";
+import { currentStep, isTalking, LATE_MS, readingMs, standing, STAYED_MS, voiceNow } from "../../lib/lesson/loop";
 import type {
   AskEvent, AskStreamEvent, FrameTarget, Lesson, LessonRequest, LessonStreamEvent, Prefs, SessionView, TrailRequest,
 } from "../../lib/types";
@@ -415,6 +415,39 @@ describe("what lies over the slide", () => {
     expect(store.getState().popover).toBeNull();
     expect(store.getState().draft.popover).toBe("half a quest");
     expect(at()).toBe("n1 s2");
+  });
+
+  it("the map: in Play he waits while it's open, a page that comes back to the front doesn't start him, and closing it does", async () => {
+    await open();
+    lessons[0].send(written("n1", "s1", "s2"));
+    store.teach({ type: "pace", play: true, gap: 0, start: true });
+    await wait();
+    expect(isTalking(loopNow())).toBe(true);
+    store.dispatch({ type: "panel", panel: "tree", open: true });
+    expect([isTalking(loopNow()), voiceNow(loopNow())]).toEqual([false, null]);
+    store.teach({ type: "away", on: true });
+    store.teach({ type: "away", on: false });
+    expect(isTalking(loopNow())).toBe(false);
+    store.dispatch({ type: "panel", panel: "tree", open: false });
+    expect([isTalking(loopNow()), voiceNow(loopNow())?.line.stepId]).toEqual([true, "s1"]);
+  });
+
+  it("the map makes way when they go on, let him talk again or ask something", async () => {
+    await open();
+    lessons[0].send(written("n1", "s1", "s2"));
+    store.teach({ type: "pace", play: true, gap: 0, start: true });
+    await wait();
+    const map = () => store.dispatch({ type: "panel", panel: "tree", open: true });
+    const stands = () => [store.getState().treeOpen, isTalking(loopNow()), at()];
+    map();
+    store.teach({ type: "hold", on: false });
+    expect(stands()).toEqual([false, true, "n1 s1"]);
+    map();
+    store.teach({ type: "next" });
+    expect(stands()).toEqual([false, true, "n1 s2"]);
+    map();
+    store.ask(askOn("n1"));
+    expect(store.getState().treeOpen).toBe(false);
   });
 
   it("closes when the loop moves to another slide, as with any other way there", async () => {

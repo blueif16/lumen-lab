@@ -158,18 +158,27 @@ describe("who tells the student, with events in every legal order", () => {
     expect(speaking(run(writing, { type: "closePopover" }))).toHaveLength(1);
   });
 
-  it("goes quiet by itself, keeps the dot, and is done once the student has looked", () => {
+  it("goes quiet by itself about an answer, and waits with a slide they asked for", () => {
+    const written = run(begin(whole, away), e({ type: "answer.started", answer: answer("x1", "n4", "e1") }), e({ type: "answer.done", answer: done }), e({ type: "done", eventId: "e1" }));
+    expect(written.news).toMatchObject([{ kind: "answer", state: "new" }]);
+    expect(run(written, { type: "hush" }).news).toMatchObject([{ kind: "answer", state: "unread" }]);
+    const made = run(begin(whole, away), ...finish);
+    expect(speaking(run(made, { type: "hush" }))).toMatchObject([{ kind: "slides" }]);
+    expect(speaking(run(made, { type: "hush" }, { type: "goto", nodeId: "n5" }))).toMatchObject([{ kind: "slides" }]);
+    expect(speaking(run(made, { type: "hush" }, { type: "notNow" }))).toEqual([]);
+  });
+
+  it("keeps the dot when it's put away, and is done once the student has looked", () => {
     const s = run(begin(spot(), away), ...finish);
     const states = (...then: Action[]) => run(s, ...then).news.map((n) => n.state);
     expect(states()).toEqual(["new"]);
-    expect(states({ type: "hush" })).toEqual(["unread"]);
     expect(states({ type: "escape" })).toEqual(["unread"]);
     for (const action of [
       { type: "notNow" }, { type: "goto", nodeId: "na" }, { type: "goto", nodeId: "n4" }, { type: "openReply", key: "k1" },
       { type: "panel", panel: "chat", open: true },
     ] satisfies Action[]) {
       expect(states(action), JSON.stringify(action)).toEqual(["read"]);
-      expect(states({ type: "hush" }, action), JSON.stringify(action)).toEqual(["read"]);
+      expect(states({ type: "escape" }, action), JSON.stringify(action)).toEqual(["read"]);
     }
     expect(states({ type: "goto", nodeId: "n3" })).toEqual(["new"]);
   });

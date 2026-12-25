@@ -1,8 +1,6 @@
 export type Command = "step" | "stepBack" | "previous" | "next" | "parent" | "tree" | "chat" | "ask" | "draw" | "speed" | "fullscreen" | "talk" | "escape"
-  /** Play or Step. */
-  | "play"
-  /** In Play: he stops, or goes on. */
-  | "pause";
+  /** The play button: he begins to talk through the lesson, or he pauses and goes on. */
+  | "play";
 
 const COMMANDS: Record<string, Command> = {
   t: "tree", c: "chat", "/": "ask", d: "draw", s: "speed", f: "fullscreen", v: "talk", p: "play", Escape: "escape",
@@ -11,10 +9,10 @@ const COMMANDS: Record<string, Command> = {
 const TEACHING: Record<string, Command> = { ArrowRight: "step", " ": "step", ArrowLeft: "stepBack", ArrowDown: "next", ArrowUp: "previous" };
 const SLIDES: Record<string, Command> = { ArrowLeft: "previous", ArrowRight: "next", ArrowUp: "parent" };
 
-/** One table for both places keys come from: the window, and a slide's iframe. In Play, Space pauses him and lets him go on. */
+/** One table for both places keys come from: the window, and a slide's iframe. In Play, Space does what P does. */
 export function commandFor(key: string, teaching: boolean, play = false): Command | null {
   const name = key.length === 1 ? key.toLowerCase() : key;
-  const all: Record<string, Command> = { ...COMMANDS, ...(teaching ? TEACHING : SLIDES), ...(play && { " ": "pause" }) };
+  const all: Record<string, Command> = { ...COMMANDS, ...(teaching ? TEACHING : SLIDES), ...(play && { " ": "play" }) };
   return Object.hasOwn(all, name) ? all[name] : null;
 }
 

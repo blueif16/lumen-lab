@@ -91,10 +91,12 @@ interface Props {
   teaching: boolean;
   /** In Play, and he's going through it by himself right now. */
   playing: boolean;
+  /** Not at the end of the course, where nothing runs. */
+  canPlay: boolean;
   onPlay: () => void;
 }
 
-export function Toolbar({ run, middle, canPrevious, canNext, canAsk, answers, open, onAnswers, onSettings, unread, fullscreen, teaching, playing, onPlay }: Props) {
+export function Toolbar({ run, middle, canPrevious, canNext, canAsk, answers, open, onAnswers, onSettings, unread, fullscreen, teaching, playing, canPlay, onPlay }: Props) {
   const phone = usePhone();
   const answersTool = answers > 0 && <Tool icon={<OutputIcon kind="text" />} label={copy.tree.answers(answers)} on={open.answers} onClick={onAnswers} />;
   const drawTool = <Tool icon="pen" label={copy.deck.draw} shortcut="D" on={open.pen} disabled={!canAsk} onClick={() => run("draw")} />;
@@ -103,7 +105,7 @@ export function Toolbar({ run, middle, canPrevious, canNext, canAsk, answers, op
     <footer className="dock relative z-30 grid h-[72px] shrink-0 grid-cols-[minmax(0,1fr)_auto_minmax(max-content,1fr)] items-center gap-3 px-3.5 pb-2">
       {!phone && <span />}
       <div className="dock-tray tile flex h-[54px] items-center gap-1 px-1.5">
-        <Tool icon={playing ? "pause" : "play"} label={playing ? copy.play.pause : copy.play.play} shortcut="P" on={playing} onClick={onPlay} />
+        <Tool icon={playing ? "pause" : "play"} label={playing ? copy.play.pause : copy.play.play} shortcut="P" on={playing} disabled={!canPlay} onClick={onPlay} />
         {!phone && <span aria-hidden className="mx-1 h-7 w-[1.5px] rounded-full bg-ink/15" />}
         <Tool bare icon="previous" label={copy.deck.previous} shortcut={teaching ? "ArrowUp" : "ArrowLeft"} disabled={!canPrevious} onClick={() => run("previous")} />
         <div className="dock-middle contents">{middle}</div>

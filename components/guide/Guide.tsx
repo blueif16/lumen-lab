@@ -12,7 +12,7 @@ import { isGame } from "@/lib/formats";
 import { useSpeech, type Speech } from "@/lib/client/speech";
 import type { Talk } from "@/lib/client/talk";
 import { useStore, WHOLE_SLIDE, type Exchange, type News, type NewsLine, type Pager, type SessionStore } from "@/lib/client/session-store";
-import { aimOf, askedBefore, canAskAgain, currentStep, findTarget, goesBack, isAsking, isCountingDown, lineKey, lineNow, playClock, replyTo, slideEnd, voiceNow, standing, stepsAt, streamOf, trackOf, upcoming, type Aim, type LoopState } from "@/lib/lesson/loop";
+import { aimOf, askedBefore, canAskAgain, currentStep, findTarget, goesBack, isAsking, isCountingDown, isTalking, lineKey, lineNow, playClock, replyTo, slideEnd, voiceNow, standing, stepsAt, streamOf, trackOf, upcoming, type Aim, type LoopState } from "@/lib/lesson/loop";
 import { sentenceStart, tokensOf } from "@/lib/lesson/timing";
 import type { BBox, Face, FrameSelection, FrameTarget, Preset, TreeNode } from "@/lib/types";
 import { Act } from "./Act";
@@ -320,8 +320,8 @@ export function Guide({ store, stage, node, nodes, talk, voice, speech, onPlay, 
   };
   const steps = stream ? stepsAt(loop, node.id).filter((x) => stream.steps.includes(x)) : [];
   const replyLine = loop.play && reply ? lineNow(loop) : null;
-  const playing = loop.play && !loop.paused && !!step;
-  const countdown = loop.play && isCountingDown(loop);
+  const playing = !!step && isTalking(loop);
+  const countdown = loop.play && isCountingDown(loop, nodes) ? playClock(loop, nodes) : null;
   // An answer that is over has no way forward. What's left is the way back to the lesson.
   const canNext = morePages || (!loop.ended && (!stream?.aside || goesBack(loop) || (track.more && !!upcoming(loop))));
   const isWriting = !!stream?.aside && stream.status === "writing" && !upcoming(loop);
@@ -434,7 +434,7 @@ export function Guide({ store, stage, node, nodes, talk, voice, speech, onPlay, 
                           <>
                             <button type="button" data-play={playing ? "playing" : "paused"} onClick={onPlay} aria-label={playing ? copy.play.pause : copy.play.goOn} title={`${playing ? copy.play.pause : copy.play.goOn} (Space)`}
                               className="grid size-7 shrink-0 cursor-pointer place-items-center rounded-md hover:bg-soft"><Icon name={playing ? "pause" : "play"} size={15} /></button>
-                            {countdown && <Countdown key={`${step.id} ${playClock(loop)?.ms}`} ms={playClock(loop)!.ms} />}
+                            {countdown && <Countdown key={`${step.id} ${countdown.ms}`} ms={countdown.ms} />}
                           </>
                         )} />
                     </div>
