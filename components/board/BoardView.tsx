@@ -75,7 +75,7 @@ export interface BoardViewProps {
   /** Where each thing is on the screen, whenever that changes: layout, scrolling, dragging, a resize. */
   onRects?: (rects: Record<string, DOMRect>) => void;
   /** Where the tip of his pen is on the screen while he draws a sketch, and null when he stops. */
-  onPen?: (at: { x: number; y: number } | null) => void;
+  onPen: (at: { x: number; y: number } | null) => void;
   /** A tap on the board (id null) or on a thing, a widget included: his voice stops, as on a slide. */
   onTouch?: (id: string | null) => void;
   /** Step 2: the widgets' state, marks and his tools on them (lib/widgets/live.ts). Each widget's frame attaches itself. */

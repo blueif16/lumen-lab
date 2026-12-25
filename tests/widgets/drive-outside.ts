@@ -55,6 +55,24 @@ const browser = await chromium.launch({ args: ["--use-angle=swiftshader", "--ena
   await page.close();
 }
 
+// On a board, where a card stands in front of it until it's ready.
+{
+  const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
+  let go = () => {};
+  const held = new Promise<void>((done) => { go = done; });
+  await page.route("**/widget-frame/runtime.js*", async (route) => { await held; await route.continue(); });
+  await page.goto(`${base}/dev/board?case=kinds`, { waitUntil: "domcontentloaded" });
+  const card = page.locator(".bd-wait").first(), says = card.locator(".bd-wait-status");
+  await says.waitFor({ timeout: 30_000 });
+  const before = await says.innerText();
+  await page.waitForFunction(() => document.querySelector(".bd-wait-status")?.textContent === "This is taking longer than usual.", null, { timeout: 15_000 }).catch(() => {});
+  const then = await says.innerText();
+  go();
+  await page.waitForFunction(() => document.querySelector(".bd-wait")?.hasAttribute("data-gone"), null, { timeout: 15_000 }).catch(() => {});
+  check("on a board its card says so too, and goes when it's there", before !== then && then === "This is taking longer than usual." && await card.getAttribute("data-gone") === "", { before, then });
+  await page.close();
+}
+
 // A phone: the board is drawn at less than half its size.
 {
   const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
