@@ -7,8 +7,17 @@ import { SECTION_SEP, type Passage } from "./types";
 const FULL = 900;
 /** A single paragraph longer than this is cut between two of its sentences. A table is cut between two rows. */
 const LONGEST = 1_800;
-/** Numbers left free between two passages, for what is read off a page's picture later. */
-export const STEP = 100;
+/**
+ * The passages of page 12 are numbered from 12 × this on, so what is read off a page's picture later (./look.ts) has its
+ * place between them, and all of them stay in order.
+ */
+export const PER_PAGE = 10_000;
+export const STEP = 10;
+/** Gives passages their numbers. `after`: the last number that is taken before them. */
+export function number(ps: Passage[], after = 0): Passage[] {
+  let last = after;
+  return ps.map((p) => ({ ...p, n: (last = Math.max(last, (p.page ?? 0) * PER_PAGE) + STEP) }));
+}
 
 /** Parts that only list other places to read, thank people, or say where things are. Numbering in front is allowed. */
 const NOT_CONTENT = /^(?:[\dA-Z]{1,3}[.)]?\s+)?(references|bibliography|works cited|literature cited|sources|further reading|external links|see also|acknowledge?ments?|(table of )?contents|index|literatur(verzeichnis)?|quellen(verzeichnis)?|einzelnachweise|weblinks|siehe auch|danksagung|inhalt(sverzeichnis|sübersicht)?|stichwortverzeichnis|références|bibliographie|remerciements|table des matières|sommaire|referencias|bibliografía|agradecimientos|índice|contenido|参考文献|致谢|参考资料|目录|索引)$/i;
@@ -35,13 +44,16 @@ export function pieces(text: string, size = FULL, longest = LONGEST): string[] {
   return out;
 }
 
-/** `marks`: lines of our own that stand before the block with that index, such as "[Picture 2, page 3: …]". */
-export function passagesOf(blocks: DocBlock[], marks: Map<number, { text: string; page: number | null }[]> = new Map()): Passage[] {
+/**
+ * `marks`: lines of our own that stand before the block with that index, such as "[Picture 2, page 3: …]". `under`: the
+ * passage before these blocks, when they are a part of a document and go on under its headings.
+ */
+export function passagesOf(blocks: DocBlock[], marks: Map<number, { text: string; page: number | null }[]> = new Map(), under?: Pick<Passage, "section" | "kind">): Passage[] {
   const out: Passage[] = [];
-  const path: string[] = [];
-  let aside = 0;
+  const path: string[] = under?.section ? under.section.split(SECTION_SEP) : [];
+  let aside = under?.kind === "aside" ? Math.max(1, path.length) : 0;
   let open: Passage | null = null;
-  const close = () => { if (open && (open.text || open.level)) out.push({ ...open, n: (out.length + 1) * STEP }); open = null; };
+  const close = () => { if (open && (open.text || open.level)) out.push(open); open = null; };
   const begin = (page: number | null, level: number | null) => {
     close();
     open = { n: 0, page, pageEnd: page, section: path.filter(Boolean).join(SECTION_SEP), level, text: "", kind: aside ? "aside" : "text" };
@@ -75,5 +87,5 @@ export function passagesOf(blocks: DocBlock[], marks: Map<number, { text: string
     } else put(b.text, b.page, b.pageEnd ?? b.page);
   }
   close();
-  return out;
+  return number(out);
 }

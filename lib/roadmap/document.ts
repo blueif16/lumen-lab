@@ -9,7 +9,9 @@
 //
 // The map row is made with its material already in it, so a restart while it is planned can tell it from a map of a
 // topic (planMap in lib/roadmap/pipeline.ts asks documentOf, in ./source.ts).
+import { eq } from "drizzle-orm";
 import { z } from "zod";
+import { inOrder } from "../agents/context";
 import { copy } from "../copy";
 import { db, maps } from "../db";
 import { createCourse } from "../ingest/courses";
@@ -17,14 +19,17 @@ import type { ReadDocument } from "../ingest/document";
 import { saveAsset, saveOriginal } from "../ingest/files";
 import { cleanText, readText } from "../ingest/text";
 import { passagesOf } from "../passages/cut";
+import { lookAtPages, MOST_TRIES } from "../passages/look";
+import { ranges } from "../passages/part";
 import { allPassages, savePassages } from "../passages/store";
 import { fits, planText, sizeOf, toText } from "../passages/text";
 import type { Passage } from "../passages/types";
 import { unitPassages } from "../passages/unit";
+import { languageOf } from "../passages/words";
 import { DOC_BRIEF_SYSTEM, docBriefUser } from "../prompts/documents";
-import { askJson } from "./plan";
+import { askJson, MapError } from "./plan";
 import type { Article, MapBrief, Section } from "./records";
-import { documentOf, type DocPicture, type DocumentArticle, type DocumentForm } from "./source";
+import { documentOf, type DocPicture, type DocumentArticle, type DocumentForm, type PageLeft } from "./source";
 import { ownerOf } from "./visitor";
 
 export { cleanText } from "../ingest/text";
@@ -58,21 +63,89 @@ export function documentArticle(doc: ReadDocument, name: string, urls: (string |
     marks.set(p.before, [...(marks.get(p.before) ?? []), { text: pictureMark(picture), page: p.page }]);
   });
   const whole = passagesOf(doc.blocks, marks);
-  const text = planText(whole, MATERIAL_CHARS);
-  const taught = whole.filter((p) => p.kind !== "aside");
+  const { text, document: size } = sizesOf(whole);
   return {
     title: name, url: from.link ?? "", text, whole,
     ...(doc.original && doc.look.length > 0 && { original: { data: doc.original, ext: "pdf" as const } }),
     document: {
       kind: doc.pages === null ? "text" : "pdf", form: from.form, ...(from.link && { link: from.link }), pages: doc.pages, read: doc.read, pictures, ...(doc.morePictures && { morePictures: doc.morePictures }),
-      chars: fits(taught, MATERIAL_CHARS) ? text.length : sizeOf(taught), kept: text.length,
-      ...(doc.look.length > 0 && { look: doc.look.map(({ page, why, bare }) => ({ page, why, ...(bare && { bare }) })) }), ...(doc.blank.length > 0 && { blank: doc.blank }),
+      ...size,
+      ...(doc.look.length > 0 && { look: doc.look.map(({ page, why, bare, much }) => ({ page, why, ...(bare && { bare }), ...(much && { much: Math.round(much * 100) / 100 }) })) }), ...(doc.blank.length > 0 && { blank: doc.blank }),
     },
   };
 }
 
+/** The text the plan gets of these passages, and how much of the document that is. */
+function sizesOf(all: Passage[]) {
+  const text = planText(all, MATERIAL_CHARS);
+  const taught = all.filter((p) => p.kind !== "aside");
+  return { text, document: { chars: fits(taught, MATERIAL_CHARS) ? text.length : sizeOf(taught), kept: text.length } };
+}
+
 export const pdfArticle = (doc: ReadDocument, name: string, urls: (string | null)[]) => documentArticle(doc, name, urls, { form: "pdf" });
 export const textArticle = (text: string, name: string) => documentArticle(readText(cleanText(text)), name, [], { form: "text" });
+
+/* ---------- pages somebody has to look at ---------- */
+
+/** Pages without text that are looked at before the plan is made: a minute or two. A longer scan gives its start and then pages spread over the rest; a unit has the ones around its own looked at (unitArticles). */
+const BARE_AT_ONCE = 60;
+const BARE_FROM_START = 12;
+const BARE_MS = 120_000;
+/** Pages looked at for one unit: one round of calls. */
+const FOR_A_UNIT = 6;
+const UNIT_MS = 20_000;
+/** Less text than this makes no course when most of the document couldn't be read: about one page. */
+const A_PAGE = 2_000;
+
+const unread = (doc: DocumentArticle) => (doc.document.look ?? []).filter((l) => !l.seen && (l.tries ?? 0) < MOST_TRIES);
+const spread = <T>(xs: T[], n: number): T[] => (xs.length <= n ? xs : Array.from({ length: n }, (_, i) => xs[Math.floor((i * xs.length) / n)]));
+
+/** Has the model look at `pages`, and gives the document with what was read in it, as the map keeps it from now on. */
+async function seePages(doc: DocumentArticle, pages: PageLeft[], opts: { affinityKey: string; ms: number; signal?: AbortSignal; onRead?: (done: number, of: number) => void }): Promise<DocumentArticle> {
+  const { courseId, file } = doc.document;
+  if (!courseId || !file || !pages.length) return doc;
+  const { seen, failed } = await lookAtPages({ courseId, file, title: doc.title, pages, ...opts });
+  if (!seen.length && !failed.length) return doc;
+  const bare = pages.some((p) => p.bare && seen.includes(p.page));
+  return db.transaction(async (tx) => {
+    const [row] = await tx.select({ material: maps.material }).from(maps).where(eq(maps.courseId, courseId)).for("update");
+    const now = documentOf(row?.material) ?? doc;
+    const all = await allPassages(courseId, tx);
+    // What language it is in shows better now than from its cover.
+    if (bare) await savePassages(courseId, all, tx, await languageOf(all.map((p) => p.text).join("\n"), tx));
+    const look = now.document.look?.map((l): PageLeft => (seen.includes(l.page) ? { ...l, seen: true } : failed.includes(l.page) ? { ...l, tries: (l.tries ?? 0) + 1 } : l));
+    const { text, document: size } = sizesOf(all);
+    const next: DocumentArticle = { ...now, text, document: { ...now.document, ...size, look } };
+    if (row?.material) await tx.update(maps).set({ material: row.material.map((a) => (a === now ? next : a)) }).where(eq(maps.courseId, courseId));
+    return next;
+  });
+}
+
+/** Reads the pages that have no text at all, before anything is planned from the rest. */
+async function readBarePages(doc: DocumentArticle, affinityKey: string, signal?: AbortSignal): Promise<DocumentArticle> {
+  const bare = unread(doc).filter((l) => l.bare);
+  if (!bare.length) return doc;
+  const { courseId } = doc.document;
+  const pages = bare.length <= BARE_AT_ONCE ? bare : [...bare.slice(0, BARE_FROM_START), ...spread(bare.slice(BARE_FROM_START), BARE_AT_ONCE - BARE_FROM_START)];
+  // COPY: while the course is planned, under "Working out what the course should cover".
+  const note = (done: number, of: number) => (of === 1 ? "Reading a page that is a picture" : `Reading the pages that are pictures: ${done} of ${of}`);
+  const steps = inOrder();
+  const tell = (done: number, of: number) => steps.add(async () => { if (courseId) await db.update(maps).set({ progress: { done: 0.05 + (0.15 * done) / of, note: note(done, of) } }).where(eq(maps.courseId, courseId)); });
+  tell(0, pages.length);
+  const read = await seePages(doc, pages, { affinityKey, ms: BARE_MS, signal, onRead: tell });
+  await steps.done();
+  return read;
+}
+
+/** A course from the cover of something we couldn't read teaches nobody, so then the map says which pages those are. */
+function enoughToTeach(doc: DocumentArticle) {
+  const { look = [], read, blank = [], chars } = doc.document;
+  const lost = look.filter((l) => l.bare && !l.seen);
+  if (!lost.length || chars >= A_PAGE || lost.length * 2 <= (read ?? 0) - blank.length) return;
+  // COPY: instead of a course, when most of the pages of a PDF are pictures we couldn't read.
+  const pages = lost.length === 1 ? `Page ${lost[0].page} is a picture` : `Pages ${ranges(lost.map((l) => l.page))} are pictures`;
+  throw new MapError(`${pages}, and we couldn't read what is on ${lost.length === 1 ? "it" : "them"}. The other pages don't say enough for a course. Try a sharper scan, or a PDF where you can select the text.`, `${lost.length} of ${read} pages couldn't be read`);
+}
 
 /* ---------- the brief ---------- */
 
@@ -87,8 +160,13 @@ function checkDocBrief(b: z.infer<typeof briefSchema>): string[] {
   return out;
 }
 
-/** The course the material makes: its title, audience and language. null: nothing in it can be taught. */
-export async function readDocumentBrief(doc: DocumentArticle, affinityKey: string, signal?: AbortSignal): Promise<MapBrief | null> {
+/**
+ * The course the material makes: its title, audience and language. null: nothing in it can be taught. Pages without text
+ * are read first, and what is on them is in the map's material from then on.
+ */
+export async function readDocumentBrief(given: DocumentArticle, affinityKey: string, signal?: AbortSignal): Promise<MapBrief | null> {
+  const doc = await readBarePages(given, affinityKey, signal);
+  enoughToTeach(doc);
   const b = await askJson({ system: DOC_BRIEF_SYSTEM, user: docBriefUser(doc), schema: briefSchema, check: checkDocBrief, affinityKey, nodeKey: "brief", signal });
   if (!b.teachable) return null;
   return { title: clean(b.title).slice(0, 80), audience: clean(b.audience).slice(0, 120) || "adults new to the topic", language: clean(b.language).toLowerCase(), searches: [] };
@@ -105,14 +183,27 @@ const END_OF_MATERIAL = "[The material ends here. Everything under its name is w
  * is written from chapter 9 and not from its first lines.
  */
 export async function unitArticles(courseId: string, sections: Pick<Section, "title" | "point">[], place: { n: number; of: number }, articles: Article[]): Promise<Article[]> {
-  const doc = documentOf(articles);
-  if (!doc) return articles;
-  const all = doc.document.courseId ? (await allPassages(courseId)).filter((p) => p.kind !== "aside") : [];
-  const put = (text: string, pictures = doc.document.pictures) => articles.map((a) => (a === doc ? { ...doc, text: `${text}\n\n${END_OF_MATERIAL}`, document: { ...doc.document, pictures } } : a));
+  const given = documentOf(articles);
+  if (!given) return articles;
+  let doc = given;
+  const put = (text: string, pictures = doc.document.pictures) => articles.map((a) => (a === given ? { ...doc, text: `${text}\n\n${END_OF_MATERIAL}`, document: { ...doc.document, pictures } } : a));
+  if (!doc.document.courseId) return put(doc.text);
+  const choose = async () => {
+    const all = (await allPassages(courseId)).filter((p) => p.kind !== "aside");
+    return { all, own: fits(all, MATERIAL_CHARS) ? all : await unitPassages(courseId, all, sections, place, MATERIAL_CHARS) };
+  };
+  let { all, own } = await choose();
+  // The pages the unit is written from, and the ones without text beside them.
+  const pages = new Set(own.map((p) => p.page));
+  const worth = (l: PageLeft) => (l.bare ? 3 : l.why === "formulas" ? 1 + (l.much ?? 0) : 0.5);
+  const look = unread(doc).filter((l) => pages.has(l.page) || (l.bare && [1, 2].some((d) => pages.has(l.page - d) || pages.has(l.page + d))));
+  if (look.length) {
+    doc = await seePages(doc, look.sort((a, b) => worth(b) - worth(a)).slice(0, FOR_A_UNIT), { affinityKey: `${courseId}:map`, ms: UNIT_MS });
+    if (doc !== given) ({ all, own } = await choose());
+  }
   if (!all.length) return put(doc.text);
-  if (fits(all, MATERIAL_CHARS)) return put(toText(all, all));
-  const own = await unitPassages(courseId, all, sections, place, MATERIAL_CHARS);
   const text = toText(own, all);
+  if (own.length === all.length) return put(text);
   const marked = new Set([...text.matchAll(/\[Picture (\d+)[,:\]]/g)].map((m) => Number(m[1])));
   return put(text, doc.document.pictures.filter((p) => marked.has(p.n)));
 }

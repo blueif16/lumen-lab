@@ -19,12 +19,18 @@ export interface DocPicture {
 /** What a file was before it became text. "text" is what was pasted into the box. */
 export type DocumentForm = "pdf" | "docx" | "web" | "markdown" | "text";
 
-/** A page whose text doesn't say what is on it (lib/ingest/document.ts). `seen`: the model has looked at it since. */
+/**
+ * A page whose text doesn't say what is on it (lib/ingest/document.ts). `seen`: the model has looked at it since, and what
+ * it read is among the passages. `tries`: how often it looked and couldn't read it.
+ */
 export interface PageLeft {
   page: number;
   why: LookWhy;
   bare?: true;
+  /** How much of its formulas is lost: the worst pages are looked at first. */
+  much?: number;
   seen?: true;
+  tries?: number;
 }
 
 export interface DocumentInfo {

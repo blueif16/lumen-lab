@@ -2,7 +2,7 @@
 // says which page every part is on.
 import { describe, expect, it } from "vitest";
 import type { DocBlock } from "../../lib/ingest/document";
-import { passagesOf, pieces, STEP } from "../../lib/passages/cut";
+import { passagesOf, PER_PAGE, pieces, STEP } from "../../lib/passages/cut";
 import { fits, planText, sizeOf, toText } from "../../lib/passages/text";
 
 const h = (level: number, text: string, page: number | null = 1): DocBlock => ({ kind: "heading", level, text, page });
@@ -13,8 +13,8 @@ describe("cutting a document into passages", () => {
   it("keeps the page and the headings with every piece, and cuts at the end of each page", () => {
     const all = passagesOf([h(1, "Tides"), p("The Moon pulls."), h(2, "Why twice", 1), p("There are two bulges.", 1), p("They face each other.", 2), h(1, "Boats", 3), p("They wait for high water.", 3)]);
     expect(all.map((x) => [x.n, x.page, x.section, x.level, x.text])).toEqual([
-      [STEP, 1, "Tides", 1, "The Moon pulls."], [2 * STEP, 1, "Tides › Why twice", 2, "There are two bulges."],
-      [3 * STEP, 2, "Tides › Why twice", null, "They face each other."], [4 * STEP, 3, "Boats", 1, "They wait for high water."],
+      [PER_PAGE + STEP, 1, "Tides", 1, "The Moon pulls."], [PER_PAGE + 2 * STEP, 1, "Tides › Why twice", 2, "There are two bulges."],
+      [2 * PER_PAGE + STEP, 2, "Tides › Why twice", null, "They face each other."], [3 * PER_PAGE + STEP, 3, "Boats", 1, "They wait for high water."],
     ]);
   });
 

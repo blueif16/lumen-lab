@@ -47,6 +47,9 @@ function names(line: string, next: string | undefined): boolean {
   return next.length > Math.max(60, 1.5 * t.length) && !/^\p{Ll}/u.test(t);
 }
 
+/** What was written as Markdown, with its headings at the levels it gives them: a page the model wrote out (lib/passages/look.ts). */
+export const readPage = (source: string): DocBlock[] => blocksOf(cleanText(source), true);
+
 export function readText(source: string): ReadDocument {
   let text = cleanText(source);
   let title: string | null = null;
@@ -57,6 +60,20 @@ export function readText(source: string): ReadDocument {
   }
   const markdown = MARKDOWN.filter((m) => m.test(text)).length > 0;
   if (markdown) text = text.replace(/<!--[\s\S]*?-->/g, "");
+  const blocks = blocksOf(text, markdown);
+  // One heading above all others is the document's name.
+  const top = Math.min(...blocks.filter((b) => b.level).map((b) => b.level));
+  const first = blocks.findIndex((b) => b.level);
+  if (first >= 0 && first <= 1 && blocks[first].level === top && blocks.filter((b) => b.level === top).length === 1) {
+    title ??= blocks[first].text;
+    blocks.splice(first, 1);
+  }
+  const least = Math.min(...blocks.filter((b) => b.level).map((b) => b.level));
+  for (const b of blocks) if (b.level) b.level = Math.min(3, b.level - least + 1);
+  return { title, pages: null, read: null, blocks, pictures: [], look: [], blank: [] };
+}
+
+function blocksOf(text: string, markdown: boolean): DocBlock[] {
   const blocks: DocBlock[] = [];
   const add = (t: string) => { if (t.trim()) blocks.push({ kind: "text", level: 0, text: t.trim(), page: null }); };
   const head = (level: number, t: string) => { if (t.trim()) blocks.push({ kind: "heading", level, text: t.trim(), page: null }); };
@@ -107,14 +124,5 @@ export function readText(source: string): ReadDocument {
     });
     add(out.join("\n"));
   });
-  // One heading above all others is the document's name.
-  const top = Math.min(...blocks.filter((b) => b.level).map((b) => b.level));
-  const first = blocks.findIndex((b) => b.level);
-  if (first >= 0 && first <= 1 && blocks[first].level === top && blocks.filter((b) => b.level === top).length === 1) {
-    title ??= blocks[first].text;
-    blocks.splice(first, 1);
-  }
-  const least = Math.min(...blocks.filter((b) => b.level).map((b) => b.level));
-  for (const b of blocks) if (b.level) b.level = Math.min(3, b.level - least + 1);
-  return { title, pages: null, read: null, blocks, pictures: [], look: [], blank: [] };
+  return blocks;
 }
