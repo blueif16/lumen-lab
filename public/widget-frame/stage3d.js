@@ -14,7 +14,7 @@
 (() => {
   "use strict";
 
-  /* ---------- sums, without a scene (tests/lab3d/layout.test.ts) ---------- */
+  /* ---------- sums, without a scene (tests/lab3d/explore.test.ts) ---------- */
 
   const clampTo = (x, lo, hi) => Math.min(hi, Math.max(lo, x));
 
@@ -234,6 +234,8 @@
   const THEME = { primary: "--primary", accent: "--accent", ink: "--text", text: "--text", muted: "--muted", bg: "--bg" };
   /** The ways a student can cut a thing open with the tool, by the side that comes off. */
   const CUT_SIDES = { front: "z", side: "x", top: "y" };
+  /** Where each is looked at from: a little round the corner, so the cut face shows and what lies behind it too. */
+  const CUT_FROM = { front: [0.62, 0.34, 1], side: [1, 0.34, 0.62], top: [0.45, 0.95, 0.9] };
   const SPEEDS = [1, 0.5, 0.25];
 
   // COPY: the stage's own words. Short, because they share a small frame with the object.
@@ -260,8 +262,9 @@
     speed: (x) => `Speed ${x}`,
     time: "Where it is on its way",
     tap: "Tap this part",
-    tapIt: "Tap the part",
+    tapIt: "Tap the part.",
     miss: "You tapped",
+    byKeys: "The arrow keys go from part to part, Enter chooses one, and with Shift the arrows turn it.",
     nothing: "There's nothing with a name just there. Try again.",
     show: "Show me",
     score: (n, of) => (n < of ? `You found ${n || "none"} of ${of} at the first try.` : of > 2 ? `You found all ${of} at the first try.` : `You found ${of === 2 ? "both" : "it"} at the first try.`),
@@ -425,10 +428,10 @@
       const lens = new THREE.Camera();
       const top = new THREE.ShaderMaterial({
         uniforms: {
-          t: { value: a.texture }, ink: { value: pageColor("#1d2350") }, rim: { value: pageColor("#c3d0e2") }, disc: { value: 1 }, reach: { value: 1 }, show: { value: 1 },
+          t: { value: a.texture }, ink: { value: pageColor("#1d2350") }, rim: { value: pageColor("#c3d0e2") }, disc: { value: 1 }, reach: { value: 1 }, show: { value: 1 }, deep: { value: 1 },
         },
         vertexShader: "varying vec2 vAt; uniform float reach; void main() { vAt = position.xz * 2.0; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }",
-        fragmentShader: `uniform sampler2D t; uniform vec3 ink; uniform vec3 rim; uniform float disc; uniform float show; varying vec2 vAt;
+        fragmentShader: `uniform sampler2D t; uniform vec3 ink; uniform vec3 rim; uniform float disc; uniform float show; uniform float deep; varying vec2 vAt;
           void main() {
             float d = length(vAt) / disc;
             float w = max(fwidth(d), 1e-5);
@@ -436,7 +439,7 @@
             float edge = 1.0 - smoothstep(w * 0.6, w * 1.6, abs(d - 1.0 + w));
             float s = texture2D(t, vec2(vAt.x, vAt.y) * 0.5 + 0.5).a * (1.0 - smoothstep(0.86, 1.0, max(abs(vAt.x), abs(vAt.y))));
             vec4 plate = vec4(mix(vec3(1.0), rim, edge), max(inside * 0.82, edge * 0.95));
-            float dark = clamp(s * 0.5, 0.0, 0.5);
+            float dark = clamp(s * 0.5, 0.0, 0.5) * deep;
             float a = plate.a + dark * (1.0 - plate.a);
             vec3 c = mix(plate.rgb * plate.a, ink, dark) / max(a, 1e-4);
             gl_FragColor = vec4(mix(plate.rgb, ink, dark / max(a, 1e-4)), a * show);
@@ -489,8 +492,12 @@
           eye.updateProjectionMatrix();
           eye.updateMatrixWorld();
           const hidden = [];
+          // What has stepped back throws none, so a part they look at isn't lost in the shadow of what isn't there. Seen through
+          // (x-ray), the whole thing keeps a faint one, or it would float.
+          const some = census.meshes.some((x) => x.isMesh && !x.userData.kitSeeThrough && !x.userData.kitGhosted);
+          top.uniforms.deep.value = some ? 1 : 0.35;
           scene.traverse((o) => {
-            if (o.visible && (o.userData.kitHelper || o.userData.kitSeeThrough || o.isLight || o.isSprite)) hidden.push(o);
+            if (o.visible && (o.userData.kitHelper || o.userData.kitSeeThrough || o.isLight || o.isSprite || (some && o.userData.kitGhosted && !o.children.some((c) => c.isMesh && !c.userData.kitGhosted)))) hidden.push(o);
           });
           for (const o of hidden) o.visible = false;
           const tone = renderer.toneMapping;
@@ -523,6 +530,8 @@
     // (a round place on it, for a part that is a place on a model and not a piece of it).
     const shared = {
       kitDensity: { value: 40 },
+      /** From how far the whole thing is seen: nearer than that, what flows gets thinner. */
+      kitFar: { value: 1 },
       kitGhostInk: { value: pageColor("#3d4f86") },
       kitPale: { value: pageColor("#eef3f9") },
       /** Where on the models the part they look at is, and how far that reaches; w of 0 is nowhere. */
@@ -544,23 +553,33 @@ uniform vec4 kitFocus;
 uniform float kitFocusOn;
 uniform vec4 kitSpot;
 uniform vec4 kitSpotTint;`;
+    // A wash of a colour is laid on as that colour, with the form taken from how the surface faces the viewer. Mixed with the
+    // surface's own colour, green on a red muscle and yellow on brown wood both came out as the same mud, and green means right.
+    // Weak (under the pointer) it is only a rim on a thing a little lighter, which still looks like itself; strong (an answer) it covers.
     const fxCode = (lit) => `{
       vec3 fxN = ${lit ? "normalize(normal)" : "normalize(cross(dFdx(vFxView), dFdy(vFxView)))"};
       float fxRim = 1.0 - abs(dot(fxN, normalize(-vFxView)));
       float fxLight = dot(gl_FragColor.rgb, vec3(0.299, 0.587, 0.114));
+      float fxForm = 0.56 + 0.3 * (1.0 - fxRim) + 0.26 * fxLight;
       if (kitFocusOn > 0.001) {
         float out_ = smoothstep(kitFocus.w * 0.8, kitFocus.w * 1.3, distance(vFxWorld, kitFocus.xyz)) * kitFocusOn;
         gl_FragColor.rgb = mix(gl_FragColor.rgb, mix(kitPale, vec3(fxLight), 0.3), out_ * 0.82);
       }
       if (kitSpotTint.w > 0.001) {
         float in_ = (1.0 - smoothstep(kitSpot.w * 0.55, kitSpot.w, distance(vFxWorld, kitSpot.xyz))) * kitSpotTint.w;
-        gl_FragColor.rgb = mix(gl_FragColor.rgb, kitSpotTint.rgb * (0.45 + 0.6 * fxLight), in_);
+        gl_FragColor.rgb = mix(gl_FragColor.rgb, kitSpotTint.rgb * fxForm, min(0.9, in_ * (1.5 - 0.5 * in_)));
         // Its rim, so it shows on a surface of nearly the same colour too.
         float d_ = distance(vFxWorld, kitSpot.xyz);
         float rim_ = 1.0 - smoothstep(0.0, 1.8 * fwidth(d_) + 1e-6, abs(d_ - kitSpot.w * 0.82));
         gl_FragColor.rgb = mix(gl_FragColor.rgb, kitSpotTint.rgb * 0.42, rim_ * min(1.0, kitSpotTint.w * 1.5));
       }
-      gl_FragColor.rgb = mix(gl_FragColor.rgb, kitTint.rgb * (0.45 + 0.6 * fxLight), kitTint.w);
+      if (kitTint.w > 0.001) {
+        float cover_ = smoothstep(0.5, 1.0, kitTint.w) * 0.9;
+        float edge_ = smoothstep(0.35, 0.8, fxRim) * min(1.0, kitTint.w * 1.8) * (1.0 - cover_);
+        gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(1.0), 0.3 * kitTint.w * (1.0 - cover_));
+        gl_FragColor.rgb = mix(gl_FragColor.rgb, kitTint.rgb, edge_);
+        gl_FragColor.rgb = mix(gl_FragColor.rgb, kitTint.rgb * fxForm, cover_);
+      }
       if (kitGhost > 0.001) gl_FragColor = mix(gl_FragColor, vec4(kitGhostInk, (0.035 + 0.44 * fxRim * fxRim * fxRim) * kitGhostBy), kitGhost);
     }`;
     const canDress = (m) => m.isMeshStandardMaterial || m.isMeshLambertMaterial || m.isMeshPhongMaterial || m.isMeshBasicMaterial;
@@ -1068,6 +1087,15 @@ uniform vec4 kitSpotTint;`;
         return outerOf(o.geometry).map((p) => p.clone().applyMatrix4(o.matrixWorld));
       });
     }
+    /** The box of what is solid in these: without what flows through them, which reaches out of a thing and comes and goes. */
+    function solidOf(objects) {
+      const box = new THREE.Box3(), one = new THREE.Box3();
+      for (const o of objects) {
+        o.updateWorldMatrix(true, true);
+        o.traverseVisible((x) => { if (drawn(x) && !x.userData.kitSeeThrough) box.union(boxOf(x, one)); });
+      }
+      return box.isEmpty() ? boundsOf(objects) : box;
+    }
     /** What is in the scene now: its meshes, how big it all is, and whether any of it moved since the last drawing. */
     const census = { meshes: [], box: new THREE.Box3(), corners: [], whole: { centre: new THREE.Vector3(), radius: 1 }, sign: null, moved: true };
     function takeCensus() {
@@ -1419,9 +1447,9 @@ uniform vec4 kitSpotTint;`;
       const { focus, through, xray, hover, verdict } = looks;
       const place = focus && !isPiece(focus) && !focus.path ? focus : null;
       const lit = [];
-      for (const [name, c] of glowing) if (parts.has(name)) lit.push([parts.get(name), c, 0.5]);
-      if (hover && hover !== focus) lit.push([hover, YOU, 0.34]);
-      if (verdict) lit.push([verdict.part, verdict.colour, 0.62]);
+      for (const [name, c] of glowing) if (parts.has(name)) lit.push([parts.get(name), c, 0.8]);
+      if (hover && hover !== focus) lit.push([hover, YOU, looks.byKeys ? 0.9 : 0.5]);
+      if (verdict) lit.push([verdict.part, verdict.colour, 1]);
       // Places on a model: the part looked at keeps its colours in a round of its own, and the rest goes pale.
       if (place && !through) shared.kitFocus.value.set(...middleOf(place).toArray(), reachOf(place) * 1.15);
       moving = lean(shared.kitFocusOn, place && !through ? 1 : 0, dt) || moving;
@@ -1594,6 +1622,7 @@ uniform vec4 kitSpotTint;`;
     const GONE = "gone";
     function hide(l) {
       l.on = false;
+      l.el.tabIndex = -1;
       l.el.classList.add(GONE);
       for (const e of [l.halo, l.lead, l.pin]) e.classList.add(GONE);
       l.box = null;
@@ -1606,14 +1635,15 @@ uniform vec4 kitSpotTint;`;
     const sightOf = new Map(); // part → where it shows, in its own numbers; null when none of it does
     const seer = { target: null, view: null, asked: null, at: -Infinity, paints: [] };
     const samples = new WeakMap(); // geometry → some of its points, spread over it
+    const pointsOf = (g, most) => {
+      const p = g.attributes.position, n = Math.min(most, p?.count ?? 0);
+      return Array.from({ length: n }, (_, i) => new THREE.Vector3().fromBufferAttribute(p, Math.floor(((i + 0.5) * p.count) / n)));
+    };
     function samplesOf(g) {
-      if (!samples.has(g)) {
-        const p = g.attributes.position, n = Math.min(60, p?.count ?? 0);
-        samples.set(g, Array.from({ length: n }, (_, i) => new THREE.Vector3().fromBufferAttribute(p, Math.floor(((i + 0.5) * p.count) / n))));
-      }
+      if (!samples.has(g)) samples.set(g, pointsOf(g, 60));
       return samples.get(g);
     }
-    const viewNow = () => `${census.sign}|${camera.position.toArray().map((n) => n.toFixed(3))}|${size.w}x${size.h}|${cuts.map((c) => (c.on ? c.at.toFixed(3) : "-"))}`;
+    const viewNow = () => `${census.sign}|${camera.position.toArray().map((n) => n.toFixed(3))}|${size.w}x${size.h}|${cuts.map((c) => (c.on ? `${c.at.toFixed(3)}${c.faces ? "" : "?"}` : "-"))}`;
     /** The small picture's pixels, once the graphics card is done with it: asked for now, taken in a later frame, so nothing waits. */
     function askPixels(w, h, then) {
       const gl = renderer.getContext();
@@ -1638,6 +1668,15 @@ uniform vec4 kitSpotTint;`;
         then(px);
       };
     }
+    /** Its green says whether it is the inside of a wall that shows: where something solid is cut open, there lies its cut face. */
+    function pieceInk(id) {
+      const m = new THREE.MeshBasicMaterial({ color: new THREE.Color().setRGB(id / 255, 0, 0), toneMapped: false, side: THREE.DoubleSide });
+      m.onBeforeCompile = (sh) => {
+        sh.fragmentShader = sh.fragmentShader.replace("#include <dithering_fragment>", "#include <dithering_fragment>\ngl_FragColor.g = gl_FrontFacing ? 0.0 : 1.0;");
+      };
+      m.customProgramCacheKey = () => "kit-piece";
+      return m;
+    }
     /** Draws the scene with each of these pieces in a red of its own, its number from 1. Gives the meshes that aren't clear. */
     function drawPieces(all, cam, target) {
       const of = new Map(all.map((p, i) => [p.object, i]));
@@ -1655,7 +1694,7 @@ uniform vec4 kitSpotTint;`;
           continue;
         }
         const id = innermost(x) + 1 || 255;
-        const own = (seer.paints[id] ??= new THREE.MeshBasicMaterial({ color: new THREE.Color().setRGB(id / 255, 0, 0), toneMapped: false, side: THREE.DoubleSide }));
+        const own = (seer.paints[id] ??= pieceInk(id));
         const planes = m.clippingPlanes ?? null;
         if ((own.clippingPlanes?.length ?? 0) !== (planes?.length ?? 0)) own.needsUpdate = true;
         own.clippingPlanes = planes;
@@ -1711,22 +1750,38 @@ uniform vec4 kitSpotTint;`;
       seer.target.setSize(w, h);
       const solids = drawPieces(all, camera, seer.target);
       const lens = new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+      // The cut as it is in this picture, which is read a few frames later.
+      const cut = cuts.find((c) => c.on && c.depth > 0.0015);
+      const plane = cut?.plane.clone(), eye = camera.position.clone();
+      const filled = new Set((cut?.faces ?? []).filter((f) => f.face).map((f) => f.x));
       // A lobe shows where any of its folds does.
-      const placed = all.map((p) => ({ p, ids: new Set(all.flatMap((o, i) => (inside(o.object, p.object) ? [i + 1] : []))), world: p.object.matrixWorld.clone(), pin: pinOf(p), solid: solids.some((x) => inside(x, p.object)) }));
+      const placed = all.map((p) => ({ p, open: !!cut?.targets.some((t) => inside(p.object, t)), full: [...filled].some((x) => inside(x, p.object)), ids: new Set(all.flatMap((o, i) => (inside(o.object, p.object) ? [i + 1] : []))), world: p.object.matrixWorld.clone(), pin: pinOf(p), solid: solids.some((x) => inside(x, p.object)) }));
       const read = (px) => {
         const v = new THREE.Vector3();
-        /** How much of a piece shows round a place, of the 9 by 9 pixels there; 0 when it doesn't show at the place itself. */
-        const shows = (at, ids) => {
+        /**
+         * Where a place of a piece shows and how much of the piece does round it, of the 9 by 9 pixels there: n is 0 when the
+         * piece doesn't show at the place itself. Where it is its cut face that shows, that is where the place is.
+         */
+        const seen = (at, { ids, open, full }) => {
           v.copy(at).applyMatrix4(lens);
           const x = Math.round(((v.x + 1) / 2) * w - 0.5), y = Math.round(((v.y + 1) / 2) * h - 0.5);
           const is = (i, j) => i >= 0 && j >= 0 && i < w && j < h && ids.has(px[(j * w + i) * 4]);
           // One pixel around it counts too: a chain is thinner than this picture is fine.
-          if (!is(x, y) && !is(x + 1, y) && !is(x - 1, y) && !is(x, y + 1) && !is(x, y - 1)) return 0;
-          let n = 0;
-          for (let i = -4; i <= 4; i++) for (let j = -4; j <= 4; j++) if (is(x + i, y + j)) n++;
-          return n;
+          if (!is(x, y) && !is(x + 1, y) && !is(x - 1, y) && !is(x, y + 1) && !is(x, y - 1)) return { at, n: 0 };
+          let n = 0, within = 0;
+          for (let i = -4; i <= 4; i++) for (let j = -4; j <= 4; j++) if (is(x + i, y + j)) {
+            n++;
+            if (px[((y + j) * w + x + i) * 4 + 1] > 127) within++;
+          }
+          if (!open) return { at, n };
+          if (full && within * 2 > n) {
+            const way = at.clone().sub(eye), slope = plane.normal.dot(way);
+            if (Math.abs(slope) > 1e-9) return { at: way.multiplyScalar(-plane.distanceToPoint(eye) / slope).add(eye).addScaledVector(plane.normal, census.whole.radius * 1e-3), n };
+          }
+          return { at, n: plane.distanceToPoint(at) < 0 ? 0 : n };
         };
-        for (const { p, ids, world, pin, solid } of placed) {
+        for (const one of placed) {
+          const { p, world, pin, solid } = one;
           const back = world.clone().invert();
           let at = null;
           if (!solid) at = pin;
@@ -1736,10 +1791,11 @@ uniform vec4 kitSpotTint;`;
             // Where most of it shows, so a corner seen through a gap doesn't get the name. The place it had stays while it is nearly
             // as good, and so does its own.
             let best = 0;
-            const good = points.map((c) => ({ c, n: shows(c, ids), d: c.distanceToSquared(pin) }));
+            const good = points.map((c) => seen(c, one)).filter((g) => g.n);
             for (const g of good) best = Math.max(best, g.n);
             const had = sightOf.get(p)?.clone().applyMatrix4(world);
-            at = [had, pin].find((c) => c && shows(c, ids) > best * 0.6) ?? good.filter((g) => g.n && g.n >= best * 0.8).sort((g, k) => g.d - k.d)[0]?.c ?? null;
+            at = [had, pin].map((c) => c && seen(c, one)).find((g) => g && g.n > best * 0.6)?.at
+              ?? good.filter((g) => g.n >= best * 0.8).sort((g, k) => g.at.distanceToSquared(pin) - k.at.distanceToSquared(pin))[0]?.at ?? null;
           }
           sightOf.set(p, at ? at.clone().applyMatrix4(back) : null);
         }
@@ -1752,6 +1808,7 @@ uniform vec4 kitSpotTint;`;
     /** Puts every name where it belongs this frame. true: they are still on their way there. */
     function placeLabels(dt) {
       const rem = host.rem();
+      const g = grip.hidden ? null : { l: sheet.at.x - 1.5 * rem, r: sheet.at.x + 1.5 * rem, t: sheet.at.y - 1.4 * rem, b: sheet.at.y + 1.4 * rem };
       const room = roomLeft(false);
       // The list says the names while it is open, and the card the one they look at.
       const quiet = !namesFit();
@@ -1778,7 +1835,8 @@ uniform vec4 kitSpotTint;`;
         if (ownName) said.add(ownName);
         const at = screenAt(p);
         const m = l.owner?.model;
-        if (m && !spheres.has(m)) spheres.set(m, boundsOf([m]).getBoundingSphere(new THREE.Sphere()));
+        // Behind the middle of what is there: with half of it cut away, that is the middle of the other half.
+        if (m && !spheres.has(m)) spheres.set(m, (saw.on && saw.c ? leftBy(saw.c, saw.c.depth) : boundsOf([m])).getBoundingSphere(new THREE.Sphere()));
         const s = m ? spheres.get(m) : null;
         // Far: well behind the middle of its model, as seen from the camera.
         const far = !!s && p.clone().sub(s.center).dot(cam.clone().sub(s.center).normalize()) < -0.22 * s.radius;
@@ -1791,7 +1849,7 @@ uniform vec4 kitSpotTint;`;
         (l.side ? side : near).push({ l, at, far, lit, w, h, x: at.x, y: at.y, was: l.was, rank: (lit ? -1000 : 0) + (far ? 500 : 0) + p.distanceTo(cam) / Math.max(1e-6, census.whole.radius) - (l.on ? 0.25 : 0) });
       }
       let moving = unseen;
-      const boxes = [];
+      const boxes = g ? [g] : [];
       const put = (s, x, y, from, elbow) => {
         const { l } = s;
         const k = l.on ? 1 - Math.exp(-dt * 16) : 1;
@@ -1800,6 +1858,8 @@ uniform vec4 kitSpotTint;`;
         if (Math.abs(x - l.x) + Math.abs(y - l.y) > 0.4) moving = true;
         else [l.x, l.y] = [x, y];
         l.on = true;
+        // With no list to go through, the names themselves are the way to a part by keys.
+        l.el.tabIndex = l.owner && exploring && !tool.parts ? 0 : -1;
         l.el.classList.remove(GONE);
         l.el.classList.toggle("behind", s.far);
         l.el.classList.toggle("lit", s.lit);
@@ -1824,7 +1884,8 @@ uniform vec4 kitSpotTint;`;
       if (side.length && namesAt === "rows" && card.hidden) {
         const o = outline();
         const gap = 0.9 * rem, line = Math.max(...side.map((s) => s.h)) + 0.35 * rem, off = 1.1 * rem;
-        const placed = inRows(side, { mid: (o.t + o.b) / 2, lo: 0.8 * rem, hi: size.w - 0.8 * rem, gap, lines: nameRows });
+        // In two rows the lines to what lies on the far side would cross those of what they can see: those names wait until it is turned.
+        const placed = inRows(nameRows > 1 ? side.filter((s) => !s.far || s.lit) : side, { mid: (o.t + o.b) / 2, lo: 0.8 * rem, hi: size.w - 0.8 * rem, gap, lines: nameRows });
         const shownNow = new Set([...placed.top, ...placed.bottom].map((p) => p.it));
         for (const s of side) if (!shownNow.has(s)) hide(s.l);
         for (const [name, list_] of Object.entries(placed)) {
@@ -1853,9 +1914,13 @@ uniform vec4 kitSpotTint;`;
           const w = Math.max(...col.map((s) => s.w));
           const left = name === "left";
           // The edge the names of this side share, next to the object.
-          const edge = left ? Math.max(room.l + w, Math.min(o.l - off, size.w - w)) : Math.min(size.w - room.r - w, Math.max(o.r + off, w));
+          let edge = left ? Math.max(room.l + w, Math.min(o.l - off, size.w - w)) : Math.min(size.w - room.r - w, Math.max(o.r + off, w));
+          // The cut's handle stands on this side: the names go outside it, and where there is no room for that, those behind it wait.
+          if (g && (left ? g.l < edge && g.r > edge - w : g.r > edge && g.l < edge + w)) edge = left ? Math.max(room.l + w, g.l) : Math.min(size.w - room.r - w, g.r);
           const tops = spread(col.map((s) => ({ want: s.at.y, h: s.h })), lo, hi, gap);
           col.forEach((s, i) => {
+            const x0 = left ? edge - s.w : edge;
+            if (g && x0 < g.r && x0 + s.w > g.l && tops[i] < g.b && tops[i] + s.h > g.t) return hide(s.l);
             s.l.was = name;
             s.l.el.classList.toggle("left", left);
             s.l.el.classList.remove("row");
@@ -1912,7 +1977,7 @@ uniform vec4 kitSpotTint;`;
       let on = o.on !== false;
       /** How far the object reaches along the normal, now: [lo, hi]. */
       const span = () => {
-        const b = boundsOf(targets);
+        const b = solidOf(targets);
         let lo = 0, hi = 0;
         for (const k of ["x", "y", "z"]) {
           const a = normal[k] * b.min[k], z = normal[k] * b.max[k];
@@ -1983,8 +2048,8 @@ uniform vec4 kitSpotTint;`;
     // many of the solid's walls lie behind it: an odd one out means inside, and there the face is filled in the solid's own
     // colour. It needs closed meshes; a mesh with an open rim keeps the old look, the inside of its far wall in a flat colour.
     const averages = new WeakMap();
-    /** The colour a surface has on the whole: its own, times the middle of its picture. */
-    function surfaceColor(m) {
+    /** The colour a surface has on the whole: its own, times the middle of its picture and of the colours at its corners. */
+    function surfaceColor(m, geometry) {
       if (fxOf.get(m)?.plate) return fxOf.get(m).plate.kitSection.value.clone();
       const c = m.color?.clone() ?? new THREE.Color("#c8ccd6");
       const picture = m.map?.image;
@@ -2011,6 +2076,16 @@ uniform vec4 kitSpotTint;`;
         }
         c.multiply(averages.get(m.map));
       }
+      const corners = m.vertexColors && geometry?.attributes.color;
+      if (corners) {
+        if (!averages.has(corners)) {
+          const sum = [0, 0, 0], one = new THREE.Vector3(), step = Math.max(1, Math.floor(corners.count / 2000));
+          let n = 0;
+          for (let i = 0; i < corners.count; i += step, n++) one.fromBufferAttribute(corners, i).toArray().forEach((v, k) => (sum[k] += v));
+          averages.set(corners, new THREE.Color(...sum.map((v) => v / Math.max(1, n))));
+        }
+        c.multiply(averages.get(corners));
+      }
       return c;
     }
     const closedness = new WeakMap();
@@ -2025,6 +2100,38 @@ uniform vec4 kitSpotTint;`;
       for (let i = 0; i < a.count; i++) [out[i * 3], out[i * 3 + 1], out[i * 3 + 2]] = [a.getX(i), a.getY(i), a.getZ(i)];
       return out;
     }
+    /**
+     * Of these closed solids, the ones that are only an outside: the model names a place deep inside and has nothing there (the
+     * cranial cavity of a scanned skull). Filled, its cut would say the skull is bone right through; so it stays open, a shell.
+     */
+    function shellsOf(solids) {
+      const shells = new Set();
+      const ways = [[0.31, 0.9, 0.29], [-0.83, 0.21, 0.51], [0.42, -0.35, -0.84]].map((w) => new THREE.Vector3(...w).normalize());
+      const hole = new THREE.Raycaster();
+      for (const m of models) {
+        const own = solids.filter((x) => inside(x, m.fit) && isClosed(x.geometry));
+        // Straight from the parts file: asking for a part would make it one of this lab's, with a name and all.
+        for (const place of own.length ? Object.values(m.parts.points) : []) {
+          if (place.node) continue;
+          const at = m.inner.localToWorld(new THREE.Vector3(...place.at));
+          const round = own.filter((x) => {
+            const size_ = boxOf(x).getSize(new THREE.Vector3()).length();
+            const near = pointsOf(x.geometry, 2000).reduce((d, v) => Math.min(d, v.clone().applyMatrix4(x.matrixWorld).distanceToSquared(at)), Infinity);
+            if (Math.sqrt(near) < size_ * 0.1 || !boxOf(x).containsPoint(at)) return false;
+            const side = x.material;
+            x.material = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
+            const odd = ways.filter((w) => {
+              hole.set(at, w);
+              return hole.intersectObject(x, false).length % 2 === 1;
+            }).length;
+            x.material = side;
+            return odd >= 2;
+          });
+          if (round.length === 1) shells.add(round[0]);
+        }
+      }
+      return shells;
+    }
     const SHEET = new THREE.PlaneGeometry(1, 1);
     let order = 10;
     function facesOf(c) {
@@ -2034,8 +2141,13 @@ uniform vec4 kitSpotTint;`;
       // Bigger first, so a thing inside another shows on top of it. A cut through hundreds of pieces is left unfilled.
       const by = new Map(solids.map((x) => [x, boxOf(x).getSize(new THREE.Vector3()).length()]));
       solids.sort((a, b) => by.get(b) - by.get(a));
+      const shells = shellsOf(solids);
       for (const x of solids.slice(0, 60)) {
         if (!isClosed(x.geometry)) continue;
+        if (shells.has(x)) {
+          faces.push({ x, walls: [], face: null, paint: null });
+          continue;
+        }
         const m = list(x.material)[0];
         const count = (side, op) => {
           const w = new THREE.Mesh(x.geometry, new THREE.MeshBasicMaterial({
@@ -2052,7 +2164,7 @@ uniform vec4 kitSpotTint;`;
         const engraved = !!fxOf.get(m)?.plate;
         const see = m.transparent && m.opacity < 0.9;
         const paint = new THREE.MeshBasicMaterial({
-          color: engraved ? surfaceColor(m) : surfaceColor(m).lerp(new THREE.Color("#ffffff"), 0.16), side: THREE.DoubleSide, toneMapped: false, transparent: true, opacity: see ? Math.max(0.35, m.opacity) : 1,
+          color: engraved ? surfaceColor(m) : surfaceColor(m, x.geometry).lerp(new THREE.Color("#ffffff"), 0.16), side: THREE.DoubleSide, toneMapped: false, transparent: true, opacity: see ? Math.max(0.35, m.opacity) : 1,
           stencilWrite: true, stencilRef: 0, stencilFunc: THREE.NotEqualStencilFunc, stencilFail: THREE.ReplaceStencilOp, stencilZFail: THREE.ReplaceStencilOp, stencilZPass: THREE.ReplaceStencilOp,
         });
         // The engraver's sign for a cut face: slanting lines that stay on the face.
@@ -2148,6 +2260,7 @@ uniform vec4 kitSpotTint;`;
           const across = census.whole.radius * 3;
           const on = c.normal.clone().multiplyScalar(c.at - c.normal.dot(census.whole.centre)).add(census.whole.centre);
           for (const { face, paint } of c.faces) {
+            if (!face) continue;
             face.position.copy(on);
             face.scale.setScalar(across);
             face.lookAt(on.clone().add(c.normal));
@@ -2159,7 +2272,7 @@ uniform vec4 kitSpotTint;`;
         c.rim.visible = open && c.rim.geometry.attributes.position?.count > 0;
         for (const { x, walls, face } of c.faces) {
           const on = open && !x.userData.kitGhosted && shown(x);
-          face.visible = on;
+          if (face) face.visible = on;
           for (const w of walls) w.visible = on;
         }
       }
@@ -2381,10 +2494,18 @@ uniform vec4 kitSpotTint;`;
       theirs = true;
     }, { passive: true });
 
+    /** The keys go on working on the object after a button they pressed is gone. Never when he did it: they may be typing to him. */
+    const toScene = () => document.hasFocus() && canvas.focus({ preventScroll: true });
     /** Turns the view by keys while the scene has the focus; every other key goes on to the board. */
     canvas.addEventListener("keydown", (e) => {
       if (!host.interactive || e.altKey || e.ctrlKey || e.metaKey) return;
       const turn = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+      if (practice.state === "asking" && ((turn && !e.shiftKey) || e.key === "Enter" || e.key === " ")) {
+        e.preventDefault();
+        if (turn) stepPart(turn);
+        else if (looks.hover) tryThis({ part: looks.hover });
+        return;
+      }
       const zoom = { "+": 0.85, "=": 0.85, "-": 1.18, _: 1.18 }[e.key];
       if (!turn && !zoom && e.key !== "Home" && e.key !== "0") return;
       e.preventDefault();
@@ -2394,7 +2515,7 @@ uniform vec4 kitSpotTint;`;
       const off = camera.position.clone().sub(orbit.target);
       const s = new THREE.Spherical().setFromVector3(off);
       if (turn) {
-        const step = e.shiftKey ? 0.04 : 0.2;
+        const step = e.shiftKey && !practice.on ? 0.04 : 0.2;
         s.theta -= turn[0] * step;
         s.phi = P.clamp(s.phi + turn[1] * step, 0.05, Math.PI - 0.05);
       }
@@ -2503,15 +2624,17 @@ uniform vec4 kitSpotTint;`;
     }
     let tapped = null; // the last part the student tapped
     let down = null;
-    canvas.addEventListener("pointerdown", (e) => {
-      if (e.isPrimary) down = { x: e.clientX, y: e.clientY, t: performance.now() };
-    });
+    // Seen before the camera's own controls take it for a turn: a tap that means nothing leaves the view, and a flight, as they were.
+    stage.addEventListener("pointerdown", (e) => {
+      if (e.isPrimary && e.target === canvas) down = { x: e.clientX, y: e.clientY, t: performance.now(), theirs, flying: !!tween };
+    }, true);
     canvas.addEventListener("pointerup", (e) => {
       const d = down;
       down = null;
       if (!d || !e.isPrimary || !e.isTrusted || !host.interactive || host.failed) return;
       if (Math.hypot(e.clientX - d.x, e.clientY - d.y) > TAP_PX || performance.now() - d.t > TAP_MS) return;
-      theirs = false; // a tap turns nothing
+      theirs = d.theirs;
+      if (d.flying && !theirs) reframe();
       if (practice.on) return tryPart(e.clientX, e.clientY);
       const hit = parts.size ? pick(e.clientX, e.clientY) : null;
       if (!hit) {
@@ -2528,9 +2651,11 @@ uniform vec4 kitSpotTint;`;
       lab.redraw();
     }
     canvas.addEventListener("pointercancel", () => (down = null));
-    function setHover(p) {
-      if (looks.hover === p) return;
+    /** byKeys: there is no pointer on it to say which one it is, so it is lit as clearly as an answer. */
+    function setHover(p, byKeys = false) {
+      if (looks.hover === p && looks.byKeys === byKeys) return;
       looks.hover = p;
+      looks.byKeys = byKeys;
       canvas.classList.toggle("over-part", !!p);
       for (const [name, row] of rows) row.classList.toggle("over", p?.name === name);
       changed();
@@ -2673,7 +2798,17 @@ uniform vec4 kitSpotTint;`;
       const r = typeof o.width === "number" && o.width > 0 ? o.width : (p.space === scene ? census.whole.radius || 1 : boundsOf([p.space]).getBoundingSphere(new THREE.Sphere()).radius) * 0.032;
       const n = P.clamp(Math.round(p.length / (r * 8)), 5, 60);
       const line = (opacity, test) => {
-        const m = p.line({ width: r * 0.22, material: new THREE.MeshBasicMaterial({ color: color(c), toneMapped: false, transparent: true, opacity, depthTest: test, depthWrite: false }) });
+        const material = new THREE.MeshBasicMaterial({ color: color(c), toneMapped: false, transparent: true, opacity, depthTest: test, depthWrite: false });
+        // Close to a part it gets thinner with the drops (thinner(), below), or it would cover what is looked at.
+        const wide_ = { value: 0 };
+        material.onBeforeCompile = (sh) => {
+          Object.assign(sh.uniforms, { kitFar: shared.kitFar, kitWide: wide_ });
+          sh.vertexShader = `uniform float kitFar;\nuniform float kitWide;\n${sh.vertexShader}`.replace("#include <begin_vertex>", `#include <begin_vertex>
+            transformed -= normal * kitWide * (1.0 - clamp(length((modelViewMatrix * vec4(position, 1.0)).xyz) / kitFar, 0.25, 1.0));`);
+        };
+        material.customProgramCacheKey = () => "flow";
+        const m = p.line({ width: r * 0.22, material });
+        wide_.value = m.geometry.parameters.radius; // in the path's own units
         m.renderOrder = test ? 40 : 38;
         return m;
       };
@@ -2689,12 +2824,12 @@ uniform vec4 kitSpotTint;`;
         return m;
       };
       const f = {
-        path: p, name: p.name, label: typeof o.label === "string" ? o.label : p.carries ?? p.label, color: c, r, n, on: true,
+        path: p, name: p.name, label: typeof o.label === "string" ? o.label : p.carries ?? p.label, color: c, r, n, on: true, wanted: true, always: true,
         things: [line(0.55, true), line(0.3, false), stream(1, true), stream(0.5, false)],
       };
       flows.push(f);
       startClock({ seconds, stops: clock.stops.length ? clock.stops : stopsAlong(p, o.stops) });
-      return { path: p, show: (on = true) => { f.on = !!on; changed(); } };
+      return { path: p, show: (on = true) => { f.on = f.wanted = !!on; changed(); } };
     }
     /** The named places a path passes, with where on the way they come. */
     function stopsAlong(p, own) {
@@ -2733,11 +2868,14 @@ uniform vec4 kitSpotTint;`;
       if (lab.phase() !== "top") transport?.();
       changed();
     }
+    /** How much smaller what flows is here, so on the stage it stays about as large as with the whole thing in sight. */
+    const thinner = (at) => P.clamp(at.distanceTo(camera.position) / shared.kitFar.value, 0.25, 1);
+    /** Whether there is anything to see over time now: nothing flows through a thing that is in pieces. */
+    const alive = () => clock.fns.length > 0 || (pieces.to < 0.03 && flows.some((f) => f.on));
     const stopNow = () => clock.stops.filter((s) => s.at <= clock.k + 0.012).at(-1) ?? null;
     /** Moves time on, and what depends on it. true: it is running. */
     function stepClock(dt) {
       if (!clock.on) return false;
-      const live = flows.some((f) => f.on) || clock.fns.length > 0;
       let moving = false;
       if (clock.to !== null) {
         const d = clock.to - clock.k;
@@ -2745,7 +2883,7 @@ uniform vec4 kitSpotTint;`;
         clock.k = Math.abs(d) <= step ? clock.to : clock.k + Math.sign(d) * step;
         if (clock.k === clock.to) clock.to = null;
         moving = true;
-      } else if (clock.playing && live && host.interactive) {
+      } else if (clock.playing && alive() && host.interactive) {
         clock.k += (dt * clock.speed) / clock.seconds;
         moving = true;
         if (clock.k >= 1) {
@@ -2762,6 +2900,7 @@ uniform vec4 kitSpotTint;`;
         for (const fn of clock.fns) if (!lab.guarded(fn, clock.k)) return false;
       }
       const m = new THREE.Matrix4(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), s = new THREE.Vector3();
+      shared.kitFar.value = Math.max(1e-6, (census.whole.radius || 1) * 3.2);
       for (const f of flows) {
         const on = f.on && pieces.k < 0.03;
         for (const t of f.things) t.visible = on;
@@ -2773,7 +2912,8 @@ uniform vec4 kitSpotTint;`;
           const near = f.path.closed ? 1 : clamp01(Math.min(k, 1 - k) * 14);
           const big = i === 0 ? 1.9 : 1;
           q.setFromUnitVectors(up, f.path.toward(Math.min(k, 0.9999)));
-          m.compose(f.path.at(k), q, s.setScalar(Math.max(1e-6, f.r * big * (i === 0 ? Math.max(0.35, near) : near))));
+          const at = f.path.at(k);
+          m.compose(at, q, s.setScalar(Math.max(1e-6, f.r * thinner(at) * big * (i === 0 ? Math.max(0.35, near) : near))));
           for (const t of f.things.slice(2)) t.setMatrixAt(i, m);
         }
         for (const t of f.things.slice(2)) t.instanceMatrix.needsUpdate = true;
@@ -2786,6 +2926,13 @@ uniform vec4 kitSpotTint;`;
       for (const f of flows) f.on = !one || f === one;
       if (one) clock.stops = stopsAlong(one.path);
       clock.last = null;
+    }
+    /** After a walk or a practice: what flows in this lab flows again, with its own stops, and what only a step showed is gone. */
+    function restFlows() {
+      if (!flows.length) return;
+      for (const f of flows) f.on = f.always && f.wanted;
+      Object.assign(clock, { stops: explorer.stops, last: null, rounds: 2, playing: clock.fns.length > 0 || flows.some((f) => f.on) });
+      transport?.();
     }
 
     /* ---------- the kit's own controls ---------- */
@@ -2839,6 +2986,8 @@ uniform vec4 kitSpotTint;`;
     const playRow = make("div", "play3d");
     const optionRow = make("div", "more3d");
     const tray = make("div", "tray3d");
+    /** The tools, and above them in the same box what the one in use can be set to. */
+    const bar = make("div", "bar3d");
     const tools = make("div", "tools3d");
     const ways = make("div", "ways3d");
     const card = make("section", "card3d");
@@ -2847,14 +2996,30 @@ uniform vec4 kitSpotTint;`;
     const answer = make("div", "answer3d");
     const grip = make("button", "grip3d");
     const frameOfCut = svgEl("path", { class: "sheet3d gone" });
-    leads.append(frameOfCut);
+    // Round the part the keys are on: a thin or small one lit up can be too little to see.
+    const ring = svgEl("rect", { class: "ring3d gone", rx: 8 }), ringUnder = svgEl("rect", { class: "ring3d under gone", rx: 8 });
+    leads.append(frameOfCut, ringUnder, ring);
+    function placeRing() {
+      const on = looks.byKeys && looks.hover && practice.state === "asking" && canvas.matches(":focus-visible");
+      const p = looks.hover, edge = 5;
+      const o = on ? outline(eightCorners(isPiece(p) ? boundsOf([p.object]) : new THREE.Box3().setFromCenterAndSize(middleOf(p), new THREE.Vector3().setScalar(reachOf(p) * 1.6)))) : null;
+      for (const el of [ringUnder, ring]) {
+        el.classList.toggle("gone", !on);
+        if (!on) continue;
+        const l = Math.max(3, o.l - edge), t = Math.max(3, o.t - edge);
+        for (const [k, v] of Object.entries({ x: l, y: t, width: Math.max(10, Math.min(size.w - 3, o.r + edge) - l), height: Math.max(10, Math.min(size.h - 3, o.b + edge) - t) })) el.setAttribute(k, v.toFixed(1));
+      }
+    }
+    canvas.addEventListener("focus", () => changed());
+    canvas.addEventListener("blur", () => changed());
     for (const el of [card, index, ask, answer, grip, playRow, optionRow]) el.hidden = true;
     card.setAttribute("aria-live", "polite");
     ask.setAttribute("aria-live", "polite");
     answer.setAttribute("aria-live", "polite");
     index.setAttribute("role", "list");
-    tray.append(tools, playRow, ways);
-    foot.append(optionRow, answer, tray);
+    bar.append(optionRow, tools);
+    tray.append(bar, playRow, ways);
+    foot.append(answer, tray);
     hud.append(ask, index, card, foot, grip);
 
     const icon = (name) => {
@@ -2878,6 +3043,8 @@ uniform vec4 kitSpotTint;`;
       return b;
     }
     const wide = () => size.w >= 36 * host.rem();
+    /** Whether the list and a card can stand on either side of the object and leave it most of the stage. If not, one takes the other's place. */
+    const both = () => size.w >= 56 * host.rem();
     /** Where the names of a model's parts stand: at its sides, or in rows above and below it. Whichever leaves it bigger. */
     let namesAt = "sides";
     let nameRows = 1;
@@ -2902,8 +3069,10 @@ uniform vec4 kitSpotTint;`;
         else r.b += el.offsetHeight + 0.4 * rem;
       }
       if (names && namesFit()) {
-        const shown_ = labels.filter((l) => l.side && l.wanted && l.text).map(measure);
+        const stay = (l) => !(saw.on && saw.c && l.owner?.model && saw.c.normal.dot(middleOf(l.owner)) > saw.c.span()[1] - saw.to * (saw.c.span()[1] - saw.c.span()[0]));
+        const shown_ = labels.filter((l) => l.side && l.wanted && l.text && stay(l)).map(measure);
         const w = Math.max(0, ...shown_.map((m) => m.w));
+        const hand = saw.on && wide() ? 2 * rem : 0; // the cut's handle stands between the thing and the names
         if (w && namesAt === "rows") {
           // As many rows above and below as the names need, up to two each.
           const all = shown_.reduce((sum, m) => sum + m.w + 0.9 * rem, 0);
@@ -2911,8 +3080,8 @@ uniform vec4 kitSpotTint;`;
           const h = nameRows * (Math.max(...shown_.map((m) => m.h)) + 0.35 * rem) + 1.1 * rem;
           r.t += h;
           r.b += h;
-        } else if (w && !card.hidden) r.l = Math.max(r.l, w + 2.6 * rem);
-        else if (w) for (const s of ["l", "r"]) r[s] = Math.max(r[s], Math.min(w + 2.6 * rem, Math.max(size.w * 0.31, w + 1.6 * rem)));
+        } else if (w && !card.hidden) r.l = Math.max(r.l, w + 2.6 * rem + hand);
+        else if (w) for (const s of ["l", "r"]) r[s] = Math.max(r[s], Math.min(w + 2.6 * rem, Math.max(size.w * 0.31, w + 1.6 * rem)) + hand);
       }
       return r;
     }
@@ -2920,10 +3089,14 @@ uniform vec4 kitSpotTint;`;
     /** The tools keep their words beside their pictures while everything on the bar shares one line; if not, they go under them. */
     function fitTools() {
       stage.classList.remove("tight");
-      if (!tools.isConnected || tools.hidden) return;
+      if (!bar.isConnected || bar.hidden) return;
       const rem = host.rem();
-      const need = [[tools, 0], [playRow, 17 * rem], [ways, 0]].filter(([el]) => !el.hidden && el.isConnected).reduce((sum, [el, w]) => sum + (w || el.scrollWidth) + 0.6 * rem, -0.6 * rem);
+      // Measured with all of it there, so the tools don't change their shape when a card puts the walk's button away for a while.
+      const quiet = foot.classList.contains("quiet");
+      foot.classList.remove("quiet");
+      const need = [[bar, 0], [playRow, 17 * rem], [ways, 0]].filter(([el]) => !el.hidden && el.isConnected).reduce((sum, [el, w]) => sum + (w || el.scrollWidth) + 0.6 * rem, -0.6 * rem);
       stage.classList.toggle("tight", need > tray.clientWidth);
+      foot.classList.toggle("quiet", quiet);
     }
 
     const partState = (p) => {
@@ -2959,7 +3132,10 @@ uniform vec4 kitSpotTint;`;
     /** Flies to a part, or (null) back to the whole. look('aorta') from a script, a tap, the list, his call. */
     function lookAt(p, { say = true } = {}) {
       if (!p) {
-        if (step.n) resetTools(); // what a step of the walk did to the thing goes with the walk
+        if (step.n) { // what a step of the walk did to the thing goes with the walk
+          resetTools();
+          restFlows();
+        }
         const was = looks.focus;
         Object.assign(looks, { focus: null, through: false });
         closeCard();
@@ -2997,19 +3173,50 @@ uniform vec4 kitSpotTint;`;
       if (step.dial && step.n) step.dial.put(0);
       step.n = 0;
       if (card.hidden) return;
+      if (card.contains(document.activeElement)) toScene();
       card.hidden = true;
       foot.classList.remove("quiet");
       for (const row of rows.values()) row.classList.remove("on");
     }
     function openCard(...inside_) {
+      const at = document.activeElement;
+      const held = card.contains(at) || ways.contains(at) || index.contains(at) ? at.getAttribute("aria-label") : null;
       card.replaceChildren(...inside_.filter(Boolean));
       card.hidden = false;
       card.classList.remove("come");
       void card.offsetWidth;
       card.classList.add("come");
-      if (!wide()) index.hidden = true;
+      if (!both()) showList(false);
       foot.classList.add("quiet");
+      fitWord(card.querySelector("h2"));
+      seatCard();
+      // Whoever goes through it by keys stays on the button they pressed, or on the way on where that one is gone.
+      if (held && !at.checkVisibility()) ([...card.querySelectorAll("nav button")].find((b) => b.getAttribute("aria-label") === held) ?? card.querySelector("nav .btn:not(.quiet)") ?? card.querySelector("nav .step3d:nth-of-type(2), nav .btn"))?.focus({ preventScroll: true });
     }
+    /** A long word gets smaller type before it breaks. */
+    function fitWord(h) {
+      if (!h) return;
+      Object.assign(h.style, { fontSize: "", overflowWrap: "normal" });
+      const k = h.clientWidth / Math.max(1, h.scrollWidth);
+      if (k < 1) h.style.fontSize = `${Math.max(0.74, Math.floor(k * 100) / 100 - 0.01)}em`;
+      h.style.overflowWrap = "";
+    }
+    /**
+     * Beside the object the card stands on one level, whatever it says and whatever is open on the bar, so the way on stays under
+     * the pointer from one step to the next.
+     */
+    function seatCard() {
+      if (card.hidden) return;
+      const rem = host.rem();
+      card.style.marginBottom = "";
+      if (!wide() || foot.hidden || !foot.offsetHeight) return;
+      const pad = 0.75 * rem;
+      const beside = bar.hidden || size.w - card.offsetWidth - bar.offsetWidth > 3 * pad;
+      if (clock.on) seat.play = Math.max(seat.play, playRow.offsetHeight);
+      const under = Math.max(seat.play, beside ? 0 : bar.offsetHeight);
+      card.style.marginBottom = `${Math.round((under ? under + 2 * pad : pad) - foot.offsetHeight)}px`;
+    }
+    const seat = { play: 0 };
     const heading = (text) => {
       const h = make("h2");
       tex(h, text);
@@ -3023,8 +3230,11 @@ uniform vec4 kitSpotTint;`;
       return p;
     };
     function partCard(p) {
-      if (step.dial && step.n) step.dial.put(0);
-      step.n = 0;
+      if (step.n) {
+        step.dial?.put(0);
+        step.n = 0;
+        restFlows();
+      }
       const all = explorer?.parts ?? [];
       const at = all.indexOf(p);
       const go = (by) => () => lookAt(all[(at + by + all.length) % all.length]);
@@ -3066,12 +3276,13 @@ uniform vec4 kitSpotTint;`;
       pressed(tool.apart, percent > 0 || keep);
       apartRange.hidden = !(percent > 0 || keep);
       options();
+      transport?.();
       dials.get("apart")?.put(percent);
       if (looks.focus) aimAt({ ...goal });
       else aimAt({ dir: firstView ? wayNow() : home.dir, what: () => sight(content()) });
     }
     /** The tool's own cut: where it is going, which side, and how far. */
-    const saw = { c: null, side: "front", k: 0, to: 0, on: false };
+    const saw = { c: null, side: null, k: 0, to: 0, on: false };
     const cutSides = make("div", "sides3d");
     function sideButtons() {
       cutSides.replaceChildren(...Object.keys(CUT_SIDES).map((s) => {
@@ -3080,12 +3291,45 @@ uniform vec4 kitSpotTint;`;
         return b;
       }));
     }
-    function setCut(percent, side = saw.side) {
+    /**
+     * The side to open it from when nobody has said one: the front, unless clearly more parts show from another. A volcano that is
+     * cut in half already has nothing left in front.
+     */
+    function openSide() {
+      const all = [...parts.values()].filter((p) => isPiece(p) && shown(p.object));
+      if (all.length < 4) return "front";
+      const { centre, radius: r } = census.whole;
+      const w = 160, px = new Uint8Array(w * w * 4), target = new THREE.WebGLRenderTarget(w, w);
+      const cam = new THREE.OrthographicCamera(-r, r, r, -r, 0, r * 4);
+      const count = {};
+      saw.c.on = true;
+      for (const [side, way] of Object.entries(CUT_FROM)) {
+        saw.c.turn(CUT_SIDES[side]);
+        saw.c.depth = 0.5;
+        cam.position.set(...way).setLength(r * 2).add(centre);
+        cam.lookAt(centre);
+        cam.updateMatrixWorld();
+        drawPieces(all, cam, target);
+        renderer.readRenderTargetPixels(target, 0, 0, w, w, px);
+        const seen = all.map(() => 0);
+        for (let i = 0; i < px.length; i += 4) if (px[i] && px[i] <= all.length) seen[px[i] - 1]++;
+        count[side] = seen.filter((n) => n > 12).length;
+      }
+      target.dispose();
+      saw.c.on = false;
+      const best = Object.keys(count).sort((a, b) => count[b] - count[a])[0];
+      const side = count[best] > count.front * 1.5 ? best : "front";
+      saw.c.turn(CUT_SIDES[side]);
+      return side;
+    }
+    function setCut(percent, side) {
       percent = P.clamp(Math.round(percent), 0, 100);
       if (percent && !saw.c) {
         const targets = models.length === 1 && explorer?.model ? [models[0].fit] : content();
-        saw.c = makeCut(targets, { normal: CUT_SIDES[side], depth: 0 });
+        saw.c = makeCut(targets, { normal: CUT_SIDES[side ?? "front"], on: false });
+        saw.side = side ?? openSide();
       }
+      side ??= saw.side;
       const turned = side !== saw.side;
       if (turned) {
         saw.side = side;
@@ -3102,10 +3346,16 @@ uniform vec4 kitSpotTint;`;
       dials.get("cut")?.put(percent);
       if (looks.focus) return changed();
       if (opens || turned) {
-        const dir = { front: [0.62, 0.34, 1], side: [1, 0.34, 0.62], top: [0.45, 0.95, 0.9] }[side];
-        aimAt({ dir: new THREE.Vector3(...dir), what: () => sight(content()) });
+        aimAt({ dir: new THREE.Vector3(...CUT_FROM[side]), what: () => eightCorners(leftBy(saw.c, percent / 100)) });
       } else if (!saw.on) wholeView();
       changed();
+    }
+    /** The box of what a cut this deep leaves of the thing: what the camera has to keep in sight. */
+    function leftBy(c, k) {
+      const b = solidOf(c.targets);
+      const axis = ["x", "y", "z"].find((a) => c.normal[a] > 0.9);
+      if (axis) b.max[axis] -= k * (b.max[axis] - b.min[axis]);
+      return b;
     }
     function stepSaw(dt) {
       if (!saw.c) return false;
@@ -3120,6 +3370,8 @@ uniform vec4 kitSpotTint;`;
       const was = optionRow.hidden;
       optionRow.replaceChildren(...[apartRange, cutSides].filter((el) => !el.hidden && el.childElementCount + (el === apartRange ? 1 : 0)));
       optionRow.hidden = !optionRow.childElementCount;
+      fitTools();
+      seatCard();
       if (was !== optionRow.hidden) reframe();
     };
     apartRange.hidden = true;
@@ -3168,7 +3420,8 @@ uniform vec4 kitSpotTint;`;
       grip.setAttribute("aria-valuenow", String(Math.round(saw.to * 100)));
       changed();
     }
-    const sheet = { way: { x: 0, y: -100 } };
+    /** Which way the handle is pulled, in pixels for the whole of the thing, and where it stands. */
+    const sheet = { way: { x: 0, y: -100 }, at: { x: 0, y: 0 } };
     /** Draws the plane's edge and puts the handle on it. */
     function placeGrip() {
       const on = !!saw.c && saw.on && !practice.on;
@@ -3176,7 +3429,7 @@ uniform vec4 kitSpotTint;`;
       frameOfCut.classList.toggle("gone", !on);
       if (!on) return;
       const c = saw.c;
-      const b = boundsOf(c.targets);
+      const b = solidOf(c.targets);
       const [lo, hi] = c.span();
       const n = c.normal;
       const up = Math.abs(n.y) > 0.9 ? new THREE.Vector3(0, 0, -1) : new THREE.Vector3(0, 1, 0);
@@ -3193,34 +3446,36 @@ uniform vec4 kitSpotTint;`;
       const h = sides_.sort((p, q) => p.distanceToSquared(camera.position) - q.distanceToSquared(camera.position))[0];
       const s = screenAt(h), c0 = screenAt(on_), t = screenAt(h.clone().addScaledVector(n, (hi - lo) * 0.25));
       let way = { x: (t.x - s.x) * 4, y: (t.y - s.y) * 4 };
-      const least = size.h * 0.22;
-      // Seen head-on the plane comes straight at the viewer: then down is into the thing.
-      if (Math.hypot(way.x, way.y) < least) way = { x: 0, y: size.h * 0.6 * -1 };
+      // Seen head-on the plane comes straight at the viewer, so the way it goes is short for how long it is: then down is into the thing.
+      const across = screenAt(h.clone().addScaledVector(new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 0), (hi - lo) * 0.25));
+      if (Math.hypot(way.x, way.y) < 0.3 * 4 * Math.hypot(across.x - s.x, across.y - s.y)) way = { x: 0, y: size.h * 0.6 * -1 };
       sheet.way = way;
       const rem = host.rem();
       const room = roomLeft(false);
       // Just outside the edge, so it doesn't lie on what the cut shows.
       const far = Math.hypot(s.x - c0.x, s.y - c0.y) || 1;
       const x = s.x + ((s.x - c0.x) / far) * 1.25 * rem, y = s.y + ((s.y - c0.y) / far) * 1.25 * rem;
-      grip.style.transform = `translate(${P.clamp(x, 1.4 * rem, size.w - 1.4 * rem).toFixed(1)}px, ${P.clamp(y, 1.4 * rem, size.h - room.b - rem).toFixed(1)}px) translate(-50%, -50%) rotate(${((Math.atan2(way.y, way.x) * 180) / Math.PI).toFixed(1)}deg)`;
+      sheet.at = { x: P.clamp(x, room.l + 0.6 * rem, size.w - room.r - 0.6 * rem), y: P.clamp(y, room.t + 0.6 * rem, size.h - room.b - rem) };
+      grip.style.transform = `translate(${sheet.at.x.toFixed(1)}px, ${sheet.at.y.toFixed(1)}px) translate(-50%, -50%) rotate(${((Math.atan2(way.y, way.x) * 180) / Math.PI).toFixed(1)}deg)`;
     }
 
     /* the list */
 
-    function toggleList(on = index.hidden) {
+    function showList(on) {
       index.hidden = !on;
       pressed(tool.parts, on);
+    }
+    function toggleList(on = index.hidden) {
+      if (on && !both() && !card.hidden) lookAt(null);
+      showList(on);
       changed();
-      if (on && !wide() && !card.hidden) lookAt(null);
       reframe();
     }
     function buildList() {
       rows.clear();
       index.replaceChildren(...explorer.parts.map((p) => {
         const b = press("row3d", p.label, () => {
-          if (looks.focus === p) return lookAt(null);
-          if (!wide()) toggleList(false);
-          lookAt(p);
+          lookAt(looks.focus === p ? null : p);
         });
         tex(b.firstChild, p.label);
         b.setAttribute("role", "listitem");
@@ -3241,11 +3496,7 @@ uniform vec4 kitSpotTint;`;
       const all = explorer?.tour ?? [];
       n = P.clamp(Math.round(n), 0, all.length);
       if (practice.on) endPractice();
-      if (n === 0) {
-        step.n = 0;
-        resetTools();
-        return lookAt(null);
-      }
+      if (n === 0) return lookAt(null);
       const s = all[n - 1];
       step.n = n;
       step.dial?.put(n);
@@ -3261,10 +3512,10 @@ uniform vec4 kitSpotTint;`;
           press("btn", !last ? WORDS.next : explorer.practice.length ? WORDS.findNow : WORDS.done, () => (!last ? goTo(n + 1) : explorer.practice.length ? startPractice() : goTo(0)))),
       );
       for (const [name, row] of rows) row.classList.toggle("on", name === s.part?.name);
-      setTools({ xray: s.xray === true, apart: s.apart ?? 0, cut: s.cut ?? 0, side: s.side ?? saw.side });
+      setTools({ xray: s.xray === true, apart: s.apart ?? 0, cut: s.cut ?? 0, side: s.side });
       if (flows.length) {
         showFlow(s.flow?.name ?? null);
-        for (const f of flows) if (!s.flow) f.on = !!explorer.flowsAlways;
+        if (!s.flow) for (const f of flows) f.on = f.always && f.wanted;
         clock.playing = !!s.flow;
         if (s.flow) clock.k = 0;
         transport?.();
@@ -3274,23 +3525,23 @@ uniform vec4 kitSpotTint;`;
         step.n = n;
       } else {
         partState(null);
-        aimAt({ dir: s.view ? new THREE.Vector3(...VIEWS[s.view]) : s.cut ? new THREE.Vector3(...{ front: [0.62, 0.34, 1], side: [1, 0.34, 0.62], top: [0.45, 0.95, 0.9] }[saw.side]) : (home?.dir ?? wayNow()).clone(), what: () => sight(content()) });
+        aimAt({ dir: s.view ? new THREE.Vector3(...VIEWS[s.view]) : s.cut ? new THREE.Vector3(...CUT_FROM[saw.side]) : (home?.dir ?? wayNow()).clone(), what: () => (s.cut && saw.c ? eightCorners(leftBy(saw.c, s.cut / 100)) : sight(content())) });
       }
       if (s.part && s.view) aimAt({ ...goal, dir: new THREE.Vector3(...VIEWS[s.view]) });
     }
-    function setTools({ xray = false, apart = 0, cut: open = 0, side = saw.side }) {
+    function setTools({ xray = false, apart = 0, cut: open = 0, side }) {
       if (looks.xray !== xray) setXray(xray);
       if (Math.round(pieces.to * 100) !== apart && explorer?.loose) setApart(apart);
-      if (Math.round((saw.on ? saw.to : 0) * 100) !== open || (open && side !== saw.side)) setCut(open, side);
+      if (Math.round((saw.on ? saw.to : 0) * 100) !== open || (open && side && side !== saw.side)) setCut(open, side);
     }
     const resetTools = () => setTools({});
 
     /* the transport: whatever happens over time */
 
     function buildTransport() {
-      const bar = make("input", "range3d time3d");
-      Object.assign(bar, { type: "range", min: 0, max: 1000, step: 1, value: 0 });
-      bar.setAttribute("aria-label", WORDS.time);
+      const time = make("input", "range3d time3d");
+      Object.assign(time, { type: "range", min: 0, max: 1000, step: 1, value: 0 });
+      time.setAttribute("aria-label", WORDS.time);
       const where = make("span", "where3d");
       const play = press("step3d play", WORDS.play, () => {
         clock.to = null;
@@ -3306,12 +3557,12 @@ uniform vec4 kitSpotTint;`;
         refresh();
       });
       const ticks = make("span", "ticks3d");
-      const track = make("span", "track3d", ticks, bar);
+      const track = make("span", "track3d", ticks, time);
       const keys = make("span", "keys3d");
-      bar.addEventListener("input", () => {
+      time.addEventListener("input", () => {
         clock.to = null;
         clock.playing = false;
-        clock.k = Math.min(0.9999, Number(bar.value) / 1000);
+        clock.k = Math.min(0.9999, Number(time.value) / 1000);
         refresh();
         changed();
       });
@@ -3324,11 +3575,11 @@ uniform vec4 kitSpotTint;`;
       }
       let drawn = "";
       function refresh() {
-        const live = flows.some((f) => f.on) || clock.fns.length > 0;
-        const hide_ = !clock.on || !live || practice.on;
+        const hide_ = !clock.on || !alive() || practice.on;
         if (playRow.hidden !== hide_) {
           playRow.hidden = hide_;
           fitTools();
+          seatCard();
           reframe();
         }
         play.replaceChild(icon(clock.playing ? "pause" : "play"), play.firstChild);
@@ -3363,8 +3614,8 @@ uniform vec4 kitSpotTint;`;
         tick();
       }
       function tick() {
-        bar.value = Math.round(clock.k * 1000);
-        bar.style.setProperty("--k", `${clock.k * 100}%`);
+        time.value = Math.round(clock.k * 1000);
+        time.style.setProperty("--k", `${clock.k * 100}%`);
         const s = stopNow();
         if (where.textContent !== (s?.label ?? "")) {
           tex(where, s?.label ?? "");
@@ -3403,8 +3654,7 @@ uniform vec4 kitSpotTint;`;
       if (!all.length) return;
       resetTools();
       closeCard();
-      index.hidden = true;
-      pressed(tool.parts, false);
+      showList(false);
       Object.assign(looks, { focus: null, through: false, hover: null });
       partState(null);
       if (flows.length) {
@@ -3421,6 +3671,7 @@ uniform vec4 kitSpotTint;`;
         else practice.through = true;
       }
       if (practice.through) setXray(true);
+      toScene();
       askNow();
       transport?.();
       wholeView();
@@ -3435,12 +3686,13 @@ uniform vec4 kitSpotTint;`;
       drawAsk();
     }
     const bars = () => make("div", "far", ...explorer.practice.map((x, i) => make("i", i < practice.i || (i === practice.i && practice.state === "right") ? (practice.missed.includes(x.part) ? "missed" : "done") : i === practice.i ? "now" : null)));
+    /** What the try hit, by name and what it does; `miss` says that it was their tap that hit it. */
     function reply(kind, name, text, ...buttons) {
       const p = make("p", `said ${kind}`);
       if (name) {
         const b = make("b");
         tex(b, name);
-        p.append(b, " ");
+        p.append(...(kind === "miss" ? [`${WORDS.miss} `] : []), b, /[\u3000-\u9fff]$/.test(name) ? "。" : /[.!?…]$/.test(name) ? " " : ". ");
       }
       const t = make("span");
       tex(t, text ?? "");
@@ -3449,12 +3701,16 @@ uniform vec4 kitSpotTint;`;
     }
     function drawAsk(reply_ = null) {
       const it = explorer.practice[practice.i];
-      const q = make("h2");
-      tex(q, it.ask ?? it.part.label);
-      ask.replaceChildren(make("div", "q3d", make("div", "words3d", make("span", "quiet3d", it.ask ? WORDS.tapIt : WORDS.tap), q), bars(), press("close3d", WORDS.close, () => { endPractice(); lookAt(null); }, { sign: "close", quietly: true })));
+      const q = make("h2"), words = make("span");
+      tex(words, it.ask ?? it.part.label);
+      // A question runs on into what to do; a name alone needs that said first.
+      if (it.ask) q.append(words, " ", make("span", "quiet3d", WORDS.tapIt));
+      else q.append(words);
+      ask.replaceChildren(make("div", "q3d", make("div", "words3d", !it.ask && make("span", "quiet3d", WORDS.tap), q, make("span", "quiet3d keys3dhint", WORDS.byKeys)), bars(), press("close3d", WORDS.close, () => { endPractice(); lookAt(null); }, { sign: "close", quietly: true })));
       ask.hidden = false;
       answer.replaceChildren(...(reply_ ? [reply_] : []));
       answer.hidden = !reply_;
+      fitWord(q);
       placeVerdict();
       reframe();
     }
@@ -3473,10 +3729,53 @@ uniform vec4 kitSpotTint;`;
       tag.el.classList.toggle("shown", v.kind === "shown");
       changed();
     }
-    function tryPart(x, y) {
-      if (practice.state !== "asking") return;
+    /**
+     * Going through the parts by keys: the ones that show now, with where each does. A piece counts where most of it can be seen,
+     * a place where its pin would stand.
+     */
+    function inReach() {
+      const some = [...parts.values()].filter((p) => !p.path && shown(p.object) && !isGone(p));
+      const solid = some.filter(isPiece);
+      const out = [];
+      if (solid.length) {
+        const w = LOOK_PX, h = Math.max(20, Math.round((LOOK_PX * size.h) / Math.max(1, size.w)));
+        const target = new THREE.WebGLRenderTarget(w, h), px = new Uint8Array(w * h * 4);
+        drawPieces(solid, camera, target);
+        renderer.readRenderTargetPixels(target, 0, 0, w, h, px);
+        target.dispose();
+        const sum = solid.map(() => [0, 0, 0]);
+        for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+          const at = sum[px[(y * w + x) * 4] - 1];
+          if (at) for (const [i, n] of [x + 0.5, h - y - 0.5, 1].entries()) at[i] += n;
+        }
+        solid.forEach((p, i) => { if (sum[i][2]) out.push({ p, x: (sum[i][0] / sum[i][2] / w) * size.w, y: (sum[i][1] / sum[i][2] / h) * size.h }); });
+        // Too thin for this small picture, but asked for: it stands where its middle is.
+        if (practice.asked && isPiece(practice.asked) && !out.some((o) => o.p === practice.asked)) out.push({ p: practice.asked, ...screenAt(middleOf(practice.asked)) });
+      }
+      const slack = census.whole.radius * 0.12;
+      for (const p of some) {
+        if (isPiece(p)) continue;
+        const at = middleOf(p), s = screenAt(at);
+        if (!s.front || (p.model && cutAway(p.anchor, at))) continue;
+        const r = canvas.getBoundingClientRect();
+        const first = under(s.x + r.left, s.y + r.top)[0];
+        if (p === practice.asked || practice.through || !first || camera.position.distanceTo(at) <= first.distance + slack) out.push({ p, x: s.x, y: s.y });
+      }
+      return out;
+    }
+    /** To the nearest part that way on the stage: straight ahead counts more than off to the side. */
+    function stepPart([dx, dy]) {
+      const all = inReach();
+      const now = looks.hover ?? looks.verdict?.part; // after a miss it goes on from there
+      const from = all.find((s) => s.p === now) ?? { x: size.w / 2, y: size.h / 2 };
+      const there = all.filter((s) => s.p !== now)
+        .map((s) => ({ s, on: (s.x - from.x) * dx + (s.y - from.y) * dy, off: Math.abs((s.x - from.x) * dy) + Math.abs((s.y - from.y) * dx) }))
+        .filter((c) => c.on > 1 || !from.p).sort((a, b) => (from.p ? a.on + 2 * a.off - b.on - 2 * b.off : Math.hypot(a.on, a.off) - Math.hypot(b.on, b.off)))[0];
+      if (there) setHover(there.s.p, true);
+    }
+    const tryPart = (x, y) => practice.state === "asking" && tryThis(pick(x, y, practice.asked, practice.through));
+    function tryThis(hit) {
       const it = explorer.practice[practice.i];
-      const hit = pick(x, y, it.part, practice.through);
       if (!hit) {
         looks.verdict = null;
         return drawAsk(reply("", null, WORDS.nothing));
@@ -3504,6 +3803,7 @@ uniform vec4 kitSpotTint;`;
       const last = practice.i === explorer.practice.length - 1;
       const on = press("btn", WORDS.next, () => {
         if (last) return overview();
+        toScene(); // on to the next one by keys, as by hand
         practice.i++;
         const near = goal?.near;
         askNow();
@@ -3512,7 +3812,7 @@ uniform vec4 kitSpotTint;`;
       // Its question named what it does, so the answer gives its name; and the other way round.
       drawAsk(reply(byThem ? "good" : "him", it.part.label, it.why ?? it.part.about ?? "", on));
       if (!byThem) aimAt({ near: true, dir: wayTo(it.part), what: () => cornersFor(it.part).concat(census.corners), distance: 1 });
-      on.focus({ preventScroll: true });
+      if (document.hasFocus()) on.focus({ preventScroll: true });
     }
     function overview() {
       const of = explorer.practice.length;
@@ -3537,12 +3837,13 @@ uniform vec4 kitSpotTint;`;
     function endPractice() {
       if (!practice.on) return;
       Object.assign(practice, { on: false, state: "off", asked: null });
+      if (ask.contains(document.activeElement) || answer.contains(document.activeElement)) toScene();
       looks.verdict = null;
       placeVerdict();
       ask.hidden = answer.hidden = true;
       hud.classList.remove("practising");
       resetTools();
-      for (const f of flows) f.on = !!explorer.flowsAlways;
+      restFlows();
       transport?.();
       tellPractice();
     }
@@ -3601,11 +3902,13 @@ uniform vec4 kitSpotTint;`;
         const p = findPath(f.path);
         if (p) flow(p, { label: f.label ?? undefined, color: f.color ?? undefined, seconds: f.seconds ?? undefined });
       }
-      for (const s of explorer.tour) if (s.flow && !flows.some((f) => f.path === s.flow)) flow(s.flow);
-      explorer.flowsAlways = !!asked?.flows?.length;
-      if (flows.length) {
-        if (!explorer.flowsAlways) for (const f of flows) f.on = false;
-        else clock.playing = true;
+      explorer.stops = clock.stops;
+      if (flows.some((f) => f.on)) clock.playing = true;
+      // What only a step of the walk shows waits for it.
+      for (const s of explorer.tour) {
+        if (!s.flow || flows.some((f) => f.path === s.flow)) continue;
+        flow(s.flow);
+        Object.assign(flows.at(-1), { on: false, always: false });
       }
       if (asked) for (const p of explorer.parts) if (!labels.some((l) => l.owner?.name === p.name)) addLabel({ parent: p.anchor, owner: p, text: p.label, side: true });
 
@@ -3618,11 +3921,11 @@ uniform vec4 kitSpotTint;`;
       if (use.includes("xray") && solid) tool.xray = toolButton("xray", WORDS.xray, setXray);
       if (use.includes("apart") && explorer.loose) tool.apart = toolButton("apart", WORDS.apart, (on) => setApart(on ? 100 : 0));
       if (use.includes("cut") && solid && !cuts.length) tool.cut = toolButton("cut", WORDS.cut, (on) => setCut(on ? 50 : 0));
-      tools.hidden = !tools.childElementCount;
+      bar.hidden = !tools.childElementCount;
       if (explorer.tour.length) ways.append(press("btn", WORDS.walk, () => goTo(1)));
       if (explorer.practice.length) ways.append(press(`btn ${explorer.tour.length ? "quiet" : ""}`, WORDS.find, () => startPractice()));
       ways.hidden = !ways.childElementCount;
-      tray.hidden = tools.hidden && ways.hidden && !clock.on;
+      tray.hidden = bar.hidden && ways.hidden && !clock.on;
 
       if (solid) dial("xray", false, setXray);
       if (explorer.loose) dial("apart", 0, (x) => setApart(x));
@@ -3663,7 +3966,9 @@ uniform vec4 kitSpotTint;`;
       if (w === size.w && h === size.h) return;
       size = { w, h };
       stage.classList.toggle("narrow", !wide());
+      if (!index.hidden && !card.hidden && !both()) showList(false);
       fitTools();
+      seatCard();
       renderer.setPixelRatio(Math.min(3, window.devicePixelRatio || 1, Math.max(1, Math.sqrt(MOST_PIXELS / (w * h)))));
       renderer.setSize(w, h, false);
       leads.setAttribute("viewBox", `0 0 ${w} ${h}`);
@@ -3680,7 +3985,9 @@ uniform vec4 kitSpotTint;`;
     }
     let lastTime = null;
     let lastDrawn = null;
+    let underWay = false; // whether something was still moving when the last frame was drawn
     let castWas = "";
+    let standsWas = "";
     /**
      * A control can make the thing bigger than the stage, or much smaller: then the camera makes room for it, unless the student
      * chose where to look from. Only when a control changed, so a planet on its way round doesn't pull the camera along.
@@ -3710,9 +4017,10 @@ uniform vec4 kitSpotTint;`;
         return;
       }
       stale = false;
-      // The kit's own movements go by the clock on the wall; after a rest they start from one frame's worth, not from the rest.
+      // The kit's own movements go by the clock on the wall; after a rest they start from one frame's worth, not from the rest. A
+      // slow frame is no rest: a computer that draws two a second gets there in two steps, not in slow motion.
       const now = performance.now();
-      const dt = lastDrawn === null || now - lastDrawn > 250 ? 1 / 60 : Math.min(0.1, (now - lastDrawn) / 1000);
+      const dt = !underWay ? 1 / 60 : Math.min(0.5, (now - lastDrawn) / 1000);
       lastDrawn = now;
       lookUnder();
       let moving = stepPieces(dt);
@@ -3737,14 +4045,17 @@ uniform vec4 kitSpotTint;`;
       const light = `${cast}|${cutNow}|${key.position.toArray().map((n) => n.toFixed(4))}`;
       if (census.moved || light !== castWas) renderer.shadowMap.needsUpdate = true;
       castWas = light;
-      stand.update(census.box, census.moved || !frames);
+      stand.update(census.box, census.moved || !frames || cast !== standsWas);
+      standsWas = cast;
       layFaces();
       renderer.render(scene, camera);
-      moving = placeLabels(dt) || moving;
       placeGrip();
+      placeRing();
+      moving = placeLabels(dt) || moving;
       transport?.tick?.();
       canvas.dataset.frames = String(++frames);
       tellParts(moving);
+      underWay = moving;
       if (moving) lab.redraw();
     }
     host.onVisible((seen) => {

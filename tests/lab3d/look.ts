@@ -7,10 +7,10 @@
 // where he would point at a part, at those shares of it (the middle if left out), ["touch", x, y] taps with a finger; ["set", name, value] and ["call", name] are what he does
 // with it; ["said"] prints the values he reads. BASE is the server.
 // STAGE=<folder> looks at the stage3d.js and stage3d.css of that folder instead of the server's, to try a change without the
-// others who use the server seeing it half done.
+// others who use the server seeing it half done. GPU=1 draws on the graphics card (./browser.ts).
 import { mkdirSync, readFileSync } from "node:fs";
-import { chromium } from "playwright";
 import { newPage } from "../remote";
+import { openBrowser } from "./browser";
 
 const BASE = process.env.BASE ?? "http://localhost:3111";
 const [labs, folder, stepsJson = "[]"] = process.argv.slice(2);
@@ -18,7 +18,7 @@ if (!labs || !folder) throw new Error("look.ts <lab[@WxH],…> <folder> '[steps]
 mkdirSync(folder, { recursive: true });
 type Step = [string, ...(string | number | boolean)[]];
 const steps = JSON.parse(stepsJson) as Step[];
-const browser = await chromium.launch({ args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+const browser = await openBrowser();
 try {
   for (const lab of labs.split(",")) {
     const [asked, size = "700x476"] = lab.split("@");
@@ -26,9 +26,8 @@ try {
     const [w, h] = size.split("x").map(Number);
     const page = await newPage(browser, BASE, { viewport: { width: Math.max(w + 60, 500), height: h + 220 }, hasTouch: true, deviceScaleFactor: Number(process.env.DPR ?? 1) });
     if (process.env.STAGE) {
-      for (const ext of ["js", "css"]) {
-        await page.context().route(`**/widget-frame/stage3d.${ext}*`, (r) => r.fulfill({ contentType: ext === "js" ? "text/javascript" : "text/css", headers: { "access-control-allow-origin": "*" }, body: readFileSync(`${process.env.STAGE}/stage3d.${ext}`, "utf8") }));
-      }
+      const own = (file: string) => readFileSync(`${process.env.STAGE}/${file}`, "utf8");
+      await page.context().route("**/widget-frame/stage3d.js*", (r) => r.fulfill({ contentType: "text/javascript", headers: { "access-control-allow-origin": "*" }, body: own("stage3d.js") }));
     }
     // What the frames say to the page, kept: the values he reads, and where the parts are.
     await page.addInitScript(`if (window === top) { window.__said = {}; window.addEventListener("message", (e) => { const m = e.data; if (m && m.token) window.__token = m.token; if (m && m.type) window.__said[m.type] = m.type === "mark" ? [...(window.__said.mark ?? []), m.note] : m.values ?? m.parts ?? m; }); }`);
@@ -43,6 +42,14 @@ try {
     const shot = async (n: string) => target.screenshot({ path: `${folder}/${name}-${size}-${n}.png` });
     if (!steps.length) await shot("first");
     if (!frame) { await page.context().close(); continue; }
+    if (process.env.STAGE) {
+      // A route doesn't always see a frame's stylesheets, so its link is swapped here, and the lab laid out anew with it.
+      await frame.evaluate(`(() => { const old = document.querySelector('link[href*="stage3d.css"]'); old?.replaceWith(Object.assign(document.createElement("style"), { textContent: ${JSON.stringify(readFileSync(`${process.env.STAGE}/stage3d.css`, "utf8"))} })); })()`);
+      for (const by of [3, 0]) {
+        await box.locator("iframe").first().evaluate((f, n) => { f.parentElement!.style.paddingBottom = `${n}px`; }, by);
+        await page.waitForTimeout(250);
+      }
+    }
     const at = async (x: number, y: number) => {
       const f = (await box.locator("iframe").first().boundingBox())!;
       const r = await frame.evaluate(`(() => { const r = document.querySelector(".scene3d").getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; })()`) as { x: number; y: number; w: number; h: number };

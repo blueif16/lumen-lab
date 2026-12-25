@@ -59,10 +59,11 @@ const KEEP = `if (window === top) {
   });
 }`;
 
-/** One lab, open on a page of its own, and what can be done with it. */
-async function open(context: BrowserContext, name: string, size = "w=700&h=476") {
+/** One lab, open on a page of its own, and what can be done with it: a fixture, or model:engine for a model of ours as it comes. */
+async function open(context: BrowserContext, asked: string, size = "w=700&h=476") {
   const page = await context.newPage();
-  await page.goto(`${base}/dev/lab3d?only=${name}&${size}`, { waitUntil: "load", timeout: 90_000 });
+  const name = asked.replace(/^model:/, "");
+  await page.goto(`${base}/dev/lab3d?${asked === name ? "only" : "model"}=${name}&${size}`, { waitUntil: "load", timeout: 90_000 });
   await settle(page, [name]);
   const frame = await frameOf(page, name);
   const iframe = page.locator(`[data-fixture="${name}"] iframe`).first();
@@ -130,6 +131,7 @@ const misplaced = (f: Frame) => f.evaluate(`(() => {
   all.forEach((a, i) => all.slice(i + 1).forEach((b) => { if (a.r.left < b.r.right - 1 && b.r.left < a.r.right - 1 && a.r.top < b.r.bottom - 1 && b.r.top < a.r.bottom - 1) out.push(a.t + " on " + b.t); }));
   return out;
 })()`) as Promise<string[]>;
+const namesOn = (f: Frame) => f.evaluate(`[...document.querySelectorAll(".label3d:not(.gone)")].map((e) => e.textContent)`) as Promise<string[]>;
 async function settle(page: Page, names: string[], timeout = 40_000) {
   for (const n of names) {
     await page.waitForFunction((x) => {
@@ -222,23 +224,82 @@ try {
     await heart.frame.locator(".tool3d", { hasText: "Cut open" }).click();
     await heart.until((s) => s.cut === 50);
     await heart.page.waitForTimeout(1500);
-    await heart.drag(".grip3d", -60, -10);
-    const cut = (await heart.said()).state.cut;
-    check("the cut follows its handle", typeof cut === "number" && cut > 0 && cut !== 50, String(cut));
+    const held = (await heart.frame.locator(".grip3d").boundingBox())!;
+    await heart.drag(".grip3d", 60, 0);
+    await heart.page.waitForTimeout(1500);
+    const cut = (await heart.said()).state.cut, moved = (await heart.frame.locator(".grip3d").boundingBox())!.x - held.x;
+    check("the cut follows its handle, and the handle the hand", typeof cut === "number" && cut > 60 && moved > 20, `${cut}, ${Math.round(moved)} px`);
     await heart.shot("cut");
     await heart.page.close();
+
+    // What a cut is for: the layers it opens have their names, though most of each lies on the side that is gone.
+    const earth = await open(context, "model:earth");
+    await earth.frame.locator(".tool3d.cut").click();
+    await earth.until((s) => s.cut === 50);
+    let named: string[] = [];
+    for (const end = Date.now() + 15_000; Date.now() < end && !named.includes("Inner core"); await earth.page.waitForTimeout(300)) named = await namesOn(earth.frame);
+    check("cut open, the Earth's layers are named", ["Upper mantle", "Lower mantle", "Outer core", "Inner core"].every((n) => named.includes(n)), named.join(", "));
+    await earth.page.close();
+    const volcano = await open(context, "model:volcano");
+    await volcano.frame.locator(".tool3d.cut").click();
+    await volcano.until((s) => s.cut === 50);
+    check("a model that is half already is cut from the side where more shows", (await volcano.frame.locator(".side3d[aria-pressed=true]").textContent()) === "Side");
+    await volcano.page.close();
+
+    // By keys alone: the arrows go from part to part, Enter chooses, and the next question can be answered at once.
+    const keys = await open(context, "lantern-walk");
+    await keys.frame.locator(".ways3d .btn").last().focus();
+    await keys.page.keyboard.press("Enter");
+    await keys.until((s) => s.asked === "Chain");
+    await keys.page.waitForTimeout(1800);
+    let found = false;
+    // To the right as far as it goes, then up: from the lamp to the chain it hangs on.
+    for (const key of ["ArrowRight", "ArrowRight", "ArrowUp"]) await keys.page.keyboard.press(key);
+    await keys.page.waitForTimeout(500);
+    await keys.shot("by-keys");
+    await keys.page.keyboard.press("Enter");
+    found = await keys.until((s) => s.found === 1 && s.first_try === 1);
+    check("the practice can be done by keys alone", found);
+    await keys.page.keyboard.press("Enter");
+    check("and Enter goes on to the next question", await keys.until((s) => s.asked === "Lamp"));
+    await keys.page.close();
+
+    // On a stage with no room for both, the card takes the list's place.
+    const pen = await open(context, "pen", "w=420&h=560");
+    await pen.frame.locator(".tool3d.parts").click();
+    await pen.frame.locator(".row3d").first().click();
+    await pen.page.waitForTimeout(1200);
+    const fits = await pen.frame.evaluate(`(() => { const c = document.querySelector(".card3d"); return { list: !!document.querySelector(".list3d:not([hidden])")?.offsetHeight, wide: c.scrollWidth - c.clientWidth }; })()`) as { list: boolean; wide: number };
+    check("on a phone the card takes the list's place, and a long word fits in it", !fits.list && fits.wide <= 0, JSON.stringify(fits));
+    await pen.page.close();
   }
 
   if (which.includes("his")) {
-    const heart = await open(context, "heart-twice");
-    const pointsAt = async (part: string) => part in (await heart.said()).parts;
-    const whole = await pointsAt("left_ventricle");
-    await heart.set({ apart: 100 });
-    await heart.page.waitForTimeout(3500);
-    check("a chamber is there while the heart is whole, and gone while it is in pieces", whole && !(await pointsAt("left_ventricle")) && (await pointsAt("right_atrium")));
-    await heart.call("look_left_ventricle");
-    check("going to the chamber puts the heart back together", await heart.until((s) => s.part === "left_ventricle" && s.apart === 0));
-    await heart.page.close();
+    // A space between the parts, such as the chamber the fuel burns in.
+    const engine = await open(context, "model:engine");
+    const pointsAt = async (part: string) => part in (await engine.said()).parts;
+    const whole = await pointsAt("combustion_chamber");
+    await engine.set({ apart: 100 });
+    await engine.page.waitForTimeout(3500);
+    check("a chamber is there while the engine is whole, and gone while it is in pieces", whole && !(await pointsAt("combustion_chamber")) && (await pointsAt("piston")));
+    await engine.frame.locator(".tool3d.parts").click();
+    await engine.frame.locator(".row3d", { hasText: "Combustion chamber" }).click();
+    check("going to the chamber puts the engine back together", await engine.until((s) => s.part === "combustion_chamber" && s.apart === 0));
+    await engine.page.close();
+
+    // What flows in the whole lab flows again after a walk whose last step showed one of its ways.
+    const twice = await open(context, "heart-twice");
+    const ways = () => twice.frame.evaluate(`document.querySelectorAll(".key3d").length`) as Promise<number>;
+    const all = await ways();
+    await twice.set({ step: 2 });
+    await twice.until((s) => s.step === 2);
+    await twice.page.waitForTimeout(500);
+    const one = await ways();
+    await twice.set({ step: 0 });
+    await twice.until((s) => s.step === 0);
+    await twice.page.waitForTimeout(500);
+    check("after the walk everything flows again", all === 2 && one === 1 && (await ways()) === 2, `${all}, ${one} on the step, ${await ways()} after`);
+    await twice.page.close();
 
     const walk = await open(context, "lantern-walk");
     await walk.set({ step: 2 });
@@ -252,7 +313,7 @@ try {
     check("he starts the practice", await walk.until((s) => s.asked === "Chain" && s.of === 2));
     await walk.page.waitForTimeout(2000);
     await walk.tapPart("pole", 0.25, 0.7);
-    check("a miss says what they tapped", (await walk.until((s) => s.tapped === "Pole" && s.tries === 1)) && /^Pole/.test((await walk.frame.locator(".reply3d .said").textContent()) ?? ""));
+    check("a miss says what they tapped", (await walk.until((s) => s.tapped === "Pole" && s.tries === 1)) && /^You tapped Pole\b/.test((await walk.frame.locator(".reply3d .said").textContent()) ?? ""));
     await walk.tapPart("chain");
     check("and they try again until it's right", await walk.until((s) => s.found === 1));
     await walk.shot("found");
