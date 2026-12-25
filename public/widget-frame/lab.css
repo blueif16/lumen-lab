@@ -194,6 +194,11 @@ main.lab.side:not(.in-3d):has(> .task) > .panel { grid-area: 2 / 2; justify-cont
 }
 .asks { display: flex; align-items: start; gap: 0.9rem; }
 .asks > .stack { flex: 1; }
+/* Beside the drawing the column is narrow, so what goes with the question stands over and under it, not next to it. */
+.side .asks { display: contents; }
+.side .task > *, .side .asks > * { order: 1; }
+.side .asks > .far { order: 0; margin: 0.2rem 0 0; }
+.side .asks > .next-one { order: 2; justify-self: start; }
 .ask { font-size: 1.05rem; font-weight: 600; line-height: 1.3; text-wrap: pretty; }
 .asks .far { flex: none; margin-top: 0.55rem; }
 .asks .far > * { width: 1.1rem; }

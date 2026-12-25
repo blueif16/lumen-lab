@@ -1030,7 +1030,7 @@
       const own = p.free ? p.aspect : (p.base.x[1] - p.base.x[0]) / (p.base.y[1] - p.base.y[0]);
       // Axes that scale apart take the room there is; a drawing at one scale shows more of its world beside it when it has axes
       // to say what that is, and is a picture of its own shape when it hasn't.
-      const [lo, hi] = p.free ? [own / 2.2, own * (p.id === "graph" ? 3 : 2.6)] : p.axes ? [own / 1.8, own * 1.8] : [own, own];
+      const [lo, hi] = p.free ? [own / 2.2, own * (p.id === "graph" ? 3 : 2.6)] : p.axes ? [own / 1.35, own * 1.5] : [own, own];
       if (iw / ih > hi) iw = ih * hi;
       if (iw / ih < lo && !tall) ih = iw / lo;
       const shown = p.free || !p.axes ? p.base : pure.widen(p.base, iw / ih);
@@ -1935,10 +1935,7 @@
         else apply(el, p.attrs);
         apply(el, { "data-part": s.o?.part ?? null });
       }
-      if (drawn) {
-        dotPath(guessPoints(), guessPane);
-        if (guess.worst) dotPath([[guess.worst.x, guess.worst.guess], [guess.worst.x, guess.worst.truth]], guessPane);
-      }
+      keepClear();
       // The names the script put somewhere come first, then those that look for a place of their own.
       const texts = all.filter((s) => s.type === "text");
       for (const s of [...texts.filter((t) => t.at && t.beside === undefined), ...texts.filter((t) => !t.at || t.beside !== undefined)]) {
@@ -2088,6 +2085,13 @@
       let size2 = 0;
       return {
         g, area, was, words,
+        /** The room it takes on the drawing, for the names that look for a place. */
+        disc() {
+          const at = where();
+          if (!at || !ok(at[0], at[1])) return null;
+          const [x, y, r] = [mainPane.scale.px(at[0]), mainPane.scale.py(at[1]), 0.7 * rem];
+          return [x - r, y - r, x + r, y + r];
+        },
         /** Puts it where it belongs now; false when it has no place. */
         place() {
           const at = where();
@@ -2193,6 +2197,27 @@
         keys: (dx, dy, big) => setGuess((guess.value ?? middle) + (dx || dy) * predict.step * (big ? 10 : 1)),
         words: () => (guess.value === null ? "?" : sayNumber(predict.of, guess.value)),
       });
+    }
+
+    /** Names keep clear of what lies on the drawing: the knobs, and the lines of a guess and of what came. */
+    function keepClear() {
+      const guessing = !!flag && asking === "guess";
+      for (const knob of [...knobs.values(), ...(guessing ? [flag] : [])]) {
+        const box = knob.disc();
+        if (box) occupied.push(box);
+      }
+      if (guessing) {
+        const { left, top, width, height } = mainPane.box;
+        for (const n of [guess.value, guess.truth]) {
+          if (typeof n !== "number") continue;
+          if (predict.along === "x") dotLine(mainPane.scale.px(n), top, mainPane.scale.px(n), top + height);
+          else dotLine(left, mainPane.scale.py(n), left + width, mainPane.scale.py(n));
+        }
+      }
+      if (drawn) {
+        dotPath(guessPoints(), guessPane);
+        if (guess.worst) dotPath([[guess.worst.x, guess.worst.guess], [guess.worst.x, guess.worst.truth]], guessPane);
+      }
     }
 
     function placeHandles() {
