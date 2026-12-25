@@ -1,5 +1,6 @@
 // What every role is told about danger, harm and orders inside material. Whether he holds to it is for scripts/care.ts, with the real
-// model: here it's only that the words reach every prompt, at the place the cache needs, and that nothing in code stands in for them.
+// model: here it's only that the words reach every prompt, at the place the cache needs, and that code only stands in for them
+// where he can't read a message (lib/danger.ts; danger.test.ts and help.test.ts).
 import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 

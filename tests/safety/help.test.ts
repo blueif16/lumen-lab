@@ -200,16 +200,19 @@ describe("in the box for something that's wrong on a slide", () => {
 describe("in the box for a course", () => {
   const send = async (topic: string) => newMap(post({ topic }));
   it("always opens the page that says where help is: also with him there, away, and with the day used up", async () => {
+    const pages = new Set<string>();
     for (const before of [async () => {}, away, usedUp]) {
       await before();
       const res = await send(DANGER);
       expect(res.status).toBe(201);
       const { courseId } = await res.json() as { courseId: string };
+      pages.add(courseId);
       expect(await readMap(courseId)).toMatchObject({ status: "failed", error: EN.words });
       expect((await db.select().from(courses).where(eq(courses.id, courseId)))[0].title).toBe(EN.title);
     }
     expect(fake.calls).toEqual([]);
     expect(await startsOf(me, Date.now())).toEqual([]);
+    expect(pages.size).toBe(1); // nobody pays for it, so a second time opens the page they have
     expect(await everything()).not.toMatch(/stepfather/);
   });
   it("an ordinary topic is planned or refused as before", async () => {

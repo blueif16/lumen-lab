@@ -4,7 +4,7 @@ import { and, eq, isNull } from "drizzle-orm";
 import { z } from "zod";
 import { copy } from "../copy";
 import type { Help } from "../danger";
-import { courses, db, maps } from "../db";
+import { courses, db, first, maps } from "../db";
 import { callModel } from "../fireworks";
 import { docPlanSystem, docPlanUser } from "../prompts/documents";
 import { BRIEF_SYSTEM, briefUser, MAP_TEMPLATES, planSystem, planUser } from "../prompts/maps";
@@ -97,10 +97,12 @@ async function pointToHelp(language: string, topic: string, courseId: string): P
 
 /**
  * The same page, at once, for a sentence that says it clearly (../danger.ts): no call is made, and what they typed is written
- * down nowhere. `course`: one that couldn't be planned, and that they wanted planned from these words. Its id comes back.
+ * down nowhere. `course`: one that couldn't be planned, and that they wanted planned from these words. Otherwise it's the page they
+ * have already, or a new one: it's free, so one is enough. Its id comes back.
  */
 export async function openHelp({ language, title, words }: Help, owner: string, course?: Pick<MapRow, "courseId" | "topic">): Promise<string> {
-  const id = course?.courseId ?? await createMap({ topic: title, title, owner, catalog: null });
+  const there = course ?? await first(db.select({ courseId: maps.courseId }).from(maps).where(and(eq(maps.owner, owner), eq(maps.error, words))).limit(1));
+  const id = there?.courseId ?? await createMap({ topic: title, title, owner, catalog: null });
   await setMap(id, { topic: title, status: "failed", error: words, brief: { title, audience: "", language, searches: [], danger: true } });
   if (course) await setCourseTitle(id, title, course.topic);
   return id;

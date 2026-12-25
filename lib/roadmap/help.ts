@@ -1,5 +1,6 @@
-// Somebody typed into the box that they, or somebody they know, may be in danger. No course is planned then: its page says where
-// help is. The brief says so (MapBrief.danger), and that is all anybody goes by; these are the words for them to read.
+// The words for somebody who writes that they, or somebody they know, may be in danger. In the box for a course nothing is planned
+// then, and its page says where help is: because the brief says so (MapBrief.danger), or because the sentence says it clearly
+// (../danger.ts). Where he answers and can't, they are his answer (../agents/help.ts).
 
 // COPY: the number for right now comes first. `title` stands in the place of what they typed. A language that isn't here reads English.
 const HELP: Record<string, { title: string; words: string }> = {
