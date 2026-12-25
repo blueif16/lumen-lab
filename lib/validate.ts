@@ -402,7 +402,9 @@ function checkGame(section: Element, template: GameTemplate, add: (m: string) =>
         if (!why) add(`${where} has no <p>. After the <data>, write why it's that much.`);
         if (![value, low, high].every(Number.isFinite)) return add(`${where} needs <data value="…" data-min="…" data-max="…"> with three plain numbers, such as value="71" data-min="0" data-max="100".`);
         if (!(low < value && value < high)) add(`The answer to question ${i + 1} is ${value}, and its scale goes from ${low} to ${high}. Choose round ends with the answer between them.`);
-        if (!/\p{N}/u.test(answer)) add(`${where} doesn't write its answer out. Put the number with its unit into the <data>, such as "71 %".`);
+        if (!/\d/.test(answer)) add(`${where} doesn't write its answer out in digits. Put the number with its unit into the <data>, such as "71 %".`);
+        else if (/[$\\]/.test(answer)) add(`The answer to question ${i + 1} is written as a formula. Write it as plain text, such as "71 %", because the page writes every guess the same way.`);
+        else if (!writes(answer, value, high <= 0)) add(`The answer to question ${i + 1} is written "${answer}", and its value is ${value}. Write that same number with its unit, as one number, because the page writes every guess the same way.`);
         const spoilt = answer && said.find((t) => says(t, answer));
         if (spoilt) add(`"${spoilt}" already says "${answer}", which is the answer to question ${i + 1}. Say it without the number.`);
       });
@@ -433,6 +435,19 @@ const readLines = (root: ParentNode) => inside(root, "li").map((li) => {
   };
   return { wrote: read("ins"), repaired: read("del"), wrong: inside(li, "del").map(textOf), fixed: inside(li, "ins").map(textOf), why: textOf(why) };
 });
+/**
+ * Does this text write the value as one number, as it is or in thousands, percent, millions, 万 and so on? game.js reads it in
+ * the same way (likeThis), to write every guess and both ends of the scale like it. `below`: the scale is all below zero, so
+ * the minus can be a word, as in "300 BC".
+ */
+const writes = (text: string, value: number, below: boolean) =>
+  [...text.matchAll(/(?:(?<![\p{L}\p{N}])[-−])?\d(?:[\d.,'’\u00a0\u202f ]*\d)?/gu)].some(([token]) =>
+    [".", ",", null].some((decimal) => {
+      const read = Number(token.replace("−", "-").replace(/[.,'’\s]/g, (c) => (c === decimal ? "." : "")));
+      if (!read || !value) return read === value;
+      const power = Math.log10(Math.abs(value / read));
+      return Math.abs(power - Math.round(power)) < 1e-6 && (read * value > 0 || below);
+    }));
 /** The questions of game_guess. */
 const readGuesses = (root: ParentNode) => inside(root, "li").map((li) => {
   const data = inside(li, "data")[0];

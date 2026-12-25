@@ -238,9 +238,18 @@ describe("quizzes and card games", () => {
     expect(guess()).toEqual([expect.stringMatching(/^There are no questions, and game_guess needs 1 to 3/)]);
     expect(guess(...["a", "b", "c", "d"].map((name) => ask({ name })))).toEqual([expect.stringMatching(/^There are 4 questions/)]);
     expect(guess(ask({ value: "71 %" }))).toEqual([expect.stringMatching(/three plain numbers/)]);
-    expect(guess(ask({ value: "120" }))).toEqual([expect.stringMatching(/^The answer to question 1 is 120, and its scale goes from 0 to 100/)]);
+    expect(guess(ask({ value: "120", says: "120 %" }))).toEqual([expect.stringMatching(/^The answer to question 1 is 120, and its scale goes from 0 to 100/)]);
     expect(guess(ask({ says: "most of it" }))).toEqual([expect.stringMatching(/doesn't write its answer out/)]);
     expect(guess(ask({ why: "" }))).toEqual([expect.stringMatching(/^Question 1 has no <p>/)]);
+    // The page writes every guess the way the answer is written, so it has to find the value in it.
+    for (const [value, says, low = "0"] of [["1200000", "1,2 Mio. Euro"], ["15000", "1.5万"], ["0.71", "71 %"], ["2962", "2.962 m"], ["-60", "−60 °C", "-100"], ["1500", "1 500 km"], ["1914", "summer 1914"]]) {
+      expect(guess(ask({ value, says, low, high: "2000000" })), says).toEqual([]);
+    }
+    expect(guess(ask({ value: "-300", says: "300 BC", low: "-1000", high: "0" }))).toEqual([]);
+    expect(guess(ask({ value: "-300", says: "300 BC", low: "-1000", high: "500" }))).toEqual([expect.stringMatching(/is written "300 BC", and its value is -300/)]);
+    expect(guess(ask({ value: "90", says: "1 h 30 min" }))).toEqual([expect.stringMatching(/is written "1 h 30 min", and its value is 90/)]);
+    expect(guess(ask({ value: "25", says: "1 in 4" }))).toEqual([expect.stringMatching(/is written "1 in 4", and its value is 25/)]);
+    expect(guess(ask({ value: "3", says: "$3$ m" }))).toEqual([expect.stringMatching(/is written as a formula/)]);
     expect(guess(ask({ name: "Is it 71 %?" }))).toEqual([expect.stringMatching(/already says "71 %", which is the answer to question 1/)]);
   });
 

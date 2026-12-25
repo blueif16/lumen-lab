@@ -36,6 +36,7 @@ async function shootGame(name: string, html: string) {
       await me.tap(options.find((o) => o[1])![2]);
       if (i === 0) await shoot("3-half");
       if (i < questions.length - 1) await me.next();
+      await me.rest(); // the next question comes in from the side, and a click on its way would miss it
     }
   } else if (name.startsWith("game_spot")) {
     const lines = linesOf(html);

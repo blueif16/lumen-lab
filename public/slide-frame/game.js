@@ -250,6 +250,15 @@
     if (why) el.append(tellOf(why));
     home?.append(el);
   }
+  /** Tells the columns at the end (games.css) how wide the longest word in these boxes is, in em, so that a side with a long word gets its room. */
+  function roomFor(cloth, side, boxes) {
+    const { paddingLeft, paddingRight } = getComputedStyle(boxes[0]);
+    const longest = Math.max(...boxes.map((box) => {
+      const words = box.querySelector("b") ?? box;
+      return shortestWidth(words) / parseFloat(getComputedStyle(words).fontSize);
+    }));
+    cloth.style.setProperty(side, `calc(${longest.toFixed(2)}em + ${Math.ceil(parseFloat(paddingLeft) + parseFloat(paddingRight))}px)`);
+  }
   /** The largest type with which everything fits. With no room even for the smallest, the names stand alone. */
   function fitEnd(cloth, below = cloth) {
     plainWords(cloth);
@@ -257,8 +266,16 @@
       const room = { ...rectOf(cloth).toJSON(), bottom: rectOf(below).bottom };
       const isIn = (a, b) => a.top >= b.top - 4 && a.bottom <= b.bottom + 4 && a.left >= b.left - 4 && a.right <= b.right + 4;
       return (below !== cloth || cloth.scrollHeight <= cloth.clientHeight + 4) && all(".card.open > b, .told b, .strip > b, .ask > h3, .plugs > b, .sockets > b, .tell, .sheet, .sheet > *, .told > h3", cloth).every((el) =>
-        el.scrollWidth <= el.clientWidth + 2 && isIn(rectOf(el), room) && isIn(rectOf(el), rectOf(el.parentElement)));
+        el.scrollWidth <= el.clientWidth + 2 && (!whole || hasMargin(el)) && isIn(rectOf(el), room) && isIn(rectOf(el), rectOf(el.parentElement)));
     };
+    /** A long word that ends where its box ends looks as if it were cut off. */
+    const hasMargin = (el) => {
+      if (!el.matches(".card.open > b")) return true;
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      return rectOf(range).right <= rectOf(el).right - parseFloat(getComputedStyle(el).paddingRight) + 2;
+    };
+    let whole = true;
     const largest = (sizes) => sizes.some((size) => {
       cloth.style.setProperty("--end", size);
       return fits();
@@ -267,6 +284,7 @@
     cloth.classList.add("whole-words");
     if (largest([1.45, 1.3, 1.2, 1.1, 1, 0.92, 0.84, 0.76])) return;
     cloth.classList.remove("whole-words");
+    whole = false;
     if (!largest([1, 0.92, 0.84, 0.76, 0.7, 0.64])) cloth.classList.add("short");
   }
 
@@ -274,7 +292,7 @@
 
   const GAMES = {
     /** A path across the slide with a stone for each step. Light runs along it as far as the steps are there without a hole. */
-    game_order({ body, cloth, stage }) {
+    game_order({ body, cloth, stage, close }) {
       const items = readItems(body);
       const words = items.map((i) => i.words[0]);
       const cards = items.map(({ why }, i) => newCard(words[i], why, words));
@@ -352,6 +370,12 @@
         },
         finish: () => later(260, () => morph(cards.map((c) => c.el), () => {
           cloth.classList.add("done");
+          const high = rectOf(stones[0]).top;
+          close();
+          // The stones went down with the floor, and the road goes with them.
+          settle();
+          const by = high - rectOf(stones[0]).top;
+          for (const el of [road, ...stones]) el.animate([{ translate: `0 ${by}px` }, { translate: "0 0" }], { duration: 620, easing: GLIDE });
           places.forEach((p, i) => {
             for (const ghost of all(".ghost", p.el)) ghost.remove();
             open(cards[i], p.el);
@@ -365,7 +389,7 @@
     },
 
     /** Cards on the table, and under them a bin for each group. */
-    game_sort({ body, cloth, squares }) {
+    game_sort({ body, cloth, squares, close }) {
       const items = readItems(body);
       const headings = all("h3", body);
       const words = items.map((i) => i.words[0]);
@@ -440,6 +464,7 @@
           });
           later(n * 190 + 460, () => morph([...places.flatMap((p) => p.bin), ...cards.map((c) => c.el)], () => {
             cloth.classList.add("done", n > 2 ? "narrow" : "roomy");
+            close();
             plainWords(cloth);
             loose.remove();
             cloth.style.gridTemplate = `minmax(0, 1fr) auto auto var(--lift) / repeat(${n}, minmax(0, 1fr))`;
@@ -459,7 +484,7 @@
     },
 
     /** On the left things with a cable, on the right the sockets. */
-    game_match({ body, cloth, stage }) {
+    game_match({ body, cloth, stage, close }) {
       const items = readItems(body);
       const [lefts, rights] = [0, 1].map((side) => items.map((i) => i.words[side]));
       const cards = items.map(({ why }, i) => newCard(rights[i], why, rights));
@@ -520,11 +545,15 @@
           later(420, () => {
             const ms = morph([...places.map((p) => p.el), ...cards.map((c) => c.el)], () => {
               cloth.classList.add("done");
+              close();
               cards.forEach((c, i) => {
                 at(c.home, 3, i + 1);
                 for (const el of [c.el, places[i].el]) for (const ghost of all(".ghost", el)) ghost.remove();
                 if (c.why) cloth.append(at(tellOf(c.why), 4, i + 1));
               });
+              plainWords(cloth);
+              roomFor(cloth, "--left", places.map((p) => p.el));
+              roomFor(cloth, "--right", cards.map((c) => c.el));
               fitEnd(cloth);
             }, { ms: 760, wait: (i) => (i % items.length) * 60 });
             wires.follow(ms + 60);
@@ -535,7 +564,7 @@
     },
 
     /** Word tiles, and a sheet of sentences with holes in it. */
-    game_gap({ body, cloth }) {
+    game_gap({ body, cloth, close }) {
       const items = readItems(body);
       const extras = all(".extra b", body);
       const words = [...items.map((i) => i.words[0]), ...extras];
@@ -575,9 +604,10 @@
           places.forEach((p, i) => hop(p.cards[0].el, 16, 120 + i * 110));
           later(places.length * 110 + 480, () => {
             const list = sheet.firstChild;
-            const look = () => ({ size: getComputedStyle(list).fontSize, gap: getComputedStyle(list).rowGap, height: `${sheet.offsetHeight}px`, holes: places.map((p) => `${rectOf(p.el).width}px`) });
+            const look = () => ({ size: getComputedStyle(list).fontSize, gap: getComputedStyle(list).rowGap, height: `${sheet.offsetHeight}px`, bottom: rectOf(sheet).bottom, holes: places.map((p) => `${rectOf(p.el).width}px`) });
             const was = look();
             cloth.classList.add("done");
+            close();
             loose.remove();
             places.forEach((p) => {
               for (const ghost of all(".ghost", p.el)) ghost.remove();
@@ -586,7 +616,7 @@
             fitEnd(cloth);
             const is = look();
             const options = { duration: 700, easing: GLIDE };
-            sheet.animate([{ height: was.height }, { height: is.height }], options);
+            sheet.animate([{ height: was.height, minHeight: 0, translate: `0 ${was.bottom - is.bottom}px` }, { height: is.height, minHeight: 0, translate: "0 0" }], options);
             list.animate([{ fontSize: was.size, rowGap: was.gap }, { fontSize: is.size, rowGap: is.gap }], options);
             places.forEach((p, i) => p.el.animate([{ width: was.holes[i] }, { width: is.holes[i] }], options));
           });
@@ -614,6 +644,17 @@
       const cards = words.map((w, i) => newCard(w, all("p", closed[i]).at(-1), words));
       const toneOf = (box) => (box.matches(".key") ? "tone-key" : box.matches(".accent") ? "tone-2" : box.matches(".plain") ? "tone-5" : "tone-1");
       for (const box of boxes) box.classList.add(toneOf(box));
+      // A few boxes in a row would be a thin line across the slide, so they stand tall. With more on top of each other they
+      // need the height for their words.
+      const steps = new Map(boxes.map((b) => [b, 0])); // how far along the arrows
+      const endOf = (li, end) => boxes.find((b) => b.id && b.id === li.dataset[end]?.trim());
+      for (let i = 1; i < boxes.length; i++) for (const li of all("[data-from]", flow)) {
+        const [from, to] = [endOf(li, "from"), endOf(li, "to")];
+        if (from && to) steps.set(to, Math.max(steps.get(to), Math.min(boxes.length, steps.get(from) + 1)));
+      }
+      const side = Math.max(...boxes.map((b) => boxes.filter((x) => steps.get(x) === steps.get(b)).length));
+      const lines = side * (new Set(steps.values()).size > 5 ? 2 : 1);
+      flow.style.setProperty("--stand", `${{ 1: 5.4, 2: 3.4 }[lines] ?? 0}em`);
       const places = cards.map((c, i) => newPlace(holes[i], [c], String(i + 1), { tone: toneOf(closed[i]), box: closed[i] }));
       const loose = make("div", "tiles", ...tossed(cards).map((c) => c.home));
       const notes = make("div", "notes", ...cards.map((c, i) => {
@@ -649,6 +690,7 @@
         });
       }
       for (const box of boxes) box.classList.toggle("awake", !closed.includes(box));
+      cards.forEach((c, i) => c.el.classList.toggle("for-key", places[i].tone === "tone-key"));
       const lower = make("div", "lower", loose, notes);
       return {
         cards, places, table: [flow, lower],
@@ -831,6 +873,17 @@
         count.setAttribute("aria-label", `${got} / ${total}`);
       },
       end: () => foot.say(takeaway, true),
+      /** Nothing more to say or to count: the floor sinks to a strip, and what they built gets the room. */
+      close() {
+        if (takeaway) return;
+        foot.say(null);
+        const top = rectOf(foot.el).top;
+        foot.el.classList.add("closed");
+        const sunk = rectOf(foot.el).top - top;
+        const options = { duration: 620, easing: GLIDE };
+        foot.el.animate([{ translate: `0 ${-sunk}px` }, { translate: "0 0" }], { ...options, pseudoElement: "::before" });
+        count.animate([{ translate: `0 ${-sunk}px`, opacity: 1 }, { translate: "0 0", opacity: 0 }], options);
+      },
     };
     foot.fill(0);
     return foot;
@@ -1169,28 +1222,27 @@
     /** All questions in one view, each with its answer and why. The last answer goes to its row from where it stands. */
     function finish() {
       const last = questions.at(-1).options.find((o) => o.right);
-      const said = last.why.cloneNode(true);
-      const from = [last.el, last.why].map((el) => centre(rectOf(el)));
+      const from = centre(rectOf(last.el));
       const size = rectOf(last.el).width;
       foot.say(null);
       const rows = questions.map((q) => {
         const right = q.options.find((o) => o.right);
-        const why = right === last ? said : right.why;
-        why.className = "tell";
         right.el.className = "card option in tone-3";
-        return make("div", "told", q.heading, right.el, why);
+        return make("div", "told", q.heading, right.el, tellOf(right.why));
       });
       cloth.classList.add("done");
+      foot.close();
       cloth.replaceChildren(...rows);
       for (const q of questions) q.heading.classList.add("on");
+      roomFor(cloth, "--left", rows.map((r) => r.children[0]));
+      roomFor(cloth, "--right", rows.map((r) => r.children[1]));
       fitEnd(cloth);
       rows.forEach((row, i) => {
         const [heading, card, why] = row.children;
         if (i < total - 1) return rise(row, 120 + i * 110);
-        for (const [el, k] of [[card, 0], [why, 1]]) {
-          const [x, y] = centre(rectOf(el));
-          el.animate([{ translate: px([from[k][0] - x, from[k][1] - y]), scale: k ? 1.1 : size / rectOf(el).width }, { translate: "0 0", scale: 1 }], { duration: 680, easing: GLIDE });
-        }
+        const [x, y] = centre(rectOf(card));
+        card.animate([{ translate: px([from[0] - x, from[1] - y]), scale: size / rectOf(card).width }, { translate: "0 0", scale: 1 }], { duration: 680, easing: GLIDE });
+        rise(why, 420); // its sentence comes in once the card is out of the way
         rise(heading, 260);
       });
     }
@@ -1283,6 +1335,7 @@
       foot.say(null);
       const ms = morph(lines.map((l) => l.el), () => {
         cloth.classList.add("done");
+        foot.close();
         lines.forEach((l, i) => {
           at(l.el, 1, i + 1);
           l.el.classList.remove("missed", "tried");
@@ -1321,21 +1374,42 @@
 
   /* ---------- guess first ---------- */
 
-  /** Writes a number the way the answer is written: "71 %" makes "43 %", and "1,5 Mio." makes "2,2 Mio.". */
+  /**
+   * Writes a number the way the answer is written: "71 %" makes "43 %", "1,5 Mio." makes "2,2 Mio." and "1.5万" makes "2万".
+   * The number in the answer is the value itself, or the value in thousands, percent, millions, 万 or 亿, so in powers of ten.
+   */
   function likeThis(text, value, step, lang) {
-    const token = /[-−]?\d[\d.,'\u00a0\u202f ]*\d|[-−]?\d/.exec(text)?.[0] ?? "";
-    const plain = token.replace("−", "-").replace(/['\s]/g, "");
-    const comma = Number(plain.replace(/\./g, "").replace(",", "."));
-    const point = Number(plain.replace(/,/g, ""));
-    // "1.500" and "1,5" can mean two things each. The right one is the value itself, or the value in thousands or millions.
-    const steps = (read) => (read && value ? Math.log10(value / read) / 3 : 0);
-    const isComma = !Number.isNaN(comma) && Math.abs(steps(comma) - Math.round(steps(comma))) < 1e-6 && Math.abs(steps(point) - Math.round(steps(point))) > 1e-6;
-    const read = isComma ? comma : point;
-    const unit = token && read && value ? value / read : 1; // "3 million" for 3000000
+    const signs = (tag) => {
+      const parts = new Intl.NumberFormat(tag).formatToParts(-1234567.5);
+      return Object.fromEntries(["group", "decimal"].map((type) => [type, parts.find((p) => p.type === type)?.value]));
+    };
+    const home = [lang, "en"].find((tag) => { try { return tag && signs(tag); } catch { return false; } });
+    const reads = [...text.matchAll(/(?:(?<![\p{L}\p{N}])[-−])?\d(?:[\d.,'’\u00a0\u202f ]*\d)?/gu)].flatMap((m) => {
+      const [token] = m;
+      const marks = [...token.matchAll(/[.,]/g)].map(([c]) => c);
+      const last = marks.at(-1);
+      const grouped = (c) => new RegExp(`^\\d{1,3}(\\${c}\\d{3})+$`).test(token.replace(/^[-−]/, "").split(c === "." ? "," : ".")[0]);
+      // "1.500" can mean two things, and then the value decides, or else the language. "1.5" can't, nor can "1.500,5".
+      const decimals = !last ? [null] : new Set(marks).size > 1 ? [last] : marks.length > 1 ? [null] : grouped(last) ? [null, last] : [last];
+      return decimals.map((decimal) => {
+        const group = last && marks.find((c) => c !== decimal);
+        const plain = token.replace("−", "-").replace(/[.,'’\s]/g, (c) => (c === decimal ? "." : ""));
+        const power = value ? Math.log10(value / Number(plain) * (Number(plain) * value < 0 ? -1 : 1)) : Number(plain) ? NaN : 0;
+        return { token, at: m.index, read: Number(plain), power, decimal, group: group ?? /\d(['’\s])\d/.exec(token)?.[1], athome: decimal === signs(home).decimal || (group ?? "") === signs(home).group };
+      });
+    }).filter((r) => Math.abs(r.power - Math.round(r.power)) < 1e-6);
+    const best = reads.find((r) => Math.abs(r.power) < 1e-6) ?? reads.find((r) => r.athome) ?? reads[0];
+    const unit = best && value ? value / best.read : 1; // "3 million" for 3000000
     const digits = clamp(Math.ceil(-Math.log10(step / Math.abs(unit)) - 1e-9), 0, 4);
-    const locale = isComma ? "de" : /,\d{3}/.test(token) ? "en" : lang || "en";
-    const write = new Intl.NumberFormat(locale, { maximumFractionDigits: digits, useGrouping: Math.abs(read) < 1000 || token !== plain || /[.,]\d{3}/.test(token) });
-    return (x) => (token ? text.replace(token, () => write.format(x / unit)) : write.format(x));
+    const comma = best?.decimal === "," || best?.group === ".";
+    const point = best?.decimal === "." || best?.group === ",";
+    const own = signs(home).decimal;
+    const locale = comma && own !== "," ? "de" : point && own !== "." ? "en" : home;
+    const minus = best?.token[0] === "-" ? "-" : "−";
+    // "1914" is a year and "12400" was written without a mark, so the others have none either.
+    const write = new Intl.NumberFormat(locale, { maximumFractionDigits: digits, useGrouping: !best || Math.abs(best.read) < 1000 || Boolean(best.group) });
+    const say = (x) => write.formatToParts(x).map((p) => (p.type === "minusSign" ? minus : p.type === "group" && best?.group ? best.group : p.value)).join("");
+    return (x) => (best ? text.slice(0, best.at) + say(x / unit) + text.slice(best.at + best.token.length) : say(x));
   }
 
   /** A scale for each question. The student puts a flag where they think the answer is, and then the answer runs up to its place. */
@@ -1365,8 +1439,9 @@
       go.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l5 5 9.5-11"/></svg>';
       go.setAttribute("aria-label", "OK");
       go.disabled = true;
-      const el = make("div", "ask", heading, make("div", "scale", make("span", "end", write(low)), track, make("span", "end", write(high)), go));
-      const ask = { el, says: textOf(heading), why, answer, value, low, high, write, slider, mine, bar, track, go, guess: null };
+      const scale = make("div", "scale", make("span", "end", write(low)), track, make("span", "end", write(high)), go);
+      const el = make("div", "ask", heading, scale);
+      const ask = { el, heading, scale, says: textOf(heading), why, answer, value, low, high, write, slider, mine, bar, track, go, guess: null };
       ask.part = (x) => clamp((x - low) / (high - low), 0, 1);
       mine.style.setProperty("--at", 0.5);
       return ask;
@@ -1431,30 +1506,41 @@
         if (done) later(total > 1 ? 1900 : 0, finish);
       });
     }
-    /** Every question keeps its scale, with the guess and the answer on it, and beside it says why. With one, the floor says it. */
+    /** Every question keeps its scale with the guess and the answer on it, and under it says why. With one, the floor says it. */
     function finish() {
       if (total === 1) return cloth.classList.add("done", "only");
-      foot.say(null);
-      const ms = morph(asks.map((a) => a.el), () => {
-        cloth.classList.add("done");
-        asks.forEach((a, i) => {
-          at(a.el, 1, i + 1);
-          if (a.why) cloth.append(at(tellOf(a.why), 2, i + 1));
-        });
-        fitEnd(cloth);
+      const parts = asks.flatMap((a) => [a.heading, ...a.scale.children].filter((el) => el !== a.go));
+      const was = parts.map(rectOf);
+      cloth.classList.add("done");
+      foot.close();
+      const tells = asks.map((a) => {
+        const p = tellOf(a.why);
+        if (p) a.heading.after(p);
+        return p;
       });
-      all(".tell", cloth).forEach((p, i) => rise(p, ms * 0.6 + i * 110, 14));
+      fitEnd(cloth);
+      parts.forEach((el, i) => {
+        const [a, b] = [was[i], rectOf(el)];
+        // The scale gets shorter on its way, and what stands on it keeps its place on it.
+        const wide = (r) => (el.matches(".track") ? { width: `${r.width}px` } : {});
+        el.animate([{ translate: px([a.left - b.left, a.top - b.top]), ...wide(a) }, { translate: "0 0", ...wide(b) }], { duration: 680, easing: GLIDE });
+      });
+      tells.filter(Boolean).forEach((p, i) => rise(p, 420 + i * 110, 14));
     }
     for (const ask of asks) {
       ask.slider.addEventListener("input", () => put(ask));
+      // A tap on the very middle changes nothing, and is a guess all the same.
+      ask.slider.addEventListener("pointerup", (e) => { if (e.isTrusted && ask.guess === null) put(ask); });
       ask.go.addEventListener("click", () => answer(ask));
     }
-    // Enter sets the flag from where it is. The arrow keys are the slider's while it has the focus.
+    // Enter takes the flag as it stands: the first time it says what that is. The arrow keys are the slider's while it has the focus.
     document.addEventListener("keydown", (e) => {
       const ask = asks.find((a) => a.slider === e.target);
       if (!ask || !e.isTrusted || e.ctrlKey || e.metaKey || e.altKey || (e.key !== "Enter" && e.key !== " ")) return;
       e.preventDefault();
-      if (!e.repeat) answer(ask);
+      if (e.repeat) return;
+      if (ask.guess === null) put(ask);
+      else answer(ask);
     }, true);
     return { foot };
   }
@@ -1479,7 +1565,7 @@
     if (build) {
       const reasons = all("p", body);
       const squares = [];
-      const game = GAMES[build]({ body, cloth, stage, squares });
+      const game = GAMES[build]({ body, cloth, stage, squares, close: () => foot.close() });
       const total = game.places.reduce((n, p) => n + p.takes.length, 0);
       const foot = footer(total, [...new Set([...game.cards, ...game.places].map((x) => x.why))].filter((p) => reasons.includes(p)), takeaway);
       squares.push(...foot.squares);

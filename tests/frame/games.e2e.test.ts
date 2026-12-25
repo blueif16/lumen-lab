@@ -145,6 +145,45 @@ describe("the end", () => {
     }, long)).toBe(1);
     expect((await ending()).out).toEqual([]);
   });
+
+  it("can be read, also with as much in a game as there may be: the floor sinks and what they built gets the room", async () => {
+    for (const [name, html] of Object.entries(filledGames(1))) {
+      await show(html);
+      const floor = () => frameOf().evaluate(() => document.querySelector(".foot")!.getBoundingClientRect().height);
+      const before = await floor();
+      if (name === "pop_quiz") {
+        for (const [i, q] of html.split("<h3>").slice(1).entries()) {
+          if (i) await me.next();
+          await me.rest();
+          await me.tap(/<li class="right"><b>(.*?)<\/b>/.exec(q)![1]);
+        }
+      } else if (name === "game_guess") for (const i of asksOf(html).keys()) { await me.guess(i, 0.3); await me.set(i); await me.rest(); }
+      else if (name === "game_spot") await me.tap(linesOf(html).find((l) => l.wrong)!.says);
+      else for (const { card, place } of solutionOf(html)) await me.place(card, place);
+      await me.finished();
+      if (name !== "game_label") expect(await floor(), name).toBeLessThan(before / 3); // there the reasons lie on the floor
+      expect((await ending()).out, name).toEqual([]);
+      const { smallest, overFloor } = await frameOf().evaluate(() => {
+        const tells = [...document.querySelectorAll<HTMLElement>(".tell, .card > b:not(.ghost)")].filter((el) => el.offsetWidth > 0 && getComputedStyle(el).visibility === "visible");
+        const source = document.querySelector(".source")!.getBoundingClientRect().top;
+        return { smallest: Math.min(...tells.map((el) => parseFloat(getComputedStyle(el).fontSize))), overFloor: tells.filter((el) => el.getBoundingClientRect().bottom > source).length };
+      });
+      expect(smallest, name).toBeGreaterThanOrEqual(20);
+      expect(overFloor, name).toBe(0);
+    }
+  }, 120_000);
+
+  it("the road goes down with its stones", async () => {
+    await show(GAMES.game_order);
+    for (const { card, place } of solutionOf(GAMES.game_order)) await me.place(card, place);
+    await me.finished();
+    expect(await frameOf().evaluate(() => {
+      const road = document.querySelector<SVGPathElement>(".road .light")!;
+      const length = road.getTotalLength();
+      const points = Array.from({ length: 800 }, (_, i) => road.getPointAtLength((length * i) / 799));
+      return [...document.querySelectorAll(".stone")].map((s) => s.getBoundingClientRect()).every((r) => points.some((p) => Math.hypot(p.x - r.left - r.width / 2, p.y - r.top - r.height / 2) < 6));
+    })).toBe(true);
+  });
 });
 
 describe("the order on screen", () => {
@@ -359,6 +398,18 @@ describe("more about cards", () => {
     expect((await show(html.replace('data-to="tank"', 'data-to="tank"'))).issues).toEqual([]);
     expect(await frameOf().evaluate(() => [...document.querySelectorAll(".flow .box")].map((b) => [...b.querySelectorAll("b:not(.ghost)")].map((x) => x.textContent).join()))).toEqual(["Rain", "", "", ""]);
   });
+  it("a name can be read in a dark box as well", async () => {
+    const html = GAMES.game_label.replace(/class="box"( id="\w+")><b>Filter/, 'class="box key"$1><b>Filter');
+    expect(html).toContain("box key");
+    await show(html);
+    for (const { card, place } of solutionOf(GAMES.game_label)) await me.place(card, place);
+    await me.finished();
+    expect(await frameOf().evaluate(() => {
+      const name = [...document.querySelectorAll(".card > b:not(.ghost)")].find((b) => b.textContent === "Filter")!;
+      return [getComputedStyle(name).color, getComputedStyle(document.querySelector(".box.key")!).backgroundColor];
+    })).toEqual(["rgb(255, 255, 255)", "rgb(29, 35, 80)"]);
+  });
+
   it("a takeaway waits until the game is done", async () => {
     const html = GAMES.game_gap.replace('</p>\n</div>', '</p>\n<p class="takeaway">Sugar in, gas out.</p></div>').replace(/(<p class="extra">.*?<\/p>)(?!\n<p class="take)/, '$1<p class="takeaway">Sugar in, gas out.</p>');
     await show(html);
@@ -512,6 +563,9 @@ describe("game_spot", () => {
     const start = await look();
     await me.tap(first.says);
     expect((await look()).reason).toEqual([first.why]);
+    await me.rest();
+    // The try was wrong and the line isn't, so only the floor turns coral.
+    expect(await frameOf().evaluate(() => [document.querySelector(".foot")!.matches(".wrong"), getComputedStyle(document.querySelector(".strip.missed")!).backgroundColor])).toEqual([true, "rgb(255, 255, 255)"]);
     await me.tap(first.says); // reading it again
     await me.tap(second.says);
     expect((await said()).plays).toEqual([first, second].map((l, i) => ({ item: l.says, right: false, tries: i + 1, got: 0, total: 1, done: false })));
@@ -606,11 +660,27 @@ describe("game_guess", () => {
     expect((await said()).keys).toEqual(["ArrowRight"]);
   });
 
+  it("the middle is a guess like any other, by key and by hand, and all scales start and end in the same place", async () => {
+    await show(html);
+    for (let i = 0; i < 20 && !(await frameOf().evaluate(() => document.activeElement?.matches(".slide"))); i++) await page.keyboard.press("Tab");
+    await page.keyboard.press("Enter");
+    expect((await flags())[0]).toBe("30 minutes");
+    expect((await said()).plays).toEqual([]); // it has only said what the flag stands on
+    await me.guess(1, 0.5);
+    expect((await flags())[1]).toBe("50 %");
+    const ends = () => frameOf().evaluate(() => [...document.querySelectorAll(".track")].map((t) => { const r = t.getBoundingClientRect(); return `${Math.round(r.left)}-${Math.round(r.right)}`; }));
+    expect(new Set(await ends()).size).toBe(1);
+    for (const i of asks.keys()) { await me.set(i); await me.rest(); }
+    await me.finished();
+    expect(new Set(await ends()).size).toBe(1);
+  });
+
   it("writes a guess the way the answer is written", async () => {
     const ask = (value: number, low: number, high: number, says: string) => `<li><h3>How much?</h3><data value="${value}" data-min="${low}" data-max="${high}">${says}</data><p>Because.</p></li>`;
     for (const [value, low, high, says, want, lang] of [
       [71, 0, 100, "71 %", "25 %", "en"], [1500000, 0, 4000000, "1,5 Millionen", "1 Millionen", "de"], [1.5, 0, 5, "1,5 m", "1,25 m", "de"], [1914, 1800, 2000, "1914", "1850", "en"],
-      [12400, 0, 20000, "12,400 km", "5,000 km", "en"], [-20, -80, 40, "−20 °C", "-50 °C", "en"], [0.8, 0, 2, "about 0.8 of it", "about 0.5 of it", "en"],
+      [12400, 0, 20000, "12,400 km", "5,000 km", "en"], [-20, -80, 40, "−20 °C", "−50 °C", "en"], [15000, 0, 80000, "1.5万", "2万", "zh"], [1410000000, 0, 2000000000, "14.1 亿人", "5 亿人", "zh"],
+      [1234000, 0, 4000000, "1.234 million", "1 million", "en"], [1500, 0, 8000, "1 500 km", "2 000 km", "fr"], [2962, 0, 9000, "2.962 m", "2.300 m", "de"], [-300, -1000, 0, "300 BC", "750 BC", "en"], [0.8, 0, 2, "about 0.8 of it", "about 0.5 of it", "en"],
     ] as const) {
       await show(slide("game_guess", `<ul>${ask(value, low, high, says)}</ul>`).replace("data-slide", `data-slide lang="${lang}"`));
       await me.guess(0, 0.25);

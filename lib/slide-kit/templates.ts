@@ -235,7 +235,7 @@ Boxes and arrows as in concept_diagram, up to 8, with 3 to 6 names for the stude
 \`\`\`
 
 ### game_guess
-1 to 3 questions with a number for an answer. The student puts a flag on a scale before they're told. In \`<data>\`, \`value\` is the number, \`data-min\` and \`data-max\` are the ends of the scale, and the text is the answer with its unit. The ends are round numbers and leave open where the answer lies. Each \`<p>\` is one sentence, up to 20 words, on why it's that much.
+1 to 3 questions with a number for an answer. The student puts a flag on a scale before they're told. In \`<data>\`, \`value\` is the number, \`data-min\` and \`data-max\` are the ends of the scale, and the text is that same number with its unit, as plain text. The ends are round numbers and leave open where the answer lies. Each \`<p>\` is one sentence, up to 20 words, on why it's that much.
 
 \`\`\`html
 <div class="body">

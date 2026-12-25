@@ -126,9 +126,14 @@ section[data-slide] .whole-words * { overflow-wrap: normal; word-break: normal; 
 /* As wide as the slide. A shadow takes no room, so the checks don't see anything sticking out. */
 .foot::before { content: ""; position: absolute; inset: calc(var(--ground) * -1) 0 0; z-index: -1; background: var(--floor); box-shadow: 0 0 0 1920px var(--floor); clip-path: inset(0 -1920px -1920px); transition: background-color 0.25s, box-shadow 0.25s, inset 0.5s cubic-bezier(0.3, 0.8, 0.3, 1); }
 /* Where the reasons stand beside the cards, the floor makes room, so each is read on one ground. */
-.board:has(.done > .tell) ~ .foot { --ground: 18px; }
+.board:has(.done > .tell, .done > .ask > .tell, .done > .told) ~ .foot { --ground: 18px; }
 .foot.wrong::before { background: var(--wrong-soft); box-shadow: 0 0 0 1920px var(--wrong-soft); }
 .foot.good::before { background: var(--right-soft); box-shadow: 0 0 0 1920px var(--right-soft); }
+/* At the end, with nothing left to say, it sinks to a strip and what they built gets the room. */
+.foot.closed { height: 22px; min-height: 0; padding: 0; }
+.foot.closed::before { transition: background-color 0.25s, box-shadow 0.25s; }
+.closed .why { display: none; }
+.closed .count { position: absolute; right: 0; top: 34px; opacity: 0; }
 section[data-slide]:is([class*="game_"], .pop_quiz) > .source { position: relative; margin: 0; }
 .said { position: relative; flex: 1; min-width: 0; }
 .why { display: grid; }
@@ -144,7 +149,7 @@ section[data-slide] .body .foot .why > p.on { visibility: visible; }
 
 section[data-slide].game_order { --ground: 132px; }
 .game_order .cloth {
-  --wide: min(430px, (100% - (var(--n) - 1) * var(--c)) / var(--n));
+  --wide: min(540px, (100% - (var(--n) - 1) * var(--c)) / var(--n));
   --wavy: 24px;
   --stone: 68px;
   grid-template: minmax(min-content, var(--tall)) minmax(46px, 1fr) minmax(min-content, var(--tall)) 150px / repeat(var(--n), var(--wide));
@@ -178,7 +183,7 @@ section[data-slide].game_order { --ground: 132px; }
 .road .marks { stroke: var(--faint); stroke-width: 5px; stroke-dasharray: 20 20; }
 .road .light { stroke: #ffcc3e; stroke-width: 32px; }
 
-.game_order .done .slot { grid-row: 1 / 4 !important; align-self: end; padding: 0; background: none; box-shadow: none; }
+.game_order .done .slot { grid-row: 1 / 4 !important; align-self: end; padding: 0; background: none; box-shadow: none; transition: none; }
 
 /* ---------- sort: cards above, bins below ---------- */
 
@@ -214,6 +219,9 @@ section[data-slide].game_order { --ground: 132px; }
 
 .game_sort .done { row-gap: 0; column-gap: calc(var(--apart) + 2 * var(--pad)); }
 .game_sort .done .inside { grid-template: none; grid-auto-rows: minmax(min-content, 1fr); gap: 0.7em; min-height: 13em; margin: 34px 28px 30px; }
+.game_sort .done.narrow .inside { grid-auto-rows: minmax(min-content, 6.8em); align-content: end; gap: 0.6em; margin: 28px 24px 24px; }
+section[data-slide].game_sort .done.narrow .card > b { padding: 0.42em 0.8em 0.36em; }
+section[data-slide].game_sort .done.narrow .tell { padding: 0.42em 0.86em 0.5em; line-height: 1.32; }
 .game_sort .done .card { background: var(--tone-soft); box-shadow: inset 0 0 0 4px var(--line), 0 5px 0 var(--line); }
 .game_sort .done .card > b { padding-top: 0.6em; }
 /* The names of a bin take equal room, and more where one has a long word (--names, from game.js). */
@@ -248,6 +256,9 @@ section[data-slide].game_sort .done.roomy .tell { grid-area: 1 / 2; align-conten
 .cables .pins { fill: none; stroke: var(--line); stroke-width: 9px; stroke-linecap: round; }
 
 .game_match .done { grid-template-columns: minmax(0, 0.8fr) 118px minmax(0, 1fr) minmax(0, 1.25fr); }
+/* A side with a long word gets the room for it (--left and --right, from game.js). */
+.game_match .done.whole-words { grid-template-columns: minmax(var(--left, 0), 0.8fr) 118px minmax(var(--right, 0), 1fr) minmax(0, 1.25fr); font-size: calc(var(--type) * 1.1); }
+section[data-slide].game_match .done.whole-words > .tell { font-size: 0.85em; }
 section[data-slide].game_match .done > .tell { align-self: center; padding-left: 1.3em; }
 .game_match .done .card { font-size: var(--type); }
 
@@ -288,7 +299,7 @@ section[data-slide].game_match .done > .tell { align-self: center; padding-left:
 }
 .game_label .flow .box.awake { border: 4px solid var(--line); background: var(--tone); box-shadow: 0 7px 0 var(--line); }
 .game_label .flow .box.tone-key.awake, .game_label .flow .box.tone-key.awake small { color: #fff; }
-.game_label .flow .box { padding-block: calc(0.95em * var(--k)); }
+.game_label .flow .box { min-height: calc(var(--stand, 0em) * clamp(0, (var(--k) - 0.7) * 2.5, 1)); padding-block: calc(0.95em * var(--k)); align-content: center; } /* --stand, from game.js: few boxes stand tall, unless their words need the room */
 .game_label .flow .box:has(.hole) { padding: calc(0.62em * var(--k)) calc(0.45em * var(--k)); }
 .game_label .flow .box .ghost { min-width: auto; }
 .game_label .flow .box small { color: var(--text); }
@@ -304,7 +315,8 @@ section[data-slide].game_match .done > .tell { align-self: center; padding-left:
 /* Back in its box, a name looks like any other. */
 .game_label .card.in { rotate: 0deg; background: none; box-shadow: none; transition: translate 0.24s, background-color 0.15s 0.4s, box-shadow 0.15s 0.4s, color 0.2s 0.4s; }
 .game_label .awake .hole, .game_label .hole.in { background: none; box-shadow: none; }
-.game_label .card.on-key { color: #fff; }
+.game_label .card.in.for-key { color: #fff; } /* a box that matters most is dark */
+.game_label .card.missed, .game_label .card.missed:hover { background: var(--wrong); } /* it lies on the floor, and the floor is coral too */
 .lower { position: relative; display: grid; align-items: center; min-height: 128px; }
 /* On the floor where the names lay, down to the lower edge: the squares have done their work by then. */
 .notes { position: absolute; inset: 8px 0 auto; display: none; grid-template-columns: repeat(var(--n), minmax(0, 1fr)); gap: 0 calc(var(--gap) * 1.2); font-size: calc(var(--type) * 0.86); }
@@ -320,7 +332,7 @@ section[data-slide] .note > .tell { margin-top: 0.15em; font-size: 1em; line-hei
 section[data-slide].pop_quiz { --fs-title: 44px; }
 section[data-slide].pop_quiz > h1 { color: var(--muted); font-weight: 500; letter-spacing: 0; }
 
-.pop_quiz .cloth { --lift: 30px; grid-template: auto minmax(24px, 1fr) minmax(min-content, 420px) var(--lift) / minmax(0, 1fr); }
+.pop_quiz .cloth { --lift: 30px; grid-template: auto minmax(46px, 1fr) minmax(min-content, 420px) var(--lift) / minmax(0, 1fr); } /* the verdict on an answer reaches up into the gap */
 .asked, .choices { display: grid; }
 .asked > *, .choices > * { grid-area: 1 / 1; }
 .choices { grid-row: 3; }
@@ -354,10 +366,14 @@ section[data-slide] .body .next:hover { translate: 0 -3px; background: #5fce73; 
 section[data-slide] .body .next:active { translate: 0 6px; box-shadow: inset 0 0 0 5px var(--line), 0 2px 0 var(--line); }
 @keyframes pop { from { scale: 0.4; } }
 section[data-slide] .body .next svg { width: 44px; height: 44px; }
+/* On a phone the slide is a fifth of its size, and a finger isn't. */
+section[data-slide] .body .next { position: relative; z-index: 3; }
+.next::after { content: ""; position: absolute; inset: -26px 0 -14px -24px; }
 .next path { fill: none; stroke: currentColor; stroke-width: 3.4; stroke-linecap: round; stroke-linejoin: round; }
 
-.pop_quiz .cloth.done { grid-template: none; grid-auto-rows: minmax(min-content, 170px); align-content: space-evenly; padding-bottom: var(--lift); gap: 18px; }
+.pop_quiz .cloth.done { --type: calc(30px * min(1.3, var(--end, 1))); grid-template: none; grid-auto-rows: minmax(min-content, 170px); align-content: space-evenly; padding-bottom: var(--lift); gap: 18px; }
 .told { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.92fr) minmax(0, 1.4fr); align-items: center; gap: 1.2em; }
+.whole-words > .told { grid-template-columns: minmax(var(--left, 0), 1.05fr) minmax(var(--right, 0), 1fr) minmax(0, 1.3fr); } /* as in match */
 .body .told > h3 { font: 600 1em/1.32 var(--font-body); }
 .pop_quiz .done .option { min-height: 3.2em; padding: 0.5em 0.9em; box-shadow: inset 0 0 0 4px var(--line), 0 7px 0 var(--line); }
 .pop_quiz .done .option b { font-size: 1em; }
@@ -370,6 +386,7 @@ section[data-slide] .body .next svg { width: 44px; height: 44px; }
 .game_spot .count { display: none; } /* there is one thing to find */
 .strip { grid-template-columns: auto minmax(0, 1fr); gap: calc(var(--gap) * 0.9); padding: calc(var(--g) * 0.5) calc(var(--gap) * 1.1) calc(var(--g) * 0.5) calc(var(--gap) * 0.8); text-align: left; text-wrap: pretty; cursor: pointer; }
 .strip > * { grid-area: auto; }
+.strip > b b { font-size: 1em; }
 .strip > b { font-size: calc(var(--t-body) * 1.12 * var(--grow, 1)); font-weight: 500; line-height: 1.34; }
 .nr { display: grid; place-items: center; width: 56px; height: 56px; border-radius: 50%; background: center / 30px no-repeat var(--mark, none) #eaf2fb; box-shadow: inset 0 0 0 4px var(--line); font: 700 26px/1 var(--font-body); font-variant-numeric: lining-nums tabular-nums; transition: background-color 0.2s; }
 .nr::before { content: attr(data-n); }
@@ -378,7 +395,10 @@ section[data-slide] .body .next svg { width: 44px; height: 44px; }
 .strip.tried, .cloth.done .strip:not(.found) { --mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%231d2350' stroke-width='4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4.5 12.5l5 5 10-11'/%3E%3C/svg%3E"); }
 .strip.tried { background: #f4f8fd; box-shadow: inset 0 0 0 4px var(--faint), 0 4px 0 var(--faint); color: var(--muted); }
 .strip.tried .nr { box-shadow: inset 0 0 0 4px var(--faint); }
-.strip.tried.missed { color: var(--text); background: var(--wrong-soft); box-shadow: inset 0 0 0 4px var(--line), 0 4px 0 var(--line); }
+.strip.tried .nr { background-color: var(--right-soft); }
+/* The try was wrong, and the line isn't: the floor is coral, and the line gets its green tick. */
+.strip.tried.missed, .strip.tried.missed:hover { color: var(--text); background: #fff; box-shadow: inset 0 0 0 4px var(--line), 0 4px 0 var(--line); }
+.strip.tried.missed .nr, .cloth.done .strip:not(.found) .nr { background-color: #5fce73; box-shadow: inset 0 0 0 4px var(--line); }
 .strip.found { translate: 64px 0; background: #fff; }
 .strip.found .nr { background-color: var(--wrong); }
 .strip del { text-decoration: none; border-radius: 8px; background: linear-gradient(#ff8270, #ff8270) 0 56% / 0 0.16em no-repeat; box-decoration-break: clone; transition: background-size 0.36s cubic-bezier(0.5, 0, 0.3, 1), background-color 0.3s, color 0.3s; }
@@ -394,17 +414,23 @@ section[data-slide].game_spot .done > .tell { align-self: center; }
 
 /* ---------- guess first: a scale, their flag, and the answer that runs up to its place ---------- */
 
-.game_guess .cloth { --lift: 26px; grid-template: repeat(var(--rows), minmax(min-content, 330px)) / minmax(0, 1fr); align-content: space-evenly; gap: 14px; padding-bottom: var(--lift); }
-.ask { --flag: calc(var(--t-body) * 1.02); display: grid; align-content: space-evenly; gap: 6px; min-width: 0; font-size: var(--t-body); }
+/* One set of columns for all of them, so that every scale starts and ends in the same place. */
+.game_guess .cloth { --lift: 26px; grid-template: repeat(var(--rows), minmax(min-content, 330px)) / auto minmax(0, 1fr) auto auto; align-content: space-evenly; gap: 14px 26px; padding-bottom: var(--lift); }
+.ask, .scale { grid-column: 1 / -1; grid-template-columns: subgrid; }
+.ask { --flag: calc(var(--t-body) * 1.02); display: grid; align-content: space-evenly; row-gap: 6px; min-width: 0; font-size: var(--t-body); }
 .game_guess .cloth:not(.done) .ask:only-child { font-size: calc(var(--t-body) * 1.24); --flag: calc(var(--t-body) * 1.24); }
 .game_guess .only .ask { font-size: calc(var(--t-body) * 1.24); --flag: calc(var(--t-body) * 1.24); }
 /* Three of them lie flat: the question beside its scale. */
-.game_guess .cloth[style*="--rows: 3"] .ask { grid-template-columns: minmax(0, 0.62fr) minmax(0, 1.5fr); align-items: center; gap: 0 1.6em; }
+.game_guess .cloth[style*="--rows: 3"] { grid-template-columns: minmax(0, 0.62fr) auto minmax(0, 1fr) auto auto; }
+.game_guess .cloth[style*="--rows: 3"] .ask { align-items: center; }
+.game_guess .cloth[style*="--rows: 3"] .ask > h3 { grid-column: 1; padding-right: 0.6em; }
+.game_guess .cloth[style*="--rows: 3"] .scale { grid-column: 2 / -1; }
 .body .cloth[style*="--rows: 3"] .ask > h3 { font-size: 1.04em; }
-.body .ask > h3 { max-width: 1560px; font: 600 calc(1em * 1.26)/1.28 var(--font-body); text-wrap: pretty; }
-.scale { display: flex; align-items: center; gap: 26px; padding: calc(var(--flag) * 2 + 16px) 0 calc(var(--flag) * 2 + 10px); }
-.end { flex: none; font-size: 0.86em; font-weight: 500; font-variant-numeric: lining-nums tabular-nums; }
-.track { position: relative; flex: 1; min-width: 0; height: 40px; border-radius: 14px; background: repeating-linear-gradient(90deg, transparent 0 calc(10% - 3px), #c3d3ec calc(10% - 3px) 10%) #fff; box-shadow: inset 0 0 0 4px var(--line), 0 6px 0 var(--line); }
+.body .ask > h3 { grid-column: 1 / -1; max-width: 1560px; font: 600 calc(1em * 1.26)/1.28 var(--font-body); text-wrap: pretty; }
+.scale { display: grid; align-items: center; padding: calc(var(--flag) * 2 + 16px) 0 calc(var(--flag) * 2 + 10px); }
+.end { font-size: 0.86em; font-weight: 500; font-variant-numeric: lining-nums tabular-nums; white-space: nowrap; }
+.end:first-child { text-align: right; }
+.track { position: relative; min-width: 0; height: 40px; border-radius: 14px; background: repeating-linear-gradient(90deg, transparent 0 calc(10% - 3px), #c3d3ec calc(10% - 3px) 10%) #fff; box-shadow: inset 0 0 0 4px var(--line), 0 6px 0 var(--line); }
 .bar { position: absolute; inset: 0 auto 0 0; width: 0; border-radius: 14px; background: #5fce73; box-shadow: inset 0 0 0 4px var(--line); }
 /* The real slider lies over the scale and over the flag, unseen: a finger, the mouse and the arrow keys all work by themselves. */
 .body input.slide[type="range"] { position: absolute; z-index: 2; inset: calc(var(--flag) * -2 - 16px) -60px -16px; width: calc(100% + 120px); height: calc(100% + var(--flag) * 2 + 32px); margin: 0; opacity: 0; cursor: grab; appearance: none; touch-action: none; }
@@ -423,13 +449,16 @@ section[data-slide].game_spot .done > .tell { align-self: center; }
 .mine { transform-origin: 50% 130%; transition: scale 0.22s var(--pop); }
 .slide:focus-visible ~ .mine { outline: 5px solid var(--accent-ink); outline-offset: 5px; }
 
-.game_guess .cloth.done:not(.only) { grid-template: none; grid-template-columns: minmax(0, 1.9fr) minmax(0, 1fr); grid-auto-rows: minmax(min-content, 330px); align-content: space-evenly; gap: 10px 2.2em; }
-/* Side by side, a question, its scale and the reason share the line. */
-.game_guess .cloth.done[style*="--rows: 3"] { grid-template-columns: minmax(0, 2.5fr) minmax(0, 1fr); gap: 10px 1.6em; }
+/* At the end: on the left the question and why it's that much, on the right the scale with both flags. */
+.game_guess .cloth.done:not(.only) { grid-template: none; --type: calc(30px * min(1.2, var(--end, 1))); grid-template-columns: minmax(0, 1.1fr) auto minmax(0, 1fr) auto; grid-auto-rows: minmax(min-content, 330px); align-content: space-evenly; row-gap: 10px; }
+.game_guess .cloth.done:not(.only) .ask { grid-template-rows: 1fr auto auto 1fr; }
+.game_guess .cloth.done:not(.only) .ask > :is(h3, .tell) { grid-column: 1; padding-right: 1.4em; }
+.game_guess .cloth.done:not(.only) .ask > h3 { grid-row: 2; }
+.game_guess .cloth.done:not(.only) .ask > .tell { grid-row: 3; }
+.game_guess .cloth.done:not(.only) .scale { grid-area: 1 / 2 / -1 / -1; }
 .done:not(.only) .ask { --flag: calc(var(--type) * 0.94); font-size: var(--type); }
-.body .done:not(.only) .ask > h3 { font-size: 1.05em; }
-.done .go { display: none; }
+.body .cloth.done:not(.only) .ask > h3 { font-size: 1.05em; }
+section[data-slide] .body .cloth.done:not(.only) .go { display: none; }
 /* Until the flag has been moved there is only the place for the button. */
 section[data-slide] .body .go:not(.on) { visibility: visible; background: #d5e2f5; box-shadow: inset 0 0 0 3px var(--faint), inset 0 10px 0 rgb(29 35 80 / 0.09); color: #b9c8e4; translate: 0 0; cursor: default; }
 section[data-slide] .body .shown .go { visibility: hidden; }
-section[data-slide].game_guess .done > .tell { align-self: center; }
