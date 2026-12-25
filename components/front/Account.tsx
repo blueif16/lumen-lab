@@ -34,7 +34,7 @@ export function Account({ me: first }: { me: Me | null }) {
         {known ? <Face me={known} size={40} /> : <span aria-hidden className="c-dot"><Somebody /></span>}
         <span className="c-pill-word">{known ? known.name ?? known.email : w.open}</span>
       </button>
-      <dialog ref={dialog} aria-labelledby="account-h" className="f-dialog a-dialog" onClose={seen} onClick={(e) => { if (e.target === e.currentTarget) dialog.current?.close(); }}>
+      <dialog ref={dialog} aria-labelledby="account-h" className="f-dialog a-dialog" onClose={seen} onClick={(e) => { if (e.target === e.currentTarget || (e.target as Element).closest(".c-ways a")) dialog.current?.close(); }}>
         <div className="a-card">
           <button type="button" aria-label={copy.front.close} onClick={() => dialog.current?.close()} className="a-close">
             <svg aria-hidden viewBox="0 0 16 16" width="16" height="16"><path d="M3 3l10 10M13 3L3 13" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" /></svg>

@@ -140,6 +140,10 @@ try {
   await known.getByRole("button", { name: "Remove" }).dblclick();
   await page.waitForTimeout(800);
   check("a double click removes nothing: what keeps it comes under the pointer", await known.count() === 1);
+  check("and whoever uses the keyboard is on Remove again", await page.evaluate(() => document.activeElement?.textContent) === "Remove");
+  await page.getByRole("button", { name: "Log in or sign up" }).click();
+  await page.locator("dialog[open]").getByRole("link", { name: "What you know" }).click();
+  check("the account's card closes, also when its way leads to the page they're on", await page.locator("dialog[open]").waitFor({ state: "detached", timeout: 5_000 }).then(() => true, () => false));
   await known.getByRole("button", { name: "Remove" }).click();
   await known.getByRole("button", { name: "Yes, for good" }).click();
   check("\"Remove\" takes it off the list", await page.locator('[data-standing="known"]').waitFor({ state: "detached", timeout: 10_000 }).then(() => true, () => false));

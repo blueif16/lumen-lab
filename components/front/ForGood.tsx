@@ -17,7 +17,8 @@ export function ForGood({ url, about, press = words.press, onGone }: {
   /** It's gone, also when it was gone already. */
   onGone: () => void;
 }) {
-  const [state, setState] = useState<"idle" | "asking" | "working">("idle");
+  /** "back": it has asked, and the button they pressed is there again. */
+  const [state, setState] = useState<"idle" | "asking" | "working" | "back">("idle");
   const [why, setWhy] = useState<string | null>(null);
   const yes = async () => {
     setState("working");
@@ -25,16 +26,16 @@ export function ForGood({ url, about, press = words.press, onGone }: {
       await api(url, { method: "DELETE" });
     } catch (e) {
       // 404: another tab was first.
-      if (!(e instanceof Refused && e.status === 404)) { setWhy(whyNot(e, words.failed)); return setState("idle"); }
+      if (!(e instanceof Refused && e.status === 404)) { setWhy(whyNot(e, words.failed)); return setState("back"); }
     }
     onGone();
   };
   return (
     <span className="c-acts">
-      {state === "idle" ? <button type="button" aria-describedby={about} onClick={() => { setWhy(null); setState("asking"); }}>{press}</button> : (
-        <span role="group" aria-labelledby={about} data-asking onKeyDown={(e) => { if (e.key === "Escape" && state === "asking") setState("idle"); }}>
+      {state === "idle" || state === "back" ? <button type="button" aria-describedby={about} autoFocus={state === "back"} onClick={() => { setWhy(null); setState("asking"); }}>{press}</button> : (
+        <span role="group" aria-labelledby={about} data-asking onKeyDown={(e) => { if (e.key === "Escape" && state === "asking") setState("back"); }}>
           <button type="button" disabled={state === "working"} onClick={yes}>{words.sure}</button>
-          <button type="button" autoFocus disabled={state === "working"} onClick={() => setState("idle")}>{words.keep}</button>
+          <button type="button" autoFocus disabled={state === "working"} onClick={() => setState("back")}>{words.keep}</button>
         </span>
       )}
       {why && <span role="alert">{why}</span>}
