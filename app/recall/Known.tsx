@@ -29,7 +29,7 @@ export function Known({ items }: { items: RecallItem[] }) {
             <ul className="mt-3">{group.slice(0, IN_VIEW).map((item) => <Item key={item.id} item={item} />)}</ul>
             {group.length > IN_VIEW && (
               <details data-more>
-                <summary className="w-fit cursor-pointer border-t border-navy/12 py-3 text-[15px] text-navy-soft">{WORDS.more(group.length - IN_VIEW)}</summary>
+                <summary className="cursor-pointer border-t border-navy/12 py-3 text-[15px] text-navy-soft">{WORDS.more(group.length - IN_VIEW)}</summary>
                 <ul>{group.slice(IN_VIEW).map((item) => <Item key={item.id} item={item} />)}</ul>
               </details>
             )}

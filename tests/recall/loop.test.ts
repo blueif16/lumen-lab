@@ -82,13 +82,31 @@ describe("coming back", () => {
   });
 
   it("goes on with the rest after an answer about one of them", () => {
-    const me = back().do({ type: "recall", stream: stream() }, "next");
+    const me = back().do({ type: "recall", stream: stream() }, "next", { type: "choose", option: 0 });
     const answer = { ...lesson("n1", ["q.1"]), id: "ans", aside: { eventId: "ev", after: "r_a.1" } };
     me.do({ type: "asking", on: true }, { type: "lesson", lesson: answer });
     if (me.at !== "n1 q.1") me.do("next");
     expect(me.at).toBe("n1 q.1");
     me.do("next");
     expect(me.at).toBe("n1 r_b.2");
+    expect(me.do("next").at).toBe("n1 s1");
+  });
+
+  it("comes back to the question they asked him about, also the last one, as long as they haven't answered it", () => {
+    const me = back().do({ type: "recall", stream: stream() }, "next");
+    const ask = (id: string, after: string) => {
+      me.do({ type: "asking", on: true }, { type: "lesson", lesson: { ...lesson("n1", [`${id}.1`]), id, aside: { eventId: `ev-${id}`, after } } });
+      if (me.at !== `n1 ${id}.1`) me.do("next");
+      expect(me.at).toBe(`n1 ${id}.1`);
+    };
+    ask("a1", "r_a.1");
+    expect(me.do("next").at).toBe("n1 r_a.1");
+    me.do({ type: "choose", option: 0 }, "next");
+    expect(me.at).toBe("n1 r_b.2");
+    ask("a2", "r_b.2");
+    expect(goesBack(me.s)).toBe(true);
+    expect(me.do({ type: "resume" }).at).toBe("n1 r_b.2");
+    // Pressing on without an answer leaves it: that was their choice.
     expect(me.do("next").at).toBe("n1 s1");
   });
 

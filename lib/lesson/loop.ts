@@ -333,6 +333,17 @@ function recallLeft(s: LoopState): LessonStep[] {
   return r?.phase === "going" && r.lesson.nodeId === s.nodeId ? r.lesson.steps.filter((x) => !s.seen[r.lesson.nodeId]?.includes(x.id)) : [];
 }
 /**
+ * Where those questions go on after an answer from him: at the one they asked him about, when they haven't answered it yet, as
+ * in a lesson. Otherwise at the first one they haven't had.
+ */
+function recallNext(s: LoopState): LessonStep | null {
+  const r = s.recall;
+  if (r?.phase !== "going" || r.lesson.nodeId !== s.nodeId) return null;
+  const last = s.seen[s.nodeId]?.findLast((id) => r.lesson.steps.some((x) => x.id === id));
+  const open = r.lesson.steps.find((x) => x.id === last && !s.firsts[solvedKey(r.lesson.nodeId, x.id)]);
+  return open ?? recallLeft(s)[0] ?? null;
+}
+/**
  * "Next" leads back from here: they've had the last question that came back, or the answer about one of them is over and there
  * are more. Any other answer at its end goes on with the lesson.
  */
@@ -341,7 +352,7 @@ export function goesBack(s: LoopState): boolean {
   const stream = step && streamOf(s, s.nodeId!, step.id);
   if (!stream?.aside || s.recall?.phase !== "going" || isGrowing(s)) return false;
   const next = upcoming(s);
-  return !(next && stream.steps.includes(next)) && (stream.id === s.recall.lesson.id || recallLeft(s).length > 0);
+  return !(next && stream.steps.includes(next)) && (stream.id === s.recall.lesson.id || !!recallNext(s));
 }
 /** At the end of the course the missed ones can be asked once more. Some that were left in the middle on another slide don't stand in the way. */
 export const canAskAgain = (s: LoopState): boolean => !s.recall || (s.recall.phase === "going" && s.recall.lesson.nodeId !== s.nodeId);
@@ -1125,10 +1136,12 @@ function goHome(s: LoopState, c: LoopContext): LoopState {
   if (r?.phase === "going" && r.lesson.nodeId === s.nodeId) {
     const step = currentStep(s);
     const stream = step && streamOf(s, s.nodeId, step.id);
-    const left = recallLeft(s);
-    if (stream?.aside && stream.id !== r.lesson.id && left.length) {
+    const question = recallNext(s);
+    if (stream?.aside && stream.id !== r.lesson.id && question) {
       const next = close(s, (s.asides[s.nodeId] ?? []).filter((l) => l !== r.lesson));
-      return show({ ...next, closed: next.closed.filter((id) => id !== r.lesson.id) }, left[0], "resume", c);
+      // The answer comes before this question now, as in leaveAnswer: "next" goes on, and "back" still leads to it.
+      const seen = { ...s.seen, [s.nodeId]: [...(s.seen[s.nodeId] ?? []).filter((id) => id !== question.id), question.id] };
+      return show({ ...next, seen, closed: next.closed.filter((id) => id !== r.lesson.id) }, question, "resume", c);
     }
     const home = toLesson(close({ ...s, recall: null }, [r.lesson]), c);
     // They had been through the whole course: that's where they are again.
