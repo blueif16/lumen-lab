@@ -131,7 +131,7 @@ describe("what the page reports", () => {
     expect(added).toBe("- w1 failed: x is not defined\n");
     expect(await store.thingOn(boardId, "w1")).toMatchObject({ status: "failed", error: "x is not defined" });
     expect(await grows(() => store.applyEvents(boardId, [{ type: "widget", id: "w1", state: "ready", error: null }]))).toBe(
-      "- w1 is ready to use.\n- In w1 you can read question, questions, answered, right, done; and you hear when done fires.\n",
+      "- w1 is ready to use.\n- In w1 you can read question, questions, answered, right, done, answer, sure, tries, hints, sure_misses, missed, outcome; call check, hint, show, next, again, missed; and you hear when done fires.\n",
     );
     expect(await store.thingOn(boardId, "w1")).toMatchObject({ status: "ready", error: null });
   });

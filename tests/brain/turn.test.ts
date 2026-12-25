@@ -209,7 +209,7 @@ describe("the prompt", () => {
       "",
       "On the board now:",
       '- f1, text, columns 1–6, rows 1–2: "the rule"',
-      '- w1, flashcards "Cards", next, 6 wide and 8 tall (not placed yet), still building',
+      '- w1, flashcards "Cards", next, 6 wide and 8 tall (not placed yet), still building. You can set card; call turn, forgot, hard, knew, stop, start_again',
       "",
       "Speak and write in the language of the student's words, also when the course is in another one.",
     ].join("\n"));

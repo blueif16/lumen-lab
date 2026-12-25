@@ -143,7 +143,7 @@ describe("a job", () => {
     // A lab's job is told how to make it 3D, and which assets this student can use: the brief decides.
     expect(call.user).toContain("Make this lab 3D only if the brief asks for 3D.");
     expect(call.user).toContain("### lab, 3D");
-    expect(call.user).toMatch(/Assets you can use \(name them in `assets`\):\n- `\w/);
+    expect(call.user).toMatch(/Assets you can use \(a model by its name in `explore`, or any of them in `assets` for a script\):\n- `\w/);
     expect(call.system).not.toContain("A slider for the chunk length.\n- Turn"); // nothing after the log
   });
 
