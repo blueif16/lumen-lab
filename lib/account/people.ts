@@ -19,6 +19,7 @@ import { newToken } from "./cookie";
 import type { GoogleProfile } from "./google";
 import type { OwnerId } from "./owner";
 import type { Avatar, Me } from "./types";
+import { moveRecall } from "../recall/store";
 
 export type Person = typeof users.$inferSelect;
 
@@ -120,6 +121,8 @@ async function moveAll(from: OwnerId, to: string, tx: Tx): Promise<Moved> {
     shelf: 0,
     prefs: await movePrefs(from, to, tx),
   };
+  // What they were asked and how it went (lib/recall).
+  await moveRecall(from, to, tx);
   // Their course maps, so the daily limits and the maps follow them.
   await tx.update(maps).set({ owner: to }).where(eq(maps.owner, from ?? INSTALL));
   const have = new Set((await tx.select({ courseId: shelf.courseId }).from(shelf).where(eq(shelf.userId, to))).map((r) => r.courseId));

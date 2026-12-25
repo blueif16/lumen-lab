@@ -3,6 +3,8 @@
 import { and, asc, desc, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import { db, first, lessons, places, trail, type Executor } from "../db";
 import { lock } from "../db/shared";
+import { learnerNote } from "../recall/learner";
+import { learnFrom } from "../recall/trail";
 import type { AskEvent, Lesson, LessonPlace, LessonStep, TrailEvent, TrailRequest } from "../types";
 
 const toLesson = ({ id, nodeId, version, status, steps, aside }: typeof lessons.$inferSelect): Lesson =>
@@ -73,7 +75,10 @@ export async function recordTrail(sessionId: string, isHere: (nodeId: string) =>
       if (!here.has(event.nodeId)) continue;
       // json has no `=`: the same event is the same text, as it was written (the page sends the same object again).
       const same = and(eq(trail.sessionId, sessionId), eq(trail.nodeId, event.nodeId), sql`${trail.event}::text = ${JSON.stringify(event)}`);
-      if (!(await first(tx.select({ id: trail.id }).from(trail).where(same).limit(1)))) await tx.insert(trail).values({ sessionId, nodeId: event.nodeId, event });
+      if (await first(tx.select({ id: trail.id }).from(trail).where(same).limit(1))) continue;
+      await tx.insert(trail).values({ sessionId, nodeId: event.nodeId, event });
+      // An answer is also kept as what this person knows. If that goes wrong, the move is still saved: it would be sent for ever.
+      await tx.transaction((sp) => learnFrom(sessionId, event, sp)).catch((e) => console.error("an answer couldn't be kept:", e));
     }
     if (place && here.has(place.nodeId)) {
       const { lessonId, stepId, done } = place;
@@ -107,27 +112,34 @@ export interface SoFar {
   before: SeenStep[];
   /** Steps of the lesson they haven't had yet. */
   ahead: LessonStep[];
+  /** How they're doing in this course, for the prompt (lib/recall/learner.ts). "" or missing: nothing to say yet. */
+  learner?: string;
 }
 
 /** Where a question finds the student. `at` is where the page says they are: the trail may not have got that far. */
 export async function soFar(sessionId: string, nodeId: string, at: AskEvent["lesson"]): Promise<SoFar> {
-  const lesson = await currentLesson(nodeId);
-  const streams = [...(lesson ? [lesson] : []), ...(await asidesOn(nodeId))];
+  const [lesson, asides, moves, learner] = await Promise.all([
+    currentLesson(nodeId), asidesOn(nodeId), trailOf(sessionId, nodeId),
+    // He can answer without it.
+    learnerNote(sessionId).catch((e) => { console.error("what the student knows couldn't be read:", e); return ""; }),
+  ]);
+  const streams = [...(lesson ? [lesson] : []), ...asides];
   const find = (id: string) => streams.flatMap((l) => l.steps).find((s) => s.id === id);
-  const did = new Map<string, string>(), shown = new Set<string>();
-  for (const { event: e } of await trailOf(sessionId, nodeId)) {
+  const did = new Map<string, string[]>(), shown = new Set<string>();
+  for (const { event: e } of moves) {
     if (e.type === "step") shown.add(e.stepId);
-    if (e.type === "tapped") did.set(e.stepId, e.right ? "they tapped the right thing" : "they tapped something else");
+    if (e.type === "tapped") did.set(e.stepId, [...(did.get(e.stepId) ?? []), e.right ? "tapped the right thing" : "tapped something else"]);
     const act = e.type === "chose" ? find(e.stepId)?.act : undefined;
-    if (e.type === "chose" && act?.type === "choose") did.set(e.stepId, `they picked "${act.options[e.option]?.label}", which is ${e.right ? "right" : "wrong"}`);
+    if (e.type === "chose" && act?.type === "choose") did.set(e.stepId, [...(did.get(e.stepId) ?? []), `picked "${act.options[e.option]?.label}", which is ${e.right ? "right" : "wrong"}`]);
   }
-  const seen = (step: LessonStep): SeenStep => ({ ...step, ...(did.has(step.id) && { did: did.get(step.id) }) });
+  // Every answer they gave, not only the last: the first one shows what they thought.
+  const seen = (step: LessonStep): SeenStep => ({ ...step, ...(did.has(step.id) && { did: `they ${did.get(step.id)!.join(", then ")}` }) });
   const stream = at && streams.find((l) => l.id === at.lessonId);
   const current = stream?.steps.find((s) => s.id === at!.stepId) ?? null;
   return {
     lesson, current: current && seen(current), after: current && stream ? (stream.aside ? stream.aside.after : current.id) : null,
     before: [...shown].filter((id) => id !== current?.id).flatMap((id) => find(id) ?? []).map(seen),
-    ahead: lesson?.steps.filter((s) => s.id !== current?.id && !shown.has(s.id)) ?? [],
+    ahead: lesson?.steps.filter((s) => s.id !== current?.id && !shown.has(s.id)) ?? [], learner,
   };
 }
 

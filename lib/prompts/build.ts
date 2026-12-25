@@ -7,6 +7,7 @@ import path from "node:path";
 import { getPack } from "../ingest/pack";
 import { FORMAT_NAMES, SWITCHES_TITLE } from "../interactions";
 import type { SeenStep, SoFar } from "../agents/lesson-store";
+import { learnerNow } from "../recall/current";
 import type { AskEvent, Format, FrameIssue, Handoff, Play, Preset, Target } from "../types";
 
 let p0: string | undefined;
@@ -118,12 +119,16 @@ export interface LessonSlide {
   lang: string | null;
   /** How this student wants it, from Prefs. */
   wishes: string | null;
+  /** How they're doing in this course (learnerNote in lib/recall/learner.ts). Missing: what the lessons route has read for this request. */
+  learner?: string;
 }
 
 /** It comes near the end, where it's read last. It changes from student to student, so it isn't part of the cached prompt. */
 export const wishesNote = (wishes: string | null) =>
   wishes ? `\n\nWhat this student wishes. It counts more than our default and everything else about how you do this, also for which kinds of slide you pick:\n${wishes}` : "";
-const wishing = ({ wishes }: LessonSlide) => wishesNote(wishes);
+/** How they're doing goes just before their wishes: it changes with every answer, so it isn't part of the cached prompt either. */
+export const learnerPart = (learner: string | undefined) => (learner ? `\n\n${learner}` : "");
+const wishing = ({ wishes, learner }: LessonSlide) => learnerPart(learner ?? learnerNow()) + wishesNote(wishes);
 
 /** Stands for a thing without words, such as a picture nobody described. */
 export const NO_WORDS = "(no words)";
@@ -165,6 +170,17 @@ const slideHead = (s: LessonSlide, more: Record<string, unknown> = {}) =>
 export const lessonUser = (s: LessonSlide & { targets: Target[]; playing: boolean }) =>
   `ROLE: lesson\n${slideHead(s, { kind: s.playing ? "a quiz or game the student is about to play" : undefined })}\n\nOn the slide:\n${numbered(s.targets)}${wishing(s)}\n\nWrite every step in ${inLanguage(s)}.`;
 
+/** What they got wrong on the slide before, for the step that takes it up here. */
+export interface Missed { label: string; title: string; question: string; picked: string | null; right: string; /** What he said to it. */ reply: string | null; solved: boolean }
+/**
+ * The lesson on a slide is written before the student has answered on the slide before it. When that answer shows a wrong
+ * idea, this asks for the one step that goes in front (lib/recall/opening.ts). It has no section in p0.md, so everything is here.
+ */
+export const openingUser = (s: LessonSlide & { targets: Target[]; missed: Missed; first: string }) =>
+  `ROLE: opening\n${slideHead(s, { missed: { on: `Slide ${s.missed.label}: ${s.missed.title}`, asked: s.missed.question, picked: s.missed.picked ?? undefined, right: s.missed.right, youSaid: s.missed.reply ?? undefined, foundItInTheEnd: s.missed.solved } })
+  }\n\nThe lesson for this slide is written already, and it begins with: "${oneLine(s.first, 200)}"\nSince then the student got a question wrong on the slide before (\`missed\`). Write the one step that goes in front of the lesson and takes this up: name what they thought, kindly and in a few words, and show at a thing on this slide what it changes about that idea, or what to watch for here because of it. It then runs on into the lesson's first sentence. If nothing on this slide touches the idea, say in one sentence what to keep from it. It tells them something and asks nothing: the question itself comes back another day.\n\nReply with JSON only, with one step as in "How a step is written": {"steps": [{…}]}\n\nOn the slide:\n${
+    numbered(s.targets)}${wishesNote(s.wishes)}\n\nWrite the step in ${inLanguage(s)}.`;
+
 /** More than this says nothing new about where the student is. */
 const MAX_BEFORE = 20;
 /** How the question reached us, for the model. */
@@ -203,7 +219,7 @@ export const liveUser = (r: LiveInput) =>
     ? `\n\nThe student has switched off: ${r.off.map((f) => `${f} ("${FORMAT_NAMES[f]}")`).join(", ")}. If they ask for one of these by name, say that it's off and that they can switch it on under "${SWITCHES_TITLE}", and help in words meanwhile.`
     : ""}\n\nOn the slide:\n${numbered(r.targets)}\n\nWhat you've said on this slide, oldest first:\n${
     script(r.soFar.before.slice(-MAX_BEFORE), r.targets)}\n\nThe step they are on:\n${r.soFar.current ? script([r.soFar.current], r.targets) : "(none: the lesson isn't running)"}\n\nSteps of the lesson still to come:\n${
-    script(r.soFar.ahead, r.targets, true)}${wishing(r)}\n\nWrite \`steps\` in the language ${r.ask.question ? "of the question, also when the course is in another one" : "of this slide"}. Write \`rest\` in ${inLanguage(r)}.`;
+    script(r.soFar.ahead, r.targets, true)}${wishing({ ...r, learner: r.learner ?? r.soFar.learner })}\n\nWrite \`steps\` in the language ${r.ask.question ? "of the question, also when the course is in another one" : "of this slide"}. Write \`rest\` in ${inLanguage(r)}.`;
 
 const MAX_SOURCE = 8000;
 const MAX_WRONG = 20;

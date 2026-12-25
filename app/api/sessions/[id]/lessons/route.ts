@@ -1,15 +1,34 @@
 import { askerId } from "@/lib/account";
 import { teach } from "@/lib/agents/teacher";
-import { checkedStream, HttpError, ownSession, respond } from "@/lib/sessions";
+import { notNow, pay, payerOf } from "@/lib/budget";
+import { withLearner } from "@/lib/recall/current";
+import { learnerNote } from "@/lib/recall/learner";
+import { takeUp, toTakeUp } from "@/lib/recall/opening";
+import { checkedStream, HttpError, ownSession, readyNode, respond } from "@/lib/sessions";
 import { lessonRequestSchema, type LessonStreamEvent } from "@/lib/types";
 import { timed } from "@/lib/timing";
 
 /** Doesn't count towards the questions a minute: nobody asked for it. */
 const handlePOST = (req: Request, { params }: { params: Promise<{ id: string }> }) => respond(async () => {
-  const { id } = await ownSession((await params).id, await askerId(req));
+  const sessionId = (await params).id;
   const parsed = lessonRequestSchema.safeParse(await req.json().catch(() => null));
+  // Read while it's checked whose session this is, so it costs no time. A lesson can be written without any of it.
+  const without = <T>(none: T) => (e: unknown) => { console.error("what the student knows couldn't be read:", e); return none; };
+  const knows = learnerNote(sessionId).catch(without(""));
+  // A lesson that is there already may still have to hear what they got wrong on the slide before (lib/recall/opening.ts).
+  const missed = parsed.data?.reason === "open"
+    ? readyNode(sessionId, parsed.data.nodeId).then(async (node) => ({ node, what: await toTakeUp(node).catch(without(null)) }), () => null) : null;
+  const who = await askerId(req);
+  const session = await ownSession(sessionId, who);
   if (!parsed.success) throw new HttpError(400, "A lesson needs {nodeId, targets, reason}.");
-  return checkedStream<LessonStreamEvent>((send) => teach(id, parsed.data, send));
+  // Counted, and refused only far past the limits (lib/budget.ts): what has begun is finished.
+  const [note, up, no] = await Promise.all([knows, missed, pay(payerOf(req, who), "lesson")]);
+  if (no) return notNow(no);
+  return checkedStream<LessonStreamEvent>(async (send) => {
+    const begin = () => withLearner(note, () => teach(session.id, parsed.data, send));
+    if (!up?.what) return begin();
+    return { finished: takeUp(session, up.node, parsed.data.targets, up.what).then(begin).then((run) => run.finished) };
+  });
 });
 
 // Where its time goes, in a Server-Timing header and the log (lib/timing.ts).

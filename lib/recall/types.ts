@@ -30,3 +30,48 @@ export interface Asking {
   again?: boolean;
   from: AskedAt;
 }
+
+/* ---------- the questions that come back, as a stream of steps beside the lesson ---------- */
+
+/** What such a stream has in place of the question it answers: `Lesson.aside.eventId`. */
+export const RECALL = "recall:";
+export const isRecall = (lesson: { aside?: { eventId: string } } | null | undefined): boolean => !!lesson?.aside?.eventId.startsWith(RECALL);
+/** Its steps are named after the rows they ask about: "r_4k2j….8f3a", another one each time it's asked. */
+export const rowIdIn = (stepId: string): string | null => stepId.match(/^(r_\w+)\.\w+$/)?.[1] ?? null;
+
+/** back: they've come back on another day. end: the course is over, so the ones they missed, once more. */
+export type RecallWhy = "back" | "end";
+export interface RecallStream {
+  /** An aside on the slide they're on: one step for each question. */
+  lesson: import("../types").Lesson;
+  why: RecallWhy;
+  /** By step: the slide the question is from. */
+  about: Record<string, { order: number; title: string }>;
+}
+/** Body of POST /api/sessions/:id/recall. midnight: when the learner's day began, by their own clock. */
+export interface RecallRequest { nodeId: string; why: RecallWhy; midnight?: number }
+
+/* ---------- what they see of it ---------- */
+
+/** One question, as the end of a course and the page "What you know" show it. */
+export interface RecallItem {
+  id: string;
+  courseId: string;
+  course: string;
+  slide: { order: number; title: string } | null;
+  question: string;
+  answer: string;
+  /** What they picked the last time they got it wrong. */
+  picked: string | null;
+  standing: import("./schedule").Standing;
+  lastAt: number;
+  /** null: it doesn't come back. */
+  dueAt: number | null;
+}
+/** What GET /api/sessions/:id/recall says about the course: counts are for the page to word, never a score. */
+export interface CourseStanding { items: RecallItem[]; /** Missed ones that can be asked once more right here. */ again: number }
+
+/* ---------- the step that takes up the last answer ---------- */
+
+/** A step put in front of a lesson that was written already (lib/recall/opening.ts): "o7". Once the lesson has begun without it, it isn't shown. */
+export const isOpening = (stepId: string): boolean => /^o\d+$/.test(stepId);
