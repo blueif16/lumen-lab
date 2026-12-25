@@ -15,16 +15,19 @@ export interface AskedBlind {
   how?: "pick" | "tap";
 }
 
-/** `where`: "Slide 3". `before`: what was said to the student just before, oldest first. */
-export function solveUser(questions: AskedBlind[], where: string, before: string[] = []): string {
+/** On a slide full of things, the first ones say what it is about. */
+const MOST_THINGS = 40;
+
+/** `where`: "Slide 3". `before`: what was said to the student just before, oldest first. `on`: what stands on the slide. */
+export function solveUser(questions: AskedBlind[], where: string, before: string[] = [], on: string[] = [], pictured = false): string {
   return `ROLE: check_question
 
 ${questions.length === 1 ? "A question is about to be put to a student" : "Questions are about to be put to a student"} on ${where}. Sit the test before they do, so that nobody who is right is told they're wrong. Which answer the writer had in mind isn't shown, because the writer may be mistaken.
-${before.length ? `\nWhat the companion said just before. It is there so you understand the question, and it can be mistaken too:\n${before.map((b) => `- ${oneLine(b, 320)}`).join("\n")}\n` : ""}
+${before.length ? `\nWhat the companion said just before. It is there so you understand the question, and it can be mistaken too:\n${before.map((b) => `- ${oneLine(b, 320)}`).join("\n")}\n` : ""}${on.length ? `\nWhat stands on ${where}, which they have in front of them. It can have a case of its own that the slide records don't:\n${on.slice(0, MOST_THINGS).map((t) => `- ${oneLine(t, 160)}`).join("\n")}\n` : ""}${pictured ? "\nThe picture is that slide as they see it. Where a question is about the drawing, go by what the drawing shows.\n" : ""}
 ${questions.map((q, i) => `## Question ${i + 1}\n${q.ask}\n${q.how === "tap" ? "They answer by tapping one of these things on the slide:" : "The answers:"}\n${list(q.options.map((o) => oneLine(o, 200)))}`).join("\n\n")}
 
 Reply with JSON only: {"answers": [{"n": 1, "because": "...", "fits": [2]}]}, one entry for each question.
-- \`because\`, up to 50 words, comes first. Work the answer out from the slide records and name the slide you used. Where they say nothing, go by what is known about the subject. If the question makes up a case, reason from that case. Then go through the answers one at a time and say which are true and answer what is asked.
+- \`because\`, up to 50 words, comes first. Work the answer out from the slide records${on.length || pictured ? " and what stands on the slide" : ""}, and name the slide you used. Where they say nothing, go by what is known about the subject. If the question makes up a case, reason from that case. Then go through the answers one at a time and say which are true and answer what is asked.
 - \`fits\` has the number of every answer a careful student could defend as right. That is often one. It is two or more when another answer is true as well and answers the question, or says the same in other words. It is empty when none is right, or when the question can't be settled from what it says.
 - An answer that is true but doesn't answer the question doesn't fit. An answer isn't right because it's the longest or the most careful one.`;
 }
@@ -50,6 +53,28 @@ Reply with JSON only: {"steps": [...]} with exactly one step.
 - Exactly one answer is right, the slide records bear it out, and every other one is a mistake a student could really make. Each reply says what is so about its own answer.
 - Write it in the language it is in.`;
 
+/** For whoever wrote the lesson: the step after a question that was wrong and is with the student already. `asked`, `next`: JSON as the model writes a step. */
+export const putRightUser = (r: { where: string; asked: string; next: string; reason: string; things: string[] }) => `ROLE: lesson_change
+
+This time no game was played. The lesson on ${r.where} began with a question that doesn't hold. The student has it in front of them, and may have been told already that a right answer is wrong. You write the step that comes after it once more, so that it puts this right.
+
+What is wrong with the question: ${r.reason}
+
+The question as they got it:
+${r.asked}
+
+The step after it, as it is now:
+${r.next}
+
+On the slide:
+${r.things.length ? r.things.join("\n") : "(nothing that can be pointed at)"}
+
+Reply with JSON only: {"steps": [...]} with exactly one step.
+- It begins by saying, in a few plain words and as your own mistake, what was wrong with your question, so that nobody who was right goes on thinking they weren't. Then it says what is so.
+- After that comes what the step after it was there for, as far as it still holds and there is room.
+- It asks nothing: \`check\` and \`act\` are null.
+- Write it in the language it is in.`;
+
 /* ---------- a finished slide, looked at ---------- */
 
 /**
@@ -59,7 +84,7 @@ Reply with JSON only: {"steps": [...]} with exactly one step.
 export function lookUser(s: { where: string; point: string; claims: string[]; drawn: boolean; source: string }): string {
   return `ROLE: check_slide
 
-The picture is a finished slide, ${s.where}, before a student learns from it. Someone who is new to the subject believes what a slide shows, so find what is false on it. It was written by someone who never saw the picture.
+${s.drawn ? "The picture is" : "Below are the words of"} a finished slide, ${s.where}, before a student learns from it. Someone who is new to the subject believes what a slide shows, so find what is false on it.${s.drawn ? " It was written by someone who never saw the picture." : ""}
 
 Reply with JSON only: {"shows": "...", "wrong": [{"what": "...", "why": "...", "fix": "..."}]}
 

@@ -60,6 +60,15 @@ describe("a question answered blind", () => {
     expect(await checkQuestions(call, [q, q], "Slide 4", [], cost)).toEqual([{ verdict: "unchecked", reason: "timed out" }, { verdict: "unchecked", reason: "timed out" }]);
     expect(cost.calls).toBe(1);
   });
+
+  it("takes a game with many cards in parts, because one reply has no room for all of them", async () => {
+    const cards = Array.from({ length: 8 }, (_, i) => ({ ask: `Where does card ${i} go?`, options: ["Left", "Right"], right: [i === 6 ? 1 : 0] }));
+    // It says "Left" to everything, so only the seventh card's key is another one.
+    fake.script.router = (o) => JSON.stringify({ answers: o.user.split("\n## Question ").slice(1).map((q, i) => ({ n: i + 1, because: "x", fits: [Number(/^(\d+)\. Left$/m.exec(q)![1])] })) });
+    const verdicts = await checkQuestions(call, cards, "Slide 4");
+    expect(verdicts.map((v) => v.verdict)).toEqual(["holds", "holds", "holds", "holds", "holds", "holds", "wrong", "holds"]);
+    expect(fake.calls.map((c) => c.user.match(/^## Question /gm)!.length)).toEqual([4, 4]);
+  });
 });
 
 describe("the question in a step", () => {
@@ -74,6 +83,21 @@ describe("the question in a step", () => {
     expect(q.right).toEqual([1, 2]);
     expect(disagreement(q, [2], "")).toBeNull();
     expect(disagreement(q, [1, 3], "")).toMatch(/"Oct 2024 π0" as well as/);
+  });
+  it("knows what stands on the slide, also when they pick an answer: a slide he made has a case that no record has", async () => {
+    const q = questionOf(asking("How many years lie between them?", [option("Less than one", true), option("Two")]), targets)!;
+    expect(q.on).toEqual(["Which model came first?", "May 2024 Octo", "Octo", "Oct 2024 π0"]);
+    fake.script.router = (o) => solve(o.user, "Less than one");
+    expect(await checkQuestions(call, [q], "Slide 4.a")).toEqual([{ verdict: "holds" }]);
+    const { user } = fake.calls[0];
+    expect(user.indexOf("- May 2024 Octo")).toBeGreaterThan(0);
+    expect(user.indexOf("- May 2024 Octo")).toBeLessThan(user.indexOf("## Question 1"));
+  });
+  it("takes a plus and a minus for two things, and two Hindi words that differ in a vowel sign", () => {
+    const right = (a: string, b: string) => questionOf(step({ say: "Tap it.", pace: "click", check: { n: 1, right: "Yes.", wrong: "No." } }), [box(1, a, [0, 0, 0.1, 0.1]), box(2, b, [0.5, 0, 0.6, 0.1])])!.right;
+    expect(right("+", "−")).toEqual([0]);
+    expect(right("कि", "की")).toEqual([0]);
+    expect(right("The heart", "the  heart.")).toEqual([0, 1]);
   });
   it("is nothing for a step that only says something, or asks for their own words", () => {
     expect(questionOf(step(), targets)).toBeNull();
@@ -103,11 +127,18 @@ describe("watching a lesson's questions", () => {
     expect(done).toMatchObject([{ verdict: "holds", outcome: "kept", cost: { calls: 1 } }]);
   });
 
+  /** In the middle of a lesson, where a question is held for its check. */
+  const later = (done: Checked[], holdMs?: number) => {
+    const guard = questionGuard(call, { label: "2", targets: [], playing: false, holdMs, onChecked: (c) => done.push(c) });
+    void guard(step({ say: "Rain fills the tank." }));
+    return guard;
+  };
+
   it("has a question that doesn't hold written again with the reason, and checks that one too", async () => {
     fake.script.router = (o, n) => (n === 0 ? solve(o.user, "FAST", "Bins") : solve(o.user, "Bins"));
     fake.script.lesson_change = () => JSON.stringify({ steps: [good] });
     const done: Checked[] = [];
-    expect(await guarded(done)(bad)).toMatchObject({ say: "Which writes one token for each joint?" });
+    expect(await later(done)(bad)).toMatchObject({ say: "Which writes one token for each joint?" });
     expect(fake.of("lesson_change")[0].user).toMatch(/More than one answer can be right: "FAST" as well as "Bins"/);
     expect(done).toMatchObject([{ verdict: "wrong", outcome: "fixed", cost: { calls: 3 } }]);
     // The record keeps the question as it was, and says whose session it was in.
@@ -119,19 +150,76 @@ describe("watching a lesson's questions", () => {
     fake.script.router = (o) => solve(o.user, "FAST");
     fake.script.lesson_change = () => JSON.stringify({ steps: [good] });
     const done: Checked[] = [];
-    expect(await guarded(done)(bad)).toBeNull();
+    expect(await later(done)(bad)).toBeNull();
     fake.script.lesson_change = () => JSON.stringify({ steps: [say("Never mind.")] });
-    expect(await guarded(done)(bad)).toBeNull();
+    expect(await later(done)(bad)).toBeNull();
     expect(done.map((d) => d.outcome)).toEqual(["left_out", "left_out"]);
   });
 
   it("keeps a question that couldn't be checked, and says nothing about a game that is still being played", async () => {
     fake.script.router = () => new Error("503");
     const done: Checked[] = [];
-    expect(await guarded(done)(bad)).toBe(bad);
+    expect(await later(done)(bad)).toBe(bad);
     expect(done).toMatchObject([{ verdict: "unchecked", outcome: "kept" }]);
     fake.calls = [];
     expect(await questionGuard(call, { label: "2", targets: [], playing: true })(bad)).toBe(bad);
     expect(fake.calls).toEqual([]);
+  });
+
+  /** The model takes the call and never answers. */
+  const never = (o: { signal?: AbortSignal }) => new Promise<string>((_, no) => { o.signal?.addEventListener("abort", () => no(new Error("given up"))); });
+
+  it("holds a question only for so long when the model hangs: one nobody could check goes out, one found wrong doesn't", async () => {
+    fake.script.router = never;
+    const done: Checked[] = [];
+    expect(await later(done, 60)(bad)).toBe(bad);
+    fake.script.router = (o) => solve(o.user, "FAST");
+    fake.script.lesson_change = never;
+    expect(await later(done, 60)(bad)).toBeNull();
+    expect(done.map((d) => [d.verdict, d.outcome])).toEqual([["unchecked", "kept"], ["wrong", "left_out"]]);
+  });
+
+  it("never holds the first step of a lesson, also when that is a question", async () => {
+    fake.script.router = never;
+    const guard = questionGuard(call, { label: "2", targets: [], playing: false, holdMs: 60 });
+    const first = guard(bad);
+    expect(await Promise.race([first, tick(20).then(() => "late")])).toBe(bad);
+    const next = step({ say: "And on." });
+    expect(await guard(next)).toBe(next); // nobody could say that the question was wrong
+  });
+
+  it("puts a first question right in the step after it, when it was wrong", async () => {
+    fake.script.router = (o) => solve(o.user, "FAST");
+    fake.script.lesson_change = () => JSON.stringify({ steps: [say("My question had a mistake: FAST is the one that writes fewer.")] });
+    const done: Checked[] = [];
+    const guard = guarded(done);
+    expect(await guard(bad)).toBe(bad);
+    expect(await guard(step({ say: "And on." }))).toMatchObject({ say: "My question had a mistake: FAST is the one that writes fewer." });
+    expect(await guard(step({ say: "The end." }))).toMatchObject({ say: "The end." }); // said once
+    const [{ user }] = fake.of("lesson_change");
+    expect(user).toMatch(/"FAST" came out right, and not "Bins"/);
+    expect(user).toContain("And on.");
+    expect(done).toMatchObject([{ verdict: "wrong", outcome: "fixed", cost: { calls: 2 } }]);
+  });
+
+  it("goes on as written when nothing puts it right, and keeps that for us", async () => {
+    fake.script.router = (o) => solve(o.user, "FAST");
+    // Another question would have to be checked again, and there's nothing in front of it to do that behind.
+    fake.script.lesson_change = () => JSON.stringify({ steps: [good] });
+    const done: Checked[] = [];
+    const guard = guarded(done);
+    await guard(bad);
+    expect(await guard(step({ say: "And on." }))).toMatchObject({ say: "And on." });
+    expect(done).toMatchObject([{ verdict: "wrong", outcome: "noted" }]);
+    // It was the only step there is.
+    const alone: Checked[] = [];
+    await questionGuard(call, { label: "2", targets: [], playing: false, holdMs: 30, onChecked: (c) => alone.push(c) })(bad);
+    await vi.waitFor(() => expect(alone).toMatchObject([{ verdict: "wrong", outcome: "noted" }]));
+  });
+
+  it("holds every question of an answer, whose first step is out before", async () => {
+    fake.script.router = (o) => solve(o.user, "FAST");
+    fake.script.lesson_change = () => JSON.stringify({ steps: [say("Never mind.")] });
+    expect(await questionGuard({ ...call, eventId: "e" }, { label: "2", targets: [], playing: false })(bad)).toBeNull();
   });
 });
