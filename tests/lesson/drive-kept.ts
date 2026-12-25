@@ -27,6 +27,8 @@ try {
   page.on("load", () => heard.push("the page loaded"));
   page.on("requestfailed", (r) => { if (/lessons|tree/.test(r.url())) heard.push(`${r.url().split("/").at(-1)} broke off: ${r.failure()?.errorText}`); });
   page.on("response", (r) => { if (/lessons|tree/.test(r.url())) heard.push(`${r.url().split("/").at(-1)} ${r.status()}`); });
+  /** After a load in the middle he asks whether to go on, and an arrow key says yes. Without one, a first step that doesn't come is a fault. */
+  const loadedAgain = () => heard.filter((h) => h === "the page loaded").length > 1;
   await page.goto(`${base}/learn/${id}`);
   const bubble = page.locator("[data-bubble]"), next = page.getByRole("button", { name: "Next slide" });
   await next.waitFor();
@@ -41,7 +43,7 @@ try {
       // The bubble shows a longer step a sentence or two at a time, and an arrow key turns that page too.
       const begins = bubble.getByText(step.say.split(/(?<=[.?!:]) /)[0].slice(0, 40)).first();
       for (let presses = 0; !(await begins.waitFor({ timeout: i ? 1200 : 15_000 }).then(() => true, () => false)); presses++) {
-        assert(i && presses < 4, `slide ${slide.order}, step ${i + 1} never came: "${step.say}". The bubble says: ${await bubble.allInnerTexts()}. So far: ${heard.join(", ")}`);
+        assert((i || loadedAgain()) && presses < 4, `slide ${slide.order}, step ${i + 1} never came: "${step.say}". The bubble says: ${await bubble.allInnerTexts()}. So far: ${heard.join(", ")}`);
         await page.keyboard.press("ArrowRight");
       }
       firstMs ||= performance.now() - t0;
@@ -62,7 +64,7 @@ try {
       }
       if (i < steps.length - 1) await page.keyboard.press("ArrowRight");
     }
-    console.log(`${catalog} ${slide.order}: ${steps.length} steps, the first after ${(firstMs / 1000).toFixed(1)} s`);
+    console.log(`${catalog} ${slide.order}: ${steps.length} steps, the first after ${(firstMs / 1000).toFixed(1)} s${loadedAgain() ? " (the page was loaded again on the way)" : ""}`);
   }
   assert.deepEqual(problems, []);
 } finally {
