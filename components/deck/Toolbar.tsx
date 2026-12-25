@@ -104,11 +104,13 @@ export function Toolbar({ run, middle, canPrevious, canNext, canAsk, answers, op
   return (
     <footer className="dock relative z-30 grid h-[72px] shrink-0 grid-cols-[minmax(0,1fr)_auto_minmax(max-content,1fr)] items-center gap-3 px-3.5 pb-2">
       {!phone && <span />}
-      <div className="dock-tray tile flex h-[54px] items-center gap-1 px-1.5">
+      {/* At the end of a branch, where the tray is short (a small window, a phone on its side), there's room for one way, on, and in a window
+          not for the tools' names. The way back is in the path over the slide, too. */}
+      <div className={cx("dock-tray tile flex h-[54px] items-center gap-1 px-1.5", !phone && "max-lg:[&:has(.dock-middle:not(:empty))_.dock-name]:hidden")}>
         <Tool icon={playing ? "pause" : "play"} label={playing ? copy.play.pause : copy.play.play} shortcut="P" on={playing} disabled={!canPlay} onClick={onPlay} />
         {!phone && <span aria-hidden className="mx-1 h-7 w-[1.5px] rounded-full bg-ink/15" />}
         <Tool bare icon="previous" label={copy.deck.previous} shortcut={teaching ? "ArrowUp" : "ArrowLeft"} disabled={!canPrevious} onClick={() => run("previous")} />
-        <div className="dock-middle contents">{middle}</div>
+        <div className={cx("dock-middle contents", phone ? "landscape:[&_button:has(+button)]:hidden landscape:[&_button+p]:hidden" : "max-lg:[&_button:has(+button)]:hidden max-lg:[&_button+p]:hidden")}>{middle}</div>
         <Tool bare icon="next" label={copy.deck.next} shortcut={teaching ? "ArrowDown" : "ArrowRight"} disabled={!canNext} onClick={() => run("next")} />
         {!phone && <span aria-hidden className="mx-1.5 h-7 w-[1.5px] rounded-full bg-ink/15" />}
         {!phone && answersTool}
