@@ -67,9 +67,10 @@ describe("the first look at a course", () => {
     const html = page({ plan: planned({ units: [made(1, "a", "b"), { ...unit, n: 2 }] }), initial: slides("a", "b") });
     expect(words(head(html))).toEqual(expect.arrayContaining(["Unit 1 is ready for you.", "Study unit 1"]));
     expect([big(html), big(head(html))]).toEqual([["Study unit 1"], ["Study unit 1"]]);
-    const no = head(page({ plan: planned({ units: [{ ...unit, status: "failed", error: "Why." }, { ...unit, n: 2 }] }) }));
-    expect(words(no)).toContain("Unit 1 couldn't be made.");
+    const no = head(page({ plan: planned({ units: [{ ...unit, status: "failed", error: "The service is away." }, { ...unit, n: 2 }] }) }));
     expect(big(no)).toEqual([copy.course.tryAgain]);
+    // Why it couldn't be made stands there too, and once on the page.
+    expect(words(no)).toContain("Unit 1 couldn't be made. The service is away.");
   });
 
   it("a unit that is only made has no tick and no piece of the full line, and gets both when it's finished", () => {

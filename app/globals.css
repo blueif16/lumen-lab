@@ -33,7 +33,7 @@
   --color-navy-soft: #50536c;    /* quieter words: notes, hints, meta */
   --color-byrne-red: #d9412b;    /* marks: the star where you stopped, the wordmark's star, underlines */
   --color-byrne-red-ink: #b8321f; /* the same red, dark enough to read as words: errors */
-  --color-byrne-yellow: #f0b42a; /* fills: the main buttons, what's finished, a made unit */
+  --color-byrne-yellow: #f0b42a; /* fills: the main buttons, what's finished */
   --color-byrne-blue: #2459a8;   /* lines and accents: progress, links pointed at, labels */
 }
 

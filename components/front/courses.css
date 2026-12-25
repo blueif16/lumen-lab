@@ -169,20 +169,20 @@
 .front .c-named { display: flex; align-items: flex-start; gap: 0.6rem; }
 .front .c-named > h1 { min-width: 0; }
 .front .c-rename {
-  flex: 1; min-width: 0; field-sizing: content; resize: none; margin: -0.12em -0.24em; padding: 0.12em 0.24em; border-radius: 18px; outline: none;
+  flex: 1; min-width: 0; field-sizing: content; resize: none; margin: -0.12em -0.24em; padding: 0.12em 0.24em; border-radius: 18px;
   background: color-mix(in oklab, var(--color-paper-raised) 60%, transparent); font: inherit; font-variation-settings: inherit; letter-spacing: inherit; text-wrap: inherit;
 }
-.front .c-rename:focus-visible { outline: none; }
+/* The lighter field with the letters picked out says it already. */
+.front .c-named .c-rename:focus-visible { outline: none; }
 .front .c-more { position: relative; flex: none; height: 40px; margin-top: calc(0.54em - 20px); font-size: inherit; }
 .front .c-dots { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; cursor: pointer; opacity: 0.65; transition: background-color 200ms ease, opacity 200ms ease; }
 .front .c-dots:is(:hover, [aria-expanded="true"]) { opacity: 1; background: color-mix(in oklab, var(--color-paper-raised) 55%, transparent); }
-.front .c-dots:focus-visible { outline: 3px solid var(--color-navy); outline-offset: 2px; }
 .front .c-menu {
   position: absolute; z-index: 20; top: calc(100% + 6px); right: 0; display: grid; min-width: 9.5rem; padding: 7px; border-radius: 22px; background: var(--color-paper-raised);
   box-shadow: 0 14px 40px -12px rgb(21 24 58 / 0.32); font-size: 1.05rem; font-weight: 600; line-height: 1; letter-spacing: -0.01em;
 }
 .front .c-menu > button { height: 44px; padding: 0 16px; border-radius: 16px; text-align: left; cursor: pointer; }
-.front .c-menu > button:is(:hover, :focus-visible) { background: var(--color-paper); outline: none; }
+.front .c-menu > button:hover { background: var(--color-paper); }
 /* The page for an address that leads nowhere (app/not-found.tsx): him beside the words, above them on a phone. */
 .front .c-nowhere { background: var(--color-you); }
 .front .c-nowhere > svg { justify-self: center; max-width: 100%; }

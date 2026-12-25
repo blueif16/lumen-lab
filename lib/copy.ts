@@ -370,7 +370,6 @@ export const copy = {
     makingNow: "Starting",
     opens: (when: string) => `Opens ${when}`,
     after: (n: number) => `Opens the day after unit ${n} is made`,
-    failed: "This unit couldn't be made.",
     tryAgain: "Try again",
     sources: "Planned from",
     sourcesNone: "The sources will be listed here once the plan is made.",

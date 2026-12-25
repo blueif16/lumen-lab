@@ -33,6 +33,8 @@ type SlideItem = CourseDetail["slides"][number];
 interface Press { by: "main" | "fresh" | number; busy: boolean; error: string | null }
 /** What of a document they'd want to know we don't have. The rest is there to read further down. */
 const MISSING: ReadingKind[] = ["unread", "later", "beyond"];
+/** A unit that couldn't be made, and nothing more to say about it. */
+const NO_REASON = copy.maps.error.unitFailed;
 const settled = (s: SlideItem) => s.status === "ready" || s.status === "failed";
 
 /** While a plan or its slides are being made, and while the server can't be reached: this long after the last look comes the next. */
@@ -120,7 +122,10 @@ export function CourseView({ me, initial, progress, subject, about = null, catal
   const due = progress.due ?? 0;
   const states = map?.units.map((u) => unitState(u, slides, progress)) ?? [];
   const main = step && mainOf(step, due);
-  const line = step ? `${withDue(stepLine(step.next, now), due)}.`
+  /** The next unit, when it couldn't be made. Why it couldn't stands at the top, like the reason of a plan that failed. */
+  const next = step?.next, unmade = next?.is === "unmade" ? map!.units.find((u) => u.n === next.n) : undefined;
+  const line = unmade ? [`${own.unmade(unmade.n)}.`, unmade.error !== NO_REASON && unmade.error].filter(Boolean).join(" ")
+    : next ? `${withDue(stepLine(next, now), due)}.`
     : map ? (map.status === "planning" ? map.progress?.note ?? words.planning : <Reason why={why} />)
     : !slides.length ? `${own.card.empty}.`
     : !working && !readable ? `${own.card.noneRead}.`
@@ -171,7 +176,7 @@ export function CourseView({ me, initial, progress, subject, about = null, catal
       <div className="c-below">
         {lost && <p role="status" className="mx-auto max-w-2xl text-center text-[17px] text-navy/75">{own.unreached}</p>}
         {isMap && map.status === "failed" ? why?.fault !== "danger" && <AskedFor map={map} className="mx-auto max-w-2xl text-center" /> : isMap
-          ? <Roadmap map={map} slides={slides} progress={progress} states={states} now={now} press={press} onStudy={(n) => study(n, n)} onMake={(n) => make(n, n)} />
+          ? <Roadmap map={map} slides={slides} progress={progress} states={states} told={unmade?.n} now={now} press={press} onStudy={(n) => study(n, n)} onMake={(n) => make(n, n)} />
           // One of our own courses is everyone's, so nobody adds slides to it (lib/ingest/courses.ts, canAddSlides).
           : <Gallery detail={detail} progress={progress} onAdded={catalog ? null : refresh} />}
       </div>
@@ -301,15 +306,15 @@ function AddSlides({ courseId, big, onAdded }: { courseId: string; big: boolean;
 }
 
 /** A course map: its units in order down a blue line, the first made, the rest opening a day apart. */
-function Roadmap({ map, slides, progress, states, now, press, onStudy, onMake }: {
-  map: CourseMap; slides: SlideItem[]; progress: CourseProgress; states: UnitState[]; now: number; press: Press | null; onStudy: (unit: number) => void; onMake: (unit: number) => void;
+function Roadmap({ map, slides, progress, states, told, now, press, onStudy, onMake }: {
+  map: CourseMap; slides: SlideItem[]; progress: CourseProgress; states: UnitState[]; /** The unit whose failure is explained at the top. */ told?: number; now: number; press: Press | null; onStudy: (unit: number) => void; onMake: (unit: number) => void;
 }) {
   return (
     <div className="grid grid-cols-1 gap-14 lg:grid-cols-[minmax(0,1fr)_20rem]">
       <ol className="relative">
         <span aria-hidden className="road-line absolute top-3 bottom-10 left-[15px] w-px bg-gradient-to-b from-byrne-blue via-byrne-blue/50 to-byrne-blue/10" />
         {map.status === "planning" ? [0, 1, 2, 3].map((i) => <UnitToCome key={i} index={i} />)
-          : map.units.map((u, i) => <UnitRow key={u.n} unit={u} state={states[i]} index={i} map={map} slides={slides} progress={progress} now={now} press={press} onStudy={onStudy} onMake={onMake} />)}
+          : map.units.map((u, i) => <UnitRow key={u.n} unit={u} state={states[i]} why={u.n === told ? NO_REASON : u.error ?? NO_REASON} index={i} map={map} slides={slides} progress={progress} now={now} press={press} onStudy={onStudy} onMake={onMake} />)}
       </ol>
       <aside className="lg:sticky lg:top-10 lg:self-start">
         <h2 className="font-display text-[24px]">{words.sources}</h2>
@@ -353,8 +358,8 @@ const MARK: Record<UnitState, string> = {
   making: "border border-byrne-blue bg-paper text-byrne-blue", failed: "border border-byrne-red bg-paper text-byrne-red-ink", planned: "border border-navy/25 bg-paper text-navy/65",
 };
 
-function UnitRow({ unit, state, index, map, slides, progress, now, press, onStudy, onMake }: {
-  unit: Unit; state: UnitState; index: number; map: CourseMap; slides: SlideItem[]; progress: CourseProgress; now: number; press: Press | null; onStudy: (unit: number) => void; onMake: (unit: number) => void;
+function UnitRow({ unit, state, why, index, map, slides, progress, now, press, onStudy, onMake }: {
+  unit: Unit; state: UnitState; why: string; index: number; map: CourseMap; slides: SlideItem[]; progress: CourseProgress; now: number; press: Press | null; onStudy: (unit: number) => void; onMake: (unit: number) => void;
 }) {
   const inBrowser = useInBrowser();
   const isReady = unit.status === "ready";
@@ -413,7 +418,7 @@ function UnitRow({ unit, state, index, map, slides, progress, now, press, onStud
         {isReady && own.length > 0 && <span className="text-navy/65">{words.unitDone(own.filter((id) => progress.done.includes(id)).length, own.length)}</span>}
         {canMake && quiet(words.make(unit.n), words.makingNow, () => onMake(unit.n))}
         {locked && <span className="text-navy/65">{!unit.opensAt ? words.after(unit.n - 1) : inBrowser && words.opens(whenText(unit.opensAt, now))}</span>}
-        {unit.status === "failed" && <><span className="text-byrne-red-ink">{unit.error ?? words.failed}</span>{quiet(words.tryAgain, words.makingNow, () => onMake(unit.n))}</>}
+        {unit.status === "failed" && <><span className="text-byrne-red-ink">{why}</span>{quiet(words.tryAgain, words.makingNow, () => onMake(unit.n))}</>}
         {mine?.error && <span role="alert" className="w-full text-byrne-red-ink">{mine.error}</span>}
       </div>
     </li>
