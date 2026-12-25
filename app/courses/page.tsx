@@ -57,7 +57,7 @@ export default async function Courses() {
     </section>
   );
   return (
-    <PageSlide><Shell at={null} corners={false} footer={false} className={`front ${front.variable}`}>
+    <><RoomNote who={who} /><PageSlide><Shell at={null} corners={false} footer={false} className={`front ${front.variable}`}>
       <main className="c-page">
         <Top back={{ href: "/", word: words.back, label: words.backLabel }} me={me} />
         <ImportBox id="import" />
@@ -65,7 +65,6 @@ export default async function Courses() {
         {own.length ? [yours, ours] : [ours, yours]}
       </main>
       <SidePiles />
-      <RoomNote who={who} />
-    </Shell></PageSlide>
+    </Shell></PageSlide></>
   );
 }

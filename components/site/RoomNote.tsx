@@ -1,5 +1,6 @@
 // Tells somebody before they start that today's room is nearly or quite used (lib/budget.ts), so that nobody learns it
-// halfway. Nothing at all while there is room, which is nearly always. For the outside pages with something to start on them.
+// halfway. Nothing at all while there is room, which is nearly always. For the outside pages with something to start on them: a
+// strip above the page, which moves down for it, so it covers nothing and scrolls away.
 import { headers } from "next/headers";
 import type { OwnerId } from "@/lib/account/owner";
 import { addressIn, roomFor } from "@/lib/budget";
@@ -11,7 +12,7 @@ export async function RoomNote({ who }: { who: OwnerId }) {
   });
   if (!room?.words) return null;
   return (
-    <p role="status" className="fixed inset-x-4 bottom-5 z-40 mx-auto w-fit max-w-xl rounded-[20px] bg-navy px-6 py-4 text-[16px] leading-relaxed text-paper shadow-[0_18px_40px_-14px_rgb(21_24_58/0.4)]">
+    <p role="status" className="bg-navy px-5 py-3.5 text-center text-[16px] leading-relaxed text-balance text-paper">
       {room.words}
     </p>
   );

@@ -31,10 +31,9 @@ export default async function CoursePage({ params }: PageProps<"/courses/[id]">)
   if (!detail || !row) notFound();
   const slug = row.catalog;
   return (
-    <PageSlide><Shell at={null} corners={false} footer={false} className={`front ${front.variable}`}>
+    <><RoomNote who={who} /><PageSlide><Shell at={null} corners={false} footer={false} className={`front ${front.variable}`}>
       <CourseView me={me} initial={detail} progress={await progressOf(id, who, whoseIn(row))} subject={slug ? findEntry(slug)?.subject ?? null : null} catalog={slug} fill={courseFill(slug)} />
       <SidePiles />
-      <RoomNote who={who} />
-    </Shell></PageSlide>
+    </Shell></PageSlide></>
   );
 }

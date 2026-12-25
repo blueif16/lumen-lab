@@ -28,8 +28,7 @@ export default async function Main() {
   // One from each of three subjects, so the first look at the library is varied.
   const picks = ["tides", "fractions", "characters"].map((slug) => CATALOG.find((e) => e.slug === slug)).filter((e) => !!e);
   return (
-    <Shell at="home">
-      <RoomNote who={who} />
+    <><RoomNote who={who} /><Shell at="home">
       <main>
         <Home>
           <div className="bg-paper">
@@ -62,6 +61,6 @@ export default async function Main() {
           </div>
         </Home>
       </main>
-    </Shell>
+    </Shell></>
   );
 }
