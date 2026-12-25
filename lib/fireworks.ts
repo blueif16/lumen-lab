@@ -71,9 +71,19 @@ const CHECK_TIMEOUT_MS = 5_000;
 const DOUBTFUL_MS = 8_000;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-/** What an error of the SDK says about the model as a service. */
-const troubleOf = (e: unknown): Trouble => {
+/** Its answer, piece by piece. What breaks here is the connection, and is said so. */
+async function* pieces<T>(stream: AsyncIterable<T>): AsyncGenerator<T> {
+  try {
+    yield* stream;
+  } catch (e) {
+    throw new OpenAI.APIConnectionError({ message: e instanceof Error ? e.message : undefined, cause: e instanceof Error ? e : undefined });
+  }
+}
+
+/** What an error says about the model as a service. null: nothing, it's a mistake in our own code and no outage. */
+const troubleOf = (e: unknown): Trouble | null => {
   const { status, headers } = e as { status?: number; headers?: Headers };
+  if (!(e instanceof OpenAI.APIError) && status === undefined) return null;
   const wait = Number(headers?.get?.("retry-after") ?? NaN);
   return { status, text: (e as Error)?.message?.replace(/^\d{3} /, ""), retryAfterMs: Number.isNaN(wait) ? null : wait * 1000 };
 };
@@ -95,6 +105,7 @@ export async function callModel(opts: CallOptions): Promise<CallResult> {
       // Whoever asked took it back.
       if (opts.signal?.aborted) throw e;
       const trouble = troubleOf(e);
+      if (!trouble) throw e;
       // It had begun to answer, so it's there.
       const theirs = answered ? null : await failed("model", trouble, { cause: e, sure: opts.check });
       if (attempt > 0 || emitted || opts.check || !worthRetrying("model", trouble)) throw theirs ?? e;
@@ -166,7 +177,7 @@ async function attemptCall(opts: CallOptions, retries: number, isDoubtful: boole
       },
       { signal },
     );
-    for await (const chunk of stream) {
+    for await (const chunk of pieces(stream)) {
       servedModel ||= chunk.model;
       const ext = chunk as unknown as { perf_metrics?: Record<string, unknown>; fireworks_perf_metrics?: Record<string, unknown> };
       perf = ext.perf_metrics ?? ext.fireworks_perf_metrics ?? perf;
@@ -178,7 +189,7 @@ async function attemptCall(opts: CallOptions, retries: number, isDoubtful: boole
       text += delta;
       opts.onDelta?.(delta);
     }
-    if (timeout.aborted) throw new Error("timed out");
+    if (timeout.aborted) throw new OpenAI.APIConnectionTimeoutError({ message: "timed out" });
     worked("model", began, ttft ?? undefined);
     return { text, record: finishRecord(finish === "length" && opts.role !== "warmup" ? "truncated" : "ok", null) };
   } catch (e) {

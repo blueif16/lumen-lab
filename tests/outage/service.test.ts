@@ -22,6 +22,7 @@ beforeAll(async () => {
     calls++;
     const a = answers();
     if (a.status === 0) return; // no answer at all
+    if (a.status === -1) return void res.writeHead(200, { "content-type": "text/event-stream" }).write(": here\n\n", () => res.destroy()); // it breaks off before the first word
     if (a.status !== 200) return void res.writeHead(a.status, { "content-type": "application/json", ...a.headers }).end(JSON.stringify(a.body ?? {}));
     res.writeHead(200, { "content-type": "text/event-stream" });
     const send = (choices: unknown[]) => res.write(`data: ${JSON.stringify({ id: "x", object: "chat.completion.chunk", model: "pretend", choices })}\n\n`);
@@ -201,6 +202,17 @@ describe("trouble that may pass", () => {
     await second;
   }, 30_000);
 
+  it("a mistake in our own code is no outage, and nobody is told that the model is away; an answer that breaks off may be one", async () => {
+    const ours = await callModel({ role: "live", system: "s", user: "u", affinityKey: "k", schema: { a: BigInt(1) } }).catch((e: unknown) => e as Error);
+    expect((ours as Error).name).toBe("TypeError");
+    expect([calls, service.awayFrom(ours)]).toEqual([0, null]);
+    expect(modelIn((await health()).text)).toBe("unknown");
+    expect(calls).toBe(0); // nothing made anybody ask
+    answers = () => ({ status: -1 });
+    expect(service.awayFrom(await fail())).toEqual({ service: "model", state: "unreachable" });
+    expect(calls).toBe(2);
+  });
+
   it("a server without a key says so as a refusal, for the model and for his voice", async () => {
     vi.stubEnv("FIREWORKS_API_KEY", "");
     vi.stubEnv("DEEPGRAM_API_KEY", "");
@@ -332,4 +344,14 @@ describe("a course on a topic", () => {
     expect(await db.select({ status: maps.status, error: maps.error }).from(maps)).toEqual([{ status: "failed", error: copy.maps.error.modelDown }]);
     expect(calls).toBe(1);
   });
+});
+
+// Last, because the files are loaded anew here.
+it("a dev server that reloads this file goes on with what the version before left, also when that kept less", async () => {
+  (globalThis as { __lumenServices?: object }).__lumenServices = { model: { state: "refused", since: 1, noted: 0, failures: 1, took: [] } };
+  vi.resetModules();
+  const again = await import("../../lib/service");
+  expect(again.known("model")).toBe("refused");
+  expect(() => again.asking("model")()).not.toThrow();
+  await again.modelAway();
 });

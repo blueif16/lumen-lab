@@ -102,6 +102,8 @@ const fresh = (): Mine => ({ open: new Set(), state: null, since: 0, noted: 0, f
 // One for every route bundle and hot reload.
 const g = globalThis as unknown as { __lumenServices?: Partial<Record<ServiceName, Mine>>; __lumenLeftOver?: number };
 const mine = (name: ServiceName): Mine => ((g.__lumenServices ??= {})[name] ??= fresh());
+// What an earlier version of this file left there may lack something this one keeps.
+for (const m of Object.values(g.__lumenServices ?? {})) Object.assign(m, { ...fresh(), ...m });
 /** Its state as far as this server knows, without asking the database. null: it hasn't heard yet. */
 export const known = (name: ServiceName): ServiceState | null => mine(name).state;
 /** For tests. */
