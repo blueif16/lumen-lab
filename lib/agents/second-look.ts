@@ -2,9 +2,9 @@
 // look runs behind it. When something on it is false, the slide is corrected in its place, he knows it in every answer
 // after that, and the student is told what was wrong (app/api/sessions/[id]/corrections).
 import { waitUntil } from "@vercel/functions";
-import { and, eq, isNull, notExists } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import { wantedBy } from "../buttons";
-import { answers, db, first, lessons, nodes, packs, places, sessions } from "../db";
+import { answers, db, first, lessons, nodes, packs, sessions } from "../db";
 import { sleep } from "../db/shared";
 import { isGame } from "../formats";
 import { warmBrowser } from "../picture";
@@ -120,9 +120,9 @@ export async function correctSlide(from: AgentContext["call"], { node, job, poin
     // Only while it is still the slide that was looked at. One that was made again meanwhile gets its own look.
     const [row] = await tx.update(nodes).set({ ...set, updatedAt: Date.now() }).where(and(eq(nodes.id, node.id), eq(nodes.html, node.html), eq(nodes.status, "ready"))).returning();
     if (!row) return null;
-    // A lesson nobody has begun was written for the false slide. It is written again when they get there.
-    await tx.update(lessons).set({ status: "failed" }).where(and(eq(lessons.nodeId, node.id), isNull(lessons.aside),
-      notExists(tx.select({ id: places.nodeId }).from(places).where(and(eq(places.sessionId, node.sessionId), eq(places.nodeId, node.id))))));
+    // Its lesson was written for the false slide, so he doesn't go on with it. It is written again: at once for someone who is
+    // there (lib/client/open-lesson.ts), otherwise when they get there.
+    await tx.update(lessons).set({ status: "failed" }).where(and(eq(lessons.nodeId, node.id), isNull(lessons.aside)));
     await appendPath(node.sessionId, correctionLine(node.label, row.title, settled.found, outcome === "left_out" ? null : row.summary), tx);
     return row;
   });

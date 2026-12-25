@@ -31,6 +31,8 @@ const SLOW_MS = 4000;
 
 type Tell = (e: LessonStreamEvent) => void;
 interface Writer {
+  /** The slide as it is being explained. It may be corrected meanwhile (./second-look.ts). */
+  html: string;
   /** null until there is something to show. */
   lesson: Lesson | null;
   listeners: Set<Tell>;
@@ -82,7 +84,9 @@ function join(writer: Writer, tell: Tell): Promise<void> {
 
 async function open(session: SessionRow, node: NodeRow, targets: Target[], tell: Tell, mayCall: boolean): Promise<void> {
   const running = writers.get(node.id);
-  if (running) return join(running, tell);
+  if (running?.html === node.html) return join(running, tell);
+  // What is being written is about a slide that was false.
+  await running?.done;
   const have = await currentLesson(node.id);
   if (have?.status === "ready") {
     tell({ type: "lesson.ready", lesson: have });
@@ -137,7 +141,7 @@ function write(
   { document, mayCall = true, ...call }: Omit<LessonCall, "label"> & Pick<AgentContext["call"], "document"> & { mayCall?: boolean }, start: Lesson, cause: string | null,
   done: () => Promise<boolean>, teaching: Teaching | null = null, after: () => Promise<void> = async () => {},
 ): Promise<void> {
-  const writer: Writer = { lesson: null, listeners: new Set([tell]), done: Promise.resolve() };
+  const writer: Writer = { html: node.html, lesson: null, listeners: new Set([tell]), done: Promise.resolve() };
   // A copy: whoever joins while this is being told has it already, in the lesson they got.
   const all: Tell = (e) => [...writer.listeners].forEach((l) => l(e));
   const isNew = start.version === 1;
@@ -154,14 +158,18 @@ function write(
   // Registered at once, before anything is read, so a second request for this slide joins this writer.
   writer.done = (async () => {
     const key = `lesson:${node.id}`;
-    const wrote = await withLease(key, async () => {
-      if (await done()) return ready();
-      await writeAll();
-    });
-    if (wrote) return;
-    // Another server is writing it: wait for that, then tell what it wrote.
-    while (await isLeased(key)) await sleep(400);
-    await ready();
+    for (;;) {
+      const wrote = await withLease(key, async () => {
+        if (await done()) return ready();
+        await writeAll();
+      });
+      if (wrote) return;
+      // Another server is writing it: wait for that, then tell what it wrote. Or write it here, when that was about a slide
+      // that was false.
+      while (await isLeased(key)) await sleep(400);
+      const theirs = await currentLesson(node.id);
+      if (!(theirs?.status === "failed" && theirs.steps.length)) return ready();
+    }
   })()
     .catch((e) => {
       console.error(`lesson on slide ${node.label} failed:`, e);
@@ -226,6 +234,11 @@ function write(
     // Steps from a call that broke off stay: the student may be looking at them.
     const lesson = writer.lesson;
     if (lesson && lesson.steps.length > start.steps.length) {
+      const now = await first(db.select({ html: nodes.html }).from(nodes).where(eq(nodes.id, node.id)).limit(1));
+      if (now?.html !== node.html) {
+        await set({ ...lesson, status: "failed" });
+        return all({ type: "lesson.failed", nodeId: node.id });
+      }
       await set({ ...lesson, status: "ready" });
       all({ type: "lesson.ready", lesson: writer.lesson! });
       if (from === "model") await after();

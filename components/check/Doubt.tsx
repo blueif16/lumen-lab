@@ -2,19 +2,18 @@
 // "I think this is wrong", in the free corner of the lesson. He goes over the slide again and says what came of it
 // (lib/agents/report.ts). The same corner tells them when a slide he had made was wrong and has been corrected, whether they
 // noticed it or he did (lib/agents/second-look.ts).
-import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
 import "@/components/decor/decor.css";
 import { withHelp } from "@/components/site/withHelp";
 import type { Correction, Corrections } from "@/app/api/sessions/[id]/corrections/route";
 import type { ReportReply } from "@/lib/agents/report";
 import { checkWords as words } from "@/lib/check-words";
-import { copy } from "@/lib/copy";
+import { lessonHere, onLesson } from "@/lib/client/open-lesson";
 
-/** The label of the slide in front of them, from the path at the top: "4.a". Another tab may be on another slide of the same lesson, so what the browser keeps for both of them doesn't say it. */
-const slideNow = () => /\d[\w.]*$/.exec(document.querySelector(`nav[aria-label="${copy.tree.path}"] [aria-current="page"]`)?.textContent?.trim() ?? "")?.[0] ?? null;
+/** The slide in front of them. */
+const slideId = () => lessonHere()?.getState().currentId ?? null;
+const none = () => null;
 
-/** Where the lesson keeps the slide it opens on (lib/client/session-store.ts). */
-const placeKey = (sessionId: string) => `learnease:position:${sessionId}`;
 /** The newest correction they've been told about in this browser. */
 const toldKey = (sessionId: string) => `learnease:told:${sessionId}`;
 const read = (key: string) => { try { return localStorage.getItem(key); } catch { return null; } };
@@ -40,6 +39,7 @@ export function Doubt({ sessionId }: { sessionId: string }) {
   /** They were waiting at the panel when his answer came. */
   const waited = useRef(false);
   const id = useId();
+  const here = useSyncExternalStore(onLesson, slideId, none);
 
   /* ---------- the news of a corrected slide ---------- */
 
@@ -55,6 +55,7 @@ export function Doubt({ sessionId }: { sessionId: string }) {
       const fresh = got?.list.filter((c) => c.id > told.current) ?? [];
       if (fresh.length) {
         until.current = 0;
+        lessonHere()?.correct(fresh.map((c) => c.nodeId));
         setNews((now) => (now.length === fresh.length && now.every((c, i) => c.id === fresh[i].id) ? now : fresh));
       }
       if (got?.looking || Date.now() < until.current) askSoon(ASK_MS.again);
@@ -81,14 +82,13 @@ export function Doubt({ sessionId }: { sessionId: string }) {
   }
   function show(c: Correction) {
     heard(c);
-    write(placeKey(sessionId), c.nodeId);
-    location.reload();
+    lessonHere()?.dispatch({ type: "goto", nodeId: c.nodeId, teach: true });
   }
 
   /* ---------- a doubt of theirs ---------- */
 
   function start() {
-    const slide = slideNow();
+    const slide = lessonHere()?.getState().nodes.find((n) => n.id === here)?.label ?? null;
     // What they've begun to write, what he's checking and what he found stay until they've put it away.
     if (!doubt || (doubt.at === "writing" && (!doubt.said.trim() || doubt.slide !== slide))) {
       if (!slide) return;
@@ -137,8 +137,8 @@ export function Doubt({ sessionId }: { sessionId: string }) {
           <p className="font-semibold">{(first.taken ? words.taken : words.corrected)(first.title)}</p>
           {first.what && <p className="mt-1.5 text-ink-dim">{first.what}</p>}
           <div className="mt-3 flex gap-2">
-            {!first.taken && <button type="button" onClick={() => show(first)} className="key h-9 cursor-pointer rounded-[10px] bg-slide px-3 text-sm font-semibold text-ink">{words.show}</button>}
-            <button type="button" onClick={() => heard(first)} className="h-9 cursor-pointer rounded-[10px] px-3 text-sm text-ink-dim hover:bg-soft hover:text-ink">{words.close}</button>
+            {!first.taken && first.nodeId !== here && <button type="button" onClick={() => show(first)} className="key h-9 cursor-pointer rounded-[10px] bg-slide px-3 text-sm font-semibold text-ink">{words.show}</button>}
+            <button type="button" onClick={() => heard(first)} className="h-9 cursor-pointer first:-ml-3 rounded-[10px] px-3 text-sm text-ink-dim hover:bg-soft hover:text-ink">{words.close}</button>
           </div>
         </section>
       )}

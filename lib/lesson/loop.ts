@@ -135,13 +135,15 @@ export interface LoopState {
   firsts: Record<string, { right: boolean; helped: boolean; at: number }>;
   /** Slides where they got something wrong that the next slide's lesson hasn't heard of yet: it was written before. */
   untold: string[];
+  /** Lessons for slides that have been corrected since. The server may still be writing one of them, and nobody hears it. */
+  withdrawn: string[];
 }
 
 export const initialLoop: LoopState = {
   teaching: true, nodeId: null, lessons: {}, asides: {}, spared: {}, closed: [], asking: false, home: null, seen: {}, places: {}, targets: {}, told: {},
   playing: false, wants: null, reply: null, picked: null, row: 0, paused: false, handsOn: false,
   boxed: false, away: false, stayed: false, late: false, finished: [], behind: {}, resumes: false, ended: false, outbox: [],
-  play: false, gap: 1500, voiced: {}, solved: [], board: null, recall: null, cameUp: {}, firsts: {}, untold: [],
+  play: false, gap: 1500, voiced: {}, solved: [], board: null, recall: null, cameUp: {}, firsts: {}, untold: [], withdrawn: [],
 };
 
 /**
@@ -208,6 +210,8 @@ export type LoopAction =
   /** The connection broke for good. What came through can still be used. */
   | { type: "lessonLost"; nodeId: string }
   | { type: "changed"; lesson: Lesson; after: string }
+  /** Something on this slide was false, and it has been corrected or taken away. was: the lessons that were written for the false one. */
+  | { type: "redrawn"; nodeId: string; was: string[] }
   /** The server has the first `count` entries of the outbox. */
   | { type: "sent"; count: number }
   /* play */
@@ -871,8 +875,29 @@ function unsay(s: LoopState, nodeId: string): LoopState {
   };
 }
 
+/**
+ * Another drawing in the place of a false one. The lesson was about that one, so it goes, with the place they had in it and
+ * what they did there, and he begins with the new drawing. An answer they're reading stays, and leads to the new lesson.
+ */
+function redraw(s: LoopState, nodeId: string, was: string[]): LoopState {
+  const old = s.lessons[nodeId], steps = new Set(old?.steps.map((x) => x.id));
+  const isShowing = nodeId === s.nodeId && !!old && steps.has(currentStep(s)?.id ?? "") && s.places[nodeId]?.lessonId === old.id;
+  return {
+    ...(old ? forgetSteps(s, old) : s), withdrawn: [...new Set([...s.withdrawn, ...was])],
+    lessons: omit(s.lessons, nodeId), spared: omit(s.spared, nodeId), behind: omit(s.behind, nodeId), targets: omit(s.targets, nodeId), told: omit(s.told, nodeId),
+    places: old && s.places[nodeId]?.lessonId === old.id ? omit(s.places, nodeId) : s.places,
+    seen: s.seen[nodeId] ? { ...s.seen, [nodeId]: s.seen[nodeId].filter((id) => !steps.has(id)) } : s.seen,
+    // The steps of the new lesson have the same names, and none of them is where they were.
+    asides: s.asides[nodeId] ? { ...s.asides, [nodeId]: s.asides[nodeId].map((l) => ({ ...l, aside: { ...l.aside!, after: null } })) } : s.asides,
+    home: s.home?.nodeId === nodeId ? { nodeId, stepId: null } : s.home,
+    finished: s.finished.filter((id) => id !== nodeId),
+    ...(isShowing && { playing: false, wants: "start" as const, reply: null, picked: null, row: 0, late: false, paused: false, handsOn: false, resumes: false, ended: false }),
+  };
+}
+
 function putLesson(before: LoopState, sent: Lesson): LoopState {
   const { nodeId } = sent;
+  if (before.withdrawn.includes(sent.id)) return before;
   const s = sent.status === "failed" ? before : spare(unsay(before, nodeId), sent);
   const theirs = withSpared(s, sent);
   const ours = s.lessons[nodeId];
@@ -1392,6 +1417,8 @@ function act(s: LoopState, a: LoopAction, c: LoopContext): LoopState {
       return settle(endLesson(s, a.nodeId, true), c);
     case "changed":
       return settle(change(s, a.lesson, a.after), c);
+    case "redrawn":
+      return settle(redraw(s, a.nodeId, a.was), c);
     case "sent":
       return a.count > 0 ? { ...s, outbox: s.outbox.slice(a.count) } : s;
 

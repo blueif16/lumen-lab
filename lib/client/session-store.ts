@@ -117,7 +117,8 @@ export type Panel = "tree" | "chat" | "answers" | "settings";
 export type Action =
   | { type: "loaded"; view: SessionView; at: string | null; /** The lesson begins at `at`. */ begins?: Begins | null; now: number; memory?: Memory | null; /** Questions this browser has kept (readKept). */ kept?: KeptAsk[] }
   | { type: "loadFailed" }
-  | { type: "synced"; view: SessionView; now: number }
+  /** corrected: slides that were false, and that the server has corrected or taken away. */
+  | { type: "synced"; view: SessionView; now: number; corrected?: string[] }
   /** teach: the lesson there begins at once, as on a slide that was made for them. */
   | { type: "goto"; nodeId: string; teach?: boolean }
   /** Something for the teaching loop. */
@@ -507,7 +508,7 @@ export function toTakeBack(s: SessionState, key: string | undefined): AskRun | n
  * Bring in the tree from the server without losing what this page knows better: anything a live
  * stream or a request in flight is still writing, and anything newer than the server's snapshot.
  */
-function merge(s: SessionState, theirs: SessionView, now: number): SessionState {
+function merge(s: SessionState, theirs: SessionView, now: number, corrected: string[] = []): SessionState {
   const view = s.forgotten.reduce((v, eventId): SessionView => ({
     ...v, nodes: nodesWithout(v.nodes, eventId, s.currentId), asks: v.asks.filter((x) => x.eventId !== eventId), lessons: v.lessons?.filter((l) => l.aside?.eventId !== eventId),
   }), theirs);
@@ -520,7 +521,7 @@ function merge(s: SessionState, theirs: SessionView, now: number): SessionState 
   const nodes = view.nodes.map((theirs) => {
     const ours = local.get(theirs.id);
     if (!ours) return theirs;
-    const stale = held.has(theirs.id) || (ours.status !== "pending" && theirs.status === "pending");
+    const stale = (held.has(theirs.id) && !corrected.includes(theirs.id)) || (ours.status !== "pending" && theirs.status === "pending");
     const answers = theirs.answers.map((a) => {
       const mine = ours.answers.find((b) => b.id === a.id);
       if (!mine) return a;
@@ -544,6 +545,13 @@ function merge(s: SessionState, theirs: SessionView, now: number): SessionState 
   const prefs = view.prefs && view.prefs.wishes !== s.prefs.wishes ? { ...s.prefs, wishes: view.prefs.wishes } : s.prefs;
   let next: SessionState = mergeAsks({ ...s, info, nodes, live, prefs }, view.asks, now);
   for (const node of settled) next = slideSettled(next, node);
+  // The new drawing takes the false one's place under their eyes, and he begins with it anew.
+  for (const nodeId of corrected) {
+    const [mine, saved] = [s.loop.lessons[nodeId], view.lessons?.find((l) => l.nodeId === nodeId && !l.aside)];
+    if (local.get(nodeId)?.html === find(next, nodeId)?.html && !(mine?.id && mine.id === saved?.id && saved.status === "failed")) continue; // it was corrected before the page was loaded
+    const was = [mine?.id, saved?.status !== "ready" ? saved?.id : undefined].filter((id) => !!id) as string[];
+    next = teach(next, { type: "redrawn", nodeId, was }, now);
+  }
   // What an answer had before it broke off is still worth having.
   for (const lesson of view.lessons ?? []) if (lesson.status !== "failed" || lesson.aside) next = teach(next, { type: "lesson", lesson, passed: isPassed(next, lesson) }, now);
   /** A question whose connection broke may have been answered with new steps in the lesson. */
@@ -592,7 +600,7 @@ function step(s: SessionState, a: Action, now: number): SessionState {
     case "loadFailed":
       return s.status === "ready" ? s : { ...s, status: "failed" };
     case "synced":
-      return s.status === "ready" ? merge(s, a.view, a.now) : s;
+      return s.status === "ready" ? merge(s, a.view, a.now, a.corrected) : s;
 
     case "goto": {
       if (!find(s, a.nodeId)) return s;
@@ -1088,6 +1096,8 @@ export interface SessionStore {
   refresh(): void;
   /** Takes in the slides of a unit that has been made since, and begins there. false: it couldn't be done. */
   studyUnit(n: number): Promise<boolean>;
+  /** Puts slides the server has corrected in the place of the false ones. */
+  correct(nodeIds: string[]): void;
   /** Something for the teaching loop: a press, a tap, a move in a game. "next" and "back" turn the pages of a long step first. */
   teach(what: LoopAction): void;
   /** The bubble has a step that's longer than it, cut into pages. null: it hasn't. */
@@ -1215,10 +1225,10 @@ export function createSessionStore(sessionId: string, startsAt?: (() => StartHer
     nextOffer = Number.isFinite(at) ? { at, timer: setTimeout(() => { nextOffer = null; void offerKept(); waitToOffer(); }, Math.min(at - now, 86_400_000)) } : null;
   }
 
-  async function sync() {
+  async function sync(corrected?: string[]) {
     // It may go out on the connection that has just died, where nothing would ever answer it. The next one is tried on another.
     const view = await api<SessionView>(`${path}/tree`, undefined, AbortSignal.timeout(SYNC_MS)).catch(() => null);
-    if (view && !stopped) dispatch({ type: "synced", view, now: Date.now() });
+    if (view && !stopped) dispatch({ type: "synced", view, now: Date.now(), corrected });
   }
 
   let pollTimer: ReturnType<typeof setTimeout> | null = null;
@@ -1543,6 +1553,7 @@ export function createSessionStore(sessionId: string, startsAt?: (() => StartHer
     promote: (id) => void promote(id),
     refresh: () => void refresh(),
     studyUnit,
+    correct: (ids) => void sync(ids),
   };
 }
 

@@ -180,6 +180,22 @@ describe("a slide's lesson", () => {
     expect(steps).toHaveLength(3);
   });
 
+  it("is written again when the slide was corrected while it was being written, also for whoever asks meanwhile", async () => {
+    const { id, html } = trunk[2];
+    const right = html.replace("</section>", "<p>What is so.</p></section>");
+    let again: ReturnType<typeof teachOn> | undefined;
+    const seen: LessonStreamEvent[] = [];
+    await (await teach(sessionId, { nodeId: id, targets, reason: "open" }, (e) => {
+      seen.push(e);
+      if (e.type === "lesson.step") again ??= db.update(nodes).set({ html: right }).where(eq(nodes.id, id)).then(() => teachOn());
+    })).finished;
+    expect(seen.at(-1)).toEqual({ type: "lesson.failed", nodeId: id });
+    const { lesson } = await again!;
+    const rows = await db.select().from(lessons).where(eq(lessons.nodeId, id)).orderBy(lessons.seq);
+    expect(rows.map((r) => [r.id === lesson.id, r.status])).toEqual([[false, "failed"], [true, "ready"]]);
+    expect(fake.of("lesson")).toHaveLength(2);
+  });
+
   it("keeps the ending when the model writes too many steps", async () => {
     fake.script.lesson = () => script(...Array.from({ length: 11 }, (_, i) => step(`Step ${i + 1}.`)));
     expect(says((await teachOn()).lesson)).toEqual([1, 2, 3, 4, 5, 6, 7, 11].map((n) => `Step ${n}.`));

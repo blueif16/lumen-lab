@@ -14,6 +14,7 @@ import { BranchEndBar } from "@/components/tree/BranchEndBar";
 import { TreeDrawer } from "@/components/tree/TreeDrawer";
 import { combine, createSessionStore, exchanges, shownNodes, speaking, useStore, WHOLE_SLIDE, type News, type SessionStore } from "@/lib/client/session-store";
 import { createSpeech, PAUSE_MS, readPlay, savePlay, SPEED, type PlayPrefs } from "@/lib/client/speech";
+import { openLesson } from "@/lib/client/open-lesson";
 import { createTalk } from "@/lib/client/talk";
 import { branchExit, nextId, parentId, prevId, slideAfter, slideBefore } from "@/lib/client/tree";
 import { copy } from "@/lib/copy";
@@ -41,6 +42,7 @@ export function Deck({ sessionId }: { sessionId: string }) {
   const startsAt = useStartsAt();
   const [store] = useState(() => createSessionStore(sessionId, startsAt));
   useEffect(() => store.start(), [store]);
+  useEffect(() => openLesson(store), [store]);
   const status = useStore(store, (s) => s.status);
   const look = useStore(store, (s) => s.prefs.look);
 

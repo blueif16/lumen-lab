@@ -125,7 +125,7 @@ describe("a slide made in a lesson", () => {
     expect(await heard()).toMatchObject({ list: [{ taken: true }] });
   }, 90_000);
 
-  it("keeps the lesson of a student who is in the middle of it", async () => {
+  it("ends the lesson that was written for it, also for a student who is in the middle of it", async () => {
     const looked = Promise.withResolvers<void>();
     onLook(async (nth) => { if (nth === 0) await looked.promise; return look(nth === 0 ? [WRONG] : []); });
     fake.script.repair = () => svg("put right");
@@ -135,7 +135,7 @@ describe("a slide made in a lesson", () => {
     await db.insert(places).values({ sessionId, nodeId: node.id, lessonId: "l_read", stepId: "s1" });
     looked.resolve();
     await checked();
-    expect((await db.select().from(lessons).where(eq(lessons.id, "l_read")))[0].status).toBe("ready");
+    expect((await db.select().from(lessons).where(eq(lessons.id, "l_read")))[0].status).toBe("failed");
   }, 90_000);
 
   it("never overwrites a slide that was made again meanwhile", async () => {

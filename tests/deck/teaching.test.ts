@@ -10,7 +10,7 @@ import type {
   AskEvent, AskStreamEvent, FrameTarget, Lesson, LessonRequest, LessonStreamEvent, Prefs, SessionView, TrailRequest,
 } from "../../lib/types";
 import { lesson, step, target } from "../lesson/fixtures";
-import { answer, askOn, node, view } from "./fixtures";
+import { answer, askOn, branch, node, view } from "./fixtures";
 
 const BEAT_MS = 2000; // lib/sessions.ts, which needs a database
 interface Stream<E, B> { body: B; send: (...events: E[]) => void; end: () => void; aborted: boolean }
@@ -614,6 +614,104 @@ describe("an answer in steps", () => {
     store.setPrefs({ wishes: "Just talk to me" });
     await wait();
     expect(prefs.at(-1)?.wishes).toBe("Just talk to me");
+  });
+});
+
+describe("a slide that was false is corrected", () => {
+  const wrong = branch("b1", "n1", "1.a", 1, { status: "ready", html: "<p>false</p>" }), right = { ...wrong, html: "<p>true</p>" };
+  const old = lesson("b1", ["s1", "s2", "s3"]), anew: Lesson = { ...lesson("b1", ["s1", "s2"]), id: "l-new" };
+  const slide = () => store.getState().nodes.find((n) => n.id === "b1");
+  /** The server has corrected it, and the page hears of it. React puts another frame in the place of the old one. */
+  async function correct(to = right, mine: Partial<Lesson> = { status: "failed" }) {
+    tree = { ...tree, nodes: [...trunk, to], lessons: [{ ...old, ...mine }] };
+    store.correct(["b1"]);
+    await wait();
+    store.attach("b1", null);
+    store.attach("b1", frame([target(1, "Another title")]));
+    await wait();
+  }
+  beforeEach(async () => {
+    tree = { ...tree, nodes: [...trunk, wrong], lessons: [old] };
+    await open();
+    store.attach("b1", frame());
+    lessons = [];
+    store.dispatch({ type: "goto", nodeId: "b1", teach: true });
+    store.teach({ type: "next" });
+    await wait();
+    expect(at()).toBe("b1 s2");
+  });
+
+  it("the new one is there at once, and he begins with it from the start, not with the old drawing", async () => {
+    await correct();
+    expect([slide()?.html, at(), stands()]).toEqual(["<p>true</p>", "b1", "thinking"]);
+    expect(lessons.map((l) => [l.body.nodeId, l.body.targets.map((t) => t.text)])).toEqual([["b1", ["Another title"]]]);
+    lessons[0].send({ type: "lesson.ready", lesson: anew });
+    await wait();
+    expect([at(), loopNow().lessons.b1.id]).toEqual(["b1 s1", "l-new"]);
+    await wait(400);
+    expect(trail.at(-1)?.place).toMatchObject({ nodeId: "b1", lessonId: "l-new", stepId: "s1" });
+  });
+
+  it("an answer they're reading stays, and leads to the beginning of the new lesson", async () => {
+    store.ask(askOn("b1"));
+    await wait();
+    asks[0].send({ type: "accepted", eventId: "q" }, { type: "lesson.ready", lesson: lesson("b1", ["q.1"], { id: "q", aside: { eventId: "q", after: "s2" } }) }, { type: "done", eventId: "q" });
+    asks[0].end();
+    await wait();
+    expect(at()).toBe("b1 q.1");
+    await correct();
+    expect(at()).toBe("b1 q.1");
+    store.teach({ type: "next" });
+    await wait();
+    expect(stands()).toBe("thinking");
+    lessons.at(-1)!.send({ type: "lesson.ready", lesson: anew });
+    await wait();
+    expect(at()).toBe("b1 s1");
+  });
+
+  it("what is still being written about the false one is called off, and never heard", async () => {
+    stop();
+    tree = { ...tree, lessons: [] };
+    await open();
+    store.attach("b1", frame());
+    store.dispatch({ type: "goto", nodeId: "b1", teach: true });
+    await wait();
+    const first = lessons.at(-1)!;
+    await correct(right, { status: "writing", steps: old.steps.slice(0, 1) });
+    expect([first.aborted, at(), lessons.at(-1) === first]).toEqual([true, "b1", false]);
+    lessons.at(-1)!.send({ type: "lesson.started", lesson: { ...anew, status: "writing", steps: anew.steps.slice(0, 1) } });
+    await wait();
+    expect([at(), loopNow().lessons.b1.id]).toEqual(["b1 s1", "l-new"]);
+  });
+
+  it("somebody who is on another slide stays there, and he begins anew when they open it", async () => {
+    store.dispatch({ type: "goto", nodeId: "n2" });
+    await correct();
+    expect(store.getState().currentId).toBe("n2");
+    store.dispatch({ type: "goto", nodeId: "b1", teach: true });
+    await wait();
+    expect(lessons.at(-1)!.body.nodeId).toBe("b1");
+    lessons.at(-1)!.send({ type: "lesson.ready", lesson: anew });
+    await wait();
+    expect(at()).toBe("b1 s1");
+  });
+
+  it("one that had to be taken away leaves nothing for him to teach", async () => {
+    await correct({ ...wrong, status: "failed", html: "" });
+    expect([slide()?.status, at(), lessons.length]).toEqual(["failed", "b1", 0]);
+  });
+
+  it("changes nothing when the page had the right one already", async () => {
+    tree = { ...tree, nodes: [...trunk, right], lessons: [anew] };
+    stop();
+    kept.clear();
+    await open();
+    store.attach("b1", frame());
+    store.dispatch({ type: "goto", nodeId: "b1", teach: true });
+    store.teach({ type: "next" });
+    store.correct(["b1"]);
+    await wait();
+    expect(at()).toBe("b1 s2");
   });
 });
 

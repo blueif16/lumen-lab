@@ -77,12 +77,18 @@ export function createTeaching({ sessionId, get, act, connect }: World) {
 
   /* what's on the slides */
 
-  const frames = new Map<string, FrameHandle>();
+  /** Each with the slide as it was drawn there. One that has been changed gets another frame, and the old one knows nothing of that. */
+  const frames = new Map<string, { frame: FrameHandle; html: string | undefined }>();
+  const htmlOf = (nodeId: string) => get().context.nodes.find((n) => n.id === nodeId)?.html;
+  const drawn = (nodeId: string): FrameHandle | null => {
+    const there = frames.get(nodeId);
+    return there && there.html === htmlOf(nodeId) ? there.frame : null;
+  };
   const waiting = new Map<string, Set<() => void>>();
   const listing = new Map<string, Promise<FrameTarget[] | null>>();
 
   function frameOf(nodeId: string): Promise<FrameHandle | null> {
-    const there = frames.get(nodeId);
+    const there = drawn(nodeId);
     if (there) return Promise.resolve(there);
     return new Promise((done) => {
       const all = waiting.get(nodeId) ?? new Set();
@@ -90,7 +96,7 @@ export function createTeaching({ sessionId, get, act, connect }: World) {
       const finish = () => {
         clearTimeout(timer);
         all.delete(finish);
-        done(frames.get(nodeId) ?? null);
+        done(drawn(nodeId));
       };
       const timer = setTimeout(finish, FRAME_MS);
       all.add(finish);
@@ -105,7 +111,7 @@ export function createTeaching({ sessionId, get, act, connect }: World) {
       let frame = await frameOf(nodeId);
       let targets = frame && await frame.targets();
       // It was loaded again in the meantime, so the new one is the one to ask.
-      while (frame && frames.get(nodeId) !== frame) {
+      while (frame && drawn(nodeId) !== frame) {
         frame = await frameOf(nodeId);
         targets = frame && await frame.targets();
       }
@@ -121,7 +127,7 @@ export function createTeaching({ sessionId, get, act, connect }: World) {
       frames.delete(nodeId);
       return;
     }
-    frames.set(nodeId, frame);
+    frames.set(nodeId, { frame, html: htmlOf(nodeId) });
     for (const done of waiting.get(nodeId) ?? []) done();
     postponed.delete(nodeId);
     const { loop } = get();
@@ -131,7 +137,8 @@ export function createTeaching({ sessionId, get, act, connect }: World) {
 
   /* lessons */
 
-  const lessons = new Map<string, AbortController>();
+  /** Those on their way, and the slide as it was when each was asked for. */
+  const lessons = new Map<string, { abort: AbortController; html: string | undefined }>();
   /** Quizzes and games that are over, and whose lesson hasn't heard about it yet. */
   const played = new Set<string>();
   const told = new Set<string>();
@@ -173,12 +180,12 @@ export function createTeaching({ sessionId, get, act, connect }: World) {
   const postponed = new Set<string>();
 
   function startLesson(nodeId: string, reason: "open" | "played") {
-    const abort = new AbortController();
-    lessons.set(nodeId, abort);
+    const abort = new AbortController(), mine = { abort, html: htmlOf(nodeId) };
+    lessons.set(nodeId, mine);
     // Whatever went wrong until now is on the server, and the lesson that comes back has heard it (lib/recall/opening.ts).
     const news = nodeId === get().loop.nodeId ? [] : get().loop.untold;
     void fetchLesson(nodeId, reason, abort).then((how) => {
-      if (lessons.get(nodeId) !== abort) return; // the page was left, and maybe opened again
+      if (lessons.get(nodeId) !== mine) return; // the page was left, and maybe opened again, or the slide was corrected
       lessons.delete(nodeId);
       if (how === "later") {
         postponed.add(nodeId);
@@ -193,6 +200,11 @@ export function createTeaching({ sessionId, get, act, connect }: World) {
 
   function askForLessons() {
     const { loop, context } = get();
+    // The slide has been corrected since, so what is on its way is about the false one.
+    for (const [id, { abort, html }] of lessons) if (html !== htmlOf(id)) {
+      abort.abort();
+      lessons.delete(id);
+    }
     // The lesson ahead takes up what they got wrong here, so the server has to have that first. It takes a moment.
     const untold = loop.outbox.some((x) => x.events.some((e) => (e.type === "chose" || e.type === "tapped") && !e.right));
     for (const id of lessonsToAsk(loop, context)) if (!lessons.has(id) && !postponed.has(id) && !(untold && id !== loop.nodeId)) startLesson(id, "open");
@@ -305,7 +317,7 @@ export function createTeaching({ sessionId, get, act, connect }: World) {
 
   return {
     attach, update,
-    frame: (nodeId: string) => frames.get(nodeId) ?? null,
+    frame: (nodeId: string) => frames.get(nodeId)?.frame ?? null,
     start() {
       stopped = false;
       page?.addEventListener("visibilitychange", onVisible);
@@ -320,7 +332,7 @@ export function createTeaching({ sessionId, get, act, connect }: World) {
       sending = null;
       looking?.abort.abort();
       looking = null;
-      for (const abort of lessons.values()) abort.abort();
+      for (const { abort } of lessons.values()) abort.abort();
       lessons.clear();
       postponed.clear();
       here = null;
