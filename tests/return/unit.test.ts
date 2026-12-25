@@ -23,11 +23,13 @@ const { openUnit, whereInUnit } = await import("../../app/learn/[sessionId]/unit
 const { startOf, bringsBack } = await import("../../components/deck/opened");
 const { createSessionStore } = await import("../../lib/client/session-store");
 const { currentStep } = await import("../../lib/lesson/loop");
+const { endOf, wayOn } = await import("../../components/guide/end");
 const { readPlay, savePlay, DEFAULT_PLAY } = await import("../../lib/client/speech");
 const routes = {
   tree: (await import("../../app/api/sessions/[id]/tree/route")).GET,
   lessons: (await import("../../app/api/sessions/[id]/lessons/route")).POST,
   trail: (await import("../../app/api/sessions/[id]/trail/route")).POST,
+  refresh: (await import("../../app/api/sessions/[id]/refresh/route")).POST,
 } as Record<string, (r: Request, c: { params: Promise<{ id: string }> }) => Promise<Response>>;
 
 const section = (title: string) => ({ title, point: `About ${title}.`, template: "concept_bullets" });
@@ -105,6 +107,20 @@ describe("a unit opened on purpose", () => {
     expect(day2.store.getState().loop.resumes).toBe(false);
     expect(day2.store.getState().info!.updateAvailable).toBe(false);
     day2.stop();
+  }, 60_000);
+
+  it("at the end of unit 1 the lesson knows what comes after it, and goes on into unit 2 without being opened again", async () => {
+    const { id } = await lib.createSession(courseId);
+    const me = await study(id, 1);
+    const end = () => { const s = me.store.getState(); return endOf(s.info!.units, s.nodes, s.loop.places); };
+    expect(end()).toMatchObject({ unit: 1, slides: 2, next: { n: 2, title: "Doses", status: "planned" }, open: [{ title: ONE[0] }, { title: ONE[1] }] });
+    expect(wayOn(end().next!, Date.now())).toBeNull();
+    await makeUnitTwo();
+    expect(await me.store.studyUnit(2)).toBe(true);
+    expect(me.title()).toBe(TWO[0]);
+    await me.untilHe("One.");
+    expect(end()).toMatchObject({ unit: null, next: null, slides: 4 });
+    me.stop();
   }, 60_000);
 
   it("adds the new slides once when two tabs open it at the same time, and both are on its first slide", async () => {

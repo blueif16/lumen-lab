@@ -293,6 +293,8 @@ export interface SessionView {
   /** A newer pack exists, so "Refresh course" should be offered. */
   updateAvailable: boolean;
   tokens: StyleTokens;
+  /** In a course that is planned in units: all of them, in order. */
+  units?: import("./roadmap/types").UnitInLesson[];
   nodes: TreeNode[];
   /** Oldest first. */
   asks: SavedAsk[];
@@ -405,8 +407,11 @@ export interface LessonStep extends WrittenStep {
 export interface Lesson {
   id: string;
   nodeId: string;
-  /** Missing in the slide's own lesson. after: the step of that lesson where they asked, or null if it hadn't begun. */
-  aside?: { eventId: string; after: string | null };
+  /**
+   * Missing in the slide's own lesson. after: the step of that lesson where they asked, or null if it hadn't begun. help: the
+   * help words, in place of an answer that he couldn't give (lib/agents/help.ts): they stay until the student goes on, and nothing is asked again.
+   */
+  aside?: { eventId: string; after: string | null; help?: true };
   /** Goes up by one with every change. */
   version: number;
   status: "writing" | "ready" | "failed";

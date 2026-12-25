@@ -15,6 +15,7 @@ import { childLabel } from "./labels";
 import { getPrefs, learningOf } from "./prefs";
 import { whoseIn } from "./progress";
 import { buildSystem } from "./prompts/build";
+import { readMap } from "./roadmap/store";
 import type { Answer, ApiError, SavedAsk, SessionView, TemplateName, TreeNode } from "./types";
 
 /** An error the route can answer with. */
@@ -384,10 +385,12 @@ export async function sessionView(id: string): Promise<SessionView> {
     byNode.set(a.nodeId, [...(byNode.get(a.nodeId) ?? []), toAnswer(a)]);
   }
   const rows = await db.select().from(nodes).where(eq(nodes.sessionId, id)).orderBy(asc(nodes.order));
+  const map = await readMap(course.id);
   return {
     id, courseId: course.id, courseTitle: course.title, packVersion: session.packVersion,
     updateAvailable: newSlides,
     tokens: pack.json.style,
+    ...(map?.status === "ready" && { units: map.units.map(({ n, title, status, opensAt, slideIds }) => ({ n, title, status, opensAt, slideIds })) }),
     nodes: [...rows.filter((n) => n.kind === "trunk"), ...rows.filter((n) => n.kind === "branch")]
       .map((n) => ({ ...toTreeNode(n, byNode.get(n.id)), ...(n.slideId && { html: html.get(n.slideId) ?? "" }) })),
     asks: await savedAsks(id), lessons: await currentLessons(id), places: await placesIn(id), prefs: await getPrefs(session.ownerId),

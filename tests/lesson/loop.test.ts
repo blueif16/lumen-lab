@@ -1,7 +1,7 @@
 // Each row of the tables in docs/TEACHING.md, under the same headings.
 import { describe, expect, it } from "vitest";
 import {
-  aimOf, canApply, checkTap, countWords, currentStep, findTarget, lessonsToAsk, memoryOf, readingMs, standing, stayMs, stepsOf, tapMeans, trackOf,
+  aimOf, canApply, checkTap, countWords, currentStep, findTarget, lessonsToAsk, loop, memoryOf, playClock, readingMs, standing, stayMs, stepsOf, tapMeans, trackOf,
   type LoopAction,
 } from "../../lib/lesson/loop";
 import type { LessonStep, Play } from "../../lib/types";
@@ -79,6 +79,16 @@ describe("moving around", () => {
     expect(me.do("back").at).toBe("n3 s3");
     expect(me.s.ended).toBe(false);
     expect(me.do("next").s.ended).toBe(true);
+  });
+
+  it("the end isn't the end any more once the next unit's slides are there: he waits at his last step, and next leads on", () => {
+    const [one, two, three] = tree;
+    const me = student([one, two], all, "n2").do({ type: "pace", play: true, gap: 0 }, "next", "next", "next", "next");
+    expect(me.s.ended).toBe(true);
+    const more = { nodes: [one, two, three], now: 0 };
+    const after = loop(me.s, { type: "slides" }, more);
+    expect([after.ended, currentStep(after)?.id, playClock(after, more.nodes)]).toEqual([false, "s3", null]);
+    expect(loop(after, { type: "next" }, more)).toMatchObject({ nodeId: "n3", ended: false, paused: false });
   });
 
   it("an answer at the end of the course is over with it: nothing of it stays, and there's nothing to resume", () => {

@@ -964,6 +964,8 @@ export function needsPolling(s: SessionState): boolean {
   const ids = new Set([...s.busy, ...running.flatMap((r) => r.nodeIds)]);
   return (
     s.asks.some((r) => r.phase === "recovering") ||
+    // They're waiting at the end of a unit while the next one is being made.
+    (s.loop.ended && !!s.info?.units?.some((u) => u.status === "making")) ||
     asidesOf(s).some((l) => isGoingOn(l) && !events.has(l.aside!.eventId)) ||
     s.nodes.some((n) => (n.status === "pending" && !ids.has(n.id)) || n.answers.some((a) => a.status === "streaming" && !events.has(a.eventId)))
   );
@@ -1047,6 +1049,8 @@ export interface SessionStore {
   retry(nodeId: string): void;
   promote(answerId: string): void;
   refresh(): void;
+  /** Takes in the slides of a unit that has been made since, and begins there. false: it couldn't be done. */
+  studyUnit(n: number): Promise<boolean>;
   /** Something for the teaching loop: a press, a tap, a move in a game. "next" and "back" turn the pages of a long step first. */
   teach(what: LoopAction): void;
   /** The bubble has a step that's longer than it, cut into pages. null: it hasn't. */
@@ -1120,6 +1124,8 @@ export function createSessionStore(sessionId: string, startsAt?: (() => StartHer
     for (const id of next.checking) if (!before.checking.includes(id)) watchReport(id);
     if (awayNow() && currentStep(next.loop)?.say === lessonWords(awayNow(), false)) told = true;
     if (action.type === "checked" && before.checking.includes(action.nodeId)) reportShown(action.nodeId);
+    // They've come to the end of a unit. The next one may have been made since this page was opened.
+    if (next.loop.ended && !before.loop.ended && before.status === "ready" && next.info?.units) void sync();
     for (const l of listeners) l();
     schedulePoll();
     teaching.update();
@@ -1406,6 +1412,13 @@ export function createSessionStore(sessionId: string, startsAt?: (() => StartHer
     if (view) dispatch({ type: "synced", view, now: Date.now() });
     dispatch({ type: "refreshing", on: false });
   }
+  async function studyUnit(n: number) {
+    await refresh();
+    const ids = state.info?.units?.find((u) => u.n === n)?.slideIds ?? [];
+    const first = state.nodes.find((x) => x.slideId && ids.includes(x.slideId));
+    if (first) dispatch({ type: "goto", nodeId: first.id, teach: true });
+    return !!first;
+  }
 
   function setPrefs(changes: Partial<Prefs>) {
     const prefs = { ...state.prefs, ...changes };
@@ -1455,6 +1468,7 @@ export function createSessionStore(sessionId: string, startsAt?: (() => StartHer
     retry: (id) => void retry(id),
     promote: (id) => void promote(id),
     refresh: () => void refresh(),
+    studyUnit,
   };
 }
 

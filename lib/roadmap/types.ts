@@ -57,6 +57,9 @@ export interface Unit {
   error?: string;
 }
 
+/** What a lesson knows of the course's units: which one its slides are in, and what comes after it. */
+export type UnitInLesson = Pick<Unit, "n" | "title" | "status" | "opensAt" | "slideIds">;
+
 /** A course made from a topic: its plan in units, the material it was planned from, and which units exist. */
 export interface CourseMap {
   courseId: string;

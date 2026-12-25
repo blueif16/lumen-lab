@@ -4,6 +4,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, use
 import { CropMarks } from "@/components/decor/CropMarks";
 import "@/components/decor/decor.css";
 import { PendingSheet } from "@/components/decor/Sheet";
+import { endOf } from "@/components/guide/end";
 import { Guide } from "@/components/guide/Guide";
 import { Dots } from "@/components/guide/Listening";
 import { MascotStyle } from "@/components/guide/Mascot";
@@ -101,8 +102,8 @@ function Study({ store }: { store: SessionStore }) {
   /** The play button, with its key: Play begins, or he pauses and goes on. At the end there's nothing to play. */
   const playOrPause = useCallback(() => {
     const { loop } = store.getState();
-    if (!loop.play) return changePlay({ play: true });
     if (loop.ended) return;
+    if (!loop.play) return changePlay({ play: true });
     store.teach({ type: "hold", on: isTalking(loop) });
   }, [store, changePlay]);
   const [talk] = useState(() => createTalk(store, undefined, () => speech.saying()));
@@ -285,7 +286,8 @@ function Study({ store }: { store: SessionStore }) {
   const ready = current.status === "ready";
   const { teaching } = prefs;
   const exit = branchExit(nodes, current.id);
-  const atEnd = current.kind === "trunk" && !nextId(nodes, current.id);
+  // With more units to come it isn't the end of the course, and his card there says what it is.
+  const atEnd = current.kind === "trunk" && !nextId(nodes, current.id) && !endOf(info.units, nodes, {}).next;
   const marked = spot ?? focused?.ask.selection;
   const highlight: BBox | null = over ?? (marked?.kind === "drawing" ? null : marked?.bbox ?? null);
 

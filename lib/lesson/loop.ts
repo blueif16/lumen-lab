@@ -576,10 +576,10 @@ export function playClock(s: LoopState, nodes: TreeNode[] = []): { ms: number; t
   if (act?.type === "make" && nodes.some((n) => n.id === act.nodeId && n.status === "ready")) return null;
   return s.teaching && s.home ? { ms: COUNTDOWN_MS, then: "home" } : null;
 }
-/** In Play, at the end of an answer: the countdown before he goes back to the lesson is running. */
-export const isCountingDown = (s: LoopState, nodes: TreeNode[] = []) => playClock(s, nodes)?.then === "home";
 /** In Play: he's going through it by himself right now. Not when he has been stopped, at the end, or while the map lies over the slide. */
 export const isTalking = (s: LoopState) => s.play && !s.paused && !s.away && !!currentStep(s);
+/** In Play, at the end of an answer: the countdown before he goes back to the lesson is running. */
+export const isCountingDown = (s: LoopState, nodes: TreeNode[] = []) => playClock(s, nodes)?.then === "home";
 
 /** In Play: what he'll say soon, the most urgent first, so its voice can be made before it's needed. */
 export function linesAhead(s: LoopState, c: LoopContext): Line[] {
@@ -1348,7 +1348,8 @@ function act(s: LoopState, a: LoopAction, c: LoopContext): LoopState {
       if (stayMs(s, c.nodes) === null || currentStep(s)?.id !== a.stepId) return s;
       return s.play ? playOn(s, c) : settle({ ...s, wants: "auto" }, c);
     case "slides":
-      return settle(s, c);
+      // The next unit is there, so this isn't the end any more. He's back at his last step, and waits for them to go on.
+      return settle(s.ended && s.nodeId && whereNext(s, c.nodes, s.nodeId) ? { ...s, ended: false, playing: true, paused: s.play } : s, c);
     case "stayed":
       return a.nodeId === s.nodeId && !s.stayed ? { ...s, stayed: true } : s;
     case "late":

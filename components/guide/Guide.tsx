@@ -23,6 +23,7 @@ import { Caption, Countdown } from "./Caption";
 import { useCarry } from "./carry";
 import { CourseEnd } from "./CourseEnd";
 import { useDoing } from "./doing";
+import { endOf } from "./end";
 import "./guide.css";
 import { Dots, useHeard, useProblem, useTalk, You } from "./Listening";
 import { Marks, marksOf, placeOf, type Mark } from "./Marks";
@@ -122,7 +123,9 @@ export function Guide({ store, stage, node, nodes, talk, voice, speech, onPlay, 
   // While he looks whether questions from earlier are due, he doesn't say yet how they'll go on.
   const isLooking = !step && loop.recall?.phase === "asking" && loop.recall.why === "back";
   const due = !step && loop.recall?.phase === "offered" ? loop.recall.lesson.steps.length : 0;
-  const says = covered || isQuiet || at?.bbox ? null : loop.ended ? copy.deck.endOfCourse : step ? step.say
+  const info = useStore(store, (s) => s.info)!;
+  const end = loop.ended && !isLooking ? endOf(info.units, nodes, loop.places) : null;
+  const says = covered || isQuiet || at?.bbox ? null : end ? (end.unit === null ? copy.deck.endOfCourse : words.courseEnd.unit(end.unit, end.open.length > 0)) : step ? step.say
     : due ? words.welcomeBack(due) : loop.resumes && !isLooking ? words.resume : null;
   const from = askedBefore(loop), went = slideEnd(loop);
   const note = from ? words.fromSlide(from.order, from.title) : went && words.slideEnd(went);
@@ -408,11 +411,11 @@ export function Guide({ store, stage, node, nodes, talk, voice, speech, onPlay, 
               {says && page !== null && (
                 <Fragment key={sentence.replace(String(loop.reply), "")}>
                   <div ref={region} className="min-h-0 flex-1 overflow-hidden">
-                    <StepView say={page} isLast={pageTo >= parts.length} step={loop.ended ? null : step} note={loop.ended ? null : note} isAsking={asksTap && !spot}
+                    <StepView say={page} isLast={pageTo >= parts.length} step={step} note={note} isAsking={asksTap && !spot}
                       caption={sayKey && page ? <Caption text={page} offset={pageWords[pages.at] ?? 0} line={sayKey} voiced={sayVoiced} speech={speech} /> : undefined}
                       replyCaption={replyLine && reply ? <Caption text={reply} offset={0} line={lineKey(replyLine)} voiced={loop.voiced[lineKey(replyLine)]} speech={speech} /> : undefined}
                       reply={reply && loop.reply ? { text: reply, right: loop.reply === "right" } : null}
-                      act={loop.ended ? <CourseEnd sessionId={store.getState().info!.id} nodeId={node.id} nodes={nodes} places={loop.places} isSent={!loop.outbox.length} onAgain={canAskAgain(loop) ? () => store.teach({ type: "askAgain" }) : undefined} />
+                      act={end ? <CourseEnd sessionId={info.id} courseId={info.courseId} nodeId={node.id} end={end} isSent={!loop.outbox.length} onOpen={open} onUnit={store.studyUnit} onAgain={canAskAgain(loop) ? () => store.teach({ type: "askAgain" }) : undefined} />
                         : due ? (
                           <div className="flex gap-1.5">
                             <button type="button" onClick={goOn} className="h-9 cursor-pointer rounded-md bg-slide px-3.5 font-semibold hover:bg-slide/70">{words.askDue}</button>

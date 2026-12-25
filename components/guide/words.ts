@@ -64,15 +64,28 @@ export const words = {
       : `You didn't get ${open} of the questions here on your own yet, so I'll ask you those again on another day.`
     : alone === 1 ? "You got the question here right on your own. I'll ask you again on another day, to see if it stays."
       : "You got the questions here right on your own. I'll ask you again on another day, to see if they stay."),
-  /** At the end of a course. */
+  /** At the end of a course, or of a unit when more units come. */
   courseEnd: {
-    finished: (n: number, of: number) => `You finished ${n} of ${of} slides.`,
+    /** What he says there. `open`: some of its slides aren't finished. */
+    unit: (n: number, open: boolean) => (open ? `That's the last slide of unit ${n}.` : `You've finished unit ${n}.`),
+    /** While some are open, their names follow. */
+    finished: (n: number, of: number) => (n < of ? `You finished ${n} of ${of} slides. ${of - n === 1 ? "This one is" : "These are"} still open:`
+      : of === 1 ? "You finished it." : of === 2 ? "You finished both slides." : `You finished all ${of} slides.`),
+    /** The unit after this one. `now`: they can make it, on the course's page. `wait`: until when they can't. */
+    next: ({ n, title, status }: { n: number; title: string; status: string }, now: boolean, wait: string) => {
+      const unit = `Unit ${n}, \u201c${title}\u201d,`;
+      if (status === "ready") return `${unit} is ready for you.`;
+      if (status === "making") return `${unit} is being made now.`;
+      if (status === "failed") return `${unit} couldn't be made.`;
+      return now ? `${unit} comes next, and you can make it now.` : `${unit} comes next. You can make it ${wait}.`;
+    },
+    toCourse: "Go to the course page",
     solid: (n: number) => (n === 1 ? "One answer has stayed: you still knew it on a later day." : `${n} answers have stayed: you still knew them on a later day.`),
     shaky: (n: number) => (n === 1 ? "One question isn't sure yet:" : `${n} questions aren't sure yet:`),
     more: (n: number) => (n === 1 ? "and one more" : `and ${n} more`),
     fresh: (n: number) => (n === 1 ? "You got one right just after I explained it, so I'll ask it again on another day." : `You got ${n} right just after I explained them, so I'll ask those again on another day.`),
     askMissed: "Ask me the ones I missed",
-    noAnswer: "I couldn't get your questions just now. Check your connection and try again.",
+    noAnswer: "That didn't work just now. Check your connection and try again.",
     see: "See what you know",
   },
   /** In the settings, and at the end of a course: the page that lists it all (app/recall). */
