@@ -13,7 +13,11 @@ import type { NewStep } from "../lib/agents/lesson";
 import { KEPT } from "../lib/teaching/kept";
 import { givenAway, measure, restated, sum, unexplained, type Measured, type MeasuredSlide, type MeasuredStep } from "../lib/teaching/measure";
 import type { Lesson, LessonStep, Target } from "../lib/types";
-import { average, COURSES, liveCourse, seconds, show, targetsOnSlide, type CourseName } from "./live-courses";
+import type { CourseName } from "./live-courses";
+
+// The run's own database is made in this folder as soon as live-courses is loaded, and that doesn't make the folder itself.
+if (process.env.LEARNEASE_DATA_DIR) fs.mkdirSync(process.env.LEARNEASE_DATA_DIR, { recursive: true });
+const { average, COURSES, liveCourse, seconds, show, targetsOnSlide } = await import("./live-courses");
 
 const flags = process.argv.slice(2).filter((a) => a.startsWith("--") && a !== "--");
 const names = process.argv.slice(2).filter((a) => !a.startsWith("--")) as CourseName[];

@@ -26,6 +26,9 @@ const { startNotes } = await import("../../lib/teaching/notes");
 const { keptLesson } = await import("../../lib/teaching/kept");
 const { fromNotes, isNoted, onSlide } = await import("../../lib/teaching/prepared");
 
+// A test here goes through several whole lessons and runs with a real database. It takes about a second, and five when the machine is busy.
+vi.setConfig({ testTimeout: 20_000 });
+
 const targets: Target[] = [{ n: 1, kind: "title", text: "Osmosis" }, { n: 2, kind: "text", text: "Water moves" }, { n: 3, kind: "box", text: "Cell" }];
 const question = (use: "first" | "fresh", ask: string, right: string, ...wrong: string[]) => ({
   use, ask, working: "From the slide.", right: { label: right, reply: "Yes, that's it." }, wrong: wrong.map((label) => ({ label, belief: `Thinks ${label}.`, nudge: "Think of the salt." })),
