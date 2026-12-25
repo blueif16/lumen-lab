@@ -173,9 +173,10 @@ describe("\"I think this is wrong\"", () => {
     expect(asked.user).toContain("the arrow points the wrong way");
     expect(asked.picture).toMatch(/^data:image\/webp/);
     expect(await rows("report")).toMatchObject([{ said: "the arrow points the wrong way", verdict: "wrong", outcome: "noted", reply: "The arrow has to point out of the cell." }]);
+    expect(await heard()).toMatchObject({ list: [], looking: true }); // so the page asks again, also after it was loaded anew
     await vi.waitFor(async () => expect((await branch()).html).toContain("put right"), { timeout: 60_000, interval: 200 });
     expect(fake.of("repair")[0].user).toContain("Turn the arrow round.");
-    await vi.waitFor(async () => expect((await heard()).list).toHaveLength(1));
+    await vi.waitFor(async () => expect(await heard()).toMatchObject({ list: [{ nodeId: node.id }], looking: false }));
   }, 90_000);
 
   it("shows why it holds, changes nothing, and says so to no later answer", async () => {
