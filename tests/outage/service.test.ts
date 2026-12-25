@@ -21,6 +21,7 @@ beforeAll(async () => {
     if (req.url === "/hook") { told.push(JSON.parse(raw)); return void res.end(); }
     calls++;
     const a = answers();
+    if (a.status === 0) return; // no answer at all
     if (a.status !== 200) return void res.writeHead(a.status, { "content-type": "application/json", ...a.headers }).end(JSON.stringify(a.body ?? {}));
     res.writeHead(200, { "content-type": "text/event-stream" });
     const send = (choices: unknown[]) => res.write(`data: ${JSON.stringify({ id: "x", object: "chat.completion.chunk", model: "pretend", choices })}\n\n`);
@@ -52,7 +53,13 @@ beforeEach(async () => {
   for (const table of [services, limits, leases]) await db.delete(table);
   for (const m of ["log", "error"] as const) vi.spyOn(console, m).mockImplementation((...a: unknown[]) => { if (String(a[0]).startsWith("[service]")) lines.push(a.join(" ")); });
 });
-afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers(); });
+afterEach(async () => {
+  vi.useRealTimers();
+  // The webhook is called beside the work: one that comes late would be heard by the next test.
+  const changes = lines.filter((l) => l.includes(" -> ")).length;
+  if (process.env.SERVICE_WEBHOOK_URL!.startsWith("http:")) await vi.waitFor(() => expect(told.length).toBeGreaterThanOrEqual(changes), { timeout: 2000 });
+  vi.restoreAllMocks();
+});
 
 const ask = (role: "live" | "warmup" = "live") => callModel({ role, system: "s", user: "u", affinityKey: "k" });
 const fail = () => ask().then(() => { throw new Error("it worked"); }, (e: unknown) => e as Error & { status?: number; fatal?: boolean });
@@ -143,6 +150,58 @@ describe("trouble that may pass", () => {
     await heard(1);
   });
 
+  it("429 and 503 by turns are one outage and one message, and a plan that ends in the middle of it is another", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    let n = 0;
+    answers = () => ({ status: n++ % 2 ? 429 : 503 });
+    for (let i = 0; i < 12; i++) { await fail(); vi.setSystemTime(Date.now() + 4_000); }
+    await heard(1);
+    // What it's called changes when the other kind goes on.
+    answers = () => ({ status: 429 });
+    for (let i = 0; i < 4; i++) { await fail(); vi.setSystemTime(Date.now() + 4_000); }
+    answers = () => PLAN_ENDED;
+    await fail();
+    await heard(3);
+    expect(told.map((t) => `${t.from} ${t.to}`)).toEqual(["null unreachable", "unreachable limited", "limited refused"]);
+  });
+
+  it("a model that doesn't answer: once that is known, nobody waits out a whole call for it", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    answers = () => ({ status: 503 });
+    await fail();
+    vi.setSystemTime(Date.now() + 6_000);
+    await fail();
+    expect(service.known("model")).toBe("unreachable");
+    vi.useRealTimers();
+    answers = () => ({ status: 0 });
+    const t0 = performance.now();
+    await fail();
+    expect(performance.now() - t0).toBeLessThan(9_500); // a lesson's call has 15 s
+  }, 15_000);
+
+  it("a server without a key says so as a refusal, for the model and for his voice", async () => {
+    vi.stubEnv("FIREWORKS_API_KEY", "");
+    vi.stubEnv("DEEPGRAM_API_KEY", "");
+    vi.resetModules();
+    const { callModel: cold } = await import("../../lib/fireworks");
+    await cold({ role: "live", system: "s", user: "u", affinityKey: "k" }).catch(() => {});
+    await speak(`Words without a key ${Date.now()}.`, "en", () => {});
+    vi.stubEnv("FIREWORKS_API_KEY", KEY);
+    vi.stubEnv("DEEPGRAM_API_KEY", "dg-key-0123456789abcdef0123");
+    expect([(await row())?.state, (await row("speechOut"))?.state]).toEqual(["refused", "refused"]);
+  });
+
+  it("the webhook's address stays out of the log, however it fails", async () => {
+    const address = process.env.SERVICE_WEBHOOK_URL!;
+    vi.stubEnv("SERVICE_WEBHOOK_URL", "hooks.example.com/services/T000/B000/secretpart");
+    answers = () => PLAN_ENDED;
+    await fail();
+    await vi.waitFor(() => expect(lines.at(-1)).toMatch(/webhook wasn't reached/));
+    expect(lines.join(" ")).not.toMatch(/hooks\.example|secretpart/);
+    lines = [];
+    vi.stubEnv("SERVICE_WEBHOOK_URL", address);
+  });
+
   it("too many requests: worth a second try, unless what we may use is used up", async () => {
     answers = () => ({ status: 429, body: { error: { message: "Rate limit reached, slow down" } } });
     await fail();
@@ -185,13 +244,17 @@ describe("GET /api/health", () => {
     answers = () => PLAN_ENDED;
     await fail();
     calls = 0;
-    await health();
+    // It has just said no, so nobody waits to hear it say so again.
+    expect(modelIn((await health()).text)).toBe("refused");
+    expect(calls).toBe(0);
+    elsewhere();
     await health();
     elsewhere();
     await health();
     expect(calls).toBe(1);
     answers = () => OK;
     await db.delete(leases);
+    elsewhere();
     const { status, text } = await health();
     expect([status, modelIn(text), calls]).toEqual([200, "working", 2]);
     await health();

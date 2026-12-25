@@ -35,6 +35,10 @@ const NOTE_EVERY_MS = 60_000;
 const LONG_WAIT_MS = 10_000;
 /** While the model is away, somebody waiting for it may have it asked again this often, over all servers. */
 const ASK_AGAIN_MS = 20_000;
+/** A call that has just failed has answered the question already, so nobody is kept waiting for the same no once more. */
+const JUST_NOW_MS = 3_000;
+/** While the model works, this server looks this often whether slides still wait to be read again (lib/ingest/redigest.ts). */
+const LEFT_OVER_MS = 3600_000;
 
 /* ---------- what an answer means ---------- */
 
@@ -90,10 +94,11 @@ export function scrubbed(text: string): string {
 
 export interface ServiceHealth { state: ServiceState; since: number; lastWorked: number | null; lastFailed: number | null; status: number | null }
 
-interface Mine { state: ServiceState | null; since: number; noted: number; failures: number; firstFailure: number; took: number[] }
-const fresh = (): Mine => ({ state: null, since: 0, noted: 0, failures: 0, firstFailure: 0, took: [] });
+/** failures: in a row, the first at firstFailure and the last, of this kind, at lastFailure. */
+interface Mine { state: ServiceState | null; since: number; noted: number; failures: number; firstFailure: number; lastFailure: number; kind: Away | null; took: number[] }
+const fresh = (): Mine => ({ state: null, since: 0, noted: 0, failures: 0, firstFailure: 0, lastFailure: 0, kind: null, took: [] });
 // One for every route bundle and hot reload.
-const g = globalThis as unknown as { __lumenServices?: Partial<Record<ServiceName, Mine>> };
+const g = globalThis as unknown as { __lumenServices?: Partial<Record<ServiceName, Mine>>; __lumenLeftOver?: number };
 const mine = (name: ServiceName): Mine => ((g.__lumenServices ??= {})[name] ??= fresh());
 /** Its state as far as this server knows, without asking the database. null: it hasn't heard yet. */
 export const known = (name: ServiceName): ServiceState | null => mine(name).state;
@@ -129,9 +134,14 @@ export async function failed(name: ServiceName, trouble: Trouble, { cause, sure 
   const what = meaning(trouble);
   if (!what) return null;
   const m = mine(name), now = Date.now();
-  if (!m.failures++) m.firstFailure = now;
+  // A provider in trouble says 429 and 503 by turns. Once it's away, that is one outage and one message to the owner, and what
+  // it's called changes only when the other kind goes on.
+  const already = isAway(m.state);
+  if (!m.failures || (already && what.state !== m.kind)) [m.failures, m.firstFailure] = [0, now];
+  m.failures++;
+  [m.lastFailure, m.kind] = [now, what.state];
   const text = `${trouble.status || "no answer"} ${trouble.text ?? ""}`.trim();
-  const settled = what.stands || sure || (m.failures >= IN_A_ROW && now - m.firstFailure >= OVER_MS);
+  const settled = what.stands || what.state === m.state || (sure && !already) || (m.failures >= IN_A_ROW && now - m.firstFailure >= OVER_MS);
   if (settled && (what.state !== m.state || now - m.noted >= NOTE_EVERY_MS)) {
     await settle(name, what.state, { now, status: trouble.status, text }).catch((e: unknown) => console.error("[service] keeping the state failed:", e instanceof Error ? e.message : e));
   }
@@ -145,14 +155,14 @@ async function settle(name: ServiceName, state: ServiceState, { began, now, stat
   // Said here first: more calls may end while this is being written.
   Object.assign(m, { state, noted: now, since: state === m.state ? m.since : now });
   const away = isAway(state);
-  let was: ServiceHealth | null, lastWorked: number | null = null;
+  let was: ServiceHealth | null | undefined, lastWorked: number | null = null;
   try {
     was = await locked(`service:${name}`, async (tx) => {
       const [row] = await tx.select().from(services).where(eq(services.name, name));
       // Another server knows of an outage that began after this call did.
       if (row && !away && isAway(row.state) && began !== undefined && began < row.since) {
         Object.assign(m, { state: row.state, since: row.since });
-        return null;
+        return undefined;
       }
       // From before this was counted here, every model call is in `calls`.
       const lastCall = name === "model" && away && !row?.lastWorked ? (await tx.select({ at: max(calls.createdAt) }).from(calls).where(eq(calls.status, "ok")))[0]?.at ?? null : null;
@@ -170,8 +180,16 @@ async function settle(name: ServiceName, state: ServiceState, { began, now, stat
     if (before.state !== state) announce(name, before.state, state, { now, lastWorked: null, text });
     throw e;
   }
+  if (was === undefined) return;
   // Slides that were read in while it was away get a proper digest now. Also the first time: nobody knows what was before.
-  if (name === "model" && !away && (!was || isAway(was.state))) inBackground(import("./ingest/redigest").then((m) => m.digestAgain()));
+  // And now and then after that, for what a run had to leave: an import was still going on, or the server stopped.
+  if (name === "model" && !away) {
+    const back = !was || isAway(was.state);
+    if (back || now - (g.__lumenLeftOver ?? 0) >= LEFT_OVER_MS) {
+      g.__lumenLeftOver = now;
+      inBackground(import("./ingest/redigest").then((r) => (back ? r.digestAgain() : r.digestLeftOver())));
+    }
+  }
   // The first time it's seen working is no news.
   if (was ? was.state !== state : away) announce(name, was?.state ?? null, state, { now, lastWorked, text });
 }
@@ -194,8 +212,8 @@ function announce(service: ServiceName, from: ServiceState | null, to: ServiceSt
   const body = JSON.stringify({ text: message, content: message, service, from, to, where, at: new Date(now).toISOString() });
   const call = () => fetch(hook, { method: "POST", headers: { "content-type": "application/json" }, body, signal: AbortSignal.timeout(5_000) })
     .then((res) => { if (!res.ok) throw new Error(`it answered ${res.status}`); });
-  // Never the address itself: it is a secret of its own.
-  waitUntil(call().catch(call).catch((e: unknown) => console.error(`[service] the webhook wasn't reached: ${e instanceof Error && !e.message.includes("://") ? e.message : "no answer"}`)));
+  // Never the address itself: it is a secret of its own, and an error of fetch may quote it.
+  waitUntil(call().catch(call).catch((e: unknown) => console.error(`[service] the webhook wasn't reached: ${/^it answered \d+$/.test((e as Error)?.message) ? (e as Error).message : (e as Error)?.name ?? "no answer"}`)));
 }
 
 /* ---------- asking ---------- */
@@ -216,8 +234,9 @@ export async function readServices(): Promise<Partial<Record<ServiceName, Servic
  * is asked first, with one token and at most every ASK_AGAIN_MS over all servers, so nobody is told of an outage that is over.
  */
 export async function modelAway(): Promise<Away | null> {
-  const row = (await readServices()).model;
   const m = mine("model");
+  if (isAway(m.state) && Date.now() - m.lastFailure < JUST_NOW_MS) return m.state;
+  const row = (await readServices()).model;
   if (!isAway(row?.state) && !m.failures) return null;
   if (await takeLease("service:model:ask", ASK_AGAIN_MS, crypto.randomUUID())) {
     const { callModel } = await import("./fireworks");

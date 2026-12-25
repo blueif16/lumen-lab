@@ -31,7 +31,8 @@ const LIMITS: Record<CallRole, { maxTokens: number; timeoutMs: number; temperatu
 let client: OpenAI | undefined;
 function fw() {
   const apiKey = process.env.FIREWORKS_API_KEY;
-  if (!apiKey) throw new Error("FIREWORKS_API_KEY is not set (see .env.example)");
+  // As the provider would say it: without a key the answer is no until somebody sets one.
+  if (!apiKey) throw Object.assign(new Error("FIREWORKS_API_KEY is not set (see .env.example)"), { status: 401 });
   return (client ??= new OpenAI({
     apiKey,
     baseURL: process.env.FIREWORKS_BASE_URL || "https://api.fireworks.ai/inference/v1",
@@ -66,6 +67,8 @@ export interface CallResult {
 
 const num = (v: unknown) => (v === undefined || v === null || Number.isNaN(Number(v)) ? null : Number(v));
 const CHECK_TIMEOUT_MS = 5_000;
+/** While the model is known not to answer, the first word of a call gets this long instead of all of its time. The page has stopped waiting by then. */
+const DOUBTFUL_MS = 8_000;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** What an error of the SDK says about the model as a service. */
@@ -87,7 +90,7 @@ export async function callModel(opts: CallOptions): Promise<CallResult> {
   for (let attempt = 0; ; attempt++) {
     let emitted = false, answered = false;
     try {
-      return await attemptCall(opts, attempt, () => { answered = true; emitted = !!opts.onDelta; });
+      return await attemptCall(opts, attempt, known("model") === "unreachable", () => { answered = true; emitted = !!opts.onDelta; });
     } catch (e) {
       // Whoever asked took it back.
       if (opts.signal?.aborted) throw e;
@@ -100,9 +103,11 @@ export async function callModel(opts: CallOptions): Promise<CallResult> {
   }
 }
 
-async function attemptCall(opts: CallOptions, retries: number, onAnswer: () => void): Promise<CallResult> {
+async function attemptCall(opts: CallOptions, retries: number, isDoubtful: boolean, onAnswer: () => void): Promise<CallResult> {
   const limit = LIMITS[opts.role];
-  const timeout = AbortSignal.timeout(opts.check ? CHECK_TIMEOUT_MS : limit.timeoutMs);
+  const over = new AbortController(), timeout = over.signal;
+  const timers = [setTimeout(() => over.abort(), opts.check ? CHECK_TIMEOUT_MS : limit.timeoutMs)];
+  if (isDoubtful) timers.push(setTimeout(() => { if (ttft === null) over.abort(); }, DOUBTFUL_MS));
   const signal = opts.signal ? AbortSignal.any([timeout, opts.signal]) : timeout;
   const t0 = performance.now(), began = Date.now();
   const timing = current();
@@ -178,5 +183,7 @@ async function attemptCall(opts: CallOptions, retries: number, onAnswer: () => v
   } catch (e) {
     finishRecord(timeout.aborted ? "timeout" : "error", String((e as Error).message ?? e).slice(0, 500));
     throw e;
+  } finally {
+    for (const timer of timers) clearTimeout(timer);
   }
 }

@@ -25,6 +25,8 @@ const LISTEN_MODEL = "nova-3";
 const API = "https://api.deepgram.com";
 /** One request to the voice holds at most this much text. Our sentences are far shorter. */
 const MAX_CHARS = 2000;
+/** A sentence begins to come after 0.2 s and is heard back within a second or two, so an answer that hasn't begun by now isn't coming. */
+const BEGIN_MS = 20_000;
 /** Deepgram's mp3 comes at 48 kbit/s: what a recording lasts, when nobody could say. */
 const MP3_BYTES_A_SECOND = 6000;
 
@@ -114,16 +116,15 @@ class Recording {
 // Route bundles and hot reloads can load this module more than once.
 const making: Map<string, Recording> = ((globalThis as unknown as { __lumenRecordings?: Map<string, Recording> }).__lumenRecordings ??= new Map());
 
-function key(): string {
-  const value = process.env.DEEPGRAM_API_KEY;
-  if (!value) throw new Error("DEEPGRAM_API_KEY is not set (see .env.example)");
-  return value;
-}
-
 /** One request to Deepgram. How it went is kept (lib/service.ts), so an outage is known at once. */
 async function ask(service: ServiceName, what: string, route: string, init: { headers: Record<string, string>; body: BodyInit }): Promise<Response> {
-  const authorization = `Token ${key()}`;
-  const res = await fetch(`${API}${route}`, { method: "POST", ...init, headers: { Authorization: authorization, ...init.headers } })
+  const key = process.env.DEEPGRAM_API_KEY;
+  // Without a key the answer is no until somebody sets one, as if Deepgram had said it.
+  if (!key) throw (await failed(service, { status: 401, text: "DEEPGRAM_API_KEY is not set (see .env.example)" }))!;
+  const over = new AbortController();
+  const timer = setTimeout(() => over.abort(new Error(`no answer in ${BEGIN_MS / 1000} s`)), BEGIN_MS);
+  const res = await fetch(`${API}${route}`, { method: "POST", ...init, headers: { Authorization: `Token ${key}`, ...init.headers }, signal: over.signal })
+    .finally(() => clearTimeout(timer))
     .catch(async (e: unknown) => { throw (await failed(service, { text: e instanceof Error ? e.message : "" }, { cause: e })) ?? e; });
   if (res.ok && res.body) return res;
   const text = (await res.text()).slice(0, 200);
