@@ -25,7 +25,7 @@
 
 .bd-scroll { position: relative; flex: 1; min-height: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; padding: 0 24px; scrollbar-gutter: stable; }
 /* Room below the sheet to scroll the last things clear of his caption at the bottom of the screen. Not plain white: a breath of his purple (user, Dec 20: "another default color other than white, just a little bit"). */
-.bd-sheet { position: relative; margin: 0 auto 120px; border-radius: var(--radius-card); background: color-mix(in srgb, var(--color-companion) 5%, var(--color-card)); box-shadow: 0 0 0 1px rgb(29 35 80 / 0.07), 0 2px 10px rgb(29 35 80 / 0.06); }
+.bd-sheet { position: relative; margin: 0 auto max(120px, calc(var(--covered, 0px) + 40px)); border-radius: var(--radius-card); background: color-mix(in srgb, var(--color-companion) 5%, var(--color-card)); box-shadow: 0 0 0 1px rgb(29 35 80 / 0.07), 0 2px 10px rgb(29 35 80 / 0.06); }
 /* The paper, laid from the canvas's own corner so that its lines and dots fall on the board's rows: dots half a row apart, a
    grid of whole rows, ruled lines a row apart, or none. */
 .bd-sheet[data-paper="dots"] { background-image: radial-gradient(circle, rgb(29 35 80 / 0.2) 1px, transparent 1.6px);
@@ -37,6 +37,8 @@
 .bd-icon { padding: 0 8px !important; }
 .bd-canvas { position: absolute; left: 0; top: 0; transform-origin: 0 0; --px: calc(1px / var(--s)); }
 .bd-canvas:focus { outline: none; }
+/* The slide comes in beside the board: the paper and everything on it go to their new size with it, on the slide's own curve. */
+.bd-root[data-switching] :is(.bd-sheet, .bd-canvas) { transition: width 0.42s cubic-bezier(0.3, 0.7, 0.2, 1), height 0.42s cubic-bezier(0.3, 0.7, 0.2, 1), transform 0.42s cubic-bezier(0.3, 0.7, 0.2, 1); }
 
 /* While something is dragged: the columns, very faint, and where it will land. */
 .bd-columns { position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity 0.2s;
@@ -49,8 +51,6 @@
 .bd-thing { position: absolute; left: 0; top: 0; border-radius: 12px; outline: none; --mid: 20px;
   transition: transform 0.45s cubic-bezier(0.25, 0.8, 0.25, 1), height 0.3s ease, background-color 0.35s, box-shadow 0.25s; }
 .bd-thing[data-measuring] { visibility: hidden; pointer-events: none; transition: none; }
-/* Its outside shows over its neighbours while it is pointed at, selected or worked on. */
-.bd-thing:hover, .bd-thing:focus-within, .bd-thing[data-selected] { z-index: 3; }
 .bd-thing[data-dragging] { z-index: 5; transition: background-color 0.35s, box-shadow 0.25s; background: var(--color-card);
   box-shadow: 0 calc(10 * var(--px)) calc(30 * var(--px)) rgb(29 35 80 / 0.16), 0 0 0 calc(1 * var(--px)) rgb(29 35 80 / 0.1); }
 .bd-thing[data-leaving] { pointer-events: none; animation: bd-out 0.4s ease forwards; }
@@ -76,14 +76,19 @@
 .bd-corner:hover { background: var(--color-soft); color: var(--color-ink); }
 .bd-thing:hover .bd-corner, .bd-thing:focus-within .bd-corner, .bd-thing[data-selected] .bd-corner, .bd-thing[data-resizing] .bd-corner { opacity: 1; }
 
-/* Its tools: text size, save, open alone. Small and quiet, above its top right corner (inside it on the first row, where
-   there is no room above), and the same on every thing. Sized in screen pixels, so they stay as big however the board is
-   scaled. The strip under the bar keeps the pointer on the thing on its way up to them. */
+/* Its tools: text size, save, open alone. Small and quiet, and the same on every thing. They cover no words: a widget's stand in its
+   title bar, and those of a text or a drawing above its top right corner, in that corner or under it, whichever is free (lib/board/room.ts,
+   toolSpot). Sized in screen pixels, so they stay as big however the board is scaled. The strip between keeps the pointer on the
+   thing on its way to them. */
 .bd-tools { position: absolute; right: 0; bottom: 100%; z-index: 2; padding-bottom: calc(5 * var(--px)); opacity: 0; pointer-events: none; transition: opacity 0.2s; }
-.bd-thing[data-top] .bd-tools { top: calc(6 * var(--px)); right: calc(6 * var(--px)); bottom: auto; padding: 0; }
+.bd-thing[data-tools="inside"] .bd-tools { top: calc(6 * var(--px)); right: calc(6 * var(--px)); bottom: auto; padding: 0; }
+.bd-thing[data-tools="below"] .bd-tools { top: 100%; bottom: auto; padding: calc(5 * var(--px)) 0 0; }
 .bd-thing:hover .bd-tools, .bd-thing:focus-within .bd-tools, .bd-thing[data-selected] .bd-tools { opacity: 1; pointer-events: auto; }
-/* Its tools sit just above its top edge, over whatever is written right above it: the thing in use comes to the front, or a
-   thing placed under another could never be saved, sized or opened alone (seen Dec 20: a quiz under a heading). */
+/* As high as the title bar (components/widget/WidgetHeader.tsx), and on its white: they need no card of their own. A long title is cut short for them. */
+.bd-widget .bd-tools { top: 6px; right: calc(6px + 4 * var(--px)); bottom: auto; display: flex; align-items: center; height: max(36px, calc(26 * var(--px))); padding: 0; }
+.bd-widget .bd-tools-bar { padding: 0; background: none; box-shadow: none; }
+.bd-widget:is(:hover, :focus-within, [data-selected]) .bd-frame header { padding-right: calc(126 * var(--px)); }
+/* The thing in use comes to the front: what is of its outside lies over its neighbours. */
 .bd-thing:hover, .bd-thing:focus-within, .bd-thing[data-selected] { z-index: 4; }
 .bd-thing[data-dragging] .bd-tools, .bd-thing[data-measuring] .bd-tools { opacity: 0; pointer-events: none; }
 .bd-tools-bar { display: flex; align-items: center; gap: calc(1 * var(--px)); padding: calc(2 * var(--px)); border-radius: calc(8 * var(--px)); background: var(--color-card);
@@ -143,7 +148,8 @@
 .bd-wait[data-failed] .bd-wait-status { color: var(--color-failed-ink); }
 
 /* ---------- a thing alone: over the board (focus), and in the library ---------- */
-.bd-focus { position: absolute; inset: 0; z-index: 40; display: grid; place-items: center; padding: clamp(10px, 3%, 40px); background: rgb(29 35 80 / 0.3); animation: bd-in 0.25s ease backwards; }
+/* Over him too, who stays on the board under it (z 70, components/guide/BoardGuide.tsx). */
+.bd-focus { position: absolute; inset: 0; z-index: 80; display: grid; place-items: center; padding: clamp(10px, 3%, 40px); background: rgb(29 35 80 / 0.3); animation: bd-in 0.25s ease backwards; }
 .bd-focus-card { position: relative; display: flex; width: min(100%, 1200px); height: min(100%, 780px); overflow: hidden; border-radius: var(--radius-card); background: var(--color-card); box-shadow: var(--shadow-card); outline: none; }
 .bd-focus-card:not([data-kind="widget"]) { height: auto; max-height: 100%; }
 .bd-focus-card > :not(.bd-focus-close) { flex: 1; min-width: 0; }
@@ -214,9 +220,8 @@
 .bd-pen .bd-grip, .bd-pen .bd-corner, .bd-pen[data-selected] .bd-tools { pointer-events: auto; }
 .bd-pen:not(:hover, :focus-within, [data-selected]) :is(.bd-grip, .bd-corner) { pointer-events: none; }
 
-.bd-pen-layer { position: absolute; inset: calc(-40px) calc(-1 * var(--pad)) calc(-72px); z-index: 20; cursor: crosshair; touch-action: none; }
+.bd-pen-layer { position: absolute; z-index: 20; cursor: crosshair; touch-action: none; }
 .bd-pen-layer[data-board-pen="rub"] { cursor: cell; }
-.bd-pen-layer > .bd-marks { left: var(--pad); top: 40px; }
 .bd-draw-button { display: flex; flex: none; align-items: center; gap: 7px; height: 36px; padding: 0 12px; border-radius: 10px; background: var(--color-card); box-shadow: 0 0 0 1px var(--color-line); font-size: 13.5px; font-weight: 600; cursor: pointer; transition: background-color 0.15s, box-shadow 0.15s; }
 .bd-draw-button:hover { box-shadow: 0 0 0 1.5px var(--color-ink); }
 .bd-draw-button[data-on] { background: var(--color-you); box-shadow: 0 0 0 1.5px var(--color-ink); }
@@ -240,8 +245,9 @@
 }
 
 /* ---------- a narrow board ---------- */
-/* The words of the buttons go first, then the paper; what they do is still in their names. */
+/* The words of the buttons go first, then the paper; what they do is still in their names. Here his words reach this far to the right. */
 @container pane (max-width: 900px) {
+  .bd-newest { right: 20px; bottom: max(22px, calc(var(--covered, 0px) + 12px)); }
   .bd-switch span { display: none; }
   .bd-switch button { padding: 0 8px; }
 }
@@ -256,8 +262,8 @@
   .bd-draw-button { padding: 0 10px; }
   .bd-pane[data-pen] .bd-title { visibility: hidden; }
 }
-/* So narrow that the things are shown one below another (BoardView, `stack`): they have no place of their own to be moved to,
-   and the paper goes nearly to the edges. */
+/* So little room that the things are shown one below another (lib/board/place.ts, `fitBoard`): they have no place of their own to be
+   moved to, and the paper goes nearly to the edges. */
 .bd-pane[data-narrow] .bd-scroll { padding: 0 10px; }
 .bd-pane[data-narrow] :is(.bd-grip, .bd-corner) { display: none; }
 

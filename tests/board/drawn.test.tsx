@@ -42,7 +42,7 @@ describe("he, while he draws", () => {
   const store = { ...still({ asked: null, writing: false, problem: null, said: [] }), player: still({ doing: "saying", line: { key: "l1", text: "This is the ball.", at: "s1", face: "attentive" } }) } as unknown as BoardStore;
   const guide = (pen: Spot | null) => renderToStaticMarkup(
     <BoardGuide store={store} voice={{ ...still({ speaking: false }), timings: () => [] } as unknown as BoardVoice} talk={{ ...still({ on: false, words: "" }) } as unknown as Talk}
-      rects={{ s1: { left: 100, top: 100, width: 300, height: 200 } as DOMRect }} pen={{ get: () => pen, set: () => {}, subscribe: () => () => {} }} onTyping={() => {}} onDropped={() => {}} />);
+      rects={{ s1: { left: 100, top: 100, width: 300, height: 200 } as DOMRect }} room={{ view: { x: 0, y: 60, w: 1280, h: 740 }, words: { s1: [] }, first: { x: 100, y: 100 } }} pen={{ get: () => pen, set: () => {}, subscribe: () => () => {} }} onTyping={() => {}} onDropped={() => {}} />);
   const where = (html: string) => { const [, left, top] = /left:([\d.]+)px;top:([\d.]+)px/.exec(html)!; return [Number(left), Number(top)]; };
   it("is at the tip of his pen, at every frame, and back at what he says when it's done", () => {
     const [x1, y1] = where(guide({ x: 500, y: 400 })), [x2, y2] = where(guide({ x: 530, y: 390 }));

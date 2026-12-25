@@ -18,6 +18,7 @@ import { useStore, type SessionStore } from "@/lib/client/session-store";
 import { createTalk, type Talk, type TalkStore } from "@/lib/client/talk";
 import { copy } from "@/lib/copy";
 import { savedOf, saveThing } from "@/lib/widgets/saved";
+import type { BoardRoom } from "@/lib/board/room";
 import { initialLoop, type OpenBoard } from "@/lib/lesson/loop";
 import type { Board, BoardEvent, BoardLayout } from "@/lib/board/types";
 import type { StyleTokens, TreeNode } from "@/lib/types";
@@ -95,7 +96,6 @@ function boardTalk(session: SessionStore, store: BoardStore, voice: BoardVoice):
 export function BoardStage({ session, open, sessionId, node, tokens, speed, voice: speaker }: Props) {
   const [live, setLive] = useState<Live | null>(null);
   const [note, setNote] = useState<Note | null>(null);
-  const [rects, setRects] = useState<Record<string, DOMRect>>({});
   const speedRef = useRef(speed);
   useEffect(() => { speedRef.current = speed; live?.voice.setSpeed(speed); }, [speed, live]);
   const speakerRef = useRef(speaker);
@@ -163,16 +163,17 @@ export function BoardStage({ session, open, sessionId, node, tokens, speed, voic
   if (!live) return null;
   // Beside the lesson and not in it: nothing of the lesson can be reached while a board is open.
   return createPortal(
-    <MascotStyle look={look}><Board live={live} open={open} node={node} tokens={tokens} rects={rects} onRects={setRects} note={note} /></MascotStyle>,
+    <MascotStyle look={look}><Board live={live} open={open} node={node} tokens={tokens} note={note} /></MascotStyle>,
     document.body,
   );
 }
 
-function Board({ live, open, node, tokens, rects, onRects, note }: {
-  live: Live; open: OpenBoard; node: TreeNode | null; tokens: StyleTokens; rects: Record<string, DOMRect>; onRects: (r: Record<string, DOMRect>) => void; note: Note | null;
-}) {
+function Board({ live, open, node, tokens, note }: { live: Live; open: OpenBoard; node: TreeNode | null; tokens: StyleTokens; note: Note | null }) {
   const { store, voice, talk } = live;
   const [pen] = useState(createPen);
+  /** Where everything on the board is on the screen, for him to stand at, and how much of its bottom his words lie over. */
+  const [seen, setSeen] = useState<{ rects: Record<string, DOMRect>; room: BoardRoom | null }>({ rects: {}, room: null });
+  const [covered, setCovered] = useState(0);
   const loaded = useBoard(store, (s) => s.board);
   const things = useBoard(store, (s) => s.things);
   const layout = useBoard(store, (s) => s.layout);
@@ -244,15 +245,15 @@ function Board({ live, open, node, tokens, rects, onRects, note }: {
       <div className="min-h-0 flex-1">
         <BoardView board={board} things={things} layout={layout} speaking={at} pointing={at} early={early} arriving={making}
           slide={node && <SlideFrame html={node.html} source={node.kind === "trunk" ? "upload" : "generated"} tokens={tokens} title={node.title} interactive={false} />}
-          onEvent={onEvent} onRects={onRects} onPen={pen.set} widgets={store.widgets}
+          onEvent={onEvent} onRects={(rects, room) => setSeen({ rects, room })} covered={covered} onPen={pen.set} widgets={store.widgets}
           onReturn={() => { onlyOnce(); store.close(); }}
           onLayout={(l: BoardLayout) => store.setLayout(l)}
           onTouch={(id) => store.touched(id)} />
       </div>
-      <BoardGuide store={store} voice={voice} talk={talk} rects={rects} pen={pen} onTyping={() => store.player.hold(true)} onDropped={() => store.player.goOn()} note={note} />
+      <BoardGuide store={store} voice={voice} talk={talk} {...seen} onCovered={setCovered} pen={pen} onTyping={() => store.player.hold(true)} onDropped={() => store.player.goOn()} note={note} />
       {focused?.item.type === "widget" && (
-        <div data-board-focus className="fixed inset-0 z-[80] grid place-items-center bg-ink/30 p-10" onPointerDown={(e) => { if (e.target === e.currentTarget) store.setFocus(null); }}>
-          <div className="relative h-[min(80vh,760px)] w-[min(90vw,1200px)] overflow-hidden rounded-[10px] bg-card shadow-[var(--shadow-card)]">
+        <div data-board-focus className="bd-focus" onPointerDown={(e) => { if (e.target === e.currentTarget) store.setFocus(null); }}>
+          <div className="bd-focus-card" data-kind="widget">
             <IconButton icon="close" label={copy.answer.dismiss} className="absolute right-2 top-2 z-10"
               onClick={() => { store.setFocus(null); store.event({ type: "pressed", button: "focus", id: null }); }} />
             <WidgetFrame spec={focused.item.widget} id={focused.id} interactive chrome={false}

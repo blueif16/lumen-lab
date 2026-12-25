@@ -202,7 +202,9 @@ async function main() {
   assert.ok(Math.abs(slidePane.width - main.width / 2) < 2, `the slide takes half: ${slidePane.width} of ${main.width}`);
   assert.ok(await page.locator(".bd-slide-box").isVisible());
   const halfScale = await scaleOf(page);
-  assert.ok(halfScale < scale * 0.6, `the board scales down in half: ${scale.toFixed(3)} → ${halfScale.toFixed(3)}`);
+  // Half as wide, it isn't drawn half as big: everything has the whole width, one below another.
+  const columns = await page.locator(".bd-widget").evaluateAll((els) => [...new Set(els.map((el) => Math.round(el.getBoundingClientRect().left)))].length);
+  assert.ok(28 * halfScale >= 15 && columns <= 1, `in half: ${scale.toFixed(3)} → ${halfScale.toFixed(3)}, his text at ${(28 * halfScale).toFixed(1)} px, widgets at ${columns} places from the left`);
   await shot(page, "6-half");
   await page.getByRole("button", { name: "Full board" }).click();
   await page.waitForTimeout(700);

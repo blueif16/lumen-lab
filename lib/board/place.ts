@@ -1,5 +1,6 @@
 // Where things go on a board (docs/design/board.md, "Placement"). Pure: the page and the tests use the same code.
 // Everything here is in columns and rows from 1, never in pixels, except the few helpers at the end that say so.
+import { HIS_MARGIN } from "./room";
 import { BOARD_COLUMNS, COLUMN_PX, ROW_PX, type Place, type Rect } from "./types";
 
 /** A thing that already has its rect. */
@@ -112,7 +113,61 @@ export function makeRoom(fixed: Placed, others: readonly Placed[]): Placed[] {
   return moved;
 }
 
-/* ---------- a narrow screen ---------- */
+/* ---------- how a board fits the room it has ---------- */
+
+export interface Fit {
+  /** How much smaller the board is drawn. Never above 1: on a wide screen the sheet stays its own size, in the middle. */
+  scale: number;
+  columns: number;
+  /** Paper around the columns, in board pixels. */
+  left: number; right: number; top: number;
+  /** Its things stand one below another (`stack`). */
+  stacked: boolean;
+}
+/** Paper around twelve columns, in board pixels, and the ground on both sides of the sheet, in the screen's (board.css). */
+const WIDE = { paper: 64, top: 40, gutter: 24 };
+/**
+ * Below this scale twelve columns side by side are too small: beside the slide, on a tablet and on a phone. The type in a widget
+ * is never under 15 px on the screen, and it is made for a box 40 by 24 of that, 600 by 360 (runtime.js, bestPx). A usual one,
+ * 8 columns by 12 rows, is that big at three quarters. In less, its buttons and words take the room of what it is there to show.
+ */
+const SMALLEST = 0.75;
+/** Then its things stand one below another, on fewer columns. All in screen pixels: at the left he stands (room.ts), at the top the tools of the first thing. */
+const STACKED = { columns: [6, 8], columnPx: 58, gutter: 10, left: HIS_MARGIN - 10, right: 10, top: 40 };
+
+/** How the board is drawn in a pane of this width. */
+export function fitBoard(width: number): Fit {
+  const wide = Math.min(1, (width - 2 * WIDE.gutter) / (BOARD_COLUMNS * COLUMN_PX + 2 * WIDE.paper));
+  if (wide >= SMALLEST) return { scale: wide, columns: BOARD_COLUMNS, left: WIDE.paper, right: WIDE.paper, top: WIDE.top, stacked: false };
+  const room = width - 2 * STACKED.gutter, columns = clamp(Math.floor(room / STACKED.columnPx), STACKED.columns[0], STACKED.columns[1]);
+  const scale = clamp((room - STACKED.left - STACKED.right) / (columns * COLUMN_PX), 0.05, 1);
+  return { scale, columns, left: STACKED.left / scale, right: STACKED.right / scale, top: STACKED.top / scale, stacked: true };
+}
+
+/** Screen pixels between the newest thing and his words under it, what stays free above a thing as tall as the board's part of the screen, and the height of his words when they take one line. */
+const AIR = 16, LEAST_ABOVE = 8, ONE_LINE = 64;
+const above = (scale: number) => 2 * ROW_PX * scale + 12;
+/** How far above the bottom the newest thing ends: clear of his words, which cover `covered` pixels there, and no lower than where they are short. */
+const below = (scale: number, covered: number) => Math.max(above(scale), covered + AIR);
+
+/**
+ * How far down the board is scrolled to show a thing: all of it, and clear of his words, however high they are. Nothing moves when
+ * that is so already. In screen pixels: the thing in what is scrolled, `now` how far that is, `height` how much of it is seen.
+ */
+export function revealAt(thing: { top: number; bottom: number }, now: number, height: number, scale: number, covered: number): number {
+  const low = below(scale, covered);
+  // Where it is nearly as tall as the room, all of it counts for more than what stays free above it.
+  const high = Math.max(LEAST_ABOVE, Math.min(above(scale), height - low - (thing.bottom - thing.top)));
+  return Math.max(0, Math.min(Math.max(now, thing.bottom + low - height), thing.top - high));
+}
+
+/** A widget lower than this on the screen can't be used, however little room there is: 18 lines of its smallest type. */
+const LEAST_PX = 270;
+/** How many rows a widget gets on such a board: the height on the screen that it has on a wide one, as long as all of it can be seen at once over a line of his words. */
+export const stackedRows = (h: number, scale: number, height: number) =>
+  Math.min(Math.ceil(h / scale), Math.max(Math.floor((height - below(scale, ONE_LINE) - LEAST_ABOVE) / scale / ROW_PX), Math.ceil(LEAST_PX / scale / ROW_PX)));
+
+/* ---------- one below another ---------- */
 
 export interface Shown extends Placed { kind: "write" | "sketch" | "pen" | "widget" }
 export interface Stack {
@@ -122,8 +177,8 @@ export interface Stack {
   onBoard: (shown: Rect) => Rect;
 }
 /**
- * The same board for a narrow screen, such as a phone: its things one below another in reading order, `columns` wide in all, so
- * that what is written stays big enough to read. Only how they are shown; their rects on the board stay as they are, and he
+ * The same board where it has little room (`fitBoard`): its things one below another in reading order, `columns` wide in all, so
+ * that what is written and what a widget shows stay big enough. Only how they are shown; their rects on the board stay as they are, and he
  * reads those. `rowsOf`: how tall a thing is in the width it gets here. A drawing of the student's own stays as far below what
  * is above it as they drew it, and in its columns.
  */

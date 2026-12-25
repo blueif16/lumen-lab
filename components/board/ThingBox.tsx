@@ -24,6 +24,8 @@ export interface ThingHandlers {
   /** The corner, pressed: resizing in whole columns and rows. */
   cornerDown: (id: string, e: PointerEvent<HTMLElement>) => void;
   keyDown: (id: string, e: KeyboardEvent<HTMLElement>) => void;
+  /** They pointed at it or went to it with the keyboard: its tools come out. */
+  reach: (id: string) => void;
   blur: (id: string) => void;
   widget: (id: string, e: WidgetEvent) => void;
   /** The student made its type bigger or smaller. */
@@ -139,10 +141,9 @@ export const ThingBox = memo(function ThingBox(props: Props) {
     <div ref={boxRef} data-thing={id} className={`bd-thing bd-${kind}`}
       data-measuring={flag(measuring)} data-selected={flag(selected)} data-speaking={flag(speaking)} data-pointing={flag(pointing)}
       data-dragging={flag(dragging)} data-resizing={flag(resizing)} data-leaving={flag(leaving)} data-size={size} data-part={flag(!!part && (speaking || pointing))}
-      data-top={flag(rect?.row === 1)}
       style={{ transform: `translate(${x}px, ${y}px)`, width, height, ["--ts" as string]: TYPE_SCALE[size] }}
       tabIndex={placed && !leaving ? 0 : -1} role="group" aria-roledescription={words.item} aria-label={labelOf(item)}
-      onKeyDown={(e) => on.keyDown(id, e)} onBlur={() => on.blur(id)}>
+      onPointerEnter={() => on.reach(id)} onFocus={() => on.reach(id)} onKeyDown={(e) => on.keyDown(id, e)} onBlur={() => on.blur(id)}>
       {item.type === "write" ? (
         <div ref={contentRef} data-id={id} className="bd-content">
           <Written item={item} terms={item.kind === "formula" && item.marks ? termsOf(item) : undefined} />

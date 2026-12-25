@@ -8,13 +8,15 @@ import { pathOf, type Pt } from "@/lib/board/sketch";
 interface Props {
   mode: "draw" | "rub";
   scale: number;
+  /** The paper around the columns, in board pixels: they can draw on that too. */
+  paper: { left: number; top: number; right: number; bottom: number };
   onStart: () => void;
   onLine: (path: Pt[]) => void;
   /** Rubbing out: a line of theirs that the pointer went over. */
   onRub: (thing: string, stroke: string) => void;
 }
 
-export function PenLayer({ mode, scale, onStart, onLine, onRub }: Props) {
+export function PenLayer({ mode, scale, paper, onStart, onLine, onRub }: Props) {
   const points = useRef<Pt[]>([]);
   const [d, setD] = useState("");
   /** What draws now. */
@@ -78,9 +80,9 @@ export function PenLayer({ mode, scale, onStart, onLine, onRub }: Props) {
   };
 
   return (
-    <div className="bd-pen-layer" data-board-pen={mode}
+    <div className="bd-pen-layer" data-board-pen={mode} style={{ inset: `${-paper.top}px ${-paper.right}px ${-paper.bottom}px ${-paper.left}px` }}
       onPointerDown={down} onPointerMove={move} onPointerUp={(e) => up(e, true)} onPointerCancel={(e) => up(e, false)}>
-      {d && <svg className="bd-marks" aria-hidden><g data-color="you"><path className="bd-edge" d={d} /><path className="bd-line" d={d} strokeWidth={4} /></g></svg>}
+      {d && <svg className="bd-marks" aria-hidden style={{ left: paper.left, top: paper.top }}><g data-color="you"><path className="bd-edge" d={d} /><path className="bd-line" d={d} strokeWidth={4} /></g></svg>}
     </div>
   );
 }

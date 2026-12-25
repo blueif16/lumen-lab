@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { boardRows, overlaps, placeWidth, readingOrder, rectPx, resolvePlace, rowsFor, settle, snap, stack, type Placed, type Shown } from "@/lib/board/place";
-import { COLUMN_PX, placeSchema, type Place, type Rect } from "@/lib/board/types";
+import { boardRows, fitBoard, overlaps, placeWidth, readingOrder, rectPx, resolvePlace, revealAt, rowsFor, settle, snap, stack, stackedRows, type Placed, type Shown } from "@/lib/board/place";
+import { HIS_MARGIN } from "@/lib/board/room";
+import { COLUMN_PX, placeSchema, ROW_PX, type Place, type Rect } from "@/lib/board/types";
 
 const place = (p: Partial<Place> & Pick<Place, "where">): Place => ({ of: null, col: null, row: null, w: 12, h: null, ...p });
 const at = (id: string, col: number, row: number, w: number, h: number): Placed => ({ id, rect: { col, row, w, h } });
@@ -202,5 +203,63 @@ describe("on a narrow screen", () => {
     expect(again.rects.get("yours1")).toEqual(drawn);
     expect(again.rects.get("yours2")).toEqual(second);
     expect(stack([], 6, () => 1).onBoard(drawn)).toEqual(drawn);
+  });
+});
+
+describe("the room a board has", () => {
+  it("shows its twelve columns side by side as long as a usual widget has room for what it shows", () => {
+    // 8 columns by 12 rows is 600 by 360 on the screen at three quarters, what the smallest type in a widget is made for.
+    for (const width of [1440, 1280, 1100]) expect(fitBoard(width)).toMatchObject({ columns: 12, stacked: false });
+    expect(fitBoard(1440).scale).toBe(1);
+    expect(8 * COLUMN_PX * fitBoard(1050).scale).toBeGreaterThanOrEqual(600);
+  });
+  it("beside the slide, on a tablet and on a phone gives every thing the whole width", () => {
+    // Half of 1280, 1440 and 1920, a tablet, a phone held sideways: a widget of the whole width is wider than one of 8 columns would be.
+    for (const width of [640, 720, 960, 768, 852]) {
+      const fit = fitBoard(width);
+      expect(fit).toMatchObject({ columns: 8, stacked: true });
+      expect(8 * COLUMN_PX * fit.scale).toBeGreaterThan(8 * COLUMN_PX * ((width - 48) / 1328) * 1.3);
+      expect(28 * fit.scale).toBeGreaterThan(19); // his text
+    }
+    expect(fitBoard(393)).toMatchObject({ columns: 6, stacked: true });
+    expect(28 * fitBoard(360).scale).toBeGreaterThan(13);
+  });
+  it("then keeps the paper on the left free for him, on the right a little, and never leaves the pane", () => {
+    for (const width of [360, 393, 640, 720, 960]) {
+      const { scale, columns, left, right } = fitBoard(width);
+      expect(10 + left * scale).toBeCloseTo(HIS_MARGIN);
+      expect((left + columns * COLUMN_PX + right) * scale).toBeLessThanOrEqual(width - 20 + 0.01);
+    }
+  });
+  it("gives a widget the height on the screen it has on a wide board, as long as all of it is seen at once", () => {
+    const px = (h: number, width: number, height: number) => { const { scale } = fitBoard(width); return stackedRows(h, scale, height) * ROW_PX * scale; };
+    expect(px(12, 720, 840)).toBeGreaterThanOrEqual(480);
+    expect(px(12, 720, 840)).toBeLessThan(480 + 40);
+    expect(px(30, 393, 792)).toBeLessThan(792 - 80);
+    // On a phone held sideways it is as high as it needs to be, and no higher.
+    expect(px(12, 852, 333)).toBeGreaterThanOrEqual(270);
+    expect(px(12, 852, 333)).toBeLessThan(333);
+    expect(px(4, 720, 840)).toBeLessThan(200);
+  });
+});
+
+describe("following the newest thing", () => {
+  const ends = (thing: { top: number; bottom: number }, now: number, covered: number) => 840 - (thing.bottom - revealAt(thing, now, 840, 1, covered));
+  it("ends it above his words, however high they are", () => {
+    const thing = { top: 1500, bottom: 1700 };
+    for (const covered of [0, 64, 108, 180, 320]) expect(ends(thing, 0, covered)).toBeGreaterThanOrEqual(covered + 16);
+  });
+  it("moves it up when his words grow over it, and not when they are short again", () => {
+    const thing = { top: 1500, bottom: 1700 }, first = revealAt(thing, 0, 840, 1, 64), then = revealAt(thing, first, 840, 1, 180);
+    expect(then).toBe(first + 180 + 16 - 92);
+    expect(revealAt(thing, then, 840, 1, 64)).toBe(then);
+  });
+  it("moves nothing when it can be seen, and shows the top of a thing that is taller than the room", () => {
+    expect(revealAt({ top: 300, bottom: 500 }, 100, 840, 1, 64)).toBe(100);
+    expect(revealAt({ top: 1000, bottom: 2000 }, 0, 840, 1, 64)).toBe(992);
+  });
+  it("gives up the room above a thing before its last lines", () => {
+    // 700 high of 840: with 92 free above it, its end would lie under his words.
+    expect(ends({ top: 1000, bottom: 1700 }, 0, 100)).toBeGreaterThanOrEqual(116);
   });
 });

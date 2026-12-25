@@ -23,7 +23,8 @@ import {
   type KeyboardEvent, type PointerEvent, type ReactNode, type Ref,
 } from "react";
 import { cellsAround, headFor, joinRects, lookOf, penLines, seenAs, thin, type Near } from "@/lib/board/ink";
-import { boardRows, bottom, makeRoom, placeWidth, rectPx, resizeRect, resolvePlace, rowsFor, settle, snap, stack, type Placed, type Shown, type Stack } from "@/lib/board/place";
+import { boardRows, bottom, fitBoard, makeRoom, placeWidth, rectPx, resizeRect, resolvePlace, revealAt, rowsFor, settle, snap, stack, stackedRows, type Placed, type Shown, type Stack } from "@/lib/board/place";
+import { toolSpot, type BoardRoom } from "@/lib/board/room";
 import { sizeOf, stepSize } from "@/lib/board/sizes";
 import { boxOf, layoutSketch, SKETCH_PAD, splitPart, type Box, type Pt } from "@/lib/board/sketch";
 import {
@@ -31,6 +32,7 @@ import {
   type AnyThing, type Board, type BoardEvent, type BoardLayout, type BoardThing, type Rect, type TextSize, type WidgetEvent, type WidgetSpec,
 } from "@/lib/board/types";
 import type { WidgetHub } from "@/lib/widgets/live";
+import { useUndoKey } from "@/components/deck/undo";
 import { WidgetChannel } from "@/components/widget/channel";
 import { Arrows } from "./Arrows";
 import "./board.css";
@@ -72,8 +74,10 @@ export interface BoardViewProps {
   onEvent: (e: BoardEvent) => void;
   onReturn: () => void;
   onLayout: (layout: BoardLayout) => void;
-  /** Where each thing is on the screen, whenever that changes: layout, scrolling, dragging, a resize. */
-  onRects?: (rects: Record<string, DOMRect>) => void;
+  /** Where each thing is on the screen, and the room around them, whenever that changes: layout, scrolling, dragging, a resize. */
+  onRects?: (rects: Record<string, DOMRect>, room: BoardRoom) => void;
+  /** How many screen pixels at the bottom of the board his words lie over. The newest thing ends above them, also when they grow. */
+  covered?: number;
   /** Where the tip of his pen is on the screen while he draws a sketch, and null when he stops. */
   onPen: (at: { x: number; y: number } | null) => void;
   /** A tap on the board (id null) or on a thing, a widget included: his voice stops, as on a slide. */
@@ -83,10 +87,8 @@ export interface BoardViewProps {
   ref?: Ref<BoardViewHandle>;
 }
 
-/** Board pixels of sheet around the 12 columns. */
-const PAD = { x: 64, top: 40, bottom: 72 };
-/** Screen pixels between the sheet and the sides of the pane (the scroller's own padding, in board.css). */
-const GUTTER = 24;
+/** Board pixels of sheet below the last row. Around the columns: `fitBoard`. */
+const PAD_BOTTOM = 72;
 /** Empty rows below the last thing: room to write on and to drag things to. */
 const SPARE_ROWS = 4;
 /** A widget that didn't say how tall it is. */
@@ -130,13 +132,6 @@ const placedOf = (things: readonly BoardThing[], own: OwnMap, except?: string): 
     const rect = t.id === except ? null : rectNow(t, own);
     return rect ? [{ id: t.id, rect }] : [];
   });
-/** Fitted to the pane, and never above 1: on a wide screen the sheet stays its own size, in the middle. */
-const scaleFor = (width: number, columns = BOARD_COLUMNS, padX = PAD.x, gutter = GUTTER) => Math.min(1, Math.max(0.05, (width - 2 * gutter) / (columns * COLUMN_PX + 2 * padX)));
-/** Below this scale all twelve columns side by side are too small to read, as on a phone: the things are shown one below
- *  another instead (`stack`), on fewer columns, with less paper round them. */
-const NARROW = { scale: 0.42, columns: [6, 8], columnPx: 58, padX: 30, gutter: 10 };
-const columnsFor = (width: number) => (scaleFor(width) >= NARROW.scale ? BOARD_COLUMNS
-  : Math.min(NARROW.columns[1], Math.max(NARROW.columns[0], Math.floor((width - 2 * NARROW.gutter) / NARROW.columnPx))));
 const kindOf = (item: AnyThing): Shown["kind"] => (item.type === "sketch" && item.kind === "pen" ? "pen" : item.type);
 /** How tall each thing was at the width it is shown in, on a narrow board. */
 type Tall = ReadonlyMap<string, number>;
@@ -175,9 +170,12 @@ export function BoardView(props: BoardViewProps) {
   const { board, things, layout, slide, speaking = null, pointing = null, arriving, focus = null, early, widgets = null, ref } = props;
   const scroller = useRef<HTMLDivElement>(null);
   const sheet = useRef<HTMLDivElement>(null);
+  const slideBox = useRef<HTMLElement>(null);
   const [pane, setPane] = useState({ width: 0, height: 0 });
-  const columns = columnsFor(pane.width), narrow = columns < BOARD_COLUMNS, padX = narrow ? NARROW.padX : PAD.x;
-  const scale = pane.width ? (narrow ? scaleFor(pane.width, columns, padX, NARROW.gutter) : scaleFor(pane.width)) : 0, viewHeight = pane.height;
+  /** The slide comes in beside the board, or leaves it. */
+  const [switching, setSwitching] = useState(false);
+  const fit = useMemo(() => fitBoard(pane.width), [pane.width]), { columns, stacked: narrow } = fit;
+  const scale = pane.width ? fit.scale : 0, viewHeight = pane.height, { covered = 0 } = props;
   const [own, setOwn] = useState<OwnMap>(() => new Map());
   const [tall, setTall] = useState<Tall>(() => new Map());
   const [sizes, setSizes] = useState<SizeMap>(() => new Map());
@@ -207,7 +205,7 @@ export function BoardView(props: BoardViewProps) {
     return () => clearTimeout(t);
   }, [leaving]);
 
-  // On a narrow board: where each thing is shown, and a drawing laid out anew for the width it gets there, its words as big as ever.
+  // On a board with little room: where each thing is shown, and a drawing laid out anew for the width it gets there, its words as big as ever.
   const shown = useMemo(() => (!narrow ? things : things.map((t) => (t.item.type === "sketch" && t.item.kind === "sketch" && placeWidth(t.item.place) > columns
     ? { ...t, item: { ...t.item, place: { ...t.item.place, where: "next" as const, w: columns } } } : t))), [things, narrow, columns]);
   const view = useMemo((): Stack | null => {
@@ -216,15 +214,14 @@ export function BoardView(props: BoardViewProps) {
     const rects = new Map(placed.map((p) => [p.id, p]));
     return stack(placed, columns, (id, w) => {
       const { rect, kind } = rects.get(id)!;
-      // A widget gets the height on the screen that it has on a wide one, as long as all of it can be seen at once.
-      if (kind === "widget") return Math.max(rect.h, Math.min(Math.ceil(rect.h / scale), Math.floor((viewHeight - 40) / scale / ROW_PX)));
+      if (kind === "widget") return stackedRows(rect.h, scale, viewHeight);
       return tall.get(id) ?? Math.max(1, Math.ceil((rect.h * rect.w) / w));
     });
   }, [narrow, things, own, early, columns, scale, viewHeight, tall]);
 
   // What the handlers read. They run outside rendering, so they read the newest values from here.
   const live = useRef({
-    props, things, own, sizes, drag, said, scale, shown, view, tall, columns, selected: { id: null as string | null, text: null as string | null },
+    props, things, own, sizes, drag, said, scale, fit, shown, view, tall, columns, selected: { id: null as string | null, text: null as string | null },
     /** The rows the student pulled text to, above what its words need. Kept while its words are the same. */
     floors: new Map<string, { kind: string; text: string; h: number }>(),
     /** The highest number the student's lines and drawings had, so no name is used twice. */
@@ -235,12 +232,16 @@ export function BoardView(props: BoardViewProps) {
     shownSizes: new Map<string, TextSize>(),
     sizedAt: new Map<string, number>(),
   });
-  useLayoutEffect(() => { Object.assign(live.current, { props, things, scale, shown, view, tall, columns }); });
+  useLayoutEffect(() => { Object.assign(live.current, { props, things, scale, fit, shown, view, tall, columns }); });
   const boxes = useRef(new Map<string, HTMLElement>());
   const contents = useRef(new Map<string, HTMLElement>());
   const grow = useRef<ResizeObserver | null>(null);
   const follow = useRef({ on: true, userAt: 0, newest: null as string | null });
   const pump = useRef({ until: 0, frame: 0, last: "" });
+  /** Where the words are in each text and drawing, measured once for as long as it is laid out the same. */
+  const inks = useRef(new WeakMap<HTMLElement, { item: AnyThing; w: number; h: number; words: Box[] }>());
+  /** The thing they pointed at last, or went to with the keyboard. */
+  const reached = useRef<string | null>(null);
   const keysTimer = useRef(0);
 
   const api = useMemo(() => {
@@ -308,13 +309,41 @@ export function BoardView(props: BoardViewProps) {
       }
       return out;
     };
+    /** Where the words of a thing are, from its corner: the lines of a text, the names on a drawing, all of a widget. */
+    const wordsOf = (id: string): Box[] => {
+      const item = itemOf(id), el = contents.current.get(id), box = boxes.current.get(id);
+      if (!item || !box) return [];
+      if (item.type === "widget" || !el) return [{ x: 0, y: 0, w: box.offsetWidth, h: box.offsetHeight }];
+      const had = inks.current.get(el);
+      if (had?.item === item && had.w === el.offsetWidth && had.h === el.offsetHeight) return had.words;
+      const found = item.type === "sketch" ? labelBoxes(item, el).map((l) => l.box) : inkOf(el);
+      inks.current.set(el, { item, w: el.offsetWidth, h: el.offsetHeight, words: found });
+      return found;
+    };
+    const roomNow = (rects: Record<string, DOMRect>): BoardRoom | null => {
+      const v = scroller.current?.getBoundingClientRect(), p = sheet.current?.getBoundingClientRect(), k = L.scale;
+      if (!v || !p) return null;
+      const words = Object.keys(rects).filter((id) => boxes.current.has(id)).map((id) => [id, wordsOf(id).map((b) => ({ x: rects[id].x + b.x * k, y: rects[id].y + b.y * k, w: b.w * k, h: b.h * k }))]);
+      return { view: { x: v.x, y: v.y, w: v.width, h: v.height }, words: Object.fromEntries(words), first: { x: p.x + L.fit.left * k, y: p.y + L.fit.top * k } };
+    };
     const emitRects = () => {
       if (!L.props.onRects) return;
-      const out = collect();
-      const sig = Object.entries(out).map(([id, r]) => `${id}:${Math.round(r.x)},${Math.round(r.y)},${Math.round(r.width)},${Math.round(r.height)}`).join(";");
+      const out = collect(), room = roomNow(out);
+      if (!room) return;
+      const whole = (r: Box) => [r.x, r.y, r.w, r.h].map(Math.round).join();
+      const sig = [whole(room.view), ...Object.entries(out).map(([id, r]) => `${id}:${whole({ x: r.x, y: r.y, w: r.width, h: r.height })}:${room.words[id]?.map(whole).join() ?? ""}`)].join(";");
       if (sig === pump.current.last) return;
       pump.current.last = sig;
-      L.props.onRects(out);
+      L.props.onRects(out, room);
+    };
+    /** The tools of the thing they reached last stand where they cover no words. A widget's stand in its title bar (board.css). */
+    const putTools = (id = reached.current) => {
+      reached.current = id;
+      const el = id ? boxes.current.get(id) : null, t = L.shown.find((x) => x.id === id), rect = t && seenAt(t), bar = el?.querySelector<HTMLElement>(".bd-tools-bar");
+      if (!el || !rect || !bar || t.item.type === "widget") return;
+      const { left, top, width, height } = rectPx(rect);
+      const all = L.shown.flatMap((x) => { const r = seenAt(x); return r ? wordsOf(x.id).map((b) => moved(b, rectPx(r), 1)) : []; });
+      el.dataset.tools = toolSpot({ x: left, y: top, w: width, h: height }, { w: bar.offsetWidth, h: bar.offsetHeight }, all, 1 / L.scale, -L.fit.top);
     };
     /** Reports where things are on every frame for `ms`: moves and the layout switch animate. */
     const pumpRects = (ms: number) => {
@@ -332,22 +361,17 @@ export function BoardView(props: BoardViewProps) {
       const rect = t && seenAt(t);
       if (!sc || !sh || !rect) return null;
       const px = rectPx(rect);
-      const top = sh.offsetTop + (PAD.top + px.top) * L.scale;
+      const top = sh.offsetTop + (L.fit.top + px.top) * L.scale;
       return { top, bottom: top + px.height * L.scale, sc };
     };
     const inView = (id: string) => {
       const s = span(id);
-      return !s || (s.bottom > s.sc.scrollTop + 8 && s.top < s.sc.scrollTop + s.sc.clientHeight - 8);
+      return !s || (s.bottom > s.sc.scrollTop + 8 && s.top < s.sc.scrollTop + s.sc.clientHeight - (L.props.covered ?? 0) - 8);
     };
     const reveal = (id: string, behavior: ScrollBehavior = "smooth") => {
       const s = span(id);
       if (!s) return;
-      const { sc } = s;
-      const margin = 2 * ROW_PX * L.scale + 12;
-      let top = sc.scrollTop;
-      if (s.bottom + margin > top + sc.clientHeight) top = s.bottom + margin - sc.clientHeight;
-      if (s.top - margin < top) top = s.top - margin;
-      top = Math.max(0, top);
+      const { sc } = s, top = revealAt(s, sc.scrollTop, sc.clientHeight, L.scale, L.props.covered ?? 0);
       if (Math.abs(top - sc.scrollTop) > 1) sc.scrollTo({ top, behavior });
     };
     /** A thing has just been placed or has grown: keep it in view, unless the student is looking somewhere else. */
@@ -649,6 +673,7 @@ export function BoardView(props: BoardViewProps) {
         keysTimer.current = window.setTimeout(() => drop(id), KEYS_SETTLE_MS);
         requestAnimationFrame(() => reveal(id, "auto"));
       },
+      reach: (id) => putTools(id),
       blur: (id) => { if (L.drag?.id === id && L.drag.via === "keys") drop(id); },
       widget: (id, e: WidgetEvent) => {
         // Taking hold of a widget selects it, as a click on any other thing does.
@@ -678,7 +703,10 @@ export function BoardView(props: BoardViewProps) {
       drew, rubbed,
       elements: (id: string) => { const box = boxes.current.get(id); return box ? { box, content: contents.current.get(id) ?? box } : null; },
       penAt: (at: { x: number; y: number } | null) => L.props.onPen?.(at),
-      on, collect, pumpRects, reveal, followSoon, select, putOwn, regrow, measureTall,
+      on, collect, pumpRects, reveal, followSoon, select, putOwn, regrow, measureTall, putTools,
+      undo: () => { const last = inkIn(L.things).at(-1); if (last) rubbed(last.thing, last.stroke); },
+      /** His words got higher, or the slide came in beside the board: what is newest is still in view above them, unless the student is looking somewhere else. */
+      clear: () => { const { on: following, newest } = follow.current; if (following && newest) reveal(newest); },
       /** The board changed size (the layout switch): once the newest thing is in view, it is followed again. */
       recheck: () => {
         const newest = follow.current.newest;
@@ -723,14 +751,23 @@ export function BoardView(props: BoardViewProps) {
 
   // The board's size on the screen. Measured before the first paint, so nothing shows at the wrong scale.
   useLayoutEffect(() => {
-    const sc = scroller.current;
-    if (!sc) return;
-    const measure = () => setPane((was) => (was.width === sc.clientWidth && was.height === sc.clientHeight ? was : { width: sc.clientWidth, height: sc.clientHeight }));
+    const sc = scroller.current, beside = slideBox.current;
+    if (!sc || !beside) return;
+    const measure = () => {
+      // While the slide comes in, the board is laid out for the width it will have, and moves there once: a layout for every width
+      // on the way would go through ones that nobody asked for.
+      const move = beside.getAnimations?.()[0], now = move?.currentTime, end = Number(move?.effect?.getComputedTiming().endTime);
+      if (move) move.currentTime = end - 0.01;
+      const [width, height] = [sc.clientWidth, sc.clientHeight];
+      if (move) move.currentTime = now ?? 0;
+      setSwitching(!!move);
+      setPane((was) => (was.width === width && was.height === height ? was : { width, height }));
+    };
     measure();
     const ro = new ResizeObserver(() => { measure(); api.pumpRects(0); requestAnimationFrame(api.recheck); });
     ro.observe(sc);
     return () => ro.disconnect();
-  }, [api]);
+  }, [api, layout]);
 
   // Things without a place get one: each is measured where it would go (unseen), then placed in the order he wrote them, so
   // the next one is placed below the real height of the one before.
@@ -790,7 +827,9 @@ export function BoardView(props: BoardViewProps) {
   }, [api]);
 
   // After every change, where things are on the screen; for a moment longer while moves and the layout switch animate.
-  useEffect(() => { api.pumpRects(600); });
+  useEffect(() => { api.pumpRects(600); api.putTools(); });
+  useEffect(() => { api.clear(); }, [api, covered]);
+  useUndoKey(!!pen, api.undo);
   useEffect(() => {
     const p = pump.current;
     return () => { cancelAnimationFrame(p.frame); p.frame = 0; clearTimeout(keysTimer.current); };
@@ -810,7 +849,7 @@ export function BoardView(props: BoardViewProps) {
   }), [api]);
 
   const placedNow = view ? [...view.rects].map(([id, rect]) => ({ id, rect })) : placedOf(things, own);
-  const fill = scale ? Math.floor(((viewHeight - 24) / scale - PAD.top - PAD.bottom) / ROW_PX) - SPARE_ROWS : 0;
+  const fill = scale ? Math.floor(((viewHeight - 24) / scale - fit.top - PAD_BOTTOM) / ROW_PX) - SPARE_ROWS : 0;
   const rows = Math.max(boardRows(placedNow), drag ? bottom(drag.target) : 0, fill) + SPARE_ROWS;
   const list: { thing: BoardThing; gone: Rect | null }[] = shown.map((thing) => ({ thing, gone: null }));
   if (!view) for (const l of leaving) {
@@ -828,18 +867,18 @@ export function BoardView(props: BoardViewProps) {
 
   return (
     <WidgetChannel value={widgets}>
-    <div className="bd-root" data-layout={layout} onKeyDown={(e: KeyboardEvent) => { if (e.key === "Escape") api.escape(); }}>
-      <section className="bd-slide" inert={layout !== "half"} aria-label={words.slide}>
+    <div className="bd-root" data-layout={layout} data-switching={switching ? "" : undefined} onKeyDown={(e: KeyboardEvent) => { if (e.key === "Escape") api.escape(); }}>
+      <section ref={slideBox} className="bd-slide" onTransitionEnd={(e) => { if (e.target === e.currentTarget) { setSwitching(false); api.clear(); } }} inert={layout !== "half"} aria-label={words.slide}>
         {slide && <div className="bd-slide-box">{slide}</div>}
       </section>
-      <section className="bd-pane" aria-label={board.title} data-narrow={narrow ? "" : undefined} data-pen={pen ?? undefined}>
+      <section className="bd-pane" aria-label={board.title} data-narrow={narrow ? "" : undefined} data-pen={pen ?? undefined} style={{ ["--covered" as string]: `${covered}px` }}>
         <header className="bd-bar">
           <h2 className="bd-title">{board.title}</h2>
           {pen && (
             <>
               <p className="bd-pen-hint" data-full={isFull ? "" : undefined} role={isFull ? "status" : undefined}>{isFull ? words.penFull : words.penHint}</p>
               <div className="bd-pen-tools" role="toolbar" aria-label={words.pen}>
-                <button type="button" disabled={!mine.length} onClick={() => { const last = mine.at(-1); if (last) api.rubbed(last.thing, last.stroke); }}>{words.undo}</button>
+                <button type="button" disabled={!mine.length} onClick={api.undo}>{words.undo}</button>
                 <button type="button" aria-pressed={pen === "rub"} disabled={!mine.length && pen !== "rub"} onClick={() => setPen(pen === "rub" ? "draw" : "rub")}>{words.rubOut}</button>
               </div>
             </>
@@ -869,10 +908,10 @@ export function BoardView(props: BoardViewProps) {
         <div ref={scroller} className="bd-scroll">
           {scale > 0 && (
             <div ref={sheet} className="bd-sheet" data-paper={paper}
-              style={{ width: (columns * COLUMN_PX + 2 * padX) * scale, height: (PAD.top + rows * ROW_PX + PAD.bottom) * scale,
-                ["--row" as string]: `${ROW_PX * scale}px`, ["--ox" as string]: `${padX * scale}px`, ["--oy" as string]: `${PAD.top * scale}px` }}>
+              style={{ width: (fit.left + columns * COLUMN_PX + fit.right) * scale, height: (fit.top + rows * ROW_PX + PAD_BOTTOM) * scale,
+                ["--row" as string]: `${ROW_PX * scale}px`, ["--ox" as string]: `${fit.left * scale}px`, ["--oy" as string]: `${fit.top * scale}px` }}>
               <div className="bd-canvas" data-dragging={drag ? "" : undefined}
-                style={{ width: columns * COLUMN_PX, height: rows * ROW_PX, ["--col" as string]: `${COLUMN_PX}px`, ["--pad" as string]: `${padX}px`, transform: `translate(${padX * scale}px, ${PAD.top * scale}px) scale(${scale})`, ["--s" as string]: scale }}
+                style={{ width: columns * COLUMN_PX, height: rows * ROW_PX, ["--col" as string]: `${COLUMN_PX}px`, transform: `translate(${fit.left * scale}px, ${fit.top * scale}px) scale(${scale})`, ["--s" as string]: scale }}
                 onPointerDown={api.touch} onPointerUp={api.released}>
                 <div className="bd-columns" aria-hidden />
                 {ghost && <div className="bd-ghost" aria-hidden style={{ transform: `translate(${ghost.left}px, ${ghost.top}px)`, width: ghost.width, height: ghost.height }} />}
@@ -889,7 +928,7 @@ export function BoardView(props: BoardViewProps) {
                   );
                 })}
                 <Arrows things={shown} elements={api.elements} scale={scale} />
-                {pen && <PenLayer mode={pen} scale={scale} onStart={api.touchNothing} onLine={api.drew} onRub={api.rubbed} />}
+                {pen && <PenLayer mode={pen} scale={scale} paper={{ ...fit, bottom: PAD_BOTTOM }} onStart={api.touchNothing} onLine={api.drew} onRub={api.rubbed} />}
               </div>
             </div>
           )}
