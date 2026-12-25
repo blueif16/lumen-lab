@@ -736,23 +736,23 @@ export const copy = {
       visual: "Drawing this", steps: "Breaking this into steps", quiz: "Writing a question for you",
     },
   },
-  /** What the server answers when a request can't go through. */
-  error: {
-    question: "Something went wrong with this question. Try it again.",
-    unexpected: "Something went wrong. Try it again.",
   /** The one page for every address that leads nowhere, also a course's or a lesson's that was deleted (app/not-found.tsx). */
   notFound: {
     title: "This page isn't here",
     body: "It may have been deleted, or there's a mistake in the address.",
     courses: "Go to the courses",
   },
+  /** What the server answers when a request can't go through. */
+  error: {
+    question: "Something went wrong with this question. Try it again.",
+    unexpected: "Something went wrong. Try it again.",
     tooMany: "At most 10 questions a minute. Wait a few seconds and ask again.",
     courseName: "Give the course a name of up to 120 characters.",
+    courseShared: "This course is there for everybody, so its name stays as it is.",
     noCourse: "This course doesn't exist.",
     noPack: "This course has no slides ready yet.",
     uploadElsewhere: "Uploads only work from this app.",
     uploadNoSize: "The upload didn't say how large it is.",
-    courseShared: "This course is there for everybody, so its name stays as it is.",
     uploadTooBig: "That's too much for one upload. Try fewer files at a time.",
     uploadEmpty: "There were no files in this upload.",
     noCatalog: "That course isn't in the library.",
