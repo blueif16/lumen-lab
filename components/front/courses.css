@@ -108,6 +108,10 @@
 .front .c-files li { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border-radius: 99px; background: color-mix(in oklab, var(--color-you) 45%, var(--color-paper-raised)); padding: 8px 18px; font-size: 1rem; }
 .front .c-alert { max-width: 34rem; margin-top: 1rem; font-size: 1.05rem; font-weight: 600; overflow-wrap: anywhere; }
 .front .c-alert:empty { display: none; }
+/* A message is the last thing in the box and as wide as the words may get, so it stands above the shapes on the floor: on a wide box above
+   the low ones in the middle, on a narrow one above them all. */
+.front .c-in:has(> .c-alert > p) { padding-bottom: calc(var(--u) * 2.2); }
+@media (width >= 64rem) { .front .c-in:has(> .c-alert > p) { padding-bottom: calc(var(--u) * 1.2); } }
 
 /* The shapes lie on the box's floor, drop in once, and hop when files are held over the box. */
 .front .c-floor { position: absolute; inset: auto clamp(10px, 1.6vw, 24px) 0; display: flex; justify-content: space-between; align-items: flex-end; pointer-events: none; }
@@ -137,7 +141,7 @@
 .front .c-cover { border-radius: clamp(16px, 1.8vw, 26px); transition: transform 500ms var(--ease); }
 .front .c-card:hover .c-cover { transform: translateY(-6px) rotate(-0.6deg); }
 .front .c-card-foot { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 1.2rem 0.4rem 0.3rem; }
-.front .c-card-title { display: block; font-size: clamp(1.35rem, 2vw, 1.75rem); line-height: 1.1; letter-spacing: -0.02em; font-weight: 600; }
+.front .c-card-title { --size: clamp(1.35rem, 2vw, 1.75rem); display: block; line-height: 1.1; letter-spacing: -0.02em; font-weight: 600; }
 .front .c-card-note { display: block; margin-top: 5px; font-size: 1.02rem; }
 /* The place of their own courses, before there are any. */
 .front .c-slot {
@@ -164,6 +168,8 @@
 .front .c-fit[data-long] { hyphens: auto; }
 /* Until the plan says which language it is, nobody can divide it, so it gets as small as it has to. */
 .front .c-fit:not([lang]) { --least: 1rem; }
+/* On a card there's little room, and the line under the name is never the bigger one. */
+.front .c-card-title.c-fit:is([lang], :not([lang])) { --least: 1.15rem; }
 /* The course's other words keep their size. Only the long ones are divided. */
 .front .c-below [lang]:not(.c-fit) { hyphens: auto; hyphenate-limit-chars: 18; }
 /* The name of a course they made, with its small menu, or the field in the name's place while they write another one. */

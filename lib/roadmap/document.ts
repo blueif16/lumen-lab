@@ -310,7 +310,10 @@ export async function createMapFrom(given: Given, { owner, title = "" }: { owner
   }
   const { doc, form } = read;
   const chars = doc.blocks.reduce((n, b) => n + b.text.length, 0);
-  if (chars < TEXT_LIMITS.min && !doc.look.some((l) => l.bare)) throw new NoMaterial(422, link ? copy.documents.linkEmpty : copy.documents.notTeachable, `${chars} characters`);
+  if (chars < TEXT_LIMITS.min && !doc.look.some((l) => l.bare)) {
+    const { linkEmpty, fileEmpty, notTeachable } = copy.documents;
+    throw new NoMaterial(422, link ? linkEmpty : chars || doc.pictures.length ? notTeachable : fileEmpty, `${chars} characters`);
+  }
   const called = "file" in given ? nameOf(given.file.name) : link!.hostname;
   const name = doc.title || called || "Document";
   return createDocumentMap({

@@ -106,7 +106,7 @@ describe("a document to make a course from", () => {
     expect((await signPdf(json({ name: "big.pdf", size: 51 * 1024 * 1024 }))).status).toBe(413);
     // An empty file: they did choose one, so they aren't asked to choose one.
     const nothing = await signPdf(json({ name: "tides.pdf", size: 0 }));
-    expect([nothing.status, (await nothing.json()).error]).toEqual([422, copy.documents.notTeachable]);
+    expect([nothing.status, (await nothing.json()).error]).toEqual([422, copy.documents.fileEmpty]);
     expect((await signPdf(json({ name: "tides.pdf", size: 1000 }, { "sec-fetch-site": "cross-site" }))).status).toBe(403);
 
     const path = stagedDocumentKey("install"); // a visitor without a cookie asks as the install

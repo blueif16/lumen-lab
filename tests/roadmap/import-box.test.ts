@@ -1,8 +1,11 @@
 // The import box, the part before anything is sent: which files are slides, which are something to read, what is left out, and
 // that a name goes along only when they typed one. How it looks and works in a browser: tests/roadmap/import.drive.ts.
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { box, EMPTY, measured, nameOf, type Box, type Does } from "../../components/course/box";
 import { ACCEPT, pick } from "../../components/course/picked";
+import { putSlides, whyNot } from "../../components/course/ui";
 import { sendDocument } from "../../lib/client/uploads";
+import { copy } from "../../lib/copy";
 import { linkIn } from "../../lib/ingest/link";
 import { MATERIAL_FILES } from "../../lib/roadmap/source";
 
@@ -33,6 +36,68 @@ describe("the files somebody gives the box", () => {
 
   it("can all be chosen: what the server reads, and slides", () => {
     expect(ACCEPT.split(",").sort()).toEqual([".pptx", ...MATERIAL_FILES].sort());
+  });
+});
+
+describe("what is in the box", () => {
+  const doc = (name: string): Does => ({ does: "chose", picked: { document: file(name), slides: [], left: [], aside: [] } });
+  const slides = (name: string): Does => ({ does: "chose", picked: { document: null, slides: [file(name)], left: [], aside: [] } });
+  const nothing: Does = { does: "chose", picked: { document: null, slides: [], left: ["photo.png"], aside: [] } };
+  const named = (name: string): Does => ({ does: "named", name }), wrote = (text: string): Does => ({ does: "wrote", text });
+  const after = (...all: Does[]): Box => all.reduce(box, EMPTY);
+  const name = (...all: Does[]) => nameOf(after(...all));
+
+  it("a name typed for one file doesn't go to the next, and slides are called after their own file again", () => {
+    expect(name(slides("decay.html"), named("My decay notes"))).toBe("My decay notes");
+    expect(name(slides("decay.html"), named("My decay notes"), slides("volcano deck.html"))).toBe("Volcano deck");
+    expect(name(doc("decay.pdf"), named("My decay notes"), doc("volcano.pdf"))).toBe("");
+    expect(name({ does: "toText" }, wrote("A text."), named("My decay notes"), { does: "toFiles" }, slides("volcano deck.html"))).toBe("Volcano deck");
+    expect(name(doc("decay.pdf"), named("My decay notes"), { does: "pasted", text: "Something else." })).toBe("");
+  });
+
+  it("a name typed before there is anything goes with the first thing they give, and one for a file with the same file in another form", () => {
+    const first: Does[] = [{ does: "toText" }, named("My tides")];
+    expect([name(...first, wrote("A text.")), name(...first, { does: "pasted", text: "A text." }), name(...first, { does: "toFiles" }, slides("week 3.html"))]).toEqual(["My tides", "My tides", "My tides"]);
+    // "Save it as a PDF there and choose the PDF here."
+    expect(name(doc("week-3 tides.docx"), named("My tides"), { does: "failed", error: "x" }, doc("week-3 tides.pdf"))).toBe("My tides");
+  });
+
+  it("the file and the text each keep their own name while they look at the other one", () => {
+    const both: Does[] = [doc("a.pdf"), named("The file"), { does: "pasted", text: "Words." }, named("The text")];
+    expect([name(...both), name(...both, { does: "toFiles" }), name(...both, { does: "toFiles" }, { does: "toText" })]).toEqual(["The text", "The file", "The text"]);
+  });
+
+  it("what was said about a text goes away once it's another text, and what is on its way stays as it is", () => {
+    const refused: Does[] = [{ does: "toText" }, wrote("example.org/x"), { does: "sent" }, { does: "failed", error: "We couldn't open that link." }];
+    expect(after(...refused)).toMatchObject({ state: "failed", error: "We couldn't open that link." });
+    expect(after(...refused, wrote("A proper text."))).toMatchObject({ state: "idle", error: null, text: "A proper text." });
+    expect(after(...refused, named("Tides")).error).toBe("We couldn't open that link.");
+    expect(after({ does: "toText" }, wrote("a"), { does: "sent" }, wrote("b"), doc("a.pdf"))).toMatchObject({ state: "sending", text: "a", pasting: true });
+  });
+
+  it("files we can't read change nothing but the words under it", () => {
+    expect(after(doc("a.pdf"), named("Tides"), nothing)).toMatchObject({ state: "none", picked: { document: { name: "a.pdf" } }, names: { files: "Tides" } });
+  });
+
+  it("says under a text what is missing, and nothing is missing from a link", () => {
+    expect(measured("Photosynthesis is how plants make sugar.")).toEqual({ fits: false, tooLong: false, line: copy.importer.short(40, 120) });
+    expect(measured(" ")).toEqual({ fits: false, tooLong: false, line: copy.importer.count(0, 60_000) });
+    expect(measured("a".repeat(120))).toEqual({ fits: true, tooLong: false, line: copy.importer.count(120, 60_000) });
+    expect(measured("a b".repeat(30_000))).toMatchObject({ fits: false, tooLong: true });
+    expect(measured("example.org/tides")).toEqual({ fits: true, tooLong: false, line: copy.importer.isLink });
+    expect(measured("http://localhost:3130/about")).toMatchObject({ fits: false, line: copy.importer.short(27, 120) });
+  });
+});
+
+describe("slides that a course doesn't take", () => {
+  afterEach(() => vi.unstubAllGlobals());
+  const put = (status: number, body: object) => {
+    vi.stubGlobal("fetch", async () => Response.json(body, { status }));
+    return putSlides("c_1", [file("a.pptx")]).catch((e: unknown) => whyNot(e, "Ordinary."));
+  };
+  it("give the server's reason, and files nobody could read their names", async () => {
+    expect(await put(413, { error: copy.error.uploadTooBig })).toBe(copy.error.uploadTooBig);
+    expect(await put(415, { uploads: null, slideIds: [], skipped: ["a.pptx"] })).toEqual(["a.pptx"]);
   });
 });
 

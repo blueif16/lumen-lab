@@ -49,7 +49,6 @@ export const words = {
     reading: (done: number, total: number) => (total === 1 ? "We're reading the slide" : `We're reading the slides, ${done} of ${total} so far`),
     noneRead: "None of the slides could be read",
     empty: "No slides in it yet",
-    allSlides: "You've finished every slide",
     /** Added to the line when questions from an earlier lesson are due. */
     due: (n: number) => (n === 1 ? "a question from last time is waiting" : `${n} questions from last time are waiting`),
     also: (line: string, more: string) => `${line}, and ${more}`,

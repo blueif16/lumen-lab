@@ -6,7 +6,6 @@ import type { CSSProperties } from "react";
 import { ACCEPT } from "@/components/course/picked";
 import { useImport } from "@/components/course/useImport";
 import { copy } from "@/lib/copy";
-import { TEXT_LIMITS } from "@/lib/roadmap/source";
 import { grad, Look, type Kind } from "./Look";
 
 const words = copy.courses, say = copy.importer;
@@ -39,7 +38,7 @@ const Side = ({ set, from }: { set: Rest[]; from: number }) => (
 );
 
 export function ImportBox({ id }: { id?: string }) {
-  const { input, files, left, aside, name, setName, pasting, text, setText, state, error, over, written, sending, length, link, give, create, choose, textFits, startPasting, stopPasting } = useImport();
+  const { input, files, left, aside, name, setName, pasting, text, setText, line, state, error, over, written, sending, ready, give, create, choose, startPasting, stopPasting } = useImport();
   const empty = !pasting && files.length === 0;
   /** `behind`: a button opens it, so the keyboard stops at that and not here. */
   const picker = (behind: boolean) => (
@@ -50,7 +49,7 @@ export function ImportBox({ id }: { id?: string }) {
     <input value={name} onChange={(e) => setName(e.target.value)} required={!written} maxLength={120} autoComplete="off"
       aria-label={say.name} placeholder={written ? words.nameLater : say.name} className="c-field" />
   );
-  const submit = (ready: boolean) => (
+  const submit = (
     <button type="submit" disabled={sending || !ready} className="c-go c-go-big">{sending ? (written ? say.reading : say.sending) : say.create}</button>
   );
 
@@ -73,15 +72,15 @@ export function ImportBox({ id }: { id?: string }) {
             <h1 id="import-h" className="c-title">{words.paste}</h1>
             <textarea value={text} onChange={(e) => setText(e.target.value)} rows={6} autoFocus aria-label={say.pasteLabel} placeholder={say.pasteHint} className="c-field c-text" />
             {/* Not cut at the limit while pasting: they'd lose the end without seeing it. */}
-            <p className="c-count">{link ? say.isLink : length > TEXT_LIMITS.max ? copy.documents.tooLong(TEXT_LIMITS.max) : say.count(length, TEXT_LIMITS.max)}</p>
-            <div className="c-row">{nameField}{submit(textFits)}</div>
+            <p className="c-count">{line}</p>
+            <div className="c-row">{nameField}{submit}</div>
             <button type="button" disabled={sending} onClick={stopPasting} className="c-quiet">{say.files}</button>
           </form>
         ) : (
           <form onSubmit={create} className="c-form">
             <h1 id="import-h" className="c-title">{words.name}</h1>
             <ul className="c-files">{files.map((f, i) => <li key={i}>{f.name}</li>)}</ul>
-            <div className="c-row">{nameField}{submit(written || !!name.trim())}</div>
+            <div className="c-row">{nameField}{submit}</div>
             <button type="button" disabled={sending} onClick={() => input.current?.click()} className="c-quiet">{say.other}</button>
             {picker(true)}
           </form>

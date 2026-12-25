@@ -85,6 +85,7 @@ export const copy = {
     locked: "That PDF is locked with a password. Save a copy without one and try again.",
     link: "We couldn't open that link. If you have to sign in to see the page, save it as a PDF and choose the file here.",
     linkEmpty: "We found hardly any text behind that link. Copy the part you want to learn and paste it here, or save the page as a PDF and choose the file.",
+    fileEmpty: "There's nothing in that file. If you can see something in it on your computer, save it or download it again and choose the new one.",
     notTeachable: "We couldn't find anything to teach in that. Try notes, an article or a chapter: text that explains something.",
   },
   /** The pages around the slides: the landing page, My courses, Explore and the import box. */
@@ -388,13 +389,7 @@ export const copy = {
     importBody: "Import a PowerPoint file or an HTML page, and he'll teach you from it.",
     topics: "What's in it",
     map: "Course map",
-    reading: "Being read",
-    progress: (done: number, total: number) => (total === 0 ? "" : `${done} of ${total} finished`),
-    notStarted: "Not started",
     units: (n: number) => (n === 1 ? "1 unit" : `${n} units`),
-    planning: "Being planned",
-    unitMaking: (n: number) => `Unit ${n} is being made`,
-    unitsReady: (ready: number, total: number) => `${ready} of ${total} units made`,
     stoppedAt: (title: string) => `You stopped at \u201c${title}\u201d.`,
     pickUp: "Pick up where you stopped",
     more: (n: number) => `and ${n} more`,
@@ -549,7 +544,6 @@ export const copy = {
     yoursEmpty: "The courses you make from your own slides will be here.",
     open: "Open",
     openFailed: "The course didn't open. Try again.",
-    preparing: "Getting it ready",
   },
   importer: {
     heading: "Import slides",
@@ -575,6 +569,8 @@ export const copy = {
     /** In place of the count, when what they pasted is nothing but a link. */
     isLink: "That's a link, so we'll open it and read what is there.",
     count: (n: number, max: number) => `${n.toLocaleString("en")} of ${max.toLocaleString("en")} characters`,
+    /** In its place while the text is too short to make a course from. */
+    short: (n: number, min: number) => `${n === 1 ? "1 character" : `${n} characters`} so far, and a course needs at least ${min}.`,
   },
   explore: {
     heading: "Explore courses",

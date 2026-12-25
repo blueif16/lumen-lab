@@ -1,5 +1,5 @@
-// Where somebody is in a course, and the one thing that comes next. The card on /courses and the course's own page both say it
-// from here, so they never tell two stories. Pure, for the server and the browser.
+// Where somebody is in a course, and the one thing that comes next. The cards on /courses and /search and the course's own page
+// all say it from here, so they never tell two stories. Pure, for the server and the browser.
 import { copy } from "@/lib/copy";
 import type { CourseProgress } from "@/lib/progress";
 import type { CourseMap, Unit } from "@/lib/roadmap/types";
@@ -112,12 +112,46 @@ export function mainOf({ next, open, last }: Where, due: number): Main | null {
   }
 }
 
-/* ---------- the line on the card ---------- */
+/* ---------- a course of their own slides ---------- */
 
-export function lineOf(c: CourseNow, now = Date.now()): string {
-  const line = c.map ? mapLine(c.map, c, now) : slidesLine(c);
-  return line.studied ? withDue(line.text, c.due) : line.text;
+/** Slides that are read or won't be. */
+const isSettled = (s: Slides[number]) => s.status === "ready" || s.status === "failed";
+
+/** The words on the button. `begun`: they have a lesson to go on with. */
+export function slidesButton({ slides, progress, due }: Pick<CourseNow, "slides" | "progress" | "due">, begun = progress.at !== null): string {
+  const say = copy.course;
+  const ready = readIn(slides).size, isThrough = ready > 0 && progress.done.length >= ready;
+  return !begun ? say.start : isThrough && !due ? say.lookAgain : say.keepStudying;
 }
+
+/* ---------- the card ---------- */
+
+/** What a card says of a course. The course's own page says the same. */
+export interface News {
+  line: string;
+  /** What the course's one button does. null: there is nothing to do but wait, or the course's page has more to say. */
+  main: Main | null;
+  /** Something is being planned, made or read, so the line changes by itself. */
+  busy: boolean;
+  /** When the next unit can be made, which changes the line too. */
+  opensAt: number | null;
+}
+
+export function newsOf(c: CourseNow, now = Date.now()): News {
+  const { map, slides, reading, progress, due } = c;
+  const { text, studied } = map ? mapLine(map, c, now) : slidesLine(c);
+  const line = studied ? withDue(text, due) : text;
+  if (!map) {
+    const busy = reading || !slides.every(isSettled);
+    return { line, busy, opensAt: null, main: busy || !readIn(slides).size ? null : { does: "study", unit: null, label: slidesButton(c) } };
+  }
+  const where = map.status === "ready" && map.units.length ? stepIn(map, slides, progress, now) : null;
+  return { line, busy: isBusy(map), opensAt: where?.next.is === "opens" ? where.next.at : null, main: where && mainOf(where, due) };
+}
+export const lineOf = (c: CourseNow, now = Date.now()): string => newsOf(c, now).line;
+
+/** It is being planned, or one of its units is being made. */
+export const isBusy = (map: CourseMap) => map.status === "planning" || map.units.some((u) => u.status === "making");
 
 /** With the questions from an earlier day that wait. */
 export const withDue = (line: string, due: number) => (due ? words.card.also(line, words.card.due(due)) : line);
@@ -128,12 +162,11 @@ interface Line { text: string; studied: boolean }
 function slidesLine({ slides, reading, progress }: CourseNow): Line {
   const { card } = words;
   const say = (text: string): Line => ({ text, studied: progress.lastAt !== null || progress.done.length > 0 });
-  const ready = readIn(slides).size, settled = slides.filter((s) => s.status === "ready" || s.status === "failed").length;
-  if (reading || settled < slides.length) return say(card.reading(ready, slides.length));
+  const ready = readIn(slides).size;
+  if (reading || !slides.every(isSettled)) return say(card.reading(ready, slides.length));
   if (!slides.length) return say(card.empty);
   if (!ready) return say(card.noneRead);
-  const done = progress.done.length;
-  return say(done >= ready ? card.allSlides : done ? copy.collection.progress(done, ready) : copy.explore.slides(ready));
+  return say(progress.done.length || progress.started.length ? copy.course.finished(progress.done.length, ready) : copy.explore.slides(ready));
 }
 
 function mapLine(map: CourseMap, { why, slides, progress }: CourseNow, now: number): Line {

@@ -1,5 +1,6 @@
 // Pieces both course pages share.
-import type { ComponentProps, CSSProperties } from "react";
+import type { ComponentProps, CSSProperties, MouseEvent } from "react";
+import { sendCourseFiles } from "@/lib/client/uploads";
 import type { ApiError } from "@/lib/types";
 import { words } from "./words";
 
@@ -39,9 +40,25 @@ export async function api<T>(url: string, init?: RequestInit): Promise<T> {
   return body as T;
 }
 
+/** Puts files with slides into a course of theirs. Gives the names of those that couldn't be read; throws like `api` when none was looked at. */
+export async function putSlides(courseId: string, files: File[]): Promise<string[]> {
+  const res = await sendCourseFiles(courseId, files);
+  const body = (await res.json().catch(() => null)) as ({ skipped?: string[] } & Partial<ApiError>) | null;
+  if (!res.ok && !body?.skipped) throw new Refused(res.status, body?.error ?? null);
+  return body?.skipped ?? [];
+}
+
 /**
  * What stands at a button that failed: the server's own words when it gave a reason (the day's limit), words about the internet
  * when nothing came back at all (fetch throws a TypeError then), else the button's `ordinary` ones.
  */
 export const whyNot = (e: unknown, ordinary: string): string =>
   e instanceof Refused ? e.said ?? ordinary : e instanceof TypeError ? words.notSent : ordinary;
+
+/** For a link: without the internet the browser would leave the page for its own error page, so it stays and `say` gets the words, and null once the internet is back. */
+export function unlessOffline(e: MouseEvent, say: (why: string | null) => void) {
+  if (navigator.onLine) return;
+  e.preventDefault();
+  say(words.notSent);
+  window.addEventListener("online", () => say(null), { once: true });
+}

@@ -320,6 +320,8 @@ describe("any other material, through the same route", () => {
     expect(await said(await send("tides.pdf", "%PDF-1.7 and then nothing of a PDF"))).toEqual([415, copy.documents.broken]);
     expect(await said(await send("tides.docx", bytes("PK\x03\x04 and then nothing of a zip")))).toEqual([415, copy.documents.broken]);
     expect(await said(await send("tides.txt", "Too little."))).toEqual([422, copy.documents.notTeachable]);
+    // One that went wrong on its way to them: nothing at all in it, or nothing but empty lines.
+    for (const text of ["", "\n \n"]) expect(await said(await send("tides.txt", text))).toEqual([422, copy.documents.fileEmpty]);
     // A pasted text that is nothing but a link is opened, and never one into our own network.
     expect(await said(await post(JSON.stringify({ text: " http://127.0.0.1:1/ " }), true))).toEqual([422, copy.documents.link]);
     expect((await rows.select().from(maps)).length).toBe(before);

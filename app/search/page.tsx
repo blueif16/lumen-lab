@@ -1,6 +1,9 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { connection } from "next/server";
+import { waitingIn } from "@/components/course/keep-up";
+import { KeepUp } from "@/components/course/KeepUp";
+import { newsIn } from "@/components/course/news";
 import { CourseTile, EntryTile } from "@/components/site/CourseTile";
 import { Home } from "@/components/site/Home";
 import { RoomNote } from "@/components/site/RoomNote";
@@ -27,6 +30,8 @@ export default async function Main() {
   const feature = items[0]?.progress.at ? items[0] : null;
   const hasStudied = items.some((item) => item.progress.at);
   const recent = (feature ? items.slice(1) : items).slice(0, 3);
+  const shown = feature ? [feature, ...recent] : recent;
+  const cards = await newsIn(shown, who, { known: Object.fromEntries(shown.map((item) => [item.id, item.progress])) });
   // One from each of three subjects, so the first look at the library is varied.
   const picks = ["tides", "fractions", "characters"].map((slug) => CATALOG.find((e) => e.slug === slug)).filter((e) => !!e);
   return (
@@ -40,10 +45,10 @@ export default async function Main() {
                   <h2 id="yours" className="font-display text-[clamp(2.2rem,4vw,3.2rem)] leading-tight">{copy.home.heading}</h2>
                   <Link href="/courses" className="corner-link text-[16px]">{words.all}</Link>
                 </div>
-                {feature && <div className="mt-12"><CourseTile item={feature} wide /></div>}
+                {feature && <div className="mt-12"><CourseTile item={feature} card={cards[feature.id]} wide /></div>}
                 {recent.length > 0 && (
                   <ul className="mt-16 grid grid-cols-[repeat(auto-fill,minmax(min(100%,22rem),1fr))] gap-x-10 gap-y-14">
-                    {recent.map((item, i) => <li key={item.id}><CourseTile item={item} index={i} /></li>)}
+                    {recent.map((item, i) => <li key={item.id}><CourseTile item={item} card={cards[item.id]} index={i} /></li>)}
                   </ul>
                 )}
               </section>
@@ -63,6 +68,6 @@ export default async function Main() {
           </div>
         </Home>
       </main>
-    </Shell>{!hasStudied && <TourInvite />}</>
+    </Shell><KeepUp {...waitingIn(cards)} />{!hasStudied && <TourInvite />}</>
   );
 }

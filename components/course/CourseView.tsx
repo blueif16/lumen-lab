@@ -13,18 +13,17 @@ import { Constellation, Fan, Line } from "./Figures";
 import * as site from "@/components/site/api";
 import type { Me } from "@/lib/account/types";
 import type { Subject } from "@/lib/catalog";
-import { sendCourseFiles } from "@/lib/client/uploads";
 import { copy } from "@/lib/copy";
 import type { ReadingKind } from "@/lib/passages/reading";
 import type { CourseProgress } from "@/lib/progress";
 import type { CourseMap, Unit } from "@/lib/roadmap/types";
-import type { ApiError, CourseDetail, SessionView } from "@/lib/types";
+import type { CourseDetail, SessionView } from "@/lib/types";
 import { whenText } from "@/lib/when";
 import { CourseName } from "./CourseName";
-import { LINE, isToMake, mainOf, slidesOf, stepIn, stepLine, unitState, withDue, type UnitState } from "./next";
+import { LINE, isBusy, isToMake, lineOf, mainOf, slidesButton, slidesOf, stepIn, stepLine, unitState, withDue, type UnitState } from "./next";
 import { skippedKey } from "./picked";
 import { readPlan } from "./plan";
-import { api, fitted, Refused, whyNot } from "./ui";
+import { api, fitted, putSlides, Refused, whyNot } from "./ui";
 import { words as own, type Failure, type Plan } from "./words";
 
 const words = copy.course;
@@ -61,10 +60,8 @@ export function CourseView({ me, initial, progress, subject, about = null, catal
   const url = `/api/courses/${course.id}`;
 
   const readable = slides.filter((s) => s.status === "ready").length;
-  /** Imported slides: they have finished every one that could be read. */
-  const isThrough = readable > 0 && progress.done.length >= readable;
   const working = slides.length > 0 && !ready && !(slides.every(settled) && !readable);
-  const mapBusy = !!map && (map.status === "planning" || map.units.some((u) => u.status === "making"));
+  const mapBusy = !!map && isBusy(map);
   const refresh = useCallback(() => api<CourseDetail>(url).then(setDetail, () => {}), [url]);
   const loadMap = useCallback(() => readPlan(course.id).then((now) => { setPlan(now); setLost(false); return now.map; }, () => { setLost(true); return null; }), [course.id]);
 
@@ -130,11 +127,8 @@ export function CourseView({ me, initial, progress, subject, about = null, catal
   const line = unmade ? [`${own.unmade(unmade.n)}.`, unmade.error !== NO_REASON && unmade.error].filter(Boolean).join(" ")
     : next ? `${withDue(stepLine(next, now), due)}.`
     : map ? (map.status === "planning" ? map.progress?.note ?? words.planning : withHelp(why?.error ?? ""))
-    : !slides.length ? `${own.card.empty}.`
-    : !working && !readable ? `${own.card.noneRead}.`
-    : !slides.every(settled) ? `${own.card.reading(readable, slides.length)}.`
-    : !ready ? copy.home.finishing
-    : `${withDue(words.finished(progress.done.length, readable), due)}.`;
+    : working && slides.every(settled) ? copy.home.finishing
+    : `${lineOf({ map, why, slides, reading: false, progress, due }, now)}.`;
   const failed = press?.error && typeof press.by !== "number" ? press.error : null;
 
   return (
@@ -161,7 +155,7 @@ export function CourseView({ me, initial, progress, subject, about = null, catal
           {!isMap && (readable > 0 || working) && (
             <div className="c-start">
               <button type="button" disabled={!ready || press?.busy} onClick={() => study("main")} className="c-go c-go-big">
-                {press?.busy ? words.starting : !lastSession ? words.start : isThrough && !due ? words.lookAgain : words.keepStudying}
+                {press?.busy ? words.starting : slidesButton({ slides, progress, due }, !!lastSession)}
               </button>
               {lastSession && ready && <button type="button" disabled={press?.busy} onClick={() => study("fresh")} className="c-quiet">{words.startNew}</button>}
               {!ready && <p className="c-note">{words.notReady}</p>}
@@ -272,10 +266,8 @@ function AddSlides({ courseId, big, onAdded }: { courseId: string; big: boolean;
     sessionStorage.removeItem(skippedKey(courseId));
     setState({ busy: true, failed: null, skipped: [] });
     try {
-      const res = await sendCourseFiles(courseId, [...files].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true })));
-      const body = (await res.json().catch(() => null)) as ({ skipped?: string[] } & Partial<ApiError>) | null;
-      if (!res.ok && !body?.skipped) throw new Refused(res.status, body?.error ?? null);
-      setState({ busy: false, failed: null, skipped: body?.skipped ?? [] });
+      const skipped = await putSlides(courseId, [...files].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true })));
+      setState({ busy: false, failed: null, skipped });
       await onAdded();
     } catch (e) {
       setState({ busy: false, failed: whyNot(e, copy.home.uploadFailed), skipped: [] });

@@ -3,7 +3,6 @@
 // /courses has its own box (components/front/ImportBox.tsx).
 import { useId } from "react";
 import { copy } from "@/lib/copy";
-import { TEXT_LIMITS } from "@/lib/roadmap/source";
 import { BoardButton } from "./ui";
 import { ACCEPT } from "./picked";
 import { useImport } from "./useImport";
@@ -12,7 +11,7 @@ import { useImport } from "./useImport";
 export function NewCourse({ id, tone = "paper" }: { id?: string; tone?: "paper" | "board" }) {
   const paper = tone === "paper";
   const nameId = useId();
-  const { input, files, left, aside, name, setName, pasting, text, setText, state, error, over, written, sending, length, link, give, create, choose, textFits, startPasting, stopPasting } = useImport();
+  const { input, files, left, aside, name, setName, pasting, text, setText, line, tooLong, state, error, over, written, sending, ready, give, create, choose, startPasting, stopPasting } = useImport();
   /** `behind`: a button opens it, so the keyboard stops at that and not here. */
   const picker = (behind: boolean) => (
     <input ref={input} type="file" multiple accept={ACCEPT} className="sr-only" disabled={sending} {...(behind && { tabIndex: -1, "aria-hidden": true })}
@@ -20,12 +19,12 @@ export function NewCourse({ id, tone = "paper" }: { id?: string; tone?: "paper" 
   );
   const field = paper ? "mt-1.5 h-11 w-full rounded-lg border border-navy/20 bg-paper px-4 text-base text-navy outline-none focus:border-byrne-blue" : "mt-1.5 h-11 w-full rounded-md border-[1.5px] border-ink/25 bg-card px-4 text-base text-ink focus:border-ink";
   const quiet = `cursor-pointer text-[15px] underline-offset-4 hover:underline ${paper ? "text-navy/65 hover:text-byrne-blue" : "text-ink-dim hover:text-ink"}`;
-  const submit = (disabled: boolean) => {
+  const submit = (() => {
     const label = sending ? (written ? copy.importer.reading : copy.importer.sending) : copy.importer.create;
     return paper
-      ? <button type="submit" disabled={sending || disabled} className="leaf h-11 cursor-pointer rounded-full px-6 text-[15px] font-semibold text-navy disabled:cursor-default disabled:opacity-50">{label}</button>
-      : <BoardButton type="submit" disabled={sending || disabled}>{label}</BoardButton>;
-  };
+      ? <button type="submit" disabled={sending || !ready} className="leaf h-11 cursor-pointer rounded-full px-6 text-[15px] font-semibold text-navy disabled:cursor-default disabled:opacity-50">{label}</button>
+      : <BoardButton type="submit" disabled={sending || !ready}>{label}</BoardButton>;
+  })();
 
   return (
     <section id={id} data-tour="import" aria-labelledby={`${nameId}-h`} {...give} className={paper ? "scroll-mt-24 rounded-[18px] border border-navy/15 bg-paper-raised/70 p-5 text-navy sm:p-7" : "scroll-mt-24 rounded-[14px] border-2 border-ink bg-card p-5 sm:p-6"}>
@@ -38,15 +37,15 @@ export function NewCourse({ id, tone = "paper" }: { id?: string; tone?: "paper" 
               className={paper ? "mt-1.5 block min-h-44 w-full resize-y rounded-xl border border-navy/20 bg-paper px-4 py-3 text-base leading-relaxed text-navy outline-none focus:border-byrne-blue" : "mt-1.5 block min-h-44 w-full resize-y rounded-md border-[1.5px] border-ink/25 bg-card px-4 py-3 text-base leading-relaxed text-ink focus:border-ink"} />
           </label>
           {/* Not cut at the limit while pasting: they'd lose the end without seeing it. */}
-          <p className={`mt-1 text-right text-[13px] tabular-nums ${!link && length > TEXT_LIMITS.max ? (paper ? "text-byrne-red-ink" : "font-semibold") : paper ? "text-navy/55" : "text-ink-dim"}`}>
-            {link ? copy.importer.isLink : length > TEXT_LIMITS.max ? copy.documents.tooLong(TEXT_LIMITS.max) : copy.importer.count(length, TEXT_LIMITS.max)}
+          <p className={`mt-1 text-right text-[13px] tabular-nums ${tooLong ? (paper ? "text-byrne-red-ink" : "font-semibold") : paper ? "text-navy/55" : "text-ink-dim"}`}>
+            {line}
           </p>
           <div className="mt-2 flex flex-wrap items-end gap-3">
             <label className="min-w-60 flex-1">
               <span className="text-[15px] font-medium">{copy.importer.name}</span>
               <input value={name} onChange={(e) => setName(e.target.value)} maxLength={120} autoComplete="off" placeholder={copy.importer.nameLater} className={field} />
             </label>
-            {submit(!textFits)}
+            {submit}
           </div>
           <button type="button" disabled={sending} onClick={stopPasting} className={`mt-3 ${quiet}`}>{copy.importer.files}</button>
         </form>
@@ -77,7 +76,7 @@ export function NewCourse({ id, tone = "paper" }: { id?: string; tone?: "paper" 
               <span className="text-[15px] font-medium">{copy.importer.name}</span>
               <input value={name} onChange={(e) => setName(e.target.value)} required={!written} maxLength={120} autoComplete="off" placeholder={written ? copy.importer.nameLater : undefined} className={field} />
             </label>
-            {submit(!written && !name.trim())}
+            {submit}
           </div>
           <button type="button" disabled={sending} onClick={() => input.current?.click()} className={`mt-3 ${quiet}`}>
             {copy.importer.other}

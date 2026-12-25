@@ -2,71 +2,40 @@
 // A course in their collection: a big picture of it that comes alive when pointed at, what's in it, and how far they
 // are. Clicking it opens the course page with its study map (docs/design/explore.md, "My courses").
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import { useState } from "react";
 import { Constellation, Fan, Line } from "@/components/course/Figures";
-import { LINE, unitState } from "@/components/course/next";
-import { readPlan } from "@/components/course/plan";
-import { failedLine, type Plan } from "@/components/course/words";
+import type { Card } from "@/components/course/news";
+import { LINE, type Main } from "@/components/course/next";
+import { unlessOffline, whyNot } from "@/components/course/ui";
+import { words as course } from "@/components/course/words";
 import { hasSlides, type CatalogEntry } from "@/lib/catalog";
 import type { CollectionItem } from "@/lib/collection";
 import { copy } from "@/lib/copy";
-import type { CourseMap } from "@/lib/roadmap/types";
+import { makeUnit } from "./api";
 import { Star } from "./Marks";
 import { EntryArt } from "./EntryArt";
 
 const words = copy.collection;
 const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(" ");
 
-/** A course with no slides may be a course map; only the map can say (the stand-in keeps maps in this browser). */
-function usePlan(item: CollectionItem): Plan {
-  const [plan, setPlan] = useState<Plan>({ map: null, why: null });
-  const empty = item.slides.length === 0;
-  useEffect(() => {
-    if (!empty) return;
-    let live = true;
-    readPlan(item.id).then((p) => { if (live) setPlan(p); }).catch(() => {});
-    return () => { live = false; };
-  }, [item.id, empty]);
-  return plan;
-}
-
-export function statusOf(item: Pick<CollectionItem, "slides" | "ready" | "progress">, { map, why }: Plan): string {
-  if (map) {
-    if (map.status === "planning") return words.planning;
-    if (map.status === "failed") return failedLine(why);
-    const making = map.units.find((u) => u.status === "making");
-    if (making) return words.unitMaking(making.n);
-    return words.unitsReady(map.units.filter((u) => u.status === "ready").length, map.units.length);
-  }
-  if (item.slides.length === 0) return copy.explore.notYet;
-  if (!item.ready) return words.reading;
-  const { done, total } = item.progress;
-  return done.length === 0 ? words.notStarted : words.progress(done.length, total);
-}
-
-function topics(item: CollectionItem, map: CourseMap | null): string[] {
-  if (item.slides.length) return item.slides.map((s) => s.title).filter(Boolean);
-  return map?.units.map((u) => u.title) ?? [];
-}
-
-export function CourseTile({ item, index = 0, wide = false }: { item: CollectionItem; index?: number; wide?: boolean }) {
-  const plan = usePlan(item);
-  const { map } = plan;
+/** `card`: what it says, and what its button does (components/course/news.ts), the same as on /courses and on the course's own page. */
+export function CourseTile({ item, card: { line: says, main, units, language }, index = 0, wide = false }: { item: CollectionItem; card: Card; index?: number; wide?: boolean }) {
   const href = `/courses/${item.id}`;
   const done = new Set(item.progress.done);
-  const list = topics(item, map);
+  const list = (units ?? item.slides).map((part) => part.title).filter(Boolean);
   const shown = list.slice(0, wide ? 6 : 4);
-  const stopped = item.progress.at ? item.slides.find((s) => s.id === item.progress.at!.slideId)?.title : undefined;
-  const states = map?.units.map((u) => unitState(u, item.slides, item.progress)) ?? [];
-  const line = map
-    ? map.units.map((u, i) => ({ key: String(u.n), state: LINE[states[i]], here: false }))
+  // They stopped on that slide, and the button goes back to it.
+  const stopped = item.progress.at && main?.label === copy.course.keepStudying ? item.slides.find((s) => s.id === item.progress.at!.slideId)?.title : undefined;
+  const line = units
+    ? units.map((u) => ({ key: String(u.n), state: LINE[u.state], here: u.here }))
     : item.slides.map((s) => ({ key: s.id, state: done.has(s.id) ? "done" as const : item.progress.started.includes(s.id) ? "started" as const : "todo" as const, here: item.progress.at?.slideId === s.id }));
 
   return (
     <div className={cx("group relative", wide && "lg:grid lg:grid-cols-[minmax(0,1.45fr)_minmax(0,1fr)] lg:items-center lg:gap-12")}>
       <Link href={href} aria-hidden tabIndex={-1} className={cx("plate grain relative block overflow-hidden rounded-[22px] ring-1 ring-navy/10 transition-[box-shadow,transform] duration-700 ease-[cubic-bezier(0.2,0.7,0.1,1)] group-hover:-translate-y-1 group-hover:shadow-[0_40px_80px_-30px_rgb(21_24_58/0.3)] group-hover:ring-navy/25", wide ? "aspect-[16/9.5]" : "aspect-[16/10.5]")}>
         {item.slides.length > 0 ? <Fan slides={item.slides.slice(0, 3)} className="[&>div]:w-[56%]" />
-          : map && map.units.length > 0 ? <span className="absolute inset-[8%_10%_14%]"><Constellation units={map.units.map((u, i) => ({ n: u.n, state: states[i] }))} seed={item.id} /></span>
+          : units?.length ? <span className="absolute inset-[8%_10%_14%]"><Constellation units={units} seed={item.id} /></span>
           : <EntryArt slug={item.catalog} subject={item.subject} seed={index} className="absolute inset-0 h-full w-full" />}
         {/* What's in it: rises over the picture when they point at the course. */}
         {shown.length > 0 && (
@@ -80,17 +49,40 @@ export function CourseTile({ item, index = 0, wide = false }: { item: Collection
         )}
       </Link>
       <span className={cx("block", wide ? "mt-6 lg:mt-0" : "mt-5 px-1")}>
-        {wide && <span className="block text-[14px] text-byrne-blue">{words.pickUp}</span>}
-        <Link href={href} className={cx("mt-1 block rounded-sm font-display leading-[1.08] text-navy [overflow-wrap:anywhere] transition-colors duration-300 group-hover:text-byrne-blue", wide ? "text-[clamp(2.2rem,3.6vw,3.4rem)]" : "text-[27px]")}>{item.title}</Link>
+        {stopped && wide && <span className="block text-[14px] text-byrne-blue">{words.pickUp}</span>}
+        <Link href={href} lang={language} className={cx("mt-1 block rounded-sm font-display leading-[1.08] text-navy [overflow-wrap:anywhere] transition-colors duration-300 group-hover:text-byrne-blue", wide ? "text-[clamp(2.2rem,3.6vw,3.4rem)]" : "text-[27px]")}>{item.title}</Link>
         {wide && stopped && <span className="mt-3 block font-display text-[19px] text-navy/75 italic">{words.stoppedAt(stopped)}</span>}
-        {line.length > 0 && <Line items={line} className={wide ? "mt-6 max-w-md" : "mt-3"} />}
-        <span className="mt-2 flex items-center gap-2 text-[14px] text-navy/65">
-          {map && <span className="text-byrne-blue"><Star size={13} /></span>}
-          {statusOf(item, plan)}
+        <span className={cx("flex items-center gap-2 text-navy/65", wide ? "mt-4 text-[16px]" : "mt-2 text-[14px]")}>
+          {units && <span className="text-byrne-blue"><Star size={13} /></span>}
+          {says}
         </span>
-        {wide && item.progress.at && <Link href={`/learn/${item.progress.at.sessionId}`} className="leaf mt-7 inline-flex h-12 items-center rounded-full px-7 text-[16px] font-semibold text-navy">{copy.course.keepStudying}</Link>}
+        {/* Under the words, as on the course's own page: he hangs below it. */}
+        {line.length > 0 && <Line items={line} className={wide ? "mt-3 max-w-md" : "mt-1.5"} />}
+        {wide && main && item.progress.at && <Go courseId={item.id} sessionId={item.progress.at.sessionId} main={main} />}
       </span>
     </div>
+  );
+}
+
+const LEAF = "leaf mt-7 inline-flex h-12 items-center rounded-full px-7 text-[16px] font-semibold text-navy";
+
+/** The one button: into the lesson they have, at the unit it names, or the next unit is made, which the course's own page then shows. */
+function Go({ courseId, sessionId, main }: { courseId: string; sessionId: string; main: Main }) {
+  const router = useRouter();
+  const [state, setState] = useState<{ busy: boolean; why?: string | null }>({ busy: false });
+  const make = async (n: number) => {
+    setState({ busy: true });
+    const why = await makeUnit(courseId, n).then((r) => (r.ok ? null : r.error ?? course.unmadeStill), (e: unknown) => whyNot(e, course.unmadeStill));
+    if (why) setState({ busy: false, why });
+    else router.push(`/courses/${courseId}`);
+  };
+  return (
+    <>
+      {main.does === "make"
+        ? <button type="button" disabled={state.busy} onClick={() => make(main.unit)} className={cx(LEAF, "cursor-pointer disabled:cursor-default")}>{state.busy ? copy.course.makingNow : main.label}</button>
+        : <Link href={`/learn/${sessionId}${main.unit ? `?unit=${main.unit}` : ""}`} onClick={(e) => unlessOffline(e, (why) => setState({ busy: false, why }))} className={LEAF}>{main.label}</Link>}
+      {state.why && <span role="alert" className="mt-3 block text-[15px] text-byrne-red-ink">{state.why}</span>}
+    </>
   );
 }
 

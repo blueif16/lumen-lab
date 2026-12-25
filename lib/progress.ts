@@ -115,3 +115,9 @@ export const progressOf = async (courseId: string, who: OwnerId = null, whose = 
 /** Whose lessons count in a course. A library course is one course for everyone, so in it only their own do: a lesson without
  *  an owner, from before accounts, would be every new visitor's to go on with. */
 export const whoseIn = (course: { catalog: string | null }) => (course.catalog ? ownedBy : visibleTo);
+
+/** The same for each of these courses, by its id. */
+export async function progressIn(list: { id: string; catalog: string | null }[], who: OwnerId): Promise<Record<string, CourseProgress>> {
+  const of = (whose: typeof visibleTo) => progressOfAll(list.filter((c) => whoseIn(c) === whose).map((c) => c.id), who, whose);
+  return Object.assign({}, ...await Promise.all([of(ownedBy), of(visibleTo)]));
+}

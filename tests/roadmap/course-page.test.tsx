@@ -4,6 +4,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { makeUnit, planMap } from "../../components/site/api";
+import { newsOf, unitState } from "../../components/course/next";
 import { HELP_AT, words as own, type Plan } from "../../components/course/words";
 import { api, fitted, whyNot } from "../../components/course/ui";
 import { sendCourseFiles } from "../../lib/client/uploads";
@@ -17,7 +18,7 @@ import type { CourseMap } from "../../lib/roadmap/types";
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: () => {}, refresh: () => {} }), usePathname: () => "/courses/c_1" }));
 const { CourseView } = await import("../../components/course/CourseView");
 const { stillOf } = await import("../../components/site/Pictures");
-const { statusOf } = await import("../../components/site/CourseTile");
+const { CourseTile } = await import("../../components/site/CourseTile");
 
 const course = { id: "c_1", title: "Tides", createdAt: "", latestPackVersion: 0, catalog: null };
 const unit = { n: 1, title: "Two bulges", about: "About.", sections: ["A", "B"], status: "planned" as const, opensAt: null, slideIds: [] };
@@ -135,16 +136,42 @@ describe("a heading that is long", () => {
   });
 });
 
-describe("a course that couldn't be planned, among their courses under the search box", () => {
-  const none = { slides: [], ready: false, progress: NONE };
-  const map = (status: CourseMap["status"]): CourseMap => ({ courseId: "c_1", topic: "tides", status, units: [], sources: [], createdAt: 0 });
-  it("says so, and says what can be done, where it counted units it never had", () => {
-    const says = (why: Plan["why"]) => statusOf(none, { map: map("failed"), why });
-    expect(says(null)).toBe("We couldn't plan it. Open it to try again");
-    expect(says({ fault: "topic", error: "", topic: "asdf" })).toBe("We couldn't tell what to teach here. Open it to say it another way");
-    expect(says({ fault: "danger", error: "", topic: null })).toBe("Open it to read where you can get help");
-    expect(statusOf(none, { map: map("planning"), why: null })).toBe(copy.collection.planning);
+describe("the card under the search box", () => {
+  const slides = [{ id: "a", title: "Light", status: "ready" as const }, { id: "b", title: "Sugar", status: "ready" as const }];
+  const progress = { ...NONE, at: { slideId: "b", sessionId: "s_1" }, lastAt: 1 };
+  /** Its card and its own page, from the same facts. */
+  const both = (more: Partial<CourseMap> | null, studied: Partial<typeof NONE>) => {
+    const plan = more ? planned(more) : { map: null, why: null }, at = { ...progress, ...studied };
+    const states = plan.map?.units.map((u) => ({ n: u.n, title: u.title, here: false, state: unitState(u, slides, at) })) ?? null;
+    const card = { ...newsOf({ ...plan, slides, reading: false, progress: at, due: 0 }, 0), cover: null, units: states };
+    const item = { id: "c_1", title: "Photosynthesis", subject: null, catalog: null, slides, progress: at };
+    return { tile: renderToStaticMarkup(createElement(CourseTile, { item, card, wide: true })), page: page({ plan, progress: at, initial: { course, slides, ready: true } as never }), card };
+  };
+  const one = { ...unit, status: "ready" as const, slideIds: ["a", "b"] };
+  it.each<[string, Partial<CourseMap> | null, Partial<typeof NONE>, string]>([
+    ["is in the middle of a unit", { units: [one, { ...unit, n: 2 }] }, { done: ["a"], started: ["b"] }, "/learn/s_1?unit=1"],
+    ["has finished a unit, and the next one is there", { units: [one, { ...one, n: 2, slideIds: [] }] }, { done: ["a", "b"] }, "/learn/s_1?unit=2"],
+    ["has finished the units there are", { units: [one, { ...unit, n: 2, opensAt: 3600_000 }] }, { done: ["a", "b"] }, "/learn/s_1?unit=1"],
+    ["is in the middle of their own slides", null, { done: ["a"] }, "/learn/s_1"],
+    ["is through with their own slides", null, { done: ["a", "b"] }, "/learn/s_1"],
+  ])("says and offers what the course's own page does to somebody who %s", (_, units, studied, href) => {
+    const { tile, page, card } = both(units, studied);
+    expect(tile).toContain(card.line.replace(/'/g, "&#x27;"));
+    expect(page).toContain(`${card.line.replace(/'/g, "&#x27;")}.`);
+    expect(tile).toContain(`href="${href}"`);
+    for (const html of [tile, page]) expect(html).toContain(`>${card.main!.label}<`);
   });
+  it("makes the next unit when that is what comes next, and doesn't say that they stopped somewhere", () => {
+    const { tile, card } = both({ units: [one, { ...unit, n: 2 }] }, { done: ["a", "b"] });
+    expect(card.main).toEqual({ does: "make", unit: 2, label: copy.course.make(2) });
+    expect(tile).toMatch(/<button[^>]*>Make unit 2<\/button>/);
+    expect(tile).not.toContain("/learn/");
+    for (const never of [copy.collection.pickUp, copy.collection.stoppedAt("Sugar")]) expect(tile).not.toContain(never);
+    expect(both(null, { done: ["a"] }).tile).toContain(copy.collection.stoppedAt("Sugar"));
+  });
+});
+
+describe("a course by somebody who may be in danger", () => {
   it("shows where help is as a link when they wrote that somebody may be in danger, and nothing to plan again", () => {
     const text = show({ status: "failed", topic: "How to get help", units: [], error: "x" }, { fault: "danger", error: helpIn("en").words, topic: null });
     expect(text).toContain(`\n${HELP_AT}\n`);

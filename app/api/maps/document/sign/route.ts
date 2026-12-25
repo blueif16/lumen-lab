@@ -34,8 +34,7 @@ export async function POST(request: Request) {
   if (!body.success) return refuse(400, words.empty);
   const { name, size } = body.data;
   if (!isMaterialFile(name)) return refuse(415, words.kind);
-  // They did choose a file, and there is nothing in it.
-  if (!size) return refuse(422, words.notTeachable);
+  if (!size) return refuse(422, words.fileEmpty);
   if (size > Math.min(PDF_LIMITS.bytes, maxFileBytes())) return refuse(413, words.tooBig);
   const asker = await whoIsAsking(request);
   const now = Date.now();
