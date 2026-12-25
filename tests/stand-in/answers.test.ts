@@ -31,7 +31,7 @@ describe("the stand-in model", () => {
   });
   it("says what can be asked for when nothing is named, and refuses the roles it has no answer for", () => {
     expect(JSON.stringify(boardTurn(user("hello")))).toContain("Ask for:");
-    expect(answerTo("ROLE: slide_builder\n{}")).toBeNull();
+    expect(answerTo("ROLE: map_slide\n{}")).toBeNull();
   });
   it("reads a slide in", () => {
     expect(digestSchema.safeParse(JSON.parse(answerTo("ROLE: digest\nCourse: Rain\nSlide 1: Roofs\n\nText on the slide:\nRain falls.\nIt runs down.")!)).success).toBe(true);
