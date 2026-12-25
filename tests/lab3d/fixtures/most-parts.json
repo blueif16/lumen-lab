@@ -1,0 +1,205 @@
+{
+  "kind": "lab",
+  "title": "Das Gehirn mit so vielen Teilen und so langen Wörtern wie erlaubt",
+  "data": {
+    "stage": "3d",
+    "explore": {
+      "model": "brain",
+      "parts": [
+        {
+          "name": "frontal_lobe",
+          "label": "Stirnlappen (Lobus frontalis)",
+          "about": "Steuert willkürliche Bewegungen: Von hier laufen die Befehle über das Rückenmark zu den Muskeln, und zwar jeweils zur gegenüberliegenden Körperseite, weil sich die Bahnen im verlängerten Mark kreuzen."
+        },
+        {
+          "name": "parietal_lobe",
+          "label": "Scheitellappen",
+          "about": "Steuert willkürliche Bewegungen: Von hier laufen die Befehle über das Rückenmark zu den Muskeln, und zwar jeweils zur gegenüberliegenden Körperseite, weil sich die Bahnen im verlängerten Mark kreuzen."
+        },
+        {
+          "name": "temporal_lobe",
+          "label": "Schläfenlappen",
+          "about": "Steuert willkürliche Bewegungen: Von hier laufen die Befehle über das Rückenmark zu den Muskeln, und zwar jeweils zur gegenüberliegenden Körperseite, weil sich die Bahnen im verlängerten Mark kreuzen."
+        },
+        {
+          "name": "occipital_lobe",
+          "label": "Hinterhauptslappen",
+          "about": "Steuert willkürliche Bewegungen: Von hier laufen die Befehle über das Rückenmark zu den Muskeln, und zwar jeweils zur gegenüberliegenden Körperseite, weil sich die Bahnen im verlängerten Mark kreuzen."
+        },
+        {
+          "name": "precentral_gyrus",
+          "label": "Primärmotorische Großhirnrinde",
+          "about": "Steuert willkürliche Bewegungen: Von hier laufen die Befehle über das Rückenmark zu den Muskeln, und zwar jeweils zur gegenüberliegenden Körperseite, weil sich die Bahnen im verlängerten Mark kreuzen."
+        },
+        {
+          "name": "postcentral_gyrus",
+          "label": "Somatosensorische Großhirnrinde",
+          "about": "Steuert willkürliche Bewegungen: Von hier laufen die Befehle über das Rückenmark zu den Muskeln, und zwar jeweils zur gegenüberliegenden Körperseite, weil sich die Bahnen im verlängerten Mark kreuzen."
+        },
+        {
+          "name": "superior_temporal_gyrus",
+          "label": "Obere Schläfenlappenwindung",
+          "about": "Steuert willkürliche Bewegungen: Von hier laufen die Befehle über das Rückenmark zu den Muskeln, und zwar jeweils zur gegenüberliegenden Körperseite, weil sich die Bahnen im verlängerten Mark kreuzen."
+        },
+        {
+          "name": "superior_frontal_gyrus",
+          "label": "Obere Stirnlappenwindung",
+          "about": "Steuert willkürliche Bewegungen: Von hier laufen die Befehle über das Rückenmark zu den Muskeln, und zwar jeweils zur gegenüberliegenden Körperseite, weil sich die Bahnen im verlängerten Mark kreuzen."
+        },
+        {
+          "name": "cingulate_gyrus",
+          "label": "Gürtelwindung",
+          "about": "Steuert willkürliche Bewegungen: Von hier laufen die Befehle über das Rückenmark zu den Muskeln, und zwar jeweils zur gegenüberliegenden Körperseite, weil sich die Bahnen im verlängerten Mark kreuzen."
+        },
+        {
+          "name": "cerebellum",
+          "label": "Kleinhirn",
+          "about": "Steuert willkürliche Bewegungen: Von hier laufen die Befehle über das Rückenmark zu den Muskeln, und zwar jeweils zur gegenüberliegenden Körperseite, weil sich die Bahnen im verlängerten Mark kreuzen."
+        },
+        {
+          "name": "brain_stem",
+          "label": "Hirnstamm",
+          "about": "Steuert willkürliche Bewegungen: Von hier laufen die Befehle über das Rückenmark zu den Muskeln, und zwar jeweils zur gegenüberliegenden Körperseite, weil sich die Bahnen im verlängerten Mark kreuzen."
+        },
+        {
+          "name": "midbrain",
+          "label": "Mittelhirn",
+          "about": "Steuert willkürliche Bewegungen: Von hier laufen die Befehle über das Rückenmark zu den Muskeln, und zwar jeweils zur gegenüberliegenden Körperseite, weil sich die Bahnen im verlängerten Mark kreuzen."
+        },
+        {
+          "name": "pons",
+          "label": "Brücke",
+          "about": "Steuert willkürliche Bewegungen: Von hier laufen die Befehle über das Rückenmark zu den Muskeln, und zwar jeweils zur gegenüberliegenden Körperseite, weil sich die Bahnen im verlängerten Mark kreuzen."
+        },
+        {
+          "name": "medulla",
+          "label": "Verlängertes Rückenmark",
+          "about": "Steuert willkürliche Bewegungen: Von hier laufen die Befehle über das Rückenmark zu den Muskeln, und zwar jeweils zur gegenüberliegenden Körperseite, weil sich die Bahnen im verlängerten Mark kreuzen."
+        },
+        {
+          "name": "corpus_callosum",
+          "label": "Balken",
+          "about": "Steuert willkürliche Bewegungen: Von hier laufen die Befehle über das Rückenmark zu den Muskeln, und zwar jeweils zur gegenüberliegenden Körperseite, weil sich die Bahnen im verlängerten Mark kreuzen."
+        },
+        {
+          "name": "thalamus",
+          "label": "Thalamus",
+          "about": "Steuert willkürliche Bewegungen: Von hier laufen die Befehle über das Rückenmark zu den Muskeln, und zwar jeweils zur gegenüberliegenden Körperseite, weil sich die Bahnen im verlängerten Mark kreuzen."
+        },
+        {
+          "name": "pituitary_gland",
+          "label": "Hirnanhangsdrüse",
+          "about": "Steuert willkürliche Bewegungen: Von hier laufen die Befehle über das Rückenmark zu den Muskeln, und zwar jeweils zur gegenüberliegenden Körperseite, weil sich die Bahnen im verlängerten Mark kreuzen."
+        },
+        {
+          "name": "pineal_gland",
+          "label": "Zirbeldrüse",
+          "about": "Steuert willkürliche Bewegungen: Von hier laufen die Befehle über das Rückenmark zu den Muskeln, und zwar jeweils zur gegenüberliegenden Körperseite, weil sich die Bahnen im verlängerten Mark kreuzen."
+        },
+        {
+          "name": "hippocampus",
+          "label": "Hippocampus",
+          "about": "Steuert willkürliche Bewegungen: Von hier laufen die Befehle über das Rückenmark zu den Muskeln, und zwar jeweils zur gegenüberliegenden Körperseite, weil sich die Bahnen im verlängerten Mark kreuzen."
+        },
+        {
+          "name": "caudate_nucleus",
+          "label": "Schweifkern",
+          "about": "Steuert willkürliche Bewegungen: Von hier laufen die Befehle über das Rückenmark zu den Muskeln, und zwar jeweils zur gegenüberliegenden Körperseite, weil sich die Bahnen im verlängerten Mark kreuzen."
+        },
+        {
+          "name": "putamen",
+          "label": "Schalenkörper",
+          "about": "Steuert willkürliche Bewegungen: Von hier laufen die Befehle über das Rückenmark zu den Muskeln, und zwar jeweils zur gegenüberliegenden Körperseite, weil sich die Bahnen im verlängerten Mark kreuzen."
+        },
+        {
+          "name": "insula",
+          "label": "Inselrinde",
+          "about": "Steuert willkürliche Bewegungen: Von hier laufen die Befehle über das Rückenmark zu den Muskeln, und zwar jeweils zur gegenüberliegenden Körperseite, weil sich die Bahnen im verlängerten Mark kreuzen."
+        },
+        {
+          "name": "lateral_ventricle",
+          "label": "Seitenventrikel",
+          "about": "Steuert willkürliche Bewegungen: Von hier laufen die Befehle über das Rückenmark zu den Muskeln, und zwar jeweils zur gegenüberliegenden Körperseite, weil sich die Bahnen im verlängerten Mark kreuzen."
+        },
+        {
+          "name": "optic_chiasm",
+          "label": "Sehnervenkreuzung",
+          "about": "Steuert willkürliche Bewegungen: Von hier laufen die Befehle über das Rückenmark zu den Muskeln, und zwar jeweils zur gegenüberliegenden Körperseite, weil sich die Bahnen im verlängerten Mark kreuzen."
+        }
+      ],
+      "flows": [
+        {
+          "path": "seeing",
+          "label": "Sehbahn vom Auge zur Sehrinde"
+        },
+        {
+          "path": "moving",
+          "label": "Bewegungsbefehle"
+        },
+        {
+          "path": "feeling",
+          "label": "Berührungsempfindung"
+        }
+      ],
+      "tour": [
+        {
+          "part": "frontal_lobe",
+          "title": "Informationsverarbeitungsgeschwindigkeit",
+          "text": "Steuert willkürliche Bewegungen: Von hier laufen die Befehle über das Rückenmark zu den Muskeln, und zwar jeweils zur gegenüberliegenden Körperseite, weil sich die Bahnen im verlängerten Mark kreuzen."
+        },
+        {
+          "part": "parietal_lobe",
+          "title": "Scheitellappen",
+          "text": "Steuert willkürliche Bewegungen: Von hier laufen die Befehle über das Rückenmark zu den Muskeln, und zwar jeweils zur gegenüberliegenden Körperseite, weil sich die Bahnen im verlängerten Mark kreuzen."
+        },
+        {
+          "part": "temporal_lobe",
+          "title": "Schläfenlappen",
+          "text": "Steuert willkürliche Bewegungen: Von hier laufen die Befehle über das Rückenmark zu den Muskeln, und zwar jeweils zur gegenüberliegenden Körperseite, weil sich die Bahnen im verlängerten Mark kreuzen."
+        },
+        {
+          "part": "occipital_lobe",
+          "title": "Hinterhauptslappen",
+          "text": "Steuert willkürliche Bewegungen: Von hier laufen die Befehle über das Rückenmark zu den Muskeln, und zwar jeweils zur gegenüberliegenden Körperseite, weil sich die Bahnen im verlängerten Mark kreuzen."
+        },
+        {
+          "part": "precentral_gyrus",
+          "title": "Primärmotorische Großhirnrinde",
+          "text": "Steuert willkürliche Bewegungen: Von hier laufen die Befehle über das Rückenmark zu den Muskeln, und zwar jeweils zur gegenüberliegenden Körperseite, weil sich die Bahnen im verlängerten Mark kreuzen."
+        },
+        {
+          "part": "postcentral_gyrus",
+          "title": "Somatosensorische Großhirnrinde",
+          "text": "Steuert willkürliche Bewegungen: Von hier laufen die Befehle über das Rückenmark zu den Muskeln, und zwar jeweils zur gegenüberliegenden Körperseite, weil sich die Bahnen im verlängerten Mark kreuzen."
+        },
+        {
+          "part": "superior_temporal_gyrus",
+          "title": "Obere Schläfenlappenwindung",
+          "text": "Steuert willkürliche Bewegungen: Von hier laufen die Befehle über das Rückenmark zu den Muskeln, und zwar jeweils zur gegenüberliegenden Körperseite, weil sich die Bahnen im verlängerten Mark kreuzen."
+        },
+        {
+          "part": "superior_frontal_gyrus",
+          "title": "Obere Stirnlappenwindung",
+          "text": "Steuert willkürliche Bewegungen: Von hier laufen die Befehle über das Rückenmark zu den Muskeln, und zwar jeweils zur gegenüberliegenden Körperseite, weil sich die Bahnen im verlängerten Mark kreuzen."
+        }
+      ],
+      "practice": [
+        {
+          "part": "precentral_gyrus",
+          "ask": "Welcher Teil des Gehirns gibt den Muskeln der gegenüberliegenden Körperseite ihre Bewegungsbefehle?",
+          "why": "Steuert willkürliche Bewegungen: Von hier laufen die Befehle über das Rückenmark zu den Muskeln, und zwar jeweils zur gegenüberliegenden Körperseite, weil sich die Bahnen im verlängerten Mark kreuzen."
+        },
+        {
+          "part": "thalamus",
+          "ask": "Welcher Teil des Gehirns gibt den Muskeln der gegenüberliegenden Körperseite ihre Bewegungsbefehle?",
+          "why": "Steuert willkürliche Bewegungen: Von hier laufen die Befehle über das Rückenmark zu den Muskeln, und zwar jeweils zur gegenüberliegenden Körperseite, weil sich die Bahnen im verlängerten Mark kreuzen."
+        },
+        {
+          "part": "cerebellum",
+          "ask": "Welcher Teil des Gehirns gibt den Muskeln der gegenüberliegenden Körperseite ihre Bewegungsbefehle?",
+          "why": "Steuert willkürliche Bewegungen: Von hier laufen die Befehle über das Rückenmark zu den Muskeln, und zwar jeweils zur gegenüberliegenden Körperseite, weil sich die Bahnen im verlängerten Mark kreuzen."
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,24 @@
+{
+  "kind": "lab",
+  "title": "月亮的背面",
+  "data": {
+    "stage": "3d",
+    "explore": {
+      "model": "moon",
+      "parts": [
+        {
+          "name": "mare_orientale",
+          "label": "东方海",
+          "about": "一次巨大的撞击留下的三圈环形山，从地球上几乎看不到。"
+        }
+      ],
+      "tour": [],
+      "practice": [
+        {
+          "part": "mare_orientale",
+          "ask": "找到一圈套一圈的撞击坑。"
+        }
+      ]
+    }
+  }
+}

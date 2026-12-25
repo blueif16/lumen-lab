@@ -272,6 +272,28 @@ try {
     const fits = await pen.frame.evaluate(`(() => { const c = document.querySelector(".card3d"); return { list: !!document.querySelector(".list3d:not([hidden])")?.offsetHeight, wide: c.scrollWidth - c.clientWidth }; })()`) as { list: boolean; wide: number };
     check("on a phone the card takes the list's place, and a long word fits in it", !fits.list && fits.wide <= 0, JSON.stringify(fits));
     await pen.page.close();
+
+    // The most a lab may hold, in long words: the way on stays in sight, however much the card says, and no name is in another tongue.
+    const most = await open(context, "most-parts");
+    await most.frame.locator(".ways3d .btn").first().click();
+    await most.page.waitForTimeout(1200);
+    const next = await most.frame.evaluate(`(() => { const c = document.querySelector(".card3d").getBoundingClientRect(), b = document.querySelector(".card3d nav .btn").getBoundingClientRect(); return { below: Math.round(b.bottom - c.bottom), bar: Math.round(document.querySelector(".play3d").getBoundingClientRect().height) }; })()`) as { below: number; bar: number };
+    check("with a lot to read, Next stays in sight and the bar stays low", next.below <= 0 && next.bar < 80, JSON.stringify(next));
+    const stops = await most.frame.evaluate(`(async () => { const t = document.querySelector(".track3d input"), seen = new Set(); for (let k = 0; k <= 1000; k += 50) { t.value = k; t.dispatchEvent(new Event("input", { bubbles: true })); seen.add(document.querySelector(".where3d").textContent); } return [...seen].filter(Boolean); })()`) as string[];
+    check("a German lab's stops are in German", stops.length > 0 && !stops.some((s) => /optic nerve|chiasm|midbrain/i.test(s)), stops.join(", "));
+    await most.page.close();
+
+    // The lower jaw is one point in its model, at the chin; a tap further back on it is right too.
+    const skull = await open(context, "skull-air");
+    await skull.frame.locator(".ways3d .btn").last().click();
+    await skull.page.waitForTimeout(1800);
+    const on = (await skull.frame.locator(".scene3d").boundingBox())!;
+    await skull.page.mouse.click(on.x + 0.42 * on.width, on.y + 0.72 * on.height);
+    check("a tap anywhere on the jaw finds the jaw", await skull.until((s) => s.found === 1), String((await skull.said()).state.tapped));
+    await skull.page.close();
+    const moon = await open(context, "one-part");
+    check("a lab about the far side opens on the far side", (await moon.frame.locator(".label3d:not(.gone):not(.behind)").count()) === 1);
+    await moon.page.close();
   }
 
   if (which.includes("his")) {

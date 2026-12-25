@@ -76,9 +76,10 @@ function Item({ item, interactive, width, height = 480 }: { item: Shown3d; inter
   return (
     <div ref={box} className="flex flex-col gap-2" data-fixture={item.name} style={{ width }}>
       <div className="flex items-baseline gap-3 text-xs">
-        <span className="font-mono font-semibold">{item.name}</span>
+        <span className="shrink-0 font-mono font-semibold">{item.name}</span>
         {item.topic && <span className="truncate text-ink-dim">{item.topic}</span>}
-        <span className="ml-auto text-ink-dim" data-said>{said.join(" · ") || "…"}{touches ? ` · ${touches} touch` : ""}</span>
+        {/* On one line, however much a lab says: a line more would push the lab away from under the pointer. */}
+        <span className="ml-auto min-w-0 flex-1 truncate text-right text-ink-dim" title={said.slice(-12).join(" · ")} data-said>{said.join(" · ") || "…"}{touches ? ` · ${touches} touch` : ""}</span>
       </div>
       {check.ok ? (
         <div style={{ height }}>

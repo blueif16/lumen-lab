@@ -567,7 +567,9 @@ uniform vec4 kitSpotTint;`;
       }
       if (kitSpotTint.w > 0.001) {
         float in_ = (1.0 - smoothstep(kitSpot.w * 0.55, kitSpot.w, distance(vFxWorld, kitSpot.xyz))) * kitSpotTint.w;
-        gl_FragColor.rgb = mix(gl_FragColor.rgb, kitSpotTint.rgb * fxForm, min(0.9, in_ * (1.5 - 0.5 * in_)));
+        // In the light and dark of the place itself, so what is there still shows: the rings of a crater, a seam in the bone.
+        float own_ = dot(gl_FragColor.rgb, vec3(0.3, 0.6, 0.1));
+        gl_FragColor.rgb = mix(gl_FragColor.rgb, kitSpotTint.rgb * (0.4 + 1.3 * own_), 0.78 * in_);
         // Its rim, so it shows on a surface of nearly the same colour too.
         float d_ = distance(vFxWorld, kitSpot.xyz);
         float rim_ = 1.0 - smoothstep(0.0, 1.8 * fwidth(d_) + 1e-6, abs(d_ - kitSpot.w * 0.82));
@@ -2455,6 +2457,15 @@ uniform vec4 kitSpotTint;`;
       const c = cornersOf(objects);
       return c.length ? c : eightCorners(new THREE.Box3(new THREE.Vector3(-1, -1, -1), new THREE.Vector3(1, 1, 1)));
     };
+    /** The lab is about the far side only: it opens from there, not on a side it says nothing about. */
+    function faceParts() {
+      if (!asked?.parts.length || asked.view || !home?.dir || theirs) return;
+      const { centre, radius: r } = census.whole, from = home.dir.clone().normalize();
+      const named = explorer.parts.filter((p) => p.model);
+      if (!named.length || !named.every((p) => middleOf(p).sub(centre).dot(from) < -0.25 * r)) return;
+      home = { ...home, dir: wayTo(named[0]) };
+      wholeView({ now: true });
+    }
     /** Back to where the lab began, with all of it in sight. */
     function wholeView(o) {
       aimAt(home?.exact ? home : { dir: home?.dir ?? new THREE.Vector3(...VIEWS["three-quarter"]), what: () => sight(content()), distance: home?.distance }, o);
@@ -2593,7 +2604,9 @@ uniform vec4 kitSpotTint;`;
      * practice asks for, which counts as hit wherever the tap goes through it; `through`: behind solid things too.
      */
     function pick(x, y, asked = null, through = false) {
-      const hits = under(x, y);
+      let hits = under(x, y);
+      // Looking for a place on a model: a finger that lands just beside the model means its edge.
+      if (!hits.length && asked && !isPiece(asked)) for (let i = 0; i < 8 && !hits.length; i++) hits = under(x + Math.cos((i / 4) * Math.PI) * FINGER * 0.8, y + Math.sin((i / 4) * Math.PI) * FINGER * 0.8);
       const first = hits[0] ?? null;
       const solid = hits.find((h) => !clear(h)) ?? null;
       if (asked && isPiece(asked) && hits.some((h) => (through || !solid || h.distance <= solid.distance) && inside(h.object, asked.object))) return { part: asked, point: first.point };
@@ -2613,14 +2626,27 @@ uniform vec4 kitSpotTint;`;
         if (!s.front) continue;
         // Near its pin on the stage, unless it lies behind what the tap hit; or on the surface round it.
         const seen = p === asked || !first || camera.position.distanceTo(at) <= first.distance + slack;
-        const touched = !!solid && inside(solid.object, p.model ?? p.object.parent) && !pieceOf(solid.object) && solid.point.distanceTo(at) < Math.max(reachOf(p), 0.4 * bigness(p));
+        const onIt = !!solid && inside(solid.object, p.model ?? p.object.parent) && !pieceOf(solid.object);
+        const right = onIt && p === asked && closestTo(solid.point, p);
+        const touched = right || (onIt && solid.point.distanceTo(at) < Math.max(reachOf(p), 0.4 * bigness(p)));
         if (!(d <= near && seen) && !touched) continue;
-        const score = d <= near && seen ? d : near + solid.point.distanceTo(at);
+        const score = d <= near && seen ? d : right ? near : near + solid.point.distanceTo(at);
         if (!best || score < best.score) best = { p, score };
       }
       if (best) return { part: best.p, point: best.p.at() };
       const named = (solid && pieceOf(solid.object) && solid) || hits.find((h) => pieceOf(h.object)) || null;
       return named ? { part: pieceOf(named.object), point: named.point } : justMissed(x, y, [...parts.values()].filter((p) => p !== asked));
+    }
+    /**
+     * Whether none of the model's other named places is clearly closer to here than this one. A place in the parts file is one
+     * point, and what it names goes on round it: the lower jaw is more than the chin. So what was asked for counts as far as to
+     * the next name, and a close call between the two goes to whoever is looking for it.
+     */
+    function closestTo(point, p) {
+      const m = models.find((e) => e.fit === p.model);
+      if (!m) return false;
+      const d = point.distanceTo(middleOf(p));
+      return Object.entries(m.parts.points).every(([name, q]) => name === p.name || q.node || m.inner.localToWorld(new THREE.Vector3(...q.at)).distanceTo(point) * 1.3 >= d);
     }
     let tapped = null; // the last part the student tapped
     let down = null;
@@ -2833,11 +2859,19 @@ uniform vec4 kitSpotTint;`;
     }
     /** The named places a path passes, with where on the way they come. */
     function stopsAlong(p, own) {
-      const names = Array.isArray(own) ? own : p.through;
-      const known = names.map((n) => (typeof n === "string" ? parts.get(n) ?? safePart(n) : null)).filter((x) => x && !x.path);
+      const own_ = Array.isArray(own), names = own_ ? own : p.through;
+      const known = names.map((n) => (typeof n === "string" ? parts.get(n) ?? (own_ || !inOwnWords() ? safePart(n) : null) : null)).filter((x) => x && !x.path);
       const samples = Array.from({ length: 241 }, (_, i) => p.at(p.closed ? Math.min(i / 240, 0.9999) : i / 240).toArray());
       const at = stopsOf(samples, known.map((x) => middleOf(x).toArray()));
       return known.map((x, i) => ({ at: at[i], label: x.label, part: x })).filter((s, i, all) => i === 0 || s.at > all[i - 1].at + 0.004);
+    }
+    /**
+     * Whether the lab calls the parts by words of its own, such as another language's. Our models name theirs in English, so a part
+     * the lab left out has no name to show there.
+     */
+    function inOwnWords() {
+      const both_ = [...told.values()].map((p) => [p.label, models.map((m) => m.parts.points[p.name]?.label).find(Boolean)]).filter(([, ours]) => ours);
+      return both_.filter(([theirs, ours]) => theirs && plain(theirs) !== plain(ours)).length * 2 > both_.length;
     }
     const safePart = (n) => {
       try {
@@ -3601,6 +3635,7 @@ uniform vec4 kitSpotTint;`;
         // Things of the same name share it: three rays of light are three colours and one word.
         const named = new Map();
         for (const f of flows.length ? (several ? flows : legend.filter((x) => x.on)) : []) named.set(f.label, [...(named.get(f.label) ?? []), f]);
+        keys.classList.toggle("many", named.size > 2);
         keys.replaceChildren(...[...named].map(([text, of]) => {
           const w = make("span");
           tex(w, text);
@@ -4155,6 +4190,7 @@ uniform vec4 kitSpotTint;`;
         lab.guarded(() => {
           takeCensus();
           setUp();
+          faceParts();
           fitTools();
           if (clock.on) buildTransport();
           reframe(true);
