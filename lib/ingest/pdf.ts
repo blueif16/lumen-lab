@@ -172,8 +172,16 @@ export function findHeadings(paras: Para[], outline: Map<string, number> = new M
   // has text of its own under it, which the items of a list don't: the next item follows at once.
   const numbered = (p: Para) => wordy(p) && /^\(?\d{1,2}[.)]\s+\p{Lu}|^\d{1,2}[.)]\s*\p{Script=Han}/u.test(p.text);
   const opens = new Set(paras.filter((p, i) => numbered(p) && paras[i + 1] && !LIST_ITEM.test(paras[i + 1].text)));
-  const bySize = (p: Para) => (short(p) || opens.has(p)) && p.size >= body * 1.12;
-  const byWeight = (p: Para) => (short(p) || opens.has(p)) && p.bold && p.size >= body * 0.95 && p.text.length <= 100 && !/[.,;:]$/.test(p.text);
+  // The labels in a drawing are short and large too, but the same ones come back, in several sizes or in one that no text
+  // follows. The name of an author has an address under it.
+  const seen = new Map<string, number[]>();
+  for (const p of paras) if (wordy(p)) seen.set(norm(p.text), [...(seen.get(norm(p.text)) ?? []), p.size]);
+  const person = new Set(paras.filter((p, i) => p.page === paras[0]?.page && paras[i + 1]?.text.length < 160 && /\S@\S+\.\w/.test(paras[i + 1].text)));
+  const larger = (p: Para) => (short(p) || opens.has(p)) && p.size >= body * 1.12;
+  const leads = new Set(paras.filter((p, i) => larger(p) && paras.slice(i + 1, i + 4).some((q) => !larger(q) && q.text.length >= 60 && q.page <= p.page + 1)).map((p) => p.size));
+  const label = (p: Para) => person.has(p) || (wordy(p) && seen.get(norm(p.text))!.length > 1 && (!leads.has(p.size) || seen.get(norm(p.text))!.some((s) => Math.abs(s - p.size) > 0.6)));
+  const bySize = (p: Para) => larger(p) && !label(p);
+  const byWeight = (p: Para) => (short(p) || opens.has(p)) && !label(p) && p.bold && p.size >= body * 0.95 && p.text.length <= 100 && !/[.,;:]$/.test(p.text);
   const sizes = [...new Set(paras.filter(bySize).map((p) => p.size))].sort((a, b) => b - a);
 
   // The title: the largest text on the first page, when nothing else in the document is as large.
@@ -184,11 +192,18 @@ export function findHeadings(paras: Para[], outline: Map<string, number> = new M
   // Bookmarks often have the title as their one top entry, with the headings under it.
   const lift = (title && outline.get(norm(title.text))) || 0;
 
+  // Headings that look the same but are numbered 3.1 and 3.1.1 stand at different levels.
+  const deep = (p: Para) => /^\d{1,2}((?:\.\d{1,2})*)\.?\s/.exec(p.text)?.[1].split(".").length ?? null;
+  const lookOf = (p: Para) => (bySize(p) ? p.size : 0);
+  const shallowest = new Map<number, number>();
+  for (const p of paras) { const d = bySize(p) || byWeight(p) ? deep(p) : null; if (d) shallowest.set(lookOf(p), Math.min(d, shallowest.get(lookOf(p)) ?? d)); }
+  const under = (p: Para) => (deep(p) ?? 0) - (shallowest.get(lookOf(p)) ?? deep(p) ?? 0);
+
   const blocks = paras.filter((p) => p !== title).map((p) => {
     const marked = outline.get(norm(p.text));
     const level = marked && wordy(p) ? Math.max(1, marked - lift)
-      : bySize(p) ? Math.min(3, levels.indexOf(p.size) + 1)
-      : byWeight(p) ? Math.min(3, levels.length + 1)
+      : bySize(p) ? Math.min(3, levels.indexOf(p.size) + 1 + Math.max(0, under(p)))
+      : byWeight(p) ? Math.min(3, levels.length + 1 + Math.max(0, under(p)))
       : 0;
     return { kind: level ? "heading" as const : "text" as const, level, text: p.text, page: p.page, ...(p.pageEnd > p.page && { pageEnd: p.pageEnd }), para: p };
   });

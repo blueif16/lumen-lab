@@ -93,6 +93,17 @@ describe("the order of a page", () => {
 });
 
 describe("what can't be read", () => {
+  it("takes the level of a heading from its number where they look alike, and no label or author for one", async () => {
+    const text = (n: number) => ({ kind: "p" as const, text: `Part ${n} says how the model looks at every word of a sentence at once and weighs them.` });
+    const label = (size: number) => ({ kind: "draw" as const, ops: at(120, 300, "Input layer", size, "F2") });
+    const d = await read(
+      [{ kind: "title", text: "Looking at every word" }, { kind: "h2", text: "Ada Winter" }, { kind: "p", text: "Harbour College ada@example.org" }, { kind: "h1", text: "1 Introduction" }, text(1), { kind: "h2", text: "1.1 Before" }, text(2), { kind: "h2", text: "1.1.1 Long before" }, text(3)],
+      [{ kind: "h1", text: "2 The model" }, text(4), { kind: "h2", text: "2.1 Parts" }, text(5), label(20)], [label(28)], [label(31)],
+    );
+    expect(d.title).toBe("Looking at every word");
+    expect(d.blocks.filter((b) => b.level).map((b) => [b.level, b.text])).toEqual([[1, "1 Introduction"], [2, "1.1 Before"], [3, "1.1.1 Long before"], [1, "2 The model"], [2, "2.1 Parts"]]);
+  });
+
   it("lists scans, drawings and empty pages", async () => {
     const curve = "1 w 150 500 m 200 600 300 650 400 640 c S";
     const doc = await read(
