@@ -54,8 +54,13 @@ async function one(topic: string, round: number) {
   }
 }
 
-const runs = [];
+const runs: Awaited<ReturnType<typeof one>>[] = [];
 for (let round = 1; round <= ROUNDS; round++) runs.push(...(await Promise.all(TOPICS.map((t) => one(t, round)))));
+// Nothing came back at all (the plan has ended, no network): what the model wrote last stays what /dev/lab3d shows.
+if (runs.every((r) => !r.raw)) {
+  console.log(`Not one of ${runs.length} calls worked, so nothing is saved. The first said: ${runs[0].issues}`);
+  process.exit(1);
+}
 mkdirSync(OUT, { recursive: true });
 const name = process.argv[2] ?? new Date().toISOString().slice(0, 16).replace(/[:T]/g, "-");
 for (const file of ["latest.json", `${name}.json`]) writeFileSync(path.join(OUT, file), `${JSON.stringify(runs, null, 2)}\n`);

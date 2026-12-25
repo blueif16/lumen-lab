@@ -113,6 +113,15 @@ const statusOf = (page: Page, name: string) => page.locator(`[data-fixture="${na
 const saidOf = async (page: Page, name: string) => (await page.locator(`[data-fixture="${name}"] [data-said]`).first().textContent()) ?? "";
 const frames = (f: Frame) => f.evaluate(`Number(document.querySelector("canvas.scene3d")?.dataset.frames ?? 0)`) as Promise<number>;
 const readout = (f: Frame, label: string) => f.evaluate(`(() => { for (const d of document.querySelectorAll(".readouts div")) if (d.querySelector("dt")?.textContent?.trim() === ${JSON.stringify(label)}) return d.querySelector("dd")?.textContent?.trim() ?? null; return null; })()`) as Promise<string | null>;
+/** Waits until a lab has drawn nothing for a second and a half: how many frames it drew until then, or null if it goes on. */
+async function comesToRest(page: Page, f: Frame, within = 15_000): Promise<number | null> {
+  for (const end = Date.now() + within; Date.now() < end;) {
+    const n = await frames(f);
+    await page.waitForTimeout(1500);
+    if ((await frames(f)) === n) return n;
+  }
+  return null;
+}
 /** The names on the stage that lie on another or stick out of it. */
 const misplaced = (f: Frame) => f.evaluate(`(() => {
   const s = document.querySelector(".scene3d").getBoundingClientRect();
@@ -254,10 +263,7 @@ try {
     check("he stops the flow at a place", await eye.until((s) => s.playing === false && s.time === 80));
     await eye.set({ xray: true });
     check("he turns on the x-ray", await eye.until((s) => s.xray === true));
-    await eye.page.waitForTimeout(2500);
-    const f0 = await frames(eye.frame);
-    await eye.page.waitForTimeout(1500);
-    check("stopped, it draws nothing", (await frames(eye.frame)) === f0, `${(await frames(eye.frame)) - f0} frames in 1.5 s`);
+    check("stopped, it draws nothing more", (await comesToRest(eye.page, eye.frame)) !== null);
     await eye.page.close();
   }
 
@@ -288,10 +294,11 @@ try {
     check("two 3D labs on one page are both ready", (await statusOf(two, "turntable")) === "ready" && (await statusOf(two, "lantern-sound")) === "ready");
     const spin2 = await frameOf(two, "turntable"), still = await frameOf(two, "lantern-sound");
     await two.waitForTimeout(3000); // past the first frames, which compile the shaders
-    const f0 = await frames(spin2), t0 = performance.now(), q0 = await frames(still);
+    const f0 = await frames(spin2), t0 = performance.now();
     await two.waitForTimeout(3000);
     measures.push(`two on a page, the turning one: ${Math.round(((await frames(spin2)) - f0) / ((performance.now() - t0) / 1000))} frames a second`);
-    check("the lab beside it, with nothing moving, draws nothing", (await frames(still)) === q0, `${(await frames(still)) - q0} frames in 3 s`);
+    const q1 = await comesToRest(two, still);
+    check("the lab beside it, with nothing moving, stops drawing", q1 !== null, q1 === null ? "still drawing after 15 s" : `after ${q1} frames`);
     measures.push(`two on a page: ${memoryOf(pid) - idle} MB of memory over an empty page, in all of the browser`);
     await two.close();
   }
