@@ -310,6 +310,24 @@ it("our server is there again and the model still isn't: lessons that are writte
   expect([state().currentId, says()]).toEqual(["n2", copy.away.lesson]);
 });
 
+it("a lesson whose connection breaks in the middle goes on as soon as our server is there again", async () => {
+  model = "gone";
+  let tries = 0;
+  vi.stubGlobal("fetch", ((real) => async (path: string, init?: RequestInit) => {
+    if (!path.endsWith("/lessons") || JSON.parse(String(init!.body)).nodeId !== "n1") return real(path, init);
+    const whole = lesson("n1", ["s1", "s2"]);
+    if (++tries === 1) return sse([{ type: "lesson.started", lesson: { ...whole, status: "writing", steps: [] } }, { type: "lesson.step", lessonId: whole.id, step: whole.steps[0] }]);
+    if (model === "gone") throw new TypeError("refused");
+    return sse([{ type: "lesson.ready", lesson: whole }]);
+  })(fetch));
+  await open();
+  await wait(2_000);
+  expect([says(), state().loop.lessons.n1.steps.length]).toEqual(["Words of s1", 1]);
+  model = "working";
+  await wait(25_000);
+  expect(state().loop.lessons.n1.steps.length).toBe(2);
+});
+
 it("somebody who has used up what they may ask for now hears that, from the server's own words, on the slide", async () => {
   model = "working";
   spent = "You've asked as much today as one person can.";

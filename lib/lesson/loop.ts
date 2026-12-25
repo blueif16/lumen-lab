@@ -834,17 +834,19 @@ function putLesson(before: LoopState, sent: Lesson): LoopState {
   const s = sent.status === "failed" ? before : spare(unsay(before, nodeId), sent);
   const theirs = withSpared(s, sent);
   const ours = s.lessons[nodeId];
-  if (theirs.status === "failed") return ours?.id && ours.id !== theirs.id ? s : endLesson(s, nodeId, true);
+  if (theirs.status === "failed") return ours?.id && ours.id !== theirs.id ? s : endLesson(s, nodeId, false);
   // Another lesson altogether. Not under the eyes of someone who is in the middle of this one.
   if (ours?.id && ours.id !== theirs.id && nodeId === s.nodeId && currentStep(s)) return upToDate(s, nodeId);
   const lesson = merge(ours, theirs, s.seen[nodeId] ?? []);
   const settled = isOver(theirs) ? upToDate(s, nodeId) : s;
   if (lesson === ours) return settled;
   const next = setLesson(settled, lesson);
-  if (!ours?.id || lesson.version <= ours.version) return next;
+  // Only the rest of a lesson that had broken off.
+  const isRest = !!ours && lesson.version <= ours.version;
+  if (!ours?.id || (isRest && ours.status !== "failed")) return next;
   // They had come to the end, and now there is more: what went wrong in a game, for example. An answer never runs on into it.
   const step = nodeId === s.nodeId ? currentStep(s) : null;
-  const atEnd = !!step && ours.steps.includes(step) && !upcoming(s) && !s.wants && s.row < MAX_AUTO;
+  const atEnd = !!step && ours.steps.includes(step) && !upcoming(s) && !s.wants && s.row < MAX_AUTO && !(isRest && s.paused);
   return reopen(atEnd ? { ...next, wants: "auto" } : next, nodeId);
 }
 
@@ -912,13 +914,16 @@ function forget(s: LoopState, eventId: string, c: LoopContext): LoopState {
   return emit({ ...gone, places: { ...gone.places, [nodeId]: place } }, [], place);
 }
 
-/** No more steps will come. What they've seen stays as it was. failed: the rest isn't to be trusted either. */
-function endLesson(s: LoopState, nodeId: string, failed: boolean): LoopState {
+/**
+ * No more steps will come for now, so it's asked for again with the next visit. What they've seen stays as it was. `lost`: only
+ * the connection broke, so what had come can still be taught.
+ */
+function endLesson(s: LoopState, nodeId: string, lost: boolean): LoopState {
   const ours = s.lessons[nodeId];
   if (ours && isOver(ours)) return upToDate(s, nodeId);
   const seen = s.seen[nodeId] ?? [];
-  const steps = ours?.steps.filter((x) => !failed || seen.includes(x.id)) ?? [];
-  const lesson: Lesson = { ...(ours ?? { id: "", nodeId, version: 0 }), status: failed || !steps.length ? "failed" : "ready", steps };
+  const steps = ours?.steps.filter((x) => lost || seen.includes(x.id)) ?? [];
+  const lesson: Lesson = { ...(ours ?? { id: "", nodeId, version: 0 }), status: "failed", steps };
   return upToDate({ ...s, lessons: { ...s.lessons, [nodeId]: lesson } }, nodeId);
 }
 
@@ -1308,17 +1313,19 @@ function act(s: LoopState, a: LoopAction, c: LoopContext): LoopState {
     }
     case "lessonFailed": {
       if (!a.lessonId) {
-        const ended = endLesson(s, a.nodeId, true);
+        const ended = endLesson(s, a.nodeId, false);
         return settle(a.say ? sayInstead(ended, a.nodeId, a.say) : ended, c);
       }
       // What has come of an answer can still be read, and then the lesson goes on.
       const end = (l: Lesson): Lesson => (l.id === a.lessonId && !isOver(l) ? { ...l, status: "failed" } : l);
       return settle({ ...s, asides: { ...s.asides, [a.nodeId]: (s.asides[a.nodeId] ?? []).map(end) } }, c);
     }
-    case "again":
-      return settle(Object.keys(s.lessons).reduce(unsay, s), c);
+    case "again": {
+      const lost = Object.values(s.lessons).filter((l) => l.status === "failed" && l.steps.length > 0 && !isLocal(l.id));
+      return settle(Object.keys(s.lessons).reduce(unsay, { ...s, behind: { ...s.behind, ...Object.fromEntries(lost.map((l) => [l.nodeId, l.version])) } }), c);
+    }
     case "lessonLost":
-      return settle(endLesson(s, a.nodeId, false), c);
+      return settle(endLesson(s, a.nodeId, true), c);
     case "changed":
       return settle(change(s, a.lesson, a.after), c);
     case "sent":

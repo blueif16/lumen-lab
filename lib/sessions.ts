@@ -3,8 +3,8 @@ import { copy } from "./copy";
 import { and, asc, desc, eq, isNull, lt, or, sql } from "drizzle-orm";
 import { canSee, type OwnerId } from "./account/owner";
 import { shelve } from "./account/shelf";
-import { currentLessons, placesIn } from "./agents/lesson-store";
-import { answers, courses, db, events, first, lessons, nodes, sessions, slides, type Executor, type Tx } from "./db";
+import { currentLessons, endStuck, placesIn } from "./agents/lesson-store";
+import { answers, courses, db, events, first, nodes, sessions, slides, type Executor, type Tx } from "./db";
 import { dropOldLeases, takeLease, takeTry } from "./db/shared";
 import { callModel } from "./fireworks";
 import { newId } from "./ids";
@@ -97,9 +97,8 @@ export async function failStale(now = Date.now()) {
     await tx.update(nodes).set({ status: "failed", error: "interrupted", updatedAt: now })
       .where(and(eq(nodes.status, "pending"), or(isNull(nodes.updatedAt), lt(nodes.updatedAt, before))));
     await tx.update(answers).set({ status: "failed" }).where(and(eq(answers.status, "streaming"), lt(answers.createdAt, before)));
-    await tx.update(lessons).set({ status: sql`CASE WHEN json_array_length(${lessons.steps}) > 0 THEN 'ready' ELSE 'failed' END` })
-      .where(and(eq(lessons.status, "writing"), lt(lessons.createdAt, before)));
   });
+  await endStuck(before);
   await dropOldLeases(now);
 }
 

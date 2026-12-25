@@ -234,7 +234,9 @@ describe("a prepared lesson", () => {
     expect(two.says).toEqual(all);
     expect(two.types.at(-1)).toBe("lesson.ready");
     fake.script.lesson = breaks(3);
-    expect((await open(await session())).says).toEqual(all.slice(0, 3));
+    const three = await open(await session());
+    expect(three.says).toEqual([...all.slice(0, 3), "I got cut off here, so I haven't told you everything about this slide yet. Shall I go on?"]);
+    expect(three.lesson!.steps[3].act).toMatchObject({ type: "offer", options: [{ label: "Yes, go on" }] });
   });
 
   it("is played when all the model wrote was a question that doesn't hold", async () => {

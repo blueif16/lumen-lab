@@ -457,7 +457,22 @@ describe("failures stay small", () => {
   it("the connection broke half-way: every step that came through is still played", () => {
     const me = student(tree).do({ type: "lesson", lesson: begun }, arrives("s1"), arrives("s2"), { type: "lessonLost", nodeId: "n1" }, "next");
     expect(me.at).toBe("n1 s2");
+    expect(lessonsToAsk(me.s, ctx(me))).toEqual([]); // the server can't be reached, and it isn't asked over and over
     expect(me.do("next").at).toBe("n2");
+  });
+
+  it("and the rest is there with the next visit, or as soon as the server can be reached", () => {
+    const whole: LoopAction = { type: "lesson", lesson: lesson("n1", ["s1", "s2", "s3", "s4"]) };
+    const lost = () => student(tree).do({ type: "lesson", lesson: begun }, arrives("s1"), arrives("s2"), { type: "lessonLost", nodeId: "n1" }, "next");
+    const later = lost().do("next", "back");
+    expect([later.at, lessonsToAsk(later.s, ctx(later))]).toEqual(["n1 s2", ["n1"]]);
+    expect(later.do(whole, "next").at).toBe("n1 s3");
+
+    const waiting = lost().do({ type: "again" });
+    expect(lessonsToAsk(waiting.s, ctx(waiting))).toEqual(["n1"]);
+    waiting.do(whole);
+    expect(lessonsToAsk(waiting.s, ctx(waiting))).toEqual([]);
+    expect(waiting.at).toBe("n1 s3"); // he had come to the end of what there was, so he goes on
   });
 
   it("a finished lesson that differs from what was streamed: seen steps keep their words", () => {

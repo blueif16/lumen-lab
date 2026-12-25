@@ -8,6 +8,7 @@ import { fromDocument, putIn } from "../passages/part";
 import { getPrefs, ownerOfSession } from "../prefs";
 import { lessonUser, reviewUser, type LessonSlide } from "../prompts/build";
 import { affinityKey, getSession, readyNode, systemFor, type NodeRow, type SessionRow } from "../sessions";
+import { brokeOffStep, slideLang } from "../teaching/broke-off";
 import { withNotes } from "../teaching/notes";
 import { goesOnWith, isNoted, onSlide, prepare, teachingOf, type Teaching } from "../teaching/prepared";
 import type { Lesson, LessonRequest, LessonStep, LessonStreamEvent, Target } from "../types";
@@ -217,6 +218,8 @@ function write(
       const rest = goesOnWith(kept, have, complete && have.length === written);
       if (rest.length) console.warn(`lesson on slide ${node.label}: goes on with the prepared one after ${have.length} steps`);
       rest.forEach(add);
+      // The model didn't get to the end, and nothing else does: he says so, and they can have the rest.
+      if (!complete && !rest.length && have.length && !call.rules.playing) add(brokeOffStep(have.map((s) => s.say), node.html));
       await steps.done();
     }
     // Steps from a call that broke off stay: the student may be looking at them.
@@ -252,7 +255,7 @@ export async function aboutSlide(node: NodeRow): Promise<LessonSlide> {
   return {
     label: node.label, title: node.title, next: await whatComesNext(node),
     madeFor: ask ? { question: ask.question, preset: ask.preset, format: ask.format } : null,
-    lang: node.html.match(/<section\b[^>]*\slang=["']?([\w-]+)/i)?.[1] ?? null, wishes: (await getPrefs(await ownerOfSession(node.sessionId))).wishes ?? null,
+    lang: slideLang(node.html), wishes: (await getPrefs(await ownerOfSession(node.sessionId))).wishes ?? null,
   };
 }
 

@@ -1064,6 +1064,8 @@ export function createSessionStore(sessionId: string, startsAt?: (() => StartHer
     sessionId,
     get: () => ({ loop: state.loop, context: contextOf(state, Date.now()), shown: state.shown, talking: speaking(state).length > 0 }),
     act(what) {
+      // In the middle of it. From now on it's noticed when our server is there again, and then the rest is asked for.
+      if (what.type === "lessonLost" && state.loop.lessons[what.nodeId]?.steps.length) void lookAway();
       dispatch({ type: "teach", what: what.type === "lessonFailed" || what.type === "lessonLost" ? withWords(what) : what });
       if (what.type === "late") void sayIfAway(what.nodeId);
     },

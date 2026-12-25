@@ -1,10 +1,12 @@
 // Lessons, places and the trail in the database. Every version of a lesson stays, so an older script can still be read next to what
 // the student did with it.
-import { and, asc, desc, eq, isNotNull, isNull, sql } from "drizzle-orm";
-import { answers, db, first, lessons, places, trail, type Executor } from "../db";
+import { and, asc, desc, eq, isNotNull, isNull, lt, sql } from "drizzle-orm";
+import { answers, db, first, lessons, nodes, places, trail, type Executor } from "../db";
 import { lock } from "../db/shared";
+import { isGame } from "../formats";
 import { learnerNote } from "../recall/learner";
 import { learnFrom } from "../recall/trail";
+import { brokeOffStep } from "../teaching/broke-off";
 import type { AskEvent, Lesson, LessonPlace, LessonStep, TrailEvent, TrailRequest } from "../types";
 
 const toLesson = ({ id, nodeId, version, status, steps, aside }: typeof lessons.$inferSelect): Lesson =>
@@ -40,6 +42,21 @@ export async function currentLessons(sessionId: string): Promise<Lesson[]> {
 export async function saveLesson(sessionId: string, { id, nodeId, version, status, steps, aside }: Lesson, cause: string | null = null, ex: Executor = db) {
   await ex.insert(lessons).values({ id, version, sessionId, nodeId, status, steps, aside, eventId: cause, createdAt: Date.now() })
     .onConflictDoUpdate({ target: [lessons.id, lessons.version], set: { status, steps } });
+}
+
+/**
+ * Lessons and answers that were begun before `before` and that nobody writes any more, because their server stopped. What came
+ * of one stays, and at the end of a lesson he says that he was cut off. Without a step it has failed.
+ */
+export async function endStuck(before: number) {
+  const stuck = await db.select({ lesson: lessons, html: nodes.html, template: nodes.template }).from(lessons).innerJoin(nodes, eq(nodes.id, lessons.nodeId))
+    .where(and(eq(lessons.status, "writing"), lt(lessons.createdAt, before)));
+  for (const { lesson: { id, version, steps, aside }, html, template } of stuck) {
+    const says = steps.length > 0 && !aside && !isGame(template);
+    const closing = says ? [{ ...brokeOffStep(steps.map((s) => s.say), html), id: (await stepIds(id))(), detour: false } as LessonStep] : [];
+    await db.update(lessons).set({ status: steps.length ? "ready" : "failed", steps: [...steps, ...closing] })
+      .where(and(eq(lessons.id, id), eq(lessons.version, version), eq(lessons.status, "writing")));
+  }
 }
 
 /** Whether any version of this lesson came from `cause`. */

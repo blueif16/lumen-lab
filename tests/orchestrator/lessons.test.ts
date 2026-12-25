@@ -197,8 +197,28 @@ describe("a slide's lesson", () => {
     silent();
     fake.script.lesson = () => ({ text: script(step("One."), step("Two.")).slice(0, 190), status: "truncated" });
     const { types, lesson } = await teachOn();
-    expect(types).toEqual(["lesson.started", "lesson.step", "lesson.ready"]);
-    expect(lesson).toMatchObject({ status: "ready", steps: [{ say: "One." }] });
+    expect(types).toEqual(["lesson.started", "lesson.step", "lesson.step", "lesson.ready"]);
+    expect(lesson).toMatchObject({ status: "ready", steps: [{ say: "One." }, { id: "s2" }] });
+  });
+
+  it("says at its end that a lesson broke off, in the language he speaks, and the rest comes when they want it", async () => {
+    silent();
+    const breaks = (...steps: Partial<Written>[]) => (o: { onDelta?: (t: string) => void }) => { o.onDelta?.(script(...steps.map((s) => step(s.say!))).slice(0, -2)); return new Error("connection lost"); };
+    fake.script.lesson = breaks({ say: "Das Wasser geht dahin, wo mehr Salz ist." }, { say: "Und das ist der Grund für die Falten." });
+    const { lesson } = await teachOn();
+    expect(says(lesson)).toEqual(["Das Wasser geht dahin, wo mehr Salz ist.", "Und das ist der Grund für die Falten.", "Hier wurde ich unterbrochen, deshalb habe ich dir noch nicht alles zu dieser Folie erzählt. Soll ich weitermachen?"]);
+    const { act } = lesson.steps[2];
+    expect(act).toEqual({ type: "offer", options: [{ label: "Ja, mach weiter", question: "Erklär diese Folie bitte da weiter, wo du aufgehört hast.", format: null }] });
+
+    // They pick it: he sees what he had said, and what he offered.
+    await post(route.trail, { events: [], place: placeOn(lesson, "s3") });
+    fake.script.live = () => liveJson([say("Weiter geht es mit der Zelle.")]);
+    await askOn(lesson, "s3", { question: act!.type === "offer" ? act!.options[0].question : null, source: "option" });
+    const { user } = fake.of("live")[0];
+    for (const has of ["wo du aufgehört hast", "Und das ist der Grund für die Falten.", "Hier wurde ich unterbrochen"]) expect(user).toContain(has);
+    // One that came whole has nothing of the kind, and neither has the word about a game that isn't over.
+    fake.script.lesson = () => script(step("One."), step("Two."));
+    expect(says((await teachOn({ nodeId: trunk[1].id })).lesson)).toEqual(["One.", "Two."]);
   });
 
   it("asks once more when nothing usable came, and then fails without stopping a later try", async () => {
@@ -526,14 +546,14 @@ Close: 1 of 2`);
 });
 
 describe("after a restart", () => {
-  it("keeps the steps of a lesson that was being written, and lets an empty one be written again", async () => {
+  it("keeps the steps of a lesson that was being written and says at its end that he was cut off, and lets an empty one be written again", async () => {
     const row = { version: 1, sessionId, status: "writing" as const, createdAt: 1 };
     const kept = { id: "s1", detour: false, anchors: [], ...(step("One.") as WrittenStep) };
     await db.insert(lessons).values([{ ...row, id: "l_some", nodeId: trunk[0].id, steps: [kept] }, { ...row, id: "l_none", nodeId: trunk[1].id }]);
     delete (globalThis as Record<string, unknown>).__learneaseSessions;
     vi.resetModules();
     const fresh = await import("../../lib/sessions");
-    expect((await fresh.sessionView(sessionId)).lessons).toMatchObject([{ status: "ready", steps: [kept] }, { status: "failed", steps: [] }]);
+    expect((await fresh.sessionView(sessionId)).lessons).toMatchObject([{ status: "ready", steps: [kept, { id: "s2", act: { type: "offer" } }] }, { status: "failed", steps: [] }]);
     await tick();
   });
 });
