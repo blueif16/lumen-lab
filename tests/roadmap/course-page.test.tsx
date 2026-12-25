@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from "vitest";
 import { makeUnit, planMap } from "../../components/site/api";
 import { HELP_AT, words as own, type Plan } from "../../components/course/words";
 import { api, fitted, whyNot } from "../../components/course/ui";
+import { sendCourseFiles } from "../../lib/client/uploads";
 import { copy } from "../../lib/copy";
 import { readingOf } from "../../lib/passages/reading";
 import { NONE } from "../../lib/progress";
@@ -149,6 +150,18 @@ describe("what stands at a button that failed", () => {
     expect(await no(async () => Response.json({ error: "Tomorrow again." }, { status: 429 }))).toBe("Tomorrow again.");
     expect(await no(async () => new Response("<html>", { status: 500 }))).toBe("Ordinary.");
     expect(await no(async () => { throw new TypeError("Failed to fetch"); })).toBe(own.notSent);
+    vi.unstubAllGlobals();
+  });
+
+  it("is the internet too when none of the files got through to the bucket, and not when one was refused", async () => {
+    const files = [new File(["a"], "a.html"), new File(["b"], "b.html")];
+    const send = (put: (url: string) => Promise<Response>) => {
+      vi.stubGlobal("fetch", async (url: string) => (url.endsWith("/sign") ? Response.json({ uploads: files.map((f, i) => ({ i, name: f.name, path: f.name, url: `put:${i}` })), skipped: [] }) : put(url)));
+      return sendCourseFiles("c_1", files).then(async (r) => `${r.status} ${(await r.json()).skipped}`, (e: unknown) => whyNot(e, "Ordinary."));
+    };
+    const lost = () => Promise.reject(new TypeError("Failed to fetch"));
+    expect(await send(lost)).toBe(own.notSent);
+    expect(await send((url) => (url === "put:0" ? Promise.resolve(new Response("", { status: 403 })) : lost()))).toBe("415 a.html,b.html");
     vi.unstubAllGlobals();
   });
 });
