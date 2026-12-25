@@ -1,5 +1,6 @@
 // Pages of a PDF as pictures, for the model to look at where a page's text doesn't say what is on it (lib/passages/look.ts).
 // The same PDF.js that reads the text (unpdf) draws them, in the headless browser the app has already for slides.
+import { existsSync } from "node:fs";
 import path from "node:path";
 import { FAKE_ORIGIN, openPage, withBrowser, within } from "./browser";
 import { readOriginal } from "./files";
@@ -24,6 +25,8 @@ interface InPage { pdfLib: { getDocument(o: object): { promise: Promise<Doc> } }
 /** Draws `pages` of a file kept with saveOriginal, and gives each to `each` as a data: URL as soon as it is there. A page that can't be drawn is left out. */
 export async function drawPages(file: string, pages: number[], each: (page: number, picture: string) => void): Promise<void> {
   if (!pages.length) return;
+  // On Vercel a function holds only the files its trace lists. Without them the browser would wait half a minute for nothing.
+  if (!existsSync(path.join(unpdf, "pdfjs.mjs"))) return console.error("[pages] PDF.js isn't among the files of this server, so no page can be looked at: next.config.ts, READ_AT_RUN_TIME");
   const body = await readOriginal(file);
   if (!body) return console.warn(`[pages] ${file} is gone, so its pages can't be looked at`);
   await withBrowser(async (browser) => {
