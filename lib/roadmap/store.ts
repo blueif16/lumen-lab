@@ -128,7 +128,8 @@ export function viewMap(map: MapRow, rows: UnitRow[], own: Map<string, SlideStat
     courseId: map.courseId, topic: map.topic, status,
     units: rows.map((r) => unitView(r, own, ingesting, clocks, now)),
     sources: (map.material ?? []).map(({ title, url }) => ({ title, url })),
-    ...(doc && { from: givenAs(doc), ...(status === "ready" && { reading: readingOf(doc) }) }),
+    // Maps from before Dec 25 have no courseId and no record of what was read: a long document was cut, and nothing says where.
+    ...(doc && { from: givenAs(doc), ...(status === "ready" && doc.courseId && { reading: readingOf(doc) }) }),
     createdAt: map.createdAt,
     ...(status === "planning" && { progress: map.progress ?? { done: 0, note: copy.maps.notes.brief } }),
     ...(status === "failed" && { error: map.error ?? copy.maps.error.planFailed }),

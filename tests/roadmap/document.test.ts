@@ -5,6 +5,7 @@ import { eq } from "drizzle-orm";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { makeDocx, p, styled } from "../fixtures/make-docx";
 import { makePdf, TIDES } from "../fixtures/make-pdf";
+import type { DocumentArticle } from "../../lib/roadmap/source";
 
 // Stands in for the model. Wikipedia must never be asked for a course of the student's own material. The import is the
 // real one, and so is the render of the slide that shows a picture.
@@ -241,6 +242,11 @@ describe("a course from a PDF", () => {
     await finished(courseId);
     expect(await readMap(courseId)).toMatchObject({ status: "ready", topic: "week-4 tides.pdf", from: "pdf", reading: { words: "We read all 2 pages." }, units: [{ status: "ready" }, { status: "planned" }] });
     expect(calls.find((c) => c.nodeKey === "brief")!.user).toContain("The student brought a PDF of 2 pages");
+    // The same course as it was kept before Dec 25: a long PDF was cut then, and nothing about its pages was written down.
+    const before: DocumentArticle = { ...a, document: { ...a.document, courseId: undefined } };
+    await db.update(maps).set({ material: [before] }).where(eq(maps.courseId, courseId));
+    const old = (await readMap(courseId))!;
+    expect([old.from, old.status, old.reading]).toEqual(["pdf", "ready", undefined]);
   }, 60_000);
 
   it("takes a PDF that is only pictures of pages: they are read before the plan", async () => {
