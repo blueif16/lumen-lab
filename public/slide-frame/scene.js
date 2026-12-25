@@ -529,10 +529,18 @@
   }
 
   /** What a scene says, line by line: for later prompts, which see a slide's words and not its picture. */
-  function words(scene, lang = "en") {
+  function words(scene, lang = "en", holds = true) {
     const drawings = drawAll(scene, { w: 1100, h: 640 }, guess, lang);
+    const steps = list(scene.steps).map((s, i) => {
+      let known = true;
+      const [name, line] = [s?.name, s?.line].map((t) => filled(t, drawings[i + 1].facts, () => (known = false)));
+      return { known, text: `${name}: ${line}` };
+    });
+    // Of a drawing that can't be drawn only the sentences are left. They become the points of a plain slide, so none has a gap
+    // where a number was to stand, and the names of a drawing that nobody sees aren't among them.
+    if (!holds || drawings.some((d) => d.wrongs.length)) return steps.filter((s) => s.known).map((s) => s.text);
     const labels = new Set(drawings.flatMap((d) => d.labels.map((l) => l.text)));
-    return [scene.title, [...labels].join(" · "), ...list(scene.steps).map((s, i) => `${i + 1}. ${filled(s?.name, drawings[i + 1].facts)}: ${filled(s?.line, drawings[i + 1].facts)}`)].filter(Boolean).map(String);
+    return [scene.title, [...labels].join(" · "), ...steps.map((s, i) => `${i + 1}. ${s.text}`)].filter(Boolean).map(String);
   }
 
   globalThis.slideScene = { kinds, g, clamp, list, isObject, parse, numberOf, formula, show, wrong, statesOf, between, drawState, placeLabels, drawAll, check, words, filled, guess, boxOf };

@@ -20,7 +20,7 @@ interface Engine {
   placeLabels(drawing: SceneDrawing): SceneLabel[];
   drawState(state: Scene, all: Scene[], size: { w: number; h: number }, measure: Engine["guess"], lang?: string): SceneDrawing;
   check(scene: Scene, size?: { w: number; h: number }, lang?: string): string[];
-  words(scene: Scene, lang?: string): string[];
+  words(scene: Scene, lang?: string, holds?: boolean): string[];
   guess(text: string, cls: string, wide: number): { w: number; h: number };
   formula(text: string): (known: Record<string, number>) => number;
   boxOf(shape: SceneShape): { x: number; y: number; w: number; h: number };
@@ -156,6 +156,12 @@ export function checkScene(text: string, lang = "en"): string[] {
 }
 
 function problemsOf(scene: Scene, lang: string): string[] {
+  const misread = misreadIn(scene);
+  return misread.length ? misread : sceneEngine.check(scene, undefined, lang);
+}
+
+/** What stands in it that isn't as its kind takes it. Nothing is drawn to find this out. */
+function misreadIn(scene: Scene): string[] {
   const out = new Set<string>();
   const { draw, title, steps, ...parts } = scene;
   const field = (at: Record<string, unknown>, where: string) => {
@@ -188,21 +194,24 @@ function problemsOf(scene: Scene, lang: string): string[] {
   });
   if (out.size) return [...out];
 
-  // The shape is right, so now every state is drawn. A part that a step changed is looked at again, whole.
+  // A part that a step changed is looked at again, whole.
   sceneEngine.statesOf(scene).slice(1).forEach((state, i) => {
     field(Object.fromEntries(Object.entries(state).filter(([key]) => key !== "draw" && key !== "title")), `Step ${i + 1}: `);
   });
-  return out.size ? [...out] : sceneEngine.check(scene, undefined, lang);
+  return [...out];
 }
 
-/** What a scene says, for the prompts that see a slide only as text: its title, its names, and each step with its numbers. */
+/**
+ * What a scene says, for the prompts that see a slide only as text: its title, its names, and each step with its numbers.
+ * Of one that can't be drawn: the steps that can be read without the drawing.
+ */
 export function sceneWords(text: string, lang = "en"): string[] {
   const scene = read(text);
   if (typeof scene === "string") return [];
   try {
-    return sceneEngine.words(scene, lang).map((t) => t.replace(/\s+/g, " "));
+    return sceneEngine.words(scene, lang, !misreadIn(scene).length).map((t) => t.replace(/\s+/g, " "));
   } catch {
-    return [scene.title, ...(Array.isArray(scene.steps) ? scene.steps : []).map((s) => (isObject(s) ? `${s.name}: ${s.line}` : ""))].filter((t): t is string => typeof t === "string" && !!t);
+    return (Array.isArray(scene.steps) ? scene.steps : []).flatMap((s) => (isObject(s) && typeof s.line === "string" && !/\{[^}]*\}/.test(s.line) ? [`${s.name}: ${s.line}`] : []));
   }
 }
 export type { Scene };

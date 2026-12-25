@@ -53,6 +53,15 @@ describe("a drawing the page works out", () => {
     expect(slide).toMatchObject({ status: "ready", fallback: false, repairs: 1 });
     expect(slide.html).toContain('"n":2,"of":"O2"');
   });
+  it("becomes a plain slide of its sentences when the repair is wrong as well, without gaps and without the names of a drawing nobody sees", async () => {
+    const wrong = answerTo('ROLE: slide_builder\n{"title": "x", "brief": "Draw it as a scene: burning."}')!.replace('"n":2,"of":"O2"', '"n":1,"of":"O2"');
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    fake.script.slide_builder = fake.script.repair = () => wrong;
+    const [slide] = await ask("draw the burning");
+    expect(slide).toMatchObject({ status: "ready", fallback: true, template: "concept_bullets" });
+    expect(slide.html).toContain("The carbon: The carbon atom leaves with two of the oxygen atoms.");
+    expect(slide.html).not.toMatch(/…|\{\w| · |<p>\d\. |"draw"/);
+  });
   it("is told to later calls in words, with its numbers and not as JSON", async () => {
     await ask("draw the pulley");
     const [node] = (await lib.sessionView(sessionId)).nodes.filter((n) => n.kind === "branch");
