@@ -21,7 +21,16 @@
     for (const n of f.names) if (n !== "x" && typeof known[n] !== "number") wrong(`The formula "${c.y}" has the letter "${n}", and only x is known. Give it a number under "let", such as "let": {"${n}": 2}.`);
     return (x) => f({ ...known, x });
   }
-  const slopeAt = (f, x, span) => { const d = span * 1e-5; return (f(x + d) - f(x - d)) / (2 * d); };
+  /** The slope of a curve, or a message when it has none there: in a corner, where it breaks off, or where it goes straight up. */
+  function slopeAt(f, x, span, id) {
+    const sides = (d) => [(f(x + d) - f(x)) / d, (f(x) - f(x - d)) / d];
+    const [wide, close] = [span * 1e-5, span * 1e-6].map(sides);
+    const slope = (wide[0] + wide[1]) / 2;
+    const gap = ([a, b]) => Math.abs(a - b);
+    // On a smooth curve the two sides come together as they get closer. In a corner they don't.
+    if (!Number.isFinite(slope) || (gap(close) > gap(wide) / 2 && gap(close) > 1e-4 * (1 + Math.abs(slope)))) wrong(`The curve "${id}" has no tangent at x = ${+x.toFixed(4)}: it has a corner there, or it breaks off. Choose another x.`);
+    return slope;
+  }
   function integral(f, a, b) {
     const n = 400, d = (b - a) / n;
     let sum = f(a) + f(b);
@@ -50,9 +59,15 @@
     }
     for (const [key, sign] of [["top", 1], ["bottom", -1]]) if (p[key]) {
       const f = curveOf(s, p[key]);
-      let best = x0;
-      for (let i = 0; i <= 2000; i++) { const x = x0 + ((x1 - x0) * i) / 2000; if (sign * f(x) > sign * f(best)) best = x; }
-      return [Math.round(best * 1e3) / 1e3, f(best)];
+      const high = (x) => sign * f(x);
+      const xs = Array.from({ length: 2001 }, (_, i) => x0 + ((x1 - x0) * i) / 2000);
+      const best = xs.reduce((b, x, i) => (Number.isFinite(high(x)) && (b < 0 || high(x) > high(xs[b])) ? i : b), -1);
+      if (best < 0) wrong(`The curve "${p[key]}" isn't there anywhere between x = ${x0} and ${x1}.`);
+      // Closer and closer round it, because it mostly lies between two of the places that were tried.
+      let [l, r] = [xs[Math.max(0, best - 1)], xs[Math.min(2000, best + 1)]];
+      for (let k = 0; k < 60; k++) { const [m, n] = [l + (r - l) / 3, r - (r - l) / 3]; if (high(m) < high(n)) l = m; else r = n; }
+      const x = high((l + r) / 2) >= high(xs[best]) - 1e-12 ? (l + r) / 2 : xs[best];
+      return [x, f(x)];
     }
     if (typeof p.x === "number" && typeof p.y === "number") return [p.x, p.y];
     return wrong(`Nothing says where the point "${p.id}" is. Give "on" and "x", or "cross" with two curves, or "x" and "y".`);
@@ -61,34 +76,48 @@
   kinds.plot = {
     draw(pen, s, all) {
       const { w, h } = pen;
-      const X = { from: 0, to: 10, ...s.x };
+      const X = { ...s.x };
+      if (X.from === undefined || X.to === undefined) {
+        // From what the data and the points need, in every step. Years don't start at 0.
+        const xs = all.flatMap((o) => [...list(o.data).flatMap((d) => list(d.points).map((p) => p?.[0])), ...list(o.points).map((p) => p.x)]).filter(Number.isFinite);
+        const [lo, hi] = xs.length ? [Math.min(...xs), Math.max(...xs)] : [0, 10];
+        const step = nice(hi - lo || 1, 8);
+        X.from ??= lo >= 0 && lo <= hi - lo ? 0 : Math.floor(lo / step + 1e-9) * step;
+        X.to ??= Math.max(X.from + step, Math.ceil(hi / step - 1e-9) * step);
+      }
       if (!(X.to > X.from)) wrong(`x goes from ${X.from} to ${X.to}. "to" has to be larger than "from".`);
       const Y = { ...s.y };
       if (Y.from === undefined || Y.to === undefined) {
-        const values = all.flatMap((o) => [
-          ...list(o.curves).flatMap((c, i) => { const f = curveOf({ ...o, curves: [{ ...c, id: c.id ?? `#${i}` }] }, c.id ?? `#${i}`); return Array.from({ length: 81 }, (_, k) => f(X.from + ((X.to - X.from) * k) / 80)); }),
-          ...list(o.data).flatMap((d) => list(d.points).map((p) => p[1])), ...list(o.points).map((p) => p.y),
-        ]).filter(Number.isFinite).sort((a, b) => a - b);
-        if (!values.length) wrong('Nothing here has a height. Give "curves" with a formula, "data" with points, or y a "from" and a "to".');
+        const values = all.flatMap((o) => list(o.curves).flatMap((c, i) => { const f = curveOf({ ...o, curves: [{ ...c, id: c.id ?? `#${i}` }] }, c.id ?? `#${i}`); return Array.from({ length: 81 }, (_, k) => f(X.from + ((X.to - X.from) * k) / 80)); })).filter(Number.isFinite).sort((a, b) => a - b);
+        // What was measured is always in the picture.
+        const measured = all.flatMap((o) => [...list(o.data).flatMap((d) => list(d.points).map((p) => p?.[1])), ...list(o.points).map((p) => p.y)]).filter(Number.isFinite);
+        if (!values.length && !measured.length) wrong('Nothing here has a height. Give "curves" with a formula, "data" with points, or y a "from" and a "to".');
         // A curve that shoots off to infinity doesn't squash the rest.
-        const [lo, hi] = [values[Math.floor(values.length * 0.02)], values[Math.ceil(values.length * 0.98) - 1]];
-        const [low, high] = [Math.min(0, lo), Math.max(0, hi)];
+        const most = values.length ? [values[Math.floor(values.length * 0.02)], values[Math.ceil(values.length * 0.98) - 1]] : [];
+        const [low, high] = [Math.min(0, ...most, ...measured), Math.max(0, ...most, ...measured)];
         const step = nice(high - low || 1, 6);
         Y.from ??= low < 0 ? Math.floor(low / step - 0.05) * step : 0;
         Y.to ??= Math.ceil(high / step + 0.05) * step;
       }
       if (!(Y.to > Y.from)) wrong(`y goes from ${Y.from} to ${Y.to}. "to" has to be larger than "from".`);
-      const [L, R, T, B] = [88, w - 34, Y.name ? 58 : 34, h - (X.name ? 96 : 56)];
+      const ticks = (A) => { const step = A.every ?? nice(A.to - A.from, A === X ? 9 : 6); const out = []; for (let v = Math.ceil(A.from / step - 1e-9) * step; v <= A.to + 1e-9 && out.length < 60; v += step) out.push(Math.abs(v) < step * 1e-6 ? 0 : v); return out; };
+      const wide = (v) => pen.size(pen.mark(v), "small quiet").w;
+      // Unless both start at 0, the first number of x would run into the lowest one of y, so the numbers under the axis stand lower.
+      // Under data that goes below 0 they stand at the foot of the chart, where no line runs through them.
+      const atFoot = list(s.data).length > 0 && Y.from < 0;
+      const low = X.from >= 0 && ((Y.from >= 0 && X.from + Y.from > 0) || atFoot) ? 14 : 0;
+      // Millions need more room on the left than tens.
+      const [L, R, T, B] = [X.from >= 0 ? Math.max(88, ...ticks(Y).map((v) => wide(v) + 24)) : 88, w - 34, Y.name ? 58 : 34, h - (X.name ? 96 : 56) - low];
       const px = (x) => L + ((x - X.from) / (X.to - X.from)) * (R - L);
       const py = (y) => B - ((y - Y.from) / (Y.to - Y.from)) * (B - T);
       const to = ([x, y]) => [px(x), py(y)];
       const [ox, oy] = [clamp(0, X.from, X.to), clamp(0, Y.from, Y.to)];
+      const under = (atFoot ? B : py(oy)) + low;
 
       pen.in("axes", () => {
-        const ticks = (A) => { const step = A.every ?? nice(A.to - A.from, A === X ? 9 : 6); const out = []; for (let v = Math.ceil(A.from / step - 1e-9) * step; v <= A.to + 1e-9 && out.length < 60; v += step) out.push(Math.abs(v) < step * 1e-6 ? 0 : v); return out; };
         for (const x of ticks(X)) {
           if (s.grid !== false) pen.line([[px(x), T], [px(x), B]], "grid w1", { ghost: true });
-          if (x !== 0 || Y.from >= 0) pen.label(pen.mark(x), { spots: [[px(x), py(oy) + 24]], cls: "small quiet", on: true });
+          if (x !== 0 || Y.from >= 0 || atFoot) pen.label(pen.mark(x), { spots: [[px(x) + (x === ox && X.from > 0 && Y.from < 0 && !atFoot ? wide(x) / 2 + 8 : 0), under + 24]], cls: "small quiet", on: true });
         }
         for (const y of ticks(Y)) {
           if (s.grid !== false) pen.line([[L, py(y)], [R, py(y)]], "grid w1", { ghost: true });
@@ -96,7 +125,7 @@
         }
         pen.line([[L, py(oy)], [R + 22, py(oy)]], "ink w2", { arrow: true });
         pen.line([[px(ox), B], [px(ox), T - 24]], "ink w2", { arrow: true });
-        pen.label(X.name, { right: [R + 24, Math.min(h - 14, py(oy) + 68)], cls: "quiet", on: true, wide: 420 });
+        pen.label(X.name, { right: [R + 24, Math.min(h - 14, under + 68)], cls: "quiet", on: true, wide: 420 });
         pen.label(Y.name, { left: [px(ox) + 18, T - 22], cls: "quiet", on: true, wide: 420 });
       }, { back: true });
 
@@ -126,16 +155,22 @@
         const f = curveOf(s, a.under ?? wrong(`The area "${id}" needs "under", the id of a curve.`));
         const low = a.above ? curveOf(s, a.above) : () => 0;
         const [x0, x1] = [a.from ?? X.from, a.to ?? X.to];
-        const value = integral((x) => f(x) - low(x), x0, x1);
+        if (!(x1 > x0) || x0 < X.from - 1e-9 || x1 > X.to + 1e-9) wrong(`The area "${id}" goes from ${x0} to ${x1}, and x from ${X.from} to ${X.to}. It has to go to the right and lie within the axis.`);
         const blocks = Math.round(a.blocks ?? 0);
+        if (blocks < 0 || blocks > 200) wrong(`The area "${id}" has ${a.blocks} blocks. Up to 200 can be drawn, and beyond that they look like the area itself.`);
+        const value = integral((x) => f(x) - low(x), x0, x1);
+        if (!Number.isFinite(value)) wrong(`The area "${id}" has no size: the curve isn't there everywhere from ${x0} to ${x1}, or goes to infinity. Change "from" and "to".`);
         const wide = (x1 - x0) / (blocks || 1);
-        const sum = blocks ? Array.from({ length: blocks }, (_, k) => f(x0 + k * wide) * wide).reduce((p, q) => p + q, 0) : value;
+        const sum = blocks ? Array.from({ length: blocks }, (_, k) => (f(x0 + k * wide) - low(x0 + k * wide)) * wide).reduce((p, q) => p + q, 0) : value;
+        const tallest = Array.from({ length: 81 }, (_, k) => x0 + ((x1 - x0) * k) / 80).flatMap((x) => [f(x), low(x)]);
+        const over = Math.max(...tallest.map((y) => Math.max(y - Y.to, Y.from - y)));
+        if (over > (Y.to - Y.from) * 0.02 && !a.hidden) wrong(`The area "${id}" reaches from ${pen.n(Math.min(...tallest))} to ${pen.n(Math.max(...tallest))}, and y only goes from ${Y.from} to ${Y.to}, so part of it would be cut off. Make y reach further.`);
         pen.fact(id, { value: pen.n(value), sum: pen.n(sum), off: pen.n(Math.abs(value - sum)) });
         pen.in(id, () => {
           const cut = (y) => clamp(y, Y.from, Y.to);
-          if (blocks) for (let k = 0; k < Math.min(blocks, 200); k++) {
+          if (blocks) for (let k = 0; k < blocks; k++) {
             const x = x0 + k * wide;
-            pen.area([[x, 0], [x + wide, 0], [x + wide, f(x)], [x, f(x)]].map(([p, q]) => to([p, cut(q)])), `accent tint${blocks < 60 ? " edge" : ""}`, { soft: true });
+            pen.area([[x, low(x)], [x + wide, low(x)], [x + wide, f(x)], [x, f(x)]].map(([p, q]) => to([p, cut(q)])), `accent tint${blocks < 60 ? " edge" : ""}`, { soft: true });
           } else {
             const xs = Array.from({ length: 81 }, (_, k) => x0 + ((x1 - x0) * k) / 80);
             pen.area([...xs.map((x) => to([x, cut(f(x))])), ...xs.reverse().map((x) => to([x, cut(low(x))]))], "accent tint", { soft: true });
@@ -171,9 +206,11 @@
         const id = d.id ?? `data${i + 1}`;
         const points = list(d.points).filter((p) => Array.isArray(p) && p.every(Number.isFinite));
         if (points.length < 2) wrong(`"${id}" needs at least two points, each as [x, y].`);
+        const lost = points.filter((p) => p[0] < X.from - 1e-9 || p[0] > X.to + 1e-9 || !inRange(p[1]));
+        if (lost.length && !d.hidden) wrong(`${lost.length} of the ${points.length} points of "${id}" lie outside the axes, such as (${lost[0].join(", ")}): x goes from ${X.from} to ${X.to} and y from ${Y.from} to ${Y.to}. Make them reach further.`);
         pen.in(id, () => {
           if (d.join) pen.line(points.map(to), `${toneOf(d, i)} w2`);
-          for (const p of points) if (p[0] >= X.from && p[0] <= X.to && inRange(p[1])) pen.dot(to(p), toneOf(d, i), 6);
+          for (const p of points) pen.dot(to(p), toneOf(d, i), 6);
           pen.label(d.name, { at: to(points.at(-1)), dir: [90, 180, 270], gap: 14, cls: toneOf(d, i) });
         }, { of: d });
         const [mx, my] = [0, 1].map((k) => points.reduce((n, p) => n + p[k], 0) / points.length);
@@ -184,7 +221,7 @@
         }, { kind: "arrow", of: isObject(d.fit) ? d.fit : undefined });
       }
 
-      const spots = {};
+      const spots = Object.create(null);
       for (const [i, p] of list(s.points).entries()) spots[p.id ?? `point${i + 1}`] = pointOf(s, p, X.from, X.to);
       for (const [i, l] of list(s.lines).entries()) {
         const id = l.id ?? `line${i + 1}`;
@@ -192,7 +229,7 @@
         if (l.tangent) {
           const f = curveOf(s, l.tangent);
           const x = typeof l.x === "number" ? l.x : spots[l.at]?.[0] ?? wrong(`The tangent "${id}" needs "x", where it touches the curve.`);
-          [through, slope] = [[x, f(x)], slopeAt(f, x, X.to - X.from)];
+          [through, slope] = [[x, f(x)], slopeAt(f, x, X.to - X.from, l.tangent)];
         } else {
           const [p, q] = list(l.through).map((k) => spots[k] ?? wrong(`The line "${id}" goes through "${k}", and no point is called that.`));
           if (!q || Math.abs(p[0] - q[0]) < 1e-12) wrong(`The line "${id}" needs two different points in "through".`);
@@ -235,36 +272,38 @@
       const values = all.flatMap((x) => list(x.bars).map((b) => b.value));
       if (!values.every((v) => typeof v === "number")) wrong('Every bar needs a number as its "value".');
       const [lo, hi] = [Math.min(0, ...values), Math.max(0, ...values)];
-      const unitOf = s.unit ? (s.unit === "%" ? " %" : ` ${s.unit}`) : "";
+      const valueOf = (b) => (s.unit === "%" ? pen.percent(b.value, 4) : `${pen.n(b.value, 4)}${s.unit ? ` ${s.unit}` : ""}`);
       const sizes = bars.map((b) => pen.size(b.name ?? "", "", 210));
       const upright = Math.max(...sizes.map((b) => b.w)) < (w - 60) / bars.length - 14;
+      // Upright: the names stand along the bottom, and above them there is room for the number of a bar that hangs down.
+      const names = Math.max(...sizes.map((x) => x.h)) + 16;
+      const under = lo < 0 ? 40 : 0;
+      const y = (v) => h - names - 6 - under - ((v - lo) / (hi - lo || 1)) * (h - names - 56 - under);
       bars.forEach((b, i) => {
         const id = b.id ?? `bar${i + 1}`;
-        pen.fact(id, { value: `${pen.n(b.value, 4)}${unitOf}`, share: `${pen.n((b.value / bars.reduce((n, x) => n + x.value, 0)) * 100)} %` });
+        pen.fact(id, { value: valueOf(b), share: pen.percent((b.value / bars.reduce((n, x) => n + x.value, 0)) * 100) });
         pen.in(id, () => {
           const tone = b.key ? "accent full" : "main full";
           if (upright) {
-            const names = Math.max(...sizes.map((x) => x.h)) + 16;
-            const y = (v) => h - names - 6 - ((v - lo) / (hi - lo || 1)) * (h - names - 56);
             const step = (w - 60) / bars.length;
             const wide = Math.min(step * 0.66, 130);
             const x = 30 + step * (i + 0.5);
             pen.area(rect(x - wide / 2, Math.min(y(b.value), y(0)), wide, Math.abs(y(b.value) - y(0))), tone, { solid: true });
-            pen.label(`${pen.n(b.value, 4)}${unitOf}`, { spots: [[x, b.value < 0 ? y(b.value) + 20 : y(b.value) - 20]], cls: "strong", on: true });
+            pen.label(valueOf(b), { spots: [[x, b.value < 0 ? y(b.value) + 20 : y(b.value) - 20]], cls: "strong", on: true });
             pen.label(b.name, { spots: [[x, h - names / 2]], on: true, wide: 210 });
           } else {
-            const names = Math.min(w * 0.36, Math.max(...sizes.map((x) => x.w)) + 22);
+            const left = Math.min(w * 0.36, Math.max(...sizes.map((x) => x.w)) + 22);
             const step = (h - 12) / bars.length;
             const high = Math.min(step * 0.62, 54);
-            const x = (v) => names + 10 + ((v - lo) / (hi - lo || 1)) * (w - names - 150);
-            const y = 6 + step * (i + 0.5);
-            pen.area(rect(Math.min(x(0), x(b.value)), y - high / 2, Math.abs(x(b.value) - x(0)), high), tone, { solid: true });
-            pen.label(b.name, { right: [names - 6, y], on: true, wide: names - 10 });
-            pen.label(`${pen.n(b.value, 4)}${unitOf}`, { left: [Math.max(x(0), x(b.value)) + 12, y], cls: "strong", on: true });
+            const x = (v) => left + 10 + ((v - lo) / (hi - lo || 1)) * (w - left - 150);
+            const middle = 6 + step * (i + 0.5);
+            pen.area(rect(Math.min(x(0), x(b.value)), middle - high / 2, Math.abs(x(b.value) - x(0)), high), tone, { solid: true });
+            pen.label(b.name, { right: [left - 6, middle], on: true, wide: left - 10 });
+            pen.label(valueOf(b), { left: [Math.max(x(0), x(b.value)) + 12, middle], cls: "strong", on: true });
           }
         }, { of: b });
       });
-      if (upright) { const names = Math.max(...sizes.map((x) => x.h)) + 16; const y = h - names - 6 - ((0 - lo) / (hi - lo || 1)) * (h - names - 56); pen.line([[20, y], [w - 20, y]], "ink w2"); }
+      if (upright) pen.line([[20, y(0)], [w - 20, y(0)]], "ink w2");
     },
   };
 
@@ -272,7 +311,9 @@
 
   /** A triangle from what is known of it: two letters are a side, one letter is an angle. */
   function triangle(given) {
-    const keys = Object.keys(given).filter((k) => /^[A-Z]{1,2}$/.test(k));
+    const keys = Object.keys(given).filter((k) => k !== "id" && k !== "hidden");
+    const strange = keys.find((k) => !/^[A-Z]{1,2}$/.test(k));
+    if (strange) wrong(`The triangle has "${strange}", and nothing is drawn for that. A side is two capital letters and an angle is one, such as {"AB": 5, "AC": 4, "A": 60}. A height is a point in "also": {"point": "D", "foot": "C", "on": "AB"}.`);
     const letters = [...new Set(keys.join(""))].sort();
     if (letters.length !== 3) wrong(`A triangle has three corners, and "${keys.join(", ")}" name ${letters.length}. Give sides by two letters and angles by one, such as {"AB": 5, "AC": 4, "A": 60}.`);
     const [A, B, C] = letters;
@@ -321,34 +362,58 @@
 
   /** All the points of a figure by their letters, y up, and its circles. */
   function figure(s) {
-    const p = {};
+    const p = Object.create(null);
     const outlines = [], circles = [];
+    // Without a size any will do for the drawing. Then its lengths and areas aren't numbers anyone gave, and none are told.
+    let loose = null;
     const get = (k, where) => p[k] ?? wrong(`${where} uses the point "${k}", and there is none. The points are: ${Object.keys(p).join(", ") || "none yet"}.`);
     const pair = (text, where, n = 2) => { const k = [...String(text ?? "")]; if (k.length !== n) wrong(`${where} is "${text}". Write it as ${n} letters, such as "${"ABC".slice(0, n)}".`); return k.map((x) => get(x, where)); };
     if (s.points) for (const [k, v] of Object.entries(s.points)) p[k] = Array.isArray(v) ? v : wrong(`points.${k} has to be [x, y].`);
-    if (s.triangle) { const t = triangle(s.triangle); Object.assign(p, t); outlines.push({ id: "triangle", of: Object.keys(t) }); }
+    if (s.triangle) { if (!Object.keys(s.triangle).some((k) => /^[A-Z]{2}$/.test(k))) loose = "a side of the triangle"; const t = triangle(s.triangle); Object.assign(p, t); outlines.push({ id: "triangle", of: Object.keys(t) }); }
     if (s.parallelogram) {
-      const q = s.parallelogram;
-      const [A, B, C, D] = [...(q.corners ?? "ABCD")];
-      const [wide, high, a] = [q[A + B] ?? 5, q[B + C] ?? q[A + D] ?? q[D + A] ?? 3, (q[A] ?? 90) * RAD];
+      const [A, B, C, D, more] = [...(s.parallelogram.corners ?? "ABCD")];
+      if (!D || more || new Set([A, B, C, D]).size < 4) wrong(`parallelogram.corners is "${s.parallelogram.corners}". Write its four corners in the order you'd walk round it, such as "ABCD".`);
+      const known = {};
+      const set = (what, value, key) => {
+        if (known[what] !== undefined && Math.abs(known[what] - value) > 0.01) wrong(`${key} of the parallelogram is ${s.parallelogram[key]}, and that doesn't fit the rest: opposite sides are equal, opposite angles too, and neighbouring angles add up to 180°. Leave it out, and it's worked out.`);
+        known[what] = value;
+      };
+      for (const [key, value] of Object.entries(s.parallelogram)) {
+        if (key === "corners" || key === "id" || key === "hidden") continue;
+        if (!(value > 0)) wrong(`${key} of the parallelogram is ${value}. It has to be above 0.`);
+        const sorted = [...key].sort().join("");
+        const is = (...pairs) => pairs.some((x) => [...x].sort().join("") === sorted);
+        if (is(A + B, C + D)) set("wide", value, key);
+        else if (is(B + C, A + D)) set("high", value, key);
+        else if (key === A || key === C) set("angle", value, key);
+        else if (key === B || key === D) set("angle", 180 - value, key);
+        else wrong(`The parallelogram has "${key}", and nothing is drawn for that. It takes its sides, such as ${A + B} and ${B + C}, and an angle, such as ${A}.`);
+      }
+      if (known.wide === undefined || known.high === undefined) loose = "two sides of the parallelogram";
+      const [wide, high, a] = [known.wide ?? (known.high ?? 3) * 1.6, known.high ?? (known.wide ?? 5) * 0.6, (known.angle ?? 90) * RAD];
+      if (!(a > 0 && a < Math.PI)) wrong("An angle of a parallelogram lies between 0 and 180 degrees.");
       Object.assign(p, { [A]: [0, 0], [B]: [wide, 0], [D]: [high * Math.cos(a), high * Math.sin(a)], [C]: [wide + high * Math.cos(a), high * Math.sin(a)] });
       outlines.push({ id: "parallelogram", of: [A, B, C, D] });
     }
     if (s.polygon) {
-      const k = [...(s.polygon.corners ?? "ABCDEF".slice(0, s.polygon.sides ?? 5))];
-      if (k.length < 3) wrong('A polygon needs "corners", such as "ABCDE".');
+      const { corners, sides } = s.polygon;
+      const k = [...(corners ?? "ABCDEFGHIJKL".slice(0, sides ?? 5))];
+      if (k.length < 3 || k.length > 12 || new Set(k).size < k.length || (sides !== undefined && sides !== k.length)) wrong(`The polygon has the corners "${corners ?? ""}" and ${sides ?? k.length} sides. Give 3 to 12 corners, a letter for each, such as "ABCDE", or only "sides".`);
+      if (s.polygon.side === undefined) loose = "the side of the polygon"; else if (!(s.polygon.side > 0)) wrong(`polygon.side is ${s.polygon.side}. It has to be above 0.`);
       const R = (s.polygon.side ?? 2) / 2 / Math.sin(Math.PI / k.length);
       k.forEach((x, i) => { const a = (-90 - 180 / k.length + (360 * i) / k.length) * RAD; p[x] = [R * Math.cos(a), R * Math.sin(a)]; });
       outlines.push({ id: "polygon", of: k });
     }
     if (s.circle) {
       const { centre = "O", r = 5 } = s.circle;
+      if (s.circle.r === undefined) loose ??= "r of the circle"; else if (!(r > 0)) wrong(`circle.r is ${r}. It has to be above 0.`);
       p[centre] ??= [0, 0];
       circles.push({ id: "circle", c: p[centre], r });
       for (const [k, a] of Object.entries(s.circle.points ?? {})) p[k] = [p[centre][0] + r * Math.cos(a * RAD), p[centre][1] + r * Math.sin(a * RAD)];
     }
     if (s.parallels) {
       const a = s.parallels.angle ?? 60;
+      loose = "any length between the parallels";
       if (!(a > 10 && a < 170)) wrong(`parallels.angle is ${a}. It goes from 10 to 170 degrees.`);
       const run = 3 / Math.tan(a * RAD);
       const over = 1.5;
@@ -392,7 +457,7 @@
       if (dot(n, sub(middle, a)) > 0) n = [-n[0], -n[1]];
       return { x, id: (isObject(x) && x.id) || `square${i + 1}`, on, corners: [a, b, add(b, n), add(a, n)], area: dot(v, v) };
     });
-    return { p, outlines, circles, squares, middle, pair };
+    return { p, outlines, circles, squares, middle, pair, loose };
   }
 
   kinds.geometry = {
@@ -405,18 +470,21 @@
       const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
       const k = Math.min((w - 170) / (x1 - x0 || 1), (h - (s.squares ? 44 : 104)) / (y1 - y0 || 1));
       const to = (q) => [w / 2 + (q[0] - (x0 + x1) / 2) * k, h / 2 - (q[1] - (y0 + y1) / 2) * k];
-      const { p, outlines, circles, squares, middle, pair } = figure(s);
+      const { p, outlines, circles, squares, middle, pair, loose } = figure(s);
+      const measure = (id, values) => { if (!loose) pen.fact(id, values); };
+      const needsSize = (what) => { if (loose) wrong(`${what} needs ${loose}, and that isn't given. Give it, or write "value": false (for squares "values": false).`); };
       const u = s.unit ? ` ${s.unit}` : "";
       const areaUnit = s.unit ? ` ${s.unit}²` : "";
       const areaOf = (q) => Math.abs(q.reduce((n, a, i) => n + cross(a, q[(i + 1) % q.length]), 0)) / 2;
 
-      for (const { x, id, corners, area } of squares) pen.in(id, () => {
+      for (const { x, id, on, corners, area } of squares) pen.in(id, () => {
         pen.area(corners.map(to), "accent tint", { soft: true });
+        if (s.values !== false) needsSize(`The square on ${on}`);
         pen.label([nameOf(x), s.values === false ? "" : `${pen.n(area)}${areaUnit}`].filter((t) => t && t !== x).join("\n"), { spots: [to(mix(corners[0], corners[2]))] });
-        pen.fact(id, { area: `${pen.n(area)}${areaUnit}` });
+        measure(id, { area: `${pen.n(area)}${areaUnit}` });
       }, { of: isObject(x) ? x : undefined });
       for (const { id, x, c, r } of circles) {
-        pen.fact(id, { r: `${pen.n(r)}${u}`, around: `${pen.n(2 * Math.PI * r)}${u}`, area: `${pen.n(Math.PI * r * r)}${areaUnit}` });
+        measure(id, { r: `${pen.n(r)}${u}`, around: `${pen.n(2 * Math.PI * r)}${u}`, area: `${pen.n(Math.PI * r * r)}${areaUnit}` });
         pen.in(id, () => {
           pen.circle(to(c), r * k, id === "circle" ? "ln main w3" : "ln accent w2");
           pen.label(x?.name ?? (id === "circle" ? s.circle.name : ""), { at: at(to(c), r * k, 45), dir: [45, 20, 70], gap: 8 });
@@ -426,13 +494,13 @@
         if (o.of) {
           const q = o.of.map((x) => p[x]);
           pen.in(o.id, () => pen.area(q.map(to), "main tint edge3", {}), { back: true });
-          pen.fact(o.of.join(""), { area: `${pen.n(areaOf(q))}${areaUnit}`, around: `${pen.n(q.reduce((n, a, i) => n + far(a, q[(i + 1) % q.length]), 0))}${u}` });
+          measure(o.of.join(""), { area: `${pen.n(areaOf(q))}${areaUnit}`, around: `${pen.n(q.reduce((n, a, i) => n + far(a, q[(i + 1) % q.length]), 0))}${u}` });
         } else pen.in(o.id, () => { for (const l of o.lines) pen.line([...l].map((x) => to(p[x])), o.id === "across" ? "accent w3" : "main w3"); });
       }
       for (const [i, l] of list(s.lines).entries()) {
         const text = isObject(l) ? l.line : l;
         const [a, b] = pair(text, "A line").map(to);
-        pen.fact(text, { length: `${pen.n(far(...pair(text, "A line")))}${u}` });
+        measure(text, { length: `${pen.n(far(...pair(text, "A line")))}${u}` });
         pen.in((isObject(l) && l.id) || text || `line${i + 1}`, () => {
           pen.line([a, b], `${isObject(l) && l.dash ? "ink w2 dash" : "ink w2"}`);
           pen.label(isObject(l) ? l.name : "", { along: [a, b] });
@@ -473,7 +541,8 @@
         const text = isObject(x) ? x.of : x;
         const [a, b] = pair(text, "A length");
         const value = `${pen.n(far(a, b))}${u}`;
-        pen.fact(text, { length: value });
+        if (!(isObject(x) && x.value === false)) needsSize(`The length ${text}`);
+        measure(text, { length: value });
         const [q, r] = [to(a), to(b)];
         // On the outside of the figure, where there is room.
         const n = [sub(r, q)[1], -sub(r, q)[0]];
@@ -511,7 +580,7 @@
       const often = Math.max(1, Math.ceil(64 / step));
       pen.in("line", () => {
         pen.line([[24, y], [w - 24, y]], "ink w2", { arrow: true });
-        const marks = Math.round((to - from) / every);
+        const marks = Math.floor((to - from) / every + 1e-6);
         for (let i = 0; i <= marks; i++) {
           const v = from + i * every;
           const whole = Math.abs(v - Math.round(v)) < 1e-9;
@@ -568,7 +637,7 @@
         if (!(cut >= 1 && cut <= 24) || !(take >= 0 && take <= cut)) wrong(`"${id}" is cut into ${b.cut} and ${b.take} are taken. "cut" goes from 1 to 24, and "take" from 0 to "cut".`);
         const said = /^\s*(\d+)\s*\/\s*(\d+)\s*$/.exec(String(b.name ?? ""));
         if (said && Math.abs(said[1] / said[2] - take / cut) > 1e-6 && Number.isInteger(take)) wrong(`"${id}" is called ${b.name}, but ${take} of ${cut} parts are taken. Correct "cut" and "take", or the name.`);
-        pen.fact(id, { value: pen.n(take / cut), percent: `${pen.n((take / cut) * 100)} %`, fraction: `${pen.n(take)}/${cut}` });
+        pen.fact(id, { value: pen.n(take / cut), percent: pen.percent((take / cut) * 100), fraction: `${pen.n(take)}/${cut}` });
         const cls = i % 2 ? "accent" : "main";
         pen.in(id, () => {
           if (s.shape === "circle") {
@@ -604,6 +673,7 @@
       const read = (x) => list(x).map((v) => (isObject(v) ? { ...v, size: numberOf(v.size) } : { size: numberOf(v) }));
       const [across, down] = [read(s.across), read(s.down)];
       if (!across.length || !down.length || [...across, ...down].some((v) => !(v.size > 0))) wrong('An area needs "across" and "down", the lengths of its parts, such as [20, 3] and [10, 4], all above 0.');
+      if (across.length * down.length > 36) wrong(`This area has ${across.length * down.length} cells, and 36 fit. Cut the sides into fewer parts.`);
       const sum = (l) => l.reduce((n, v) => n + v.size, 0);
       const [W, H] = [Math.max(...all.map((x) => sum(read(x.across)))), Math.max(...all.map((x) => sum(read(x.down))))];
       const k = Math.min((w - 220) / W, (h - 90) / H);
@@ -617,8 +687,11 @@
         across.forEach((a, c) => {
           const id = `r${r + 1}c${c + 1}`;
           const value = a.size * d.size;
-          total += value;
           const given = s.cells?.[r]?.[c];
+          // "x" is drawn at some length, but it isn't that number.
+          const isLetter = [a, d].some((v) => /^\$?\s*[-+]?\d*[a-z](\s*(\^\s*\d+|[²³]))?\s*\$?$/i.test(v.name ?? ""));
+          if (isLetter && given === undefined) wrong(`The cell in row ${r + 1}, column ${c + 1} is ${label(d)} times ${label(a)}, and with a letter that isn't a number. Write what stands in each cell, such as "cells": [["x²", "3x"], ["2x", "6"]].`);
+          total += isLetter ? NaN : value;
           if (given !== undefined && a.name === undefined && d.name === undefined && Number.isFinite(numberOf(given)) && Math.abs(numberOf(given) - value) > 1e-6 * value) wrong(`The cell in row ${r + 1}, column ${c + 1} says ${given}, but ${a.size} times ${d.size} is ${pen.n(value, 5)}. Leave "cells" out, and it's worked out.`);
           const [wide, high] = [a.size * k, d.size * k];
           const box = [x, y];
@@ -630,7 +703,7 @@
             }
             pen.label(given ?? pen.n(value, 5), { spots: [[box[0] + wide / 2, box[1] + high / 2]], at: [box[0] + wide, box[1] + high / 2], dir: [0], cls: "strong", wide: 260 });
           });
-          pen.fact(id, { value: pen.n(value, 5) });
+          if (!isLetter) pen.fact(id, { value: pen.n(value, 5) });
           x += wide;
         });
         pen.in("sides", () => { const m = y + (d.size * k) / 2; pen.line([[x0 - 12, y + 3], [x0 - 12, y + d.size * k - 3]], "quiet w2", { ghost: true }); pen.label(label(d), { right: [x0 - 24, m], on: true }); }, { back: true });
@@ -638,7 +711,7 @@
       });
       let x = x0;
       across.forEach((a) => { pen.in("sides", () => { pen.line([[x + 3, y0 - 12], [x + a.size * k - 3, y0 - 12]], "quiet w2", { ghost: true }); pen.label(label(a), { spots: [[x + (a.size * k) / 2, y0 - 34]], on: true }); }, { back: true }); x += a.size * k; });
-      pen.fact("whole", { value: pen.n(total, 5), across: pen.n(sum(across), 5), down: pen.n(sum(down), 5) });
+      if (Number.isFinite(total)) pen.fact("whole", { value: pen.n(total, 5), across: pen.n(sum(across), 5), down: pen.n(sum(down), 5) });
     },
   };
 

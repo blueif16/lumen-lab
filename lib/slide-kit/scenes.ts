@@ -13,6 +13,7 @@ export interface SceneLabel { part: string | null; text: string; cls: string; x:
 export interface SceneDrawing { w: number; h: number; shapes: SceneShape[]; labels: SceneLabel[]; parts: Map<string, { id: string; kind: string }>; facts: Record<string, Record<string, string>>; wrongs: string[] }
 interface Engine {
   kinds: Record<string, unknown>;
+  parse(text: string): unknown;
   statesOf(scene: Scene): Scene[];
   between(a: unknown, b: unknown, t: number): Scene;
   drawAll(scene: Scene, size: { w: number; h: number }, measure?: undefined, lang?: string): SceneDrawing[];
@@ -114,7 +115,7 @@ function look(value: unknown, what: What, path: string, add: (m: string) => void
   }
   if (!isObject(value)) return no();
   for (const [key, v] of Object.entries(value)) {
-    if (key in what.fields) look(v, what.fields[key], `${path}.${key}`, add);
+    if (Object.hasOwn(what.fields, key)) look(v, what.fields[key], `${path}.${key}`, add);
     else if (ON_ALL.includes(key)) continue;
     else if (what.more) look(v, what.more, `${path}.${key}`, add);
     else add(`${path} has "${key}", and nothing is drawn for that. It takes ${Object.keys(what.fields).join(", ") || "only id and hidden"}.`);
@@ -133,7 +134,7 @@ function idsIn(node: unknown, out: string[] = []): string[] {
 function read(text: string): Scene | string {
   let scene: unknown;
   try {
-    scene = JSON.parse(text);
+    scene = sceneEngine.parse(text);
   } catch (e) {
     return `The scene isn't valid JSON: ${(e as Error).message}. Write names and texts in double quotes, and no comments and no comma after the last item.`;
   }
@@ -146,11 +147,20 @@ function read(text: string): Scene | string {
 export function checkScene(text: string, lang = "en"): string[] {
   const scene = read(text);
   if (typeof scene === "string") return [scene];
+  // Whatever a model writes comes to an answer here, and never to an error that would take the whole slide with it.
+  try {
+    return problemsOf(scene, lang);
+  } catch (e) {
+    return [`This ${scene.draw} scene can't be drawn as it is written: ${(e as Error).message}. Compare it with the instructions for ${scene.draw}.`];
+  }
+}
+
+function problemsOf(scene: Scene, lang: string): string[] {
   const out = new Set<string>();
   const { draw, title, steps, ...parts } = scene;
   const field = (at: Record<string, unknown>, where: string) => {
     for (const [key, value] of Object.entries(at)) {
-      if (key in KINDS[draw]) look(value, KINDS[draw][key], `${where}${key}`, (m) => out.add(m));
+      if (Object.hasOwn(KINDS[draw], key)) look(value, KINDS[draw][key], `${where}${key}`, (m) => out.add(m));
       else out.add(`${where}"${key}" isn't something a ${draw} scene draws. It takes ${Object.keys(KINDS[draw]).join(", ")}.`);
     }
   };
@@ -171,7 +181,7 @@ export function checkScene(text: string, lang = "en"): string[] {
     if (!isObject(s.set)) return out.add(`${where}: "set" has to be an object, such as {"${ids[0] ?? "ray"}": {…}}.`);
     const here = idsIn(known);
     for (const [name, value] of Object.entries(s.set)) if (!here.includes(name)) {
-      if (name in KINDS[draw]) look(value, KINDS[draw][name], `${where}: set.${name}`, (m) => out.add(m));
+      if (Object.hasOwn(KINDS[draw], name)) look(value, KINDS[draw][name], `${where}: set.${name}`, (m) => out.add(m));
       else out.add(`${where} sets "${name}", and no part has that id. The ids are: ${here.join(", ") || "none"}. The fields are: ${Object.keys(KINDS[draw]).join(", ")}.`);
     }
     known = { known, set: s.set };
@@ -182,12 +192,7 @@ export function checkScene(text: string, lang = "en"): string[] {
   sceneEngine.statesOf(scene).slice(1).forEach((state, i) => {
     field(Object.fromEntries(Object.entries(state).filter(([key]) => key !== "draw" && key !== "title")), `Step ${i + 1}: `);
   });
-  if (out.size) return [...out];
-  try {
-    return sceneEngine.check(scene, undefined, lang);
-  } catch (e) {
-    return [`This ${draw} scene can't be drawn as it is written: ${(e as Error).message}. Compare it with the instructions for ${draw}.`];
-  }
+  return out.size ? [...out] : sceneEngine.check(scene, undefined, lang);
 }
 
 /** What a scene says, for the prompts that see a slide only as text: its title, its names, and each step with its numbers. */
@@ -228,19 +233,19 @@ What \`draw\` can be, with its fields:
 - \`light\`: body {shape: pool, slab, prism, drop, mirror or fibre; n}, around {n}, normal (its name), turn: true (the angle it is turned by), rays [{angle from the normal, or height from -1 to 1 on a drop; from: "body" if it starts inside; colour, also white; the names of its stretches: in, inside, back, out, reflected}], spread {times, note} for wider colours. {ray.in, inside, out, reflected, turn, critical}
 - \`lens\`: f (negative spreads light), unit, object {at, height}, image {name}, rays {}. {object.at} {image.at, height, times}
 - \`orbit\`, seen from above the north pole: centre {name, shines: true for a sun}, or light: left or right with sun {name}; body {at: degrees from the light, a moon phase or june, september, december, march; tilt}, marks [{at, name}], seen: the name of the view from the centre. {body.lit, overhead}
-- \`forces\`: surface {slope} or "rope" or "nothing", block {name, mass}, forces [{is: weight, normal, friction or tension; or toward: up, down, left, right, uphill, downhill; or angle; size; mu}], still: true or false, split {of, along, into}, net {name}, unit. Leave sizes out that follow. {id.size, along, into} {net.size, speedsUp}
+- \`forces\`: surface {slope} or "rope" or "nothing", block {name, mass}, forces [{is: weight, normal, friction or tension; or toward: up, down, left, right, uphill, downhill; or angle; size; mu}], still: true or false, split {of, along, into}, net {name}, unit ("N" with a mass in kg). Leave out what follows: the size of a force that balances the others, and which way friction acts. {id.size, along, into} {net.size, speedsUp}
 - \`pulley\`: ropes 1 to 6 that hold the load, load {size}, pull {name}, lift, unit, lengthUnit. {pull.size, way}
 - \`path\` of a throw: speed, angle, from (height), time, unit, velocity {name, across, up}, top, lands. {top.high, time} {lands.range, time} {ball.high} {velocity.size}
 - \`atom\`: of "Na", ion, nucleus, outer (names). {atom.protons, neutrons, electrons, outer, charge}
-- \`molecule\`: of a formula such as "H2O", or SMILES; angle, charges, pairs {name}. {molecule.angle, mass}
-- \`reaction\`: from and to [{n, of, name}], balanced. Each is called by its formula. {H.count}
-- \`circuit\`: battery {volts}, loop [parts in order from the plus: {is: lamp, resistor, switch, ammeter or voltmeter; ohms; closed}, or {"beside": [[…], […]]} for branches]. {id.amps, volts, watts} {battery.amps}
-- \`layers\`: shape: ball (from the inside out) or stack (from the top), layers [{size}], unit, zero: top or bottom, marks [{at, name}]. {id.size, share, from, to}
-- \`inside\`: body {name, wall}, parts [{shape: round, oval, bean, stack or folds; size: large, medium, small or tiny; many; where: middle or edge; in: an id}]
+- \`molecule\`: of a formula such as "H2O", or SMILES; angle (only where all atoms lie flat, as in H2O or CO2), charges, pairs {name}. {molecule.formula, angle, mass}
+- \`reaction\`: from and to [{n, of, name}], with atoms and charges balanced and up to 20 molecules. Each is called by its formula. {H.count}
+- \`circuit\`: battery {volts}, loop [parts in order from the plus: {is: lamp, resistor, switch, ammeter or voltmeter; ohms, 10 if left out; closed}, or {"beside": [[…], […]]} for branches]. {id.amps, volts, watts} {battery.amps}
+- \`layers\`: shape: ball (from the inside out) or stack (from the top), layers [{size}], unit, zero: top or bottom, marks on a stack [{at, name}]. {id.size, from, to} {id.share: of the thickness}
+- \`inside\`: body {name, wall}, parts [{shape: round, oval, bean, stack or folds; size: large, medium, small or tiny; many, up to 24; where: middle or edge; in: an id}]
 - \`cycle\`: stages [{name, note, next: what the arrow to the next one says}], middle.
 - \`plot\`: x and y {from, to, name}, let {a: 2}, curves [{y: "a x^2 + 1"}], points [{on, x}, {cross: ["f", "g"]}, {top: "f"} or {x, y}; guides: true], lines [{tangent: "f", x} or {through: ["P", "Q"], rise: true}], areas [{under, above, from, to, blocks}], data [{points: [[1, 2]], join, fit}]. {P.x, y} {line.slope} {area.value, sum}
 - \`bars\`: bars [{value, key: true for the one that matters}], unit. {id.value, share}
-- \`geometry\`: triangle {"AB": 5, "AC": 4, "A": 60} (what is given; the rest follows), parallelogram, polygon {corners, side}, circle {centre, r, points {"A": 30}}, parallels {angle}, points {"A": [0, 0]}, also [{point: "M", middle: "AB"}, {point, foot: "C", on: "AB"} or {point, cross: ["AC", "BD"]}], lines ["CM"], angles ["ABC"], lengths ["AB"], squares ["AB"], circles [{around: "ABC"} or {within}], unit. An angle, a length or a square with a name is {id, at, of or on, name}. {ABC.angle, area} {AB.length}
+- \`geometry\`: triangle {"AB": 5, "AC": 4, "A": 60} (what is given; the rest follows), parallelogram, polygon {corners: "ABCDE" or sides: 8, side}, circle {centre, r, points {"A": 30}}, parallels {angle}, points {"A": [0, 0]}, also [{point: "M", middle: "AB"}, {point, foot: "C", on: "AB"} or {point, cross: ["AC", "BD"]}], lines ["CM"], angles ["ABC"], lengths ["AB"], squares ["AB"], circles [{around: "ABC"} or {within}], unit. An angle, a length or a square with a name is {id, at, of or on, name}; "value": false hides its number, for a length where no size is known. {ABC.angle, area} {AB.length}
 - \`numberline\`: from, to, every (also "1/4"), points [{at}], jumps [{from, by}], spans [{from, to}], unit. Also for times. {jump.to}
 - \`fractions\`: shape: bar or circle, bars [{cut, take, name: "3/4"}]. {id.percent}
-- \`area\` for products: across [20, 3], down [10, 4]. The cells are r1c1, r1c2 and so on. {r1c1.value} {whole.value}`;
+- \`area\` for products: across [20, 3], down [10, 4], or with a letter across [{size: 5, name: "x"}, 3] and cells [["x²", "3x"], …], what stands in each. The cells are r1c1, r1c2 and so on. {r1c1.value} {whole.value}`;

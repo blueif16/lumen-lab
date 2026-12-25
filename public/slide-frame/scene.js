@@ -57,19 +57,29 @@
 
   /* ---------- numbers and formulas ---------- */
 
+  /** The ways to write a number, kept: making one takes longer than using it, and a drawing on the move writes hundreds. */
+  const writers = new Map();
+  function writer(lang, options) {
+    const key = lang + JSON.stringify(options);
+    if (!writers.has(key)) {
+      let made = null;
+      try { made = new Intl.NumberFormat(lang, options); } catch { /* not a language it knows */ }
+      writers.set(key, made ?? new Intl.NumberFormat("en", options));
+    }
+    return writers.get(key);
+  }
+  const decimalsOf = (n, digits) => (Math.abs(n) >= 1000 ? 0 : clamp(digits - 1 - Math.floor(Math.log10(Math.abs(n) || 1)), 0, 6));
+
   /** A number as it's printed: three figures are enough for a drawing, and whole numbers stay whole. A year isn't 1,945. */
   function show(x, lang = "en", digits = 3, isMark = false) {
     if (!Number.isFinite(x)) return "∞";
     const n = Math.abs(x) < 1e-9 ? 0 : x;
-    const decimals = Math.abs(n) >= 1000 ? 0 : clamp(digits - 1 - Math.floor(Math.log10(Math.abs(n) || 1)), 0, 6);
-    let text;
-    try {
-      text = new Intl.NumberFormat(lang, { maximumFractionDigits: decimals, useGrouping: Math.abs(n) >= (isMark ? 10000 : 1000) }).format(n);
-    } catch {
-      text = String(Number(n.toFixed(decimals)));
-    }
-    return text.replace("-", "−");
+    // The length of a light wave in metres isn't 0.
+    if (n && Math.abs(n) < 1e-6) { const e = Math.floor(Math.log10(Math.abs(n))); return `${show(n / 10 ** e, lang, digits)} × 10⁻${[...String(-e)].map((d) => "⁰¹²³⁴⁵⁶⁷⁸⁹"[d]).join("")}`; }
+    return writer(lang, { maximumFractionDigits: decimalsOf(n, digits), useGrouping: Math.abs(n) >= (isMark ? 10000 : 1000) }).format(n).replace("-", "−");
   }
+  /** A share of 100, written as the language does: 50% in English, 50 % in German. */
+  const percent = (x, lang = "en", digits = 3) => (Number.isFinite(x) ? writer(lang, { style: "percent", maximumFractionDigits: decimalsOf(x, digits) }).format(x / 100).replace("-", "−") : "∞");
 
   /** "3/4", "2.5" or 2.5. */
   function numberOf(x) {
@@ -117,6 +127,17 @@
       const b = signed();
       return (v) => a(v) ** b(v);
     };
+    /** What a function without brackets is of: "sin 2x" is the sine of 2x, and "sin x cos x" is a product of two. */
+    const all = () => {
+      let a = power();
+      for (;;) {
+        const [t, before] = [tokens[i] ?? "", tokens[i - 1]];
+        const more = t === "(" ? /^[\d.]|^pi$/.test(before) : /^[\d.A-Za-z]/.test(t) && !Object.keys(FUNCTIONS).some((k) => t.startsWith(k));
+        if (!more) return a;
+        const [l, r] = [a, power()];
+        a = (v) => l(v) * r(v);
+      }
+    };
     const atom = () => {
       const t = tokens[i];
       if (t === undefined) throw lost();
@@ -126,9 +147,12 @@
       i++;
       if (Object.hasOwn(FUNCTIONS, t)) {
         const f = FUNCTIONS[t];
-        if (take("(")) { const a = sum(); if (!take(")")) throw lost(); return (v) => f(a(v)); }
-        const a = power();
-        return (v) => f(a(v));
+        // "sin^2(x)" is the square of the sine.
+        let to = 1;
+        if (take("^")) { to = Number(tokens[i]); if (!(to > 0)) throw lost(); i++; }
+        let a;
+        if (take("(")) { a = sum(); if (!take(")")) throw lost(); } else a = all();
+        return to === 1 ? (v) => f(a(v)) : (v) => f(a(v)) ** to;
       }
       if (t === "pi") return () => Math.PI;
       if (t === "e") return () => Math.E;
@@ -153,6 +177,9 @@
 
   const kinds = {};
 
+  /** JSON, without the one key that would change what every object on the server inherits. */
+  const parse = (text) => JSON.parse(text, (key, value) => (key === "__proto__" ? undefined : value));
+
   /** The part with this id, wherever in the scene it stands. */
   function partCalled(node, id) {
     if (Array.isArray(node)) {
@@ -165,14 +192,16 @@
   }
   function mergeInto(to, changes) {
     for (const [k, v] of Object.entries(changes)) {
-      if (isObject(v) && isObject(to[k])) mergeInto(to[k], v);
+      if (k === "__proto__") continue;
+      if (isObject(v) && Object.hasOwn(to, k) && isObject(to[k])) mergeInto(to[k], v);
       else to[k] = structuredClone(v);
     }
   }
   /** Where a step's change goes: to the part with that id, or to the field of the scene with that name. */
   function change(scene, set) {
     for (const [name, value] of Object.entries(set ?? {})) {
-      const part = partCalled(scene, name) ?? (isObject(scene[name]) ? scene[name] : null);
+      if (name === "__proto__") continue;
+      const part = partCalled(scene, name) ?? (Object.hasOwn(scene, name) && isObject(scene[name]) ? scene[name] : null);
       if (part && isObject(value)) mergeInto(part, value);
       else scene[name] = structuredClone(value);
     }
@@ -208,6 +237,8 @@
 
   /* ---------- the pen ---------- */
 
+  /** Far more than anyone can read. It keeps a slip such as 5,000 marks from holding up the server, which draws each scene to check it. */
+  const MOST = { shapes: 3000, labels: 90 };
   const ANY = [0, 180, 90, 270, 45, 135, 315, 225, 22, 158, 338, 202, 67, 113, 293, 247];
 
   /**
@@ -215,13 +246,15 @@
    * companion can point at it. Lines and shapes are kept as points, because the labels have to stay clear of them.
    */
   function penFor(size, measure, lang) {
-    const shapes = [], labels = [], parts = new Map(), facts = {}, wrongs = [], absent = [];
+    // Names come from the model, so they are looked up in objects that inherit nothing.
+    const shapes = [], labels = [], parts = new Map(), facts = Object.create(null), wrongs = [], absent = [];
     let now = null;
     const part = (id, opts = {}) => {
       if (!parts.has(id)) parts.set(id, { id, kind: "box", ...opts });
       return parts.get(id);
     };
-    const put = (shape) => { shapes.push({ part: now, ...shape }); return shape; };
+    const full = () => wrong("This is more than one drawing can show. Leave out what the slide's point doesn't need.");
+    const put = (shape) => { if (shapes.length > MOST.shapes) full(); shapes.push({ part: now, ...shape }); return shape; };
     const pen = {
       ...size, lang,
       /**
@@ -250,14 +283,17 @@
        */
       label(text, opts) {
         if (text === undefined || text === null || text === "" || text === false) return;
+        if (labels.length > MOST.labels) full();
         const box = measure(String(text), opts.cls ?? "", opts.wide ?? 250);
         labels.push({ part: now, text: String(text), gap: 12, cls: "", ...opts, ...box, key: `${now ?? ""}#${labels.filter((l) => l.part === now).length}` });
       },
       /** What an angle at `corner` is called, between its sides from `a` to `b` degrees and outside its arc. Where it's crowded it goes further out, and never over a side: there it would name another angle. */
       angle(text, corner, r, a, b, opts = {}) { this.label(text, { at: corner, r, dir: [0.5, 0.36, 0.64].map((k) => a + (b - a) * k), only: true, gap: 7, ...opts }); },
       /** Numbers for the names and the steps: "{id.key}". A number and its unit stay on one line. */
-      fact(id, values) { facts[id] ??= {}; for (const [k, v] of Object.entries(values)) facts[id][k] = String(v).replace(/ /g, "\u00a0"); },
+      fact(id, values) { facts[id] ??= Object.create(null); for (const [k, v] of Object.entries(values)) facts[id][k] = String(v).replace(/ /g, "\u00a0"); },
       n: (x, digits) => show(x, lang, digits),
+      /** 0 to 100, with its sign for percent. */
+      percent: (x, digits) => percent(x, lang, digits),
       /** The same for a mark on an axis. */
       mark: (x) => show(x, lang, 5, true),
       /** How much room words take, for a kind that lines things up itself. */
@@ -286,7 +322,7 @@
     try {
       kind.draw(pen, state, all);
     } catch (e) {
-      pen.wrong(e instanceof Wrong ? e.message : `This ${state.draw} scene can't be drawn as it is written: ${e.message}. Compare it with the example.`);
+      pen.wrong(e instanceof Wrong ? e.message : `This ${state.draw} scene can't be drawn as it is written: ${e.message.replace(/\.$/, "")}. Compare it with the instructions for ${state.draw}.`);
     }
     const drawing = done();
     // The numbers are known once everything is drawn, so they go into the names last, and then the names have their real size.
@@ -464,7 +500,8 @@
     const states = statesOf(scene);
     return states.map((s) => {
       const drawing = drawState(s, states, size, measure, lang);
-      return { ...drawing, labels: placeLabels(drawing), state: s };
+      // What can't be drawn needs no places for its names.
+      return { ...drawing, labels: drawing.wrongs.length ? drawing.labels : placeLabels(drawing), state: s };
     });
   }
 
@@ -498,7 +535,7 @@
     return [scene.title, [...labels].join(" · "), ...list(scene.steps).map((s, i) => `${i + 1}. ${filled(s?.name, drawings[i + 1].facts)}: ${filled(s?.line, drawings[i + 1].facts)}`)].filter(Boolean).map(String);
   }
 
-  globalThis.slideScene = { kinds, g, clamp, list, isObject, numberOf, formula, show, wrong, statesOf, between, drawState, placeLabels, drawAll, check, words, filled, guess, boxOf };
+  globalThis.slideScene = { kinds, g, clamp, list, isObject, parse, numberOf, formula, show, wrong, statesOf, between, drawState, placeLabels, drawAll, check, words, filled, guess, boxOf };
 
   // On the server, and in a bundle, only the half above is wanted.
   if (typeof document === "undefined" || !/\/slide-frame\/scene\.js/.test(document.currentScript?.src ?? "")) return;
@@ -508,8 +545,6 @@
   const page = window.parent;
   /** Can the student operate this slide? A slide of a course map is kept as a still, and then the steps are only a list. */
   let live = document.currentScript.hasAttribute("data-live");
-  /** Someone who has animations off gets the next state at once. "data-moving" is for whoever wants to judge the movement. */
-  const moving = document.currentScript.hasAttribute("data-moving") || !matchMedia("(prefers-reduced-motion: reduce)").matches;
   const scenes = [];
   const goLive = () => { live = true; for (const s of scenes) s.live(); };
   // Before the runtime's own listener, which keeps the page's messages to itself.
@@ -571,7 +606,7 @@
     const lang = section?.lang || "en";
     let scene;
     try {
-      scene = JSON.parse(script.textContent);
+      scene = parse(script.textContent);
       if (!isObject(scene) || !kinds[scene.draw]) throw new Error(`there is no scene called "${scene?.draw}"`);
     } catch (e) {
       return tell(`it can't be read: ${e.message}`);
@@ -624,14 +659,25 @@
     let early = false; // drawn while a font was still on its way
     let at = 0; // 0: the whole drawing, before any step
     let running = 0;
+    let onTheWay = null; // the picture between two steps that is on the screen now
 
     const drawing = (i) => (drawings[i] ??= { ...drawState(states[i], states, size, measure, lang), state: states[i] });
     const placed = (d) => { if (!d.placed) { d.labels = placeLabels(d); d.placed = true; } return d; };
 
-    /** Places from the one state run to those of the next, so a label goes with its thing. */
-    function paint(d, focus, from, to, t) {
-      const dim = (id) => (focus.length && id !== null && !d.parts.get(id)?.back && !brings(focus, id, d.parts.get(id)) ? " dim" : "");
-      const seen = (id) => { const s = d.parts.get(id)?.seen; return s === undefined || s === 1 ? "" : ` style="opacity:${num(s * 10) / 10}"`; };
+    /**
+     * Places from the one state run to those of the next, so a label goes with its thing. focus: what this step is about, and
+     * was: what the one before was about. What the step isn't about gets paler on the way there.
+     */
+    function paint(d, focus, from, to, t, was = focus) {
+      const aside = (id, ids) => (ids.length && id !== null && !d.parts.get(id)?.back && !brings(ids, id, d.parts.get(id)) ? 1 : 0);
+      const paler = (id) => g.mix([aside(id, was), 0], [aside(id, focus), 0], t)[0];
+      const dim = (id) => (paler(id) === 1 ? " dim" : "");
+      /** While it comes or goes, or gets paler. What stays as it is needs no style of its own. */
+      const opacity = (id, there = d.parts.get(id)?.seen ?? 1) => {
+        const [much, pale] = [there, paler(id)].map((x) => Math.round(x * 100) / 100);
+        return much === 1 && (pale === 0 || pale === 1) ? "" : `calc(${much} * (1 - (1 - var(--pale)) * ${pale}))`;
+      };
+      const seen = (id) => { const o = opacity(id); return o ? ` style="opacity:${o}"` : ""; };
       let svgText = `<title>${svg.getAttribute("aria-label").replace(/[<&]/g, "")}</title>`;
       d.shapes.forEach((s, i) => {
         if (!i || s.part !== d.shapes[i - 1].part) svgText += `${i ? "</g>" : ""}<g class="${dim(s.part).trim()}"${seen(s.part)}>`;
@@ -658,7 +704,7 @@
         const el = document.createElement("span");
         el.className = `scene-label ${l.cls}${dim(l.part)}`;
         el.style.width = `${l.w}px`;
-        if (l.seen !== undefined && l.seen < 1) el.style.opacity = num(l.seen * 10) / 10;
+        el.style.opacity = opacity(l.part, l.seen);
         write(el, l.text);
         const home = l.part !== null && homes.get(l.part);
         if (!home) {
@@ -700,7 +746,7 @@
 
     const focusOf = (i) => (i ? list(steps[i - 1]?.on).map(String) : []);
     /** A slide that is kept as a still has no steps to go through, so it shows the state with the most in it. */
-    const still = () => { const d = placed(drawing(live ? at : full)); paint(d, focusOf(at), null, d, 1); };
+    const still = () => { onTheWay = null; const d = placed(drawing(live ? at : full)); paint(d, focusOf(at), null, d, 1); };
 
     function mark() {
       items.forEach((li, i) => {
@@ -712,19 +758,21 @@
 
     function go(to) {
       if (to === at || !states[to]) return;
-      const [a, b, focus] = [placed(drawing(at)), placed(drawing(to)), focusOf(to)];
+      // Someone who is quick is still on the way to the last step, and goes on from there.
+      const [a, b, was, focus] = [placed(onTheWay ?? drawing(at)), placed(drawing(to)), focusOf(at), focusOf(to)];
       for (const d of [a, b]) homesOf(d);
       at = to;
       mark();
       const id = ++running;
-      if (!moving) return still();
       const started = performance.now();
       const frame = () => {
         if (id !== running) return;
         const t = Math.min(1, (performance.now() - started) / MOVE_MS);
         if (t >= 1) return still();
-        const d = drawState(between(a.state, b.state, ease(t)), states, size, measure, lang);
-        paint(d, focus, a, b, ease(t));
+        const state = between(a.state, b.state, ease(t));
+        const d = { ...drawState(state, states, size, measure, lang), state };
+        // Halfway from 2 molecules to 4 the reaction isn't balanced. What can't be isn't shown: the last picture stays until it can.
+        if (!d.wrongs.length) { onTheWay = d; paint(d, focus, a, b, ease(t), was); }
         requestAnimationFrame(frame);
       };
       requestAnimationFrame(frame);
@@ -761,9 +809,10 @@
           li.dataset.target = "control";
           li.tabIndex = 0;
           li.setAttribute("role", "button");
-          const press = () => go(at === i + 1 ? 0 : i + 1);
-          li.addEventListener("click", press);
-          li.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); press(); } });
+          // A double click is one wish, not there and back.
+          li.addEventListener("click", (e) => { if (e.detail < 2) go(at === i + 1 ? 0 : i + 1); });
+          // The mouse doesn't leave the keys here: after a click on a step, Space and the arrows still go on in the lesson.
+          li.addEventListener("mousedown", (e) => e.preventDefault());
         });
         mark();
         if (size.w) still();
@@ -782,6 +831,15 @@
     if (live) me.live();
     return me;
   }
+
+  // For all steps at once, and not on each: the runtime leaves every key to a thing that listens for keys itself, so → and the
+  // key for talking would stop working on a step.
+  document.addEventListener("keydown", (e) => {
+    const step = e.target instanceof Element && e.target.closest(".scene-steps.live > li");
+    if (!step || (e.key !== "Enter" && e.key !== " ")) return;
+    e.preventDefault();
+    if (!e.repeat) step.click();
+  });
 
   document.addEventListener("DOMContentLoaded", () => {
     for (const script of document.querySelectorAll("script.scene")) {

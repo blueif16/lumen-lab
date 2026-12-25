@@ -46,7 +46,8 @@
         return { walls: o.map((p, i) => [p, o[(i + 1) % 4]]), outline: o, hit: () => [x0, (y0 + y1) / 2], face: 180 };
       }
       case "prism": {
-        const apex = clamp(body.apex ?? 60, 20, 100);
+        const apex = body.apex ?? 60;
+        if (!(apex >= 20 && apex <= 100)) wrong(`body.apex is ${apex}: the angle at the top of the prism, from 20 to 100 degrees.`);
         const tall = Math.min(h * 0.72, (w * 0.27) / Math.tan((apex / 2) * RAD));
         const half = tall * Math.tan((apex / 2) * RAD);
         const [top, left, right] = [[w / 2, (h - tall) / 2], [w / 2 - half, (h + tall) / 2], [w / 2 + half, (h + tall) / 2]];
@@ -125,7 +126,14 @@
       const { w, h } = pen;
       const body = s.body ?? {};
       const [n1, n2] = [s.around?.n ?? 1, body.n ?? 1.5];
+      for (const [n, what] of [[n1, "around.n"], [n2, "body.n"]]) if (!(n >= 1 && n <= 5)) wrong(`${what} is ${n}. An index of refraction is 1 for air and more for everything else: 1.33 for water, 1.5 for glass, 2.4 for diamond.`);
       const thing = optics(pen, body);
+      for (const [i, ray] of list(s.rays).entries()) {
+        const name = `The ray "${ray.id ?? i + 1}"`;
+        if (thing.round && ray.angle !== undefined) wrong(`${name} has an angle, and on a drop a ray is given by its height, from -1 to 1. The angles follow from that.`);
+        if (!thing.round && ray.height !== undefined) wrong(`${name} has a height, which only a ray on a drop has. Give its angle from the normal.`);
+        if (Math.abs(ray.angle ?? 0) >= 90) wrong(`${name} has the angle ${ray.angle}. It is measured from the normal, so it stays under 90 degrees. Light that comes from the other side has "from": "body".`);
+      }
       const angles = s.angles ?? thing.flat;
       pen.in("around", () => pen.label(s.around?.name, { corners: [14, 8, w - 14, (thing.outline?.[0][1] ?? h * 0.4)], order: ["ne", "nw", "n"], cls: "quiet" }), { back: true });
       pen.in("body", () => {
@@ -335,7 +343,7 @@
   function placeOn(x) {
     if (typeof x !== "string") return x ?? 0;
     const name = x.toLowerCase().replace(/ moon$/, "").trim();
-    if (!(name in PHASES)) wrong(`"${x}" isn't a place on the way round. Give degrees from 0 to 360, counterclockwise from the side of the light, or one of: ${Object.keys(PHASES).join(", ")}.`);
+    if (!Object.hasOwn(PHASES, name)) wrong(`"${x}" isn't a place on the way round. Give degrees from 0 to 360, counterclockwise from the side of the light, or one of: ${Object.keys(PHASES).join(", ")}.`);
     return PHASES[name];
   }
 
@@ -419,7 +427,7 @@
         ball(pen, p, rr, toLight(p, on));
         pole(p, rr);
         if (s.body?.tilt) {
-          const noon = s.body.tilt * Math.cos(on * RAD); // where the sun stands straight overhead at noon
+          const noon = Math.asin(Math.sin(s.body.tilt * RAD) * Math.cos(on * RAD)) / RAD; // where the sun stands straight overhead at noon
           pen.fact(id, { overhead: `${deg(pen, Math.abs(noon))}${Math.abs(noon) < 0.05 ? "" : noon > 0 ? " N" : " S"}` });
         }
         pen.label(name, { at: p, r: rr, dir: dirs });
@@ -435,7 +443,7 @@
           pole(p, size * 0.8);
           const far = both ? at(c, r + size * 2.7, out) : p;
           pen.label(m.name, { at: far, r: size + 7, dir: [out, out + 40, out - 40, out + 80, out - 80], wide: 190 });
-          pen.fact(id, { lit: `${pen.n(50 * (1 - Math.cos(on * RAD)))} %` });
+          pen.fact(id, { lit: pen.percent(50 * (1 - Math.cos(on * RAD))) });
         }, { of: m });
       });
       if (s.body) {
@@ -447,7 +455,7 @@
           planet(id, s.body, on, size, s.body.name, marks.length ? [sunward + on + 180, sunward + on + 140, sunward + on + 220] : [sunward + on, sunward + on + 45, sunward + on - 45]);
           if (marks.length) pen.circle(p, size + 6, "ln accent w2");
         }, { of: s.body });
-        pen.fact(id, { at: deg(pen, on % 360), lit: `${pen.n(50 * (1 - Math.cos(on * RAD)))} %` });
+        pen.fact(id, { at: deg(pen, on % 360), lit: pen.percent(50 * (1 - Math.cos(on * RAD))) });
         if (big) pen.in("seen", () => {
           const R = Math.min(h * 0.24, (w - room) * 0.34);
           const m = [right ? w - (w - room) / 2 : (w - room) / 2, h / 2];
@@ -462,14 +470,19 @@
 
   const TOWARD = { right: 0, up: 90, left: 180, down: 270 };
 
+  /** Units of force and mass in which a weight worked out in newtons would be wrong. */
+  const NOT_NEWTON = /^(kN|MN|mN|kg|g|t|kp|kgf|lb|lbs|lbf|oz|dyn)$/;
+
   /** Which way each force acts, and how large those are that weren't given. */
   function balance(pen, s, tilt) {
     const [uphill, off] = [way(tilt), way(tilt + 90)];
     const onSurface = s.surface !== "nothing" && s.surface !== "rope" && s.surface !== undefined;
     const still = s.still !== false;
+    if (s.block?.mass !== undefined && !(s.block.mass > 0)) wrong(`block.mass is ${s.block.mass}. It is in kg, and above 0.`);
+    if (s.block?.mass && NOT_NEWTON.test(s.unit ?? "")) wrong(`With a mass in kg the forces come out in N, and "unit" is "${s.unit}". Write "unit": "N", or leave the mass out and give the weight its size in ${s.unit}.`);
     const forces = list(s.forces).map((f, i) => {
       const id = f.id ?? f.is ?? `force${i + 1}`;
-      const isKnown = (t) => { if (!(t in TOWARD) && t !== "uphill" && t !== "downhill") wrong(`The force "${id}" acts toward "${t}". It can be up, down, left, right, uphill or downhill, or give an angle.`); return t; };
+      const isKnown = (t) => { if (!Object.hasOwn(TOWARD, t) && t !== "uphill" && t !== "downhill") wrong(`The force "${id}" acts toward "${t}". It can be up, down, left, right, uphill or downhill, or give an angle.`); return t; };
       const dir = f.is === "weight" ? way(270) : f.is === "normal" ? off
         : f.angle !== undefined ? way(f.angle) : f.toward ? (isKnown(f.toward) === "uphill" ? uphill : f.toward === "downhill" ? way(tilt + 180) : way(TOWARD[f.toward]))
           : f.is === "friction" || f.is === "tension" ? (s.surface === "rope" ? way(90) : uphill) : wrong(`Nothing says which way the force "${id}" acts. Give it "is" (weight, normal, friction, tension), "toward" or "angle".`);
@@ -483,6 +496,14 @@
       if (press) press.size = Math.max(0, -total(off));
       for (const f of open()) if (f.is === "friction" && f.mu !== undefined) f.size = f.mu * (forces.find((x) => x.is === "normal")?.size ?? 0);
       if (open().length) wrong(`The size of "${open()[0].id}" is missing. It can only be worked out when nothing moves ("still": true), or for friction from "mu".`);
+      // Friction works against the way it slides, and from rest it slides the way everything else pushes it.
+      for (const f of forces) if (f.is === "friction" && f.toward === undefined && f.angle === undefined && s.surface !== "rope") {
+        const push = total(uphill, forces.filter((x) => x !== f));
+        const more = `If it's already sliding and slows down, say which way friction acts with "toward".`;
+        if (Math.abs(push) < 1e-6) wrong(`Nothing pushes it along the surface, so "${f.id}" has no direction. ${more}`);
+        if (f.size > Math.abs(push) * 1.0001) wrong(`Only ${pen.n(Math.abs(push))} push it along the surface, and friction would be ${pen.n(f.size)}, so from rest it doesn't move. Write "still": true and leave the size of friction out, or push harder. ${more}`);
+        f.dir = uphill.map((x) => (push > 0 ? -x : x));
+      }
     }
     const free = open();
     if (free.length > 2) wrong(`${free.length} forces have no size (${free.map((f) => f.id).join(", ")}). At most two can be worked out, so give the others a size.`);
@@ -498,11 +519,15 @@
       if (f.is === "friction") { f.dir = f.dir.map((x) => -x); f.size = -f.size; }
       else wrong(`To keep it still, "${f.id}" would have to act the other way round. Turn it, or change the other forces.`);
     }
+    if (still) for (const f of forces) if (f.is === "friction" && f.mu !== undefined) {
+      const most = f.mu * (forces.find((x) => x.is === "normal")?.size ?? 0);
+      if (f.size > most * 1.001) wrong(`With mu = ${f.mu} friction holds with at most ${pen.n(most)}, and it takes ${pen.n(f.size)} to keep it still, so it slides. Write "still": false, or change mu, the slope or the forces.`);
+    }
     const net = [total([1, 0]), total([0, 1])];
     const largest = Math.max(1e-9, ...forces.map((f) => f.size));
     const names = `${pen.n(len(net))}${s.unit ? ` ${s.unit}` : ""} at ${pen.n(g.deg(net))}°`;
     if (still && len(net) > largest * 0.02) wrong(`These forces don't cancel out: what is left over is ${names} (counterclockwise from the right), so it can't stay still. Leave out the size of one of them and it's worked out, or write "still": false.`);
-    if (!still && onSurface && Math.abs(total(off)) > largest * 0.02) wrong(`Across the surface these forces don't cancel out, so it would leave the surface. Leave out the size of the normal force and it's worked out.`);
+    if (!still && onSurface && Math.abs(total(off)) > largest * 0.02) wrong(`Across the surface these forces don't cancel out, so it wouldn't stay on it. Leave out the size of the normal force and it's worked out, and don't pull up harder than its weight.`);
     return { forces, net, uphill, off };
   }
   const slopeOf = (s) => (isObject(s.surface) ? s.surface.slope ?? 0 : 0);
@@ -558,9 +583,10 @@
 
       const split = isObject(s.split) ? s.split : s.split ? { of: s.split } : null;
       const arrow = (id, v, cls, name, size, opts = {}) => {
-        const tip = add(c, v, long);
-        if (far(c, tip) < 3) return;
-        pen.line([c, tip], cls, { arrow: true });
+        const from = opts.from ?? c;
+        const tip = add(from, v, long);
+        if (far(from, tip) < 3) return;
+        pen.line([from, tip], cls, { arrow: true });
         const value = s.unit && opts.value !== false ? `${pen.n(size)}${unitOf}` : "";
         if (name) pen.label([name, value].filter(Boolean).join("\n"), { at: tip, dir: [g.deg(v), g.deg(v) + 45, g.deg(v) - 45], gap: 8, wide: 230 });
       };
@@ -583,7 +609,13 @@
         }, { of: split });
       }
       pen.fact("net", { size: `${pen.n(len(net))}${unitOf}`, ...(s.block?.mass && { speedsUp: `${pen.n(len(net) / s.block.mass)} m/s²` }) });
-      if (s.net && len(net) > most * 0.02) pen.in("net", () => arrow("net", net, "ink w3", isObject(s.net) ? s.net.name : s.net, len(net)), { kind: "arrow", of: isObject(s.net) ? s.net : undefined });
+      if (s.net && len(net) > most * 0.02) pen.in("net", () => {
+        // On the same line as another force it would hide that one, so then it stands beside it.
+        const hides = forces.some((f) => !f.hidden && f.size * long > 3 && dot(f.dir, unit(net)) > 0.99);
+        const up = way(g.deg(net) + 90);
+        const from = hides ? add(c, up[1] < 0 ? up : up.map((x) => -x), side / 2 + 20) : c;
+        arrow("net", net, "ink w3", isObject(s.net) ? s.net.name : s.net, len(net), { from });
+      }, { kind: "arrow", of: isObject(s.net) ? s.net : undefined });
     },
   };
 
@@ -659,6 +691,9 @@
   function flight(s) {
     const [v, a, y0, grav] = [s.speed, (s.angle ?? 45) * RAD, s.from ?? 0, s.g ?? 9.8];
     if (!(v > 0)) wrong("A path needs speed, in metres a second, above 0.");
+    if (!(grav > 0)) wrong(`g is ${s.g}. It is how much faster a thing falls every second: 9.8 on the earth, 1.6 on the moon.`);
+    if (!(Math.abs(s.angle ?? 45) <= 90)) wrong(`angle is ${s.angle}. It is measured from the ground up, from -90 to 90 degrees. The throw goes to the right.`);
+    if (s.g === undefined && /^(k|c|m|d)m$|^(ft|feet|foot|yd|yards?|in|mi|miles?)$/i.test(s.unit ?? "")) wrong(`"unit" is "${s.unit}", and gravity is 9.8 in metres. Give everything in m, or "g" in ${s.unit}/s² as well.`);
     const [vx, vy] = [v * Math.cos(a), v * Math.sin(a)];
     const end = (vy + Math.sqrt(vy * vy + 2 * grav * y0)) / grav;
     const top = Math.max(0, vy / grav);
@@ -748,6 +783,9 @@
   /** Neutrons in the commonest kind of each atom. */
   const NEUTRONS = [0, 2, 4, 5, 6, 6, 7, 8, 10, 10, 12, 12, 14, 14, 16, 16, 18, 22, 20, 20, 24, 26, 28, 28, 30, 30, 32, 30, 34, 34, 38, 42, 42, 46, 44, 48];
   /** Pauling's electronegativity, for the atoms that molecules here are made of. */
+  /** The heavier atoms that school chemistry still meets, with their masses. */
+  const HEAVY = { Rb: 85.468, Sr: 87.62, Mo: 95.95, Pd: 106.42, Ag: 107.868, Cd: 112.414, Sn: 118.71, Te: 127.6, I: 126.904, Xe: 131.293, Cs: 132.905, Ba: 137.327, W: 183.84, Pt: 195.084, Au: 196.967, Hg: 200.592, Pb: 207.2, Bi: 208.98, Ra: 226, Th: 232.04, U: 238.029 };
+  const massOf = (el) => MASSES[SYMBOLS.indexOf(el)] ?? HEAVY[el];
   const PULL = { H: 2.2, B: 2.04, C: 2.55, N: 3.04, O: 3.44, F: 3.98, Na: 0.93, Mg: 1.31, Si: 1.9, P: 2.19, S: 2.58, Cl: 3.16, K: 0.82, Ca: 1, Br: 2.96, I: 2.66 };
 
   /** Electrons in each shell: the order in which they fill, 4s before 3d, and out of the 4th shell first when some are lost. */
@@ -767,8 +805,8 @@
       const { w, h } = pen;
       const z = SYMBOLS.indexOf(s.of) + 1;
       if (!z) wrong(`"${s.of}" isn't an element from H to Kr. Write its symbol, such as "Na".`);
-      const charge = s.ion ?? 0;
-      if (!Number.isInteger(Math.round(charge)) || z - charge < 0 || Math.abs(charge) > 4) wrong(`ion is ${charge}. It's the charge as a whole number, from -4 to 4, and no more than the electrons there are.`);
+      const charge = Math.round(s.ion ?? 0);
+      if (z - charge < 0 || Math.abs(charge) > 4) wrong(`ion is ${charge}. It's the charge as a whole number, from -4 to 4, and no more than the electrons there are.`);
       const shells = shellsOf(z, Math.round(charge));
       const rings = Math.max(...all.map((x) => shellsOf(SYMBOLS.indexOf(x.of) + 1, Math.round(x.ion ?? 0)).length));
       const c = [w / 2, h / 2];
@@ -804,8 +842,14 @@
     H2: "[H][H]", O2: "O=O", N2: "N#N", Cl2: "ClCl", F2: "FF", Br2: "BrBr", O3: "O=[O+][O-]", H2O: "O", CO2: "O=C=O", CO: "[C-]#[O+]", CH4: "C", NH3: "N", HCl: "Cl", HF: "F", HBr: "Br", H2S: "S",
     SO2: "O=S=O", SO3: "O=S(=O)=O", NO: "[N]=O", NO2: "O=[N]=O", H2O2: "OO", H2SO4: "OS(=O)(=O)O", HNO3: "O[N+](=O)[O-]", H2CO3: "OC(=O)O", C2H4: "C=C", C2H2: "C#C", C2H6: "CC", C3H8: "CCC", C6H6: "c1ccccc1",
     CH3OH: "CO", C2H5OH: "CCO", C2H6O: "CCO", CH3COOH: "CC(=O)O", C6H12O6: "OCC1OC(O)C(O)C(O)C1O", NaCl: "[Na+].[Cl-]", NaOH: "[Na+].[OH-]", MgO: "[Mg+2].[O-2]", CaO: "[Ca+2].[O-2]", CaCO3: "[Ca+2].[O-]C(=O)[O-]", BF3: "FB(F)F",
+    // Several of these would be read as another molecule, or not at all, if they were taken for SMILES.
+    COS: "O=C=S", CS2: "S=C=S", N2O: "[N-]=[N+]=O", HCN: "C#N", CCl4: "ClC(Cl)(Cl)Cl", CHCl3: "ClC(Cl)Cl", CF4: "FC(F)(F)F", PCl3: "ClP(Cl)Cl", SCl2: "ClSCl", HI: "I", H3PO4: "OP(=O)(O)O", C3H6: "CC=C", C4H10: "CCCC", C8H18: "CCCCCCCC",
+    KCl: "[K+].[Cl-]", KOH: "[K+].[OH-]", LiF: "[Li+].[F-]", MgCl2: "[Mg+2].[Cl-].[Cl-]", CaCl2: "[Ca+2].[Cl-].[Cl-]", AgCl: "[Ag+].[Cl-]", CuO: "[Cu+2].[O-2]", FeO: "[Fe+2].[O-2]", Fe2O3: "[Fe+3].[Fe+3].[O-2].[O-2].[O-2]", NH4Cl: "[NH4+].[Cl-]", NaHCO3: "[Na+].OC(=O)[O-]",
     Na: "[Na]", Mg: "[Mg]", Fe: "[Fe]", Cu: "[Cu]", Zn: "[Zn]", Ca: "[Ca]", Al: "[Al]", K: "[K]", S: "[S]", C: "[C]",
   };
+
+  /** In a reaction every hydrogen is drawn as an atom of its own. Sugar has room for them as a chain, the form it also takes in water. */
+  const CHAINS = { C6H12O6: "O=CC(O)C(O)C(O)C(O)CO" };
 
   /** Reads SMILES, the line that says which atoms hang together: CC(=O)O is acetic acid. Hydrogens are filled in by valence. */
   function molecule(text) {
@@ -840,10 +884,9 @@
       else lost(i);
     }
     if (!atoms.length || open.size || stack.length) lost(source.length);
-    // Every second bond of an aromatic ring is drawn double.
-    const loose = bonds.filter((b) => b.n === 1.5);
-    const taken = new Set();
-    for (const b of loose) { b.n = taken.has(b.a) || taken.has(b.b) ? 1 : 2; b.inRing = true; if (b.n === 2) { taken.add(b.a); taken.add(b.b); } }
+    if (atoms.length > 60) wrong(`"${text.slice(0, 30)}…" has ${atoms.length} atoms, and that's more than a drawing can show. Use a smaller molecule.`);
+    for (const a of atoms) if (!massOf(a.el)) wrong(`"${a.el}" in "${text}" isn't an element that can be drawn. Correct it.`);
+    pairUp(text, atoms, bonds);
     atoms.forEach((a, i) => {
       a.bonds = bonds.filter((b) => b.a === i || b.b === i);
       const used = a.bonds.reduce((n, b) => n + b.n, 0);
@@ -856,14 +899,56 @@
     });
     return { atoms, bonds };
   }
+  /**
+   * Which bonds of an aromatic ring are drawn double: each atom has one, apart from those that give the ring a pair of their
+   * own, such as the N with its hydrogen in pyrrole and the O in furan.
+   */
+  function pairUp(text, atoms, bonds) {
+    const loose = bonds.filter((b) => b.n === 1.5);
+    if (!loose.length) return;
+    for (const b of loose) { b.n = 1; b.inRing = true; }
+    const count = (i, of = bonds) => of.filter((b) => b.a === i || b.b === i);
+    const wants = new Set(atoms.map((_, i) => i).filter((i) => {
+      const a = atoms[i];
+      if (!count(i, loose).length || count(i).some((b) => b.n === 2)) return false;
+      return a.el === "C" ? !a.charge : (a.el === "N" || a.el === "P") && a.charge >= 0 && !a.h && (a.charge > 0 || count(i).length < 3);
+    }));
+    let tries = 0;
+    const next = () => {
+      // The one with the least choice first, so a wrong turn shows at once.
+      let best = null;
+      for (const i of wants) {
+        const ways = count(i, loose).filter((b) => wants.has(b.a === i ? b.b : b.a));
+        if (!best || ways.length < best.ways.length) best = { i, ways };
+      }
+      if (!best) return true;
+      for (const b of best.ways) {
+        if (++tries > 5000) return false;
+        wants.delete(b.a); wants.delete(b.b); b.n = 2;
+        if (next()) return true;
+        wants.add(b.a); wants.add(b.b); b.n = 1;
+      }
+      return false;
+    };
+    if (!next()) wrong(`The ring in "${text}" can't have its double bonds as it is written. An N in a ring that carries a hydrogen is [nH], as in c1cc[nH]c1. Or write the double bonds yourself, as in C1=CC=CC=C1.`);
+  }
+  const chargeOf = ({ atoms }) => atoms.reduce((n, a) => n + a.charge, 0);
   function countOf({ atoms }) {
     const n = {};
     for (const a of atoms) { n[a.el] = (n[a.el] ?? 0) + 1; if (a.h) n.H = (n.H ?? 0) + a.h; }
     return n;
   }
   const small = (n) => String(n).replace(/\d/g, (d) => "₀₁₂₃₄₅₆₇₈₉"[d]);
-  /** Hill's order: carbon, hydrogen, then the alphabet. Without carbon, the alphabet, with the formula as given when it is one. */
-  const formulaOf = (n) => (n.C ? ["C", "H", ...Object.keys(n).filter((k) => k !== "C" && k !== "H").sort()] : Object.keys(n).sort()).filter((k) => n[k]).map((k) => `${k}${n[k] > 1 ? small(n[k]) : ""}`).join("");
+  /** With carbon: carbon, hydrogen, then the alphabet. Without: what gives its electrons away comes first, as in NaCl and H₂SO₄, and hydrogen last in NH₃. */
+  function formulaOf(n) {
+    const isAmmonia = Object.keys(n).every((k) => "HNP".includes(k));
+    const rank = (k) => (k === "H" && isAmmonia ? 9 : PULL[k] ?? 1.5);
+    const order = n.C ? ["C", "H", ...Object.keys(n).filter((k) => k !== "C" && k !== "H").sort()] : Object.keys(n).sort((a, b) => rank(a) - rank(b));
+    return order.filter((k) => n[k]).map((k) => `${k}${n[k] > 1 ? small(n[k]) : ""}`).join("");
+  }
+  const superscript = (charge) => (charge ? `${Math.abs(charge) > 1 ? [...String(Math.abs(charge))].map((d) => "⁰¹²³⁴⁵⁶⁷⁸⁹"[d]).join("") : ""}${charge > 0 ? "⁺" : "⁻"}` : "");
+  /** What a molecule is called on the drawing: the formula as everyone writes it, or else the one that is counted. */
+  const nameOf = (text, m, formula) => (formula ?? (Object.hasOwn(KNOWN, text) ? text : null))?.replace(/\d+/g, small) ?? `${formulaOf(countOf(m))}${superscript(chargeOf(m))}`;
   function countFormula(text) {
     const n = {};
     const plain = String(text).replace(/[₀-₉]/g, (d) => "₀₁₂₃₄₅₆₇₈₉".indexOf(d));
@@ -888,8 +973,8 @@
   const outerOf = (el) => { const z = SYMBOLS.indexOf(el) + 1; if (el === "I") return 7; if (!z) return 0; const n = shellsOf(z).at(-1); return z > 20 && z < 31 ? 2 : n; };
   /** Pairs of electrons an atom keeps to itself. */
   const lonePairs = (m, i) => { const a = m.atoms[i]; const used = m.bonds.filter((b) => b.a === i || b.b === i).reduce((n, b) => n + b.n, 0) + (a.h ?? 0); return Math.max(0, Math.floor((outerOf(a.el) - a.charge - used) / 2)); };
-  /** Angles measured on real molecules. Others follow from how many pairs push each other apart. */
-  const MEASURED = { "O|H,H": 104.5, "S|H,H": 92.1, "S|O,O": 119.3, "O|O,O": 116.8, "N|O,O": 134.1, "O|Cl,Cl": 110.9, "O|F,F": 103.1 };
+  /** Angles measured on real molecules, and on one ion. Others follow from how many pairs push each other apart. */
+  const MEASURED = { "O|H,H": 104.5, "S|H,H": 92.1, "S|O,O": 119.3, "O|O,O": 116.8, "N|O,O": 134.1, "O|Cl,Cl": 110.9, "O|F,F": 103.1, "S|Cl,Cl": 103, "O|Cl,H": 102.5, "N|O,O|-1": 115.4, "N|H,H,H": 107, "P|H,H,H": 93.5 };
 
   /** Where the atoms go, one bond long apart. */
   function arrange(m) {
@@ -902,17 +987,19 @@
       const [hub] = hubs;
       const around = near[hub];
       const pairs = lonePairs(m, hub);
-      let angle = null;
-      if (around.length === 2) {
-        const key = `${m.atoms[hub].el}|${around.map((x) => m.atoms[x.to].el).sort().join()}`;
-        angle = pairs === 0 ? 180 : MEASURED[key] ?? (pairs === 1 ? 118 : 104.5);
-        // The odd electron of nitrogen dioxide bends it too.
-        if (MEASURED[key]) angle = MEASURED[key];
-      }
+      const charge = chargeOf(m);
+      const others = around.map((x) => m.atoms[x.to].el).sort();
+      const known = MEASURED[`${m.atoms[hub].el}|${others.join()}${charge ? `|${charge}` : ""}`];
+      const alike = new Set(others).size === 1 && new Set(around.map((x) => x.n)).size === 1;
+      // Nothing measured: with one pair or two it's drawn about right, and no number is claimed.
+      const angle = around.length === 2 ? known ?? (pairs === 0 || pairs > 2 ? 180 : pairs === 1 ? 118 : 104.5) : known ?? (pairs || !alike ? null : around.length === 3 ? 120 : 109.5);
+      const isSure = known !== undefined || angle === 180 || (around.length > 2 && angle !== null);
       const dirs = around.length === 2 ? [270 - angle / 2, 270 + angle / 2] : around.length === 3 ? (pairs ? [205, 270, 335] : [90, 210, 330]) : [90, 0, 270, 180];
       spots[hub] = [0, 0];
       around.forEach((x, i) => (spots[x.to] = at([0, 0], 1, dirs[i])));
-      return { spots, angle: around.length === 2 ? { hub, value: angle, from: dirs[0], to: dirs[1] } : null };
+      // Two bonds lie in the paper at their true angle, and so do three that are all alike. Others stick out of it.
+      const isFlat = around.length === 2 || angle === 120;
+      return { spots, angle: isSure ? { hub, value: angle, isFlat, from: around.length === 2 ? dirs[0] : 210, to: around.length === 2 ? dirs[1] : 330 } : null };
     }
     const cross4 = m.atoms.some((a) => a.el === "H") && m.atoms.length > 2; // written out with all its hydrogens: right angles, as in a structural formula
     const ringOf = rings(near);
@@ -951,7 +1038,12 @@
       const weight = (x) => (m.atoms[x.to].el === "H" ? 0 : 1 + near[x.to].length);
       todo.sort((a, b) => weight(b) - weight(a));
       const free = dirs.filter((d) => near[i].every((x) => !spots[x.to] || Math.abs(((g.deg(sub(spots[x.to], spots[i])) - d + 540) % 360) - 180) > 25));
-      todo.forEach((x, k) => put(x.to, at(spots[i], 1, free[k] ?? 45 + k * 90)));
+      todo.forEach((x, k) => {
+        // Where that would land on an atom of another branch, the nearest direction that is free.
+        const clear = (d) => { const p = at(spots[i], 1, d); return spots.every((q) => far(p, q) > 0.75); };
+        const wish = free[k] ?? 45 + k * 90;
+        put(x.to, at(spots[i], 1, [0, 30, -30, 60, -60, 90, -90, 120, -120, 150, -150, 180].map((off) => wish + off).find(clear) ?? wish));
+      });
       for (const x of todo) grow(x.to, { at: i, zig: todo.zig ?? 1 });
     };
     m.atoms.forEach((_, i) => {
@@ -1018,8 +1110,8 @@
     m.atoms.forEach((a, i) => {
       pen.in(`${opts.id ?? ""}${names[i]}`, () => {
         pen.circle(p[i], r(i), `fl atom-${/^(H|C|N|O|S|P|F|Cl|Br|Na|K|Mg|Ca)$/.test(a.el) ? a.el : "x"}`, { solid: !a.h });
-        const text = `${a.el}${a.h ? `H${a.h > 1 ? small(a.h) : ""}` : ""}${a.charge ? `${Math.abs(a.charge) > 1 ? "⁰¹²³⁴"[Math.abs(a.charge)] : ""}${a.charge > 0 ? "⁺" : "⁻"}` : ""}`;
-        if (bond >= 34) pen.label(text, { spots: [p[i]], on: true, cls: `atom${/^(H|S)$/.test(a.el) ? " dark" : ""}${bond < 90 ? " small" : bond > 140 ? " big" : ""}`, gap: 0 });
+        const text = `${a.el}${a.h ? `H${a.h > 1 ? small(a.h) : ""}` : ""}${superscript(a.charge)}`;
+        if (bond >= 46) pen.label(text, { spots: [p[i]], on: true, cls: `atom${/^(H|S)$/.test(a.el) ? " dark" : ""}${bond < 90 ? " small" : bond > 140 ? " big" : ""}`, gap: 0 });
       }, { back: opts.plain });
       if (opts.pairs) {
         const n = lonePairs(m, i);
@@ -1036,7 +1128,7 @@
       const pull = m.bonds.reduce((n, b) => n + (b.a === i || b.b === i ? ((PULL[a.el] ?? 2.2) - (PULL[m.atoms[b.a === i ? b.b : b.a].el] ?? 2.2)) * b.n : 0), 0);
       if (Math.abs(pull) >= 0.4) pen.in("charges", () => pen.label(pull > 0 ? "δ−" : "δ+", { at: p[i], r: r(i), dir: pull > 0 ? [0, 90, 180] : [270, 0, 180], gap: 5, cls: pull > 0 ? "accent" : "main" }), { of: isObject(opts.charges) ? opts.charges : undefined });
     });
-    if (opts.angle && angle && angle.value < 180) pen.in("angle", () => {
+    if (opts.angle && angle?.isFlat && angle.value < 180) pen.in("angle", () => {
       pen.line(g.arc(p[angle.hub], bond * 0.52, angle.from, angle.to), "accent w2");
       pen.angle(`${pen.n(angle.value, 4)}°`, p[angle.hub], bond * 0.52, angle.from, angle.to, { cls: "strong" });
     }, { of: isObject(opts.angle) ? opts.angle : undefined });
@@ -1049,6 +1141,7 @@
       const { w, h } = pen;
       const bare = molecule(s.of ?? "");
       const n = countOf(bare);
+      const called = nameOf(s.of, bare, s.formula);
       if (s.formula && !sameCount(countFormula(s.formula), n)) wrong(`"${s.of}" is ${formulaOf(n)}, not ${s.formula}. Correct the structure or the formula.`);
       const isSmall = bare.atoms.length + (n.H ?? 0) <= 9;
       const m = s.hydrogens ?? isSmall ? withHydrogens(bare) : bare;
@@ -1057,16 +1150,18 @@
       const bond = Math.min(230, (w - 150) / wide, (h - 170) / high);
       drawMolecule(pen, m, [w / 2, h / 2 - (s.name ? 16 : 0)], bond, { pairs: s.pairs, charges: s.charges, angle: s.angle });
       const under = Math.min(h - 24, h / 2 + (high / 2) * bond + 70);
-      pen.in("name", () => pen.label([s.name, s.formula ?? formulaOf(n)].filter(Boolean).join(" · "), { spots: [[w / 2, under], [w / 2, h - 22], [w / 2, 22]], cls: "strong", wide: 500 }), { back: true });
+      pen.in("name", () => pen.label([s.name, called].filter(Boolean).join(" · "), { spots: [[w / 2, under], [w / 2, h - 22], [w / 2, 22]], cls: "strong", wide: 500 }), { back: true });
       const { angle } = arrange(m);
-      pen.fact("molecule", { formula: s.formula ?? formulaOf(n), atoms: String(Object.values(n).reduce((a, b) => a + b, 0)), ...(angle && { angle: `${pen.n(angle.value, 4)}°` }), mass: pen.n(Object.entries(n).reduce((a, [el, k]) => a + k * (MASSES[SYMBOLS.indexOf(el)] ?? 126.9), 0)) });
+      if (s.angle && !angle) wrong(`"angle" marks the angle at the one atom in the middle, and there is none here whose angle is known. Leave "angle" out.`);
+      if (s.angle && !angle.isFlat) wrong(`The angle in ${called} is ${pen.n(angle.value, 4)}°, and on a flat drawing it can't be true. Leave "angle" out, and say {molecule.angle} in a line.`);
+      pen.fact("molecule", { formula: called, atoms: String(Object.values(n).reduce((a, b) => a + b, 0)), ...(angle && { angle: `${pen.n(angle.value, 4)}°` }), mass: pen.n(Object.entries(n).reduce((a, [el, k]) => a + k * massOf(el), 0)) });
     },
   };
 
   kinds.reaction = {
     draw(pen, s) {
       const { w, h } = pen;
-      const sides = [s.from, s.to].map((side) => list(side).map((x) => ({ ...x, n: Math.round(x.n ?? 1), m: withHydrogens(molecule(x.of ?? "")) })));
+      const sides = [s.from, s.to].map((side) => list(side).map((x) => ({ ...x, n: Math.round(x.n ?? 1), m: withHydrogens(molecule(Object.hasOwn(CHAINS, x.of) ? CHAINS[x.of] : x.of ?? "")) })));
       if (sides.some((side) => !side.length)) wrong('A reaction needs molecules on both sides, in "from" and "to", such as {"n": 2, "of": "H2"}.');
       const sum = (side) => { const n = {}; for (const x of side) for (const [el, k] of Object.entries(countOf(x.m))) n[el] = (n[el] ?? 0) + k * x.n; return n; };
       const [a, b] = sides.map(sum);
@@ -1074,9 +1169,11 @@
         const off = [...new Set([...Object.keys(a), ...Object.keys(b)])].filter((k) => (a[k] ?? 0) !== (b[k] ?? 0)).map((k) => `${k}: ${a[k] ?? 0} before and ${b[k] ?? 0} after`);
         wrong(`This reaction isn't balanced. ${off.join(", ")}. Change the numbers "n" until every kind of atom is there as often after as before.`);
       }
+      const [before, after] = sides.map((side) => side.reduce((n, x) => n + chargeOf(x.m) * x.n, 0));
+      if (before !== after) wrong(`The charges aren't balanced: ${before} before and ${after} after. Add the ions that are missing, or change the numbers "n".`);
       const all = sides.flat();
       const total = all.reduce((n, x) => n + x.n, 0);
-      if (total > 16) wrong(`These are ${total} molecules, and 16 fit. Use a smaller reaction, or one with smaller numbers.`);
+      if (total > 20) wrong(`These are ${total} molecules, and 20 fit. Use a smaller reaction, or one with smaller numbers.`);
       // Every molecule in one size, in a column for each kind, with the signs between them.
       const spans = all.map((x) => spanOf(x.m));
       const columns = all.map((x) => (x.n > 3 ? 2 : 1));
@@ -1096,7 +1193,7 @@
             const [col, row] = [k % columns[i], Math.floor(k / columns[i])];
             drawMolecule(pen, x1.m, [x + (col + 0.5) * (spans[i][0] + 0.3) * bond, y + (row - (rows - 1) / 2) * (spans[i][1] + 0.35) * bond], bond, { id: `${id}.${k}.`, plain: false });
           }
-          pen.label(`${x1.n > 1 ? `${x1.n} ` : ""}${Object.hasOwn(KNOWN, x1.of) ? x1.of.replace(/\d+/g, small) : formulaOf(countOf(x1.m))}${x1.name ? `\n${x1.name}` : ""}`, { spots: [[x + wide / 2, under], [x + wide / 2, h - 40]], cls: "strong", wide: Math.max(150, wide + 30) });
+          pen.label(`${x1.n > 1 ? `${x1.n} ` : ""}${nameOf(x1.of, x1.m)}${x1.name ? `\n${x1.name}` : ""}`, { spots: [[x + wide / 2, under], [x + wide / 2, h - 40]], cls: "strong", wide: Math.max(150, wide + 30) });
         });
         x += wide;
         if (i === all.length - 1) return;
@@ -1118,6 +1215,7 @@
     if (x.is === "switch") return x.closed === false ? Infinity : 0;
     if (x.is === "ammeter") return 0;
     if (x.is === "voltmeter") return Infinity;
+    if (x.ohms !== undefined && !(x.ohms > 0)) wrong(`"${x.id ?? x.name ?? x.is ?? "lamp"}" has ${x.ohms} ohms. It has to be above 0. A part that lets everything through is a closed switch.`);
     return x.ohms ?? 10;
   }
   function currents(x, volts, amps, out) {
@@ -1128,7 +1226,12 @@
         // Where the way is broken, the whole voltage stands across the break.
         currents(y, amps ? r * amps : r === Infinity && open.length === 1 ? volts : 0, amps, out);
       }
-    } else if (x.beside) for (const b of x.beside) { const r = resistanceOf(list(b)); currents(list(b), volts, r === Infinity ? 0 : volts / r, out); }
+    } else if (x.beside) {
+      // A branch with nothing in its way takes all of the current, and the others get none: a lamp with a closed switch beside it is dark.
+      const each = x.beside.map((b) => resistanceOf(list(b)));
+      const bare = each.filter((r) => r === 0).length;
+      x.beside.forEach((b, i) => currents(list(b), volts, each[i] === Infinity ? 0 : bare ? (each[i] === 0 ? amps / bare : 0) : volts / each[i], out));
+    }
     else out.set(x, { volts, amps, watts: volts * amps });
   }
 
@@ -1137,6 +1240,7 @@
       const { w, h } = pen;
       const solve = (x) => {
         const [loop, volts] = [list(x.loop), x.battery?.volts ?? 6];
+        if (!(volts > 0)) wrong(`battery.volts is ${volts}. It has to be above 0: the plus is always on the side where "loop" starts.`);
         const r = resistanceOf(loop);
         if (r === 0) wrong("Nothing in this circuit holds the current back, so it would be a short circuit. Add a lamp or a resistor.");
         const out = new Map();
@@ -1166,9 +1270,10 @@
         for (let i = 1; flowing && i < points.length; i++) if (far(points[i - 1], points[i]) > 70) { const u = unit(sub(points[i], points[i - 1])); const m = mix(points[i - 1], points[i]); pen.line([add(m, u, -14), add(m, u, 10)], "accent w3", { arrow: true, ghost: true }); }
       }, { back: true });
 
-      let count = 0;
+      const count = {};
       const piece = (x, x0, y, width, flows) => {
         if (Array.isArray(x)) {
+          if (!x.length) return wire([[x0, y], [x0 + width, y]], flows); // a branch that is only a wire
           const parts = x.map((p) => sizeOf(p, wide).w);
           const spare = (width - parts.reduce((a, b) => a + b, 0)) / x.length;
           let at0 = x0;
@@ -1189,7 +1294,7 @@
           return;
         }
         const kind = x.is ?? "lamp";
-        const id = x.id ?? `${kind}${++count}`;
+        const id = x.id ?? `${kind}${(count[kind] = (count[kind] ?? 0) + 1)}`;
         const known = out.get(x);
         const c = [x0 + width / 2, y];
         const half = ({ lamp: 27, resistor: 38, switch: 32, ammeter: 25, voltmeter: 25 }[kind] ?? wrong(`A circuit has no "${kind}". It can have: lamp, resistor, switch, ammeter, voltmeter.`)) * grown;
@@ -1242,6 +1347,7 @@
       const { w, h } = pen;
       const layers = list(s.layers);
       if (layers.length < 2) wrong('A drawing of layers needs at least 2 "layers".');
+      for (const l of layers) if (l.size !== undefined && !(l.size > 0)) wrong(`The layer "${l.name ?? l.id}" has the size ${l.size}. It's how thick the layer is, so it has to be above 0.`);
       const sized = layers.filter((l) => l.size !== undefined);
       if (sized.length && sized.length < layers.length) wrong(`Some layers have a size and ${layers.filter((l) => l.size === undefined).map((l) => `"${l.name}"`).join(", ")} has none. Give every layer a size, or none.`);
       const sizeOf = (l) => l.size ?? 1;
@@ -1251,6 +1357,7 @@
       const say = (l) => [l.name, l.size !== undefined && s.values !== false ? `${pen.n(l.size)}${unitOf}` : ""].filter(Boolean).join("\n");
       const tone = (i) => `t${(i % 6) + 1}`;
       if ((s.shape ?? "stack") === "ball") {
+        if (list(s.marks).length) wrong('"marks" stand beside a stack, and this is a ball. Write "shape": "stack", or make the mark a layer.');
         // From the inside out. A half shows every layer and leaves the other side for the names.
         const R = Math.min(h / 2 - 16, w * 0.34) * (total / most);
         const c = [w * 0.36, h / 2];
@@ -1268,7 +1375,7 @@
             pen.line([p, [x - 12, y]], "ink w1", { ghost: true });
             pen.label(say(l), { left: [x, y], on: true, cls: "left", wide: w - x - 8 });
           }, { of: l });
-          pen.fact(id, { size: `${pen.n(sizeOf(l))}${unitOf}`, share: `${pen.n((sizeOf(l) / total) * 100)} %`, from: `${pen.n(total * (1 - outer / R))}${unitOf}`, to: `${pen.n(total * (1 - inner / R))}${unitOf}` });
+          pen.fact(id, { size: `${pen.n(sizeOf(l))}${unitOf}`, share: pen.percent((sizeOf(l) / total) * 100), from: `${pen.n(total * (1 - outer / R))}${unitOf}`, to: `${pen.n(total * (1 - inner / R))}${unitOf}` });
         });
         // A layer thinner than a line is still there.
         rings.forEach(({ l, outer, inner }) => { if (outer - inner < 3) pen.in(l.id ?? `layer${layers.indexOf(l) + 1}`, () => pen.circle(c, outer, "ln ink w2", { ghost: true }), { of: l }); });
@@ -1291,7 +1398,7 @@
           pen.label(say(l), { left: [x1 + 72, ys[i]], on: true, cls: "left", wide: w - x1 - 80 });
         }, { of: l });
         const from = s.zero === "bottom" ? y - bottom : top - rows[0].top;
-        pen.fact(id, { size: `${pen.n(sizeOf(l))}${unitOf}`, share: `${pen.n((sizeOf(l) / total) * 100)} %`, from: `${pen.n((from / tall) * total)}${unitOf}`, to: `${pen.n(((from + bottom - top) / tall) * total)}${unitOf}` });
+        pen.fact(id, { size: `${pen.n(sizeOf(l))}${unitOf}`, share: pen.percent((sizeOf(l) / total) * 100), from: `${pen.n((from / tall) * total)}${unitOf}`, to: `${pen.n(((from + bottom - top) / tall) * total)}${unitOf}` });
       });
       pen.fact("whole", { size: `${pen.n(total)}${unitOf}` });
       for (const [i, m] of list(s.marks).entries()) {
@@ -1340,6 +1447,9 @@
       const { w, h } = pen;
       const parts = list(s.parts);
       if (!s.body?.name || !parts.length) wrong('"inside" needs a body with a name and the parts that lie in it.');
+      for (const p of parts) if (!((p.many ?? 1) >= 1 && (p.many ?? 1) <= 24)) wrong(`"${p.name ?? p.id}" is there ${p.many} times, and between 1 and 24 can be drawn. Draw a few, and say in a line how many there really are.`);
+      const many = parts.reduce((n, p) => n + Math.round(p.many ?? 1), 0);
+      if (parts.length > 14 || many > 80) wrong(`These are ${parts.length} kinds of parts and ${many} things to draw. 14 kinds and 80 things fit at most, and 4 to 8 kinds are easier to learn.`);
       const isBox = s.body.shape === "box";
       // As wide as the names on both sides leave it.
       const names = Math.max(...parts.map((p) => pen.size(p.name ?? "", "", 220).w), s.body.wall ? pen.size(s.body.wall, "left", 220).w : 0);
@@ -1348,7 +1458,7 @@
       const wall = isBox ? rounded(cx - rx, cy - ry, rx * 2, ry * 2, 46) : Array.from({ length: 73 }, (_, i) => [cx + rx * Math.cos((i * 5) * RAD), cy + ry * Math.sin((i * 5) * RAD)]);
       const SIZES = { large: 0.38, medium: 0.24, small: 0.14, tiny: 0.036 };
       // Each thing as a circle that holds it, the largest first, each where it has the most room.
-      const discs = parts.flatMap((p, i) => Array.from({ length: clamp(p.many ?? 1, 1, 24) }, (_, k) => ({ p, i, k, r: (SIZES[p.size ?? "medium"] ?? wrong(`"${p.name}" has the size "${p.size}". It can be large, medium, small or tiny.`)) * ry })))
+      const discs = parts.flatMap((p, i) => Array.from({ length: Math.round(p.many ?? 1) }, (_, k) => ({ p, i, k, r: (SIZES[p.size ?? "medium"] ?? wrong(`"${p.name}" has the size "${p.size}". It can be large, medium, small or tiny.`)) * ry })))
         .sort((a, b) => b.r - a.r || a.i - b.i || a.k - b.k);
       const placed = kept(["parts", s, w, h, names], () => {
         const down = [];

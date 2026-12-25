@@ -504,6 +504,131 @@ describe("a scene that can't be, or can't be read", () => {
   });
 });
 
+/** A scene from scratch, with three steps that change nothing. */
+const plain = (parts: Record<string, unknown>) => ({ title: "t", steps: [1, 2, 3].map((n) => ({ name: `Step ${n}`, line: "x" })), draw: "", ...parts });
+const said = (parts: Record<string, unknown>, lang?: string) => checkScene(JSON.stringify(plain(parts)), lang).join("\n");
+/** The drawing of a scene that passes the check. */
+const made = (parts: Record<string, unknown>, lang = "en") => { expect(said(parts, lang)).toBe(""); return sceneEngine.drawAll(plain(parts), SIZE, undefined, lang)[0]; };
+/** With plain spaces: a number is held to its unit by one that doesn't break. */
+const texts = (d: SceneDrawing) => d.labels.map((l) => l.text.replace(/\s/g, " "));
+const facts = (d: SceneDrawing) => JSON.parse(JSON.stringify(d.facts).replace(/\s/g, " ")) as SceneDrawing["facts"];
+
+describe("what an ordinary request brings", () => {
+  const push = { draw: "forces", surface: "ground", block: { name: "Box", mass: 10 }, unit: "N", still: false, net: "Left over" };
+  it("lets friction act against the pull, whichever way that goes, and says what is left over", () => {
+    for (const toward of ["left", "right"]) {
+      const d = made({ ...push, forces: [{ is: "weight" }, { is: "normal" }, { id: "pull", toward, size: 50, name: "Your pull" }, { is: "friction", mu: 0.3, name: "Friction" }] });
+      expect(angle(line(d, "friction").d, line(d, "pull").d)).toBeCloseTo(180, 3);
+      expect(facts(d).net).toEqual({ size: "20.6 N", speedsUp: "2.06 m/s²" });
+      // Beside the pull, not on it: two arrows on one line look like one.
+      expect(Math.abs(line(d, "net").a[1] - line(d, "pull").a[1])).toBeGreaterThan(20);
+    }
+  });
+  it("draws as many sides as it was asked for, and the angle that was given at the corner it was given for", () => {
+    const eight = made({ draw: "geometry", polygon: { sides: 8, side: 2 }, angles: ["HAB"], unit: "cm" });
+    expect(polygons(eight, "polygon")[0]).toHaveLength(8);
+    expect(texts(eight)).toContain("135°");
+    const slanted = made({ draw: "geometry", parallelogram: { AB: 5, BC: 3, B: 120 }, angles: ["DAB", "ABC"] });
+    const [a, b, c] = polygons(slanted, "parallelogram")[0];
+    expect(angle(sub(a, b), sub(c, b))).toBeCloseTo(120, 3);
+    expect(texts(slanted)).toEqual(expect.arrayContaining(["60°", "120°"]));
+  });
+  it("shows measured data by year without being given axes, each number in a place of its own", () => {
+    const d = made({ draw: "plot", x: { name: "Year" }, y: { name: "Billions" }, data: [{ id: "d", points: [[1950, 2.5], [1990, 5.3], [2020, 7.8]], join: true }] });
+    expect(circles(d, "d")).toHaveLength(3);
+    expect(texts(d)).toEqual(expect.arrayContaining(["0", "1950", "2020"]));
+    for (const [x, y] of circles(d, "d").map((s) => s.c!)) expect(x > 0 && x < SIZE.w && y > 0 && y < SIZE.h).toBe(true);
+    // Large numbers get the room they need, and a scale that goes below 0 has its own at the foot.
+    made({ draw: "plot", data: [{ points: [[1950, 2500000], [2020, 7800000]] }] });
+    made({ draw: "plot", x: { from: 1, to: 12, every: 1, name: "Month" }, y: { from: -10, to: 30, name: "°C" }, data: [{ points: [[1, -5], [7, 25], [12, -3]], join: true }] });
+    made({ draw: "plot", x: { from: 0, to: 5 }, y: { from: 100, to: 120 }, curves: [{ y: "100 + 3x" }] });
+  });
+  it("lets bars hang below 0 with their number under them", () => {
+    const d = made({ draw: "bars", unit: "°C", bars: [{ id: "jan", name: "January", value: -5 }, { id: "jul", name: "July", value: 20 }] });
+    const high = (id: string) => { const ys = polygons(d, id)[0].map((p) => p[1]); return Math.max(...ys) - Math.min(...ys); };
+    near(high("jul") / high("jan"), 4, 0.01);
+    expect(d.labels[texts(d).indexOf("−5 °C")].y).toBeGreaterThan(Math.max(...polygons(d, "jan")[0].map((p) => p[1])));
+  });
+  it("leaves a lamp dark when a closed switch lies beside it", () => {
+    const d = made({ draw: "circuit", battery: { volts: 6 }, loop: [{ id: "a", is: "lamp", ohms: 10 }, { beside: [[{ id: "b", is: "lamp", ohms: 10 }], [{ id: "s", is: "switch", closed: true }]] }] });
+    expect(facts(d)).toMatchObject({ a: { amps: "0.6 A" }, b: { amps: "0 A" }, s: { amps: "0.6 A" } });
+  });
+  it.each<[string, string, string?]>([
+    ["NH3", "NH₃", "107°"], ["CO2", "CO₂", "180°"], ["COS", "COS", "180°"], ["HCN", "HCN", "180°"], ["C2H5OH", "C₂H₅OH"], ["C6H12O6", "C₆H₁₂O₆"], ["Fe2O3", "Fe₂O₃"],
+    ["O=N[O-]", "NO₂⁻", "115.4°"], ["O=[N+]=O", "NO₂⁺", "180°"], ["c1cc[nH]c1", "C₄H₅N"], ["c1ccoc1", "C₄H₄O"], ["c1ccncc1", "C₅H₅N"], ["CC(=O)Oc1ccccc1C(=O)O", "C₉H₈O₄"],
+  ])("calls %s by its formula, %s", (of, formula, wide) => {
+    const { molecule } = made({ draw: "molecule", of }).facts;
+    expect(molecule.formula).toBe(formula);
+    expect(molecule.angle).toBe(wide);
+  });
+  it("has room for sugar in a reaction", () => {
+    made({ draw: "reaction", from: [{ n: 6, of: "CO2" }, { n: 6, of: "H2O" }], to: [{ of: "C6H12O6" }, { n: 6, of: "O2" }] });
+  });
+  it("writes shares and very small numbers the way the language does", () => {
+    const bars = { draw: "bars", bars: [{ id: "a", name: "A", value: 1 }, { id: "b", name: "B", value: 3 }] };
+    expect(made(bars).facts.b.share).toBe("75%");
+    expect(made(bars, "de").facts.b.share).toMatch(/^75\s%$/);
+    expect(facts(made({ draw: "plot", x: { from: 0, to: 1 }, curves: [{ id: "f", y: "0.0000005 + 0x" }], points: [{ id: "P", on: "f", x: 1 }], y: { from: 0, to: 1 } })).P.y).toBe("5 × 10⁻⁷");
+  });
+});
+
+describe("a scene that would show something false", () => {
+  const pool = { draw: "light", body: { shape: "pool", n: 1.33 } };
+  const box = { draw: "forces", surface: "ground", block: { mass: 10 }, unit: "N" };
+  const plot = { draw: "plot", x: { from: 0, to: 4 }, y: { from: 0, to: 16 }, curves: [{ id: "f", y: "x^2" }] };
+  it.each<[string, Record<string, unknown>, RegExp]>([
+    ["a ray from under the water, said wrong", { ...pool, rays: [{ angle: 120 }] }, /under 90 degrees.*"from": "body"/],
+    ["an index there is not", { ...pool, body: { shape: "pool", n: 0.5 }, rays: [{ angle: 30 }] }, /body\.n is 0\.5/],
+    ["a box that friction can't hold", { ...box, surface: { slope: 40 }, forces: [{ is: "weight" }, { is: "normal" }, { is: "friction", mu: 0.2 }] }, /holds with at most 15.*it slides.*"still": false/],
+    ["kilograms that give kilonewtons", { ...box, unit: "kN", forces: [{ is: "weight" }, { is: "normal" }] }, /come out in N/],
+    ["gravity in feet", { draw: "path", speed: 60, angle: 45, unit: "ft" }, /gravity is 9\.8 in metres/],
+    ["a resistance below 0", { draw: "circuit", battery: { volts: 6 }, loop: [{ id: "a", is: "lamp", ohms: -10 }] }, /-10 ohms.*above 0/],
+    ["a layer with less than nothing", { draw: "layers", layers: [{ name: "a", size: -3 }, { name: "b", size: 4 }] }, /size -3/],
+    ["marks where none are drawn", { draw: "layers", shape: "ball", layers: [{ size: 3 }, { size: 4 }], marks: [{ at: 2, name: "Here" }] }, /"marks" stand beside a stack/],
+    ["more things than can be drawn", { draw: "inside", body: { name: "Cell" }, parts: [{ name: "Chromosomes", many: 46, size: "tiny" }] }, /46 times.*between 1 and 24/],
+    ["a polygon that says two things", { draw: "geometry", polygon: { corners: "ABCDE", sides: 6 } }, /"ABCDE" and 6 sides/],
+    ["a length nobody gave", { draw: "geometry", triangle: { A: 90, B: 60, C: 30 }, lengths: ["AB"] }, /length AB needs a side of the triangle, and that isn't given/],
+    ["an area past the end of the axis", { ...plot, areas: [{ under: "f", from: 0, to: 6 }] }, /from 0 to 6, and x from 0 to 4/],
+    ["a tangent at a corner", { ...plot, x: { from: -3, to: 3 }, curves: [{ id: "f", y: "abs(x)" }], lines: [{ tangent: "f", x: 0 }] }, /no tangent at x = 0/],
+    ["measured points outside the axes", { ...plot, data: [{ points: [[1, 1], [9, 9]] }] }, /outside the axes/],
+    ["a letter that was drawn as some number", { draw: "area", across: [{ size: 5, name: "x" }, 3], down: [{ size: 5, name: "x" }, 2] }, /x times x.*"cells"/],
+    ["charges out of nothing", { draw: "reaction", from: [{ of: "Na" }], to: [{ of: "[Na+]" }] }, /charges aren't balanced: 0 before and 1 after/],
+    ["an angle paper can't show", { draw: "molecule", of: "CH4", angle: true }, /109\.5°, and on a flat drawing it can't be true/],
+    ["an element that isn't one", { draw: "molecule", of: "[Zz]" }, /"Zz".*isn't an element/],
+  ])("is sent back: %s", (_, parts, wanted) => {
+    expect(said(parts)).toMatch(wanted);
+    expect(said(parts)).not.toMatch(/undefined|NaN|TypeError|Cannot read/);
+  });
+});
+
+describe("whatever a model writes", () => {
+  const many = (n: number, f: (i: number) => unknown) => Array.from({ length: n }, (_, i) => f(i));
+  it.each<[string, Record<string, unknown>]>([
+    ["a billion rectangles", { draw: "plot", curves: [{ id: "f", y: "x" }], areas: [{ under: "f", blocks: 1e9 }] }],
+    ["a billion parts", { draw: "inside", body: { name: "c" }, parts: [{ name: "a", many: 1e9, size: "tiny" }] }],
+    ["a hundred kinds of parts", { draw: "inside", body: { name: "c" }, parts: many(100, (i) => ({ name: `p${i}`, many: 24, size: "tiny" })) }],
+    ["five hundred names", { draw: "orbit", marks: many(500, (i) => ({ at: i, name: `m${i}` })) }],
+    ["a molecule of twenty thousand atoms", { draw: "molecule", of: "C".repeat(20000) }],
+    ["a billion molecules", { draw: "reaction", from: [{ n: 1e9, of: "H2" }], to: [{ n: 1e9, of: "H2" }] }],
+    ["a billion corners", { draw: "geometry", polygon: { sides: 1e9 } }],
+    ["ten thousand cells", { draw: "area", across: many(100, () => 1), down: many(100, () => 1) }],
+    ["twenty thousand brackets", { draw: "plot", curves: [{ y: "(".repeat(20000) }] }],
+  ])("%s gets an answer, and soon", (_, parts) => {
+    const start = performance.now();
+    expect(said(parts)).not.toBe("");
+    expect(performance.now() - start).toBeLessThan(5000);
+  });
+  it("is only ever read as data", () => {
+    const text = JSON.stringify(plain({ draw: "light", body: { shape: "pool", n: 1.33 }, rays: [{ id: "ray", angle: 30 }] })).replace('"line":"x"', '"line":"x","set":{"ray":{"__proto__":{"polluted":"yes"}}}');
+    expect(text).toContain("__proto__");
+    checkScene(text);
+    sceneWords(text);
+    expect(({} as { polluted?: string }).polluted).toBeUndefined();
+    expect(said({ draw: "light", rays: [{ angle: 30 }], constructor: { a: 1 } })).toMatch(/"constructor" isn't something a light scene draws/);
+    expect(checkScene('{"draw": "constructor"}').join()).toMatch(/It can be: light/);
+  });
+});
+
 describe("what the model is told", () => {
   it("has an example that holds, and a line for every kind", () => {
     const example = /class="scene">\n([\s\S]*?)<\/script>/.exec(SCENES_MD)![1];
@@ -524,5 +649,11 @@ describe("what the model is told", () => {
     near(at("2^-x", 2), 0.25, 1e-12);
     near(at("3·x²", 2), 12, 1e-12);
     near(at("sinx + 2pix", 2), Math.sin(2) + 4 * Math.PI, 1e-12);
+    near(at("sin 2x", 0.7), Math.sin(1.4), 1e-12);
+    near(at("2sin 3x + 1", 0.7), 2 * Math.sin(2.1) + 1, 1e-12);
+    near(at("sin x cos x", 0.7), Math.sin(0.7) * Math.cos(0.7), 1e-12);
+    near(at("sin^2 x + cos^2(x)", 0.7), 1, 1e-12);
+    near(at("sin 2πx", 0.3), Math.sin(0.6 * Math.PI), 1e-12);
+    near(at("sqrt(x)^2", 5), 5, 1e-12);
   });
 });
