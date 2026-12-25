@@ -51,4 +51,10 @@ describe.each(LESSONS)("the lesson %s", (name) => {
     for (const p of parts) expect([...points]).toContain(p);
     for (const p of [...(explore.flows ?? []).map((f) => (typeof f === "string" ? f : f.path)), ...(explore.tour ?? []).flatMap((s) => s.flow ?? []), ...called("flow")]) expect([...paths]).toContain(p);
   });
+  it("walks to and asks about things there are, not empty places", () => {
+    // Without a piece of its own, a part that lies behind others turns the whole model see-through and shows nothing.
+    const points = Object.assign({}, ...models.map((m) => m.points)) as Record<string, { node?: string }>;
+    const met = [...(explore.tour ?? []).flatMap((s) => s.look ?? []), ...(explore.practice ?? []).map((p) => (typeof p === "string" ? p : p.part))];
+    expect(met.filter((p) => points[p] && !points[p].node)).toEqual([]);
+  });
 });

@@ -91,7 +91,7 @@ export const SHARED_ASSETS: readonly SharedAsset[] = [
       author: "The Database Center for Life Science",
       licence: "CC BY 4.0",
       url: "https://dbarchive.biosciencedbc.jp/en/bodyparts3d/download.html",
-      changes: "the front of the walls cut off, the vessels made hollow, the chambers coloured by the blood they hold: tools/models/build/heart-inside.mjs",
+      changes: "the front of the walls cut off, the vessels made hollow, the wall of the ventricles parted into left and right, the chambers coloured by the blood they hold: tools/models/build/heart-inside.mjs",
     },
   },
   {

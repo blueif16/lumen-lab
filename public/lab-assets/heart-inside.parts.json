@@ -7,13 +7,15 @@
       "at": [-30.508, -3.61, -1.9947],
       "node": "right_atrium",
       "about": "Collects the blood that comes back from the body, low in oxygen.",
-      "apart": [-70, 20, 0],
+      "apart": [-55, 12, 0],
       "from": [0.13302222155948906, 0.6427876096865394, 0.754406506735489]
     },
     "right_ventricle": {
       "label": "Right ventricle",
       "at": [4, -26, 14],
+      "node": "right_ventricle",
       "about": "Pumps the blood to the lungs. They're close by, so its wall is thin.",
+      "apart": [-30, -38, 60],
       "from": [0.13302222155948906, 0.6427876096865394, 0.754406506735489]
     },
     "left_atrium": {
@@ -21,21 +23,15 @@
       "at": [-1.0305, 2.37, -26.1242],
       "node": "left_atrium",
       "about": "Collects the blood that comes back from the lungs, full of oxygen.",
-      "apart": [30, 55, -60],
+      "apart": [25, 40, -60],
       "from": [0.13302222155948906, 0.6427876096865394, 0.754406506735489]
     },
     "left_ventricle": {
       "label": "Left ventricle",
-      "at": [23.3569, -17.19, -2.5382],
+      "at": [53.7321, -34.2602, -0.1664],
+      "node": "left_ventricle",
       "about": "Pumps the blood through the whole body, so its wall is the thickest.",
-      "from": [0.13302222155948906, 0.6427876096865394, 0.754406506735489]
-    },
-    "ventricles": {
-      "label": "Wall of the ventricles",
-      "at": [53.4977, -31.8912, -2.1435],
-      "node": "ventricles",
-      "about": "Heart muscle. When it tightens, the chambers get smaller and the blood is pressed out.",
-      "apart": [0, -75, 0],
+      "apart": [32, -58, 0],
       "from": [0.13302222155948906, 0.6427876096865394, 0.754406506735489]
     },
     "septum": {
@@ -49,7 +45,7 @@
       "at": [-15, -19, 10],
       "node": "tricuspid_valve",
       "about": "Lets blood from the right atrium into the right ventricle and stops it from going back.",
-      "apart": [-55, -45, 45],
+      "apart": [-72, -22, 40],
       "from": [0.13302222155948906, 0.6427876096865394, 0.754406506735489]
     },
     "mitral_valve": {
@@ -57,7 +53,7 @@
       "at": [17, -14, -15],
       "node": "mitral_valve",
       "about": "Lets blood from the left atrium into the left ventricle and stops it from going back. It has two flaps.",
-      "apart": [75, 0, 30],
+      "apart": [72, -4, 30],
       "from": [0.13302222155948906, 0.6427876096865394, 0.754406506735489]
     },
     "pulmonary_valve": {
@@ -65,7 +61,7 @@
       "at": [12, 17, 19],
       "node": "pulmonary_valve",
       "about": "Opens when the right ventricle pumps and closes when it relaxes.",
-      "apart": [20, 45, 60],
+      "apart": [14, 26, 52],
       "from": [0.2, 0.9, 0.6]
     },
     "aortic_valve": {
@@ -73,15 +69,14 @@
       "at": [5, 9, -6],
       "node": "aortic_valve",
       "about": "Opens when the left ventricle pumps and closes when it relaxes.",
-      "apart": [-10, 50, 45],
+      "apart": [-6, 34, 40],
       "from": [0, 1, 0.6]
     },
     "papillary_muscles": {
       "label": "Papillary muscles",
-      "at": [29.0669, -26.77, 17.272],
-      "node": "papillary_muscles",
+      "at": [39.2363, -14.83, 28.007],
+      "node": "left_papillary_muscles",
       "about": "They pull on the cords of the valves, so the flaps can't be pushed back into the atria.",
-      "apart": [0, -60, 60],
       "from": [0.13302222155948906, 0.6427876096865394, 0.754406506735489]
     },
     "aorta": {
@@ -89,7 +84,7 @@
       "at": [-10, 34, 12],
       "node": "aorta",
       "about": "The largest artery. Blood full of oxygen leaves for the whole body here.",
-      "apart": [0, 75, 0],
+      "apart": [0, 58, 0],
       "from": [0, 0.2, 1]
     },
     "pulmonary_trunk": {
@@ -97,7 +92,7 @@
       "at": [15, 42, 24],
       "node": "pulmonary_trunk",
       "about": "Takes blood that's low in oxygen to the lungs. It splits into one artery for each.",
-      "apart": [35, 65, 35],
+      "apart": [34, 50, 34],
       "from": [0, 0.2, 1]
     },
     "superior_vena_cava": {
@@ -105,7 +100,7 @@
       "at": [-29, 60, 0],
       "node": "superior_vena_cava",
       "about": "Brings back blood from the head, the arms and the chest.",
-      "apart": [-45, 70, 0],
+      "apart": [-38, 48, 0],
       "from": [-0.2, 0.2, 1]
     },
     "inferior_vena_cava": {
@@ -113,7 +108,7 @@
       "at": [-31, -62, 0],
       "node": "inferior_vena_cava",
       "about": "Brings back blood from the belly and the legs.",
-      "apart": [-45, -50, 0],
+      "apart": [-42, -34, 0],
       "from": [-0.2, 0, 1]
     },
     "pulmonary_veins": {

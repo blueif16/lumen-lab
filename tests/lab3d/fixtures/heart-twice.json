@@ -15,13 +15,10 @@
         "right_atrium",
         "tricuspid_valve",
         "right_ventricle",
-        "pulmonary_valve",
         "pulmonary_trunk",
         "pulmonary_veins",
         "left_atrium",
-        "mitral_valve",
         "left_ventricle",
-        "aortic_valve",
         "aorta"
       ],
       "flows": [
@@ -49,24 +46,24 @@
         {
           "title": "Back from the lungs",
           "text": "Now it's full of oxygen. It comes into the left atrium and goes on through the mitral valve.",
-          "look": "mitral_valve",
+          "look": "left_atrium",
           "flow": "left_side"
         },
         {
           "title": "Out to the whole body",
-          "text": "The left ventricle has to push it all the way to your toes. Compare the walls: this one is much thicker.",
+          "text": "The left ventricle has to push it all the way to your toes. That takes a lot more force, so its wall is much thicker than the right one's.",
           "look": "left_ventricle",
           "flow": "left_side"
         }
       ],
       "practice": [
         {
-          "part": "right_ventricle",
-          "ask": "Which chamber pumps blood to the lungs?"
+          "part": "tricuspid_valve",
+          "ask": "Blood is in the right atrium. Which valve does it go through next?"
         },
         {
-          "part": "mitral_valve",
-          "ask": "Blood is in the left atrium. Which valve does it go through next?"
+          "part": "right_ventricle",
+          "ask": "Which chamber pumps blood to the lungs?"
         },
         {
           "part": "pulmonary_veins",
@@ -78,7 +75,12 @@
           "ask": "Which chamber has the thickest wall?",
           "why": "It pumps blood round the whole body, and that takes the most force."
         }
+      ],
+      "tools": [
+        "parts",
+        "apart"
       ]
-    }
+    },
+    "script": "// Turned so that both sides show at once: the blue one with its two big veins on the left, the red one on the right.\nconst heart = model('heart-inside');\nheart.rotation.set(rad(12), rad(-25), 0);\nview('front');"
   }
 }
