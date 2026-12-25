@@ -3,7 +3,7 @@
 // nothing is made on the server it runs against. Run it by hand:
 //   pnpm tsx tests/roadmap/import.drive.ts [http://localhost:3111] [folder for pictures] [courses,about,phone]
 import { mkdirSync } from "node:fs";
-import { chromium, type Page } from "playwright";
+import { chromium, type Page, type Route } from "playwright";
 import { copy } from "../../lib/copy";
 import { newPage } from "../remote";
 
@@ -30,8 +30,14 @@ async function scripted(page: Page) {
       : { url: "file", title: /name="title"\r\n\r\n([^\r]*)/.exec(raw)?.[1] ?? null, file: /filename="([^"]*)"/.exec(raw)?.[1] });
     await r.fulfill({ status: next.status, json: next.body });
   });
-  await page.route("**/api/courses", (r) => (r.request().method() === "POST" ? r.abort() : r.fallback()));
-  return { sent, next };
+  // Slides: the course is made, and then it doesn't take the files.
+  const slides: string[] = [];
+  const answer = (what: string, status: number, body: object) => (r: Route) => { if (r.request().method() === "GET") return r.fallback(); slides.push(what); return r.fulfill({ status, json: body }); };
+  await page.route("**/api/courses", answer("made", 201, { id: "c_drive", title: "Week 3 tides" }));
+  await page.route("**/api/courses/c_drive", answer("renamed", 200, { id: "c_drive", title: "My tides" }));
+  await page.route("**/api/courses/c_drive/uploads/sign", (r) => r.fulfill({ json: { uploads: null, skipped: [] } }));
+  await page.route("**/api/courses/c_drive/uploads", answer("sent", 413, { error: copy.error.uploadTooBig }));
+  return { sent, next, slides };
 }
 
 /** Hands the box something as the browser does when it's dropped on it or pasted into it. */
@@ -48,7 +54,7 @@ const give = (page: Page, how: "drop" | "paste", what: { files?: { name: string;
 async function run(page: Page, name: string, path: string) {
   console.log(`\n${name}`);
   page.on("pageerror", (e) => check(false, `error on the page: ${e.message.slice(0, 200)}`));
-  const { sent } = await scripted(page);
+  const { sent, slides } = await scripted(page);
   const open = async () => { await page.goto(`${base}${path}`); await page.waitForLoadState("networkidle").catch(() => {}); };
   const box = page.locator('[data-tour="import"]'), alert = box.getByRole("alert"), go = box.locator("button[type=submit]"), title = box.locator("input:not([type=file])");
   const shot = async (what: string) => { if (dir) await box.screenshot({ path: `${dir}/${name}-${what}.png` }); };
@@ -91,6 +97,13 @@ async function run(page: Page, name: string, path: string) {
   await give(page, "drop", { files: [{ name: "week-3_tides.html", text: "<section data-slide><h1>Tides</h1></section>" }] });
   await title.waitFor();
   check(await title.inputValue() === "Week 3 tides", "slides still take their name from the file");
+  await go.click();
+  await alert.getByText(copy.error.uploadTooBig).waitFor({ timeout: 10_000 });
+  check(await box.getByText("week-3_tides.html").isVisible(), "a course that doesn't take them says why, and the slides are still in the box");
+  await title.fill("My tides");
+  await go.click();
+  await alert.getByText(copy.error.uploadTooBig).waitFor({ timeout: 10_000 });
+  check(slides.join(" ") === "made sent renamed sent", "trying again goes into the same course, under the name they have given it since");
 
   // A link: dropped, pasted on the box, and typed into the field.
   await open();

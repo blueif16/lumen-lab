@@ -1,9 +1,10 @@
-// In the browser: what they read when a course or a unit can't be had now, the card of a course that couldn't be planned, and the
-// files that were left out of an import.
+// In the browser: what they read when a course, a unit or a library course can't be had now, the card of a course that couldn't be
+// planned, and the files that were left out of an import.
 // Everything is answered here (page.route), so nothing is made. It needs a course that this browser may open, planned from a topic, with no
 // slides yet, on a server of your own (a row in courses without an owner, and one in maps that failed):
 //   pnpm tsx tests/roadmap/refused.drive.ts <base> <pictures folder> <course id> [a course of imported slides]
 import { chromium } from "playwright";
+import { copy } from "../../lib/copy";
 import { newPage } from "../remote";
 
 const [base, dir, course, imported] = process.argv.slice(2);
@@ -36,6 +37,12 @@ try {
   await page.getByText(USED).waitFor({ timeout: 5000 }).catch(() => {});
   check(await page.getByText(USED).isVisible(), "a unit says in the server's words why it isn't made now");
   await page.screenshot({ path: `${dir}/refused-unit.png`, fullPage: true });
+
+  await page.route("**/api/catalog/heart", (r) => r.fulfill(json({ error: USED }, 429)));
+  await page.goto(`${base}/explore/heart`);
+  await page.getByRole("button", { name: copy.explore.add }).click();
+  await page.getByText(USED).waitFor({ timeout: 5000 }).catch(() => {});
+  check(await page.getByText(USED).isVisible(), "a library course says in the server's words why it isn't added now");
 
   // Its card is made on the server, from the row as it is: the lines themselves are in tests/return/cards.test.ts.
   await page.goto(`${base}/search`);
