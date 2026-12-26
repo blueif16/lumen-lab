@@ -185,7 +185,7 @@ describe("a question in an answer", () => {
   const choose = (question: string, ...options: ReturnType<typeof option>[]) => say(question, { act: { type: "choose", options } });
   const solve = (...labels: string[]) => (user: string) => {
     const shown = [...user.split("\n## Question")[1].matchAll(/^(\d+)\. (.*)$/gm)];
-    return JSON.stringify({ answers: [{ n: 1, because: "Slide 3 says so.", fits: shown.filter((m) => labels.includes(m[2])).map((m) => Number(m[1])) }] });
+    return JSON.stringify({ questions: [{ question: 1, because: "Slide 3 says so.", fits: shown.filter((m) => labels.includes(m[2])).map((m) => Number(m[1])) }] });
   };
 
   it("is answered blind first, and stays when the key holds", async () => {
@@ -226,7 +226,7 @@ describe("a question in an answer", () => {
 
   it("can't be answered wrongly when it asks what they meant", async () => {
     fake.script.live = () => liveJson([say("There are two things that could be."), choose("Did you mean a cell in salt water?", option("Yes", true), option("No, something else"))]);
-    checks([{ n: 2, open: true }], () => JSON.stringify({ answers: [{ n: 1, because: "", fits: [] }] }));
+    checks([{ n: 2, open: true }], () => JSON.stringify({ questions: [{ question: 1, because: "", fits: [] }] }));
     const { act } = (await run()).steps[1];
     expect(act).toEqual({ type: "offer", options: expect.arrayContaining([{ label: "No, something else", question: "No, something else", format: null }]) });
     expect(JSON.stringify(act)).not.toContain("right");

@@ -65,7 +65,13 @@ export interface Question extends AskedBlind {
 /** holds: solved blind, the same single answer came out. wrong: see `reason`. unchecked: the check itself didn't come through. */
 export type QuestionVerdict = { verdict: "holds" } | { verdict: "wrong"; reason: string } | { verdict: "unchecked"; reason: string };
 
-const solved = z.object({ answers: z.array(z.object({ n: z.number().int(), because: z.string(), fits: z.array(z.number().int()) })) });
+/**
+ * One entry for each question, and a reply with more is no reply. The words "answers" and "n" used to stand here, and in 8 of 20
+ * replies there was an entry for every option instead: we read the first one, and threw out good questions (Dec 25).
+ */
+const solved = (questions: number) => z.object({
+  questions: z.array(z.object({ question: z.number().int(), because: z.string(), fits: z.array(z.number().int()) })).max(questions),
+});
 
 /** What is wrong with a question whose blind answer is `fits` (places from 0), or null. */
 export function disagreement(q: Question, fits: number[], because: string): string | null {
@@ -105,9 +111,9 @@ export async function checkQuestions(call: Call, questions: Question[], where: s
   const blind = questions.map((q, i) => ({ ask: q.ask, how: q.how, options: orders[i].map((k) => q.options[k]) }));
   const on = [...new Set(questions.flatMap((q) => q.on ?? []))];
   try {
-    const { answers } = await askCheck(call, { name: `question ${where}`, user: solveUser(blind, where, before, on, !!picture), schema: solved, cost, picture });
+    const { questions: entries } = await askCheck(call, { name: `question ${where}`, user: solveUser(blind, where, before, on, !!picture), schema: solved(questions.length), cost, picture });
     return questions.map((q, i) => {
-      const a = answers.find((x) => x.n === i + 1);
+      const a = entries.find((x) => x.question === i + 1);
       if (!a) return { verdict: "unchecked", reason: "the check left this question out" };
       const reason = disagreement(q, a.fits.map((n) => orders[i][n - 1] ?? -1), a.because.trim());
       return reason ? { verdict: "wrong", reason } : { verdict: "holds" };

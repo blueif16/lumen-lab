@@ -188,7 +188,7 @@ describe("what is checked about him there", () => {
   });
 
   it("writes a question that didn't hold again with the same places at hand", async () => {
-    fake.script.router = (o) => (o.user.startsWith("ROLE: check_question") ? JSON.stringify({ answers: [{ n: 1, because: "Both.", fits: [1, 2] }] }) : "{}");
+    fake.script.router = (o) => (o.user.startsWith("ROLE: check_question") ? JSON.stringify({ questions: [{ question: 1, because: "Both.", fits: [1, 2] }] }) : "{}");
     fake.script.lesson_change = () => JSON.stringify({ steps: [say("And now?")] });
     const { id, nodes } = await session("own");
     await (await teach(id, { nodeId: nodes[2].id, targets, reason: "open" }, () => {})).finished;
@@ -197,7 +197,7 @@ describe("what is checked about him there", () => {
 
   it("solves a question answered with a tap before it's put to them in an answer", async () => {
     fake.script.live = () => liveJson([say("Two things are here."), say("Which of them names it?", { pace: "click", check: { at: "1 Osmosis", right: "Yes.", wrong: "Look up." } })]);
-    fake.script.router = (o) => (o.user.startsWith("ROLE: check_question") ? JSON.stringify({ answers: [{ n: 1, because: "The other one.", fits: [2] }] }) : "{}");
+    fake.script.router = (o) => (o.user.startsWith("ROLE: check_question") ? JSON.stringify({ questions: [{ question: 1, because: "The other one.", fits: [2] }] }) : "{}");
     const steps = await ask("plain", "What is this called?");
     expect(checks("check_question")[0].user).toContain("1. Osmosis: water follows the solute\n2. Osmosis is the diffusion of water");
     expect(steps.map((s) => s.say)).toEqual(["Two things are here."]); // its key was wrong, and it couldn't be written again

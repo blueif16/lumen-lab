@@ -19,7 +19,7 @@ const asking = (question: string, options: ReturnType<typeof option>[]): NewStep
 /** What the solver would answer: the numbers of the options with these words, as it is shown them. */
 const solve = (user: string, ...labels: string[]) => {
   const shown = [...user.split("\n## Question")[1].matchAll(/^(\d+)\. (.*)$/gm)];
-  return JSON.stringify({ answers: [{ n: 1, because: "Slide 2 says so.", fits: shown.filter((m) => labels.includes(m[2])).map((m) => Number(m[1])) }] });
+  return JSON.stringify({ questions: [{ question: 1, because: "Slide 2 says so.", fits: shown.filter((m) => labels.includes(m[2])).map((m) => Number(m[1])) }] });
 };
 
 beforeEach(() => {
@@ -64,7 +64,7 @@ describe("a question answered blind", () => {
   it("takes a game with many cards in parts, because one reply has no room for all of them", async () => {
     const cards = Array.from({ length: 8 }, (_, i) => ({ ask: `Where does card ${i} go?`, options: ["Left", "Right"], right: [i === 6 ? 1 : 0] }));
     // It says "Left" to everything, so only the seventh card's key is another one.
-    fake.script.router = (o) => JSON.stringify({ answers: o.user.split("\n## Question ").slice(1).map((q, i) => ({ n: i + 1, because: "x", fits: [Number(/^(\d+)\. Left$/m.exec(q)![1])] })) });
+    fake.script.router = (o) => JSON.stringify({ questions: o.user.split("\n## Question ").slice(1).map((q, i) => ({ question: i + 1, because: "x", fits: [Number(/^(\d+)\. Left$/m.exec(q)![1])] })) });
     const verdicts = await checkQuestions(call, cards, "Slide 4");
     expect(verdicts.map((v) => v.verdict)).toEqual(["holds", "holds", "holds", "holds", "holds", "holds", "wrong", "holds"]);
     expect(fake.calls.map((c) => c.user.match(/^## Question /gm)!.length)).toEqual([4, 4]);

@@ -47,7 +47,7 @@ const good = lesson(written("Look at this one."), asking("What will a raisin do 
 
 /** Solves the questions put to it: it picks these answers wherever they are listed. */
 const solver = (...right: string[]) => ({ user }: CallOptions) => JSON.stringify({
-  answers: user.split(/^## Question /m).slice(1).map((q, i) => ({ n: i + 1, because: "Worked it out.", fits: [...q.matchAll(/^(\d+)\. (.*)$/gm)].filter((m) => right.includes(m[2])).map((m) => Number(m[1])) })),
+  questions: user.split(/^## Question /m).slice(1).map((q, i) => ({ question: i + 1, because: "Worked it out.", fits: [...q.matchAll(/^(\d+)\. (.*)$/gm)].filter((m) => right.includes(m[2])).map((m) => Number(m[1])) })),
 });
 const RIGHT = ["Swell up", "Lose water"];
 const refused = () => new Error("402 payment required");

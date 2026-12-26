@@ -142,7 +142,7 @@ describe("a course's slide, looked at before it is kept", () => {
   it("is left out when it is a question with two right answers, twice", async () => {
     fake.script.map_slide = () => question("It gets slower");
     fake.script.repair = () => question("Its speed drops");
-    fake.script.router = () => JSON.stringify({ answers: [{ n: 1, because: "Both say the same.", fits: [1, 2, 3] }] });
+    fake.script.router = () => JSON.stringify({ questions: [{ question: 1, because: "Both say the same.", fits: [1, 2, 3] }] });
     expect(await run("check_question")).toBeNull();
     expect(fake.of("repair")[0].user).toContain("More than one answer can be right");
     expect(fake.of("router")[0].picture).toBeNull();

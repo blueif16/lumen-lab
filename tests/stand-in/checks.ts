@@ -26,10 +26,10 @@ export const checkAnswers: Record<string, (user: string) => unknown> = {
     ? { shows: "A round cell. An arrow starts in the salt water and ends inside the cell.", wrong: [{ what: "The arrow points into the cell.", why: "In salt water, the water moves out of the cell.", fix: "Turn the arrow round, so it starts in the cell." }] }
     : { shows: "A round cell with an arrow out of it.", wrong: [] }),
   /** It can't know which answer is right, so it says that the question can't be settled only when told to. */
-  check_question: (user) => ({ answers: [...user.matchAll(/^## Question (\d+)\n(.*)$/gm)].map((m) => {
+  check_question: (user) => ({ questions: [...user.matchAll(/^## Question (\d+)\n(.*)$/gm)].map((m) => {
     const options = user.slice(m.index).split("\n## Question")[0].match(/^\d+\. .*$/gm) ?? [];
     const second = options.findIndex((o) => /second/i.test(o)) + 1;
-    return { n: Number(m[1]), because: "The stand-in goes by the word \"second\".", fits: [second || 1] };
+    return { question: Number(m[1]), because: "The stand-in goes by the word \"second\".", fits: [second || 1] };
   }) }),
   check_plan: () => ({ wrong: [] }),
   check_report: (user) => {

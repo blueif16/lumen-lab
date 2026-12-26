@@ -87,7 +87,7 @@ describe("a question about something drawn", () => {
   /** Says of every question what its key says, as the model does when it holds. */
   const right = (html: string) => (user: string) => {
     const qs = questionsOf(html)!;
-    return JSON.stringify({ answers: user.split("\n## Question ").slice(1).map((part, i) => ({ n: i + 1, because: "x", fits: [Number(new RegExp(`^(\\d+)\\. ${qs[i].options[qs[i].right[0]].replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "m").exec(part)![1])] })) });
+    return JSON.stringify({ questions: user.split("\n## Question ").slice(1).map((part, i) => ({ question: i + 1, because: "x", fits: [Number(new RegExp(`^(\\d+)\\. ${qs[i].options[qs[i].right[0]].replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "m").exec(part)![1])] })) });
   };
 
   it("is answered with the drawing in sight, and the drawing is looked at as well", async () => {
