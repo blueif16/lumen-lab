@@ -15,7 +15,7 @@ const W = 1440, H = 900;
 const SIZE = "1280:800";
 
 /** In the top page only: the pointer, and nothing of the dev server's. */
-function setup(hide) {
+export function setup(hide) {
   if (window !== window.top) return;
   const put = () => {
     const style = document.createElement("style");
@@ -53,7 +53,7 @@ function setup(hide) {
   else document.addEventListener("DOMContentLoaded", put);
 }
 
-const ease = (t) => (t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2);
+export const ease = (t) => (t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2);
 
 /**
  * Films `run` on `url` and writes public/front/clips/<name>.mp4 and <name>.jpg.
