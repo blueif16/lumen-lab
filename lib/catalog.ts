@@ -77,7 +77,7 @@ export const CATALOG: CatalogEntry[] = [
     files: ["vla-deck.html"],
   },
   {
-    slug: "duplex", subject: "computing", title: "Full duplex: AI that listens while it speaks",
+    slug: "full-duplex", subject: "computing", title: "Full duplex: AI that listens while it speaks",
     about: "Why a voice assistant stops talking when you only said “mm-hm”, how the newer models listen and speak at the same time, how OpenAI's Skydive uses a computer the same way, and what all of that costs per hour.",
     audience: "Anyone curious about voice AI. You don't need to have built a model",
     topics: [

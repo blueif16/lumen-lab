@@ -126,7 +126,7 @@ const DRAWINGS: Record<string, ReactNode> = {
   </>,
 
   // Two voices on one stretch of time: hers above, his below, and the moment in the middle where both of them talk.
-  duplex: <>
+  "full-duplex": <>
     <rect {...L} x={168} y={44} width={62} height={112} rx={6} strokeDasharray="3 5" fill={Y} fillOpacity={0.22} opacity={0.8} />
     <path {...L} d="M56 74 H344 M56 126 H344" opacity={0.35} />
     {[10, 22, 30, 18, 26, 34, 20, 28, 16, 24, 12].map((h, i) => <path key={i} {...L} d={`M${72 + i * 15} ${74 - h / 2} V${74 + h / 2}`} stroke={P} strokeWidth={3} />)}
