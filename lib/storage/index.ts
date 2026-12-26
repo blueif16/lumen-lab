@@ -8,10 +8,11 @@
 //
 // A key is the file's path relative to DATA_DIR, the same in both places: courses/<id>/uploads/sl_x.pptx, images/img_x.webp,
 // speech/<hash>.mp3. Rows that name a file (slides.src_path, images.file) stay right whichever place wrote them, and moving
-// a data folder into the bucket is a copy under the same names. Files that ship with the app (public/, samples/, prompts)
+// a data folder into the bucket is a copy under the same names. On Vercel his recordings are also kept nearer by (./near.ts). Files that ship with the app (public/, samples/, prompts)
 // aren't kept here: they are read from the deployment as before.
 // Server only.
 import { diskStorage } from "./disk";
+import { near } from "./near";
 import { supabaseStorage } from "./supabase";
 
 export interface FileInfo {
@@ -93,7 +94,7 @@ const g = globalThis as unknown as { __learneaseStorage?: Storage };
 export function storage(): Storage {
   const kind = storageKind();
   if (g.__learneaseStorage?.kind === kind) return g.__learneaseStorage;
-  const made = kind === "supabase" ? supabaseStorage() : diskStorage();
+  const made = kind !== "supabase" ? diskStorage() : process.env.VERCEL ? near(supabaseStorage()) : supabaseStorage();
   console.log(`[storage] files are kept in ${made.where}`);
   return (g.__learneaseStorage = made);
 }
