@@ -140,8 +140,8 @@ async function main() {
     const voice = await usage;
     const said = voice?.reduce((a, d) => a + d.characters, 0) ?? 0, listened = voice?.reduce((a, d) => a + d.minutes, 0) ?? 0;
     const voiceCost = (said / 1e6) * DEEPGRAM.speakMillion, listenCost = listened * DEEPGRAM.listenMinute;
-    const live = claude.filter((c) => c.role === "lesson" && c.whose !== "made ahead, for everyone").reduce((a, c) => a + c.ok, 0);
-    const ahead = claude.filter((c) => c.role === "lesson" && c.whose === "made ahead, for everyone").reduce((a, c) => a + c.ok, 0);
+    const live = calls.filter((c) => c.role === "lesson" && c.whose !== "made ahead, for everyone").reduce((a, c) => a + c.ok, 0);
+    const ahead = calls.filter((c) => c.role === "lesson" && c.whose === "made ahead, for everyone").reduce((a, c) => a + c.ok, 0);
     const today = new Date().toLocaleDateString("en-CA"); // our own day, as in the docs
     const speed = [...add(claude, (r) => r.role)].filter(([, s]) => s.ok).map(([role, s]) => [role, s.firstN ? sec(s.firstSum / s.firstN) : "–", sec(s.wholeSum / s.ok), n(s.retries), n(s.calls - s.ok)]);
 
@@ -187,7 +187,7 @@ ${table(["Checked", "Verdict", "What became of it", "How many", "Took"], checks.
 
 - Services now: ${services.map((s) => `${s.name} ${s.state} since ${s.since}`).join("; ") || "nothing recorded"}.
 - What went wrong with calls: ${errors.map((e) => `${e.n}× ${e.error.replace(/\s+/g, " ")}`).join("; ") || "nothing"}.
-- Our own counter for the daily limit: ${counted.map((c) => `${c.day} ${usd(c.cents / 100)}`).join(", ") || "nothing"}. It counts average prices beforehand, so it should be a little above the real cost.${others.size ? `\n- Other models, without a price here: ${[...others].map(([k, s]) => `${k} ${n(s.calls)} calls`).join(", ")}.` : ""}
+- Our own counter for the daily limit: ${counted.map((c) => `${c.day} ${usd(c.cents / 100)}`).join(", ") || "nothing"}. It isn't the real cost: a kept lesson or recording is counted though it costs nothing, and what is made ahead for our shared courses isn't counted.${others.size ? `\n- Other models, without a price here: ${[...others].map(([k, s]) => `${k} ${n(s.calls)} calls`).join(", ")}.` : ""}
 `;
     console.log(report);
     if (args.includes("--save")) {
