@@ -27,6 +27,23 @@
 .front:is([data-him="out"], [data-him="in"], [data-him="away"]) .f-place { opacity: 1; }
 .front:is([data-him="out"], [data-him="in"], [data-him="away"]) .f-logo > svg:not(.f-place) { visibility: hidden; }
 
+/* The tiny note beside him while nobody has clicked him yet: a few small words and a pen stroke to his side. */
+.front .f-take {
+  position: absolute; right: calc(100% + 6px); top: 38%; display: flex; align-items: center; gap: 6px; width: max-content;
+  font-size: 15px; line-height: 1.2; letter-spacing: 0; font-weight: 500; text-align: right; color: color-mix(in srgb, var(--color-navy) 68%, transparent);
+  opacity: 0; visibility: hidden; transition: opacity 300ms ease, visibility 300ms;
+}
+.front[data-take]:not([data-him="out"], [data-him="in"], [data-him="away"]) .f-take { opacity: 1; visibility: visible; transition-delay: 700ms; }
+.front .f-take-mouse { max-width: 6.6rem; }
+.front .f-take-touch { display: none; }
+.front .f-take > svg { position: static; flex: none; width: 30px; height: 20px; fill: none; stroke: var(--color-companion); stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+@media (pointer: coarse) { .front .f-take-mouse { display: none; } .front .f-take-touch { display: inline; } }
+/* No room beside him on a phone, so it stands over him. */
+@media (width < 48rem) { .front .f-take { right: auto; left: -4px; top: -24px; } .front .f-take > svg { display: none; } }
+/* He notices the mouse on him while he waits there. */
+.front .f-logo > svg:not(.f-place) { transition: scale 250ms var(--ease); }
+.front[data-take] .f-logo:hover > svg:not(.f-place) { scale: 1.07; }
+
 /* The way to the courses, the page to the right: a pill from the pile, as yellow and as big as the box for slides there. */
 .front .f-courses {
   position: absolute; top: clamp(1.25rem, 3.6vh, 2.25rem); right: clamp(1.25rem, 2.8vw, 2.75rem);

@@ -1,6 +1,6 @@
 "use client";
-// On the front page he is the visitor's cursor (docs/design/front.md, "He is the cursor"). He sits in the logo until the mouse
-// first moves; then he flies to it and takes its place: the computer's own arrow is hidden, and his tip is exactly where it
+// On the front page he is the visitor's cursor (docs/design/front.md, "He is the cursor"). He sits in the logo, with a
+// tiny note that they can take him along, until they click him; then he flies to the mouse and takes its place: the computer's own arrow is hidden, and his tip is exactly where it
 // pointed. He says what a thing does when they point at it, and when they don't know where to go he shows the way: a line of
 // dots from his tip to the next thing worth trying. He is the only cursor on the page: where a section needs one, as on the
 // slide in "He teaches right on your slide" (Teach.tsx), he does it himself. In the demo there's a him already, so when the mouse goes in, he goes in,
@@ -69,7 +69,8 @@ export function HimCursor({ video }: { video: boolean }) {
     const demo = () => root.querySelector<HTMLIFrameElement>('[data-help="demo"] iframe');
 
     // home: in the logo. out: he's the cursor, or flying to it. in: in the demo. away: over the video, which has its own arrow.
-    let phase: "home" | "out" | "in" | "away" = "home", parked = false, met = false, typing = false;
+    // parked: he stays there while the mouse moves, as he does until they first take him along.
+    let phase: "home" | "out" | "in" | "away" = "home", parked = true, met = false, typing = false;
     const mouse = { x: 0, y: 0 }, at = { x: 0, y: 0 }, lag = { x: 0, y: 0 }, soft = { x: 0, y: 0 };
     let fly: { x: number; y: number; scale: number; from: number; home: boolean } | null = null;
     let frame = 0, lean = 0, scale = 1, press = false, hot = false, side = 1, quietSince = 0, saying = false;
@@ -189,6 +190,8 @@ export function HimCursor({ video }: { video: boolean }) {
       const target = e.target instanceof Element ? e.target : null;
       if (target?.closest("dialog")) { if (phase === "out") { own(true); quiet(); mark("away"); } return; }
       if (phase === "home" && !parked) leave();
+      // They went through the lesson without ever taking him: he goes back to wait in the logo.
+      else if (phase === "in" && parked) { Object.assign(at, mouse); goHome(); }
       else if (phase === "in" || phase === "away") { mark("out"); own(false); setFace("attentive"); quietSince = performance.now(); }
       else if (fly?.home && !parked) fly = { ...at, scale, from: performance.now(), home: false };
       if (phase !== "out") return;
@@ -233,6 +236,7 @@ export function HimCursor({ video }: { video: boolean }) {
     /** The mouse left the window: after a moment he goes back to his place. */
     const onOut = () => { if (phase === "out") back = later(700, goHome); };
     const onLogo = () => {
+      root.removeAttribute("data-take");
       if (!matchMedia("(pointer: fine)").matches) { say(w.touch, 6000); return; }
       parked = !parked;
       if (parked) goHome(); else leave();
@@ -252,6 +256,8 @@ export function HimCursor({ video }: { video: boolean }) {
     root.addEventListener("input", onType);
     document.documentElement.addEventListener("mouseleave", onOut);
     logo.addEventListener("click", onLogo);
+    // The note beside the logo, from when a click on him works until the first one.
+    root.setAttribute("data-take", "");
     // The lesson's page loads after this: it's told again then where he is. Once it's drawn he's in it, teaching, also for
     // somebody with a finger or only the keyboard.
     root.addEventListener("load", onLoad, true);
@@ -271,7 +277,7 @@ export function HimCursor({ video }: { video: boolean }) {
       demo()?.contentDocument?.documentElement.removeAttribute("data-him-in");
       cancelAnimationFrame(frame);
       for (const t of timers) clearTimeout(t);
-      own(true); delete root.dataset.him; root.removeAttribute("data-typing");
+      own(true); delete root.dataset.him; root.removeAttribute("data-typing"); root.removeAttribute("data-take");
     };
   }, [video]);
 

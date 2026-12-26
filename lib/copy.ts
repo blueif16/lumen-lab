@@ -144,7 +144,10 @@ export const copy = {
   front: {
     title: "Lumen Lab",
     him: {
-      label: "The instructor. Click to send him back here, or to have him as your cursor again.",
+      label: "The instructor. Click to take him with you as your cursor, or to send him back here.",
+      /** The tiny note beside him in the logo, until they first click him. */
+      take: "click to take me with you",
+      tap: "tap me",
       hello: "Hi, I'm your instructor, and I'm your cursor now. Point at something and I'll tell you what it does.",
       /** On a touch screen, where there's no mouse to be. */
       touch: "Hi, I'm your instructor. Tap the green button and I'll take you through a whole lesson.",
