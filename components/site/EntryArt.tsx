@@ -125,6 +125,14 @@ const DRAWINGS: Record<string, ReactNode> = {
     </g>
   </>,
 
+  // Two voices on one stretch of time: hers above, his below, and the moment in the middle where both of them talk.
+  duplex: <>
+    <rect {...L} x={168} y={44} width={62} height={112} rx={6} strokeDasharray="3 5" fill={Y} fillOpacity={0.22} opacity={0.8} />
+    <path {...L} d="M56 74 H344 M56 126 H344" opacity={0.35} />
+    {[10, 22, 30, 18, 26, 34, 20, 28, 16, 24, 12].map((h, i) => <path key={i} {...L} d={`M${72 + i * 15} ${74 - h / 2} V${74 + h / 2}`} stroke={P} strokeWidth={3} />)}
+    <g className="art-pulse">{[12, 24, 16, 30, 22, 34, 18, 28, 20, 26, 14].map((h, i) => <path key={i} {...L} d={`M${176 + i * 15} ${126 - h / 2} V${126 + h / 2}`} stroke={V} strokeWidth={3} />)}</g>
+  </>,
+
   // Learning as going downhill on the error: the valley's contours and the steps taken down it.
   "neural-networks": <>
     {[0, 1, 2, 3, 4].map((k) => <ellipse key={k} {...L} cx={232} cy={104} rx={30 + k * 28} ry={14 + k * 15} transform="rotate(-14 232 104)" opacity={0.25 + k * 0.1} />)}
