@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Puts branch `light` on the public GitHub repo, with what stays on this machine taken out of every commit: our notes and
+# Puts branch `main` on the public GitHub repo, with what stays on this machine taken out of every commit: our notes and
 # design docs, and everything for the coding agents (user, Dec 20: "nothing about Claude will be uploaded", "keep docs/
 # local too"). The local branch is never changed; each run rebuilds the public history from it and replaces main there.
 #   scripts/publish-github.sh [owner/repo]     (default blueif16/lumen-lab)
@@ -11,7 +11,7 @@ LOCAL_ONLY=(docs STATUS.md AGENTS.md CLAUDE.md .claude)
 root="$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
-git clone --quiet --no-local --branch light --single-branch "$root" "$work/public"
+git clone --quiet --no-local --branch main --single-branch "$root" "$work/public"
 cd "$work/public"
 paths=(); for p in "${LOCAL_ONLY[@]}"; do paths+=(--path "$p"); done
 uvx --quiet git-filter-repo --force --quiet --invert-paths "${paths[@]}"
