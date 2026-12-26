@@ -20,9 +20,9 @@ const CLAUDE: { model: RegExp; plain: number; cached: number; written: number; l
   { model: /^claude-sonnet-5-[56]/, plain: 2, cached: 0.1, written: 10, longTimes: 1 },
   { model: /^claude-haiku-5-5/, plain: 0.1, cached: 0.01, written: 0.5, longTimes: 5 },
 ];
-/** Deepgram, the same day: deepgram.com/pricing. His voice (Aura-2) by the million characters. Listening by the minute, at the
+/** Deepgram, the same day: deepgram.com/pricing. His voice by the million characters: Flux (Cole, and languages Aura-2 hasn't) or Aura-2. Listening by the minute, at the
  *  microphone's price: listening back to a recording costs less, so the sum is the most it can be. */
-const DEEPGRAM = { speakMillion: 30, listenMinute: 0.0078 };
+const DEEPGRAM = { fluxMillion: 45, auraMillion: 30, listenMinute: 0.0078 };
 
 const args = process.argv.slice(2);
 const days = Number(args.find((a) => a.startsWith("--days="))?.slice(7) ?? 7);
@@ -68,25 +68,31 @@ function add(rows: Calls[], by: (r: Calls) => string): Map<string, Sum> {
 const tokenCells = (s: Sum) => [n(s.calls), short(s.fresh), short(s.cached), share(s.cached, s.cached + s.fresh), short(s.written), range(s.low, s.high)];
 
 /** Characters spoken and minutes listened to on Deepgram's own books, a day at a time. null: no key, or no answer. */
-async function deepgram(): Promise<{ day: string; characters: number; spoken: number; minutes: number; heard: number }[] | null> {
+interface Spoken { day: string; flux: number; aura: number; spoken: number; minutes: number }
+const voiceCostOf = (d: Pick<Spoken, "flux" | "aura">) => (d.flux * DEEPGRAM.fluxMillion + d.aura * DEEPGRAM.auraMillion) / 1e6;
+async function deepgram(): Promise<Spoken[] | null> {
   const key = process.env.DEEPGRAM_API_KEY;
   if (!key) return null;
   const get = async (route: string) => {
-    const res = await fetch(`https://api.deepgram.com/v1/projects${route}`, { headers: { Authorization: `Token ${key}` }, signal: AbortSignal.timeout(15_000) });
+    const res = await fetch(`https://api.deepgram.com/v1/${route}`, { headers: { Authorization: `Token ${key}` }, signal: AbortSignal.timeout(15_000) });
     if (!res.ok) throw new Error(`Deepgram answered ${res.status}`);
     return res.json();
   };
   try {
-    const { projects } = (await get("")) as { projects: { project_id: string }[] };
+    const [{ projects }, models] = (await Promise.all([get("projects"), get("models")])) as [{ projects: { project_id: string }[] }, { tts: { uuid: string }[] }];
+    // Its list has the older voices only, so whatever else spoke is Flux.
+    const older = new Set(models.tts.map((m) => m.uuid));
     const day = (t: number) => new Date(t).toISOString().slice(0, 10);
-    const { results } = (await get(`/${projects[0].project_id}/usage/breakdown?start=${day(from)}&end=${day(Date.now())}&grouping=endpoint`)) as
-      { results: { hours: number; tts_characters: number; requests: number; grouping: { start: string; endpoint: string | null } }[] };
-    const byDay = new Map<string, { day: string; characters: number; spoken: number; minutes: number; heard: number }>();
+    const { results } = (await get(`projects/${projects[0].project_id}/usage/breakdown?start=${day(from)}&end=${day(Date.now())}&grouping=models`)) as
+      { results: { hours: number; tts_characters: number; requests: number; grouping: { start: string; models: string[] | null } }[] };
+    const byDay = new Map<string, Spoken>();
     for (const r of results) {
-      const d = byDay.get(r.grouping.start) ?? { day: r.grouping.start, characters: 0, spoken: 0, minutes: 0, heard: 0 };
+      const d = byDay.get(r.grouping.start) ?? { day: r.grouping.start, flux: 0, aura: 0, spoken: 0, minutes: 0 };
       byDay.set(d.day, d);
-      if (r.grouping.endpoint === "speak") { d.characters += r.tts_characters; d.spoken += r.requests; }
-      if (r.grouping.endpoint === "listen") { d.minutes += r.hours * 60; d.heard += r.requests; }
+      d.minutes += r.hours * 60;
+      if (!r.tts_characters) continue;
+      d[r.grouping.models?.some((m) => older.has(m)) ? "aura" : "flux"] += r.tts_characters;
+      d.spoken += r.requests;
     }
     return [...byDay.values()].sort((a, b) => a.day.localeCompare(b.day));
   } catch (e) {
@@ -138,8 +144,7 @@ async function main() {
     const others = add(calls.filter((c) => c.model && !claude.includes(c)), (r) => r.model);
     const all = add(claude, () => "all").get("all");
     const voice = await usage;
-    const said = voice?.reduce((a, d) => a + d.characters, 0) ?? 0, listened = voice?.reduce((a, d) => a + d.minutes, 0) ?? 0;
-    const voiceCost = (said / 1e6) * DEEPGRAM.speakMillion, listenCost = listened * DEEPGRAM.listenMinute;
+    const voiceCost = voice?.reduce((a, d) => a + voiceCostOf(d), 0) ?? 0, listenCost = (voice?.reduce((a, d) => a + d.minutes, 0) ?? 0) * DEEPGRAM.listenMinute;
     const live = calls.filter((c) => c.role === "lesson" && c.whose !== "made ahead, for everyone").reduce((a, c) => a + c.ok, 0);
     const ahead = calls.filter((c) => c.role === "lesson" && c.whose === "made ahead, for everyone").reduce((a, c) => a + c.ok, 0);
     const today = new Date().toLocaleDateString("en-CA"); // our own day, as in the docs
@@ -175,7 +180,7 @@ What a student waits for, route by route: \`pnpm timings prod --since=1h\`.
 
 ## His voice and listening
 
-${voice ? table(["Day", "Characters spoken", "Sentences", "Minutes listened", "Cost, at most"], voice.map((d) => [d.day, n(d.characters), n(d.spoken), n(d.minutes), usd((d.characters / 1e6) * DEEPGRAM.speakMillion + d.minutes * DEEPGRAM.listenMinute)])) : "Deepgram gave no answer."}
+${voice ? table(["Day", "Characters in Flux", "In Aura-2", "Sentences", "Minutes listened", "Cost, at most"], voice.map((d) => [d.day, n(d.flux), n(d.aura), n(d.spoken), n(d.minutes), usd(voiceCostOf(d) + d.minutes * DEEPGRAM.listenMinute)])) : "Deepgram gave no answer."}
 
 These are the whole Deepgram account, local tests too.${recordings.length ? ` Kept recordings: ${n(recordings[0].n)} sentences, ${n(recordings[0].mb)} MB, ${n(recordings[0].fresh)} of them new in this stretch.` : ""}
 
@@ -187,7 +192,7 @@ ${table(["Checked", "Verdict", "What became of it", "How many", "Took"], checks.
 
 - Services now: ${services.map((s) => `${s.name} ${s.state} since ${s.since}`).join("; ") || "nothing recorded"}.
 - What went wrong with calls: ${errors.map((e) => `${e.n}× ${e.error.replace(/\s+/g, " ")}`).join("; ") || "nothing"}.
-- Our own counter for the daily limit: ${counted.map((c) => `${c.day} ${usd(c.cents / 100)}`).join(", ") || "nothing"}. It isn't the real cost: a kept lesson or recording is counted though it costs nothing, and what is made ahead for our shared courses isn't counted.${others.size ? `\n- Other models, without a price here: ${[...others].map(([k, s]) => `${k} ${n(s.calls)} calls`).join(", ")}.` : ""}
+- Our own counter for the daily limit: ${counted.map((c) => `${c.day} ${usd(c.cents / 100)}`).join(", ") || "nothing"}. It uses average prices, and what is made ahead for our shared courses isn't in it. Until Dec 25, 2026 kept lessons and recordings were counted too.${others.size ? `\n- Other models, without a price here: ${[...others].map(([k, s]) => `${k} ${n(s.calls)} calls`).join(", ")}.` : ""}
 `;
     console.log(report);
     if (args.includes("--save")) {

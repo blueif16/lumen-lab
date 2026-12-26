@@ -15,6 +15,7 @@ vi.mock("../../lib/speech", async (real) => ({
   speak: async (text: string, lang: string, send: (e: unknown) => void, voice?: string) => {
     spoken.push([text, lang, voice]);
     send({ type: "done" });
+    return 1;
   },
 }));
 

@@ -11,7 +11,7 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), "learnease-voices-"));
 process.env.LEARNEASE_DATA_DIR = dir;
 afterAll(() => fs.rmSync(dir, { recursive: true, force: true }));
 const { speak } = await import("../../lib/speech");
-const { readPlay } = await import("../../lib/client/speech");
+const { readPlay, savePlay } = await import("../../lib/client/speech");
 
 /** A line, and everything that was sent for it. */
 async function said(text: string, lang: string, choice?: VoiceId) {
@@ -20,16 +20,16 @@ async function said(text: string, lang: string, choice?: VoiceId) {
   return { events, voice: events[0].type === "voice" ? events[0].voice : undefined };
 }
 
-/** Aura-2 records about twice as fast, so the languages it has stay on it; Flux has the others. */
+/** The languages Aura-2 has are on it, but for Cole's English; Flux has the others. */
 const AURA = ["en", "es", "de", "fr", "it", "nl", "ja"];
 
 describe("choosing a voice", () => {
-  it("knows our four and takes the default for anything else", () => {
-    expect(VOICE_IDS).toEqual(["hermes", "aries", "selene", "iris"]);
-    expect(DEFAULT_VOICE).toBe("hermes");
+  it("knows our five and takes the default for anything else", () => {
+    expect(VOICE_IDS).toEqual(["cole", "hermes", "aries", "selene", "iris"]);
+    expect(DEFAULT_VOICE).toBe("cole");
     for (const id of VOICE_IDS) expect(voiceIdOf(id)).toBe(id);
     for (const other of ["arcas", "Hermes", " iris", "aura-2-iris-en", "", "__proto__", "toString", null, undefined, 3, {}, ["iris"]]) {
-      expect(voiceIdOf(other)).toBe("hermes");
+      expect(voiceIdOf(other)).toBe("cole");
     }
   });
 
@@ -38,21 +38,22 @@ describe("choosing a voice", () => {
       expect(Object.keys(VOICES[id]).sort()).toEqual([...SPOKEN].sort());
       for (const lang of SPOKEN) {
         const voice = voiceFor(lang, id)!;
-        expect(voice).toMatch(new RegExp(`^${AURA.includes(lang) ? "aura-2" : "flux"}-[a-z]+-${lang}$`));
+        expect(voice).toMatch(new RegExp(`^${AURA.includes(lang) && !(id === "cole" && lang === "en") ? "aura-2" : "flux"}-[a-z]+-${lang}$`));
       }
     }
   });
 
-  it("speaks English in the four voices we chose", () => {
-    expect(VOICE_IDS.map((id) => voiceFor("en", id))).toEqual(["aura-2-hermes-en", "aura-2-aries-en", "aura-2-selene-en", "aura-2-iris-en"]);
+  it("speaks English in the five voices we chose, and Cole has Hermes's voices in the other languages", () => {
+    expect(VOICE_IDS.map((id) => voiceFor("en", id))).toEqual(["flux-cole-en", "aura-2-hermes-en", "aura-2-aries-en", "aura-2-selene-en", "aura-2-iris-en"]);
+    expect(VOICES.cole).toEqual({ ...VOICES.hermes, en: "flux-cole-en" });
     expect(voiceFor("es", "iris")).toBe("aura-2-selena-es");
     expect(voiceFor("zh", "aries")).toBe("flux-jie-zh");
   });
 
   it("a choice we don't know is the default in every language, and a language without a voice has none", () => {
     for (const lang of SPOKEN) {
-      expect(voiceFor(lang, "nobody")).toBe(VOICES.hermes[lang]);
-      expect(voiceFor(lang)).toBe(VOICES.hermes[lang]);
+      expect(voiceFor(lang, "nobody")).toBe(VOICES.cole[lang]);
+      expect(voiceFor(lang)).toBe(VOICES.cole[lang]);
     }
     for (const lang of ["uk", "xx", "", "EN", "constructor"]) expect(voiceFor(lang, "iris")).toBeNull();
   });
@@ -63,7 +64,7 @@ describe("what the page sends", () => {
   it("keeps one of ours, leaves a missing one out, and turns anything else into the default", () => {
     expect(speechRequestSchema.parse({ ...line, voice: "selene" }).voice).toBe("selene");
     expect(speechRequestSchema.parse(line).voice).toBeUndefined();
-    for (const voice of ["aura-2-zeus-en", "zeus", 7, null]) expect(speechRequestSchema.parse({ ...line, voice }).voice).toBe("hermes");
+    for (const voice of ["aura-2-zeus-en", "zeus", 7, null]) expect(speechRequestSchema.parse({ ...line, voice }).voice).toBe("cole");
   });
 });
 
@@ -75,8 +76,15 @@ describe("what this browser keeps", () => {
   };
   it("keeps the voice they chose, and an unknown or missing one is the default", () => {
     expect(kept({ play: true, pause: "short", speed: "faster", voice: "iris" })).toEqual({ play: true, pause: "short", speed: "faster", voice: "iris" });
-    expect(kept({ play: false, voice: "arcas" }).voice).toBe("hermes");
-    expect(kept({ play: false }).voice).toBe("hermes");
+    expect(kept({ play: false, voice: "arcas" }).voice).toBe("cole");
+    expect(kept({ play: false }).voice).toBe("cole");
+  });
+  it("takes Hermes for a choice only since he isn't the default: before that he was kept along with every other setting", () => {
+    expect(kept({ play: true, pause: "short", voice: "hermes" })).toMatchObject({ pause: "short", voice: "cole" });
+    let value = "";
+    vi.stubGlobal("localStorage", { getItem: () => value || null, setItem: (_: string, v: string) => { value = v; } });
+    savePlay({ play: true, pause: "normal", speed: "normal", voice: "hermes" });
+    expect(readPlay()).toEqual({ play: true, pause: "normal", speed: "normal", voice: "hermes" });
   });
 });
 
@@ -98,18 +106,18 @@ describe("speaking a line", () => {
   it("records in the voice chosen, and in the default without one", async () => {
     const asked = deepgram();
     expect((await said("This one is Iris.", "en", "iris")).voice).toBe("aura-2-iris-en");
-    expect((await said("This one is the default.", "en")).voice).toBe("aura-2-hermes-en");
+    expect((await said("This one is the default.", "en")).voice).toBe("flux-cole-en");
     expect((await said("Это Полина.", "ru", "iris")).voice).toBe("flux-polina-ru");
     const speaks = asked.filter((u) => u.includes("/speak"));
-    expect(speaks.map(voiceIn)).toEqual(["aura-2-iris-en", "aura-2-hermes-en", "flux-polina-ru"]);
+    expect(speaks.map(voiceIn)).toEqual(["aura-2-iris-en", "flux-cole-en", "flux-polina-ru"]);
     expect(speaks[2]).toContain("/v2/speak");
   });
 
   it("never speaks in a voice that isn't ours, even when the caller's types are bypassed", async () => {
     const asked = deepgram();
     const spoken = await said("Someone asked for Zeus.", "en", "aura-2-zeus-en" as never);
-    expect(spoken.voice).toBe("aura-2-hermes-en");
-    expect(asked.filter((u) => u.includes("/speak")).map(voiceIn)).toEqual(["aura-2-hermes-en"]);
+    expect(spoken.voice).toBe("flux-cole-en");
+    expect(asked.filter((u) => u.includes("/speak")).map(voiceIn)).toEqual(["flux-cole-en"]);
   });
 
   it("keeps each voice's recording apart: the same words in another voice are recorded again", async () => {
@@ -142,7 +150,7 @@ describe("speaking a line", () => {
     const events: SpeechStreamEvent[] = [];
     const all = speak("Slow words.", "en", (e) => events.push(e));
     // The words have times at once, before there is any sound.
-    expect(events).toMatchObject([{ type: "voice", voice: "aura-2-hermes-en", clips: [{ from: 0, words: [{}, {}] }] }]);
+    expect(events).toMatchObject([{ type: "voice", voice: "flux-cole-en", clips: [{ from: 0, words: [{}, {}] }] }]);
     await deep.begun();
     deep.piece(100);
     await vi.waitFor(() => expect(kinds(events)).toEqual(["voice", "sound"]));

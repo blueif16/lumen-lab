@@ -44,8 +44,8 @@ interface Writer {
 const writers = ((globalThis as unknown as { __learneaseWriters?: Map<string, Writer> }).__learneaseWriters ??= new Map());
 
 export interface LessonRun {
-  /** Settles when the lesson is finished and saved. Never rejects. */
-  finished: Promise<void>;
+  /** Settles when the lesson is finished and saved, with whether the model wrote anything for this request: a lesson that was there costs nothing. Never rejects. */
+  finished: Promise<boolean>;
 }
 
 const quietly = (tell: Tell): Tell => (e) => {
@@ -76,13 +76,13 @@ export async function isThere(sessionId: string, { nodeId, targets, reason }: Le
   return !!prepared && onSlide(prepared, targets).length > 0;
 }
 
-function join(writer: Writer, tell: Tell): Promise<void> {
+function join(writer: Writer, tell: Tell): Promise<boolean> {
   if (writer.lesson) tell({ type: "lesson.started", lesson: writer.lesson });
   writer.listeners.add(tell);
-  return writer.done;
+  return writer.done.then(() => false); // whoever asked first is counted
 }
 
-async function open(session: SessionRow, node: NodeRow, targets: Target[], tell: Tell, mayCall: boolean): Promise<void> {
+async function open(session: SessionRow, node: NodeRow, targets: Target[], tell: Tell, mayCall: boolean): Promise<boolean> {
   const running = writers.get(node.id);
   if (running?.html === node.html) return join(running, tell);
   // What is being written is about a slide that was false.
@@ -90,13 +90,13 @@ async function open(session: SessionRow, node: NodeRow, targets: Target[], tell:
   const have = await currentLesson(node.id);
   if (have?.status === "ready") {
     tell({ type: "lesson.ready", lesson: have });
-    return;
+    return false;
   }
   const playing = isGame(node.template);
   const [teaching, theirWay] = await Promise.all([teachingOf(node.slideId), getPrefs(session.ownerId).then(hasOwnWay)]);
   // A teacher's slide has one lesson, the same for everyone. Only somebody who asked for another way gets one written for them.
   const same = !!teaching && !playing && !theirWay, there = same && teaching.own ? onSlide(teaching.own, targets) : [];
-  if (there.length) return play(session, node, there, tell, teaching!, targets);
+  if (there.length) return play(session, node, there, tell, teaching!, targets).then(() => false);
   const [about, own, anyones] = await Promise.all([aboutSlide(node), fromDocument(session.courseId, { slide: node }), same ? forAnyone(teaching.slideId, targets) : null]);
   // Another request may have started writing it while this one read: then it is that one's.
   if (writers.has(node.id)) return open(session, node, targets, tell, mayCall);
@@ -108,7 +108,7 @@ async function open(session: SessionRow, node: NodeRow, targets: Target[], tell:
     // They're the first here, so this is the slide's lesson from now on. When it can't be, one is written for the next student.
     await prepare({ ...teaching!, isPrepared: !!heard && await keepHeard(teaching!, anyones, heard) }, targets);
   });
-  await write(session, node, tell, {
+  return write(session, node, tell, {
     role: "lesson", user: putIn(withNotes(lessonUser({ ...about, targets, playing }), teaching?.notes ?? null), own), rules: { targets, playing }, max: playing ? MAX_GAME_STEPS : MAX_STEPS,
     document: own.places, mayCall,
   }, start, null, isWritten, teaching, async () => {
@@ -135,7 +135,7 @@ async function play(session: SessionRow, node: NodeRow, own: NewStep[], tell: Te
 }
 
 /** Goes through what went wrong. Asking twice about the same round gives the same lesson back. */
-async function afterPlay(session: SessionRow, node: NodeRow, targets: Target[], tell: Tell): Promise<void> {
+async function afterPlay(session: SessionRow, node: NodeRow, targets: Target[], tell: Tell): Promise<boolean> {
   for (let running; (running = writers.get(node.id)); ) {
     if (running.lesson?.version !== 1) return join(running, tell); // someone else asked first
     await running.done;
@@ -143,8 +143,8 @@ async function afterPlay(session: SessionRow, node: NodeRow, targets: Target[], 
   const have = await currentLesson(node.id);
   const round = await lastRound(session.id, node.id);
   const cause = round && `played:${round.id}`;
-  if (have?.status === "ready" && (!round || await changedBy(have.id, cause!))) return tell({ type: "lesson.ready", lesson: have });
-  if (!round) return tell({ type: "lesson.failed", nodeId: node.id });
+  if (have?.status === "ready" && (!round || await changedBy(have.id, cause!))) { tell({ type: "lesson.ready", lesson: have }); return false; }
+  if (!round) { tell({ type: "lesson.failed", nodeId: node.id }); return false; }
 
   // The steps they never got to say how to play, and that's over.
   const seen = have ? await seenSteps(session.id, have) : new Set<string>();
@@ -164,13 +164,14 @@ async function afterPlay(session: SessionRow, node: NodeRow, targets: Target[], 
  * `done`: whether another server has written it meanwhile, asked once this one holds the slide's lesson. `teaching`: the
  * slide's prepared lesson is played when the model gives nothing, or nothing in SLOW_MS, and goes on where the model stopped
  * before it had explained anything. `after`: once the model has written one. It gets all its steps, or null when some are missing.
- * `call`: who is asked, when it isn't the student's own session.
+ * `call`: who is asked, when it isn't the student's own session. Gives back whether the model did anything for it.
  */
 function write(
   session: SessionRow, node: NodeRow, tell: Tell,
   { document, mayCall = true, call: asked, ...call }: Omit<LessonCall, "label"> & Pick<AgentContext["call"], "document"> & { mayCall?: boolean; call?: AgentContext["call"] }, start: Lesson, cause: string | null,
   done: () => Promise<boolean>, teaching: Teaching | null = null, after: (whole: NewStep[] | null) => Promise<void> = async () => {},
-): Promise<void> {
+): Promise<boolean> {
+  let hasCost = false;
   const writer: Writer = { html: node.html, lesson: null, listeners: new Set([tell]), done: Promise.resolve() };
   // A copy: whoever joins while this is being told has it already, in the lesson they got.
   const all: Tell = (e) => [...writer.listeners].forEach((l) => l(e));
@@ -207,7 +208,7 @@ function write(
     })
     .finally(() => writers.delete(node.id));
   writers.set(node.id, writer);
-  return writer.done;
+  return writer.done.then(() => hasCost);
 
   async function writeAll() {
     const nextId = await stepIds(start.id);
@@ -249,6 +250,7 @@ function write(
         }));
       } finally {
         clearTimeout(late);
+        hasCost = written > 0 || from !== null; // it wrote something, or was too slow; not when it was away
       }
     }
     playKept(mayCall ? "the model gave none" : "no more may be spent on whoever is here");

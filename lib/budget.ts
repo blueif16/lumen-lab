@@ -54,8 +54,8 @@ export const PAID = {
   picture: { cents: 0.05, asks: "more" },
   /** The steps on one slide, with their questions answered blind. */
   lesson: { cents: 2.2, asks: "finish" },
-  /** 100 characters of his voice, with the times of its words. */
-  voice: { cents: 0.4, asks: "finish" },
+  /** 100 characters of his voice (Cole: Flux), with the times of its words. Only when they are recorded for this: lib/say.ts. */
+  voice: { cents: 0.55, asks: "finish" },
 } as const satisfies Record<string, { cents: number; asks: Asks }>;
 export type Paid = keyof typeof PAID;
 

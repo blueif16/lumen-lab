@@ -13,7 +13,7 @@ vi.mock("../../lib/model", () => import("../orchestrator/fake-model"));
 // The slides of a file are counted and paid for here; reading them, in a real browser, is tests/ingest's.
 vi.mock("../../lib/ingest/flow", () => ({ ingestRun: async () => {} }));
 vi.mock("../../lib/picture", () => ({ readPicture: async () => null, startPicture: () => "pic_x", keepingPicture: async () => {} }));
-vi.mock("../../lib/speech", async (real) => ({ ...(await real<object>()), speak: async (_: string, __: string, send: (e: unknown) => void) => send({ type: "done" }) }));
+vi.mock("../../lib/speech", async (real) => ({ ...(await real<object>()), speak: async (_: string, __: string, send: (e: unknown) => void) => { send({ type: "done" }); return 1; } }));
 
 const { courses, db, events, slideNotes, spending } = await import("../../lib/db");
 const { ServiceError } = await import("../../lib/service");
@@ -197,7 +197,12 @@ describe("a lesson when nothing more may be spent on them", () => {
 
   it("is the one they had already", async () => {
     fake.script.lesson = () => JSON.stringify({ missed: "", ask: null, stops: [], alone: null, steps: [say("Water moves."), say("So it does.")] });
+    const before = await spent();
     expect((await told(await open(1))).at(-1)!.type).toBe("lesson.ready");
+    const written = await spent();
+    expect(written - before).toBe(PAID.lesson.cents * 1000);
+    await told(await open(1)); // again, with room for it: it's there, so it isn't counted
+    expect(await spent()).toBe(written);
     await used(DAY * 10);
     fake.calls = [];
     expect((await told(await open(1))).at(-1)!.lesson!.steps.map((s) => s.say)).toEqual(["Water moves.", "So it does."]);

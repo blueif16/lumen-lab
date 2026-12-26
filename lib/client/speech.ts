@@ -25,6 +25,8 @@ export const SPEED: Record<Speed, number> = { slower: 0.85, normal: 1, faster: 1
 export const DEFAULT_PLAY: PlayPrefs = { play: true, pause: "normal", speed: "normal", voice: DEFAULT_VOICE };
 
 const PLAY_KEY = "learnease:play";
+/** What is kept says since when it is: before 2 (Dec 25, 2026) Hermes was the default and was written along with every other choice, so there he is nobody's choice. */
+const KEPT_SINCE = 2;
 /**
  * One session that has Play or Step of its own, whatever they chose for the others: the tour's, which opens in Play
  * (docs/design/tour.md). The pause, the speed and the voice are still the ones they chose for every session.
@@ -49,12 +51,12 @@ export function playInSession(sessionId: string, play = true) {
 /** `sessionId`: the session being opened, which may have Play or Step of its own. */
 export function readPlay(sessionId?: string): PlayPrefs {
   try {
-    const kept = JSON.parse(localStorage.getItem(PLAY_KEY) ?? "null") as Partial<PlayPrefs> | null;
+    const kept = JSON.parse(localStorage.getItem(PLAY_KEY) ?? "null") as (Partial<PlayPrefs> & { since?: number }) | null;
     return {
       play: ownPlay(sessionId) ?? kept?.play !== false,
       pause: kept?.pause && kept.pause in PAUSE_MS ? kept.pause : DEFAULT_PLAY.pause,
       speed: kept?.speed && kept.speed in SPEED ? kept.speed : DEFAULT_PLAY.speed,
-      voice: voiceIdOf(kept?.voice),
+      voice: kept?.voice === "hermes" && !((kept.since ?? 1) >= KEPT_SINCE) ? DEFAULT_VOICE : voiceIdOf(kept?.voice),
     };
   } catch {
     return DEFAULT_PLAY;
@@ -65,10 +67,10 @@ export function savePlay(prefs: PlayPrefs, sessionId?: string) {
   try {
     if (sessionId && ownPlay(sessionId) !== null) {
       playInSession(sessionId, prefs.play);
-      localStorage.setItem(PLAY_KEY, JSON.stringify({ ...prefs, play: readPlay().play }));
+      localStorage.setItem(PLAY_KEY, JSON.stringify({ ...prefs, play: readPlay().play, since: KEPT_SINCE }));
       return;
     }
-    localStorage.setItem(PLAY_KEY, JSON.stringify(prefs));
+    localStorage.setItem(PLAY_KEY, JSON.stringify({ ...prefs, since: KEPT_SINCE }));
   } catch { /* private mode: they count for this visit */ }
 }
 

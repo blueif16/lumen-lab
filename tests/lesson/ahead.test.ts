@@ -40,7 +40,8 @@ it("each slide of our course has its lesson before the first visitor, who starts
   const s = await lib.createSession("ours");
   await lib.warmedUp(s.id);
   const [first] = (await lib.sessionView(s.id)).nodes, seen: LessonStreamEvent[] = [];
-  await (await teach(s.id, { nodeId: first.id, targets: lessons.find((l) => l.slideId === "ours-slide-1")!.targets, reason: "open" }, (e) => seen.push(e))).finished;
+  const hasCost = await (await teach(s.id, { nodeId: first.id, targets: lessons.find((l) => l.slideId === "ours-slide-1")!.targets, reason: "open" }, (e) => seen.push(e))).finished;
+  expect(hasCost).toBe(false); // so it isn't counted towards their day
   expect(seen).toMatchObject([{ type: "lesson.ready", lesson: { steps: [{ say: "About Slide 1.", move: "point", at: 1 }, { say: "So." }] } }]);
   expect(fake.of("lesson")).toEqual([]);
 }, 60_000);

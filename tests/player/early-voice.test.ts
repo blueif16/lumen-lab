@@ -169,7 +169,7 @@ describe("a line that is only on the page, about an outage", () => {
     wanted = { line: own, from: 0 };
     away = "refused";
     await play();
-    expect(asked()).toEqual([{ own: line.text, voice: "hermes" }]);
+    expect(asked()).toEqual([{ own: line.text, voice: "cole" }]);
   });
   it("isn't asked for when the server is what he can't reach: he says it in words", async () => {
     wanted = { line: own, from: 0 };

@@ -2,13 +2,18 @@
 // Safe on both sides: the page shows the choices, the server turns a choice into a Deepgram voice (lib/speech.ts). Only ids
 // from this list are ever spoken with; anything else is the default.
 //
-// Chosen on Dec 20, 2026 from Deepgram's own descriptions, without listening (the user: "The agent doesn't need to listen to
+// **Cole is the default since Dec 25, 2026** (the user, after listening to nine versions of the same five sentences: "we can keep
+// default as Cole from now on"). He is a voice of Flux, Deepgram's newer model: an American man; Deepgram has no words for its
+// English Flux voices. Flux costs half as much again as Aura-2 and begins to sound about as soon. He speaks English only, so in
+// the other languages this choice has the voices Hermes has.
+//
+// The other four were chosen on Dec 20, 2026 from Deepgram's own descriptions, without listening (the user: "The agent doesn't need to listen to
 // them or anything to choose. Just choose from descriptions"), for "more engaging voices, both male and female", one of them
 // "a bit younger, energetic". Sources: developers.deepgram.com/docs/tts-models (Aura-2: gender, age and "characteristics" for
 // each voice) and /docs/flux-tts/voices (Flux: the same for each language but English, whose Flux voices have no words).
 //
-// English is Aura-2, as before: it has the descriptions, and it records about twice as fast as Flux. Deepgram's words, quoted:
-// - hermes (the default, a man, because the app calls him "he"): Adult, "Expressive, Engaging, Professional", use case
+// Their English is Aura-2: it has the descriptions, and it was made faster than Flux then. Deepgram's words, quoted:
+// - hermes (the default until Cole, a man, because the app calls him "he"): Adult, "Expressive, Engaging, Professional", use case
 //   "Informative". The most teacherly of the lively men: explaining is his use case, and he is described as engaging.
 // - aries (a man): Adult, "Warm, Energetic, Caring", "Casual chat". The man with the most energy; warmer and more casual than
 //   Hermes, so the two sound different.
@@ -26,9 +31,9 @@
 // language has enough. Where no voice of that gender comes close, a man keeps today's voice and a woman gets the language's
 // featured woman, or the first one Deepgram lists. Deepgram's words for each are beside it.
 
-export const VOICE_IDS = ["hermes", "aries", "selene", "iris"] as const;
+export const VOICE_IDS = ["cole", "hermes", "aries", "selene", "iris"] as const;
 export type VoiceId = (typeof VOICE_IDS)[number];
-export const DEFAULT_VOICE: VoiceId = "hermes";
+export const DEFAULT_VOICE: VoiceId = "cole";
 
 /** A choice from our list, or the default for anything else (an old browser's setting, a typo, a voice we never chose). */
 export function voiceIdOf(value: unknown): VoiceId {
@@ -39,24 +44,27 @@ export function voiceIdOf(value: unknown): VoiceId {
 export const SPOKEN = ["en", "es", "de", "fr", "it", "nl", "ja", "zh", "ko", "pt", "ru", "hi", "pl", "tr", "vi"] as const;
 export type SpokenLang = (typeof SPOKEN)[number];
 
+const HERMES: Record<SpokenLang, string> = {
+  en: "aura-2-hermes-en",
+  es: "aura-2-aquila-es", // "Expressive, Enthusiastic, Confident, Casual, Comfortable"; also switches between English and Spanish
+  de: "aura-2-julius-de", // "Casual, Cheerful, Engaging, Expressive, Friendly"
+  fr: "aura-2-hector-fr", // "Confident, Empathetic, Expressive, Friendly, Patient", the only French man
+  it: "aura-2-dionisio-it", // "Confident, Engaging, Friendly, Melodic, Positive"
+  nl: "aura-2-sander-nl", // today's; no Dutch man is lively ("Calm, Clear, Deep, Professional, Smooth")
+  ja: "aura-2-fujin-ja", // today's; no Japanese man is lively ("Calm, Confident, Knowledgeable, Professional, Smooth")
+  zh: "flux-haoran-zh", // today's; no Chinese man is lively ("Clear, calm, professional")
+  ko: "flux-sungmin-ko", // today's; no Korean man is lively ("Deep, calm, clear")
+  pt: "flux-ricardo-pt", // "Clear, professional, engaging"; Portugal's accent, where today's Leandro is Brazilian
+  ru: "flux-nikolai-ru", // "Calm, clear, energetic", the only lively Russian man
+  hi: "flux-rahul-hi", // Young Adult, "Clear, calm, engaging", the only lively Hindi man
+  pl: "flux-konrad-pl", // today's; no Polish man is lively ("Calm, clear, professional")
+  tr: "flux-serkan-tr", // "Clear, professional, confident"; no Turkish man is lively, and he shares "professional"
+  vi: "flux-minh-vi", // today's, the only Vietnamese man ("Clear, calm, professional")
+};
+
 export const VOICES: Record<VoiceId, Record<SpokenLang, string>> = {
-  hermes: {
-    en: "aura-2-hermes-en",
-    es: "aura-2-aquila-es", // "Expressive, Enthusiastic, Confident, Casual, Comfortable"; also switches between English and Spanish
-    de: "aura-2-julius-de", // "Casual, Cheerful, Engaging, Expressive, Friendly"
-    fr: "aura-2-hector-fr", // "Confident, Empathetic, Expressive, Friendly, Patient", the only French man
-    it: "aura-2-dionisio-it", // "Confident, Engaging, Friendly, Melodic, Positive"
-    nl: "aura-2-sander-nl", // today's; no Dutch man is lively ("Calm, Clear, Deep, Professional, Smooth")
-    ja: "aura-2-fujin-ja", // today's; no Japanese man is lively ("Calm, Confident, Knowledgeable, Professional, Smooth")
-    zh: "flux-haoran-zh", // today's; no Chinese man is lively ("Clear, calm, professional")
-    ko: "flux-sungmin-ko", // today's; no Korean man is lively ("Deep, calm, clear")
-    pt: "flux-ricardo-pt", // "Clear, professional, engaging"; Portugal's accent, where today's Leandro is Brazilian
-    ru: "flux-nikolai-ru", // "Calm, clear, energetic", the only lively Russian man
-    hi: "flux-rahul-hi", // Young Adult, "Clear, calm, engaging", the only lively Hindi man
-    pl: "flux-konrad-pl", // today's; no Polish man is lively ("Calm, clear, professional")
-    tr: "flux-serkan-tr", // "Clear, professional, confident"; no Turkish man is lively, and he shares "professional"
-    vi: "flux-minh-vi", // today's, the only Vietnamese man ("Clear, calm, professional")
-  },
+  cole: { ...HERMES, en: "flux-cole-en" },
+  hermes: HERMES,
   aries: {
     en: "aura-2-aries-en",
     es: "aura-2-luciano-es", // "Charismatic, Cheerful, Energetic, Expressive, Friendly"

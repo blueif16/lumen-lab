@@ -658,6 +658,7 @@ export const copy = {
     voiceLabel: "My voice",
     /** Each one's name and a few words about how it sounds, from Deepgram's own description (lib/voices.ts). */
     voices: {
+      cole: "Cole, an American man",
       hermes: "Hermes, a lively, expressive man",
       aries: "Aries, a warm, upbeat man",
       selene: "Selene, an energetic, expressive woman",

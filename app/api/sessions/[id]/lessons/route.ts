@@ -1,7 +1,7 @@
 import { askerId } from "@/lib/account";
 import { currentLesson } from "@/lib/agents/lesson-store";
 import { isThere, teach } from "@/lib/agents/teacher";
-import { notNow, pay, payerOf } from "@/lib/budget";
+import { giveBack, notNow, pay, payerOf } from "@/lib/budget";
 import { withLearner } from "@/lib/recall/current";
 import { learnerNote } from "@/lib/recall/learner";
 import { takeUp, toTakeUp } from "@/lib/recall/opening";
@@ -23,11 +23,16 @@ const handlePOST = (req: Request, { params }: { params: Promise<{ id: string }> 
   const session = await ownSession(sessionId, who);
   if (!parsed.success) throw new HttpError(400, "A lesson needs {nodeId, targets, reason}.");
   // Counted, and refused only far past the limits (lib/budget.ts): what has begun is finished.
-  const [note, up, no] = await Promise.all([knows, missed, pay(payerOf(req, who), "lesson")]);
+  const payer = payerOf(req, who), now = Date.now();
+  const [note, up, no] = await Promise.all([knows, missed, pay(payer, "lesson", 1, now)]);
   // What costs nothing they have all the same: the lesson that is there, or the one that is kept for the slide.
   if (no && !(await isThere(session.id, parsed.data))) return notNow(no);
   return checkedStream<LessonStreamEvent>(async (send) => {
-    const begin = () => withLearner(note, () => teach(session.id, parsed.data, send, { mayCall: !no }));
+    // A lesson that was there already, theirs or the slide's own, has cost nothing, so it isn't counted after all.
+    const begin = async () => {
+      const { finished } = await withLearner(note, () => teach(session.id, parsed.data, send, { mayCall: !no }));
+      return { finished: finished.then((hasCost) => (hasCost || no ? undefined : giveBack(payer, "lesson", 1, now))) };
+    };
     // The slide's own lesson was put there just now, and it is the same for everyone: what they got wrong before goes in front.
     const hear = async () => {
       const what = up && !no ? await toTakeUp(up.node).catch(without(null)) : null;

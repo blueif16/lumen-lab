@@ -169,11 +169,11 @@ describe("a slide's lesson", () => {
 
   it("has one writer: whoever comes later gets the steps so far and then the rest", async () => {
     const late: LessonStreamEvent[] = [];
-    let joined: Promise<void> | undefined;
+    let joined: Promise<boolean> | undefined;
     await (await teach(sessionId, { nodeId: trunk[2].id, targets, reason: "open" }, (e) => {
       if (e.type === "lesson.step" && !joined) joined = teach(sessionId, { nodeId: trunk[2].id, targets: [], reason: "open" }, (x) => late.push(x)).then((run) => run.finished);
     })).finished;
-    await joined;
+    expect(await joined).toBe(false); // whoever asked first is counted
     expect(fake.of("lesson")).toHaveLength(1);
     const steps = late.flatMap((e) => (e.type === "lesson.started" ? e.lesson.steps : e.type === "lesson.step" ? [e.step] : []));
     expect(late[0]).toMatchObject({ type: "lesson.started", lesson: { steps: [{ say: "One." }] } });

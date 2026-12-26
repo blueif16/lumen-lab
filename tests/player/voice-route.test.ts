@@ -17,6 +17,7 @@ vi.mock("../../lib/speech", async (real) => ({
     spoken.push(voice ? { text, lang, voice } : { text, lang });
     send({ type: "voice", lang, voice: "test-voice", clips: [{ from: 0, words: [{ start: 0, end: 0.3 }], duration: 0.4 }] });
     send({ type: "done" });
+    return 1;
   },
 }));
 
@@ -56,13 +57,13 @@ describe("POST /api/boards/:id/voice", () => {
     const events = await eventsOf(res);
     expect(events.map((e) => e.type)).toEqual(["voice", "done"]);
     expect(events[0]).toMatchObject({ voice: "test-voice", clips: [{ from: 0 }] });
-    expect(spoken).toEqual([{ text: "A cell is the smallest living thing.", lang: "en", voice: "hermes" }]);
+    expect(spoken).toEqual([{ text: "A cell is the smallest living thing.", lang: "en", voice: "cole" }]);
   });
 
   it("speaks in the voice they chose, and in the default one for a voice it doesn't know", async () => {
     expect((await route.POST(ann.req({ sayId: "t1.1", voice: "selene" }), params(BOARD))).status).toBe(200);
     expect((await route.POST(ann.req({ sayId: "t1.1", voice: "nobody" }), params(BOARD))).status).toBe(200);
-    expect(spoken.map((s) => s.voice)).toEqual(["selene", "hermes"]);
+    expect(spoken.map((s) => s.voice)).toEqual(["selene", "cole"]);
   });
 
   it("never speaks words the page sends", async () => {

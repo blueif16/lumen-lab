@@ -77,6 +77,7 @@ interface Kept {
   ms: { tts: number; stt: number };
 }
 
+const hashOf = (text: string, voice: string) => createHash("sha256").update(`${voice}\n${text}`).digest("hex").slice(0, 32);
 const fileOf = (hash: string, ext: "mp3" | "json") => `speech/${hash}.${ext}`;
 
 /** One sentence's recording. Anyone can listen from its start while it is still being made. */
@@ -95,6 +96,9 @@ class Recording {
     this.more.resolve();
     this.more = Promise.withResolvers();
   }
+  private isCounted = false;
+  /** True once: for whoever is counted for making it, when several ask for the same sentence at once. */
+  count(): boolean { return !this.isCounted && (this.isCounted = true); }
   add(piece: Uint8Array) { this.pieces.push(piece); this.ring(); }
   whole(): Buffer { this.over = "whole"; this.ring(); return Buffer.concat(this.pieces); }
   hear(kept: Kept, isNew: boolean) { this.heard.resolve({ kept, isNew }); }
@@ -160,7 +164,7 @@ async function hear(audio: Buffer, lang: string): Promise<{ heard: Heard[]; dura
 
 /** The recording of one sentence, kept from before or being made now. It is finished and kept also when nobody listens any more. */
 function sentence(text: string, voice: string, lang: string): Recording {
-  const hash = createHash("sha256").update(`${voice}\n${text}`).digest("hex").slice(0, 32);
+  const hash = hashOf(text, voice);
   const running = making.get(hash);
   if (running) return running;
   const recording = new Recording();
@@ -205,14 +209,17 @@ const round = (times: Timed[]) => times.map((w) => ({ start: Math.round(w.start 
  * Each of our words gets the time it's said, counted in its own sentence's recording. choice: the student's voice; anything
  * that isn't one of ours is the default, so nothing is ever said in a voice we didn't choose. Resolves when all of it is
  * sent, and never rejects: a sentence that can't be made is said to have failed.
+ *
+ * Gives back how much of the line had to be recorded for this, 0 to 1: what was kept from before costs nothing (lib/say.ts).
  */
-export async function speak(text: string, lang: string, send: (e: SpeechStreamEvent) => void, choice: VoiceId = DEFAULT_VOICE): Promise<void> {
+export async function speak(text: string, lang: string, send: (e: SpeechStreamEvent) => void, choice: VoiceId = DEFAULT_VOICE): Promise<number> {
   // They may have left. The recording is still finished and kept.
   const tell = (e: SpeechStreamEvent) => { try { send(e); } catch { /* nobody listens */ } };
   const voice = voiceFor(lang, choice);
   if (!voice) {
     tell({ type: "voice", lang, voice: null, clips: [] });
-    return tell({ type: "done" });
+    tell({ type: "done" });
+    return 0;
   }
   const tokens = tokensOf(text);
   const parts = partsOf(text).map((part) => ({ ...part, words: tokens.slice(part.from, part.to).map((t) => text.slice(t.from, t.to)) }));
@@ -220,6 +227,7 @@ export async function speak(text: string, lang: string, send: (e: SpeechStreamEv
     const { times, duration } = guessTimes(words);
     return { from, words: round(times), duration };
   }) });
+  let made = 0;
   await Promise.all(parts.map(async (part, clip) => {
     const said = speakable(part.text);
     const recording = sentence(said, voice, lang);
@@ -232,6 +240,7 @@ export async function speak(text: string, lang: string, send: (e: SpeechStreamEv
     };
     const times = async () => {
       const { kept, isNew } = await recording.times;
+      if (isNew && recording.count()) made += part.text.length;
       const { times: at, matched } = alignWords(part.words, kept.heard, kept.duration);
       tell({ type: "times", clip, words: round(at), duration: kept.duration });
       if (isNew) console.log(`speech: ${voice} tts ${kept.ms.tts} ms, stt ${kept.ms.stt} ms, ${matched}/${part.words.length} words matched, last word ends ${(at.at(-1)?.end ?? 0).toFixed(2)} s of ${kept.duration.toFixed(2)} s: "${said.slice(0, 60)}"`);
@@ -242,4 +251,18 @@ export async function speak(text: string, lang: string, send: (e: SpeechStreamEv
     });
   }));
   tell({ type: "done" });
+  return made / Math.max(1, parts.reduce((n, p) => n + p.text.length, 0));
+}
+
+/** Whether all of a line is kept in this voice, or being recorded for somebody just now, so that saying it costs nothing. */
+export async function isRecorded(text: string, lang: string, choice: VoiceId = DEFAULT_VOICE): Promise<boolean> {
+  const voice = voiceFor(lang, choice);
+  if (!voice) return true;
+  const there = await Promise.all(partsOf(text).map(async (part) => {
+    const hash = hashOf(speakable(part.text), voice);
+    if (making.has(hash)) return true;
+    const files = await Promise.all((["mp3", "json"] as const).map((ext) => storage().stat(fileOf(hash, ext)).catch(() => null)));
+    return files.every(Boolean);
+  }));
+  return there.every(Boolean);
 }

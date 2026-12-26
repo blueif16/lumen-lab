@@ -1,6 +1,7 @@
 import { askerId } from "@/lib/account";
-import { notNow, pay, payerOf } from "@/lib/budget";
+import { payerOf } from "@/lib/budget";
 import { stepIn } from "@/lib/agents/lesson-store";
+import { sayFor } from "@/lib/say";
 import { eventStream, getNode, HttpError, ownSession, respond } from "@/lib/sessions";
 import { isOwnLine } from "@/lib/own-lines";
 import { languageOf, speak } from "@/lib/speech";
@@ -24,16 +25,13 @@ const handlePOST = (req: Request, { params }: { params: Promise<{ id: string }> 
     const { own, voice } = parsed.data;
     if (!isOwnLine(own)) throw new HttpError(404, "This isn't a line of his.");
     // Not counted: he often says it because they've used up their day, and it's recorded only once.
-    return eventStream<SpeechStreamEvent>((send) => speak(own, languageOf(own, null), send, voice));
+    return eventStream<SpeechStreamEvent>(async (send) => { await speak(own, languageOf(own, null), send, voice); });
   }
   const { lessonId, stepId, part, voice } = parsed.data;
   const found = await stepIn(id, lessonId, stepId);
   const text = found && textOf(found.step, part);
   if (!found || !text) throw new HttpError(404, "This step isn't part of this study session.");
-  const [node, no] = await Promise.all([getNode(found.nodeId), pay(payerOf(req, who), "voice", text.length / 100)]);
-  if (no) return notNow(no); // the page goes on in words, at reading pace
-  const slideLang = node.html.match(/<section\b[^>]*\slang=["']?([\w-]+)/i)?.[1] ?? null;
-  return eventStream<SpeechStreamEvent>((send) => speak(text, languageOf(text, slideLang), send, voice));
+  return sayFor(payerOf(req, who), text, getNode(found.nodeId).then((node) => node.html), voice);
 });
 
 // Where its time goes, in a Server-Timing header and the log (lib/timing.ts).
