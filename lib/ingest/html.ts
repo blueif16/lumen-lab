@@ -149,17 +149,23 @@ interface Walk {
   drive: Drive | null;
   slides: (Reference | null)[];
   errors: Set<string>;
+  /** Where the slides are, when a script made them. */
+  marks?: string[];
 }
 
 const WAYS: Drive[] = [{ how: "key", key: " " }, { how: "key", key: "ArrowRight" }, { how: "key", key: "PageDown" }, { how: "key", key: "ArrowDown" }, { how: "click" }, { how: "scroll" }];
 const MAX_STEPS = 40;
+/** What a slide gets after it comes up, in the walk and in the version that is held against it: one that moves in a loop is then seen at the same moment of it. */
+const ARRIVED_MS = 1_500;
+/** How many moments of a slide that moves are held against the deck, and how far apart they are. */
+const MOMENTS = 10, MOMENT_MS = 350;
 /** This many presses in a row that change nothing, and the deck isn't listening. */
 const MAX_IDLE = 3;
 
 const currentOf = (f: Frame) => within(f.evaluate(() => (globalThis as unknown as DeckWindow).__leDeck.current()), 5_000, "Asking for the slide");
 const press = async (s: Stage, drive: Drive, aim: number) => {
   await within(s.frame.evaluate(([d, n]) => { const deck = (globalThis as unknown as DeckWindow).__leDeck; deck.aim(n); deck.advance(d); }, [drive, aim] as const), 5_000, "Moving on");
-  await s.settle(1_500);
+  await s.settle(ARRIVED_MS);
 };
 interface DeckWindow {
   __leDeck: { current(): number; advance(d: Drive): void; hideChrome(): void; aim(n: number): void };
@@ -220,7 +226,9 @@ async function walkDeck(browser: Browser, html: string, found: Found): Promise<W
   const way = await findWay(browser, html, found);
   const s = await openWhole(browser, html, found);
   const slides: Walk["slides"] = [];
+  let marks: Walk["marks"];
   try {
+    if (found.elements.some((e) => e === null)) marks = await within(s.frame.evaluate(placesOf), 5_000, "Noting where the slides are");
     for (let k = 1; k <= n; k++) {
       if (way && way.drive.how === "scroll") await press(s, way.drive, k);
       else if (way && k > 1) await press(s, way.drive, k);
@@ -233,7 +241,7 @@ async function walkDeck(browser: Browser, html: string, found: Found): Promise<W
   } finally {
     await s.close();
   }
-  return { drive: way?.drive ?? null, slides, errors: new Set(s.errors) };
+  return { drive: way?.drive ?? null, slides, errors: new Set(s.errors), marks };
 }
 
 /** A picture of the slide itself. What lies around it in the deck, such as the next slide, isn't part of it. */
@@ -268,30 +276,45 @@ export function keepOnly(html: string, found: Found, k: number): string | null {
   return splice(html, [...[...cut].map((s) => ({ from: s.start, to: s.end, text: "" })), insert(mine.nameEnd, ` data-le-slide="${k}"`)]);
 }
 
+/** Words that come and go while nobody touches anything are the slide's own animation: they say nothing about the keys. */
+async function changesByItself(s: Stage, k: number): Promise<boolean> {
+  const before = await textOf(s.frame, k);
+  for (let i = 0; i < 6; i++) {
+    await s.settle(3_000);
+    if ((await textOf(s.frame, k)) !== before) return true;
+  }
+  return false;
+}
+
 /** null when the version shows the slide as the reference does, otherwise what is wrong with it. */
 async function check(browser: Browser, html: string, k: number, ref: Reference | null, known: Set<string>, live: boolean): Promise<string | null> {
   const s = await stage(browser, html);
   try {
     // A deck that is brought to its slide has to be there before anyone would notice.
-    await s.settle(live ? 1_000 : 0);
+    await s.settle(live ? ARRIVED_MS : 0);
     const there = async () => live ? (await currentOf(s.frame)) === k : true;
     if (!(await there())) return "the slide doesn't come up";
     await s.settle();
     const fresh = s.errors.filter((e) => !known.has(e));
     if (live && fresh.length) return `script error: ${fresh[0].slice(0, 160)}`;
-    const text = await textOf(s.frame, k);
-    if (ref ? text !== ref.text : !text && live) return "its words differ from the deck";
-    if (ref) {
-      const before = await shoot(s, k);
-      const off = await within(s.page.evaluate(difference, [before, ref.png] as const), 10_000, "Comparing");
-      if (off > 0.01) return `it looks different from the deck (${Math.round(off * 100)}% of the picture)`;
+    let text = await textOf(s.frame, k);
+    if (!ref && !text && live) return "its words differ from the deck";
+    // What moves by itself since the page opened was at some moment of its own when the deck was looked at: that moment is waited for.
+    for (let i = 0, seen = ""; ref; i++) {
+      const png = await shoot(s, k);
+      const off = text === ref.text ? await within(s.page.evaluate(difference, [png, ref.png] as const), 10_000, "Comparing") : null;
+      if (off !== null && off <= 0.01) break;
+      if (!live || i === MOMENTS || seen === text + png) return off === null ? "its words differ from the deck" : `it looks different from the deck (${Math.round(off * 100)}% of the picture)`;
+      seen = text + png;
+      await s.settle(MOMENT_MS);
+      text = await textOf(s.frame, k);
     }
     if (live) {
       // Real key presses and a click on an empty spot must leave it where it is.
       await s.page.mouse.click(CANVAS.width - 12, CANVAS.height / 2);
       for (const key of ["ArrowRight", "ArrowLeft", "Space", "PageDown", "End"]) await s.page.keyboard.press(key);
       await s.settle(3_000);
-      if (!(await there()) || (await textOf(s.frame, k)) !== text) return "the deck's navigation still moves it";
+      if (!(await there()) || ((await textOf(s.frame, k)) !== text && !(await changesByItself(s, k)))) return "the deck's navigation still moves it";
     }
     return null;
   } catch (e) {
@@ -373,7 +396,7 @@ async function makeSlide(browser: Browser, html: string, found: Found, walk: Wal
   const moves = walk.drive && walk.drive.how !== "scroll" ? walk.drive : undefined;
   const result =
     (await attempt("live", alone && withShim(alone, { slide: k, lock: "keys", ...(ref?.steps && moves && { steps: ref.steps, drive: moves }) }), true)) ??
-    (await attempt("live-full", walk.drive && ref && withShim(markAll(html, found), { slide: k, lock: "all", drive: walk.drive, steps: ref.steps }), true)) ??
+    (await attempt("live-full", walk.drive && ref && withShim(markAll(html, found), { slide: k, lock: "all", drive: walk.drive, steps: ref.steps, ...(walk.marks && { marks: walk.marks }) }), true)) ??
     (await attempt("snapshot", ref?.snapshot ?? null, false));
   if (result) return result;
   // Nothing matched exactly. A snapshot of the real thing still beats a live version that is known to be wrong.
@@ -446,6 +469,20 @@ function markSlides(canvas: { width: number; height: number }): (number | null)[
   if (slides.length < 2) return [];
   slides.forEach((el, i) => el.setAttribute("data-le-slide", String(i + 1)));
   return slides.map((el) => (el.hasAttribute("data-le-n") ? Number(el.getAttribute("data-le-n")) : null));
+}
+
+/** A selector for each marked slide, in order: from the nearest thing with an id, or from the body. */
+function placesOf(): string[] {
+  const slides = [...document.querySelectorAll("[data-le-slide]")].sort((a, b) => Number(a.getAttribute("data-le-slide")) - Number(b.getAttribute("data-le-slide")));
+  return slides.map((slide) => {
+    const steps: string[] = [];
+    for (let el: Element | null = slide; el && el !== document.body; el = el.parentElement) {
+      if (el !== slide && el.id && document.querySelectorAll(`#${CSS.escape(el.id)}`).length === 1) return [`#${CSS.escape(el.id)}`, ...steps].join(">");
+      const { localName } = el;
+      steps.unshift(`${localName}:nth-of-type(${[...el.parentElement!.children].filter((c) => c.localName === localName).indexOf(el) + 1})`);
+    }
+    return ["body", ...steps].join(">");
+  });
 }
 
 /** The words a student can see on slide `k`. */

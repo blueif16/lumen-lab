@@ -71,8 +71,18 @@ describe("a file that is a whole deck", () => {
     expect(out.map((s) => s.text)).toEqual(["Tides follow the moon\nPoint number 1.", "Two bulges\nPoint number 2.", "High water twice a day\nPoint number 3."]);
   }, 60_000);
 
-  it("falls back to a still picture of slides that only a script can make", async () => {
-    const out = await read(page(`<div id="deck"></div><script>["One","Two","Three"].forEach(function(t,i){var e=document.createElement("div");e.className="slide"+(i?"":" on");e.innerHTML="<h1>"+t+"</h1>";document.getElementById("deck").append(e)});onclick=function(){var a=document.querySelector(".on"),n=a.nextElementSibling;if(n){a.classList.remove("on");n.classList.add("on")}}</script>`, ".slide{position:absolute;inset:0;display:none}.slide.on{display:block}"));
+  // Drawn by its script, with a word that comes and goes, and a link on the first slide that leads to the last one.
+  it("keeps slides a script makes alive, on their own slide", async () => {
+    const out = await read(page(`<main id="deck"></main><script>var at=0,n=["One","Two","Three"].map(function(t,i){var e=document.createElement("section");e.className="slide";
+      e.innerHTML="<h1>"+t+"</h1><p>now and then</p><button>to the last</button>";e.querySelector("button").onclick=function(){show(2)};deck.append(e);return e});
+      function show(i){at=Math.max(0,Math.min(2,i));n.forEach(function(e,k){e.style.display=k===at?"block":"none"})}show(0);
+      setInterval(function(){n.forEach(function(e){var p=e.querySelector("p");p.style.opacity=p.style.opacity==="0"?"1":"0"})},700);
+      addEventListener("keydown",function(e){if(e.key==="ArrowRight")show(at+1);if(e.key==="ArrowLeft")show(at-1)})</script>`, "main,section{position:absolute;inset:0}"));
+    expect(out.map((s) => [s.title, s.method])).toEqual([["One", "live-full"], ["Two", "live-full"], ["Three", "live-full"]]);
+  }, 60_000);
+
+  it("falls back to a still picture of slides that come out different every time", async () => {
+    const out = await read(page(`<div id="deck"></div><script>["One","Two","Three"].forEach(function(t,i){var e=document.createElement("div");e.className="slide"+(i?"":" on");e.innerHTML="<h1>"+t+"</h1><p>"+Math.random()+"</p>";document.getElementById("deck").append(e)});onclick=function(){var a=document.querySelector(".on"),n=a.nextElementSibling;if(n){a.classList.remove("on");n.classList.add("on")}}</script>`, ".slide{position:absolute;inset:0;display:none}.slide.on{display:block}"));
     expect(out.map((s) => [s.title, s.method])).toEqual([["One", "snapshot"], ["Two", "snapshot"], ["Three", "snapshot"]]);
     for (const s of out) expect(s.html).not.toMatch(/<script|\son\w+=/i);
   }, 60_000);

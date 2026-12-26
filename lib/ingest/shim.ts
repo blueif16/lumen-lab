@@ -15,6 +15,8 @@ export interface ShimConfig {
   steps?: number;
   /** keys: the deck has only this slide left, so clicks can't move it. all: clicks, wheel and swipes are kept away too. */
   lock?: "keys" | "all";
+  /** Where each slide is, in order, for a deck whose script makes them: there is nothing in the file to mark. */
+  marks?: string[];
 }
 export type Drive = { how: "key"; key: string } | { how: "click" } | { how: "scroll" };
 
@@ -45,7 +47,7 @@ const SHIM = String.raw`(function (cfg) {
   var FIELD = 'input, textarea, select, [contenteditable=""], [contenteditable="true"], [role=slider], [role=spinbutton], [role=textbox], [role=combobox]';
   var CONTROL = FIELD + ', a, button, label, summary, video, audio, canvas, [onclick], [draggable=true], [role=button], [role=checkbox], [role=radio], [role=switch], [role=tab], [role=option]';
   var own = function () { return document.querySelector("[" + ATTR + '="' + cfg.slide + '"]'); };
-  var driving = false;
+  var driving = false, arrived = false;
 
   /* ---------- keep the deck's navigation away from real input ---------- */
   function blocked(node, e) {
@@ -65,7 +67,9 @@ const SHIM = String.raw`(function (cfg) {
   function wrap(fn) {
     if (!wrappers.has(fn)) wrappers.set(fn, function (e) {
       if (blocked(this, e)) return undefined;
-      return typeof fn === "function" ? fn.call(this, e) : fn.handleEvent(e);
+      var out = typeof fn === "function" ? fn.call(this, e) : fn.handleEvent(e);
+      if (cfg.lock === "all" && !driving && arrived) stay();
+      return out;
     });
     return wrappers.get(fn);
   }
@@ -120,7 +124,7 @@ const SHIM = String.raw`(function (cfg) {
     }
     return 0;
   }
-  var CODES = { ArrowRight: 39, ArrowDown: 40, PageDown: 34, " ": 32, Enter: 13 };
+  var CODES = { ArrowRight: 39, ArrowDown: 40, PageDown: 34, ArrowLeft: 37, ArrowUp: 38, PageUp: 33, " ": 32, Enter: 13 };
   function advance(drive) {
     driving = true;
     try {
@@ -132,7 +136,25 @@ const SHIM = String.raw`(function (cfg) {
       });
     } finally { driving = false; }
   }
+  /* A link on the slide can lead to another slide of the deck, such as one back to its map. The app has its own way to go
+     there, and this slide stays where it is. */
+  var BACK = { ArrowRight: "ArrowLeft", ArrowDown: "ArrowUp", PageDown: "PageUp", " ": "ArrowLeft" };
+  function stay() {
+    var now = current(), same = 0;
+    if (!now || now === cfg.slide) return;
+    for (var i = 0; i < 300 && same < 3 && now !== cfg.slide; i++) {
+      advance(now < cfg.slide || !cfg.drive.key ? cfg.drive : { how: "key", key: BACK[cfg.drive.key] || "ArrowLeft" });
+      var next = current();
+      same = next === now ? same + 1 : 0;
+      now = next;
+    }
+    if (now !== cfg.slide) location.reload();
+  }
+  function mark() {
+    (cfg.marks || []).forEach(function (at, i) { var el = document.querySelector(at); if (el) el.setAttribute(ATTR, String(i + 1)); });
+  }
   function arrive() {
+    mark();
     wrapHandlers();
     hideChrome();
     var drive = cfg.drive, presses = 0, steps = cfg.steps || 0;
@@ -140,7 +162,7 @@ const SHIM = String.raw`(function (cfg) {
     var tick = function () {
       if (cfg.lock === "all" && current() !== cfg.slide && presses++ < 300) advance(drive);
       else if (steps-- > 0) advance(drive);
-      else { hideChrome(); document.documentElement.style.opacity = ""; return; }
+      else { hideChrome(); arrived = true; document.documentElement.style.opacity = ""; return; }
       setTimeout(tick, 0);
     };
     // Passing through the other slides isn't something to watch.
@@ -149,6 +171,7 @@ const SHIM = String.raw`(function (cfg) {
   }
   window.__leDeck = { current: current, advance: advance, hideChrome: hideChrome, aim: function (n) { cfg.slide = n; } };
   document.addEventListener("DOMContentLoaded", function () {
+    mark();
     var now = current();
     arrive();
     // Some decks only start on load.
