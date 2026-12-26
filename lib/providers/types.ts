@@ -14,8 +14,9 @@ export interface Piece {
   model?: string;
   /** It ended because there was no more room. */
   isFull?: boolean;
-  /** prompt: all of it, with what came out of the cache. written: with what it thought. */
-  tokens?: { prompt: number | null; cached: number | null; written: number | null; thought?: number | null };
+  /** prompt: all of it, with what came out of the cache. written: with what it thought. saved: what was put in the cache, for an hour
+   *  and for five minutes, where the company says so. */
+  tokens?: { prompt: number | null; cached: number | null; written: number | null; thought?: number | null; savedHour?: number | null; savedMinutes?: number | null };
   /** The provider's own times, in seconds, where it says them. */
   server?: { firstWordS: number | null; allS: number | null };
 }

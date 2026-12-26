@@ -97,6 +97,7 @@ async function attemptCall(opts: CallOptions, retries: number, isDoubtful: boole
       id: newId("call"), createdAt: Date.now(), eventId: opts.eventId ?? null, role: opts.role,
       nodeKey: opts.nodeKey ?? null, servedModel, affinityKey: opts.affinityKey, packVersion: opts.packVersion ?? null,
       promptTokens: tokens?.prompt ?? null, cachedPromptTokens: tokens?.cached ?? null, completionTokens: written,
+      savedHourTokens: tokens?.savedHour ?? null, savedMinutesTokens: tokens?.savedMinutes ?? null,
       clientTtftMs: ttft, serverTtftS: server?.firstWordS ?? null, totalMs, serverProcessingS: server?.allS ?? null,
       outputTps: written && ttft !== null && totalMs > ttft ? (written - (tokens?.thought ?? 0)) / ((totalMs - ttft) / 1000) : null,
       reasoningEffort: by.effort(opts), retries, status, error,

@@ -675,6 +675,10 @@ export interface CallRecord {
   packVersion: number | null;
   promptTokens: number | null;
   cachedPromptTokens: number | null;
+  /** Of the tokens that didn't come out of the cache, those that were put in it, for an hour and for five minutes: they cost more than plain ones.
+   *  null: not known (another company's model, or before Dec 25, 2026). */
+  savedHourTokens: number | null;
+  savedMinutesTokens: number | null;
   completionTokens: number | null;
   clientTtftMs: number | null;
   serverTtftS: number | null;

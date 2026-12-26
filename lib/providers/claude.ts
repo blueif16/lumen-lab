@@ -125,9 +125,12 @@ export function onlyObject(): (chunk: string) => string {
   };
 }
 
-const tokensOf = (u: Anthropic.Beta.BetaUsage | Anthropic.Beta.BetaMessageDeltaUsage) => {
+const tokensOf = (u: Anthropic.Beta.BetaUsage) => {
   const cached = u.cache_read_input_tokens ?? 0;
-  return { prompt: (u.input_tokens ?? 0) + cached + (u.cache_creation_input_tokens ?? 0), cached };
+  return {
+    prompt: (u.input_tokens ?? 0) + cached + (u.cache_creation_input_tokens ?? 0), cached,
+    savedHour: u.cache_creation?.ephemeral_1h_input_tokens ?? null, savedMinutes: u.cache_creation?.ephemeral_5m_input_tokens ?? null,
+  };
 };
 
 /** Only reads the prompt into the cache. No room at all for an answer is how Claude is asked for that; it can't be streamed. */
@@ -150,7 +153,7 @@ async function* ask(opts: CallOptions, limits: Limits, signal: AbortSignal): Asy
     ...(model === "sonnet" && { fallbacks: "default" as const, betas: ["server-side-fallback-2026-07-01"] }),
   }, { signal });
   const clean = opts.schema ? onlyObject() : (chunk: string) => chunk;
-  const tokens = { prompt: null as number | null, cached: null as number | null, written: null as number | null, thought: null as number | null };
+  const tokens = { prompt: null as number | null, cached: null as number | null, written: null as number | null, thought: null as number | null, savedHour: null as number | null, savedMinutes: null as number | null };
   for await (const e of stream) {
     if (e.type === "message_start") {
       Object.assign(tokens, tokensOf(e.message.usage));

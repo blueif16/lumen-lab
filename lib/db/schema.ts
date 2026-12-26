@@ -310,6 +310,8 @@ export const calls = lumen.table("calls", {
   packVersion: integer("pack_version"),
   promptTokens: integer("prompt_tokens"),
   cachedPromptTokens: integer("cached_prompt_tokens"),
+  savedHourTokens: integer("saved_hour_tokens"),
+  savedMinutesTokens: integer("saved_minutes_tokens"),
   completionTokens: integer("completion_tokens"),
   clientTtftMs: doublePrecision("client_ttft_ms"),
   serverTtftS: doublePrecision("server_ttft_s"),

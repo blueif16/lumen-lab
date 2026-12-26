@@ -15,7 +15,7 @@ beforeAll(async () => {
     if (!sent.at(-1)!.stream) return void res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ id: "m", type: "message", role: "assistant", content: [], model: sent.at(-1)!.model, stop_reason: "max_tokens", usage: { input_tokens: 1, cache_creation_input_tokens: 99, output_tokens: 0 } }));
     res.writeHead(200, { "content-type": "text/event-stream" });
     const say = (type: string, more: object) => res.write(`event: ${type}\ndata: ${JSON.stringify({ type, ...more })}\n\n`);
-    say("message_start", { message: { id: "m", type: "message", role: "assistant", content: [], model: sent.at(-1)!.model, usage: { input_tokens: 10, cache_read_input_tokens: 80, cache_creation_input_tokens: 10, output_tokens: 1 } } });
+    say("message_start", { message: { id: "m", type: "message", role: "assistant", content: [], model: sent.at(-1)!.model, usage: { input_tokens: 10, cache_read_input_tokens: 80, cache_creation_input_tokens: 10, cache_creation: { ephemeral_1h_input_tokens: 7, ephemeral_5m_input_tokens: 3 }, output_tokens: 1 } } });
     say("content_block_start", { index: 0, content_block: { type: "thinking", thinking: "", signature: "" } });
     say("content_block_delta", { index: 0, delta: { type: "signature_delta", signature: "x" } });
     say("content_block_stop", { index: 0 });
@@ -51,7 +51,7 @@ it("Sonnet or Haiku by the job, no temperature, and the picture as Claude takes 
   const { text, record } = await ask({ onBegin: () => heard.push("begun"), onDelta: (t) => heard.push(t) });
   await ask({ role: "router", picture: "data:image/png;base64,AAAA" });
   expect([text, heard]).toEqual(["Hello", ["begun", "Hel", "lo"]]);
-  expect(record).toMatchObject({ status: "ok", servedModel: "claude-sonnet-5-6", promptTokens: 100, cachedPromptTokens: 80, completionTokens: 30, reasoningEffort: "low" });
+  expect(record).toMatchObject({ status: "ok", servedModel: "claude-sonnet-5-6", promptTokens: 100, cachedPromptTokens: 80, savedHourTokens: 7, savedMinutesTokens: 3, completionTokens: 30, reasoningEffort: "low" });
   expect(sent.map((s) => [s.model, s.fallbacks])).toEqual([["claude-sonnet-5-6", "default"], ["claude-haiku-5-5", undefined]]);
   expect(sent[0]).not.toHaveProperty("temperature");
   expect(sent[1].messages[0].content).toEqual([{ type: "image", source: { type: "base64", media_type: "image/png", data: "AAAA" } }, { type: "text", text: "u" }]);

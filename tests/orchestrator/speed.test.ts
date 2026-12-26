@@ -21,7 +21,7 @@ const slide = (id: string, eventId: string, over: Partial<typeof nodes.$inferIns
   ({ id, sessionId: "s", parentId: "t", kind: "branch" as const, label: id, order: 1, title: id, status: "ready" as const, eventId, ...over });
 const call = (id: string, over: Partial<CallRecord>): CallRecord => ({
   id, createdAt: 10_000, eventId: null, role: "answer", nodeKey: null, servedModel: "m", affinityKey: "k", packVersion: 1, promptTokens: 1000,
-  cachedPromptTokens: 900, completionTokens: 100, clientTtftMs: 500, serverTtftS: null, totalMs: 1000, serverProcessingS: null, outputTps: 200,
+  cachedPromptTokens: 900, savedHourTokens: null, savedMinutesTokens: null, completionTokens: 100, clientTtftMs: 500, serverTtftS: null, totalMs: 1000, serverProcessingS: null, outputTps: 200,
   reasoningEffort: "none", retries: 0, status: "ok", error: null, ...over,
 });
 
