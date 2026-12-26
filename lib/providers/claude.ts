@@ -98,19 +98,28 @@ function pictureOf(url: string): Anthropic.Beta.BetaImageBlockParam {
 
 /* ---------- what comes back ---------- */
 
-/** Passes on a reply's JSON object and nothing around it: some callers read it as it is. */
-function onlyObject(): (chunk: string) => string {
-  let depth = 0, isInString = false, isEscaped = false, isOver = false;
+/**
+ * Passes on a reply's JSON object and nothing around it: some callers read it as it is. The model writes the brackets itself, and
+ * after a step with a question it now and then closes one more than it opened, with the rest of the lesson still to come (Dec 25:
+ * 6 of 48 lessons). A bracket that doesn't fit the one that is open closes nothing, so it's left out, and the object goes on.
+ */
+export function onlyObject(): (chunk: string) => string {
+  const open: ("}" | "]")[] = [];
+  let isInString = false, isEscaped = false, isOver = false;
   return (chunk) => {
     let out = "";
     for (const ch of chunk) {
-      if (isOver || (!depth && ch !== "{")) continue;
-      out += ch;
+      if (isOver || (!open.length && ch !== "{")) continue;
       if (isEscaped) isEscaped = false;
       else if (isInString) [isEscaped, isInString] = [ch === "\\", ch !== '"'];
       else if (ch === '"') isInString = true;
-      else if (ch === "{") depth++;
-      else if (ch === "}") isOver = !--depth;
+      else if (ch === "{" || ch === "[") open.push(ch === "{" ? "}" : "]");
+      else if (ch === "}" || ch === "]") {
+        if (open.at(-1) !== ch) continue;
+        open.pop();
+        isOver = !open.length;
+      }
+      out += ch;
     }
     return out;
   };

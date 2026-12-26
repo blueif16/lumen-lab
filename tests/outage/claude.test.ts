@@ -122,3 +122,12 @@ it("no credits and a wrong key stand until the owner does something; overloaded 
   answer = { status: 200, breaks: "overloaded_error" };
   expect(await why()).toEqual(["unreachable", 2]);
 });
+
+it("a bracket too many in the middle of a reply closes nothing: what comes after it is still heard", async () => {
+  const schema = { type: "object", properties: { steps: {} } };
+  answer.parts = ['Here: {"steps":[{"say":"Which one? }]","act":{"options":[{"label":"A"}]}}', '}', ',{"say":"This one."}]', '}', "\n```"];
+  expect(JSON.parse((await ask({ role: "lesson", schema })).text)).toEqual({ steps: [{ say: "Which one? }]", act: { options: [{ label: "A" }] } }, { say: "This one." }] });
+  // One that really broke off isn't made to look whole.
+  answer.parts = ['{"steps":[{"say":"Which one?"}'];
+  expect((await ask({ role: "lesson", schema })).text).toBe('{"steps":[{"say":"Which one?"}');
+});
