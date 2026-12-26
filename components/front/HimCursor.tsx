@@ -49,7 +49,7 @@ function visible(selector: string) {
   return null;
 }
 
-export function HimCursor({ video }: { video: boolean }) {
+export function HimCursor() {
   const layer = useRef<HTMLDivElement>(null);
   const him = useRef<HTMLDivElement>(null);
   const bubble = useRef<HTMLDivElement>(null);
@@ -213,7 +213,7 @@ export function HimCursor({ video }: { video: boolean }) {
       setFace("pleased");
       // On the email box he keeps quiet: its title says it all, and his words would lie over its button.
       if (over === "email") quiet();
-      else if (over in w.help) say(over === "video" && !video ? w.help.videoSoon : w.help[over as Help]);
+      else if (over in w.help) say(w.help[over as Help]);
       else { quiet(); talk(2400); }
     };
     // The page can move under a still mouse, by scrolling or when a folder comes to the front: once it's still, he looks again.
@@ -279,7 +279,7 @@ export function HimCursor({ video }: { video: boolean }) {
       for (const t of timers) clearTimeout(t);
       own(true); delete root.dataset.him; root.removeAttribute("data-typing"); root.removeAttribute("data-take");
     };
-  }, [video]);
+  }, []);
 
   return (
     <div ref={layer} className="f-layer" data-front="him">

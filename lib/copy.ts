@@ -156,7 +156,6 @@ export const copy = {
         logo: "This is my place. Click it if you'd like your own arrow back.",
         tutorial: "This opens it full screen, and I'll walk you through a whole lesson, one step at a time.",
         video: "Or watch the demo video first.",
-        videoSoon: "The demo video is coming soon. The tutorial works now.",
         courses: "This is where you bring your own slides, or open one of our courses.",
         /** The keys in "You can take over any time". The ones with a recording further down take them to it. */
         next: "Press this when you're ready, and I go on to my next step. Click it here to watch.",
@@ -188,7 +187,7 @@ export const copy = {
         keys: "These are the things you can do while I teach. Point at one and I'll tell you about it.",
         know: "Point at these and I'll tell you what I do with what you say to me.",
         tabs: "Try one of these tabs. Each one shows something we can do together.",
-        end: "That's everything on this page. Leave your email here if you'd like to hear when it's out.",
+        end: "That's everything on this page. Leave your email here if you'd like to hear from us when there's something new.",
       },
       /** The first time they roll a shape. */
       space: "You can push these around. Click an empty spot and another one falls.",
@@ -197,7 +196,6 @@ export const copy = {
     tutorial: "Enter the tutorial",
     video: "Watch the demo video",
     videoTitle: "The Lumen Lab demo",
-    videoSoon: "The demo video is coming soon.",
     close: "Close",
     /** Under the first view: the three things, then the way in (components/front/Rest.tsx). */
     rest: {
@@ -245,14 +243,14 @@ export const copy = {
         pause: "Pause",
       },
     },
-    /** The end of the page: an email for the day it's out, and for news (components/front/MailingList.tsx). */
+    /** The end of the page: an email for our news (components/front/MailingList.tsx). */
     mail: {
-      title: "Want to know when it's out?",
-      body: "We'll email you on the day, and now and then with news.",
+      title: "Want to hear what's new?",
+      body: "Leave your email and we'll write to you now and then, when we've added something.",
       field: "Your email",
       join: "Tell me",
       joining: "One moment",
-      joined: "Thanks! We'll write to you when it's out.",
+      joined: "Thanks! We'll write to you when there's something new.",
       failed: "That didn't go through. Try again.",
       tooMany: "That was a lot of tries. Wait ten minutes, then try again.",
       elsewhere: "This only works from our own page.",

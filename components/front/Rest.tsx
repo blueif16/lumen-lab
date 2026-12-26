@@ -1,6 +1,6 @@
 "use client";
 // The front page under its first view (docs/design/front.md, Dec 20): the three things the page sells, each with pieces in
-// the first view's family (flat shapes and pills in the meaning colours, docs/UI.md), then an email for the day it's out, over a
+// the first view's family (flat shapes and pills in the meaning colours, docs/UI.md), then an email for our news, over a
 // pile on the page's floor. Shapes run down the whole page, and everything moves with the scroll (GSAP ScrollTrigger, scrubbed): shapes
 // drift and turn, the sections and their pieces slide in, he goes from line to line, and the last pile falls into place.
 // The visitor's cursor is him (HimCursor.tsx), so no section draws one of its own; what he says about a piece is its data-help.
@@ -180,7 +180,7 @@ export function Rest() {
         <Moves />
       </section>
 
-      {/* An email for the day it's out, over a pile that lies on the page's floor from one edge of the window to the other. */}
+      {/* An email for our news, over a pile that lies on the page's floor from one edge of the window to the other. */}
       <section className="r-end relative overflow-hidden pt-28">
         <div className="relative z-10 mx-auto flex max-w-3xl flex-col items-center px-5 text-center">
           <h2 className="r-title">{copy.front.mail.title}</h2>

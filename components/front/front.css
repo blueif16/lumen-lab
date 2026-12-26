@@ -236,7 +236,7 @@
 @keyframes r-icon { 0%, 12%, 88%, 100% { rotate: -8deg; } 30%, 75% { rotate: 4deg; } }
 @keyframes r-icon-line { 0%, 12% { stroke-dashoffset: 1.2; } 34%, 78% { stroke-dashoffset: 0; opacity: 1; } 88% { stroke-dashoffset: 0; opacity: 0; } 89%, 100% { stroke-dashoffset: 1.2; opacity: 0; } }
 
-/* The end: an email for the day it's out, and a pile lying on the page's floor. */
+/* The end: an email for our news, and a pile lying on the page's floor. */
 .front .r-end .r-title { text-wrap: balance; }
 .front .r-end .r-body { margin-inline: auto; text-wrap: balance; }
 .front .r-mail { width: min(100%, 36rem); margin-top: 2.25rem; }

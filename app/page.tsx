@@ -22,8 +22,8 @@ export const metadata: Metadata = { title: copy.front.title };
  */
 const VIDEO = "/video/demo.mp4";
 
-/** The front page: him as the logo beside the name; a lesson to try, which he leads them to; then the tutorial or the video;
- *  then the three things he does, and an email for the day it's out. The courses are the page to its right (PageSlide). No
+/** The front page: him as the logo beside the name; a lesson to try, which he leads them to; then the tutorial, and the video once there is one;
+ *  then the three things he does, and an email for our news. The courses are the page to its right (PageSlide). No
  *  footer: the page ends on its own pile (docs/design/front.md). */
 export default function Front() {
   const video = existsSync(path.join(process.cwd(), "public", VIDEO)) ? VIDEO : null;
@@ -43,7 +43,7 @@ export default function Front() {
         </FrontTop>
         <Rest />
       </main>
-      <HimCursor video={video !== null} />
+      <HimCursor />
     </Shell></PageSlide></>
   );
 }

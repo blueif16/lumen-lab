@@ -1,5 +1,5 @@
 "use client";
-// The end of the front page: an email for the day it's out, and for news (app/api/mailing-list). The route says what's wrong
+// The end of the front page: an email for our news (app/api/mailing-list). The route says what's wrong
 // with an address, in our words, so the browser's own check is off.
 import { useState, type FormEvent } from "react";
 import * as api from "@/components/site/api";
