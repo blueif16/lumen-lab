@@ -15,6 +15,7 @@ import { launch } from "../jobs/run";
 import { assembleSystem } from "../prompts/build";
 import { awayFrom } from "../service";
 import type { Pack, PackJson } from "../types";
+import { startLessons } from "./ahead";
 import { notesRun } from "./flow";
 import { keptNotes } from "./kept";
 import { givenAway } from "./measure";
@@ -167,12 +168,15 @@ async function without(courseId: string): Promise<SlideRow[]> {
   return rows.filter((s) => !keptNotes(course.catalog, s.title));
 }
 
-/** Starts writing what is missing, unless someone is at it or it failed a short while ago. Never throws: nobody waits for notes. */
+/** Starts writing what is missing, unless someone is at it or it failed a short while ago, and then the lessons of a course of ours. Never throws: nobody waits for it. */
 export async function startNotes(courseId: string): Promise<void> {
   const holder = randomUUID();
   try {
     if (!(await takeLease(key(courseId), LEASE_MS, holder))) return;
-    if (!(await without(courseId)).length) return await dropLease(key(courseId), holder);
+    if (!(await without(courseId)).length) {
+      await dropLease(key(courseId), holder);
+      return void await startLessons(courseId); // they're written from the notes, so they come after them
+    }
     await launch(notesRun, [courseId, holder]);
   } catch (e) {
     console.error(`[notes] ${courseId}: couldn't be started:`, (e as Error).message);

@@ -12,7 +12,7 @@ process.env.LEARNEASE_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "learneas
 vi.mock("../../lib/model", () => import("./fake-model"));
 vi.mock("../../lib/picture", () => ({ readPicture: async () => null }));
 
-const { db, lessons, nodes, trail } = await import("../../lib/db");
+const { db, lessons, nodes, preparedLessons, trail } = await import("../../lib/db");
 const { seedCourse } = await import("./seed");
 const { SLIDE_TEMPLATES_MD } = await import("../../lib/slide-kit/templates");
 const lib = await import("../../lib/sessions");
@@ -53,6 +53,7 @@ beforeAll(async () => { await seedCourse("bio", biology, SLIDE_TEMPLATES_MD); })
 beforeEach(async () => {
   vi.restoreAllMocks();
   fake.reset();
+  await db.delete(preparedLessons); // a slide's lesson is written once, and here each test wants to see it written
   await route.prefs.PUT(new Request("http://x", { method: "PUT", body: JSON.stringify({ teaching: true, off: [], wishes: "" }) }));
   sessionId = (await lib.createSession("bio")).id;
   await lib.warmedUp(sessionId);
@@ -428,18 +429,28 @@ describe("a question during a lesson", () => {
   });
 
   it("remembers what the student is like, tells every later call, and forgets it with the question", async () => {
-    fake.script.live = () => liveJson([say("Then slower.", { act: { type: "remember", text: "Likes to go slowly." } }), say("How was that?", { act: { type: "reply" } })]);
+    fake.script.live = () => liveJson([say("Then slower.", { act: { type: "remember", text: "Wants to go slowly.", asked: true } }), say("How was that?", { act: { type: "reply" } })]);
     const { seen, eventId } = await askOn(null, "", { question: "I'm tired" });
     const aside = seen.flatMap((e) => (e.type === "lesson.ready" ? [e.lesson] : []))[0];
-    expect(aside.steps.map((s) => s.act)).toEqual([{ type: "remember", text: "Likes to go slowly." }, { type: "reply" }]);
+    expect(aside.steps.map((s) => s.act)).toEqual([{ type: "remember", text: "Wants to go slowly.", asked: true }, { type: "reply" }]);
     await teachOn();
     await askOn(aside, aside.steps[1].id, { question: "Fine." });
-    for (const role of ["lesson", "live"] as const) expect(fake.of(role).at(-1)!.user).toContain("Remembered: Likes to go slowly.");
-    expect(fake.of("live")[1].system).not.toContain("Remembered:");
+    for (const role of ["lesson", "live"] as const) expect(fake.of(role).at(-1)!.user).toContain("You asked: Wants to go slowly.");
+    expect(fake.of("live")[1].system).not.toContain("You asked:");
     expect(fake.of("live")[1].user).toContain("- How was that? [it asks for their own words]");
     fake.script.live = () => liveJson([say("Hm.")]);
     await askOn(null, "", { replaces: eventId });
     expect((await getPrefs()).wishes).toBeUndefined();
+  });
+
+  it("doesn't change the lessons for what he noted about them himself: only his answers know it", async () => {
+    fake.script.live = () => liveJson([say("A nurse, nice.", { act: { type: "remember", text: "Is a nurse.", asked: false } })]);
+    await askOn(null, "", { question: "I'm a nurse" });
+    await teachOn();
+    await askOn(null, "", { question: "And why?" });
+    expect(fake.of("lesson")).toHaveLength(1);
+    expect(fake.of("lesson")[0].user).not.toContain("Is a nurse.");
+    expect(fake.of("live").at(-1)!.user).toContain("Remembered: Is a nurse.");
   });
 
   it("takes out steps that became needless, but none they have seen and never the ending", async () => {

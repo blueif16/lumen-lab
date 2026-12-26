@@ -118,7 +118,11 @@ describe("through the app, with each person's own cookie", () => {
     const calls = fake.calls.filter((c) => c.role === "lesson" || c.role === "live");
     const annCalls = calls.filter((c) => c.affinityKey.includes(annSession)), bobCalls = calls.filter((c) => c.affinityKey.includes(bobSession));
     expect(annCalls.map((c) => c.role).sort()).toEqual(["lesson", "live"]);
-    expect(bobCalls.map((c) => c.role).sort()).toEqual(["lesson", "live"]);
+    // Bob has set nothing, so his lesson is the slide's own, which is written for nobody in particular.
+    expect(bobCalls.map((c) => c.role)).toEqual(["live"]);
+    const anyones = calls.filter((c) => c.role === "lesson" && !annCalls.includes(c));
+    expect(anyones).toHaveLength(1);
+    expect(anyones[0].system).not.toContain(LEARNING_HEADING);
     for (const c of annCalls) {
       expect(c.system).toContain(`\n\n${block}\n\n# Session path\n\n`);
       expect(c.system.indexOf(LEARNING_HEADING)).toBeGreaterThan(c.system.indexOf("# Course pack"));

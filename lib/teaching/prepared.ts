@@ -1,13 +1,17 @@
-// Prepared lessons: one per slide, checked, and about the slide only. It is played when the model can't write a lesson for this
-// student or takes too long over it (lib/agents/teacher.ts), so he can always teach. Our catalog's courses bring theirs along
-// (./kept). Any other course gets one per slide after a lesson has been written there: by a call of its own that is told
-// nothing about any student, so nothing in it can be false about the one who gets it. A slide nobody has had a lesson on yet,
-// such as the next one when the model goes away in the middle of a course, is taught from its notes. docs/design/notes.md
-// says why.
+// A slide's own lesson: one per slide, checked, about the slide only, and the same for everyone, word for word, so his voice
+// for it is recorded once as well (the user, Dec 25: "the core lessons should stay the same"). What is for one student comes on
+// top: the step that takes up what they got wrong (lib/recall/opening.ts), his answers, his boards. Only somebody who asked to be
+// taught another way (hasOwnWay in lib/prefs.ts) gets lessons written for them.
+//
+// Where it comes from: two of our courses bring theirs along (./kept), our others have theirs written once they've been read in
+// (./ahead.ts), and in any other course it is the first lesson anyone hears on the slide (keepHeard). It's always written by a
+// call that is told nothing about any student (forAnyone), so nothing in it can be false about whoever gets it. A slide that has
+// none yet is taught from its notes when the model is away or too slow (lib/agents/teacher.ts). docs/design/notes.md says why.
 import { randomUUID } from "node:crypto";
-import { and, asc, eq, gt } from "drizzle-orm";
+import { and, asc, eq, gt, isNull, lt, or } from "drizzle-orm";
 import { checkQuestions, questionOf, type Question } from "../agents/check";
 import { readStep, writeSteps, writtenForm, type NewStep } from "../agents/lesson";
+import type { AgentContext } from "../agents/context";
 import { courses, db, first, preparedLessons, slideNotes, slides } from "../db";
 import { dropLease, takeLease } from "../db/shared";
 import { shorten } from "../ingest/digest";
@@ -17,6 +21,7 @@ import { fromDocument, putIn } from "../passages/part";
 import { lessonUser } from "../prompts/build";
 import { isAway, known } from "../service";
 import type { LessonStep, Target } from "../types";
+import { startLessons } from "./ahead";
 import { prepareRun } from "./flow";
 import { keptLesson, keptNotes } from "./kept";
 import { givenAway, keyWords, names, restated, unexplained } from "./measure";
@@ -35,9 +40,11 @@ export interface Teaching {
   notes: TeachingNotes | null;
   /** The notes were written, also when there was nothing to note. */
   isNoted: boolean;
-  /** Its own, or one made of its notes. null: there is neither. */
+  /** The lesson everyone gets here. null: none has been written yet. */
+  own: PreparedStep[] | null;
+  /** The same, or one made of its notes. null: there is neither. */
   prepared: PreparedStep[] | null;
-  /** It is one of ours, or was written the way lessons are written now. */
+  /** Its own lesson is one of ours, or was written the way lessons are written now. */
   isPrepared: boolean;
 }
 
@@ -50,10 +57,10 @@ export async function teachingOf(slideId: string | null): Promise<Teaching | nul
     .leftJoin(preparedLessons, eq(preparedLessons.slideId, slides.id)).where(eq(slides.id, slideId)).limit(1));
   if (!row) return null;
   const kept = keptNotes(row.catalog, row.title), ours = keptLesson(row.catalog, row.title);
-  const notes = kept ?? row.notes ?? null;
+  const notes = kept ?? row.notes ?? null, own = ours ?? (row.checkedAt ? row.steps : null);
   return {
     slideId: slideId!, courseId: row.courseId, notes, isNoted: !!kept || !!row.noted,
-    prepared: ours ?? (row.checkedAt ? row.steps : null) ?? (notes && fromNotes(notes)), isPrepared: !!ours || (!!row.checkedAt && row.version === PREPARED_VERSION),
+    own, prepared: own ?? (notes && fromNotes(notes)), isPrepared: !!ours || (!!row.checkedAt && row.version === PREPARED_VERSION),
   };
 }
 
@@ -131,8 +138,9 @@ export function isNoted({ say, act }: Pick<NewStep, "say" | "act">, questions: N
 
 /* ---------- writing one ---------- */
 
-const key = (slideId: string) => `prepare:${slideId}`;
-const LEASE_MS = 3 * 60_000;
+/** Whoever holds this writes the slide's lesson, or it is left alone for a while. */
+export const key = (slideId: string) => `prepare:${slideId}`;
+export const LEASE_MS = 3 * 60_000;
 /** After the model was refused, and after it answered and the lesson still didn't get to its end. */
 const REST_MS = 10 * 60_000, CUT_OFF_MS = 3600_000;
 /** After two lessons that didn't pass. */
@@ -148,10 +156,11 @@ export function onlyItsOwn(targets: Target[], slide: { title: string; text: stri
   return targets.filter((t) => t.text.split("→").every((part) => here.includes(letters(part))));
 }
 
-/** After a lesson was written on a slide: whatever is still missing for it is written beside the lessons. Never throws. */
+/** After a lesson on a slide: whatever is still missing for it is written beside the lessons. Never throws. */
 export async function prepare({ slideId, courseId, isNoted: noted, isPrepared }: Teaching, targets: Target[]): Promise<void> {
   if (!noted) return startNotes(courseId);
-  if (isPrepared || !targets.length) return;
+  // In a course of ours, also the ones nobody has come to yet.
+  if (await startLessons(courseId) || isPrepared || !targets.length) return;
   const holder = randomUUID();
   try {
     if (!(await takeLease(key(slideId), LEASE_MS, holder))) return;
@@ -166,7 +175,53 @@ export async function prepare({ slideId, courseId, isNoted: noted, isPrepared }:
 }
 
 /** For the model, at the end of the lesson's own message. */
-const FOR_ANYONE = `This lesson is kept, and played to anyone who studies the slide at a time when you can't be reached. So it says nothing about who they are or what they did before, its questions are picked from answers (\`choose\`) or tapped (\`click\`), and it offers nothing and asks for nothing in their own words.`;
+const FOR_ANYONE = `This lesson is kept, and everyone who studies the slide hears it just as you write it. So it says nothing about who they are or what they did before, its questions are picked from answers (\`choose\`) or tapped (\`click\`), and it offers nothing and asks for nothing in their own words.`;
+
+/** What a slide's own lesson is written from. */
+export interface ForAnyone {
+  call: AgentContext["call"];
+  user: string;
+  rules: { targets: Target[]; playing: false };
+  slide: Pick<typeof slides.$inferSelect, "text" | "order">;
+  notes: TeachingNotes | null;
+}
+/** The call that writes the lesson everyone gets on this slide. null: there is no such slide, or its course hasn't been read yet. */
+export async function forAnyone(slideId: string, targets: Target[]): Promise<ForAnyone | null> {
+  const row = await first(db.select({ slide: slides, notes: slideNotes.notes, catalog: courses.catalog }).from(slides).innerJoin(courses, eq(courses.id, slides.courseId))
+    .leftJoin(slideNotes, eq(slideNotes.slideId, slides.id)).where(eq(slides.id, slideId)).limit(1));
+  if (!row) return null;
+  const { slide } = row, notes = keptNotes(row.catalog, slide.title) ?? row.notes ?? null;
+  const [pack, next, own] = await Promise.all([
+    getPack(slide.courseId),
+    first(db.select({ order: slides.order, title: slides.title }).from(slides)
+      .where(and(eq(slides.courseId, slide.courseId), eq(slides.status, "ready"), gt(slides.order, slide.order))).orderBy(asc(slides.order)).limit(1)),
+    // The document belongs to the course, so what it says is for everyone who studies it.
+    fromDocument(slide.courseId, { slide: { title: slide.title, html: "", slideId: slide.id } }),
+  ]);
+  if (!pack) return null;
+  const rules = { targets: onlyItsOwn(targets, slide), playing: false as const };
+  return {
+    call: { ...neutralCall(pack), document: own.places }, rules, slide, notes,
+    user: `${putIn(withNotes(lessonUser({
+      label: String(slide.order), title: slide.title, next: next ? `Slide ${next.order}: ${next.title}` : null, madeFor: null, lang: null, wishes: null, learner: "", ...rules,
+    }), notes), own)}\n\n${FOR_ANYONE}`,
+  };
+}
+
+/** Kept by nobody yet, or written the way lessons were written before. A lesson that is there is never changed by another one. */
+const isOpen = or(isNull(preparedLessons.checkedAt), lt(preparedLessons.version, PREPARED_VERSION));
+
+/**
+ * The first lesson anyone heard on a slide becomes the slide's own. `steps`: all of it, as it was heard, with every question
+ * answered blind before. false: something is wrong with it, so one is written for the next student instead.
+ */
+export async function keepHeard({ slideId, courseId }: Teaching, { slide, notes, rules }: ForAnyone, steps: NewStep[]): Promise<boolean> {
+  const { wrong, weak } = look(steps, { text: slide.text, notes });
+  if (wrong.length || !rules.targets.length) return false;
+  const now = Date.now(), set = { version: PREPARED_VERSION, targets: rules.targets, steps: steps.map(writtenForm), checkedAt: now, problems: weak };
+  await db.insert(preparedLessons).values({ slideId, courseId, ...set, createdAt: now }).onConflictDoUpdate({ target: preparedLessons.slideId, set, setWhere: isOpen });
+  return true;
+}
 
 interface Found {
   /** With one of these the lesson isn't kept. */
@@ -194,19 +249,10 @@ export function look(steps: NewStep[], slide: { text: string; notes: TeachingNot
 export async function prepareTurn(slideId: string, holder: string): Promise<void> {
   const rest = (ms: number) => takeLease(key(slideId), ms, holder);
   const notNow = () => rest(isAway(known("model")) ? REST_MS : CUT_OFF_MS);
-  const row = await first(db.select({ slide: slides, targets: preparedLessons.targets, notes: slideNotes.notes }).from(slides)
-    .innerJoin(preparedLessons, eq(preparedLessons.slideId, slides.id)).leftJoin(slideNotes, eq(slideNotes.slideId, slides.id)).where(eq(slides.id, slideId)).limit(1));
-  const pack = row && await getPack(row.slide.courseId);
-  if (!pack) return void await dropLease(key(slideId), holder);
-  const { slide, targets, notes } = row;
-  const next = await first(db.select({ order: slides.order, title: slides.title }).from(slides)
-    .where(and(eq(slides.courseId, slide.courseId), eq(slides.status, "ready"), gt(slides.order, slide.order))).orderBy(asc(slides.order)).limit(1));
-  // The document belongs to the course, so what it says is for everyone who studies it.
-  const own = await fromDocument(slide.courseId, { slide: { title: slide.title, html: "", slideId: slide.id } });
-  const call = { ...neutralCall(pack), document: own.places }, label = String(slide.order), rules = { targets, playing: false };
-  const user = `${putIn(withNotes(lessonUser({
-    label, title: slide.title, next: next ? `Slide ${next.order}: ${next.title}` : null, madeFor: null, lang: null, wishes: null, learner: "", targets, playing: false,
-  }), notes), own)}\n\n${FOR_ANYONE}`;
+  const row = await first(db.select({ targets: preparedLessons.targets }).from(preparedLessons).where(eq(preparedLessons.slideId, slideId)).limit(1));
+  const from = row && await forAnyone(slideId, row.targets);
+  if (!from) return void await dropLease(key(slideId), holder);
+  const { call, user, rules, slide, notes } = from, { targets } = rules, label = String(slide.order);
 
   const tries: { steps: NewStep[]; found: Found }[] = [];
   while (tries.length < 2) {
@@ -216,6 +262,8 @@ export async function prepareTurn(slideId: string, holder: string): Promise<void
       role: "lesson", label, rules, max: MAX_STEPS,
       user: last ? `${user}\n\nYou've written it once, and this was wrong with it:\n${[...last.wrong, ...last.weak].map((f) => `- ${f}`).join("\n")}` : user,
     }, (s) => steps.push(s));
+    // One that broke off says nothing about the one before it, which may be good enough.
+    if (!complete && last && !last.wrong.length) break;
     if (!complete) return void await notNow();
     const found = look(steps, { text: slide.text, notes });
     // Each question on its own, with what was said before it, as a student meets it.
@@ -233,7 +281,7 @@ export async function prepareTurn(slideId: string, holder: string): Promise<void
   const { found } = good ?? tries.at(-1)!;
   await db.update(preparedLessons).set({
     problems: [...found.wrong, ...found.weak], ...(good && { steps: good.steps.map(writtenForm), version: PREPARED_VERSION, checkedAt: Date.now() }),
-  }).where(eq(preparedLessons.slideId, slideId));
+  }).where(and(eq(preparedLessons.slideId, slideId), isOpen)); // somebody may have heard one meanwhile, and then it's that one
   if (good) return dropLease(key(slideId), holder);
   console.warn(`[prepared] slide ${label}: no lesson kept: ${found.wrong.join(" | ").slice(0, 300)}`);
   await rest(NOT_TODAY_MS);

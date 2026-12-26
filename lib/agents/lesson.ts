@@ -138,7 +138,7 @@ const wireAct = {
   draw: z.object({ type: z.literal("draw"), marks: z.array(z.object({ move: mark.shape.move, at: z.string(), to: thing, text: thing })).min(1).max(8) }),
   make: z.object({ type: z.literal("make"), material: z.string().nullable(), format: z.enum(FORMATS), title: z.string(), brief: z.string() }),
   go: z.object({ type: z.literal("go"), slide: z.string() }),
-  remember: z.object({ type: z.literal("remember"), text: z.string() }),
+  remember: z.object({ type: z.literal("remember"), text: z.string(), asked: z.boolean() }),
   board: z.object({ type: z.literal("board"), board: z.string(), layout: z.enum(LAYOUTS), topic: z.string() }),
 };
 const wireStep = z.object({

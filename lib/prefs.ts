@@ -8,7 +8,7 @@ import { asc, eq, isNull } from "drizzle-orm";
 import { hasAccounts, type OwnerId } from "./account/owner";
 import { courses, db, first, prefs, sessions, type Executor } from "./db";
 import { locked } from "./db/shared";
-import { learningBlock, readLearning } from "./learning";
+import { DEFAULT_LEARNING, learningBlock, readLearning } from "./learning";
 import { DEFAULT_PREFS, FORMATS, mascotLookSchema, prefsSchema, type Prefs } from "./types";
 
 type Row = typeof prefs.$inferSelect;
@@ -72,10 +72,18 @@ async function write(next: Prefs, owner: OwnerId, tx: Executor): Promise<Prefs> 
   return getPrefs(owner, tx);
 }
 
-// COPY: how a line begins that the companion added to what the student wrote.
-const REMEMBERED = "Remembered: ";
+// COPY: how a line begins that the companion added to what the student wrote: what he noted about them, and what they asked for.
+const REMEMBERED = "Remembered: ", ASKED = "You asked: ";
 const MAX_WISHES = prefsSchema.shape.wishes.unwrap().maxLength!;
-const remembered = (text: string) => REMEMBERED + text.replace(/\s+/g, " ").trim();
+const remembered = (text: string, asked = false) => (asked ? ASKED : REMEMBERED) + text.replace(/\s+/g, " ").trim();
+
+/**
+ * Whether they want to be taught another way than everyone: words of their own in the settings, something they asked him for,
+ * or another pace. Then their lessons are written for them. Everyone else hears the lesson a slide has (lib/teaching/prepared.ts).
+ * What he noted about them himself doesn't change that: it goes with his answers, his boards and what he puts before a lesson.
+ */
+export const hasOwnWay = ({ wishes, learning }: Prefs): boolean =>
+  (!!learning && learning.pace !== DEFAULT_LEARNING.pace) || !!wishes?.split("\n").some((l) => l.trim() && !l.startsWith(REMEMBERED));
 
 /** Adds lines at the end. When there's no room, the oldest remembered ones go, and never a line the student wrote. */
 function withLines(wishes: string | undefined, added: string[]): string {
@@ -93,14 +101,14 @@ function withLines(wishes: string | undefined, added: string[]): string {
 }
 
 /** Adds a line. When there's no room, the oldest remembered ones go, and never a line the student wrote. */
-export const remember = (text: string, owner: OwnerId = null, ex: Executor = db) => changing(owner, ex, async (tx) => {
-  const prefs = await getPrefs(owner, tx), wishes = withLines(prefs.wishes, [remembered(text)]);
+export const remember = (text: string, owner: OwnerId = null, ex: Executor = db, asked = false) => changing(owner, ex, async (tx) => {
+  const prefs = await getPrefs(owner, tx), wishes = withLines(prefs.wishes, [remembered(text, asked)]);
   if (wishes !== (prefs.wishes ?? "")) await write({ ...prefs, wishes }, owner, tx);
 });
 
 /** Takes a remembered line out again: forgetting a question does, inside its transaction (lib/orchestrator.ts). */
-export const unremember = (text: string, owner: OwnerId = null, ex: Executor = db) => changing(owner, ex, async (tx) => {
-  const prefs = await getPrefs(owner, tx), line = remembered(text);
+export const unremember = (text: string, owner: OwnerId = null, ex: Executor = db, asked = false) => changing(owner, ex, async (tx) => {
+  const prefs = await getPrefs(owner, tx), line = remembered(text, asked);
   const lines = prefs.wishes?.split("\n") ?? [];
   if (lines.includes(line)) await write({ ...prefs, wishes: lines.filter((l) => l !== line).join("\n") }, owner, tx);
 });

@@ -61,6 +61,7 @@ beforeEach(async () => {
   vi.restoreAllMocks();
   for (const m of ["log", "warn", "error"] as const) vi.spyOn(console, m).mockImplementation(() => {});
   await runsSettled();
+  await db.delete(preparedLessons); // a slide's lesson is written once, and here each test wants to see it written
   fake.reset();
   fake.script = { live: () => liveJson([say("Here.")]), lesson: () => lesson, router: () => "{}" };
 });
@@ -105,7 +106,6 @@ describe("a course made from the student's own document", () => {
       const { id, nodes } = await session(c);
       await (await teach(id, { nodeId: nodes[2].id, targets, reason: "open" }, () => {})).finished;
       await runsSettled();
-      fake.calls = fake.calls.filter((x) => x.role !== "lesson" || x.affinityKey.endsWith(id)); // not the one that is kept
     });
     expect(user).toContain("> A raisin left in a glass");
   });

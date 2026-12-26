@@ -354,7 +354,8 @@ const label = z.string().trim().min(1).max(80);
  * go:     takes the student to another slide, or to one step there.
  * reply:  asks for the student's own words, typed or spoken. What they say is a question like any other, about this step.
  * draw:   several marks at once, each with a word or a number if it needs one: the parts of a figure, or 1, 2, 3 along the way.
- * remember: something about this student for all later lessons and answers. It's added to `Prefs.wishes`.
+ * remember: something about this student for all later lessons and answers. It's added to `Prefs.wishes`. asked: they want their
+ *         lessons another way from now on, so they get lessons written for them (hasOwnWay in lib/prefs.ts).
  * board:  opens a board, new or one that's there already, where he goes on teaching live (docs/design/board.md). `topic` is what
  *         it's for, and is the board's first turn. The page opens it when the step plays.
  * Tapping the right thing on the slide isn't in here: that's the pace "click" with a `check`.
@@ -367,7 +368,7 @@ export const stepActSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("reply") }),
   /** at and to are numbers of things on the slide, and are in the step's `anchors` like any other. to: only for "trace". */
   z.object({ type: z.literal("draw"), marks: z.array(z.object({ move: z.enum(["ring", "underline", "trace", "point"]), at: z.number().int(), to: z.number().int().nullable(), text: z.string().trim().max(40).nullable() })).min(1).max(8) }),
-  z.object({ type: z.literal("remember"), text: z.string().trim().min(1).max(300) }),
+  z.object({ type: z.literal("remember"), text: z.string().trim().min(1).max(300), asked: z.boolean().optional() }),
   z.object({ type: z.literal("board"), boardId: z.string().max(60), layout: z.enum(["full", "half"]), topic: z.string().trim().min(1).max(300) }),
 ]);
 export type StepAct = z.infer<typeof stepActSchema>;

@@ -1,10 +1,10 @@
-// The next lesson takes up the last answer. It is written while the student is still on the slide before, so that nobody waits
-// for it, and that is before they answer there. So its body is written early, as always, and when they get something wrong,
-// the page asks for that lesson once more: then one step is written that takes their wrong idea up, and goes in front. That
+// The next lesson takes up the last answer. Its body is the same for everyone (lib/teaching/prepared.ts), or was written while the
+// student was still on the slide before, so it can't know what they answered there. When they get something wrong, the page asks
+// for that lesson once more: then one step is written that takes their wrong idea up, and goes in front. That
 // call is small and runs while they read why it was wrong and hear the last step. When it isn't done in time, or fails, the
 // lesson begins as it was written. The measured times are in docs/design/memory.md.
 import { and, desc, eq, lt, sql } from "drizzle-orm";
-import { db, first, lessons, nodes, preparedLessons, trail } from "../db";
+import { db, first, lessons, nodes, trail } from "../db";
 import { withLease } from "../db/shared";
 import { isGame } from "../formats";
 import { aboutSlide } from "../agents/teacher";
@@ -13,6 +13,7 @@ import { writeSteps, type NewStep } from "../agents/lesson";
 import { changedBy, currentLesson, saveLesson, seenSteps, stepIds } from "../agents/lesson-store";
 import { openingUser, type Missed } from "../prompts/build";
 import { affinityKey, systemFor, type NodeRow, type SessionRow } from "../sessions";
+import { teachingOf } from "../teaching/prepared";
 import type { Lesson, LessonStep, Target, TrailEvent } from "../types";
 import { answerOf } from "./store";
 import { isOpening } from "./types";
@@ -45,21 +46,21 @@ async function missedBefore(node: NodeRow): Promise<{ missed: Missed; at: number
   };
 }
 
-/** The lesson was made ready before anybody came, so it can't have heard of any answer, whenever it was put on this slide. */
-async function wasPrepared(node: NodeRow, lesson: Lesson): Promise<boolean> {
-  const row = node.slideId ? await first(db.select({ steps: preparedLessons.steps }).from(preparedLessons).where(eq(preparedLessons.slideId, node.slideId)).limit(1)) : undefined;
-  return !!row?.steps?.length && row.steps[0].say === lesson.steps[0]?.say;
+/** It is the slide's own lesson, the same for everyone, so it can't have heard of any answer, whenever it was put on this slide. */
+async function isTheSlides(node: NodeRow, lesson: Lesson): Promise<boolean> {
+  const own = (await teachingOf(node.slideId))?.own;
+  return !!own?.length && own[0].say === lesson.steps[0]?.say;
 }
 
 /** What there is to take up on this slide, or null: nothing was missed, they've begun here already, or the lesson knows it. */
 export async function toTakeUp(node: NodeRow): Promise<{ missed: Missed; cause: string; lesson: Lesson } | null> {
   if (isGame(node.template)) return null;
   const lesson = await currentLesson(node.id);
-  if (lesson?.status !== "ready" || !lesson.steps.length) return null; // one that isn't written yet is told by learnerNote
+  if (lesson?.status !== "ready" || !lesson.steps.length) return null; // one that isn't there yet is asked about again once it is (the lessons route)
   const found = await missedBefore(node);
   if (!found || await changedBy(lesson.id, found.cause) || (await seenSteps(node.sessionId, lesson)).size) return null;
   const [begun] = await db.select({ at: lessons.createdAt }).from(lessons).where(eq(lessons.id, lesson.id)).orderBy(sql`${lessons.version}`).limit(1);
-  return begun.at < found.at || await wasPrepared(node, lesson) ? { ...found, lesson } : null;
+  return begun.at < found.at || await isTheSlides(node, lesson) ? { ...found, lesson } : null;
 }
 
 /** Writes the step and puts it in front, as a new version of the lesson. Never rejects: without it the lesson stays as it was. */

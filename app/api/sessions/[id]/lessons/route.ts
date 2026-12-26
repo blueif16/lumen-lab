@@ -1,4 +1,5 @@
 import { askerId } from "@/lib/account";
+import { currentLesson } from "@/lib/agents/lesson-store";
 import { isThere, teach } from "@/lib/agents/teacher";
 import { notNow, pay, payerOf } from "@/lib/budget";
 import { withLearner } from "@/lib/recall/current";
@@ -27,7 +28,15 @@ const handlePOST = (req: Request, { params }: { params: Promise<{ id: string }> 
   if (no && !(await isThere(session.id, parsed.data))) return notNow(no);
   return checkedStream<LessonStreamEvent>(async (send) => {
     const begin = () => withLearner(note, () => teach(session.id, parsed.data, send, { mayCall: !no }));
-    if (!up?.what || no) return begin();
+    // The slide's own lesson was put there just now, and it is the same for everyone: what they got wrong before goes in front.
+    const hear = async () => {
+      const what = up && !no ? await toTakeUp(up.node).catch(without(null)) : null;
+      if (!what) return;
+      await takeUp(session, up!.node, parsed.data.targets, what);
+      const lesson = await currentLesson(up!.node.id);
+      if (lesson && lesson.version > what.lesson.version) send({ type: "lesson.ready", lesson });
+    };
+    if (!up?.what || no) return begin().then((run) => ({ finished: run.finished.then(hear).catch(without(undefined)) }));
     // The lesson as it is goes first: whoever is waiting for it here begins at once, and the new step is only for someone
     // who isn't here yet.
     send({ type: "lesson.started", lesson: up.what.lesson });

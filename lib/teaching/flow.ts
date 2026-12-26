@@ -1,6 +1,7 @@
-// The runs beside the lesson (lib/jobs/run.ts): one writes a course's teaching notes, a few slides in each step, the other one
-// slide's prepared lesson. Nobody waits for them.
+// The runs beside the lesson (lib/jobs/run.ts): one writes a course's teaching notes, a few slides in each step, one the lessons
+// of a course of ours in the same way, and one a single slide's lesson. Nobody waits for them.
 import { timedStep } from "../jobs/run";
+import { lessonsTurn, startLessons } from "./ahead";
 import { notesTurn } from "./notes";
 import { prepareTurn } from "./prepared";
 
@@ -13,9 +14,24 @@ export async function notesRun(courseId: string, holder: string) {
 }
 async function write(courseId: string, holder: string): Promise<"more" | "done"> {
   "use step";
-  return timedStep("notes", () => notesTurn(courseId, holder));
+  return timedStep("notes", async () => {
+    const how = await notesTurn(courseId, holder);
+    // The lessons are written from the notes, so they come after them.
+    if (how === "done") await startLessons(courseId);
+    return how;
+  });
 }
 write.maxRetries = 1;
+
+export async function lessonsRun(courseId: string, holder: string) {
+  "use workflow";
+  for (let turn = 0; turn < MAX_TURNS; turn++) if ((await teachAhead(courseId, holder)) !== "more") return;
+}
+async function teachAhead(courseId: string, holder: string): Promise<"more" | "done"> {
+  "use step";
+  return timedStep("lessons", () => lessonsTurn(courseId, holder));
+}
+teachAhead.maxRetries = 1;
 
 export async function prepareRun(slideId: string, holder: string) {
   "use workflow";

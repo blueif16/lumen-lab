@@ -109,7 +109,7 @@ for (const name of names.length ? names : COURSES) {
     for (const f of faults(lesson.steps, slide)) console.log(`   ! ${f}`);
     measured.push(measure(lesson.steps, slide));
     if (!flags.includes("--prepared") || !node.slideId) continue;
-    await prepare({ slideId: node.slideId, courseId, notes, isNoted: true, prepared: null, isPrepared: false }, targets);
+    await prepare({ slideId: node.slideId, courseId, notes, isNoted: true, own: null, prepared: null, isPrepared: false }, targets);
     await runsSettled();
     const row = (await db.select().from(preparedLessons).where(eq(preparedLessons.slideId, node.slideId)))[0];
     console.log(`\n   For when the model is away: ${row?.steps ? "kept" : "none kept"}${row?.problems.length ? ` (${row.problems.join(" | ")})` : ""}`);

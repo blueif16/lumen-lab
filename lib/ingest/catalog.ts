@@ -9,7 +9,9 @@ import { shelve } from "../account/shelf";
 import { CATALOG, findEntry, hasSlides } from "../catalog";
 import { courses, db, first, shelf, type Executor } from "../db";
 import { locked } from "../db/shared";
+import { startNotes } from "../teaching/notes";
 import { createCourse } from "./courses";
+import { getPack } from "./pack";
 import { addUploads } from "./pipeline";
 
 const SAMPLES = path.resolve(/* turbopackIgnore: true */ process.cwd(), "samples");
@@ -49,12 +51,16 @@ export async function addFromCatalog(slug: string, who: OwnerId = null): Promise
   if (!entry) return { error: "unknown" };
   if (!hasSlides(entry)) return { error: "noSlides" };
   let id = await sharedCourse(slug);
+  const isNew = !id;
   if (!id) {
     const pending = making.get(slug) ?? make(slug, entry.title, entry.files!).finally(() => making.delete(slug));
     making.set(slug, pending);
     id = await pending;
   }
-  return { id, added: await shelve(id, who) };
+  const added = await shelve(id, who);
+  // Reading it in writes its notes and lessons. One that was read before we did that, or where it stopped, gets the rest now.
+  if (added && !isNew && await getPack(id)) await startNotes(id);
+  return { id, added };
 }
 
 /** For the tests: every entry with files names files that exist. */

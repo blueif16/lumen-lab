@@ -14,7 +14,7 @@ export interface Doing {
   /** The id of the slide with this label, if they can go there. */
   go?: (label: string) => Promise<string | null>;
   /** Keeps this for every later lesson and answer. */
-  remember?: (text: string) => Promise<void>;
+  remember?: (text: string, asked: boolean) => Promise<void>;
   /** The id of the board to open: a new one for "new", or one of this session's. null: there's no such board. */
   board?: (act: { board: string; layout: BoardLayout; topic: string }) => Promise<string | null>;
 }
@@ -49,7 +49,7 @@ async function actFor(act: WrittenAct, { isOn, make, go, remember, board }: Doin
       return nodeId ? { type: "go", nodeId, stepId: null } : null;
     }
     case "remember":
-      await remember?.(act.text);
+      await remember?.(act.text, !!act.asked);
       return remember ? act : null;
     case "board": {
       // The student can switch boards off like any format. The topic is the board's first turn, on one line.

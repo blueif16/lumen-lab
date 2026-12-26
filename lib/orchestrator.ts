@@ -135,7 +135,7 @@ async function forget(sessionId: string, eventId: string) {
     await tx.delete(answers).where(eq(answers.eventId, eventId));
     const steps = (await firstRow(tx.select().from(lessons).where(and(eq(lessons.eventId, eventId), isNotNull(lessons.aside))).limit(1)))?.steps ?? [];
     const owner = await ownerOfSession(sessionId, tx);
-    for (const { act } of steps) if (act?.type === "remember") await unremember(act.text, owner, tx);
+    for (const { act } of steps) if (act?.type === "remember") await unremember(act.text, owner, tx, act.asked);
     await tx.delete(lessons).where(and(eq(lessons.eventId, eventId), isNotNull(lessons.aside)));
     await tx.delete(nodes).where(and(eq(nodes.eventId, eventId), ne(nodes.status, "ready")));
     await tx.delete(events).where(eq(events.id, eventId));
@@ -316,9 +316,9 @@ async function answer({ session, node, ask, selectionText, targets, eventId, sig
     ahead = await gate(() => writeSteps(ctx.call, { role: "live", label: node.label, max: MAX_STEPS, rules: { targets, playing }, user }, (step) => steps.add(async () => {
       if (signal.aborted) return;
       // What he remembers is saved with the step that says so, so taking the question back takes both or neither.
-      const remembered: string[] = [];
-      const done = await playable(step, { isOn, make, go, remember: async (text) => { remembered.push(text); }, board });
-      await aside.add(done, async (tx) => { for (const text of remembered) await remember(text, session.ownerId, tx); });
+      const remembered: [text: string, asked: boolean][] = [];
+      const done = await playable(step, { isOn, make, go, remember: async (...line) => { remembered.push(line); }, board });
+      await aside.add(done, async (tx) => { for (const [text, asked] of remembered) await remember(text, session.ownerId, tx, asked); });
       first.firstAnswerMs ??= since();
       first.firstVisibleMs ??= since();
       if (step.act) first.firstActionMs ??= since();

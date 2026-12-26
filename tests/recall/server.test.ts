@@ -18,6 +18,7 @@ const { SLIDE_TEMPLATES_MD } = await import("../../lib/slide-kit/templates");
 const lib = await import("../../lib/sessions");
 const { saveLesson } = await import("../../lib/agents/lesson-store");
 const { startAsk } = await import("../../lib/orchestrator");
+const { savePrefs } = await import("../../lib/prefs");
 const { DAY_MS } = await import("../../lib/recall/schedule");
 const { cardQuestion, dueIn, moveRecall, recallOf, recordAnswer, recordBoardAnswer } = await import("../../lib/recall/store");
 const { learnerNote } = await import("../../lib/recall/learner");
@@ -345,8 +346,11 @@ describe("he knows it", () => {
     const note = await learnerNote(sessionId);
     expect(note).toContain(`Slide 2, "Which way does the water go?" Today their first answer was "Water flows out". Right is "Water flows in", which they found at try 2.`);
 
+    // A lesson that is written for them, because they asked to be taught another way.
     fake.script.lesson = () => JSON.stringify({ missed: "Why.", steps: [say("New.")] });
+    await savePrefs({ teaching: true, off: [], wishes: "Go slowly." });
     await open(trunk[2]);
+    await savePrefs({ teaching: true, off: [], wishes: "" });
     fake.script.live = () => liveJson([say("You mixed up which way the water goes.")]);
     await (await startAsk(sessionId, { nodeId: trunk[2].id, selection: { kind: "slide", bbox: null, text: "" }, preset: null, question: "What did I get wrong so far?", source: "chat" } as never, () => {})).finished;
     const users = [fake.of("lesson")[0].user, fake.of("live")[0].user];
