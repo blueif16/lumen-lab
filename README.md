@@ -5,6 +5,10 @@
 <h3 align="center">A teacher who goes through your slides with you and stops whenever you have a question</h3>
 
 <p align="center">
+  <a href="https://lumen.infinityopus.com"><b>lumen.infinityopus.com</b></a>
+</p>
+
+<p align="center">
   <a href="#what-its-like">What it's like</a> ·
   <a href="#how-it-works">How it works</a> ·
   <a href="#run-it">Run it</a> ·
