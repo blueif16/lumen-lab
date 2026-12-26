@@ -4,7 +4,7 @@ import { and, asc, desc, eq, isNull, lt, or, sql } from "drizzle-orm";
 import { canSee, type OwnerId } from "./account/owner";
 import { shelve } from "./account/shelf";
 import { currentLessons, endStuck, placesIn } from "./agents/lesson-store";
-import { answers, courses, db, events, first, nodes, sessions, slides, type Executor, type Tx } from "./db";
+import { answers, courses, db, events, first, nodes, sessions, slides, trail, type Executor, type Tx } from "./db";
 import { dropOldLeases, takeLease, takeTry } from "./db/shared";
 import { callModel } from "./model";
 import { provider } from "./providers";
@@ -386,6 +386,7 @@ export async function sessionView(id: string): Promise<SessionView> {
   }
   const rows = await db.select().from(nodes).where(eq(nodes.sessionId, id)).orderBy(asc(nodes.order));
   const map = await readMap(course.id);
+  const last = await first(db.select({ nodeId: trail.nodeId }).from(trail).where(eq(trail.sessionId, id)).orderBy(desc(trail.id)).limit(1));
   return {
     id, courseId: course.id, courseTitle: course.title, packVersion: session.packVersion,
     updateAvailable: newSlides,
@@ -393,6 +394,6 @@ export async function sessionView(id: string): Promise<SessionView> {
     ...(map?.status === "ready" && { units: map.units.map(({ n, title, status, opensAt, slideIds }) => ({ n, title, status, opensAt, slideIds })) }),
     nodes: [...rows.filter((n) => n.kind === "trunk"), ...rows.filter((n) => n.kind === "branch")]
       .map((n) => ({ ...toTreeNode(n, byNode.get(n.id)), ...(n.slideId && { html: html.get(n.slideId) ?? "" }) })),
-    asks: await savedAsks(id), lessons: await currentLessons(id), places: await placesIn(id), prefs: await getPrefs(session.ownerId),
+    asks: await savedAsks(id), lessons: await currentLessons(id), places: await placesIn(id), ...(last && { last: last.nodeId }), prefs: await getPrefs(session.ownerId),
   };
 }

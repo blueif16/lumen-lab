@@ -3,7 +3,7 @@
 // pictures; a course made from a course map shows as its roadmap of units (docs/design/explore.md, "The course page"). It
 // looks like the front page and /courses: the name on top, then a field in the course's colour (docs/design/courses.md).
 import { useRouter } from "next/navigation";
-import { startTransition, useCallback, useEffect, useRef, useState, useSyncExternalStore, type DragEvent, type FormEvent } from "react";
+import { startTransition, useCallback, useEffect, useRef, useState, useSyncExternalStore, type DragEvent, type FormEvent, type ReactNode } from "react";
 import { Top } from "@/components/front/Top";
 import { Mascot } from "@/components/guide/Mascot";
 import { EntryArt } from "@/components/site/EntryArt";
@@ -29,8 +29,8 @@ import { words as own, type Failure, type Plan } from "./words";
 const words = copy.course;
 const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(" ");
 type SlideItem = CourseDetail["slides"][number];
-/** What was pressed last to open a lesson or to have a unit made: the big button, the one beside it, or a unit's own. What came of it stands there. */
-interface Press { by: "main" | "fresh" | number; busy: boolean; error: string | null }
+/** What was pressed last to open a lesson or to have a unit made: the big button, the one beside it, a unit's own (its number) or a slide (its id). What came of it stands there. */
+interface Press { by: "main" | "fresh" | number | `sl_${string}`; busy: boolean; error: string | null }
 /** What of a document they'd want to know we don't have. The rest is there to read further down. */
 const MISSING: ReadingKind[] = ["unread", "later", "beyond"];
 /** A unit that couldn't be made, and nothing more to say about it. */
@@ -90,8 +90,8 @@ export function CourseView({ me, initial, progress, subject, about = null, catal
     return () => { over = true; clearTimeout(timer); };
   }, [working, mapBusy, lost, refresh, loadMap]);
 
-  /** On a course map with the unit they pressed: the lesson takes in its slides and opens there (app/learn/[sessionId]/unit.ts). */
-  const study = async (by: Press["by"], unit: number | null = null) => {
+  /** On a course map with the unit they pressed, or with a slide: the lesson takes in its slides and opens there (app/learn/[sessionId]/unit.ts). */
+  const study = async (by: Press["by"], unit: number | null = null, slide: string | null = null) => {
     setPress({ by, busy: true, error: null });
     let session = by === "fresh" ? null : lastSession;
     try {
@@ -103,7 +103,7 @@ export function CourseView({ me, initial, progress, subject, about = null, catal
     }
     // The button says "Opening" until the lesson's page is there: the two changes go together.
     startTransition(() => {
-      router.push(`/learn/${session}${unit ? `?unit=${unit}` : ""}`);
+      router.push(`/learn/${session}${slide ? `?slide=${slide}` : unit ? `?unit=${unit}` : ""}`);
       setLastSession(session);
       setPress(null);
     });
@@ -129,7 +129,8 @@ export function CourseView({ me, initial, progress, subject, about = null, catal
     : map ? (map.status === "planning" ? map.progress?.note ?? words.planning : withHelp(why?.error ?? ""))
     : working && slides.every(settled) ? copy.home.finishing
     : `${lineOf({ map, why, slides, reading: false, progress, due }, now)}.`;
-  const failed = press?.error && typeof press.by !== "number" ? press.error : null;
+  const failed = press?.error && (press.by === "main" || press.by === "fresh") ? press.error : null;
+  const atSlide: AtSlide = { press, onSlide: (id) => study(id as Press["by"], null, id) };
 
   return (
     <main className="c-page">
@@ -173,9 +174,9 @@ export function CourseView({ me, initial, progress, subject, about = null, catal
       <div className="c-below">
         {lost && <p role="status" className="mx-auto max-w-2xl text-center text-[17px] text-navy/75">{own.unreached}</p>}
         {isMap && map.status === "failed" ? why?.fault !== "danger" && <AskedFor map={map} className="mx-auto max-w-2xl text-center" /> : isMap
-          ? <Roadmap map={map} slides={slides} progress={progress} states={states} told={unmade?.n} now={now} press={press} onStudy={(n) => study(n, n)} onMake={(n) => make(n, n)} />
+          ? <Roadmap map={map} slides={slides} progress={progress} states={states} told={unmade?.n} now={now} press={press} onStudy={(n) => study(n, n)} onMake={(n) => make(n, n)} atSlide={atSlide} />
           // One of our own courses is everyone's, so nobody adds slides to it (lib/ingest/courses.ts, canAddSlides).
-          : <Gallery detail={detail} progress={progress} onAdded={catalog ? null : refresh} />}
+          : <Gallery detail={detail} progress={progress} onAdded={catalog ? null : refresh} atSlide={atSlide} />}
       </div>
     </main>
   );
@@ -220,21 +221,40 @@ const AskedFor = ({ map, className }: { map: CourseMap; className?: string }) =>
 
 const STATUS_LINE = { pending: "w-0", extracting: "w-1/3", digesting: "w-3/4", ready: "w-full", failed: "w-0" } as const;
 
+interface AtSlide { press: Press | null; onSlide: (id: string) => void }
+/** A slide's picture that opens the lesson on that slide. */
+function StartAt({ id, title, atSlide: { press, onSlide }, className, children }: { id: string; title: string; atSlide: AtSlide; className?: string; children: ReactNode }) {
+  const mine = press?.by === id ? press : null;
+  return (
+    <>
+      <button type="button" disabled={press?.busy} onClick={() => onSlide(id)} aria-label={words.startAt(title)} aria-busy={!!mine?.busy} className={cx("c-pick", className)}>
+        {children}
+        <span aria-hidden className="c-pick-word">{mine?.busy ? words.starting : words.startHere}</span>
+      </button>
+      {mine?.error && <p role="alert" className="mt-2 px-1 text-[15px] text-byrne-red-ink">{mine.error}</p>}
+    </>
+  );
+}
+
 /** Imported slides: every slide as a picture, in order, with what's finished and where they stopped. */
-function Gallery({ detail, progress, onAdded }: { detail: CourseDetail; progress: CourseProgress; onAdded: (() => Promise<void>) | null }) {
-  const { slides } = detail;
+function Gallery({ detail, progress, onAdded, atSlide }: { detail: CourseDetail; progress: CourseProgress; onAdded: (() => Promise<void>) | null; atSlide: AtSlide }) {
+  const { slides, ready } = detail;
   const done = new Set(progress.done);
   return (
     <section aria-labelledby="slides-h">
       {slides.length > 0 && <h2 id="slides-h" className="c-ours">{words.theSlides}</h2>}
+      {ready && slides.length > 1 && <p className="c-note mt-2 text-center text-navy/75">{words.pickSlide}</p>}
       <ol className={cx("mt-8 grid gap-x-6 gap-y-9", slides.length ? "grid-cols-[repeat(auto-fill,minmax(min(100%,17rem),1fr))]" : "mx-auto max-w-2xl")}>
         {slides.map((s, i) => {
           const here = progress.at?.slideId === s.id;
+          const still = (
+            <SlideStill id={s.status === "ready" ? s.id : null} title={s.title || copy.home.status[s.status]} done={done.has(s.id)} here={here}
+              className={cx("!rounded-[20px] shadow-[0_18px_40px_-14px_rgb(21_24_58/0.26)]", s.status !== "ready" && "!bg-paper-raised/80")} />
+          );
           return (
             <li key={s.id} className="out-rise" style={{ animationDelay: `${Math.min(i, 12) * 45}ms`, animationDuration: "700ms" }}>
               <div className={cx("relative transition-transform duration-500 hover:-translate-y-1", s.status === "failed" && "opacity-60")}>
-                <SlideStill id={s.status === "ready" ? s.id : null} title={s.title || copy.home.status[s.status]} done={done.has(s.id)} here={here}
-                  className={cx("!rounded-[20px] shadow-[0_18px_40px_-14px_rgb(21_24_58/0.26)]", s.status !== "ready" && "!bg-paper-raised/80")} />
+                {ready && s.status === "ready" ? <StartAt id={s.id} title={s.title} atSlide={atSlide} className="rounded-[20px]">{still}</StartAt> : still}
                 {s.status !== "ready" && s.status !== "failed" && <span aria-hidden className={cx("absolute bottom-0 left-0 h-[3px] rounded-full bg-navy transition-[width] duration-700", STATUS_LINE[s.status])} />}
               </div>
               <p className="mt-3 flex items-baseline gap-2.5 px-1 text-[16px]">
@@ -295,15 +315,15 @@ function AddSlides({ courseId, big, onAdded }: { courseId: string; big: boolean;
 }
 
 /** A course map: its units in order down a blue line, the first made, the rest opening a day apart. */
-function Roadmap({ map, slides, progress, states, told, now, press, onStudy, onMake }: {
-  map: CourseMap; slides: SlideItem[]; progress: CourseProgress; states: UnitState[]; /** The unit whose failure is explained at the top. */ told?: number; now: number; press: Press | null; onStudy: (unit: number) => void; onMake: (unit: number) => void;
+function Roadmap({ map, slides, progress, states, told, now, press, onStudy, onMake, atSlide }: {
+  map: CourseMap; slides: SlideItem[]; progress: CourseProgress; states: UnitState[]; /** The unit whose failure is explained at the top. */ told?: number; now: number; press: Press | null; onStudy: (unit: number) => void; onMake: (unit: number) => void; atSlide: AtSlide;
 }) {
   return (
     <div className="grid grid-cols-1 gap-14 lg:grid-cols-[minmax(0,1fr)_20rem]">
       <ol className="relative">
         <span aria-hidden className="road-line absolute top-3 bottom-10 left-[15px] w-px bg-gradient-to-b from-byrne-blue via-byrne-blue/50 to-byrne-blue/10" />
         {map.status === "planning" ? [0, 1, 2, 3].map((i) => <UnitToCome key={i} index={i} />)
-          : map.units.map((u, i) => <UnitRow key={u.n} unit={u} state={states[i]} why={u.n === told ? NO_REASON : u.error ?? NO_REASON} index={i} map={map} slides={slides} progress={progress} now={now} press={press} onStudy={onStudy} onMake={onMake} />)}
+          : map.units.map((u, i) => <UnitRow key={u.n} unit={u} state={states[i]} why={u.n === told ? NO_REASON : u.error ?? NO_REASON} index={i} map={map} slides={slides} progress={progress} now={now} press={press} onStudy={onStudy} onMake={onMake} atSlide={atSlide} />)}
       </ol>
       <aside className="lg:sticky lg:top-10 lg:self-start">
         <h2 className="font-display text-[24px]">{words.sources}</h2>
@@ -347,8 +367,8 @@ const MARK: Record<UnitState, string> = {
   making: "border border-byrne-blue bg-paper text-byrne-blue", failed: "border border-byrne-red bg-paper text-byrne-red-ink", planned: "border border-navy/25 bg-paper text-navy/65",
 };
 
-function UnitRow({ unit, state, why, index, map, slides, progress, now, press, onStudy, onMake }: {
-  unit: Unit; state: UnitState; why: string; index: number; map: CourseMap; slides: SlideItem[]; progress: CourseProgress; now: number; press: Press | null; onStudy: (unit: number) => void; onMake: (unit: number) => void;
+function UnitRow({ unit, state, why, index, map, slides, progress, now, press, onStudy, onMake, atSlide }: {
+  unit: Unit; state: UnitState; why: string; index: number; map: CourseMap; slides: SlideItem[]; progress: CourseProgress; now: number; press: Press | null; onStudy: (unit: number) => void; onMake: (unit: number) => void; atSlide: AtSlide;
 }) {
   const inBrowser = useInBrowser();
   const isReady = unit.status === "ready";
@@ -378,7 +398,11 @@ function UnitRow({ unit, state, why, index, map, slides, progress, now, press, o
         </ol>
       ) : isReady && unit.slideIds.length > 0 ? (
         <ul {...theirs} className="mt-6 grid max-w-4xl grid-cols-[repeat(auto-fill,minmax(min(100%,11rem),1fr))] gap-4">
-          {unit.slideIds.map((id, i) => <li key={id}><SlideStill id={id} title={slides.find((s) => s.id === id)?.title ?? unit.sections[i] ?? ""} n={i + 1} done={progress.done.includes(id)} className="shadow-[0_14px_34px_rgb(21_24_58/0.16)]" /></li>)}
+          {unit.slideIds.map((id, i) => {
+            const slide = slides.find((s) => s.id === id), title = slide?.title ?? unit.sections[i] ?? "";
+            const still = <SlideStill id={id} title={title} n={i + 1} done={progress.done.includes(id)} className="shadow-[0_14px_34px_rgb(21_24_58/0.16)]" />;
+            return <li key={id}>{slide?.status === "ready" ? <StartAt id={id} title={title} atSlide={atSlide} className="rounded-[6px]">{still}</StartAt> : still}</li>;
+          })}
         </ul>
       ) : (
         <ul {...theirs} className="mt-6 grid max-w-4xl grid-cols-[repeat(auto-fill,minmax(min(100%,8.75rem),1fr))] gap-3">

@@ -302,6 +302,8 @@ export interface SessionView {
   lessons?: Lesson[];
   /** Where the student stands in each slide's lesson. */
   places?: LessonPlace[];
+  /** The slide where something happened last, as the course's page says it ("You stopped here"). For a browser that doesn't know. */
+  last?: string;
   prefs?: Prefs;
 }
 

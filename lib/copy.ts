@@ -342,6 +342,10 @@ export const copy = {
     startFailed: "The lesson didn't open. Try again.",
     notReady: "You can start once all the slides are read.",
     theSlides: "The slides",
+    pickSlide: "Pick any slide to start there.",
+    startHere: "Start here",
+    /** For a screen reader, on the picture of a slide. */
+    startAt: (title: string) => `Start at the slide \u201c${title}\u201d`,
     stoppedHere: "You stopped here",
     doneMark: "Finished",
     addSlides: "Add slides",

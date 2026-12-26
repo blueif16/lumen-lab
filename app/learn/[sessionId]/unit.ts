@@ -1,5 +1,6 @@
-// A unit opened on purpose: "Study unit 2" on the course's page carries the unit's number to the lesson (?unit=2). The session
-// may be older than the unit, so its slides are taken in first; then this says which slide the lesson opens on
+// A lesson opened on purpose at one place: "Study unit 2" on the course's page carries the unit's number to it (?unit=2), and a slide
+// that was pressed there carries its id (?slide=sl_x). The session may be older than those slides, so they are taken in first; then this
+// says which slide the lesson opens on
 // (docs/design/return.md, "A unit is opened").
 import { and, asc, eq, inArray, isNotNull } from "drizzle-orm";
 import { courses, db, first, nodes, places, recall, slides, trail } from "@/lib/db";
@@ -39,14 +40,21 @@ const nodesOf = (sessionId: string): Promise<NodeOf[]> =>
 /** null: the course has no such unit that can be studied, so the lesson opens as it always does. */
 export async function openUnit(session: SessionRow, n: number): Promise<UnitOpened | null> {
   const unit = (await readMap(session.courseId))?.units.find((u) => u.n === n);
-  if (unit?.status !== "ready") return null;
+  return unit?.status === "ready" ? openAt(session, unit.slideIds, whereInUnit) : null;
+}
+
+/** The slide they pressed, whatever else they've seen of the course. null: this course has no such slide that can be studied. */
+export const openSlide = (session: SessionRow, slideId: string): Promise<UnitOpened | null> => openAt(session, [slideId], ([node]) => node);
+
+async function openAt(session: SessionRow, slideIds: string[], pick: typeof whereInUnit): Promise<UnitOpened | null> {
   const [ready, course] = await Promise.all([
-    db.select({ id: slides.id }).from(slides).where(and(inArray(slides.id, unit.slideIds), eq(slides.status, "ready"))).orderBy(asc(slides.order)),
+    db.select({ id: slides.id }).from(slides).where(and(eq(slides.courseId, session.courseId), inArray(slides.id, slideIds), eq(slides.status, "ready"))).orderBy(asc(slides.order)),
     first(db.select({ version: courses.latestPackVersion }).from(courses).where(eq(courses.id, session.courseId)).limit(1)),
   ]);
   let all = await nodesOf(session.id);
   const has = (slideId: string) => all.some((x) => x.kind === "trunk" && x.slideId === slideId);
   // The session was begun before the unit was made. Two tabs that open it at once add its slides once (lib/sessions.ts).
+  if (!ready.length) return null;
   if (ready.some((s) => !has(s.id)) || (course?.version && course.version !== session.packVersion)) {
     await refreshSession(session.id);
     all = await nodesOf(session.id);
@@ -63,7 +71,7 @@ export async function openUnit(session: SessionRow, n: number): Promise<UnitOpen
   ]);
   const byId = new Map(all.map((x) => [x.id, x]));
   const visited = [...kept.map((p) => p.nodeId), ...moves.map((m) => m.nodeId)].map((nodeId) => ({ nodeId, root: rootOf(byId, nodeId) }));
-  const nodeId = whereInUnit(mine, visited, new Set(kept.filter((p) => p.done).map((p) => p.nodeId)));
+  const nodeId = pick(mine, visited, new Set(kept.filter((p) => p.done).map((p) => p.nodeId)));
   const opening = all.filter((x) => x.kind === "trunk").sort((a, b) => a.order - b.order)[0];
   const slideId = byId.get(nodeId)?.slideId ?? null;
   return {

@@ -1,5 +1,5 @@
 "use client";
-// A lesson that was opened on purpose at one place: "Study unit 2" (app/learn/[sessionId]/unit.ts says where that is). The
+// A lesson that was opened on purpose at one place: "Study unit 2", or a slide (app/learn/[sessionId]/unit.ts says where that is). The
 // deck asks here where it opens, and whether the lesson begins there: whoever pressed "Study unit 2" has already said that
 // they want it (docs/design/return.md, "A unit is opened").
 import { createContext, use, useCallback, useEffect, type ReactNode } from "react";
@@ -40,7 +40,7 @@ export const useStartsAt = () => use(StartsAt);
 
 /** Around the deck. */
 export function Opened({ at, children }: { at: UnitOpened | null; children: ReactNode }) {
-  // Loading the page again keeps them where they are by then, so the unit doesn't stay in the address.
+  // Loading the page again keeps them where they are by then, so the unit or the slide doesn't stay in the address.
   useEffect(() => { if (location.search) history.replaceState(null, "", location.pathname); }, []);
   const start = useCallback(() => startOf(at!), [at]);
   return <StartsAt value={at && start}>{children}</StartsAt>;

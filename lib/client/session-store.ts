@@ -590,8 +590,9 @@ function step(s: SessionState, a: Action, now: number): SessionState {
       const { nodes } = a.view;
       const { lessons = [], places = [], prefs = DEFAULT_PREFS } = a.view;
       const rows = flatten(nodes).map((r) => r.node);
-      // A browser that hasn't seen this session doesn't know where they were. The furthest slide they've begun is most likely it.
-      const start = rows.find((n) => n.id === a.at) ?? (prefs.teaching ? rows.findLast((n) => places.some((p) => p.nodeId === n.id)) : undefined) ?? rows[0];
+      // A browser that hasn't seen this session doesn't know where they were, and the server does. Before anything happened in a
+      // lesson, the furthest slide they've begun is most likely it.
+      const start = rows.find((n) => n.id === a.at) ?? rows.find((n) => n.id === a.view.last) ?? (prefs.teaching ? rows.findLast((n) => places.some((p) => p.nodeId === n.id)) : undefined) ?? rows[0];
       const memory = a.memory ?? null;
       const opened: SessionState = {
         ...s, status: "ready", info: mergeInfo(null, a.view), nodes, currentId: start?.id ?? null, prefs, shown: memory?.shown ?? [],

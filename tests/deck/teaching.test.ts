@@ -294,6 +294,15 @@ describe("the trail", () => {
     expect(at()).toBe("n2 s2");
   });
 
+  it("and where the server saw them last, when it says so: they had gone back to an earlier slide", async () => {
+    tree = view(trunk, {
+      prefs: { teaching: true, off: [] }, lessons: [lesson("n1", ["s1", "s2"]), lesson("n2", ["s1", "s2"])], last: "n1",
+      places: [{ nodeId: "n2", lessonId: "l-n2", stepId: "s2", done: false }, { nodeId: "n1", lessonId: "l-n1", stepId: "s1", done: false }],
+    });
+    await open();
+    expect([at(), loopNow().resumes]).toEqual(["n1", true]);
+  });
+
   it("leaves out what the server refuses, so the rest gets through", async () => {
     const warned = vi.spyOn(console, "warn").mockImplementation(() => {});
     trailStatus = 400;

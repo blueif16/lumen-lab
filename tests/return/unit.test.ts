@@ -14,12 +14,12 @@ vi.mock("../../lib/roadmap/slides", async (real) => ({
     unit.sections.map((s) => Buffer.from(`<!doctype html><section data-slide><h1>${s.title}</h1><p>Some words about ${s.title}.</p></section>`)),
 }));
 
-const { db, mapUnits, nodes, places, sessions } = await import("../../lib/db");
+const { db, mapUnits, nodes, places, sessions, slides } = await import("../../lib/db");
 const { startMap, startUnit, mapDone } = await import("../../lib/roadmap/pipeline");
 const { ingestionDone } = await import("../../lib/ingest/pipeline");
 const { readMap } = await import("../../lib/roadmap/store");
 const lib = await import("../../lib/sessions");
-const { openUnit, whereInUnit } = await import("../../app/learn/[sessionId]/unit");
+const { openSlide, openUnit, whereInUnit } = await import("../../app/learn/[sessionId]/unit");
 const { startOf, bringsBack } = await import("../../components/deck/opened");
 const { createSessionStore } = await import("../../lib/client/session-store");
 const { currentStep } = await import("../../lib/lesson/loop");
@@ -63,8 +63,9 @@ beforeEach(async () => {
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 /** What the course's page does with "Study unit n", and then the lesson's page and the deck. */
-async function study(sessionId: string, n: number) {
-  const at = await openUnit(await lib.getSession(sessionId), n);
+async function study(sessionId: string, n: number | string) {
+  const session = await lib.getSession(sessionId);
+  const at = await (typeof n === "string" ? openSlide(session, n) : openUnit(session, n));
   const store = createSessionStore(sessionId, at && (() => startOf(at)));
   const stop = store.start();
   await vi.waitFor(() => expect(store.getState().status).toBe("ready"));
@@ -107,6 +108,24 @@ describe("a unit opened on purpose", () => {
     expect(day2.store.getState().loop.resumes).toBe(false);
     expect(day2.store.getState().info!.updateAvailable).toBe(false);
     day2.stop();
+  }, 60_000);
+
+  it("a slide that is pressed on the course's page opens the lesson there, in the same session, and he begins", async () => {
+    const { id } = await lib.createSession(courseId);
+    const first = await study(id, 1);
+    await first.untilHe("One.");
+    first.stop();
+    await makeUnitTwo();
+    const slideOf = async (title: string) => (await db.select().from(slides).where(eq(slides.courseId, courseId))).find((s) => s.title === title || s.html?.includes(title))!.id;
+    const pressed = await study(id, await slideOf(TWO[1])); // of a unit that this session doesn't know of yet, past its first slide
+    expect(pressed.title()).toBe(TWO[1]);
+    await pressed.untilHe("One.");
+    pressed.stop();
+    const back = await study(id, await slideOf(ONE[0])); // one they've been on: it opens there and offers to go on
+    expect(back.title()).toBe(ONE[0]);
+    expect(back.at!.begins).toBe(false);
+    back.stop();
+    expect(await openSlide(await lib.getSession(id), "sl_ofanothercourse")).toBeNull();
   }, 60_000);
 
   it("at the end of unit 1 the lesson knows what comes after it, and goes on into unit 2 without being opened again", async () => {
