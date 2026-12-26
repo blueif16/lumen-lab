@@ -206,9 +206,13 @@ export async function openStage(browser: Browser, doc: string, opts: { web: bool
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
   try {
-    // With a clock of our own, timers and scripted animations run to their end in an instant.
-    await page.clock.install();
+    // With a clock of our own, timers and scripted animations run to their end in an instant. It stands still from before the slide
+    // loads and moves only in settle(). Left running, it follows real time between our steps, and a slow server then sees a slide
+    // that moves at another moment than a fast one.
+    const now = Date.now();
+    await page.clock.install({ time: now - 60_000 });
     await page.goto(FAKE_ORIGIN);
+    await page.clock.pauseAt(now);
     // A picture that never arrives must not cost us the slide, so being loaded is a wish and not a condition.
     await within(page.evaluate((html) => new Promise<void>((done) => {
       const f = document.querySelector("iframe")!;
