@@ -9,6 +9,7 @@ import { getPrefs, hasOwnWay, ownerOfSession } from "../prefs";
 import { lessonUser, reviewUser, type LessonSlide } from "../prompts/build";
 import { affinityKey, getSession, readyNode, systemFor, type NodeRow, type SessionRow } from "../sessions";
 import { brokeOffStep, slideLang } from "../teaching/broke-off";
+import { introStep } from "../teaching/intro";
 import { withNotes } from "../teaching/notes";
 import { forAnyone, goesOnWith, isNoted, keepHeard, onSlide, prepare, teachingOf, type Teaching } from "../teaching/prepared";
 import type { Lesson, LessonRequest, LessonStep, LessonStreamEvent, Target } from "../types";
@@ -93,14 +94,16 @@ async function open(session: SessionRow, node: NodeRow, targets: Target[], tell:
     return false;
   }
   const playing = isGame(node.template);
-  const [teaching, theirWay] = await Promise.all([teachingOf(node.slideId), getPrefs(session.ownerId).then(hasOwnWay)]);
+  const [teaching, theirWay, intro] = await Promise.all([teachingOf(node.slideId), getPrefs(session.ownerId).then(hasOwnWay), introStep(session, node)]);
+  const before = intro ? [intro] : [];
   // A teacher's slide has one lesson, the same for everyone. Only somebody who asked for another way gets one written for them.
   const same = !!teaching && !playing && !theirWay, there = same && teaching.own ? onSlide(teaching.own, targets) : [];
-  if (there.length) return play(session, node, there, tell, teaching!, targets).then(() => false);
+  if (there.length) return play(session, node, before, there, tell, teaching!, targets).then(() => false);
   const [about, own, anyones] = await Promise.all([aboutSlide(node), fromDocument(session.courseId, { slide: node }), same ? forAnyone(teaching.slideId, targets) : null]);
   // Another request may have started writing it while this one read: then it is that one's.
   if (writers.has(node.id)) return open(session, node, targets, tell, mayCall);
-  const start: Lesson = { id: newId("l"), nodeId: node.id, version: 1, status: "writing", steps: [] };
+  // Who he is stands there at once, so he's already talking while the lesson after it is written.
+  const start: Lesson = { id: newId("l"), nodeId: node.id, version: 1, status: "writing", steps: before };
   const isWritten = async () => (await currentLesson(node.id))?.status === "ready";
   if (anyones) return write(session, node, tell, {
     role: "lesson", user: anyones.user, rules: anyones.rules, max: MAX_STEPS, document: anyones.call.document, mayCall, call: anyones.call,
@@ -117,12 +120,12 @@ async function open(session: SessionRow, node: NodeRow, targets: Target[], tell:
   });
 }
 
-/** The slide's own lesson becomes this session's: all of it at once, and nothing is written for it. */
-async function play(session: SessionRow, node: NodeRow, own: NewStep[], tell: Tell, teaching: Teaching, targets: Target[]): Promise<void> {
+/** The slide's own lesson becomes this session's: all of it at once, and nothing is written for it. `before`: what he says ahead of it. */
+async function play(session: SessionRow, node: NodeRow, before: LessonStep[], own: NewStep[], tell: Tell, teaching: Teaching, targets: Target[]): Promise<void> {
   await withLease(`lesson:${node.id}`, async () => {
     if ((await currentLesson(node.id))?.status === "ready") return; // a second request got here first
     const { off } = await getPrefs(session.ownerId);
-    const steps: LessonStep[] = [];
+    const steps = [...before];
     for (const [i, step] of own.entries()) steps.push({ id: `s${i + 1}`, detour: false, ...(await playable(step, { isOn: (f) => !off.includes(f) })) });
     await saveLesson(session.id, { id: newId("l"), nodeId: node.id, version: 1, status: "ready", steps });
   });
@@ -276,7 +279,7 @@ function write(
       all({ type: "lesson.ready", lesson: writer.lesson! });
       if (from === "model") await after(complete && heard.length === written ? heard : null);
     } else {
-      if (isNew) await saveLesson(session.id, { ...start, status: "failed" }, cause);
+      if (isNew) await saveLesson(session.id, { ...start, steps: [], status: "failed" }, cause);
       all({ type: "lesson.failed", nodeId: node.id });
     }
   }

@@ -13,6 +13,8 @@ import { fake, say, tick, type Written } from "../orchestrator/fake-model";
 
 process.env.LEARNEASE_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "learnease-teaching-"));
 vi.mock("../../lib/model", () => import("../orchestrator/fake-model"));
+// Who he is (lib/teaching/intro.ts) stands in front of a session's first lesson. It has its own tests (tests/lesson/intro.test.ts); these are about the slide's lesson.
+vi.mock("../../lib/teaching/intro", async (real) => ({ ...(await real<object>()), introStep: async () => null }));
 vi.mock("../../lib/picture", () => ({ readPicture: async () => null }));
 
 const { courses, db, leases, preparedLessons, slideNotes, slides } = await import("../../lib/db");

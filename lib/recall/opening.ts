@@ -13,6 +13,7 @@ import { writeSteps, type NewStep } from "../agents/lesson";
 import { changedBy, currentLesson, saveLesson, seenSteps, stepIds } from "../agents/lesson-store";
 import { openingUser, type Missed } from "../prompts/build";
 import { affinityKey, systemFor, type NodeRow, type SessionRow } from "../sessions";
+import { isIntro } from "../teaching/intro";
 import { teachingOf } from "../teaching/prepared";
 import type { Lesson, LessonStep, Target, TrailEvent } from "../types";
 import { answerOf } from "./store";
@@ -49,7 +50,7 @@ async function missedBefore(node: NodeRow): Promise<{ missed: Missed; at: number
 /** It is the slide's own lesson, the same for everyone, so it can't have heard of any answer, whenever it was put on this slide. */
 async function isTheSlides(node: NodeRow, lesson: Lesson): Promise<boolean> {
   const own = (await teachingOf(node.slideId))?.own;
-  return !!own?.length && own[0].say === lesson.steps[0]?.say;
+  return !!own?.length && own[0].say === lesson.steps.find((s) => !isIntro(s.id))?.say;
 }
 
 /** What there is to take up on this slide, or null: nothing was missed, they've begun here already, or the lesson knows it. */

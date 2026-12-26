@@ -20,6 +20,7 @@ const { ingestionDone } = await import("../../lib/ingest/pipeline");
 const { readMap } = await import("../../lib/roadmap/store");
 const lib = await import("../../lib/sessions");
 const { openSlide, openUnit, whereInUnit } = await import("../../app/learn/[sessionId]/unit");
+const HELLO = (await import("../../lib/teaching/intro")).helloFor("");
 const { startOf, bringsBack } = await import("../../components/deck/opened");
 const { createSessionStore } = await import("../../lib/client/session-store");
 const { currentStep } = await import("../../lib/lesson/loop");
@@ -72,7 +73,8 @@ async function study(sessionId: string, n: number | string) {
   store.teach({ type: "pace", play: readPlay(sessionId).play, gap: 1500 }); // as components/deck/Deck.tsx does
   const title = () => store.getState().nodes.find((x) => x.id === store.getState().currentId)?.title;
   const hears = () => currentStep(store.getState().loop)?.say;
-  const untilHe = (says: string) => vi.waitFor(() => expect(hears()).toBe(says), 8000);
+  // They go on once he has said who he is, which he does only on the first slide they begin in the session.
+  const untilHe = (says: string) => vi.waitFor(() => { if (says !== HELLO && hears() === HELLO) store.teach({ type: "next" }); expect(hears()).toBe(says); }, 8000);
   return { at, store, stop, title, hears, untilHe };
 }
 /** A day goes by, and they press "Make unit 2". */
@@ -89,6 +91,7 @@ describe("a unit opened on purpose", () => {
     const { id } = await lib.createSession(courseId);
     const day1 = await study(id, 1);
     expect(day1.title()).toBe(ONE[0]);
+    await day1.untilHe(HELLO);
     await day1.untilHe("One.");
     for (const say of ["Two.", "One.", "Two."]) { day1.store.teach({ type: "next" }); await day1.untilHe(say); }
     expect(day1.title()).toBe(ONE[1]);
@@ -193,7 +196,7 @@ describe("a unit opened on purpose", () => {
       vi.stubGlobal("navigator", { userActivation: { hasBeenActive: pressed } });
       const two = await study(id, 2);
       expect([two.title(), two.store.getState().loop.resumes]).toEqual([TWO[0], false]); // never "We stopped here last time"
-      await two.untilHe("One.");
+      await two.untilHe(HELLO);
       expect(two.store.getState().loop.paused).toBe(!pressed);
       two.stop();
     }

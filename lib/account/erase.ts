@@ -21,6 +21,7 @@ import { getPrefs, savePrefs } from "../prefs";
 import { INSTALL } from "../roadmap/visitor";
 import { languageOf } from "../speech";
 import { storage } from "../storage";
+import { isIntro } from "../teaching/intro";
 import { teachingOf } from "../teaching/prepared";
 import type { LessonStep } from "../types";
 import { VOICE_IDS, voiceFor } from "../voices";
@@ -145,7 +146,8 @@ async function filesOf(gone: Gone, kept: string[] = []): Promise<{ keys: string[
   ]);
   const langs = new Map(theirs.map((n) => [n.id, langOf(n.html)]));
   const spoken = new Set([
-    ...taught.flatMap((l) => (l.steps as LessonStep[]).flatMap(linesOf).flatMap((t) => recordingsOf(t, langs.get(l.nodeId) ?? null))),
+    // How he begins is the same line for everybody, so its recording stays.
+    ...taught.flatMap((l) => (l.steps as LessonStep[]).filter((s) => !isIntro(s.id)).flatMap(linesOf).flatMap((t) => recordingsOf(t, langs.get(l.nodeId) ?? null))),
     ...said.flatMap((s) => recordingsOf(s.text, langs.get(s.nodeId ?? "") ?? null)),
   ]);
   const heard = new Set(taught.map((l) => l.nodeId));

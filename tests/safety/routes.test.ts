@@ -10,6 +10,8 @@ import { makePptx } from "../fixtures/make-pptx";
 
 process.env.LEARNEASE_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), "learnease-budget-routes-"));
 vi.mock("../../lib/model", () => import("../orchestrator/fake-model"));
+// Who he is (lib/teaching/intro.ts) stands in front of a session's first lesson. It has its own tests (tests/lesson/intro.test.ts); these are about the slide's lesson.
+vi.mock("../../lib/teaching/intro", async (real) => ({ ...(await real<object>()), introStep: async () => null }));
 // The slides of a file are counted and paid for here; reading them, in a real browser, is tests/ingest's.
 vi.mock("../../lib/ingest/flow", () => ({ ingestRun: async () => {} }));
 vi.mock("../../lib/picture", () => ({ readPicture: async () => null, startPicture: () => "pic_x", keepingPicture: async () => {} }));
