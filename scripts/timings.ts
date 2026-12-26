@@ -107,8 +107,8 @@ if (!rows.length) {
 
 const s = (x: number) => `${(x / 1000).toFixed(2)} s`;
 const byName = new Map<string, Row[]>();
-/** His voice is two things: a line that had to be recorded (Deepgram was asked), and one that was kept. */
-const nameOf = (r: Row) => (/\/(speech|voice)$/.test(r.name) && /^2/.test(r.status) ? `${r.name} (${r.parts.has("tts") ? "newly recorded" : "kept recording"})` : r.name);
+/** His voice is three things: a line that had to be recorded (Deepgram was asked), one read from our storage, and one from the cache in front of it (lib/storage/near.ts). */
+const nameOf = (r: Row) => (/\/(speech|voice)$/.test(r.name) && /^2/.test(r.status) ? `${r.name} (${r.parts.has("tts") ? "newly recorded" : r.parts.has("storage") ? "kept, from storage" : "kept, from the cache"})` : r.name);
 for (const r of rows) byName.set(nameOf(r), [...(byName.get(nameOf(r)) ?? []), r]);
 console.log(`${rows.length} timed requests and steps, ${where}, last ${since}. Averages per request. A part is "how many× time", added up over its`);
 console.log(`calls, which may run side by side; "other" is the time no part explains (our own code, waiting on nothing we count).\n`);
