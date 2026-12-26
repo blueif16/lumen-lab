@@ -10,6 +10,7 @@ import { Dots } from "@/components/guide/Listening";
 import { MascotStyle } from "@/components/guide/Mascot";
 import { Settings } from "@/components/guide/Settings";
 import { TourInDeck } from "@/components/tour/TourInDeck";
+import { showButtons } from "@/lib/tour/quick";
 import { BranchEndBar } from "@/components/tree/BranchEndBar";
 import { TreeDrawer } from "@/components/tree/TreeDrawer";
 import { combine, createSessionStore, exchanges, isHelping, shownNodes, speaking, useStore, WHOLE_SLIDE, type News, type SessionStore } from "@/lib/client/session-store";
@@ -209,6 +210,13 @@ function Study({ store }: { store: SessionStore }) {
     }
   }, [store, dispatch, jump, talk, playOrPause]);
 
+  /** The buttons once more, on this slide. He talks, because the first thing they do is stop him. */
+  const onButtons = useCallback(() => {
+    dispatch({ type: "panel", panel: "settings", open: false });
+    showButtons(info.id, info.courseId);
+    store.teach({ type: "hold", on: false });
+  }, [store, dispatch, info.id, info.courseId]);
+
   /** The one handler. Keys pressed inside a slide arrive here too, through SlideFrame. */
   const onKey = useCallback((key: string, repeat: boolean) => {
     const { loop } = store.getState();
@@ -348,7 +356,7 @@ function Study({ store }: { store: SessionStore }) {
             {info.updateAvailable && !bannerClosed && !(ended && next?.status === "ready") && (
               <Banner busy={refreshing} onRefresh={store.refresh} onClose={() => dispatch({ type: "closeBanner" })} />
             )}
-            {settingsOpen && <Settings prefs={prefs} onChange={store.setPrefs} play={play} onPlay={changePlay} onFresh={(fresh) => dispatch({ type: "prefs", prefs: fresh })} onClose={() => dispatch({ type: "panel", panel: "settings", open: false })} />}
+            {settingsOpen && <Settings prefs={prefs} onButtons={onButtons} onChange={store.setPrefs} play={play} onPlay={changePlay} onFresh={(fresh) => dispatch({ type: "prefs", prefs: fresh })} onClose={() => dispatch({ type: "panel", panel: "settings", open: false })} />}
             {speedOpen && <SpeedOverlay sessionId={info.id} onClose={() => setSpeedOpen(false)} />}
             <MarkerVoice news={news} />
             <TourInDeck store={store} home={stageRef} />

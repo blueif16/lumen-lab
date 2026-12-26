@@ -75,7 +75,7 @@ export function ChatPanel({ store, list, noted, voice, news, nodes, current, onO
     const reply = act?.type === "choose" && picked !== null ? act.options[picked]?.reply : null;
     const isListed = act?.type === "make" && x?.cards.some((c) => c.nodeId === act.nodeId);
     // Picking one is asking it, about the thing the companion was asked about.
-    const onOffer = (o: OfferOption) => store.ask({
+    const onOffer = (o: OfferOption) => o.leads ? store.pick(o) : store.ask({
       nodeId, selection: x?.ask.selection ?? WHOLE_SLIDE, preset: null, question: o.question ?? o.label, source: "option", ...(o.format && { format: o.format }),
     });
     const n = numberOf(step, nodeId, x);

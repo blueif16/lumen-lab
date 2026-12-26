@@ -9,6 +9,7 @@ import { CloseButton } from "@/components/deck/ui";
 import "@/components/decor/decor.css";
 import type { PlayPrefs } from "@/lib/client/speech";
 import { DEFAULT_LEARNING } from "@/lib/learning";
+import { copy } from "@/lib/copy";
 import { DEFAULT_LOOK, type Prefs } from "@/lib/types";
 import { LearningChoices } from "./Learning";
 import { MascotPicker } from "./MascotPicker";
@@ -32,11 +33,13 @@ interface Props {
   /** What the server has says something else. Only to show it, not to save it again. */
   onFresh: (prefs: Prefs) => void;
   onClose: () => void;
+  /** Shows them the buttons on this slide (lib/tour/quick.ts). */
+  onButtons: () => void;
   play: PlayPrefs;
   onPlay: (changes: Partial<PlayPrefs>) => void;
 }
 
-export function Settings({ prefs, onChange, onFresh, onClose, play, onPlay }: Props) {
+export function Settings({ prefs, onChange, onFresh, onClose, onButtons, play, onPlay }: Props) {
   const panel = useRef<HTMLElement>(null);
   usePanelFocus(panel);
   const take = useEffectEvent((wishes: string | null) => {
@@ -57,7 +60,10 @@ export function Settings({ prefs, onChange, onFresh, onClose, play, onPlay }: Pr
       <div className="min-h-0 overflow-y-auto px-3 py-3">
         <Wishes value={prefs.wishes ?? ""} onChange={(wishes) => onChange({ wishes })} />
         <div className={`mt-4 pt-3 ${PATH}`}><LearningChoices value={prefs.learning ?? DEFAULT_LEARNING} off={prefs.off} onChange={(learning) => onChange({ learning })} /></div>
-        <p className="mt-3 px-2"><Link href="/recall" target="_blank" className="text-sm underline decoration-ink/30 underline-offset-4 hover:decoration-ink">{words.whatYouKnow}</Link></p>
+        <p className="mt-3 flex flex-wrap gap-x-5 gap-y-1.5 px-2">
+          <Link href="/recall" target="_blank" className="text-sm underline decoration-ink/30 underline-offset-4 hover:decoration-ink">{words.whatYouKnow}</Link>
+          <button type="button" onClick={onButtons} className="cursor-pointer text-sm underline decoration-ink/30 underline-offset-4 hover:decoration-ink">{copy.tour.quick.again}</button>
+        </p>
         <div className={`mt-4 pt-3 ${PATH}`}><PlaySettings value={play} onChange={onPlay} /></div>
         {/* Without the wishes: the companion may have noted something since, and an old copy would wipe it out. */}
         <div className={`mt-4 pt-3 ${PATH}`}><FormatSwitches value={prefs} onChange={({ teaching, off }) => onChange({ teaching, off })} /></div>

@@ -17,6 +17,13 @@ const forTouch: TourWords = {
   game: { ...keys.game, ...touch.game },
   map: { ...keys.map, ...touch.map },
   import: { ...keys.import, ...touch.import },
+  quick: {
+    ...keys.quick,
+    pause: { ...keys.quick.pause, ...touch.quick.pause },
+    box: { ...keys.quick.box, ...touch.quick.box },
+    map: { ...keys.quick.map, ...touch.quick.map },
+    on: { ...keys.quick.on, ...touch.quick.on },
+  },
 };
 
 export const tourWords = (isTouch: boolean): TourWords => (isTouch ? forTouch : keys);

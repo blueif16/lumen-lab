@@ -9,11 +9,16 @@ import type { TourEvent } from "./snapshot";
  * board" is still to come (docs/design/tour.md).
  */
 export const STEPS = ["listen", "ask", "board", "make", "return", "game", "map", "import"] as const;
+/**
+ * The short one, in their own lesson on the slide they're on (./quick.ts): stop him, open the box to ask, open the map, let him go on.
+ * Every step is a key or a button, so none of them needs anything made for it.
+ */
+export const QUICK_STEPS = ["pause", "box", "map", "on"] as const;
 /** The steps that happen on a board, or open it. For every other one an open board lies over what the step needs. */
 export const isOnBoard = (step: StepId) => step === "board" || step === "make" || step === "return";
 /** Where the last step sends them: the import box on My courses (docs/design/tour.md, "The last step"). */
 export const IMPORT_PAGE = "/courses#import";
-export type StepId = (typeof STEPS)[number];
+export type StepId = (typeof STEPS)[number] | (typeof QUICK_STEPS)[number];
 
 /**
  * doing: the task is on the card. waiting: they did it, and what it brings is on its way. ready: it's there and needs one more
@@ -28,6 +33,8 @@ const VERSION = 2;
 
 export interface TourState {
   v: typeof VERSION;
+  /** quick: the short one. Missing: the tour with a lesson of its own. */
+  kind?: "quick";
   /** on: running. left: they closed it. finished: they reached the end. */
   status: "on" | "left" | "finished";
   /** The tour belongs to this session. Any other one shows nothing of it. */
@@ -67,19 +74,24 @@ export type TourInput =
   /** "make": the open board shows these kinds of widget. */
   | { type: "boardHas"; lab: boolean; picture: boolean }
   /** "map": the course map is open. */
-  | { type: "mapOpen" };
+  | { type: "mapOpen" }
+  /** "box": the box to ask in is open. */
+  | { type: "boxOpen" };
 
-export function startTour(sessionId: string, courseId: string, now: number): TourState {
-  return { v: VERSION, status: "on", sessionId, courseId, step: STEPS[0], phase: "doing", since: now, failed: false, made: null, course: null, done: [], skipped: [] };
+export const stepsOf = (t: Pick<TourState, "kind">): readonly StepId[] => (t.kind === "quick" ? QUICK_STEPS : STEPS);
+
+export function startTour(sessionId: string, courseId: string, now: number, kind?: "quick"): TourState {
+  return { v: VERSION, ...(kind && { kind }), status: "on", sessionId, courseId, step: stepsOf({ kind })[0], phase: "doing", since: now, failed: false, made: null, course: null, done: [], skipped: [] };
 }
 
+const after = (t: TourState, step: StepId): StepId | undefined => stepsOf(t)[stepsOf(t).indexOf(step) + 1];
 function enter(t: TourState, step: StepId | undefined, now: number): TourState {
   if (!step) return { ...t, status: "finished", phase: "done", since: now };
   // There is no board to go back from when they skipped opening it.
-  if ((step === "return" || step === "make") && t.skipped.includes("board")) return enter({ ...t, skipped: [...t.skipped, step] }, STEPS[STEPS.indexOf(step) + 1], now);
+  if ((step === "return" || step === "make") && t.skipped.includes("board")) return enter({ ...t, skipped: [...t.skipped, step] }, after(t, step), now);
   return { ...t, step, phase: "doing", since: now, failed: false, made: null };
 }
-const following = (t: TourState) => STEPS[STEPS.indexOf(t.step) + 1];
+const following = (t: TourState) => after(t, t.step);
 const phase = (t: TourState, phase: Phase, now: number, changes: Partial<TourState> = {}): TourState => ({ ...t, phase, since: now, failed: false, ...changes });
 const finish = (t: TourState, now: number) => phase(t, "done", now, { done: t.done.includes(t.step) ? t.done : [...t.done, t.step] });
 
@@ -135,6 +147,14 @@ export function advance(t: TourState, input: TourInput, now: number): TourState 
       return t;
     case "map":
       return input.type === "mapOpen" ? finish(t, now) : t;
+    case "pause":
+      return input.type === "paused" ? finish(t, now) : t;
+    case "box":
+      // Dropping him on something is asking too.
+      return input.type === "boxOpen" || input.type === "asked" ? finish(t, now) : t;
+    case "on":
+      // He's talking again, so there's nothing left to say about it.
+      return input.type === "goesOn" ? { ...finish(t, now), status: "finished" } : t;
     case "import":
       if (input.type === "known") return t.known ? t : { ...t, known: input.ids };
       // The import box sends the files before the course page opens, so a course made since they set off may arrive with its slides.
@@ -164,7 +184,7 @@ export function parseTour(raw: string | null): TourState | null {
   if (!raw) return null;
   try {
     const t = JSON.parse(raw) as Partial<TourState>;
-    const isValid = t.v === VERSION && typeof t.sessionId === "string" && typeof t.courseId === "string" && STEPS.includes(t.step as StepId)
+    const isValid = t.v === VERSION && typeof t.sessionId === "string" && typeof t.courseId === "string" && stepsOf(t).includes(t.step as StepId)
       && (t.status === "on" || t.status === "left" || t.status === "finished") && PHASES.includes(t.phase as Phase)
       && Array.isArray(t.done) && Array.isArray(t.skipped) && typeof t.since === "number";
     return isValid ? { failed: false, made: null, course: null, ...t } as TourState : null;

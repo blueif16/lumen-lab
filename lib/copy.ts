@@ -956,8 +956,54 @@ export const copy = {
       course: "Drop your .pptx or .html files on the Add slides box, or click it to pick them.",
       done: "I'm reading your slides now. When they're ready, press Start studying.",
     },
+    /** The short one, on the slide they're on (lib/tour/quick.ts). */
+    quick: {
+      again: "Show me the buttons",
+      finished: "That's all you need. The settings have this again, and the long tour too.",
+      left: "The settings have this again whenever you want it.",
+      long: "Take the long tour",
+      pause: {
+        task: "I talk and point, and you listen. Press {Space} and I'll stop.",
+        hint: "Space is the long key at the bottom of your keyboard. The pause button by my words does the same.",
+        done: "Now I wait for you. {→} and {←} go through my steps, {↓} and {↑} through the slides.",
+      },
+      box: {
+        /** `thing`: a part of their slide, in quotes, or the words below. */
+        task: (thing: string) => `When something isn't clear, press {/} and ask me. Or pick me up and drop me on ${thing}.`,
+        anything: "anything on the slide",
+        hint: "The yellow Ask button at the bottom opens it too.",
+        done: "I answer you right here. You can also hold {V} and just say it.",
+      },
+      map: {
+        task: "{T} opens the map of this course, so you can see where you are.",
+        hint: "The Map button at the bottom does the same.",
+        done: "Click any slide to go there. {T} closes it again.",
+      },
+      on: {
+        task: "Those are the buttons. Press {Space} and I'll go on with this slide.",
+        hint: "The play button by my words does the same.",
+      },
+    },
     /** The lines above that name a key or the mouse, for somebody with a finger (lib/tour/words.ts). */
     touch: {
+      quick: {
+        pause: {
+          task: "I talk and point, and you listen. Press the pause button by my words and I'll stop.",
+          hint: "It's the button with the two bars, right under what I say.",
+          done: "Now I wait for you. The arrows by my words go from step to step.",
+        },
+        box: {
+          task: (thing: string) => `When something isn't clear, press Ask. Or drag me onto ${thing}.`,
+          hint: "Ask is the yellow button in the bar at the bottom.",
+          done: "I answer you right here. You can type or talk.",
+        },
+        map: {
+          task: "The button with the branches opens the map of this course, so you can see where you are.",
+          hint: "It's in the bar at the bottom.",
+          done: "Tap any slide to go there. The same button closes it again.",
+        },
+        on: { task: "Those are the buttons. Press play by my words and I'll go on with this slide." },
+      },
       listen: {
         task: "I'll talk you through these slides. Press Start when you're ready.",
         hint: "The play button by my words starts me too.",

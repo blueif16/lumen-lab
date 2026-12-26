@@ -17,6 +17,8 @@ import { AskError, notNowOf, streamAsk, type NotNow } from "./ask-stream";
 import { awayNow, isLongLesson, lessonWords, look as lookAway, onAway, pressWords, questionWords, takeNotNow, type Away } from "./away";
 import { createTeaching, readMemory, type Memory } from "./teaching";
 import { flatten } from "./tree";
+import { showButtons } from "../tour/quick";
+import { tourStore } from "../tour/store";
 import type { FrameHandle } from "@/components/frame/SlideFrame";
 
 /* ---------- state ---------- */
@@ -1416,9 +1418,10 @@ export function createSessionStore(sessionId: string, startsAt?: (() => StartHer
     });
   }
 
-  function pick({ question, label, format }: OfferOption) {
+  function pick({ question, label, format, leads }: OfferOption) {
     const { loop, currentId: nodeId } = state;
     if (!nodeId) return;
+    if (leads) return begin(leads);
     const kept = label === copy.away.yes ? keptQuestion(state) : undefined;
     if (kept) return void askKept(kept);
     const declined = label === copy.away.no ? keptQuestion(state) : undefined;
@@ -1429,6 +1432,15 @@ export function createSessionStore(sessionId: string, startsAt?: (() => StartHer
     const eventId = step && streamOf(loop, nodeId, step.id)?.aside?.eventId;
     const about = eventId && (state.asks.find((r) => r.eventId === eventId)?.event ?? state.saved.find((x) => x.eventId === eventId))?.selection;
     ask({ nodeId, selection: about || WHOLE_SLIDE, preset: null, question: question || label, ...(format && { format }), source: "option" });
+  }
+  /** What somebody new picked in his first words. In the chat those words stay, so he may be further on by now. */
+  function begin(leads: NonNullable<OfferOption["leads"]>) {
+    const act = currentStep(state.loop)?.act;
+    const isThere = act?.type === "offer" && act.options.some((o) => o.leads);
+    if (leads === "lesson") tourStore.answered("no");
+    else if (state.info) showButtons(state.info.id, state.info.courseId);
+    if (isThere) dispatch({ type: "teach", what: { type: "next" } });
+    else if (leads === "buttons") dispatch({ type: "teach", what: { type: "hold", on: false } });
   }
   /** A question he couldn't answer, once more: only the slides that failed if the rest did come. */
   function askKept(run: AskRun) {

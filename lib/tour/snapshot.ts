@@ -102,6 +102,9 @@ export type TourEvent =
   | { type: "opened"; nodeId: string }
   /** He has said a line out loud to its end. */
   | { type: "said" }
+  /** They stopped him in Play, and let him go on. */
+  | { type: "paused" }
+  | { type: "goesOn" }
   /** A game or quiz was played to the end. */
   | { type: "played"; nodeId: string }
   /** A board opened over the deck, and closed again: back to the slide. */
@@ -130,6 +133,7 @@ export function eventsBetween(prev: Snap, next: Snap): TourEvent[] {
     if (m.ready && !before.get(m.id)) events.push({ type: "ready", nodeId: m.id });
   }
   if (next.nodeId && next.nodeId !== prev.nodeId && next.made.some((m) => m.id === next.nodeId)) events.push({ type: "opened", nodeId: next.nodeId });
+  if (prev.play && next.play && prev.paused !== next.paused) events.push({ type: next.paused ? "paused" : "goesOn" });
   const said = new Set(prev.said);
   if (next.said.some((k) => !said.has(k))) events.push({ type: "said" });
   for (const id of next.finished) if (!prev.finished.includes(id)) events.push({ type: "played", nodeId: id });

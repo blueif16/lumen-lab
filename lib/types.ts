@@ -373,8 +373,13 @@ export const stepActSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("remember"), text: z.string().trim().min(1).max(300), asked: z.boolean().optional() }),
   z.object({ type: z.literal("board"), boardId: z.string().max(60), layout: z.enum(["full", "half"]), topic: z.string().trim().min(1).max(300) }),
 ]);
-export type StepAct = z.infer<typeof stepActSchema>;
-export type OfferOption = Extract<StepAct, { type: "offer" }>["options"][number];
+type WrittenStepAct = z.infer<typeof stepActSchema>;
+/**
+ * leads: only in the first words he says to somebody new (lib/teaching/intro.ts), and never written by the model: this one shows them the
+ * buttons first (lib/tour/quick.ts), that one goes on with the lesson.
+ */
+export type OfferOption = Extract<WrittenStepAct, { type: "offer" }>["options"][number] & { leads?: "buttons" | "lesson" };
+export type StepAct = Exclude<WrittenStepAct, { type: "offer" }> | { type: "offer"; options: OfferOption[] };
 
 /** One step as the model writes it. */
 export const writtenStepSchema = z.object({

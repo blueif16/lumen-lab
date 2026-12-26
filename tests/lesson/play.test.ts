@@ -101,6 +101,14 @@ describe("Play: stopped and going on", () => {
     me.do({ type: "touched", onSlide: false }, { type: "boxed", on: false });
     expect(saying(me)).toBe("n1 s1 say@0");
   });
+
+  it("stays stopped when they had stopped him themselves, open the box and put it away again", () => {
+    const me = start();
+    me.do({ type: "hold", on: true }, { type: "boxed", on: true }, { type: "boxed", on: false });
+    expect(me.s.paused).toBe(true);
+    me.do({ type: "hold", on: false }, { type: "boxed", on: true }, { type: "touched", onSlide: false }, { type: "boxed", on: false });
+    expect(me.s.paused).toBe(false); // that pause was only for their typing
+  });
 });
 
 describe("Play: where he waits for them", () => {

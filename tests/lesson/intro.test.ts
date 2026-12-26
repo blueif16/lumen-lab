@@ -2,7 +2,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { beforeAll, beforeEach, expect, it, vi } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Lesson, LessonStreamEvent, Target } from "../../lib/types";
 import { biology } from "../orchestrator/courses";
 import { fake, say } from "../orchestrator/fake-model";
@@ -23,8 +23,8 @@ const targets: Target[] = [{ n: 1, kind: "title", text: "Osmosis" }];
 const HELLO = helloFor("<h1>Osmosis</h1><p>Water moves into the cell.</p>");
 const says = (l: Lesson | null | undefined) => l?.steps.map((s) => s.say);
 
-async function student(tour = false) {
-  const { id } = await lib.createSession("bio", null, tour);
+async function student(tour = false, who: string | null = null) {
+  const { id } = await lib.createSession("bio", who, tour);
   await lib.warmedUp(id);
   const { nodes } = await lib.sessionView(id);
   return async (slide: number) => {
@@ -72,6 +72,26 @@ it("not in the tour, where he has said it already", async () => {
   expect(says((await (await student(true))(1)).lesson)).toEqual(["One.", "Two."]);
 });
 
+describe("somebody who has never had a lesson", () => {
+  const FIRST = helloFor("<h1>Osmosis</h1>", true);
+  const picks = (l: Lesson | null) => { const act = l?.steps[0].act; return act?.type === "offer" ? act.options.map((o) => [o.label, o.leads]) : null; };
+
+  it("gets the same words about him, then picks: the buttons first, or the lesson. In their next session he only says hello", async () => {
+    const first = (await (await student(false, "u_new"))(2)).lesson;
+    expect(says(first)).toEqual([FIRST, "One.", "Two."]);
+    expect(picks(first)).toEqual([["Show me the buttons", "buttons"], ["Start the lesson", "lesson"]]);
+    const next = (await (await student(false, "u_new"))(1)).lesson;
+    expect([says(next)![0], picks(next)]).toEqual([HELLO, null]);
+    expect(says((await (await student(false, "u_other"))(1)).lesson)![0]).toBe(FIRST);
+  });
+
+  it("isn't somebody who has taken the tour, and nobody knows it of a session that is nobody's", async () => {
+    await (await student(true, "u_toured"))(1);
+    expect(says((await (await student(false, "u_toured"))(1)).lesson)![0]).toBe(HELLO);
+    expect(says((await (await student())(1)).lesson)![0]).toBe(HELLO);
+  });
+});
+
 it("is said in the slide's language where we have it, by a voice of that language", () => {
   const slides = {
     de: "Der Kreislauf ist nicht nur ein Weg, und das Herz hat zwei Seiten.", es: "El corazón es una bomba y la sangre va por el cuerpo.", fr: "Le cœur est une pompe et le sang passe dans les poumons.",
@@ -80,6 +100,8 @@ it("is said in the slide's language where we have it, by a voice of that languag
   const said = Object.entries(slides).map(([lang, words]) => [lang, helloFor(`<style>.the { color: red }</style><h1>${words}</h1>`)] as const);
   expect(said.map(([, s]) => languageOf(s, null))).toEqual(said.map(([lang]) => lang));
   expect(new Set(said.map(([, s]) => s)).size).toBe(7);
-  for (const [, s] of said) expect(s.length).toBeLessThanOrEqual(320);
+  const first = Object.values(slides).map((words) => helloFor(`<h1>${words}</h1>`, true));
+  expect(first.map((s) => languageOf(s, null))).toEqual(said.map(([lang]) => lang));
+  for (const s of [...said.map(([, s]) => s), ...first]) expect(s.length).toBeLessThanOrEqual(320);
   expect(helloFor("<h1>Сердце</h1>")).toBe(HELLO);
 });

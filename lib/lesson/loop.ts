@@ -98,6 +98,8 @@ export interface LoopState {
   handsOn: boolean;
   /** Something of the student's lies over the slide: the question box, a card, the pen. Nothing moves under it. */
   boxed: boolean;
+  /** They had stopped him themselves before that. Then he stays stopped when it's put away. */
+  held: boolean;
   /** Nobody is looking: the tab is hidden. */
   away: boolean;
   /** They've been on this slide for STAYED_MS. */
@@ -144,7 +146,7 @@ export interface LoopState {
 export const initialLoop: LoopState = {
   teaching: true, nodeId: null, lessons: {}, asides: {}, spared: {}, closed: [], asking: false, home: null, seen: {}, places: {}, targets: {}, told: {},
   playing: false, wants: null, reply: null, picked: null, row: 0, paused: false, handsOn: false,
-  boxed: false, away: false, stayed: false, late: false, finished: [], behind: {}, resumes: false, ended: false, outbox: [],
+  boxed: false, held: false, away: false, stayed: false, late: false, finished: [], behind: {}, resumes: false, ended: false, outbox: [],
   play: false, gap: 1500, voiced: {}, solved: [], board: null, recall: null, cameUp: {}, firsts: {}, chosen: {}, untold: [], withdrawn: [],
 };
 
@@ -1380,8 +1382,8 @@ function act(s: LoopState, a: LoopAction, c: LoopContext): LoopState {
     case "boxed":
       if (a.on === s.boxed) return s;
       // In Play he goes on talking while the box is open, and stops at the first key they type (touched). Once it's put away
-      // without a question, he goes on from where he was.
-      if (s.play) return a.on ? { ...forgetPress(s), boxed: true } : settle({ ...s, boxed: false, paused: s.asking && s.paused }, c);
+      // without a question, he goes on from where he was, unless they had stopped him before they opened it.
+      if (s.play) return a.on ? { ...forgetPress(s), boxed: true, held: s.paused } : settle({ ...s, boxed: false, held: false, paused: s.paused && (s.asking || s.held) }, c);
       return a.on ? { ...forgetPress(s), boxed: true, paused: true } : settle({ ...s, boxed: false }, c);
     case "away":
       return a.on === s.away ? s : settle({ ...s, away: a.on }, c);

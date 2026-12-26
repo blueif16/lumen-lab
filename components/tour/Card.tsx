@@ -3,7 +3,7 @@
 import type { CSSProperties, ReactNode } from "react";
 import { Mascot } from "@/components/guide/Mascot";
 import { copy } from "@/lib/copy";
-import { STEPS, type TourState } from "@/lib/tour/steps";
+import { stepsOf, type TourState } from "@/lib/tour/steps";
 import "./tour.css";
 
 const words = copy.tour;
@@ -41,15 +41,16 @@ interface CardProps {
 }
 
 export function Card({ tour, children, done, failed, hint, actions, onSkip, footer, onLeave, className, style, taskKey, cardRef }: CardProps) {
-  const at = tour ? STEPS.indexOf(tour.step) : -1;
+  const steps = tour ? stepsOf(tour) : [];
+  const at = tour ? steps.indexOf(tour.step) : -1;
   return (
     <section ref={cardRef} role="dialog" aria-modal={false} aria-label={words.name} data-tour-card className={`tour-card pointer-events-auto w-[22rem] max-w-[calc(100vw-2rem)] overflow-hidden rounded-[12px] text-ink ${className ?? ""}`} style={style}>
       <header className="tour-band flex h-11 items-center gap-2 pl-2 pr-1">
         <span className="grid size-8 place-items-center rounded-full border-2 border-ink bg-card"><Mascot face={done ? "pleased" : "attentive"} size={24} /></span>
         <span className="font-semibold">{words.name}</span>
         {tour && (
-          <ol aria-label={words.stepOf(at + 1, STEPS.length)} className={`ml-auto flex items-center gap-1 ${onLeave ? "" : "mr-2"}`}>
-            {STEPS.map((s, i) => (
+          <ol aria-label={words.stepOf(at + 1, steps.length)} className={`ml-auto flex items-center gap-1 ${onLeave ? "" : "mr-2"}`}>
+            {steps.map((s, i) => (
               <li key={s} className={`h-2.5 rounded-full border-[1.5px] border-ink transition-all duration-300 ${i === at ? "w-6" : "w-3"} ${
                 tour.done.includes(s) ? "bg-slide" : i === at ? "bg-card" : tour.skipped.includes(s) ? "bg-ink/25" : "bg-companion"}`} />
             ))}
@@ -79,7 +80,7 @@ export function Card({ tour, children, done, failed, hint, actions, onSkip, foot
           {(onSkip || footer || tour) && (
             <div className="tour-foot -mx-1 flex items-center justify-between">
               {onSkip ? <button type="button" onClick={onSkip} className={textButton}>{words.skip}</button> : footer ?? <span />}
-              {tour && <span className="tour-count text-sm text-ink-dim">{words.stepOf(at + 1, STEPS.length)}</span>}
+              {tour && <span className="tour-count text-sm text-ink-dim">{words.stepOf(at + 1, steps.length)}</span>}
             </div>
           )}
         </div>
