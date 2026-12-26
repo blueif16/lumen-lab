@@ -68,6 +68,8 @@ export function languageOf(text: string, slideLang: string | null): string {
 /* ---------- one sentence ---------- */
 
 interface Kept {
+  /** How many bytes the sound has that these times were heard in. Two servers may record a line at the same moment, and then the one's sound could lie beside the other's times. Missing: from before Dec 25. */
+  bytes?: number;
   voice: string;
   text: string;
   /** Seconds. */
@@ -171,8 +173,9 @@ function sentence(text: string, voice: string, lang: string): Recording {
   making.set(hash, recording);
   const work = (async () => {
     const [audio, json] = await Promise.all([storage().get(fileOf(hash, "mp3")).catch(() => null), getText(fileOf(hash, "json")).catch(() => null)]);
-    if (audio && json) {
-      recording.hear(JSON.parse(json) as Kept, false);
+    const known = audio && json ? (JSON.parse(json) as Kept) : null;
+    if (audio && known && (known.bytes ?? audio.length) === audio.length) {
+      recording.hear(known, false);
       recording.add(audio);
       recording.whole();
       return;
@@ -187,7 +190,7 @@ function sentence(text: string, voice: string, lang: string): Recording {
       console.error("speech: listening back failed:", e instanceof Error ? e.message : e);
       return { heard: [], duration: null };
     });
-    const kept: Kept = { voice, text, duration: back.duration ?? spoken.length / MP3_BYTES_A_SECOND, heard: back.heard, ms: { tts: Math.round(t1 - t0), stt: Math.round(performance.now() - t1) } };
+    const kept: Kept = { voice, text, bytes: spoken.length, duration: back.duration ?? spoken.length / MP3_BYTES_A_SECOND, heard: back.heard, ms: { tts: Math.round(t1 - t0), stt: Math.round(performance.now() - t1) } };
     note("tts", kept.ms.tts);
     note("stt", kept.ms.stt);
     recording.hear(kept, true);

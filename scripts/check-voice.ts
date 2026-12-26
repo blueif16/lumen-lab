@@ -10,6 +10,9 @@ import { request } from "playwright";
 import type { Lesson, SpeechStreamEvent } from "../lib/types";
 import { letIn } from "../tests/remote";
 
+/** As lib/speech.ts asks for it. */
+const MP3_BYTES_A_SECOND = 6_000;
+
 const [baseArg, course = "heart", lines = "9"] = process.argv.slice(2);
 if (!baseArg) throw new Error("npx tsx scripts/check-voice.ts <base> [heart|vlas] [lines a slide]");
 const base = baseArg.replace(/\/+$/, "");
@@ -28,7 +31,8 @@ async function* eventsOf(res: Response, t0 = 0): AsyncGenerator<{ ms: number; ev
   }
 }
 
-interface Line { say: string; first: number; whole: number; sound: string }
+/** `off`: by how many seconds the length his words were timed on differs from that of the sound, at the worst sentence. Two recordings of one line that got mixed show here. */
+interface Line { say: string; first: number; whole: number; sound: string; off: number }
 async function visit(): Promise<{ steps: string; lines: Line[] }> {
   const api = await request.newContext();
   await letIn(api, base);
@@ -53,16 +57,19 @@ async function visit(): Promise<{ steps: string; lines: Line[] }> {
     steps.push(lesson.steps.map(({ say, act }) => ({ say, act })));
     for (const step of lesson.steps.slice(0, Number(lines))) {
       const t0 = performance.now(), sound = createHash("sha1"), clips: string[] = [];
+      const lasts: number[] = [];
       let first = 0;
       for await (const { ms, event } of eventsOf(await ask(`/api/sessions/${sid}/speech`, { lessonId: lesson.id, stepId: step.id, part: "say" }), t0)) {
         const e = event as unknown as SpeechStreamEvent;
         if (e.type === "failed") throw new Error(`No sound for "${step.say}"`);
+        if (e.type === "times") lasts[e.clip] = e.duration;
         if (e.type !== "sound") continue;
         first ||= ms;
         clips[e.clip] = (clips[e.clip] ?? "") + Buffer.from(e.audio, "base64").toString("latin1");
       }
       sound.update(clips.join(""), "latin1");
-      out.push({ say: step.say, first, whole: performance.now() - t0, sound: sound.digest("hex") });
+      const off = Math.max(0, ...clips.map((c, i) => Math.abs(c.length / MP3_BYTES_A_SECOND - (lasts[i] ?? 0))));
+      out.push({ say: step.say, first, whole: performance.now() - t0, sound: sound.digest("hex"), off });
     }
   }
   return { steps: JSON.stringify(steps), lines: out };
@@ -74,4 +81,6 @@ visits.forEach((v, i) => console.log(`visitor ${i + 1}: ${v.lines.length} lines,
 const [a, b] = visits;
 const other = a.lines.filter((l, i) => l.sound !== b.lines[i]?.sound);
 console.log(`the lesson: ${a.steps === b.steps ? "the same" : "DIFFERENT"}; the recordings: ${other.length ? `${other.length} DIFFERENT, the first is "${other[0].say}"` : "the same"}`);
-if (a.steps !== b.steps || other.length) process.exitCode = 1;
+const mixed = b.lines.filter((l) => l.off > 0.15);
+console.log(`the sound and the times of its words: ${mixed.length ? `${mixed.length} DON'T FIT, by up to ${Math.max(...mixed.map((l) => l.off)).toFixed(2)} s, the first is "${mixed[0].say}"` : "fit"}`);
+if (a.steps !== b.steps || other.length || mixed.length) process.exitCode = 1;

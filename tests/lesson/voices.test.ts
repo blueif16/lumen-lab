@@ -1,5 +1,6 @@
 // The voice the student chooses for him (Settings → Play): only ours are ever spoken with, in every language that has a voice,
 // and what the browser kept or the page sent that isn't one of ours is the default.
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -11,6 +12,7 @@ const dir = fs.mkdtempSync(path.join(os.tmpdir(), "learnease-voices-"));
 process.env.LEARNEASE_DATA_DIR = dir;
 afterAll(() => fs.rmSync(dir, { recursive: true, force: true }));
 const { speak } = await import("../../lib/speech");
+const { storage } = await import("../../lib/storage");
 const { readPlay, savePlay } = await import("../../lib/client/speech");
 
 /** A line, and everything that was sent for it. */
@@ -126,6 +128,23 @@ describe("speaking a line", () => {
     await said("The same words twice.", "en", "aries");
     await said("The same words twice.", "en", "selene");
     expect(asked.filter((u) => u.includes("/speak")).map(voiceIn)).toEqual(["aura-2-aries-en", "aura-2-selene-en"]);
+  });
+
+  it("records a line again when another server's sound came to lie beside its times, and then keeps it", async () => {
+    const asked = deepgram(), speaks = () => asked.filter((u) => u.includes("/speak")).length, words = "Two servers said this at once.";
+    await said(words, "en", "aries");
+    const name = createHash("sha256").update(`aura-2-aries-en\n${words}`).digest("hex").slice(0, 32);
+    await storage().put(`speech/${name}.mp3`, new Uint8Array(4800));
+    await said(words, "en", "aries");
+    expect(speaks()).toBe(2);
+    await said(words, "en", "aries");
+    expect(speaks()).toBe(2);
+    // One from before the times knew their sound stays as it is.
+    const old = JSON.parse((await storage().get(`speech/${name}.json`))!.toString());
+    delete old.bytes;
+    await storage().put(`speech/${name}.json`, JSON.stringify(old));
+    await said(words, "en", "aries");
+    expect(speaks()).toBe(2);
   });
 
   /** A pretend Deepgram whose sound comes when the test says so. */
